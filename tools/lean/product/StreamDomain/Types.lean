@@ -460,6 +460,22 @@ inductive port.port_event.PortEvent where
 | PushThenClose : port.port_event.PortEvent
 | NoEvent : port.port_event.PortEvent
 
+/-- [fraktor_stream_domain::substream::timeout_unit::TimeoutUnit]
+    Source: 'crates/stream/domain/src/substream/timeout_unit.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive substream.timeout_unit.TimeoutUnit where
+| Milliseconds : substream.timeout_unit.TimeoutUnit
+| Microseconds : substream.timeout_unit.TimeoutUnit
+| Nanoseconds : substream.timeout_unit.TimeoutUnit
+
+/-- [fraktor_stream_domain::substream::timeout_length::TimeoutLength]
+    Source: 'crates/stream/domain/src/substream/timeout_length.rs', lines 35:0-38:1
+    Visibility: public -/
+structure substream.timeout_length.TimeoutLength where
+  length : Std.U128
+  unit : substream.timeout_unit.TimeoutUnit
+
 /-- [fraktor_stream_domain::substream::timer_numbers::TimerNumbers]
     Source: 'crates/stream/domain/src/substream/timer_numbers.rs', lines 26:0-32:1
     Visibility: public -/

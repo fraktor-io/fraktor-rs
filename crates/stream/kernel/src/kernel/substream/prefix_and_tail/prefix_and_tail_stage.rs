@@ -20,6 +20,7 @@ use alloc::{boxed::Box, format, string::ToString, vec, vec::Vec};
 use core::{marker::PhantomData, mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
+use fraktor_stream_domain::substream::TimeoutLength;
 
 use crate::{
   async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
@@ -39,6 +40,8 @@ use crate::{
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 const SUBSCRIPTION_TIMER: TimerKey = TimerKey::STAGE;
+/// Name of the outlet that feeds the tail (`StreamOfStreams.scala:322`).
+const TAIL_SOURCE: &str = "TailSource";
 
 /// Emits the first `n` elements together with a [`SubSource`] of the remaining elements
 /// (`prefixAndTail`), then completes its outlet.
@@ -72,7 +75,7 @@ struct Core<T> {
 
 impl<T: Send + 'static> Core<T> {
   fn open_substream(&mut self, cx: &mut StageContext<'_>, shared: &SharedCore<Self>) -> SubSource<T> {
-    let tail = SubSourceOutlet::new(cx, TailDemand { shared: shared.clone(), subscribed: false });
+    let tail = SubSourceOutlet::new(cx, TAIL_SOURCE, TailDemand { shared: shared.clone(), subscribed: false });
     cx.set_keep_going(true);
     self.timers.schedule_once(SUBSCRIPTION_TIMER, self.timeout);
     self.prefix = None;
@@ -111,7 +114,7 @@ impl<T: Send + 'static> InHandler for Handler<T> {
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     self.0.run(|core| {
       if let Some(prefix) = core.prefix.take() {
-        let empty = SubSourceOutlet::new(cx, TailDemand { shared: self.0.clone(), subscribed: true });
+        let empty = SubSourceOutlet::new(cx, TAIL_SOURCE, TailDemand { shared: self.0.clone(), subscribed: true });
         empty.complete();
         cx.emit(OUT, (prefix, empty.source())).map_err(StreamError::from_protocol)?;
       } else if let Some(tail) = core.tail.as_ref().filter(|tail| !tail.is_closed()) {
@@ -195,7 +198,7 @@ impl<T: Send + 'static> TimerHandler for SubscriptionTimer<T> {
             let source = format!("org.apache.pekko.stream.Materializer({})", supervisor.actor_ref().path());
             let logger = LogPublisher::new(supervisor.event_stream(), &source, LogClass::new(0));
             if logger.is_enabled(LogLevel::Warning) {
-              let timeout = format!("{} milliseconds", core.timeout.as_millis());
+              let timeout = TimeoutLength::from(core.timeout).to_string();
               let prefix_n = core.n.to_string();
               logger.log(
                 LogLevel::Warning,

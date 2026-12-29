@@ -2048,6 +2048,8 @@ pub const fn fraktor_stream_domain::port::PortChaseState::new() -> Self	gap-stre
 pub const fn fraktor_stream_domain::port::PortState::new() -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::new(materialized: bool, prefix_left: usize, input_pulled: bool) -> Self	stream-flat-map-prefix-cancel
 pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::on_downstream_finish(self, policy: NestedCancelPolicy) -> FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
+pub const fn fraktor_stream_domain::substream::TimeoutLength::is_singular(&self) -> bool	stream-timeout-length
+pub const fn fraktor_stream_domain::substream::TimeoutLength::of_nanos(nanos: u128) -> Self	stream-timeout-length
 pub const fn fraktor_stream_domain::substream::TimerNumbers::new() -> Self	stream-timer-numbers
 pub const fn fraktor_stream_domain::supervision::PreviousElement::get(&self) -> Option<&T>	stream-drop-repeated
 pub const fn fraktor_stream_domain::supervision::PreviousElement::new() -> Self	stream-drop-repeated
@@ -3242,6 +3244,7 @@ pub enum fraktor_stream_domain::port::PortPhase	stream-port-protocol
 pub enum fraktor_stream_domain::port::PortProtocolError	gap-stream-domain
 pub enum fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
 pub enum fraktor_stream_domain::substream::NestedCancelPolicy	stream-flat-map-prefix-cancel
+pub enum fraktor_stream_domain::substream::TimeoutUnit	stream-timeout-length
 pub enum fraktor_stream_domain::supervision::RecoverBudgetError	gap-stream-domain
 pub enum fraktor_stream_domain::supervision::SupervisionDirective	gap-stream-domain
 pub enum fraktor_stream_domain::supervision::SupervisionOutcome	gap-stream-domain
@@ -8396,7 +8399,7 @@ pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::grab(&self)
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::has_been_pulled(&self) -> bool	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::is_available(&self) -> bool	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::is_closed(&self) -> bool	stream-substream-lifecycle
-pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::new(cx: &mut StageContext<'_>, mut handler: impl SubSinkInletHandler<T> + 'static) -> Self	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::new(cx: &mut StageContext<'_>, name: impl Into<Cow<'static, str>>, mut handler: impl SubSinkInletHandler<T> + 'static) -> Self	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::pull(&self) -> Result<(), StreamError>	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::sink(&self) -> SubSink<T>	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInletHandler::on_push(&mut self, cx: &mut StageContext<'_>, inlet: &SubSinkInlet<T>) -> Result<(), StreamError>	stream-substream-lifecycle
@@ -8406,7 +8409,7 @@ pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::comple
 pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::fail(&self, error: StreamError)	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::is_available(&self) -> bool	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::is_closed(&self) -> bool	stream-substream-lifecycle
-pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::new(cx: &mut StageContext<'_>, mut handler: impl SubSourceOutletHandler<T> + 'static) -> Self	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::new(cx: &mut StageContext<'_>, name: impl Into<Cow<'static, str>>, mut handler: impl SubSourceOutletHandler<T> + 'static) -> Self	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::push(&self, element: T) -> Result<(), StreamError>	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::source(&self) -> SubSource<T>	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::timeout(&self, after: Duration)	stream-substream-lifecycle
@@ -11889,6 +11892,9 @@ pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::DeferAndPul
 pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::FailNeverMaterializedAndCancel	stream-flat-map-prefix-cancel
 pub fraktor_stream_domain::substream::NestedCancelPolicy::EagerCancellation	stream-flat-map-prefix-cancel
 pub fraktor_stream_domain::substream::NestedCancelPolicy::PropagateToNested	stream-flat-map-prefix-cancel
+pub fraktor_stream_domain::substream::TimeoutUnit::Microseconds	stream-timeout-length
+pub fraktor_stream_domain::substream::TimeoutUnit::Milliseconds	stream-timeout-length
+pub fraktor_stream_domain::substream::TimeoutUnit::Nanoseconds	stream-timeout-length
 pub fraktor_stream_domain::supervision::RecoverBudgetError::Exhausted	gap-stream-domain
 pub fraktor_stream_domain::supervision::RecoverWithBudget::attempts: i32	gap-stream-domain
 pub fraktor_stream_domain::supervision::RecoverWithBudget::max_retries: i32	gap-stream-domain
@@ -13820,6 +13826,7 @@ pub struct fraktor_stream_domain::port::PortState	gap-stream-domain
 pub struct fraktor_stream_domain::port::transitions::PortChaseTransition	data-value
 pub struct fraktor_stream_domain::port::transitions::PortTransition	data-value
 pub struct fraktor_stream_domain::substream::FlatMapPrefixCancel	stream-flat-map-prefix-cancel
+pub struct fraktor_stream_domain::substream::TimeoutLength	stream-timeout-length
 pub struct fraktor_stream_domain::substream::TimerNumbers	data-value
 pub struct fraktor_stream_domain::supervision::PreviousElement<T>	stream-drop-repeated
 pub struct fraktor_stream_domain::supervision::RecoverWithBudget	gap-stream-domain

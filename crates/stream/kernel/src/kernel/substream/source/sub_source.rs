@@ -25,8 +25,9 @@ use crate::kernel::{
   sync::{Arc, LockCell},
   traversal::NotUsed,
 };
-use alloc::{boxed::Box, format, vec};
+use alloc::{borrow::Cow, boxed::Box, format, vec};
 use core::{fmt, time::Duration};
+use fraktor_stream_domain::substream::TimeoutLength;
 const OUT: OutletId = OutletId::new(0);
 enum Status<T> {
   Uninitialized,
@@ -36,6 +37,11 @@ enum Status<T> {
   TimedOut(StreamError),
 }
 
+struct Shared<T> {
+  name: Cow<'static, str>,
+  status: LockCell<Status<T>>,
+}
+
 /// Source whose elements a parent stage pushes through a
 /// [`SubSourceOutlet`](super::SubSourceOutlet) (`SubSource`).
 ///
@@ -43,12 +49,12 @@ enum Status<T> {
 /// [`SubstreamMaterializedTwiceError`], and a materialization after the parent completed, failed
 /// or timed it out replays that terminal signal instead of binding.
 pub struct SubSource<T> {
-  status: Arc<LockCell<Status<T>>>,
+  shared: Arc<Shared<T>>,
   parent: AsyncCallback<SubSinkCommand>,
 }
 impl<T> Clone for SubSource<T> {
   fn clone(&self) -> Self {
-    Self { status: self.status.clone(), parent: self.parent.clone() }
+    Self { shared: self.shared.clone(), parent: self.parent.clone() }
   }
 }
 impl<T: Send + 'static> fmt::Debug for SubSource<T> {
@@ -57,13 +63,13 @@ impl<T: Send + 'static> fmt::Debug for SubSource<T> {
   }
 }
 impl<T: Send + 'static> SubSource<T> {
-  pub(super) fn new(parent: AsyncCallback<SubSinkCommand>) -> Self {
-    Self { status: Arc::new(LockCell::new(Status::Uninitialized)), parent }
+  pub(super) fn new(name: Cow<'static, str>, parent: AsyncCallback<SubSinkCommand>) -> Self {
+    Self { shared: Arc::new(Shared { name, status: LockCell::new(Status::Uninitialized) }), parent }
   }
 
   #[must_use]
   pub(crate) fn phase(&self) -> SubSourcePhase {
-    self.status.with(|status| match status {
+    self.shared.status.with(|status| match status {
       | Status::Uninitialized => SubSourcePhase::Uninitialized,
       | Status::Materialized(_) => SubSourcePhase::Materialized,
       | Status::Completed => SubSourcePhase::Completed,
@@ -77,7 +83,7 @@ impl<T: Send + 'static> SubSource<T> {
   }
 
   pub(super) fn push_substream(&self, element: T) -> Result<(), StreamError> {
-    let running = self.status.with(|status| match status {
+    let running = self.shared.status.with(|status| match status {
       | Status::Materialized(callback) => Some(callback.clone()),
       | _ => None,
     });
@@ -87,7 +93,7 @@ impl<T: Send + 'static> SubSource<T> {
   }
 
   pub(super) fn terminate(&self, error: Option<StreamError>) {
-    let running = self.status.with(|status| match status {
+    let running = self.shared.status.with(|status| match status {
       | Status::Materialized(callback) => Some(callback.clone()),
       | Status::Uninitialized => {
         *status = error.clone().map_or(Status::Completed, Status::Failed);
@@ -102,9 +108,11 @@ impl<T: Send + 'static> SubSource<T> {
 
   pub(super) fn timeout(&self, after: Duration) -> bool {
     let error = StreamError::from_error(SubscriptionTimeoutError::new(format!(
-      "Substream Source has not been materialized in {after:?}"
+      "Substream Source({}) has not been materialized in {}",
+      self.shared.name,
+      TimeoutLength::from(after)
     )));
-    let rejected = self.status.with(|status| {
+    let rejected = self.shared.status.with(|status| {
       if matches!(status, Status::Uninitialized) {
         *status = Status::TimedOut(error);
         None
@@ -116,14 +124,15 @@ impl<T: Send + 'static> SubSource<T> {
   }
 
   fn bind(&self, callback: AsyncCallback<SubstreamEvent<T>>) -> Option<Option<StreamError>> {
-    let (rejected, outcome) = self.status.with(|status| match status {
+    let (rejected, outcome) = self.shared.status.with(|status| match status {
       | Status::Uninitialized => {
         *status = Status::Materialized(callback);
         (None, None)
       },
-      | Status::Materialized(_) => {
-        (Some(callback), Some(Some(StreamError::from_error(SubstreamMaterializedTwiceError))))
-      },
+      | Status::Materialized(_) => (
+        Some(callback),
+        Some(Some(StreamError::from_error(SubstreamMaterializedTwiceError::source(&self.shared.name)))),
+      ),
       | Status::Completed => (Some(callback), Some(None)),
       | Status::Failed(error) | Status::TimedOut(error) => (Some(callback), Some(Some(error.clone()))),
     });

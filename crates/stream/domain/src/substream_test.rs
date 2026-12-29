@@ -14,7 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::TimerNumbers;
+extern crate std;
+
+use core::time::Duration;
+use std::string::ToString;
+
+use super::{TimeoutLength, TimerNumbers};
 
 #[test]
 fn a_new_number_follows_the_booked_ones() {
@@ -42,4 +47,36 @@ fn numbers_that_were_given_back_come_before_new_ones() {
   assert_eq!(numbers.book(None), Some(2));
   numbers.release(3);
   assert_eq!([numbers.book(None), numbers.book(None), numbers.book(None)], [Some(3), Some(0), Some(4)]);
+}
+
+#[test]
+fn a_timeout_of_whole_milliseconds_is_written_in_milliseconds() {
+  for (millis, text) in [
+    (0, "0 milliseconds"),
+    (1, "1 millisecond"),
+    (2, "2 milliseconds"),
+    (300, "300 milliseconds"),
+    (1_000, "1000 milliseconds"),
+    (2_000, "2000 milliseconds"),
+    (5_000, "5000 milliseconds"),
+    (60_000, "60000 milliseconds"),
+    (u64::MAX, "18446744073709551615 milliseconds"),
+  ] {
+    assert_eq!(TimeoutLength::from(Duration::from_millis(millis)).to_string(), text);
+  }
+}
+
+#[test]
+fn a_timeout_with_a_part_below_a_millisecond_keeps_it() {
+  for (nanos, text) in [
+    (1, "1 nanosecond"),
+    (999, "999 nanoseconds"),
+    (1_000, "1 microsecond"),
+    (1_001, "1001 nanoseconds"),
+    (1_500_000, "1500 microseconds"),
+    (1_000_001, "1000001 nanoseconds"),
+  ] {
+    assert_eq!(TimeoutLength::from(Duration::from_nanos(nanos)).to_string(), text);
+  }
+  assert_eq!(TimeoutLength::from(Duration::MAX).to_string(), "18446744073709551615999999999 nanoseconds");
 }

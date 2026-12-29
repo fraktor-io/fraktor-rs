@@ -205,7 +205,8 @@ impl Probe {
     let mut logic = StageLogic::new(vec![], vec![]);
     logic.set_pre_start(move |cx| {
       cx.set_keep_going(true);
-      *created.lock().unwrap() = Some((SubSourceOutlet::new(cx, handler.clone()), SubSinkInlet::new(cx, handler)));
+      *created.lock().unwrap() =
+        Some((SubSourceOutlet::new(cx, "subOut", handler.clone()), SubSinkInlet::new(cx, "subIn", handler)));
       Ok(())
     });
     let mut parent = GraphInterpreter::new(vec![logic], vec![]);

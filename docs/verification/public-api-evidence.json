@@ -8020,6 +8020,14 @@
     ],
     "scope": "StreamTimeoutError::new preserves the operator kind and renders the timeout in the coarsest exact unit. The replay checks the message and Display for all four operators."
   },
+  "stream-timeout-length": {
+    "lean": [
+      "tools/lean/product/StreamDomain/TimeoutLength.lean#timeout_length_is_exact",
+      "tools/lean/product/StreamDomain/TimeoutLength.lean#timeout_of_milliseconds_keeps_its_length_and_unit",
+      "tools/lean/product/StreamDomain/TimeoutLength.lean#timeout_unit_is_singular_iff_one"
+    ],
+    "scope": "The length and the unit in which a substream writes its subscription timeout, for every number of nanoseconds: nothing of the value is lost, whole milliseconds keep the milliseconds of the settings, microseconds and nanoseconds are used only below a millisecond, and only the length one is singular."
+  },
   "stream-timeout-stages": {
     "mbt": [
       "stream-timeout-stages"

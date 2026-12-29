@@ -36,7 +36,7 @@ use crate::{
 use alloc::{
   boxed::Box,
   collections::{BTreeMap, BTreeSet},
-  vec,
+  format, vec,
 };
 use core::{mem, num::NonZeroUsize, time::Duration};
 use fraktor_stream_domain::{substream::TimerNumbers, supervision::SupervisionDirective};
@@ -173,7 +173,7 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
     let id = self.next_id;
     self.next_id = id.checked_add(1).ok_or_else(|| StreamError::from_message("id exhausted"))?;
     let demand = SubstreamDemand { shared: shared.clone(), id, key: key.clone(), first: Some(elem) };
-    let outlet = SubSourceOutlet::new(cx, demand);
+    let outlet = SubSourceOutlet::new(cx, format!("GroupBySource {}", self.next_id), demand);
     let source = outlet.source();
     self.active.insert(key.clone(), outlet);
     self.first_pushes += 1;

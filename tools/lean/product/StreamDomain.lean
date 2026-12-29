@@ -4,4 +4,5 @@ import StreamDomain.Proofs
 import StreamDomain.PreviousElement
 import StreamDomain.RingBufferReaders
 import StreamDomain.StagePanic
+import StreamDomain.TimeoutLength
 import StreamDomain.TimerNumbers

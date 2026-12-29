@@ -25,7 +25,7 @@ use crate::kernel::{
   sync::{Arc, LockCell},
   traversal::NotUsed,
 };
-use alloc::{boxed::Box, vec};
+use alloc::{borrow::Cow, boxed::Box, vec};
 use core::{fmt, mem};
 const IN: InletId = InletId::new(0);
 
@@ -41,6 +41,11 @@ enum Status {
   Materialized(AsyncCallback<SubSinkCommand>),
 }
 
+struct Shared {
+  name: Cow<'static, str>,
+  status: LockCell<Status>,
+}
+
 /// Sink whose elements a parent stage receives through a [`SubSinkInlet`](super::SubSinkInlet)
 /// (`SubSink`).
 ///
@@ -48,12 +53,12 @@ enum Status {
 /// pending pull and a later cancellation keeping the first cause, and run once the sink starts. A second materialization fails with
 /// [`SubstreamMaterializedTwiceError`].
 pub struct SubSink<T> {
-  status: Arc<LockCell<Status>>,
+  shared: Arc<Shared>,
   parent: AsyncCallback<SubstreamEvent<T>>,
 }
 impl<T> Clone for SubSink<T> {
   fn clone(&self) -> Self {
-    Self { status: self.status.clone(), parent: self.parent.clone() }
+    Self { shared: self.shared.clone(), parent: self.parent.clone() }
   }
 }
 impl<T: Send + 'static> fmt::Debug for SubSink<T> {
@@ -62,13 +67,13 @@ impl<T: Send + 'static> fmt::Debug for SubSink<T> {
   }
 }
 impl<T: Send + 'static> SubSink<T> {
-  pub(super) fn new(parent: AsyncCallback<SubstreamEvent<T>>) -> Self {
-    Self { status: Arc::new(LockCell::new(Status::Uninitialized)), parent }
+  pub(super) fn new(name: Cow<'static, str>, parent: AsyncCallback<SubstreamEvent<T>>) -> Self {
+    Self { shared: Arc::new(Shared { name, status: LockCell::new(Status::Uninitialized) }), parent }
   }
 
   #[must_use]
   pub(crate) fn phase(&self) -> SubSinkPhase {
-    self.status.with(|status| match status {
+    self.shared.status.with(|status| match status {
       | Status::Uninitialized => SubSinkPhase::Uninitialized,
       | Status::RequestOneScheduled => SubSinkPhase::RequestOneScheduled,
       | Status::CancelScheduled(_) => SubSinkPhase::CancelScheduled,
@@ -77,7 +82,7 @@ impl<T: Send + 'static> SubSink<T> {
   }
 
   pub(super) fn pull_substream(&self) -> Result<(), StreamError> {
-    let running = self.status.with(|status| match status {
+    let running = self.shared.status.with(|status| match status {
       | Status::Materialized(callback) => Ok(Some(callback.clone())),
       | Status::Uninitialized => {
         *status = Status::RequestOneScheduled;
@@ -92,7 +97,7 @@ impl<T: Send + 'static> SubSink<T> {
   }
 
   pub(super) fn cancel_substream(&self, cause: Option<StreamError>) {
-    let (running, cause) = self.status.with(|status| match status {
+    let (running, cause) = self.shared.status.with(|status| match status {
       | Status::Materialized(callback) => (Some(callback.clone()), cause),
       | Status::CancelScheduled(_) => (None, cause),
       | _ => {
@@ -106,7 +111,7 @@ impl<T: Send + 'static> SubSink<T> {
   }
 
   fn bind(&self, callback: AsyncCallback<SubSinkCommand>) -> Status {
-    self.status.with(|status| match status {
+    self.shared.status.with(|status| match status {
       | Status::Materialized(_) => Status::Materialized(callback),
       | _ => mem::replace(status, Status::Materialized(callback)),
     })
@@ -160,7 +165,7 @@ impl<T: Send + 'static> SinkStage for SubSink<T> {
         | Status::RequestOneScheduled => run_command(cx, SubSinkCommand::RequestOne),
         | Status::CancelScheduled(cause) => run_command(cx, SubSinkCommand::Cancel(cause)),
         | Status::Materialized(_) => {
-          cx.fail_stage(StreamError::from_error(SubstreamMaterializedTwiceError));
+          cx.fail_stage(StreamError::from_error(SubstreamMaterializedTwiceError::sink(&sink.shared.name)));
           Ok(())
         },
       }

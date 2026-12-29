@@ -158,6 +158,7 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     let stage = SetupStage::new(
       (0, 1),
       |stage| Outlet::new(stage, 0),
+      "SetupSourceStage",
       move |materializer, attributes, _unused: SubSource<NotUsed>, elements: SubSink<Out>| {
         Ok(factory(materializer, attributes)?.to(Sink::from_stage(elements)))
       },

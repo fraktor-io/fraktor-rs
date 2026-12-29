@@ -176,7 +176,7 @@ impl<T: Send + 'static> RecoverWithCore<T> {
     shared: &SharedCore<Self>,
     future: StageFuture<T>,
   ) -> Result<(), StreamError> {
-    let sub = SubSinkInlet::new(cx, Switched(shared.clone()));
+    let sub = SubSinkInlet::new(cx, "RecoverWithSink", Switched(shared.clone()));
     self.sub = Some(sub.clone());
     if let Err(error) = Self::run_future(cx, future, sub.sink()) {
       self.sub = None;

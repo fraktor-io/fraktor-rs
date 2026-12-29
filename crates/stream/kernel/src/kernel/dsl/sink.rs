@@ -159,6 +159,7 @@ impl<In: Send + 'static, Mat: Send + 'static> Sink<In, Mat> {
     let stage = SetupStage::new(
       (1, 0),
       |stage| Inlet::new(stage, 0),
+      "SetupFlowStage",
       move |materializer, attributes, elements: SubSource<In>, _unused: SubSink<NotUsed>| {
         Ok(Source::from_stage("subSource", elements).to_mat(factory(materializer, attributes)?, Keep::right))
       },

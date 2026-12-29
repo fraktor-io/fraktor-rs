@@ -22,7 +22,7 @@ use crate::kernel::{
   substream::sink::SubSinkCommand,
   sync::{Arc, LockCell},
 };
-use alloc::boxed::Box;
+use alloc::{borrow::Cow, boxed::Box};
 use core::{mem, time::Duration};
 #[derive(Default)]
 struct Flags {
@@ -47,8 +47,15 @@ impl<T> Clone for SubSourceOutlet<T> {
 impl<T: Send + 'static> SubSourceOutlet<T> {
   /// Creates an outlet of the running stage of `cx` whose demand runs `handler`.
   ///
+  /// The errors of its source carry `name`.
+  ///
   /// The stage releases `handler` after the outlet has closed, not only when the stage stops.
-  pub fn new(cx: &mut StageContext<'_>, mut handler: impl SubSourceOutletHandler<T> + 'static) -> Self {
+  pub fn new(
+    cx: &mut StageContext<'_>,
+    name: impl Into<Cow<'static, str>>,
+    mut handler: impl SubSourceOutletHandler<T> + 'static,
+  ) -> Self {
+    let name = name.into();
     let slot = Arc::new(LockCell::new(None::<Self>));
     let shared = slot.clone();
     let dispatch = move |cx: &mut StageContext<'_>, command: SubSinkCommand| {
@@ -76,7 +83,7 @@ impl<T: Send + 'static> SubSourceOutlet<T> {
       outcome
     };
     cx.substream(Box::new(dispatch), |callback| {
-      let outlet = Self { flags: Arc::new(LockCell::new(Flags::default())), source: SubSource::new(callback) };
+      let outlet = Self { flags: Arc::new(LockCell::new(Flags::default())), source: SubSource::new(name, callback) };
       slot.with(|slot| *slot = Some(outlet.clone()));
       outlet
     })
@@ -126,7 +133,9 @@ impl<T: Send + 'static> SubSourceOutlet<T> {
   }
 
   /// Closes the outlet when its source was not materialized within `after`; a later
-  /// materialization fails with [`SubscriptionTimeoutError`](crate::kernel::error::SubscriptionTimeoutError).
+  /// materialization fails with [`SubscriptionTimeoutError`](crate::kernel::error::SubscriptionTimeoutError),
+  /// whose message has the name of the outlet and the timeout as
+  /// [`TimeoutLength`](fraktor_stream_domain::substream::TimeoutLength) writes it.
   pub fn timeout(&self, after: Duration) {
     if self.source.timeout(after) {
       self.close();

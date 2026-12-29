@@ -94,7 +94,7 @@ impl<T: Send + 'static, M: Send + 'static> EagerCore<T, M> {
     if self.promise.is_completed() {
       return;
     }
-    let outlet = SubSourceOutlet::new(cx, EagerSubHandler(Arc::clone(self)));
+    let outlet = SubSourceOutlet::new(cx, "EagerFutureSink", EagerSubHandler(Arc::clone(self)));
     let source = outlet.source();
     self.put_outlet(outlet.clone());
     self.promise.complete(Ok(sink(source)));

@@ -2429,6 +2429,51 @@ def port.port_state.PortState.deliver_complete_or_fail
       else ok none
   else ok none
 
+/-- [fraktor_stream_domain::substream::timeout_length::NANOS_PER_MILLI]
+    Source: 'crates/stream/domain/src/substream/timeout_length.rs', lines 24:0-24:40 -/
+@[global_simps, irreducible]
+def substream.timeout_length.NANOS_PER_MILLI : Std.U128 := 1000000#u128
+
+/-- [fraktor_stream_domain::substream::timeout_length::NANOS_PER_MICRO]
+    Source: 'crates/stream/domain/src/substream/timeout_length.rs', lines 25:0-25:36 -/
+@[global_simps, irreducible]
+def substream.timeout_length.NANOS_PER_MICRO : Std.U128 := 1000#u128
+
+/-- [fraktor_stream_domain::substream::timeout_length::{fraktor_stream_domain::substream::timeout_length::TimeoutLength}::of_nanos]:
+    Source: 'crates/stream/domain/src/substream/timeout_length.rs', lines 43:2-51:3
+    Visibility: public -/
+def substream.timeout_length.TimeoutLength.of_nanos
+  (nanos : Std.U128) : Result substream.timeout_length.TimeoutLength := do
+  let b ←
+    core.num.U128.is_multiple_of nanos substream.timeout_length.NANOS_PER_MILLI
+  if b
+  then
+    let i ← nanos / substream.timeout_length.NANOS_PER_MILLI
+    ok { length := i, unit := substream.timeout_unit.TimeoutUnit.Milliseconds }
+  else
+    let b1 ←
+      core.num.U128.is_multiple_of nanos
+        substream.timeout_length.NANOS_PER_MICRO
+    if b1
+    then
+      let i ← nanos / substream.timeout_length.NANOS_PER_MICRO
+      ok
+        { length := i, unit := substream.timeout_unit.TimeoutUnit.Microseconds
+        }
+    else
+      ok
+        {
+          length := nanos,
+          unit := substream.timeout_unit.TimeoutUnit.Nanoseconds
+        }
+
+/-- [fraktor_stream_domain::substream::timeout_length::{fraktor_stream_domain::substream::timeout_length::TimeoutLength}::is_singular]:
+    Source: 'crates/stream/domain/src/substream/timeout_length.rs', lines 55:2-57:3
+    Visibility: public -/
+def substream.timeout_length.TimeoutLength.is_singular
+  (self : substream.timeout_length.TimeoutLength) : Result Bool := do
+  ok (self.length = 1#u128)
+
 /-- [fraktor_stream_domain::substream::timer_numbers::{fraktor_stream_domain::substream::timer_numbers::TimerNumbers}::new]:
     Source: 'crates/stream/domain/src/substream/timer_numbers.rs', lines 37:2-39:3
     Visibility: public -/
