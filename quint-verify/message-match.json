@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor-testkit/bundle/specs/interface/message_match_contract.qnt",
+  "main": "message_match_contract",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 60,
+  "full_max_steps": 3,
+  "full_timeout_sec": 90
+}

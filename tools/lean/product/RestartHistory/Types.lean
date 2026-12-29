@@ -335,6 +335,13 @@ inductive collections.mapping_removal.MappingRemoval where
 | RemoveKey : collections.mapping_removal.MappingRemoval
 | RemoveValue : collections.mapping_removal.MappingRemoval
 
+/-- [fraktor_actor_domain::collections::message_mismatch::MessageMismatch]
+    Source: 'crates/actor/domain/src/collections/message_mismatch.rs', lines 26:0-31:1
+    Visibility: public -/
+structure collections.message_mismatch.MessageMismatch where
+  missing : alloc.vec.Vec Std.Usize
+  unexpected : alloc.vec.Vec Std.Usize
+
 /-- [fraktor_actor_domain::dispatch::actor_executor_placement::ActorExecutorPlacement]
     Source: 'crates/actor/domain/src/dispatch/actor_executor_placement.rs', lines 23:0-30:1
     Visibility: public -/

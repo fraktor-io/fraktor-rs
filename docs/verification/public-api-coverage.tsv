@@ -3443,6 +3443,8 @@ pub fn fraktor_actor_domain::actor::Address::with_optional_host_port(protocol: &
 pub fn fraktor_actor_domain::actor::DeploySetting::name(self) -> Self	deploy-setting
 pub fn fraktor_actor_domain::actor::DeploySetting::with_fallback(self, fallback: Self) -> Self	deploy-setting
 pub fn fraktor_actor_domain::actor::DeploySetting::with_fallback_nested(self, fallback: Self, layer: impl FnOnce(T, T) -> T) -> Self	deploy-setting
+pub fn fraktor_actor_domain::collections::MessageMismatch::all_of<M, E>(expected: &[E], received: &[M], equal: &impl Fn(&M, &E) -> bool) -> Option<Self>	testkit-message-match
+pub fn fraktor_actor_domain::collections::MessageMismatch::any_of<M, E>(message: &M, expected: &[E], equal: &impl Fn(&M, &E) -> bool) -> bool	testkit-message-match
 pub fn fraktor_actor_domain::dispatch::CreationJoin::of(owner: Option<usize>, caller: Option<usize>, can_block: bool) -> Self	dispatcher-creation-join
 pub fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::fallback_factory<T>(names_executor: bool, own: Option<T>, bootstrap: Option<T>) -> Result<T, UnavailableExecutor>	default-executor-fallback
 pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::attach(&mut self)	dispatcher-lifecycle
@@ -8919,12 +8921,12 @@ pub fn fraktor_testkit::test_kit::TestProbe::child_actor_of(&mut self, props: Pr
 pub fn fraktor_testkit::test_kit::TestProbe::child_actor_of_named(&mut self, props: Props, name: &str) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::child_actor_of_with_supervisor(&mut self, props: Props, strategy: SupervisorStrategy) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::expect_msg<E>(&mut self, expected: &E) -> Message where E: ?Sized + fmt::Debug, Message: PartialEq<E>	gap-testkit-state
-pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_all_of<E>(&mut self, expected: &[& E]) -> Vec<Message> where E: ?Sized + fmt::Debug, Message: PartialEq<E>	testkit-java-api-test-harness
-pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_all_of_within<E>(&mut self, max: Duration, expected: &[& E]) -> Vec<Message> where E: ?Sized + fmt::Debug, Message: PartialEq<E>	testkit-java-api-test-harness
+pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_all_of<E>(&mut self, expected: &[& E]) -> Vec<Message> where E: ?Sized + fmt::Debug, Message: PartialEq<E>	testkit-message-match
+pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_all_of_within<E>(&mut self, max: Duration, expected: &[& E]) -> Vec<Message> where E: ?Sized + fmt::Debug, Message: PartialEq<E>	testkit-message-match
 pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_any_class_of<T: Any + Clone>(&mut self, classes: &[ClassOf<T>]) -> T	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_any_class_of_within<T: Any + Clone>(&mut self, max: Duration, classes: &[ClassOf<T>]) -> T	testkit-java-api-test-harness
-pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_any_of<E>(&mut self, expected: &[& E]) -> Message where E: ?Sized + fmt::Debug, Message: PartialEq<E>	testkit-java-api-test-harness
-pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_any_of_within<E>(&mut self, max: Duration, expected: &[& E]) -> Message where E: ?Sized + fmt::Debug, Message: PartialEq<E>	testkit-java-api-test-harness
+pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_any_of<E>(&mut self, expected: &[& E]) -> Message where E: ?Sized + fmt::Debug, Message: PartialEq<E>	testkit-message-match
+pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_any_of_within<E>(&mut self, max: Duration, expected: &[& E]) -> Message where E: ?Sized + fmt::Debug, Message: PartialEq<E>	testkit-message-match
 pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_hint<E>(&mut self, max: Duration, hint: &str, expected: &E) -> Message where E: ?Sized + fmt::Debug, Message: PartialEq<E>	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_pf<T>(&mut self, max: Duration, hint: &str, pick: impl FnOnce(&Message) -> Option<T>) -> T	testkit-java-api-test-harness
 pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_terminated_within(&mut self, max: Duration) -> Terminated	gap-testkit-state
@@ -9276,6 +9278,8 @@ pub fraktor_actor_domain::bytes::WrittenLengthVerdict::Overflow	byte-string-seri
 pub fraktor_actor_domain::collections::MappingRemoval::RemoveKey	typed-multi-map
 pub fraktor_actor_domain::collections::MappingRemoval::RemoveValue	typed-multi-map
 pub fraktor_actor_domain::collections::MappingRemoval::Unchanged	typed-multi-map
+pub fraktor_actor_domain::collections::MessageMismatch::missing: Vec<usize>	testkit-message-match
+pub fraktor_actor_domain::collections::MessageMismatch::unexpected: Vec<usize>	testkit-message-match
 pub fraktor_actor_domain::dispatch::ActorExecutorPlacement::DedicatedPinnedExecutor	gap-actor-domain
 pub fraktor_actor_domain::dispatch::ActorExecutorPlacement::Manual	gap-actor-domain
 pub fraktor_actor_domain::dispatch::ActorExecutorPlacement::SharedPoolSlot	gap-actor-domain
@@ -12829,6 +12833,7 @@ pub struct fraktor_actor_domain::actor::ShutdownHookPolicy	coordinated-shutdown-
 pub struct fraktor_actor_domain::actor::WheelSlot	scheduler-clock-read
 pub struct fraktor_actor_domain::actor::WheelTurn	scheduler-wheel-turn
 pub struct fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy	dead-letters-during-shutdown
+pub struct fraktor_actor_domain::collections::MessageMismatch	testkit-message-match
 pub struct fraktor_actor_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle
 pub struct fraktor_actor_domain::dispatch::ModuleDispatcherPolicy	setup-default-dispatchers

@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor-testkit/bundle/specs/interface/message_match_contract.qnt",
+  "source": "crates/actor-testkit/bundle/tests/message_match_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "message_match_mbt_test",
+  "job": "quint",
+  "step": "Testkit external MBT",
+  "role": "positive",
+  "negative_controls": [
+    "message-match-mutants"
+  ],
+  "test": "probe_matches_message_contract"
+}
