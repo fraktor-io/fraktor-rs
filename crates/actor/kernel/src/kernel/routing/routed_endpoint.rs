@@ -43,7 +43,7 @@ use crate::kernel::routing::Router;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 use held_messages::HeldMessages;
-use resizable_pool::ResizablePool;
+pub(crate) use resizable_pool::ResizablePool;
 pub(crate) use resize::Resize;
 
 #[cfg(test)]
@@ -65,8 +65,8 @@ pub(crate) struct RoutedEndpoint {
   router: LockCell<Arc<Router>>,
   dead_letters: ActorRef,
   resizable: Option<ResizablePool>,
-  /// The pool and the normal messages sent to it while it starts its
-  /// routees, with their senders, or `None` once it has started.
+  /// The router and the messages sent to it while it starts, with their
+  /// senders, or `None` once it has started.
   starting: LockCell<Option<HeldMessages>>,
 }
 
@@ -202,35 +202,35 @@ impl RoutedEndpoint {
     self.head_mailbox.finish_routing_open(&self.buffer_until_idle, enqueues);
   }
 
-  /// Queues traffic at the head while the router starts or after it stops.
+  /// Holds what a router is sent while it starts, whatever its kind, as the
+  /// `UnstartedCell` queues every message (`RepointableActorRef.scala:267-290`).
   /// A running router sends management messages to the head and routes normal
   /// messages directly after releasing the router lock.
   ///
   /// An error of the pool's resizer is raised in the sender, which the
   /// original's exception from `ResizablePoolCell.sendMessage` reaches too.
   pub(crate) fn send_message(&self, recipient: &ActorRef, message: Message, sender: ActorRef) {
-    // A head whose queue is still being made holds these too.
-    let (message, sender) = if Self::is_management_message(&message) && !self.head_mailbox.awaits_queue() {
-      (message, sender)
-    } else {
-      let unheld = self.starting.with(|starting| match starting {
-        | Some(held) => {
-          held.hold(message, sender);
-          None
-        },
-        | None => Some((message, sender)),
-      });
-      let Some(unheld) = unheld else {
-        return;
-      };
-      unheld
+    let unheld = self.starting.with(|starting| match starting {
+      | Some(held) => {
+        held.hold(message, sender);
+        None
+      },
+      | None => Some((message, sender)),
+    });
+    let Some((message, sender)) = unheld else {
+      return;
     };
     if let Err(error) = self.send_started(recipient, message, sender) {
       resume_panic(Box::new(error));
     }
   }
 
-  /// Holds the normal messages sent from now until [`started`](Self::started),
+  /// Returns how many messages the router holds while it starts.
+  pub(crate) fn held_count(&self) -> usize {
+    self.starting.with(|starting| starting.as_ref().map_or(0, HeldMessages::len))
+  }
+
+  /// Holds the messages sent from now until [`started`](Self::started),
   /// while the pool starts its routees and runs its initial resize.
   ///
   /// Mirrors the `UnstartedCell` that queues what is sent to a router until
@@ -319,10 +319,7 @@ impl RoutedEndpoint {
   /// head routes it (`route_buffered_message`). The resizer runs on the sender's thread, outside the router's
   /// lock.
   fn send_resize_if_time(&self, recipient: &ActorRef) -> Result<(), ActorError> {
-    let Some(pool) = &self.resizable else {
-      return Ok(());
-    };
-    if !pool.starts_resize()? {
+    if !self.starts_resize()? {
       return Ok(());
     }
     recipient.catch_send(&self.head_mailbox, || {
@@ -336,18 +333,24 @@ impl RoutedEndpoint {
     Ok(())
   }
 
+  /// Takes the resize counter of a normal message, and returns whether the pool
+  /// must resize for it.
+  fn starts_resize(&self) -> Result<bool, ActorError> {
+    self.resizable.as_ref().map_or(Ok(false), ResizablePool::starts_resize)
+  }
+
   /// Routes a normal message the head buffered before it started, taking its
   /// resize counter now, as the original's queued message reaches
   /// `ResizablePoolCell.sendMessage` when the unstarted cell is replaced.
-  pub(crate) fn route_buffered_message(
-    &self,
-    pool: &ActorRef,
-    message: Message,
-    sender: ActorRef,
-  ) -> Result<(), ActorError> {
-    self.send_resize_if_time(pool)?;
+  ///
+  /// Returns whether the head must resize the pool before its next message. The
+  /// original puts `Resize` into the head's mailbox at this place, in front of what
+  /// was sent after `message` (`Resizer.scala:302-309`,
+  /// `RepointableActorRef.scala:242-246`), and here that is queued already.
+  pub(crate) fn route_buffered_message(&self, message: Message, sender: ActorRef) -> Result<bool, ActorError> {
+    let resizes = self.starts_resize()?;
     self.route_message(message, sender);
-    Ok(())
+    Ok(resizes)
   }
 
   /// Routes a normal message, including one buffered before the head started.

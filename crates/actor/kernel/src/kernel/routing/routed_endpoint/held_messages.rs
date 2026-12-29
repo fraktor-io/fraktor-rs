@@ -14,15 +14,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The messages a pool holds while it starts.
+//! The messages a router holds while it starts.
 
 use alloc::vec::Vec;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::message::Message;
 
-/// The normal messages sent to a pool while it starts its routees and runs
-/// its initial resize, with their senders, and the pool they were sent to.
+/// The messages sent to a router while it makes the queue of its head, starts its
+/// routees and runs its initial resize, with their senders, and the router they
+/// were sent to.
 ///
 /// Mirrors the queue of the `UnstartedCell` that stands for a router until
 /// `RoutedActorCell.start` has returned (`RepointableActorRef.scala:112-133`).
@@ -41,6 +42,11 @@ impl HeldMessages {
   /// Holds `message` from `sender`.
   pub(crate) fn hold(&mut self, message: Message, sender: ActorRef) {
     self.messages.push((message, sender));
+  }
+
+  /// Returns how many messages are held.
+  pub(crate) fn len(&self) -> usize {
+    self.messages.len()
   }
 
   /// Returns whether no message is held.

@@ -34,23 +34,25 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::{ActorSystem, WeakActorSystem},
+    dead_letter::DeadLetter,
     deploy::GroupKind,
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
     error::ActorCreationError,
     logging::{Error, LogEvent},
     setup::ActorSystemSetup,
     supervision::{ActorError, SupervisorStrategy},
-    Actor, ActorContext, Props,
+    Actor, ActorContext, PoisonPill, Props, Terminated,
   },
   dispatch::{
     message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
-    DispatcherConfig, DispatcherKind, Dispatchers, Throughput,
+    DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
   },
   event::EventClass,
   message::{Envelope, Message},
   routing::{
-    management::{GetRoutees, Routees},
+    management::{AddRoutee, AdjustPoolSize, GetRoutees, RemoveRoutee, Routees},
     router_config::{GroupRouterConfig, PoolKind, RouterConfig},
+    Broadcast, Resizer, Routee,
   },
 };
 use fraktor_actor_port::{
@@ -194,12 +196,15 @@ impl DispatcherExecutorFactory for Rejecting {
   }
 }
 
-/// Creates the children it is sent recipes for, notes the texts, and panics on demand.
+/// Creates the children it is sent recipes for, watches the actors it is given, notes the texts
+/// and the ends, and panics on demand.
 struct Worker(Arc<Mutex<Vec<String>>>);
 
 struct Child(Props, &'static str, Arc<Mutex<Option<Result<ActorRef, ActorCreationError>>>>);
 
 struct Fail;
+
+struct Watch(ActorRef);
 
 impl Actor for Worker {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
@@ -207,6 +212,11 @@ impl Actor for Worker {
       *created.lock().unwrap() = Some(context.actor_of(props.clone(), name));
     } else if message.is::<Fail>() {
       panic!("the actor fails");
+    } else if let Some(Watch(target)) = message.downcast_ref::<Watch>() {
+      context.watch(target).expect("the first watch");
+      self.0.lock().unwrap().push(format!("{} watches", context.self_ref().path().name()));
+    } else if let Some(ended) = message.downcast_ref::<Terminated>() {
+      self.0.lock().unwrap().push(format!("{} ended", ended.target().path().name()));
     } else if let Some(text) = message.downcast_ref::<&str>() {
       self.0.lock().unwrap().push(format!("{} got {text}", context.self_ref().path().name()));
     }
@@ -281,6 +291,32 @@ impl Stage {
     }
   }
 
+  /// Creates a pool below an actor, while the mailbox type of the head and of the routees sends
+  /// to the head what `script` says.
+  fn start_scripted(
+    &mut self,
+    config: RouterConfig,
+    is_attached: bool,
+    script: Vec<(&'static str, Early)>,
+  ) -> ActorRef {
+    let parent = self.top(self.plain(), "parent");
+    let head = Mutex::new(None::<ActorRef>);
+    self.kept.before(move |owner| {
+      let name = owner.path().name().to_string();
+      let head = head.lock().unwrap().get_or_insert_with(|| owner.clone()).clone();
+      script.iter().filter(|(part, _)| *part == name).for_each(|(_, send)| send(&head));
+    });
+    let props = self.props().with_router(config);
+    let pool = if is_attached {
+      let system = self.system.downgrade();
+      system.try_spawn_child(&parent, props, Some("pool"), SupervisorStrategy::default_strategy()).unwrap()
+    } else {
+      self.child(&parent, props, "pool").unwrap()
+    };
+    self.system.run_until_idle();
+    pool
+  }
+
   /// Waits for the queues of `owners`, which are made in the turn of a guardian for a
   /// top-level actor.
   fn expect_owners(&mut self, owners: &[&str]) {
@@ -294,6 +330,16 @@ impl Stage {
     let seen = Arc::clone(&self.seen);
     self.wait_until(|| seen.lock().unwrap().len() >= texts.len());
     assert_eq!(*seen.lock().unwrap(), texts);
+  }
+
+  /// Returns the texts once `count` of them are there, or those of a second.
+  fn seen_within_a_second(&mut self, count: usize) -> Vec<String> {
+    let end = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(1));
+    while self.seen.lock().unwrap().len() < count && Instant::now() < end {
+      self.system.run_until_idle();
+      thread::yield_now();
+    }
+    self.seen.lock().unwrap().clone()
   }
 
   fn expect_nothing_left(&mut self) {
@@ -555,4 +601,207 @@ fn an_owner_that_only_its_queue_keeps_goes_with_the_queue() {
   stage.expect_nothing_left();
   drop(stage);
   assert!(weak.upgrade().is_none(), "nothing keeps the reference");
+}
+
+/// Adds a routee for the first message, and nothing before or after it.
+struct GrowsOnFirstMessage;
+
+impl Resizer for GrowsOnFirstMessage {
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
+    Ok(message_counter == 1)
+  }
+
+  fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
+    Ok(1)
+  }
+}
+
+/// Whether the parent starts the pool later, in a turn of its own, and the dispatcher of the head.
+const START_WAYS: [(bool, &str); 4] = [
+  (false, DEFAULT_DISPATCHER_ID),
+  (true, DEFAULT_DISPATCHER_ID),
+  (false, CALLING_THREAD_DISPATCHER_ID),
+  (true, CALLING_THREAD_DISPATCHER_ID),
+];
+
+/// What the mailbox type sends to the head of a pool, each time from the queue of the named part.
+type Early = Box<dyn Fn(&ActorRef) + Send + Sync>;
+
+fn early<M: Clone + Send + Sync + 'static>(message: M, sender: &ActorRef) -> Early {
+  let sender = sender.clone();
+  Box::new(move |head| head.tell(message.clone(), sender.clone()))
+}
+
+/// The `UnstartedCell` of a router queues each message, whatever its kind, and `replaceWith` hands
+/// them to the started cell in that order (`RepointableActorRef.scala:224-250,267-281`). The routees
+/// get their mailboxes meanwhile (`routing/RoutedActorCell.scala:114-130`), so what they send to the
+/// head comes after what its own mailbox type has sent.
+#[test]
+fn what_a_starting_router_is_sent_keeps_its_order_whatever_its_kind() {
+  type Script = fn(&ActorRef, &ActorRef) -> Vec<(&'static str, Early)>;
+  let cases: [(&str, Script, &[&str]); 6] = [
+    (
+      "a routee is added before the routees are asked for",
+      |extra, asker| {
+        let routee = Routee::ActorRef(extra.clone());
+        vec![("pool", early(AddRoutee::new(routee), asker)), ("$a", early(GetRoutees, asker))]
+      },
+      &["3 routees"],
+    ),
+    (
+      "each change is seen by the question after it",
+      |extra, asker| {
+        let routee = Routee::ActorRef(extra.clone());
+        vec![
+          ("pool", early(AddRoutee::new(routee.clone()), asker)),
+          ("pool", early(GetRoutees, asker)),
+          ("$a", early(AdjustPoolSize::new(2), asker)),
+          ("$a", early(GetRoutees, asker)),
+          ("$b", early(RemoveRoutee::new(routee), asker)),
+          ("$b", early(GetRoutees, asker)),
+        ]
+      },
+      &["3 routees", "5 routees", "4 routees"],
+    ),
+    (
+      "a message that is routed asks for the resize before the question",
+      |_, asker| vec![("pool", early("a word", asker)), ("$a", early(GetRoutees, asker))],
+      &["$a got a word", "3 routees"],
+    ),
+    (
+      "a pill ends the router after the question",
+      |_, asker| vec![("pool", early(GetRoutees, asker)), ("$a", early(PoisonPill, asker))],
+      &["2 routees"],
+    ),
+    (
+      "a broadcast is routed among the questions",
+      |_, asker| {
+        vec![
+          ("pool", early(Broadcast::new("one"), asker)),
+          ("$a", early(GetRoutees, asker)),
+          ("$a", early(Broadcast::new("two"), asker)),
+          ("$b", early(GetRoutees, asker)),
+        ]
+      },
+      &["$a got one", "$a got two", "$b got one", "$b got two", "2 routees", "2 routees"],
+    ),
+    (
+      "a pool that has asked for no resize keeps its size",
+      |_, asker| vec![("$b", early(GetRoutees, asker))],
+      &["2 routees"],
+    ),
+  ];
+  let mut wrong = Vec::new();
+  for (is_attached, head_dispatcher) in START_WAYS {
+    for (case, script, expected) in &cases {
+      let mut stage = Stage::new();
+      let extra = stage.top(stage.plain(), "extra");
+      let seen = Arc::clone(&stage.seen);
+      let asker = stage.system.function_ref("asker", move |_, message: Message| {
+        let routees = message.downcast_ref::<Routees>().map(|routees| format!("{} routees", routees.routees().len()));
+        seen.lock().unwrap().extend(routees);
+      });
+      let config = RouterConfig::new(PoolKind::RoundRobin, 2).with_router_dispatcher(head_dispatcher);
+      let has_word = expected.contains(&"$a got a word");
+      let config = if has_word { config.with_resizer(GrowsOnFirstMessage) } else { config };
+      let pool = stage.start_scripted(config, is_attached, script(&extra, &asker));
+      let mut seen = stage.seen_within_a_second(expected.len());
+      // The routees run beside the head, so only what each of them gets has an order.
+      if expected.iter().any(|text| text.contains("got")) {
+        seen.sort();
+      }
+      if seen != *expected {
+        wrong.push(format!("{case}, attached: {is_attached}, on {head_dispatcher}: {seen:?}, not {expected:?}"));
+      }
+      stage.stop(&pool);
+      stage.expect_nothing_left();
+    }
+  }
+  assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What waits in an `UnstartedCell` is in the mailbox of the actor for everybody else
+/// (`RepointableActorRef.scala:309-312`).
+#[test]
+fn what_waits_for_the_start_of_a_router_is_in_its_mailbox() {
+  for (is_attached, head_dispatcher) in START_WAYS {
+    let mut stage = Stage::new();
+    let nobody = stage.system.dead_letters();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let look = || -> Early {
+      let seen = Arc::clone(&seen);
+      Box::new(move |head| seen.lock().unwrap().push(head.has_mailbox_messages()))
+    };
+    let config = RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(head_dispatcher);
+    let script = vec![("pool", look()), ("$a", look()), ("$a", early("a word", &nobody)), ("$a", look())];
+    let pool = stage.start_scripted(config, is_attached, script);
+    stage.wait_until(|| seen.lock().unwrap().len() == 3);
+    assert_eq!(*seen.lock().unwrap(), [false, false, true], "attached: {is_attached}, on {head_dispatcher}");
+    stage.wait_until(|| !pool.has_mailbox_messages());
+  }
+}
+
+/// A top-level pool whose head gets no queue is an actor that fails to start, and it still gets what
+/// has waited (`RepointableActorRef.scala:115-131`).
+#[test]
+fn what_waits_for_a_top_level_pool_without_a_queue_goes_to_dead_letters() {
+  let mut stage = Stage::new();
+  let watcher = stage.top(stage.plain().with_dispatcher(REJECTING), "watcher");
+  let seen = Arc::clone(&stage.seen);
+  let listener = stage.system.function_ref("listener", move |_, message: Message| {
+    let letter = message.downcast_ref::<DeadLetter>().expect("a dead letter");
+    let is_question = letter.message().is::<GetRoutees>();
+    seen.lock().unwrap().push(if is_question { "dead question" } else { "dead word" }.to_owned());
+  });
+  stage.system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
+  let nobody = stage.system.dead_letters();
+  stage.kept.before(move |head| {
+    watcher.tell(Watch(head.clone()), head.no_sender());
+    head.tell("a word", nobody.clone());
+    head.tell(GetRoutees, nobody.clone());
+    panic!("the mailbox type fails");
+  });
+  let props = stage.props().with_router(RouterConfig::new(PoolKind::RoundRobin, 1));
+  let pool = stage.system.try_actor_of(props, Some("pool")).expect("the guardian starts it later");
+  let mut seen = stage.seen_within_a_second(4);
+  seen.sort();
+  assert_eq!(seen, ["dead question", "dead word", "pool ended", "watcher watches"]);
+  assert!(pool.is_terminated());
+}
+
+/// The `UnstartedCell` keeps the system messages of a router too, for all the time until the start
+/// is over (`RepointableActorRef.scala:224-250,254-257,292-303`).
+#[test]
+fn a_watch_and_a_stop_that_come_while_a_router_starts_wait_for_its_start() {
+  let mut wrong = Vec::new();
+  for (is_attached, head_dispatcher) in START_WAYS {
+    for (part, stops_early) in ["pool", "$a", "$b"].into_iter().flat_map(|part| [(part, true), (part, false)]) {
+      let mut stage = Stage::new();
+      let watcher = stage.top(stage.plain().with_dispatcher(REJECTING), "watcher");
+      let (seen, system) = (Arc::clone(&stage.seen), stage.system.downgrade());
+      let script: Early = Box::new(move |head| {
+        watcher.tell(Watch(head.clone()), head.no_sender());
+        let end = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(10));
+        while seen.lock().unwrap().is_empty() {
+          assert!(Instant::now() < end, "the watcher runs on a thread of its own");
+          thread::yield_now();
+        }
+        if stops_early {
+          system.stop(head);
+        }
+      });
+      let config = RouterConfig::new(PoolKind::RoundRobin, 2).with_router_dispatcher(head_dispatcher);
+      let pool = stage.start_scripted(config, is_attached, vec![(part, script)]);
+      if !stops_early {
+        stage.system.stop(&pool);
+      }
+      let seen = stage.seen_within_a_second(2);
+      if seen != ["watcher watches", "pool ended"] {
+        wrong.push(format!(
+          "from {part}, stops early: {stops_early}, attached: {is_attached}, on {head_dispatcher}: {seen:?}"
+        ));
+      }
+    }
+  }
+  assert!(wrong.is_empty(), "{wrong:#?}");
 }

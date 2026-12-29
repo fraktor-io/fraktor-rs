@@ -113,6 +113,15 @@ pub(crate) enum Endpoint {
 }
 
 impl Endpoint {
+  /// Returns how many messages a router holds while it starts, which count as those of
+  /// its mailbox (`RepointableActorRef.scala:309-317`).
+  pub(super) fn held_count(&self) -> usize {
+    match self {
+      | Self::Routed(routed) => routed.held_count(),
+      | _ => 0,
+    }
+  }
+
   /// Returns the underlying shard boundary when this endpoint posts to one.
   pub(crate) fn boundary_ref(&self) -> Option<&Arc<dyn ShardBoundary>> {
     match self {
