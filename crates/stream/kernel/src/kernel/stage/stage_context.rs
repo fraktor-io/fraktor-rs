@@ -29,8 +29,8 @@ use fraktor_stream_domain::{
 use super::{
   callback::{AsyncCallback, CallbackHandler, StageAsync, SubstreamPort},
   deferred_cancel::DeferredCancel,
-  stage_logic::{EmitIter, StagePartsMut},
-  CancellationStrategy, SharedSourceMessage,
+  stage_logic::StagePartsMut,
+  CancellationStrategy, Emission, SharedSourceMessage,
 };
 use crate::kernel::{
   error::{NoMoreElementsNeededError, StreamError},
@@ -39,7 +39,11 @@ use crate::kernel::{
   shape::{InletId, OutletId},
   stage_actor::{StageActor, StageActorInput, StageActorReceive, StreamSupervisor},
 };
-use core::iter;
+use core::mem;
+
+#[cfg(test)]
+#[path = "stage_context_test.rs"]
+mod tests;
 
 /// Context lent to [`InHandler`](super::InHandler) and [`OutHandler`](super::OutHandler) calls.
 pub struct StageContext<'a> {
@@ -52,8 +56,7 @@ pub struct StageContext<'a> {
   out_connections: &'a [usize],
   shutdown: &'a mut ShutdownCounter,
   emitting: &'a mut [EmittingLifecycleState],
-  emit_heads: &'a mut [Option<Box<dyn Any + Send>>],
-  emit_iters: &'a mut [VecDeque<EmitIter>],
+  emissions: &'a mut [VecDeque<Emission>],
   cancellation_strategy: CancellationStrategy,
   deferred_cancels: &'a mut Vec<DeferredCancel>,
   async_parts: &'a mut StageAsync,
@@ -76,8 +79,7 @@ impl<'a> StageContext<'a> {
       out_connections,
       shutdown,
       emitting,
-      emit_heads,
-      emit_iters,
+      emissions,
       cancellation_strategy,
       deferred_cancels,
       async_parts,
@@ -92,8 +94,7 @@ impl<'a> StageContext<'a> {
       out_connections,
       shutdown,
       emitting,
-      emit_heads,
-      emit_iters,
+      emissions,
       cancellation_strategy,
       deferred_cancels,
       pending_finalizations,
@@ -248,21 +249,27 @@ impl<'a> StageContext<'a> {
   /// # Errors
   /// Propagates the protocol error if the outlet rejects an immediate push.
   pub fn emit<T: Send + 'static>(&mut self, outlet: OutletId, element: T) -> Result<(), PortProtocolError> {
-    let idx = outlet.index();
-    if self.is_available_out(outlet) && self.emit_heads[idx].is_none() {
+    if self.is_available_out(outlet) && self.emissions[outlet.index()].is_empty() {
       return self.push(outlet, element);
     }
-    if !self.is_closed_out(outlet) {
-      let boxed: Box<dyn Any + Send> = Box::new(element);
-      if self.emit_heads[idx].is_none() {
-        self.emit_heads[idx] = Some(boxed);
-      } else {
-        self.emit_iters[idx].push_back(Box::new(iter::once(boxed)));
-      }
-      if let Some(next) = self.emitting[idx].start_emitting() {
-        self.emitting[idx] = next;
-      }
+    self.suspend(outlet, Emission::single(Box::new(element)));
+    Ok(())
+  }
+
+  /// Emits `element` on `outlet` like [`emit`](Self::emit), and runs `and_then` once it is pushed
+  /// (`emit(out, elem, andThen)`, `GraphStage.scala:1241-1247`).
+  #[cfg_attr(not(test), expect(dead_code, reason = "the MergePreferred junction is the first user (#3561)"))]
+  pub(crate) fn emit_and_then<T: Send + 'static>(
+    &mut self,
+    outlet: OutletId,
+    element: T,
+    and_then: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send + 'static,
+  ) -> Result<(), StreamError> {
+    if self.is_available_out(outlet) && self.emissions[outlet.index()].is_empty() {
+      self.push(outlet, element).map_err(StreamError::from_protocol)?;
+      return and_then(self);
     }
+    self.suspend(outlet, Emission::single(Box::new(element)).with_and_then(Box::new(and_then)));
     Ok(())
   }
 
@@ -282,38 +289,40 @@ impl<'a> StageContext<'a> {
       self.emit(outlet, first)?;
       if !self.is_closed_out(outlet) {
         if let Some(second) = iter.next() {
-          let idx = outlet.index();
-          let second_box: Box<dyn Any + Send> = Box::new(second);
           let rest = iter.map(|e| Box::new(e) as Box<dyn Any + Send>);
-          if self.emit_heads[idx].is_none() {
-            self.emit_heads[idx] = Some(second_box);
-            self.emit_iters[idx].push_back(Box::new(rest));
-          } else {
-            self.emit_iters[idx].push_back(Box::new(iter::once(second_box).chain(rest)));
-          }
-          if let Some(next) = self.emitting[idx].start_emitting() {
-            self.emitting[idx] = next;
-          }
+          self.suspend(outlet, Emission::single(Box::new(second)).with_rest(Box::new(rest)));
         }
       }
     }
     Ok(())
   }
 
+  /// Queues `emission` until `outlet` is pulled; a closed outlet drops it (`setOrAddEmitting`).
+  fn suspend(&mut self, outlet: OutletId, emission: Emission) {
+    if self.is_closed_out(outlet) {
+      return;
+    }
+    let idx = outlet.index();
+    self.emissions[idx].push_back(emission);
+    if let Some(next) = self.emitting[idx].start_emitting() {
+      self.emitting[idx] = next;
+    }
+  }
+
   pub(crate) fn flush_one_pending_emit(&mut self, outlet: OutletId) -> Result<(), StreamError> {
     let idx = outlet.index();
-    let Some(elem) = self.emit_heads[idx].take() else {
+    let Some(Emission { next, mut rest, and_then }) = self.emissions[idx].pop_front() else {
       return Ok(());
     };
-    self.push_any(outlet, elem).map_err(|_| StreamError::from_message("emit push protocol error"))?;
-    while let Some(front_iter) = self.emit_iters[idx].front_mut() {
-      if let Some(next_elem) = front_iter.next() {
-        self.emit_heads[idx] = Some(next_elem);
-        break;
-      }
-      self.emit_iters[idx].pop_front();
+    self.push_any(outlet, next).map_err(|_| StreamError::from_message("emit push protocol error"))?;
+    if let Some(next) = rest.as_mut().and_then(Iterator::next) {
+      self.emissions[idx].push_front(Emission { next, rest, and_then });
+      return Ok(());
     }
-    if self.emit_heads[idx].is_none() {
+    if let Some(and_then) = and_then {
+      self.follow_up(outlet, and_then)?;
+    }
+    if self.emissions[idx].is_empty() && self.emitting[idx].pending_emit {
       let next = self.emitting[idx].on_flush_emit();
       let closed = next.out_closed;
       self.emitting[idx] = next;
@@ -324,11 +333,35 @@ impl<'a> StageContext<'a> {
     Ok(())
   }
 
+  /// Runs `and_then` as if no emission waited on `outlet`, and then queues what it emitted behind
+  /// the emissions that do (`Emitting.followUp`, `GraphStage.scala:1283-1312`).
+  ///
+  /// This matches Pekko as long as an `and_then` that emits several elements finds nothing but a
+  /// completion in the queue. Behind another emission, Pekko keeps a wrong tail
+  /// (`addFollowUp`), and an emission that comes later replaces all but the first of them.
+  fn follow_up(
+    &mut self,
+    outlet: OutletId,
+    and_then: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError>,
+  ) -> Result<(), StreamError> {
+    let idx = outlet.index();
+    let mut waiting = mem::take(&mut self.emissions[idx]);
+    let suspended = mem::take(&mut self.emitting[idx]);
+    and_then(self)?;
+    if self.is_closed_out(outlet) || (waiting.is_empty() && !suspended.deferred_complete) {
+      return Ok(());
+    }
+    let kept = suspended.follow_ups_kept(self.emissions[idx].len());
+    waiting.extend(self.emissions[idx].drain(..).take(kept));
+    self.emissions[idx] = waiting;
+    self.emitting[idx] = if self.emitting[idx].deferred_complete { suspended.on_complete_stage() } else { suspended };
+    Ok(())
+  }
+
   /// Aborts any pending suspended emissions on `outlet` (`GraphStage.scala:1266-1270`).
   pub fn abort_emitting(&mut self, outlet: OutletId) {
     let idx = outlet.index();
-    self.emit_heads[idx] = None;
-    self.emit_iters[idx].clear();
+    self.emissions[idx].clear();
     self.emitting[idx].pending_emit = false;
     self.emitting[idx].deferred_complete = false;
   }
@@ -394,8 +427,7 @@ impl<'a> StageContext<'a> {
   /// (`GraphInterpreter.scala:900-917`).
   pub fn fail(&mut self, outlet: OutletId, error: StreamError) {
     let idx = outlet.index();
-    self.emit_heads[idx] = None;
-    self.emit_iters[idx].clear();
+    self.emissions[idx].clear();
     self.emitting[idx] = self.emitting[idx].on_fail_stage();
     let conn_id = self.out_connections[idx];
     let chase_state = self.connections[conn_id].port_chase_state();
