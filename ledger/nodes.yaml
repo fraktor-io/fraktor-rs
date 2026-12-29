@@ -34161,10 +34161,10 @@ nodes:
     module: stream-tests
     class: FlowJoinSpec
     test_cases_approx: 6
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "5 of 6 cases are ported (FlowJoinSpec.scala:32, 64, 98, 128, 149). Line 81 needs MergePreferred, which does not exist yet."
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -34173,13 +34173,14 @@ nodes:
     coverage: approx
   cases:
     total: 6
-    ported: 5
-    passing: 5
+    ported: 6
+    passing: 6
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/flow_join_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
   name: stream-tests:FlowKillSwitchSpec
   kind: test
@@ -36368,25 +36369,48 @@ nodes:
     module: stream-tests
     class: GraphMergePreferredSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
   needs:
-    testkit: []
+    testkit: ['stream-testkit']
     premise_flags: ['eventually']
   depends_on_impl:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/graph_merge_preferred_spec.rs
+    tests_not_counted:
+    - test: work_with_two_immediately_completed_publishers
+      kind: auxiliary
+      reason: "#1891 で移植した GraphMergePrioritizedSpec と同じ扱い。BaseTwoStreamsSetup.commonTests（stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/BaseTwoStreamsSetup.scala:37-74）から継承するケース。この Spec ファイルが宣言するケースではないので件数に含めない。"
+    - test: work_with_two_delayed_completed_publishers
+      kind: auxiliary
+      reason: "#1891 で移植した GraphMergePrioritizedSpec と同じ扱い。BaseTwoStreamsSetup.commonTests（stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/BaseTwoStreamsSetup.scala:37-74）から継承するケース。この Spec ファイルが宣言するケースではないので件数に含めない。"
+    - test: work_with_one_immediately_completed_and_one_delayed_completed_publisher
+      kind: auxiliary
+      reason: "#1891 で移植した GraphMergePrioritizedSpec と同じ扱い。BaseTwoStreamsSetup.commonTests（stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/BaseTwoStreamsSetup.scala:37-74）から継承するケース。この Spec ファイルが宣言するケースではないので件数に含めない。"
+    - test: work_with_two_immediately_failed_publishers
+      kind: auxiliary
+      reason: "#1891 で移植した GraphMergePrioritizedSpec と同じ扱い。BaseTwoStreamsSetup.commonTests（stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/BaseTwoStreamsSetup.scala:37-74）から継承するケース。この Spec ファイルが宣言するケースではないので件数に含めない。"
+    - test: work_with_two_delayed_failed_publishers
+      kind: auxiliary
+      reason: "#1891 で移植した GraphMergePrioritizedSpec と同じ扱い。BaseTwoStreamsSetup.commonTests（stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/BaseTwoStreamsSetup.scala:37-74）から継承するケース。この Spec ファイルが宣言するケースではないので件数に含めない。"
+    - test: work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_1
+      kind: auxiliary
+      reason: "#1891 で移植した GraphMergePrioritizedSpec と同じ扱い。BaseTwoStreamsSetup.commonTests（stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/BaseTwoStreamsSetup.scala:37-74）から継承するケース。この Spec ファイルが宣言するケースではないので件数に含めない。"
+    - test: work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_2
+      kind: auxiliary
+      reason: "#1891 で移植した GraphMergePrioritizedSpec と同じ扱い。BaseTwoStreamsSetup.commonTests（stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/BaseTwoStreamsSetup.scala:37-74）から継承するケース。この Spec ファイルが宣言するケースではないので件数に含めない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedNSpec.scala
   name: stream-tests:GraphMergePrioritizedNSpec
   kind: test
