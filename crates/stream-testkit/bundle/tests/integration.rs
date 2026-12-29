@@ -17,6 +17,7 @@
 //! Integration tests of the stream crates, run with the stream testkit.
 
 mod actor_graph_interpreter_spec;
+mod aggregate_with_boundary_spec;
 mod async_callback_spec;
 mod attributes_spec;
 mod bidi_flow_spec;
@@ -37,7 +38,9 @@ mod flow_do_on_cancel_spec;
 mod flow_do_on_first_spec;
 mod flow_expand_spec;
 mod flow_extrapolate_spec;
+mod flow_filter_spec;
 mod flow_from_future_spec;
+mod flow_grouped_weighted_spec;
 mod flow_idle_inject_spec;
 mod flow_initial_delay_spec;
 mod flow_interleave_spec;
@@ -54,8 +57,10 @@ mod flow_or_else_spec;
 mod flow_recover_spec;
 mod flow_recover_with_spec;
 mod flow_scan_async_spec;
+mod flow_scan_spec;
 mod flow_supervision_spec;
 mod flow_throttle_spec;
+mod flow_watch_termination_spec;
 mod flow_wire_tap_spec;
 mod flow_with_context_demand_test;
 mod flow_with_context_spec;

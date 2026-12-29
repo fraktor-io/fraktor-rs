@@ -23,16 +23,17 @@ use std::{
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  dsl::{Sink, Source},
+  dsl::{Flow, Sink, Source},
   error::StreamError,
-  graph_ops::{GraphFragment, GraphStage},
+  graph_ops::{junction::Concat, GraphFlow, GraphFragment, GraphStage},
   materializer::StreamMaterializer,
   operators::{
     basic_sources_sinks::{HeadSink, SinkValue},
     SinkStage,
   },
-  shape::Inlet,
+  shape::{FlowShape, Inlet},
   stage::{CreateContext, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::graph::GraphSeqSink;
 
@@ -109,6 +110,18 @@ pub(crate) fn head<T: Send + 'static>() -> Sink<T, SinkValue<T>> {
     |ins, _, cx| HeadSink::<T>::new().create_logic_and_materialized_value(ins[0], cx),
   );
   Sink::from_graph(GraphFragment::from_stage(stage))
+}
+
+/// `Flow[T].concat(source)`, which drops the materialized value of `source`.
+pub(crate) fn concat<T: Send + 'static, Mat: Send + 'static>(source: Source<T, Mat>) -> Flow<T, T, NotUsed> {
+  Flow::from_graph(GraphFlow::new(move |builder| {
+    let (second, value) = source.graph().add_to(builder)?;
+    builder.discard(value)?;
+    let concat = builder.add_with_detached_inputs::<T, Concat<T>>(Concat::new(2).expect("two inlets"))?;
+    builder.connect(second, concat.inlets()[1])?;
+    let unused = builder.not_used();
+    Ok((FlowShape::new(concat.inlets()[0], concat.outlet()), unused))
+  }))
 }
 
 /// `Await.result(future, 3.seconds)`.
