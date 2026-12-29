@@ -126,9 +126,9 @@ impl<S: 'static, M: Send + 'static> GraphStage for OnePort<S, M> {
   }
 }
 
-fn source_with(
+fn source_with<T: Send + 'static>(
   create: impl Fn(usize, &CreateContext<'_>) -> Result<(StageLogic, NotUsed), StreamError> + Send + Sync + 'static,
-) -> Source<i32> {
+) -> Source<T> {
   let shape = |stage| Outlet::new(stage, 0);
   let stage = OnePort { inlets: 0, shape, initial_attributes: Attributes::none(), create: Box::new(create) };
   Source::from_graph(GraphFragment::from_stage(stage))
@@ -329,6 +329,80 @@ fn an_abrupt_termination_fails_the_value_and_drops_the_future() {
   let failure = await_value(&value).map(drop).expect_err("an abrupt termination");
   assert!(failure.downcast_ref::<AbruptStageTerminationError>().is_some(), "{failure}");
   await_some("the drop of the future", || dropped.load(Ordering::SeqCst).then_some(()));
+}
+
+/// Tells when it is dropped, and panics.
+struct PanicsOnDrop(Arc<AtomicBool>);
+
+impl Drop for PanicsOnDrop {
+  fn drop(&mut self) {
+    self.0.store(true, Ordering::SeqCst);
+    panic!("a drop that panics");
+  }
+}
+
+fn assert_abrupt_termination(value: &SinkValue<NotUsed>) {
+  let failure = await_value(value).expect_err("an abrupt termination");
+  assert!(failure.downcast_ref::<AbruptStageTerminationError>().is_some(), "{failure}");
+}
+
+/// `Sinks.scala:765-767`. A future is user code in Rust, so that its drop can panic.
+#[test]
+fn an_abrupt_termination_fails_the_value_when_the_drop_of_the_future_panics() {
+  let streams = stream_system();
+  let dropped = Arc::new(AtomicBool::new(false));
+  let seen = dropped.clone();
+  let sink = eager::<NotUsed, _>(move || {
+    let guard = PanicsOnDrop(seen.clone());
+    async move {
+      let _guard = guard;
+      pending().await
+    }
+  });
+  let (_maybe, value) = Source::maybe().to_mat(sink, Keep::both).run(&streams).expect("the stream runs");
+  streams.shutdown();
+  await_some("the drop of the future", || dropped.load(Ordering::SeqCst).then_some(()));
+  assert_abrupt_termination(&value);
+}
+
+/// Gives one element whose drop panics, and tells that it has.
+struct GivesPanicsOnDrop {
+  given: Arc<AtomicBool>,
+  dropped: Arc<AtomicBool>,
+}
+
+impl OutHandler for GivesPanicsOnDrop {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.push(OutletId::new(0), PanicsOnDrop(self.dropped.clone())).map_err(StreamError::from_protocol)?;
+    self.given.store(true, Ordering::SeqCst);
+    Ok(())
+  }
+}
+
+/// The same with the drops of the future and of the held element. Neither skips the other.
+#[test]
+fn an_abrupt_termination_drops_the_held_element_when_the_drops_panic() {
+  let streams = stream_system();
+  let [given, element, future] = [(); 3].map(|()| Arc::new(AtomicBool::new(false)));
+  let (gives, in_element, in_future) = (given.clone(), element.clone(), future.clone());
+  let source = source_with::<PanicsOnDrop>(move |outlet, _| {
+    let mut logic = StageLogic::new(vec![], vec![outlet]);
+    logic.set_out_handler(0, Box::new(GivesPanicsOnDrop { given: gives.clone(), dropped: in_element.clone() }));
+    Ok((logic, NotUsed))
+  });
+  let sink = sink_of(EagerFutureSink::<PanicsOnDrop, NotUsed>::new(move || {
+    let guard = PanicsOnDrop(in_future.clone());
+    Box::pin(async move {
+      let _guard = guard;
+      pending().await
+    })
+  }));
+  let value = run(&streams, source, sink);
+  await_some("the element", || given.load(Ordering::SeqCst).then_some(()));
+  streams.shutdown();
+  await_some("the drop of the future", || future.load(Ordering::SeqCst).then_some(()));
+  await_some("the drop of the element", || element.load(Ordering::SeqCst).then_some(()));
+  assert_abrupt_termination(&value);
 }
 
 /// Records the actor that runs it, and leaves at once.
