@@ -340,6 +340,7 @@ mod serialization_setup_spec;
 mod serialize_spec;
 #[cfg(unix)]
 mod settings_user_name_redaction_test;
+mod simple_dns_cache_spec;
 mod single_consumer_mailbox_spec;
 mod single_sender_handover_test;
 mod smallest_mailbox_contract_test;

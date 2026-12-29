@@ -55,7 +55,7 @@ Pekko の resolver 既定は `inet-address` である（`reference.conf:1202`）
 
 - キーは元の名前と `RequestType` の組。`Resolved.name` は問い合わせに成功した候補名を持てる。answer が空でなければ `min(positive policy, answer の全 TTL)` を採用する。順序は `Never < Ttl(短い順) < Forever`。ワイヤの TTL 0 は `Never` に対応させる。additional の TTL は比較に入らない。空の成功は negative policy が `Never` 以外なら格納する。タイムアウトや全サーバ失敗で返すエラーについて、キャッシュへの書込みは 0 件。 [原典 `dns/internal/package.scala:35–47`][cache-order] [原典 `dns/internal/AsyncDnsResolver.scala:135–150`][resolver-cache] [原典 `dns/CachePolicy.scala:45–70`][cache-policy]
 - `CacheLifetime` は `Never`・有限・無期限の順序、期限の算出と生存判定を持つ。時計はキャッシュ構築時を基準にし、経過時刻と有限 TTL をそれぞれミリ秒に切り捨てる。有限期限は広い整数で加算し、`now < deadline` のときだけヒットする。有限 TTL の 1ms 未満は現在時刻に失効する。`Never` で同じキーを上書きすると、前の値へのヒットも消える。 [原典 `SimpleDnsCache.scala:45–55,90–105,122–123`][cache]
-- カーネルが値と期限の索引を一緒に更新する。索引は `(期限, キー)` の昇順とし、上書き時には古い索引項目を取り除く。`CacheLifetime` の期限判定を使って掃除対象を先頭から取り出し、削除前に現在の期限を照合する。同時刻の異なるキーも掃除できる。原典の `SortedSet` は期限だけを比較するため、同一の期限が衝突すると物理削除に差が出る。単調時計での `cached` の結果はどちらも期限以後に `None` となる。差分の有無は同一期限と上書きの比較試験で確認する。 [原典 `SimpleDnsCache.scala:86–140`][cache-sweep]
+- カーネルが値と期限の索引を一緒に更新する。索引は原典と同じく期限だけの昇順とし、期限ごとに最初のキーを持つ。上書きしても古い索引項目は残る。`CacheDeadline` の期限判定を使って掃除対象を先頭から取り出し、削除前に現在の期限を照合する。同じ期限を持つ 2 つ目のキーは掃除で見つからず、その値は上書きされるまで残る。その場合も `cached` は期限以後に `None` を返す。等しい期限と上書きは Quint モデルと負の対照で確認する。 [原典 `SimpleDnsCache.scala:86–140`][cache-sweep]
 - `LockCell::with` はキャッシュ値と索引の操作だけを囲う。時計の呼出しはロックの外で行い、取り出した参照の解放もロック外とする。`get` はその操作で取得した時刻を使う。アクターの待ち手や任意の callback をキャッシュに保存する箇所は 0 件。 [fraktor `lock_cell.rs:118–147`](../../crates/actor/kernel/src/kernel/sync/lock_cell.rs#L118-L147)
 
 ### 候補名と問い合わせの進行
@@ -98,7 +98,7 @@ Pekko 由来の action と不変条件は、v2.0.0 の実装・Spec の該当行
 
 | Quint と観測する action | Rust MBT と本番経路 | 有限モデルの初期上限 | 負の対照と最初の差 |
 |---|---|---|---|
-| `dns_cache.qnt`。`put`・`get`・`advance`・`sweep`。期限ちょうどのミス、上書きと等しい期限の掃除。 | `K/cache/dns_cache_mbt_test.rs`。`SimpleDnsCache::put`・`cached`・`cleanup` と手動時計。 | 2 キー、時刻 0〜4、3 ポリシー、各キー 2 回の書込み。 | `get` の境界を `<=` にすると期限時刻で `Some`。古い索引で削除すると `sweep` 後に新しい値が消える。 |
+| `crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt`。`putAnswer`・`setClock`・`cleanup`。期限ちょうどのミス、上書きと等しい期限の掃除。 | `A/simple_dns_cache_mbt_test.rs`。`SimpleDnsCache::put`・`cached`・`cleanup` と手動時計。 | 3 キー、時刻 0〜4、3 ポリシー。 | `get` の境界を `<=` にすると期限時刻で `Some`。古い索引で削除すると `sweep` 後に新しい値が消える。 |
 | `dns_resolution.qnt`。`resolve`・`join`・`answer`・`timeout`・`retry_server`・`complete`。候補順、空成功と失敗の分岐、A・AAAA の合流。 | `K/resolver/dns_resolution_mbt_test.rs`。`AsyncDnsResolver` と `DnsResolutionActor` の mailbox、クライアントの質問・タイマー・返信。 | 2 キー、各 2 待ち手、2 サーバ、追加候補 2 個、A・AAAA・SRV。 | 空成功を failover に変えると `answer` 後に次サーバへ送る。失敗時の表削除を外すと次の `resolve` で質問が 0 件。 |
 | `dns_request_ids.qnt`。`draw`・`reserve`・`duplicate`・`complete`・`request_drop`・`dropped`・`drop_timeout`。予約の一意性と世代照合。 | `K/resolver/dns_request_ids_mbt_test.rs`。`RequestIdInjector`、実際の ask・timeout・drop メッセージと制御した ID 列。 | ID 3 個、同時質問 2 個、世代 3 個、試行時間 0〜4。 | `duplicate` で即解放すると次の `reserve` が衝突 ID を再使用。`drop_timeout` で解放すると未確認 ID を再使用。 |
 | `dns_tcp_client.qnt`。`submit`・`connect`・`register`・`fragment`・`peer_closed`・`terminated`・`backoff_elapsed`。接続状態・フレーム境界・再接続。 | `K/client/dns_tcp_client_mbt_test.rs`。`TcpDnsClient` への IO イベントと、実際の Connect・Register・Write・Answer。 | 接続世代 2 個、同時 2 フレーム、本文長 1〜4、分割片 3 個。 | `fragment` で部分本文を解釈すると完全フレーム前に返信。前接続のバッファを残すと再接続後の最初の応答が崩れる。 |
@@ -149,7 +149,7 @@ git -C "${PEKKO_CHECKOUT:-./pekko}" show "v2.0.0:$spec_path" |
 
 | 原典の Spec と宣言行 | 件数 | Rust 試験の予定名 | Wave |
 |---|---:|---|---:|
-| [`SimpleDnsCacheSpec.scala`][cache-spec] | 2 | `cache/simple_dns_cache_test.rs` | 1 |
+| [`SimpleDnsCacheSpec.scala`][cache-spec] | 2 | `crates/actor/bundle/tests/simple_dns_cache_spec.rs` | 1 |
 | [`dns/internal/AsyncDnsResolverSpec.scala`][resolver-spec] | 22 | `resolver/async_dns_resolver_test.rs` | 2 |
 | [`dns/internal/TcpDnsClientSpec.scala`][tcp-spec] | 8 | `client/tcp_dns_client_test.rs` | 3 |
 | [`dns/internal/DnsClientSpec.scala`][udp-spec] | 7 | `client/dns_client_test.rs` | 4 |
@@ -276,9 +276,9 @@ Rust の試験プロセス内で UDP と TCP を同じ `127.0.0.1` の一時ポ�
 
 ### Wave 1 · キャッシュと DNS プロトコル
 
-- [ ] main を起点に、kernel の `dns/protocol*`・`dns/records*` の値型と `dns/cache/`、domain の `dns/cache*` を追加する。TTL の設定型・raw パーサーを利用する。
-- [ ] `SimpleDnsCache` の読取りと掃除を、複数キー・上書き・等しい期限・境界の手動時計で検証する。`SimpleDnsCacheSpec` の 2 ケース、`dns_cache.qnt` の MBT、キャッシュの Lean 定理を通す。
-- [ ] 公開する値型と `cached` の試験で、生存する値を読んでも時計以外の port 呼出しは 0 件、同じキーの更新を繰り返しても索引は現在の期限一つを持つことを確認する。
+- [x] main を起点に、kernel の `dns/dns_protocol*`・`dns/dns_resource_records*` の値型と `dns/simple_dns_cache.rs`、domain の `dns/cache*` を追加する。TTL の設定型・raw パーサーを利用する。
+- [x] `SimpleDnsCache` の読取りと掃除を、複数キー・上書き・等しい期限・境界の手動時計で検証する。`SimpleDnsCacheSpec` の 2 ケース、`simple_dns_cache_contract.qnt` の MBT、キャッシュの Lean 定理を通す。
+- [ ] 公開する値型と `cached` の試験で、生存する値を読んでも時計以外の port 呼出しは 0 件、上書きしたキーの期限切れの索引項目がすべて掃除で消えることを確認する。
 
 ### Wave 2 · リゾルバと ID 予約
 
