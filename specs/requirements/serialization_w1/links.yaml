@@ -178,7 +178,7 @@ scenarios:
       - crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs::null_value_tsv_rows_match_the_null_message_given_to_builtin_and_null_serializers
       - crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs::null_and_empty_string_share_empty_bytes_and_are_told_apart_by_serializer_id
   SCN-SER-025:
-    quint_runs: [serialization_bindings_contract::mostSpecificBindingFirstTest, serialization_bindings_contract::javaHasLowerPriorityTest, serialization_bindings_contract::severalSerializersTest, serialization_bindings_contract::noBindingTest]
+    quint_runs: [serialization_bindings_contract::candidateBoundTest, serialization_bindings_contract::mostSpecificBindingFirstTest, serialization_bindings_contract::javaHasLowerPriorityTest, serialization_bindings_contract::severalSerializersTest, serialization_bindings_contract::noBindingTest]
     quint_invariants: [serialization_bindings_contract::subtypesFirst, serialization_bindings_contract::answerCoversTheClass, serialization_bindings_contract::javaStepsBack, serialization_bindings_contract::mostSpecificWins, serialization_bindings_contract::answerIsKept, serialization_bindings_contract::onlyTheFirstLookupLogs, serialization_bindings_contract::severalAreTold, serialization_bindings_contract::oneLookupLogsTheAnswer]
     quint_actions: [serialization_bindings_contract::bind, serialization_bindings_contract::start, serialization_bindings_contract::lookup, serialization_bindings_contract::overlap]
     mbt_replays: [mbt-replays/serialization-bindings.json]
