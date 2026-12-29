@@ -20,6 +20,7 @@
 use alloc::boxed::Box;
 use core::any::Any;
 
+use fraktor_stream_domain::boundary::BoundarySubscriber;
 use portable_atomic::{AtomicBool, Ordering};
 
 use super::{NoopSubscription, Publisher, Subscriber, Subscription};
@@ -225,6 +226,7 @@ pub(crate) struct RetainedPublisher<T> {
   inner: Arc<dyn Publisher<T>>,
   owner: Option<(Weak<RetainedRegistry>, Arc<AtomicBool>)>,
   track: Option<TrackSubscription>,
+  subscriber: BoundarySubscriber,
 }
 
 impl<T: Send + 'static> RetainedPublisher<T> {
@@ -234,23 +236,27 @@ impl<T: Send + 'static> RetainedPublisher<T> {
     track: TrackSubscription,
   ) -> Self {
     let owner = materializer.map(|mat| (mat.registry_weak(), mat.shutdown_flag_arc()));
-    Self { inner, owner, track: Some(track) }
+    Self { inner, owner, track: Some(track), subscriber: BoundarySubscriber::Direct }
+  }
+
+  /// The subscriber is an island. It subscribes when its actor starts, also behind the shutdown of the
+  /// materializer (`ActorGraphInterpreter.scala:182`). The shutdown stops the actor, and that stop alone
+  /// fails the stages and cancels the publisher (`ActorGraphInterpreter.scala:1063-1081`).
+  pub(crate) const fn for_island(mut self) -> Self {
+    self.subscriber = BoundarySubscriber::Island;
+    self
   }
 
   /// A virtual handoff has no registry of its own. It still needs the handshake and
   /// termination state so a failed publisher cannot strand or double-signal a waiter.
   pub(crate) fn attach(inner: Arc<dyn Publisher<T>>, subscriber: Arc<dyn Subscriber<T>>) -> Result<(), StreamError> {
-    Self { inner, owner: None, track: None }.subscribe(subscriber)
+    Self { inner, owner: None, track: None, subscriber: BoundarySubscriber::Direct }.subscribe(subscriber)
   }
 
   fn retain(&self, shared: &Arc<LockCell<RetainedSubState<T>>>) -> Result<Option<Arc<RetentionHandle>>, StreamError> {
     let Some((registry, shutdown)) = &self.owner else { return Ok(None) };
     let Some(registry) = registry.upgrade() else {
-      return if shutdown.load(Ordering::Acquire) {
-        Err(StreamError::from_error(MaterializerError::ShutDown))
-      } else {
-        Ok(None)
-      };
+      return self.without_registry(shutdown.load(Ordering::Acquire));
     };
     let holder: Box<dyn Any + Send + Sync> = Box::new(self.inner.clone());
     let shared = shared.clone();
@@ -259,8 +265,16 @@ impl<T: Send + 'static> RetainedPublisher<T> {
       RetainedSubState::abort_shared(&shared, reason);
     });
     RetainedRegistry::try_retain_with_hooks(&registry, Arc::from(holder), Some(on_shutdown), None)
-      .map(Some)
-      .map_err(|_| StreamError::from_error(MaterializerError::ShutDown))
+      .map_or_else(|_| self.without_registry(true), |retention| Ok(Some(retention)))
+  }
+
+  /// Nothing retains the subscription. That refuses a subscriber whose subscription nobody else would end.
+  fn without_registry(&self, shut_down: bool) -> Result<Option<Arc<RetentionHandle>>, StreamError> {
+    if self.subscriber.may_subscribe(shut_down) {
+      Ok(None)
+    } else {
+      Err(StreamError::from_error(MaterializerError::ShutDown))
+    }
   }
 }
 

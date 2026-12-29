@@ -7578,6 +7578,21 @@
     ],
     "scope": "StreamMaterializer::default_attributes is the root scope of the replay: the default dispatcher and the default input buffer, which the attributes of the graph, of a stage and of a fromMaterializer flow override, and which the next graph run by the same materializer finds unchanged."
   },
+  "stream-materializer-shutdown-race": {
+    "lean": [
+      "tools/lean/product/StreamDomain/BoundarySubscriber.lean#island_subscribes_whatever_the_materializer_does",
+      "tools/lean/product/StreamDomain/BoundarySubscriber.lean#direct_subscriber_is_refused_iff_shut_down",
+      "tools/lean/product/StreamDomain/BoundarySubscriber.lean#subscription_behind_the_shutdown_has_an_island"
+    ],
+    "mbt": [
+      "stream-materializer-shutdown-race",
+      "stream-materializer-shutdown-race-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/materializer_shutdown_race_contract.qnt#invariant"
+    ],
+    "scope": "StreamMaterializer::shutdown only sends a message to its supervisor. An island that starts behind the shutdown still subscribes to its publisher, and its stop fails the materialized value with AbruptTerminationError, as it does for an island that has subscribed before. A stream that has completed keeps its value, and a stream that is materialized behind the shutdown is refused with MaterializerError::ShutDown. BoundarySubscriber::may_subscribe refuses a subscriber without an island behind the shutdown, and never an island."
+  },
   "stream-materializer-supervisor": {
     "mbt": [
       "stream-actor-ref-materializer-supervisor"

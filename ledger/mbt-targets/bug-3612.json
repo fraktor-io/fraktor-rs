@@ -1,0 +1,18 @@
+{
+  "issue": 3612,
+  "behavior": "A stream whose materializer shuts down before the actor of its island has started fails with AbruptTerminationError, and the island still subscribes to its publisher when it starts. A stream that is materialized behind the shutdown is refused with MaterializerError::ShutDown (Pekko v2.0.0 PhasedFusingActorMaterializer.scala:447-448,491, ActorGraphInterpreter.scala:182,1063-1081)",
+  "spec": "crates/stream/kernel/specs/interface/materializer_shutdown_race_contract.qnt",
+  "module": "materializer_shutdown_race_contract",
+  "run": "headOptionFailsAbruptlyTest",
+  "replay": "stream-materializer-shutdown-race",
+  "evidence": {
+    "operation": "A publisher runs into HeadOptionSink, TakeLastSink, WatchTerminationFlow or MonitorFlow on a StreamMaterializer. The materializer shuts down before the actors of the stream get a thread, after the island has subscribed, or after the stream has completed",
+    "observation": "The value is still open when shutdown returns and the publisher has no subscriber. Once the actors run, the publisher has its subscriber and the value fails with AbruptTerminationError. The four broken models differ at their own action in the value or in the subscription",
+    "pending": {
+      "quint": "Locally, quint test passes all 7 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, materializer_shutdown_race_replays_the_runs passes, and so does the replay on the threads of a dispatcher. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, materializer_shutdown_race_rejects_the_mutants names the action and the field of each broken model, on this thread and on threads. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, without the fix the replay of headOptionFailsAbruptlyTest differs from the spec at step 3 IslandRuns in `subscribed` (expected true, got false), and the value fails with MaterializerError::ShutDown. The URL of a CI job is not available for that state."
+    }
+  }
+}

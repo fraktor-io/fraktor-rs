@@ -59021,6 +59021,116 @@
       "mbt": true,
       "qnt_closure_hash": "bf5f7b5a630e4b8bbd7cf617665f0ae8de8f51de753a8ceb7cf8ba79d82faa91",
       "itf_json_hash": "c46d1436d52568e68cc041c133d8a656b72142462e2b58aa06a3795d957eeccb"
+    },
+    "materializer_shutdown_race_contract/headOptionFailsAbruptlyTest": {
+      "spec": "crates/stream/kernel/specs/interface/materializer_shutdown_race_contract.qnt",
+      "trace": "itf-cache/traces/materializer_shutdown_race_contract/headOptionFailsAbruptlyTest.itf.json",
+      "kind": "test",
+      "test": "headOptionFailsAbruptlyTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "cdc03881e1663cbe8ddf8996711853b6c6c038fa401a41e45072b019361952b9",
+      "itf_json_hash": "c8ada70640f3081441211212eaab8b42a1ffb205d4d2779b9e00f52c0290cfdd"
+    },
+    "materializer_shutdown_race_contract/takeLastFailsAbruptlyTest": {
+      "spec": "crates/stream/kernel/specs/interface/materializer_shutdown_race_contract.qnt",
+      "trace": "itf-cache/traces/materializer_shutdown_race_contract/takeLastFailsAbruptlyTest.itf.json",
+      "kind": "test",
+      "test": "takeLastFailsAbruptlyTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "cdc03881e1663cbe8ddf8996711853b6c6c038fa401a41e45072b019361952b9",
+      "itf_json_hash": "0de0361a31aca6ce5219c4e86ed34f2d85989f1b6f5e2378062d18fe27d1f860"
+    },
+    "materializer_shutdown_race_contract/watchTerminationFailsAbruptlyTest": {
+      "spec": "crates/stream/kernel/specs/interface/materializer_shutdown_race_contract.qnt",
+      "trace": "itf-cache/traces/materializer_shutdown_race_contract/watchTerminationFailsAbruptlyTest.itf.json",
+      "kind": "test",
+      "test": "watchTerminationFailsAbruptlyTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "cdc03881e1663cbe8ddf8996711853b6c6c038fa401a41e45072b019361952b9",
+      "itf_json_hash": "c413a0c9973fdab9dea76e250bb60b92499f8e31ecf21918a4b20400c9e11c49"
+    },
+    "materializer_shutdown_race_contract/monitorFailsAbruptlyTest": {
+      "spec": "crates/stream/kernel/specs/interface/materializer_shutdown_race_contract.qnt",
+      "trace": "itf-cache/traces/materializer_shutdown_race_contract/monitorFailsAbruptlyTest.itf.json",
+      "kind": "test",
+      "test": "monitorFailsAbruptlyTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "cdc03881e1663cbe8ddf8996711853b6c6c038fa401a41e45072b019361952b9",
+      "itf_json_hash": "4f5953297361f99dcb6d0731e02793070abcae1995bc2eed0d64729b5b3130ff"
+    },
+    "materializer_shutdown_race_contract/shutdownOfRunningIslandFailsAbruptlyTest": {
+      "spec": "crates/stream/kernel/specs/interface/materializer_shutdown_race_contract.qnt",
+      "trace": "itf-cache/traces/materializer_shutdown_race_contract/shutdownOfRunningIslandFailsAbruptlyTest.itf.json",
+      "kind": "test",
+      "test": "shutdownOfRunningIslandFailsAbruptlyTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "cdc03881e1663cbe8ddf8996711853b6c6c038fa401a41e45072b019361952b9",
+      "itf_json_hash": "bfd2f2472784562b7e33889a64b36be580c4cca4a667de28f383c2080456e68d"
+    },
+    "materializer_shutdown_race_contract/shutdownBehindTheEndChangesNothingTest": {
+      "spec": "crates/stream/kernel/specs/interface/materializer_shutdown_race_contract.qnt",
+      "trace": "itf-cache/traces/materializer_shutdown_race_contract/shutdownBehindTheEndChangesNothingTest.itf.json",
+      "kind": "test",
+      "test": "shutdownBehindTheEndChangesNothingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "cdc03881e1663cbe8ddf8996711853b6c6c038fa401a41e45072b019361952b9",
+      "itf_json_hash": "5e682b03b07eac843cd70823e51238e7507add80010984c34670d59a7adc6de9"
+    },
+    "materializer_shutdown_race_contract/closedMaterializerRefusesTheStreamTest": {
+      "spec": "crates/stream/kernel/specs/interface/materializer_shutdown_race_contract.qnt",
+      "trace": "itf-cache/traces/materializer_shutdown_race_contract/closedMaterializerRefusesTheStreamTest.itf.json",
+      "kind": "test",
+      "test": "closedMaterializerRefusesTheStreamTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "cdc03881e1663cbe8ddf8996711853b6c6c038fa401a41e45072b019361952b9",
+      "itf_json_hash": "35f9d406d85f3812f51c1bfd5927da81acf6462c35ab2a9279e97cf7b35e157e"
+    },
+    "materializer_shutdown_race_contract/mutant/BugClosedMaterializerFailsTheIsland": {
+      "spec": "crates/stream/kernel/specs/interface/materializer_shutdown_race_contract.qnt",
+      "trace": "itf-cache/traces/materializer_shutdown_race_contract/mutant/BugClosedMaterializerFailsTheIsland.itf.json",
+      "kind": "test",
+      "test": "headOptionFailsAbruptlyTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "cdc03881e1663cbe8ddf8996711853b6c6c038fa401a41e45072b019361952b9",
+      "itf_json_hash": "f69d4ffb41d7f0608e5f19d50c6116fdb412bdb54f94a7be7aa1a18b73e8df86"
+    },
+    "materializer_shutdown_race_contract/mutant/BugIslandBehindTheShutdownDoesNotSubscribe": {
+      "spec": "crates/stream/kernel/specs/interface/materializer_shutdown_race_contract.qnt",
+      "trace": "itf-cache/traces/materializer_shutdown_race_contract/mutant/BugIslandBehindTheShutdownDoesNotSubscribe.itf.json",
+      "kind": "test",
+      "test": "watchTerminationFailsAbruptlyTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "cdc03881e1663cbe8ddf8996711853b6c6c038fa401a41e45072b019361952b9",
+      "itf_json_hash": "73f4b1e619bfe1363406aaa3eaf07505887fd3e6591748628363b38d32a4af0b"
+    },
+    "materializer_shutdown_race_contract/mutant/BugShutdownSparesTheIslandThatStartsLate": {
+      "spec": "crates/stream/kernel/specs/interface/materializer_shutdown_race_contract.qnt",
+      "trace": "itf-cache/traces/materializer_shutdown_race_contract/mutant/BugShutdownSparesTheIslandThatStartsLate.itf.json",
+      "kind": "test",
+      "test": "monitorFailsAbruptlyTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "cdc03881e1663cbe8ddf8996711853b6c6c038fa401a41e45072b019361952b9",
+      "itf_json_hash": "7ca35960d112de96436aeefb47eceb30b34b3dcfb73e5230601d11b6497f7fd2"
+    },
+    "materializer_shutdown_race_contract/mutant/BugClosedMaterializerTakesTheStream": {
+      "spec": "crates/stream/kernel/specs/interface/materializer_shutdown_race_contract.qnt",
+      "trace": "itf-cache/traces/materializer_shutdown_race_contract/mutant/BugClosedMaterializerTakesTheStream.itf.json",
+      "kind": "test",
+      "test": "closedMaterializerRefusesTheStreamTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "cdc03881e1663cbe8ddf8996711853b6c6c038fa401a41e45072b019361952b9",
+      "itf_json_hash": "49c72148b39361f1d2991d6dd6260bb0c6780e89b9e10d9ffb9b9e51bb51d532"
     }
   }
 }

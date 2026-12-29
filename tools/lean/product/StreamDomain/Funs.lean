@@ -194,6 +194,17 @@ def boundary.boundary_demand.BoundaryDemand.consume_one
        ok (some { remaining := i })
   else ok none
 
+/-- [fraktor_stream_domain::boundary::boundary_subscriber::{fraktor_stream_domain::boundary::boundary_subscriber::BoundarySubscriber}::may_subscribe]:
+    Source: 'crates/stream/domain/src/boundary/boundary_subscriber.rs', lines 35:2-40:3
+    Visibility: public -/
+def boundary.boundary_subscriber.BoundarySubscriber.may_subscribe
+  (self : boundary.boundary_subscriber.BoundarySubscriber) (shut_down : Bool) :
+  Result Bool
+  := do
+  match self with
+  | boundary.boundary_subscriber.BoundarySubscriber.Island => ok true
+  | boundary.boundary_subscriber.BoundarySubscriber.Direct => ok (¬ shut_down)
+
 /-- [fraktor_stream_domain::boundary::input_buffer_config::{fraktor_stream_domain::boundary::input_buffer_config::InputBufferConfig}::request_batch_size]:
     Source: 'crates/stream/domain/src/boundary/input_buffer_config.rs', lines 65:2-72:3
     Visibility: public -/

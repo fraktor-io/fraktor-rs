@@ -171,3 +171,15 @@ fn only_an_unbatched_input_receives_each_element_immediately() {
     assert_eq!(super::OutputBatchPolicy::sends_immediately(unbatched), immediate);
   }
 }
+
+#[test]
+fn only_an_island_subscribes_behind_the_shutdown() {
+  for (subscriber, shut_down, subscribes) in [
+    (super::BoundarySubscriber::Island, false, true),
+    (super::BoundarySubscriber::Island, true, true),
+    (super::BoundarySubscriber::Direct, false, true),
+    (super::BoundarySubscriber::Direct, true, false),
+  ] {
+    assert_eq!(subscriber.may_subscribe(shut_down), subscribes, "{subscriber:?}, shut down: {shut_down}");
+  }
+}

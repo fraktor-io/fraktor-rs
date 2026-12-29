@@ -252,11 +252,8 @@ impl Visit {
     env: &MaterializationEnv,
     subscriptions: &PendingSubscriptions,
   ) -> Result<(), StreamError> {
-    for publisher in self.sources.values_mut() {
-      let retained: Box<dyn Publisher<Box<dyn Any + Send>>> =
-        Box::new(RetainedPublisher::new(publisher.clone(), env.materializer(), subscriptions.tracker()));
-      *publisher = Arc::from(retained);
-    }
+    let retained =
+      |publisher: ErasedSource| RetainedPublisher::new(publisher, env.materializer(), subscriptions.tracker());
     for wire in &wiring.boundary_wires {
       match (wire.from, wire.to) {
         | (WireEnd::Stage { island: from, connection: out }, WireEnd::Stage { island: to, connection }) => {
@@ -276,7 +273,8 @@ impl Visit {
           let (input, input_logic, to_stage) =
             IslandInputBoundary::build(connection, self.input_buffers[wire.to_atomic]);
           if let Some(publisher) = self.sources.remove(&source) {
-            input.connect_publisher(publisher, to_stage);
+            let publisher: Box<dyn Publisher<Box<dyn Any + Send>>> = Box::new(retained(publisher).for_island());
+            input.connect_publisher(Arc::from(publisher), to_stage);
           }
           self.logics[island].push(input_logic);
         },
@@ -286,7 +284,10 @@ impl Visit {
           self.attach(sink, Some(publisher))?;
         },
         | (WireEnd::Module(source), WireEnd::Module(sink)) => {
-          let publisher = self.sources.remove(&source);
+          let publisher = self.sources.remove(&source).map(|publisher| -> ErasedSource {
+            let publisher: Box<dyn Publisher<Box<dyn Any + Send>>> = Box::new(retained(publisher));
+            Arc::from(publisher)
+          });
           self.attach(sink, publisher)?;
         },
       }
