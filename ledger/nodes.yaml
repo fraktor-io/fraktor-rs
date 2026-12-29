@@ -1018,10 +1018,10 @@ nodes:
     module: actor-tests
     class: ActorCreationPerfSpec
     test_cases_approx: 0
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec records creation times and heap use of actors on the JVM with the metrics test kit, and asserts no result. Rust measures this in benchmarks, not in tests. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'expect-msg', 'expect-terminated']
     premise_flags: ['nano-time']
@@ -1029,14 +1029,136 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 24
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "warm-up before: Props[EmptyActor] with new Props"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:197-203, registered at ActorCreationPerfSpec.scala:233. Creates a few actors to warm up the JIT compiler and then clears the metrics."
+      alternative: "Unnecessary as a test: Criterion warms up before it measures"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure synchronous blocked time for Props[EmptyActor] with new Props"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:205-213, registered at ActorCreationPerfSpec.scala:233. Records in a histogram how long each actorOf call blocks its caller, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure total creation time for Props[EmptyActor] with new Props"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:215-228, registered at ActorCreationPerfSpec.scala:233. Records the total creation time and the JVM heap use for each actor, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle); benchmarks/actor-compare/src/bin/resource_compare.rs measures the heap"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "warm-up before: Props[EmptyActor] with same Props"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:197-203, registered at ActorCreationPerfSpec.scala:236. Creates a few actors to warm up the JIT compiler and then clears the metrics."
+      alternative: "Unnecessary as a test: Criterion warms up before it measures"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure synchronous blocked time for Props[EmptyActor] with same Props"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:205-213, registered at ActorCreationPerfSpec.scala:236. Records in a histogram how long each actorOf call blocks its caller, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure total creation time for Props[EmptyActor] with same Props"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:215-228, registered at ActorCreationPerfSpec.scala:236. Records the total creation time and the JVM heap use for each actor, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle); benchmarks/actor-compare/src/bin/resource_compare.rs measures the heap"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "warm-up before: Props(new EmptyActor) new"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:197-203, registered at ActorCreationPerfSpec.scala:238. Creates a few actors to warm up the JIT compiler and then clears the metrics."
+      alternative: "Unnecessary as a test: Criterion warms up before it measures"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure synchronous blocked time for Props(new EmptyActor) new"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:205-213, registered at ActorCreationPerfSpec.scala:238. Records in a histogram how long each actorOf call blocks its caller, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure total creation time for Props(new EmptyActor) new"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:215-228, registered at ActorCreationPerfSpec.scala:238. Records the total creation time and the JVM heap use for each actor, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle); benchmarks/actor-compare/src/bin/resource_compare.rs measures the heap"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "warm-up before: Props(new EmptyActor) same"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:197-203, registered at ActorCreationPerfSpec.scala:241. Creates a few actors to warm up the JIT compiler and then clears the metrics."
+      alternative: "Unnecessary as a test: Criterion warms up before it measures"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure synchronous blocked time for Props(new EmptyActor) same"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:205-213, registered at ActorCreationPerfSpec.scala:241. Records in a histogram how long each actorOf call blocks its caller, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure total creation time for Props(new EmptyActor) same"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:215-228, registered at ActorCreationPerfSpec.scala:241. Records the total creation time and the JVM heap use for each actor, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle); benchmarks/actor-compare/src/bin/resource_compare.rs measures the heap"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "warm-up before: Props(classOf[EmptyArgsActor], ...) new"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:197-203, registered at ActorCreationPerfSpec.scala:243. Creates a few actors to warm up the JIT compiler and then clears the metrics."
+      alternative: "Unnecessary as a test: Criterion warms up before it measures"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure synchronous blocked time for Props(classOf[EmptyArgsActor], ...) new"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:205-213, registered at ActorCreationPerfSpec.scala:243. Records in a histogram how long each actorOf call blocks its caller, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure total creation time for Props(classOf[EmptyArgsActor], ...) new"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:215-228, registered at ActorCreationPerfSpec.scala:243. Records the total creation time and the JVM heap use for each actor, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle); benchmarks/actor-compare/src/bin/resource_compare.rs measures the heap"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "warm-up before: Props(classOf[EmptyArgsActor], ...) same"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:197-203, registered at ActorCreationPerfSpec.scala:246. Creates a few actors to warm up the JIT compiler and then clears the metrics."
+      alternative: "Unnecessary as a test: Criterion warms up before it measures"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure synchronous blocked time for Props(classOf[EmptyArgsActor], ...) same"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:205-213, registered at ActorCreationPerfSpec.scala:246. Records in a histogram how long each actorOf call blocks its caller, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure total creation time for Props(classOf[EmptyArgsActor], ...) same"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:215-228, registered at ActorCreationPerfSpec.scala:246. Records the total creation time and the JVM heap use for each actor, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle); benchmarks/actor-compare/src/bin/resource_compare.rs measures the heap"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "warm-up before: Props(new EmptyArgsActor(...)) new"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:197-203, registered at ActorCreationPerfSpec.scala:248. Creates a few actors to warm up the JIT compiler and then clears the metrics."
+      alternative: "Unnecessary as a test: Criterion warms up before it measures"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure synchronous blocked time for Props(new EmptyArgsActor(...)) new"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:205-213, registered at ActorCreationPerfSpec.scala:248. Records in a histogram how long each actorOf call blocks its caller, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure total creation time for Props(new EmptyArgsActor(...)) new"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:215-228, registered at ActorCreationPerfSpec.scala:248. Records the total creation time and the JVM heap use for each actor, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle); benchmarks/actor-compare/src/bin/resource_compare.rs measures the heap"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "warm-up before: Props(new EmptyArgsActor(...)) same"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:197-203, registered at ActorCreationPerfSpec.scala:251. Creates a few actors to warm up the JIT compiler and then clears the metrics."
+      alternative: "Unnecessary as a test: Criterion warms up before it measures"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure synchronous blocked time for Props(new EmptyArgsActor(...)) same"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:205-213, registered at ActorCreationPerfSpec.scala:251. Records in a histogram how long each actorOf call blocks its caller, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "measure total creation time for Props(new EmptyArgsActor(...)) same"
+      reason: "v2.0.0 ActorCreationPerfSpec.scala:215-228, registered at ActorCreationPerfSpec.scala:251. Records the total creation time and the JVM heap use for each actor, and asserts no limit."
+      alternative: "Benchmarks measure creating and stopping actors: benchmarks/codspeed/benches/classic_actor.rs:139 (spawn_stop) and benchmarks/actor-compare/benches/actor_compare/scenarios.rs:183 (spawn_lifecycle); benchmarks/actor-compare/src/bin/resource_compare.rs measures the heap"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/actor/ActorCreationTest.java
   name: actor-tests:ActorCreationTest
   kind: test
@@ -2121,10 +2243,10 @@ nodes:
     module: actor-tests
     class: ByteBufferCleanerSpec
     test_cases_approx: 1
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec frees a JVM direct ByteBuffer through sun.misc.Unsafe.invokeCleaner. Rust has no garbage-collected native buffer, so there is nothing to clean. The owner approved not_built on 2026-12-29."
   needs:
     testkit: []
     premise_flags: []
@@ -2132,14 +2254,21 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "be able to clean direct byte buffers"
+      reason: "v2.0.0 ByteBufferCleanerSpec.scala:28-32. Calls ByteBufferCleaner.clean on ByteBuffer.allocateDirect(1). The cleaner looks up Unsafe.invokeCleaner so that native memory is released before the garbage collector runs (ByteBufferCleaner.java:48-85)."
+      alternative: "Unnecessary: an owned Rust buffer such as Vec<u8> returns its memory when it is dropped, at a known point and without a cleaner"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/util/ByteIteratorSpec.scala
   name: actor-tests:ByteIteratorSpec
   kind: test
@@ -3558,10 +3687,10 @@ nodes:
     module: actor-tests
     class: DynamicAccessSpec
     test_cases_approx: 4
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec loads classes and Scala objects by name through JVM reflection. Rust has no class loader and no runtime constructor lookup; typed factories take its place. The owner approved not_built on 2026-12-29."
   needs:
     testkit: []
     premise_flags: []
@@ -3569,14 +3698,51 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "instantiate an object with a default constructor"
+      reason: "v2.0.0 DynamicAccessSpec.scala:53-61. Creates an instance from a class name with the no-argument constructor found by reflection."
+      alternative: "Pass a typed factory: Props::new takes a closure that builds the actor (crates/actor/kernel/src/kernel/actor/props.rs:240), and extensions are registered by value (crates/actor/kernel/src/kernel/actor/extension/extension_startup.rs:68)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "throw a ClassNotFound exception when the class is not found"
+      reason: "v2.0.0 DynamicAccessSpec.scala:63-70. Expects ClassNotFoundException for a class name that is not on the classpath."
+      alternative: "Unnecessary: a factory names its type in the source, so an unknown type is a compile error"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "try different constructors with recoverWith"
+      reason: "v2.0.0 DynamicAccessSpec.scala:72-83. Tries the no-argument constructor and then the String constructor of a class known only by name."
+      alternative: "Unnecessary: the caller writes the constructor call inside the factory closure, and the compiler checks its arguments"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "know if a class exists on the classpath or not"
+      reason: "v2.0.0 DynamicAccessSpec.scala:85-88. Asks classIsOnClasspath for two class names."
+      alternative: "Unnecessary: Rust has no classpath. Cargo features and dependencies decide at build time which types exist"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "reuse constructor handles without changing private constructor access"
+      reason: "v2.0.0 DynamicAccessSpec.scala:90-94. Checks that the cached MethodHandle of a private constructor still works on the second call."
+      alternative: "Unnecessary: there is no constructor handle to cache, and Rust visibility is checked at compile time"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "preserve the target exception from a failing constructor"
+      reason: "v2.0.0 DynamicAccessSpec.scala:96-103. Checks that reflection hands back the IllegalArgumentException of the constructor and not the InvocationTargetException around it."
+      alternative: "Unnecessary: a factory is called directly, so no reflective wrapper can hide its error"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "reuse the Scala object field handle"
+      reason: "v2.0.0 DynamicAccessSpec.scala:105-111. Reads the MODULE$ field of a Scala object by name, with and without the $ suffix, and expects the same instance."
+      alternative: "Unnecessary: Rust has no Scala object. A shared value is a static item or an Arc that is passed to its users"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
   name: actor-tests:EventBusSpec
   kind: test
@@ -3957,10 +4123,10 @@ nodes:
     module: actor-tests
     class: ForkJoinPoolVirtualThreadSpec
     test_cases_approx: 1
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec runs only on JDK 21 and later and checks JDK virtual threads on top of a fork-join pool. Rust has no JDK virtual threads. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'expect-msg']
     premise_flags: []
@@ -3968,14 +4134,36 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "support virtualization with Virtual Thread"
+      reason: "v2.0.0 ForkJoinPoolVirtualThreadSpec.scala:102-118. Runs actors on a fork-join dispatcher with virtualize = on and expects thread names that contain virtual-thread."
+      alternative: "Unnecessary: there is no virtual thread to switch on. ForkJoinExecutor runs actors on named OS threads (crates/actor/adaptor-std/src/thread_pool/fork_join_executor.rs:164)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "allow blocked virtual threads to finish after dispatcher shutdown"
+      reason: "v2.0.0 ForkJoinPoolVirtualThreadSpec.scala:120-154. Checks that VirtualizedExecutorService.shutdown leaves the carrier pool open until its blocked virtual threads have ended."
+      alternative: "Unnecessary: no second executor sits under the pool. That a pool runs its queued tasks before its threads end is tested in crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_test.rs:170"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "interrupt blocked virtual threads on dispatcher shutdownNow"
+      reason: "v2.0.0 ForkJoinPoolVirtualThreadSpec.scala:156-190. Checks that VirtualizedExecutorService.shutdownNow interrupts a virtual thread that waits on a latch."
+      alternative: "Unnecessary: Rust has neither virtual threads nor Thread.interrupt for a blocked thread (docs/design/issue-234-multithread-executor.md)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "escalate to underlying shutdownNow after dispatcher shutdown"
+      reason: "v2.0.0 ForkJoinPoolVirtualThreadSpec.scala:192-227. Checks that shutdownNow after shutdown interrupts the virtual thread and reaches the carrier pool of VirtualizedExecutorService."
+      alternative: "Unnecessary: Rust has no carrier pool under a virtual thread executor and no Thread.interrupt (docs/design/issue-234-multithread-executor.md)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/ForwardActorSpec.scala
   name: actor-tests:ForwardActorSpec
   kind: test
@@ -4234,10 +4422,10 @@ nodes:
     module: actor-tests
     class: HashCodeSpec
     test_cases_approx: 3
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec checks a helper for writing Java hashCode methods, including its reflection on JVM array classes. Rust types implement core::hash::Hash. The owner approved not_built on 2026-12-29."
   needs:
     testkit: []
     premise_flags: []
@@ -4245,14 +4433,31 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "preserve hashing semantics for every JVM array kind"
+      reason: "v2.0.0 HashCodeSpec.scala:45-65. Hashes each primitive JVM array class and compares the result with a fold over boxed elements."
+      alternative: "Unnecessary: impl core::hash::Hash for [T] covers every element type at compile time. Version, the user of HashCode in Pekko (Version.scala:193-197), implements Hash in crates/actor/kernel/src/kernel/text/version.rs:201"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "preserve the existing failure for null reference-array elements"
+      reason: "v2.0.0 HashCodeSpec.scala:67-71. Expects IllegalArgumentException for a reference array that holds null."
+      alternative: "Unnecessary: Rust has no null element. A missing value is Option::None, which implements Hash"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "preserve recursive hashing for nested arrays"
+      reason: "v2.0.0 HashCodeSpec.scala:73-79. Checks that an array inside a reference array is hashed element by element."
+      alternative: "Unnecessary: impl core::hash::Hash for [T] calls Hash of each element, so nested slices are hashed recursively by the standard library"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/HotSwapSpec.scala
   name: actor-tests:HotSwapSpec
   kind: test
@@ -4442,10 +4647,10 @@ nodes:
     module: actor-tests
     class: InstrumentationPointsSpec
     test_cases_approx: 6
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec reads method signatures by reflection because the OpenTelemetry Java agent attaches bytecode advice to them. Rust has no Java agent and no bytecode instrumentation. The owner approved not_built on 2026-12-29."
   needs:
     testkit: []
     premise_flags: []
@@ -4453,14 +4658,46 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "include Dispatcher.dispatch(ActorCell, Envelope)"
+      reason: "v2.0.0 InstrumentationPointsSpec.scala:41-46. Looks for the method dispatch(ActorCell, Envelope) of Dispatcher by reflection."
+      alternative: "Unnecessary: no agent matches Rust methods by name. A MessageDispatcherInterceptor that is set on a dispatcher sees each dispatched message (crates/actor/kernel/src/kernel/dispatch/message_dispatcher_interceptor.rs:47)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "include ActorCell.invoke(Envelope)"
+      reason: "v2.0.0 InstrumentationPointsSpec.scala:48-51. Looks for the method invoke(Envelope) of ActorCell by reflection."
+      alternative: "Unnecessary: the signature is a contract with a JVM bytecode agent. In Rust the compiler checks every caller of a changed method"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "include ActorCell.systemInvoke(SystemMessage)"
+      reason: "v2.0.0 InstrumentationPointsSpec.scala:53-56. Looks for the method systemInvoke(SystemMessage) of ActorCell by reflection."
+      alternative: "Unnecessary: the signature is a contract with a JVM bytecode agent. In Rust the compiler checks every caller of a changed method"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "include DefaultSystemMessageQueue.systemEnqueue(ActorRef, SystemMessage)"
+      reason: "v2.0.0 InstrumentationPointsSpec.scala:58-64. Looks for the method systemEnqueue(ActorRef, SystemMessage) of DefaultSystemMessageQueue by reflection."
+      alternative: "Unnecessary: the signature is a contract with a JVM bytecode agent. In Rust the compiler checks every caller of a changed method"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "include LightArrayRevolverScheduler.schedule taking a Runnable"
+      reason: "v2.0.0 InstrumentationPointsSpec.scala:66-74. Looks for the schedule method of LightArrayRevolverScheduler that takes a Runnable by reflection."
+      alternative: "Unnecessary: no agent matches Rust methods by name. Scheduler is a public trait, so the compiler checks the methods of every implementation (crates/actor/kernel/src/kernel/actor/scheduler.rs:81)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "include LightArrayRevolverScheduler.scheduleOnce taking a Runnable"
+      reason: "v2.0.0 InstrumentationPointsSpec.scala:76-83. Looks for the scheduleOnce method of LightArrayRevolverScheduler that takes a Runnable by reflection."
+      alternative: "Unnecessary: no agent matches Rust methods by name. Scheduler::schedule_once is a method of a public trait, so the compiler checks every implementation (crates/actor/kernel/src/kernel/actor/scheduler.rs:92)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/actor/JavaAPI.java
   name: actor-tests:JavaAPI
   kind: test
@@ -4717,10 +4954,10 @@ nodes:
     module: actor-tests
     class: LineNumberSpec
     test_cases_approx: 7
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec reads the line number table of compiled Scala and Java closures from JVM class files. Rust has no class file; a caller location comes from the compiler. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -4728,14 +4965,51 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "writing Scala must: work for small functions"
+      reason: "v2.0.0 LineNumberSpec.scala:27-29. Expects line 22 of LineNumberSpecCodeForScala.scala for a one-line function value."
+      alternative: "Unnecessary: there is no class file to read. A source location comes from #[track_caller] with core::panic::Location::caller(), as Behavior::transform_messages does (crates/actor-typed/kernel/src/behavior.rs:290, crates/actor-typed/kernel/src/behavior/message_transformer.rs:50)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "writing Scala must: work for larger functions"
+      reason: "v2.0.0 LineNumberSpec.scala:31-34. Expects line 24 of LineNumberSpecCodeForScala.scala for a function value with a body of two lines."
+      alternative: "Unnecessary: core::panic::Location gives the file, line and column of the call and does not depend on how a closure is compiled"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "writing Scala must: work for partial functions"
+      reason: "v2.0.0 LineNumberSpec.scala:36-38. Expects lines 29 to 31 of LineNumberSpecCodeForScala.scala for a PartialFunction."
+      alternative: "Unnecessary: Rust has no PartialFunction class. A match in a closure has no class file with a line number table"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "writing Scala must: work for `def`"
+      reason: "v2.0.0 LineNumberSpec.scala:40-43. Expects lines 35 to 36 of LineNumberSpecCodeForScala.scala for the function that a def returns."
+      alternative: "Unnecessary: core::panic::Location gives the file, line and column of the call and does not depend on how a closure is compiled"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "writing Java must: work for small functions"
+      reason: "v2.0.0 LineNumberSpec.scala:50-53. Expects line 29 of LineNumberSpecCodeForJava.java for a one-line Java lambda."
+      alternative: "Unnecessary: Rust has no Java lambda and no SerializedLambda to look into"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "writing Java must: work for larger functions"
+      reason: "v2.0.0 LineNumberSpec.scala:55-58. Expects lines 34 to 35 of LineNumberSpecCodeForJava.java for a Java lambda with a body."
+      alternative: "Unnecessary: Rust has no Java lambda and no SerializedLambda to look into"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "writing Java must: work for anonymous classes"
+      reason: "v2.0.0 LineNumberSpec.scala:60-62. Expects lines 40 to 45 of LineNumberSpecCodeForJava.java for an anonymous Java class."
+      alternative: "Unnecessary: Rust has no anonymous classes and writes no class file for a type"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala-3/org/apache/pekko/util/LineNumberSpec.scala
   name: actor-tests:LineNumberSpec
   kind: test
@@ -4743,10 +5017,10 @@ nodes:
     module: actor-tests
     class: LineNumberSpec
     test_cases_approx: 7
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec reads the line number table of compiled Scala and Java closures from JVM class files. Rust has no class file; a caller location comes from the compiler. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -4754,14 +5028,51 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "writing Scala must: work for small functions"
+      reason: "v2.0.0 LineNumberSpec.scala:27-29. Expects line 22 of LineNumberSpecCodeForScala.scala for a one-line function value."
+      alternative: "Unnecessary: there is no class file to read. A source location comes from #[track_caller] with core::panic::Location::caller(), as Behavior::transform_messages does (crates/actor-typed/kernel/src/behavior.rs:290, crates/actor-typed/kernel/src/behavior/message_transformer.rs:50)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "writing Scala must: work for larger functions"
+      reason: "v2.0.0 LineNumberSpec.scala:31-34. Expects lines 25 to 26 of LineNumberSpecCodeForScala.scala for a function value with a body of two lines."
+      alternative: "Unnecessary: core::panic::Location gives the file, line and column of the call and does not depend on how a closure is compiled"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "writing Scala must: work for partial functions"
+      reason: "v2.0.0 LineNumberSpec.scala:36-38. Expects lines 29 to 31 of LineNumberSpecCodeForScala.scala for a PartialFunction."
+      alternative: "Unnecessary: Rust has no PartialFunction class. A match in a closure has no class file with a line number table"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "writing Scala must: work for `def`"
+      reason: "v2.0.0 LineNumberSpec.scala:40-43. Expects lines 35 to 36 of LineNumberSpecCodeForScala.scala for the function that a def returns."
+      alternative: "Unnecessary: core::panic::Location gives the file, line and column of the call and does not depend on how a closure is compiled"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "writing Java must: work for small functions"
+      reason: "v2.0.0 LineNumberSpec.scala:50-53. Expects line 29 of LineNumberSpecCodeForJava.java for a one-line Java lambda."
+      alternative: "Unnecessary: Rust has no Java lambda and no SerializedLambda to look into"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "writing Java must: work for larger functions"
+      reason: "v2.0.0 LineNumberSpec.scala:55-58. Expects lines 34 to 35 of LineNumberSpecCodeForJava.java for a Java lambda with a body."
+      alternative: "Unnecessary: Rust has no Java lambda and no SerializedLambda to look into"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "writing Java must: work for anonymous classes"
+      reason: "v2.0.0 LineNumberSpec.scala:60-62. Expects lines 40 to 45 of LineNumberSpecCodeForJava.java for an anonymous Java class."
+      alternative: "Unnecessary: Rust has no anonymous classes and writes no class file for a type"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/util/LineNumbersConstantPoolSpec.scala
   name: actor-tests:LineNumbersConstantPoolSpec
   # v2.0.0 追加（#556）。
@@ -4770,10 +5081,10 @@ nodes:
     module: actor-tests
     class: LineNumbersConstantPoolSpec
     test_cases_approx: 4
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec parses the constant pool of a JVM class file. Rust has no class file; a caller location comes from the compiler. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -4781,14 +5092,36 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "read a class file whose constant pool it fully understands"
+      reason: "v2.0.0 LineNumbersConstantPoolSpec.scala:97-100. Parses the class file of the spec itself as a baseline for the other cases."
+      alternative: "Unnecessary: there is no class file to parse. A source location comes from #[track_caller] with core::panic::Location::caller(), as Behavior::transform_messages does (crates/actor-typed/kernel/src/behavior.rs:290, crates/actor-typed/kernel/src/behavior/message_transformer.rs:50)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "read a constant pool containing a CONSTANT_Dynamic entry"
+      reason: "v2.0.0 LineNumbersConstantPoolSpec.scala:102-105. Splices a tag 17 entry into the constant pool and expects the parser to read on."
+      alternative: "Unnecessary: CONSTANT_Dynamic exists only in the JVM class file format, and core::panic::Location needs no parser"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "read a constant pool containing CONSTANT_Module and CONSTANT_Package entries"
+      reason: "v2.0.0 LineNumbersConstantPoolSpec.scala:107-111. Splices tag 19 and tag 20 entries into the constant pool and expects the parser to read on."
+      alternative: "Unnecessary: CONSTANT_Module and CONSTANT_Package exist only in the JVM class file format, and core::panic::Location needs no parser"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "report an unparseable class file instead of throwing"
+      reason: "v2.0.0 LineNumbersConstantPoolSpec.scala:113-118. Splices an unknown tag into the constant pool and expects UnknownSourceFormat."
+      alternative: "Unnecessary: core::panic::Location::caller() is built in at compile time and cannot fail"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/routing/ListenerSpec.scala
   name: actor-tests:ListenerSpec
   kind: test
@@ -5472,10 +5805,10 @@ nodes:
     module: actor-tests
     class: PekkoExceptionSpec
     test_cases_approx: 1
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec looks up a constructor that Java serialization of exceptions needs. Rust has no Java serialization and no exception classes. The owner approved not_built on 2026-12-29."
   needs:
     testkit: []
     premise_flags: []
@@ -5483,14 +5816,21 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "have a PekkoException(String msg) constructor to be serialization friendly"
+      reason: "v2.0.0 PekkoExceptionSpec.scala:32-39. Looks up the String constructor of PekkoException and ActorKilledException by reflection, for Java serialization."
+      alternative: "Unnecessary: errors are Rust types that no reflective deserializer constructs. A killed actor is the enum value CausePayload::ActorKilled (crates/actor/domain/src/event/cause_payload.rs:25)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/PekkoVersionSpec.scala
   name: actor-tests:PekkoVersionSpec
   kind: test
@@ -5934,10 +6274,10 @@ nodes:
     module: actor-tests
     class: ReflectSpec
     test_cases_approx: 6
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec checks lookup and invocation through JVM MethodHandles, the JDK StackWalker and class loaders. Rust has none of them. The owner approved not_built on 2026-12-29."
   needs:
     testkit: []
     premise_flags: []
@@ -5945,14 +6285,106 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 18
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "deal with simple 1 matching case"
+      reason: "v2.0.0 ReflectSpec.scala:53-55. Finds the only constructor that takes one argument of the given class."
+      alternative: "Unnecessary: the constructor is called by name in a typed factory closure (Props::new, crates/actor/kernel/src/kernel/actor/props.rs:240)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "deal with 2-params 1 matching case"
+      reason: "v2.0.0 ReflectSpec.scala:56-58. Finds the only constructor that takes two arguments of the given classes."
+      alternative: "Unnecessary: the constructor is called by name in a typed factory closure (Props::new, crates/actor/kernel/src/kernel/actor/props.rs:240)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "deal with 2-params where one is `null` 1 matching case"
+      reason: "v2.0.0 ReflectSpec.scala:59-62. Finds a two-argument constructor when one argument is null and has no class."
+      alternative: "Unnecessary: Rust has no null, and an Option argument keeps its type"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "deal with `null` in 1 matching case"
+      reason: "v2.0.0 ReflectSpec.scala:63-66. Finds a one-argument constructor for a null argument and invokes it."
+      alternative: "Unnecessary: Rust has no null, and an Option argument keeps its type"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "deal with multiple constructors"
+      reason: "v2.0.0 ReflectSpec.scala:67-71. Picks one of three overloaded constructors from the runtime classes of the arguments."
+      alternative: "Unnecessary: Rust has no constructor overloading. Each constructor is a function with its own name"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "throw when multiple matching constructors"
+      reason: "v2.0.0 ReflectSpec.scala:72-76. Expects IllegalArgumentException when null fits two overloaded constructors."
+      alternative: "Unnecessary: Rust has no constructor overloading, so a call cannot be ambiguous at run time"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "use public lookup for public JDK constructors in non-open modules"
+      reason: "v2.0.0 ReflectSpec.scala:77-81. Finds a public constructor of a JDK class whose module is not open to Pekko."
+      alternative: "Unnecessary: Rust has no Java module system. Visibility is checked at compile time"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "not confuse null with an Object argument across lookups"
+      reason: "v2.0.0 ReflectSpec.scala:82-87. Checks that the constructor lookup does not treat a null argument and an Object argument alike."
+      alternative: "Unnecessary: Rust has no null and no runtime constructor lookup, so there is no lookup result to confuse"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "access private constructors when the package is open"
+      reason: "v2.0.0 ReflectSpec.scala:88-90. Invokes a private constructor through a private MethodHandles lookup."
+      alternative: "Unnecessary: a private Rust function cannot be reached from outside its module, and a factory closure inside the module can call it"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "preserve InvocationTargetException for constructor failures"
+      reason: "v2.0.0 ReflectSpec.scala:91-97. Expects the error of a constructor inside an InvocationTargetException."
+      alternative: "Unnecessary: a factory is called directly, so there is no reflective wrapper around its error"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "not wrap constructor class-initialization failures"
+      reason: "v2.0.0 ReflectSpec.scala:98-103. Expects ExceptionInInitializerError from a class whose static initializer fails (ReflectionExceptionFixtures.java:20-28)."
+      alternative: "Unnecessary: Rust types have no static initializer that runs at the first construction"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "invoke varargs constructors as fixed arity"
+      reason: "v2.0.0 ReflectSpec.scala:104-108. Invokes the varargs constructor of ProcessBuilder with one array argument."
+      alternative: "Unnecessary: Rust functions have a fixed number of parameters, and a list is passed as a slice or Vec"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "preserve InvocationTargetException for target failures"
+      reason: "v2.0.0 ReflectSpec.scala:112-120. Expects the error of a static method inside an InvocationTargetException."
+      alternative: "Unnecessary: a Rust function is called directly, so there is no reflective wrapper around its error"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "not wrap static method class-initialization failures"
+      reason: "v2.0.0 ReflectSpec.scala:122-130. Expects ExceptionInInitializerError from a static method of a class whose static initializer fails (ReflectionExceptionFixtures.java:36-46)."
+      alternative: "Unnecessary: Rust types have no static initializer that runs at the first call"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "be defined on JDK 17+ (StackWalker is always available)"
+      reason: "v2.0.0 ReflectSpec.scala:135-137. Checks that the caller lookup through the JDK StackWalker exists."
+      alternative: "Unnecessary: Rust has no StackWalker. A function that needs its caller uses #[track_caller] with core::panic::Location::caller(), as Behavior::transform_messages does (crates/actor-typed/kernel/src/behavior.rs:290, crates/actor-typed/kernel/src/behavior/message_transformer.rs:50)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "return a non-null class for a valid stack depth"
+      reason: "v2.0.0 ReflectSpec.scala:139-145. Expects the class of stack frame 0 from the StackWalker."
+      alternative: "Unnecessary: Rust stack frames have no class. #[track_caller] passes the location of the caller at compile time"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "return null for index beyond stack depth"
+      reason: "v2.0.0 ReflectSpec.scala:147-150. Expects null from the StackWalker for a depth that does not exist."
+      alternative: "Unnecessary: core::panic::Location::caller() takes no depth and always returns a location"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "return a non-null ClassLoader"
+      reason: "v2.0.0 ReflectSpec.scala:155-158. Expects findClassLoader to find a class loader from the thread or the call stack."
+      alternative: "Unnecessary: Rust has no class loader. Types are linked at build time"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/RelativeActorPathSpec.scala
   name: actor-tests:RelativeActorPathSpec
   kind: test
@@ -7006,10 +7438,10 @@ nodes:
     module: actor-tests
     class: ThreadPoolVirtualThreadSpec
     test_cases_approx: 1
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec runs only on JDK 21 and later and checks JDK virtual threads on top of a thread pool. Rust has no JDK virtual threads. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'expect-msg']
     premise_flags: []
@@ -7017,14 +7449,21 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "support virtualization with Virtual Thread"
+      reason: "v2.0.0 ThreadPoolVirtualThreadSpec.scala:68-84. Runs actors on a thread-pool dispatcher with virtualize = on and expects thread names that contain virtual-thread."
+      alternative: "Unnecessary: there is no virtual thread to switch on. ThreadPoolExecutor runs tasks on OS threads named after the pool (crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_test.rs:67)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/japi/ThrowablesTest.java
   name: actor-tests:ThrowablesTest
   kind: test
@@ -7395,10 +7834,10 @@ nodes:
     module: actor-tests
     class: VirtualThreadPoolDispatcherSpec
     test_cases_approx: 1
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec runs only on JDK 21 and later and checks the virtual-thread-executor of a dispatcher. Rust has no JDK virtual threads. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'expect-msg']
     premise_flags: []
@@ -7406,14 +7845,21 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "handle simple dispatch"
+      reason: "v2.0.0 VirtualThreadPoolDispatcherSpec.scala:48-56. Runs an actor on a dispatcher with executor = virtual-thread-executor and expects a thread name that contains virtual-thread."
+      alternative: "Unnecessary: there is no virtual thread executor to select. Dispatch on OS threads goes through ForkJoinExecutor and ThreadPoolExecutor (crates/actor/adaptor-std/src/thread_pool/fork_join_executor.rs:164, crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs:72)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/util/WildcardIndexSpec.scala
   name: actor-tests:WildcardIndexSpec
   kind: test
