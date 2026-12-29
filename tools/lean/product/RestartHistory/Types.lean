@@ -600,6 +600,21 @@ inductive dispatch.push_timeout.PushTimeout where
 | Finite : core.time.Duration → dispatch.push_timeout.PushTimeout
 | Infinite : dispatch.push_timeout.PushTimeout
 
+/-- [fraktor_actor_domain::dns::cache_deadline::CacheDeadline]
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 28:0-30:1
+    Visibility: public -/
+structure dns.cache_deadline.CacheDeadline where
+  millis : Std.I64
+
+/-- [fraktor_actor_domain::dns::cache_lifetime::CacheLifetime]
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 29:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.cache_lifetime.CacheLifetime where
+| Never : dns.cache_lifetime.CacheLifetime
+| Forever : dns.cache_lifetime.CacheLifetime
+| Millis : Std.I64 → dns.cache_lifetime.CacheLifetime
+
 /-- [fraktor_actor_domain::event::cause_class::CauseClass]
     Source: 'crates/actor/domain/src/event/cause_class.rs', lines 28:0-39:1
     Visibility: public -/

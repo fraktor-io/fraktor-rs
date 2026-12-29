@@ -8174,6 +8174,285 @@ impl_def dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreCmpEq :
     dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreCmpEq
 }
 
+/-- [fraktor_actor_domain::dns::cache_deadline::{impl core::clone::Clone for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}::clone]:
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:9-27:14
+    Visibility: public -/
+def dns.cache_deadline.CacheDeadline.Insts.CoreCloneClone.clone
+  (self : dns.cache_deadline.CacheDeadline) :
+  Result dns.cache_deadline.CacheDeadline
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_deadline::{impl core::clone::Clone for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}]
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:9-27:14 -/
+@[reducible]
+def dns.cache_deadline.CacheDeadline.Insts.CoreCloneClone : core.clone.Clone
+  dns.cache_deadline.CacheDeadline := {
+  clone := dns.cache_deadline.CacheDeadline.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_deadline::{impl core::marker::Copy for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}]
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:16-27:20 -/
+@[reducible]
+def dns.cache_deadline.CacheDeadline.Insts.CoreMarkerCopy : core.marker.Copy
+  dns.cache_deadline.CacheDeadline := {
+  cloneInst := dns.cache_deadline.CacheDeadline.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::cache_deadline::{impl core::fmt::Debug for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}::fmt]:
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:22-27:27
+    Visibility: public -/
+def dns.cache_deadline.CacheDeadline.Insts.CoreFmtDebug.fmt
+  (self : dns.cache_deadline.CacheDeadline) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugI64) self.millis
+  core.fmt.Formatter.debug_struct_field1_finish f (toStr
+    "CacheDeadline millis") dyn
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_deadline::{impl core::fmt::Debug for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}]
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:22-27:27 -/
+@[reducible]
+def dns.cache_deadline.CacheDeadline.Insts.CoreFmtDebug : core.fmt.Debug
+  dns.cache_deadline.CacheDeadline := {
+  fmt := dns.cache_deadline.CacheDeadline.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::cache_deadline::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::cache_deadline::CacheDeadline> for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}::eq]:
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:29-27:38
+    Visibility: public -/
+def dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialEqCacheDeadline.eq
+  (self : dns.cache_deadline.CacheDeadline)
+  (other : dns.cache_deadline.CacheDeadline) :
+  Result Bool
+  := do
+  ok (self.millis = other.millis)
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_deadline::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::cache_deadline::CacheDeadline> for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}]
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:29-27:38 -/
+@[reducible]
+impl_def dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialEqCacheDeadline :
+  core.cmp.PartialEq dns.cache_deadline.CacheDeadline
+  dns.cache_deadline.CacheDeadline := {
+  eq := dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialEqCacheDeadline.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialEqCacheDeadline
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_deadline::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}]
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:29-27:38 -/
+@[reducible]
+def dns.cache_deadline.CacheDeadline.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq dns.cache_deadline.CacheDeadline := {
+}
+
+/-- [fraktor_actor_domain::dns::cache_deadline::{impl core::cmp::Eq for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:40-27:42
+    Visibility: public -/
+def dns.cache_deadline.CacheDeadline.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.cache_deadline.CacheDeadline) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_deadline::{impl core::cmp::Eq for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}]
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:40-27:42 -/
+@[reducible]
+def dns.cache_deadline.CacheDeadline.Insts.CoreCmpEq : core.cmp.Eq
+  dns.cache_deadline.CacheDeadline := {
+  partialEqInst :=
+    dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialEqCacheDeadline
+  assert_fields_are_eq :=
+    dns.cache_deadline.CacheDeadline.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dns::cache_deadline::{impl core::cmp::Ord for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}::cmp]:
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:56-27:59
+    Visibility: public -/
+def dns.cache_deadline.CacheDeadline.Insts.CoreCmpOrd.cmp
+  (self : dns.cache_deadline.CacheDeadline)
+  (other : dns.cache_deadline.CacheDeadline) :
+  Result Ordering
+  := do
+  ok (core.cmp.impls.OrdI64.cmp self.millis other.millis)
+
+/-- [fraktor_actor_domain::dns::cache_deadline::{impl core::cmp::PartialOrd<fraktor_actor_domain::dns::cache_deadline::CacheDeadline> for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}::partial_cmp]:
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:44-27:54
+    Visibility: public -/
+def
+  dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline.partial_cmp
+  (self : dns.cache_deadline.CacheDeadline)
+  (other : dns.cache_deadline.CacheDeadline) :
+  Result (Option Ordering)
+  := do
+  let o ← dns.cache_deadline.CacheDeadline.Insts.CoreCmpOrd.cmp self other
+  ok (some o)
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_deadline::{impl core::cmp::PartialOrd<fraktor_actor_domain::dns::cache_deadline::CacheDeadline> for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}]
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:44-27:54 -/
+@[reducible]
+impl_def dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline
+  : core.cmp.PartialOrd dns.cache_deadline.CacheDeadline
+  dns.cache_deadline.CacheDeadline := {
+  partialEqInst :=
+    dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialEqCacheDeadline
+  partial_cmp :=
+    dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline.partial_cmp
+  lt := core.cmp.PartialOrd.lt.trait_default
+    dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline
+  le := core.cmp.PartialOrd.le.trait_default
+    dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_deadline::{impl core::cmp::Ord for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}]
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 27:56-27:59 -/
+@[reducible]
+def dns.cache_deadline.CacheDeadline.Insts.CoreCmpOrd : core.cmp.Ord
+  dns.cache_deadline.CacheDeadline := {
+  eqInst := dns.cache_deadline.CacheDeadline.Insts.CoreCmpEq
+  partialOrdInst :=
+    dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline
+  cmp := dns.cache_deadline.CacheDeadline.Insts.CoreCmpOrd.cmp
+}
+
+/-- [fraktor_actor_domain::dns::cache_deadline::{fraktor_actor_domain::dns::cache_deadline::CacheDeadline}::at]:
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 34:2-36:3 -/
+def dns.cache_deadline.CacheDeadline.at
+  (millis : Std.I64) : Result dns.cache_deadline.CacheDeadline := do
+  ok { millis }
+
+/-- [fraktor_actor_domain::dns::cache_deadline::{fraktor_actor_domain::dns::cache_deadline::CacheDeadline}::is_live_at]:
+    Source: 'crates/actor/domain/src/dns/cache_deadline.rs', lines 43:2-45:3
+    Visibility: public -/
+def dns.cache_deadline.CacheDeadline.is_live_at
+  (self : dns.cache_deadline.CacheDeadline) (now_millis : Std.I64) :
+  Result Bool
+  := do
+  ok (now_millis < self.millis)
+
+/-- [fraktor_actor_domain::dns::cache_lifetime::{impl core::clone::Clone for fraktor_actor_domain::dns::cache_lifetime::CacheLifetime}::clone]:
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 28:9-28:14
+    Visibility: public -/
+def dns.cache_lifetime.CacheLifetime.Insts.CoreCloneClone.clone
+  (self : dns.cache_lifetime.CacheLifetime) :
+  Result dns.cache_lifetime.CacheLifetime
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_lifetime::{impl core::clone::Clone for fraktor_actor_domain::dns::cache_lifetime::CacheLifetime}]
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 28:9-28:14 -/
+@[reducible]
+def dns.cache_lifetime.CacheLifetime.Insts.CoreCloneClone : core.clone.Clone
+  dns.cache_lifetime.CacheLifetime := {
+  clone := dns.cache_lifetime.CacheLifetime.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_lifetime::{impl core::marker::Copy for fraktor_actor_domain::dns::cache_lifetime::CacheLifetime}]
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 28:16-28:20 -/
+@[reducible]
+def dns.cache_lifetime.CacheLifetime.Insts.CoreMarkerCopy : core.marker.Copy
+  dns.cache_lifetime.CacheLifetime := {
+  cloneInst := dns.cache_lifetime.CacheLifetime.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::cache_lifetime::{impl core::fmt::Debug for fraktor_actor_domain::dns::cache_lifetime::CacheLifetime}::fmt]:
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 28:22-28:27
+    Visibility: public -/
+def dns.cache_lifetime.CacheLifetime.Insts.CoreFmtDebug.fmt
+  (self : dns.cache_lifetime.CacheLifetime) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | dns.cache_lifetime.CacheLifetime.Never =>
+    core.fmt.Formatter.write_str f (toStr "Never")
+  | dns.cache_lifetime.CacheLifetime.Forever =>
+    core.fmt.Formatter.write_str f (toStr "Forever")
+  | dns.cache_lifetime.CacheLifetime.Millis __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugI64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Millis") __self_01
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_lifetime::{impl core::fmt::Debug for fraktor_actor_domain::dns::cache_lifetime::CacheLifetime}]
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 28:22-28:27 -/
+@[reducible]
+def dns.cache_lifetime.CacheLifetime.Insts.CoreFmtDebug : core.fmt.Debug
+  dns.cache_lifetime.CacheLifetime := {
+  fmt := dns.cache_lifetime.CacheLifetime.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::cache_lifetime::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::cache_lifetime::CacheLifetime> for fraktor_actor_domain::dns::cache_lifetime::CacheLifetime}::eq]:
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 28:29-28:38
+    Visibility: public -/
+def dns.cache_lifetime.CacheLifetime.Insts.CoreCmpPartialEqCacheLifetime.eq
+  (self : dns.cache_lifetime.CacheLifetime)
+  (other : dns.cache_lifetime.CacheLifetime) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | dns.cache_lifetime.CacheLifetime.Never => ok true
+    | dns.cache_lifetime.CacheLifetime.Forever => ok true
+    | dns.cache_lifetime.CacheLifetime.Millis __self_0 =>
+      match other with
+      | dns.cache_lifetime.CacheLifetime.Never => ok true
+      | dns.cache_lifetime.CacheLifetime.Forever => ok true
+      | dns.cache_lifetime.CacheLifetime.Millis __arg1_0 =>
+        lift (core.cmp.impls.PartialEqI64.eq __self_0 __arg1_0)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_lifetime::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::cache_lifetime::CacheLifetime> for fraktor_actor_domain::dns::cache_lifetime::CacheLifetime}]
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 28:29-28:38 -/
+@[reducible]
+impl_def dns.cache_lifetime.CacheLifetime.Insts.CoreCmpPartialEqCacheLifetime :
+  core.cmp.PartialEq dns.cache_lifetime.CacheLifetime
+  dns.cache_lifetime.CacheLifetime := {
+  eq := dns.cache_lifetime.CacheLifetime.Insts.CoreCmpPartialEqCacheLifetime.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.cache_lifetime.CacheLifetime.Insts.CoreCmpPartialEqCacheLifetime
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_lifetime::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::cache_lifetime::CacheLifetime}]
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 28:29-28:38 -/
+@[reducible]
+def dns.cache_lifetime.CacheLifetime.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq dns.cache_lifetime.CacheLifetime := {
+}
+
+/-- [fraktor_actor_domain::dns::cache_lifetime::{impl core::cmp::Eq for fraktor_actor_domain::dns::cache_lifetime::CacheLifetime}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 28:40-28:42
+    Visibility: public -/
+def dns.cache_lifetime.CacheLifetime.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.cache_lifetime.CacheLifetime) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::cache_lifetime::{impl core::cmp::Eq for fraktor_actor_domain::dns::cache_lifetime::CacheLifetime}]
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 28:40-28:42 -/
+@[reducible]
+def dns.cache_lifetime.CacheLifetime.Insts.CoreCmpEq : core.cmp.Eq
+  dns.cache_lifetime.CacheLifetime := {
+  partialEqInst :=
+    dns.cache_lifetime.CacheLifetime.Insts.CoreCmpPartialEqCacheLifetime
+  assert_fields_are_eq :=
+    dns.cache_lifetime.CacheLifetime.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dns::cache_lifetime::{fraktor_actor_domain::dns::cache_lifetime::CacheLifetime}::deadline]:
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 44:2-50:3
+    Visibility: public -/
+def dns.cache_lifetime.CacheLifetime.deadline
+  (self : dns.cache_lifetime.CacheLifetime) (now_millis : Std.I64) :
+  Result dns.cache_deadline.CacheDeadline
+  := do
+  match self with
+  | dns.cache_lifetime.CacheLifetime.Never =>
+    let i ← lift (core.num.I64.saturating_sub now_millis 1#i64)
+    dns.cache_deadline.CacheDeadline.at i
+  | dns.cache_lifetime.CacheLifetime.Forever =>
+    dns.cache_deadline.CacheDeadline.at core.num.I64.MAX
+  | dns.cache_lifetime.CacheLifetime.Millis millis =>
+    let i ← lift (core.num.I64.saturating_add now_millis millis)
+    dns.cache_deadline.CacheDeadline.at i
+
 /-- [fraktor_actor_domain::event::cause_class::{impl core::clone::Clone for fraktor_actor_domain::event::cause_class::CauseClass}::clone]:
     Source: 'crates/actor/domain/src/event/cause_class.rs', lines 27:9-27:14
     Visibility: public -/
