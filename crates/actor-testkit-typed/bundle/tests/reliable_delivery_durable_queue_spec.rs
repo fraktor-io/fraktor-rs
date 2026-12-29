@@ -31,13 +31,14 @@ fn part(seq_nr: u64, text: &str, first: bool, last: bool) -> MessageSent<String>
   MessageSent::from_chunked(seq_nr, chunk(text, first, last), false, NO_QUALIFIER, 0)
 }
 
-/// The next sequence number, and the texts of the unconfirmed messages and chunks.
-fn read(state: &State<String>) -> (u64, String) {
+/// Each stored message or chunk occupies a separate entry.
+fn assert_queue(state: &State<String>, next: u64, entries: &[&str]) {
   let text = |sent: &MessageSent<String>| match &sent.message {
     | MessageOrChunk::Message(message) => message.clone(),
     | MessageOrChunk::Chunk(chunk) => String::from_utf8(chunk.serialized.to_vec()).expect("a text"),
   };
-  (state.current_seq_nr, state.unconfirmed.iter().map(text).collect())
+  assert_eq!(state.current_seq_nr, next);
+  assert_eq!(state.unconfirmed.iter().map(text).collect::<Vec<String>>(), entries);
 }
 
 // DurableProducerQueueSpec.scala:29-39
@@ -46,9 +47,9 @@ fn read(state: &State<String>) -> (u64, String) {
 #[test]
 fn add_message_sent() {
   let state = State::empty().add_message_sent(message(1, "a"));
-  assert_eq!(read(&state), (2, "a".to_owned()));
+  assert_queue(&state, 2, &["a"]);
   let state = state.add_message_sent(message(2, "b"));
-  assert_eq!(read(&state), (3, "ab".to_owned()));
+  assert_queue(&state, 3, &["a", "b"]);
 }
 
 // DurableProducerQueueSpec.scala:41-49
@@ -57,7 +58,17 @@ fn add_message_sent() {
 #[test]
 fn confirm() {
   let state = State::empty().add_message_sent(message(1, "a")).add_message_sent(message(2, "b"));
-  assert_eq!(read(&state.confirmed(1, NO_QUALIFIER, 0)), (3, "b".to_owned()));
+  assert_queue(&state.confirmed(1, NO_QUALIFIER, 0), 3, &["b"]);
+}
+
+#[test]
+fn cleanup_keeps_the_next_sequence_when_only_whole_messages_remain() {
+  let state = State::empty()
+    .add_message_sent(message(1, "a"))
+    .add_message_sent(MessageSent::new(2, "b".to_owned(), false, "other", 0))
+    .add_message_sent(message(3, "c"))
+    .confirmed(3, NO_QUALIFIER, 0);
+  assert_queue(&state.cleanup_partial_chunked_messages(), 4, &["b"]);
 }
 
 // DurableProducerQueueSpec.scala:51-98
@@ -70,10 +81,10 @@ fn filter_partially_stored_chunked_messages() {
     .add_message_sent(part(1, "a", true, true))
     .add_message_sent(part(2, "b", true, false))
     .add_message_sent(part(3, "c", false, false));
-  assert_eq!(read(&partial.clone().cleanup_partial_chunked_messages()), (2, "a".to_owned()));
+  assert_queue(&partial.clone().cleanup_partial_chunked_messages(), 2, &["a"]);
 
   let complete = partial.add_message_sent(part(2, "d", true, false)).add_message_sent(part(3, "e", false, true));
-  assert_eq!(read(&complete.clone().cleanup_partial_chunked_messages()), (4, "ade".to_owned()));
+  assert_queue(&complete.clone().cleanup_partial_chunked_messages(), 4, &["a", "d", "e"]);
 
   let partial_again = complete
     .add_message_sent(part(4, "f", true, false))
@@ -81,5 +92,5 @@ fn filter_partially_stored_chunked_messages() {
     .add_message_sent(part(4, "h", true, true))
     .add_message_sent(part(5, "i", true, false))
     .add_message_sent(part(6, "j", false, false));
-  assert_eq!(read(&partial_again.cleanup_partial_chunked_messages()), (5, "adeh".to_owned()));
+  assert_queue(&partial_again.cleanup_partial_chunked_messages(), 5, &["a", "d", "e", "h"]);
 }
