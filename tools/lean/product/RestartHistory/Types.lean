@@ -1267,6 +1267,51 @@ inductive serialization.binding_choice.BindingChoice where
 | FirstNotJava : serialization.binding_choice.BindingChoice
 | FirstNotJavaOfSeveral : serialization.binding_choice.BindingChoice
 
+/-- [fraktor_actor_domain::serialization::decompression::crc32::Crc32]
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 28:0-30:1
+    Visibility: public -/
+structure serialization.decompression.crc32.Crc32 where
+  register : Std.U32
+
+/-- [fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_budget.rs', lines 27:0-30:1
+    Visibility: public -/
+structure serialization.decompression.decompression_budget.DecompressionBudget
+  where
+  max : Std.I64
+  total : Std.U64
+
+/-- [fraktor_actor_domain::serialization::decompression::decompression_step::DecompressionStep]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_step.rs', lines 23:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive serialization.decompression.decompression_step.DecompressionStep
+  where
+| Continue :
+  serialization.decompression.decompression_budget.DecompressionBudget →
+  serialization.decompression.decompression_step.DecompressionStep
+| Exceeded : serialization.decompression.decompression_step.DecompressionStep
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 39:0-50:1
+    Visibility: public -/
+@[discriminant isize]
+inductive serialization.decompression.gzip_header.GzipHeader where
+| Complete : Std.Usize → serialization.decompression.gzip_header.GzipHeader
+| Truncated : serialization.decompression.gzip_header.GzipHeader
+| NotGzip : serialization.decompression.gzip_header.GzipHeader
+| UnsupportedMethod : serialization.decompression.gzip_header.GzipHeader
+| ChecksumMismatch : serialization.decompression.gzip_header.GzipHeader
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_trailer.rs', lines 27:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive serialization.decompression.gzip_trailer.GzipTrailer where
+| Valid : serialization.decompression.gzip_trailer.GzipTrailer
+| Truncated : serialization.decompression.gzip_trailer.GzipTrailer
+| Mismatch : serialization.decompression.gzip_trailer.GzipTrailer
+
 /-- [fraktor_actor_domain::serialization::serializer_id_verdict::SerializerIdVerdict]
     Source: 'crates/actor/domain/src/serialization/serializer_id_verdict.rs', lines 21:0-28:1
     Visibility: public -/

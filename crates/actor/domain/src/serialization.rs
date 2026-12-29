@@ -18,6 +18,7 @@
 
 mod binding_candidates;
 mod binding_choice;
+pub mod decompression;
 mod serializer_id_verdict;
 mod serializer_warnings;
 
