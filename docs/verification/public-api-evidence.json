@@ -5587,6 +5587,20 @@
     ],
     "scope": "For every received class and every received cause, which one of the four verdicts the failure gets."
   },
+  "remote-wire-config-equality": {
+    "lean": [
+      "tools/lean/product/WireConfig/Proofs.lean#verdict_refines",
+      "tools/lean/product/WireConfig/Proofs.lean#encoded_iff",
+      "tools/lean/product/WireConfig/Proofs.lean#unencodable_iff",
+      "tools/lean/product/WireConfig/Proofs.lean#reflexive",
+      "tools/lean/product/WireConfig/Proofs.lean#symmetric",
+      "tools/lean/product/WireConfig/Proofs.lean#transitive"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/daemon_msg_create/config_spec.rs#daemon_msg_create_config_compares_numbers_by_value"
+    ],
+    "scope": "Wire configurations compare by their concise JSON bytes. If either encoding fails, only identical roots compare equal."
+  },
   "remote-wire-duration": {
     "lean": [
       "tools/lean/product/RemoteDomain/WireCodecProofs.lean#wire_duration_unit_from_wire_spec",

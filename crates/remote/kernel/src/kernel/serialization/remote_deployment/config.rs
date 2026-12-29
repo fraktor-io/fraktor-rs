@@ -32,6 +32,7 @@ use fraktor_config_kernel::{
   value::{ConfigValue, Unresolved},
   Config as Hocon,
 };
+use fraktor_remote_domain::remote_deployment::wire_config_eq;
 
 use super::config_json::ConfigJson;
 
@@ -65,7 +66,11 @@ impl Config {
 
   /// Writes the JSON of `ConfigRenderOptions.concise`.
   pub(in crate::kernel::serialization) fn encode(&self) -> Result<Vec<u8>, SerializationError> {
-    let json = ConfigJson::from_root(&self.root).map_err(|reason| Self::malformed(&reason))?;
+    Self::encode_root(&self.root)
+  }
+
+  fn encode_root(root: &BTreeMap<String, DeploymentValue>) -> Result<Vec<u8>, SerializationError> {
+    let json = ConfigJson::from_root(root).map_err(|reason| Self::malformed(&reason))?;
     Ok(ConfigJson::Object(json).render().into_bytes())
   }
 
@@ -126,6 +131,6 @@ impl Config {
 
 impl PartialEq for Config {
   fn eq(&self, other: &Self) -> bool {
-    self.root == other.root || matches!((self.encode(), other.encode()), (Ok(left), Ok(right)) if left == right)
+    wire_config_eq(&self.root, &other.root, Self::encode_root)
   }
 }

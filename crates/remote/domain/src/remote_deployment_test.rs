@@ -14,7 +14,27 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{ArgumentLayout, DeploymentAdmission};
+use super::{wire_config_eq, ArgumentLayout, DeploymentAdmission};
+
+#[test]
+fn identical_config_roots_need_no_encoding() {
+  assert!(wire_config_eq(&"invalid", &"invalid", |_| -> Result<&[u8], ()> { panic!("unexpected encoding") }));
+}
+
+#[test]
+fn distinct_roots_need_the_same_successful_encoding() {
+  let number = ("a = 2", Ok(b"{\"a\":2}".as_slice()));
+  let decimal = ("a = 2.0", number.1);
+  let text = ("a = \"2\"", Ok(b"{\"a\":\"2\"}".as_slice()));
+  let invalid = ("invalid number x", Err(()));
+  let other_invalid = ("invalid number y", Err(()));
+  for (left, right, equal) in
+    [(number, decimal, true), (number, text, false), (number, invalid, false), (invalid, other_invalid, false)]
+  {
+    assert_eq!(wire_config_eq(&left, &right, |root| root.1), equal);
+    assert_eq!(wire_config_eq(&right, &left, |root| root.1), equal);
+  }
+}
 
 #[test]
 fn a_registered_class_is_refused_only_by_an_enabled_list_without_it() {

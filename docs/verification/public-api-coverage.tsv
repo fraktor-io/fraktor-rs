@@ -6828,6 +6828,7 @@ pub fn fraktor_remote_domain::framing::FrameLength::decode(bytes: [u8; 4], limit
 pub fn fraktor_remote_domain::framing::FrameLength::encode_header(length: u32) -> [u8; 4]	remote-framing-length-wire
 pub fn fraktor_remote_domain::framing::TcpMagic::is_accepted_by(self, accepted: &[TcpMagic]) -> bool	remote-framing-magic
 pub fn fraktor_remote_domain::framing::TcpMagic::is_first_occurrence(values: &[TcpMagic], index: usize) -> bool	remote-tcp-magic-settings
+pub fn fraktor_remote_domain::remote_deployment::wire_config_eq<Root: PartialEq, Bytes: PartialEq, Error>(left: &Root, right: &Root, encode: impl Fn(&Root) -> Result<Bytes, Error>) -> bool	remote-wire-config-equality
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::contains(&self, key: i64) -> bool	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::get(&self, key: i64) -> Option<&V>	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::keys_iter(&self) -> Copied<Iter<'_, i64>>	remote-artery-immutable-long-map
