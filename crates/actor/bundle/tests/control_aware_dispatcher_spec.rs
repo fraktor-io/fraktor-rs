@@ -14,6 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Pekko v2.0.0: `actor-tests/src/test/scala/org/apache/pekko/dispatch/ControlAwareDispatcherSpec.scala`.
+//!
+//! The two cases of the original, `:37-40` and `:42-45`, come first, each under
+//! its name. The other tests cover the mailboxes that the port configures by
+//! typed settings.
+
 use std::sync::{Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -102,11 +108,13 @@ fn run_control_aware_dispatcher_case(dispatcher_key: &'static str) {
   assert_eq!(*received.lock().unwrap(), vec!["ImportantMessage", "test", "test2"]);
 }
 
+// A ControlAwareDispatcher must: "deliver control messages first using an unbounded mailbox"
 #[test]
 fn unbounded_control_aware_dispatcher_delivers_control_messages_first() {
   run_control_aware_dispatcher_case("unbounded-control-dispatcher");
 }
 
+// A ControlAwareDispatcher must: "deliver control messages first using a bounded mailbox"
 #[test]
 fn bounded_control_aware_dispatcher_delivers_control_messages_first() {
   run_control_aware_dispatcher_case("bounded-control-dispatcher");
