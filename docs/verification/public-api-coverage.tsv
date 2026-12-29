@@ -1917,6 +1917,7 @@ pub const fn fraktor_stream_domain::async_time::TimerSlot::schedule(self, repeat
 pub const fn fraktor_stream_domain::attributes::AttributeEntry::new(kind: AttributeKind, value_id: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::boundary::BoundaryDemand::remaining(self) -> i64	stored-value
 pub const fn fraktor_stream_domain::boundary::BoundaryDemand::zero() -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::boundary::BoundarySubscriber::may_subscribe(self, shut_down: bool) -> bool	stream-materializer-shutdown-race
 pub const fn fraktor_stream_domain::boundary::InputBufferBudget::new(capacity: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::boundary::InputBufferBudget::on_cancel(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::boundary::InputBufferBudget::on_complete(self) -> Self	gap-stream-domain
@@ -3280,6 +3281,7 @@ pub enum fraktor_stream_domain::async_time::TimerCadence	stream-stage-timer-cade
 pub enum fraktor_stream_domain::async_time::WrappedStreamEnd	data-value
 pub enum fraktor_stream_domain::attributes::AttributeKind	gap-stream-domain
 pub enum fraktor_stream_domain::boundary::BoundaryDemandError	gap-stream-domain
+pub enum fraktor_stream_domain::boundary::BoundarySubscriber	stream-materializer-shutdown-race
 pub enum fraktor_stream_domain::boundary::InputBufferError	gap-stream-domain
 pub enum fraktor_stream_domain::boundary::OutputBatchFlushKind	stream-output-batch-policy
 pub enum fraktor_stream_domain::buffer::BufferAllocationKind	gap-stream-domain
@@ -8255,13 +8257,13 @@ pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::default_
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::defaults() -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::from_attributes(attributes: Attributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::from_context_with_attributes(context: &mut ActorContext<'_>, default_attributes: Attributes) -> Result<Self, ActorCreationError>	stream-system-materializer-guardian
-pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::is_shutdown(&self) -> bool	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::is_shutdown(&self) -> bool	stream-materializer-shutdown-race
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::materialize_graph<M: Send + 'static>(&self, graph: &ClosedGraph<M>) -> Result<M, StreamError>	stream-actor-graph-interpreter-driver
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::materialize_interpreter(&self, interpreter: GraphInterpreter, timers: Option<StageTimerRegistry>) -> Result<ActorRef, StreamError>	stream-actor-graph-interpreter-driver
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::materialize_traversal(&self, traversal: &Traversal) -> Result<MatValue, StreamError>	stream-traversal-phase-island
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::new(attributes: StreamAttributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::retained_count(&self) -> usize	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::shutdown(&self)	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::shutdown(&self)	stream-materializer-shutdown-race
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::supervisor(&self) -> Option<&StreamSupervisor>	stream-log
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::with_attributes(&self, attributes: Attributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::with_clock(mut self, clock: SharedClock) -> Self	stream-actor-graph-interpreter-driver
@@ -11936,6 +11938,8 @@ pub fraktor_stream_domain::attributes::AttributeKind::SubscriptionTimeout	stream
 pub fraktor_stream_domain::attributes::AttributeKind::SupervisionStrategy	stream-attribute-lookup
 pub fraktor_stream_domain::attributes::AttributeKind::SyncProcessingLimit	stream-attribute-lookup
 pub fraktor_stream_domain::boundary::BoundaryDemandError::NonPositiveRequest	gap-stream-domain
+pub fraktor_stream_domain::boundary::BoundarySubscriber::Direct	stream-materializer-shutdown-race
+pub fraktor_stream_domain::boundary::BoundarySubscriber::Island	stream-materializer-shutdown-race
 pub fraktor_stream_domain::boundary::InputBufferBudget::batch_remaining: u32	gap-stream-domain
 pub fraktor_stream_domain::boundary::InputBufferBudget::batch_size: u32	gap-stream-domain
 pub fraktor_stream_domain::boundary::InputBufferBudget::buffered: u32	gap-stream-domain

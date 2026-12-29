@@ -56,6 +56,14 @@ structure boundary.boundary_demand.BoundaryDemand where
 inductive boundary.boundary_demand_error.BoundaryDemandError where
 | NonPositiveRequest : boundary.boundary_demand_error.BoundaryDemandError
 
+/-- [fraktor_stream_domain::boundary::boundary_subscriber::BoundarySubscriber]
+    Source: 'crates/stream/domain/src/boundary/boundary_subscriber.rs', lines 21:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive boundary.boundary_subscriber.BoundarySubscriber where
+| Island : boundary.boundary_subscriber.BoundarySubscriber
+| Direct : boundary.boundary_subscriber.BoundarySubscriber
+
 /-- [fraktor_stream_domain::boundary::input_buffer_budget::InputBufferBudget]
     Source: 'crates/stream/domain/src/boundary/input_buffer_budget.rs', lines 23:0-36:1
     Visibility: public -/

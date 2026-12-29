@@ -18,6 +18,7 @@
 
 mod boundary_demand;
 mod boundary_demand_error;
+mod boundary_subscriber;
 mod input_buffer_budget;
 mod input_buffer_config;
 mod input_buffer_error;
@@ -30,6 +31,7 @@ mod tests;
 
 pub use boundary_demand::BoundaryDemand;
 pub use boundary_demand_error::BoundaryDemandError;
+pub use boundary_subscriber::BoundarySubscriber;
 pub use input_buffer_budget::InputBufferBudget;
 pub use input_buffer_config::InputBufferConfig;
 pub use input_buffer_error::InputBufferError;
