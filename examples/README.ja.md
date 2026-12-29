@@ -422,7 +422,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `stream_typed_interop_test` は実行例と同じアクターとストリームの部品を `ActorTestKit` 上で動かし、完了、失敗メッセージ、バッファあふれと `DropHead`、確認応答より前に送った要素、`Ack` ごとの待機、返信の順序、ask のタイムアウト、相手アクターの停止、`StatusReply` のエラー、および取り消しによる `Topic` の購読解除を確かめる（`cargo test -p fraktor-examples --test integration stream_typed_interop_test`）。
 - `persistence_event_sourced_typed_test` は `ActorTestKit` とインメモリのジャーナル・スナップショットストアで同じカートを動かし、新しいアクターでの復旧、ジャーナルを消した後のスナップショットだけからの復旧、拒否したコマンドがイベントを保存しないことを確かめる（`cargo test -p fraktor-examples --test integration persistence_event_sourced_typed_test`）。
 - `persistence_durable_state_typed_test` は `ActorTestKit` とインメモリのストアで同じ在庫エントリを動かし、書き込みと削除のリビジョン、状態とリビジョンの復旧、書き込みの失敗時に応答がなく保存済みの状態が残ることを確かめる（`cargo test -p fraktor-examples --test integration persistence_durable_state_typed_test`）。
-- `persistence_examples_mbt_test` は Quint モデル `crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt` の実行列を、再起動と書き込みの失敗も含めて、永続化サンプル 2 件のカートと在庫エントリで再生し、規則を 1 つずつ破ったモデルとは、破った規則の所で食い違うことも確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test persistence_examples_mbt_test -- --ignored`）。
+- `persistence_examples_mbt_test` は `crates/persistence-typed/kernel/specs/impl/` の Quint モデル `persistence_cart_example_impl.qnt` と `persistence_stock_example_impl.qnt` の実行列を、再起動と書き込みの失敗も含めて、永続化サンプル 2 件のカートと在庫エントリで再生し、規則を 1 つずつ破ったモデルとは、破った規則の所で食い違うことも確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test persistence_examples_mbt_test -- --ignored`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

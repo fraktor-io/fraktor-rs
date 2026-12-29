@@ -1,15 +1,17 @@
 import PersistenceExamples.Spec
 
-/-! Source: `crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt` and its contract
-`crates/persistence-typed/kernel/specs/boundary/persistence_examples_rules.qnt`.
+/-! Sources: `persistence_cart_example_impl.qnt` and `persistence_stock_example_impl.qnt` in
+`crates/persistence-typed/kernel/specs/impl/`, and their contracts `persistence_cart_example_rules.qnt`
+and `persistence_stock_example_rules.qnt` in `crates/persistence-typed/kernel/specs/boundary/`.
 
 * `accepted_iff_allowed`, `closed_cart_refuses`: `decided` against `allows`, for `accepts` and `refuses`.
-* `refused_change_stores_nothing`, `accepted_change_stores_one_event`: `requested`.
-* `sum_stays_in_range`, `accepted_change_fits`: `quantitiesFit`, `addItem` and `removeItem`.
+* `refused_change_stores_nothing`, `accepted_change_stores_one_event`: `decided`
+  and `persisted`.
+* `sum_stays_in_range`, `accepted_change_fits`: `contractHolds`, `addItem` and `removeItem`.
 * `every_walk_recovers_its_cart`: `snapshotLeadsToCart`, `restartCart` and `crashCart`.
 * `closed_cart_never_changes`: `accepts` after `checkOut`.
-* `every_walk_recovers_its_stock`: `recoversStock`, `restartStock` and `crashStock`.
-* `each_write_takes_one_revision`, `deletion_keeps_counting`, `delivery_keeps_the_shelf`: `stores`,
+* `every_walk_recovers_its_stock`: `recovers`, `restartStock` and `crashStock`.
+* `each_write_takes_one_revision`, `deletion_keeps_counting`, `delivery_keeps_the_shelf`: `puts`,
   `deleteStock` and `receives`.
 
 Each walk theorem starts from an arbitrary list of steps and goes by induction on it. -/

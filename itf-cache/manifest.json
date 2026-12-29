@@ -9843,9 +9843,9 @@
       "qnt_closure_hash": "0e6b31200ea865cc18e63001999164ca65caff7827a16ea31fe097c8bf0d5bcd",
       "itf_json_hash": "28da709fcdc8f6ed6109e948b9a2d6e7048f261ad18473bbd1f6a060ad18bda9"
     },
-    "persistence_examples_impl/mutantAcceptsZeroStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantAcceptsZeroStep.itf.json",
+    "persistence_cart_example_impl/mutantAcceptsZeroStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_cart_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_cart_example_impl/mutantAcceptsZeroStep.itf.json",
       "kind": "run",
       "init": "init",
       "step": "mutantAcceptsZeroStep",
@@ -9853,12 +9853,12 @@
       "max_samples": 40,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "b95a7f34e38aeeed85314f20f2694d5ff7866c6fa03c21f14f9c16cafd91594e"
+      "qnt_closure_hash": "68aea3c6b69f82d8502e4cc8c58985119fca64100ccc254765e3c6cfc466f1b9",
+      "itf_json_hash": "b1b8b8d16d90ae1cf91204ab8c8c47b87b5ae5796f60145df17620d3a1d25edd"
     },
-    "persistence_examples_impl/mutantAddsToClosedStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantAddsToClosedStep.itf.json",
+    "persistence_cart_example_impl/mutantAddsToClosedStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_cart_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_cart_example_impl/mutantAddsToClosedStep.itf.json",
       "kind": "run",
       "init": "init",
       "step": "mutantAddsToClosedStep",
@@ -9866,12 +9866,12 @@
       "max_samples": 40,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "d24e009f60e913cde349f229343dd70093dc428d091f022c33dc5891a0a95d2c"
+      "qnt_closure_hash": "68aea3c6b69f82d8502e4cc8c58985119fca64100ccc254765e3c6cfc466f1b9",
+      "itf_json_hash": "4f2765d21d1a0dc0b4bb8971b98e2863c548639184464097c8850ec4b2fff5b3"
     },
-    "persistence_examples_impl/mutantChecksOutEmptyStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantChecksOutEmptyStep.itf.json",
+    "persistence_cart_example_impl/mutantChecksOutEmptyStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_cart_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_cart_example_impl/mutantChecksOutEmptyStep.itf.json",
       "kind": "run",
       "init": "init",
       "step": "mutantChecksOutEmptyStep",
@@ -9879,38 +9879,12 @@
       "max_samples": 40,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "330eed16a8a53821b22922784ecc20d256fa24c99eb1060d0c20651c616eb843"
+      "qnt_closure_hash": "68aea3c6b69f82d8502e4cc8c58985119fca64100ccc254765e3c6cfc466f1b9",
+      "itf_json_hash": "0368518cb7d2942e53af44324cd5df577adb4cbb9a96ff49ba81352ff5b6bbea"
     },
-    "persistence_examples_impl/mutantDeleteKeepsRevisionStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantDeleteKeepsRevisionStep.itf.json",
-      "kind": "run",
-      "init": "init",
-      "step": "mutantDeleteKeepsRevisionStep",
-      "seed": "0x3523",
-      "max_samples": 40,
-      "max_steps": 6,
-      "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "3f436a2017472880ff440c2c01d8c1e72eefaf85585994b1a24cc61d1df6b8aa"
-    },
-    "persistence_examples_impl/mutantDeleteKeepsStockStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantDeleteKeepsStockStep.itf.json",
-      "kind": "run",
-      "init": "init",
-      "step": "mutantDeleteKeepsStockStep",
-      "seed": "0x3523",
-      "max_samples": 40,
-      "max_steps": 6,
-      "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "7cfb064335588a97700ed5971cbfac2480fc4268c5da166de202da626af33f2f"
-    },
-    "persistence_examples_impl/mutantForgetsEventsStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantForgetsEventsStep.itf.json",
+    "persistence_cart_example_impl/mutantForgetsEventsStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_cart_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_cart_example_impl/mutantForgetsEventsStep.itf.json",
       "kind": "run",
       "init": "init",
       "step": "mutantForgetsEventsStep",
@@ -9918,12 +9892,12 @@
       "max_samples": 40,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "1ede192be09e48eb8689371f1ce2c37c5e98aa0b7a5065384da0c0101f6f49fe"
+      "qnt_closure_hash": "68aea3c6b69f82d8502e4cc8c58985119fca64100ccc254765e3c6cfc466f1b9",
+      "itf_json_hash": "d4f9283d09dfb58ce6e4201124bd56f36f0d0338944eb9cf63a95fb5c8596f56"
     },
-    "persistence_examples_impl/mutantKeepsFailedEventStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantKeepsFailedEventStep.itf.json",
+    "persistence_cart_example_impl/mutantKeepsFailedEventStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_cart_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_cart_example_impl/mutantKeepsFailedEventStep.itf.json",
       "kind": "run",
       "init": "init",
       "step": "mutantKeepsFailedEventStep",
@@ -9931,38 +9905,12 @@
       "max_samples": 40,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "405b4a05d9ee1c4f52954aca035c6b6354aee651b32327a60b10ca2fc0029c97"
+      "qnt_closure_hash": "68aea3c6b69f82d8502e4cc8c58985119fca64100ccc254765e3c6cfc466f1b9",
+      "itf_json_hash": "78487c7dfecf67ff4215d34906e979ded643e9c318c848f5264e749e1c4a4313"
     },
-    "persistence_examples_impl/mutantKeepsFailedStockStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantKeepsFailedStockStep.itf.json",
-      "kind": "run",
-      "init": "init",
-      "step": "mutantKeepsFailedStockStep",
-      "seed": "0x3523",
-      "max_samples": 40,
-      "max_steps": 6,
-      "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "a43662d7371e3738b7c468773abf43fb14e812fd64fb76b0cc72115b67c2ebaa"
-    },
-    "persistence_examples_impl/mutantReceiveReplacesStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantReceiveReplacesStep.itf.json",
-      "kind": "run",
-      "init": "init",
-      "step": "mutantReceiveReplacesStep",
-      "seed": "0x3523",
-      "max_samples": 40,
-      "max_steps": 6,
-      "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "87ca5f594d04e201c1a5711d8ef3effde60707552f0d95440d2bc35782ce4e03"
-    },
-    "persistence_examples_impl/mutantRemovesMissingStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantRemovesMissingStep.itf.json",
+    "persistence_cart_example_impl/mutantRemovesMissingStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_cart_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_cart_example_impl/mutantRemovesMissingStep.itf.json",
       "kind": "run",
       "init": "init",
       "step": "mutantRemovesMissingStep",
@@ -9970,12 +9918,12 @@
       "max_samples": 40,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "43d6369a0dd86f0a72298fc866a2ead5cb25ea838a9551253b64286e23bca165"
+      "qnt_closure_hash": "68aea3c6b69f82d8502e4cc8c58985119fca64100ccc254765e3c6cfc466f1b9",
+      "itf_json_hash": "ebf1d87afc2223e5e1ec34146089078be71b18a799b8ea3fdeba1d201be8c211"
     },
-    "persistence_examples_impl/mutantReplacesQuantityStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantReplacesQuantityStep.itf.json",
+    "persistence_cart_example_impl/mutantReplacesQuantityStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_cart_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_cart_example_impl/mutantReplacesQuantityStep.itf.json",
       "kind": "run",
       "init": "init",
       "step": "mutantReplacesQuantityStep",
@@ -9983,25 +9931,12 @@
       "max_samples": 40,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "ba1ca783efced382ec94afe810714a2bca53d4306a9729ba4fd085237be0108b"
+      "qnt_closure_hash": "68aea3c6b69f82d8502e4cc8c58985119fca64100ccc254765e3c6cfc466f1b9",
+      "itf_json_hash": "fd92116b7f1198aee454b32e954b11a1b90c7976903453a01f28ba24479f3038"
     },
-    "persistence_examples_impl/mutantRestartsRevisionStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantRestartsRevisionStep.itf.json",
-      "kind": "run",
-      "init": "init",
-      "step": "mutantRestartsRevisionStep",
-      "seed": "0x3523",
-      "max_samples": 40,
-      "max_steps": 6,
-      "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "d22d27d35ae75c60e5f37afbc75ffbfa30c07aa81e49a760e68cb76029a57fbf"
-    },
-    "persistence_examples_impl/mutantSkipsSnapshotStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantSkipsSnapshotStep.itf.json",
+    "persistence_cart_example_impl/mutantSkipsSnapshotStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_cart_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_cart_example_impl/mutantSkipsSnapshotStep.itf.json",
       "kind": "run",
       "init": "init",
       "step": "mutantSkipsSnapshotStep",
@@ -10009,12 +9944,12 @@
       "max_samples": 40,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "5c339f74da79430302a92e97f4fb12a67dfa9c42a00b6d40e171eca68e0ada5c"
+      "qnt_closure_hash": "68aea3c6b69f82d8502e4cc8c58985119fca64100ccc254765e3c6cfc466f1b9",
+      "itf_json_hash": "bf0bad042736b6b0d95311f59cc16154ecbe4babde8a9fc7e1178f387baf0252"
     },
-    "persistence_examples_impl/mutantWrapsQuantityStep": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/mutantWrapsQuantityStep.itf.json",
+    "persistence_cart_example_impl/mutantWrapsQuantityStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_cart_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_cart_example_impl/mutantWrapsQuantityStep.itf.json",
       "kind": "run",
       "init": "init",
       "step": "mutantWrapsQuantityStep",
@@ -10022,12 +9957,12 @@
       "max_samples": 40,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "1ff8ae9c12c260a569c52ee31e1ee637b246e8185de7ddf6de9f2c0b79cfa6e8"
+      "qnt_closure_hash": "68aea3c6b69f82d8502e4cc8c58985119fca64100ccc254765e3c6cfc466f1b9",
+      "itf_json_hash": "85e84fea341257efbadacaecdc1ceb8d6db4acfd129333bc30c4c2090687c77c"
     },
-    "persistence_examples_impl/step": {
-      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt",
-      "trace": "itf-cache/traces/persistence_examples_impl/step.itf.json",
+    "persistence_cart_example_impl/step": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_cart_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_cart_example_impl/step.itf.json",
       "kind": "run",
       "init": "init",
       "step": "step",
@@ -10035,8 +9970,86 @@
       "max_samples": 100,
       "max_steps": 16,
       "mbt": true,
-      "qnt_closure_hash": "58860e11f97abd04cf0918e1cb858324a682ec3585b77e3064999b9a975e4c2c",
-      "itf_json_hash": "d28e5b94e750abba9fae8c504856891fe0b7d199991b5219f5496f2a966e094d"
+      "qnt_closure_hash": "68aea3c6b69f82d8502e4cc8c58985119fca64100ccc254765e3c6cfc466f1b9",
+      "itf_json_hash": "bc3fea5458f0023161048deaa25628dd5fd26c73d211b6d772e0c442e5f68877"
+    },
+    "persistence_stock_example_impl/mutantDeleteKeepsRevisionStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_stock_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_stock_example_impl/mutantDeleteKeepsRevisionStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantDeleteKeepsRevisionStep",
+      "seed": "0x3523",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "452af1b546830bbeb52b68dfce7c072e44446ad0d1f0b14693ff4e548c392592",
+      "itf_json_hash": "e487ff6b88f5dafd2d6b43f88a63913b296664a95f8e3259dfba54e87a5aca3f"
+    },
+    "persistence_stock_example_impl/mutantDeleteKeepsStockStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_stock_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_stock_example_impl/mutantDeleteKeepsStockStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantDeleteKeepsStockStep",
+      "seed": "0x3523",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "452af1b546830bbeb52b68dfce7c072e44446ad0d1f0b14693ff4e548c392592",
+      "itf_json_hash": "4fc090d1a3552210d406a31ae540dd83548dc897b881c87714b8f791e1e5dd03"
+    },
+    "persistence_stock_example_impl/mutantKeepsFailedStockStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_stock_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_stock_example_impl/mutantKeepsFailedStockStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantKeepsFailedStockStep",
+      "seed": "0x3523",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "452af1b546830bbeb52b68dfce7c072e44446ad0d1f0b14693ff4e548c392592",
+      "itf_json_hash": "614edf7d575d469484868f5720e92df5b9fdb9719db51470525c089623e8ed7a"
+    },
+    "persistence_stock_example_impl/mutantReceiveReplacesStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_stock_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_stock_example_impl/mutantReceiveReplacesStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantReceiveReplacesStep",
+      "seed": "0x3523",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "452af1b546830bbeb52b68dfce7c072e44446ad0d1f0b14693ff4e548c392592",
+      "itf_json_hash": "6324a013e199c9e62a2b8d3f246d93de9acc6bd6ff307e79c3a3796b37dbaa63"
+    },
+    "persistence_stock_example_impl/mutantRestartsRevisionStep": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_stock_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_stock_example_impl/mutantRestartsRevisionStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantRestartsRevisionStep",
+      "seed": "0x3523",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "452af1b546830bbeb52b68dfce7c072e44446ad0d1f0b14693ff4e548c392592",
+      "itf_json_hash": "4a082aeaddb2f395fc41761e4468210eb254613b28473e54703c3d636b4b9d81"
+    },
+    "persistence_stock_example_impl/step": {
+      "spec": "crates/persistence-typed/kernel/specs/impl/persistence_stock_example_impl.qnt",
+      "trace": "itf-cache/traces/persistence_stock_example_impl/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3523",
+      "max_samples": 100,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "452af1b546830bbeb52b68dfce7c072e44446ad0d1f0b14693ff4e548c392592",
+      "itf_json_hash": "38852dc65f1c8c4d40768f1a4cb6b05e946d231781c322ed847777e38ff8812e"
     },
     "stream_tcp_echo_example_impl/step": {
       "spec": "crates/stream/kernel/specs/impl/stream_tcp_echo_example_impl.qnt",
