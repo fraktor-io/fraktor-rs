@@ -18,8 +18,9 @@ use fraktor_config_domain::{
   env::{EnvLookup, FieldOrder},
   merge::ValueKind,
   resolve::{
-    CycleCut, CycleEnd, ExpansionBudget, ExpansionError, LookupPlace, LookupVisibility, ObjectCarriers, PathWalk,
-    ReferenceChain, ReferenceVisits, ResolveVerdict, StackScope, VisitError, VisitStack,
+    cycle::{CycleEnd, ReferenceVisits},
+    CycleCut, ExpansionBudget, ExpansionError, LookupPlace, LookupVisibility, ObjectCarriers, PathWalk, ReferenceChain,
+    ResolveVerdict, StackScope, VisitError, VisitStack,
   },
 };
 use fraktor_config_port::EnvProvider;

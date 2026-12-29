@@ -688,8 +688,8 @@ theorem window_excludes_current (current len : Std.Usize) :
   exact ⟨window, start, stop, hbelow, hstart, hstop, fun index own_or_later read =>
     Nat.not_lt.mpr own_or_later ((hread index).mp read).1⟩
 
-open resolve.around_layer resolve.copy_form resolve.cycle_end resolve.lookup_visibility resolve.named_field
-  resolve.object_carriers resolve.path_walk resolve.reference_visits resolve.stack_exhaustion resolve.stack_scope resolve.reference_chain Visibility
+open resolve.around_layer resolve.copy_form resolve.cycle.cycle_end resolve.lookup_visibility resolve.named_field
+  resolve.object_carriers resolve.path_walk resolve.cycle.reference_visits resolve.stack_exhaustion resolve.stack_scope resolve.reference_chain Visibility
 
 /-- Apply the extracted accumulator from the outermost layer inward. -/
 def lookupLayers (boundary : Std.Usize) : List Layer → Result LookupVisibility
