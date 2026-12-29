@@ -122,13 +122,17 @@ impl<T: Send + 'static, M: Send + 'static> EagerCore<T, M> {
     Ok(())
   }
 
-  /// Runs `sink` in the island of this stage (`Sinks.scala:705-706`).
+  /// Runs `sink` in the island of this stage (`Sinks.scala:705-706`). A panic is an error, also one
+  /// of the drop of `sink`.
   fn materialize(&self, cx: &StageContext<'_>, source: SubSource<T>, sink: Sink<T, M>) -> Result<M, StreamError> {
-    let host = cx
-      .sub_fusing_materializer()
-      .ok_or_else(|| StreamError::from_message("eagerFutureSink needs a materializer that runs its island"))?;
-    let graph = Source::from_stage("subSource", source).to_mat(sink, Keep::right).under(&self.attributes).closed()?;
-    StreamError::catching(|| host.materialize_graph(&graph)).and_then(|value| value)
+    StreamError::catching(move || {
+      let host = cx
+        .sub_fusing_materializer()
+        .ok_or_else(|| StreamError::from_message("eagerFutureSink needs a materializer that runs its island"))?;
+      let graph = Source::from_stage("subSource", source).to_mat(sink, Keep::right).under(&self.attributes).closed()?;
+      host.materialize_graph(&graph)
+    })
+    .and_then(|value| value)
   }
 
   fn take_outlet(&self) -> Option<SubSourceOutlet<T>> {
@@ -168,9 +172,15 @@ impl<T: Send + 'static, M: Send + 'static> EagerCore<T, M> {
   }
 
   /// `postStop` (`Sinks.scala:765-767`). The stage closes the outlet itself (`cleanUpSubstreams`).
-  fn stop(&self) {
-    drop(self.state.with(|state| state.future.take()));
+  ///
+  /// The drop of the future or of the held element is user code that can panic, so the promise fails
+  /// first, and a panic of one drop does not skip the other.
+  fn stop(&self) -> Result<(), StreamError> {
     self.promise.abort("EagerFutureSink");
+    let (future, buffered) = self.state.with(|state| (state.future.take(), state.buffered.take()));
+    let future = StreamError::catching(|| drop(future));
+    let buffered = StreamError::catching(|| drop(buffered));
+    future.and(buffered)
   }
 
   fn on_sub_pull(&self, cx: &mut StageContext<'_>, outlet: &SubSourceOutlet<T>) -> Result<(), StreamError> {
@@ -227,8 +237,8 @@ impl<T: Send + 'static, M: Send + 'static> InHandler for EagerIn<T, M> {
             EagerCore::<T, M>::fail(cx, &outlet, error);
           }
         } else {
-          drop(element);
           EagerCore::<T, M>::fail(cx, &outlet, StreamError::from_protocol(PortProtocolError::CannotPushWithoutPull));
+          drop(element);
         }
         self.0.put_outlet(outlet);
       },
@@ -298,7 +308,7 @@ impl<T: Send + 'static, M: Send + 'static> SinkStage for EagerFutureSink<T, M> {
       Ok(())
     });
     let stopped = core.clone();
-    logic.set_post_stop(move || stopped.stop());
+    logic.set_post_stop_fallible(move || stopped.stop());
     logic.set_in_handler(0, Box::new(EagerIn(core)));
     Ok((logic, promise))
   }
