@@ -2,25 +2,99 @@
 
 //! Source origin metadata attached to configuration values and parse errors.
 
-use alloc::sync::Arc;
-use core::fmt::{Display, Formatter, Result as FmtResult};
+use alloc::{
+  format,
+  string::{String, ToString},
+  sync::Arc,
+  vec::Vec,
+};
+use core::{
+  fmt::{Display, Formatter, Result as FmtResult},
+  slice::from_ref,
+};
+
+/// Most sources that a merged origin lists, so that repeated merges keep it small.
+const MAX_MERGED_SOURCES: usize = 32;
+
+/// What an [`Origin`] names.
+#[derive(Debug, PartialEq, Eq, Hash)]
+enum OriginSource {
+  Named(String),
+  File(String),
+  Resource { description: String, name: String, url: Option<String> },
+  Url(String),
+  EnvVariables,
+  Merged { description: String, origins: Vec<Origin> },
+}
 
 /// Source location metadata (HOCON analogue: `ConfigOrigin`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Origin {
-  description: Arc<str>,
+  source: Arc<OriginSource>,
   line: usize,
 }
 
 impl Origin {
   /// Creates an origin with description and 1-based line number (`0` when unspecified).
   pub fn new(description: &str, line: usize) -> Self {
-    Self { description: Arc::from(description), line }
+    Self { source: Arc::new(OriginSource::Named(description.to_string())), line }
   }
 
-  /// Returns the source description.
+  /// Creates the origin of a file, which its path describes.
+  pub fn from_file(path: &str) -> Self {
+    Self { source: Arc::new(OriginSource::File(path.to_string())), line: 0 }
+  }
+
+  /// Creates the origin of a named resource, together with the URL that it was read from.
+  pub fn from_resource(name: &str, url: Option<&str>) -> Self {
+    let description = url.map_or_else(|| name.to_string(), |url| format!("{name} @ {url}"));
+    let source = OriginSource::Resource { description, name: name.to_string(), url: url.map(String::from) };
+    Self { source: Arc::new(source), line: 0 }
+  }
+
+  /// Creates the origin of a document at a URL.
+  pub fn from_url(url: &str) -> Self {
+    Self { source: Arc::new(OriginSource::Url(url.to_string())), line: 0 }
+  }
+
+  /// Creates the origin of a value taken from an environment variable.
+  ///
+  /// [`RenderOptions::with_show_env_variable_values`](crate::render::RenderOptions::with_show_env_variable_values)
+  /// decides whether rendered text shows such a value.
+  pub fn env_variables() -> Self {
+    Self { source: Arc::new(OriginSource::EnvVariables), line: 0 }
+  }
+
+  /// Returns the origin of a merge, which lists the origins of `winner` and then those of `fallback`, each once.
+  pub(crate) fn merged(winner: &Self, fallback: &Self) -> Self {
+    let mut origins: Vec<Self> = Vec::new();
+    for origin in winner.merged_sources().iter().chain(fallback.merged_sources()) {
+      if origins.len() < MAX_MERGED_SOURCES && !origins.contains(origin) {
+        origins.push(origin.clone());
+      }
+    }
+    if origins.len() == winner.merged_sources().len() {
+      return winner.clone();
+    }
+    let names: Vec<String> = origins.iter().map(ToString::to_string).collect();
+    let description = format!("merge of {}", names.join(","));
+    Self { source: Arc::new(OriginSource::Merged { description, origins }), line: 0 }
+  }
+
+  fn merged_sources(&self) -> &[Self] {
+    match self.source.as_ref() {
+      | OriginSource::Merged { origins, .. } => origins,
+      | _ => from_ref(self),
+    }
+  }
+
+  /// Returns the source description, without the line number.
   pub fn description(&self) -> &str {
-    &self.description
+    match self.source.as_ref() {
+      | OriginSource::Named(text) | OriginSource::File(text) | OriginSource::Url(text) => text,
+      | OriginSource::Resource { description, .. } | OriginSource::Merged { description, .. } => description,
+      | OriginSource::EnvVariables => "env variables",
+    }
   }
 
   /// Returns the 1-based line number (`0` when unspecified).
@@ -28,18 +102,50 @@ impl Origin {
     self.line
   }
 
+  /// Returns the path of the file, which a `file:` URL names too.
+  pub fn filename(&self) -> Option<&str> {
+    if let OriginSource::File(path) = self.source.as_ref() {
+      return Some(path);
+    }
+    let path = self.url()?.strip_prefix("file:")?;
+    path.strip_prefix("//").map_or(Some(path), |rest| rest.find('/').map(|start| &rest[start..]))
+  }
+
+  /// Returns the name of the resource.
+  pub fn resource(&self) -> Option<&str> {
+    match self.source.as_ref() {
+      | OriginSource::Resource { name, .. } => Some(name),
+      | _ => None,
+    }
+  }
+
+  /// Returns the URL of the document. The origin of a file has none, since a relative path depends on the
+  /// working directory, which this crate does not know.
+  pub fn url(&self) -> Option<&str> {
+    match self.source.as_ref() {
+      | OriginSource::Url(url) => Some(url),
+      | OriginSource::Resource { url, .. } => url.as_deref(),
+      | _ => None,
+    }
+  }
+
+  /// Returns `true` when the value was taken from an environment variable.
+  pub fn is_env_variables(&self) -> bool {
+    matches!(self.source.as_ref(), OriginSource::EnvVariables)
+  }
+
   /// Returns a clone of this origin with an updated line number.
   pub fn with_line(&self, line: usize) -> Self {
-    Self { description: Arc::clone(&self.description), line }
+    Self { source: Arc::clone(&self.source), line }
   }
 }
 
 impl Display for Origin {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     if self.line > 0 {
-      write!(f, "{}: {}", self.description, self.line)
+      write!(f, "{}: {}", self.description(), self.line)
     } else {
-      f.write_str(&self.description)
+      f.write_str(self.description())
     }
   }
 }

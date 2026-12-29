@@ -8,7 +8,10 @@ use alloc::{
 };
 use core::fmt::{Display, Formatter, Result as FmtResult};
 
-use fraktor_config_domain::text::{CharClass, PathError, PathExpr, SegmentSpan};
+use fraktor_config_domain::{
+  literal::QuoteDecision,
+  text::{CharClass, PathError, PathExpr, SegmentSpan},
+};
 
 use crate::{
   config_error::ConfigError,
@@ -153,20 +156,13 @@ pub(crate) fn render_path_segments(segments: &[String]) -> String {
     if idx > 0 {
       out.push('.');
     }
-    if needs_quotes(seg) {
+    if QuoteDecision::segment_needs_quotes(seg.as_bytes()) {
       write_json_string(seg, &mut out);
     } else {
       out.push_str(seg);
     }
   }
   out
-}
-
-fn needs_quotes(seg: &str) -> bool {
-  seg.is_empty()
-    || seg.contains('.')
-    || seg.contains("//")
-    || seg.chars().any(|ch| !CharClass::classify(ch as u32).can_appear_in_unquoted())
 }
 
 fn decode_segment(raw: &str, full: &str) -> Result<String, ConfigError> {

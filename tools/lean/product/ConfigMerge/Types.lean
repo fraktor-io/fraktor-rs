@@ -44,4 +44,13 @@ inductive merge.value_kind.ValueKind where
 | ClosedObject : merge.value_kind.ValueKind
 | Unresolved : merge.value_kind.ValueKind
 
+/-- [fraktor_config_domain::merge::origin_decision::OriginDecision]
+    Source: 'crates/config/domain/src/merge/origin_decision.rs', lines 7:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive merge.origin_decision.OriginDecision where
+| Winner : merge.origin_decision.OriginDecision
+| Fallback : merge.origin_decision.OriginDecision
+| Both : merge.origin_decision.OriginDecision
+
 end fraktor_config_domain

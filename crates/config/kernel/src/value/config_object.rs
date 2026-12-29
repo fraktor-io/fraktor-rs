@@ -12,7 +12,8 @@ use core::fmt::{Display, Formatter, Result as FmtResult};
 
 use fraktor_config_domain::{
   concat::IndexKey,
-  merge::{MergeDecision, ValueKind},
+  literal::RenderKey,
+  merge::{MergeDecision, OriginDecision, ValueKind},
 };
 
 use crate::value::{config_value::write_json_string, delay_merge, ConfigValue, Origin, Unresolved};
@@ -126,9 +127,16 @@ impl ConfigObject {
     self.entries.values().all(ConfigValue::is_resolved)
   }
 
+  /// Returns the entries in the order of rendered text: the keys that are numbers by their value, then the others.
+  pub(crate) fn sorted_entries(&self) -> Vec<(&String, &ConfigValue)> {
+    let mut entries: Vec<_> = self.entries.iter().collect();
+    entries.sort_by(|(left, _), (right, _)| RenderKey::compare(left.as_bytes(), right.as_bytes()));
+    entries
+  }
+
   pub(crate) fn write_json(&self, out: &mut String) {
     out.push('{');
-    for (idx, (key, value)) in self.entries.iter().enumerate() {
+    for (idx, (key, value)) in self.sorted_entries().into_iter().enumerate() {
       if idx > 0 {
         out.push(',');
       }
@@ -178,6 +186,14 @@ pub(crate) fn indexed_values<K: AsRef<str>, V>(entries: impl IntoIterator<Item =
   indexed.into_iter().map(|(_, value)| value).collect()
 }
 
+fn merged_origin(winner: &ConfigObject, fallback: &ConfigObject) -> Origin {
+  match OriginDecision::decide(winner.is_empty(), fallback.is_empty()) {
+    | OriginDecision::Winner => winner.origin.clone(),
+    | OriginDecision::Fallback => fallback.origin.clone(),
+    | OriginDecision::Both => Origin::merged(&winner.origin, &fallback.origin),
+  }
+}
+
 struct FallbackFrame<'a> {
   origin: Origin,
   ignores_fallbacks: bool,
@@ -198,7 +214,7 @@ impl<'a> FallbackFrame<'a> {
       }
     }
     Self {
-      origin: winner.origin.clone(),
+      origin: merged_origin(winner, fallback),
       ignores_fallbacks: winner.ignores_fallbacks || fallback.ignores_fallbacks,
       winner,
       fallback,

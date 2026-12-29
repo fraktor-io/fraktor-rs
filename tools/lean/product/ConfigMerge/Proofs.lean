@@ -1,15 +1,34 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigMerge.Funs
 
-/-! Formal proofs for `fraktor-config-domain::merge` (`ValueKind`, `MergeDecision`, #1011, #1014).
+/-! Value and origin decisions for `fraktor-config-domain::merge` (#1011, #1014, #1024).
 
-Covers all 8 theorems of `ConfigMerge` per `docs/design/config-forward-specs.md`, including
-`unresolved_winner_delays` for delayed merge stacks (#1014). -/
+The merge rule is a pure decision (`docs/design/config-forward-specs.md:63`).
+Apache Pekko v2.0.0 uses config 1.4.9 (`project/Dependencies.scala:63`).
+Its `config/src/test/scala/com/typesafe/config/impl/ConfigValueTest.scala:623-647`
+specifies the order of origin sources and the default when all objects are empty. -/
 
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
-open merge.merge_decision merge.value_kind
+open merge.merge_decision merge.origin_decision merge.value_kind
+
+/-- Origin selection succeeds for every pair of objects, including two empty objects. -/
+theorem origin_decide_total (winnerEmpty fallbackEmpty : Bool) :
+    ∃ decision, OriginDecision.decide winnerEmpty fallbackEmpty = ok decision := by
+  cases winnerEmpty <;> cases fallbackEmpty <;> exact ⟨_, rfl⟩
+
+/-- Keep the sources of nonempty objects in input order. If none remain, keep the first source. -/
+theorem origin_sources {α : Type} (winner fallback : α) (winnerEmpty fallbackEmpty : Bool) :
+    (do let decision ← OriginDecision.decide winnerEmpty fallbackEmpty
+        ok (match decision with
+          | .Winner => [winner]
+          | .Fallback => [fallback]
+          | .Both => [winner, fallback])) =
+    (let inputs := [(winner, winnerEmpty), (fallback, fallbackEmpty)]
+     let sources := (inputs.filter (fun p => !p.2)).map Prod.fst
+     ok (if sources.isEmpty then [winner] else sources)) := by
+  cases winnerEmpty <;> cases fallbackEmpty <;> simp [OriginDecision.decide]
 
 /-- The `with_fallback` decision table is total over all pairs of value kinds. -/
 theorem decide_total (winner fallback : ValueKind) :

@@ -121,11 +121,11 @@ enum MaterializeFrame {
 
 pub(crate) fn parse_hocon_object(
   input: &str,
-  description: &str,
+  origin: &Origin,
   budget: NestingBudget,
   includes: IncludeHandling,
 ) -> Result<ConfigObject, ConfigError> {
-  match parse_hocon_value(input, description, budget, includes)? {
+  match parse_hocon_value(input, origin, budget, includes)? {
     | ConfigValue::Object(obj) => Ok(obj),
     | other => Err(ConfigError::Parse {
       origin: other.origin().clone(),
@@ -136,12 +136,12 @@ pub(crate) fn parse_hocon_object(
 
 pub(crate) fn parse_hocon_value(
   input: &str,
-  description: &str,
+  origin: &Origin,
   budget: NestingBudget,
   includes: IncludeHandling,
 ) -> Result<ConfigValue, ConfigError> {
   let mut p = HoconParser {
-    tokenizer: Tokenizer::new(input, Origin::new(description, 1), budget),
+    tokenizer: Tokenizer::new(input, origin.with_line(1), budget),
     stack: Vec::new(),
     completed: None,
     includes,

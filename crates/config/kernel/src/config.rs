@@ -23,6 +23,7 @@ use fraktor_config_domain::{
 use crate::{
   config_error::ConfigError,
   parse::{parse_hocon_object, IncludeHandling},
+  render::{RenderOptions, Renderer},
   resolve::{resolve_object, ResolveOptions},
   unit_query::{to_bytes, to_duration, to_duration_in, to_duration_nanos, to_memory_size},
   value::{indexed_values, parse_lookup_segments, render_path_segments, ConfigObject, ConfigValue, Origin, Unresolved},
@@ -63,7 +64,17 @@ impl Config {
   /// Returns [`ConfigError::Parse`] when `input` is malformed, has a root that is not an object, or
   /// exceeds the budget, and [`ConfigError::WrongType`] when it joins values that do not concatenate.
   pub fn parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError> {
-    parse_hocon_object(input, "string", budget, IncludeHandling::Refuse).map(Self::from_object)
+    parse_hocon_object(input, &Origin::new("string", 1), budget, IncludeHandling::Refuse).map(Self::from_object)
+  }
+
+  /// Parses a HOCON or JSON object document that comes from `origin`, to whose lines its values belong.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::parse_str`] does.
+  pub fn parse_str_with_origin(input: &str, origin: &Origin) -> Result<Self, ConfigError> {
+    let budget = NestingBudget::new(128, 16 * 1024 * 1024, 1_000_000);
+    parse_hocon_object(input, origin, budget, IncludeHandling::Refuse).map(Self::from_object)
   }
 
   /// Parses a HOCON or JSON object document that nobody vouches for, such as one from a peer.
@@ -78,12 +89,17 @@ impl Config {
   /// values that do not concatenate.
   pub fn parse_str_ignoring_includes(input: &str) -> Result<Self, ConfigError> {
     let budget = NestingBudget::new(128, 16 * 1024 * 1024, 1_000_000);
-    parse_hocon_object(input, "string", budget, IncludeHandling::Ignore).map(Self::from_object)
+    parse_hocon_object(input, &Origin::new("string", 1), budget, IncludeHandling::Ignore).map(Self::from_object)
   }
 
   /// Returns a reference to the root [`ConfigObject`].
   pub fn root(&self) -> &ConfigObject {
     &self.root
+  }
+
+  /// Renders this configuration as text that parses back to an equal one, as [`ConfigValue::render`] does.
+  pub fn render(&self, options: RenderOptions) -> String {
+    Renderer::render_object(&self.root, options)
   }
 
   /// Returns `true` when this configuration contains no unresolved substitutions or merges.

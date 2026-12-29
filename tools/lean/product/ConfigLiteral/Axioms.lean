@@ -7,6 +7,8 @@ import ConfigLiteral
 #print axioms fraktor_config_domain.number_shape_rejects_leading_dot
 #print axioms fraktor_config_domain.number_shape_rejects_minus_without_digits
 #print axioms fraktor_config_domain.number_shape_len_le_input
+#print axioms fraktor_config_domain.number_rendering_spec
+#print axioms fraktor_config_domain.nonzero_fraction_uses_display
 #print axioms fraktor_config_domain.escape_decodes_documented
 #print axioms fraktor_config_domain.escape_surrogate_pair_combines
 #print axioms fraktor_config_domain.escape_lone_surrogate_rejected
@@ -16,3 +18,13 @@ import ConfigLiteral
 #print axioms fraktor_config_domain.newline_separates_fields
 #print axioms fraktor_config_domain.brace_implies_separator
 #print axioms fraktor_config_domain.bool_word_documented
+#print axioms fraktor_config_domain.needs_quotes_iff_unsafe
+#print axioms fraktor_config_domain.segment_needs_quotes_iff_unsafe
+#print axioms fraktor_config_domain.idx_ok_nat
+#print axioms fraktor_config_domain.ok_of_spec
+#print axioms fraktor_config_domain.is_ascii_digit_spec
+#print axioms fraktor_config_domain.is_number_start_total
+#print axioms fraktor_config_domain.keyword_prefix_spec
+#print axioms fraktor_config_domain.is_stop_at_total
+#print axioms fraktor_config_domain.RenderOrder.number_start_spec
+#print axioms fraktor_config_domain.RenderOrder.compare_spec

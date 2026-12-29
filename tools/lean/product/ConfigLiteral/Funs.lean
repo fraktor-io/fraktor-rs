@@ -401,6 +401,20 @@ def literal.keyword_prefix.KeywordPrefix.detect
           else ok literal.keyword_prefix.KeywordPrefix.None
         else ok literal.keyword_prefix.KeywordPrefix.None
 
+/-- [fraktor_config_domain::literal::number_rendering::{fraktor_config_domain::literal::number_rendering::NumberRendering}::from_bits]:
+    Source: 'crates/config/domain/src/literal/number_rendering.rs', lines 21:2-28:3
+    Visibility: public -/
+def literal.number_rendering.NumberRendering.from_bits
+  (bits : Std.U64) : Result literal.number_rendering.NumberRendering := do
+  match bits with
+  | 9218868437227405312#uscalar =>
+    ok literal.number_rendering.NumberRendering.PositiveInfinity
+  | 18442240474082181120#uscalar =>
+    ok literal.number_rendering.NumberRendering.NegativeInfinity
+  | 4890909195324358656#uscalar =>
+    ok literal.number_rendering.NumberRendering.TwoTo63
+  | _ => ok literal.number_rendering.NumberRendering.Display
+
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::is_ascii_digit]:
     Source: 'crates/config/domain/src/literal/number_shape.rs', lines 25:2-27:3 -/
 def literal.number_shape.NumberShape.is_ascii_digit
@@ -567,26 +581,16 @@ def literal.number_shape.NumberShape.scan
         after_int)
     else ok literal.number_shape.NumberShape.NoNumber
 
-/-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::is_double_slash_at]:
-    Source: 'crates/config/domain/src/literal/unquoted_rule.rs', lines 18:2-24:3 -/
-def literal.unquoted_rule.UnquotedRule.is_double_slash_at
-  (input : Slice Std.U8) (index : Std.Usize) : Result Bool := do
-  let i := Slice.len input
-  if index >= i
-  then ok false
-  else
-    let i1 := Slice.len input
-    let rem ← i1 - index
-    if rem >= 2#usize
-    then
-      let i2 ← Slice.index_usize input index
-      if i2 = 47#u8
-      then
-        let i3 ← index + 1#usize
-        let i4 ← Slice.index_usize input i3
-        ok (i4 = 47#u8)
-      else ok false
-    else ok false
+/-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::can_appear_in_unquoted]:
+    Source: 'crates/config/domain/src/text/char_class.rs', lines 54:2-56:3
+    Visibility: public -/
+def text.char_class.CharClass.can_appear_in_unquoted
+  (self : text.char_class.CharClass) : Result Bool := do
+  match self with
+  | text.char_class.CharClass.Whitespace => ok false
+  | text.char_class.CharClass.Newline => ok false
+  | text.char_class.CharClass.ForbiddenInUnquoted => ok false
+  | text.char_class.CharClass.Ordinary => ok true
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::decode_utf8_at]: loop 0:
     Source: 'crates/config/domain/src/literal/unquoted_rule.rs', lines 45:4-53:5 -/
@@ -674,16 +678,26 @@ def literal.unquoted_rule.UnquotedRule.decode_utf8_at
             else ok (some cp1)
       else ok none
 
-/-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::can_appear_in_unquoted]:
-    Source: 'crates/config/domain/src/text/char_class.rs', lines 54:2-56:3
-    Visibility: public -/
-def text.char_class.CharClass.can_appear_in_unquoted
-  (self : text.char_class.CharClass) : Result Bool := do
-  match self with
-  | text.char_class.CharClass.Whitespace => ok false
-  | text.char_class.CharClass.Newline => ok false
-  | text.char_class.CharClass.ForbiddenInUnquoted => ok false
-  | text.char_class.CharClass.Ordinary => ok true
+/-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::is_double_slash_at]:
+    Source: 'crates/config/domain/src/literal/unquoted_rule.rs', lines 18:2-24:3 -/
+def literal.unquoted_rule.UnquotedRule.is_double_slash_at
+  (input : Slice Std.U8) (index : Std.Usize) : Result Bool := do
+  let i := Slice.len input
+  if index >= i
+  then ok false
+  else
+    let i1 := Slice.len input
+    let rem ← i1 - index
+    if rem >= 2#usize
+    then
+      let i2 ← Slice.index_usize input index
+      if i2 = 47#u8
+      then
+        let i3 ← index + 1#usize
+        let i4 ← Slice.index_usize input i3
+        ok (i4 = 47#u8)
+      else ok false
+    else ok false
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::is_stop_at]:
     Source: 'crates/config/domain/src/literal/unquoted_rule.rs', lines 60:2-68:3 -/
@@ -759,5 +773,159 @@ def literal.unquoted_rule.UnquotedRule.scan
   if b
   then literal.unquoted_rule.UnquotedRule.scan_loop input 1#usize
   else ok 0#usize
+
+/-- [fraktor_config_domain::literal::quote_decision::{fraktor_config_domain::literal::quote_decision::QuoteDecision}::needs_quotes]:
+    Source: 'crates/config/domain/src/literal/quote_decision.rs', lines 18:2-20:3
+    Visibility: public -/
+def literal.quote_decision.QuoteDecision.needs_quotes
+  (text : Slice Std.U8) : Result Bool := do
+  let i := Slice.len text
+  if i = 0#usize
+  then ok true
+  else
+    let i1 ← literal.unquoted_rule.UnquotedRule.scan text
+    let i2 := Slice.len text
+    ok (i1 != i2)
+
+/-- [fraktor_config_domain::literal::quote_decision::{fraktor_config_domain::literal::quote_decision::QuoteDecision}::segment_needs_quotes]: loop 0:
+    Source: 'crates/config/domain/src/literal/quote_decision.rs', lines 28:4-35:3
+    Visibility: public -/
+@[rust_loop]
+def literal.quote_decision.QuoteDecision.segment_needs_quotes_loop
+  (text : Slice Std.U8) (idx : Std.Usize) : Result Bool := do
+  let i := Slice.len text
+  if idx < i
+  then
+    let i1 ← Slice.index_usize text idx
+    if i1 = 46#u8
+    then ok true
+    else
+      let b ← literal.unquoted_rule.UnquotedRule.is_stop_at text idx
+      if b
+      then ok true
+      else
+        let idx1 ← idx + 1#usize
+        literal.quote_decision.QuoteDecision.segment_needs_quotes_loop text
+          idx1
+  else let i1 := Slice.len text
+       ok (i1 = 0#usize)
+partial_fixpoint
+
+/-- [fraktor_config_domain::literal::quote_decision::{fraktor_config_domain::literal::quote_decision::QuoteDecision}::segment_needs_quotes]:
+    Source: 'crates/config/domain/src/literal/quote_decision.rs', lines 26:2-35:3
+    Visibility: public -/
+@[reducible]
+def literal.quote_decision.QuoteDecision.segment_needs_quotes
+  (text : Slice Std.U8) : Result Bool := do
+  literal.quote_decision.QuoteDecision.segment_needs_quotes_loop text 0#usize
+
+/-- [fraktor_config_domain::literal::render_key::{fraktor_config_domain::literal::render_key::RenderKey}::compare_bytes]: loop 0:
+    Source: 'crates/config/domain/src/literal/render_key.rs', lines 42:4-52:3 -/
+@[rust_loop]
+def literal.render_key.RenderKey.compare_bytes_loop
+  (left : Slice Std.U8) (i : Std.Usize) (right : Slice Std.U8) (j : Std.Usize)
+  :
+  Result Ordering
+  := do
+  let i1 := Slice.len left
+  if i < i1
+  then
+    let i2 := Slice.len right
+    if j < i2
+    then
+      let i3 ← Slice.index_usize left i
+      let i4 ← Slice.index_usize right j
+      let o ← lift (core.cmp.impls.OrdU8.cmp i3 i4)
+      match o with
+      | Ordering.lt => ok Ordering.lt
+      | Ordering.eq =>
+        let i5 ← i + 1#usize
+        let j1 ← j + 1#usize
+        literal.render_key.RenderKey.compare_bytes_loop left i5 right j1
+      | Ordering.gt => ok Ordering.gt
+    else
+      let i3 := Slice.len left
+      let i4 ← i3 - i
+      let i5 := Slice.len right
+      let i6 ← i5 - j
+      lift (core.cmp.impls.OrdUsize.cmp i4 i6)
+  else
+    let i2 := Slice.len left
+    let i3 ← i2 - i
+    let i4 := Slice.len right
+    let i5 ← i4 - j
+    lift (core.cmp.impls.OrdUsize.cmp i3 i5)
+partial_fixpoint
+
+/-- [fraktor_config_domain::literal::render_key::{fraktor_config_domain::literal::render_key::RenderKey}::compare_bytes]:
+    Source: 'crates/config/domain/src/literal/render_key.rs', lines 41:2-52:3 -/
+@[reducible]
+def literal.render_key.RenderKey.compare_bytes
+  (left : Slice Std.U8) (i : Std.Usize) (right : Slice Std.U8) (j : Std.Usize)
+  :
+  Result Ordering
+  := do
+  literal.render_key.RenderKey.compare_bytes_loop left i right j
+
+/-- [fraktor_config_domain::literal::render_key::{fraktor_config_domain::literal::render_key::RenderKey}::number_start]: loop 0:
+    Source: 'crates/config/domain/src/literal/render_key.rs', lines 35:4-37:5 -/
+@[rust_loop]
+def literal.render_key.RenderKey.number_start_loop
+  (key : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
+  let i1 := Slice.len key
+  if i < i1
+  then
+    let i2 ← Slice.index_usize key i
+    if i2 = 48#u8
+    then
+      let i3 ← i + 1#usize
+      literal.render_key.RenderKey.number_start_loop key i3
+    else ok i
+  else ok i
+partial_fixpoint
+
+/-- [fraktor_config_domain::literal::render_key::{fraktor_config_domain::literal::render_key::RenderKey}::number_start]:
+    Source: 'crates/config/domain/src/literal/render_key.rs', lines 30:2-39:3 -/
+def literal.render_key.RenderKey.number_start
+  (key : Slice Std.U8) : Result (Option Std.Usize) := do
+  let i := Slice.len key
+  if i = 0#usize
+  then ok none
+  else
+    let i1 ← literal.number_shape.NumberShape.scan_digits key 0#usize
+    let i2 := Slice.len key
+    if i1 != i2
+    then ok none
+    else
+      let i3 ← literal.render_key.RenderKey.number_start_loop key 0#usize
+      ok (some i3)
+
+/-- [fraktor_config_domain::literal::render_key::{fraktor_config_domain::literal::render_key::RenderKey}::compare]:
+    Source: 'crates/config/domain/src/literal/render_key.rs', lines 16:2-26:3
+    Visibility: public -/
+def literal.render_key.RenderKey.compare
+  (left : Slice Std.U8) (right : Slice Std.U8) : Result Ordering := do
+  let o ← literal.render_key.RenderKey.number_start left
+  let o1 ← literal.render_key.RenderKey.number_start right
+  match o with
+  | none =>
+    match o1 with
+    | none =>
+      literal.render_key.RenderKey.compare_bytes left 0#usize right 0#usize
+    | some _ => ok Ordering.gt
+  | some i =>
+    match o1 with
+    | none => ok Ordering.lt
+    | some j =>
+      let i1 := Slice.len left
+      let i2 ← i1 - i
+      let i3 := Slice.len right
+      let i4 ← i3 - j
+      let o2 ← lift (core.cmp.impls.OrdUsize.cmp i2 i4)
+      match o2 with
+      | Ordering.lt => ok Ordering.lt
+      | Ordering.eq =>
+        literal.render_key.RenderKey.compare_bytes left i right j
+      | Ordering.gt => ok Ordering.gt
 
 end fraktor_config_domain

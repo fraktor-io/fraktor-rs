@@ -71,6 +71,16 @@ inductive literal.keyword_prefix.KeywordPrefix where
 | Null : literal.keyword_prefix.KeywordPrefix
 | None : literal.keyword_prefix.KeywordPrefix
 
+/-- [fraktor_config_domain::literal::number_rendering::NumberRendering]
+    Source: 'crates/config/domain/src/literal/number_rendering.rs', lines 7:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive literal.number_rendering.NumberRendering where
+| PositiveInfinity : literal.number_rendering.NumberRendering
+| NegativeInfinity : literal.number_rendering.NumberRendering
+| TwoTo63 : literal.number_rendering.NumberRendering
+| Display : literal.number_rendering.NumberRendering
+
 /-- [fraktor_config_domain::literal::number_shape::NumberShape]
     Source: 'crates/config/domain/src/literal/number_shape.rs', lines 9:0-18:1
     Visibility: public -/

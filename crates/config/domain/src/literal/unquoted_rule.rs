@@ -57,7 +57,7 @@ impl UnquotedRule {
     Some(cp)
   }
 
-  fn is_stop_at(input: &[u8], index: usize) -> bool {
+  pub(crate) fn is_stop_at(input: &[u8], index: usize) -> bool {
     if index >= input.len() || Self::is_double_slash_at(input, index) {
       return true;
     }

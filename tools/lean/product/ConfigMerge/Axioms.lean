@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigMerge
 
+#print axioms fraktor_config_domain.origin_decide_total
+#print axioms fraktor_config_domain.origin_sources
 #print axioms fraktor_config_domain.decide_total
 #print axioms fraktor_config_domain.object_object_merges
 #print axioms fraktor_config_domain.non_object_hides_fallback

@@ -31,7 +31,7 @@ impl NumberShape {
     byte == b'-' || Self::is_ascii_digit(byte)
   }
 
-  fn scan_digits(input: &[u8], start: usize) -> usize {
+  pub(super) fn scan_digits(input: &[u8], start: usize) -> usize {
     let mut idx = start;
     while idx < input.len() {
       if !Self::is_ascii_digit(input[idx]) {

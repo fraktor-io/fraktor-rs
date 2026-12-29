@@ -108,4 +108,18 @@ def merge.merge_decision.MergeDecision.result_kind
   | merge.merge_decision.MergeDecision.DelayMerge =>
     ok merge.value_kind.ValueKind.Unresolved
 
+/-- [fraktor_config_domain::merge::origin_decision::{fraktor_config_domain::merge::origin_decision::OriginDecision}::decide]:
+    Source: 'crates/config/domain/src/merge/origin_decision.rs', lines 18:2-24:3
+    Visibility: public -/
+def merge.origin_decision.OriginDecision.decide
+  (winner_empty : Bool) (fallback_empty : Bool) :
+  Result merge.origin_decision.OriginDecision
+  := do
+  if fallback_empty
+  then ok merge.origin_decision.OriginDecision.Winner
+  else
+    if winner_empty
+    then ok merge.origin_decision.OriginDecision.Fallback
+    else ok merge.origin_decision.OriginDecision.Both
+
 end fraktor_config_domain

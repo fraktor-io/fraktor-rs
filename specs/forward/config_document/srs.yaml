@@ -92,3 +92,9 @@ requirements:
     description: The config returns nested sub-trees as Config or ConfigObject and enumerates non-null leaf path-value pairs in deterministic order with canonical path quoting where needed.
     status: forward-draft
     sources: [ConfigTest.scala::test01EntrySet@v1.4.9, PublicApiTest.scala::splitAndJoinPath@v1.4.9]
+  - id: SRS-CDOC-015
+    parent: SRS-CDOC-000
+    title: Rendering
+    description: "A config renders as JSON or HOCON text that parses back to an equal tree, and an unresolved one keeps its substitutions. Comments can name where each value comes from: a file, a resource, a URL, the environment, or a merge of them."
+    status: forward-draft
+    sources: [ConfigTest.scala::renderRoundTrip@v1.4.9, ConcatenationTest.scala::renderArrayConcatenationRoundTrip@v1.4.9, UtilTest.scala::renderJsonString@v1.4.9, UtilTest.scala::renderUnquotedIfPossible@v1.4.9, ConfigValueTest.scala::renderSorting@v1.4.9, ConfigValueTest.scala::renderList@v1.4.9, ConfigTest.scala::renderShowEnvVariableValues@v1.4.9, ConfigValueTest.scala::renderWithNewlinesInDescription@v1.4.9, ConfigTest.scala::test01Origins@v1.4.9, ConfigValueTest.scala::configOriginFileAndLine@v1.4.9, ConfigValueTest.scala::mergeOriginsWorks@v1.4.9]
