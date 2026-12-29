@@ -152,6 +152,73 @@ def tls.common_name_choice.CommonNameChoice.of
   tls.common_name_choice.CommonNameChoice.of_loop places
     tls.common_name_choice.CommonNameChoice.Missing index
 
+/-- [fraktor_remote_domain::tls::common_name_encoding::{fraktor_remote_domain::tls::common_name_encoding::CommonNameEncoding}::is_universal_string]: loop 0:
+    Source: 'crates/remote/domain/src/tls/common_name_encoding.rs', lines 47:4-55:3 -/
+@[rust_loop]
+def tls.common_name_encoding.CommonNameEncoding.is_universal_string_loop
+  (value : Slice Std.U8) (index : Std.Usize) : Result Bool := do
+  let i := Slice.len value
+  let i1 ← i - index
+  if i1 >= 4#usize
+  then
+    let i2 ← Slice.index_usize value index
+    let i3 ← index + 1#usize
+    let i4 ← Slice.index_usize value i3
+    let i5 ← index + 2#usize
+    let i6 ← Slice.index_usize value i5
+    let i7 ← index + 3#usize
+    let i8 ← Slice.index_usize value i7
+    let point ←
+      lift (core.num.U32.from_be_bytes (Array.make 4#usize [ i2, i4, i6, i8 ]))
+    if point > 1114111#u32
+    then ok false
+    else
+      if point >= 55296#u32
+      then
+        if point <= 57343#u32
+        then ok false
+        else
+          let index1 ← index + 4#usize
+          tls.common_name_encoding.CommonNameEncoding.is_universal_string_loop
+            value index1
+      else
+        let index1 ← index + 4#usize
+        tls.common_name_encoding.CommonNameEncoding.is_universal_string_loop
+          value index1
+  else let i2 := Slice.len value
+       ok (index = i2)
+partial_fixpoint
+
+/-- [fraktor_remote_domain::tls::common_name_encoding::{fraktor_remote_domain::tls::common_name_encoding::CommonNameEncoding}::is_universal_string]:
+    Source: 'crates/remote/domain/src/tls/common_name_encoding.rs', lines 45:2-55:3 -/
+@[reducible]
+def tls.common_name_encoding.CommonNameEncoding.is_universal_string
+  (value : Slice Std.U8) : Result Bool := do
+  tls.common_name_encoding.CommonNameEncoding.is_universal_string_loop value
+    0#usize
+
+/-- [fraktor_remote_domain::tls::common_name_encoding::{fraktor_remote_domain::tls::common_name_encoding::CommonNameEncoding}::of]:
+    Source: 'crates/remote/domain/src/tls/common_name_encoding.rs', lines 35:2-43:3
+    Visibility: public -/
+def tls.common_name_encoding.CommonNameEncoding.of
+  (tag : Std.U8) (value : Slice Std.U8) :
+  Result (Option tls.common_name_encoding.CommonNameEncoding)
+  := do
+  match tag with
+  | 12#uscalar => ok (some tls.common_name_encoding.CommonNameEncoding.Utf8)
+  | 19#uscalar => ok (some tls.common_name_encoding.CommonNameEncoding.Latin1)
+  | 20#uscalar => ok (some tls.common_name_encoding.CommonNameEncoding.Latin1)
+  | 22#uscalar => ok (some tls.common_name_encoding.CommonNameEncoding.Latin1)
+  | 27#uscalar => ok (some tls.common_name_encoding.CommonNameEncoding.Latin1)
+  | 28#uscalar =>
+    let b ←
+      tls.common_name_encoding.CommonNameEncoding.is_universal_string value
+    if b
+    then ok (some tls.common_name_encoding.CommonNameEncoding.Utf32Be)
+    else ok none
+  | 30#uscalar => ok (some tls.common_name_encoding.CommonNameEncoding.Utf16Be)
+  | _ => ok none
+
 /-- [fraktor_remote_domain::tls::der_element::MAX_LENGTH_BYTES]
     Source: 'crates/remote/domain/src/tls/der_element.rs', lines 20:0-20:34 -/
 @[global_simps, irreducible]

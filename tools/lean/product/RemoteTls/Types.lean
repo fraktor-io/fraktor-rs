@@ -43,6 +43,16 @@ inductive tls.common_name_choice.CommonNameChoice where
 | At : Std.Usize → tls.common_name_choice.CommonNameChoice
 | Missing : tls.common_name_choice.CommonNameChoice
 
+/-- [fraktor_remote_domain::tls::common_name_encoding::CommonNameEncoding]
+    Source: 'crates/remote/domain/src/tls/common_name_encoding.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tls.common_name_encoding.CommonNameEncoding where
+| Utf8 : tls.common_name_encoding.CommonNameEncoding
+| Latin1 : tls.common_name_encoding.CommonNameEncoding
+| Utf32Be : tls.common_name_encoding.CommonNameEncoding
+| Utf16Be : tls.common_name_encoding.CommonNameEncoding
+
 /-- [fraktor_remote_domain::tls::der_element::DerElement]
     Source: 'crates/remote/domain/src/tls/der_element.rs', lines 24:0-31:1
     Visibility: public -/

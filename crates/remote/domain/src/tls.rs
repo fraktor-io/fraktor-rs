@@ -18,6 +18,7 @@
 
 mod attribute_place;
 mod common_name_choice;
+mod common_name_encoding;
 mod der_element;
 mod exact_bytes;
 mod peer_subject_verdict;
@@ -28,6 +29,7 @@ mod tests;
 
 pub use attribute_place::AttributePlace;
 pub use common_name_choice::CommonNameChoice;
+pub use common_name_encoding::CommonNameEncoding;
 pub use der_element::DerElement;
 pub use exact_bytes::ExactBytes;
 pub use peer_subject_verdict::PeerSubjectVerdict;
