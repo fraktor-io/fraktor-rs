@@ -426,7 +426,10 @@
       "tools/lean/product/SystemDropDecision/Proofs.lean#may_run_ready_work_iff",
       "tools/lean/product/SystemDropDecision/Proofs.lean#waits_only_where_confirmed"
     ],
-    "scope": "Whether the thread that drops an actor system may wait for its end (#3601). Lean proves for every answer of the host and of the boundary that only a confirmed thread waits."
+    "quint": [
+      "crates/actor/kernel/specs/boundary/system_drop_boundary.qnt#invariant"
+    ],
+    "scope": "Whether the thread that drops an actor system may wait for its end (#3601). Lean proves for every answer of the host and of the boundary that only a confirmed thread waits. system_drop_mbt_test replays the model on real systems that end on plain threads, in tasks, in a receive and on a thread that the Tokio adaptor controls."
   },
   "cluster-sharding-coordinator-state": {
     "lean": [
@@ -6401,6 +6404,9 @@
       "tools/lean/product/SystemDropDecision/Proofs.lean#hand_over_has_runner",
       "tools/lean/product/SystemDropDecision/Proofs.lean#caller_drives_here",
       "tools/lean/product/SystemDropDecision/Proofs.lean#drives_and_waits_iff"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/boundary/system_drop_boundary.qnt#invariant"
     ],
     "scope": "Who runs an actor system, and what the drop of its last handle does with its end. Lean proves for all three runners and every value of the flags that the drop waits exactly where the end can still come, hands the system over only to a runner that exists, and drives it here only when its caller runs it."
   },
