@@ -25,10 +25,10 @@ pub mod actor_ref_provider;
 pub mod actor_selection;
 pub mod actor_system;
 pub mod address;
-mod address_terminated;
 mod behavior_stack;
 mod classic_actor_system_provider;
 pub mod dead_letter;
+pub(crate) mod death_watch;
 pub mod deploy;
 mod diagnostic_actor_adapter;
 mod diagnostic_actor_logging;
@@ -59,13 +59,11 @@ mod terminated;
 pub mod test_support;
 pub mod timer;
 mod unhandled_message;
-mod watch_notice;
 #[cfg(test)]
 mod watch_with_stash_mbt_test;
 
 pub use actor_context::ActorContext;
 pub use actor_identity::ActorIdentity;
-pub(crate) use address_terminated::AddressTerminated;
 pub(crate) use behavior_stack::BehaviorStack;
 pub(crate) use behavior_stack::Running;
 pub use classic_actor_system_provider::ClassicActorSystemProvider;
@@ -87,7 +85,6 @@ pub(crate) use shared_trampoline::SharedTrampoline;
 pub use status::Status;
 pub use terminated::Terminated;
 pub use unhandled_message::UnhandledMessage;
-pub(crate) use watch_notice::WatchNotice;
 
 use crate::kernel::actor::dispatch_settings::MailboxRequirement;
 use crate::kernel::actor::supervision::{ActorError, FailureCause, SupervisorStrategy};

@@ -35,8 +35,8 @@ use core::any::{self, Any, TypeId};
 use core::fmt;
 
 use crate::kernel::actor::{
-  actor_selection::ActorSelectionMessage, receive_timeout::ReceiveTimeout, AddressTerminated, Kill, PoisonPill,
-  Terminated,
+  actor_selection::ActorSelectionMessage, death_watch::AddressTerminated, receive_timeout::ReceiveTimeout, Kill,
+  PoisonPill, Terminated,
 };
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::routing::consistent_hashing::{ConsistentHashKey, ConsistentHashable};

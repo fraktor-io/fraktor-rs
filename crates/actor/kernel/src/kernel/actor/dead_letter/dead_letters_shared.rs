@@ -30,12 +30,12 @@ use crate::kernel::actor::actor_ref_provider::DeadLetterUnwrapper;
 use crate::kernel::actor::actor_selection::ActorSelectionMessage;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
+use crate::kernel::actor::death_watch::AddressTerminated;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::logging::EventSink;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::DeadLetterKind;
 use crate::kernel::actor::ActorIdentity;
-use crate::kernel::actor::AddressTerminated;
 use crate::kernel::actor::Identify;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Terminated;

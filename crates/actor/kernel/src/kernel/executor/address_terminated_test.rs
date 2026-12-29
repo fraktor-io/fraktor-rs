@@ -24,7 +24,7 @@ use std::{
 use super::pooled_ticket_test::executor_with;
 use super::remote_watch_test::{decoded, recording_watcher, spawn_recorder, watch_from_outside, Order};
 use super::*;
-use crate::kernel::actor::{actor_ref::ActorRefKind, AddressTerminated};
+use crate::kernel::actor::{actor_ref::ActorRefKind, death_watch::AddressTerminated};
 use crate::kernel::tests::SectionLocks;
 
 pub(super) const ON_NODE: &str = "pekko://peer@10.0.0.2:2552/user/worker#77";

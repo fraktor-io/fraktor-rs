@@ -25,7 +25,7 @@ use fraktor_actor_port::sync::LockFactory;
 use crate::kernel::{
   actor::{
     actor_ref::{ActorRef, WeakActorRef},
-    AddressTerminated,
+    death_watch::AddressTerminated,
   },
   executor::cell::RemoteReferences,
   message::Message,
