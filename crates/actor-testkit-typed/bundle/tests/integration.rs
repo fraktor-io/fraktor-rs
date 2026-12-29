@@ -17,12 +17,17 @@
 //! Consolidated integration test harness for `fraktor-testkit-typed`.
 
 mod support {
+  mod chat_sample;
   mod dispatching;
   mod mailbox_fill;
   mod promise;
   mod scheduler_clock;
   mod spawner;
 
+  pub(crate) use chat_sample::{
+    assert_chat_ends, url_encode, MessagePosted, PostMessage, PublishSessionMessage, RoomCommand, SessionCommand,
+    SessionEvent,
+  };
   pub(crate) use dispatching::{dispatchers, executors, setup, thread_name};
   pub(crate) use mailbox_fill::{
     assert_mailbox_holds, define_non_blocking_bounded_mailbox, define_single_consumer_only_unbounded_mailbox,
@@ -97,6 +102,7 @@ mod interaction_patterns_spec;
 mod interaction_patterns_test;
 mod intercept_spec;
 mod intercept_test;
+mod intro_spec;
 mod local_actor_ref_provider_log_messages_spec;
 mod local_pubsub_spec;
 mod local_pubsub_test;
@@ -120,6 +126,7 @@ mod message_marker_test;
 mod monitor_spec;
 mod nested_restart_test;
 mod on_signal_spec;
+mod oo_intro_spec;
 mod or_else_spec;
 mod pipe_to_self_dispatcher_test;
 mod pipe_to_self_panic_test;
