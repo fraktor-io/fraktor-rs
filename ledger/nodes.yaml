@@ -39975,10 +39975,10 @@ nodes:
     module: stream-typed
     class: ActorFlowCompileTest
     test_cases_approx: 0
-  status: unported
+  status: do_not_port
   triage:
-    kind: pending
-    reason: "条件付き除外登録（2026-12-09 オーナー承認（案 A）・bundle-1-javadsl・代替未完了のため unported 維持）"
+    kind: do_not_port
+    reason: "Conditional exclusion completed (owner approval 2026-12-09, conditional on the alternative tests): the compile-only alternative crates/stream-typed/kernel/tests/actor_flow_compile_test.rs exists"
   needs:
     testkit: []
     premise_flags: []
@@ -39993,9 +39993,10 @@ nodes:
     passing: null
     excluded: []
   rust:
-    crate: fraktor-stream-typed-kernel
-    test_file: crates/stream-typed/kernel/tests/actor_flow_compile_test.rs
+    crate: null
+    test_file: null
   goal: null
+  verified_against: v2.0.0
   conditional_exclusion:
     bundle: bundle-1-javadsl
     decision: "2026-12-09 オーナー承認（案 A）"
@@ -40152,10 +40153,10 @@ nodes:
     module: stream-typed
     class: CustomGuardianAndMaterializerTest
     test_cases_approx: 3
-  status: unported
+  status: do_not_port
   triage:
-    kind: pending
-    reason: "条件付き除外登録（2026-12-09 オーナー承認（案 A）・bundle-1-javadsl・代替未完了のため unported 維持）"
+    kind: do_not_port
+    reason: "Conditional exclusion completed (owner approval 2026-12-09, conditional on the alternative tests): stream-tests:ActorMaterializerSpec is green in crates/stream/bundle/tests/actor_materializer_spec.rs and the Rust alternatives in crates/stream-typed/kernel/tests/custom_guardian_and_materializer_test.rs pass"
   needs:
     testkit: ['test-probe', 'expect-message']
     premise_flags: []
@@ -40170,9 +40171,10 @@ nodes:
     passing: null
     excluded: []
   rust:
-    crate: fraktor-stream-typed-kernel
-    test_file: crates/stream-typed/kernel/tests/custom_guardian_and_materializer_test.rs
+    crate: null
+    test_file: null
   goal: null
+  verified_against: v2.0.0
   conditional_exclusion:
     bundle: bundle-1-javadsl
     decision: "2026-12-09 オーナー承認（案 A）"
@@ -40184,7 +40186,8 @@ nodes:
       - kind: scaladsl_port
         target: "ActorMaterializerSpec.scala"
         description: "対応する scaladsl Spec 移植で 1 ケースを検証"
-        fulfilled: false
+        fulfilled: true
+        evidence: "crates/stream/bundle/tests/actor_materializer_spec.rs (stream-tests:ActorMaterializerSpec green)"
       - kind: rust_test
         target: "stream-javadsl-rust-candidates:typed/javadsl/CustomGuardianAndMaterializerTest.java"
         description: "Rust 型の代替試験（独自 2 ケース: useSystemWideMaterialiser, createCustomSystemLevelMaterialiser）を実装・通過"
