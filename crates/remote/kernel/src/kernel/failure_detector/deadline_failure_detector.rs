@@ -16,8 +16,12 @@
 
 //! Absolute deadline failure detector (`DeadlineFailureDetector.scala:41-75`).
 
-use core::time::Duration;
+use core::{
+  sync::atomic::{AtomicBool, Ordering},
+  time::Duration,
+};
 
+use fraktor_actor_kernel::kernel::sync::SharedU64;
 use fraktor_remote_port::RemoteClockPort;
 
 use super::{FailureDetector, FailureDetectorError};
@@ -26,8 +30,8 @@ use super::{FailureDetector, FailureDetectorError};
 /// `heartbeat_interval + acceptable_heartbeat_pause` (`DeadlineFailureDetector.scala:41-75`).
 pub struct DeadlineFailureDetector<C: RemoteClockPort> {
   deadline_nanos: u128,
-  heartbeat_timestamp_nanos: u64,
-  active: bool,
+  heartbeat_timestamp_nanos: SharedU64,
+  active: AtomicBool,
   clock: C,
 }
 
@@ -42,22 +46,26 @@ impl<C: RemoteClockPort> DeadlineFailureDetector<C> {
       return Err(FailureDetectorError::NonPositiveHeartbeatInterval);
     }
     let deadline_nanos = pause.as_nanos().saturating_add(interval.as_nanos());
-    Ok(Self { deadline_nanos, heartbeat_timestamp_nanos: 0, active: false, clock })
+    Ok(Self { deadline_nanos, heartbeat_timestamp_nanos: SharedU64::new(0), active: AtomicBool::new(false), clock })
   }
 }
 
 impl<C: RemoteClockPort> FailureDetector for DeadlineFailureDetector<C> {
   fn is_available(&self) -> bool {
-    !self.active
-      || u128::from(self.clock.now_nanos().saturating_sub(self.heartbeat_timestamp_nanos)) < self.deadline_nanos
+    let now = self.clock.now_nanos();
+    if !self.active.load(Ordering::SeqCst) {
+      return true;
+    }
+    let since = now.saturating_sub(self.heartbeat_timestamp_nanos.load(Ordering::SeqCst));
+    u128::from(since) < self.deadline_nanos
   }
 
   fn is_monitoring(&self) -> bool {
-    self.active
+    self.active.load(Ordering::SeqCst)
   }
 
-  fn heartbeat(&mut self) {
-    self.heartbeat_timestamp_nanos = self.clock.now_nanos();
-    self.active = true;
+  fn heartbeat(&self) {
+    self.heartbeat_timestamp_nanos.store(self.clock.now_nanos(), Ordering::SeqCst);
+    self.active.store(true, Ordering::SeqCst);
   }
 }

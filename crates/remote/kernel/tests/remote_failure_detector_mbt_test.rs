@@ -118,7 +118,8 @@ impl Harness {
     let Some(det) = self.registry.detector(&PEER) else {
       return DetectorState { history: History { oldest: 3, latest: 5 }, age: 0, monitoring: false };
     };
-    let iv = det.history().intervals();
+    let history = det.history();
+    let iv = history.intervals();
     let monitoring = det.is_monitoring();
     let age = if monitoring { self.clock.0.get().saturating_sub(det.last_timestamp_ms().unwrap_or(0)) } else { 0 };
     DetectorState {

@@ -41,7 +41,9 @@ pub trait FailureDetector {
   fn is_monitoring(&self) -> bool;
 
   /// Records a heartbeat arrival from the monitored resource.
-  fn heartbeat(&mut self);
+  ///
+  /// Threads may share a detector, which keeps its state consistent itself (`FailureDetector.scala:19-40`).
+  fn heartbeat(&self);
 
   /// Tells the detector the name of the resource it monitors, for what it reports.
   ///

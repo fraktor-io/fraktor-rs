@@ -31,9 +31,10 @@ mod support {
 
 use std::{
   collections::VecDeque,
+  mem,
   sync::{
     atomic::{AtomicUsize, Ordering},
-    mpsc::{sync_channel, Receiver, SyncSender},
+    mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender},
     Arc, Mutex, Weak,
   },
   thread,
@@ -42,7 +43,7 @@ use std::{
 
 use fraktor_remote_kernel::kernel::failure_detector::{
   phi_accrual_failure_detector::{PhiAccrualFailureDetector, PhiAccrualSettings},
-  DefaultFailureDetectorRegistry, FailureDetector,
+  DeadlineFailureDetector, DefaultFailureDetectorRegistry, FailureDetector,
 };
 use fraktor_remote_port::RemoteClockPort;
 use support::{start_system, TestTime, Warnings};
@@ -55,28 +56,28 @@ type Hook = Box<dyn FnOnce() + Send>;
 type Hooks = Arc<Mutex<VecDeque<Hook>>>;
 
 /// Counts its heartbeats.
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Counter {
-  heartbeats: usize,
+  heartbeats: Arc<AtomicUsize>,
   address: String,
   hooks: Hooks,
 }
 
 impl FailureDetector for Counter {
   fn is_available(&self) -> bool {
-    self.heartbeats < 3
+    self.heartbeats.load(Ordering::SeqCst) < 3
   }
 
   fn is_monitoring(&self) -> bool {
-    self.heartbeats > 0
+    self.heartbeats.load(Ordering::SeqCst) > 0
   }
 
-  fn heartbeat(&mut self) {
+  fn heartbeat(&self) {
     let hook = self.hooks.lock().expect("hooks").pop_front();
     if let Some(hook) = hook {
       hook();
     }
-    self.heartbeats += 1;
+    self.heartbeats.fetch_add(1, Ordering::SeqCst);
   }
 
   fn set_address(&mut self, address: &str) {
@@ -92,7 +93,7 @@ fn registry(factory: impl Fn() -> Counter + Send + Sync + 'static) -> Arc<Regist
 }
 
 fn heartbeats(registry: &Registry, resource: usize) -> usize {
-  registry.detector(&resource).map_or(0, |detector| detector.heartbeats)
+  registry.detector(&resource).map_or(0, |detector| detector.heartbeats.load(Ordering::SeqCst))
 }
 
 /// A hook that reports that it runs, and goes on when it is told to.
@@ -169,54 +170,66 @@ fn threads_share_a_phi_accrual_detector_that_warns() {
 }
 
 #[test]
-fn a_removal_or_a_reset_does_not_touch_other_calls() {
+fn overlapping_removals_all_count() {
   let registry = registry(Counter::default);
-  thread::scope(|scope| {
-    for thread in 0..THREADS {
-      let registry = &registry;
-      scope.spawn(move || {
-        for _ in 0..HEARTBEATS {
-          registry.heartbeat(thread);
-          assert!(registry.is_monitoring(&thread) && registry.is_available(&thread));
+  for _ in 0..HEARTBEATS {
+    (0..=THREADS).for_each(|resource| registry.heartbeat(resource));
+    thread::scope(|scope| {
+      for thread in 0..THREADS {
+        let registry = &registry;
+        scope.spawn(move || {
           registry.remove(&thread);
           assert!(!registry.is_monitoring(&thread) && registry.is_available(&thread));
-        }
-        registry.heartbeat(thread);
-      });
-    }
-  });
-  assert!((0..THREADS).all(|thread| heartbeats(&registry, thread) == 1));
+        });
+      }
+    });
+    assert!(registry.is_monitoring(&THREADS), "nobody removed this one");
+  }
   registry.reset();
-  assert!((0..THREADS).all(|thread| registry.detector(&thread).is_none()));
+  assert!((0..=THREADS).all(|resource| registry.detector(&resource).is_none()));
 }
 
-/// The slower thread has a detector of its own when the other one registers. The registered one gets both
-/// heartbeats.
+/// The second thread waits while the first one creates the detector, and then finds it. The count is shared, so a
+/// heartbeat of a detector that was thrown away would show.
 #[test]
-fn overlapping_first_heartbeats_share_the_detector_that_is_registered_first() {
-  let (hooks, created) = (Hooks::default(), Arc::new(AtomicUsize::new(0)));
+fn overlapping_first_heartbeats_create_one_detector() {
+  let (count, created) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
   let (hook, reached, go) = pause();
-  hooks.lock().expect("hooks").push_back(hook);
-  let (factory_hooks, count) = (hooks, created.clone());
+  let hooks = Hooks::new(Mutex::new(VecDeque::from([hook])));
+  let (factory_count, factory_created) = (count.clone(), created.clone());
   let registry = registry(move || {
-    count.fetch_add(1, Ordering::SeqCst);
-    Counter { hooks: factory_hooks.clone(), ..Counter::default() }
+    factory_created.fetch_add(1, Ordering::SeqCst);
+    let hook = hooks.lock().expect("hooks").pop_front();
+    if let Some(hook) = hook {
+      hook();
+    }
+    Counter { heartbeats: factory_count.clone(), ..Counter::default() }
   });
+  let (second, second_is_done) = sync_channel(THREADS);
   thread::scope(|scope| {
     scope.spawn(|| registry.heartbeat(7));
     wait(&reached);
-    registry.heartbeat(7);
-    assert_eq!(heartbeats(&registry, 7), 1);
-    go.send(()).expect("the slower thread waits");
+    for _ in 1..THREADS {
+      let second = second.clone();
+      let registry = &registry;
+      scope.spawn(move || {
+        registry.heartbeat(7);
+        second.send(()).expect("the test listens");
+      });
+    }
+    let early = second_is_done.recv_timeout(TestTime::dilated(Duration::from_millis(50)));
+    assert_eq!(early, Err(RecvTimeoutError::Timeout), "a heartbeat went on before the detector was registered");
+    assert!(!registry.is_monitoring(&7) && registry.is_available(&7), "looking does not wait");
+    go.send(()).expect("the first thread waits");
   });
-  assert_eq!(heartbeats(&registry, 7), 2);
-  assert_eq!(created.load(Ordering::SeqCst), 2);
+  assert_eq!(created.load(Ordering::SeqCst), 1);
+  assert_eq!(count.load(Ordering::SeqCst), THREADS);
   assert_eq!(registry.detector(&7).expect("a detector").address, "node-7");
 }
 
-/// A heartbeat that another one overtook counts from the state that the other one left.
+/// The registry leaves overlapping heartbeats to the detector, and calls it once for each.
 #[test]
-fn a_heartbeat_that_was_overtaken_starts_again() {
+fn overlapping_heartbeats_reach_the_detector_once_each() {
   let hooks = Hooks::default();
   let factory_hooks = hooks.clone();
   let registry = registry(move || Counter { hooks: factory_hooks.clone(), ..Counter::default() });
@@ -233,26 +246,88 @@ fn a_heartbeat_that_was_overtaken_starts_again() {
   assert_eq!(heartbeats(&registry, 0), 3);
 }
 
-/// Neither the factory nor a detector runs under a lock, so both may use the registry.
+/// The lock of a creation is reentrant and does not keep out the calls that need none. What they change is lost,
+/// because the table from before the creation comes back (`DefaultFailureDetectorRegistry.scala:52,66`).
 #[test]
-fn the_factory_and_a_detector_may_call_the_registry() {
+fn the_factory_and_a_new_detector_may_call_the_registry() {
   let own: Arc<Mutex<Weak<Registry>>> = Arc::new(Mutex::new(Weak::new()));
   let (hooks, factory_own) = (Hooks::default(), own.clone());
-  let factory_hooks = hooks.clone();
+  let (factory_hooks, created) = (hooks.clone(), Arc::new(AtomicUsize::new(0)));
+  let count = created.clone();
   let registry = registry(move || {
-    let registry = factory_own.lock().expect("the registry").upgrade();
-    assert!(registry.is_some_and(|registry| !registry.is_monitoring(&0)));
+    if count.fetch_add(1, Ordering::SeqCst) == 1 {
+      let registry = factory_own.lock().expect("the registry").upgrade().expect("the registry");
+      assert!(!registry.is_monitoring(&0));
+      registry.heartbeat(2);
+      assert!(registry.is_monitoring(&2));
+    }
     Counter { hooks: factory_hooks.clone(), ..Counter::default() }
   });
   *own.lock().expect("the registry") = Arc::downgrade(&registry);
+  registry.heartbeat(1);
   let nested = Arc::downgrade(&registry);
-  hooks.lock().expect("hooks").push_back(Box::new(move || {
-    let registry = nested.upgrade().expect("the registry");
-    registry.remove(&0);
-    registry.reset();
-  }));
+  // The detector of resource 2, which the factory asks for, takes the empty hook.
+  hooks.lock().expect("hooks").extend([
+    Box::new(|| {}) as Hook,
+    Box::new(move || {
+      let registry = nested.upgrade().expect("the registry");
+      registry.remove(&1);
+      registry.reset();
+      assert!(!registry.is_monitoring(&1));
+    }),
+  ]);
+  registry.heartbeat(0);
+  assert_eq!(created.load(Ordering::SeqCst), 3);
+  assert_eq!([0, 1, 2].map(|resource| heartbeats(&registry, resource)), [1, 1, 0]);
+}
+
+/// A factory that panics leaves the lock, as the `finally` of Pekko does.
+#[test]
+fn a_factory_that_panics_leaves_the_registry_usable() {
+  let fail = Mutex::new(true);
+  let registry = registry(move || {
+    assert!(!mem::take(&mut *fail.lock().unwrap_or_else(|poisoned| poisoned.into_inner())), "the factory fails once");
+    Counter::default()
+  });
+  thread::scope(|scope| assert!(scope.spawn(|| registry.heartbeat(0)).join().is_err(), "the factory panics"));
+  assert!(!registry.is_monitoring(&0));
   registry.heartbeat(0);
   assert_eq!(heartbeats(&registry, 0), 1);
+}
+
+/// A clock that the test sets.
+#[derive(Clone, Default)]
+struct SetClock(Arc<AtomicUsize>);
+
+impl RemoteClockPort for SetClock {
+  fn now_nanos(&self) -> u64 {
+    self.0.load(Ordering::SeqCst) as u64
+  }
+}
+
+#[test]
+fn threads_share_a_deadline_detector() {
+  let clock = SetClock::default();
+  let factory_clock = clock.clone();
+  let registry = DefaultFailureDetectorRegistry::new(
+    move || {
+      DeadlineFailureDetector::new(Duration::from_nanos(3), Duration::from_nanos(7), factory_clock.clone())
+        .expect("valid settings")
+    },
+    |resource: &usize| resource.to_string(),
+  );
+  thread::scope(|scope| {
+    for _ in 0..THREADS {
+      scope.spawn(|| registry.heartbeat(0));
+    }
+  });
+  assert!(registry.is_monitoring(&0));
+  clock.0.store(9, Ordering::SeqCst);
+  assert!(registry.is_available(&0));
+  clock.0.store(10, Ordering::SeqCst);
+  assert!(!registry.is_available(&0));
+  registry.heartbeat(0);
+  assert!(registry.is_available(&0));
 }
 
 /// Dropping a detector may call the registry as well, and the registry keeps none that it no longer has.
@@ -267,8 +342,7 @@ fn a_removed_detector_is_dropped_outside_the_lock() {
       }
     }
   }
-  #[derive(Clone)]
-  struct Dropping(Arc<Mutex<Option<OnDrop>>>);
+  struct Dropping(Mutex<Option<OnDrop>>);
   impl FailureDetector for Dropping {
     fn is_available(&self) -> bool {
       true
@@ -276,19 +350,19 @@ fn a_removed_detector_is_dropped_outside_the_lock() {
     fn is_monitoring(&self) -> bool {
       true
     }
-    fn heartbeat(&mut self) {}
+    fn heartbeat(&self) {}
   }
   type DropRegistry = DefaultFailureDetectorRegistry<usize, Box<dyn Fn() -> Dropping + Send + Sync>, Dropping>;
 
   let registry: Arc<DropRegistry> =
-    Arc::new(DefaultFailureDetectorRegistry::new(Box::new(|| Dropping(Arc::new(Mutex::new(None)))), |resource| {
+    Arc::new(DefaultFailureDetectorRegistry::new(Box::new(|| Dropping(Mutex::new(None))), |resource| {
       resource.to_string()
     }));
   let dropped = Arc::new(AtomicUsize::new(0));
   let arm = || {
     registry.heartbeat(0);
-    let slot = registry.detector(&0).expect("a detector").0.clone();
-    let empty = slot.lock().expect("slot").replace(OnDrop(Arc::downgrade(&registry), dropped.clone()));
+    let detector = registry.detector(&0).expect("a detector");
+    let empty = detector.0.lock().expect("slot").replace(OnDrop(Arc::downgrade(&registry), dropped.clone()));
     assert!(empty.is_none());
   };
   arm();

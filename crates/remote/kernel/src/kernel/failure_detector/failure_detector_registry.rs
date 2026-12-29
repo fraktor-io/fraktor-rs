@@ -65,7 +65,7 @@ where
 
   /// Records a heartbeat for `resource`, registering it on first heartbeat (`DefaultFailureDetectorRegistry.scala:42-70`).
   pub fn heartbeat(&mut self, resource: K) {
-    if let Some(detector) = self.detectors.get_mut(&resource) {
+    if let Some(detector) = self.detectors.get(&resource) {
       detector.heartbeat();
       return;
     }
