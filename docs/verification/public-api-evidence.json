@@ -1112,7 +1112,8 @@
       "tools/lean/product/ConfigResolve/Lookup.lean#lookup_ends_for_every_number_of_keys"
     ],
     "mbt": [
-      "config-include"
+      "config-include",
+      "config-include-cycle"
     ],
     "quint": [
       "crates/config/kernel/specs/interface/config_include_contract.qnt#depthBound",
@@ -1121,9 +1122,12 @@
       "crates/config/kernel/specs/interface/config_include_contract.qnt#requiredMissingFails",
       "crates/config/kernel/specs/interface/config_include_contract.qnt#optionalMissingEmpty",
       "crates/config/kernel/specs/interface/config_include_contract.qnt#includerOverridesIncluded",
-      "crates/config/kernel/specs/interface/config_include_contract.qnt#includedSubstitutionRelativized"
+      "crates/config/kernel/specs/interface/config_include_contract.qnt#includedSubstitutionRelativized",
+      "crates/config/kernel/specs/interface/config_include_cycle_contract.qnt#objectReachesReference",
+      "crates/config/kernel/specs/interface/config_include_cycle_contract.qnt#requiredNeedsValueInside",
+      "crates/config/kernel/specs/interface/config_include_cycle_contract.qnt#rootComesSecond"
     ],
-    "scope": "Loading of a document whose `include` statements are followed through `IncludeResolver`, with the path policy, the limits, and the errors of an include (#1020), and the resolution of substitutions relative to the `include` statement (#1021)."
+    "scope": "Loading of a document whose `include` statements are followed through `IncludeResolver`, with the path policy, the limits, and the errors of an include (#1020), and the resolution of substitutions relative to the `include` statement (#1021), also when they are part of a cycle (#3636)."
   },
   "config-kernel-json": {
     "lean": [
@@ -1197,6 +1201,7 @@
       "tools/lean/product/ConfigResolve/Proofs.lean#cycle_required_link_reports",
       "tools/lean/product/ConfigResolve/Proofs.lean#omission_final_iff_no_cut_below",
       "tools/lean/product/ConfigResolve/Proofs.lean#end_visit_keeps_outer_answers",
+      "tools/lean/product/ConfigResolve/Proofs.lean#omission_final_iff_no_failed_look_back_below",
       "tools/lean/product/ConfigResolve/Proofs.lean#memoized_iff_settled",
       "tools/lean/product/ConfigResolve/Proofs.lean#window_excludes_current",
       "tools/lean/product/ConfigResolve/Proofs.lean#window_strictly_below",
@@ -1354,6 +1359,7 @@
       "tools/lean/product/ConfigResolve/Proofs.lean#cycle_required_link_reports",
       "tools/lean/product/ConfigResolve/Proofs.lean#omission_final_iff_no_cut_below",
       "tools/lean/product/ConfigResolve/Proofs.lean#end_visit_keeps_outer_answers",
+      "tools/lean/product/ConfigResolve/Proofs.lean#omission_final_iff_no_failed_look_back_below",
       "tools/lean/product/ConfigResolve/Proofs.lean#memoized_iff_settled",
       "tools/lean/product/ConfigResolve/Proofs.lean#window_excludes_current",
       "tools/lean/product/ConfigResolve/Proofs.lean#window_strictly_below",
@@ -1391,7 +1397,7 @@
       "tools/lean/product/ConfigResolve/Lookup.lean#included_lookup_order",
       "tools/lean/product/ConfigResolve/Lookup.lean#lookup_ends_for_every_number_of_keys"
     ],
-    "scope": "HOCON 1.0 substitution visit stack cycle detection, required/optional lookup verdicts, sticky expansion budgets (#1012), the verdict on a cycle below a link (#3186), which omissions are final and remembered (#3128), visibility of merge layers and cached entries (#1015), where a chain of references starts (#3501), which layers a path leaves behind (#3512), which layers an object is the value of (#3513), which merge stack a self-reference ends (#3531), in which field a copied value is evaluated (#3541), when a copied definition can disappear, when a value is whole and when a cycle closes (#3568), and the places at which a substitution of an included document is looked up (#1021)."
+    "scope": "HOCON 1.0 substitution visit stack cycle detection, required/optional lookup verdicts, sticky expansion budgets (#1012), the verdict on a cycle below a link (#3186), which omissions are final and remembered (#3128, #3636), visibility of merge layers and cached entries (#1015), where a chain of references starts (#3501), which layers a path leaves behind (#3512), which layers an object is the value of (#3513), which merge stack a self-reference ends (#3531), in which field a copied value is evaluated (#3541), when a copied definition can disappear, when a value is whole and when a cycle closes (#3568), and the places at which a substitution of an included document is looked up (#1021)."
   },
   "config-units-domain": {
     "lean": [

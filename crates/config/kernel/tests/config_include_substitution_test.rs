@@ -155,6 +155,54 @@ fn a_cycle_beside_the_statement_is_no_reason_to_ask_the_root() {
   assert!(matches!(through_root, Err(ConfigError::Cycle { .. })), "{through_root:?}");
 }
 
+/// The object in the merge stack of `x` is the value that `y` reads, once `x` is evaluated (#3636). The lookup of `y`
+/// inside of `x` finds nothing beside the statement nor at the root, but that is no answer for later. All values were
+/// observed on `com.typesafe:config:1.4.9`.
+#[test]
+fn an_optional_cycle_beside_the_statement_keeps_the_object_in_its_stack() {
+  assert_rows(&[
+    ("a { include \"f\" }", "x = ${?y}, x = { k = 1 }, y = ${?x}", r#"{"a":{"x":{"k":1},"y":{"k":1}}}"#),
+    ("a { include \"f\" }", "y = ${?x}, x = ${?y}, x = { k = 1 }", r#"{"a":{"x":{"k":1},"y":{"k":1}}}"#),
+    ("a { include \"f\" }", "x = ${?y}, x = { k = 1 }, y = ${?x.k}", r#"{"a":{"x":{"k":1},"y":1}}"#),
+    ("a { include \"f\" }", "x = { k = 1 }, x = ${?y}, y = ${?x}", r#"{"a":{"x":{"k":1},"y":{"k":1}}}"#),
+    ("a { include \"f\", x { t = 5 } }", "x = ${?y}, x = { k = 1 }, y = ${?x}", {
+      r#"{"a":{"x":{"k":1,"t":5},"y":{"k":1,"t":5}}}"#
+    }),
+    ("a.b { include \"f\" }, y = 7", "x = ${?y}, x = { k = 1 }, y = ${?x}", {
+      r#"{"a":{"b":{"x":{"k":1},"y":{"k":1}}},"y":7}"#
+    }),
+    ("x = 9, a { include \"f\" }", "x = ${?y}, x = { k = 1 }, y = ${?x.k}", r#"{"a":{"x":{"k":1},"y":1},"x":9}"#),
+    ("x { r = 2 }, a { include \"f\" }", "x = ${?y}, x = { k = 1 }, y = ${?x}", {
+      r#"{"a":{"x":{"k":1,"r":2},"y":{"r":2}},"x":{"r":2}}"#
+    }),
+    ("include \"f\"", "x = ${?y}, x = { k = 1 }, y = ${?x.k}", r#"{"x":{"k":1},"y":1}"#),
+  ]);
+}
+
+/// The cycle can lead through a path expression into the field that is being evaluated (#3636). Observed on
+/// `com.typesafe:config:1.4.9`.
+#[test]
+fn an_optional_cycle_through_a_path_keeps_the_object_in_its_stack() {
+  let included = "x = ${?z}, x = { k = 1 }, y = ${?x}, z = ${?y.k}";
+  assert_rows(&[
+    ("a { include \"f\" }", included, r#"{"a":{"x":{"k":1},"y":{"k":1},"z":1}}"#),
+    ("include \"f\"", included, r#"{"x":{"k":1},"y":{"k":1},"z":1}"#),
+  ]);
+}
+
+/// `config` 1.4.9 refuses the required form of the same document: nothing stands below `x = ${?y}` when `y` is read
+/// for it, and `y` cannot go without a value (`HOCON.md:849-853`, #3636).
+#[test]
+fn a_required_cycle_beside_the_statement_is_unresolved_although_its_stack_has_an_object() {
+  for included in ["x = ${?y}, x = { k = 1 }, y = ${x}", "x = ${?y}, x = { k = 1 }, y = ${x.k}"] {
+    let result = resolve("a { include \"f\" }", included);
+    assert!(matches!(result, Err(ConfigError::UnresolvedSubstitution { .. })), "{included}: {result:?}");
+  }
+  assert_rows(&[("a { include \"f\" }", "x = { k = 1 }, x = ${?y}, y = ${x}", {
+    r#"{"a":{"x":{"k":1},"y":{"k":1}}}"#
+  })]);
+}
+
 /// `fallbackToEnvWhenRelativized`.
 #[test]
 fn the_environment_comes_last_under_the_name_in_the_document() {

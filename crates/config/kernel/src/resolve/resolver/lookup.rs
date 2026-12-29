@@ -109,6 +109,8 @@ impl Resolver<'_> {
       | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => None,
       | ExtractOutcome::Unresolvable => return Ok(Lookup::Unresolvable),
     };
+    let evaluated = back.and_then(|place| self.visit_of_layer(place));
+    self.cycle_cut.look_back(evaluated, tree_value.is_some());
     let closes_cycle = self.cut_links != cut_links || back.is_some_and(|place| self.is_reached_by_look_back(place));
     let from_env = match reference.place().after(tree_value.is_some(), closes_cycle) {
       | LookupStep::Root => return Ok(Lookup::NotAtInclude),
@@ -201,6 +203,12 @@ impl Resolver<'_> {
   fn is_reached_by_look_back(&self, place: usize) -> bool {
     let field = &self.active_layers[place].field;
     self.active_layers[..place].iter().any(|above| above.field == *field)
+  }
+
+  /// The place on the visit stack of the field of the layer at `place`.
+  fn visit_of_layer(&self, place: usize) -> Option<usize> {
+    let field = &self.active_layers[place].field;
+    self.visit_stack.as_slice().iter().position(|&id| self.id_paths[id as usize].segments() == field)
   }
 
   /// Reads the environment for `reference`, which looks back from the layer at `back`.

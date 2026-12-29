@@ -76,3 +76,9 @@ Feature: Includes, include path policy and include budgets
     Given a substitution of an included document that has no value in the configuration
     When the configuration is resolved with the environment
     Then the variable has the name in the document, without the path of the include statement
+
+  @SCN-CINC-013 @EARS-CINC-020 @status:forward-draft
+  Scenario: Keep the object in the merge stack of a cycle
+    Given an included document with "x = ${?y}" and then "x = { k = 1 }", and a reference from "y" to "x"
+    When the loaded configuration is resolved
+    Then both fields have the object when the reference is optional, and the resolution fails when it is required

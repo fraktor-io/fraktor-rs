@@ -26,6 +26,15 @@ impl CycleCut {
     };
   }
 
+  /// Records a lookup that looked back in the field at `place` of the visit stack, or in no field that is still being
+  /// evaluated. When nothing stood below, the field has no value for this lookup only: once it is evaluated, its
+  /// upper layers count as well (`HOCON.md:714-716,839-853`). This also holds when the lookup goes on somewhere else.
+  pub const fn look_back(&mut self, place: Option<usize>, is_found: bool) {
+    if let (Some(place), false) = (place, is_found) {
+      self.cut(place);
+    }
+  }
+
   /// The mark of two parts of one evaluation together.
   #[must_use]
   pub const fn join(self, other: Self) -> Self {

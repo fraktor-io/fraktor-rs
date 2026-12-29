@@ -1,0 +1,17 @@
+{
+  "spec": "crates/config/kernel/specs/interface/config_include_cycle_contract.qnt",
+  "source": "crates/config/kernel/tests/quint_replays/config_include_cycle_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-config-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-config-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Config kernel MBT",
+  "role": "positive",
+  "negative_controls": [
+    "config-include-cycle-keeping-an-omission",
+    "config-include-cycle-forgiving-a-required-reference"
+  ],
+  "test": "config_include_cycle_mbt_test::include_cycles_match_quint_spec"
+}

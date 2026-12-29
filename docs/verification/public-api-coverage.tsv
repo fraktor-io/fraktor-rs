@@ -742,6 +742,7 @@ pub const fn fraktor_config_domain::resolve::CopyForm::needs_optional_reference(
 pub const fn fraktor_config_domain::resolve::CycleCut::cut(&mut self, place: usize)	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::end_visit(&mut self, place: usize) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::join(self, other: Self) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::CycleCut::look_back(&mut self, place: Option<usize>, is_found: bool)	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::new() -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::FieldOutcome::is_memoized(self, omission_is_final: bool) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::LookupPlace::after(self, is_found: bool, closes_cycle: bool) -> LookupStep	config-resolve-domain
