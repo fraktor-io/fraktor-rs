@@ -28297,6 +28297,9 @@ nodes:
     - test: fail_for_a_peer_without_a_certificate_that_can_be_read
       kind: auxiliary
       reason: 'SessionVerifier.scala:59-63 (docs/decisions/ledger-schema-draft.md).'
+    - test: a_universal_string_common_name_matches_the_same_utf8_name
+      kind: auxiliary
+      reason: 'X509Readers.scala:33-36 (docs/decisions/ledger-schema-draft.md).'
   goal: null
   verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/classic/transport/PekkoProtocolSpec.scala
@@ -30034,6 +30037,9 @@ nodes:
       kind: auxiliary
       reason: 'X509Readers.scala:33-36 (docs/decisions/ledger-schema-draft.md).'
     - test: a_common_name_of_any_text_type_is_read
+      kind: auxiliary
+      reason: 'X509Readers.scala:33-36 (docs/decisions/ledger-schema-draft.md).'
+    - test: a_malformed_universal_string_yields_neither_a_prefix_nor_a_later_common_name
       kind: auxiliary
       reason: 'X509Readers.scala:33-36 (docs/decisions/ledger-schema-draft.md).'
     - test: a_certificate_that_cannot_be_read_is_refused

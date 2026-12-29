@@ -1439,6 +1439,7 @@ pub const fn fraktor_remote_domain::throwable::ThrowableVerdict::of(class: Recei
 pub const fn fraktor_remote_domain::timer::FiringVerdict::of(active: Option<u64>, fired: u64, repeating: bool) -> Self	remote-firing-verdict
 pub const fn fraktor_remote_domain::tls::AttributePlace::of(identifier: ExactBytes<'_>) -> Self	remote-tls-certificate-names
 pub const fn fraktor_remote_domain::tls::CommonNameChoice::of(places: &[AttributePlace]) -> Self	remote-tls-certificate-names
+pub const fn fraktor_remote_domain::tls::CommonNameEncoding::of(tag: u8, value: &[u8]) -> Option<Self>	remote-tls-certificate-names
 pub const fn fraktor_remote_domain::tls::DerElement::read(bytes: &[u8]) -> Option<Self>	remote-tls-certificate-names
 pub const fn fraktor_remote_domain::tls::ExactBytes::is(self, other: &[u8]) -> bool	remote-tls-certificate-names
 pub const fn fraktor_remote_domain::tls::ExactBytes::new(bytes: &'a [u8]) -> Self	remote-tls-certificate-names
@@ -3190,6 +3191,7 @@ pub enum fraktor_remote_domain::throwable::ThrowableVerdict	remote-throwable-ver
 pub enum fraktor_remote_domain::timer::FiringVerdict	remote-firing-verdict
 pub enum fraktor_remote_domain::tls::AttributePlace	remote-tls-certificate-names
 pub enum fraktor_remote_domain::tls::CommonNameChoice	remote-tls-certificate-names
+pub enum fraktor_remote_domain::tls::CommonNameEncoding	remote-tls-certificate-names
 pub enum fraktor_remote_domain::tls::PeerSubjectVerdict	remote-tls-peer-subject
 pub enum fraktor_remote_domain::wire_codec::SelectionPatternTag	remote-wire-selection-pattern-tag
 pub enum fraktor_remote_domain::wire_codec::SystemMessageTag	remote-wire-system-message-tag
@@ -11425,6 +11427,10 @@ pub fraktor_remote_domain::tls::AttributePlace::BeforeCommonName	remote-tls-cert
 pub fraktor_remote_domain::tls::AttributePlace::CommonName	remote-tls-certificate-names
 pub fraktor_remote_domain::tls::CommonNameChoice::At(usize)	remote-tls-certificate-names
 pub fraktor_remote_domain::tls::CommonNameChoice::Missing	remote-tls-certificate-names
+pub fraktor_remote_domain::tls::CommonNameEncoding::Latin1	remote-tls-certificate-names
+pub fraktor_remote_domain::tls::CommonNameEncoding::Utf16Be	remote-tls-certificate-names
+pub fraktor_remote_domain::tls::CommonNameEncoding::Utf32Be	remote-tls-certificate-names
+pub fraktor_remote_domain::tls::CommonNameEncoding::Utf8	remote-tls-certificate-names
 pub fraktor_remote_domain::tls::DerElement::end: usize	remote-tls-certificate-names
 pub fraktor_remote_domain::tls::DerElement::start: usize	remote-tls-certificate-names
 pub fraktor_remote_domain::tls::DerElement::tag: u8	remote-tls-certificate-names
