@@ -1579,6 +1579,22 @@
     ],
     "scope": "Which dispatchers run on an execution context given to the actor system (DefaultDispatcherPolicy::allows_bootstrap_override). A dispatcher whose settings name an executor keeps its own threads, and one that resolves to the default executor takes the given context, as AbstractDispatcher.scala:441-446 and 602-624 decide in Pekko v2.0.0. Verified via Quint model checking, Lean 4 proofs over every input, and quint-connect MBT replay on a real ActorSystem."
   },
+  "default-executor-fallback": {
+    "lean": [
+      "tools/lean/product/DispatcherResolution/Proofs.lean#fallback_factory_refines",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#fallback_factory_unavailable_iff",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#missing_named_factory_never_uses_context"
+    ],
+    "mbt": [
+      "default-executor-context"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/default_executor_context_contract.qnt#sectionOf",
+      "crates/actor/kernel/specs/interface/default_executor_context_contract.qnt#placeOf",
+      "crates/actor/kernel/specs/interface/default_executor_context_contract.qnt#namedExecutorKeepsOffTheContext"
+    ],
+    "scope": "DefaultDispatcherPolicy::fallback_factory selects the supplied context for the default executor when available. Otherwise it selects the dispatcher's own factory. A named executor without a factory leaves the caller to drive the mailbox even when the system has a context."
+  },
   "default-loggers-start": {
     "mbt": [
       "event-stream-subscriptions"
