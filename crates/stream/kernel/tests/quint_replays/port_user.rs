@@ -50,6 +50,8 @@ pub(crate) struct Sight {
   pub(crate) last: u32,
   /// How its input ended: "completed", "failed" or, by itself, "left".
   pub(crate) input_end: Option<&'static str>,
+  /// The error with which its input failed.
+  pub(crate) failure: Option<StreamError>,
   /// Its output has a demand.
   pub(crate) asked: bool,
   /// How its output ended: "cancelled" or, by itself, "ended".
@@ -133,8 +135,10 @@ impl InHandler for PortUser {
     Ok(())
   }
 
-  fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, _error: StreamError) -> Result<(), StreamError> {
-    self.sight().input_end = Some("failed");
+  fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    let mut sight = self.sight();
+    sight.input_end = Some("failed");
+    sight.failure = Some(error);
     Ok(())
   }
 }

@@ -57450,6 +57450,166 @@
       "mbt": true,
       "qnt_closure_hash": "6ef4d02f067dfd1af76f7c28194014632e952a9030967ac65c3a5eaa913c8d55",
       "itf_json_hash": "37618442c1bc3b3f1b96e2ba469455f74e46da38b2b6f36d343387ef620d463b"
+    },
+    "idle_timeout_bidi_contract/elementsPassInBothDirectionsTest": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/elementsPassInBothDirectionsTest.itf.json",
+      "kind": "test",
+      "test": "elementsPassInBothDirectionsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "b2ed931807de9194f69d76c8f422c9dc6f9d8833bf44b23058993af0ab91c5ed"
+    },
+    "idle_timeout_bidi_contract/oneWayTrafficIsEnoughTest": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/oneWayTrafficIsEnoughTest.itf.json",
+      "kind": "test",
+      "test": "oneWayTrafficIsEnoughTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "cb9788fd663589b9d38c9fce37ab92096cb3ca2ea738d25fb4975de63d8525d1"
+    },
+    "idle_timeout_bidi_contract/eitherDirectionPostponesTheTimeoutTest": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/eitherDirectionPostponesTheTimeoutTest.itf.json",
+      "kind": "test",
+      "test": "eitherDirectionPostponesTheTimeoutTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "712294b949b74b56c457d8e157d98a82e10f9f291dc8536b3fa00eb1a01fdeb5"
+    },
+    "idle_timeout_bidi_contract/aFailureOfTheUpperSenderReachesAllTest": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/aFailureOfTheUpperSenderReachesAllTest.itf.json",
+      "kind": "test",
+      "test": "aFailureOfTheUpperSenderReachesAllTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "f15ace3c6e8c677ea0099587c2c502648fee071b342070fde8ea266c6a2a43c6"
+    },
+    "idle_timeout_bidi_contract/aFailureOfTheLowerSenderReachesAllTest": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/aFailureOfTheLowerSenderReachesAllTest.itf.json",
+      "kind": "test",
+      "test": "aFailureOfTheLowerSenderReachesAllTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "40e240d63c1a087496e6406c26e5cfc53525ff5d89f9cf7394d914a36c9d54b6"
+    },
+    "idle_timeout_bidi_contract/theDeadlineCountsFromTheStartTest": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/theDeadlineCountsFromTheStartTest.itf.json",
+      "kind": "test",
+      "test": "theDeadlineCountsFromTheStartTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "3a0c2e038926726df982c00ac0fe114a42d2a6903badf29c6151bb75489c0434"
+    },
+    "idle_timeout_bidi_contract/bothSendersCompleteBeforeTheTimeoutTest": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/bothSendersCompleteBeforeTheTimeoutTest.itf.json",
+      "kind": "test",
+      "test": "bothSendersCompleteBeforeTheTimeoutTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "a751d6399ebc4cd94f2b529d3ddd8ce3a77e3fa0603238cf393b450bd969c048"
+    },
+    "idle_timeout_bidi_contract/oneOpenDirectionTimesOutTest": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/oneOpenDirectionTimesOutTest.itf.json",
+      "kind": "test",
+      "test": "oneOpenDirectionTimesOutTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "4693adff4d52ed41f851b70bdd3d5423f819d6b04f64a6b66f3c1dcc4ecf640d"
+    },
+    "idle_timeout_bidi_contract/aCancelLeavesTheOtherDirectionTest": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/aCancelLeavesTheOtherDirectionTest.itf.json",
+      "kind": "test",
+      "test": "aCancelLeavesTheOtherDirectionTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "6ae044a2ad982465d2ee0706dea3069a5aaf1b34f420bd92f66bb985880dcc4b"
+    },
+    "idle_timeout_bidi_contract/mutant/BugATimeoutLooksLikeAFailureOfTheSender": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/mutant/BugATimeoutLooksLikeAFailureOfTheSender.itf.json",
+      "kind": "test",
+      "test": "oneOpenDirectionTimesOutTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "acb79955eb6c61d48205c11f8366a135a16132c60668a8c7176e92e88f50e5f1"
+    },
+    "idle_timeout_bidi_contract/mutant/BugACancelLeavesTheSender": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/mutant/BugACancelLeavesTheSender.itf.json",
+      "kind": "test",
+      "test": "aCancelLeavesTheOtherDirectionTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "02c394764330cb5a0d4d5f5a2cebcf7b733bf43bf659864694750791ebd679d9"
+    },
+    "idle_timeout_bidi_contract/mutant/BugACompletionEndsBothDirections": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/mutant/BugACompletionEndsBothDirections.itf.json",
+      "kind": "test",
+      "test": "elementsPassInBothDirectionsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "c55923e04f4e5b06733b65bd5e7a39943f0249ed3e408d552bd02c8811508925"
+    },
+    "idle_timeout_bidi_contract/mutant/BugAFailureStaysInItsDirection": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/mutant/BugAFailureStaysInItsDirection.itf.json",
+      "kind": "test",
+      "test": "aFailureOfTheUpperSenderReachesAllTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "50c3b8554c7cab8bfddbc295a3bf187723a577b975c8f8ad76cdaed17eae3bb5"
+    },
+    "idle_timeout_bidi_contract/mutant/BugTheTimeoutNeverComes": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/mutant/BugTheTimeoutNeverComes.itf.json",
+      "kind": "test",
+      "test": "oneOpenDirectionTimesOutTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "68dd2716b2aec0077b5442fbdfcc9bed241b5019e8b1d5e6282d6abb525d555b"
+    },
+    "idle_timeout_bidi_contract/mutant/BugTheDeadlineItselfIsTooLate": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/mutant/BugTheDeadlineItselfIsTooLate.itf.json",
+      "kind": "test",
+      "test": "theDeadlineCountsFromTheStartTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "e8095c857fe581f4eae07e7984660f52ad1b1e8245d021cac57523a2069f6bd2"
+    },
+    "idle_timeout_bidi_contract/mutant/BugOnlyTheUpperDirectionCounts": {
+      "spec": "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt",
+      "trace": "itf-cache/traces/idle_timeout_bidi_contract/mutant/BugOnlyTheUpperDirectionCounts.itf.json",
+      "kind": "test",
+      "test": "eitherDirectionPostponesTheTimeoutTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "398ade7d5790b719526b52a27375c24ea732a13ffcfa422409f3303a52750f35",
+      "itf_json_hash": "b31b7277668f869b6e1aac92a38cbfe2b10ccbc379f919b7e00b12e764a4c33f"
     }
   }
 }

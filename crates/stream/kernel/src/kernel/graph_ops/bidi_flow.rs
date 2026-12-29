@@ -16,12 +16,15 @@
 
 //! Composition of reusable bidirectional streams (`BidiFlow.scala`).
 
+use core::time::Duration;
+
 use fraktor_stream_domain::{
   graph_ops::BidiTermination,
   traversal::{BidiAtopIdentity, BidiAtopStrategy},
 };
 
 use super::{bidi_pass_through::BidiPassThrough, GraphFlow, GraphFragment};
+use crate::async_time::timers::IdleTimeoutBidiStage;
 use crate::kernel::{
   shape::{BidiShape, FlowShape},
   traversal::{Keep, NotUsed},
@@ -159,5 +162,16 @@ impl<I: Send + 'static, O: Send + 'static> BidiFlow<I, I, O, O, NotUsed> {
   #[must_use]
   pub fn coupled() -> Self {
     Self::from_stage(BidiPassThrough::<I, O>::new(BidiTermination::Coupled))
+  }
+
+  /// Fails the stream with a [`StreamTimeoutError`](crate::async_time::timers::StreamTimeoutError)
+  /// if the time between two elements in either direction exceeds `timeout`
+  /// (`BidiFlow.scala:314-324`).
+  ///
+  /// Two separate idle timeouts would each watch one direction. This operator watches both
+  /// together, so elements that pass in one direction are enough to keep the stream alive.
+  #[must_use]
+  pub fn bidirectional_idle_timeout(timeout: Duration) -> Self {
+    Self::from_stage(IdleTimeoutBidiStage::new(timeout))
   }
 }

@@ -19,12 +19,13 @@
 //! The original waits on the wall clock; here the probe's clock is advanced by hand
 //! (`expectNoMessage(d)` advances it by `d`, an expectation advances it through due timers for
 //! at most 3 seconds, `Thread.sleep(d)` is an advance of `d`).
-//! The `IdleTimeoutBidi` cases are in `idle_timeout_bidi_spec.rs`; the subscription timeout
-//! cases wait for `Source.asSubscriber`, which the kernel does not have yet.
+//! The `IdleTimeoutBidi` cases run in an actor system on a virtual clock ([`VirtualTimeSystem`]),
+//! between the publisher and subscriber probes of the original. The subscription timeout cases wait
+//! for `Source.asSubscriber`, which the kernel does not have yet.
 
 extern crate fraktor_actor;
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use fraktor_stream_kernel::{
   async_time::{
@@ -34,9 +35,20 @@ use fraktor_stream_kernel::{
     },
     StageTimerRegistry,
   },
-  kernel::{error::StreamError, stage::StageLogic},
+  kernel::{
+    dsl::{Flow, RunnableGraph, Sink, Source},
+    error::StreamError,
+    graph_ops::{BidiFlow, GraphDsl, GraphFlow},
+    stage::StageLogic,
+    traversal::Keep,
+  },
 };
-use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
+use fraktor_stream_testkit::testkit::{
+  async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal},
+  PublisherEvent, TestPublisher, TestSubscriber,
+};
+
+use super::virtual_time_system::VirtualTimeSystem;
 
 fn ms(millis: u64) -> Duration {
   Duration::from_millis(millis)
@@ -272,6 +284,165 @@ fn backpressure_timeout_must_not_fail_before_timeout_elapses_from_stream_start()
   let mut probe = AsyncTimeProbe::<i32, i32>::manual_with_start_delay(16, ms(500), backpressure_timeout(timeout));
   probe.expect_no_message(timeout - ms(200));
   probe.send_complete().expect_complete();
+}
+
+// IdleTimeoutBidi
+
+/// The four probes around `BidiFlow.bidirectionalIdleTimeout`.
+struct BidiProbes {
+  system: VirtualTimeSystem,
+  up_write: Arc<TestPublisher<&'static str>>,
+  up_read: Arc<TestSubscriber<i32>>,
+  down_write: Arc<TestPublisher<i32>>,
+  down_read: Arc<TestSubscriber<&'static str>>,
+}
+
+impl BidiProbes {
+  fn run(timeout: Duration) -> Self {
+    let (up_write, down_write) = (TestPublisher::probe(), TestPublisher::probe());
+    let (up_read, down_read) = (TestSubscriber::probe(), TestSubscriber::probe());
+    let mut b = GraphDsl::new();
+    let (stage, mat) = BidiFlow::bidirectional_idle_timeout(timeout).add_to(&mut b).expect("the timeout");
+    let (up_source, _) = Source::from_publisher(up_write.clone()).graph().add_to(&mut b).expect("upWrite");
+    let (down_source, _) = Source::from_publisher(down_write.clone()).graph().add_to(&mut b).expect("downWrite");
+    let (up_sink, _) = Sink::from_subscriber(up_read.clone()).graph().add_to(&mut b).expect("upRead");
+    let (down_sink, _) = Sink::from_subscriber(down_read.clone()).graph().add_to(&mut b).expect("downRead");
+    b.connect(up_source, stage.top().inlet()).expect("in1");
+    b.connect(stage.top().outlet(), down_sink).expect("out1");
+    b.connect(stage.bottom().outlet(), up_sink).expect("out2");
+    b.connect(down_source, stage.bottom().inlet()).expect("in2");
+    let system = VirtualTimeSystem::start();
+    RunnableGraph::from_graph(b.build(mat).expect("a closed graph")).run(&system.materializer).expect("a stream");
+    let mut probes = Self { system, up_write, up_read, down_write, down_read };
+    probes.system.rest();
+    probes
+  }
+
+  fn write_up(&mut self, element: &'static str) {
+    self.up_write.send_next(element);
+    self.system.rest();
+    self.down_read.expect_next(element);
+  }
+
+  fn write_down(&mut self, element: i32) {
+    self.down_write.send_next(element);
+    self.system.rest();
+    self.up_read.expect_next(element);
+  }
+
+  fn request(&mut self, n: i64) {
+    self.up_read.request(n);
+    self.down_read.request(n);
+    self.system.rest();
+  }
+}
+
+/// `expectCancellation`, which passes over the requests that came before.
+fn expect_cancellation<T: Send + 'static>(publisher: &TestPublisher<T>) {
+  while publisher.expect_event() != PublisherEvent::CancelSubscription {}
+}
+
+#[test]
+fn idle_timeout_bidi_must_not_signal_error_in_simple_loopback_case_and_pass_through_elements_unmodified() {
+  let loopback = BidiFlow::<i32, i32, i32, i32, _>::bidirectional_idle_timeout(secs(2)).join(GraphFlow::identity());
+  let mut probe = AsyncTimeProbe::from_elements_via(hundred(), &Flow::from_graph(loopback));
+  assert_eq!(run_grouped(&mut probe).expect("no timeout"), (1..=100).collect::<Vec<_>>());
+}
+
+#[test]
+fn idle_timeout_bidi_must_not_signal_error_if_traffic_is_one_way() {
+  let mut system = VirtualTimeSystem::start();
+  let (upstream_writer, downstream_writer) = (TestPublisher::<i32>::probe(), TestPublisher::<&'static str>::probe());
+  let upstream = Flow::from_sink_and_source_mat(
+    Sink::<&'static str, _>::ignore(),
+    Source::from_publisher(upstream_writer.clone()),
+    Keep::left,
+  );
+  let downstream = Flow::from_sink_and_source_mat(
+    Sink::<i32, _>::ignore(),
+    Source::from_publisher(downstream_writer.clone()),
+    Keep::left,
+  );
+  let assembly = upstream
+    .graph()
+    .clone()
+    .join_bidi_mat(BidiFlow::bidirectional_idle_timeout(secs(2)), Keep::left)
+    .join_mat(downstream.graph().clone(), |up, down| (up, down));
+  let mut b = GraphDsl::new();
+  let ((), mat) = assembly.add_to(&mut b).expect("the assembly");
+  let closed = b.build(mat).expect("a closed graph");
+  let (up_finished, down_finished) = RunnableGraph::from_graph(closed).run(&system.materializer).expect("a stream");
+  system.rest();
+
+  for _ in 0..3 {
+    upstream_writer.send_next(1);
+    system.advance(ms(1000));
+  }
+  assert!(!up_finished.is_completed() && !down_finished.is_completed());
+
+  upstream_writer.send_complete();
+  downstream_writer.send_complete();
+  system.rest();
+  // `Await.ready` takes a failure as well. The name of the case does not.
+  assert!(matches!(up_finished.value(), Some(Ok(_))));
+  assert!(matches!(down_finished.value(), Some(Ok(_))));
+}
+
+#[test]
+fn idle_timeout_bidi_must_be_able_to_signal_timeout_once_no_traffic_on_either_sides() {
+  let mut probes = BidiProbes::run(secs(2));
+  // Enough for the whole test.
+  probes.request(100);
+
+  probes.write_up("DATA1");
+  probes.system.advance(ms(1500));
+  probes.write_down(1);
+  probes.system.advance(ms(1500));
+  probes.write_up("DATA2");
+  probes.system.advance(ms(1000));
+  probes.write_down(2);
+
+  probes.system.advance(ms(500));
+  probes.up_read.expect_no_message();
+  probes.system.advance(secs(3));
+  let (error1, error2) = (probes.up_read.expect_error(), probes.down_read.expect_error());
+  assert_eq!(timeout_kind(&error1), Some(StreamTimeoutKind::Idle));
+  assert_eq!(error1.to_string(), "No elements passed in the last 2 seconds.");
+  assert!(error2.same_instance(&error1));
+
+  expect_cancellation(&probes.up_write);
+  expect_cancellation(&probes.down_write);
+}
+
+#[test]
+fn idle_timeout_bidi_must_signal_error_to_all_outputs() {
+  let mut probes = BidiProbes::run(secs(2));
+  let te = StreamError::from_message("test");
+
+  probes.up_write.send_error(te.clone());
+  probes.system.rest();
+
+  // `expect_error` takes the subscription first (`expectSubscriptionAndError`).
+  assert!(probes.up_read.expect_error().same_instance(&te));
+  assert!(probes.down_read.expect_error().same_instance(&te));
+  expect_cancellation(&probes.down_write);
+}
+
+#[test]
+fn idle_timeout_bidi_must_not_fail_before_timeout_elapses_from_stream_start() {
+  let timeout = secs(1);
+  let mut probes = BidiProbes::run(timeout);
+  probes.request(1);
+
+  probes.system.advance(timeout - ms(200));
+  probes.up_read.expect_no_message();
+  probes.down_read.expect_no_message();
+
+  probes.up_write.send_complete();
+  probes.down_write.send_complete();
+  probes.system.rest();
+  probes.up_read.expect_complete();
+  probes.down_read.expect_complete();
 }
 
 // TimeoutChecksSpec: Timeout check interval

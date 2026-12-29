@@ -39485,7 +39485,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 6B-1（#1893）で InitialTimeout 3・CompletionTimeout 3・IdleTimeout 5・BackpressureTimeout 8・TimeoutChecksSpec 3 の計 22 件を timeouts_spec.rs に移植し通過。IdleTimeoutBidi 5 件は BidiFlow.join と GraphDSL（#1891）、Subscription timeouts 3 件は Source.asSubscriber（未実装、うち 1 件は原典 pendingUntilFixed の GAP-STT-002）を待ち、Refs #1893 で次段へ引き継ぐ。原典 30 件のうち `in pendingUntilFixed {` の 1 件を requirements-trace の静的な数え（29 件）が拾えないため、cases.total は #1846 の数え直しまで null で追う。"
+    reason: "段 6B-1（#1893）で InitialTimeout 3・CompletionTimeout 3・IdleTimeout 5・BackpressureTimeout 8・TimeoutChecksSpec 3 の計 22 件を timeouts_spec.rs に移植し通過。続けて IdleTimeoutBidi 5 件（L299, L306, L333, L383, L411）を BidiFlow::bidirectional_idle_timeout で移植し、計 27 件が通過。Subscription timeouts 3 件は Source.asSubscriber（未実装、うち 1 件は原典 pendingUntilFixed の GAP-STT-002）を待ち、Refs #1893 で次段へ引き継ぐ。原典 30 件のうち `in pendingUntilFixed {` の 1 件を requirements-trace の静的な数え（29 件）が拾えないため、cases.total は #1846 の数え直しまで null で追う。"
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -39494,8 +39494,8 @@ nodes:
     coverage: approx
   cases:
     total: null
-    ported: 22
-    passing: 22
+    ported: 27
+    passing: 27
     excluded: []
   rust:
     crate: fraktor-stream-testkit

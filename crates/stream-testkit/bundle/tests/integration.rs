@@ -128,4 +128,5 @@ mod test_publisher_subscriber_spec;
 mod test_sink_probe_mbt_test;
 mod throttle_token_bucket_precondition_test;
 mod timeouts_spec;
+mod virtual_time_system;
 mod with_context_usage_spec;
