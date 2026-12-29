@@ -154,7 +154,7 @@ impl<S: SourceStage, T: 'static> GraphStage for SourceOf<S, T> {
   }
 }
 
-fn source_of<T: Send + 'static, S: SourceStage>(stage: S) -> Source<T, S::Mat> {
+pub(crate) fn source_of<T: Send + 'static, S: SourceStage>(stage: S) -> Source<T, S::Mat> {
   Source::from_graph(GraphFragment::from_stage(SourceOf { stage, _element: PhantomData }))
 }
 
@@ -220,7 +220,7 @@ fn closed<T: Send + 'static>(source: &Source<T>, sink: &Sink<T, NotUsed>) -> Res
 
 /// `map(f).via(new FlattenMerge(breadth))`: each source runs in the sub-fusing materializer of the
 /// actor that merges it (`StreamOfStreams.scala:215-230`).
-fn flat_map_merge<I: Send + 'static, O: Send + 'static>(
+pub(crate) fn flat_map_merge<I: Send + 'static, O: Send + 'static>(
   breadth: usize,
   f: impl Fn(I) -> Source<O> + Send + Sync + 'static,
 ) -> Flow<I, O, NotUsed> {

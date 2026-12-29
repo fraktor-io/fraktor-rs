@@ -98,6 +98,7 @@ mod reverse_arrow_spec;
 mod runnable_graph_spec;
 mod scaladsl_combine;
 mod scaladsl_pub_sub;
+mod scaladsl_split;
 mod scaladsl_window;
 mod script_runner_test;
 mod scripted_test;
