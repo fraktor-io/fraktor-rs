@@ -1937,6 +1937,10 @@ pub const fn fraktor_stream_domain::graph_ops::PriorityDraw::add_available(total
 pub const fn fraktor_stream_domain::graph_ops::PriorityDraw::offer(self, available: bool, priority: u64) -> PriorityPick	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::PriorityDraw::start(random: u64, total: u64) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::WireTapBranch::controls_upstream(self) -> bool	stream-wire-tap-branch-decision
+pub const fn fraktor_stream_domain::graph_ops::merge_preferred::PreferredEmissions::blocks_secondary(self) -> bool	stream-merge-preferred-decision
+pub const fn fraktor_stream_domain::graph_ops::merge_preferred::PreferredEmissions::new() -> Self	stream-merge-preferred-decision
+pub const fn fraktor_stream_domain::graph_ops::merge_preferred::PreferredEmissions::on_emitted(self, preferred_available: bool) -> (Self, AfterPreferred)	stream-merge-preferred-decision
+pub const fn fraktor_stream_domain::graph_ops::merge_preferred::PreferredEmissions::start(self) -> Option<Self>	stream-merge-preferred-decision
 pub const fn fraktor_stream_domain::hub::DemandSignal::new(buffer_size: usize) -> Option<Self>	stream-merge-hub
 pub const fn fraktor_stream_domain::hub::DemandSignal::on_element(self) -> (Self, Option<usize>)	stream-merge-hub
 pub const fn fraktor_stream_domain::hub::PartitionIntake::asks_at_once(self) -> bool	stream-partition-hub
@@ -1971,6 +1975,7 @@ pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::new() -> Sel
 pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::on_terminal(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::on_timer(self) -> (Self, bool)	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::schedule(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::follow_ups_kept(self, added: usize) -> usize	stream-merge-preferred-decision
 pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::new() -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::on_complete_stage(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::on_fail_stage(self) -> Self	gap-stream-domain
@@ -2165,6 +2170,9 @@ pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::attributes
 pub const fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::cross_island_edge_count(&self) -> usize	stream-graph-dsl-async-islands
 pub const fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::attributes(&self) -> &Attributes	stream-blueprint-reuse
 pub const fn fraktor_stream_kernel::kernel::graph_ops::StageRef::from_arc(arc: Arc<G>) -> Self	stream-blueprint-reuse
+pub const fn fraktor_stream_kernel::kernel::graph_ops::junction::MergePreferredShape::outlet(&self) -> Outlet<T>	stream-merge-preferred
+pub const fn fraktor_stream_kernel::kernel::graph_ops::junction::MergePreferredShape::preferred(&self) -> Inlet<T>	stream-merge-preferred
+pub const fn fraktor_stream_kernel::kernel::graph_ops::junction::MergePreferredShape::secondary_ports(&self) -> usize	stream-merge-preferred
 pub const fn fraktor_stream_kernel::kernel::graph_ops::junction::MergePrioritized::with_seed(mut self, seed: u64) -> Self	stream-fanin-merge-variants-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::junction::OrElse::new() -> Self	stream-or-else-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::junction::PartitionOutOfBoundsError::index(&self) -> i64	data-value
@@ -3148,6 +3156,7 @@ pub enum fraktor_stream_domain::graph_ops::OrElseInput	stream-or-else-input-deci
 pub enum fraktor_stream_domain::graph_ops::PartitionTarget	gap-stream-domain
 pub enum fraktor_stream_domain::graph_ops::PriorityPick	gap-stream-domain
 pub enum fraktor_stream_domain::graph_ops::WireTapBranch	stream-wire-tap-branch-decision
+pub enum fraktor_stream_domain::graph_ops::merge_preferred::AfterPreferred	stream-merge-preferred-decision
 pub enum fraktor_stream_domain::interpreter::StagePanicMoment	stream-stage-panic-decision
 pub enum fraktor_stream_domain::interpreter::StagePanicVerdict	stream-stage-panic-decision
 pub enum fraktor_stream_domain::lifecycle::CancelCauseKind	gap-stream-domain
@@ -7834,6 +7843,8 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Broadcast::with_non_e
 pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Concat::new(input_ports: usize) -> Result<Self, JunctionConfigError>	stream-concat-interleave-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Interleave::new(input_ports: usize, segment_size: usize, eager_close: bool) -> Result<Self, JunctionConfigError>	stream-concat-interleave-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Merge::new(input_ports: usize, eager_complete: bool) -> Result<Self, JunctionConfigError>	stream-fanin-merge-variants-runtime
+pub fn fraktor_stream_kernel::kernel::graph_ops::junction::MergePreferred::new(secondary_ports: usize, eager_complete: bool) -> Result<Self, JunctionConfigError>	stream-merge-preferred
+pub fn fraktor_stream_kernel::kernel::graph_ops::junction::MergePreferredShape::in_port(&self, index: usize) -> Inlet<T>	stream-merge-preferred
 pub fn fraktor_stream_kernel::kernel::graph_ops::junction::MergePrioritized::new(priorities: &[u64], eager_complete: bool) -> Result<Self, JunctionConfigError>	stream-fanin-merge-variants-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Partition::new(output_ports: usize, partitioner: impl Fn(&T) -> i64 + Send + Sync + 'static) -> Result<Self, JunctionConfigError>	stream-fanout-routing-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Partition::try_new(output_ports: usize, partitioner: impl Fn(&T) -> Result<i64, StreamError> + Send + Sync + 'static) -> Result<Self, JunctionConfigError>	stream-fanout-routing-runtime
@@ -11532,6 +11543,9 @@ pub fraktor_stream_domain::graph_ops::PriorityPick::Selected	gap-stream-domain
 pub fraktor_stream_domain::graph_ops::PriorityPick::Skip(PriorityDraw)	gap-stream-domain
 pub fraktor_stream_domain::graph_ops::WireTapBranch::Main	stream-wire-tap-branch-decision
 pub fraktor_stream_domain::graph_ops::WireTapBranch::Tap	stream-wire-tap-branch-decision
+pub fraktor_stream_domain::graph_ops::merge_preferred::AfterPreferred::EmitPreferred	stream-merge-preferred-decision
+pub fraktor_stream_domain::graph_ops::merge_preferred::AfterPreferred::EmitSecondary	stream-merge-preferred-decision
+pub fraktor_stream_domain::graph_ops::merge_preferred::AfterPreferred::Wait	stream-merge-preferred-decision
 pub fraktor_stream_domain::interpreter::ChaseBudget::limit: u32	gap-stream-domain
 pub fraktor_stream_domain::interpreter::ChaseBudget::remaining: u32	gap-stream-domain
 pub fraktor_stream_domain::interpreter::EventBudget::limit: u32	gap-stream-domain
@@ -12270,6 +12284,7 @@ pub mod fraktor_stream_domain::converters	namespace
 pub mod fraktor_stream_domain::file_io	namespace
 pub mod fraktor_stream_domain::framing	namespace
 pub mod fraktor_stream_domain::graph_ops	namespace
+pub mod fraktor_stream_domain::graph_ops::merge_preferred	stream-merge-preferred-decision
 pub mod fraktor_stream_domain::hub	namespace
 pub mod fraktor_stream_domain::interpreter	namespace
 pub mod fraktor_stream_domain::lifecycle	namespace
@@ -13467,6 +13482,7 @@ pub struct fraktor_stream_domain::graph_ops::PartitionDownstreams	gap-stream-dom
 pub struct fraktor_stream_domain::graph_ops::PortBounds	stream-actor-ref-backpressure-source
 pub struct fraktor_stream_domain::graph_ops::PortSlot	gap-stream-domain
 pub struct fraktor_stream_domain::graph_ops::PriorityDraw	gap-stream-domain
+pub struct fraktor_stream_domain::graph_ops::merge_preferred::PreferredEmissions	stream-merge-preferred-decision
 pub struct fraktor_stream_domain::hub::DemandSignal	stream-merge-hub
 pub struct fraktor_stream_domain::hub::PartitionIntake	stream-partition-hub
 pub struct fraktor_stream_domain::hub::ProducerDemand	stream-merge-hub
@@ -13635,6 +13651,8 @@ pub struct fraktor_stream_kernel::kernel::graph_ops::junction::Broadcast<T>	stre
 pub struct fraktor_stream_kernel::kernel::graph_ops::junction::Concat<T>	stream-concat-interleave-runtime
 pub struct fraktor_stream_kernel::kernel::graph_ops::junction::Interleave<T>	stream-concat-interleave-runtime
 pub struct fraktor_stream_kernel::kernel::graph_ops::junction::Merge<T>	stream-fanin-merge-variants-runtime
+pub struct fraktor_stream_kernel::kernel::graph_ops::junction::MergePreferred<T>	stream-merge-preferred
+pub struct fraktor_stream_kernel::kernel::graph_ops::junction::MergePreferredShape<T>	stream-merge-preferred
 pub struct fraktor_stream_kernel::kernel::graph_ops::junction::MergePrioritized<T>	stream-fanin-merge-variants-runtime
 pub struct fraktor_stream_kernel::kernel::graph_ops::junction::OrElse<T>	stream-or-else-runtime
 pub struct fraktor_stream_kernel::kernel::graph_ops::junction::Partition<T>	stream-fanout-routing-runtime
