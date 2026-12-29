@@ -166,7 +166,7 @@ pub struct ConfigSource { /* origin description, syntax (Conf | Json), text: Str
 
 - `Found` は文書をいくつか持てる。拡張子のない `include "x"` が、`x.json` とその次の `x.conf` を表すためである（§7）。空の並びは `Missing` と同じに扱う。
 - `IncludeRequest::target` は、方針が判定したパスそのものである。推測の形では、include した側のディレクトリをカーネルが名前の前に付ける。`file(...)` の対象は、いつも基準の根からの相対である。`HOCON.md` が、この形は include した側からの相対にならないと書いているためである。
-- `Json` の文書は、素の JSON でなければならない。公開されている 1.4.9 の jar も、`.json` のファイルにある HOCON の書き方を拒む。
+- `Json` の文書の規則は、公開されている 1.4.9 の jar の `ConfigSyntax.JSON` が実行時に従う規則と同じである。コメント、引用符のない文字列、置換、`include` 文、`=`、足りないコンマや余分なコンマ、重複したキーを拒む。ただし、RFC 8259 に厳密な構文解析ではない。三重引用符の文字列、`007`・`-01`・`1.`・`-.5` という数、HOCON の空白は、jar と同じく受け付ける（#3637、#3640）。
 
 ## 5. `fraktor-config-kernel`
 
