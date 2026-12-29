@@ -6,7 +6,7 @@ English | [日本語](overview.ja.md)
 
 > **Status:** `fraktor-rs` is under active development. Workspace crates currently set `publish = false` and are not yet published to crates.io.
 
-The workspace contains 41 library crates under `crates/<group>/<role>` (for example, `fraktor-actor-kernel` is in `crates/actor/kernel`). It also contains `fraktor-examples` in `examples/` and the property-based testing support crate `fraktor-testkit-pbt` in `tools/`.
+The workspace contains 55 library crates under `crates/<group>/<role>` (for example, `fraktor-actor-kernel` is in `crates/actor/kernel`). It also contains `fraktor-examples` in `examples/` and the testing support crates `fraktor-testkit-itf` and `fraktor-testkit-pbt` in `tools/`.
 
 For the maturity of each crate group, see [Crate status matrix](crate-status-matrix.md).
 
@@ -56,6 +56,7 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | `fraktor-stream-domain` | Pure stream value objects and decision logic for Lean 4 verification | `no_std` |
 | `fraktor-stream-kernel` | Reactive stream execution kernel (`Source`, `Flow`, `Sink`, `Graph`, materializer) | `no_std` + `alloc` |
 | `fraktor-stream-adaptor-std` | Standard-library implementations of `fraktor-stream-port` | `std` |
+| `fraktor-stream-adaptor-tokio` | Tokio TCP stream adaptor implementing `fraktor-stream-port` | `std` + Tokio |
 | `fraktor-stream-adaptor-deflate` | Deflate and gzip codec adaptor backed by `miniz_oxide` | `no_std` + `alloc` |
 | `fraktor-stream-adaptor-zstd` | Zstandard codec adaptor backed by `zstd` | `std` |
 | `fraktor-stream-typed-kernel` | Typed actor integration for streams (`ActorSource`, `ActorSink`, typed materializer, typed delivery) | `no_std` + `alloc` |
@@ -81,16 +82,30 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | `fraktor-persistence-typed-domain` | Effects, retention, failure backoff, and the state-sourced effector of typed persistent behaviors | `no_std` |
 | `fraktor-persistence-port` | Plugin contracts for journals, snapshots, durable state, and queries | `no_std` + `alloc` |
 | `fraktor-persistence-kernel` | Event sourcing recovery, delivery, and durable state logic, independent of any executor | `no_std` + `alloc` |
+| `fraktor-persistence-typed-kernel` | Typed event-sourced and durable-state behaviors (`EventSourcedEffector`, `behavior`, `durable_state`, `signal`) | `no_std` + `alloc` |
 | `fraktor-persistence-adaptor-std` | Blocking I/O bridge and file-based journal, snapshot, and durable state stores | `std` |
 | `fraktor-persistence-adaptor-tokio` | Adaptors that run Tokio-backed journal and snapshot store plugins inside a Tokio runtime context | `std` + Tokio |
 | `fraktor-persistence` | `PersistenceBundle`: file-based plugin settings by default, plus Tokio-backed plugin settings with `tokio` | `std` / Tokio |
+| `fraktor-persistence-typed` | `PersistenceTypedBundle`: wires journal and snapshot plugins for typed persistent behaviors | Optional `std` |
+| `fraktor-persistence-query` | `PersistenceQuery`, `ReadJournal`, `DurableStateStoreQuery`, and `EventEnvelope` query APIs | `no_std` + `alloc` |
 
 ### Configuration
 
 | Crate | Role | Environment |
 |:---|:---|:---|
-| `fraktor-config-domain` | Value objects and decision logic for HOCON literals and paths | `no_std` |
-| `fraktor-config-kernel` | HOCON and JSON parser with typed, path-based reads | `no_std` + `alloc` |
+| `fraktor-config-port` | Port traits for include resolution (`IncludeResolver`) and environment reads (`EnvProvider`) | `no_std` + `alloc` |
+| `fraktor-config-domain` | Value objects and decision logic for HOCON literals, paths, includes, merges, and resolution | `no_std` |
+| `fraktor-config-kernel` | HOCON and JSON parser, resolver, renderer, and typed path-based reads | `no_std` + `alloc` |
+
+### Coordination and cluster domains
+
+| Crate | Role | Environment |
+|:---|:---|:---|
+| `fraktor-coordination-domain` | Pure lease ownership and heartbeat decision rules for Lean 4 verification | `no_std` |
+| `fraktor-coordination` | `Lease` and `LeaseProvider` coordination API | `no_std` + `alloc` |
+| `fraktor-cluster-domain` | Pure cluster membership and `AppVersion` domain types for Lean 4 verification | `no_std` |
+| `fraktor-cluster-sharding-domain` | Pure sharding entity, coordinator, and allocation rules for Lean 4 verification | `no_std` |
+| `fraktor-distributed-data-domain` | Pure CRDT (`LwwRegister`, `VersionVector`, `PruningState`, majority) models for Lean 4 verification | `no_std` |
 
 ### Edge
 
@@ -99,6 +114,7 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | `fraktor-edge-port` | Port traits for the link, codec, clock, and timer, plus wire frame types | `no_std` + `alloc` |
 | `fraktor-edge-domain` | Session, sequence, credit, and offline queue decisions | `no_std` |
 | `fraktor-edge-kernel` | `EdgeClientBridge` and `EdgeGatewayProxy` without I/O, plus the byte format of frames | `no_std` + `alloc` |
+| `fraktor-edge-adaptor-tokio` | Tokio TCP hub and `TokioEdgeGateway` adaptor | `std` + Tokio |
 | `fraktor-edge` | Bundle that creates the `client` and `gateway` entry points from `EdgeConfig` | `no_std` |
 
 ### Testkits
