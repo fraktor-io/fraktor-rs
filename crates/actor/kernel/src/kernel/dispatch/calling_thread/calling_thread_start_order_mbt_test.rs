@@ -17,7 +17,7 @@
 //! Real-path `quint-connect` MBT replay of
 //! `crates/actor/kernel/specs/impl/calling_thread_start_order_impl.qnt` (#2908).
 
-use alloc::{boxed::Box, format, string::String, sync::Arc as AllocArc, vec, vec::Vec};
+use alloc::{format, string::String, vec, vec::Vec};
 use core::{
   fmt::{self, Debug, Formatter},
   result::Result as CoreResult,
@@ -28,11 +28,10 @@ use std::{
   cell::RefCell,
   rc::Rc,
   sync::{mpsc, Mutex as StdMutex},
-  thread::{self, JoinHandle},
+  thread::{self, JoinHandle, ThreadId},
 };
 
-use fraktor_actor_domain::actor::Address;
-use fraktor_actor_port::execution_context_id;
+use fraktor_actor_port::sync::LockFactory;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -41,21 +40,19 @@ use quint_connect::{
 use serde::{Deserialize, Deserializer};
 
 use super::per_thread_queue_mbt_test::NegativeControlSpec;
-use super::CallingThreadQueue;
+use super::{calling_system, CALLING_ID};
 use crate::kernel::{
   actor::{
-    actor_path::{ActorPath, RootActorPath},
-    actor_ref::{next_actor_ref, ActorRef},
+    actor_ref::ActorRef,
+    actor_system::{ActorSystem, WeakActorSystem},
+    dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
+    supervision::{ActorError, SupervisorStrategy},
+    Actor, ActorContext, Props,
   },
-  dispatch::{
-    calling_thread::{CallingThreadRunner, ManualExecutor},
-    mailbox::{Mailbox, MailboxCell, MailboxRun, Next, RunOutcome},
-    message_queue::{ClassifiedEnvelope, MessageQueue, UnboundedQueue},
-    RunLimits, SystemMessage,
-  },
-  executor::NoOpBoundary,
-  message::{Envelope, Message},
-  sync::{Arc, SpinLockFactory},
+  dispatch::message_queue::{MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue, UnboundedQueue},
+  message::Message,
+  routing::router_config::{PoolKind, RouterConfig},
+  sync::Arc,
   tests::dilated,
 };
 
@@ -92,239 +89,249 @@ struct Watch {
   found: Vec<Divergence>,
 }
 
-struct GateQueue {
-  inner: CallingThreadQueue,
-  gathered: AllocArc<StdMutex<Option<mpsc::Sender<()>>>>,
-  release: AllocArc<StdMutex<Option<mpsc::Receiver<()>>>>,
+#[derive(Clone, Copy, Debug)]
+enum Start {
+  DeferredChild,
+  ImmediateRoutee,
 }
 
-impl MessageQueue for GateQueue {
-  fn classify(&self, envelope: Envelope) -> ClassifiedEnvelope {
-    self.inner.classify(envelope)
-  }
+struct StartupQueues {
+  starter: ThreadId,
+  first: StdMutex<Option<ActorRef>>,
+  ready: mpsc::Sender<ActorRef>,
+  start: StdMutex<mpsc::Receiver<()>>,
+  gathering: mpsc::Sender<()>,
+  release: Arc<StdMutex<mpsc::Receiver<()>>>,
+  second_send: mpsc::Sender<()>,
+}
 
-  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> CoreResult<(), Envelope> {
-    self.inner.enqueue_classified(envelope)
+impl StartupQueues {
+  fn wait_for_start(&self) {
+    let first = self.first.lock().unwrap().take().expect("first queue installed");
+    self.ready.send(first).unwrap();
+    self.start.lock().unwrap().recv_timeout(dilated(Duration::from_secs(5))).expect("start requested");
   }
+}
 
-  fn dequeue(&self) -> Option<Envelope> {
-    self.inner.dequeue()
-  }
-
-  fn has_messages(&self) -> bool {
-    self.inner.has_messages()
-  }
-
-  fn has_own_messages(&self) -> bool {
-    self.inner.has_own_messages()
-  }
-
-  fn gather_other_threads(&self) {
-    self.inner.gather_other_threads();
-    if let Some(tx) = self.gathered.lock().unwrap().take() {
-      let _ = tx.send(());
+impl MessageQueueFactory for StartupQueues {
+  fn create_queue(
+    &self,
+    owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
+    if thread::current().id() != self.starter {
+      let sending = self.second_send.clone();
+      return Arc::new(PriorityQueue::new(
+        move |message| {
+          if message.downcast_ref::<i64>() == Some(&2) {
+            sending.send(()).unwrap();
+          }
+          MessagePriority::new(0)
+        },
+        true,
+        locks,
+      ));
     }
-    if let Some(rx) = self.release.lock().unwrap().take() {
-      let _ = rx.recv_timeout(dilated(Duration::from_secs(5)));
+    // The second routee's factory runs after the first queue is installed but before either routee starts.
+    if self.first.lock().unwrap().is_some() {
+      self.wait_for_start();
+      return Arc::new(UnboundedQueue::new(locks));
+    }
+    *self.first.lock().unwrap() = Some(owner.expect("actor queue").clone());
+    let gathering = self.gathering.clone();
+    let release = Arc::clone(&self.release);
+    Arc::new(PriorityQueue::new(
+      move |message| {
+        // M1 has left the sender's queue and is being classified for the starting thread's queue.
+        if message.downcast_ref::<i64>() == Some(&1) {
+          gathering.send(()).unwrap();
+          release.lock().unwrap().recv_timeout(dilated(Duration::from_secs(5))).expect("finish gathering");
+        }
+        MessagePriority::new(0)
+      },
+      true,
+      locks,
+    ))
+  }
+}
+
+#[derive(Default)]
+struct Deliveries {
+  messages: Vec<i64>,
+  held_during_first: bool,
+}
+
+struct Recorder(Arc<StdMutex<Deliveries>>);
+
+impl Actor for Recorder {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> CoreResult<(), ActorError> {
+    let value = *message.downcast_ref::<i64>().expect("i64 payload");
+    let mut delivered = self.0.lock().unwrap();
+    delivered.messages.push(value);
+    if value == 1 {
+      let actor = context.self_ref();
+      let mailbox = actor.mailbox_endpoint().expect("actor mailbox");
+      delivered.held_during_first = mailbox.resume_owner.load(Ordering::SeqCst) != usize::MAX;
+    }
+    Ok(())
+  }
+}
+
+impl Start {
+  fn spawn(self, system: &ActorSystem, queues: Arc<StartupQueues>, handled: Arc<StdMutex<Deliveries>>) {
+    let executor = system.executor_for_test();
+    let mut settings = DispatchSettings::new();
+    settings.set_dispatcher_mailbox_kind(CALLING_ID, MailboxKind::Custom(queues.clone(), MailboxSemantics::Unbounded));
+    executor.set_dispatch_settings(settings);
+    let props = Props::new(move || Recorder(Arc::clone(&handled))).with_dispatcher(CALLING_ID);
+    match self {
+      | Self::ImmediateRoutee => {
+        let pool = props.with_router(RouterConfig::new(PoolKind::RoundRobin, 2));
+        executor.try_spawn_user(pool, Some("pool")).unwrap();
+      },
+      | Self::DeferredChild => {
+        let parent = executor.try_spawn_user(Props::empty(), Some("parent")).unwrap();
+        executor.run_until_idle();
+        executor.try_spawn_child_from_weak(&parent, props, None, SupervisorStrategy::default_strategy()).unwrap();
+        queues.wait_for_start();
+        executor.run_until_idle();
+      },
     }
   }
-
-  fn calling_context_key(&self) -> usize {
-    self.inner.calling_context_key()
-  }
-
-  fn is_calling_context_admitted(&self, context: usize) -> bool {
-    self.inner.is_calling_context_admitted(context)
-  }
-
-  fn enter_calling_admission(&self, context: usize) {
-    self.inner.enter_calling_admission(context);
-  }
-
-  fn leave_calling_admission(&self, context: usize) {
-    self.inner.leave_calling_admission(context);
-  }
-
-  fn number_of_messages(&self) -> usize {
-    self.inner.number_of_messages()
-  }
-
-  fn drain(&self) -> Vec<Envelope> {
-    self.inner.drain()
-  }
-
-  fn closes_on_drain(&self) -> bool {
-    self.inner.closes_on_drain()
-  }
-
-  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> CoreResult<(), Vec<Envelope>> {
-    self.inner.enqueue_first(envelopes)
-  }
-}
-
-struct RecordingCell {
-  handled: AllocArc<StdMutex<Vec<i64>>>,
-}
-
-impl MailboxCell for RecordingCell {
-  type Env<'a> = ();
-
-  fn invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, envelope: Envelope) -> Next {
-    let value = *envelope.message().downcast_ref::<i64>().expect("i64 payload");
-    self.handled.lock().unwrap().push(value);
-    Next::Continue
-  }
-
-  fn system_invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _message: SystemMessage) {}
 }
 
 struct RealStart {
-  _executor: Arc<ManualExecutor<RecordingCell>>,
-  mailbox: Arc<Mailbox<RecordingCell>>,
+  _system: Arc<ActorSystem>,
   actor: ActorRef,
-  handled: AllocArc<StdMutex<Vec<i64>>>,
-  gathered_rx: Option<mpsc::Receiver<()>>,
-  release_tx: Option<mpsc::Sender<()>>,
+  handled: Arc<StdMutex<Deliveries>>,
+  start: Option<mpsc::Sender<()>>,
+  gathering: mpsc::Receiver<()>,
+  release: Option<mpsc::Sender<()>>,
   starter: Option<JoinHandle<()>>,
-  sender_m2: Option<JoinHandle<()>>,
-  m1_sent: bool,
+  send_again: Option<mpsc::Sender<()>>,
+  second_send: mpsc::Receiver<()>,
+  sender: Option<JoinHandle<()>>,
+  returned: Option<mpsc::Receiver<()>>,
   m2_sent: bool,
 }
 
 impl RealStart {
-  fn new() -> Self {
-    let handled = AllocArc::new(StdMutex::new(Vec::new()));
-    let executor: Arc<ManualExecutor<RecordingCell>> = Arc::new(ManualExecutor::new(1, None, &SpinLockFactory));
-    let ctx_key = Arc::new(|| execution_context_id().unwrap_or(0));
-    let ctx_key_runner = Arc::clone(&ctx_key);
-    executor.install_calling_thread(CallingThreadRunner::new(move |run: MailboxRun<RecordingCell>| {
-      let mailbox = Arc::clone(run.mailbox());
-      let key = (ctx_key_runner)();
-      while !mailbox.ctd_lock.try_acquire(key) {
-        mailbox.ctd_lock.wait_for_release(key);
-      }
-      let mut current = run;
-      while let RunOutcome::Again(next) = current.run(&mut (), None).outcome {
-        current = next;
-      }
-      mailbox.ctd_lock.release(key);
-      None
-    }));
-
-    let (gathered_tx, gathered_rx) = mpsc::channel();
-    let (release_tx, release_rx) = mpsc::channel();
-    let make_unbounded = || -> Arc<dyn MessageQueue> {
-      Arc::from(Box::new(UnboundedQueue::new(&SpinLockFactory)) as Box<dyn MessageQueue>)
-    };
-    let inner_queue = CallingThreadQueue::with_initial(
-      make_unbounded(),
-      Box::new(make_unbounded),
-      Arc::from(Box::new(move || (ctx_key)()) as Box<dyn Fn() -> usize + Send + Sync>),
-      Box::new(|_| None),
-      &SpinLockFactory,
-    );
-    let queue: Arc<dyn MessageQueue> = Arc::new(GateQueue {
-      inner: inner_queue,
-      gathered: AllocArc::new(StdMutex::new(Some(gathered_tx))),
-      release: AllocArc::new(StdMutex::new(Some(release_rx))),
+  fn new(path: Start) -> Self {
+    let system = Arc::new(calling_system("CallingThreadStart"));
+    let startup_system = Arc::clone(&system);
+    let handled = Arc::new(StdMutex::new(Deliveries::default()));
+    let recorded = Arc::clone(&handled);
+    let (ready, actor) = mpsc::channel();
+    let (start, start_rx) = mpsc::channel();
+    let (gather_tx, gathering) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    let (second_tx, second_send) = mpsc::channel();
+    let starter = thread::spawn(move || {
+      let queues = Arc::new(StartupQueues {
+        starter: thread::current().id(),
+        first: StdMutex::new(None),
+        ready,
+        start: StdMutex::new(start_rx),
+        gathering: gather_tx,
+        release: Arc::new(StdMutex::new(release_rx)),
+        second_send: second_tx,
+      });
+      path.spawn(&startup_system, queues, recorded);
     });
-    let mailbox = Arc::new(
-      Mailbox::for_actor(queue, RunLimits::calling_thread(), Arc::downgrade(&executor), Arc::new(|_| {}))
-        .with_deferred_start(true),
-    );
-    mailbox.install_cell(RecordingCell { handled: AllocArc::clone(&handled) });
-    let root = RootActorPath::new(Address::new("fraktor", "ctd-start-mbt"));
-    let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
-
     Self {
-      _executor: executor,
-      mailbox,
-      actor,
+      _system: system,
+      actor: actor.recv_timeout(dilated(Duration::from_secs(5))).expect("actor ready"),
       handled,
-      gathered_rx: Some(gathered_rx),
-      release_tx: Some(release_tx),
-      starter: None,
-      sender_m2: None,
-      m1_sent: false,
+      start: Some(start),
+      gathering,
+      release: Some(release),
+      starter: Some(starter),
+      send_again: None,
+      second_send,
+      sender: None,
+      returned: None,
       m2_sent: false,
     }
   }
 
   fn send_m1_before_start(&mut self) {
-    let mailbox = Arc::clone(&self.mailbox);
     let actor = self.actor.clone();
-    thread::spawn(move || {
-      let envelope = Envelope::new(actor.clone(), Message::new(1_i64), actor);
-      assert!(Mailbox::send(&mailbox, envelope).is_ok());
-    })
-    .join()
-    .unwrap();
-    self.m1_sent = true;
+    let (sent, returned) = mpsc::channel();
+    let (again, next) = mpsc::channel();
+    self.send_again = Some(again);
+    self.sender = Some(thread::spawn(move || {
+      actor.tell(1_i64, actor.no_sender());
+      sent.send(()).unwrap();
+      if next.recv_timeout(dilated(Duration::from_secs(5))).is_ok() {
+        actor.tell(2_i64, actor.no_sender());
+        sent.send(()).unwrap();
+      }
+    }));
+    returned.recv_timeout(dilated(Duration::from_secs(5))).expect("M1 sent");
+    self.returned = Some(returned);
   }
 
   fn start_take_over(&mut self) {
-    let mailbox = Arc::clone(&self.mailbox);
-    self.starter = Some(thread::spawn(move || {
-      assert!(Mailbox::point_and_enqueue_create(&mailbox));
-    }));
-    self
-      .gathered_rx
-      .take()
-      .expect("gathered receiver")
-      .recv_timeout(dilated(Duration::from_secs(5)))
-      .expect("starter gathered M1");
+    self.start.take().unwrap().send(()).unwrap();
+    self.gathering.recv_timeout(dilated(Duration::from_secs(5))).expect("starter gathering M1");
   }
 
   fn send_m2_during_start(&mut self) {
-    let mailbox = Arc::clone(&self.mailbox);
-    let actor = self.actor.clone();
-    let (entered_tx, entered_rx) = mpsc::channel();
-    self.sender_m2 = Some(thread::spawn(move || {
-      let _ = entered_tx.send(());
-      let envelope = Envelope::new(actor.clone(), Message::new(2_i64), actor);
-      assert!(Mailbox::send(&mailbox, envelope).is_ok());
-    }));
-    entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("M2 thread started");
-    thread::sleep(dilated(Duration::from_millis(20)));
+    self.send_again.take().unwrap().send(()).unwrap();
+    self.second_send.recv_timeout(dilated(Duration::from_secs(5))).expect("M2 reached admission");
+    let returned = self.returned.as_ref().unwrap().recv_timeout(dilated(Duration::from_millis(20)));
+    assert_ne!(returned, Err(mpsc::RecvTimeoutError::Disconnected), "sender panicked");
     self.m2_sent = true;
   }
 
   fn start_run_and_release(&mut self) {
-    if let Some(tx) = self.release_tx.take() {
-      let _ = tx.send(());
-    }
-    if let Some(starter) = self.starter.take() {
-      starter.join().unwrap();
-    }
-    if let Some(sender) = self.sender_m2.take() {
-      sender.join().unwrap();
-    }
+    self.release.take().unwrap().send(()).unwrap();
+    drop(self.send_again.take());
+    self.sender.take().unwrap().join().unwrap();
+    self.starter.take().unwrap().join().unwrap();
   }
 
   fn observe(&self) -> Observed {
+    let mailbox = self.actor.mailbox_endpoint().expect("actor mailbox");
     Observed {
-      started: self.mailbox.is_started(),
-      start_held: self.mailbox.resume_owner.load(Ordering::SeqCst) != usize::MAX,
-      m1_sent: self.m1_sent,
+      started: mailbox.is_started(),
+      start_held: mailbox.resume_owner.load(Ordering::SeqCst) != usize::MAX,
+      m1_sent: self.returned.is_some(),
       m2_sent: self.m2_sent,
-      m2_waiting: self.sender_m2.as_ref().is_some_and(|sender| !sender.is_finished()),
-      handled: self.handled.lock().unwrap().clone(),
+      m2_waiting: self.m2_sent && self.sender.as_ref().is_some_and(|sender| !sender.is_finished()),
+      handled: self.handled.lock().unwrap().messages.clone(),
     }
   }
 }
 
 impl Drop for RealStart {
   fn drop(&mut self) {
-    if let Some(tx) = self.release_tx.take() {
-      let _ = tx.send(());
+    if let Some(start) = self.start.take() {
+      start.send(()).ok();
+    }
+    if let Some(release) = self.release.take() {
+      release.send(()).ok();
+    }
+    drop(self.send_again.take());
+    if let Some(sender) = self.sender.take() {
+      drop(sender.join());
     }
     if let Some(starter) = self.starter.take() {
-      let _ = starter.join();
-    }
-    if let Some(sender) = self.sender_m2.take() {
-      let _ = sender.join();
+      drop(starter.join());
     }
   }
+}
+
+#[test]
+fn immediate_routee_keeps_same_sender_order_during_startup_gather() {
+  let mut real = RealStart::new(Start::ImmediateRoutee);
+  real.send_m1_before_start();
+  real.start_take_over();
+  real.send_m2_during_start();
+  real.start_run_and_release();
+  assert_eq!(real.observe().handled, [1, 2]);
+  assert!(real.handled.lock().unwrap().held_during_first, "the initial run lost startup admission");
 }
 
 #[derive(Deserialize)]
@@ -368,13 +375,14 @@ impl Debug for Compared {
 }
 
 struct ReplayDriver {
+  path: Start,
   real: Option<RealStart>,
   watch: Rc<RefCell<Watch>>,
 }
 
 impl ReplayDriver {
-  fn new() -> Self {
-    Self { real: None, watch: Rc::new(RefCell::new(Watch::default())) }
+  fn new(path: Start) -> Self {
+    Self { path, real: None, watch: Rc::new(RefCell::new(Watch::default())) }
   }
 }
 
@@ -388,7 +396,7 @@ impl ItfReplayDriver for ReplayDriver {
   fn step(&mut self, step: &dyn StepView) -> Result {
     match step.action_taken() {
       | "init" | "initOvertakeDuringStart" => {
-        self.real = Some(RealStart::new());
+        self.real = Some(RealStart::new(self.path));
         let mut watch = self.watch.borrow_mut();
         watch.walks += 1;
         watch.diverged = false;
@@ -434,8 +442,8 @@ impl State<ReplayDriver> for Compared {
   }
 }
 
-fn replay(spec: String, init: &str) -> Watch {
-  let driver = ReplayDriver::new();
+fn replay(spec: String, init: &str, path: Start, mode: ReplayMode) -> Watch {
+  let driver = ReplayDriver::new(path);
   let watch = Rc::clone(&driver.watch);
   let config = Config {
     test_name: format!("calling_thread_start {init}"),
@@ -450,7 +458,7 @@ fn replay(spec: String, init: &str) -> Watch {
     },
   };
   {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    if mode == ReplayMode::Cache {
       ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
     } else {
       run_test(driver, config)
@@ -463,25 +471,47 @@ fn replay(spec: String, init: &str) -> Watch {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn calling_thread_start_order_matches_quint_spec() {
-  let watch = replay(String::from(SPEC), "init");
-  assert!(watch.walks >= 1, "expected at least 1 trace walk");
-  assert!(watch.found.is_empty(), "Fixed model diverged from real mailbox: {:?}", watch.found);
+  check_start_order(ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"));
+}
+
+fn check_start_order(mode: ReplayMode) {
+  for path in [Start::DeferredChild, Start::ImmediateRoutee] {
+    let watch = replay(String::from(SPEC), "init", path, mode);
+    assert!(watch.walks >= 1, "expected at least 1 trace walk");
+    assert!(watch.found.is_empty(), "{path:?} diverged from the model: {:?}", watch.found);
+  }
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn calling_thread_start_order_rejects_overtake_mutant() {
+  reject_overtake(ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"));
+}
+
+fn reject_overtake(mode: ReplayMode) {
   let spec = NegativeControlSpec::prepare("start-order", SPEC, BOUNDARY_SPEC);
-  let watch = replay(spec.path_str(), "initOvertakeDuringStart");
-  assert!(watch.walks >= 1, "expected at least 1 mutant walk");
-  assert!(!watch.found.is_empty(), "no mutant walk sent M2 during the start");
-  let real =
-    Observed { started: true, start_held: true, m1_sent: true, m2_sent: true, m2_waiting: true, handled: Vec::new() };
-  let model =
-    Observed { started: true, start_held: true, m1_sent: true, m2_sent: true, m2_waiting: false, handled: vec![2] };
-  for divergence in &watch.found {
-    assert_eq!(divergence.action, "sendM2DuringStart", "first divergence of a mutant walk: {divergence:?}");
-    assert_eq!(divergence.model, model, "the mutant lets M2 overtake M1");
-    assert_eq!(divergence.real, real, "the real mailbox keeps M2 waiting");
+  for path in [Start::DeferredChild, Start::ImmediateRoutee] {
+    let watch = replay(spec.path_str(), "initOvertakeDuringStart", path, mode);
+    assert!(watch.walks >= 1, "expected at least 1 mutant walk");
+    assert!(!watch.found.is_empty(), "no mutant walk sent M2 during the start");
+    let real =
+      Observed { started: true, start_held: true, m1_sent: true, m2_sent: true, m2_waiting: true, handled: Vec::new() };
+    let model =
+      Observed { started: true, start_held: true, m1_sent: true, m2_sent: true, m2_waiting: false, handled: vec![2] };
+    for divergence in &watch.found {
+      assert_eq!(divergence.action, "sendM2DuringStart", "first divergence of a mutant walk: {divergence:?}");
+      assert_eq!(divergence.model, model, "the mutant lets M2 overtake M1");
+      assert_eq!(divergence.real, real, "the real mailbox keeps M2 waiting");
+    }
   }
+}
+
+#[test]
+fn calling_thread_start_order_matches_cached_walks() {
+  check_start_order(ReplayMode::Cache);
+}
+
+#[test]
+fn calling_thread_start_order_rejects_cached_overtake() {
+  reject_overtake(ReplayMode::Cache);
 }
