@@ -126,7 +126,7 @@ impl Scheduler for Kept {
     _: Arc<dyn SchedulerTask>,
     _: Arc<dyn TaskExecutor>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    unreachable!("a clock schedules its update again and again")
+    panic!("ScheduledClock called schedule_once instead of schedule_with_fixed_delay")
   }
 
   fn schedule_at_fixed_rate(
@@ -136,7 +136,7 @@ impl Scheduler for Kept {
     _: Arc<dyn SchedulerTask>,
     _: Arc<dyn TaskExecutor>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    unreachable!("a clock schedules its update with a delay")
+    panic!("ScheduledClock called schedule_at_fixed_rate instead of schedule_with_fixed_delay")
   }
 
   fn max_frequency(&self) -> f64 {
