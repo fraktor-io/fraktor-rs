@@ -22,6 +22,9 @@ import DispatcherResolution.Proofs
 #print axioms DispatcherResolution.Proofs.pinned_default_never_overridden_by_bootstrap
 #print axioms DispatcherResolution.Proofs.named_executor_never_takes_the_context
 #print axioms DispatcherResolution.Proofs.default_executor_takes_the_context
+#print axioms DispatcherResolution.Proofs.fallback_factory_refines
+#print axioms DispatcherResolution.Proofs.fallback_factory_unavailable_iff
+#print axioms DispatcherResolution.Proofs.missing_named_factory_never_uses_context
 #print axioms DispatcherResolution.Proofs.own_section_decides_the_place
 #print axioms DispatcherResolution.Proofs.refutes_mutant_ignores_named_executor
 #print axioms DispatcherResolution.Proofs.pinned_default_places_actors_dedicated

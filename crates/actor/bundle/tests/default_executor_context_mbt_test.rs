@@ -21,6 +21,12 @@
 //! has run a message says by its name whose it is: the given context names its
 //! threads itself, and a dispatcher names those of its own executor.
 
+mod support {
+  mod no_catcher_boundary;
+
+  pub(super) use no_catcher_boundary::NoCatcherBoundary;
+}
+
 use std::{
   cell::RefCell,
   collections::{BTreeMap, BTreeSet},
@@ -33,7 +39,7 @@ use std::{
     Arc,
   },
   thread,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -48,6 +54,7 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, Props,
   },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
+  executor::ShardBoundary,
   message::Message,
 };
 use fraktor_actor_port::{
@@ -61,6 +68,7 @@ use quint_connect::{
   Driver, Result, State, Step,
 };
 use serde::{de::DeserializeOwned, Deserialize};
+use support::NoCatcherBoundary;
 
 const SPEC: &str = "../kernel/specs/interface/default_executor_context_contract.qnt";
 const MAIN: &str = "default_executor_context_contract";
@@ -102,7 +110,11 @@ enum Factory {
   Registered,
   /// Nothing is registered, so the platform makes it.
   OfPlatform,
+  /// The boundary has no threads and the setup registers no factory.
+  Unavailable,
 }
+
+const FACTORIES: [Factory; 3] = [Factory::Registered, Factory::OfPlatform, Factory::Unavailable];
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(tag = "tag")]
@@ -133,9 +145,20 @@ enum Place {
   Nowhere,
   GivenContext,
   OwnThreads,
+  #[serde(skip)]
+  ByHand,
 }
 
 impl Place {
+  /// Without a thread factory, a caller drives mailboxes that would use
+  /// dispatcher threads. The given context is still available.
+  fn on_host(self, factory: Factory) -> Self {
+    match (self, factory) {
+      | (Self::OwnThreads, Factory::Unavailable) => Self::ByHand,
+      | _ => self,
+    }
+  }
+
   fn of_thread(name: &str) -> Self {
     if name == CONTEXT {
       return Self::GivenContext;
@@ -147,6 +170,7 @@ impl Place {
 
 struct Scene {
   system: ActorSystem,
+  factory: Factory,
   threads: (Sender<String>, Receiver<String>),
   ran: BTreeMap<String, Place>,
 }
@@ -158,7 +182,7 @@ impl Scene {
       .with_executor_settings(DEFAULT_DISPATCHER_ID, pick::<Section>(step, "default")?.settings())
       .with_executor_settings(WORKER, pick::<Section>(step, "worker")?.settings());
     // Without an executor and a context, a caller drives the system of a `ChannelBoundary`.
-    if factory == Factory::Registered || !given {
+    if factory == Factory::Registered || (factory == Factory::OfPlatform && !given) {
       let factory = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::MIN));
       dispatchers = dispatchers.with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
     }
@@ -171,8 +195,13 @@ impl Scene {
     if given {
       setup = setup.with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(NamedThreads)));
     }
+    let boundary: Arc<dyn ShardBoundary> = match factory {
+      | Factory::Unavailable => Arc::new(NoCatcherBoundary::new()),
+      | _ => Arc::new(ChannelBoundary::new()),
+    };
     Ok(Self {
-      system: ActorSystem::with_setup(SYSTEM, Arc::new(ChannelBoundary::new()), setup),
+      system: ActorSystem::with_setup(SYSTEM, boundary, setup),
+      factory,
       threads: mpsc::channel(),
       ran: DISPATCHERS.map(|(name, _)| (name.into(), Place::Nowhere)).into(),
     })
@@ -183,9 +212,29 @@ impl Scene {
     let threads = self.threads.0.clone();
     let actor = self.system.actor_of(Props::new(move || Reporter(threads.clone())).with_dispatcher(id));
     actor.tell(Job, actor.no_sender());
-    let wait = TestTimeFactor::from_env().dilated(Duration::from_secs(10));
-    let thread = self.threads.1.recv_timeout(wait).expect("the actor ran without a caller that drives it");
-    self.ran.insert(dispatcher.into(), Place::of_thread(&thread));
+    let time = TestTimeFactor::from_env();
+    let wait = time.dilated(Duration::from_secs(10));
+    let name = if self.factory == Factory::Unavailable {
+      // Either the guardian or the actor may need a turn on the caller.
+      let deadline = Instant::now() + wait;
+      let interval = time.dilated(Duration::from_millis(2));
+      loop {
+        self.system.run_until_idle();
+        if let Ok(name) = self.threads.1.recv_timeout(interval) {
+          break name;
+        }
+        assert!(Instant::now() < deadline, "{dispatcher} did not run");
+      }
+    } else {
+      self.threads.1.recv_timeout(wait).expect("the actor ran on its executor")
+    };
+    let place = if self.factory == Factory::Unavailable && name == thread::current().name().unwrap_or_default() {
+      assert!(!self.system.downgrade().dispatcher_has_executor(id), "{id} ran on the caller despite an executor");
+      Place::ByHand
+    } else {
+      Place::of_thread(&name)
+    };
+    self.ran.insert(dispatcher.into(), place);
   }
 }
 
@@ -213,6 +262,8 @@ struct View {
 #[derive(Debug, Deserialize)]
 struct Observed {
   state: View,
+  #[serde(skip)]
+  factory: Option<Factory>,
   /// Set in what the kernel shows, not in a state of the model.
   #[serde(skip)]
   log: Option<Rc<RefCell<Log>>>,
@@ -228,9 +279,10 @@ impl PartialEq for Observed {
       return true;
     }
     assert!(model.state.ran.keys().eq(kernel.state.ran.keys()), "the model and the replay have the same dispatchers");
-    let changed = model.state.ran.iter().find(|(name, place)| kernel.state.ran[*name] != **place);
+    let factory = kernel.factory.expect("the kernel's factory");
+    let changed = model.state.ran.iter().find(|(name, place)| kernel.state.ran[*name] != place.on_host(factory));
     if let Some((name, place)) = changed {
-      let difference = (log.action.clone(), name.clone(), *place, kernel.state.ran[name]);
+      let difference = (log.action.clone(), name.clone(), place.on_host(factory), kernel.state.ran[name]);
       log.differs = true;
       log.differences.push(difference);
     }
@@ -293,7 +345,7 @@ impl Driver for ContextDriver {
 impl State<ContextDriver> for Observed {
   fn from_driver(driver: &ContextDriver) -> Result<Self> {
     let ran = driver.scene.as_ref().expect("a walk begins with a scene").ran.clone();
-    Ok(Self { state: View { ran }, log: Some(Rc::clone(&driver.log)) })
+    Ok(Self { state: View { ran }, factory: Some(driver.factory), log: Some(Rc::clone(&driver.log)) })
   }
 }
 
@@ -323,7 +375,7 @@ fn replay(mode: ReplayMode, factory: Factory, step: &str, samples: usize) -> Log
 }
 
 fn matches_the_spec(mode: ReplayMode) {
-  for factory in [Factory::Registered, Factory::OfPlatform] {
+  for factory in FACTORIES {
     let log = replay(mode, factory, "step", 100);
     assert_eq!(log.differences, [], "{factory:?}");
     let actions = ["init", "tellDefault", "tellInternal", "tellWorker"];
@@ -338,10 +390,10 @@ fn rejects_each_mutant(mode: ReplayMode) {
     ("mutantStepInheritsTheContext", "mutantTellInheritsTheContext", WORKER, Place::GivenContext, Place::OwnThreads),
     ("mutantStepForgetsTheContext", "mutantTellForgetsTheContext", WORKER, Place::OwnThreads, Place::GivenContext),
   ] {
-    for factory in [Factory::Registered, Factory::OfPlatform] {
+    for factory in FACTORIES {
       let log = replay(mode, factory, step, 30);
       assert!(!log.differences.is_empty(), "no walk of {step} broke the contract at {action} for {dispatcher}");
-      let expected = (action.to_string(), dispatcher.to_string(), model, kernel);
+      let expected = (action.to_string(), dispatcher.to_string(), model.on_host(factory), kernel.on_host(factory));
       for difference in log.differences {
         assert_eq!(
           difference, expected,

@@ -27,6 +27,8 @@ translated from `crates/actor/kernel/specs/interface/dispatcher_inheritance_cont
 | `bootstrapPresent` (pinned guard)    | `pinned_default_never_overridden_by_bootstrap` |
 | `default_executor_context_contract.qnt` |                                             |
 | `placeOf`                            | `named_executor_never_takes_the_context`, `default_executor_takes_the_context` |
+| `sectionOf` / `placeOf`                | `fallback_factory_refines`, `fallback_factory_unavailable_iff` |
+| `namedExecutorKeepsOffTheContext`     | `missing_named_factory_never_uses_context` |
 | `sectionOf`                          | `own_section_decides_the_place`                |
 | `mutantTellIgnoresTheExecutor`       | `refutes_mutant_ignores_named_executor`        |
 | `purePolicyConsistency` (Balancing)  | `balancing_preserved_on_shared_reregistration` |
@@ -296,6 +298,29 @@ theorem default_executor_takes_the_context (isDefault : Bool) (own ofDefault : S
   cases isDefault <;> cases own <;> cases ofDefault <;> simp [
     dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override,
     sectionOf, mergedSection, placeOf]
+
+/- Informal: for each pair of dispatcher sections and each available provider, compare the
+actual factory with the one at the place chosen by the Quint contract. -/
+theorem fallback_factory_refines {T : Type} (configured ofDefault : Section) (own bootstrap : Option T) :
+    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory
+        (decide (sectionOf configured ofDefault = .namesForkJoin)) own bootstrap =
+      ok ((placeOf bootstrap.isSome (sectionOf configured ofDefault)).factory own bootstrap) := by
+  cases configured <;> cases ofDefault <;> cases own <;> cases bootstrap <;> rfl
+
+/- Informal: no factory remains precisely when the dispatcher lacks its own threads and
+the context is either ineligible or absent (`AbstractDispatcher.scala:441-447, 621`). -/
+theorem fallback_factory_unavailable_iff {T : Type} (named : Bool) (own bootstrap : Option T) :
+    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory named own bootstrap = ok none ↔
+      own = none ∧ (named = true ∨ bootstrap = none) := by
+  cases named <;> cases own <;> cases bootstrap <;>
+    simp [dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory]
+
+/- Informal: the former availability guard changed a named section into an unnamed one
+when the platform had no factory. The supplied context must still remain unused. -/
+theorem missing_named_factory_never_uses_context {T : Type} (context : T) :
+    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory true none (some context) ≠
+      ok (some context) := by
+  simp [dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory]
 
 /- Informal: a section that names an executor decides the place alone, and one that names none leaves
 it to the default dispatcher (`Dispatchers.scala:218-232`). -/

@@ -39,8 +39,8 @@ use crate::kernel::sync::Arc;
 /// (`AbstractDispatcher.scala:441-446`). A dispatcher whose settings name another
 /// executor in [`ExecutorSettings::executor`](fraktor_actor_port::executor::ExecutorSettings::executor)
 /// runs on the factory that `Dispatchers` registers for the default dispatcher,
-/// or else on the one of the platform. Where neither exists, it runs on the
-/// context, as nothing else can run it.
+/// or else on the one of the platform. Where neither exists, the caller
+/// drives its mailboxes by hand.
 ///
 /// When the default dispatcher is an alias of another dispatcher in the
 /// system's `DispatchSettings`, the context runs the dispatcher the alias

@@ -4618,6 +4618,20 @@ def
     then ok chosen
     else ok none
 
+/-- [fraktor_actor_domain::dispatch::default_dispatcher_policy::{fraktor_actor_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::fallback_factory]:
+    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 222:2-227:3
+    Visibility: public -/
+def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory
+  {T : Type _} (names_executor : Bool) (own : Option T) (bootstrap : Option T)
+  :
+  Result (Option T)
+  := do
+  if names_executor
+  then ok own
+  else match bootstrap with
+       | none => ok own
+       | some _ => ok bootstrap
+
 /-- [fraktor_actor_domain::dispatch::dispatcher_kind_tag::{impl core::clone::Clone for fraktor_actor_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag}::clone]:
     Source: 'crates/actor/domain/src/dispatch/dispatcher_kind_tag.rs', lines 22:9-22:14
     Visibility: public -/

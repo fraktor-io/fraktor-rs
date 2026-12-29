@@ -142,6 +142,14 @@ def sectionOf (own ofDefault : Section) : Section :=
 def placeOf (hasContext : Bool) (merged : Section) : ExecutorPlace :=
   if hasContext && merged = .namesDefaultExecutor then .givenContext else .ownThreads
 
+/-- Interpret the place from `default_executor_context_contract.qnt::placeOf` on a host.
+An absent provider leaves that place without a factory. It cannot change the place
+selected by the dispatcher section (`AbstractDispatcher.scala:441-447, 602-625`). -/
+def ExecutorPlace.factory {T : Type} (place : ExecutorPlace) (own bootstrap : Option T) : Option T :=
+  match place with
+  | .givenContext => bootstrap
+  | .ownThreads => own
+
 /-- Negative-control mutant (`mutantTellIgnoresTheExecutor`): the default dispatcher takes the context
 whichever executor it names. -/
 def mutantIgnoresNamedExecutor (isDefaultId hasShared hasPinned _namesExecutor : Bool) : Bool :=
