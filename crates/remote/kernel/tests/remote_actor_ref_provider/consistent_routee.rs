@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The text that places a routee in the ring of a consistent-hashing router (`ConsistentHashing.scala:443-459`), and
+//! The text that places a routee in the ring of a consistent-hashing router (`ConsistentHashing.scala:443-457`), and
 //! where a router takes the address in it from (`:173-184`).
 
 use std::{
