@@ -2,23 +2,35 @@ category: Environment (Rust RAII Drop ends a system at scope exit; approved by t
 topic: How the drop of an ActorSystem ends the system
 pekko_source: >-
   actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1118-1148,
+  actor/src/main/resources/reference.conf:86,
   actor/src/main/resources/reference.conf:1303-1309
 current_behavior: >-
   In Pekko, a scope of `Using` calls `close`, which calls `terminate` and waits
   for `whenTerminated` up to `close-actor-system-timeout` (60 seconds by
   default), throwing `TimeoutException` if the limit elapses. In fraktor,
-  `Drop` for `ActorSystem` performs that bounded shutdown automatically at
-  scope exit without an explicit `Using`: on a pooled system it runs every
-  phase of `CoordinatedShutdown` on the pool threads and waits up to
-  `close-actor-system-timeout`; if the limit passes, it logs a warning (in
-  place of throwing in `Drop`) and keeps the runtime alive until background
-  threads finish terminating and complete `when_terminated`. On a caller-driven
-  or mixed system (without background threads for the default dispatcher, or
-  with an inline default execution context), `Drop` drives termination as far as
-  possible within the limit and releases waiting work if it has not ended,
-  leaving `when_terminated` incomplete with no callbacks run.
+  `Drop` for `ActorSystem` starts the same termination at scope exit without an
+  explicit `Using`, and it waits only on a thread whose host confirms that the
+  thread may block, where the boundary permits it too
+  (`ShardBoundary::may_block_caller`), and outside the system's own work.
+  Everywhere else the drop returns at once: a plain thread, whose host cannot
+  tell, a task or `block_on` of an async runtime, and an actor that drops its own
+  system. A pooled system then ends on the threads of its dispatchers. A system
+  without such threads runs its ready work on a caller that is not known to
+  belong to a runtime. Whatever others still hold, and all of it when the caller
+  polls tasks or runs an actor of the system, ends on a thread that the boundary
+  starts. The system keeps itself until it has ended. So the process can exit
+  before `post_stop` has run, while the non-daemon threads of Pekko
+  (`daemonic = off`) keep the JVM alive; a program that needs the end waits for
+  `when_terminated`, or calls `close` (approved by the owner,
+  (2026-12-29, #3601)). When a drop that waits passes the limit, it logs a
+  warning instead of throwing. A pooled system goes on in the background then.
+  When a system without a pool has passed the limit, or the boundary refuses the
+  thread, the system is released by force: no `post_stop` and no termination
+  callback runs any more, and `when_terminated` completes unless `/` had failed or
+  the default dispatcher had refused the callbacks.
 issue: '#2480'
 resolution_plan: >-
-  Keep the owner-approved `Drop` semantics (2026-12-24). Track remaining
-  forced-release and live-work waiting refinements under #2480.
+  Keep the owner-approved `Drop` semantics (2026-12-24, and 2026-12-29 for the
+  hand-over). Track remaining forced-release and live-work waiting refinements
+  under #2480.
 status: open

@@ -348,6 +348,16 @@ impl Stage {
   }
 }
 
+/// Waits for what the threads of the pools still do once the owner of their system has
+/// dropped it.
+fn after_the_system(holds: impl Fn() -> bool) {
+  let end = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(10));
+  while !holds() {
+    assert!(Instant::now() < end, "the threads of the pools let go of the system");
+    thread::yield_now();
+  }
+}
+
 #[test]
 fn a_top_level_actor_a_child_and_a_grandchild_own_their_queues_until_the_family_stops() {
   let mut stage = Stage::new();
@@ -415,7 +425,7 @@ fn the_guardian_of_the_user_owns_its_queue_until_the_system_ends() {
   drop(system.terminate());
   system.run_until_idle();
   drop(system);
-  assert_eq!(kept.left(), NOBODY);
+  after_the_system(|| kept.left().is_empty());
 }
 
 #[test]
@@ -495,7 +505,8 @@ fn the_end_of_the_system_lets_go_of_every_queue() {
       system.downgrade().abort();
     }
     drop(system);
-    assert_eq!(kept.left(), NOBODY, "graceful: {is_graceful}, {pool}");
+    after_the_system(|| kept.left().is_empty());
+    drop(pool);
   }
 }
 
@@ -600,7 +611,7 @@ fn an_owner_that_only_its_queue_keeps_goes_with_the_queue() {
   drop(actor);
   stage.expect_nothing_left();
   drop(stage);
-  assert!(weak.upgrade().is_none(), "nothing keeps the reference");
+  after_the_system(|| weak.upgrade().is_none());
 }
 
 /// Adds a routee for the first message, and nothing before or after it.

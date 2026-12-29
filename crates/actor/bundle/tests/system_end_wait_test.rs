@@ -22,9 +22,10 @@
 //! (`ActorSystem.scala:1137-1141`), and the dispatcher threads finish the
 //! termination meanwhile.
 //!
-//! Every wait under test runs on a thread of its own, named [`WAITER`], so a
+//! Every wait under test runs on a thread of its own ([`IS_WAITER`]), so a
 //! wait that never returns fails the test at its limit instead of holding it.
 
+use std::cell::Cell;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -48,9 +49,17 @@ use fraktor_actor_port::{
   WakeSignalFactory,
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+#[cfg(feature = "tokio")]
+use {
+  fraktor_actor_adaptor_tokio::TokioSpawner, fraktor_actor_kernel::kernel::executor::ShardBoundary,
+  fraktor_actor_kernel::kernel::message::Envelope, fraktor_actor_port::supervision::FailureCatcher,
+  fraktor_actor_port::thread::ThreadSpawner, fraktor_actor_port::TaskSpawner, tokio::runtime::Builder,
+};
 
-/// The thread whose waits a test watches.
-const WAITER: &str = "waiter";
+thread_local! {
+  /// Whether a test watches the waits of this thread.
+  static IS_WAITER: Cell<bool> = const { Cell::new(false) };
+}
 
 fn dilated(duration: Duration) -> Duration {
   TestTimeFactor::from_env().dilated(duration)
@@ -70,7 +79,7 @@ fn await_condition(what: &str, done: impl Fn() -> bool) {
   }
 }
 
-/// How the thread [`WAITER`] sleeps on the signals of its system.
+/// How the waiting thread sleeps on the signals of its system.
 #[derive(Default)]
 struct Sleeps {
   since: Mutex<Option<Instant>>,
@@ -99,7 +108,7 @@ impl WakeSignal for WatchedSignal {
   }
 
   fn wait(&self, max: Duration) -> bool {
-    if thread::current().name() != Some(WAITER) {
+    if !IS_WAITER.get() {
       return self.inner.wait(max);
     }
     *self.sleeps.since.lock().unwrap() = Some(Instant::now());
@@ -214,14 +223,35 @@ fn system_on(name: &str, pool: Arc<dyn DispatcherExecutorFactory>, sleeps: &Arc<
   ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
 }
 
-/// Runs `work` on the thread [`WAITER`] and reports when it returns.
+/// Runs `work` on a thread that the test watches, and reports when it returns.
 fn on_the_waiter<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'static) -> mpsc::Receiver<R> {
   let (returned, done) = mpsc::channel();
-  let waiter = move || {
+  thread::spawn(move || {
+    IS_WAITER.set(true);
     let result = work();
     drop(returned.send(result));
-  };
-  thread::Builder::new().name(String::from(WAITER)).spawn(waiter).expect("the waiting thread starts");
+  });
+  done
+}
+
+/// Drops a system on the thread that Tokio's adaptor starts for it, and reports when
+/// the drop returns. Only such a thread, which its host controls, may wait in a drop.
+#[cfg(feature = "tokio")]
+fn dropped_where_it_may_wait(system: ActorSystem) -> mpsc::Receiver<()> {
+  struct Then<F: FnMut()>(F);
+
+  impl<F: FnMut()> Drop for Then<F> {
+    fn drop(&mut self) {
+      (self.0)();
+    }
+  }
+
+  let runtime = Builder::new_current_thread().build().expect("a runtime starts");
+  let (returned, done) = mpsc::channel();
+  let first = Then(|| IS_WAITER.set(true));
+  let last = Then(move || returned.send(()).unwrap_or_default());
+  // The parts of a tuple are dropped in their order.
+  TokioSpawner::new(runtime.handle()).detached_dropper()((first, system, last));
   done
 }
 
@@ -231,13 +261,17 @@ fn ends(mut system: ActorSystem) -> ActorSystem {
   system
 }
 
-/// A caller that ends a system with `wait` while an actor of it runs on `pool`
+fn end_on_the_waiter(system: ActorSystem) -> mpsc::Receiver<ActorSystem> {
+  on_the_waiter(move || ends(system))
+}
+
+/// A caller that `wait` lets end a system while an actor of it runs on `pool`
 /// waits for that run, asleep: only a signal ends its sleeps, and the end is
 /// complete when the call returns. `meanwhile` runs while the caller sleeps.
 fn a_caller_sleeps_until_the_run_ends<R: Send + 'static>(
   name: &str,
   pool: Arc<dyn DispatcherExecutorFactory>,
-  wait: impl FnOnce(ActorSystem) -> R + Send + 'static,
+  wait: impl FnOnce(ActorSystem) -> mpsc::Receiver<R>,
   meanwhile: impl FnOnce(),
 ) {
   let sleeps = Arc::new(Sleeps::default());
@@ -250,7 +284,7 @@ fn a_caller_sleeps_until_the_run_ends<R: Send + 'static>(
   entered.recv_timeout(soon()).expect("the actor runs on the pool");
   let end = system.when_terminated();
 
-  let ended = on_the_waiter(move || wait(system));
+  let ended = wait(system);
   sleeps.await_a_lasting_one();
   assert!(ended.try_recv().is_err(), "the call waits for the run");
   meanwhile();
@@ -264,22 +298,24 @@ fn a_caller_sleeps_until_the_run_ends<R: Send + 'static>(
 
 #[test]
 fn terminate_and_run_sleeps_until_the_run_on_a_thread_pool_ends() {
-  a_caller_sleeps_until_the_run_ends("TerminateThreadPool", thread_pool(2), ends, || {});
+  a_caller_sleeps_until_the_run_ends("TerminateThreadPool", thread_pool(2), end_on_the_waiter, || {});
 }
 
 #[test]
 fn terminate_and_run_sleeps_until_the_run_on_a_fork_join_pool_ends() {
-  a_caller_sleeps_until_the_run_ends("TerminateForkJoin", fork_join_pool(2), ends, || {});
+  a_caller_sleeps_until_the_run_ends("TerminateForkJoin", fork_join_pool(2), end_on_the_waiter, || {});
 }
 
+#[cfg(feature = "tokio")]
 #[test]
 fn a_drop_sleeps_until_the_run_on_a_thread_pool_ends() {
-  a_caller_sleeps_until_the_run_ends("DropThreadPool", thread_pool(2), drop, || {});
+  a_caller_sleeps_until_the_run_ends("DropThreadPool", thread_pool(2), dropped_where_it_may_wait, || {});
 }
 
+#[cfg(feature = "tokio")]
 #[test]
 fn a_drop_sleeps_until_the_run_on_a_fork_join_pool_ends() {
-  a_caller_sleeps_until_the_run_ends("DropForkJoin", fork_join_pool(2), drop, || {});
+  a_caller_sleeps_until_the_run_ends("DropForkJoin", fork_join_pool(2), dropped_where_it_may_wait, || {});
 }
 
 /// When the default dispatcher's executor refuses the termination-callbacks task
@@ -375,9 +411,9 @@ fn a_drop_after_refused_termination_callbacks_leaves_termination_incomplete() {
   let dropped = on_the_waiter(move || drop(system));
 
   dropped.recv_timeout(soon()).expect("the drop returns");
-  assert!(refuses.load(Ordering::SeqCst), "the end came to the actors of /system");
+  await_condition("the end comes to the actors of /system", || refuses.load(Ordering::SeqCst));
   assert!(!callback_ran.load(Ordering::SeqCst), "the refused task runs no callback");
-  assert_eq!(Arc::strong_count(&callback_ran), 1, "the callback is gone");
+  await_condition("the callback is gone", || Arc::strong_count(&callback_ran) == 1);
   assert!(!end.is_completed(), "a forced close completes nothing after the refusal");
 }
 
@@ -450,10 +486,57 @@ fn terminate_and_run_sleeps_while_a_pool_thread_runs_the_termination_callbacks()
   assert!(completed && ran.load(Ordering::SeqCst), "the system has ended when the call returns");
 }
 
-#[test]
-fn drop_respects_close_timeout_and_continues_on_background_threads() {
-  let sleeps = Arc::new(Sleeps::default());
-  let limit = dilated(Duration::from_millis(80));
+/// A boundary on which no caller may wait for the end of a system.
+#[cfg(feature = "tokio")]
+struct NeverBlocks(ChannelBoundary);
+
+#[cfg(feature = "tokio")]
+impl ShardBoundary for NeverBlocks {
+  fn may_block_caller(&self) -> bool {
+    false
+  }
+
+  fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
+    self.0.failure_catcher()
+  }
+
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    self.0.thread_spawner()
+  }
+
+  fn internal_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
+    self.0.internal_dispatcher_executor_factory()
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.0.monotonic_time()
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.0.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.0.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.0.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.0.has_pending()
+  }
+
+  fn close(&self) {
+    self.0.close();
+  }
+}
+
+/// Drops a system on a thread that may wait, while an actor of it runs, and lets the
+/// actor go after that. Returns how long the drop took. The system ends by itself then.
+#[cfg(feature = "tokio")]
+fn time_of_a_drop_while_an_actor_runs(name: &str, boundary: Arc<dyn ShardBoundary>, limit: Duration) -> Duration {
   let config = CoordinatedShutdownConfig {
     run_by_actor_system_terminate: false,
     close_actor_system_timeout: limit,
@@ -461,10 +544,10 @@ fn drop_respects_close_timeout_and_continues_on_background_threads() {
   };
   let shutdown = CoordinatedShutdownSettings::try_from(config).expect("valid shutdown settings");
   let setup = ActorSystemSetup::empty()
-    .with_setup(DispatcherPrerequisites::new(Arc::new(WatchedSignals(Arc::clone(&sleeps)))))
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
     .with_setup(shutdown)
     .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, thread_pool(2), Throughput::new(5)));
-  let mut system = ActorSystem::with_setup("DropTimeout", Arc::new(ChannelBoundary::new()), setup);
+  let mut system = ActorSystem::with_setup(name, boundary, setup);
   let stopped = Arc::new(AtomicUsize::new(0));
   let (gate, entered, let_go) = Gate::new();
   let held = Arc::clone(&stopped);
@@ -473,13 +556,30 @@ fn drop_respects_close_timeout_and_continues_on_background_threads() {
   entered.recv_timeout(soon()).expect("the actor runs on the pool");
   let end = system.when_terminated();
 
-  let ended = on_the_waiter(move || drop(system));
-  // Drop must return after `close_actor_system_timeout` even while the actor is held.
-  ended.recv_timeout(soon()).expect("drop returns once close-actor-system-timeout passes");
-  assert!(!end.is_completed(), "system is still terminating while actor is held");
+  let since = Instant::now();
+  dropped_where_it_may_wait(system).recv_timeout(soon()).expect("the drop returns while the actor still runs");
+  let took = since.elapsed();
+  assert!(!end.is_completed(), "the system is still terminating while the actor is held");
 
-  // Releasing the actor lets background threads finish termination and complete `when_terminated`.
-  let_go.send(()).expect("actor waits to be released");
-  await_condition("background threads finish termination after drop timeout", || end.is_completed());
-  assert_eq!(stopped.load(Ordering::SeqCst), 1, "the actor stopped on background threads");
+  let_go.send(()).expect("the actor waits to be released");
+  await_condition("the threads of the pool end the system", || end.is_completed());
+  assert_eq!(stopped.load(Ordering::SeqCst), 1, "the actor stopped on a thread of the pool");
+  took
+}
+
+#[cfg(feature = "tokio")]
+#[test]
+fn drop_respects_close_timeout_and_continues_on_background_threads() {
+  let limit = dilated(Duration::from_millis(80));
+  let took = time_of_a_drop_while_an_actor_runs("DropTimeout", Arc::new(ChannelBoundary::new()), limit);
+  assert!(took >= limit, "the drop waited {took:?} of {limit:?}");
+}
+
+/// The same thread may wait, but the boundary has the last word.
+#[cfg(feature = "tokio")]
+#[test]
+fn a_drop_does_not_wait_on_a_boundary_that_forbids_it() {
+  let limit = soon() * 2;
+  let took = time_of_a_drop_while_an_actor_runs("NeverBlocks", Arc::new(NeverBlocks(ChannelBoundary::new())), limit);
+  assert!(took < limit, "the drop took {took:?}");
 }

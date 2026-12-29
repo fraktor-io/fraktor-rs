@@ -26,27 +26,27 @@ pub enum SystemDropDecision {
   WaitForPool,
   /// The caller returns at once, and what runs the system finishes it.
   HandOver,
-  /// The caller runs what is left itself.
-  DriveHere,
+  /// Nothing else goes on running the system, so it ends on the caller.
+  DriveHere {
+    /// Whether the caller waits for what others still do, up to the limit of
+    /// `close`. Otherwise it does only what needs no wait.
+    waits: bool,
+  },
 }
 
 impl SystemDropDecision {
   /// Decides who finishes the system.
   ///
-  /// A caller waits only for threads that go on without it. It hands the system
-  /// over only to something that goes on running it.
+  /// A caller waits only where it may, and never for work that goes on only after
+  /// it returns. It hands the system over only to something that goes on running
+  /// it.
   #[must_use]
   pub const fn decide(input: SystemDropInput) -> Self {
+    let waits = input.caller_may_block && !input.inside_own_work;
     match input.runner {
-      | SystemRunner::Caller => Self::DriveHere,
-      | SystemRunner::Host => Self::HandOver,
-      | SystemRunner::Pool => {
-        if input.caller_may_block && !input.inside_own_work {
-          Self::WaitForPool
-        } else {
-          Self::HandOver
-        }
-      },
+      | SystemRunner::Caller => Self::DriveHere { waits },
+      | SystemRunner::Pool if waits => Self::WaitForPool,
+      | SystemRunner::Pool | SystemRunner::Host => Self::HandOver,
     }
   }
 }

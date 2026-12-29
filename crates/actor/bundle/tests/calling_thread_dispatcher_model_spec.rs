@@ -25,6 +25,7 @@
 
 use std::sync::{mpsc, Arc};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
@@ -34,6 +35,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use crate::actor_model_spec::{
   assert_dispatcher, check_continue_to_process_messages_when_a_thread_gets_interrupted_and_throws_an_exception,
@@ -118,6 +120,17 @@ impl Actor for Starting {
   }
 }
 
+/// Waits until `holds`. The threads of the other dispatchers finish the end of a dropped
+/// system, and let go of it after that.
+fn comes_true(what: &str, holds: impl Fn() -> bool) {
+  let time = TestTimeFactor::from_env();
+  let deadline = Instant::now() + time.dilated(Duration::from_secs(10));
+  while !holds() {
+    assert!(Instant::now() < deadline, "{what}");
+    thread::sleep(time.dilated(Duration::from_millis(1)));
+  }
+}
+
 // Auxiliary: an actor whose start fails leaves its dispatcher as one that is
 // stopped does, and nothing keeps the dispatcher once its system has gone.
 #[test]
@@ -132,14 +145,16 @@ fn a_failed_start_and_the_end_of_the_system_leave_no_calling_thread_dispatcher()
 
   let context = system.dispatcher_execution_context(TEST_DISPATCHER).expect("the test dispatcher");
   system.actor_of(starting(false));
+  let ended = system.when_terminated();
   drop(system);
+  comes_true("the system ends", || ended.is_completed() && interceptor.stops() >= 2);
   assert_eq!(interceptor.comings_and_goings(), (2, 2), "the end of the system stops the other one");
   assert_eq!(interceptor.stops(), 2, "the closed scheduler runs the shutdown at once");
 
   context.execute(Box::new(|| {})).expect("the context still runs tasks");
   assert_eq!(interceptor.stops(), 3, "nothing can be scheduled, so the dispatcher shuts down with the task");
   drop(context);
-  assert_eq!(Arc::strong_count(&interceptor), 1, "the dispatcher is gone");
+  comes_true("the dispatcher is gone", || Arc::strong_count(&interceptor) == 1);
 }
 
 // ActorSystem.scala:1029 and CallingThreadDispatcher.scala:248
@@ -160,10 +175,12 @@ fn the_default_execution_context_runs_on_the_caller_and_counts_the_task() {
   assert_eq!(receiver.try_recv(), Ok(thread::current().id()));
   assert_dispatcher(&mut system, &interceptor, 1);
 
+  let ended = system.when_terminated();
   drop(system);
+  comes_true("the system ends", || ended.is_completed());
   let stops = interceptor.stops();
   context.execute(Box::new(|| {})).expect("the context outlives the system");
   assert_eq!(interceptor.stops(), stops + 1);
   drop(context);
-  assert_eq!(Arc::strong_count(&interceptor), 1);
+  comes_true("the dispatcher is gone", || Arc::strong_count(&interceptor) == 1);
 }

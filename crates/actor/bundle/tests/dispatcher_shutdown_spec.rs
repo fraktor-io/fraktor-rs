@@ -125,8 +125,10 @@ impl KeptDispatcher {
     if let End::TerminatedAndDropped = end {
       system.close().expect("the system closes");
     }
+    let ended = system.when_terminated();
     drop(system);
     let kept = Self { context, factory, settings };
+    assert!(kept.comes_true(|| ended.is_completed()), "{end:?}: the system ends");
     assert!(kept.threads_end(), "{end:?}: the threads end with the system: {}", kept.threads());
     kept
   }
@@ -136,8 +138,12 @@ impl KeptDispatcher {
   }
 
   fn threads_end(&self) -> bool {
+    self.comes_true(|| self.threads() == 0)
+  }
+
+  fn comes_true(&self, condition: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + self.settings.dilated(Duration::from_secs(3));
-    while self.threads() > 0 {
+    while !condition() {
       if Instant::now() >= deadline {
         return false;
       }

@@ -93,8 +93,13 @@ mod no_std_host {
 #[cfg(feature = "std")]
 extern crate fraktor_actor_adaptor_std as _;
 
-#[cfg(feature = "std")]
+#[cfg(all(feature = "std", not(feature = "tokio")))]
 define_execution_host!(fraktor_actor_adaptor_std::StdExecutionHost);
+
+// With the Tokio adaptor the host also tells the threads that poll tasks from
+// others, for every boundary (#3601).
+#[cfg(feature = "tokio")]
+define_execution_host!(adaptor::TokioExecutionHost);
 
 // A single-threaded Wasm build without `std` links the Wasm adaptor's host
 // (#1712). When both `std` and `wasm` are active (for example under

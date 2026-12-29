@@ -27,9 +27,8 @@ use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{Arc, Weak};
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::supervision::FailureCatcher;
-#[cfg(feature = "blocking-api")]
-use fraktor_actor_port::thread::ThreadSpawner;
-use fraktor_actor_port::{thread::ThreadFactory, ProcessExit};
+use fraktor_actor_port::thread::{ThreadFactory, ThreadSpawner};
+use fraktor_actor_port::ProcessExit;
 use portable_atomic::AtomicU8;
 
 /// What an actor system takes from its shard boundary when it starts: the
@@ -48,7 +47,6 @@ pub(crate) struct SystemPlatform {
   started_at: Option<Duration>,
   thread_factory: MonitorableThreadFactory,
   /// What starts a thread that the factory of the system does not make.
-  #[cfg(feature = "blocking-api")]
   thread_spawner: Option<Arc<dyn ThreadSpawner>>,
   shutdown_hooks: Option<Arc<dyn ShutdownHooks>>,
   process_exit: Option<Arc<dyn ProcessExit>>,
@@ -65,7 +63,6 @@ impl SystemPlatform {
     Self {
       system_name: String::from(name),
       started_at: boundary.as_ref().and_then(|boundary| boundary.monotonic_time()),
-      #[cfg(feature = "blocking-api")]
       thread_spawner: threads.clone(),
       thread_factory: MonitorableThreadFactory::new(name, threads),
       shutdown_hooks: boundary.as_ref().and_then(|boundary| boundary.shutdown_hooks()),
@@ -106,7 +103,6 @@ impl SystemPlatform {
   }
 
   /// Returns what starts a thread of the platform, when it has threads.
-  #[cfg(feature = "blocking-api")]
   pub(crate) fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
     self.thread_spawner.clone()
   }

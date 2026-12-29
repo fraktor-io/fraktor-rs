@@ -20,14 +20,23 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_domain
 
+/-- [fraktor_actor_domain::actor_system::caller_context::CallerContext]
+    Source: 'crates/actor/domain/src/actor_system/caller_context.rs', lines 25:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor_system.caller_context.CallerContext where
+| Blocking : actor_system.caller_context.CallerContext
+| Async : actor_system.caller_context.CallerContext
+| Unknown : actor_system.caller_context.CallerContext
+
 /-- [fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision]
-    Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 23:0-31:1
+    Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 23:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_system.system_drop_decision.SystemDropDecision where
 | WaitForPool : actor_system.system_drop_decision.SystemDropDecision
 | HandOver : actor_system.system_drop_decision.SystemDropDecision
-| DriveHere : actor_system.system_drop_decision.SystemDropDecision
+| DriveHere : Bool → actor_system.system_drop_decision.SystemDropDecision
 
 /-- [fraktor_actor_domain::actor_system::system_runner::SystemRunner]
     Source: 'crates/actor/domain/src/actor_system/system_runner.rs', lines 21:0-28:1

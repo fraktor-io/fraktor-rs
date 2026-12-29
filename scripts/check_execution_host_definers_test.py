@@ -217,10 +217,10 @@ class CopiedRepository(unittest.TestCase):
         port_dir = self.crate_dir(check.PORT)
         relative = f"{port_dir}/{check.PORT_SOURCE}"
         current = (self.root / relative).read_text(encoding="utf-8")
-        self.assertEqual(current.count("context_id_abi_v3_number"), 2)
+        self.assertEqual(current.count("context_id_abi_v4_number"), 2)
         for legacy in ("v0_1_0", "v0_2_0_number"):
             with self.subTest(legacy=legacy):
-                self.rewrite_raw(relative, current.replace("context_id_abi_v3_number", f"context_id_{legacy}"))
+                self.rewrite_raw(relative, current.replace("context_id_abi_v4_number", f"context_id_{legacy}"))
                 name = f"__fraktor_actor_port_context_id_{legacy}"
                 expected = f"{relative} (fraktor-actor-port) names {name}, which carries no ABI tag abi_v<number>"
                 self.assertEqual(check.violations(self.root)[1], [expected])

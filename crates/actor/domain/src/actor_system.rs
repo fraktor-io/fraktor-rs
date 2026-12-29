@@ -19,11 +19,14 @@
 //! Which runtime a new system starts on, and who finishes a system that its
 //! owner drops.
 
+mod caller_context;
 mod runtime_choice;
 mod system_drop_decision;
 mod system_drop_input;
 mod system_runner;
 
+#[cfg(test)]
+mod caller_context_test;
 #[cfg(test)]
 mod runtime_choice_test;
 #[cfg(test)]
@@ -31,6 +34,7 @@ mod system_drop_decision_test;
 #[cfg(test)]
 mod system_runner_test;
 
+pub use caller_context::CallerContext;
 pub use runtime_choice::RuntimeChoice;
 pub use system_drop_decision::SystemDropDecision;
 pub use system_drop_input::SystemDropInput;

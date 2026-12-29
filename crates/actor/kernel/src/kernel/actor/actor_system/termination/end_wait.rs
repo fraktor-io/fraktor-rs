@@ -22,7 +22,7 @@ use core::time::Duration;
 use fraktor_actor_domain::executor::PoolDrainDecision;
 use fraktor_actor_port::{execution_host, WakeSignal};
 
-use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::executor::Executor;
 use crate::kernel::sync::Arc;
@@ -45,7 +45,9 @@ const LONGEST_SLEEP: Duration = Duration::from_secs(60 * 60);
 /// scheduler do all the work. Here the caller may be the only one that runs
 /// some of the tasks.
 pub(super) struct EndWait<'a> {
-  system: &'a ActorSystem,
+  executor: &'a Arc<Executor>,
+  /// What the system was created with, which says how its waiters sleep.
+  setup: &'a ActorSystemSetup,
   /// Made when the caller first has to sleep.
   signal: Option<Arc<dyn WakeSignal>>,
   /// How many internal tasks had ended before the last drive.
@@ -53,9 +55,10 @@ pub(super) struct EndWait<'a> {
 }
 
 impl<'a> EndWait<'a> {
-  /// A caller that waits for the end of `system`.
-  pub(super) fn new(system: &'a ActorSystem) -> Self {
-    Self { system, signal: None, epoch: 0 }
+  /// A caller that waits for the end of the system behind `executor`, created
+  /// with `setup`.
+  pub(super) const fn new(executor: &'a Arc<Executor>, setup: &'a ActorSystemSetup) -> Self {
+    Self { executor, setup, signal: None, epoch: 0 }
   }
 
   /// Moves the end on until nothing is left that can, or until it would have
@@ -89,9 +92,8 @@ impl<'a> EndWait<'a> {
   /// the system closed after a root-guardian failure), and `false` if `limit`
   /// elapsed first (or the host has no wait clock).
   pub(super) fn wait_for_pooled_drop(mut self, limit: Duration) -> bool {
-    let done = || self.system.executor.end_is_over() && self.system.executor.reservations().live() == 0;
-    while Executor::lend(&self.system.executor, |executor| executor.run_one_manual_ready()) {}
-    if done() {
+    while Executor::lend(self.executor, |executor| executor.run_one_manual_ready()) {}
+    if self.is_over() {
       return true;
     }
     let Some(start) = execution_host().wait_time() else {
@@ -101,13 +103,13 @@ impl<'a> EndWait<'a> {
     self.signal = self.new_signal();
     loop {
       if let Some(signal) = &self.signal {
-        self.system.executor.reservations().register(signal);
+        self.executor.reservations().register(signal);
       }
-      if Executor::lend(&self.system.executor, |executor| executor.run_one_manual_ready()) {
-        while Executor::lend(&self.system.executor, |executor| executor.run_one_manual_ready()) {}
+      if Executor::lend(self.executor, |executor| executor.run_one_manual_ready()) {
+        while Executor::lend(self.executor, |executor| executor.run_one_manual_ready()) {}
         continue;
       }
-      if done() {
+      if self.is_over() {
         return true;
       }
       let remaining = match (deadline, execution_host().wait_time()) {
@@ -137,20 +139,17 @@ impl<'a> EndWait<'a> {
   /// (`when_terminated` completed or the system closed after a root-guardian
   /// failure).
   pub(super) fn run_bounded(mut self, limit: Duration) -> bool {
-    let done = || self.system.executor.end_is_over() && self.system.executor.reservations().live() == 0;
     let deadline = execution_host().wait_time().and_then(|now| now.checked_add(limit));
     self.drive();
     loop {
-      if done() {
+      if self.is_over() {
         return true;
       }
       match self.look() {
-        | PoolDrainDecision::Idle => return done(),
+        | PoolDrainDecision::Idle => return self.is_over(),
         | PoolDrainDecision::DrainQueued | PoolDrainDecision::Redrive => {
-          if let (Some(deadline), Some(now)) = (deadline, execution_host().wait_time()) {
-            if deadline.checked_sub(now).is_none_or(|rem| rem.is_zero()) {
-              return false;
-            }
+          if Self::has_passed(deadline) {
+            return false;
           }
           self.drive();
         },
@@ -176,8 +175,52 @@ impl<'a> EndWait<'a> {
     }
   }
 
+  /// Runs what is ready without waiting for anything, and tells what the
+  /// end is left with: `Idle` when it is over or nothing that runs can move it
+  /// on, `WaitForWorkers` when others still hold it, and `Redrive` when `limit`
+  /// has passed and work was still ready.
+  pub(super) fn run_ready(mut self, limit: Duration) -> PoolDrainDecision {
+    let deadline = execution_host().wait_time().and_then(|now| now.checked_add(limit));
+    self.drive();
+    loop {
+      if self.is_over() {
+        return PoolDrainDecision::Idle;
+      }
+      match self.executor.pool_drain_decision(self.epoch) {
+        | PoolDrainDecision::DrainQueued | PoolDrainDecision::Redrive if Self::has_passed(deadline) => {
+          return PoolDrainDecision::Redrive;
+        },
+        | PoolDrainDecision::DrainQueued | PoolDrainDecision::Redrive => self.drive(),
+        | decision => return decision,
+      }
+    }
+  }
+
+  /// Lets go of what a system still has when the wait for its end is over.
+  /// `over` tells whether the end is. Otherwise the tasks that have not started go
+  /// too, and none of them runs.
+  pub(super) fn settle(executor: &Executor, over: bool) {
+    if !over {
+      executor.clear_pending_internal_tasks();
+    }
+    if !executor.termination_completed() {
+      executor.force_release();
+    }
+    executor.release_waiting_work();
+  }
+
+  /// Returns whether termination is over and no work of the system is live.
+  fn is_over(&self) -> bool {
+    self.executor.end_is_over() && self.executor.reservations().live() == 0
+  }
+
+  /// Returns whether the wait clock of the host has reached `deadline`.
+  fn has_passed(deadline: Option<Duration>) -> bool {
+    matches!((deadline, execution_host().wait_time()), (Some(deadline), Some(now)) if now >= deadline)
+  }
+
   fn drive(&mut self) {
-    let executor = &self.system.executor;
+    let executor = self.executor;
     executor.drain_internal_tasks();
     self.epoch = executor.pool_drain_epoch();
     Executor::lend(executor, |executor| executor.run_end_until_idle());
@@ -186,7 +229,7 @@ impl<'a> EndWait<'a> {
   /// Decides what to do next. When that is to sleep, the signal is registered
   /// and the decision made with it in place.
   fn look(&mut self) -> PoolDrainDecision {
-    let executor = &self.system.executor;
+    let executor = self.executor;
     let decision = executor.pool_drain_decision(self.epoch);
     if decision != PoolDrainDecision::WaitForWorkers {
       return decision;
@@ -204,7 +247,7 @@ impl<'a> EndWait<'a> {
   /// The signal the system's setup makes for its waiters, or one of the
   /// execution host.
   fn new_signal(&self) -> Option<Arc<dyn WakeSignal>> {
-    match self.system.setup.get::<DispatcherPrerequisites>() {
+    match self.setup.get::<DispatcherPrerequisites>() {
       | Some(prerequisites) => Some(Arc::from(prerequisites.signals().new_signal())),
       | None => execution_host().new_wait_signal().map(Arc::from),
     }
@@ -213,14 +256,14 @@ impl<'a> EndWait<'a> {
   /// How long to sleep at most: the caller fires the timers of the actors, so
   /// it wakes for the first of them.
   fn longest_sleep(&self) -> Duration {
-    self.system.executor.time_until_next_timer().map_or(LONGEST_SLEEP, |timer| timer.min(LONGEST_SLEEP))
+    self.executor.time_until_next_timer().map_or(LONGEST_SLEEP, |timer| timer.min(LONGEST_SLEEP))
   }
 }
 
 impl Drop for EndWait<'_> {
   fn drop(&mut self) {
     if let Some(signal) = &self.signal {
-      self.system.executor.reservations().forget(signal);
+      self.executor.reservations().forget(signal);
     }
   }
 }

@@ -84,13 +84,14 @@ fn spawn_blocking_propagates_a_panicking_closure_as_a_join_error() {
 
 struct DropProbe {
   handed_off: Receiver<()>,
-  completed: Sender<(ThreadId, bool)>,
+  completed: Sender<(ThreadId, bool, Option<bool>)>,
 }
 
 impl Drop for DropProbe {
   fn drop(&mut self) {
     self.handed_off.recv_timeout(dilated(TEST_TIMEOUT)).expect("the dropper returns while Drop is in progress");
-    self.completed.send((thread::current().id(), Handle::try_current().is_ok())).expect("the test observes Drop");
+    let seen = (thread::current().id(), Handle::try_current().is_ok(), TokioSpawner::caller_may_block());
+    self.completed.send(seen).expect("the test observes Drop");
   }
 }
 
@@ -108,7 +109,22 @@ fn detached_dropper_completes_on_another_thread_with_runtime_context() {
     caller
   });
 
-  let (drop_thread, has_runtime) = result.recv_timeout(dilated(TEST_TIMEOUT)).expect("the detached Drop finishes");
+  let (drop_thread, has_runtime, may_block) =
+    result.recv_timeout(dilated(TEST_TIMEOUT)).expect("the detached Drop finishes");
   assert_ne!(drop_thread, caller);
   assert!(has_runtime, "Drop runs with a Tokio runtime context");
+  assert_eq!(may_block, Some(true), "nothing waits for the thread of the drop");
+}
+
+#[test]
+fn a_thread_that_polls_tasks_may_not_block_and_any_other_thread_is_unknown() {
+  let asked = TokioSpawner::caller_may_block;
+  let runtime = runtime();
+  let spawner = TokioSpawner::new(runtime.handle());
+
+  assert_eq!(asked(), None, "the thread of a test");
+  assert_eq!(runtime.block_on(async { asked() }), Some(false), "block_on");
+  assert_eq!(join(&runtime, spawner.spawn(async move { asked() })).expect("the task ends"), Some(false));
+  let outside = runtime.block_on(async { thread::spawn(asked).join() });
+  assert_eq!(outside.expect("the thread ends"), None, "a thread that a task started");
 }

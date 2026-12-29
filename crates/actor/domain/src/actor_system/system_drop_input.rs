@@ -23,8 +23,8 @@ use super::SystemRunner;
 pub struct SystemDropInput {
   /// What runs the work of the system.
   pub runner: SystemRunner,
-  /// Whether the thread that drops the system may wait. A worker of an
-  /// asynchronous runtime may not.
+  /// Whether the thread that drops the system may wait, by
+  /// [`CallerContext::may_block`](super::CallerContext::may_block).
   pub caller_may_block: bool,
   /// Whether the drop happens inside work of the system, such as a run of one
   /// of its actors, which cannot end before the drop returns.

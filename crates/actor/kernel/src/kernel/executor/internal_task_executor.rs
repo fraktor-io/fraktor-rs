@@ -194,6 +194,12 @@ impl InternalTaskExecutor {
     })
   }
 
+  /// Returns whether the calling context runs one of the tasks right now.
+  pub(crate) fn runs_on_caller(&self) -> bool {
+    let current = self.effective_context();
+    current.is_some() && self.state.with(|state| state.in_flight.contains(&current))
+  }
+
   /// Records that the calling context does work for the system outside its
   /// tables, which nothing else shows, until the guard goes: the termination
   /// callbacks with their `FinishOnDrop`, or the publication of an
@@ -287,9 +293,10 @@ impl InternalTaskExecutor {
     dispatched && !ran_inline
   }
 
-  /// Returns whether the internal/default pool dispatches off-thread (or
-  /// refuses off-thread, e.g. during shutdown) rather than running tasks inline
-  /// on the calling thread (e.g. an inline `BootstrapSetup` `TaskExecutor`).
+  /// Returns whether the internal/default pool takes tasks and runs them on other
+  /// threads. A pool that refuses cannot bring the end of the system about, and one
+  /// that runs tasks inline (e.g. an inline `BootstrapSetup` `TaskExecutor`) would do
+  /// so on the calling thread.
   pub(crate) fn runs_drop_off_thread(&self) -> bool {
     let Some(manual) = self.manual.upgrade() else {
       return false;
@@ -297,8 +304,8 @@ impl InternalTaskExecutor {
     if manual.pool().is_none() {
       return false;
     }
-    let (_dispatched, ran_inline) = self.dispatch_probe(None);
-    !ran_inline
+    let (dispatched, ran_inline) = self.dispatch_probe(None);
+    dispatched && !ran_inline
   }
 
   fn dispatch_probe(&self, task: Option<Box<dyn FnOnce() + Send>>) -> (bool, bool) {

@@ -54,7 +54,6 @@ pub mod termination;
 mod test_actor_calls;
 mod weak_actor_system;
 
-use alloc::format;
 use alloc::string::String;
 use core::{
   any::{self, Any},
@@ -69,8 +68,6 @@ use fraktor_actor_port::{Clock, DeadLetterTrampoline};
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::actor_system::configuration::{system_log_source, SYSTEM_LOG_CLASS};
-use crate::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings;
 use crate::kernel::actor::actor_system::coordinated_shutdown::ActorSystemTerminateReason;
 use crate::kernel::actor::actor_system::extensions::ExtensionAccess;
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
@@ -81,7 +78,6 @@ use crate::kernel::actor::dead_letter::DeadLetterSuppression;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::error::InvalidActorNameError;
 use crate::kernel::actor::logging::EventSink;
-use crate::kernel::actor::logging::Warning;
 use crate::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
 use crate::kernel::actor::scheduler::Scheduler;
 use crate::kernel::actor::scheduler::SystemScheduler;
@@ -742,51 +738,13 @@ impl Drop for ActorSystem {
     let ExtensionAccess::Owner(extensions) = &self.extensions else {
       return;
     };
-    // Mirrors `ActorSystem.close` (`ActorSystem.scala:1137-1141`): start the
-    // end with `terminate()` (running every phase of `CoordinatedShutdown`),
-    // mark the system abandoned so a root-failed system can close once every
-    // actor has stopped, and wait up to `close-actor-system-timeout`. On a
-    // pooled system, only the pool threads drive the work; if the limit
-    // passes, log a warning and keep the executor and extension registry alive
-    // until background threads finish termination. On a caller-driven system,
-    // drive as far as possible within the limit and release waiting work once
-    // done.
-    let limit = self.setup().get::<CoordinatedShutdownSettings>().map_or_else(
-      || CoordinatedShutdownSettings::defaults().close_actor_system_timeout(),
-      CoordinatedShutdownSettings::close_actor_system_timeout,
-    );
     let executor = Arc::clone(&self.executor);
     execution_host::settle_unwind(
-      || {
-        self.executor.abandon();
-        self.terminate();
-        if self.executor.is_fully_pooled() && self.executor.uses_async_pool_for_drop() {
-          if self.wait_for_pooled_drop(limit) {
-            if !self.executor.termination_completed() {
-              self.executor.force_release();
-            }
-            self.executor.release_waiting_work();
-          } else {
-            let message = format!(
-              "ActorSystem [{}] did not terminate within [{limit:?}] during drop; continuing termination on background threads",
-              self.name
-            );
-            self.event_stream().publish(Warning::new(system_log_source(&self.name), SYSTEM_LOG_CLASS, &message));
-            Executor::keep_alive_until_terminated(&self.executor, Arc::clone(extensions));
-          }
-        } else {
-          if !self.wait_for_bounded_drop(limit) {
-            self.executor.clear_pending_internal_tasks();
-          }
-          if !self.executor.termination_completed() {
-            self.executor.force_release();
-          }
-          self.executor.release_waiting_work();
-        }
-      },
+      || self.end_on_drop(extensions),
       || {
         executor.abandon();
         Executor::lend(&executor, |_| ());
+        executor.clear_self_keep_alive();
         executor.release_waiting_work();
       },
     );

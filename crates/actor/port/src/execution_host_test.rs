@@ -24,7 +24,7 @@ use crate::{define_execution_host, execution_context_id, ExecutionHost, PanicPay
 
 /// The ABI tag that every link name of the port carries. It goes up by one with every
 /// change of the ABI, whatever the version of the crate is, and is never used twice.
-const ABI_TAG: &str = "abi_v3";
+const ABI_TAG: &str = "abi_v4";
 
 /// The values of the attributes `attribute = "..."` in `source`, in their order.
 fn names<'a>(source: &'a str, attribute: &str) -> Vec<&'a str> {
@@ -73,11 +73,12 @@ fn every_name_from_before_the_abi_tag_carries_a_crate_version() {
 }
 
 /// The methods of [`ExecutionHost`] that [`ABI_TAG`] stands for, in their order.
-const METHODS_OF_THE_HOST: [&str; 14] = [
+const METHODS_OF_THE_HOST: [&str; 15] = [
   "catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload>",
   "resume(&self, payload: PanicPayload) -> !",
   "context_id(&self) -> Option<usize>",
   "is_context_live(&self, _context_id: usize) -> Option<bool>",
+  "caller_may_block(&self) -> Option<bool>",
   "wait_time(&self) -> Option<Duration>",
   "new_wait_signal(&self) -> Option<Box<dyn WakeSignal>>",
   "new_completion_signal(&self) -> Option<Box<dyn CompletionSignal>>",
@@ -149,6 +150,11 @@ impl ExecutionHost for BareHost {
 fn a_host_without_a_clock_or_a_signal_answers_none_for_both() {
   assert_eq!(BareHost.wait_time(), None);
   assert!(BareHost.new_wait_signal().is_none());
+}
+
+#[test]
+fn a_host_that_controls_no_thread_does_not_say_whether_the_caller_may_block() {
+  assert_eq!(BareHost.caller_may_block(), None);
 }
 
 #[test]

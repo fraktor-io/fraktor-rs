@@ -21,25 +21,73 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_domain
 
+/-- [fraktor_actor_domain::actor_system::caller_context::{fraktor_actor_domain::actor_system::caller_context::CallerContext}::from_host]:
+    Source: 'crates/actor/domain/src/actor_system/caller_context.rs', lines 37:2-43:3
+    Visibility: public -/
+def actor_system.caller_context.CallerContext.from_host
+  (may_block : Option Bool) :
+  Result actor_system.caller_context.CallerContext
+  := do
+  match may_block with
+  | none => ok actor_system.caller_context.CallerContext.Unknown
+  | some b =>
+    if b
+    then ok actor_system.caller_context.CallerContext.Blocking
+    else ok actor_system.caller_context.CallerContext.Async
+
+/-- [fraktor_actor_domain::actor_system::caller_context::{fraktor_actor_domain::actor_system::caller_context::CallerContext}::may_block]:
+    Source: 'crates/actor/domain/src/actor_system/caller_context.rs', lines 50:2-52:3
+    Visibility: public -/
+def actor_system.caller_context.CallerContext.may_block
+  (self : actor_system.caller_context.CallerContext) (boundary_permits : Bool)
+  :
+  Result Bool
+  := do
+  if boundary_permits
+  then
+    match self with
+    | actor_system.caller_context.CallerContext.Blocking => ok true
+    | actor_system.caller_context.CallerContext.Async => ok false
+    | actor_system.caller_context.CallerContext.Unknown => ok false
+  else ok false
+
+/-- [fraktor_actor_domain::actor_system::caller_context::{fraktor_actor_domain::actor_system::caller_context::CallerContext}::may_run_ready_work]:
+    Source: 'crates/actor/domain/src/actor_system/caller_context.rs', lines 61:2-63:3
+    Visibility: public -/
+def actor_system.caller_context.CallerContext.may_run_ready_work
+  (self : actor_system.caller_context.CallerContext) (inside_own_work : Bool) :
+  Result Bool
+  := do
+  if inside_own_work
+  then ok false
+  else
+    let b ←
+      match self with
+      | actor_system.caller_context.CallerContext.Blocking => ok false
+      | actor_system.caller_context.CallerContext.Async => ok true
+      | actor_system.caller_context.CallerContext.Unknown => ok false
+    ok (¬ b)
+
 /-- [fraktor_actor_domain::actor_system::system_drop_decision::{fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision}::decide]:
-    Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 39:2-51:3
+    Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 44:2-51:3
     Visibility: public -/
 def actor_system.system_drop_decision.SystemDropDecision.decide
   (input : actor_system.system_drop_input.SystemDropInput) :
   Result actor_system.system_drop_decision.SystemDropDecision
   := do
+  let waits ←
+    if input.caller_may_block
+    then ok (¬ input.inside_own_work)
+    else ok false
   match input.runner with
   | actor_system.system_runner.SystemRunner.Pool =>
-    if input.caller_may_block
-    then
-      if input.inside_own_work
-      then ok actor_system.system_drop_decision.SystemDropDecision.HandOver
-      else ok actor_system.system_drop_decision.SystemDropDecision.WaitForPool
+    if waits
+    then ok actor_system.system_drop_decision.SystemDropDecision.WaitForPool
     else ok actor_system.system_drop_decision.SystemDropDecision.HandOver
   | actor_system.system_runner.SystemRunner.Host =>
     ok actor_system.system_drop_decision.SystemDropDecision.HandOver
   | actor_system.system_runner.SystemRunner.Caller =>
-    ok actor_system.system_drop_decision.SystemDropDecision.DriveHere
+    ok (actor_system.system_drop_decision.SystemDropDecision.DriveHere waits)
 
 /-- [fraktor_actor_domain::actor_system::system_runner::{fraktor_actor_domain::actor_system::system_runner::SystemRunner}::classify]:
     Source: 'crates/actor/domain/src/actor_system/system_runner.rs', lines 37:2-45:3

@@ -26,6 +26,8 @@ mod spawned_actor_system;
 mod std_dispatcher_prerequisites;
 #[cfg(feature = "tokio")]
 mod tokio_boundary;
+#[cfg(feature = "tokio")]
+mod tokio_execution_host;
 #[cfg(feature = "tracing")]
 mod tracing_logger;
 mod wait_driver;
@@ -34,6 +36,8 @@ pub use channel_boundary::ChannelBoundary;
 #[cfg(feature = "tokio")]
 pub use spawned_actor_system::{spawn_system, SpawnedActorSystem};
 pub use std_dispatcher_prerequisites::std_dispatcher_prerequisites;
+#[cfg(feature = "tokio")]
+pub(crate) use tokio_execution_host::TokioExecutionHost;
 #[cfg(feature = "tracing")]
 pub use tracing_logger::TracingLogger;
 pub use wait_driver::attach_wait_driver;

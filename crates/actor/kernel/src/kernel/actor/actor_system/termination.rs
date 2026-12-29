@@ -16,7 +16,9 @@
 
 //! Actor system termination future and synchronous drain helper.
 
+mod end_on_drop;
 mod end_wait;
+mod shutdown_job;
 mod terminate_and_run;
 mod termination_future;
 

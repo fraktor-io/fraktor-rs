@@ -45,8 +45,9 @@ fn a_driver_of_the_host_always_takes_the_system_over() {
 }
 
 #[test]
-fn a_system_that_nothing_else_runs_ends_on_the_caller() {
+fn a_system_that_nothing_else_runs_ends_on_the_caller_which_waits_only_where_it_may() {
   for flags in FLAGS {
-    assert!(decide(SystemRunner::Caller, flags) == SystemDropDecision::DriveHere, "{flags:?}");
+    let waits = flags == (true, false);
+    assert!(decide(SystemRunner::Caller, flags) == SystemDropDecision::DriveHere { waits }, "{flags:?}");
   }
 }
