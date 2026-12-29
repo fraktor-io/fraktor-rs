@@ -2,7 +2,7 @@ import RestartHistory.Funs
 import DeadLetterShutdownPolicy.Spec
 
 /-! Proofs of `DeadLetterShutdownPolicy::{suppresses, stops_listener_first}` in
-`crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs`.
+`crates/actor/domain/src/actor/dead_letter/dead_letter_shutdown_policy.rs`.
 
 The statements come from
 `crates/actor/kernel/specs/interface/dead_letters_during_shutdown_contract.qnt`, which cites
@@ -24,7 +24,7 @@ leaves an input out. The inputs are finite, so each proof goes through all of th
 namespace DeadLetterShutdownPolicy.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_domain DeadLetterShutdownPolicy.Spec
-open actor.dead_letter_shutdown_policy
+open actor.dead_letter.dead_letter_shutdown_policy
 
 /-- The Rust rule is `suppressedDuringShutdown` of the contract. -/
 theorem suppresses_refines (logDuringShutdown : Bool) (shutdown : Shutdown) :
