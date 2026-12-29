@@ -53,6 +53,16 @@ impl PoolAttachment {
     Self::attached_to(dispatcher, Some(slot))
   }
 
+  /// Attaches a mailbox to the calling-thread `dispatcher`, which takes no slot
+  /// of the pool. Its executor starts no thread, so it is there with the first
+  /// inhabitant: the shutdown that follows the last one is reported even if no
+  /// task ever came (`AbstractDispatcher.scala:283-286`).
+  pub(crate) fn calling_thread(dispatcher: &Arc<LazyDispatcherExecutor>) -> Self {
+    let attachment = Self::attached_to(dispatcher, None);
+    drop(dispatcher.executor());
+    attachment
+  }
+
   fn attached_to(dispatcher: &Arc<LazyDispatcherExecutor>, own_slot: Option<usize>) -> Self {
     let own = own_slot.map(|slot| (Arc::clone(dispatcher), slot));
     dispatcher.attach();

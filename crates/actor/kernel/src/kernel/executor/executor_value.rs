@@ -158,7 +158,7 @@ use crate::kernel::dispatch::mailbox::Refused;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
 use crate::kernel::dispatch::mailbox::RunOutcome as MailboxOutcome;
 use crate::kernel::dispatch::message_queue::LoggerQueue;
-use crate::kernel::dispatch::pool::{ExecutorLink, SecondRefusal};
+use crate::kernel::dispatch::pool::{ExecutorLink, LazyDispatcherExecutor, SecondRefusal};
 use crate::kernel::dispatch::CauseOrigin;
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::DispatcherKind;
@@ -512,6 +512,11 @@ impl ExecutorState {
   /// when it has one, and the throughput of its runs.
   pub(super) fn place_of(&self, id: &str) -> Option<(usize, Throughput)> {
     self.dispatcher_instances.get(id).and_then(|instance| instance.place)
+  }
+
+  /// Returns the calling-thread dispatcher `id`, when it has no executor.
+  pub(super) fn calling_thread_dispatcher(&self, id: &str) -> Option<Arc<LazyDispatcherExecutor>> {
+    self.dispatcher_instances.get(id).and_then(|instance| instance.calling_thread.clone())
   }
 
   fn is_in_deferred_or_callbacks(&self, context: Option<usize>) -> bool {

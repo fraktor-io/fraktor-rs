@@ -492,6 +492,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "panicking_watcher_termination_mbt_test",
       "--test",
+      "calling_thread_dispatcher_model_mbt_test",
+      "--test",
       "calling_thread_sender_panic_mbt_test",
       "--test",
       "calling_thread_direct_receive_mbt_test",

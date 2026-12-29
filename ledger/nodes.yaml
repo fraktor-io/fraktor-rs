@@ -2747,8 +2747,8 @@ nodes:
   pekko:
     module: actor-tests
     class: CallingThreadDispatcherModelSpec
-    test_cases_approx: 0
-  status: unported
+    test_cases_approx: 9
+  status: green
   triage:
     kind: pending
     reason: null
@@ -2759,14 +2759,27 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
+    total: 9
+    ported: 8
+    passing: 8
+    excluded:
+    - name: "continue to process messages without failure when a thread gets interrupted and doesn't throw an exception"
+      reason: "The class inherits this case from ActorModelSpec (ActorModelSpec.scala:458-478), where it is excluded for the same reason: a Rust thread has no interrupt flag, so the stimulus of the case cannot be made (docs/pekko-differences/1750-thread-interrupt-flag.yaml)."
+      alternative: "interrupt_nicely_replies_without_a_restart in crates/actor/bundle/tests/calling_thread_dispatcher_model_spec.rs, which sends the same messages without setting the flag"
+      approved_by: j5ik2o
+      approved_at: '2026-12-13'
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/calling_thread_dispatcher_model_spec.rs
+    tests_not_counted:
+    - test: interrupt_nicely_replies_without_a_restart
+      kind: auxiliary
+      reason: "The six replies of the excluded case, without the interrupt flag (docs/pekko-differences/1750-thread-interrupt-flag.yaml)."
+    - test: a_failed_start_and_the_end_of_the_system_leave_no_calling_thread_dispatcher
+      kind: auxiliary
+      reason: "Rust-specific: an actor whose start fails leaves the dispatcher once, and nothing keeps the dispatcher after its system has gone (AbstractDispatcher.scala:204-206, docs/design/issue-234-multithread-executor.md)."
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/io/CapacityLimitSpec.scala
   name: actor-tests:CapacityLimitSpec
   kind: test

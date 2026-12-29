@@ -35,6 +35,7 @@ use crate::kernel::actor::actor_system::configuration::check_max_delay;
 use crate::kernel::actor::deploy::classify_dispatcher_ref;
 use crate::kernel::actor::error::ConfigurationError;
 use crate::kernel::actor::setup::Setup;
+use crate::kernel::dispatch::calling_thread::CallerInterceptor;
 use crate::kernel::dispatch::pool::DispatcherExecutorRegistration;
 use crate::kernel::dispatch::DispatcherConfig;
 use crate::kernel::dispatch::DispatcherKind;
@@ -96,8 +97,10 @@ pub struct Dispatchers {
   shutdown_timeouts: Vec<(String, Duration)>,
   /// The `mailbox` of each dispatcher that a balancing pool registered with one.
   balancing_mailboxes: Vec<(String, String)>,
-  /// The ids given an interceptor without a thread pool executor to attach it
-  /// to, which the system refuses at startup.
+  caller_interceptors: Vec<CallerInterceptor>,
+  /// The ids given an interceptor that neither are calling-thread dispatchers
+  /// nor have a thread pool executor to attach it to, which the system refuses
+  /// at startup.
   unintercepted: Vec<String>,
 }
 
@@ -113,6 +116,7 @@ impl Dispatchers {
       module_executor_settings: Vec::new(),
       shutdown_timeouts: Vec::new(),
       balancing_mailboxes: Vec::new(),
+      caller_interceptors: Vec::new(),
       unintercepted: Vec::new(),
     }
   }
@@ -173,27 +177,53 @@ impl Dispatchers {
     })
   }
 
-  /// Makes the thread pool dispatcher `id` report to `interceptor` what it
-  /// does for its actors: which attach and detach, the messages it takes for
-  /// them, the suspends and resumes of their mailboxes, and the shutdowns of
-  /// its executor.
+  /// Makes the dispatcher `id` report to `interceptor` what it does for its
+  /// actors: which attach and detach, the messages it takes for them, the
+  /// suspends and resumes of their mailboxes, and its shutdowns.
   ///
   /// Plays the part of a `MessageDispatcherConfigurator` that makes a
   /// `Dispatcher` with overridden hooks, as `ActorModelSpec`'s
-  /// `MessageDispatcherInterceptorConfigurator` does. Registering the
-  /// executor of `id` again drops the interceptor.
+  /// `MessageDispatcherInterceptorConfigurator` does, or a
+  /// `CallingThreadDispatcher`, as `CallingThreadDispatcherModelSpec`'s does.
+  /// Registering the executor of `id` again drops the interceptor.
   ///
-  /// The executor of `id` must be registered first with
-  /// [`with_executor`](Self::with_executor). A system whose setup gives an
-  /// interceptor to any other dispatcher, a pinned one included, fails to
-  /// start with a [`ConfigurationError`].
+  /// The table must know `id` first: with its executor, from
+  /// [`with_executor`](Self::with_executor), or as a
+  /// [`DispatcherKind::CallingThread`] in [`new`](Self::new). A calling-thread
+  /// dispatcher has no executor to end, and it reports each shutdown all the
+  /// same. A system whose setup gives an interceptor to any other dispatcher, a
+  /// pinned one included, fails to start with a [`ConfigurationError`].
   #[must_use]
   pub fn with_interceptor(mut self, id: &str, interceptor: Arc<dyn MessageDispatcherInterceptor>) -> Self {
-    match self.executors.iter_mut().find(|registration| registration.id == id && !registration.pinned) {
-      | Some(registration) => registration.interceptor = Some(interceptor),
-      | None => self.unintercepted.push(id.to_string()),
+    let is_calling_thread = self.kind_of(id) == Some(DispatcherKind::CallingThread);
+    match self.executors.iter_mut().find(|registration| registration.id == id) {
+      | Some(registration) if !registration.pinned => registration.interceptor = Some(interceptor),
+      | None if is_calling_thread => {
+        self.caller_interceptors.retain(|existing| existing.id != id);
+        self.caller_interceptors.push(CallerInterceptor { id: id.to_string(), interceptor });
+      },
+      | _ => self.unintercepted.push(id.to_string()),
     }
     self
+  }
+
+  /// Returns the calling-thread dispatchers without an executor of their own,
+  /// each with its interceptor.
+  pub(crate) fn calling_thread_dispatchers(
+    &self,
+  ) -> impl Iterator<Item = (&str, Option<Arc<dyn MessageDispatcherInterceptor>>)> {
+    let ids = self.configs.iter().map(|config| config.id.as_str()).filter(|id| {
+      self.kind_of(id) == Some(DispatcherKind::CallingThread)
+        && !self.executors.iter().any(|registration| registration.id == *id)
+    });
+    ids.map(|id| (id, self.interceptor_of(id)))
+  }
+
+  /// Returns what the dispatcher `id` reports to, when anything.
+  pub(crate) fn interceptor_of(&self, id: &str) -> Option<Arc<dyn MessageDispatcherInterceptor>> {
+    let registered = self.executors.iter().find(|registration| registration.id == id);
+    let caller = || self.caller_interceptors.iter().find(|existing| existing.id == id);
+    registered.and_then(|own| own.interceptor.clone()).or_else(|| caller().map(|own| Arc::clone(&own.interceptor)))
   }
 
   pub(crate) fn validate_interceptors(&self) -> Result<(), ConfigurationError> {
@@ -224,6 +254,7 @@ impl Dispatchers {
         self.configs.push(DispatcherConfig { id: registration.id.clone(), kind });
       },
     }
+    self.caller_interceptors.retain(|existing| existing.id != registration.id);
     self.executors.retain(|existing| existing.id != registration.id);
     self.executors.push(registration);
     self
@@ -502,9 +533,18 @@ impl Dispatchers {
     let refused: Vec<String> =
       defaults.unintercepted.iter().filter(|id| self.keeps_module_executor(id)).cloned().collect();
     self.unintercepted.extend(refused);
+    let interceptors: Vec<CallerInterceptor> =
+      defaults.caller_interceptors.iter().filter(|module| self.takes_interceptor_of(module)).cloned().collect();
     // The definitions come last: they bring executors that this table did not register itself.
     self.fall_back_to_definitions(defaults);
+    for CallerInterceptor { id, interceptor } in interceptors {
+      self = self.with_interceptor(&id, interceptor);
+    }
     self
+  }
+
+  fn takes_interceptor_of(&self, module: &CallerInterceptor) -> bool {
+    self.keeps_module_executor(&module.id) && !self.caller_interceptors.iter().any(|own| own.id == module.id)
   }
 
   /// Returns what this table says about the kind of the dispatcher `id`.

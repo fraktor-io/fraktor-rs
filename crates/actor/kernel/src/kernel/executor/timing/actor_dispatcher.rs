@@ -55,7 +55,9 @@ impl SharedTables {
     let executor: Box<dyn TaskExecutor> = match mailbox.pool_slot() {
       | Some(slot) if Some(slot) == default_slot => return None,
       | Some(_) => Box::new(dispatcher.on_dispatcher(mailbox.dispatcher()?)),
-      | None if mailbox.runs_on_calling_thread() => Box::new(dispatcher.on_calling_thread()),
+      | None if mailbox.runs_on_calling_thread() => {
+        Box::new(dispatcher.on_calling_thread(mailbox.calling_thread_dispatcher()))
+      },
       | None => return None,
     };
     Some(Arc::from(executor))

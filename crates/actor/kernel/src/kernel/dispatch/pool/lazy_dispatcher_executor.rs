@@ -34,7 +34,7 @@ use portable_atomic::{AtomicBool, Ordering};
 
 use super::{refused_task::execute_twice, LazyDispatcherPrerequisites};
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, SchedulerTask, TaskExecutor, WeakScheduler};
-use crate::kernel::dispatch::MessageDispatcherInterceptor;
+use crate::kernel::dispatch::{calling_thread::CallerExecutor, MessageDispatcherInterceptor, DEFAULT_SHUTDOWN_TIMEOUT};
 use crate::kernel::sync::{Arc, LockCell, Weak};
 
 #[cfg(test)]
@@ -158,6 +158,21 @@ impl LazyDispatcherExecutor {
     interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
   ) -> Arc<Self> {
     Self::build(name, factory, false, None, shutdown_timeout, prerequisites, interceptor)
+  }
+
+  /// The calling-thread dispatcher `name`, which runs its tasks on the thread
+  /// that hands them over and has no executor to end. It still counts its actors
+  /// and tasks and schedules a shutdown once the last has gone, as every
+  /// `MessageDispatcher` does (`AbstractDispatcher.scala:196-305`), always one
+  /// second later (`CallingThreadDispatcher.scala:172-181`). `interceptor` hears
+  /// of that shutdown.
+  pub(crate) fn calling_thread(
+    name: String,
+    prerequisites: LazyDispatcherPrerequisites<'_>,
+    interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
+  ) -> Arc<Self> {
+    let factory: Box<dyn DispatcherExecutorFactory> = Box::new(CallerExecutor);
+    Self::build(name, Arc::from(factory), false, None, DEFAULT_SHUTDOWN_TIMEOUT, prerequisites, interceptor)
   }
 
   /// A dispatcher whose executors `factory` makes with optional

@@ -26,7 +26,7 @@ use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutorFactory, 
 use super::{
   super::executor_value::{ExecutorState, SharedTables, MANUAL_THROUGHPUT},
   dispatcher_instance::TeamSource,
-  fallback_settings, resolve_throughput_deadline, BuiltMailbox, PinnedDispatcherConfigurator,
+  fallback_settings, resolve_throughput_deadline, BuiltMailbox, MailboxPlace, PinnedDispatcherConfigurator,
 };
 use crate::kernel::{
   actor::{
@@ -36,7 +36,7 @@ use crate::kernel::{
     },
     Props,
   },
-  dispatch::{DispatcherKind, Throughput, ThroughputDeadline, INTERNAL_DISPATCHER_ID},
+  dispatch::{pool::LazyDispatcherExecutor, DispatcherKind, Throughput, ThroughputDeadline, INTERNAL_DISPATCHER_ID},
   sync::Arc,
 };
 
@@ -104,6 +104,8 @@ enum MailboxSite {
   Pinned(Box<PinnedDispatcherConfigurator>),
   /// On the shared executor its dispatcher gets with its first mailbox.
   Inherited(Box<InheritedExecutor>),
+  /// On the thread that reserves its run, attached to this dispatcher.
+  CallingThread(Arc<LazyDispatcherExecutor>),
   /// Where a caller drives it by hand.
   ByHand(Throughput),
 }
@@ -220,6 +222,9 @@ impl SharedTables {
     if let Some((slot, throughput)) = slot {
       return Ok(MailboxSite::Shared(slot, throughput));
     }
+    if let Some(dispatcher) = state.calling_thread_dispatcher(id) {
+      return Ok(MailboxSite::CallingThread(dispatcher));
+    }
     let (throughput, settings) = fallback_settings(self, state, id, kind);
     Ok(match self.shared_factory_in(state, id, kind)? {
       | Some(factory) => MailboxSite::Inherited(Box::new(InheritedExecutor {
@@ -243,6 +248,7 @@ impl SharedTables {
       | MailboxSite::Shared(_, throughput) | MailboxSite::ByHand(throughput) => throughput,
       | MailboxSite::Inherited(executor) => executor.throughput,
       | MailboxSite::Pinned(_) => Throughput::new(u32::MAX),
+      | MailboxSite::CallingThread(_) => Throughput::new(MANUAL_THROUGHPUT),
     })
   }
 
@@ -261,7 +267,7 @@ impl SharedTables {
     });
     match site {
       | Some(Ok(MailboxSite::Shared(_, _) | MailboxSite::Pinned(_) | MailboxSite::Inherited(_))) => true,
-      | Some(Ok(MailboxSite::ByHand(_)) | Err(_)) | None => false,
+      | Some(Ok(MailboxSite::CallingThread(_) | MailboxSite::ByHand(_)) | Err(_)) | None => false,
     }
   }
 
@@ -334,6 +340,7 @@ impl SharedTables {
     };
     let manual = Throughput::new(MANUAL_THROUGHPUT);
     let mut own_slot = None;
+    let mut caller = None;
     let (place, by_hand) = match (site, self.manual.pool()) {
       | (MailboxSite::Shared(slot, throughput), _) => (Some((slot, throughput, false)), manual),
       | (MailboxSite::Pinned(pinned), Some(pool)) => {
@@ -346,6 +353,10 @@ impl SharedTables {
         let place = pool.map(|pool| self.ensure_fallback_pool(pool, dispatcher, factory, throughput, settings));
         (place, throughput)
       },
+      | (MailboxSite::CallingThread(dispatcher), _) => {
+        caller = Some(dispatcher);
+        (None, manual)
+      },
       | (MailboxSite::ByHand(throughput), _) => (None, throughput),
       | (MailboxSite::Pinned(_), None) => (None, manual),
     };
@@ -354,7 +365,10 @@ impl SharedTables {
       kind,
       deferred,
       attached,
-      place,
+      match caller {
+        | Some(dispatcher) => MailboxPlace::CallingThread(dispatcher),
+        | None => MailboxPlace::Pooled(place),
+      },
       self.run_limits(place.map_or(by_hand, |(_, throughput, _)| throughput), deadline),
       calling_thread && own_slot.is_none(),
       team,

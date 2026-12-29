@@ -130,6 +130,14 @@ type MadePool =
 /// the throughput of its runs, and whether the executor is its own.
 pub(super) type PoolPlace = (usize, Throughput, bool);
 
+/// The dispatcher a new mailbox is attached to.
+enum MailboxPlace {
+  /// The one in a slot of the pools, or none when a caller drives the mailbox.
+  Pooled(Option<PoolPlace>),
+  /// A calling-thread dispatcher.
+  CallingThread(Arc<LazyDispatcherExecutor>),
+}
+
 impl SharedTables {
   /// Installs the dispatcher registry from `setup`.
   ///
@@ -150,8 +158,7 @@ impl SharedTables {
     let registered = dispatchers
       .executor_registrations()
       .iter()
-      .find(|registration| !registration.pinned && registration.id == default)
-      .map(|registration| (Arc::clone(&registration.factory), registration.interceptor.clone()));
+      .find(|registration| !registration.pinned && registration.id == default);
     // The dispatcher an alias of the default one leads to keeps an executor
     // of its own, as Pekko gives the default execution context only to a
     // dispatcher whose executor is the `default-executor`
@@ -161,7 +168,7 @@ impl SharedTables {
     // dispatchers, whose own sections decide.
     let context = setup.get::<BootstrapSetup>().and_then(|bootstrap| bootstrap.default_execution_context());
     let given = context.map(|context| {
-      let registered = registered.as_ref().map(|(factory, _)| Arc::clone(factory));
+      let registered = registered.map(|registration| Arc::clone(&registration.factory));
       let own = Self::default_registration(&dispatchers, &default)
         .map(|registration| Arc::clone(&registration.factory))
         .or_else(|| self.offered_default_factory());
@@ -179,8 +186,9 @@ impl SharedTables {
     });
     let runs_default = given.as_ref().filter(|given| given.runs_default).map(|given| Arc::clone(&given.executor));
     if let Some(given) = given.as_ref().filter(|given| given.runs_default) {
+      let prior_default_interceptor = dispatchers.interceptor_of(&default);
       dispatchers = dispatchers.with_executor(&default, given.factory(), Throughput::new(DEFAULT_THROUGHPUT));
-      if let Some(interceptor) = registered.and_then(|(_, interceptor)| interceptor) {
+      if let Some(interceptor) = prior_default_interceptor {
         dispatchers = dispatchers.with_interceptor(&default, interceptor);
       }
     }
@@ -361,9 +369,10 @@ impl SharedTables {
         pinned,
         shared,
         fallback_settings(self, s, terminal.as_str(), kind),
+        s.calling_thread_dispatcher(terminal.as_str()),
       ))
     });
-    let ((kind, existing_slot, has_builtin), pinned, shared, (throughput, settings)) = planned?;
+    let ((kind, existing_slot, has_builtin), pinned, shared, (throughput, settings), caller) = planned?;
     let pool = self.manual.pool();
     let target = DefaultDispatcherPolicy::execution_context_target(
       kind.map(DispatcherKind::to_tag),
@@ -374,7 +383,7 @@ impl SharedTables {
       pool.is_some(),
     );
     match target {
-      | ExecutionContextTarget::CallingThread => Ok(Some(self.dispatcher_execution_context.on_calling_thread())),
+      | ExecutionContextTarget::CallingThread => Ok(Some(self.dispatcher_execution_context.on_calling_thread(caller))),
       | ExecutionContextTarget::DefaultContext => Ok(None),
       | ExecutionContextTarget::ExistingSlot => {
         Ok(Some(self.shared_context(existing_slot.expect("ExistingSlot implies a slot"))))
@@ -444,6 +453,7 @@ impl SharedTables {
     let pool = self.make_pool(&dispatchers, given, waits);
     let default_id = self.default_dispatcher_under(&dispatchers);
     self.dispatcher_execution_context.set_shutdown_timeout(dispatchers.shutdown_timeout_of(&default_id));
+    let calling_thread = self.make_calling_thread_dispatchers(&dispatchers);
     let previous = self.inner.with(|s| mem::replace(&mut s.dispatchers, dispatchers));
     drop(previous);
     if let Some((pool, instances, pinned, default_fallback, builtin)) = pool {
@@ -462,9 +472,28 @@ impl SharedTables {
       let entrance = arc_dyn(SlotEntrance::new(self.self_handle.clone()), |entrance| entrance);
       self.manual.install_pool(pool, entrance);
     }
+    self.inner.with(|s| {
+      for (id, dispatcher) in calling_thread {
+        s.dispatcher_instances.entry(id).or_default().calling_thread = Some(dispatcher);
+      }
+    });
   }
 
-  /// What the system gives a thread pool dispatcher.
+  /// Makes each calling-thread dispatcher that no executor is registered for, as
+  /// the `CallingThreadDispatcherConfigurator` makes its `instance`
+  /// (`CallingThreadDispatcher.scala:340-346`).
+  fn make_calling_thread_dispatchers(&self, dispatchers: &Dispatchers) -> Vec<(String, Arc<LazyDispatcherExecutor>)> {
+    let system = self.root.root().address().system();
+    dispatchers
+      .calling_thread_dispatchers()
+      .map(|(id, interceptor)| {
+        let (name, prerequisites) = (format!("{system}-{id}"), self.lazy_dispatcher_prerequisites());
+        (id.to_string(), LazyDispatcherExecutor::calling_thread(name, prerequisites, interceptor))
+      })
+      .collect()
+  }
+
+  /// What the system gives a dispatcher that it makes.
   fn lazy_dispatcher_prerequisites(&self) -> LazyDispatcherPrerequisites<'_> {
     LazyDispatcherPrerequisites { scheduler: self.active_scheduler_weak(), locks: &*self.locks }
   }
@@ -755,7 +784,7 @@ impl SharedTables {
       kind,
       deferred,
       attached,
-      pool,
+      MailboxPlace::Pooled(pool),
       self.run_limits(throughput, deadline),
       calling_thread,
       None,
@@ -779,7 +808,7 @@ impl SharedTables {
     kind: MailboxKind,
     deferred: bool,
     attached: bool,
-    pool: Option<PoolPlace>,
+    place: MailboxPlace,
     limits: RunLimits,
     calling_thread: bool,
     team: Option<Arc<BalancingTeam<ActorCell>>>,
@@ -801,7 +830,7 @@ impl SharedTables {
       let queue = OwnQueue::new(!matches!(kind, MailboxKind::SingleConsumerOnlyUnboundedMailbox));
       let route = Arc::clone(&self.refused_route);
       let mailbox = Mailbox::for_actor_with_own_queue(queue, limits, Arc::downgrade(&self.manual), route);
-      let mailbox = self.finish_mailbox(Self::with_place(mailbox, pool), deferred, is_logger_queue, has_bounded_deque);
+      let mailbox = self.finish_mailbox(Self::with_place(mailbox, place), deferred, is_logger_queue, has_bounded_deque);
       mailbox.enter_table();
       return Ok((CellSetup { capacities, wrong_queue: None }, mailbox));
     }
@@ -867,16 +896,17 @@ impl SharedTables {
       | Some(unstarted) => mailbox.with_unstarted_queue(unstarted),
       | None => mailbox,
     };
-    let mailbox = self.finish_mailbox(Self::with_place(mailbox, pool), deferred, is_logger_queue, has_bounded_deque);
+    let mailbox = self.finish_mailbox(Self::with_place(mailbox, place), deferred, is_logger_queue, has_bounded_deque);
     mailbox.enter_table();
     Ok((CellSetup { capacities, wrong_queue: None }, mailbox))
   }
 
-  /// Puts a new mailbox on its dispatcher among the pools.
-  fn with_place(mailbox: Mailbox<ActorCell>, pool: Option<PoolPlace>) -> Mailbox<ActorCell> {
-    match pool {
-      | Some((slot, _, true)) => mailbox.with_pinned_slot(slot),
-      | place => mailbox.with_pool_slot(place.map(|(slot, _, _)| slot)),
+  /// Puts a new mailbox on its dispatcher.
+  fn with_place(mailbox: Mailbox<ActorCell>, place: MailboxPlace) -> Mailbox<ActorCell> {
+    match place {
+      | MailboxPlace::CallingThread(dispatcher) => mailbox.with_calling_thread(&dispatcher),
+      | MailboxPlace::Pooled(Some((slot, _, true))) => mailbox.with_pinned_slot(slot),
+      | MailboxPlace::Pooled(place) => mailbox.with_pool_slot(place.map(|(slot, _, _)| slot)),
     }
   }
 

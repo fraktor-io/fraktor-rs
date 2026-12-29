@@ -5710,8 +5710,8 @@ Per-thread queues (`CallingThreadMailbox.q`, :356-362; `gatherFromAllOtherQueues
 
 | Ported (#259) | Left to #257 |
 | --- | --- |
-| Dispatch for Scenarios 1, 1', 2, and 3. Creation processing in `register` (occurs via Scenario 1's path) | Dispatcher inhabitant count, automatic shutdown, recreation, and stopping on system shutdown. CallingThread is a no-op for these (:172, :176-179), so landing #257 does not change dispatch behavior |
-| Place testkit's test actor (#1213), `TestActorRef`, and `TestFsmRef` on the CallingThread dispatcher | `CallingThreadDispatcherModelSpec` (shared `ActorModelSpec` cases; requires hooks counting dispatcher stops and registers, §8 table) |
+| Dispatch for Scenarios 1, 1', 2, and 3. Creation processing in `register` (occurs via Scenario 1's path) | Dispatcher inhabitant count, automatic shutdown, recreation, and stopping on system shutdown. CallingThread is a no-op for these (:172, :176-179), so landing #257 does not change dispatch behavior. Landed with `CallingThreadDispatcherModelSpec`: only `shutdown` is a no-op upstream, while `register` (:184), `detach` and `executeTask` keep the inhabitant count and the shutdown schedule of `MessageDispatcher` (`AbstractDispatcher.scala:196-305`), so the dispatcher uses the same `LazyDispatcherExecutor` with an executor that runs each task on its caller |
+| Place testkit's test actor (#1213), `TestActorRef`, and `TestFsmRef` on the CallingThread dispatcher | `CallingThreadDispatcherModelSpec` (shared `ActorModelSpec` cases; requires hooks counting dispatcher stops and registers, §8 table). Ported: `Dispatchers::with_interceptor` takes a CallingThread dispatcher |
 
 #### Waiting While Another Thread's CallingThread Run Holds the Permit (Operations Decision, Option A)
 
@@ -5728,7 +5728,7 @@ When another thread drove the system while a sender thread held the permit to ex
 #### Remaining Divergences (Recorded in `docs/pekko-differences.md`)
 
 - Scenario 1': A `tell` arriving while another thread holds the permit is not processed on the arriving thread; it is enqueued and driven by the next thread driving the system. Upstream waits on `ctdLock` and processes on the sending thread (:144-150, :310-330). Even when the permit is held by a CallingThread run on the sending thread itself, that run drives only its own mailbox. An actor left with a deferred reservation by this deferral is also not driven on the resuming thread on `resume` after `suspend`, remaining until the next drive (upstream runs it on the resuming thread, :152-160; spec `resumeAfterDeferralWaitsForADriveTest`). During creation of a CallingThread test actor, all CallingThread runs in the system are held until creation finishes, so a send to another CallingThread actor mid-creation returns before receive (upstream's `dispatch` runs on the sending thread, :232-246). All three stem from the single-permit-per-system ownership decision (`docs/guides/porting-rules.md`) and #1257. Tracked in #1831 with an entry added in #259's implementation PR. Reverted in #1224 (#234 Stage 5c: removing the system permit). The corresponding node is not counted as ported in the ledger. No upstream Spec case observes this.
-- `CallingThreadDispatcherModelSpec` is not ported until #257's hooks land. That node is not counted as ported in the ledger.
+- Resolved: `CallingThreadDispatcherModelSpec` waited for #257's hooks and is now ported (`crates/actor/bundle/tests/calling_thread_dispatcher_model_spec.rs`).
 
 #### Conditions for Closing Rows 103 and 186
 
