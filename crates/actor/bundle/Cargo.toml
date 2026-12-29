@@ -323,6 +323,11 @@ name = "dispatch_failure_reporting_replay_test"
 path = "tests/dispatch_failure_reporting_replay_test.rs"
 
 [[test]]
+name = "default_dispatcher_concurrency_mbt_test"
+path = "tests/default_dispatcher_concurrency_mbt_test.rs"
+required-features = ["tokio"]
+
+[[test]]
 name = "dispatcher_execution_context_mbt_test"
 path = "tests/dispatcher_execution_context_mbt_test.rs"
 

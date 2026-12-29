@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/default_dispatcher_concurrency_contract.qnt",
+  "source": "crates/actor/bundle/tests/default_dispatcher_concurrency_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "default_dispatcher_concurrency_mbt_test",
+  "test": "actors_that_wait_for_each_other_leave_the_model",
+  "job": "quint",
+  "step": "Actor bundle Tokio MBT"
+}
