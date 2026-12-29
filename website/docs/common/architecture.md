@@ -73,7 +73,8 @@ Cross-subsystem dependencies follow the same rule:
 - `fraktor-persistence-typed-kernel` builds on `fraktor-persistence-kernel`, `fraktor-persistence-port`, `fraktor-persistence-domain`, `fraktor-persistence-typed-domain`, `fraktor-actor-typed-kernel`, `fraktor-actor-kernel`, and `fraktor-actor-port`. No classic persistence crate depends on `fraktor-persistence-typed-domain`.
 - `fraktor-persistence-typed` depends on `fraktor-persistence`, `fraktor-persistence-typed-kernel`, `fraktor-persistence-kernel`, and `fraktor-persistence-port`. No crate in `crates/persistence` depends on it.
 - The `fraktor-config-*` and `fraktor-edge*` crates depend only on crates of their own group.
-- Testkits (`fraktor-testkit`, `fraktor-testkit-typed`, `fraktor-stream-testkit`, `fraktor-remote-testkit`, and `fraktor-persistence-testkit`) sit outside production crates so test-only helpers never leak into production builds.
+- `fraktor-persistence-tck` depends on `fraktor-persistence-kernel`, `fraktor-persistence-port`, and the classic actor crates. It never depends on `fraktor-persistence-testkit`, which runs the conformance suites on its own plugins as a dev-dependency.
+- Testkits (`fraktor-testkit`, `fraktor-testkit-typed`, `fraktor-stream-testkit`, `fraktor-remote-testkit`, `fraktor-persistence-testkit`, and `fraktor-persistence-tck`) sit outside production crates so test-only helpers never leak into production builds.
 
 ## `no_std` vs `std` boundaries
 

@@ -1,0 +1,25 @@
+[package]
+name = "fraktor-persistence-tck"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Reusable conformance suites (TCK) for third-party journal, snapshot store, and durable state store plugins of fraktor-rs"
+keywords = ["actor", "persistence", "testing", "conformance", "tck"]
+categories = ["development-tools::testing", "concurrency"]
+publish = false
+exclude = ["**/*.qnt"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fraktor-actor = { workspace = true, features = ["std"] }
+fraktor-actor-adaptor-std.workspace = true
+fraktor-actor-kernel.workspace = true
+fraktor-actor-port.workspace = true
+fraktor-persistence-kernel.workspace = true
+fraktor-persistence-port.workspace = true

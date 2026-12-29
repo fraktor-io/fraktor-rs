@@ -23,7 +23,7 @@ use fraktor_persistence_port::{
   registry::ErasedJournal,
 };
 
-use crate::tck::{driver::drive_mode, TckMode};
+use crate::{driver::drive_mode, TckMode};
 
 /// The lowest and the highest sequence number of a replay, and its limit.
 type Window = (u64, u64, u64);

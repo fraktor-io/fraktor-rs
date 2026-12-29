@@ -49,10 +49,8 @@ use fraktor_persistence_query::{
   DurableStateStoreQuery, EventEnvelope, EventsByTagQuery, Offset, PersistenceId, PersistenceQuery, PortReadJournal,
   ReadJournalSettings,
 };
-use fraktor_persistence_testkit::{
-  dilated,
-  tck::{drive_port_future, file_dispatcher},
-};
+use fraktor_persistence_tck::{drive_port_future, file_dispatcher};
+use fraktor_persistence_testkit::dilated;
 use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Source},
   materializer::StreamMaterializer,

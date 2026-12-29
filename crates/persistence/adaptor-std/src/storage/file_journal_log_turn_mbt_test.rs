@@ -33,7 +33,8 @@ use std::{
 };
 
 use fraktor_persistence_port::journal::{JournalPort, JournalWriteBatch};
-use fraktor_persistence_testkit::{dilated, tck::file_dispatcher};
+use fraktor_persistence_tck::file_dispatcher;
+use fraktor_persistence_testkit::dilated;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},

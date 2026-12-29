@@ -36,11 +36,11 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   snapshot::{SnapshotSelection, SnapshotStorePort},
 };
+use fraktor_persistence_tck::{JournalTck, TckMode};
 use fraktor_persistence_testkit::{
   dilated,
   fault::WakeGate,
   memory::{InMemoryJournal, InMemorySnapshotStore, PendingPortFuture},
-  tck::{JournalTck, TckMode},
   test_time_factor,
 };
 

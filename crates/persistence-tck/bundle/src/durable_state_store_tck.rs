@@ -21,7 +21,7 @@ use fraktor_persistence_port::{
   registry::ErasedDurableStateStore,
 };
 
-use crate::tck::{driver::drive_mode, TckMode};
+use crate::{driver::drive_mode, TckMode};
 
 enum DurableStateTarget<S> {
   Direct(S),

@@ -3923,13 +3923,21 @@
     ],
     "scope": "Replay recovery permits, writes, deletions, revision conflicts, restarts, poison pills and waiting commands of a state-sourced aggregate against its real actor and store. Prove the revision, permit and stash decisions for every machine and 64-bit revision. The tests cover the modes, the errors and the remaining settings."
   },
+  "persistence-tck": {
+    "pbt": [
+      "crates/persistence-testkit/bundle/tests/plugin_tck_spec.rs#in_memory_plugins_pass_full_tck_across_immediate_and_deferred_answers",
+      "crates/persistence-testkit/bundle/tests/plugin_tck_spec.rs#replay_hands_over_events_before_its_failure_across_all_modes",
+      "crates/persistence-testkit/bundle/tests/plugin_tck_spec.rs#journal_tck_names_the_broken_rule_of_a_replay"
+    ],
+    "scope": "Verify the reusable Plugin TCK suites of fraktor-persistence-tck across direct/registry and sync/async routes: correct in-memory plugins pass, and a journal that breaks a rule of a replay fails with the name of that rule."
+  },
   "persistence-testkit": {
     "pbt": [
       "crates/persistence-testkit/bundle/tests/plugin_tck_spec.rs#in_memory_plugins_pass_full_tck_across_immediate_and_deferred_answers",
       "crates/persistence-testkit/bundle/tests/plugin_tck_spec.rs#replay_hands_over_events_before_its_failure_across_all_modes",
       "crates/persistence-testkit/bundle/tests/plugin_tck_spec.rs#fault_injection_wake_gate_and_time_dilation_behave_deterministically"
     ],
-    "scope": "Verify fraktor-persistence-testkit in-memory plugins, deterministic pending futures and wake gates, fault injection, plugin registry, time dilation, and reusable Plugin TCK suites across direct/registry and sync/async routes."
+    "scope": "Verify fraktor-persistence-testkit in-memory plugins, deterministic pending futures and wake gates, fault injection, plugin registry, and time dilation. The in-memory plugins pass the conformance suites of fraktor-persistence-tck."
   },
   "persistence-typed-bundle": {
     "pbt": [

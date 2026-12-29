@@ -39,11 +39,8 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, JournalWriteBatch},
   registry::{ErasedJournal, RegistryFuture},
 };
-use fraktor_persistence_testkit::{
-  dilated,
-  memory::InMemoryJournal,
-  tck::{drive_port_future, file_dispatcher},
-};
+use fraktor_persistence_tck::{drive_port_future, file_dispatcher};
+use fraktor_persistence_testkit::{dilated, memory::InMemoryJournal};
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};

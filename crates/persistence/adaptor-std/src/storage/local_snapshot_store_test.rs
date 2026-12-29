@@ -33,10 +33,8 @@ use fraktor_persistence_port::{
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PortFuture,
 };
-use fraktor_persistence_testkit::{
-  dilated,
-  tck::{drive_port_future, file_dispatcher},
-};
+use fraktor_persistence_tck::{drive_port_future, file_dispatcher};
+use fraktor_persistence_testkit::dilated;
 
 use super::{write_to_log, LocalSnapshotStore, SnapshotLoadFailure};
 use crate::storage::atomic_io::sync_dir;

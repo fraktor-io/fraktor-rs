@@ -27,6 +27,7 @@ fraktor-persistence-port.workspace = true
 fraktor-actor.workspace = true
 fraktor-actor-adaptor-std.workspace = true
 fraktor-persistence-query.workspace = true
+fraktor-persistence-tck.workspace = true
 fraktor-persistence-testkit.workspace = true
 fraktor-stream-kernel.workspace = true
 fraktor-stream-testkit.workspace = true

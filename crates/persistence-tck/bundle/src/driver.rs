@@ -17,6 +17,7 @@
 //! Shared synchronous poll and asynchronous await driver for Plugin TCK suites.
 
 use std::{
+  env,
   sync::{Arc, Condvar, Mutex},
   task::{Wake, Waker},
   time::{Duration, Instant},
@@ -25,13 +26,24 @@ use std::{
 use fraktor_persistence_kernel::drive;
 use fraktor_persistence_port::PortFuture;
 
-use crate::{dilated, tck::TckMode};
+use crate::TckMode;
 
 #[cfg(test)]
 #[path = "driver_test.rs"]
 mod tests;
 
 const PENDING_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
+const TEST_TIME_FACTOR_ENV: &str = "FRAKTOR_TEST_TIME_FACTOR";
+
+/// Scales `duration` by `FRAKTOR_TEST_TIME_FACTOR`. A missing, malformed, or smaller factor counts as `1.0`.
+fn dilated(duration: Duration) -> Duration {
+  let factor = env::var(TEST_TIME_FACTOR_ENV)
+    .ok()
+    .and_then(|raw| raw.parse::<f64>().ok())
+    .filter(|factor| factor.is_finite() && *factor >= 1.0)
+    .unwrap_or(1.0);
+  Duration::try_from_secs_f64(duration.as_secs_f64() * factor).unwrap_or(Duration::MAX)
+}
 
 #[derive(Default)]
 struct WakeLatch {

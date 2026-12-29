@@ -36,11 +36,11 @@ use fraktor_persistence_port::{
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PortFuture,
 };
+use fraktor_persistence_tck::{DurableStateStoreTck, JournalTck, SnapshotStoreTck, TckMode};
 use fraktor_persistence_testkit::{
   dilated,
   fault::{DurableStateFault, JournalFault, SnapshotFault, WakeGate},
   memory::{InMemoryDurableStateStore, InMemoryJournal, InMemorySnapshotStore, PendingPortFuture},
-  tck::{DurableStateStoreTck, JournalTck, SnapshotStoreTck, TckMode},
   test_time_factor,
 };
 

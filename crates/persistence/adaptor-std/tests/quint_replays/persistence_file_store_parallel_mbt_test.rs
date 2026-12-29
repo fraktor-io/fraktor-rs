@@ -43,10 +43,8 @@ use fraktor_persistence_port::{
   journal::{JournalPort, JournalRecord, JournalWriteBatch},
   snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
-use fraktor_persistence_testkit::{
-  dilated,
-  tck::{drive_port_future, file_dispatcher},
-};
+use fraktor_persistence_tck::{drive_port_future, file_dispatcher};
+use fraktor_persistence_testkit::dilated;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},

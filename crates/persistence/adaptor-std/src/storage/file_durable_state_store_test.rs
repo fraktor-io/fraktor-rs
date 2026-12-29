@@ -28,10 +28,8 @@ use fraktor_persistence_port::{
   read_journal::ReadJournalOffset,
   PortFuture,
 };
-use fraktor_persistence_testkit::{
-  dilated,
-  tck::{drive_port_future, file_dispatcher},
-};
+use fraktor_persistence_tck::{drive_port_future, file_dispatcher};
+use fraktor_persistence_testkit::dilated;
 
 use super::FileDurableStateStore;
 use crate::storage::{atomic_io::sync_dir, tag_index::Window};

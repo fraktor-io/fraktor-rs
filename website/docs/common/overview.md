@@ -125,7 +125,8 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | `fraktor-testkit-typed` | `BehaviorTestKit`, `ActorTestKit`, `TestProbe`, and `LoggingTestKit` | `std` |
 | `fraktor-stream-testkit` | `TestSubscriber`, `TestPublisher`, and `TestSink` stream probes | `std` |
 | `fraktor-remote-testkit` | `FakeClock`, `FakeTimer`, and `FakeTransport` | `std` |
-| `fraktor-persistence-testkit` | In-memory plugins, fault injection, and conformance suites for third-party plugins | `std` |
+| `fraktor-persistence-testkit` | In-memory plugins and fault injection for persistent actor tests | `std` |
+| `fraktor-persistence-tck` | Conformance suites (TCK) for third-party persistence plugins | `std` |
 
 ## Related pages
 

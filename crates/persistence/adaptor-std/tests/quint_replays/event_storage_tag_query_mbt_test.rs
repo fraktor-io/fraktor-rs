@@ -22,11 +22,11 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, WriteResult},
   read_journal::{QueryPage, ReadJournalEnvelope, ReadJournalOffset, ReadJournalPort},
 };
+use fraktor_persistence_tck::drive_port_future;
 use fraktor_persistence_testkit::{
   dilated,
   fault::JournalFault,
   memory::{InMemoryJournal, InMemoryReadJournal},
-  tck::drive_port_future,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};

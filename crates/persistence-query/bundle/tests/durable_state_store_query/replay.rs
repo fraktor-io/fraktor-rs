@@ -47,10 +47,8 @@ use fraktor_persistence_query::{
   DurableStateChange, DurableStateStoreQuery, Offset, PersistenceId, PersistenceQuery, PortReadJournal,
   ReadJournalSettings,
 };
-use fraktor_persistence_testkit::{
-  memory::{InMemoryDurableStateStore, InMemoryJournal, InMemoryReadJournal},
-  tck::drive_port_future,
-};
+use fraktor_persistence_tck::drive_port_future;
+use fraktor_persistence_testkit::memory::{InMemoryDurableStateStore, InMemoryJournal, InMemoryReadJournal};
 use fraktor_stream_kernel::kernel::{
   boundary::{Subscriber, Subscription},
   dsl::{Sink, Source},

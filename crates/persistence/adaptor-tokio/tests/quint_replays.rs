@@ -43,10 +43,10 @@ use fraktor_persistence_port::{
   journal::{JournalPort, WriteResult},
   snapshot::{SnapshotError, SnapshotSelection, SnapshotStorePort},
 };
+use fraktor_persistence_tck::drive_port_future;
 use fraktor_persistence_testkit::{
   dilated,
   memory::{InMemoryJournal, InMemorySnapshotStore},
-  tck::drive_port_future,
 };
 use fraktor_testkit::test_kit::TestProbe;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};

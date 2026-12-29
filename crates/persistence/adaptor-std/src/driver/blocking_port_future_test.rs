@@ -28,10 +28,8 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
-use fraktor_persistence_testkit::{
-  dilated,
-  tck::{drive_port_future, file_dispatcher},
-};
+use fraktor_persistence_tck::{drive_port_future, file_dispatcher};
+use fraktor_persistence_testkit::dilated;
 
 use super::{BlockingPortFuture, DROPPED_BY_DISPATCHER};
 use crate::driver::SerializedFileWork;

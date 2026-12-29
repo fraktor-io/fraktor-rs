@@ -73,7 +73,8 @@
 - `fraktor-persistence-typed-kernel` は `fraktor-persistence-kernel`、`fraktor-persistence-port`、`fraktor-persistence-domain`、`fraktor-persistence-typed-domain`、`fraktor-actor-typed-kernel`、`fraktor-actor-kernel`、`fraktor-actor-port` の上に載ります。classic 側の永続化クレートは `fraktor-persistence-typed-domain` に依存しません。
 - `fraktor-persistence-typed` は `fraktor-persistence`、`fraktor-persistence-typed-kernel`、`fraktor-persistence-kernel`、`fraktor-persistence-port` に依存します。`crates/persistence` のクレートは `fraktor-persistence-typed` に依存しません。
 - `fraktor-config-*` と `fraktor-edge*` のクレートは、同じグループのクレートだけに依存します。
-- テストキット（`fraktor-testkit`、`fraktor-testkit-typed`、`fraktor-stream-testkit`、`fraktor-remote-testkit`、`fraktor-persistence-testkit`）は本番クレートの外に置き、テスト専用コードが本番ビルドに混ざらないようにしています。
+- `fraktor-persistence-tck` は `fraktor-persistence-kernel`、`fraktor-persistence-port` とクラシックアクターのクレートに依存します。`fraktor-persistence-testkit` には依存しません。`fraktor-persistence-testkit` のほうが dev-dependency として適合テストを自身のプラグインに実行します。
+- テストキット（`fraktor-testkit`、`fraktor-testkit-typed`、`fraktor-stream-testkit`、`fraktor-remote-testkit`、`fraktor-persistence-testkit`、`fraktor-persistence-tck`）は本番クレートの外に置き、テスト専用コードが本番ビルドに混ざらないようにしています。
 
 ## `no_std` と `std` の境界
 

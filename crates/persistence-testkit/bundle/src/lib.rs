@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! In-memory persistence plugins, deterministic fault-injection hooks, and reusable
-//! third-party Plugin TCK conformance suites for `fraktor-rs` persistence (#886, #944).
+//! In-memory persistence plugins, actor-backed test kits, and deterministic fault-injection hooks for
+//! `fraktor-rs` persistence (#886, #944). The plugin conformance suites are in `fraktor-persistence-tck`.
 
 #![deny(
   clippy::doc_markdown,
@@ -33,7 +33,6 @@ pub mod fault;
 pub mod kit;
 pub mod memory;
 pub mod state_kit;
-pub mod tck;
 
 const TEST_TIME_FACTOR_ENV: &str = "FRAKTOR_TEST_TIME_FACTOR";
 

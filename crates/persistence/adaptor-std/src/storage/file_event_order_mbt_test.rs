@@ -34,7 +34,7 @@ use fraktor_persistence_port::{
   journal::{JournalWriteBatch, WriteResult},
   read_journal::{QueryPage, ReadJournalEnvelope, ReadJournalOffset, ReadJournalPort},
 };
-use fraktor_persistence_testkit::tck::file_dispatcher;
+use fraktor_persistence_tck::file_dispatcher;
 use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::Result as ReplayResult;
 use serde::{Deserialize, Serialize};

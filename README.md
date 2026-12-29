@@ -182,7 +182,8 @@ The library crates are under `crates/<group>/<role>` (for example, `fraktor-acto
 | `fraktor-testkit-typed` | `BehaviorTestKit`, `ActorTestKit`, `TestProbe`, and `LoggingTestKit` for testing typed actors. | `std` |
 | `fraktor-stream-testkit` | Stream test probes (`TestSubscriber`, `TestPublisher`, `TestSink`). | `std` |
 | `fraktor-remote-testkit` | Deterministic fake clock, timer, and transport ports for testing remoting. | `std` |
-| `fraktor-persistence-testkit` | In-memory plugins, fault injection, and conformance suites for third-party persistence plugins. | `std` |
+| `fraktor-persistence-testkit` | In-memory plugins and fault injection for testing persistent actors. | `std` |
+| `fraktor-persistence-tck` | Conformance suites (TCK) for third-party persistence plugins. | `std` |
 
 **Port and Adaptor.** The kernels never call the standard library or an async runtime directly. They reach the outside world only through `*-port` traits, and `*-adaptor-std` or `fraktor-actor-adaptor-tokio` supplies those traits for a concrete environment. The final binary links one execution host. Because the actor kernel depends on `fraktor-actor-port` alone, the same kernel code builds for a standard-library host and for an embedded target such as `thumbv7em-none-eabihf`. The execution host also supplies the randomness each actor system draws its uid from (`ExecutionHost::random_u64`), so an environment without `std` needs an adaptor that reads the platform's randomness. The `wasm` and `embassy` features of `fraktor-actor` link such an adaptor. On Embassy, the application first installs its entropy source with `EmbassyExecutionHost::set_random_provider`. A bundle built without `std` and without either feature links a stand-in host that panics when a system is created.
 
