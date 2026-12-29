@@ -67,3 +67,14 @@ fn each_language_links_only_its_own_pages() {
   assert_eq!(english.matches(".ja.md").count(), 1, "the language switcher only");
   assert_eq!(japanese.matches(".md)").count() - japanese.matches(".ja.md)").count(), 1, "the language switcher only");
 }
+
+#[test]
+fn a_percentage_is_rounded_down_and_absent_without_suites() {
+  let show = |green, counted| percent(Coverage { green, counted });
+  assert_eq!(show(0, 0), "n/a");
+  assert_eq!(show(0, 3), "0%");
+  assert_eq!(show(2, 3), "66%");
+  assert_eq!(show(999, 1000), "99%");
+  assert_eq!(show(3, 3), "100%");
+  assert_eq!(show(u32::MAX, u32::MAX), "100%");
+}

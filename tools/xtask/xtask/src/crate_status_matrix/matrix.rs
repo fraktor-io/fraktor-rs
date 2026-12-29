@@ -4,10 +4,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{
-  maturity::{classify, Coverage, Layers, Maturity},
-  sources::{Sources, Status, Suite},
-};
+use crate_boundary_domain::maturity::{classify, Coverage, Layers, Maturity};
+
+use super::sources::{Sources, Status, Suite};
 
 #[cfg(test)]
 #[path = "matrix_test.rs"]

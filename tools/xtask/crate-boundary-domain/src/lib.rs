@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The boundaries of two crate families, config (`docs/design/config-hocon-architecture.md`
 //! section 2.2) and cluster (`docs/design/cluster-port-plan.md` section 2), and the layout of every
-//! crate below `crates/` ([`crate_layout`]).
+//! crate below `crates/` ([`crate_layout`]) and the [`maturity`] of its group.
 #![no_std]
 extern crate alloc;
-
 pub mod crate_layout;
+pub mod maturity;
 mod verdict;
 pub use verdict::Verdict;
 mod dependency_family;

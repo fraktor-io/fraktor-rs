@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Renders the matrix as Markdown. Both languages share every table, so only words can differ.
 
-use super::{
-  matrix::{Evidence, Matrix},
-  maturity::{Coverage, Maturity, BETA_EXAMPLES, USABLE_COVERAGE_PERCENT, USABLE_EXAMPLES},
-};
+use crate_boundary_domain::maturity::{Coverage, Maturity, BETA_EXAMPLES, USABLE_COVERAGE_PERCENT, USABLE_EXAMPLES};
+
+use super::matrix::{Evidence, Matrix};
 
 mod english;
 mod japanese;
@@ -167,7 +166,9 @@ fn code(maturity: Maturity) -> &'static str {
 }
 
 fn percent(coverage: Coverage) -> String {
-  coverage.percent().map_or("n/a".to_owned(), |percent| format!("{percent}%"))
+  (u64::from(coverage.green) * 100)
+    .checked_div(u64::from(coverage.counted))
+    .map_or_else(|| "n/a".to_owned(), |percent| format!("{percent}%"))
 }
 
 fn link(group: &str) -> String {

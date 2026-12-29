@@ -1,0 +1,22 @@
+{
+  "rust_paths": [
+    "tools/xtask/crate-boundary-domain/src/maturity.rs",
+    "tools/xtask/xtask/src/crate_status_matrix/matrix.rs",
+    "tools/xtask/specs/boundary/crate_maturity_boundary.qnt"
+  ],
+  "src_dir": "tooling",
+  "lean_paths": ["tools/lean/tooling/CrateMaturity.lean", "tools/lean/tooling/CrateMaturity/*"],
+  "axioms_file": "tooling/CrateMaturity/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/crate-boundary-domain",
+    "start_from": "crate::maturity::classify",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "CrateMaturity.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/CrateMaturity/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/CrateMaturity/Funs.lean"}
+    ]
+  }
+}

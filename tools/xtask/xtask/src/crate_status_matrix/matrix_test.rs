@@ -106,7 +106,7 @@ fn suites_left_out_on_purpose_do_not_lower_the_coverage() {
 
   let suites = vec![suite("actor", Status::DoNotPort, 0, None), suite("actor", Status::NotBuilt, 0, None)];
   let matrix = Matrix::new(Sources { crates: crates(&GROUPS), suites, ..Sources::default() });
-  assert_eq!(evidence(&matrix, "actor").suites.coverage().percent(), None);
+  assert_eq!(evidence(&matrix, "actor").suites.coverage(), Coverage::default());
 }
 
 #[test]

@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/specs/boundary/crate_maturity_boundary.qnt",
+  "source": "tools/xtask/tests/crate_maturity_mbt.rs",
+  "layer": "domain",
+  "target_crate": "crate-boundary-domain",
+  "target_files": [
+    "tools/xtask/crate-boundary-domain/src/maturity.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "crate-maturity-empty-negative"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "crate_maturity_mbt",
+  "test": "replays_levels_and_random_walks",
+  "job": "quint",
+  "step": "Crate maturity domain MBT"
+}
