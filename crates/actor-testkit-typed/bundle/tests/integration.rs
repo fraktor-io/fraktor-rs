@@ -53,6 +53,8 @@ mod adapter_spec;
 mod aggregator_spec;
 mod ask_reply_after_completion_test;
 mod ask_spec;
+mod async_testing_example_spec;
+mod async_testing_example_test;
 mod behavior_spec;
 mod behavior_test_kit_adapter_ask_test;
 mod behavior_test_kit_effect_equality_property_test;
