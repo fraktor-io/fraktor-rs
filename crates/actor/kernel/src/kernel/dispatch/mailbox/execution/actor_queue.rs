@@ -58,7 +58,12 @@ impl<C: MailboxCell> Mailbox<C> {
       return Ok(());
     };
     self.hold_start();
-    execution_host::catch_unwind(|| custom.make(owner)).inspect_err(|_| drop(self.close()))
+    execution_host::catch_unwind(|| custom.make(owner)).inspect_err(|_| self.close_after_failed_creation())
+  }
+
+  /// Preserves the creation failure even if the custom queue panics in `drain`.
+  pub(crate) fn close_after_failed_creation(&self) {
+    execution_host::ignore_unwind(|| drop(self.close()));
   }
 
   /// Returns the queue of an attached actor that waits for its guardian.

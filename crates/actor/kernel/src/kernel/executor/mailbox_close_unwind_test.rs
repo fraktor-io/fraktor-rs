@@ -520,6 +520,11 @@ impl MessageQueueFactory for CallingQueues {
   }
 }
 
+pub(super) fn panic_on_empty(locks: &dyn LockFactory, cause: &'static str) -> Arc<dyn MessageQueue> {
+  let call = Arc::new(move |moment| assert!(moment != Moment::Empty, "{cause}"));
+  Arc::new(CallingQueue { queue: UnboundedQueue::new(locks), call })
+}
+
 /// How long a test waits for the other thread.
 const PATIENCE: Duration = Duration::from_secs(20);
 

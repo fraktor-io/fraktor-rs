@@ -84,6 +84,7 @@ mod function_ref_watch_mbt_test;
 mod lock_release_test;
 mod mailbox_close_unwind_test;
 mod mailbox_place_test;
+mod mailbox_point_unwind_mbt_test;
 mod non_user_guardian_failure_test;
 mod outside_watch_mbt_test;
 mod pool_drain_idle_mbt_test;

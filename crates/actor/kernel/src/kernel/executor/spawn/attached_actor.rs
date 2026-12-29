@@ -65,7 +65,7 @@ impl SharedTables {
   ///
   /// # Errors
   ///
-  /// Returns the refusal of a parent that takes no child, before any routee exists.
+  /// Returns the parent's refusal before any routee starts.
   pub(in super::super) fn attach_pool_head(
     &self,
     head: NewActor,
@@ -75,10 +75,7 @@ impl SharedTables {
     recheck_parent: bool,
   ) -> Result<AttachedActor, ActorCreationError> {
     let hub = Arc::clone(head.name.hub());
-    hub
-      .state
-      .with(|state| self.check_parent_takes(state, &hub, parent.as_ref(), head.kind, origin, recheck_parent))
-      .inspect_err(|_| drop(head.mailbox.1.close()))?;
+    hub.state.with(|state| self.check_parent_takes(state, &hub, parent.as_ref(), head.kind, origin, recheck_parent))?;
     let head = self.attach_new_actor(
       head,
       parent,
@@ -198,7 +195,7 @@ impl SharedTables {
       | Some((error, record)) => {
         // The head of a pool has watched its routees by now, which may end at any time.
         node.mark_start_refused();
-        drop(mailbox.close());
+        mailbox.close_after_failed_creation();
         drop(node.take_deferred_pool());
         drop(record);
         drop(name);
