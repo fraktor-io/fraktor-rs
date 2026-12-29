@@ -1,4 +1,5 @@
 import TypedDelivery.DurableQueue
+import TypedDelivery.WorkPulling
 
 #print axioms TypedDelivery.Proofs.first_delivery_opens_window
 #print axioms TypedDelivery.Proofs.first_confirmation_preserves_limit
@@ -52,3 +53,16 @@ import TypedDelivery.DurableQueue
 #print axioms TypedDelivery.DurableQueue.restart_goes_on_where_the_queue_is
 #print axioms TypedDelivery.DurableQueue.rewind_gives_the_first_chunk_its_sequence
 #print axioms TypedDelivery.DurableQueue.retry_below_the_limit
+#print axioms TypedDelivery.WorkPulling.refused_iff_nobody_asked
+#print axioms TypedDelivery.WorkPulling.goes_to_a_worker_iff_there_is_one
+#print axioms TypedDelivery.WorkPulling.waits_iff_no_worker_and_room
+#print axioms TypedDelivery.WorkPulling.asks_again_iff
+#print axioms TypedDelivery.WorkPulling.request_stays_open_iff
+#print axioms TypedDelivery.WorkPulling.waits_for_demand_iff
+#print axioms TypedDelivery.WorkPulling.invalid_combination_is_refused
+#print axioms TypedDelivery.WorkPulling.demand_asks_once
+#print axioms TypedDelivery.WorkPulling.open_iff_not_waiting
+#print axioms TypedDelivery.WorkPulling.eligible_iff
+#print axioms TypedDelivery.WorkPulling.choice_is_eligible
+#print axioms TypedDelivery.WorkPulling.every_worker_can_be_chosen
+#print axioms TypedDelivery.WorkPulling.confirmation_splits_the_messages

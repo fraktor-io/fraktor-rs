@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/interface/work_pulling_producer_controller_contract.qnt",
+  "main": "work_pulling_producer_controller_contract",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 120,
+  "full_max_steps": 2,
+  "full_timeout_sec": 120
+}
