@@ -3,6 +3,7 @@ import MailboxRouting.WaitingRun
 import MailboxRouting.EmptyReference
 import MailboxRouting.EmptyReferenceSystem
 import MailboxRouting.StatusWord
+import MailboxRouting.QueueUse
 
 #print axioms MailboxRouting.Proofs.closed_routing_invariant
 #print axioms MailboxRouting.Proofs.closed_watch_answered
@@ -84,3 +85,16 @@ import MailboxRouting.StatusWord
 #print axioms MailboxRouting.Proofs.status_word_stays_closed
 #print axioms MailboxRouting.Proofs.status_word_gives_one_run_at_a_time
 #print axioms MailboxRouting.Proofs.status_word_keeps_the_unused_bit_clear
+#print axioms MailboxRouting.Proofs.queue_use_word_is_its_state
+#print axioms MailboxRouting.Proofs.queue_use_gone_iff
+#print axioms MailboxRouting.Proofs.queue_use_is_over_refines
+#print axioms MailboxRouting.Proofs.queue_use_uses_refines
+#print axioms MailboxRouting.Proofs.queue_use_new_refines
+#print axioms MailboxRouting.Proofs.queue_use_entered_refines
+#print axioms MailboxRouting.Proofs.queue_use_left_refines
+#print axioms MailboxRouting.Proofs.queue_use_released_refines
+#print axioms MailboxRouting.Proofs.queue_use_step_refines
+#print axioms MailboxRouting.Proofs.queue_use_steps_refine
+#print axioms MailboxRouting.Proofs.queue_use_goes_once
+#print axioms MailboxRouting.Proofs.queue_use_stays_while_in_use
+#print axioms MailboxRouting.Proofs.queue_use_leave_undoes_enter

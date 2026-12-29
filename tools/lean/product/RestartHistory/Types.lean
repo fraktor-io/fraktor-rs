@@ -552,6 +552,12 @@ inductive dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRout
 @[reducible]
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord := Std.U32
 
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 38:0-38:29
+    Visibility: public -/
+@[reducible]
+def dispatch.mailbox.queue_use_word.QueueUseWord := Std.U32
+
 /-- [fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute]
     Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 34:0-45:1
     Visibility: public -/

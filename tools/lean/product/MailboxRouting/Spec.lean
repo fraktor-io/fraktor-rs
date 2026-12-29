@@ -1,13 +1,14 @@
 /-
 Pure specification of closed-mailbox system message routing, rejected-envelope
 dead-letter routing, the run that waits in its mailbox, the messages told to a reference that names
-no actor, and the status word of a mailbox, translated from:
+no actor, the status word of a mailbox, and the callers inside its queue, translated from:
 - `crates/actor/kernel/specs/interface/closed_mailbox_routing_contract.qnt`
 - `crates/actor/kernel/specs/interface/mailbox_dead_letter_routing_contract.qnt`
 - `crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt`
 - `crates/actor/kernel/specs/interface/empty_ref_routing_contract.qnt`
 - `crates/actor/kernel/specs/boundary/empty_ref_system_message_boundary.qnt`
 - `crates/actor/bundle/specs/mailbox_scheduling.qnt`
+- `crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt`
 
 What is translated:
 
@@ -39,6 +40,9 @@ What is translated:
 | `mailbox_scheduling.qnt` | `finishIdle` | `StatusStep.goIdle` |
 | `mailbox_scheduling.qnt` | `closeOutside`, `processSystem` with `Terminate` | `StatusStep.close` |
 | `mailbox_scheduling.qnt` | `processSystem` with `Suspend` and `Resume`, `failInvoke` | `Status.suspended`, `Status.resumed`, `StatusStep.suspend`, `StatusStep.resume` |
+| `mailbox_type_owner_contract.qnt` | `life == Closed`, `inside` | `QueueUse` |
+| `mailbox_type_owner_contract.qnt` | `queue` (`aClosedActorHasNoQueue`, `aQueueInUseStays`) | `QueueUse.hasQueue` |
+| `mailbox_type_owner_contract.qnt` | `entered`, `left`, `closed` | `QueueUse.entered`, `QueueUseStep.leave`, `QueueUseStep.close` |
 -/
 
 namespace MailboxRouting.Spec
@@ -382,5 +386,47 @@ def after (m : Status) : StatusStep → Status
   | .resume => (m.resumed.map Prod.fst).getD m
 
 end Status
+
+/-- What `mailbox_type_owner_contract.qnt` keeps of the queue of one actor that has its queue: whether
+its mailbox has closed (`life == Closed`), and who is inside the queue. The model has at most one
+sender inside. Here any number of callers is. -/
+structure QueueUse where
+  closed : Bool
+  inside : Nat
+  deriving DecidableEq, Repr
+
+/-- One change of the word that keeps count. The kernel makes each with one atomic operation. -/
+inductive QueueUseStep where
+  | enter
+  | leave
+  | close
+  deriving DecidableEq, Repr
+
+namespace QueueUse
+
+/-- The most callers that the word can hold. The model has no such limit. -/
+def maxInside : Nat := 2 ^ 31 - 1
+
+/-- The mailbox is open, and nobody is inside its queue. -/
+def start : QueueUse := { closed := false, inside := 0 }
+
+/-- `aClosedActorHasNoQueue` and `aQueueInUseStays`: a queue is there while its mailbox is open or
+somebody is inside, and it goes with the last of the two. The dead letter mailbox takes the place of
+the one of a closed actor (`AbstractDispatcher.scala:279-285`), and the threads that are still inside
+keep the queue from the garbage collector. -/
+def hasQueue (m : QueueUse) : Bool := !m.closed || decide (m.inside ≠ 0)
+
+/-- `entered`: one more caller. Nobody enters a queue that is gone, and a full count refuses. -/
+def entered (m : QueueUse) : Option QueueUse :=
+  if m.hasQueue = true ∧ m.inside < maxInside then some { m with inside := m.inside + 1 } else none
+
+/-- The queue after one step. An entry that is refused changes nothing, and so does a leave without a
+caller. -/
+def after (m : QueueUse) : QueueUseStep → QueueUse
+  | .enter => m.entered.getD m
+  | .leave => { m with inside := m.inside - 1 }
+  | .close => { m with closed := true }
+
+end QueueUse
 
 end MailboxRouting.Spec
