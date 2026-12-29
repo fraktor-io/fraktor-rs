@@ -627,9 +627,9 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
-    group: Group::Tools,
-    step: "Crate maturity domain MBT",
-    args: &[
+    group:  Group::Tools,
+    step:   "Crate maturity domain MBT",
+    args:   &[
       "--locked",
       "--manifest-path",
       "tools/xtask/Cargo.toml",
