@@ -167,3 +167,5 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.island_subscribes_whatever_the_materializer_does
 #print axioms StreamDomain.Proofs.direct_subscriber_is_refused_iff_shut_down
 #print axioms StreamDomain.Proofs.subscription_behind_the_shutdown_has_an_island
+#print axioms StreamDomain.Proofs.overflow_strategy_is_backpressure_iff
+#print axioms StreamDomain.Proofs.actor_ref_source_refuses_only_backpressure

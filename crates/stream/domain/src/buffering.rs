@@ -23,6 +23,10 @@ mod buffer_overflow_action;
 mod buffer_overflow_policy;
 mod overflow_strategy_kind;
 
+#[cfg(test)]
+#[path = "buffering_test.rs"]
+mod tests;
+
 pub use batch_budget::BatchBudget;
 pub use batch_step::BatchStep;
 pub use buffer_overflow_action::BufferOverflowAction;

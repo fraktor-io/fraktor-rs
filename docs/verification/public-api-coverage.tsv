@@ -1964,6 +1964,7 @@ pub const fn fraktor_stream_domain::buffering::BatchBudget::new(max: i64) -> Sel
 pub const fn fraktor_stream_domain::buffering::BatchBudget::restart(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::buffering::BatchBudget::try_consume(self, cost: i64) -> (Self, BatchStep)	gap-stream-domain
 pub const fn fraktor_stream_domain::buffering::BufferOverflowPolicy::decide(strategy: OverflowStrategyKind, current_len: u32, capacity: u32) -> BufferOverflowAction	gap-stream-domain
+pub const fn fraktor_stream_domain::buffering::OverflowStrategyKind::fits_actor_ref_source(self) -> bool	stream-actor-ref-source
 pub const fn fraktor_stream_domain::buffering::OverflowStrategyKind::is_backpressure(self) -> bool	gap-stream-domain
 pub const fn fraktor_stream_domain::byte_string_parser::ParseRecursionBudget::new(recursion_limit: u32) -> Self	stream-parser-recursion
 pub const fn fraktor_stream_domain::byte_string_parser::ParseRecursionBudget::try_step(self) -> Option<Self>	stream-parser-recursion

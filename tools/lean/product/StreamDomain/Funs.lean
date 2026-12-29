@@ -677,6 +677,17 @@ def buffering.overflow_strategy_kind.OverflowStrategyKind.is_backpressure
     ok true
   | buffering.overflow_strategy_kind.OverflowStrategyKind.Fail => ok false
 
+/-- [fraktor_stream_domain::buffering::overflow_strategy_kind::{fraktor_stream_domain::buffering::overflow_strategy_kind::OverflowStrategyKind}::fits_actor_ref_source]:
+    Source: 'crates/stream/domain/src/buffering/overflow_strategy_kind.rs', lines 44:2-46:3
+    Visibility: public -/
+def buffering.overflow_strategy_kind.OverflowStrategyKind.fits_actor_ref_source
+  (self : buffering.overflow_strategy_kind.OverflowStrategyKind) :
+  Result Bool
+  := do
+  let b ←
+    buffering.overflow_strategy_kind.OverflowStrategyKind.is_backpressure self
+  ok (¬ b)
+
 /-- [fraktor_stream_domain::byte_string_parser::parse_recursion_budget::{fraktor_stream_domain::byte_string_parser::parse_recursion_budget::ParseRecursionBudget}::new]:
     Source: 'crates/stream/domain/src/byte_string_parser/parse_recursion_budget.rs', lines 29:2-31:3
     Visibility: public -/

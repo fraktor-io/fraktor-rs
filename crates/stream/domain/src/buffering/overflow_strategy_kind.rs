@@ -37,4 +37,11 @@ impl OverflowStrategyKind {
   pub const fn is_backpressure(self) -> bool {
     matches!(self, Self::Backpressure)
   }
+
+  /// Returns `true` when `Source.actorRef` accepts the strategy. An actor cannot follow the demand of
+  /// the stream, so only [`Self::Backpressure`] is refused (`Source.scala:759`).
+  #[must_use]
+  pub const fn fits_actor_ref_source(self) -> bool {
+    !self.is_backpressure()
+  }
 }
