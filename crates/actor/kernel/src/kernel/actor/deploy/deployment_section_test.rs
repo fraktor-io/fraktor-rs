@@ -50,8 +50,37 @@ fn the_pool_mailbox_is_absent_only_for_a_missing_or_null_setting() {
     (DeploymentValue::Boolean(true), Some("true")),
     (DeploymentValue::Number("12".into()), Some("12")),
   ] {
-    assert_eq!(section(&[(key, value)]).read_pool_dispatcher_mailbox(), Ok(name));
+    assert_eq!(section(&[(key, value)]).read_pool_dispatcher_mailbox(), Ok(name.map(String::from)));
   }
+}
+
+/// Observed on Pekko 2.0.0 with config 1.4.9: each quoted spelling names the mailbox, and one quoted key that
+/// holds the dot names another setting (`Dispatchers.scala:342-343`).
+#[test]
+fn the_pool_mailbox_is_found_by_the_keys_of_its_path() {
+  let custom = || DeploymentValue::from("custom");
+  let nested = DeploymentValue::Object(settings(&[("mailbox", custom())]));
+  for (path, value) in [
+    (r#""pool-dispatcher".mailbox"#, custom()),
+    (r#""pool-dispatcher"."mailbox""#, custom()),
+    (r#"pool-dispatcher."mailbox""#, custom()),
+    (r#""pool-dispatcher""#, nested),
+  ] {
+    let given = section(&[(path, value)]);
+    assert_eq!(given.read_pool_dispatcher_mailbox(), Ok(Some("custom".to_string())), "{path}");
+    let merged = given.with_fallback(DeploymentSection::default());
+    assert_eq!(merged.read_pool_dispatcher_mailbox(), Ok(Some("custom".to_string())), "{path} after a merge");
+  }
+  let other = section(&[(r#""pool-dispatcher.mailbox""#, custom())]);
+  assert_eq!(other.read_pool_dispatcher_mailbox(), Ok(None));
+}
+
+/// A map can hold two spellings of one path. The read takes the value that a merge keeps.
+#[test]
+fn the_pool_mailbox_of_two_spellings_is_the_one_that_a_merge_keeps() {
+  let both = section(&[("pool-dispatcher.mailbox", "plain".into()), (r#""pool-dispatcher".mailbox"#, "quoted".into())]);
+  let read = both.read_pool_dispatcher_mailbox();
+  assert_eq!(read, both.with_fallback(DeploymentSection::default()).read_pool_dispatcher_mailbox());
 }
 
 #[test]
@@ -67,15 +96,16 @@ fn the_pool_mailbox_reports_an_unresolved_value_at_its_path() {
 
 #[test]
 fn the_pool_mailbox_rejects_lists_and_objects_even_after_a_merge() {
-  let key = "pool-dispatcher.mailbox";
-  for value in [
-    DeploymentValue::List(vec![]),
-    DeploymentValue::Object(BTreeMap::new()),
-    DeploymentValue::Object(settings(&[("name", DeploymentValue::from("custom"))])),
-  ] {
-    let merged = section(&[(key, value)]).with_fallback(DeploymentSection::default());
-    let error = merged.read_pool_dispatcher_mailbox().expect_err("a list or object is not a mailbox name");
-    assert!(error.to_string().contains(key), "{error}");
+  for key in ["pool-dispatcher.mailbox", r#""pool-dispatcher".mailbox"#] {
+    for value in [
+      DeploymentValue::List(vec![]),
+      DeploymentValue::Object(BTreeMap::new()),
+      DeploymentValue::Object(settings(&[("name", DeploymentValue::from("custom"))])),
+    ] {
+      let merged = section(&[(key, value)]).with_fallback(DeploymentSection::default());
+      let error = merged.read_pool_dispatcher_mailbox().expect_err("a list or object is not a mailbox name");
+      assert!(error.to_string().contains("pool-dispatcher.mailbox"), "{error}");
+    }
   }
 }
 

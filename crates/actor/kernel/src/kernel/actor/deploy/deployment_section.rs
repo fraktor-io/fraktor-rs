@@ -331,10 +331,13 @@ impl DeploymentSection {
   /// The `mailbox` of the section's `pool-dispatcher`, which stands in [`settings`](Self::settings).
   ///
   /// `hasPath` skips absent and null values. `getString` rejects lists and objects (`Dispatchers.scala:342-343`).
-  pub(crate) fn read_pool_dispatcher_mailbox(&self) -> Result<Option<&str>, ConfigurationError> {
-    let setting = match self.settings.get("pool-dispatcher.mailbox") {
-      | None => PoolMailboxSetting::Missing {
-        has_children: self.settings.keys().any(|path| path.starts_with("pool-dispatcher.mailbox.")),
+  /// Both read the keys of the path, so `"pool-dispatcher".mailbox` names the same setting.
+  pub(crate) fn read_pool_dispatcher_mailbox(&self) -> Result<Option<String>, ConfigurationError> {
+    let value = SettingTree::from_settings(self.settings.clone()).take(&["pool-dispatcher", "mailbox"]);
+    let setting = match &value {
+      | None => PoolMailboxSetting::Missing { has_children: false },
+      | Some(DeploymentValue::Object(fields)) if !fields.is_empty() => {
+        PoolMailboxSetting::Missing { has_children: true }
       },
       | Some(DeploymentValue::Null) => PoolMailboxSetting::Null,
       | Some(DeploymentValue::Boolean(value)) => PoolMailboxSetting::Boolean(*value),
@@ -347,7 +350,7 @@ impl DeploymentSection {
     };
     match setting.classify() {
       | PoolMailboxDecision::DefaultQueue => Ok(None),
-      | PoolMailboxDecision::Named(name) => Ok(Some(name)),
+      | PoolMailboxDecision::Named(name) => Ok(Some(String::from(name))),
       | PoolMailboxDecision::WrongType => {
         Err(ConfigurationError::new(String::from("wrong type for pool-dispatcher.mailbox: expected a string")))
       },

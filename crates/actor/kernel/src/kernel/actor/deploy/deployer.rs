@@ -26,7 +26,7 @@ use super::{
   custom_router_registry::CustomRouterRegistry, default_resizer::DefaultResizer, deploy_error::DeployError,
   deployed_resizer::DeployedResizer, deployed_router::DeployedRouter, deployment_section::DeploymentSection,
   group_kind::GroupKind, number_of_instances::NumberOfInstances, resizer_section::ResizerSection,
-  router_selection::RouterSelection, Deploy,
+  router_selection::RouterSelection, setting_tree::SettingTree, Deploy,
 };
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::error::{ConfigurationError, InvalidActorNameError};
@@ -221,7 +221,7 @@ impl Deployer {
 
   /// Returns the `mailbox` that the deployment `pool-dispatcher` section for
   /// `dispatcher_id` names, when present.
-  pub(crate) fn pool_dispatcher_mailbox(&self, dispatcher_id: &str) -> Result<Option<&str>, ConfigurationError> {
+  pub(crate) fn pool_dispatcher_mailbox(&self, dispatcher_id: &str) -> Result<Option<String>, ConfigurationError> {
     self.pool_dispatcher_deploy(dispatcher_id).map_or(Ok(None), |deploy| deploy.section.read_pool_dispatcher_mailbox())
   }
 
@@ -233,9 +233,15 @@ impl Deployer {
   /// (`Dispatchers.scala:157, 218-220`) and `BalancingPool.newRoutee`
   /// (`Balancing.scala:129-136`), which check `settings.config.hasPath(id)`
   /// against the exact HOCON path rather than `Deployer`'s wildcard index.
+  /// The id is read as a path there: quotes around a key change nothing, and
+  /// a name with a dot is one key only in quotes. A router that makes the id
+  /// from its own path writes none, so it finds no section for such a name.
   fn pool_dispatcher_deploy(&self, dispatcher_id: &str) -> Option<&Deploy> {
-    let path =
-      dispatcher_id.strip_prefix("pekko.actor.deployment.").and_then(|rest| rest.strip_suffix(".pool-dispatcher"))?;
+    let keys = SettingTree::parts(dispatcher_id)?;
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let ["pekko", "actor", "deployment", path, "pool-dispatcher"] = keys[..] else {
+      return None;
+    };
     if !path.starts_with('/') || path.len() <= 1 {
       return None;
     }

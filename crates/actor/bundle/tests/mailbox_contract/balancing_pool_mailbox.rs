@@ -97,14 +97,44 @@ impl Mailbox {
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(tag = "tag")]
+enum Spelling {
+  Unquoted,
+  QuotedSection,
+  OneQuotedKey,
+}
+
+impl Spelling {
+  const fn path(self) -> &'static str {
+    match self {
+      | Self::Unquoted => "pool-dispatcher.mailbox",
+      | Self::QuotedSection => r#""pool-dispatcher".mailbox"#,
+      | Self::OneQuotedKey => r#""pool-dispatcher.mailbox""#,
+    }
+  }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(tag = "tag")]
 enum Place {
   Exact,
+  Dotted,
   Wildcard,
+}
+
+impl Place {
+  /// The name of the pool that the deployment is for.
+  const fn pool(self) -> &'static str {
+    match self {
+      | Self::Exact | Self::Wildcard => "pool",
+      | Self::Dotted => "dotted.pool",
+    }
+  }
 }
 
 #[derive(Clone, Copy, Deserialize)]
 struct Section {
   mailbox: Mailbox,
+  spelling: Spelling,
   place: Place,
   instances: i32,
 }
@@ -113,10 +143,10 @@ impl Section {
   /// The deployment of the pool that `parent` creates.
   fn deployment(self, parent: &str) -> (String, DeploymentSection) {
     let path = match self.place {
-      | Place::Exact => format!("/{parent}/pool"),
+      | Place::Exact | Place::Dotted => format!("/{parent}/{}", self.place.pool()),
       | Place::Wildcard => format!("/{parent}/*"),
     };
-    let mailbox = self.mailbox.value().map(|value| (String::from("pool-dispatcher.mailbox"), value));
+    let mailbox = self.mailbox.value().map(|value| (String::from(self.spelling.path()), value));
     let section = DeploymentSection {
       router: RouterSelection::BalancingPool.into(),
       nr_of_instances: NumberOfInstances::Value(self.instances).into(),
@@ -261,8 +291,8 @@ impl Actor for Routee {
   }
 }
 
-/// Asks a parent to create its pool.
-struct CreatePool;
+/// Asks a parent to create its pool under this name.
+struct CreatePool(&'static str);
 
 type Created = Arc<Mutex<Option<result::Result<ActorRef, Reason>>>>;
 
@@ -273,10 +303,10 @@ struct Parent {
 
 impl Actor for Parent {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
-    if message.is::<CreatePool>() {
+    if let Some(CreatePool(name)) = message.downcast_ref() {
       let answers = Arc::clone(&self.answers);
       let routee = Props::new(move || Routee(Arc::clone(&answers)));
-      let created = context.actor_of(routee.with_from_config(FromConfig::default()), "pool");
+      let created = context.actor_of(routee.with_from_config(FromConfig::default()), name);
       *self.created.lock().expect("no test thread panics here") = Some(created.map_err(|refusal| Reason::of(&refusal)));
     }
     Ok(())
@@ -285,6 +315,7 @@ impl Actor for Parent {
 
 struct Scene {
   parents: [ActorRef; 2],
+  names: [&'static str; 2],
   created: Created,
   pools: [Option<ActorRef>; 2],
   queues: Arc<AtomicUsize>,
@@ -299,6 +330,7 @@ impl Scene {
     let mut settings = DispatchSettings::new();
     settings.set_mailbox_kind(DOUBLING, MailboxKind::Custom(Arc::new(doubling), MailboxSemantics::Unbounded));
     settings.set_mailbox_kind(SINGLE_CONSUMER, MailboxKind::SingleConsumerOnlyUnboundedMailbox);
+    let names = sections.map_or([Place::Exact.pool(); 2], |sections| sections.map(|section| section.place.pool()));
     let deployments = sections.into_iter().flatten().zip(PARENTS).map(|(section, parent)| section.deployment(parent));
     let setup =
       ActorSystemSetup::empty().with_setup(Deployer::from_sections(deployments).expect("the deployments are valid"));
@@ -312,7 +344,7 @@ impl Scene {
       house.system.actor_of_named(parent, name).expect("the parent starts")
     });
     house.await_rest()?;
-    Ok(Self { parents, created, pools: [None, None], queues, answers, house })
+    Ok(Self { parents, names, created, pools: [None, None], queues, answers, house })
   }
 }
 
@@ -347,7 +379,7 @@ impl TwoPools {
   fn create(&mut self, key: Key) -> Result<Pool> {
     let scene = self.scene();
     let parent = &scene.parents[key as usize];
-    parent.tell(CreatePool, parent.no_sender());
+    parent.tell(CreatePool(scene.names[key as usize]), parent.no_sender());
     scene.house.await_rest()?;
     let created = scene.created.lock().expect("no test thread panics here").take().expect("the parent has tried");
     Ok(match created {
@@ -391,7 +423,10 @@ impl Stage for TwoPools {
       | "mutantWildcardNamesTheMailbox"
       | "mutantSingleConsumerIsShared"
       | "mutantUnknownCountsAsNone"
-      | "mutantWrongTypeCountsAsNone" => (picks.value("key"), self.create(picks.value("key"))?),
+      | "mutantWrongTypeCountsAsNone"
+      | "mutantQuotedPathIsAbsent"
+      | "mutantQuotedDotSeparates"
+      | "mutantDottedNameFindsItsSection" => (picks.value("key"), self.create(picks.value("key"))?),
       | other => panic!("no actor performs `{other}`"),
     };
     let (queues, answers) = {
@@ -463,7 +498,7 @@ fn assert_differs_from_each_broken_pool(mode: ReplayMode) {
       Broken {
         init: "init",
         step: "mutantStepQueuePerRoutee",
-        count: 60,
+        count: 200,
         caught: &[("mutantQueuePerRoutee", &["queues"])],
       },
       Broken {
@@ -489,6 +524,24 @@ fn assert_differs_from_each_broken_pool(mode: ReplayMode) {
         step: "mutantStepWrongTypeCountsAsNone",
         count: 60,
         caught: &[("mutantWrongTypeCountsAsNone", &["pool"])],
+      },
+      Broken {
+        init: "init",
+        step: "mutantStepQuotedPathIsAbsent",
+        count: 200,
+        caught: &[("mutantQuotedPathIsAbsent", &["queues"])],
+      },
+      Broken {
+        init: "init",
+        step: "mutantStepQuotedDotSeparates",
+        count: 60,
+        caught: &[("mutantQuotedDotSeparates", &["queues"])],
+      },
+      Broken {
+        init: "init",
+        step: "mutantStepDottedNameFindsItsSection",
+        count: 60,
+        caught: &[("mutantDottedNameFindsItsSection", &["queues"])],
       },
     ],
     |walks| replay(walks, mode),
