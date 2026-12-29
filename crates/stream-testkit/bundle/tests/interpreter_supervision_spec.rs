@@ -15,403 +15,188 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../impl/fusing/InterpreterSupervisionSpec.scala` (#1886).
+//!
+//! The stages are the production operators. An exception that the original throws from a function is an `Err` here.
+//!
+//! One case is open: "fail when Expand `expander` throws" (`InterpreterSupervisionSpec.scala:175`). Pekko only asks
+//! `hasNext` when an element arrives without demand and fails at the next pull (`Ops.scala:1253-1262,1276-1293`).
+//! `ExpandStage` has no `hasNext` to ask, so it takes the next element at once and fails when the element arrives.
 
 extern crate fraktor_actor;
 
-use std::sync::{Arc, Mutex};
+use std::{error::Error, fmt, iter};
 
 use fraktor_stream_kernel::kernel::{
+  dsl::Flow,
   error::StreamError,
-  shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  graph_ops::GraphFlow,
+  operators::{expand::ExpandStage, MapStage},
   supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 
-use std::iter;
-use std::mem;
-struct SupervisedMapIn {
-  func: Box<dyn Fn(i32) -> Result<i32, StreamError> + Send>,
-  decider: SupervisionDecider,
-}
+use super::interpreter_spec::{cancel, expand, grouped, on_complete, on_error, on_next, request_one, OneBounded};
 
-impl InHandler for SupervisedMapIn {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let x = cx.grab::<i32>(InletId::new(0))?;
-    match (self.func)(x) {
-      | Ok(v) => cx.push(OutletId::new(0), v).map_err(|_| StreamError::from_message("push failed")),
-      | Err(err) => {
-        if self.decider.keeps_stage_open(&err) {
-          cx.pull(InletId::new(0)).map_err(|_| StreamError::from_message("pull failed"))
-        } else {
-          Err(err)
-        }
-      },
-    }
-  }
+/// `new Exception("TEST") with NoStackTrace`, printed as `TE`.
+#[derive(Debug)]
+struct TestError;
 
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    cx.complete_stage();
-    Ok(())
-  }
-
-  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    cx.fail_stage(error);
-    Ok(())
+impl fmt::Display for TestError {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("TE")
   }
 }
 
-struct PullForwardOut;
-impl OutHandler for PullForwardOut {
-  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    cx.pull(InletId::new(0)).map_err(|_| StreamError::from_message("pull failed"))
-  }
+impl Error for TestError {}
 
-  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    cx.cancel(InletId::new(0), cause);
-    Ok(())
-  }
+fn map(f: impl Fn(i32) -> i32 + Send + Sync + 'static) -> Flow<i32, i32, NotUsed> {
+  Flow::from_function(f)
 }
 
-fn map_stage(
-  in_conn: usize,
-  out_conn: usize,
-  decider: SupervisionDecider,
-  func: impl Fn(i32) -> Result<i32, StreamError> + Send + 'static,
-) -> StageLogic {
-  let mut s = StageLogic::new(vec![in_conn], vec![out_conn]);
-  s.set_supervision_decider(decider.clone());
-  s.set_in_handler(0, Box::new(SupervisedMapIn { func: Box::new(func), decider }));
-  s.set_out_handler(0, Box::new(PullForwardOut));
-  s
+/// `Map(x => if (fails(x)) throw TE else f(x))`.
+fn map_unless(
+  fails: impl Fn(i32) -> bool + Send + Sync + 'static,
+  f: impl Fn(i32) -> i32 + Send + Sync + 'static,
+) -> Flow<i32, i32, NotUsed> {
+  let checked = MapStage::try_new(move |x| if fails(x) { Err(TestError) } else { Ok(f(x)) });
+  Flow::from_graph(GraphFlow::from_flow_stage(checked))
 }
 
-struct GroupedIn {
-  n: usize,
-  buf: Vec<i32>,
+/// `Iterator(in) ++ Iterator.continually(-math.abs(in))`.
+fn once_then_negated(x: i32) -> impl Iterator<Item = Result<i32, TestError>> {
+  iter::once(Ok(x)).chain(iter::repeat_with(move || Ok(-x.abs())))
 }
 
-impl InHandler for GroupedIn {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let v = cx.grab::<i32>(InletId::new(0))?;
-    self.buf.push(v);
-    if self.buf.len() == self.n {
-      let batch = mem::take(&mut self.buf);
-      cx.push(OutletId::new(0), batch).map_err(|_| StreamError::from_message("push failed"))
-    } else {
-      cx.pull(InletId::new(0)).map_err(|_| StreamError::from_message("pull failed"))
-    }
-  }
-
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if !self.buf.is_empty() {
-      let batch = mem::take(&mut self.buf);
-      cx.emit(OutletId::new(0), batch).map_err(|_| StreamError::from_message("emit failed"))?;
-    }
-    cx.complete_stage();
-    Ok(())
-  }
-
-  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    cx.fail_stage(error);
-    Ok(())
-  }
-}
-
+/// Interpreter error handling must: handle external failure (`InterpreterSupervisionSpec.scala:31`).
 #[test]
 fn handle_external_failure() {
-  let s = map_stage(0, 1, SupervisionDecider::stopping(), |x| Ok(x + 1));
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<i32>(vec![s]);
-  assert!(kit.last_events().is_empty());
-
-  kit.fail_upstream(0, StreamError::from_message("TE"), 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnError(String::from("downstream"), String::from("TE"))]);
+  let mut s = OneBounded::new(map(|x| x + 1));
+  s.expect_events(&[]);
+  s.on_error(StreamError::from_error(TestError));
+  s.expect_events(&[on_error("TE")]);
 }
 
+/// Interpreter error handling must: emit failure when op throws (`InterpreterSupervisionSpec.scala:38`).
 #[test]
 fn emit_failure_when_op_throws() {
-  let s =
-    map_stage(
-      0,
-      1,
-      SupervisionDecider::stopping(),
-      |x| {
-        if x == 0 {
-          Err(StreamError::from_message("TE"))
-        } else {
-          Ok(x)
-        }
-      },
-    );
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<i32>(vec![s]);
-  kit.request_downstream(2, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
-  kit.push_upstream(0, 2_i32, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("downstream"), String::from("2"))]);
-
-  kit.request_downstream(2, 16);
-  kit.clear_events();
-  kit.push_upstream(0, 0_i32, 16);
-  let evs = kit.last_events();
-  assert!(evs.contains(&InterpreterTestEvent::Cancel(String::from("upstream"), Some(String::from("TE")))));
-  assert!(evs.contains(&InterpreterTestEvent::OnError(String::from("downstream"), String::from("TE"))));
+  let mut s = OneBounded::new(map_unless(|x| x == 0, |x| x));
+  s.request_one();
+  s.expect_events(&[request_one()]);
+  s.on_next(2);
+  s.expect_events(&[on_next(2)]);
+  s.request_one();
+  s.expect_events(&[request_one()]);
+  s.on_next(0); // boom
+  s.expect_events(&[cancel("TE"), on_error("TE")]);
 }
 
+/// Interpreter error handling must: emit failure when op throws in middle of the chain (`InterpreterSupervisionSpec.scala:50`).
 #[test]
-fn emit_failure_when_op_throws_in_middle_of_chain() {
-  let s0 = map_stage(0, 1, SupervisionDecider::stopping(), |x| Ok(x + 1));
-  let s1 = map_stage(1, 2, SupervisionDecider::stopping(), |x| {
-    if x == 0 {
-      Err(StreamError::from_message("TE"))
-    } else {
-      Ok(x + 10)
-    }
-  });
-  let s2 = map_stage(2, 3, SupervisionDecider::stopping(), |x| Ok(x + 100));
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<i32>(vec![s0, s1, s2]);
-
-  kit.request_downstream(4, 16);
-  kit.clear_events();
-  kit.push_upstream(0, 2_i32, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("downstream"), String::from("113"))]);
-
-  kit.request_downstream(4, 16);
-  kit.clear_events();
-  kit.push_upstream(0, -1_i32, 16);
-  let evs = kit.last_events();
-  assert!(evs.contains(&InterpreterTestEvent::Cancel(String::from("upstream"), Some(String::from("TE")))));
-  assert!(evs.contains(&InterpreterTestEvent::OnError(String::from("downstream"), String::from("TE"))));
+fn emit_failure_when_op_throws_in_middle_of_the_chain() {
+  let mut s = OneBounded::new(map(|x| x + 1).via(map_unless(|x| x == 0, |x| x + 10)).via(map(|x| x + 100)));
+  s.request_one();
+  s.expect_events(&[request_one()]);
+  s.on_next(2);
+  s.expect_events(&[on_next(113)]);
+  s.request_one();
+  s.expect_events(&[request_one()]);
+  s.on_next(-1); // boom
+  s.expect_events(&[cancel("TE"), on_error("TE")]);
 }
 
+/// Interpreter error handling must: resume when Map throws (`InterpreterSupervisionSpec.scala:66`).
 #[test]
 fn resume_when_map_throws() {
-  let s =
-    map_stage(
-      0,
-      1,
-      SupervisionDecider::resuming(),
-      |x| {
-        if x == 0 {
-          Err(StreamError::from_message("TE"))
-        } else {
-          Ok(x)
-        }
-      },
-    );
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<i32>(vec![s]);
-  kit.request_downstream(2, 16);
-  kit.clear_events();
-  kit.push_upstream(0, 2_i32, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("downstream"), String::from("2"))]);
-
-  kit.request_downstream(2, 16);
-  kit.clear_events();
-  kit.push_upstream(0, 0_i32, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
-
-  kit.push_upstream(0, 3_i32, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("downstream"), String::from("3"))]);
+  let mut s = OneBounded::with_decider(SupervisionDecider::resuming(), map_unless(|x| x == 0, |x| x));
+  s.request_one();
+  s.expect_events(&[request_one()]);
+  s.on_next(2);
+  s.expect_events(&[on_next(2)]);
+  s.request_one();
+  s.expect_events(&[request_one()]);
+  s.on_next(0); // boom
+  s.expect_events(&[request_one()]);
+  s.on_next(3);
+  s.expect_events(&[on_next(3)]);
+  s.request_one();
+  s.expect_events(&[request_one()]);
+  s.on_next(0); // boom
+  s.expect_events(&[request_one()]);
+  s.on_next(4);
+  s.expect_events(&[on_next(4)]);
 }
 
+/// Interpreter error handling must: resume when Map throws in middle of the chain (`InterpreterSupervisionSpec.scala:92`).
 #[test]
-fn resume_when_map_throws_in_middle_of_chain() {
-  let dec = SupervisionDecider::resuming();
-  let s0 = map_stage(0, 1, dec.clone(), |x| Ok(x + 1));
-  let s1 = map_stage(1, 2, dec.clone(), |x| if x == 0 { Err(StreamError::from_message("TE")) } else { Ok(x + 10) });
-  let s2 = map_stage(2, 3, dec, |x| Ok(x + 100));
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<i32>(vec![s0, s1, s2]);
-
-  kit.request_downstream(4, 16);
-  kit.clear_events();
-  kit.push_upstream(0, 2_i32, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("downstream"), String::from("113"))]);
-
-  kit.request_downstream(4, 16);
-  kit.clear_events();
-  kit.push_upstream(0, -1_i32, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
-
-  kit.push_upstream(0, 3_i32, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("downstream"), String::from("114"))]);
+fn resume_when_map_throws_in_middle_of_the_chain() {
+  let mut s = OneBounded::with_decider(
+    SupervisionDecider::resuming(),
+    map(|x| x + 1).via(map_unless(|x| x == 0, |x| x + 10)).via(map(|x| x + 100)),
+  );
+  s.request_one();
+  s.expect_events(&[request_one()]);
+  s.on_next(2);
+  s.expect_events(&[on_next(113)]);
+  s.request_one();
+  s.expect_events(&[request_one()]);
+  s.on_next(-1); // boom
+  s.expect_events(&[request_one()]);
+  s.on_next(3);
+  s.expect_events(&[on_next(114)]);
 }
 
+/// Interpreter error handling must: resume when Map throws before Grouped (`InterpreterSupervisionSpec.scala:112`).
 #[test]
 fn resume_when_map_throws_before_grouped() {
-  let dec = SupervisionDecider::resuming();
-  let s0 = map_stage(0, 1, dec.clone(), |x| Ok(x + 1));
-  let s1 = map_stage(1, 2, dec, |x| if x <= 0 { Err(StreamError::from_message("TE")) } else { Ok(x + 10) });
-  let mut grp = StageLogic::new(vec![2], vec![3]);
-  grp.set_in_handler(0, Box::new(GroupedIn { n: 3, buf: Vec::new() }));
-  grp.set_out_handler(0, Box::new(PullForwardOut));
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<Vec<i32>>(vec![s0, s1, grp]);
-
-  kit.request_downstream(4, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
-  kit.push_upstream(0, 2_i32, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
-  kit.push_upstream(0, -1_i32, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
-  kit.push_upstream(0, 3_i32, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
-  kit.push_upstream(0, 4_i32, 16);
-  assert_eq!(
-    kit.last_events(),
-    vec![InterpreterTestEvent::OnNext(String::from("downstream"), String::from("[13, 14, 15]"))]
+  let mut s = OneBounded::with_decider(
+    SupervisionDecider::resuming(),
+    map(|x| x + 1).via(map_unless(|x| x <= 0, |x| x + 10)).via(grouped(3)),
   );
+  s.request_one();
+  s.expect_events(&[request_one()]);
+  s.on_next(2);
+  s.expect_events(&[request_one()]);
+  s.on_next(-1); // boom
+  s.expect_events(&[request_one()]);
+  s.on_next(3);
+  s.expect_events(&[request_one()]);
+  s.on_next(4);
+  s.expect_events(&[on_next([13, 14, 15])]);
 }
 
+/// Interpreter error handling must: complete after resume when Map throws before Grouped (`InterpreterSupervisionSpec.scala:133`).
 #[test]
 fn complete_after_resume_when_map_throws_before_grouped() {
-  let dec = SupervisionDecider::resuming();
-  let s0 = map_stage(0, 1, dec.clone(), |x| Ok(x + 1));
-  let s1 = map_stage(1, 2, dec, |x| if x <= 0 { Err(StreamError::from_message("TE")) } else { Ok(x + 10) });
-  let mut grp = StageLogic::new(vec![2], vec![3]);
-  grp.set_in_handler(0, Box::new(GroupedIn { n: 1000, buf: Vec::new() }));
-  grp.set_out_handler(0, Box::new(PullForwardOut));
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<Vec<i32>>(vec![s0, s1, grp]);
-
-  kit.request_downstream(4, 16);
-  kit.clear_events();
-  kit.push_upstream(0, 2_i32, 16);
-  kit.clear_events();
-  kit.push_upstream(0, -1_i32, 16);
-  kit.clear_events();
-  kit.push_upstream(0, 3_i32, 16);
-  kit.clear_events();
-  kit.complete_upstream(0, 16);
-  assert_eq!(
-    kit.last_events(),
-    vec![
-      InterpreterTestEvent::OnNext(String::from("downstream"), String::from("[13, 14]")),
-      InterpreterTestEvent::OnComplete(String::from("downstream")),
-    ]
+  let mut s = OneBounded::with_decider(
+    SupervisionDecider::resuming(),
+    map(|x| x + 1).via(map_unless(|x| x <= 0, |x| x + 10)).via(grouped(1000)),
   );
+  s.request_one();
+  s.expect_events(&[request_one()]);
+  s.on_next(2);
+  s.expect_events(&[request_one()]);
+  s.on_next(-1); // boom
+  s.expect_events(&[request_one()]);
+  s.on_next(3);
+  s.expect_events(&[request_one()]);
+  s.on_complete();
+  s.expect_events(&[on_next([13, 14]), on_complete()]);
 }
 
-type ExpandIter = Box<dyn Iterator<Item = Result<i32, StreamError>> + Send>;
-type ExpandSeedFn = Box<dyn FnMut(i32) -> Result<ExpandIter, StreamError> + Send>;
-
-struct ExpandState {
-  current_iter: Option<ExpandIter>,
-  seed_fn: ExpandSeedFn,
-}
-
-struct ExpandIn(Arc<Mutex<ExpandState>>);
-impl InHandler for ExpandIn {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let elem = cx.grab::<i32>(InletId::new(0))?;
-    let mut st = self.0.lock().unwrap();
-    let iter = (st.seed_fn)(elem)?;
-    st.current_iter = Some(iter);
-    if cx.is_available_out(OutletId::new(0)) {
-      if let Some(ref mut it) = st.current_iter {
-        if let Some(res) = it.next() {
-          let out = res?;
-          drop(st);
-          cx.push(OutletId::new(0), out).map_err(|_| StreamError::from_message("push failed"))?;
-        }
-      }
-    }
-    if !cx.has_been_pulled(InletId::new(0)) {
-      cx.pull(InletId::new(0)).map_err(|_| StreamError::from_message("pull failed"))?;
-    }
-    Ok(())
-  }
-
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    cx.complete_stage();
-    Ok(())
-  }
-
-  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    cx.fail_stage(error);
-    Ok(())
-  }
-}
-
-struct ExpandOut(Arc<Mutex<ExpandState>>);
-impl OutHandler for ExpandOut {
-  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let next_val = {
-      let mut st = self.0.lock().unwrap();
-      st.current_iter.as_mut().and_then(Iterator::next)
-    };
-    if let Some(res) = next_val {
-      let out = res?;
-      cx.push(OutletId::new(0), out).map_err(|_| StreamError::from_message("push failed"))?;
-    } else if !cx.has_been_pulled(InletId::new(0)) {
-      cx.pull(InletId::new(0)).map_err(|_| StreamError::from_message("pull failed"))?;
-    }
-    Ok(())
-  }
-
-  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    cx.cancel(InletId::new(0), cause);
-    Ok(())
-  }
-}
-
-fn expand_stage(
-  in_c: usize,
-  out_c: usize,
-  seed_fn: impl FnMut(i32) -> Result<ExpandIter, StreamError> + Send + 'static,
-) -> StageLogic {
-  let state = Arc::new(Mutex::new(ExpandState { current_iter: None, seed_fn: Box::new(seed_fn) }));
-  let mut stage = StageLogic::new(vec![in_c], vec![out_c]);
-  stage.set_in_handler(0, Box::new(ExpandIn(state.clone())));
-  stage.set_out_handler(0, Box::new(ExpandOut(state)));
-  stage
-}
-
+/// Interpreter error handling must: fail when Expand `seed` throws (`InterpreterSupervisionSpec.scala:154`).
 #[test]
-fn fail_when_expand_seed_or_expander_throws() {
-  // 1. Seed function fails on input 2 while input 1's iterator still has remaining elements.
-  let seed_fail = expand_stage(0, 1, |x| {
-    if x == 2 {
-      Err(StreamError::from_message("TE-seed"))
-    } else {
-      Ok(Box::new(vec![Ok(x), Ok(x), Ok(x)].into_iter()))
-    }
-  });
-  let mut kit1 = GraphInterpreterSpecKit::one_bounded::<i32>(vec![seed_fail]);
-  kit1.request_downstream(2, 16);
-  kit1.clear_events();
-  kit1.push_upstream(0, 1_i32, 16);
-  let evs1_first = kit1.last_events();
-  assert!(evs1_first.contains(&InterpreterTestEvent::OnNext(String::from("downstream"), String::from("1"))));
-  assert!(evs1_first.contains(&InterpreterTestEvent::RequestOne(String::from("upstream"))));
-  kit1.clear_events();
-  // Push 2 while input 1's iterator still has elements -> seed fails immediately on push 2.
-  kit1.push_upstream(0, 2_i32, 16);
-  let evs1 = kit1.last_events();
-  assert!(evs1.contains(&InterpreterTestEvent::Cancel(String::from("upstream"), Some(String::from("TE-seed")))));
-  assert!(evs1.contains(&InterpreterTestEvent::OnError(String::from("downstream"), String::from("TE-seed"))));
-
-  // 2. Expander iterator fails on subsequent downstream pull after input 2 replaces input 1's
-  //    still-active iterator (no failure on push 2 itself).
-  let expander_fail = expand_stage(0, 1, |x| {
-    if x == 2 {
-      Ok(Box::new(iter::once(Err(StreamError::from_message("TE-expand")))))
-    } else {
-      Ok(Box::new(vec![Ok(x), Ok(x), Ok(x)].into_iter()))
-    }
-  });
-  let mut kit2 = GraphInterpreterSpecKit::one_bounded::<i32>(vec![expander_fail]);
-  kit2.request_downstream(2, 16);
-  kit2.clear_events();
-  kit2.push_upstream(0, 1_i32, 16);
-  let evs2_first = kit2.last_events();
-  assert!(evs2_first.contains(&InterpreterTestEvent::OnNext(String::from("downstream"), String::from("1"))));
-  assert!(evs2_first.contains(&InterpreterTestEvent::RequestOne(String::from("upstream"))));
-  kit2.clear_events();
-  // Push 2 while downstream has NOT pulled again -> replaces iterator without failing yet.
-  kit2.push_upstream(0, 2_i32, 16);
-  let evs2_push2 = kit2.last_events();
-  assert!(!evs2_push2.iter().any(|e| matches!(e, InterpreterTestEvent::OnError(_, _))));
-  kit2.clear_events();
-  // Next downstream pull advances input 2's expander iterator and propagates Cancel + OnError.
-  kit2.request_downstream(2, 16);
-  let evs2 = kit2.last_events();
-  assert!(evs2.contains(&InterpreterTestEvent::Cancel(String::from("upstream"), Some(String::from("TE-expand")))));
-  assert!(evs2.contains(&InterpreterTestEvent::OnError(String::from("downstream"), String::from("TE-expand"))));
+fn fail_when_expand_seed_throws() {
+  let mut s =
+    OneBounded::new(expand(ExpandStage::try_new(|x| if x == 2 { Err(TestError) } else { Ok(once_then_negated(x)) })));
+  s.expect_events(&[request_one()]);
+  s.on_next(1);
+  s.expect_events(&[]);
+  s.request_one();
+  s.expect_events(&[request_one(), on_next(1)]);
+  s.request_one();
+  s.expect_events(&[on_next(-1)]);
+  s.request_one();
+  s.expect_events(&[on_next(-1)]);
+  s.on_next(2); // boom
+  s.expect_events(&[on_error("TE"), cancel("TE")]);
 }
