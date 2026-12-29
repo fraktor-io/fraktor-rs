@@ -22,6 +22,7 @@ mod buffer_factory;
 mod fixed_size_buffer;
 mod resizable_multi_reader_ring_buffer;
 mod ring_cursor;
+mod ring_cursors;
 mod stream_buffer;
 
 pub use bounded_buffer::BoundedBuffer;
@@ -30,4 +31,5 @@ pub use buffer_factory::BufferFactory;
 pub use fixed_size_buffer::FixedSizeBuffer;
 pub use resizable_multi_reader_ring_buffer::ResizableMultiReaderRingBuffer;
 pub use ring_cursor::RingCursor;
+pub use ring_cursors::RingCursors;
 pub use stream_buffer::StreamBuffer;

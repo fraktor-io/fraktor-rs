@@ -14,24 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Reader cursor handle for [`ResizableMultiReaderRingBuffer`](super::ResizableMultiReaderRingBuffer).
+//! Position of one reader of a [`ResizableMultiReaderRingBuffer`](super::ResizableMultiReaderRingBuffer).
 
-/// Handle identifying a registered reader cursor inside a multi-reader ring buffer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct RingCursor {
-  id: u64,
-}
+/// Position that a reader owns and the buffer manages (`ResizableMultiReaderRingBuffer.Cursor`,
+/// `ResizableMultiReaderRingBuffer.scala:182-185`).
+pub trait RingCursor {
+  /// Returns the index of the next element that this reader reads.
+  fn cursor(&self) -> u64;
 
-impl RingCursor {
-  /// Constructs a `RingCursor` with the given identifier.
-  #[must_use]
-  pub const fn new(id: u64) -> Self {
-    Self { id }
-  }
-
-  /// Returns the cursor identifier.
-  #[must_use]
-  pub const fn id(self) -> u64 {
-    self.id
-  }
+  /// Moves this reader to `index`. Only the buffer calls it.
+  fn set_cursor(&mut self, index: u64);
 }

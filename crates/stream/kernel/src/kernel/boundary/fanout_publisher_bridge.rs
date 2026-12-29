@@ -40,10 +40,21 @@ type DeliveryStep<T> = (Option<FanoutDelivery<T>>, Vec<Arc<T>>, Option<UpstreamC
 
 struct FanoutSubEntry<T> {
   subscriber: Arc<dyn Subscriber<T>>,
-  cursor: RingCursor,
+  cursor: u64,
   demand: BoundaryDemand,
   subscribing: bool,
   pending_error: Option<StreamError>,
+}
+
+/// A subscription is the cursor of its subscriber (`SubscriptionWithCursor`, `SubscriberManagement.scala:49-61`).
+impl<T> RingCursor for FanoutSubEntry<T> {
+  fn cursor(&self) -> u64 {
+    self.cursor
+  }
+
+  fn set_cursor(&mut self, index: u64) {
+    self.cursor = index;
+  }
 }
 
 enum FanoutUpstreamState {
@@ -261,7 +272,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
         return (false, pending.take());
       }
       if let Some(val) = pending.take() {
-        return match st.ring.try_write(val) {
+        return match st.ring.try_write(val, &mut st.subscribers) {
           | Ok(()) => {
             st.enqueue_all_ready();
             (true, None)
@@ -315,7 +326,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
           st.upstream_state = FanoutUpstreamState::Failed;
           st.stage_failed = Some(err);
           st.enqueue_all_ready();
-          let reclaimed = st.ring.clear_reclaiming();
+          let reclaimed = st.ring.clear_reclaiming(&mut st.subscribers);
           let hook = st.on_upstream_cancel.take();
           return (reclaimed, hook);
         }
@@ -339,7 +350,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
           st.stage_failed = Some(err);
           st.upstream_cancel_requested = true;
           st.enqueue_all_ready();
-          let reclaimed = st.ring.clear_reclaiming();
+          let reclaimed = st.ring.clear_reclaiming(&mut st.subscribers);
           let hook = st.on_upstream_cancel.take();
           return (reclaimed, hook);
         }
@@ -369,7 +380,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
           st.upstream_state = FanoutUpstreamState::Failed;
           st.stage_failed = Some(err);
           st.upstream_cancel_requested = true;
-          let reclaimed = st.ring.clear_reclaiming();
+          let reclaimed = st.ring.clear_reclaiming(&mut st.subscribers);
           let hook = st.on_upstream_cancel.take();
           (reclaimed, hook)
         },
@@ -444,7 +455,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
       st.ready_set.remove(&sub_id);
       let removed = st.subscribers.remove(&sub_id);
       if let Some(entry) = removed {
-        let reclaimed = st.ring.remove_cursor_reclaiming(entry.cursor);
+        let reclaimed = st.ring.remove_cursor_reclaiming(&entry, &mut st.subscribers);
         let hook = st.complete_on_last_subscriber_exit();
         (Some(entry.subscriber), reclaimed, hook)
       } else {
@@ -517,7 +528,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
       }
       st.ready_set.remove(&id);
       if let Some(mut entry) = st.subscribers.remove(&id) {
-        let reclaimed = st.ring.remove_cursor_reclaiming(entry.cursor);
+        let reclaimed = st.ring.remove_cursor_reclaiming(&entry, &mut st.subscribers);
         let hook = st.complete_on_last_subscriber_exit();
         if let Some(err) = entry.pending_error.take() {
           return Some((FanoutDelivery::Error(entry.subscriber, err), reclaimed, hook));
@@ -548,7 +559,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
         st.enqueue_ready(d);
       }
       if let Some(entry) = st.subscribers.remove(&id) {
-        let reclaimed = st.ring.remove_cursor_reclaiming(entry.cursor);
+        let reclaimed = st.ring.remove_cursor_reclaiming(&entry, &mut st.subscribers);
         return Some((FanoutDelivery::Error(entry.subscriber, err), reclaimed));
       }
     }
@@ -564,12 +575,12 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
       return None;
     }
     let completed = matches!(st.upstream_state, FanoutUpstreamState::Completed);
-    if st.ring.remaining_for(entry.cursor) == 0 {
+    if st.ring.remaining_for(entry) == 0 {
       if !completed {
         return None;
       }
       let entry = st.subscribers.remove(&id)?;
-      let reclaimed = st.ring.remove_cursor_reclaiming(entry.cursor);
+      let reclaimed = st.ring.remove_cursor_reclaiming(&entry, &mut st.subscribers);
       if st.subscribers.is_empty() && st.ring.is_empty() {
         st.stage_completed = true;
       }
@@ -577,10 +588,11 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
     }
 
     let next_demand = entry.demand.consume_one()?;
-    let (elem, reclaimed) = st.ring.read_reclaiming(entry.cursor).ok()?;
+    let (elem, reclaimed) = st.ring.read_reclaiming(id, &mut st.subscribers).ok()?;
+    let entry = st.subscribers.get_mut(&id)?;
     entry.demand = next_demand;
     let sub = entry.subscriber.clone();
-    let caught_up = st.ring.remaining_for(entry.cursor) == 0;
+    let caught_up = st.ring.remaining_for(entry) == 0;
     let requeue = if caught_up { completed } else { entry.demand.remaining() > 0 };
     if requeue {
       st.enqueue_ready(id);
@@ -633,19 +645,17 @@ impl<T: Clone + Send + Sync + 'static> Publisher<T> for FanoutPublisherBridge<T>
       }
       let id = st.next_sub_id;
       st.next_sub_id += 1;
-      let cursor = st.ring.init_cursor();
       st.ever_subscribed = true;
       let prev = sub_opt.take().and_then(|sub| {
-        st.subscribers.insert(
-          id,
-          FanoutSubEntry {
-            subscriber: sub,
-            cursor,
-            demand: BoundaryDemand::zero(),
-            subscribing: true,
-            pending_error: None,
-          },
-        )
+        let mut entry = FanoutSubEntry {
+          subscriber: sub,
+          cursor: 0,
+          demand: BoundaryDemand::zero(),
+          subscribing: true,
+          pending_error: None,
+        };
+        st.ring.init_cursor(&mut entry);
+        st.subscribers.insert(id, entry)
       });
       (Ok(id), prev)
     });

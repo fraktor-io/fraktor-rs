@@ -66,6 +66,7 @@ mod replay;
 mod restart_backoff_mbt_test;
 mod resting_system;
 mod retry_flow_mbt_test;
+mod ring_buffer_readers_mbt_test;
 mod scan_partitioned_user_panic_mbt_test;
 mod stage_actor_cell_test;
 mod stage_error_log_mbt_test;

@@ -15,14 +15,12 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../impl/ResizableMultiReaderRingBufferSpec.scala` (#1888).
-//!
-//! "keep cursor reads linear when equally paced readers consume an element" (`:132-153`) is not ported: it counts the
-//! calls of a `Cursor` that the test implements, while this buffer owns its cursors and hands out opaque handles.
 
 extern crate fraktor_actor;
 
 use std::{
-  collections::hash_map::RandomState,
+  cell::Cell,
+  collections::{hash_map::RandomState, BTreeMap},
   hash::{BuildHasher, Hasher},
 };
 
@@ -44,34 +42,68 @@ fn inspect(ring: &ResizableMultiReaderRingBuffer<u32>, cursors: usize) -> String
   )
 }
 
+/// Pekko's `CountingCursor` (`ResizableMultiReaderRingBufferSpec.scala:133-141`). The other cases use it as a plain
+/// cursor.
+#[derive(Default)]
+struct CountingCursor {
+  index: u64,
+  reads: Cell<usize>,
+}
+
+impl RingCursor for CountingCursor {
+  fn cursor(&self) -> u64 {
+    self.reads.set(self.reads.get() + 1);
+    self.index
+  }
+
+  fn set_cursor(&mut self, index: u64) {
+    self.index = index;
+  }
+}
+
+type Readers = BTreeMap<usize, CountingCursor>;
+
+/// Adds the reader `key` at the oldest element.
+fn join(ring: &mut ResizableMultiReaderRingBuffer<u32>, readers: &mut Readers, key: usize) {
+  let mut cursor = CountingCursor::default();
+  ring.init_cursor(&mut cursor);
+  assert!(readers.insert(key, cursor).is_none(), "reader {key} joins once");
+}
+
+/// Takes the reader `key` out, and then tells the buffer.
+fn leave(ring: &mut ResizableMultiReaderRingBuffer<u32>, readers: &mut Readers, key: usize) {
+  let removed = readers.remove(&key).expect("a present reader");
+  ring.on_cursor_removed(&removed, readers);
+}
+
 /// Pekko's `Test` (`ResizableMultiReaderRingBufferSpec.scala:284-289`): a buffer with a fixed number of cursors.
 struct Fixture {
   ring: ResizableMultiReaderRingBuffer<u32>,
-  cursors: Vec<RingCursor>,
+  cursors: Readers,
 }
 
 impl Fixture {
   fn new(initial_size: u32, max_size: u32, cursor_count: usize) -> Self {
-    let mut ring = ResizableMultiReaderRingBuffer::new(initial_size, max_size).expect("valid sizes");
-    let cursors = (0..cursor_count).map(|_| ring.init_cursor()).collect();
+    let ring = ResizableMultiReaderRingBuffer::new(initial_size, max_size).expect("valid sizes");
+    let cursors = (0..cursor_count).map(|key| (key, CountingCursor::default())).collect();
     Self { ring, cursors }
   }
 
   fn write(&mut self, elements: impl IntoIterator<Item = u32>) {
     for element in elements {
-      assert!(self.ring.write(element), "no space for {element}");
+      assert!(self.ring.write(element, &mut self.cursors), "no space for {element}");
     }
   }
 
   /// Reads `expected` with one cursor, one element after the other.
   fn read(&mut self, cursor: usize, expected: impl IntoIterator<Item = u32>) {
     for element in expected {
-      assert_eq!(self.ring.read(self.cursors[cursor]).ok(), Some(element));
+      assert_eq!(self.ring.read(cursor, &mut self.cursors).ok(), Some(element));
     }
   }
 
   fn nothing_to_read(&mut self, cursor: usize) {
-    assert_eq!(self.ring.read(self.cursors[cursor]).ok(), None);
+    assert_eq!(self.ring.read(cursor, &mut self.cursors).ok(), None);
   }
 
   fn inspect(&self, expected: &str) {
@@ -117,9 +149,9 @@ fn fail_reads_if_nothing_can_be_read() {
 fn fail_writes_if_there_is_no_more_space() {
   let mut test = Fixture::new(4, 4, 2);
   test.write(1..=4);
-  assert!(!test.ring.write(5));
+  assert!(!test.ring.write(5, &mut test.cursors));
   test.read(0, [1]);
-  assert!(!test.ring.write(5));
+  assert!(!test.ring.write(5, &mut test.cursors));
   test.read(1, [1]);
   test.write([5]);
   test.read(0, [2, 3, 4]);
@@ -167,54 +199,78 @@ fn automatically_grow_if_possible() {
   test.inspect("0 0 0 0 0 0 0 0 (size=0, writeIx=5, readIx=5, cursors=2)");
 }
 
+/// `ResizableMultiReaderRingBufferSpec.scala:132-153`.
+#[test]
+fn keep_cursor_reads_linear_when_equally_paced_readers_consume_an_element() {
+  let mut readers: Readers = (0..32).map(|key| (key, CountingCursor::default())).collect();
+  let mut buffer = ResizableMultiReaderRingBuffer::<u32>::new(2, 4).expect("valid sizes");
+  for element in 1..=10 {
+    readers.values().for_each(|reader| reader.reads.set(0));
+    assert!(buffer.write(element, &mut readers));
+    let mut order: Vec<usize> = readers.keys().copied().collect();
+    if element % 2 == 0 {
+      order.reverse();
+    }
+    for reader in order {
+      assert_eq!(buffer.read(reader, &mut readers).ok(), Some(element));
+    }
+    assert!(buffer.is_empty());
+    let reads: usize = readers.values().map(|reader| reader.reads.get()).sum();
+    assert!(reads <= 4 * readers.len(), "{reads} reads of the cursors for element {element}");
+  }
+}
+
 /// `ResizableMultiReaderRingBufferSpec.scala:155-208`.
 #[test]
 fn track_the_oldest_readers_across_joining_removal_growth_and_wraparound() {
+  const FAST: usize = 0;
+  const SLOW: usize = 1;
+  const JOINING: usize = 2;
+  const LATE: usize = 3;
   let mut ring = ResizableMultiReaderRingBuffer::<u32>::new(2, 4).expect("valid sizes");
-  let fast = ring.init_cursor();
-  let slow = ring.init_cursor();
-  assert!(ring.write(1));
-  assert!(ring.write(2));
-  assert_eq!(ring.read(fast).ok(), Some(1));
-  assert_eq!(ring.read(fast).ok(), Some(2));
+  let mut readers: Readers = [FAST, SLOW].map(|key| (key, CountingCursor::default())).into();
+  assert!(ring.write(1, &mut readers));
+  assert!(ring.write(2, &mut readers));
+  assert_eq!(ring.read(FAST, &mut readers).ok(), Some(1));
+  assert_eq!(ring.read(FAST, &mut readers).ok(), Some(2));
 
-  let joining = ring.init_cursor();
-  ring.on_cursor_removed(slow);
+  join(&mut ring, &mut readers, JOINING);
+  leave(&mut ring, &mut readers, SLOW);
   assert_eq!(ring.len(), 2);
-  assert!(ring.write(3));
-  assert_eq!(ring.read(fast).ok(), Some(3));
-  assert_eq!(ring.read(joining).ok(), Some(1));
+  assert!(ring.write(3, &mut readers));
+  assert_eq!(ring.read(FAST, &mut readers).ok(), Some(3));
+  assert_eq!(ring.read(JOINING, &mut readers).ok(), Some(1));
   assert_eq!(ring.len(), 2);
 
-  let late = ring.init_cursor();
-  assert_eq!(ring.read(joining).ok(), Some(2));
-  ring.on_cursor_removed(joining);
+  join(&mut ring, &mut readers, LATE);
+  assert_eq!(ring.read(JOINING, &mut readers).ok(), Some(2));
+  leave(&mut ring, &mut readers, JOINING);
   assert_eq!(ring.len(), 2);
-  assert_eq!(ring.read(late).ok(), Some(2));
+  assert_eq!(ring.read(LATE, &mut readers).ok(), Some(2));
   assert_eq!(ring.len(), 1);
-  assert_eq!(ring.read(late).ok(), Some(3));
+  assert_eq!(ring.read(LATE, &mut readers).ok(), Some(3));
   assert!(ring.is_empty());
-  ring.on_cursor_removed(late);
+  leave(&mut ring, &mut readers, LATE);
 
   for element in 4..=12 {
-    assert!(ring.write(element));
-    assert_eq!(ring.read(fast).ok(), Some(element));
+    assert!(ring.write(element, &mut readers));
+    assert_eq!(ring.read(FAST, &mut readers).ok(), Some(element));
     assert!(ring.is_empty());
   }
-  assert!(ring.write(13));
-  ring.on_cursor_removed(fast);
+  assert!(ring.write(13, &mut readers));
+  leave(&mut ring, &mut readers, FAST);
   assert!(ring.is_empty());
   assert!(inspect(&ring, 0).starts_with("0 0 0 0 "));
 
-  let late = ring.init_cursor();
-  assert!(ring.write(14));
-  assert_eq!(ring.read(late).ok(), Some(14));
+  join(&mut ring, &mut readers, LATE);
+  assert!(ring.write(14, &mut readers));
+  assert_eq!(ring.read(LATE, &mut readers).ok(), Some(14));
   assert!(ring.is_empty());
 }
 
 /// Pekko's `StressTestCursor` (`ResizableMultiReaderRingBufferSpec.scala:220-241`).
 struct StressCursor {
-  cursor: RingCursor,
+  cursor: usize,
   counter: u32,
 }
 
@@ -237,22 +293,22 @@ fn pass_the_stress_test() {
   for bit in (1..=MAX_SIZE_BIT_LIMIT).flat_map(|bit| [bit; 2]) {
     let mut ring = ResizableMultiReaderRingBuffer::<u32>::new(1, 1 << bit).expect("valid sizes");
     let mut counter = 1;
-    let mut active: Vec<StressCursor> =
-      (0..=next_int(8)).map(|_| StressCursor { cursor: ring.init_cursor(), counter: 1 }).collect();
+    let mut active: Vec<StressCursor> = (0..=next_int(8)).map(|cursor| StressCursor { cursor, counter: 1 }).collect();
+    let mut readers: Readers = active.iter().map(|reader| (reader.cursor, CountingCursor::default())).collect();
     let mut still_writing = 2;
     while !active.is_empty() {
       let index = next_int(active.len() + still_writing);
       if index >= active.len() {
-        if ring.write(counter) {
+        if ring.write(counter, &mut readers) {
           counter += 1;
         } else if counter == COUNTER_LIMIT {
           still_writing = 0;
         }
-      } else if let Ok(element) = ring.read(active[index].cursor) {
+      } else if let Ok(element) = ring.read(active[index].cursor, &mut readers) {
         assert_eq!(element, active[index].counter, "seed {seed}, max size {}, cursor {index}: {ring:?}", 1 << bit);
         active[index].counter += 1;
         if active[index].counter == COUNTER_LIMIT {
-          ring.on_cursor_removed(active.remove(index).cursor);
+          leave(&mut ring, &mut readers, active.remove(index).cursor);
         }
       }
     }
@@ -267,38 +323,40 @@ fn validates_power_of_two_bounds_and_rejects_empty_reads_or_full_writes() {
   }
 
   let mut ring = ResizableMultiReaderRingBuffer::<u32>::new(2, 4).unwrap();
+  let mut readers = Readers::new();
   assert!(ring.is_empty());
-  let c1 = ring.init_cursor();
-  assert!(ring.read(c1).is_err());
+  join(&mut ring, &mut readers, 1);
+  assert!(ring.read(1, &mut readers).is_err());
 
   for i in 0..4 {
-    assert!(ring.write(i));
+    assert!(ring.write(i, &mut readers));
   }
   assert_eq!(ring.capacity(), 4);
   assert_eq!(ring.len(), 4);
-  assert!(!ring.write(99));
+  assert!(!ring.write(99, &mut readers));
 }
 
 #[test]
 fn multi_reader_oldest_cursor_tracking_growth_and_removal() {
   let mut ring = ResizableMultiReaderRingBuffer::<u32>::new(2, 8).unwrap();
-  let c1 = ring.init_cursor();
-  assert!(ring.write(10));
-  assert!(ring.write(20));
-  let c2 = ring.init_cursor();
-  assert_eq!(ring.read(c1).unwrap(), 10);
-  // c2 is still at 0 so read_ix stays at 0
+  let mut readers = Readers::new();
+  join(&mut ring, &mut readers, 1);
+  assert!(ring.write(10, &mut readers));
+  assert!(ring.write(20, &mut readers));
+  join(&mut ring, &mut readers, 2);
+  assert_eq!(ring.read(1, &mut readers).unwrap(), 10);
+  // Reader 2 is still at 0, so read_ix stays at 0.
   assert_eq!(ring.read_ix(), 0);
-  // Writing 30 triggers doubling to 4 and rebasing while keeping c1/c2 unread counts intact
-  assert!(ring.write(30));
+  // Writing 30 triggers doubling to 4 and rebasing while keeping the unread counts intact.
+  assert!(ring.write(30, &mut readers));
   assert_eq!(ring.capacity(), 4);
-  assert_eq!(ring.remaining_for(c1), 2);
-  assert_eq!(ring.remaining_for(c2), 3);
+  assert_eq!(ring.remaining_for(&readers[&1]), 2);
+  assert_eq!(ring.remaining_for(&readers[&2]), 3);
 
-  // Removing slower c2 advances read_ix to c1
-  ring.on_cursor_removed(c2);
+  // Removing the slower reader 2 advances read_ix to reader 1.
+  leave(&mut ring, &mut readers, 2);
   assert_eq!(ring.len(), 2);
-  assert_eq!(ring.read(c1).unwrap(), 20);
-  assert_eq!(ring.read(c1).unwrap(), 30);
+  assert_eq!(ring.read(1, &mut readers).unwrap(), 20);
+  assert_eq!(ring.read(1, &mut readers).unwrap(), 30);
   assert!(ring.is_empty());
 }

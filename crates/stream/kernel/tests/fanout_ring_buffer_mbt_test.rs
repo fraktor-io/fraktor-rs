@@ -24,9 +24,12 @@ mod support {
   pub(super) use stream_mbt::{load, mismatch};
 }
 
-use std::sync::{
-  atomic::{AtomicBool, AtomicUsize, Ordering},
-  Arc, Mutex,
+use std::{
+  collections::BTreeMap,
+  sync::{
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
 };
 
 use fraktor_stream_domain::buffer::BufferAllocationKind;
@@ -72,10 +75,24 @@ struct RingState {
   full_write_accepted: bool,
 }
 
+struct Cursor(u64);
+
+impl RingCursor for Cursor {
+  fn cursor(&self) -> u64 {
+    self.0
+  }
+
+  fn set_cursor(&mut self, index: u64) {
+    self.0 = index;
+  }
+}
+
+const FIRST: u8 = 1;
+const SECOND: u8 = 2;
+
 struct RingHarness {
   ring: ResizableMultiReaderRingBuffer<u32>,
-  first: RingCursor,
-  second: Option<RingCursor>,
+  readers: BTreeMap<u8, Cursor>,
   next_element: u32,
   first_read: u32,
   second_read: u32,
@@ -85,10 +102,10 @@ struct RingHarness {
 
 impl RingHarness {
   fn new() -> Self {
-    let mut ring = ResizableMultiReaderRingBuffer::new(2, 4).unwrap();
-    let first = ring.init_cursor();
+    let ring = ResizableMultiReaderRingBuffer::new(2, 4).unwrap();
+    let readers = BTreeMap::from([(FIRST, Cursor(0))]);
     let selection = BufferFactory::create::<u32>(16, 128).ok().map(|buffer| buffer.allocation_kind());
-    Self { ring, first, second: None, next_element: 1, first_read: 1, second_read: 0, selection, full_write: None }
+    Self { ring, readers, next_element: 1, first_read: 1, second_read: 0, selection, full_write: None }
   }
 
   fn apply(&mut self, action: RingAction) -> RingState {
@@ -102,30 +119,36 @@ impl RingHarness {
         self.selection = BufferFactory::create::<u32>(0, 128).ok().map(|buffer| buffer.allocation_kind());
       },
       | RingAction::BufWrite => {
-        assert!(self.ring.write(self.next_element), "write within ring capacity");
+        assert!(self.ring.write(self.next_element, &mut self.readers), "write within ring capacity");
         self.next_element += 1;
       },
-      | RingAction::BufWriteRejectedFull => self.full_write = Some(self.ring.write(self.next_element)),
+      | RingAction::BufWriteRejectedFull => {
+        self.full_write = Some(self.ring.write(self.next_element, &mut self.readers))
+      },
       | RingAction::BufAddSecondCursor => {
-        self.second = Some(self.ring.init_cursor());
+        let mut second = Cursor(0);
+        self.ring.init_cursor(&mut second);
+        self.readers.insert(SECOND, second);
         self.second_read = self.next_element - u32::try_from(self.ring.len()).expect("bounded ring length");
       },
       | RingAction::BufReadCursor1 => {
-        assert_eq!(self.ring.read(self.first).expect("read first cursor"), self.first_read);
+        assert_eq!(self.ring.read(FIRST, &mut self.readers).expect("read first cursor"), self.first_read);
         self.first_read += 1;
       },
       | RingAction::BufReadCursor2 => {
-        assert_eq!(self.ring.read(self.second.expect("second cursor")).expect("read second cursor"), self.second_read);
+        assert_eq!(self.ring.read(SECOND, &mut self.readers).expect("read second cursor"), self.second_read);
         self.second_read += 1;
       },
-      | RingAction::BufRemoveCursor1 => self.ring.on_cursor_removed(self.first),
+      | RingAction::BufRemoveCursor1 => {
+        let removed = self.readers.remove(&FIRST).expect("first cursor");
+        self.ring.on_cursor_removed(&removed, &mut self.readers);
+      },
     }
     self.observe()
   }
 
   fn observe(&self) -> RingState {
-    let first_pos = self.ring.cursor_position(self.first);
-    let second_pos = self.second.and_then(|cursor| self.ring.cursor_position(cursor));
+    let (first, second) = (self.readers.get(&FIRST), self.readers.get(&SECOND));
     RingState {
       sel_kind: match self.selection {
         | None => -1,
@@ -136,13 +159,13 @@ impl RingHarness {
       cap: self.ring.capacity(),
       read_ix: self.ring.read_ix(),
       write_ix: self.ring.write_ix(),
-      c1_active: first_pos.is_some(),
-      c2_active: second_pos.is_some(),
-      c1_pos: first_pos.unwrap_or_default(),
-      c2_pos: second_pos.unwrap_or_default(),
+      c1_active: first.is_some(),
+      c2_active: second.is_some(),
+      c1_pos: first.map_or(0, RingCursor::cursor),
+      c2_pos: second.map_or(0, RingCursor::cursor),
       expected_used: self.ring.len(),
-      expected_c1_rem: self.ring.remaining_for(self.first),
-      expected_c2_rem: self.second.map_or(0, |cursor| self.ring.remaining_for(cursor)),
+      expected_c1_rem: first.map_or(0, |cursor| self.ring.remaining_for(cursor)),
+      expected_c2_rem: second.map_or(0, |cursor| self.ring.remaining_for(cursor)),
       full_write_checked: self.full_write.is_some(),
       full_write_accepted: self.full_write.unwrap_or_default(),
     }

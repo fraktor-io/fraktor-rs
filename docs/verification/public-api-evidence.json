@@ -2650,6 +2650,13 @@
     "priority": 1,
     "reason": "\u5404\u6f14\u7b97\u5b50\u306e demand\u3001cancel\u3001\u5b8c\u4e86\u3001\u30a8\u30e9\u30fc\u304c\u516c\u958b\u30b0\u30e9\u30d5\u3092\u901a\u3063\u3066\u4f1d\u308f\u308b\u304b\u3092\u8ffd\u3046\u3002"
   },
+  "ring-buffer-readers": {
+    "mbt": [
+      "stream-fanout-ring-buffer",
+      "stream-ring-buffer-readers"
+    ],
+    "scope": "Readers that own their cursors share one ResizableMultiReaderRingBuffer: joining, reading, leaving, growth, which elements are freed, and how often the buffer looks at a cursor. The fanout publisher lends its subscriptions to the buffer, and clears it when the upstream fails."
+  },
   "gap-stream-runtime": {
     "exclude": "baseline-gap",
     "priority": 1,

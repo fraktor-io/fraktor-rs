@@ -2141,8 +2141,6 @@ pub const fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuff
 pub const fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::max_capacity(&self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::read_ix(&self) -> u64	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::write_ix(&self) -> u64	gap-stream-runtime
-pub const fn fraktor_stream_kernel::kernel::buffer::RingCursor::id(self) -> u64	gap-stream-runtime
-pub const fn fraktor_stream_kernel::kernel::buffer::RingCursor::new(id: u64) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::compression::InflateDecoderStep::phase(&self) -> InflatePhase	stream-compression-stage
 pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::auto_flush(&self) -> bool	stream-compression-settings
 pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::dictionary(&self) -> Option<&ZstdDictionary>	stream-compression-settings
@@ -7634,17 +7632,20 @@ pub fn fraktor_stream_kernel::kernel::buffer::FixedSizeBuffer::advance_indices_f
 pub fn fraktor_stream_kernel::kernel::buffer::FixedSizeBuffer::new(capacity: usize) -> Result<Self, BufferError>	stream-buffer-construction
 pub fn fraktor_stream_kernel::kernel::buffer::FixedSizeBuffer::set_rebase_threshold(&mut self, threshold: u64)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::capacity(&self) -> usize	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::clear_reclaiming(&mut self) -> Vec<T>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::cursor_position(&self, cursor: RingCursor) -> Option<u64>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::init_cursor(&mut self) -> RingCursor	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::clear_reclaiming(&mut self, cursors: &mut impl RingCursors) -> Vec<T>	ring-buffer-readers
+pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::init_cursor(&mut self, cursor: &mut impl RingCursor)	ring-buffer-readers
 pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::new(initial_size: u32, max_size: u32) -> Result<Self, BufferError>	stream-buffer-construction
-pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::on_cursor_removed(&mut self, cursor: RingCursor)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::read(&mut self, cursor: RingCursor) -> Result<T, StreamError> where T: Clone	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::read_reclaiming(&mut self, cursor: RingCursor) -> Result<(T, Vec<T>), StreamError> where T: Clone	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::remaining_for(&self, cursor: RingCursor) -> usize	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::remove_cursor_reclaiming(&mut self, cursor: RingCursor) -> Vec<T>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::try_write(&mut self, elem: T) -> Result<(), T>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::write(&mut self, elem: T) -> bool	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::on_cursor_removed(&mut self, removed: &impl RingCursor, cursors: &mut impl RingCursors)	ring-buffer-readers
+pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::read<C: RingCursors>(&mut self, key: C::Key, cursors: &mut C) -> Result<T, StreamError> where T: Clone	ring-buffer-readers
+pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::read_reclaiming<C: RingCursors>(&mut self, key: C::Key, cursors: &mut C) -> Result<(T, Vec<T>), StreamError> where T: Clone	ring-buffer-readers
+pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::remaining_for(&self, cursor: &impl RingCursor) -> usize	ring-buffer-readers
+pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::remove_cursor_reclaiming(&mut self, removed: &impl RingCursor, cursors: &mut impl RingCursors) -> Vec<T>	ring-buffer-readers
+pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::try_write(&mut self, elem: T, cursors: &mut impl RingCursors) -> Result<(), T>	ring-buffer-readers
+pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::write(&mut self, elem: T, cursors: &mut impl RingCursors) -> bool	ring-buffer-readers
+pub fn fraktor_stream_kernel::kernel::buffer::RingCursor::cursor(&self) -> u64	ring-buffer-readers
+pub fn fraktor_stream_kernel::kernel::buffer::RingCursor::set_cursor(&mut self, index: u64)	ring-buffer-readers
+pub fn fraktor_stream_kernel::kernel::buffer::RingCursors::cursor_mut(&mut self, key: Self::Key) -> Option<&mut Self::Cursor>	ring-buffer-readers
+pub fn fraktor_stream_kernel::kernel::buffer::RingCursors::for_each_cursor(&mut self, visit: impl FnMut(&mut Self::Cursor))	ring-buffer-readers
 pub fn fraktor_stream_kernel::kernel::buffer::StreamBuffer::allocation_kind(&self) -> BufferAllocationKind	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::buffer::StreamBuffer::capacity(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::buffer::StreamBuffer::clear(&mut self)	gap-stream-runtime
@@ -13780,7 +13781,6 @@ pub struct fraktor_stream_kernel::kernel::buffer::BoundedBuffer<T>	gap-stream-ru
 pub struct fraktor_stream_kernel::kernel::buffer::BufferFactory	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::buffer::FixedSizeBuffer<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer<T>	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::buffer::RingCursor	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::compression::CompressorStage	stream-compression-stage
 pub struct fraktor_stream_kernel::kernel::compression::DataFormatError	stream-compression-stage
 pub struct fraktor_stream_kernel::kernel::compression::DeflateCompressor	stream-compression-stage
@@ -14256,6 +14256,8 @@ pub trait fraktor_stream_kernel::kernel::attributes::Attribute: Debug + Send + S
 pub trait fraktor_stream_kernel::kernel::boundary::Publisher<T>: Send + Sync	gap-stream-runtime
 pub trait fraktor_stream_kernel::kernel::boundary::Subscriber<T>: Send + Sync	gap-stream-runtime
 pub trait fraktor_stream_kernel::kernel::boundary::Subscription: Send + Sync	gap-stream-runtime
+pub trait fraktor_stream_kernel::kernel::buffer::RingCursor	ring-buffer-readers
+pub trait fraktor_stream_kernel::kernel::buffer::RingCursors	ring-buffer-readers
 pub trait fraktor_stream_kernel::kernel::buffer::StreamBuffer<T>: Send	gap-stream-runtime
 pub trait fraktor_stream_kernel::kernel::compression::Compressor: Send	stream-compression-stage
 pub trait fraktor_stream_kernel::kernel::flow_control::KillSwitch	stream-kill-switch
@@ -14336,6 +14338,8 @@ pub type fraktor_remote_kernel::kernel::shutdown::RemoteShutdownHandle::Error	re
 pub type fraktor_remote_port::RemoteSerializerPort::Error	remote-connection-transfer
 pub type fraktor_stream_kernel::async_map::StageFuture<Out> = Pin<Box<dyn Future<Output = Result<Out, StreamError>> + Send>>	stream-map-async
 pub type fraktor_stream_kernel::async_time::SourceWithContext<T, Out, Ctx> = FlowWithContext<T, Out, Ctx>	gap-stream-runtime
+pub type fraktor_stream_kernel::kernel::buffer::RingCursors::Cursor	ring-buffer-readers
+pub type fraktor_stream_kernel::kernel::buffer::RingCursors::Key	ring-buffer-readers
 pub type fraktor_stream_kernel::kernel::flow_control::KillSwitchOutcome = Result<(), StreamError>	data-value
 pub type fraktor_stream_kernel::kernel::graph_ops::BidiFlow<I1, O1, I2, O2, M> = GraphFragment<BidiShape<I1, O1, I2, O2>, M>	stream-bidi-identity
 pub type fraktor_stream_kernel::kernel::graph_ops::GraphFlow<I, O, M> = GraphFragment<FlowShape<I, O>, M>	stream-bidi-identity
