@@ -224,7 +224,8 @@ impl SharedTables {
     }
     let (throughput, settings) = fallback_settings(self, state, id, kind);
     let is_builtin = matches!(classify_dispatcher_ref(Some(id)), DispatcherRef::Internal | DispatcherRef::BlockingIo);
-    let default_factory = state.default_executor_factory.as_ref().map(|(factory, _, _)| Arc::clone(factory));
+    let default_factory =
+      state.default_executor_factory.as_ref().and_then(|fallback| fallback.factory_for(settings.as_ref()));
     if !Self::inherits_default_executor(kind) || !(is_builtin || default_factory.is_some()) {
       return MailboxSite::ByHand(throughput);
     }

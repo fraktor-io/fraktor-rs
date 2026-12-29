@@ -69,7 +69,7 @@ pub(super) fn fallback_settings(
     terminal,
     resolved_default_id(tables, state),
     SharedTables::builtin_default_throughput(terminal),
-    state.default_executor_factory.as_ref().map(|(_, t, _)| t.messages()),
+    state.default_executor_factory.as_ref().map(|fallback| fallback.throughput.messages()),
     MANUAL_THROUGHPUT,
     |id| configured_settings(tables, state, id),
   )

@@ -56,6 +56,7 @@ use fraktor_actor_kernel::kernel::{
   event::{EventClass, EventStream},
   message::Message,
 };
+use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings};
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, WakeSignal,
   WakeSignalFactory,
@@ -702,6 +703,91 @@ fn the_bootstrap_context_takes_the_default_dispatcher_over_its_registered_execut
   let echo = system.actor_of(thread_name_echo(&names));
   echo.tell("what's the name?", system.dead_letters());
   assert_eq!(named.recv_timeout(wait).expect("the actor ran on the context"), "bootstrap-context");
+}
+
+/// A thread name starts with `<system>-<dispatcher>-` only on the dispatcher's own
+/// executor, never on the given context.
+fn runs_under_a_given_context(
+  system_name: &str,
+  dispatchers: Dispatchers,
+  settings: DispatchSettings,
+  dispatcher: &str,
+) -> String {
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(dispatchers)
+    .with_setup(settings)
+    .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(NamedThreads)));
+  let mut system = ActorSystem::with_setup(system_name, Arc::new(ChannelBoundary::new()), setup);
+  let wait = dilated_wait(&system);
+  let (names, named) = mpsc::channel();
+  let echo = system.actor_of(thread_name_echo(&names).with_dispatcher(dispatcher));
+  echo.tell("what's the name?", system.dead_letters());
+  let actor = named.recv_timeout(wait).expect("the actor ran without a caller that drives it");
+  // A task of the dispatcher runs where its actors do (`AbstractDispatcher.scala:208-218`).
+  let context = system.dispatcher_execution_context(dispatcher).expect("the dispatcher runs tasks");
+  let task = Box::new(move || names.send(thread::current().name().unwrap_or("").to_string()).unwrap());
+  assert!(context.execute(task).is_ok());
+  let task = named.recv_timeout(wait).expect("the task ran");
+  let id = |thread: &str| thread.rsplit_once('-').map_or("", |(id, _)| id).to_string();
+  assert_eq!(id(&task), id(&actor));
+  system.terminate_and_run();
+  actor
+}
+
+/// Pekko gives the `ExecutionContext` of the system to the `default-executor`
+/// alone (`AbstractDispatcher.scala:441-446, 602-624`). A dispatcher whose
+/// section names another executor runs on that one, whether the setup registers a
+/// factory for it or the boundary has the only one, and whichever table names it.
+#[test]
+fn a_dispatcher_that_names_an_executor_does_not_run_on_the_given_context() {
+  let fork_join =
+    ExecutorSettings::empty().with_executor(ExecutorKind::ForkJoin).with_parallelism_min(2).with_parallelism_max(2);
+  let mut names_default = DispatchSettings::new();
+  names_default.set_dispatcher_executor_settings(DEFAULT_DISPATCHER_ID, fork_join);
+  let registered =
+    || Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, two_threads(), Throughput::new(5));
+  let cases = [
+    (
+      "NamedByDispatchers",
+      Dispatchers::with_defaults().with_executor_settings(DEFAULT_DISPATCHER_ID, fork_join),
+      DispatchSettings::new(),
+      DEFAULT_DISPATCHER_ID,
+    ),
+    ("NamedBySettings", Dispatchers::with_defaults(), names_default.clone(), DEFAULT_DISPATCHER_ID),
+    ("NamedAndRegistered", registered(), names_default, DEFAULT_DISPATCHER_ID),
+    (
+      "NamedByAnother",
+      Dispatchers::with_defaults().with_executor_settings("worker", fork_join),
+      DispatchSettings::new(),
+      "worker",
+    ),
+    (
+      "NamedByAnotherOverRegistered",
+      registered().with_executor_settings("worker", fork_join),
+      DispatchSettings::new(),
+      "worker",
+    ),
+  ];
+  for (system, dispatchers, settings, dispatcher) in cases {
+    let thread = runs_under_a_given_context(system, dispatchers, settings, dispatcher);
+    assert!(thread.starts_with(&format!("{system}-{dispatcher}-")), "{system} ran on {thread:?}");
+  }
+}
+
+/// A section that names the `default-executor`, or no executor, runs on the given
+/// context, whatever else it sets (`AbstractDispatcher.scala:441-446`).
+#[test]
+fn a_dispatcher_on_the_default_executor_runs_on_the_given_context() {
+  let default = ExecutorSettings::empty().with_executor(ExecutorKind::Default);
+  let sized = ExecutorSettings::empty().with_parallelism_max(2);
+  for (system, settings) in [("NamesDefaultExecutor", default), ("NamesNoExecutor", sized)] {
+    for dispatcher in [DEFAULT_DISPATCHER_ID, "worker"] {
+      let dispatchers = Dispatchers::with_defaults().with_executor_settings(dispatcher, settings);
+      let thread = runs_under_a_given_context(system, dispatchers, DispatchSettings::new(), dispatcher);
+      assert_eq!(thread, "bootstrap-context", "{system}, {dispatcher}");
+    }
+  }
 }
 
 /// When the default dispatcher is an alias of a dispatcher with an executor of

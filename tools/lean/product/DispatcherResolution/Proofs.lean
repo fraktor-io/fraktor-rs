@@ -25,6 +25,10 @@ translated from `crates/actor/kernel/specs/interface/dispatcher_inheritance_cont
 | `kindMatchesRegistration`            | `reregister_shared_default_restores_default`   |
 | `pinnedDefaultActorsHaveDedicated...`| `pinned_default_places_actors_dedicated`       |
 | `bootstrapPresent` (pinned guard)    | `pinned_default_never_overridden_by_bootstrap` |
+| `default_executor_context_contract.qnt` |                                             |
+| `placeOf`                            | `named_executor_never_takes_the_context`, `default_executor_takes_the_context` |
+| `sectionOf`                          | `own_section_decides_the_place`                |
+| `mutantTellIgnoresTheExecutor`       | `refutes_mutant_ignores_named_executor`        |
 | `purePolicyConsistency` (Balancing)  | `balancing_preserved_on_shared_reregistration` |
 | `purePolicyConsistency` (unreg)      | `unregistered_custom_resolves_to_none`         |
 | `purePolicyConsistency` (coexist)    | `coexisting_shared_and_pinned_prefers_shared`  |
@@ -237,11 +241,12 @@ theorem resolve_kind_refines (isDefault isBuiltinNonDefault : Bool) (configured 
 
 /- Informal: exhaustive case split shows `DefaultDispatcherPolicy::allows_bootstrap_override`
 matches `Spec.allowsBootstrapOverride`. -/
-theorem allows_bootstrap_override_refines (isDefault hasShared hasPinned : Bool) :
+theorem allows_bootstrap_override_refines (isDefault hasShared hasPinned namesExecutor : Bool) :
     ∃ out,
-      dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override isDefault hasShared hasPinned = ok out ∧
-      out = allowsBootstrapOverride isDefault hasShared hasPinned := by
-  cases isDefault <;> cases hasShared <;> cases hasPinned <;>
+      dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override
+        isDefault hasShared hasPinned namesExecutor = ok out ∧
+      out = allowsBootstrapOverride isDefault hasShared hasPinned namesExecutor := by
+  cases isDefault <;> cases hasShared <;> cases hasPinned <;> cases namesExecutor <;>
     simp [dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override, allowsBootstrapOverride]
 
 /- Informal: exhaustive case split shows `DefaultDispatcherPolicy::actor_placement`
@@ -268,10 +273,41 @@ theorem reregister_shared_default_restores_default :
   rfl
 
 /- Informal: a pinned default dispatcher is never overridden by `BootstrapSetup::default_execution_context`. -/
-theorem pinned_default_never_overridden_by_bootstrap (isDefault hasShared : Bool) :
-    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override isDefault hasShared true =
-      ok false := by
-  cases isDefault <;> cases hasShared <;> rfl
+theorem pinned_default_never_overridden_by_bootstrap (isDefault hasShared namesExecutor : Bool) :
+    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override
+      isDefault hasShared true namesExecutor = ok false := by
+  cases isDefault <;> cases hasShared <;> cases namesExecutor <;> rfl
+
+/- Informal: a dispatcher whose section names an executor other than the `default-executor` never runs
+on the given context, whatever the setup registers (`AbstractDispatcher.scala:441-446`). -/
+theorem named_executor_never_takes_the_context (isDefault hasShared hasPinned : Bool) :
+    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override
+        isDefault hasShared hasPinned true = ok false ∧
+      placeOf true .namesForkJoin = .ownThreads := by
+  cases isDefault <;> cases hasShared <;> cases hasPinned <;> exact ⟨rfl, rfl⟩
+
+/- Informal: for every section, a dispatcher without a registration of its own takes the given context
+exactly when `placeOf` puts it there (`AbstractDispatcher.scala:607-620`). -/
+theorem default_executor_takes_the_context (isDefault : Bool) (own ofDefault : Section) :
+    ∃ out,
+      dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override
+          isDefault false false (decide (sectionOf own ofDefault = .namesForkJoin)) = ok out ∧
+      (out = true ↔ placeOf true (sectionOf own ofDefault) = .givenContext) := by
+  cases isDefault <;> cases own <;> cases ofDefault <;> simp [
+    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override,
+    sectionOf, mergedSection, placeOf]
+
+/- Informal: a section that names an executor decides the place alone, and one that names none leaves
+it to the default dispatcher (`Dispatchers.scala:218-232`). -/
+theorem own_section_decides_the_place (hasContext : Bool) (own ofDefault : Section) :
+    placeOf hasContext (sectionOf own ofDefault) =
+      if own = .namesNone then placeOf hasContext (sectionOf .namesNone ofDefault) else placeOf hasContext own := by
+  cases own <;> cases ofDefault <;> cases hasContext <;> rfl
+
+/- Informal: the kernel before the fix gave the context to a default dispatcher with a named executor. -/
+theorem refutes_mutant_ignores_named_executor :
+    allowsBootstrapOverride true false false true ≠ mutantIgnoresNamedExecutor true false false true := by
+  decide
 
 /- Informal: when default is pinned (not shared), actors and internal actors are placed on dedicated pinned executors. -/
 theorem pinned_default_places_actors_dedicated :

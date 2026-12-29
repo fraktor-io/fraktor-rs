@@ -35,6 +35,13 @@ use crate::kernel::sync::Arc;
 /// system without either is driven by hand. A system given one needs
 /// `DispatcherPrerequisites` in its setup.
 ///
+/// The context stands for the `default-executor` alone
+/// (`AbstractDispatcher.scala:441-446`). A dispatcher whose settings name another
+/// executor in [`ExecutorSettings::executor`](fraktor_actor_port::executor::ExecutorSettings::executor)
+/// runs on the factory that `Dispatchers` registers for the default dispatcher,
+/// or else on the one of the platform. Where neither exists, it runs on the
+/// context, as nothing else can run it.
+///
 /// When the default dispatcher is an alias of another dispatcher in the
 /// system's `DispatchSettings`, the context runs the dispatcher the alias
 /// leads to, unless `Dispatchers` registers an executor of its own for that

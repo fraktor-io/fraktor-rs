@@ -1564,6 +1564,21 @@
     ],
     "scope": "RemoteDeathWatch heartbeat ticks send one SendHeartbeat per watched peer and schedule first heartbeats until monitoring begins. The replay compares the complete WatcherEffect sequence across two peers, timer delivery, removal and resubscription."
   },
+  "default-executor-context": {
+    "lean": [
+      "tools/lean/product/DispatcherResolution/Proofs.lean#named_executor_never_takes_the_context",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#default_executor_takes_the_context",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#own_section_decides_the_place",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#refutes_mutant_ignores_named_executor"
+    ],
+    "mbt": [
+      "default-executor-context"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/default_executor_context_contract.qnt#invariant"
+    ],
+    "scope": "Which dispatchers run on an execution context given to the actor system (DefaultDispatcherPolicy::allows_bootstrap_override). A dispatcher whose settings name an executor keeps its own threads, and one that resolves to the default executor takes the given context, as AbstractDispatcher.scala:441-446 and 602-624 decide in Pekko v2.0.0. Verified via Quint model checking, Lean 4 proofs over every input, and quint-connect MBT replay on a real ActorSystem."
+  },
   "default-loggers-start": {
     "mbt": [
       "event-stream-subscriptions"

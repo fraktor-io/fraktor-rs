@@ -418,6 +418,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "dispatcher_execution_context_mbt_test",
       "--test",
+      "default_executor_context_mbt_test",
+      "--test",
       "given_execution_context_mbt_test",
       "--test",
       "mailbox_contract",
