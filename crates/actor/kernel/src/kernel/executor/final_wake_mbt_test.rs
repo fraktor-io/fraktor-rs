@@ -266,7 +266,7 @@ fn final_wake_rejects_retained_owners() {
       | Retain::MailboxLink => |model, real| late_owner(model, real, true, false),
       | Retain::Task => |model, real| late_owner(model, real, false, false),
       | Retain::Drain => |model, real| late_owner(model, real, false, true),
-      | Retain::Nothing => unreachable!(),
+      | Retain::Nothing => panic!("RUNS only contains retained-owner mutants"),
     };
     rejected_as_named(run, Replay::new(retain), Some("WakeCaller"), differs, |driver| replay(run, driver))
   }));
