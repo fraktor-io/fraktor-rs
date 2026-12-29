@@ -15,6 +15,14 @@ pub struct Stock {
   pub quantity: u32,
 }
 
+impl Stock {
+  /// Returns the state after `quantity` more articles have reached the shelf.
+  #[must_use]
+  pub fn receive(&self, quantity: u32) -> Self {
+    Self { shelf: self.shelf.clone(), quantity: self.quantity.saturating_add(quantity) }
+  }
+}
+
 impl fmt::Display for Stock {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     if *self == Self::default() {

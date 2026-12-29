@@ -385,6 +385,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "edge_gateway_lifecycle_mbt_test",
       "--test",
+      "persistence_examples_mbt_test",
+      "--test",
       "stream_tcp_echo_mbt_test",
     ],
     filter: None,

@@ -25,35 +25,23 @@ use crate::json_adapter::JsonAdapter;
 /// The number of events between two snapshots of a cart.
 pub const SNAPSHOT_EVERY: u64 = 3;
 
-fn persist(event: CartEvent, reply_to: &ActorRef<CartReply>) -> Effect<CartEvent, Cart> {
-  Effect::persist(event).then_reply(reply_to.clone(), |cart: &Cart| CartReply::Accepted(cart.clone())).into()
-}
-
-fn reject(reason: impl Into<String>, reply_to: &ActorRef<CartReply>) -> Effect<CartEvent, Cart> {
-  Effect::reply(reply_to.clone(), CartReply::Rejected(reason.into())).into()
+/// Stores the event that the cart has decided on, or answers why there is none.
+fn carry_out(decision: Result<CartEvent, String>, reply_to: &ActorRef<CartReply>) -> Effect<CartEvent, Cart> {
+  match decision {
+    | Ok(event) => {
+      Effect::persist(event).then_reply(reply_to.clone(), |cart: &Cart| CartReply::Accepted(cart.clone())).into()
+    },
+    | Err(reason) => Effect::reply(reply_to.clone(), CartReply::Rejected(reason)).into(),
+  }
 }
 
 fn handle_command(cart: &Cart, command: &CartCommand) -> Effect<CartEvent, Cart> {
   match command {
+    | CartCommand::AddItem { item, quantity, reply_to } => carry_out(cart.add(item, *quantity), reply_to),
+    | CartCommand::RemoveItem { item, reply_to } => carry_out(cart.remove(item), reply_to),
+    | CartCommand::CheckOut { reply_to } => carry_out(cart.check_out(), reply_to),
     | CartCommand::Get { reply_to } => Effect::reply(reply_to.clone(), CartReply::Accepted(cart.clone())).into(),
     | CartCommand::Stop => Effect::stop().into(),
-    | CartCommand::AddItem { reply_to, .. }
-    | CartCommand::RemoveItem { reply_to, .. }
-    | CartCommand::CheckOut { reply_to }
-      if cart.is_checked_out() =>
-    {
-      reject("the cart is checked out", reply_to)
-    },
-    | CartCommand::AddItem { quantity: 0, reply_to, .. } => reject("the quantity must be positive", reply_to),
-    | CartCommand::AddItem { item, quantity, reply_to } => {
-      persist(CartEvent::ItemAdded { item: item.clone(), quantity: *quantity }, reply_to)
-    },
-    | CartCommand::RemoveItem { item, reply_to } if !cart.contains(item) => {
-      reject(format!("no {item} in the cart"), reply_to)
-    },
-    | CartCommand::RemoveItem { item, reply_to } => persist(CartEvent::ItemRemoved { item: item.clone() }, reply_to),
-    | CartCommand::CheckOut { reply_to } if cart.is_empty() => reject("the cart is empty", reply_to),
-    | CartCommand::CheckOut { reply_to } => persist(CartEvent::CheckedOut, reply_to),
   }
 }
 

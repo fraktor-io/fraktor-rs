@@ -24,6 +24,10 @@ name = "no_std_minimal_test"
 path = "tests/no_std_minimal_test.rs"
 
 [[test]]
+name = "persistence_examples_mbt_test"
+path = "tests/persistence_examples_mbt_test.rs"
+
+[[test]]
 name = "stream_tcp_echo_mbt_test"
 path = "tests/stream_tcp_echo_mbt_test.rs"
 
