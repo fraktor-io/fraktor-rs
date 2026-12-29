@@ -80,6 +80,7 @@ pub const fn fraktor_actor_domain::actor::ClockVerdict::decide(has_boundary_cloc
 pub const fn fraktor_actor_domain::actor::DeploySetting::given(&self) -> Option<&T>	data-value
 pub const fn fraktor_actor_domain::actor::DeploySetting::given_or<'a>(&'a self, default: &'a T) -> &'a T	data-value
 pub const fn fraktor_actor_domain::actor::MergeShape::hides_fallback(self, lowest: Option<Self>) -> bool	deploy-delayed-merge
+pub const fn fraktor_actor_domain::actor::PoolMailboxSetting::classify(self) -> PoolMailboxDecision<'a>	balancing-pool-mailbox
 pub const fn fraktor_actor_domain::actor::SelectionAnchor::for_address_match(is_local_address: bool) -> Self	selection-anchor
 pub const fn fraktor_actor_domain::actor::SelectionAnchor::for_relative(has_elements: bool, head_is_empty: bool) -> Self	selection-anchor
 pub const fn fraktor_actor_domain::actor::SelectionAnchor::for_unparseable() -> Self	selection-anchor
@@ -2632,6 +2633,8 @@ pub enum fraktor_actor_adaptor_wasm::HostTaskJoin<T>	wasm-browser-host-adapter
 pub enum fraktor_actor_domain::actor::ClockVerdict	system-clock-requirement
 pub enum fraktor_actor_domain::actor::DeploySetting<T>	deploy-setting
 pub enum fraktor_actor_domain::actor::MergeShape	deploy-delayed-merge
+pub enum fraktor_actor_domain::actor::PoolMailboxDecision<'a>	balancing-pool-mailbox
+pub enum fraktor_actor_domain::actor::PoolMailboxSetting<'a>	balancing-pool-mailbox
 pub enum fraktor_actor_domain::actor::SelectionAnchor	selection-anchor
 pub enum fraktor_actor_domain::actor::SelectionElementVerdict	malformed-selection
 pub enum fraktor_actor_domain::actor::SettingRetention	deploy-setting-retention
@@ -9003,6 +9006,19 @@ pub fraktor_actor_domain::actor::MergeShape::DelayedMerge	deploy-delayed-merge
 pub fraktor_actor_domain::actor::MergeShape::Object	deploy-delayed-merge
 pub fraktor_actor_domain::actor::MergeShape::Scalar	deploy-delayed-merge
 pub fraktor_actor_domain::actor::MergeShape::Substitution	deploy-delayed-merge
+pub fraktor_actor_domain::actor::PoolMailboxDecision::DefaultQueue	balancing-pool-mailbox
+pub fraktor_actor_domain::actor::PoolMailboxDecision::Named(&'a str)	balancing-pool-mailbox
+pub fraktor_actor_domain::actor::PoolMailboxDecision::NotResolved	balancing-pool-mailbox-values
+pub fraktor_actor_domain::actor::PoolMailboxDecision::WrongType	balancing-pool-mailbox
+pub fraktor_actor_domain::actor::PoolMailboxSetting::Boolean(bool)	balancing-pool-mailbox-values
+pub fraktor_actor_domain::actor::PoolMailboxSetting::DelayedMerge	balancing-pool-mailbox-values
+pub fraktor_actor_domain::actor::PoolMailboxSetting::List	balancing-pool-mailbox
+pub fraktor_actor_domain::actor::PoolMailboxSetting::Missing { has_children: bool }	balancing-pool-mailbox
+pub fraktor_actor_domain::actor::PoolMailboxSetting::Null	balancing-pool-mailbox
+pub fraktor_actor_domain::actor::PoolMailboxSetting::Number(&'a str)	balancing-pool-mailbox-values
+pub fraktor_actor_domain::actor::PoolMailboxSetting::Object	balancing-pool-mailbox
+pub fraktor_actor_domain::actor::PoolMailboxSetting::Substitution	balancing-pool-mailbox-values
+pub fraktor_actor_domain::actor::PoolMailboxSetting::Text(&'a str)	balancing-pool-mailbox
 pub fraktor_actor_domain::actor::SelectionAnchor::DeadLetters	selection-anchor
 pub fraktor_actor_domain::actor::SelectionAnchor::LookupRoot	selection-anchor
 pub fraktor_actor_domain::actor::SelectionAnchor::RootGuardian	selection-anchor

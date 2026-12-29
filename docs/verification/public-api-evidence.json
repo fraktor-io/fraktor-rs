@@ -323,6 +323,27 @@
     ],
     "scope": "\u5b50\u306e\u505c\u6b62\u30fb\u5931\u6557\u304b\u3089\u306e\u9045\u5ef6\u3064\u304d\u518d\u8d77\u52d5\u3001\u518d\u8d77\u52d5\u56de\u6570\u306e\u4e0a\u9650\u3001\u81ea\u52d5\u30ea\u30bb\u30c3\u30c8\u3068\u624b\u52d5\u30ea\u30bb\u30c3\u30c8\u3001\u505c\u6b62\u4e2d\u306e\u8fd4\u4fe1\u3068\u30cf\u30f3\u30c9\u30e9\u8ee2\u9001\u3001\u76e3\u7763\u6226\u7565\u306e\u5dee\u3057\u66ff\u3048\uff08stopping\u30fbresume\u30fb\u65e2\u5b9a\u505c\u6b62\u6226\u7565\uff09\u3001\u6700\u7d42\u505c\u6b62\u30e1\u30c3\u30bb\u30fc\u30b8\u3067\u306e\u7d42\u4e86\u3001\u554f\u3044\u5408\u308f\u305b\u30b3\u30de\u30f3\u30c9\u751f\u6210\u95a2\u6570\u3001\u4e71\u6570\u7a2e\u3064\u304d\u30d0\u30c3\u30af\u30aa\u30d5\u9045\u5ef6\u3001ActorContext::parent \u306b\u3088\u308b\u5b50\u304b\u3089\u89aa\u3078\u306e\u8ee2\u9001\u3092\u3001BackoffOpts \u3067\u7d44\u3093\u3060\u76e3\u7763\u8005\u306e\u518d\u751f\u3068\u8ca0\u306e\u5bfe\u7167\u3067\u7167\u5408\u3059\u308b\u3002"
   },
+  "balancing-pool-mailbox": {
+    "lean": [
+      "tools/lean/product/DeploySetting/MailboxProofs.lean#classify_refines",
+      "tools/lean/product/DeploySetting/MailboxProofs.lean#refutes_mutant_wrong_type_counts_as_none"
+    ],
+    "mbt": [
+      "balancing-pool-mailbox"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/balancing_pool_mailbox_contract.qnt#created",
+      "crates/actor/kernel/specs/interface/balancing_pool_mailbox_contract.qnt#theNamedMailboxIsShared",
+      "crates/actor/kernel/specs/interface/balancing_pool_mailbox_contract.qnt#aRefusalNamesItsReason"
+    ],
+    "scope": "Only an absent or null pool-dispatcher.mailbox selects the default queue. A string names the mailbox to look up. Lists and objects cause a type error, even when only the child keys of an object remain after a merge."
+  },
+  "balancing-pool-mailbox-values": {
+    "lean": [
+      "tools/lean/product/DeploySetting/MailboxProofs.lean#classify_refines"
+    ],
+    "scope": "PoolMailboxSetting::classify uses the mailbox names 'true' and 'false' for booleans and preserves the spelling of numbers. A substitution or delayed merge yields NotResolved."
+  },
   "behavior-test-kit-effect-equality": {
     "pbt": [
       "crates/actor-testkit-typed/bundle/tests/behavior_test_kit_effect_equality_property_test.rs#scheduled_is_equal_exactly_when_delay_target_and_message_are_equal",
