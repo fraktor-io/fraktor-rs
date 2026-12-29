@@ -4,8 +4,8 @@
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "target_files": [
-    "crates/actor/kernel/src/kernel/collections/message_buffer/message_buffer_value.rs",
-    "crates/actor/kernel/src/kernel/collections/message_buffer/message_buffer_map_value.rs"
+    "crates/actor/kernel/src/kernel/collections/message_buffer.rs",
+    "crates/actor/kernel/src/kernel/collections/message_buffer/message_buffer_map.rs"
   ],
   "role": "negative",
   "mode": "fixture",

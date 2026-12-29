@@ -19,8 +19,7 @@
 use alloc::vec::Vec;
 
 use super::{
-  backing_queue::BackingQueue, blocking_queue::BoundedBlockingQueue, queue_iterator_error::QueueIteratorError,
-  tagged::Tagged,
+  backing_queue::BackingQueue, queue_iterator_error::QueueIteratorError, tagged::Tagged, BoundedBlockingQueue,
 };
 
 /// Iterates over copies of the elements a [`BoundedBlockingQueue`] held when

@@ -4057,7 +4057,7 @@ nodes:
     test_file: crates/actor/bundle/tests/frequency_sketch_spec.rs
     cases_outside_test_file:
     - case: 'FrequencySketch must: detect width overflow that would have been missed by Int arithmetic'
-      file: crates/actor/kernel/src/kernel/collections/frequency_sketch/frequency_sketch_value_test.rs
+      file: crates/actor/kernel/src/kernel/collections/frequency_sketch_test.rs
       test: frequency_sketch_detect_width_overflow_that_would_have_been_missed_by_int_arithmetic
     - case: 'FastFrequencySketch must: detect width overflow that would have been missed by Int arithmetic'
       file: crates/actor/kernel/src/kernel/collections/frequency_sketch/fast_frequency_sketch_test.rs
@@ -4672,9 +4672,9 @@ nodes:
       approved_at: '2026-12-07'
     - name: mapToMustBeCallable
       reason: v2.0.0 JavaFutureTests.java:59-67。目的：Java から japi.Util.classTag を使って Scala Future.mapTo
-        を呼べることを保証する。Rust での達成：静的型 Future<Output = T> と Message::downcast_ref::<T>（message_value.rs:209）で処理し
+        を呼べることを保証する。Rust での達成：静的型 Future<Output = T> と Message::downcast_ref::<T>（message.rs:383）で処理し
         ClassTag ヘルパを作らない
-      alternative: crates/actor/kernel/src/kernel/message/message_value.rs:209（Message::downcast_ref）
+      alternative: crates/actor/kernel/src/kernel/message.rs:383（Message::downcast_ref）
       approved_by: j5ik2o（オーナー。2026-12-07「外してもPekko互換になるようにしてね」、オーナー承認）
       approved_at: '2026-12-07'
   rust:

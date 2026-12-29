@@ -12,5 +12,5 @@
   "negative_controls": [
     "frequency-sketch-mutants"
   ],
-  "test": "kernel_crate::kernel::collections::frequency_sketch::frequency_sketch_value::tests::frequency_sketch_mbt_test::frequency_sketch_narrow_mbt"
+  "test": "kernel_crate::kernel::collections::frequency_sketch::frequency_sketch_mbt_test::frequency_sketch_narrow_mbt"
 }

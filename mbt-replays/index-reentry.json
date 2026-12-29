@@ -12,5 +12,5 @@
   "target": "kernel_source_tests",
   "job": "quint",
   "step": "quint-connect MBT",
-  "test": "kernel_crate::kernel::collections::index::index_value::tests::index_mbt_test::index_mbt"
+  "test": "kernel_crate::kernel::collections::index::index_mbt_test::index_mbt"
 }

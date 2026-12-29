@@ -9,5 +9,5 @@
   "job": "quint",
   "step": "quint-connect MBT",
   "role": "negative",
-  "test": "kernel_crate::kernel::collections::wildcard_index::wildcard_index_value::tests::wildcard_index_mbt_test::wildcard_index_rejects_each_mutant_of_its_model"
+  "test": "kernel_crate::kernel::collections::wildcard_index::wildcard_index_mbt_test::wildcard_index_rejects_each_mutant_of_its_model"
 }

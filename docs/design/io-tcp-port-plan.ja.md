@@ -421,10 +421,10 @@ done
 [tell]: ../../crates/actor/kernel/src/kernel/actor/actor_ref/actor_ref_impl.rs#L489
 [weak-actor]: ../../crates/actor/kernel/src/kernel/actor/actor_ref/weak_actor_ref.rs#L48
 [lock-cell]: ../../crates/actor/kernel/src/kernel/sync/lock_cell.rs#L60
-[message]: ../../crates/actor/kernel/src/kernel/message/message_value.rs#L152-L164
-[message-identity]: ../../crates/actor/kernel/src/kernel/message/message_value.rs#L263-L264
-[bytes]: ../../crates/actor/kernel/src/kernel/bytes/byte_string/byte_string_value.rs#L166
-[bytes-copy]: ../../crates/actor/kernel/src/kernel/bytes/byte_string/byte_string_value.rs#L764
+[message]: ../../crates/actor/kernel/src/kernel/message.rs#L163-L175
+[message-identity]: ../../crates/actor/kernel/src/kernel/message.rs#L274-L275
+[bytes]: ../../crates/actor/kernel/src/kernel/bytes/byte_string.rs#L183
+[bytes-copy]: ../../crates/actor/kernel/src/kernel/bytes/byte_string.rs#L781
 [dns-settings]: ../../crates/actor/kernel/src/kernel/io/dns/settings/dns_settings_config.rs#L49
 [dispatchers]: ../../crates/actor/kernel/src/kernel/dispatch/dispatchers.rs#L33-L43
 [domain-lib]: ../../crates/actor/domain/src/lib.rs#L17-L26
