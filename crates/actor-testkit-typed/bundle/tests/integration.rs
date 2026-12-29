@@ -146,6 +146,8 @@ mod subscription_test_event_test;
 mod supervision_regression_test;
 mod supervision_spec;
 mod supervisor_signal_order_test;
+mod sync_testing_example_spec;
+mod sync_testing_example_test;
 mod terminated_spec;
 mod test_appender_spec;
 mod test_probe_spec;

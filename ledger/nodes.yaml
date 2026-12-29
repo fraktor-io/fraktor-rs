@@ -708,7 +708,7 @@ nodes:
     module: actor-testkit-typed
     class: SyncTestingExampleSpec
     test_cases_approx: 8
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -719,14 +719,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 8
+    passing: 8
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/sync_testing_example_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/java/jdocs/org/apache/pekko/actor/testkit/typed/javadsl/SyncTestingExampleTest.java
   name: actor-testkit-typed:SyncTestingExampleTest
   kind: test
@@ -734,7 +735,7 @@ nodes:
     module: actor-testkit-typed
     class: SyncTestingExampleTest
     test_cases_approx: 8
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -745,14 +746,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 8
+    passing: 8
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/sync_testing_example_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/TestAppenderSpec.scala
   name: actor-testkit-typed:TestAppenderSpec
   kind: test
