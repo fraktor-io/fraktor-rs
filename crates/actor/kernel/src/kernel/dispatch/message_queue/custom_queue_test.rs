@@ -73,11 +73,11 @@ impl MessageQueue for Keeper {
 /// The place of a [`Keeper`] that is still to be made, and what tells whether it is there.
 fn keeper(in_enqueue: Option<InEnqueue>) -> (Arc<CustomQueue>, Arc<Mutex<Weak<()>>>) {
   let mark = Arc::new(Mutex::new(Weak::new()));
-  let (made, in_enqueue) = (Arc::clone(&mark), Mutex::new(in_enqueue));
+  let made = Arc::clone(&mark);
   let make = move |owner: &ActorRef| {
     let mark = Arc::new(());
     *made.lock().unwrap() = Arc::downgrade(&mark);
-    let (inner, in_enqueue) = (UnboundedQueue::new(&SpinLockFactory), in_enqueue.lock().unwrap().take());
+    let inner = UnboundedQueue::new(&SpinLockFactory);
     Arc::new(Keeper { _owner: owner.clone(), _mark: mark, inner, in_enqueue }) as Arc<dyn MessageQueue>
   };
   (Arc::new(CustomQueue::new(Box::new(make), None)), mark)
@@ -143,12 +143,32 @@ fn a_released_queue_stays_until_the_last_caller_leaves() {
 }
 
 #[test]
-fn a_queue_made_after_the_release_goes_at_once() {
+fn close_releases_the_maker_before_the_guardian_builds_the_queue() {
   let (custom, mark) = keeper(None);
-  assert!(custom.release().is_none());
+  let captured = Arc::downgrade(&mark);
+  drop(mark);
+  let mailbox = mailbox_on(&custom);
+  assert!(captured.upgrade().is_some());
+  drop(mailbox.close());
+  assert!(captured.upgrade().is_none(), "the closed mailbox still holds the unused maker");
   custom.make(&ActorRef::ignore());
+  assert!(custom.is_vacant());
+}
 
-  assert!(!is_there(&mark) && custom.is_vacant());
+#[test]
+fn a_queue_released_during_creation_goes_at_once() {
+  let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
+  let retained = Arc::downgrade(&queue);
+  let custom = Arc::new_cyclic(|weak: &Weak<CustomQueue>| {
+    let weak = weak.clone();
+    let make = move |_: &ActorRef| {
+      assert!(weak.upgrade().unwrap().release().is_none());
+      queue as Arc<dyn MessageQueue>
+    };
+    CustomQueue::new(Box::new(make), None)
+  });
+  custom.make(&ActorRef::ignore());
+  assert!(retained.upgrade().is_none() && custom.is_vacant());
 }
 
 #[test]

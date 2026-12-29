@@ -5640,6 +5640,9 @@ nodes:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/single_consumer_mailbox_spec.rs
     tests_not_counted:
+    - test: a_stopped_actor_releases_the_factory_that_keeps_its_queue
+      kind: auxiliary
+      reason: "Checks that a factory retaining owner-bearing queues cannot keep a stopped actor alive (#3553)."
     - test: full_mailbox_dead_letters_the_original_envelopes_without_waiting
       kind: auxiliary
       reason: "Checks sender and recipient on the overflow path of the capacity-ten case (#60)."

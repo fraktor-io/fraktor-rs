@@ -30,7 +30,7 @@ use crate::kernel::{
   },
   execution_host::ignore_unwind,
   message::Envelope,
-  sync::Arc,
+  sync::{Arc, LendCell},
 };
 
 #[cfg(test)]
@@ -38,7 +38,7 @@ use crate::kernel::{
 mod tests;
 
 /// Makes the queue of an actor, whose reference it gets.
-type QueueMaker = Box<dyn Fn(&ActorRef) -> Arc<dyn MessageQueue> + Send + Sync>;
+type QueueMaker = Box<dyn FnOnce(&ActorRef) -> Arc<dyn MessageQueue> + Send>;
 
 /// The queue that a mailbox type of the user makes for one actor, from the time when
 /// the actor has its reference until its mailbox closes.
@@ -55,7 +55,9 @@ type QueueMaker = Box<dyn Fn(&ActorRef) -> Arc<dyn MessageQueue> + Send + Sync>;
 /// and the [`QueueUseWord`] keeps count. A queue that is gone holds nothing and takes
 /// nothing.
 pub(crate) struct CustomQueue {
-  make: QueueMaker,
+  /// The factory may retain its queues and their owners. Creation takes the maker
+  /// before calling it, or close takes it if the actor never started.
+  maker: LendCell<QueueMaker>,
   /// Names the calling context for a mailbox of the calling-thread dispatcher. A
   /// sender may ask for it once the queue is gone.
   context_key: Option<ContextKeyFn>,
@@ -70,7 +72,7 @@ impl CustomQueue {
   /// The place of the queue that `make` is still to make.
   pub(crate) fn new(make: QueueMaker, context_key: Option<ContextKeyFn>) -> Self {
     Self {
-      make,
+      maker: LendCell::new(make),
       context_key,
       word: AtomicU32::new(QueueUseWord::new().raw()),
       queue: AtomicPtr::new(ptr::null_mut()),
@@ -81,16 +83,12 @@ impl CustomQueue {
   /// Makes the queue for `owner`. It goes at once when the mailbox has closed
   /// meanwhile. Unwinds when the queue factory of the user's does.
   pub(crate) fn make(&self, owner: &ActorRef) {
-    let queue = Box::into_raw(Box::new((self.make)(owner)));
-    let is_set = self.count_in() && {
-      // `Release` lets whoever finds the queue read what was written to make it.
-      let set = self.queue.compare_exchange(ptr::null_mut(), queue, Ordering::Release, Ordering::Relaxed);
+    let Some(make) = self.maker.take() else { return };
+    let queue = make(owner);
+    if self.count_in() {
+      // Only the caller that took the maker can publish a queue.
+      self.queue.store(Box::into_raw(Box::new(queue)), Ordering::Release);
       self.leave();
-      set.is_ok()
-    };
-    if !is_set {
-      // SAFETY: `queue` came from a box above, and nobody else has seen the pointer.
-      drop(unsafe { Box::from_raw(queue) });
     }
   }
 
@@ -118,6 +116,7 @@ impl CustomQueue {
   /// Lets go of the queue for good. Hands it out when nobody is inside, for the caller
   /// to drop outside every lock. Otherwise the last caller that leaves drops it.
   pub(crate) fn release(&self) -> Option<Arc<dyn MessageQueue>> {
+    drop(self.maker.take());
     let before = self.change(|word| Some(word.released()))?;
     if before.is_over() || !before.released().is_over() {
       return None;

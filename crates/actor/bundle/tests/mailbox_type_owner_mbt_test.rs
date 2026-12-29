@@ -233,7 +233,7 @@ impl MessageQueueFactory for HoldingType {
     Arc::new(Keeping {
       _owner: owner.cloned(),
       _mark: mark,
-      board: Arc::clone(&self.0),
+      board: Arc::downgrade(&self.0),
       inner: UnboundedQueue::new(locks),
     })
   }
@@ -242,16 +242,18 @@ impl MessageQueueFactory for HoldingType {
 struct Keeping {
   _owner: Option<ActorRef>,
   _mark: Arc<()>,
-  board: Arc<Board>,
+  // A team queue has no owner. The sender controls must not give it a member through the board.
+  board: Weak<Board>,
   inner: UnboundedQueue,
 }
 
 impl MessageQueue for Keeping {
   fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
-    if self.board.change(|facts| mem::take(&mut facts.holds_next_sender)) {
-      self.board.change(|facts| facts.is_sender_inside = true);
-      self.board.hold(|facts| mem::take(&mut facts.may_sender_leave).then_some(()));
-      self.board.change(|facts| facts.is_sender_inside = false);
+    let board = self.board.upgrade().expect("the walk owns the board");
+    if board.change(|facts| mem::take(&mut facts.holds_next_sender)) {
+      board.change(|facts| facts.is_sender_inside = true);
+      board.hold(|facts| mem::take(&mut facts.may_sender_leave).then_some(()));
+      board.change(|facts| facts.is_sender_inside = false);
     }
     self.inner.enqueue_classified(envelope)
   }
@@ -535,9 +537,13 @@ impl Stage {
     self.terminate();
     let Self { system, board, parent, watcher, routee, .. } = self;
     drop((system, parent, watcher, routee));
-    let facts = mem::take(&mut *board.facts.lock().unwrap());
-    let subject = facts.subject.map(|subject| subject.downgrade());
-    assert_eq!(facts.mark.strong_count(), 0, "the queue outlives the system");
+    // Taking the actor out of the factory's board would break a cycle through its mailbox.
+    let (subject, mark) = {
+      let facts = board.facts.lock().unwrap();
+      (facts.subject.as_ref().map(ActorRef::downgrade), facts.mark.clone())
+    };
+    drop(board);
+    assert_eq!(mark.strong_count(), 0, "the queue outlives the system");
     assert!(subject.is_none_or(|subject| subject.upgrade().is_none()), "the reference outlives the system");
   }
 

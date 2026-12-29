@@ -105,8 +105,9 @@ fn bounded_ping_pong() {
 }
 
 /// `CustomMailboxSpec.MyMailboxType` (`MailboxConfigSpec.scala:244-250`).
+#[derive(Default)]
 struct MyMailboxType {
-  made: Arc<Mutex<Vec<Arc<MyMailbox>>>>,
+  made: Mutex<Vec<Arc<MyMailbox>>>,
 }
 
 /// `CustomMailboxSpec.MyMailbox`, which keeps its owner (`MailboxConfigSpec.scala:252-254`).
@@ -154,31 +155,51 @@ impl MessageQueue for MyMailbox {
   }
 }
 
+fn custom_system(factory: Arc<MyMailboxType>) -> ActorSystem {
+  let mut settings = DispatchSettings::new();
+  settings
+    .define_dispatcher("my-dispatcher", MailboxDefinition::default())
+    .set_dispatcher_mailbox_kind("my-dispatcher", MailboxKind::Custom(factory, MailboxSemantics::Unbounded));
+  ActorSystem::with_setup(
+    "CustomMailbox",
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty().with_setup(settings),
+  )
+}
+
 // Dispatcher configuration must: support custom mailboxType
 //
 // The original reads the class of the actor's queue. Here the queue that the mailbox type
 // made for the actor is the one that takes what the actor is sent.
 #[test]
 fn support_custom_mailbox_type() {
-  let made = Arc::new(Mutex::new(Vec::new()));
-  let mut settings = DispatchSettings::new();
-  settings.define_dispatcher("my-dispatcher", MailboxDefinition::default()).set_dispatcher_mailbox_kind(
-    "my-dispatcher",
-    MailboxKind::Custom(Arc::new(MyMailboxType { made: Arc::clone(&made) }), MailboxSemantics::Unbounded),
-  );
-  let mut system = ActorSystem::with_setup(
-    "CustomMailbox",
-    Arc::new(ChannelBoundary::new()),
-    ActorSystemSetup::empty().with_setup(settings),
-  );
-
+  let factory = Arc::new(MyMailboxType::default());
+  let mut system = custom_system(Arc::clone(&factory));
   let actor = system.actor_of(Props::empty().with_dispatcher("my-dispatcher"));
   system.run_until_idle();
   actor.tell("hello", actor.no_sender());
 
-  let queues = made.lock().unwrap();
+  let queues = factory.made.lock().unwrap();
   let [queue] = queues.as_slice() else { panic!("the actor has one queue, not {}", queues.len()) };
   assert_eq!((&queue.owner, *queue.taken.lock().unwrap()), (&actor, 1));
+}
+
+#[test]
+fn a_stopped_actor_releases_the_factory_that_keeps_its_queue() {
+  let factory = Arc::new(MyMailboxType::default());
+  let mut system = custom_system(Arc::clone(&factory));
+  let actor = system.actor_of(Props::empty().with_dispatcher("my-dispatcher"));
+  system.run_until_idle();
+  let queue = Arc::downgrade(&factory.made.lock().unwrap()[0]);
+  assert_eq!(queue.upgrade().unwrap().owner, actor);
+
+  system.stop(&actor);
+  system.run_until_idle();
+  assert!(actor.is_terminated());
+  let retained = Arc::downgrade(&factory);
+  drop((factory, system));
+  assert!(retained.upgrade().is_none(), "the closed mailbox still holds the factory");
+  assert!(queue.upgrade().is_none(), "the factory still holds the actor's queue");
 }
 
 #[test]
