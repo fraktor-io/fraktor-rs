@@ -32,6 +32,7 @@
 //! see in-process are checked in the child.
 
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use std::mem;
 use std::num::NonZeroUsize;
 use std::panic::{self, AssertUnwindSafe};
 use std::process::Command;
@@ -53,7 +54,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{
   ActorError, Directive, FailureCause, GuardianSupervisorStrategy, SupervisorStrategy,
 };
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Identify, Props};
 use fraktor_actor_kernel::kernel::dispatch::{
   DispatchFailureReporting, DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput,
   DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
@@ -485,6 +486,58 @@ fn a_rejected_message_names_its_receiver_after_the_dispatcher() {
   rejecting.set(false);
 
   assert_eq!(*reports.lock().unwrap(), rejected_send(&actor));
+}
+
+/// A guardian has a mailbox on the internal dispatcher
+/// (`ActorRefProvider.scala:320-378`, `:541-606`), so a rejected send to one is
+/// reported as the send to any other actor is (`Dispatch.scala:136-149`), and the
+/// next message runs the mailbox again.
+#[test]
+fn a_rejected_message_to_a_guardian_names_it_after_the_dispatcher() {
+  let rejecting = Rejecting::default();
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(1)), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(rejecting.clone()), Throughput::new(5));
+  let mut system = pooled_system(dispatchers, Directive::Restart);
+  let reports = record_reports(&mut system);
+  for guardian in [system.guardian(), system.system_guardian()] {
+    rejecting.await_idle();
+    rejecting.set(true);
+    guardian.tell("hello", system.dead_letters());
+    rejecting.set(false);
+    assert_eq!(mem::take(&mut *reports.lock().unwrap()), rejected_send(&guardian));
+
+    let answer = guardian.ask(Identify::new(None::<()>));
+    answer.try_await_result(TestTimeFactor::from_env().dilated(WAIT_LIMIT)).expect("the guardian answers again");
+  }
+}
+
+/// The guardians do not run on the default dispatcher, so they start an actor of
+/// another dispatcher while the executor of the default one rejects
+/// (`ActorRefProvider.scala:568-571`).
+#[test]
+fn the_rejections_of_the_default_dispatcher_do_not_reach_the_guardians() {
+  const WORKERS: &str = "workers";
+  let rejecting = Rejecting::default();
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(rejecting.clone()), Throughput::new(5))
+    .with_executor(WORKERS, Arc::new(pool(1)), Throughput::new(5));
+  let mut system = pooled_system(dispatchers, Directive::Restart);
+  let reports = record_reports(&mut system);
+  rejecting.await_idle();
+
+  rejecting.set(true);
+  let received = Arc::new(AtomicUsize::new(0));
+  let worker = {
+    let received = Arc::clone(&received);
+    system.actor_of(Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(WORKERS))
+  };
+  worker.tell("hello", system.dead_letters());
+  let handled = wait_until(|| received.load(Ordering::SeqCst) == 1);
+  rejecting.set(false);
+
+  assert!(handled, "the guardian starts the actor while the default dispatcher rejects");
+  assert_eq!(*reports.lock().unwrap(), []);
 }
 
 /// Why the executor refused, as the cause of each report that starts with `text` says.
