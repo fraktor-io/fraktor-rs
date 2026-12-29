@@ -7446,6 +7446,16 @@
     ],
     "scope": "Lazy source creation on the first pull and NeverMaterializedError on an earlier cancel, eager future sink materialization without an element, asynchronous resource creation, reads, Restart close and reopen, close at the end of data and after a read in flight at stop, and aggregate boundary flushes."
   },
+  "stream-lazy-source": {
+    "mbt": [
+      "stream-lazy-source",
+      "stream-lazy-source-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/lazy_source_contract.qnt#invariant"
+    ],
+    "scope": "The first demand of the receiver creates the source and runs it in the island of the stage, each demand asks it for one element, and its completion or failure ends the stream without another demand. The materialized value completes with the one of the created source, or fails with the factory, the materialization, or a cancellation before the first demand. Leaving cancels the created source."
+  },
   "stream-length-field-decision": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#length_field_too_large_precedes_negative",

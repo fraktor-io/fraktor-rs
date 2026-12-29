@@ -14,13 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! `LazySource` and `EagerFutureSink` in a `GraphInterpreter`, and the probes and hand-completed
+//! `LazySource` on a stream actor and `EagerFutureSink` in a `GraphInterpreter`, and the probes and hand-completed
 //! futures the replays of this module share.
 
 use alloc::collections::VecDeque;
 use std::{
   boxed::Box,
-  sync::{Arc, Mutex},
+  string::ToString,
+  sync::{Arc, Mutex, MutexGuard},
   task::{Context, Poll, Waker},
   vec,
   vec::Vec,
@@ -32,17 +33,22 @@ use core::{
   time::Duration,
 };
 
-use super::{
-  AggregateWithBoundaryStage, EagerFutureSink, EagerInnerSink, LazyInnerSource, LazySource, UnfoldResourceSourceAsync,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+
+use super::{AggregateWithBoundaryStage, EagerFutureSink, EagerInnerSink, LazySource, UnfoldResourceSourceAsync};
 use crate::kernel::{
   attributes::Attributes,
-  error::{NeverMaterializedError, StreamError},
+  boundary::{Subscriber, Subscription},
+  dsl::{Sink, Source},
+  error::{AbruptStageTerminationError, NeverMaterializedError, StreamError},
   interpreter::{Connection, GraphInterpreter},
+  materializer::StreamMaterializer,
   operators::{basic_sources_sinks::SinkValue, FlowStage, SinkStage, SourceStage},
   shape::{InletId, OutletId},
   stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  stage_actor::StreamSupervisor,
   substream::{source::SubSource, SubstreamEvent},
+  tests::QueueBoundary,
 };
 
 /// A future the test completes by hand.
@@ -173,44 +179,142 @@ pub(super) fn push(graph: &mut GraphInterpreter, element: i32) {
   settle(graph);
 }
 
-fn lazy_graph(stage: &LazySource<i32, u8>) -> (GraphInterpreter, SinkValue<u8>, Arc<Mutex<Signals>>) {
-  let (env, none) = (MaterializationEnv::empty(), Attributes::none());
-  let (logic, value) = stage.create_logic_and_materialized_value(0, &CreateContext::new(&none, &env)).unwrap();
-  let sink = Arc::new(Mutex::new(Signals::default()));
-  (started(vec![logic, probe_sink(0, &sink)]), value, sink)
+/// The receiver behind a [`LazySource`]. Its subscription stands for the ports of a probe.
+#[derive(Default)]
+struct LazyReceiver {
+  signals: Mutex<Signals>,
+  subscription: Mutex<Option<Arc<dyn Subscription>>>,
+}
+
+impl Subscriber<i32> for LazyReceiver {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    *self.subscription.lock().unwrap() = Some(subscription);
+    Ok(())
+  }
+
+  fn on_next(&self, _element: i32) -> Result<(), StreamError> {
+    self.signals.lock().unwrap().elements += 1;
+    Ok(())
+  }
+
+  fn on_error(&self, _error: StreamError) -> Result<(), StreamError> {
+    self.signals.lock().unwrap().failed = true;
+    Ok(())
+  }
+
+  fn on_complete(&self) -> Result<(), StreamError> {
+    self.signals.lock().unwrap().completed = true;
+    Ok(())
+  }
+}
+
+/// A [`LazySource`] on the actor of its stream, which runs the created source as well.
+pub(super) struct LazyStream {
+  system: ActorSystem,
+  receiver: Arc<LazyReceiver>,
+  pub(super) value: SinkValue<u8>,
+}
+
+impl LazyStream {
+  pub(super) fn run(factory: impl Fn() -> Result<Source<i32, u8>, StreamError> + Send + Sync + 'static) -> Self {
+    let mut system = ActorSystem::new("LazySource", Arc::new(QueueBoundary::new()));
+    let supervisor = StreamSupervisor::start(&system).expect("supervisor");
+    system.run_until_idle();
+    let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+    let receiver = Arc::new(LazyReceiver::default());
+    let source = Source::from_stage("lazySource", LazySource::new(factory));
+    let value = source.to(Sink::from_subscriber(receiver.clone())).run(&materializer).expect("a running stream");
+    let mut stream = Self { system, receiver, value };
+    stream.settle();
+    stream
+  }
+
+  pub(super) fn settle(&mut self) {
+    self.system.run_until_idle();
+  }
+
+  pub(super) fn signals(&self) -> MutexGuard<'_, Signals> {
+    self.receiver.signals.lock().unwrap()
+  }
+
+  /// The number of elements, and whether the stream completed.
+  fn seen(&self) -> (usize, bool) {
+    let signals = self.signals();
+    (signals.elements, signals.completed)
+  }
+
+  /// Asks for one element unless the stream is over.
+  pub(super) fn pull(&mut self) {
+    {
+      let mut signals = self.signals();
+      if signals.completed || signals.failed || signals.cancelled {
+        return;
+      }
+      signals.pulled = true;
+    }
+    self.subscription().request(1).unwrap();
+    self.settle();
+  }
+
+  pub(super) fn cancel(&mut self) {
+    self.signals().cancelled = true;
+    self.subscription().cancel().unwrap();
+    self.settle();
+  }
+
+  fn subscription(&self) -> Arc<dyn Subscription> {
+    self.receiver.subscription.lock().unwrap().clone().expect("a subscription")
+  }
 }
 
 #[test]
-fn lazy_source_creates_once_on_the_first_pull_and_emits_the_inner_elements() {
+fn lazy_source_creates_once_on_the_first_pull_and_completes_with_the_last_inner_element() {
   let calls = Arc::new(Mutex::new(0));
   let counted = calls.clone();
-  let (mut graph, value, sink) = lazy_graph(&LazySource::new(move || {
+  let mut stream = LazyStream::run(move || {
     *counted.lock().unwrap() += 1;
-    let mut items = vec![1, 2].into_iter();
-    let inner: LazyInnerSource<i32> = Box::new(move |_| Poll::Ready(Ok(items.next())));
-    Ok((inner, 7))
-  }));
-  assert_eq!((*calls.lock().unwrap(), value.is_completed()), (0, false));
-  for _ in 0..3 {
-    assert!(pull(&mut graph, 1));
-  }
-  let signals = sink.lock().unwrap();
-  assert_eq!((signals.elements, signals.completed, *calls.lock().unwrap()), (2, true, 1));
-  assert_eq!(value.value().map(Result::ok), Some(Some(7)));
+    Ok(Source::from_vec(vec![1, 2]).map_materialized_value(|_| 7))
+  });
+  assert_eq!((*calls.lock().unwrap(), stream.value.is_completed()), (0, false));
+  stream.pull();
+  assert_eq!(stream.seen(), (1, false));
+  stream.pull();
+  assert_eq!((stream.seen(), *calls.lock().unwrap()), ((2, true), 1));
+  assert_eq!(stream.value.value().map(Result::ok), Some(Some(7)));
 }
 
 #[test]
 fn lazy_source_fails_with_its_factory_and_cancels_into_never_materialized() {
   let failure = StreamError::from_message("factory failed");
   let raised = failure.clone();
-  let (mut failing, value, sink) = lazy_graph(&LazySource::new(move || Err(raised.clone())));
-  assert!(pull(&mut failing, 1));
-  assert!(value.value().expect("failed").unwrap_err().same_instance(&failure));
-  assert!(sink.lock().unwrap().failed);
+  let mut failing = LazyStream::run(move || Err(raised.clone()));
+  failing.pull();
+  assert!(failing.value.value().expect("failed").unwrap_err().same_instance(&failure));
+  assert!(failing.signals().failed);
 
-  let (mut cancelled, value, _) = lazy_graph(&LazySource::new(|| panic!("never created")));
-  cancel(&mut cancelled, 1);
-  assert!(value.value().expect("failed").unwrap_err().downcast_ref::<NeverMaterializedError>().is_some());
+  let mut cancelled = LazyStream::run(|| panic!("never created"));
+  cancelled.cancel();
+  assert!(cancelled.value.value().expect("failed").unwrap_err().downcast_ref::<NeverMaterializedError>().is_some());
+}
+
+/// A factory that panics fails the stream and the materialized value with the panic
+/// (`LazySource.scala:55-61`).
+#[test]
+fn lazy_source_fails_with_the_panic_of_its_factory() {
+  let mut stream = LazyStream::run(|| panic!("no source"));
+  stream.pull();
+  assert!(stream.value.value().expect("failed").unwrap_err().to_string().contains("no source"));
+  assert!(stream.signals().failed);
+}
+
+/// `postStop` (`LazySource.scala:92-94`).
+#[test]
+fn lazy_source_that_stops_before_a_pull_fails_its_value_abruptly() {
+  let mut stream = LazyStream::run(|| panic!("never created"));
+  drop(stream.system.terminate());
+  stream.settle();
+  let error = stream.value.value().expect("failed").unwrap_err();
+  assert!(error.downcast_ref::<AbruptStageTerminationError>().is_some(), "{error}");
 }
 
 type HandleSink = EagerInnerSink<i32, SubSource<i32>>;

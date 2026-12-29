@@ -15,8 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `lazy_future_unfold.qnt` through `LazySource`, `EagerFutureSink`,
-//! `UnfoldResourceSourceAsync` and `AggregateWithBoundaryStage`, each in its own
-//! `GraphInterpreter`. The test resource, futures and probes only answer the stages; every spec
+//! `UnfoldResourceSourceAsync` and `AggregateWithBoundaryStage`, `LazySource` on a stream actor and
+//! the others each in its own `GraphInterpreter`. The test resource, futures and probes only answer the stages; every spec
 //! field is read from what the stages did to them.
 
 use std::{
@@ -34,11 +34,12 @@ use core::{future::Future, pin::Pin};
 use serde::Deserialize;
 
 use super::{
-  tests::{cancel, probe_sink, probe_source, pull, push, settle, started, Gate, Signals},
-  AggregateWithBoundaryStage, EagerFutureSink, EagerInnerSink, LazyInnerSource, LazySource, UnfoldResourceSourceAsync,
+  tests::{cancel, probe_sink, probe_source, pull, push, settle, started, Gate, LazyStream, Signals},
+  AggregateWithBoundaryStage, EagerFutureSink, EagerInnerSink, FutureSource, UnfoldResourceSourceAsync,
 };
 use crate::kernel::{
   attributes::{Attributes, SupervisionStrategyAttribute},
+  dsl::Source,
   error::{NeverMaterializedError, StreamError},
   interpreter::GraphInterpreter,
   operators::{basic_sources_sinks::SinkValue, FlowStage, SinkStage, SourceStage},
@@ -169,9 +170,7 @@ fn aggregate_graph(sink: &Arc<Mutex<Signals>>) -> GraphInterpreter {
 }
 
 struct Probe {
-  lazy: GraphInterpreter,
-  lazy_value: SinkValue<u8>,
-  lazy_sink: Arc<Mutex<Signals>>,
+  lazy: LazyStream,
   factory_calls: Arc<Mutex<usize>>,
   inner_done: Gate<()>,
   eager: GraphInterpreter,
@@ -190,15 +189,18 @@ impl Probe {
     let cx = CreateContext::new(&none, &env);
     let (factory_calls, inner_done) = (Arc::new(Mutex::new(0)), Gate::new(None));
     let (calls, done) = (factory_calls.clone(), inner_done.clone());
-    let lazy_stage = LazySource::new(move || {
+    let lazy = LazyStream::run(move || {
       *calls.lock().unwrap() += 1;
-      let mut done = done.clone();
-      let inner: LazyInnerSource<i32> = Box::new(move |cx| Pin::new(&mut done).poll(cx).map(|()| Ok(None)));
-      Ok((inner, 7_u8))
+      let done = done.clone();
+      let inner = FutureSource::<i32>::new_optional(move || {
+        let done = done.clone();
+        async move {
+          done.await;
+          Ok(None)
+        }
+      });
+      Ok(Source::from_stage("futureSource", inner).map_materialized_value(|_| 7_u8))
     });
-    let (logic, lazy_value) = lazy_stage.create_logic_and_materialized_value(0, &cx).unwrap();
-    let lazy_sink = Arc::new(Mutex::new(Signals::default()));
-    let lazy = started(vec![logic, probe_sink(0, &lazy_sink)]);
 
     let eager_gate = Gate::new(None);
     let future = eager_gate.clone();
@@ -212,8 +214,6 @@ impl Probe {
     let aggregate = aggregate_graph(&aggregate_sink);
     Self {
       lazy,
-      lazy_value,
-      lazy_sink,
       factory_calls,
       inner_done,
       eager,
@@ -246,11 +246,8 @@ impl Probe {
   fn drive(&mut self, action: &str) {
     match action {
       | "init" | "idle" | "bugEagerCreateInLazySource" => {},
-      | "triggerLazyCreate" | "bugFactoryCalledAfterNeverMat" => {
-        let accepted = pull(&mut self.lazy, 1);
-        self.lazy_sink.lock().unwrap().pulled |= accepted;
-      },
-      | "cancelBeforeLazyTrigger" => cancel(&mut self.lazy, 1),
+      | "triggerLazyCreate" | "bugFactoryCalledAfterNeverMat" => self.lazy.pull(),
+      | "cancelBeforeLazyTrigger" => self.lazy.cancel(),
       | "completeLazyStage" => self.inner_done.resolve(()),
       | "eagerFutureSinkResolve" => {
         let sink: EagerInnerSink<i32, u8> = Box::new(|_handle| 9);
@@ -283,15 +280,16 @@ impl Probe {
       },
       | other => panic!("unknown action {other}"),
     }
-    for graph in [&mut self.lazy, &mut self.eager, &mut self.resource, &mut self.aggregate] {
+    self.lazy.settle();
+    for graph in [&mut self.eager, &mut self.resource, &mut self.aggregate] {
       settle(graph);
     }
   }
 
   fn observe(&self) -> State {
-    let lazy_phase = match self.lazy_value.value() {
+    let lazy_phase = match self.lazy.value.value() {
       | None => 0,
-      | Some(Ok(7)) if self.lazy_sink.lock().unwrap().completed => 2,
+      | Some(Ok(7)) if self.lazy.signals().completed => 2,
       | Some(Ok(7)) => 1,
       | Some(Ok(other)) => panic!("unexpected lazy materialized value {other}"),
       | Some(Err(error)) => {
@@ -318,7 +316,7 @@ impl Probe {
     };
     State {
       lazy_phase,
-      trigger_received: self.lazy_sink.lock().unwrap().pulled,
+      trigger_received: self.lazy.signals().pulled,
       factory_calls: *self.factory_calls.lock().unwrap(),
       eager_materialized,
       res_phase,

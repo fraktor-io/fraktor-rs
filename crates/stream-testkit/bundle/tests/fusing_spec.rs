@@ -218,10 +218,10 @@ fn closed<T: Send + 'static>(source: &Source<T>, sink: &Sink<T, NotUsed>) -> Res
   wired.and_then(|value| builder.build(value)).map_err(|error| StreamError::from_message(format!("{error:?}")))
 }
 
-/// `map(f).via(new FlattenMerge(breadth))`: each source runs in the sub-fusing materializer of the
-/// actor that merges it (`StreamOfStreams.scala:215-230`).
-pub(crate) fn flat_map_merge<I: Send + 'static, O: Send + 'static>(
-  breadth: usize,
+/// `map(f).via(flatten)`: each source runs in the sub-fusing materializer of the actor that flattens it
+/// (`StreamOfStreams.scala:215-230`, `FlattenConcat.scala:244-247`).
+pub(crate) fn flat_map<I: Send + 'static, O: Send + 'static>(
+  flatten: FlattenStage<O>,
   f: impl Fn(I) -> Source<O> + Send + Sync + 'static,
 ) -> Flow<I, O, NotUsed> {
   let bind = move |cx: &mut StageContext<'_>, element: I| -> FlattenSubSource<O> {
@@ -231,7 +231,15 @@ pub(crate) fn flat_map_merge<I: Send + 'static, O: Send + 'static>(
       host.materialize_graph(&closed(&source, &sink_of(sub_sink))?).map(drop)
     })
   };
-  map_with(bind).via_stage(FlattenStage::merge(NonZeroUsize::new(breadth).expect("a breadth")))
+  map_with(bind).via_stage(flatten)
+}
+
+/// `map(f).via(new FlattenMerge(breadth))`.
+pub(crate) fn flat_map_merge<I: Send + 'static, O: Send + 'static>(
+  breadth: usize,
+  f: impl Fn(I) -> Source<O> + Send + Sync + 'static,
+) -> Flow<I, O, NotUsed> {
+  flat_map(FlattenStage::merge(NonZeroUsize::new(breadth).expect("a breadth")), f)
 }
 
 /// `groupBy(maxSubstreams, identity).via(flow).mergeSubstreams`.

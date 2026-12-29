@@ -98,6 +98,7 @@ mod interpreter_stress_spec;
 mod interpreter_supervision_spec;
 mod junction_streams;
 mod keep_going_stage_spec;
+mod lazy_source_test;
 mod lifecycle_interpreter_spec;
 mod maybe_source_spec;
 mod merge_hub_release_spec;
