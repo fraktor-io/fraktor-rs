@@ -16,7 +16,7 @@
 
 //! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala`.
 //!
-//! More of `Config` is in `daemon_msg_create/config_spec.rs`, and the exceptions are in
+//! The scenarios of lines 95-151 are in `misc_message_scenarios.rs`. More of `Config` is in `daemon_msg_create/config_spec.rs`, and the exceptions are in
 //! `throwable_support_spec.rs`.
 
 use std::{
@@ -38,7 +38,9 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   pattern::{ErrorMessage, StatusReply, StatusReplyAck},
   routing::router_config::{FromConfig, PoolKind, RouterConfig},
-  serialization::{NullSerializer, SerializationErrorKind, SerializerWithStringManifest},
+  serialization::{
+    NullSerializer, SerializationError, SerializationErrorKind, Serializer, SerializerWithStringManifest,
+  },
   Done,
 };
 use fraktor_remote_kernel::kernel::{
@@ -50,6 +52,7 @@ use fraktor_remote_kernel::kernel::{
 };
 use fraktor_stream_kernel::kernel::traversal::NotUsed;
 
+use super::misc_message_scenarios::{scenarios, setup, Scenario};
 use crate::{
   assert_replaced, start_system_with,
   support::{failure_setup, BoundError, UnboundError},
@@ -75,6 +78,40 @@ fn text(message: &Message) -> Option<&str> {
 
 fn address() -> Address {
   Address::with_host_port("pekko", "system", "host", 1337)
+}
+
+/// A system with the configuration of the original, and its 47 scenarios.
+fn start_scenarios() -> (Fixture, Vec<Scenario>) {
+  let mut fixture = Fixture::of(start_system_with(setup()));
+  let scenarios = scenarios(fixture.actor(), fixture.actor());
+  assert_eq!(scenarios.len(), 47);
+  (fixture, scenarios)
+}
+
+/// Lines 153-156, for every scenario.
+#[test]
+fn resolve_serializer_for_every_scenario() {
+  let (fixture, scenarios) = start_scenarios();
+  for scenario in &scenarios {
+    let bound = fixture.serialization.find_serializer_for(&scenario.item);
+    let bound = bound.unwrap_or_else(|error| panic!("{}: {error}", scenario.name));
+    assert_eq!(bound.class_name(), NAME, "{}", scenario.name);
+  }
+}
+
+/// Lines 158-160 and 194-207, for every scenario.
+#[test]
+fn serialize_and_de_serialize_every_scenario() {
+  let (fixture, scenarios) = start_scenarios();
+  let serializer = MiscMessageSerializer::new(fixture.system.downgrade(), MiscMessageSerializer::DEFAULT_ID, None);
+  let send = |message: &Message| -> Result<Message, SerializationError> {
+    let (bytes, manifest) = (serializer.to_binary(message)?, serializer.try_manifest(message)?);
+    fixture.serialization.deserialize(&bytes, MiscMessageSerializer::DEFAULT_ID, &manifest)
+  };
+  for scenario in &scenarios {
+    let read = send(&scenario.item).unwrap_or_else(|error| panic!("{}: {error}", scenario.name));
+    scenario.assert_read_back(&read);
+  }
 }
 
 #[test]
