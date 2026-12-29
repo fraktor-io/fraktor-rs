@@ -1,15 +1,13 @@
 {
   "spec": "crates/stream/kernel/specs/interface/switch_map_contract.qnt",
-  "source": "crates/stream/kernel/src/kernel/operators/switch_map/switch_stage_test.rs",
+  "source": "crates/stream/kernel/tests/quint_replays/switch_map_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "negative",
-  "mode": "fixture",
-  "fixture": "crates/stream/kernel/tests/switch_map_defects_traces.json",
-  "generator": "scripts/quint_run_fixtures.py",
+  "mode": "quint-connect",
   "package": "fraktor-stream-kernel",
-  "target": "fraktor_stream_kernel",
-  "job": "check",
-  "step": "cargo test",
-  "test": "kernel::operators::switch_map::switch_stage::tests::rejects_switch_map_defects"
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "switch_map_mbt_test::switch_map_rejects_the_mutants"
 }

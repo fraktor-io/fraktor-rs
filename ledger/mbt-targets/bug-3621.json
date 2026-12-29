@@ -1,0 +1,18 @@
+{
+  "issue": 3621,
+  "behavior": "An inner source of switchMap that waits for its element is cancelled as soon as the next source arrives, downstream cancels, or the main stream or the function fails, and a source that cannot be materialized fails the stage (Switch.scala:86-95,113-114,122-131)",
+  "spec": "crates/stream/kernel/specs/interface/switch_map_contract.qnt",
+  "module": "switch_map_contract",
+  "run": "switchCancelsPreviousTest",
+  "replay": "stream-switch-map",
+  "evidence": {
+    "operation": "Run SwitchStage behind the map that creates its sources, let a source wait for its element, and then send the next source, fail the main stream or the function, cancel downstream, or send a source whose logic cannot be created, on one thread and on the thread pools of the dispatchers",
+    "observation": "Read at the ports of the sources, the waiting one is told to stop in the same step, at most one source runs on, and the receiver sees the failure",
+    "pending": {
+      "quint": "Locally, quint test passes 23 runs, and nine bug runs break the invariant; no CI run is recorded yet",
+      "reach": "Locally, the bodies of switch_map_replays_the_runs and switch_map_replays_the_runs_on_threads pass on cached and live traces; no CI run is recorded yet",
+      "rust": "Locally, the bodies of switch_map_rejects_the_mutants and switch_map_rejects_the_mutants_on_threads name the step and the field that differ; no CI run is recorded yet",
+      "before_fix": "Locally, a source on a stream actor that drains into the SwitchSubSink of the stage before the fix saw no cancellation after a switch, a downstream cancellation and a failure of the main stream; the later stage takes sources, so the replay cannot run on the earlier one; no CI run is recorded"
+    }
+  }
+}

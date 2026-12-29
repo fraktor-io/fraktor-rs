@@ -8402,10 +8402,6 @@ pub fn fraktor_stream_kernel::kernel::operators::sink::ForeachSink::with_attribu
 pub fn fraktor_stream_kernel::kernel::operators::sink::OnCompleteSink::new(callback: impl Fn(Result<(), StreamError>) + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::sink::SinkCompletion::is_completed(&self) -> bool	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::sink::SinkCompletion::value(&self) -> Option<Result<(), StreamError>>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::complete(&self)	stream-switch-map
-pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::fail(&self, error: StreamError)	stream-switch-map
-pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::poll_pull(&self, cx: &mut Context<'_>) -> Poll<bool>	stream-switch-map
-pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::push(&self, element: T) -> bool	stream-switch-map
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage::new(key: impl Fn(&T) -> K + Send + Sync + 'static, max_weight: u64, cost: impl Fn(&T) -> u64 + Send + Sync + 'static) -> Self	stream-window-limit-ops
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage::new(min_weight: u64, cost: impl Fn(&T) -> u64 + Send + Sync + 'static) -> Self	stream-window-limit-ops
 pub fn fraktor_stream_kernel::kernel::operators::windowing::SlidingStage::new(n: usize, step: usize) -> Self	stream-window-limit-ops
@@ -14372,8 +14368,7 @@ pub struct fraktor_stream_kernel::kernel::operators::recover::RecoverWithStage<T
 pub struct fraktor_stream_kernel::kernel::operators::sink::ForeachSink<T>	stream-operator-builders-pending
 pub struct fraktor_stream_kernel::kernel::operators::sink::OnCompleteSink<T>	stream-cancellation-lifecycle
 pub struct fraktor_stream_kernel::kernel::operators::sink::SinkCompletion	stream-map-async
-pub struct fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage<T>	stream-switch-map
-pub struct fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink<T>	stream-switch-map
+pub struct fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage<T, M = NotUsed>	stream-switch-map
 pub struct fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage<T, K>	stream-window-limit-ops
 pub struct fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage<T>	stream-window-limit-ops
 pub struct fraktor_stream_kernel::kernel::operators::windowing::IntersperseStage<T>	stream-window-limit-ops

@@ -14,11 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! `Flow.switchMap`: the Switch stage and the sub-inlet of its current inner source
-//! (`impl/fusing/Switch.scala`).
+//! `Flow.switchMap`: the stage that switches to the most recent inner source (`impl/fusing/Switch.scala`).
 
 mod switch_stage;
-mod switch_sub_sink;
 
 pub use switch_stage::SwitchStage;
-pub use switch_sub_sink::SwitchSubSink;

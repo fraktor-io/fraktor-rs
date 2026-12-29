@@ -755,8 +755,6 @@ mbt-replays/stream-supervision-recovery-mutants.json
 mbt-replays/stream-supervision-recovery.json
 mbt-replays/stream-supervisor-interpreter-abort-recover-swallows-abort.json
 mbt-replays/stream-supervisor-interpreter-abort.json
-mbt-replays/stream-switch-map-mutants.json
-mbt-replays/stream-switch-map.json
 mbt-replays/stream-test-sink-probe-mutants.json
 mbt-replays/stream-test-sink-probe.json
 mbt-replays/stream-throttle-token-bucket-mutants.json
