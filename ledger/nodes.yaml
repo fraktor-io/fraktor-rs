@@ -8947,10 +8947,12 @@ nodes:
     module: actor-typed-tests
     class: BubblingSampleTest
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: >-
+      The 1 original case is ported and passes. pekko.loglevel = off is LoggingSettings with LogLevel::Off, and the
+      three AbstractBehavior classes of BubblingSample.java are behaviors in the test file.
   needs:
     testkit: ['test-probe', 'await-assert', 'expect-message', 'log-capturing']
     premise_flags: ['eventually']
@@ -8958,14 +8960,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/bubbling_sample_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/CancelReceiveTimeoutSpec.scala
   name: actor-typed-tests:CancelReceiveTimeoutSpec
   # v2.0.0 追加（#556）。
