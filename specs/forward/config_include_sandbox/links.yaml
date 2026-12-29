@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_include_sandbox
+domain_code: CSBX
+upstream:
+  name: lightbend-config
+  tag: v1.4.9
+  license: Apache-2.0
+quint:
+  specs:
+    - spec: crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt
+      model_internal: [init, tree, include, step, mutantLexicalOnly, mutantOptInIgnored, mutantStepLexicalOnly, mutantStepOptInIgnored]
+scenarios:
+  SCN-CSBX-001:
+    quint_runs: [linkOutOfTheRootTest, optInTest]
+    quint_invariants: [canonicalInsideRootUnlessOptIn]
+    mbt_replays: [mbt-replays/config-include-sandbox.json]
+    rust_tests: [crates/config/adaptor-std/tests/std_ports/main.rs::a_link_out_of_the_root_needs_the_opt_in, crates/config/adaptor-std/tests/std_ports/main.rs::an_optional_include_that_leaves_the_root_fails_the_load, crates/config/adaptor-std/tests/std_ports/main.rs::a_root_that_is_a_link_is_the_directory_behind_it]
+    lean_theorems: []
+    upstream_sources: []
+  SCN-CSBX-002:
+    quint_runs: [optInTest]
+    quint_invariants: [lexicalAndCanonicalAgreeWithoutLinks]
+    mbt_replays: [mbt-replays/config-include-sandbox.json]
+    rust_tests: [crates/config/adaptor-std/tests/std_ports/main.rs::a_path_out_of_the_root_needs_the_opt_in]
+    lean_theorems: []
+    upstream_sources: []
+  SCN-CSBX-003:
+    quint_runs: [everyFormatOfABasenameTest]
+    quint_invariants: [onlyAbsentIsPassedOver]
+    mbt_replays: [mbt-replays/config-include-sandbox.json]
+    rust_tests: [crates/config/adaptor-std/tests/std_ports/main.rs::the_extension_conf_names_a_hocon_document, crates/config/adaptor-std/tests/std_ports/main.rs::the_extension_json_names_a_json_document, crates/config/adaptor-std/tests/std_ports/main.rs::another_extension_names_no_format_and_belongs_to_the_basename, crates/config/adaptor-std/tests/std_ports/main.rs::a_name_without_an_extension_names_no_format]
+    lean_theorems: []
+    upstream_sources: [HOCON.md#include-semantics-file-formats-and-extensions@v1.4.9, UtilTest.scala::syntaxFromExtensionConf@v1.4.9, UtilTest.scala::syntaxFromExtensionJson@v1.4.9, UtilTest.scala::syntaxFromExtensionUnknown@v1.4.9, UtilTest.scala::syntaxFromExtensionNull@v1.4.9]
+  SCN-CSBX-004:
+    quint_runs: [everyFormatOfABasenameTest]
+    quint_invariants: [hoconComesLast]
+    mbt_replays: [mbt-replays/config-include-sandbox.json]
+    rust_tests: [crates/config/adaptor-std/tests/std_ports/main.rs::a_basename_stands_for_the_json_document_and_then_the_hocon_document]
+    lean_theorems: []
+    upstream_sources: [HOCON.md#include-semantics-file-formats-and-extensions@v1.4.9]
+  SCN-CSBX-005:
+    quint_runs: [optInTest]
+    quint_invariants: [invariant]
+    mbt_replays: [mbt-replays/config-include-sandbox.json]
+    rust_tests: [crates/config/adaptor-std/tests/std_ports/main.rs::a_load_follows_the_files_from_directory_to_directory, crates/config/adaptor-std/tests/std_ports/main.rs::a_cycle_over_the_parent_directory_is_reported_as_one, crates/config/adaptor-std/tests/std_ports/main.rs::a_linked_document_includes_from_the_directory_of_the_link]
+    lean_theorems: []
+    upstream_sources: [HOCON.md#include-semantics-locating-resources@v1.4.9, ConfigTest.scala::test07IncludingResourcesFromFiles@v1.4.9]
+  SCN-CSBX-006:
+    quint_runs: [missingAndBrokenTest]
+    quint_invariants: [onlyAbsentIsPassedOver]
+    mbt_replays: [mbt-replays/config-include-sandbox.json]
+    rust_tests: [crates/config/adaptor-std/tests/std_ports/main.rs::only_what_does_not_exist_is_missing, crates/config/adaptor-std/tests/std_ports/main.rs::the_root_has_to_be_a_directory]
+    lean_theorems: []
+    upstream_sources: [HOCON.md#include-semantics-missing-files-and-required-files@v1.4.9]
+  SCN-CSBX-007:
+    quint_excluded_reason: one lookup in the process environment without a state; tests in a child process cover it
+    rust_tests: [crates/config/adaptor-std/tests/std_ports/main.rs::names_are_compared_with_case, crates/config/adaptor-std/tests/std_ports/main.rs::names_that_no_variable_can_have_are_not_set, crates/config/adaptor-std/tests/std_ports/main.rs::the_kernel_reads_the_environment_through_the_provider, crates/config/adaptor-std/tests/std_ports/main.rs::text_that_is_no_unicode_is_an_error_for_the_one_who_asks_for_it]
+    lean_theorems: []
+    upstream_sources: [HOCON.md#note-on-windows-and-case-sensitivity-of-environment-variables@v1.4.9]
+negative_control_runs:
+  - run: mutantsBreakTheInvariantTest
+    breaks: [canonicalInsideRootUnlessOptIn, lexicalAndCanonicalAgreeWithoutLinks]
+    ears: [EARS-CSBX-001, EARS-CSBX-002]

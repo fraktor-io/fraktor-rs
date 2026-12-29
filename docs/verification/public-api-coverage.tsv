@@ -5912,6 +5912,8 @@ pub fn fraktor_cluster_sharding_domain::coordinator::RegionShards::shards(&self)
 pub fn fraktor_cluster_sharding_domain::entity::AckTargets::as_slice(&self) -> &[A]	stored-value
 pub fn fraktor_cluster_sharding_domain::entity::AckTargets::of(target: Option<A>) -> Self	cluster-sharding-entity-state
 pub fn fraktor_cluster_sharding_domain::entity::EntityState::transition(self, next: Self, remember_entities: bool) -> Result<Self, InvalidEntityTransitionError<A>>	cluster-sharding-entity-state
+pub fn fraktor_config_adaptor_std::FsIncludeResolver::allow_outside_root(self) -> Self	config-adaptor-std-include
+pub fn fraktor_config_adaptor_std::FsIncludeResolver::new(root: impl AsRef<Path>) -> Result<Self, IncludeError>	config-adaptor-std-include
 pub fn fraktor_config_domain::concat::ConcatDecision::decide(left: ConcatKind, right: ConcatKind) -> Self	config-concat-domain
 pub fn fraktor_config_domain::concat::ConcatDecision::keeps_whitespace(self) -> bool	config-concat-domain
 pub fn fraktor_config_domain::concat::IndexKey::parse(key: &[u8]) -> Option<Self>	config-concat-domain
@@ -13482,6 +13484,8 @@ pub struct fraktor_cluster_sharding_domain::coordinator::CoordinatorState<R, S>	
 pub struct fraktor_cluster_sharding_domain::coordinator::RegionShards<R, S>	data-value
 pub struct fraktor_cluster_sharding_domain::entity::AckTargets<A>	data-value
 pub struct fraktor_cluster_sharding_domain::entity::InvalidEntityTransitionError<A>	data-value
+pub struct fraktor_config_adaptor_std::FsIncludeResolver	config-adaptor-std-include
+pub struct fraktor_config_adaptor_std::StdEnvProvider	config-adaptor-std-env
 pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
 pub struct fraktor_config_domain::env::FieldOrder	config-kernel-env
 pub struct fraktor_config_domain::env::ForceKeyMangling	config-env-domain

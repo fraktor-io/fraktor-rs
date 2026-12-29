@@ -762,6 +762,13 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Config,
+    step:   "Config std adaptor MBT",
+    args:   &["-p", "fraktor-config-adaptor-std", "--test", "std_ports"],
+    filter: Some("_mbt_test::"),
+  },
+  Suite {
+    shards: Shards::One(1),
     group:  Group::Coordination,
     step:   "Coordination MBT",
     args:   &["-p", "fraktor-coordination", "--test", "coordination"],

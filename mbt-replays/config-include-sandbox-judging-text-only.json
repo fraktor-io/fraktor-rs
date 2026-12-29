@@ -1,0 +1,13 @@
+{
+  "spec": "crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt",
+  "source": "crates/config/adaptor-std/tests/std_ports/config_include_sandbox_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-config-adaptor-std",
+  "mode": "quint-connect",
+  "package": "fraktor-config-adaptor-std",
+  "target": "std_ports",
+  "job": "quint",
+  "step": "Config std adaptor MBT",
+  "role": "negative",
+  "test": "config_include_sandbox_mbt_test::sandbox_rejects_judging_the_text_of_a_path_only"
+}

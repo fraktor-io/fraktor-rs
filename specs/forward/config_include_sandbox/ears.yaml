@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_include_sandbox
+domain_code: CSBX
+requirements:
+  - id: EARS-CSBX-001
+    parent: SRS-CSBX-001
+    pattern: unwanted
+    text: If the canonical path of an include target lies outside the canonical root and the caller has not opted in, then the file resolver shall return an error.
+    status: forward-draft
+    sources: []
+  - id: EARS-CSBX-002
+    parent: SRS-CSBX-001
+    pattern: optional
+    text: Where the caller has opted in to documents outside the root, the file resolver shall read every document that exists.
+    status: forward-draft
+    sources: []
+  - id: EARS-CSBX-003
+    parent: SRS-CSBX-002
+    pattern: event_driven
+    text: When an include target ends in `.json` or `.conf`, the file resolver shall read this document with the format that its extension names.
+    status: forward-draft
+    sources: [UtilTest.scala::syntaxFromExtensionJson@v1.4.9, UtilTest.scala::syntaxFromExtensionConf@v1.4.9]
+  - id: EARS-CSBX-004
+    parent: SRS-CSBX-002
+    pattern: event_driven
+    text: When an include target has no known extension, the file resolver shall return the `.json` document and then the `.conf` document with this basename, as far as they exist.
+    status: forward-draft
+    sources: [HOCON.md#include-semantics-file-formats-and-extensions@v1.4.9, UtilTest.scala::syntaxFromExtensionUnknown@v1.4.9, UtilTest.scala::syntaxFromExtensionNull@v1.4.9]
+  - id: EARS-CSBX-005
+    parent: SRS-CSBX-003
+    pattern: event_driven
+    text: When the file resolver reads a document, it shall name the document after the directory of its path below the root, so that a link to a document keeps the directory of the link.
+    status: forward-draft
+    sources: [HOCON.md#include-semantics-locating-resources@v1.4.9]
+  - id: EARS-CSBX-006
+    parent: SRS-CSBX-004
+    pattern: unwanted
+    text: If a document exists and cannot be read, then the file resolver shall return an error, also when the include is optional.
+    status: forward-draft
+    sources: [HOCON.md#include-semantics-missing-files-and-required-files@v1.4.9]
+  - id: EARS-CSBX-007
+    parent: SRS-CSBX-005
+    pattern: event_driven
+    text: When a variable is looked up, the environment provider shall compare its name with case on every platform.
+    status: forward-draft
+    sources: [HOCON.md#note-on-windows-and-case-sensitivity-of-environment-variables@v1.4.9]
+  - id: EARS-CSBX-008
+    parent: SRS-CSBX-005
+    pattern: unwanted
+    text: If the value or the name that is asked for is no Unicode text, then the environment provider shall return an error with the name.
+    status: forward-draft
+    sources: []

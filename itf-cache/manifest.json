@@ -54820,6 +54820,44 @@
       "qnt_closure_hash": "bd9bb8fb188ce634df2603f61e613d21f487e6b99be6edc040310374bf4d4368",
       "itf_json_hash": "ff1a2421ee0112b2d86757dcf15c84163fb122536c9d239a54fefd823e2066f7"
     },
+    "config_include_sandbox_contract/init": {
+      "spec": "crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt",
+      "trace": "itf-cache/traces/config_include_sandbox_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "9daedb1d046361246af7bd08001842f63b8b1fb2b582ab8322562191f7649b88",
+      "itf_json_hash": "b3bc12fd2e6ebe32372492853e90bad5c3ff75cd47ca371680ac104a9829c6cb"
+    },
+    "config_include_sandbox_contract/mutantStepLexicalOnly": {
+      "spec": "crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt",
+      "trace": "itf-cache/traces/config_include_sandbox_contract/mutantStepLexicalOnly.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepLexicalOnly",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "9daedb1d046361246af7bd08001842f63b8b1fb2b582ab8322562191f7649b88",
+      "itf_json_hash": "ee47f3ee5ea854253f1478e77c5db362d88735c6c3390e4c04018a24e4b4aa32"
+    },
+    "config_include_sandbox_contract/mutantStepOptInIgnored": {
+      "spec": "crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt",
+      "trace": "itf-cache/traces/config_include_sandbox_contract/mutantStepOptInIgnored.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepOptInIgnored",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "9daedb1d046361246af7bd08001842f63b8b1fb2b582ab8322562191f7649b88",
+      "itf_json_hash": "e131384af9c7f353025235763879d59718130a4da938ede05a4cb469bf0c8036"
+    },
     "config_inert_include_contract/init": {
       "spec": "crates/config/kernel/specs/interface/config_inert_include_contract.qnt",
       "trace": "itf-cache/traces/config_inert_include_contract/init.itf.json",

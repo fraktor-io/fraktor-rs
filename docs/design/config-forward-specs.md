@@ -151,6 +151,7 @@ Each table lists the SRS families. The EARS column gives representative statemen
 | SRS-CSBX-002 | Extension probing | When an include target has no extension, the file resolver shall load the `.json` and `.conf` files that exist and merge them with `.conf` last. | 2 | `#include-semantics-file-formats-and-extensions` |
 | SRS-CSBX-003 | Relative location | The file resolver shall locate a relative target against the includer's directory. | 2 | `#include-semantics-locating-resources`, `ConfigTest.test07IncludingResourcesFromFiles` |
 | SRS-CSBX-004 | I/O errors | If reading an existing target fails, then the file resolver shall report an error even for an optional include. | 1 | `#include-semantics-missing-files-and-required-files` |
+| SRS-CSBX-005 | Process environment | When a variable is looked up, the environment provider shall compare its name with case on every platform. | 1 | `#note-on-windows-and-case-sensitivity-of-environment-variables` |
 
 ### 3.8 `config_load_layering` (CLOD)
 
@@ -200,10 +201,14 @@ The spec `config_include_cycle_contract.qnt` beside it models one included docum
 
 ### 4.3 `config_include_sandbox.qnt` (adaptor-std)
 
-- **State.** `entries` over a root, 2 directories, and 1 symbolic link whose target is inside or outside the root, `optIn: bool`, `verdict`.
-- **Invariants.** `canonicalInsideRootUnlessOptIn`, `lexicalAndCanonicalAgreeWithoutLinks`.
+The spec is `crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt`. The name follows the layout of `docs/design/spec-kind.md`.
+
+- **State.** `documents` over a root, a directory in it, and one beside it, each with a JSON and a HOCON document that is absent, readable, or broken. One symbolic `link` in the root leads to a directory or to a document. `optIn: bool`, the last `request`, and its `answer`.
+- **Actions.** `step` includes any path with any extension: in the root, below it, climbing out of it, over a detour with `..`, or through the link.
+- **Invariants.** `canonicalInsideRootUnlessOptIn`, `lexicalAndCanonicalAgreeWithoutLinks`, `hoconComesLast`, and `onlyAbsentIsPassedOver`.
 - **Negative controls.** `lexicalOnly` (skips canonicalization, so the link escapes) and `optInIgnored`.
-- **MBT.** Replayed at the io-adaptor layer on real temporary directories with real symbolic links. Platforms without symbolic-link permission record the reason in the registration's excluded runs.
+- **MBT.** Replayed on real temporary directories with a real symbolic link. The registration says `runtime`, as those of the stream, remote, and persistence adaptors do, because `scripts/check_mbt_gate.py` keeps the layer `io-adaptor` for the actor adaptors. The replay is compiled on Unix only, because other platforms need a privilege to make symbolic links.
+- **Budget.** An answer depends on the file system and on one request alone, so `quint-verify` uses `max_steps` 2 and `full_max_steps` 3.
 
 ### 4.4 `config_load_layering.qnt` (facade)
 
@@ -259,9 +264,9 @@ Each regression file links to its scenario in `links.yaml` under `fuzz_regressio
 | Layer | Count planned for Phase 1 |
 |---|---|
 | Domains | 7 |
-| SRS families (excluding `000` and the Phase 2 SRS-CLOD-005) | 47 |
-| Scenarios (minimum, excluding SRS-CLOD-005) | 128 |
-| Quint specs | 4, with 19 invariants and 14 fault-mode negative-control runs |
+| SRS families (excluding `000` and the Phase 2 SRS-CLOD-005) | 48 |
+| Scenarios (minimum, excluding SRS-CLOD-005) | 129 |
+| Quint specs | 4, with 21 invariants and 14 fault-mode negative-control runs |
 | MBT registrations | 4 positive, 12 negative (resolution 5, include 3, sandbox 2, load layering 2). The other 2 fault-mode runs (`noCycleCheck`, `includedOverridesIncluder`) stay Quint-only in `negative_control_runs`. |
 | Lean targets (product) | 8, with 95 theorems |
 | Benchmarks | 1 CodSpeed case, `config/parse_resolve` |
