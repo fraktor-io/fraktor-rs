@@ -49,6 +49,7 @@ mod test_fsm_ref_property_test;
 mod test_fsm_ref_regression_test;
 mod test_fsm_ref_scheduler_settings_test;
 mod test_fsm_ref_spec;
+mod test_kit_api_test;
 mod test_probe_spec;
 mod test_time_contract;
 mod test_time_spec;

@@ -624,3 +624,80 @@ fn receive_n_fails_when_fewer_than_n_messages_arrive_before_deadline() {
   let text = failure_text(failure);
   assert!(text.contains("while expecting 2 messages (got 1)"), "unexpected failure text: {text}");
 }
+
+/// Runs `call` on a probe that has received `messages`, and returns the text
+/// of its failure.
+fn failure_of(messages: &[&'static str], call: impl FnOnce(&mut TestProbe)) -> String {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  let mut probe = TestProbe::new(&mut system);
+  for message in messages {
+    probe.ref_handle().tell(*message, system.dead_letters());
+  }
+  failure_text(catch_unwind(AssertUnwindSafe(|| call(&mut probe))).expect_err("the call must fail"))
+}
+
+/// The texts are those of `TestKit.scala:297-317, 485-549, 599-605, 648-665`.
+#[test]
+fn a_failed_wait_says_what_it_waited_for() {
+  let short = Duration::from_millis(20);
+  let polling = failure_of(&[], |probe| probe.await_cond_every(|| false, short, short, "details"));
+  assert!(polling.contains("expired: details"), "{polling}");
+
+  let silent = failure_of(&[], |probe| probe.expect_msg_pf(short, "hint", |_| Some(())));
+  assert!(silent.contains("during expectMsg: hint"), "{silent}");
+  let undefined = failure_of(&["other"], |probe| probe.expect_msg_pf(short, "hint", |_| None::<()>));
+  assert_eq!(undefined, "expected: hint but got unexpected message \"other\"");
+
+  let fished = failure_of(&["other"], |probe| {
+    probe.fish_for_message_hint(short, "hint", |_| None);
+  });
+  assert_eq!(fished, "fishForMessage(hint) found unexpected message \"other\"");
+  let specific = failure_of(&["other"], |probe| {
+    probe.fish_for_specific_message_hint(short, "hint", |_| None::<()>);
+  });
+  assert!(specific.contains("during fishForSpecificMessage, hint: hint"), "{specific}");
+
+  let any_of = failure_of(&["three"], |probe| {
+    probe.expect_msg_any_of(&["one", "two"]);
+  });
+  assert_eq!(any_of, "found unexpected \"three\"");
+  let all_of = failure_of(&["one", "three"], |probe| {
+    probe.expect_msg_all_of(&["one", "two"]);
+  });
+  assert_eq!(all_of, "not found [\"two\"] found unexpected [\"three\"]");
+  let only_missing = failure_of(&["one", "one"], |probe| {
+    probe.expect_msg_all_of(&["one", "two"]);
+  });
+  assert_eq!(only_missing, "not found [\"two\"] ");
+
+  let unsent = failure_of(&[], |probe| probe.forward(&probe.ref_handle()));
+  assert_eq!(unsent, "no message has been received yet");
+}
+
+#[test]
+fn expect_terminated_rejects_the_terminated_of_another_actor() {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  let mut probe = TestProbe::new(&mut system);
+  let expected = probe.child_actor_of(echo_actor_props());
+  let stopped = probe.child_actor_of(echo_actor_props());
+  probe.watch(&stopped);
+  stopped.tell(PoisonPill, stopped.no_sender());
+
+  let failure = catch_unwind(AssertUnwindSafe(|| probe.expect_terminated(&expected, Duration::from_secs(3))));
+
+  let text = failure_text(failure.expect_err("the other actor stopped"));
+  assert!(text.starts_with(&format!("expected: Terminated {expected} but got unexpected message")), "{text}");
+}
+
+/// `max` is dilated once by each method, and `interval` not at all.
+#[test]
+fn await_cond_every_dilates_only_its_time_limit() {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  let settings = TestKitSettings::with_time_factor(TestTimeFactor::new(3.0));
+  let mut probe = TestProbe::with_settings(&mut system, settings);
+  let limit = Duration::from_millis(50);
+
+  let failure = catch_unwind(AssertUnwindSafe(|| probe.await_cond_every(|| false, limit, limit, "")));
+
+  assert!(failure_text(failure.expect_err("the condition never holds")).starts_with("timeout 150ms expired"));
+}

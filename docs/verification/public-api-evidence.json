@@ -8451,6 +8451,10 @@
     "exclude": "test-harness",
     "reason": "ImplicitSender is a testkit helper re-exported at the crate root; its callers are test code and the ImplicitSender spec exercises the sender path."
   },
+  "testkit-java-api-test-harness": {
+    "exclude": "test-harness",
+    "reason": "These TestProbe and TestKit methods are helpers of tests. TestKitApiTest of Pekko calls them, and its port, test_kit_api_test.rs, calls each on a real system."
+  },
   "testkit-probe-receive-n-test-harness": {
     "exclude": "test-harness",
     "reason": "TestProbe::receive_n is a classic testkit helper delegating to TestKitBase::receive_n with dilated timeout, exercised by TestProbe unit tests."

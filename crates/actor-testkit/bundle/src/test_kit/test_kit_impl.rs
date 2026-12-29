@@ -33,6 +33,7 @@ use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::test_kit::expected_messages::ClassOf;
+use crate::test_kit::test_kit_base::CONDITION_INTERVAL;
 use crate::test_kit::AutoPilot;
 use crate::test_kit::ReceiveWhile;
 use crate::test_kit::ReceivedMessage;
@@ -114,7 +115,7 @@ impl TestKit {
   /// a `timeout` assertion.
   pub fn await_cond(&mut self, condition: impl FnMut() -> bool, max: Duration) {
     let max = self.base.settings().dilated(max);
-    self.base.await_cond(condition, max);
+    self.base.await_cond(condition, max, CONDITION_INTERVAL, "");
   }
 
   /// Returns the handle that holds the deadline of the enclosing `within`.
@@ -136,6 +137,12 @@ impl TestKit {
   /// Returns the time left in the innermost `within` scope.
   pub(crate) fn remaining(&self) -> Duration {
     self.base.remaining()
+  }
+
+  /// Returns the time left in the innermost `within` scope, or the dilated
+  /// single-expect default outside one, corresponding to `remainingOrDefault`.
+  pub fn remaining_or_default(&self) -> Duration {
+    self.base.remaining_or_default()
   }
 
   /// Returns the last message the test actor handed to a waiting method.
@@ -233,8 +240,9 @@ impl TestKit {
   /// Waits until `max` for no message at all.
   ///
   /// `max` is used as given; Pekko's `expectNoMessage(max)` does not dilate its
-  /// argument either. The port has no argument-less `expectNoMessage` yet. For
-  /// the dilated default, compute it from the public settings:
+  /// argument either. The argument-less `expectNoMessage` is on
+  /// [`TestProbe`](crate::test_kit::TestProbe) only. For the dilated default
+  /// here, compute it from the public settings:
   /// `let settings = self.test_kit_settings(); settings.dilated(
   /// settings.expect_no_message_default_timeout())`.
   pub fn expect_no_message(&mut self, max: Duration) {
