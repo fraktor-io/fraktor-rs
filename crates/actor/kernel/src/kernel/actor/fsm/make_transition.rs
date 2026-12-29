@@ -24,14 +24,14 @@ use alloc::boxed::Box;
 use fraktor_actor_domain::fsm::FsmTerminationDecision;
 use fraktor_actor_domain::fsm::FsmTransitionDecision;
 
-use super::fsm_value::Fsm;
-use super::fsm_value::TransitionHandler;
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::fsm::Fsm;
 use crate::kernel::actor::fsm::FsmState;
 use crate::kernel::actor::fsm::FsmStopReason;
 use crate::kernel::actor::fsm::FsmTimeout;
 use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::fsm::Transition;
+use crate::kernel::actor::fsm::TransitionHandler;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::ActorContext;
 

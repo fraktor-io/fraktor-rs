@@ -21,11 +21,15 @@ use alloc::boxed::Box;
 use alloc::string::String;
 
 use crate::kernel::actor::fsm::Fsm;
-use crate::kernel::actor::fsm::FsmLogEntry;
-use crate::kernel::actor::fsm::FsmLogReader;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::message::Message;
+
+mod fsm_log_entry;
+mod fsm_log_reader;
+
+pub use fsm_log_entry::FsmLogEntry;
+pub use fsm_log_reader::FsmLogReader;
 
 /// Records one processed event into the rolling log of a `LoggingFSM`,
 /// with the state and data it arrived in. Type-erased so that a machine
