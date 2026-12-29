@@ -34718,10 +34718,10 @@ nodes:
     module: stream-tests
     class: FlowPrefixAndTailSpec
     test_cases_approx: 16
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "13 of 16 cases are ported and pass. Flow has no prefixAndTail method yet, so the spec wires the production PrefixAndTailStage (Flow.scala:2638-2639). FlowPrefixAndTailSpec.scala:101-122 is ported except for :119 and does not count: :119 looks for the spec class in the JVM stack trace of the error, which a Rust error does not carry. :79-88 passes -1, which Pekko takes as 0 (StreamOfStreams.scala:282), but PrefixAndTailStage::new takes a usize; it stays open until the owner decides. :261-272 needs Source.asSubscriber (Source.scala:712), which the kernel does not have."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -34729,13 +34729,17 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 16
+    ported: 13
+    passing: 13
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_prefix_and_tail_spec.rs
+    tests_not_counted:
+    - test: throw_if_tail_is_attempted_to_be_materialized_twice
+      kind: auxiliary
+      reason: "FlowPrefixAndTailSpec.scala:101-122 without :119, which reads the JVM stack trace of the error. The test keeps the message that #3622 fixed."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrependSpec.scala
   name: stream-tests:FlowPrependSpec
@@ -35154,10 +35158,11 @@ nodes:
     module: stream-tests
     class: FlowSwitchSpec
     test_cases_approx: 16
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 16 upstream cases. Flow has no switchMap method yet, so the spec wires map(f).via(new Switch) (Flow.scala:2898-2899) from the production MapStage and SwitchStage. #3621 and #3641 fixed the stage. The kernel has no Source.tick and no Source.never, so the spec drives the cases with stages of its own in their place."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -35165,13 +35170,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 16
+    ported: 16
+    passing: 16
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_switch_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeSpec.scala
   name: stream-tests:FlowTakeSpec
@@ -39300,10 +39305,11 @@ nodes:
     module: stream-tests
     class: SubInletOutletSpec
     test_cases_approx: 8
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 8 upstream cases (SubInletOutletSpec.scala:112, 122, 132, 142, 194, 199, 204, 209) on SubSinkInlet and SubSourceOutlet."
   needs:
     testkit: ['extends-stream-spec', 'await-assert', 'stream-testkit']
     premise_flags: []
@@ -39311,13 +39317,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 8
+    passing: 8
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/sub_inlet_outlet_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SubscriberSinkSpec.scala
   name: stream-tests:SubscriberSinkSpec
