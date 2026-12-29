@@ -312,7 +312,7 @@ fn a_calling_thread_dispatcher_takes_an_interceptor_without_an_executor() {
   assert_eq!(table.validate_interceptors(), Ok(()));
   assert!(matches!(&callers(&table)[..], [(POOL, Some(own))] if Arc::ptr_eq(own, &last)), "the last one counts");
   assert_eq!(table, table.clone());
-  assert_ne!(table, plain.clone().with_interceptor(POOL, interceptor()));
+  assert_ne!(table, plain.with_interceptor(POOL, interceptor()));
 
   let pooled = table.with_executor(POOL, factory(), Throughput::new(3));
   assert!(callers(&pooled).is_empty(), "its actors run on the executor now");

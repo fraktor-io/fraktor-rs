@@ -21,6 +21,7 @@ mod support {
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
 }
 
+use std::array::from_fn;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::io;
@@ -69,9 +70,8 @@ impl Fields for Observed {
 
 fn check(deps: BTreeSet<usize>, ranks: [usize; 3]) -> Answer {
   let dependencies: Vec<_> = deps.into_iter().map(|i| ARTIFACTS[i]).collect();
-  let versions = std::array::from_fn::<_, 3, _>(|i| {
-    (ARTIFACTS[i], Version::parse(VERSIONS[ranks[i] - 1]).expect("a parsed version"))
-  });
+  let versions =
+    from_fn::<_, 3, _>(|i| (ARTIFACTS[i], Version::parse(VERSIONS[ranks[i] - 1]).expect("a parsed version")));
   let Some(message) = ManifestInfo::check_same_version("Pekko", &dependencies, &versions) else {
     return Answer::Same;
   };
