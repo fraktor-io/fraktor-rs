@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/serialization_bindings_contract.qnt",
+  "source": "crates/actor/bundle/tests/serialization_bindings_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "serialization-bindings-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "serialization_bindings_mbt_test",
+  "test": "serialization_bindings_mbt",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

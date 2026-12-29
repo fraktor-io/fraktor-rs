@@ -11,6 +11,10 @@ quint:
       invariant_root: invariant
       step_action: step
       model_internal: [init, idle]
+    - spec: crates/actor/kernel/specs/interface/serialization_bindings_contract.qnt
+      invariant_root: invariant
+      step_action: step
+      model_internal: [init]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -173,6 +177,47 @@ scenarios:
     rust_tests:
       - crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs::null_value_tsv_rows_match_the_null_message_given_to_builtin_and_null_serializers
       - crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs::null_and_empty_string_share_empty_bytes_and_are_told_apart_by_serializer_id
+  SCN-SER-025:
+    quint_runs: [serialization_bindings_contract::mostSpecificBindingFirstTest, serialization_bindings_contract::javaHasLowerPriorityTest, serialization_bindings_contract::severalSerializersTest, serialization_bindings_contract::noBindingTest]
+    quint_invariants: [serialization_bindings_contract::subtypesFirst, serialization_bindings_contract::answerCoversTheClass, serialization_bindings_contract::javaStepsBack, serialization_bindings_contract::mostSpecificWins, serialization_bindings_contract::answerIsKept, serialization_bindings_contract::onlyTheFirstLookupLogs, serialization_bindings_contract::severalAreTold, serialization_bindings_contract::oneLookupLogsTheAnswer]
+    quint_actions: [serialization_bindings_contract::bind, serialization_bindings_contract::start, serialization_bindings_contract::lookup, serialization_bindings_contract::overlap]
+    mbt_replays: [mbt-replays/serialization-bindings.json]
+    rust_tests:
+      - crates/actor/bundle/tests/serialize_spec.rs::bindings_name_the_configured_serializers
+      - crates/actor/bundle/tests/serialize_spec.rs::resolves_by_a_direct_interface
+      - crates/actor/bundle/tests/serialize_spec.rs::resolves_by_an_interface_of_the_super_class
+      - crates/actor/bundle/tests/serialize_spec.rs::resolves_by_an_indirect_interface
+      - crates/actor/bundle/tests/serialize_spec.rs::resolves_by_an_indirect_interface_of_the_super_class
+      - crates/actor/bundle/tests/serialize_spec.rs::resolves_a_message_with_a_binding
+      - crates/actor/bundle/tests/serialize_spec.rs::resolves_a_message_that_extends_a_bound_class
+      - crates/actor/bundle/tests/serialize_spec.rs::the_java_serializer_steps_back_for_a_message_with_several_bindings
+      - crates/actor/bundle/tests/serialize_spec.rs::several_bindings_for_a_message_are_warned_about
+      - crates/actor/bundle/tests/serialize_spec.rs::resolves_in_the_order_of_the_bindings
+      - crates/actor/bundle/tests/serialize_spec.rs::resolves_the_most_specific_binding_first
+  SCN-SER-026:
+    quint_runs: [serialization_bindings_contract::javaUseIsToldOnceTest]
+    quint_invariants: [serialization_bindings_contract::javaUseIsTold, serialization_bindings_contract::noVerificationIsExemptWhenOff]
+    quint_actions: [serialization_bindings_contract::lookup]
+    mbt_replays: [mbt-replays/serialization-bindings.json]
+    rust_tests:
+      - crates/actor/bundle/tests/serialize_spec.rs::resolving_a_class_outside_java_lang_warns_of_the_java_serializer
+      - crates/actor/bundle/tests/serialize_spec.rs::a_class_to_verify_is_warned_about_with_the_verification_warning_on
+      - crates/actor/bundle/tests/serialize_spec.rs::a_class_without_verification_is_warned_about_with_the_verification_warning_on
+      - crates/actor/bundle/tests/serialize_spec.rs::a_class_to_verify_is_warned_about_with_the_verification_warning_off
+      - crates/actor/bundle/tests/serialize_spec.rs::a_class_without_verification_is_not_warned_about_with_the_verification_warning_off
+  SCN-SER-027:
+    quint_runs: [serialization_bindings_contract::foreignSerializerTest]
+    quint_invariants: [serialization_bindings_contract::oneLookupLogsTheAnswer, serialization_bindings_contract::foreignIsTold]
+    quint_actions: [serialization_bindings_contract::start, serialization_bindings_contract::lookup]
+    mbt_replays: [mbt-replays/serialization-bindings.json]
+    rust_tests:
+      - crates/actor/bundle/tests/serialize_spec.rs::a_serializer_from_outside_pekko_for_a_pekko_message_is_warned_about
+  SCN-SER-028:
+    quint_excluded_reason: Every call is refused in the same way and changes no state. Rust tests check both directions and both interfaces.
+    rust_tests:
+      - crates/actor/bundle/tests/serialize_spec.rs::reference_configuration_binds_serializable_classes_to_the_disabled_java_serializer
+      - crates/actor/bundle/tests/serialize_spec.rs::reference_configuration_does_not_serialize_a_function
+      - crates/actor/bundle/tests/serialization_setup_spec.rs::java_serialization_is_disabled_for_incoming_messages_as_well
 negative_control_runs:
   serialization_extension_creation_contract::duplicateIdTest:
     ears_ids: [EARS-SER-001]
@@ -194,6 +239,34 @@ negative_control_runs:
     ears_ids: [EARS-SER-023]
     breaks: [primitive_serializer_bounds_and_null_contract::nullHandlingMatchesContract]
     mbt_excluded_reason: This is a negative control for a stateless pure decision. MBT is not needed.
+  serialization_bindings_contract::mutantUnsortedTest:
+    ears_ids: [EARS-SER-024]
+    breaks: [serialization_bindings_contract::subtypesFirst]
+    mbt_replays: [mbt-replays/serialization-bindings-mutants.json]
+  serialization_bindings_contract::mutantJavaFirstTest:
+    ears_ids: [EARS-SER-024]
+    breaks: [serialization_bindings_contract::javaStepsBack]
+    mbt_replays: [mbt-replays/serialization-bindings-mutants.json]
+  serialization_bindings_contract::mutantForgetsTest:
+    ears_ids: [EARS-SER-024]
+    breaks: [serialization_bindings_contract::onlyTheFirstLookupLogs]
+    mbt_replays: [mbt-replays/serialization-bindings-mutants.json]
+  serialization_bindings_contract::mutantBothLogTest:
+    ears_ids: [EARS-SER-024]
+    breaks: [serialization_bindings_contract::oneLookupLogsTheAnswer]
+    mbt_replays: [mbt-replays/serialization-bindings-mutants.json]
+  serialization_bindings_contract::mutantQuietChoiceTest:
+    ears_ids: [EARS-SER-024]
+    breaks: [serialization_bindings_contract::severalAreTold]
+    mbt_replays: [mbt-replays/serialization-bindings-mutants.json]
+  serialization_bindings_contract::mutantIgnoresNoVerificationTest:
+    ears_ids: [EARS-SER-025]
+    breaks: [serialization_bindings_contract::noVerificationIsExemptWhenOff]
+    mbt_replays: [mbt-replays/serialization-bindings-mutants.json]
+  serialization_bindings_contract::mutantQuietForeignTest:
+    ears_ids: [EARS-SER-026]
+    breaks: [serialization_bindings_contract::foreignIsTold]
+    mbt_replays: [mbt-replays/serialization-bindings-mutants.json]
 gaps:
   - id: GAP-SER-LATER-WAVES
     issue: '#65'
@@ -204,8 +277,8 @@ gaps:
     reason: The pure decisions for ArrayUnderflow, Boolean flags, and missing values are verified in primitive_serializer_bounds_and_null.qnt. The remaining stateless value round-trips and binding table checks for stage W3 are verified by the public contract tests in primitive_serializers_public_contract_test.rs.
   - id: GAP-SER-STATELESS
     issue: '#65'
-    ears_ids: [EARS-SER-004, EARS-SER-005, EARS-SER-006, EARS-SER-008, EARS-SER-009]
-    reason: Type bindings, name and type checks, and payload and buffer values are verified by tests derived from the original and Rust property tests.
+    ears_ids: [EARS-SER-004, EARS-SER-005, EARS-SER-006, EARS-SER-008, EARS-SER-009, EARS-SER-027]
+    reason: Type bindings, name and type checks, payload and buffer values, and the refusals of DisabledJavaSerializer are verified by tests derived from the original and Rust property tests.
   - id: GAP-SER-FACTORY-FAILURES
     issue: '#65'
     ears_ids: [EARS-SER-003, EARS-SER-007]
@@ -228,43 +301,43 @@ source_cases:
     gaps: [GAP-SER-LATER-WAVES]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala
     case: "disable java serialization also for incoming messages if serializer id usually would have found the serializer"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-028]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "have correct bindings"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-025]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "not serialize ActorCell"
     scenarios: [SCN-SER-007]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "resolve serializer by direct interface"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-025]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "resolve serializer by interface implemented by super class"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-025]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "resolve serializer by indirect interface"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-025]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "resolve serializer by indirect interface implemented by super class"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-025]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "resolve serializer for message with binding"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-025]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "resolve serializer for message extending class with binding"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-025]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "give JavaSerializer lower priority for message with several bindings"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-025]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "give warning for message with several bindings"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-025]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "resolve serializer in the order of the bindings"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-025]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "resolve serializer in the order of most specific binding first"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-025]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "throw java.io.NotSerializableException when no binding"
     scenarios: [SCN-SER-007]
@@ -276,7 +349,7 @@ source_cases:
     scenarios: [SCN-SER-006]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "log warning if non-Pekko serializer is configured for Pekko message"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-027]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "detect duplicate serializer ids"
     scenarios: [SCN-SER-001]
@@ -302,7 +375,7 @@ source_cases:
     gaps: [GAP-SER-LATER-WAVES]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "declare Serializable classes to be use DisabledJavaSerializer"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-028]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "declare Array[Byte] to use ByteArraySerializer"
     scenarios: [SCN-SER-006]
@@ -314,7 +387,7 @@ source_cases:
     scenarios: [SCN-SER-007]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "not allow serialize function"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-028]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "declare Serializable classes to be use JavaSerializer"
     gaps: [GAP-SER-LATER-WAVES]
@@ -323,7 +396,7 @@ source_cases:
     gaps: [GAP-SER-LATER-WAVES]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "log a warning when serializing classes outside of java.lang package"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-026]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "not log warning when serializing classes from java.lang package"
     scenarios: [SCN-SER-019]
@@ -341,13 +414,13 @@ source_cases:
     gaps: [GAP-SER-LATER-WAVES]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "log a warning on classes without extending NoSerializationVerificationNeeded"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-026]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "still log warning on classes extending NoSerializationVerificationNeeded"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-026]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "not log warning on classes extending NoSerializationVerificationNeeded"
-    gaps: [GAP-SER-LATER-WAVES]
+    scenarios: [SCN-SER-026]
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "not be accessed from constructor of serializer"
     scenarios: [SCN-SER-003]

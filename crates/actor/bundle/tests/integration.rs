@@ -37,8 +37,10 @@ mod support {
 
 mod serialization_support {
   mod fixture;
+  mod test_serializer;
 
-  pub(super) use fixture::{serializer, start, startup_failure};
+  pub(super) use fixture::{start, startup_failure};
+  pub(super) use test_serializer::serializer;
 }
 
 mod abstract_fsm_actor_test;
