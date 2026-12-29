@@ -390,6 +390,8 @@ pub(super) const SUITES: &[Suite] = &[
       "persistence_examples_mbt_test",
       "--test",
       "stream_tcp_echo_mbt_test",
+      "--test",
+      "typed_hotswap_become_mbt_test",
     ],
     filter: None,
   },
