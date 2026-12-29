@@ -162,8 +162,12 @@ fn test_code_and_paths_outside_crate_sources_are_ignored() {
 #[test]
 fn only_the_string_tags_of_the_cause_hierarchy_are_exempt() {
   let source = format!("{TAG}fn f() {{ IllegalStateException::new(a); }}\n");
-  let exempt = "crates/actor/testkit/src/event_filter/cause_hierarchy.rs";
-  assert_eq!(sites(exempt, &source), [site(2, "IllegalStateException::new")]);
+  for exempt in [
+    "crates/actor/testkit/src/event_filter/cause_hierarchy.rs",
+    "crates/actor-testkit/bundle/src/event_filter/cause_hierarchy.rs",
+  ] {
+    assert_eq!(sites(exempt, &source), [site(2, "IllegalStateException::new")], "{exempt}");
+  }
   assert_eq!(sites("crates/x/src/event_filter/cause_hierarchy.rs", &source).len(), 2);
 }
 
