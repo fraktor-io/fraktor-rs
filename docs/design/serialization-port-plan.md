@@ -106,7 +106,7 @@ fraktor-actor (バンドル) ──┬──> fraktor-actor-kernel ──┬─�
 | `disabled_java_serializer.rs` | `DisabledJavaSerializer`（ID 1）。送りと受けのどちらでも SECURITY の印つきの警告を出し、`JavaSerializationDisabled` を返す | `Serializer.scala:379-432` | W2 |
 | `primitive/long_serializer.rs` ほか 4 つ | `LongSerializer`（18、`i64`）、`IntSerializer`（19、`i32`）、`StringSerializer`（20、`String`）、`ByteStringSerializer`（21、`ByteString`）、`BooleanSerializer`（35、`bool`） | `PrimitiveSerializers.scala:27`、`:69`、`:107`、`:132`、`:166` | W3 |
 | `async_serializer.rs`・`async_serializer_with_string_manifest.rs` | `pub trait AsyncSerializer`。`fn to_binary_async(&self, &Message) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, SerializationError>> + Send>>`、`fn deserialize_binary_async(&self, Vec<u8>, String) -> Pin<Box<dyn Future<Output = Result<Message, SerializationError>> + Send>>` | `AsyncSerializer.scala:33-96` | W6 |
-| `serialization_check_failed.rs` | `SerializationCheckFailed`。文面は原典と同じ（`actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:34-38`） | 同左 | W5 |
+| `verification/serialization_check_failed.rs` | `SerializationCheckFailed`。文面は原典と同じ（`actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:34-38`） | 同左 | W5 |
 | `decompression.rs` | `pub struct Decompression`。`pub fn gunzip(factory: &dyn GzipInflaterFactory, bytes: &[u8], max: MaxDecompressedSize) -> Result<Vec<u8>, SerializationError>` | `Decompression.scala:33-80` | W7 |
 | `wire_config.rs` | 判断 J8 の結果による | `WireConfig.scala:51-81` | W8 |
 
@@ -216,7 +216,7 @@ B2 の前例は fraktor の中にすでにある。`EventStream` は、Pekko の
 
 - Rust では、型を消した `Message` から「この型が trait を実装しているか」を後から問えない。そこで `NoSerializationVerificationNeeded` を型の表の抽象の型にし、印を付けたい型は `declare_subclass(name, "org.apache.pekko.actor.NoSerializationVerificationNeeded")` で宣言する。trait `NoSerializationVerificationNeeded` も置き、`SerializableTypes::register_no_verification::<T: NoSerializationVerificationNeeded>(name)` で、印の付いた型だけがこの宣言を受けられるようにする。
 - kernel が提供し、原典が印を付けている型（`LogEvent` の各種、`InitializeLogger`、タイマーの内部のメッセージ、FSM の `Event` など。`actor/src/main/scala/org/apache/pekko/event/Logging.scala:736`、`:978`、`actor/src/main/scala/org/apache/pekko/actor/dungeon/TimerSchedulerImpl.scala:36-39`、`actor/src/main/scala/org/apache/pekko/actor/FSM.scala:136`、`:342`、`:349`）は、kernel が `Serialization` の生成のときに宣言する。
-- 前置きの免除（`no-serialization-verification-needed-class-prefix`）は、登録した名前の前置きで見る。名前の無い型は免除しない。
+- 前置きの免除（`no-serialization-verification-needed-class-prefix`）は、登録した名前と Rust のパスの前置きで見る。既定の値は `org.apache.pekko.` と `fraktor_` である。fraktor の型は原典の名前を登録していないことが多く、`fraktor_` が原典の `org.apache.pekko.` に当たる（W5、#67）。前置きに当たらず、印も無い型は、名前が無くても検査する。
 - 漏れの危険：kernel のメッセージの型を登録し忘れると、`serialize-messages = on` で原典は免除する型が検査で落ちる。W5 で「`serialize-messages = on` と既定の前置きの系で、watch・identify・`PoisonPill`・ask・タイマー・ログの流れを回し、`SerializationCheckFailed` が 1 件も出ない」試験を足して見張る。
 
 ### 2.9 manifest の解き方
@@ -276,7 +276,7 @@ fraktor での置き場：
 - 検査の口は、メールボックスを作るときに入れる。メールボックスはすでに、作るときに入れた「断られたときの経路」を持っている（`crates/actor/kernel/src/kernel/dispatch/mailbox.rs:152`、`:184`、`:286-288`）。同じ形で `Option<Arc<SendVerifier>>` を持たせ、`serialize_messages` が偽なら `None` にする。偽のときに足す仕事は、枝 1 つの `None` の判定だけである。
 - 検査はメールボックスのロックの外で、`Mailbox::send`（`mailbox.rs:305`）の前に行う。直列化器は利用者のコードなので、ロックを持ったまま呼ばない（`lock-callback`）。
 - 失敗したら、メッセージを積まず、`SerializationCheckFailed` を Error のログとしてイベントストリームに出す。
-- 判定の 2〜4 は domain の `VerificationVerdict` が決める（§4）。
+- 判定の 2〜4 は domain の `VerificationVerdict` が決める（§4）。`of_message` が 2 と 3 を、直列化器を引いた後の `of_serializer` が 4 を決める。名前の無い fraktor の型は、原典の `org.apache.pekko.` の型と同じに 4 で飛ばす（W5、#67）。
 - **Ticket 3165 の再入。** 検査の中の直列化がログを出すと（「Using serializer」の debug、`Serialization.scala:364`）、そのログのイベントがロガーの actor に送られ、また検査に入る。原典は `LogEvent` が `NoSerializationVerificationNeeded` であることで止める（`actor/src/main/scala/org/apache/pekko/event/Logging.scala:736`）。fraktor も §2.8 の宣言で同じ止め方をする。止まることは Quint の Q4 と、`LoggerSpec` の移植（#65）で確かめる。
 
 ### 3.5 `serialize-creators`
@@ -287,6 +287,8 @@ fraktor での置き場：
 |:---|:---|:---|
 | P1 | `Props` に検査のための引数の列を足す | 原典に無い API を足すことになる。拡張の扱いでオーナーの承認が要る |
 | **P2** | **設定の欄だけを持ち、検査はしない。原典の `Props(classOf[...], args)` に当たる形が Rust に無いことを、環境の違いとして記録する候補にする** | **推す。`serialization/SerializeSpec.scala:341`・`:354` の 2 件は §6.4 の候補** |
+
+W5（#67）は P2 のとおり、`SerializationSettings::with_serialize_creators` の欄だけを足した。`SerializeSpec.scala:341`・`:354` の 2 件は、オーナーの承認（2026-12-29）で台帳に除外を記録してある。
 
 ### 3.6 拡張の生成と、直列化器の生成の中からの再入
 

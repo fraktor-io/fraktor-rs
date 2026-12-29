@@ -186,6 +186,7 @@ use crate::kernel::message::AutoReceivedKind;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::message::MessageKind;
+use crate::kernel::serialization::{verification::SerializationCheck, SerializationSettings};
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::LockCell;
 use crate::kernel::sync::SpinLockFactory;
@@ -616,6 +617,8 @@ pub(crate) struct SharedTables {
   jvm_shutdown_hooks: bool,
   /// The `pekko.actor.debug` settings.
   pub(super) debug: DebugSettings,
+  /// The check of `pekko.actor.serialize-messages`, when that is on.
+  pub(super) serialization_check: Option<SerializationCheck>,
   failure_descriptions: FailureDescriptions,
   /// The `Terminated` notices already queued for a local watcher, counted so
   /// the system termination can deliver them before the next branch stops.
@@ -868,6 +871,7 @@ impl Executor {
         coordinated_shutdown_settings,
         jvm_shutdown_hooks,
         debug: setup.get::<DebugSettings>().copied().unwrap_or_else(DebugSettings::defaults),
+        serialization_check: SerializationCheck::from_settings(setup.get::<SerializationSettings>()),
         failure_descriptions: setup.get::<FailureDescriptions>().cloned().unwrap_or_default(),
         queued_notices: AtomicUsize::new(0),
         root_guardian_parent: bubble_walker.reference(),
@@ -5502,6 +5506,9 @@ impl SharedTables {
     // receiver is open (`BalancingDispatcher.scala:106-109`).
     let team_member = || recipient.mailbox_endpoint().filter(|mailbox| mailbox.has_team()).map(Arc::clone);
     if let Some(mailbox) = self.mailbox_of(&recipient).or_else(team_member) {
+      let Some(message) = recipient.verified(&mailbox, message) else {
+        return true;
+      };
       let mut queued = false;
       recipient.catch_send(&mailbox, || {
         mailbox.observer.dispatch(&recipient);

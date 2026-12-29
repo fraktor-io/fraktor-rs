@@ -6273,6 +6273,18 @@
     ],
     "scope": "\u5168 u8 \u306e\u6587\u5b57\u5217 manifest \u3092\u4e21\u65b9\u306e\u8aad\u307f\u53d6\u308a\u306e\u53e3\u304b\u3089\u6e21\u3057\u3001\u5165\u308c\u5b50\u306e\u9006\u76f4\u5217\u5316\u306e\u7d50\u679c\u3092\u7167\u5408\u3059\u308b\u3002"
   },
+  "serialize-messages-verification": {
+    "lean": [
+      "tools/lean/product/SerializationVerdicts/Proofs.lean#verification_refines"
+    ],
+    "mbt": [
+      "serialize-messages-verification"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/serialize_messages_verification_contract.qnt#invariant"
+    ],
+    "scope": "A system with serialize-messages writes and reads back each message before an actor gets it, exempts marked types, exempt names and classes that the disabled Java serializer keeps local, and logs a SerializationCheckFailed with the message and the reason when that fails. The replay compares what arrives, what is written and what is logged for each kind of message, alone and inside a DeadLetter."
+  },
   "serialization-nesting-bound": {
     "pbt": [
       "crates/remote/kernel/tests/message_serializer/nested_payload_depth_spec.rs#accept_nesting_within_the_configured_depth",

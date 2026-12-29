@@ -179,6 +179,7 @@ mod dns_resource_record_property_test;
 mod dns_settings_property_test;
 mod dns_settings_spec;
 mod domain_name_spec;
+mod dungeon_dispatch_spec;
 mod duration_property_test;
 mod duration_spec;
 mod escalate_supervision_spec;

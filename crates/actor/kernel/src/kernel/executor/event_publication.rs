@@ -26,7 +26,7 @@ use alloc::{
   format,
   string::{String, ToString},
 };
-use core::any::Any;
+use core::any::{self, Any};
 
 use fraktor_actor_port::{
   execution_host,
@@ -47,6 +47,7 @@ use crate::kernel::{
   event::EventStream,
   execution_host::describe_panic_payload,
   message::Message,
+  serialization::verification::SerializationCheckFailed,
   sync::Arc,
 };
 
@@ -85,6 +86,19 @@ impl SharedTables {
       Error::with_cause_and_message(String::from(cause_type), message, source, ACTOR_LOG_CLASS, Some(FAILED_SEND))
         .with_diagnostics(empty_mdc(), self.actor_log_class(receiver));
     self.report_caught_failure(error, payload, catcher);
+  }
+
+  /// Reports a message to `receiver` that could not be written and read back,
+  /// as [`report_failed_send`](Self::report_failed_send) reports a send that
+  /// threw: Pekko throws the failure of the check inside the same send.
+  pub(crate) fn report_failed_check(&self, receiver: &ActorRef, failure: SerializationCheckFailed) {
+    let cause_type = String::from(any::type_name::<SerializationCheckFailed>());
+    let source = receiver.path().to_string();
+    let error =
+      Error::with_cause_and_message(cause_type, Some(failure.to_string()), source, ACTOR_LOG_CLASS, Some(FAILED_SEND))
+        .with_diagnostics(empty_mdc(), self.actor_log_class(receiver))
+        .with_captured_cause(ErrorCause::from_shared_arc(Arc::new(failure)));
+    self.report_dispatch_failure(error);
   }
 
   /// Reports a raw [`PanicPayload`] caught while sending or migrating an

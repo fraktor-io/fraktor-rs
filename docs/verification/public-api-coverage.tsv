@@ -321,6 +321,8 @@ pub const fn fraktor_actor_domain::serialization::SerializerIdVerdict::decide(sa
 pub const fn fraktor_actor_domain::serialization::SerializerWarnings::is_foreign_due(pekko_class: bool, pekko_serializer: bool) -> bool	serialization-java-warning
 pub const fn fraktor_actor_domain::serialization::SerializerWarnings::is_java_due(self, java_serializer: bool, exempt_name: bool, no_verification_needed: bool) -> bool	serialization-java-warning
 pub const fn fraktor_actor_domain::serialization::SerializerWarnings::new(java_usage: bool, no_verification: bool) -> Self	serialization-java-warning
+pub const fn fraktor_actor_domain::serialization::VerificationVerdict::of_message(marked: bool, exempt_name: bool) -> Self	serialize-messages-verification
+pub const fn fraktor_actor_domain::serialization::VerificationVerdict::of_serializer(disabled_java: bool, java_due: bool) -> Self	serialize-messages-verification
 pub const fn fraktor_actor_domain::serialization::decompression::Crc32::update(self, bytes: &[u8]) -> Self	serialization-gzip-framing
 pub const fn fraktor_actor_domain::serialization::decompression::Crc32::value(self) -> u32	serialization-gzip-framing
 pub const fn fraktor_actor_domain::serialization::decompression::DecompressionBudget::new(max: i64) -> Self	serialization-decompression-limit
@@ -549,12 +551,18 @@ pub const fn fraktor_actor_kernel::kernel::runtime_setup::PreparedBoundary::new(
 pub const fn fraktor_actor_kernel::kernel::serialization::ByteArraySerializer::new(id: SerializerId) -> Self	serialization-identifiers
 pub const fn fraktor_actor_kernel::kernel::serialization::Serialization::max_nesting_depth(&self) -> u32	serialization-nesting-bound
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationError::kind(&self) -> SerializationErrorKind	serialization-errors-and-null
+pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::serialize_creators(&self) -> bool	stored-value
+pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::serialize_messages(&self) -> bool	serialize-messages-verification
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_max_decompressed_size(mut self, max_decompressed_size: i64) -> Self	serialization-decompression-limit
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_max_nesting_depth(mut self, max_nesting_depth: u32) -> Self	serialization-nesting-bound
+pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_serialize_creators(mut self, serialize_creators: bool) -> Self	data-value
+pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_serialize_messages(mut self, serialize_messages: bool) -> Self	serialize-messages-verification
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_warn_about_java_serializer_usage(mut self, enabled: bool) -> Self	serialization-java-warning
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_warn_on_no_serialization_verification(mut self, enabled: bool) -> Self	serialization-java-warning
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::new(value: i32) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::value(self) -> i32	data-value
+pub const fn fraktor_actor_kernel::kernel::serialization::verification::SerializationCheckFailed::cause(&self) -> &SerializationError	serialize-messages-verification
+pub const fn fraktor_actor_kernel::kernel::serialization::verification::SerializationCheckFailed::message(&self) -> &Message	serialize-messages-verification
 pub const fn fraktor_actor_kernel::kernel::sync::CriticalU64::new(initial: u64) -> Self	critical-u64
 pub const fn fraktor_actor_kernel::kernel::sync::LendCell::empty() -> Self	lend-cell
 pub const fn fraktor_actor_kernel::kernel::sync::LendCell::new(value: T) -> Self	lend-cell
@@ -2875,6 +2883,7 @@ pub enum fraktor_actor_domain::routing::TailChoppingStep	gap-actor-domain
 pub enum fraktor_actor_domain::serialization::BindingCandidates	serialization-binding-choice
 pub enum fraktor_actor_domain::serialization::BindingChoice	serialization-binding-choice
 pub enum fraktor_actor_domain::serialization::SerializerIdVerdict	serialization-id-claim
+pub enum fraktor_actor_domain::serialization::VerificationVerdict	serialize-messages-verification
 pub enum fraktor_actor_domain::serialization::decompression::DecompressionStep	serialization-decompression-limit
 pub enum fraktor_actor_domain::serialization::decompression::GzipHeader	serialization-gzip-framing
 pub enum fraktor_actor_domain::serialization::decompression::GzipTrailer	serialization-gzip-framing
@@ -5160,6 +5169,7 @@ pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::for_messa
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::is_assignable_from(&self, parent: &SerializableType, child: &SerializableType) -> bool	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register<T: Any>(&mut self, name: &str) -> SerializableType	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_abstract(&mut self, name: &str) -> SerializableType	serialization-type-names
+pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_no_verification<T: NoSerializationVerificationNeeded>(&mut self, name: &str) -> SerializableType	serialize-messages-verification
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_scope<T: Scope + Clone>(&mut self, name: &str) -> SerializableType	deployment-scope-types
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::scope_of(&self, message: &Message) -> Option<Arc<dyn Scope>>	deployment-scope-types
 pub fn fraktor_actor_kernel::kernel::serialization::Serialization::bindings(&self) -> &[(SerializableType, Arc<dyn Serializer>)]	serialization-byte-arrays
@@ -5172,8 +5182,10 @@ pub fn fraktor_actor_kernel::kernel::serialization::Serialization::serializer_fo
 pub fn fraktor_actor_kernel::kernel::serialization::Serialization::types(&self) -> &SerializableTypes	stored-value
 pub fn fraktor_actor_kernel::kernel::serialization::SerializationError::message(&self) -> &str	serialization-errors-and-null
 pub fn fraktor_actor_kernel::kernel::serialization::SerializationError::new(kind: SerializationErrorKind, message: impl Into<String>) -> Self	serialization-errors-and-null
+pub fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::no_verification_prefixes(&self) -> &[String]	serialize-messages-verification
 pub fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_binding(mut self, type_name: &str, alias: &str) -> Self	serialization-config
 pub fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_identifier(mut self, key: &str, id: SerializerId) -> Self	serialization-identifiers
+pub fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_no_verification_prefixes(mut self, prefixes: &[& str]) -> Self	serialize-messages-verification
 pub fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_serializer(mut self, alias: &str, factory_name: &str) -> Self	serialization-config
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::as_async(&self) -> Option<&dyn AsyncSerializer>	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::as_byte_buffer(&self) -> Option<&dyn ByteBufferSerializer>	serialization-byte-arrays
@@ -9758,6 +9770,8 @@ pub fraktor_actor_domain::serialization::BindingChoice::OnlyJava	serialization-b
 pub fraktor_actor_domain::serialization::SerializerIdVerdict::AlreadySame	serialization-id-claim
 pub fraktor_actor_domain::serialization::SerializerIdVerdict::Conflict	serialization-id-claim
 pub fraktor_actor_domain::serialization::SerializerIdVerdict::Insert	serialization-id-claim
+pub fraktor_actor_domain::serialization::VerificationVerdict::AsItIs	serialize-messages-verification
+pub fraktor_actor_domain::serialization::VerificationVerdict::RoundTrip	serialize-messages-verification
 pub fraktor_actor_domain::serialization::decompression::DecompressionStep::Continue(DecompressionBudget)	serialization-decompression-limit
 pub fraktor_actor_domain::serialization::decompression::DecompressionStep::Exceeded	serialization-decompression-limit
 pub fraktor_actor_domain::serialization::decompression::GzipHeader::ChecksumMismatch	serialization-gzip-framing
@@ -12731,6 +12745,7 @@ pub mod fraktor_actor_kernel::kernel::routing::tail_chopping	namespace
 pub mod fraktor_actor_kernel::kernel::runtime_setup	namespace
 pub mod fraktor_actor_kernel::kernel::serialization	namespace
 pub mod fraktor_actor_kernel::kernel::serialization::setup	namespace
+pub mod fraktor_actor_kernel::kernel::serialization::verification	namespace
 pub mod fraktor_actor_kernel::kernel::sync	namespace
 pub mod fraktor_actor_kernel::kernel::sync::switch	namespace
 pub mod fraktor_actor_kernel::kernel::text	namespace
@@ -13479,6 +13494,7 @@ pub struct fraktor_actor_kernel::kernel::serialization::Serializers	data-value
 pub struct fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup	serialization-config
 pub struct fraktor_actor_kernel::kernel::serialization::setup::SerializerDetails	data-value
 pub struct fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext<'a>	data-value
+pub struct fraktor_actor_kernel::kernel::serialization::verification::SerializationCheckFailed	serialize-messages-verification
 pub struct fraktor_actor_kernel::kernel::sync::CriticalU64	critical-u64
 pub struct fraktor_actor_kernel::kernel::sync::LendCell<T>	lend-cell
 pub struct fraktor_actor_kernel::kernel::sync::Lent<'a, T>	lend-cell
@@ -14636,6 +14652,7 @@ pub trait fraktor_actor_adaptor_wasm::Host: Send + Sync	wasm-browser-host-signal
 pub trait fraktor_actor_kernel::kernel::actor::Actor: Send	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::DiagnosticActorLogging: Actor	gap-actor-executor
+pub trait fraktor_actor_kernel::kernel::actor::NoSerializationVerificationNeeded: Any	serialize-messages-verification
 pub trait fraktor_actor_kernel::kernel::actor::Receive: Any + Send	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::actor_ref::RemoteRefEndpoint: Send + Sync	remote-actor-ref-provider
 pub trait fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider: Send + Sync	actor-ref-provider-lifecycle

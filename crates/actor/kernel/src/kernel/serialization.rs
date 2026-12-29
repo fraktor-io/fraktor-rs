@@ -41,6 +41,7 @@ mod serializer_registry;
 mod serializer_with_string_manifest;
 mod serializers;
 pub mod setup;
+pub mod verification;
 
 pub use async_delegating_serializer::AsyncDelegatingSerializer;
 pub use async_serializer::AsyncSerializer;

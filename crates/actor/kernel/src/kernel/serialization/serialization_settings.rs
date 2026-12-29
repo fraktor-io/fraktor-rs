@@ -66,6 +66,11 @@ const REFERENCE_IDENTIFIERS: [(&str, SerializerId); 7] = [
   (BooleanSerializer::IDENTIFIER_KEY, SerializerId::PRIMITIVE_BOOLEAN),
 ];
 
+// The `no-serialization-verification-needed-class-prefix` of Pekko's
+// `reference.conf`, and what stands for it in Rust: the paths of fraktor's own
+// crates, whose types have a Pekko name only when something registers one.
+const REFERENCE_NO_VERIFICATION_PREFIXES: [&str; 2] = ["org.apache.pekko.", SerializationSettings::LIBRARY_PREFIX];
+
 /// Maps serializer aliases to factories and message type names to aliases.
 #[derive(Clone, Debug)]
 pub struct SerializationSettings {
@@ -76,6 +81,9 @@ pub struct SerializationSettings {
   pub(super) max_decompressed_size: i64,
   pub(super) warn_about_java_serializer_usage: bool,
   pub(super) warn_on_no_serialization_verification: bool,
+  serialize_messages: bool,
+  serialize_creators: bool,
+  no_verification_prefixes: Vec<String>,
 }
 
 impl SerializationSettings {
@@ -84,6 +92,58 @@ impl SerializationSettings {
 
   /// The default of `pekko.serialization.max-decompressed-size`, which is `unlimited`.
   pub const DEFAULT_MAX_DECOMPRESSED_SIZE: i64 = -1;
+
+  // The Rust paths of the types that fraktor itself provides start with it.
+  pub(crate) const LIBRARY_PREFIX: &'static str = "fraktor_";
+
+  /// Sets whether every message sent to a local actor is serialized and read
+  /// back first (`pekko.actor.serialize-messages`). It is off by default and
+  /// only meant for tests.
+  ///
+  /// The actor gets the message that was read back. A message that cannot make
+  /// the round trip is not delivered, and the event stream gets an error whose
+  /// cause is a [`SerializationCheckFailed`](super::verification::SerializationCheckFailed).
+  pub const fn with_serialize_messages(mut self, serialize_messages: bool) -> Self {
+    self.serialize_messages = serialize_messages;
+    self
+  }
+
+  /// Sets `pekko.actor.serialize-creators`, which is off by default.
+  ///
+  /// The setting is only kept. Pekko serializes the arguments that a `Props(classOf[..], args)`
+  /// holds (`actor/dungeon/Children.scala:284-306`). A [`Props`](crate::kernel::actor::Props) holds
+  /// a closure and no arguments, so there is nothing to verify.
+  pub const fn with_serialize_creators(mut self, serialize_creators: bool) -> Self {
+    self.serialize_creators = serialize_creators;
+    self
+  }
+
+  /// Sets the prefixes of the types that are never verified
+  /// (`pekko.actor.no-serialization-verification-needed-class-prefix`).
+  ///
+  /// A prefix is compared with the registered name of a message type and with
+  /// its Rust path. The defaults, `org.apache.pekko.` and `fraktor_`, exempt
+  /// the messages of the library.
+  pub fn with_no_verification_prefixes(mut self, prefixes: &[&str]) -> Self {
+    self.no_verification_prefixes = prefixes.iter().map(|prefix| String::from(*prefix)).collect();
+    self
+  }
+
+  /// Returns whether messages are serialized and read back before delivery.
+  pub const fn serialize_messages(&self) -> bool {
+    self.serialize_messages
+  }
+
+  /// Returns the value of `pekko.actor.serialize-creators`. See
+  /// [`with_serialize_creators`](Self::with_serialize_creators).
+  pub const fn serialize_creators(&self) -> bool {
+    self.serialize_creators
+  }
+
+  /// Returns the prefixes of the types that are never verified.
+  pub fn no_verification_prefixes(&self) -> &[String] {
+    &self.no_verification_prefixes
+  }
 
   /// Sets how deep payloads may enclose payloads when a message is read
   /// (`pekko.actor.serialization-max-nesting-depth`).
@@ -170,6 +230,9 @@ impl Default for SerializationSettings {
       max_decompressed_size: Self::DEFAULT_MAX_DECOMPRESSED_SIZE,
       warn_about_java_serializer_usage: true,
       warn_on_no_serialization_verification: true,
+      serialize_messages: false,
+      serialize_creators: false,
+      no_verification_prefixes: REFERENCE_NO_VERIFICATION_PREFIXES.map(String::from).to_vec(),
     }
   }
 }

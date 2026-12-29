@@ -557,17 +557,7 @@ impl ActorRef {
   /// asks, an interceptor, a dispatcher and the dead letters run inside it.
   pub(crate) fn send_message(&self, message: Message, sender: ActorRef) {
     match self.endpoint() {
-      | Endpoint::Mailbox(mailbox) => match mailbox.push_plainly(Envelope::without_recipient(message, sender)) {
-        | Ok(false) => {},
-        | Ok(true) => self.catch_send(mailbox, || self.report_refusal(Mailbox::dispatch_pushed(mailbox), mailbox)),
-        | Err(envelope) => self.catch_send(mailbox, || {
-          mailbox.observer.dispatch(self);
-          match Mailbox::send(mailbox, mailbox.addressed(envelope, self)) {
-            | Ok(refusal) => self.report_refusal(refusal, mailbox),
-            | Err(refused) => mailbox.route_refused_all(refused, self),
-          }
-        }),
-      },
+      | Endpoint::Mailbox(mailbox) => self.send_to_cell(mailbox, message, sender),
       | Endpoint::Boundary(boundary) => boundary.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::GatedBoundary(gated) => gated.gate.send_to_nobody(self, message, sender),
       | Endpoint::RoutedBoundary(routed)
