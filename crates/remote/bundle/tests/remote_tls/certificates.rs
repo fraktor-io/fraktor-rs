@@ -22,7 +22,10 @@ use fraktor_remote_adaptor_std::{
   tls::{RustlsEngineProvider, SslCredentials, SslSettings},
   RecordingFlightRecorder,
 };
-use rcgen::{date_time_ymd, BasicConstraints, Certificate, CertificateParams, DnType, IsCa, KeyPair};
+use rcgen::{
+  date_time_ymd, BasicConstraints, Certificate, CertificateParams, DistinguishedName, DnType, Ia5String, IsCa, KeyPair,
+  SanType,
+};
 use rustls::{
   crypto::{ring, CryptoProvider, KeyProvider},
   pki_types::{CertificateDer, PrivateKeyDer},
@@ -105,6 +108,7 @@ fn local() -> CertificateParams {
 
 /// The identities of the tests. Every node trusts the same authority.
 pub(crate) struct Certificates {
+  authority: Authority,
   roots: Arc<RootCertStore>,
   pub(crate) server: Identity,
   pub(crate) other_name: Identity,
@@ -128,7 +132,20 @@ impl Certificates {
       client: authority.issue(named("client.example.com")),
       stranger: Authority::new("stranger").issue(local()),
       roots: Arc::new(roots),
+      authority,
     }
+  }
+
+  /// A new identity with these names. `uris` become alternative names that are no DNS names.
+  pub(crate) fn issue(&self, common_name: Option<&str>, dns_names: &[String], uris: &[String]) -> Identity {
+    let mut params = CertificateParams::new(dns_names).expect("valid names");
+    params.distinguished_name = DistinguishedName::new();
+    if let Some(name) = common_name {
+      params.distinguished_name.push(DnType::CommonName, name);
+    }
+    let uris = uris.iter().map(|uri| SanType::URI(Ia5String::try_from(uri.as_str()).expect("ASCII")));
+    params.subject_alt_names.extend(uris);
+    self.authority.issue(params)
   }
 
   /// The engines of a node with the certificate `own` and these settings.

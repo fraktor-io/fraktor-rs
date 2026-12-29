@@ -1,0 +1,9 @@
+{
+  "spec": "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt",
+  "main": "remote_peer_subject_verifier_contract",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 60,
+  "full_max_steps": 3,
+  "full_timeout_sec": 120
+}

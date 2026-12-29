@@ -1,0 +1,13 @@
+{
+  "spec": "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt",
+  "source": "crates/remote/bundle/tests/remote_tls/peer_subject_replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-adaptor-std",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-remote",
+  "target": "remote_tls_spec",
+  "test": "remote_tls::peer_subject_replay::remote_peer_subject_verifier_rejects_each_mutant",
+  "job": "quint",
+  "step": "Remote bundle MBT"
+}
