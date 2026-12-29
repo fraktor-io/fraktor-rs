@@ -36,8 +36,7 @@ fn handle_command(stock: &Stock, command: &StockCommand, effector: &StockEffecto
       Effect::persist(next).then_reply(reply_to.clone(), report(effector)).into()
     },
     | StockCommand::Receive { quantity, reply_to } => {
-      let next = Stock { quantity: stock.quantity.saturating_add(*quantity), ..stock.clone() };
-      Effect::persist(next).then_reply(reply_to.clone(), report(effector)).into()
+      Effect::persist(stock.receive(*quantity)).then_reply(reply_to.clone(), report(effector)).into()
     },
     | StockCommand::Delete { reply_to } => Effect::delete().then_reply(reply_to.clone(), report(effector)).into(),
     | StockCommand::Get { reply_to } => Effect::none().then_reply(reply_to.clone(), report(effector)).into(),

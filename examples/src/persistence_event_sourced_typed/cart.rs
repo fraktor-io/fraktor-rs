@@ -32,22 +32,50 @@ impl Cart {
     self
   }
 
-  /// Returns whether the cart has at least one `item`.
-  #[must_use]
-  pub fn contains(&self, item: &str) -> bool {
-    self.items.contains_key(item)
+  /// Decides on adding `quantity` of `item`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the reason when the cart is checked out or `quantity` is zero.
+  pub fn add(&self, item: &str, quantity: u32) -> Result<CartEvent, String> {
+    self.check_open()?;
+    if quantity == 0 {
+      return Err("the quantity must be positive".into());
+    }
+    Ok(CartEvent::ItemAdded { item: item.into(), quantity })
   }
 
-  /// Returns whether the cart has no items.
-  #[must_use]
-  pub fn is_empty(&self) -> bool {
-    self.items.is_empty()
+  /// Decides on removing every `item`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the reason when the cart is checked out or has no `item`.
+  pub fn remove(&self, item: &str) -> Result<CartEvent, String> {
+    self.check_open()?;
+    if !self.items.contains_key(item) {
+      return Err(format!("no {item} in the cart"));
+    }
+    Ok(CartEvent::ItemRemoved { item: item.into() })
   }
 
-  /// Returns whether the cart is closed for changes.
-  #[must_use]
-  pub const fn is_checked_out(&self) -> bool {
-    self.checked_out
+  /// Decides on closing the cart for changes.
+  ///
+  /// # Errors
+  ///
+  /// Returns the reason when the cart is checked out already or has no items.
+  pub fn check_out(&self) -> Result<CartEvent, String> {
+    self.check_open()?;
+    if self.items.is_empty() {
+      return Err("the cart is empty".into());
+    }
+    Ok(CartEvent::CheckedOut)
+  }
+
+  fn check_open(&self) -> Result<(), String> {
+    if self.checked_out {
+      return Err("the cart is checked out".into());
+    }
+    Ok(())
   }
 }
 
