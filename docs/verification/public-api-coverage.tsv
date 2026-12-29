@@ -115,6 +115,9 @@ pub const fn fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy:
 pub const fn fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy::suppresses(log_during_shutdown: bool, run_terminates: Option<bool>) -> bool	dead-letters-during-shutdown
 pub const fn fraktor_actor_domain::actor::idle_ticks(behind: u64, turn: u64, soonest: Option<u64>) -> u64	scheduler-catch-up-budget
 pub const fn fraktor_actor_domain::actor::tasks_to_file(scheduled: u64, noted: u64, waiting: usize) -> usize	scheduler-clock-read
+pub const fn fraktor_actor_domain::actor_system::RuntimeChoice::decide(has_runtime_setup: bool, default_runtime_count: usize, has_explicit_boundary: bool) -> Self	runtime-choice
+pub const fn fraktor_actor_domain::actor_system::SystemDropDecision::decide(input: SystemDropInput) -> Self	system-drop-decision
+pub const fn fraktor_actor_domain::actor_system::SystemRunner::classify(driver_attached: bool, fully_pooled: bool, runs_off_thread: bool) -> Self	system-drop-decision
 pub const fn fraktor_actor_domain::bytes::FragmentLengthVerdict::decide(length: i32, remaining: usize) -> Self	byte-string-serialization-proxy
 pub const fn fraktor_actor_domain::bytes::FragmentVerdict::decide(count: i32, index: i32, length: usize) -> Self	byte-string-serialization-proxy
 pub const fn fraktor_actor_domain::bytes::NumericReadVerdict::decide(len: usize, offset: usize, size: usize) -> Self	numeric-read-bounds
@@ -2745,6 +2748,9 @@ pub enum fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState	bubb
 pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianAction	system-guardian-hooks
 pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianEvent	system-guardian-hooks
 pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase	system-guardian-hooks
+pub enum fraktor_actor_domain::actor_system::RuntimeChoice	runtime-choice
+pub enum fraktor_actor_domain::actor_system::SystemDropDecision	system-drop-decision
+pub enum fraktor_actor_domain::actor_system::SystemRunner	system-drop-decision
 pub enum fraktor_actor_domain::bytes::FragmentLengthVerdict	byte-string-serialization-proxy
 pub enum fraktor_actor_domain::bytes::FragmentVerdict	byte-string-serialization-proxy
 pub enum fraktor_actor_domain::bytes::NumericReadVerdict	numeric-read-bounds
@@ -9304,6 +9310,21 @@ pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianEvent::UserTe
 pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::Running	system-guardian-hooks
 pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::Stopped	system-guardian-hooks
 pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::Terminating	system-guardian-hooks
+pub fraktor_actor_domain::actor_system::RuntimeChoice::RefuseAmbiguousDefault	runtime-choice
+pub fraktor_actor_domain::actor_system::RuntimeChoice::RefuseBoth	runtime-choice
+pub fraktor_actor_domain::actor_system::RuntimeChoice::RefuseNoDefault	runtime-choice
+pub fraktor_actor_domain::actor_system::RuntimeChoice::UseBoundary	runtime-choice
+pub fraktor_actor_domain::actor_system::RuntimeChoice::UseDefault	runtime-choice
+pub fraktor_actor_domain::actor_system::RuntimeChoice::UseSetup	runtime-choice
+pub fraktor_actor_domain::actor_system::SystemDropDecision::DriveHere	system-drop-decision
+pub fraktor_actor_domain::actor_system::SystemDropDecision::HandOver	system-drop-decision
+pub fraktor_actor_domain::actor_system::SystemDropDecision::WaitForPool	system-drop-decision
+pub fraktor_actor_domain::actor_system::SystemDropInput::caller_may_block: bool	system-drop-decision
+pub fraktor_actor_domain::actor_system::SystemDropInput::inside_own_work: bool	system-drop-decision
+pub fraktor_actor_domain::actor_system::SystemDropInput::runner: SystemRunner	system-drop-decision
+pub fraktor_actor_domain::actor_system::SystemRunner::Caller	system-drop-decision
+pub fraktor_actor_domain::actor_system::SystemRunner::Host	system-drop-decision
+pub fraktor_actor_domain::actor_system::SystemRunner::Pool	system-drop-decision
 pub fraktor_actor_domain::bytes::FragmentLengthVerdict::Complete(usize)	byte-string-serialization-proxy
 pub fraktor_actor_domain::bytes::FragmentLengthVerdict::EndOfStream	byte-string-serialization-proxy
 pub fraktor_actor_domain::bytes::FragmentLengthVerdict::Negative	byte-string-serialization-proxy
@@ -12419,6 +12440,7 @@ pub mod fraktor_actor_adaptor_tokio::dispatcher	namespace
 pub mod fraktor_actor_domain::actor	namespace
 pub mod fraktor_actor_domain::actor::actor_ref_provider	namespace
 pub mod fraktor_actor_domain::actor::dead_letter	namespace
+pub mod fraktor_actor_domain::actor_system	namespace
 pub mod fraktor_actor_domain::bytes	numeric-read-bounds
 pub mod fraktor_actor_domain::collections	typed-multi-map
 pub mod fraktor_actor_domain::dispatch	namespace
@@ -12913,6 +12935,7 @@ pub struct fraktor_actor_domain::actor::ShutdownHookPolicy	coordinated-shutdown-
 pub struct fraktor_actor_domain::actor::WheelSlot	scheduler-clock-read
 pub struct fraktor_actor_domain::actor::WheelTurn	scheduler-wheel-turn
 pub struct fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy	dead-letters-during-shutdown
+pub struct fraktor_actor_domain::actor_system::SystemDropInput	system-drop-decision
 pub struct fraktor_actor_domain::collections::MessageMismatch	testkit-message-match
 pub struct fraktor_actor_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle

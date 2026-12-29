@@ -3618,6 +3618,367 @@ def actor.wheel_turn.WheelTurn.goes_on
   (self : actor.wheel_turn.WheelTurn) : Result Bool := do
   ok self.turned_away
 
+/-- [fraktor_actor_domain::actor_system::runtime_choice::{impl core::clone::Clone for fraktor_actor_domain::actor_system::runtime_choice::RuntimeChoice}::clone]:
+    Source: 'crates/actor/domain/src/actor_system/runtime_choice.rs', lines 25:9-25:14
+    Visibility: public -/
+def actor_system.runtime_choice.RuntimeChoice.Insts.CoreCloneClone.clone
+  (self : actor_system.runtime_choice.RuntimeChoice) :
+  Result actor_system.runtime_choice.RuntimeChoice
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::runtime_choice::{impl core::clone::Clone for fraktor_actor_domain::actor_system::runtime_choice::RuntimeChoice}]
+    Source: 'crates/actor/domain/src/actor_system/runtime_choice.rs', lines 25:9-25:14 -/
+@[reducible]
+def actor_system.runtime_choice.RuntimeChoice.Insts.CoreCloneClone :
+  core.clone.Clone actor_system.runtime_choice.RuntimeChoice := {
+  clone := actor_system.runtime_choice.RuntimeChoice.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::runtime_choice::{impl core::marker::Copy for fraktor_actor_domain::actor_system::runtime_choice::RuntimeChoice}]
+    Source: 'crates/actor/domain/src/actor_system/runtime_choice.rs', lines 25:16-25:20 -/
+@[reducible]
+def actor_system.runtime_choice.RuntimeChoice.Insts.CoreMarkerCopy :
+  core.marker.Copy actor_system.runtime_choice.RuntimeChoice := {
+  cloneInst := actor_system.runtime_choice.RuntimeChoice.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::actor_system::runtime_choice::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::runtime_choice::RuntimeChoice> for fraktor_actor_domain::actor_system::runtime_choice::RuntimeChoice}::eq]:
+    Source: 'crates/actor/domain/src/actor_system/runtime_choice.rs', lines 25:22-25:31
+    Visibility: public -/
+def
+  actor_system.runtime_choice.RuntimeChoice.Insts.CoreCmpPartialEqRuntimeChoice.eq
+  (self : actor_system.runtime_choice.RuntimeChoice)
+  (other : actor_system.runtime_choice.RuntimeChoice) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::runtime_choice::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::runtime_choice::RuntimeChoice> for fraktor_actor_domain::actor_system::runtime_choice::RuntimeChoice}]
+    Source: 'crates/actor/domain/src/actor_system/runtime_choice.rs', lines 25:22-25:31 -/
+@[reducible]
+impl_def
+  actor_system.runtime_choice.RuntimeChoice.Insts.CoreCmpPartialEqRuntimeChoice
+  : core.cmp.PartialEq actor_system.runtime_choice.RuntimeChoice
+  actor_system.runtime_choice.RuntimeChoice := {
+  eq :=
+    actor_system.runtime_choice.RuntimeChoice.Insts.CoreCmpPartialEqRuntimeChoice.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor_system.runtime_choice.RuntimeChoice.Insts.CoreCmpPartialEqRuntimeChoice
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::runtime_choice::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::actor_system::runtime_choice::RuntimeChoice}]
+    Source: 'crates/actor/domain/src/actor_system/runtime_choice.rs', lines 25:22-25:31 -/
+@[reducible]
+def
+  actor_system.runtime_choice.RuntimeChoice.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq actor_system.runtime_choice.RuntimeChoice
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::runtime_choice::{impl core::cmp::Eq for fraktor_actor_domain::actor_system::runtime_choice::RuntimeChoice}]
+    Source: 'crates/actor/domain/src/actor_system/runtime_choice.rs', lines 25:33-25:35 -/
+@[reducible]
+impl_def actor_system.runtime_choice.RuntimeChoice.Insts.CoreCmpEq :
+  core.cmp.Eq actor_system.runtime_choice.RuntimeChoice := {
+  partialEqInst :=
+    actor_system.runtime_choice.RuntimeChoice.Insts.CoreCmpPartialEqRuntimeChoice
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor_system.runtime_choice.RuntimeChoice.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::actor_system::runtime_choice::{fraktor_actor_domain::actor_system::runtime_choice::RuntimeChoice}::decide]:
+    Source: 'crates/actor/domain/src/actor_system/runtime_choice.rs', lines 45:2-56:3
+    Visibility: public -/
+def actor_system.runtime_choice.RuntimeChoice.decide
+  (has_runtime_setup : Bool) (default_runtime_count : Std.Usize)
+  (has_explicit_boundary : Bool) :
+  Result actor_system.runtime_choice.RuntimeChoice
+  := do
+  if has_explicit_boundary
+  then
+    if has_runtime_setup
+    then ok actor_system.runtime_choice.RuntimeChoice.RefuseBoth
+    else ok actor_system.runtime_choice.RuntimeChoice.UseBoundary
+  else
+    if has_runtime_setup
+    then ok actor_system.runtime_choice.RuntimeChoice.UseSetup
+    else
+      match default_runtime_count.val with
+      | 0 => ok actor_system.runtime_choice.RuntimeChoice.RefuseNoDefault
+      | 1 => ok actor_system.runtime_choice.RuntimeChoice.UseDefault
+      | _ =>
+        ok actor_system.runtime_choice.RuntimeChoice.RefuseAmbiguousDefault
+
+/-- [fraktor_actor_domain::actor_system::system_drop_decision::{impl core::clone::Clone for fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision}::clone]:
+    Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 22:9-22:14
+    Visibility: public -/
+def
+  actor_system.system_drop_decision.SystemDropDecision.Insts.CoreCloneClone.clone
+  (self : actor_system.system_drop_decision.SystemDropDecision) :
+  Result actor_system.system_drop_decision.SystemDropDecision
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_drop_decision::{impl core::clone::Clone for fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision}]
+    Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 22:9-22:14 -/
+@[reducible]
+def actor_system.system_drop_decision.SystemDropDecision.Insts.CoreCloneClone :
+  core.clone.Clone actor_system.system_drop_decision.SystemDropDecision := {
+  clone :=
+    actor_system.system_drop_decision.SystemDropDecision.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_drop_decision::{impl core::marker::Copy for fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision}]
+    Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 22:16-22:20 -/
+@[reducible]
+def actor_system.system_drop_decision.SystemDropDecision.Insts.CoreMarkerCopy :
+  core.marker.Copy actor_system.system_drop_decision.SystemDropDecision := {
+  cloneInst :=
+    actor_system.system_drop_decision.SystemDropDecision.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::actor_system::system_drop_decision::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision> for fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision}::eq]:
+    Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 22:22-22:31
+    Visibility: public -/
+def
+  actor_system.system_drop_decision.SystemDropDecision.Insts.CoreCmpPartialEqSystemDropDecision.eq
+  (self : actor_system.system_drop_decision.SystemDropDecision)
+  (other : actor_system.system_drop_decision.SystemDropDecision) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_drop_decision::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision> for fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision}]
+    Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 22:22-22:31 -/
+@[reducible]
+impl_def
+  actor_system.system_drop_decision.SystemDropDecision.Insts.CoreCmpPartialEqSystemDropDecision
+  : core.cmp.PartialEq actor_system.system_drop_decision.SystemDropDecision
+  actor_system.system_drop_decision.SystemDropDecision := {
+  eq :=
+    actor_system.system_drop_decision.SystemDropDecision.Insts.CoreCmpPartialEqSystemDropDecision.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor_system.system_drop_decision.SystemDropDecision.Insts.CoreCmpPartialEqSystemDropDecision
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_drop_decision::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision}]
+    Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 22:22-22:31 -/
+@[reducible]
+def
+  actor_system.system_drop_decision.SystemDropDecision.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor_system.system_drop_decision.SystemDropDecision := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_drop_decision::{impl core::cmp::Eq for fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision}]
+    Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 22:33-22:35 -/
+@[reducible]
+impl_def actor_system.system_drop_decision.SystemDropDecision.Insts.CoreCmpEq :
+  core.cmp.Eq actor_system.system_drop_decision.SystemDropDecision := {
+  partialEqInst :=
+    actor_system.system_drop_decision.SystemDropDecision.Insts.CoreCmpPartialEqSystemDropDecision
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor_system.system_drop_decision.SystemDropDecision.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::actor_system::system_drop_decision::{fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision}::decide]:
+    Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 39:2-51:3
+    Visibility: public -/
+def actor_system.system_drop_decision.SystemDropDecision.decide
+  (input : actor_system.system_drop_input.SystemDropInput) :
+  Result actor_system.system_drop_decision.SystemDropDecision
+  := do
+  match input.runner with
+  | actor_system.system_runner.SystemRunner.Pool =>
+    if input.caller_may_block
+    then
+      if input.inside_own_work
+      then ok actor_system.system_drop_decision.SystemDropDecision.HandOver
+      else ok actor_system.system_drop_decision.SystemDropDecision.WaitForPool
+    else ok actor_system.system_drop_decision.SystemDropDecision.HandOver
+  | actor_system.system_runner.SystemRunner.Host =>
+    ok actor_system.system_drop_decision.SystemDropDecision.HandOver
+  | actor_system.system_runner.SystemRunner.Caller =>
+    ok actor_system.system_drop_decision.SystemDropDecision.DriveHere
+
+/-- [fraktor_actor_domain::actor_system::system_drop_input::{impl core::clone::Clone for fraktor_actor_domain::actor_system::system_drop_input::SystemDropInput}::clone]:
+    Source: 'crates/actor/domain/src/actor_system/system_drop_input.rs', lines 22:9-22:14
+    Visibility: public -/
+def actor_system.system_drop_input.SystemDropInput.Insts.CoreCloneClone.clone
+  (self : actor_system.system_drop_input.SystemDropInput) :
+  Result actor_system.system_drop_input.SystemDropInput
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_drop_input::{impl core::clone::Clone for fraktor_actor_domain::actor_system::system_drop_input::SystemDropInput}]
+    Source: 'crates/actor/domain/src/actor_system/system_drop_input.rs', lines 22:9-22:14 -/
+@[reducible]
+def actor_system.system_drop_input.SystemDropInput.Insts.CoreCloneClone :
+  core.clone.Clone actor_system.system_drop_input.SystemDropInput := {
+  clone :=
+    actor_system.system_drop_input.SystemDropInput.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_drop_input::{impl core::marker::Copy for fraktor_actor_domain::actor_system::system_drop_input::SystemDropInput}]
+    Source: 'crates/actor/domain/src/actor_system/system_drop_input.rs', lines 22:16-22:20 -/
+@[reducible]
+def actor_system.system_drop_input.SystemDropInput.Insts.CoreMarkerCopy :
+  core.marker.Copy actor_system.system_drop_input.SystemDropInput := {
+  cloneInst :=
+    actor_system.system_drop_input.SystemDropInput.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::actor_system::system_runner::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::system_runner::SystemRunner> for fraktor_actor_domain::actor_system::system_runner::SystemRunner}::eq]:
+    Source: 'crates/actor/domain/src/actor_system/system_runner.rs', lines 20:22-20:31
+    Visibility: public -/
+def
+  actor_system.system_runner.SystemRunner.Insts.CoreCmpPartialEqSystemRunner.eq
+  (self : actor_system.system_runner.SystemRunner)
+  (other : actor_system.system_runner.SystemRunner) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- [fraktor_actor_domain::actor_system::system_drop_input::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::system_drop_input::SystemDropInput> for fraktor_actor_domain::actor_system::system_drop_input::SystemDropInput}::eq]:
+    Source: 'crates/actor/domain/src/actor_system/system_drop_input.rs', lines 22:22-22:31
+    Visibility: public -/
+def
+  actor_system.system_drop_input.SystemDropInput.Insts.CoreCmpPartialEqSystemDropInput.eq
+  (self : actor_system.system_drop_input.SystemDropInput)
+  (other : actor_system.system_drop_input.SystemDropInput) :
+  Result Bool
+  := do
+  if self.caller_may_block = other.caller_may_block
+  then
+    if self.inside_own_work = other.inside_own_work
+    then
+      actor_system.system_runner.SystemRunner.Insts.CoreCmpPartialEqSystemRunner.eq
+        self.runner other.runner
+    else ok false
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_drop_input::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::system_drop_input::SystemDropInput> for fraktor_actor_domain::actor_system::system_drop_input::SystemDropInput}]
+    Source: 'crates/actor/domain/src/actor_system/system_drop_input.rs', lines 22:22-22:31 -/
+@[reducible]
+impl_def
+  actor_system.system_drop_input.SystemDropInput.Insts.CoreCmpPartialEqSystemDropInput
+  : core.cmp.PartialEq actor_system.system_drop_input.SystemDropInput
+  actor_system.system_drop_input.SystemDropInput := {
+  eq :=
+    actor_system.system_drop_input.SystemDropInput.Insts.CoreCmpPartialEqSystemDropInput.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor_system.system_drop_input.SystemDropInput.Insts.CoreCmpPartialEqSystemDropInput
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_drop_input::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::actor_system::system_drop_input::SystemDropInput}]
+    Source: 'crates/actor/domain/src/actor_system/system_drop_input.rs', lines 22:22-22:31 -/
+@[reducible]
+def
+  actor_system.system_drop_input.SystemDropInput.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor_system.system_drop_input.SystemDropInput := {
+}
+
+/-- [fraktor_actor_domain::actor_system::system_drop_input::{impl core::cmp::Eq for fraktor_actor_domain::actor_system::system_drop_input::SystemDropInput}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/actor_system/system_drop_input.rs', lines 22:33-22:35
+    Visibility: public -/
+def
+  actor_system.system_drop_input.SystemDropInput.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : actor_system.system_drop_input.SystemDropInput) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_drop_input::{impl core::cmp::Eq for fraktor_actor_domain::actor_system::system_drop_input::SystemDropInput}]
+    Source: 'crates/actor/domain/src/actor_system/system_drop_input.rs', lines 22:33-22:35 -/
+@[reducible]
+def actor_system.system_drop_input.SystemDropInput.Insts.CoreCmpEq :
+  core.cmp.Eq actor_system.system_drop_input.SystemDropInput := {
+  partialEqInst :=
+    actor_system.system_drop_input.SystemDropInput.Insts.CoreCmpPartialEqSystemDropInput
+  assert_fields_are_eq :=
+    actor_system.system_drop_input.SystemDropInput.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::actor_system::system_runner::{impl core::clone::Clone for fraktor_actor_domain::actor_system::system_runner::SystemRunner}::clone]:
+    Source: 'crates/actor/domain/src/actor_system/system_runner.rs', lines 20:9-20:14
+    Visibility: public -/
+def actor_system.system_runner.SystemRunner.Insts.CoreCloneClone.clone
+  (self : actor_system.system_runner.SystemRunner) :
+  Result actor_system.system_runner.SystemRunner
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_runner::{impl core::clone::Clone for fraktor_actor_domain::actor_system::system_runner::SystemRunner}]
+    Source: 'crates/actor/domain/src/actor_system/system_runner.rs', lines 20:9-20:14 -/
+@[reducible]
+def actor_system.system_runner.SystemRunner.Insts.CoreCloneClone :
+  core.clone.Clone actor_system.system_runner.SystemRunner := {
+  clone := actor_system.system_runner.SystemRunner.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_runner::{impl core::marker::Copy for fraktor_actor_domain::actor_system::system_runner::SystemRunner}]
+    Source: 'crates/actor/domain/src/actor_system/system_runner.rs', lines 20:16-20:20 -/
+@[reducible]
+def actor_system.system_runner.SystemRunner.Insts.CoreMarkerCopy :
+  core.marker.Copy actor_system.system_runner.SystemRunner := {
+  cloneInst := actor_system.system_runner.SystemRunner.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_runner::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::system_runner::SystemRunner> for fraktor_actor_domain::actor_system::system_runner::SystemRunner}]
+    Source: 'crates/actor/domain/src/actor_system/system_runner.rs', lines 20:22-20:31 -/
+@[reducible]
+impl_def
+  actor_system.system_runner.SystemRunner.Insts.CoreCmpPartialEqSystemRunner :
+  core.cmp.PartialEq actor_system.system_runner.SystemRunner
+  actor_system.system_runner.SystemRunner := {
+  eq :=
+    actor_system.system_runner.SystemRunner.Insts.CoreCmpPartialEqSystemRunner.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor_system.system_runner.SystemRunner.Insts.CoreCmpPartialEqSystemRunner
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_runner::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::actor_system::system_runner::SystemRunner}]
+    Source: 'crates/actor/domain/src/actor_system/system_runner.rs', lines 20:22-20:31 -/
+@[reducible]
+def actor_system.system_runner.SystemRunner.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq actor_system.system_runner.SystemRunner
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::system_runner::{impl core::cmp::Eq for fraktor_actor_domain::actor_system::system_runner::SystemRunner}]
+    Source: 'crates/actor/domain/src/actor_system/system_runner.rs', lines 20:33-20:35 -/
+@[reducible]
+impl_def actor_system.system_runner.SystemRunner.Insts.CoreCmpEq : core.cmp.Eq
+  actor_system.system_runner.SystemRunner := {
+  partialEqInst :=
+    actor_system.system_runner.SystemRunner.Insts.CoreCmpPartialEqSystemRunner
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor_system.system_runner.SystemRunner.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::actor_system::system_runner::{fraktor_actor_domain::actor_system::system_runner::SystemRunner}::classify]:
+    Source: 'crates/actor/domain/src/actor_system/system_runner.rs', lines 37:2-45:3
+    Visibility: public -/
+def actor_system.system_runner.SystemRunner.classify
+  (driver_attached : Bool) (fully_pooled : Bool) (runs_off_thread : Bool) :
+  Result actor_system.system_runner.SystemRunner
+  := do
+  if driver_attached
+  then ok actor_system.system_runner.SystemRunner.Host
+  else
+    if fully_pooled
+    then
+      if runs_off_thread
+      then ok actor_system.system_runner.SystemRunner.Pool
+      else ok actor_system.system_runner.SystemRunner.Caller
+    else ok actor_system.system_runner.SystemRunner.Caller
+
 /-- [fraktor_actor_domain::bytes::fragment_length_verdict::{impl core::clone::Clone for fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict}::clone]:
     Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 27:9-27:14
     Visibility: public -/

@@ -90,6 +90,8 @@ Do not move VOs without decision logic (plain enums or wrappers) by themselves. 
 
 | Domain file | Types | Lean target | Proof kind |
 |---|---|---|---|
+| `actor_system/runtime_choice.rs` | `RuntimeChoice` | RuntimeChoice | Extracted |
+| `actor_system/system_drop_decision.rs`, `actor_system/system_drop_input.rs`, `actor_system/system_runner.rs` | `SystemDropDecision`, `SystemDropInput`, `SystemRunner` | SystemDropDecision | Extracted |
 | `dispatch/mailbox/system_stash_level.rs` | `SystemStashLevel` | SystemStashLevel | Extracted |
 | `event/logger_init_reply.rs`, `event/logger_init_verdict.rs` | `LoggerInitReply`, `LoggerInitVerdict` | LoggerInit | Hand-written model (`rust_paths` empty) |
 | `executor/calling_thread_lock_decision.rs` | `CallingThreadLockDecision` | CallingThreadLock | Extracted |

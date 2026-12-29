@@ -1,0 +1,33 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/actor_system/runtime_choice.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/RuntimeChoice.lean",
+    "tools/lean/product/RuntimeChoice/*"
+  ],
+  "axioms_file": "product/RuntimeChoice/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::actor_system::runtime_choice::RuntimeChoice::decide",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "RuntimeChoice.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/RuntimeChoice/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/RuntimeChoice/Funs.lean"
+      }
+    ]
+  }
+}
