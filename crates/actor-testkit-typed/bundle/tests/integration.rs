@@ -55,6 +55,7 @@ mod actor_test_kit_test;
 mod actor_thread_spec;
 mod adaptation_failure_spec;
 mod adapter_spec;
+mod adapter_test;
 mod aggregator_spec;
 mod aggregator_test;
 mod ask_reply_after_completion_test;
