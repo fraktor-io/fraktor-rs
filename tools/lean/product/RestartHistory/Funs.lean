@@ -17601,4 +17601,65 @@ def supervision.supervision_policy.SupervisionPolicy.decide
       =>
       ok supervision.supervision_directive.SupervisionDirective.Restart
 
+/-- [fraktor_actor_domain::timing::max_increment::{impl core::clone::Clone for fraktor_actor_domain::timing::max_increment::MaxIncrement}::clone]:
+    Source: 'crates/actor/domain/src/timing/max_increment.rs', lines 26:9-26:14
+    Visibility: public -/
+def timing.max_increment.MaxIncrement.Insts.CoreCloneClone.clone
+  (self : timing.max_increment.MaxIncrement) :
+  Result timing.max_increment.MaxIncrement
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::timing::max_increment::{impl core::clone::Clone for fraktor_actor_domain::timing::max_increment::MaxIncrement}]
+    Source: 'crates/actor/domain/src/timing/max_increment.rs', lines 26:9-26:14 -/
+@[reducible]
+def timing.max_increment.MaxIncrement.Insts.CoreCloneClone : core.clone.Clone
+  timing.max_increment.MaxIncrement := {
+  clone := timing.max_increment.MaxIncrement.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::timing::max_increment::{impl core::marker::Copy for fraktor_actor_domain::timing::max_increment::MaxIncrement}]
+    Source: 'crates/actor/domain/src/timing/max_increment.rs', lines 26:16-26:20 -/
+@[reducible]
+def timing.max_increment.MaxIncrement.Insts.CoreMarkerCopy : core.marker.Copy
+  timing.max_increment.MaxIncrement := {
+  cloneInst := timing.max_increment.MaxIncrement.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::timing::max_increment::{fraktor_actor_domain::timing::max_increment::MaxIncrement}::MARGIN]
+    Source: 'crates/actor/domain/src/timing/max_increment.rs', lines 32:2-32:30 -/
+@[global_simps, irreducible]
+def timing.max_increment.MaxIncrement.MARGIN : Std.I64 := 100000#i64
+
+/-- [fraktor_actor_domain::timing::max_increment::{fraktor_actor_domain::timing::max_increment::MaxIncrement}::between_updates]:
+    Source: 'crates/actor/domain/src/timing/max_increment.rs', lines 37:2-43:3
+    Visibility: public -/
+def timing.max_increment.MaxIncrement.between_updates
+  (interval : Std.I64) : Result timing.max_increment.MaxIncrement := do
+  if interval > timing.max_increment.MaxIncrement.MARGIN
+  then let i ← interval - timing.max_increment.MaxIncrement.MARGIN
+       ok i
+  else ok 0#i64
+
+/-- [fraktor_actor_domain::timing::max_increment::{fraktor_actor_domain::timing::max_increment::MaxIncrement}::is_reached]:
+    Source: 'crates/actor/domain/src/timing/max_increment.rs', lines 50:2-52:3
+    Visibility: public -/
+def timing.max_increment.MaxIncrement.is_reached
+  (self : timing.max_increment.MaxIncrement) (time : Std.I64)
+  (updated_time : Std.I64) :
+  Result Bool
+  := do
+  let i ← lift (core.num.I64.wrapping_sub time updated_time)
+  ok (i >= self)
+
+/-- [fraktor_actor_domain::timing::time_after_update::time_after_update]:
+    Source: 'crates/actor/domain/src/timing/time_after_update.rs', lines 31:0-37:1
+    Visibility: public -/
+def timing.time_after_update.time_after_update
+  (current : Std.I64) (now : Std.I64) : Result Std.I64 := do
+  let i ← lift (core.num.I64.wrapping_sub now current)
+  if i >= 0#i64
+  then ok now
+  else ok current
+
 end fraktor_actor_domain

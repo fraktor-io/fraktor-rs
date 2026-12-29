@@ -6350,7 +6350,7 @@ nodes:
     module: actor-tests
     class: ScheduledClockSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -6361,14 +6361,22 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor-kernel
+    test_file: crates/actor/kernel/src/kernel/timing/scheduled_clock_test.rs
+    tests_not_counted:
+    - test: an_earlier_time_counts_from_the_last_time_and_adds_nothing
+      kind: auxiliary
+      reason: "Covers earlierTime (Clock.scala:119-120), which no upstream case calls. Not an upstream case (#1203)."
+    - test: a_clock_without_an_interval_is_refused
+      kind: auxiliary
+      reason: "Covers the refusal of the scheduler, which is an exception of the constructor in Pekko. Not an upstream case (#1203)."
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala
   name: actor-tests:SchedulerSpec
   kind: test

@@ -1,0 +1,17 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/actor/domain/src/timing.rs",
+    "crates/actor/domain/src/timing/max_increment.rs",
+    "crates/actor/domain/src/timing/time_after_update.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ScheduledClock.lean",
+    "tools/lean/product/ScheduledClock/*"
+  ],
+  "axioms_file": "product/ScheduledClock/Axioms.lean",
+  "extract": null
+}
