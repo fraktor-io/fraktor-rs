@@ -11274,10 +11274,10 @@ nodes:
     module: actor-typed-tests
     class: RouterSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported all 3 cases. The test kit selects the pekko:// scheme (ActorProtocol::Pekko, #2109), because RouterSpec.scala:200-201 needs the keys "123" and "zh3" on different routees and the ring hashes the full routee address.'
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -11285,14 +11285,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/router_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/RouterTest.java
   name: actor-typed-tests:RouterTest
   kind: test

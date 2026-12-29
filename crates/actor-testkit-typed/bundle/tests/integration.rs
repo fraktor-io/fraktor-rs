@@ -144,6 +144,7 @@ mod resolved_actor_ref_delivery_test;
 mod restart_stash_capacity_test;
 mod restart_stash_other_type_test;
 mod restart_stash_test;
+mod router_spec;
 mod router_test;
 mod routers_spec;
 mod routers_test;
