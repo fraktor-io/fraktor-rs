@@ -25897,6 +25897,12 @@ nodes:
     - test: a_signal_keeps_the_number_of_a_refused_event
       kind: auxiliary
       reason: 'The number after a refused event and a signal (Running.scala:292,544,1010), which this Pekko spec does not cover (#949).'
+    - test: a_replayed_event_that_the_adapter_drops_keeps_the_number
+      kind: auxiliary
+      reason: 'The number while stored events that the adapter drops and splits are replayed (ReplayingEvents.scala:138-210), which this Pekko spec does not cover (#3582).'
+    - test: a_replayed_event_that_the_adapter_refuses_moves_the_number
+      kind: auxiliary
+      reason: 'The number after an event adapter that fails (ReplayingEvents.scala:195-199,268-292), which this Pekko spec does not cover (#3582).'
   goal: null
   verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedSnapshotAdapterSpec.scala

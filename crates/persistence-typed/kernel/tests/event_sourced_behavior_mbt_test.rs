@@ -36,6 +36,7 @@ use effector as threadless_boundary;
 
 mod event_sourced_behavior {
   mod drain;
+  mod gated_replay_journal;
   mod journal_failure_replay;
   mod replay;
   mod sequence_number_replay;

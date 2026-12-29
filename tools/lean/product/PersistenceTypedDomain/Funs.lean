@@ -135,8 +135,25 @@ def effector.effector_sequence_numbers.EffectorSequenceNumbers.at
   := do
   ok { state := sequence_nr, current := (some sequence_nr) }
 
+/-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::replayed]:
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 58:2-63:3
+    Visibility: public -/
+def effector.effector_sequence_numbers.EffectorSequenceNumbers.replayed
+  (self : effector.effector_sequence_numbers.EffectorSequenceNumbers)
+  (sequence_nr : Std.U64) (adapted_events : Option Std.Usize) :
+  Result effector.effector_sequence_numbers.EffectorSequenceNumbers
+  := do
+  match adapted_events with
+  | none =>
+    effector.effector_sequence_numbers.EffectorSequenceNumbers.at sequence_nr
+  | some i =>
+    match i.val with
+    | 0 => ok self
+    | _ =>
+      effector.effector_sequence_numbers.EffectorSequenceNumbers.at sequence_nr
+
 /-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::with_current]:
-    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 54:2-56:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 68:2-70:3
     Visibility: public -/
 def effector.effector_sequence_numbers.EffectorSequenceNumbers.with_current
   (self : effector.effector_sequence_numbers.EffectorSequenceNumbers)
@@ -146,7 +163,7 @@ def effector.effector_sequence_numbers.EffectorSequenceNumbers.with_current
   ok { self with current := (some sequence_nr) }
 
 /-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::confirmed]:
-    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 61:2-67:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 75:2-81:3
     Visibility: public -/
 def effector.effector_sequence_numbers.EffectorSequenceNumbers.confirmed
   (self : effector.effector_sequence_numbers.EffectorSequenceNumbers)
@@ -158,7 +175,7 @@ def effector.effector_sequence_numbers.EffectorSequenceNumbers.confirmed
   else ok self
 
 /-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::recovered]:
-    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 72:2-78:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 86:2-92:3
     Visibility: public -/
 def effector.effector_sequence_numbers.EffectorSequenceNumbers.recovered
   (self : effector.effector_sequence_numbers.EffectorSequenceNumbers)
@@ -172,7 +189,7 @@ def effector.effector_sequence_numbers.EffectorSequenceNumbers.recovered
   else effector.effector_sequence_numbers.EffectorSequenceNumbers.at self.state
 
 /-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::settled]:
-    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 84:2-89:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 98:2-103:3
     Visibility: public -/
 def effector.effector_sequence_numbers.EffectorSequenceNumbers.settled
   (self : effector.effector_sequence_numbers.EffectorSequenceNumbers)
@@ -191,7 +208,7 @@ def effector.effector_sequence_numbers.EffectorSequenceNumbers.settled
   | effector.effector_lifecycle.EffectorLifecycle.Stopped _ => ok self
 
 /-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::state]:
-    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 93:2-95:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 107:2-109:3
     Visibility: public -/
 def effector.effector_sequence_numbers.EffectorSequenceNumbers.impl.state
   (self : effector.effector_sequence_numbers.EffectorSequenceNumbers) :
@@ -200,7 +217,7 @@ def effector.effector_sequence_numbers.EffectorSequenceNumbers.impl.state
   ok self.state
 
 /-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::current]:
-    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 99:2-101:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 113:2-115:3
     Visibility: public -/
 def effector.effector_sequence_numbers.EffectorSequenceNumbers.impl.current
   (self : effector.effector_sequence_numbers.EffectorSequenceNumbers) :

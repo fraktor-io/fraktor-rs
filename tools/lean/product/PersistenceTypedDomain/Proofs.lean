@@ -265,6 +265,25 @@ theorem sequence_number_readable_at_replay (n : U64) :
       EffectorSequenceNumbers.impl.current r = ok (some n) ⦄ := by
   simp [EffectorSequenceNumbers.at, EffectorSequenceNumbers.impl.state, EffectorSequenceNumbers.impl.current]
 
+/- The number moves to a stored event inside `handleEvent`, which runs once for each event that the adapter
+made of it (`ReplayingEvents.scala:144-146,188-192`), and in the `catch` that ends the replay when the
+adapter fails (`ReplayingEvents.scala:195-198`). So it stays exactly when the adapter made no event and did
+not fail. This covers every pair of numbers, every stored number and every count of events. -/
+theorem replayed_event_moves_number_unless_dropped (s : EffectorSequenceNumbers) (n : U64)
+    (adapted : Option Usize) :
+    EffectorSequenceNumbers.replayed s n adapted ⦃ r =>
+      ((∃ k, adapted = some k ∧ k.val = 0) → r = s) ∧
+      (adapted = none ∨ (∃ k, adapted = some k ∧ 0 < k.val) → r.state = n ∧ r.current = some n) ⦄ := by
+  unfold EffectorSequenceNumbers.replayed EffectorSequenceNumbers.at
+  cases adapted with
+  | none => simp
+  | some k =>
+    dsimp only
+    split <;> rename_i hk
+    · simp [hk]
+    · have hv : k.val ≠ 0 := hk
+      simp [hv]
+
 /- A new `HandlingCommands` sets `_currentSequenceNumber = state.seqNr` (`Running.scala:262,290,1010`).
 `PersistingEvents` and `StoringSnapshot` only read it (`Running.scala:740,905`), and the recovery phases
 and an ended incarnation create no `HandlingCommands`. No phase changes the number of the state. This
@@ -309,17 +328,33 @@ theorem recovery_ends_at_highest_number (s : EffectorSequenceNumbers) (n : U64) 
   unfold EffectorSequenceNumbers.recovered EffectorSequenceNumbers.at
   split <;> simp only [WP.spec_ok, and_true] <;> scalar_tac
 
+/- A stored event that the adapter dropped changes nothing that comes later: the recovery ends at the
+highest number of the journal all the same (`ReplayingEvents.scala:191,206-208`). -/
+theorem recovery_ends_the_same_after_dropped_event (s : EffectorSequenceNumbers) (n highest : U64) :
+    (do let r ← EffectorSequenceNumbers.replayed s n (some 0#usize)
+        EffectorSequenceNumbers.recovered r highest) ⦃ r =>
+      r.state.val = Nat.max s.state.val highest.val ∧ r.current = some r.state ⦄ := by
+  have dropped : EffectorSequenceNumbers.replayed s n (some 0#usize) = ok s := by
+    simp [EffectorSequenceNumbers.replayed]
+  simpa [dropped] using recovery_ends_at_highest_number s highest
+
 /- Every state after the start of the replay is `WithSeqNrAccessible` (`ReplayingEvents.scala:91`,
 `Running.scala:260,740,905`), so no later step makes the number unreadable again. -/
 theorem readable_sequence_number_stays_readable (s : EffectorSequenceNumbers) (n : U64)
     (p : EffectorLifecycle) (h : s.current ≠ none) :
     EffectorSequenceNumbers.at n ⦃ r => r.current ≠ none ⦄ ∧
+    (∀ adapted, EffectorSequenceNumbers.replayed s n adapted ⦃ r => r.current ≠ none ⦄) ∧
     EffectorSequenceNumbers.with_current s n ⦃ r => r.current ≠ none ⦄ ∧
     EffectorSequenceNumbers.confirmed s n ⦃ r => r.current ≠ none ⦄ ∧
     EffectorSequenceNumbers.recovered s n ⦃ r => r.current ≠ none ⦄ ∧
     EffectorSequenceNumbers.settled s p ⦃ r => r.current ≠ none ⦄ := by
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp [EffectorSequenceNumbers.at]
+  · intro adapted
+    unfold EffectorSequenceNumbers.replayed EffectorSequenceNumbers.at
+    split
+    · simp
+    · split <;> simp [h]
   · simp [EffectorSequenceNumbers.with_current]
   · unfold EffectorSequenceNumbers.confirmed
     split <;> simpa using h

@@ -1107,6 +1107,7 @@ pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers
 pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::current(self) -> Option<u64>	persistence-event-sourced-behavior-sequence-number
 pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::initial() -> Self	persistence-event-sourced-behavior-sequence-number
 pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::recovered(self, highest_journal_sequence_nr: u64) -> Self	persistence-event-sourced-behavior-sequence-number
+pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::replayed(self, sequence_nr: u64, adapted_events: Option<usize>) -> Self	persistence-event-sourced-behavior-sequence-number
 pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::settled(self, phase: EffectorLifecycle) -> Self	persistence-event-sourced-behavior-sequence-number
 pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::state(self) -> u64	persistence-event-sourced-behavior-sequence-number
 pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::with_current(self, sequence_nr: u64) -> Self	persistence-event-sourced-behavior-sequence-number

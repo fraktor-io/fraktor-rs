@@ -320,17 +320,18 @@ where
     ctx: &mut dyn ActorContext<M>,
     repr: &PersistentRepr,
   ) -> Result<Behavior<M>, ActorError> {
-    self.cell.mark_replayed_message(repr.sequence_nr);
     let mut decoded = Err(ActorError::message("event adapter did not run"));
     let caught = execution_host().catch(&mut || {
       decoded = self.cell.setup.config.adapter.adapt_from_journal(&repr.payload, &repr.manifest);
     });
-    let events = match caught.map_err(ActorError::from_panic_payload).and(decoded) {
+    let adapted = caught.map_err(ActorError::from_panic_payload).and(decoded);
+    self.cell.mark_replayed_message(repr.sequence_nr, adapted.as_ref().ok().map(Vec::len));
+    let events = match adapted {
       | Ok(events) => events,
       | Err(cause) => return self.fail_event_recovery(ctx, cause),
     };
     for event in events {
-      self.cell.record_replayed_event(repr.sequence_nr);
+      self.cell.record_replayed_event();
       if let Err(cause) = self.fold_replayed_event(&event, repr.sequence_nr) {
         return self.fail_event_recovery(ctx, cause);
       }

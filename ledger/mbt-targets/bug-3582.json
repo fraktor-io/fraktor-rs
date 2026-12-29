@@ -1,0 +1,18 @@
+{
+  "issue": 3582,
+  "behavior": "A stored event that the event adapter drops during the replay keeps the sequence number that the handlers read, and the next applied event, an event adapter that fails and the end of the recovery move it (ReplayingEvents.scala:138-210)",
+  "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+  "module": "event_sourced_behavior_sequence_number_contract",
+  "run": "adaptedReplayTest",
+  "replay": "persistence-event-sourced-behavior-sequence-number",
+  "evidence": {
+    "operation": "Replay a journal whose second event the adapter drops, one stored event at a time, and end a watched actor after each of them.",
+    "observation": "The signal after the dropped event reads 1, the number of the event before it.",
+    "pending": {
+      "quint": "All 11 local Quint tests pass, and BugDroppedEventMovesTheNumber breaks droppedEventKeepsTheNumber. No CI run is recorded yet.",
+      "reach": "the_sequence_number_follows_the_contract replays adaptedReplayTest with 18 states locally, on a system that the test drives and on one with threads. No CI run is recorded yet.",
+      "rust": "the_handlers_reject_other_sequence_numbers rejects BugDroppedEventMovesTheNumber at adaptedReplayTest step 13 Signal.readings locally. No CI run is recorded yet.",
+      "before_fix": "Locally, on the kernel before the fix, adaptedReplayTest diverges at step 13 Signal.readings: expected 1, got 2. No CI run is recorded."
+    }
+  }
+}
