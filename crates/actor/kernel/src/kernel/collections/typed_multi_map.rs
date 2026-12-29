@@ -74,9 +74,8 @@ mod tests;
 /// assert_eq!(map.get(&text).collect::<Vec<_>>(), [&"a"]);
 /// ```
 ///
-/// Key types that borrow equal `T`s name the same entry. [`get`](Self::get)
-/// then answers the values of the type that belongs to its key type, where
-/// Pekko casts all of them without a check.
+/// Key types that borrow equal `T`s name the same entry. They should select
+/// the same value type because [`get`](Self::get) visits the entire set.
 pub struct TypedMultiMap<T, F> {
   map: BTreeMap<T, ValueSet>,
   function: PhantomData<fn() -> F>,
@@ -153,6 +152,12 @@ impl<T: Clone + Ord, F> TypedMultiMap<T, F> {
   /// the map.
   ///
   /// Corresponds to Pekko's `get(key)`.
+  ///
+  /// # Panics
+  ///
+  /// The iterator panics when it reaches a value of a different type.
+  /// This can happen if another key type borrows the same key but selects
+  /// a different value type.
   pub fn get<'a, Q>(&'a self, key: &Q) -> impl Iterator<Item = &'a F::Value>
   where
     Q: Borrow<T>,

@@ -33,9 +33,9 @@ pub(super) struct ValueSet(Arc<Vec<Arc<dyn ErasedValue>>>);
 
 impl ValueSet {
   pub(super) fn values<V: Any>(&self) -> impl Iterator<Item = &V> {
-    self.0.iter().filter_map(|held| {
+    self.0.iter().map(|held| {
       let held: &dyn Any = &**held;
-      held.downcast_ref()
+      held.downcast_ref().expect("TypedMultiMap value does not match the key's value type")
     })
   }
 
