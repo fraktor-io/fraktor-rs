@@ -98,6 +98,7 @@ mod retry_flow_spec;
 mod reverse_arrow_spec;
 mod runnable_graph_spec;
 mod script_runner_test;
+mod scripted_test;
 mod side_sink;
 mod sink_fold_spec;
 mod source_spec;

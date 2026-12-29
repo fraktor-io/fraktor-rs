@@ -18,6 +18,7 @@
 
 use std::{
   collections::VecDeque,
+  iter,
   sync::{Condvar, Mutex},
   time::{Duration, Instant},
 };
@@ -123,16 +124,31 @@ impl<T: Send + 'static> TestPublisher<T> {
   /// Panics if no [`PublisherEvent`] arrives before the default timeout.
   pub fn expect_event(&self) -> PublisherEvent {
     let timeout = dilated(DEFAULT_TIMEOUT);
+    self
+      .poll_event(timeout)
+      .unwrap_or_else(|| panic!("timeout ({timeout:?}) during expectMsg while waiting for PublisherEvent"))
+  }
+
+  /// Pops every event that arrives within the dilated `max`, in order. It always waits until `max` is over
+  /// (`receiveWhile(max)` with a function that is defined for every event, `StreamTestKit.scala:207-211`).
+  pub fn receive_within(&self, max: Duration) -> Vec<PublisherEvent> {
+    let deadline = Instant::now() + dilated(max);
+    iter::from_fn(|| self.poll_event(deadline.saturating_duration_since(Instant::now()))).collect()
+  }
+
+  fn poll_event(&self, timeout: Duration) -> Option<PublisherEvent> {
     let deadline = Instant::now() + timeout;
     let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
     loop {
       if let Some(event) = guard.events.pop_front() {
         // The test of a manual probe holds the subscription of each `Subscribe` that it takes.
         guard.subscribed |= !self.auto_request && event == PublisherEvent::Subscribe;
-        return event;
+        return Some(event);
       }
       let remaining = deadline.saturating_duration_since(Instant::now());
-      assert!(!remaining.is_zero(), "timeout ({timeout:?}) during expectMsg while waiting for PublisherEvent");
+      if remaining.is_zero() {
+        return None;
+      }
       let (next_guard, _) = self.notify.wait_timeout(guard, remaining).unwrap_or_else(|e| e.into_inner());
       guard = next_guard;
     }

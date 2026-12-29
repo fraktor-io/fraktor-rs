@@ -21,7 +21,7 @@
 
 use std::{
   collections::VecDeque,
-  fmt,
+  fmt, iter,
   panic::panic_any,
   sync::{Condvar, Mutex},
   time::{Duration, Instant},
@@ -79,6 +79,13 @@ impl<T: Send + 'static> TestSubscriber<T> {
   /// Pops and returns the next raw [`SubscriberEvent`], waiting up to the dilated default timeout.
   pub fn expect_event(&self) -> SubscriberEvent<T> {
     self.expect_event_within(DEFAULT_TIMEOUT)
+  }
+
+  /// Pops every event that arrives within the dilated `max`, in order. It always waits until `max` is over
+  /// (`receiveWhile(max)` with a function that is defined for every event, `StreamTestKit.scala:875-879`).
+  pub fn receive_within(&self, max: Duration) -> Vec<SubscriberEvent<T>> {
+    let deadline = Instant::now() + dilated(max);
+    iter::from_fn(|| self.poll_event(deadline.saturating_duration_since(Instant::now()))).collect()
   }
 
   /// Expects `OnSubscribe`, stores the subscription on the probe, and returns it.

@@ -16,12 +16,11 @@
 
 //! Port of `stream-tests/.../scaladsl/FlowMapSpec.scala`.
 //!
-//! The original sets `initial-input-buffer-size = 2`. The stream on the actor system gets it as an attribute.
-//! [`ScriptRunner`] drives the stage without an input boundary, so the setting has no effect there.
+//! The original sets `initial-input-buffer-size = 2` and leaves the maximum at 16 (`reference.conf:16-18`).
 
 extern crate fraktor_actor;
 
-use std::{collections::hash_map::RandomState, hash::BuildHasher, ops::RangeInclusive, sync::Arc};
+use std::ops::RangeInclusive;
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -29,29 +28,33 @@ use fraktor_stream_kernel::kernel::{
   dsl::{Sink, Source},
   operators::MapStage,
 };
-use fraktor_stream_testkit::testkit::{Script, ScriptRunner, TestSubscriber};
+use fraktor_stream_testkit::testkit::{Script, TestSubscriber};
 
-use super::stream_system::StreamSystem;
+use super::{
+  scripted_test::{random_bits, run_script},
+  stream_system::StreamSystem,
+};
 
 /// `TestConfig.RandomTestRange` with its default of ten tests (`TestConfig.scala:17-18`).
 const RANDOM_TEST_RANGE: RangeInclusive<i32> = 1..=10;
 
-/// `ThreadLocalRandom.current.nextInt()`: every `RandomState` has its own keys.
-fn next_int() -> i32 {
-  RandomState::new().hash_one(0_u8) as i32
-}
-
 /// A Map must: map (`FlowMapSpec.scala:27-33`).
+///
+/// The input boundary takes its size from the maximum (`PhasedFusingActorMaterializer.scala:817-819`), so the
+/// runs with the settings of the original use 16 places. The runs with a maximum of 2 also fill and refill it.
 #[test]
 fn map() {
   let script = || {
     Script::new(RANDOM_TEST_RANGE.map(|_| {
-      let x = next_int();
+      let x = random_bits() as i32;
       (vec![x], vec![x.to_string()])
     }))
   };
-  for _ in RANDOM_TEST_RANGE {
-    ScriptRunner::run_script(script(), vec![Arc::new(MapStage::new(|x: i32| x.to_string()))]);
+  for max in [16, 2] {
+    let system = StreamSystem::with_attributes(Attributes::input_buffer(2, max).expect("a valid buffer"));
+    for _ in RANDOM_TEST_RANGE {
+      run_script(&system, script(), |flow| flow.via_stage(MapStage::new(|x: i32| x.to_string())));
+    }
   }
 }
 
