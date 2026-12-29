@@ -159,11 +159,12 @@ inductive actor.clock_verdict.ClockVerdict where
 | Accept : actor.clock_verdict.ClockVerdict
 | Refuse : actor.clock_verdict.ClockVerdict
 
-/-- [fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy]
-    Source: 'crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs', lines 29:0-29:36
+/-- [fraktor_actor_domain::actor::dead_letter::dead_letter_shutdown_policy::DeadLetterShutdownPolicy]
+    Source: 'crates/actor/domain/src/actor/dead_letter/dead_letter_shutdown_policy.rs', lines 29:0-29:36
     Visibility: public -/
 @[reducible]
-def actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy := Unit
+def actor.dead_letter.dead_letter_shutdown_policy.DeadLetterShutdownPolicy :=
+Unit
 
 /-- [fraktor_actor_domain::actor::deploy_setting::DeploySetting]
     Source: 'crates/actor/domain/src/actor/deploy_setting.rs', lines 33:0-38:1

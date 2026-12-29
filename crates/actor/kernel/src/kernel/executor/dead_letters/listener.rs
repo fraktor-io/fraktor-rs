@@ -28,7 +28,7 @@ mod tests;
 
 use core::time::Duration;
 
-use fraktor_actor_domain::actor::DeadLetterShutdownPolicy;
+use fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy;
 use fraktor_actor_port::Clock;
 
 use super::super::{executor_value::SharedTables, spawn::SpawnOrigin, ShardBoundary};

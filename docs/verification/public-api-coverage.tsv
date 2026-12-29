@@ -77,8 +77,6 @@ pub const fn fraktor_actor_domain::actor::CatchUpTickBudget::turn(&self, behind:
 pub const fn fraktor_actor_domain::actor::CatchUpTurn::more_remains(&self) -> bool	stored-value
 pub const fn fraktor_actor_domain::actor::CatchUpTurn::ticks(&self) -> u64	stored-value
 pub const fn fraktor_actor_domain::actor::ClockVerdict::decide(has_boundary_clock: bool, has_clock_setup: bool, has_scheduler_setup: bool) -> Self	system-clock-requirement
-pub const fn fraktor_actor_domain::actor::DeadLetterShutdownPolicy::stops_listener_first(log_during_shutdown: bool) -> bool	dead-letters-during-shutdown
-pub const fn fraktor_actor_domain::actor::DeadLetterShutdownPolicy::suppresses(log_during_shutdown: bool, run_terminates: Option<bool>) -> bool	dead-letters-during-shutdown
 pub const fn fraktor_actor_domain::actor::DeploySetting::given(&self) -> Option<&T>	data-value
 pub const fn fraktor_actor_domain::actor::DeploySetting::given_or<'a>(&'a self, default: &'a T) -> &'a T	data-value
 pub const fn fraktor_actor_domain::actor::MergeShape::hides_fallback(self, lowest: Option<Self>) -> bool	deploy-delayed-merge
@@ -113,6 +111,8 @@ pub const fn fraktor_actor_domain::actor::WheelTurn::taken_by(self, context: usi
 pub const fn fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState::is_walking(self) -> bool	bubble-walker
 pub const fn fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState::receive(self, kind: ClosedSystemMessageKind) -> (Self, BubbleWalkerAction)	bubble-walker
 pub const fn fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::transition(self, event: SystemGuardianEvent) -> (Self, SystemGuardianAction)	system-guardian-hooks
+pub const fn fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy::stops_listener_first(log_during_shutdown: bool) -> bool	dead-letters-during-shutdown
+pub const fn fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy::suppresses(log_during_shutdown: bool, run_terminates: Option<bool>) -> bool	dead-letters-during-shutdown
 pub const fn fraktor_actor_domain::actor::idle_ticks(behind: u64, turn: u64, soonest: Option<u64>) -> u64	scheduler-catch-up-budget
 pub const fn fraktor_actor_domain::actor::tasks_to_file(scheduled: u64, noted: u64, waiting: usize) -> usize	scheduler-clock-read
 pub const fn fraktor_actor_domain::bytes::FragmentLengthVerdict::decide(length: i32, remaining: usize) -> Self	byte-string-serialization-proxy
@@ -12100,6 +12100,7 @@ pub mod fraktor_actor_adaptor_std::tracing_callsites	namespace
 pub mod fraktor_actor_adaptor_tokio::dispatcher	namespace
 pub mod fraktor_actor_domain::actor	namespace
 pub mod fraktor_actor_domain::actor::actor_ref_provider	namespace
+pub mod fraktor_actor_domain::actor::dead_letter	namespace
 pub mod fraktor_actor_domain::bytes	numeric-read-bounds
 pub mod fraktor_actor_domain::collections	typed-multi-map
 pub mod fraktor_actor_domain::dispatch	namespace
@@ -12582,10 +12583,10 @@ pub struct fraktor_actor_domain::actor::ActorPathUid	actor-address
 pub struct fraktor_actor_domain::actor::Address	actor-address
 pub struct fraktor_actor_domain::actor::CatchUpTickBudget	scheduler-catch-up-budget
 pub struct fraktor_actor_domain::actor::CatchUpTurn	scheduler-catch-up-budget
-pub struct fraktor_actor_domain::actor::DeadLetterShutdownPolicy	dead-letters-during-shutdown
 pub struct fraktor_actor_domain::actor::ShutdownHookPolicy	coordinated-shutdown-hook-policy
 pub struct fraktor_actor_domain::actor::WheelSlot	scheduler-clock-read
 pub struct fraktor_actor_domain::actor::WheelTurn	scheduler-wheel-turn
+pub struct fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy	dead-letters-during-shutdown
 pub struct fraktor_actor_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle
 pub struct fraktor_actor_domain::dispatch::ModuleDispatcherPolicy	setup-default-dispatchers

@@ -40,7 +40,7 @@ use crate::kernel::actor::UnhandledMessage;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::message::Message;
 use crate::kernel::timing::pretty_duration::PrettyDurationInput;
-use fraktor_actor_domain::actor::DeadLetterShutdownPolicy;
+use fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy;
 
 /// The marker name Pekko publishes for a dead letter.
 const DEAD_LETTER_MARKER: &str = "pekkoDeadLetter";
