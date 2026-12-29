@@ -1,0 +1,10 @@
+import ScheduledClock.Proofs
+
+#print axioms ScheduledClock.Proofs.time_after_update_refines
+#print axioms ScheduledClock.Proofs.an_update_never_goes_back
+#print axioms ScheduledClock.Proofs.an_update_catches_up
+#print axioms ScheduledClock.Proofs.is_reached_refines
+#print axioms ScheduledClock.Proofs.a_call_stays_near_the_update
+#print axioms ScheduledClock.Proofs.between_updates_refines
+#print axioms ScheduledClock.Proofs.refutes_mutant_takes_the_real_time
+#print axioms ScheduledClock.Proofs.refutes_mutant_compares_the_numbers

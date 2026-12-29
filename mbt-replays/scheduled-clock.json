@@ -1,0 +1,21 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/scheduled_clock_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/timing/scheduled_clock_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/timing/scheduled_clock.rs",
+    "crates/actor/domain/src/timing/max_increment.rs",
+    "crates/actor/domain/src/timing/time_after_update.rs"
+  ],
+  "negative_controls": [
+    "scheduled-clock-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::timing::scheduled_clock::tests::scheduled_clock_mbt_test::a_scheduled_clock_matches_the_model",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

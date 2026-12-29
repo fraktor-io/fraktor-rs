@@ -309,6 +309,9 @@ pub const fn fraktor_actor_domain::supervision::SupervisionFailureKind::is_initi
 pub const fn fraktor_actor_domain::supervision::SupervisionFailureKind::is_post_restart(self) -> bool	supervision-decision
 pub const fn fraktor_actor_domain::supervision::SupervisionPolicy::decide(self, failure: SupervisionFailureKind) -> SupervisionDirective	supervision-decision
 pub const fn fraktor_actor_domain::supervision::SupervisionPolicy::default_directive(failure: SupervisionFailureKind) -> SupervisionDirective	supervision-decision
+pub const fn fraktor_actor_domain::timing::MaxIncrement::between_updates(interval: i64) -> Self	scheduled-clock-rules
+pub const fn fraktor_actor_domain::timing::MaxIncrement::is_reached(self, time: i64, updated_time: i64) -> bool	scheduled-clock-rules
+pub const fn fraktor_actor_domain::timing::time_after_update(current: i64, now: i64) -> i64	scheduled-clock-rules
 pub const fn fraktor_actor_kernel::kernel::actor::Identify::from_message(message_id: Message) -> Self	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::actor::Props::actor_kind(&self) -> ActorKind	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::actor::Props::with_actor_kind(mut self, actor_kind: ActorKind) -> Self	actor-adapter-supervision
@@ -12107,6 +12110,7 @@ pub mod fraktor_actor_domain::receive_timeout	namespace
 pub mod fraktor_actor_domain::routing	namespace
 pub mod fraktor_actor_domain::serialization	namespace
 pub mod fraktor_actor_domain::supervision	namespace
+pub mod fraktor_actor_domain::timing	scheduled-clock-rules
 pub mod fraktor_actor_kernel::kernel	namespace
 pub mod fraktor_actor_kernel::kernel::actor	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_path	namespace
@@ -12610,6 +12614,7 @@ pub struct fraktor_actor_domain::routing::UnderutilizationSnapshot	data-value
 pub struct fraktor_actor_domain::supervision::RestartHistory	gap-actor-domain
 pub struct fraktor_actor_domain::supervision::RetryLimit	gap-actor-domain
 pub struct fraktor_actor_domain::supervision::StrategySelectionInput	supervision-decision
+pub struct fraktor_actor_domain::timing::MaxIncrement	scheduled-clock-rules
 pub struct fraktor_actor_kernel::kernel::Done	remote-throwable
 pub struct fraktor_actor_kernel::kernel::actor::ActorContext<'a>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ActorIdentity	gap-actor-executor

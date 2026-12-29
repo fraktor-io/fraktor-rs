@@ -5684,6 +5684,25 @@
     ],
     "scope": "Scatter-gather selects a custom routee and forwards the first completed ask. Replays cover competing replies, deadlines, DeathWatch, stops, system termination, and the absence of replies and timers for a lone NoRoutee or Several."
   },
+  "scheduled-clock-rules": {
+    "lean": [
+      "tools/lean/product/ScheduledClock/Proofs.lean#time_after_update_refines",
+      "tools/lean/product/ScheduledClock/Proofs.lean#an_update_never_goes_back",
+      "tools/lean/product/ScheduledClock/Proofs.lean#an_update_catches_up",
+      "tools/lean/product/ScheduledClock/Proofs.lean#is_reached_refines",
+      "tools/lean/product/ScheduledClock/Proofs.lean#a_call_stays_near_the_update",
+      "tools/lean/product/ScheduledClock/Proofs.lean#between_updates_refines"
+    ],
+    "mbt": [
+      "scheduled-clock"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/boundary/scheduled_clock_boundary.qnt#invariant",
+      "crates/actor/kernel/specs/boundary/scheduled_clock_boundary.qnt#anUpdateNeverGoesBackTest",
+      "crates/actor/kernel/specs/boundary/scheduled_clock_boundary.qnt#theTimeStaysAtTheLimitTest"
+    ],
+    "scope": "The rules of the kernel's ScheduledClock. An update takes the real time unless that is behind, and the calls between two updates may add as much as the interval less 100 microseconds. The proofs cover every i64, also where a difference of two times wraps around. The scheduled-clock MBT runs the clock with these rules, and the negative control scheduled-clock-mutants rejects four broken versions."
+  },
   "scheduler-catch-up-budget": {
     "mbt": [
       "scheduler-catch-up"

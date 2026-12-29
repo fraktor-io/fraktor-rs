@@ -1297,4 +1297,10 @@ inductive supervision.supervision_policy.SupervisionPolicy where
 | AllForOne : supervision.supervision_policy.SupervisionPolicy
 | OneForOne : Bool → supervision.supervision_policy.SupervisionPolicy
 
+/-- [fraktor_actor_domain::timing::max_increment::MaxIncrement]
+    Source: 'crates/actor/domain/src/timing/max_increment.rs', lines 28:0-28:29
+    Visibility: public -/
+@[reducible]
+def timing.max_increment.MaxIncrement := Std.I64
+
 end fraktor_actor_domain
