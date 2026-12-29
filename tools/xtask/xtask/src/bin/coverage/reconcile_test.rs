@@ -611,3 +611,103 @@ fn malformed_or_unordered_rows_next_to_wide_lines_fail() {
     assert!(panic::catch_unwind(|| physical_lines("a.rs", &view)).is_err(), "{row}");
   }
 }
+
+// Symbols observed for `read_journal.rs` in the `persistence_query_cursor_mbt_test`
+// binary. `query!` implements six traits by one `fn $method`, so LLVM counts one group
+// for all of them. The first symbol of a trait is its unused blanket impl, the second
+// one an instance.
+const QUERIES: [(&str, &str); 6] = [
+  ("EventsByPersistenceIdQuery", "events_by_persistence_id"),
+  ("CurrentEventsByPersistenceIdQuery", "current_events_by_persistence_id"),
+  ("EventsByTagQuery", "events_by_tag"),
+  ("CurrentEventsByTagQuery", "current_events_by_tag"),
+  ("PersistenceIdsQuery", "persistence_ids"),
+  ("CurrentPersistenceIdsQuery", "current_persistence_ids"),
+];
+
+fn query_symbols() -> Vec<(String, u8)> {
+  let krate = "NtCsihm2bRdrTPP_25fraktor_persistence_query12read_journal";
+  let port =
+    "INtNtB7_17port_read_journal15PortReadJournalNtCs6Y58FuQqPA5_33persistence_query_cursor_mbt_test4PortE";
+  let symbols = QUERIES.iter().zip(1..).flat_map(|((capability, method), n)| {
+    let item = format!("NtB5_{}{capability}{}{method}", capability.len(), method.len());
+    [(format!("_RNvXINI{krate}s{n}_0pEp{item}B7_"), 0), (format!("_RNvXs{n}_{krate}{port}{item}B1K_"), 1)]
+  });
+  symbols.collect()
+}
+
+/// Reconciles `symbols`, which all start on line 4 of `text`, and 22 plain functions
+/// after them, as `read_journal.rs` has them. LLVM reports `groups` for the file.
+fn check_macro_site(file: &str, text: &str, symbols: &[(String, u8)], groups: usize) -> (usize, usize) {
+  source_tokens(file, |_| text.parse().ok()).expect("valid source");
+  let row = text.lines().nth(3).expect("a fourth line");
+  let (mut raw, mut view) = (format!("SF:{file}\n"), format!("4|1|{row}\n"));
+  let mut functions = String::new();
+  for (symbol, hit) in symbols {
+    raw.push_str(&format!("FN:4,{symbol}\n"));
+    let header = if *hit == 0 { format!("Unexecuted instantiation: {symbol}") } else { format!("{symbol}:") };
+    view.push_str(&format!("  | {header}\n"));
+    functions.push_str(&format!("{symbol}:\n4|{hit}|{row}\n"));
+  }
+  raw.push_str("DA:4,1\n");
+  for line in 10..32 {
+    raw.push_str(&format!("FN:{line},plain{line}\nDA:{line},1\n"));
+    view.push_str(&format!("{line}|1|plain\n"));
+    functions.push_str(&format!("plain{line}:\n{line}|1|plain\n"));
+  }
+  raw.push_str(&format!("FNF:{groups}\nLF:{groups}\nLH:{groups}\n"));
+  verify(&raw, &view, &functions, (groups, groups))
+}
+
+const QUERY_MACRO: &str = "macro_rules! query {
+  ($capability:ident, $method:ident) => {
+    impl<P: Pages> $capability for P {
+      fn $method(&self) -> Source { self.clone() }
+    }
+  };
+}
+";
+
+#[test]
+fn traits_implemented_by_one_macro_method_share_its_group() {
+  assert_eq!(check_macro_site("/macro/read_journal.rs", QUERY_MACRO, &query_symbols(), 23), (23, 23));
+}
+
+#[test]
+fn query_symbols_are_those_of_the_real_binary() {
+  let (blanket, instance): (Vec<_>, Vec<_>) = query_symbols().into_iter().partition(|(_, hit)| *hit == 0);
+  assert_eq!(
+    blanket[5].0,
+    "_RNvXININtCsihm2bRdrTPP_25fraktor_persistence_query12read_journals6_0pEp\
+     NtB5_26CurrentPersistenceIdsQuery23current_persistence_idsB7_"
+  );
+  let method = "fraktor_persistence_query::read_journal::EventsByPersistenceIdQuery>::events_by_persistence_id";
+  assert_eq!(format!("{:#}", demangle(&blanket[0].0)), format!("<_ as {method}"));
+  assert!(format!("{:#}", demangle(&instance[0].0)).ends_with(&format!(" as {method}")));
+}
+
+#[test]
+#[should_panic(expected = "/plain/read_journal.rs: FNF:23 (ambiguous function groups near plain31)")]
+fn methods_outside_a_macro_keep_a_group_for_each_trait() {
+  let text = QUERY_MACRO.replace("macro_rules! query", "mod query");
+  check_macro_site("/plain/read_journal.rs", &text, &query_symbols(), 23);
+}
+
+fn symbols_of(tails: [&str; 2]) -> Vec<(String, u8)> {
+  let instance = |ty: &str, tail: &str| (format!("<x::{ty} as x::{ty}Query>::{tail}"), 1);
+  tails.iter().flat_map(|tail| ["A", "B"].map(|ty| instance(ty, tail))).collect()
+}
+
+#[test]
+#[should_panic(expected = "/macro/two.rs: FNF:23 (ambiguous function groups near plain31)")]
+fn two_methods_on_one_macro_line_are_not_one_group() {
+  let text = QUERY_MACRO.replace("{ self.clone() }", "{} fn other(&self) {}");
+  check_macro_site("/macro/two.rs", &text, &symbols_of(["m", "other"]), 23);
+}
+
+#[test]
+fn a_closure_on_the_line_of_a_macro_method_has_its_own_group() {
+  let text = QUERY_MACRO.replace("self.clone()", "self.map(|x| x)");
+  let symbols = symbols_of(["m", "m::{closure#0}"]);
+  assert_eq!(check_macro_site("/macro/closure.rs", &text, &symbols, 24), (23, 23));
+}

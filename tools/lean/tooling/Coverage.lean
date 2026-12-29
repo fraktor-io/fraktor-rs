@@ -31,16 +31,16 @@ theorem missed_retained :
     coverage_domain.union true false = ok true ∧ coverage_domain.union false false = ok false := by
   constructor <;> rfl
 
-theorem macro_site (body single closure : Bool) :
-    shared_site body single closure = ok true ↔ body = true ∧ single = true ∧ closure = true := by
-  cases body <;> cases single <;> cases closure <;> simp [shared_site]
+theorem macro_site (body sole : Bool) :
+    shared_site body sole = ok true ↔ body = true ∧ sole = true := by
+  cases body <;> cases sole <;> simp [shared_site]
 
 theorem wrapped_iff (exponent : Std.U32) : wrapped exponent = ok true ↔ 18 ≤ exponent.val := by
-  simp [wrapped] <;> scalar_tac
+  simp [wrapped]
 
 theorem real_counts_are_not_wrapped (exponent : Std.U32) (h : exponent.val < 18) :
     wrapped exponent = ok false := by
-  simp [wrapped] <;> scalar_tac
+  simp [wrapped]; scalar_tac
 
 theorem unwrapped_lines_agree_exactly (file function : Option Bool) :
     lines_agree file function false = ok (decide (file = function)) := by

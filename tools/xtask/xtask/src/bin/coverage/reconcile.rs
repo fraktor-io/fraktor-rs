@@ -205,6 +205,17 @@ enum Group {
   Instantiations(Vec<usize>, String, Option<usize>),
 }
 
+/// The column of the closure or the function `name`, when `source` declares no other
+/// one of its kind. A name without a closure is that of a function.
+fn sole_declaration(name: &str, source: &str) -> Option<usize> {
+  let (mark, marks) = match name.rsplit_once("::{closure#") {
+    | Some((_, "0}")) => ("|", 2),
+    | Some(_) => return None,
+    | None => ("fn ", 1),
+  };
+  source.find(mark).filter(|_| source.matches(mark).count() == marks)
+}
+
 fn parent_path(name: &str, source: &str) -> (String, Option<usize>) {
   // LLVM also groups plain names generated at the same macro definition.
   if !name.contains('<') && !name.contains("::{closure#") {
@@ -407,14 +418,10 @@ fn function_counts(record: &str, view: &str, functions: &str, physical: &Lines) 
         let source = source.unwrap_or_default();
         let symbol = format!("{:#}", demangle(name));
         let name = symbol.as_str();
-        let (path, column) = if coverage_domain::shared_site(
-          name.ends_with("::{closure#0}")
-            && source.contains('|')
-            && in_macro(file, *lines.first_key_value().unwrap().0),
-          source.matches('|').count() == 2,
-          name.ends_with("::{closure#0}"),
-        ) {
-          (String::new(), source.find('|'))
+        let sole = sole_declaration(name, source);
+        let macro_body = sole.is_some() && in_macro(file, *lines.first_key_value().unwrap().0);
+        let (path, column) = if coverage_domain::shared_site(macro_body, sole.is_some()) {
+          (String::new(), sole)
         } else {
           parent_path(name, source)
         };

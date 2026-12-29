@@ -59,26 +59,22 @@ def union (left : Bool) (right : Bool) : Result Bool := do
   else ok right
 
 /-- [coverage_domain::shared_site]:
-    Source: 'coverage-domain/src/lib.rs', lines 22:0-24:1
+    Source: 'coverage-domain/src/lib.rs', lines 24:0-26:1
     Visibility: public -/
 def shared_site
-  (macro_body : Bool) (one_closure : Bool) (closure_instance : Bool) :
-  Result Bool
-  := do
+  (macro_body : Bool) (sole_declaration : Bool) : Result Bool := do
   if macro_body
-  then if one_closure
-       then ok closure_instance
-       else ok false
+  then ok sole_declaration
   else ok false
 
 /-- [coverage_domain::wrapped]:
-    Source: 'coverage-domain/src/lib.rs', lines 31:0-33:1
+    Source: 'coverage-domain/src/lib.rs', lines 33:0-35:1
     Visibility: public -/
 def wrapped (decimal_exponent : Std.U32) : Result Bool := do
   ok (decimal_exponent >= 18#u32)
 
 /-- [coverage_domain::lines_agree]:
-    Source: 'coverage-domain/src/lib.rs', lines 38:0-49:1
+    Source: 'coverage-domain/src/lib.rs', lines 40:0-51:1
     Visibility: public -/
 def lines_agree
   (file : Option Bool) (function : Option Bool) (wrapped1 : Bool) :
