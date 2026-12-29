@@ -13,3 +13,11 @@ import ConfigEnv
 #print axioms fraktor_config_domain.first_gap_exists
 #print axioms fraktor_config_domain.probe_stops_at_first_gap
 #print axioms fraktor_config_domain.probe_count_eq_gap_index
+#print axioms fraktor_config_domain.env_name_eligible
+#print axioms fraktor_config_domain.env_enclosing_reference
+#print axioms fraktor_config_domain.env_cycle_suppression
+#print axioms fraktor_config_domain.env_object_precedence
+#print axioms fraktor_config_domain.env_omitted_child
+#print axioms fraktor_config_domain.field_hash_step
+#print axioms fraktor_config_domain.field_mask_width
+#print axioms fraktor_config_domain.field_rank_bits

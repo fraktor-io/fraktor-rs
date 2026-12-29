@@ -44,6 +44,18 @@ requirements:
     description: When a substitution appears in a merge stack or concatenation, the resolver defers merging and concatenation until substitutions resolve in definition order.
     status: forward-draft
     sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, HOCON.md#value-concatenation@v1.4.9, ConfigTest.scala::test09DelayedMerge@v1.4.9]
+  - id: SRS-CRES-007
+    parent: SRS-CRES-000
+    title: Environment fallback
+    description: When a substitution is absent from the tree and environment fallback is enabled, the resolver uses the environment variable named by the whole path, unless a tree value, including `null`, exists at that path.
+    status: forward-draft
+    sources: [HOCON.md#substitution-fallback-to-environment-variables@v1.4.9, ConfigSubstitutionTest.scala::fallbackToEnv@v1.4.9, ConfigSubstitutionTest.scala::noFallbackToEnvIfValuesAreNull@v1.4.9]
+  - id: SRS-CRES-008
+    parent: SRS-CRES-000
+    title: Environment lists
+    description: When a substitution with the `[]` suffix falls back to the environment, the resolver collects `NAME_0`, `NAME_1`, and so on up to the first missing index.
+    status: forward-draft
+    sources: [HOCON.md#list-values-from-environment-variables@v1.4.9, ConfigTest.scala::envVariableListExpansion@v1.4.9]
   - id: SRS-CRES-009
     parent: SRS-CRES-000
     title: Expansion budget

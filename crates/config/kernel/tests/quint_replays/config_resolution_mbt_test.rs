@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Dual-mode (`live` / `cache`) Quint MBT replay of `config_resolution_contract.qnt` against
-//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501, #3512, #3513, #3531, #3541)
-//! and partial resolves (#3178).
+//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501, #3512, #3513, #3531, #3541),
+//! partial resolves (#3178), and the fallback to an in-memory environment (#1018).
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -14,6 +14,7 @@ use fraktor_config_kernel::{
   value::{ConfigValue, Unresolved},
   Config, ConfigError,
 };
+use fraktor_config_port::{EnvError, EnvProvider};
 
 use crate::mbt_support_test::{
   bigint, extract_states, field_bigint, field_list, field_str, field_str_map, run_mbt, Walks,
@@ -62,6 +63,10 @@ const fn conflicting_append_walk(init: &'static str) -> Walks {
 
 const fn copy_walks(init: &'static str) -> Walks {
   Walks { main: "config_resolution", init, step: "stepCopies", samples: LIST_SAMPLES }
+}
+
+const fn environment_walks(init: &'static str) -> Walks {
+  Walks { main: "config_resolution", init, step: "stepEnvironment", samples: MUTANT_SAMPLES }
 }
 
 const fn walks(init: &'static str, samples: usize) -> Walks {
@@ -1352,4 +1357,167 @@ fn config_resolution_rejects_layers_read_twice() {
   assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyCopies", "xs"));
   assert_eq!(mismatch.expected, "cycle");
   assert!(["1", "2"].contains(&mismatch.actual.as_str()), "a value has to be there: {mismatch:?}");
+}
+
+/// The variables that are set, each with its own name as its value.
+struct SetVariables(Vec<String>);
+
+impl SetVariables {
+  /// The variables of a `runEnvironment` step, for a reference to `path`.
+  fn of(variables: &str, path: &str) -> Self {
+    let suffixes: &[&str] = match variables {
+      | "none" => &[],
+      | "name" => &[""],
+      | "nested" => &["", ".below"],
+      | "list" => &["_0", "_1"],
+      | "gap" => &["_0", "_2"],
+      | "noFirst" => &["_1"],
+      | other => panic!("unexpected variables `{other}`"),
+    };
+    Self(suffixes.iter().map(|suffix| format!("{path}{suffix}")).collect())
+  }
+}
+
+impl EnvProvider for SetVariables {
+  fn get(&self, name: &str) -> Result<Option<String>, EnvError> {
+    Ok(self.0.iter().find(|set| *set == name).cloned())
+  }
+
+  fn names_with_prefix(&self, prefix: &str) -> Result<Vec<String>, EnvError> {
+    Ok(self.0.iter().filter(|set| set.starts_with(prefix)).cloned().collect())
+  }
+}
+
+/// What the field `r` of a document read, in the words of the spec.
+fn read_reference(hocon: &str, env: &SetVariables, path: &str) -> String {
+  let config = Config::parse_str(hocon).unwrap_or_else(|e| panic!("parse `{hocon}` failed: {e}"));
+  let resolved = match config.resolve_with_env(ResolveOptions::default(), env) {
+    | Ok(resolved) => resolved,
+    | Err(ConfigError::UnresolvedSubstitution { .. }) => return "unresolved".to_owned(),
+    | Err(other) => panic!("unexpected error for `{hocon}`: {other:?}"),
+  };
+  let Some(value) = resolved.root().get("r") else {
+    return "missing".to_owned();
+  };
+  let rendered = value.to_string();
+  let known = [
+    (r#""tree""#.to_owned(), "value"),
+    ("null".to_owned(), "null"),
+    (format!(r#""{path}""#), "variable"),
+    (format!(r#"{{"below":"{path}.below"}}"#), "object"),
+    (format!(r#"["{path}_0"]"#), "element0"),
+    (format!(r#"["{path}_0","{path}_1"]"#), "elements01"),
+  ];
+  let name = known.iter().find(|(text, _)| *text == rendered).map(|(_, name)| (*name).to_owned());
+  name.unwrap_or(rendered)
+}
+
+/// Resolves the document of every `stepEnvironment` step, and returns every pair of a tree and what was read.
+fn replay_environment_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String, String)>, Mismatch> {
+  let mut seen = BTreeSet::new();
+  for (trace_index, trace) in traces.iter().enumerate() {
+    for (step_index, state) in extract_states(trace).iter().enumerate() {
+      let action = field_str(state, "mbt::actionTaken");
+      if field_str(state, "phase") != "environment" {
+        continue;
+      }
+      let reference = field_str_map(state, "reference");
+      let (field, path) = match reference["name"].as_str() {
+        | "absent" => ("", "n"),
+        | "value" => ("n = tree\n", "n"),
+        | "null" => ("n = null\n", "n"),
+        | "omitted" => ("n = ${?unset}\n", "n"),
+        | "nullParent" => ("n = null\n", "n.k"),
+        | "nestedOmitted" => ("p.c = ${?unset}\n", "p.c"),
+        | "pending" => ("n.k = ${?unset}\n", "n.k"),
+        | "self" => ("p.c = ${?p.c}\n", "p.c"),
+        | "quoted" => ("", "p.c"),
+        | other => panic!("unexpected tree `{other}`"),
+      };
+      let (mark, suffix) = match reference["kind"].as_str() {
+        | "req" => ("", ""),
+        | "opt" => ("?", ""),
+        | "reqList" => ("", "[]"),
+        | "optList" => ("?", "[]"),
+        | other => panic!("unexpected form `{other}`"),
+      };
+      let env = SetVariables::of(&reference["start"], path);
+      let key = if reference["name"] == "quoted" { r#""p.c""# } else { path };
+      let actual = read_reference(&format!("{field}r = ${{{mark}{key}{suffix}}}"), &env, path);
+      if actual != reference["outcome"] {
+        return Err(Mismatch {
+          trace_index,
+          step_index,
+          action: action.to_owned(),
+          field: "reference",
+          expected: reference["outcome"].clone(),
+          actual,
+        });
+      }
+      seen.insert((reference["name"].clone(), actual));
+    }
+  }
+  Ok(seen)
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_matches_environment_lookups() {
+  let seen = run_mbt(
+    SPEC,
+    environment_walks("init"),
+    "config_resolution_mbt_test::config_resolution_matches_environment_lookups",
+    replay_environment_traces,
+  )
+  .expect("a reference without a value in the tree must read the environment, and no other one");
+  for (tree, outcomes) in [
+    ("absent", &["element0", "elements01", "missing", "object", "unresolved", "variable"][..]),
+    ("value", &["value"]),
+    ("null", &["null"]),
+    ("omitted", &["missing", "unresolved"]),
+    ("nullParent", &["missing", "object", "unresolved", "variable"]),
+    ("nestedOmitted", &["missing", "object", "unresolved", "variable"]),
+    ("pending", &["missing", "unresolved"]),
+    ("self", &["missing", "unresolved"]),
+    ("quoted", &["missing", "unresolved"]),
+  ] {
+    let of_tree: Vec<_> = seen.iter().filter(|(name, _)| name == tree).map(|(_, outcome)| outcome.as_str()).collect();
+    assert_eq!(of_tree, outcomes, "{tree}");
+  }
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_env_shadows_tree() {
+  let mismatch = run_mbt(
+    SPEC,
+    environment_walks("initEnvShadowsTree"),
+    "config_resolution_mbt_test::config_resolution_rejects_env_shadows_tree",
+    replay_environment_traces,
+  )
+  .expect_err("a variable that wins over the tree must diverge");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("stepEnvironment", "reference"));
+  assert!(
+    matches!(mismatch.expected.as_str(), "variable" | "object" | "element0" | "elements01"),
+    "the mutant read no variable: {mismatch:?}"
+  );
+  assert!(
+    matches!(mismatch.actual.as_str(), "value" | "null" | "missing" | "unresolved"),
+    "the kernel read the environment: {mismatch:?}"
+  );
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_omission_hides_env() {
+  let mismatch = run_mbt(
+    SPEC,
+    environment_walks("initOmissionHidesEnv"),
+    "config_resolution_mbt_test::config_resolution_rejects_omission_hides_env",
+    replay_environment_traces,
+  )
+  .expect_err("the mutant kept an omitted child in a resolved object");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("stepEnvironment", "reference"));
+  assert!(matches!(mismatch.expected.as_str(), "missing" | "unresolved"), "wrong omission {mismatch:?}");
+  assert!(matches!(mismatch.actual.as_str(), "variable" | "object"), "missing fallback {mismatch:?}");
 }

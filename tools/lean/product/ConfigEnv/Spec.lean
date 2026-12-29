@@ -44,4 +44,32 @@ def key : List Std.U8 → Option (List Std.U8)
 termination_by bytes => bytes.length
 decreasing_by all_goals simp
 
+/-! The reference outcomes of `runEnvironment` in
+`crates/config/kernel/specs/interface/config_resolution_contract.qnt` (#1018).
+A key is one segment. A literal dot cannot be represented by splitting a variable name. -/
+
+open env.env_lookup
+
+/-- The only two ways a reference can name an environment value. -/
+def namesValue (depth : Nat) (dot list : Bool) (answer : EnvLookup) : Prop :=
+  (answer = .Name ↔ 0 < depth ∧ dot = false ∧ list = false) ∧
+  (answer = .List ↔ depth = 1 ∧ dot = false ∧ list = true) ∧
+  (answer = .Blocked ↔ depth = 0 ∨ dot = true ∨ (list = true ∧ 1 < depth))
+
+/-- A cycle cannot supply an environment value. Only the enclosing field of a final lookup
+    owns a cut. A first look back instead reads the layers below its active definition. -/
+def chainOutcome (request : EnvLookup) (back : Option Bool) (parent : Option Std.Usize)
+    (answer : EnvLookup) : Prop :=
+  (back = some true → answer = .Blocked) ∧
+  (∀ place, back = none → parent = some place → answer = .Cut place) ∧
+  (back = some false ∨ (back = none ∧ parent = none) → answer = request)
+
+/-- The first twelve fields use four bits. Each doubling of capacity adds a bit.
+    Width is measured modulo the size of a 32-bit hash. -/
+def fieldSlots (fields : Nat) : Nat := 2 ^ (4 + Nat.size ((fields - 1) / 12))
+
+/-- The bit of a field's rank selected by the object mask has the parity of two hash bits. -/
+def rankBit (hash mask index : Nat) : Bool :=
+  mask.testBit index && (hash.testBit index ^^ hash.testBit (index + 16))
+
 end fraktor_config_domain.EnvSpec

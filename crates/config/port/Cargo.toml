@@ -1,0 +1,20 @@
+[package]
+name = "fraktor-config-port"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "no_std (alloc) sans-IO port traits of the fraktor-rs HOCON configuration"
+keywords = ["config", "hocon", "ports", "no-std", "fraktor"]
+categories = ["config", "no-std"]
+publish = false
+exclude = ["**/*.qnt"]
+
+# No dependencies: the config family has to build outside of this repository.
+
+[lints]
+workspace = true

@@ -275,8 +275,8 @@ impl HoconParser<'_> {
       | TokenKind::Bool(b) => ParsedValue::Scalar(ConfigValue::Bool(b, origin)),
       | TokenKind::Number(number) => ParsedValue::Scalar(number),
       | TokenKind::String(s) | TokenKind::Unquoted(s) => ParsedValue::Scalar(ConfigValue::String(s, origin)),
-      | TokenKind::Substitution { path, optional } => {
-        ParsedValue::Scalar(ConfigValue::Unresolved(Unresolved::Substitution { path, optional, origin }))
+      | TokenKind::Substitution { path, optional, list_suffix } => {
+        ParsedValue::Scalar(ConfigValue::Unresolved(Unresolved::Substitution { path, optional, list_suffix, origin }))
       },
       | _ => return Err(self.err(tok.line, "expected HOCON value")),
     };
@@ -482,7 +482,7 @@ impl HoconParser<'_> {
 
 /// The value of `path += value`, which is `${?path} [value]` (`HOCON.md:719-736`).
 fn appended(path: ConfigPath, value: ParsedValue, origin: Origin) -> ParsedValue {
-  let previous = Unresolved::Substitution { path, optional: true, origin: origin.clone() };
+  let previous = Unresolved::Substitution { path, optional: true, list_suffix: false, origin: origin.clone() };
   let list = materialize_value(ParsedValue::List(vec![value], origin.clone()));
   let parts = [ConfigValue::Unresolved(previous), list].map(|part| ConcatPart::new(String::new(), part));
   ParsedValue::Scalar(ConfigValue::Unresolved(Unresolved::Concatenation(parts.into(), origin)))

@@ -68,3 +68,21 @@ requirements:
     text: When a field is defined with `+=`, the resolver shall read it as the concatenation of an optional self-reference and a list of one element, and shall fail with WrongType if the value below is no list.
     status: forward-draft
     sources: [HOCON.md#the--field-separator@v1.4.9, ConcatenationTest.scala::missingArrayPlusEquals@v1.4.9, ConcatenationTest.scala::numberPlusEquals@v1.4.9]
+  - id: EARS-CRES-012
+    parent: SRS-CRES-007
+    pattern: event_driven
+    text: When a substitution has no value in the tree and the environment fallback is enabled, the resolver shall read the environment variable named by the whole path, and shall read the variables whose names continue that path with a dot as an object.
+    status: forward-draft
+    sources: [HOCON.md#substitution-fallback-to-environment-variables@v1.4.9, ConfigSubstitutionTest.scala::fallbackToEnv@v1.4.9, ConfigSubstitutionTest.scala::resolveListFromEnvVars@v1.4.9]
+  - id: EARS-CRES-013
+    parent: SRS-CRES-007
+    pattern: unwanted
+    text: If the tree defines the path of a substitution, also as `null` or by a top-level field that comes to nothing, then the resolver shall not use the environment for that substitution.
+    status: forward-draft
+    sources: [HOCON.md#substitution-fallback-to-environment-variables@v1.4.9, ConfigSubstitutionTest.scala::noFallbackToEnvIfValuesAreNull@v1.4.9]
+  - id: EARS-CRES-014
+    parent: SRS-CRES-008
+    pattern: event_driven
+    text: When a substitution with the `[]` suffix falls back to the environment, the resolver shall collect `NAME_0`, `NAME_1`, and so on up to the first index that is not set, and shall treat the substitution as missing when `NAME_0` is not set.
+    status: forward-draft
+    sources: [HOCON.md#list-values-from-environment-variables@v1.4.9, ConfigTest.scala::envVariableListExpansion@v1.4.9, ConfigTest.scala::envVariableListExpansionRequiredUndefined@v1.4.9]

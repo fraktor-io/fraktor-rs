@@ -6038,7 +6038,7 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "973f4518003ffd40d7bb1213ecf81a99a31582bdea0ec3a716741f4489594d4e"
     },
     "config_resolution_contract/initAppend": {
@@ -6051,7 +6051,7 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "de03a789610dcb8ba45c8a52de84a0b773963a734a38a547c46f96bfbb5f2407"
     },
     "config_resolution_contract/initAppendDropsBelow": {
@@ -6064,7 +6064,7 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "f3d642c802c15e0eafe482c7c98cd52460390234ab6a132e49730b959db76d26"
     },
     "config_resolution_contract/initAppendReadsSibling": {
@@ -6078,7 +6078,7 @@
       "max_samples": 1,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "6a0753a4ab37b318b4376a49841f0edbd0bdd483e1f2e4f43787640f2ae58abe"
     },
     "config_resolution_contract/initChildLooksBack": {
@@ -6092,7 +6092,7 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "8f5782d6b38a784901cfe5e152492f449e030f13d3712e95cacd8990d18af022"
     },
     "config_resolution_contract/initCopyReadsFinal": {
@@ -6106,7 +6106,7 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "c041a0a58aef75f260e2cc119fdae286bc1cc01e77c7e254027ca8784ae1fc11"
     },
     "config_resolution_contract/initEntryAppendsTwice": {
@@ -6120,7 +6120,7 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "0791fa39bb40c22a43c4f649b2908dfdedcb0802a91f6b803d35270752516e69"
     },
     "config_resolution_contract/initEntryLosesBelow": {
@@ -6134,8 +6134,22 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "5e3be34c75a7040012d10eb7699cbdff7837dc2a068d86719fe380959ee76559"
+    },
+    "config_resolution_contract/initEnvShadowsTree": {
+      "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
+      "trace": "itf-cache/traces/config_resolution_contract/initEnvShadowsTree.itf.json",
+      "kind": "run",
+      "main": "config_resolution",
+      "init": "initEnvShadowsTree",
+      "step": "stepEnvironment",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
+      "itf_json_hash": "bbe62a94bb034e9e00873a798cde6e6440ef758350c6a2a892dab0843eaae294"
     },
     "config_resolution_contract/initExhaustionIgnored": {
       "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
@@ -6148,7 +6162,7 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "550e128cc993aebd1e698e1d41c37b8c66f545c3630b7989e48380a5552de36a"
     },
     "config_resolution_contract/initExhaustionLeaks": {
@@ -6162,7 +6176,7 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "30385ce2155631d971e273dcead0e17aacd853100ab0e050e28634cd11cabe82"
     },
     "config_resolution_contract/initInnermostLookBack": {
@@ -6175,7 +6189,7 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "f145900851e2364455c0a7c21ee450b215ea02367f0e5b65746510e08434b39b"
     },
     "config_resolution_contract/initLayersReadTwice": {
@@ -6189,7 +6203,7 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "ae427503e4569dc41f3fd10fa31de6714ed04e7015585b56a2ee680f4e687065"
     },
     "config_resolution_contract/initLinks": {
@@ -6203,7 +6217,7 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "5a728eb8d2387b9634126d42d781d0e66b9d479ad4b422cd9bebf7eeea612c3a"
     },
     "config_resolution_contract/initListLooksBack": {
@@ -6217,7 +6231,7 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "4250cd72c31e478c390f284ce169483fdbedf547ba29a6fccb4e673a9d0ce2bd"
     },
     "config_resolution_contract/initNoDepthLimit": {
@@ -6230,8 +6244,22 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "ee5908eb70cb16e271740cccab8f73afbf69fe7ee0748be439c9f166ffcc2bad"
+    },
+    "config_resolution_contract/initOmissionHidesEnv": {
+      "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
+      "trace": "itf-cache/traces/config_resolution_contract/initOmissionHidesEnv.itf.json",
+      "kind": "run",
+      "main": "config_resolution",
+      "init": "initOmissionHidesEnv",
+      "step": "stepEnvironment",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
+      "itf_json_hash": "8e4359f5f30034dd8262cc92a7fcadf4155a9dee6dbe172c66ef666150e21e2e"
     },
     "config_resolution_contract/initOptionalLinkKeepsCycle": {
       "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
@@ -6244,7 +6272,7 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "26e30efab9b0ca39bda51090cc16e70fd4ad79dbbb6caeacd2275d1b7169e0ad"
     },
     "config_resolution_contract/initOptionalMissingFails": {
@@ -6257,7 +6285,7 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "45ce5845a5a3e3a4c4ff3b6bce543611587e919d94056fa7bf849ba22b463638"
     },
     "config_resolution_contract/initOwnListReadsFinal": {
@@ -6271,7 +6299,7 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "8e5e8642d0d3ad0d1f298929638ebf7c8ddc8b85b3a51c4738d8c22cef0c019d"
     },
     "config_resolution_contract/initPathForgetsField": {
@@ -6285,7 +6313,7 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "7b09e2d0687f0062e6cfa7714ca3cea9fc82bb7b85350fae24e88488d263ec3b"
     },
     "config_resolution_contract/initPathLooksBack": {
@@ -6299,7 +6327,7 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "fe211a406df325174b159978a2da71250cea81700fa4bbddca25708e516ac89d"
     },
     "config_resolution_contract/initReverseMergeOrder": {
@@ -6312,7 +6340,7 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "71145fb77dbbee651aebd58267c66688dccc9c5c5e8d4245f9a2bb2a9f475db2"
     },
     "config_resolution_contract/initSelfReferenceReadsCurrentValue": {
@@ -6326,7 +6354,7 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "b44b3803a5ef62187333cfb50069ead4a259e32f97324d0f0c6ad28107fbe4f4"
     },
     "config_resolution_contract/initSkipCycleCheck": {
@@ -6339,7 +6367,7 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "89d6c666e99922ddbeb832188f78cd1235bae78a8aabf1e9e615afb590592f6a"
     },
     "config_resolution_contract/stepConflictingAppend": {
@@ -6353,7 +6381,7 @@
       "max_samples": 1,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "9d97b1af1f8d9334ff0a71c903378773e31f543ec4082cb031bf56e8da2bec59"
     },
     "config_resolution_contract/stepCopies": {
@@ -6367,7 +6395,7 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "9870565c8d993a3d3202241f2475dce4b58a89f270375b85f784d3bf862509fe"
     },
     "config_resolution_contract/stepEntries": {
@@ -6381,8 +6409,22 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "f43828049b87d72bd31f9fc7c27cd05ee84380091658042f072f97f3d94c40b4"
+    },
+    "config_resolution_contract/stepEnvironment": {
+      "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
+      "trace": "itf-cache/traces/config_resolution_contract/stepEnvironment.itf.json",
+      "kind": "run",
+      "main": "config_resolution",
+      "init": "init",
+      "step": "stepEnvironment",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
+      "itf_json_hash": "6712a7863be482238b055ea203a7cfd3cc738dab7cdd2f461f3c08217bcded63"
     },
     "config_resolution_contract/stepGrowing": {
       "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
@@ -6395,7 +6437,7 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "49b7923195dc43bd0d267825ec72398743fe598c60a5d983ada5dc0eeb3a757f"
     },
     "config_resolution_contract/stepLists": {
@@ -6409,7 +6451,7 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "077f146a7af928e52cd4e1d894d1a092248491a8c14128418c93398431ee0e3f"
     },
     "config_resolution_contract/stepObjects": {
@@ -6423,7 +6465,7 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "68c4dde8f8afb0b2985962492ca3ccc87a296b54e7522e866fe0946399129281"
     },
     "config_resolution_contract/stepPaths": {
@@ -6437,7 +6479,7 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "c6c07b4203dfbd9db57e9e7407b87a14ae7843efa4a4756dacc1fa9d2a5210a1"
     },
     "config_resolution_contract/stepRewriting": {
@@ -6451,7 +6493,7 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "9655bbd4fe5fb6f3aa862ef2a3f20d9955919743a8e1ea57ce6963ea7a86cf27"
     },
     "config_resolution_contract/stepSelfReferences": {
@@ -6465,7 +6507,7 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "16e6dd5269d3abb203ac87d0c4e4a85c402efbadec3a9d7b8a6d40c6bf951ac4"
     },
     "config_resolution_contract/stepStacks": {
@@ -6479,7 +6521,7 @@
       "max_samples": 120,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c96d97bd91b82b07822d5fa56d4b25e50eeb365596b1855db0a11af614b17c0",
+      "qnt_closure_hash": "354e8431c3a99cb1476114dacf19b71f31d25caeccf9ac006badc0d4f0f1882c",
       "itf_json_hash": "3df1d1becbbfeae71a2ddd9a368f8549c990e87210abaa9f5dfef15601bb17d3"
     },
     "connection_cell_impl/aBoxPassesBesideTheSpareTest": {
@@ -56365,6 +56407,57 @@
       "mbt": true,
       "qnt_closure_hash": "d591d330502700731088b60d6e29fa8a43504032f0367c9fbdefcb98de146b29",
       "itf_json_hash": "b2ab4c40cf623c84bf87126e24ea2b09f9f1c3c266ec4a3362267924e403a60c"
+    },
+    "config_force_overrides_contract/init": {
+      "spec": "crates/config/kernel/specs/interface/config_force_overrides_contract.qnt",
+      "trace": "itf-cache/traces/config_force_overrides_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 8,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "35618e525918392b5e1b046934634473ab2f6f490bf8e0279c745d8b66a3ef72",
+      "itf_json_hash": "f43a5b31fce32975adbf85e378e1818b0af99f118e1da8e9db00526c10060ef2"
+    },
+    "config_force_overrides_contract/mutantApplicationWins": {
+      "spec": "crates/config/kernel/specs/interface/config_force_overrides_contract.qnt",
+      "trace": "itf-cache/traces/config_force_overrides_contract/mutantApplicationWins.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantApplicationWins",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "35618e525918392b5e1b046934634473ab2f6f490bf8e0279c745d8b66a3ef72",
+      "itf_json_hash": "91d897824be76485db521a93837b2bdd7f8f45fdf1a745255f08ca7e35af981a"
+    },
+    "config_force_overrides_contract/mutantFlatKey": {
+      "spec": "crates/config/kernel/specs/interface/config_force_overrides_contract.qnt",
+      "trace": "itf-cache/traces/config_force_overrides_contract/mutantFlatKey.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantFlatKey",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "35618e525918392b5e1b046934634473ab2f6f490bf8e0279c745d8b66a3ef72",
+      "itf_json_hash": "f85f164d66349d808de75e2325eeebcf05e839bbcc785ca00655a10def56d59f"
+    },
+    "config_force_overrides_contract/mutantParentWins": {
+      "spec": "crates/config/kernel/specs/interface/config_force_overrides_contract.qnt",
+      "trace": "itf-cache/traces/config_force_overrides_contract/mutantParentWins.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantParentWins",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "35618e525918392b5e1b046934634473ab2f6f490bf8e0279c745d8b66a3ef72",
+      "itf_json_hash": "00abf1e70c1c3f9e16daddc19612e325617ddf09bef282c54329d2111e3a7d59"
     }
   }
 }

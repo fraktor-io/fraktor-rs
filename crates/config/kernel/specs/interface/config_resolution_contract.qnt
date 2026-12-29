@@ -5,8 +5,8 @@
 // cycle detection, merge stacks, self-references, and expansion budgets (#1013 CFG-10,
 // #1014 CFG-11, #1015 CFG-12, #1016 CFG-13), the lists around a reference (#3501), the
 // path of a reference that goes on into a child (#3512), the entries of a referenced object (#3513), the merge
-// stack that a self-reference reads to its end (#3531), and the appends that a reference copies into another field
-// (#3541).
+// stack that a self-reference reads to its end (#3531), the appends that a reference copies into another field
+// (#3541), and the fallback to environment variables (#1018 CFG-15).
 //
 // Behavioral reference: Lightbend `config` v1.4.9 (Apache-2.0, #974 exception):
 // - `HOCON.md#substitutions`: required `${path}` fails when absent; optional
@@ -55,6 +55,19 @@
 //   reference is missing and a required one fails. The document leaves open what the
 //   other field keeps. The values here were observed on the published `config` 1.4.9
 //   jar: all documents of three keys, and all stacks of the field `x` up to four layers.
+// - `HOCON.md:614-622,1534-1554`: a substitution that the tree has no value for reads the
+//   environment variable of that name. A value in the tree hides the variable, and so does `null`.
+// - `HOCON.md:893-915`: `${NAME[]}` reads `NAME_0`, `NAME_1`, ... up to the first one that is not set.
+// - `ConfigSubstitutionTest.scala`: `fallbackToEnv`, `noFallbackToEnvIfValuesAreNull`,
+//   `resolveListFromEnvVars`, `throwWhenEnvNotFound`. `ConfigTest.scala`: `envVariableListExpansion`,
+//   `envVariableListExpansionRequiredUndefined`. The document leaves open that the variables `n` and
+//   `n.k` make an object, that a top-level field without a value hides the variable, and that `null`
+//   above the key does not. The published jar also distinguishes a literal dot in a key from a path.
+// - `HOCON.md:625-628,714-717,902,1536-1539` and published 1.4.9 jar observations: a reference
+//   first read after its parent dropped the child sees a missing path. A lookup made while the parent
+//   still holds the definition keeps that binding, including a self-reference. With reader `r`, the
+//   jar visits `p` before `r` and `n` after it. With reader `a`, the order of `p` and `a` reverses
+//   as the root grows from 12 to 13 fields.
 //
 // `x` is a field that is built by appending, and `y = [8], y = ${?x} [9]` reads it.
 // `y` has a layer of its own, so a reference through it crosses two merge stacks.
@@ -82,6 +95,7 @@ module config_resolution {
   // For `runStacks`, `name` is one of `ROUTES`, and `start` is the field that reads the path. For `runCopies`, `name` is
   // one of `COPIES`, `start` is the field that reads `a.x`, or "" without such a field, and `outcome` is "value" or
   // "cycle".
+  // For `runEnvironment`, `name` is one of `TREES`, `start` one of `VARIABLES`, and `kind` one of `FORMS`.
   var reference: str -> str
   // The layers of `x`, the lowest first: "base" is `x = [n]`, "append" is `x += n`, and
   // "through" is `x = ${?y} [n]`, where `n` is the place of the layer from 1 on.
@@ -406,6 +420,12 @@ module config_resolution {
 
   // Mutant 22: a lookup adds the lower layers of its field once more, although it has found them already.
   action initLayersReadTwice = initWith("layersReadTwice", "edit")
+
+  // Mutant 23: a variable of the environment wins over what the tree has at the path.
+  action initEnvShadowsTree = initWith("envShadowsTree", "edit")
+
+  // Mutant 24: a removed child still blocks a reference first read after its parent resolved.
+  action initOmissionHidesEnv = initWith("omissionHidesEnv", "edit")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -1090,6 +1110,92 @@ module config_resolution {
   // The reference of an append is optional and reads lower layers only, so a copy of it closes no cycle.
   val copiedAppendClosesNoCycle: bool = phase == "copies" implies reference.get("outcome") == "value"
 
+  // `omitted` is a top-level definition. `nestedOmitted` reads p.c after p resolved, `pending` reads
+  // n.k before n resolved, and `self` reads p.c while p.c itself is being evaluated.
+  pure val TREES: Set[str] = Set("absent", "value", "null", "omitted", "nullParent", "nestedOmitted", "pending", "self", "quoted")
+  // The variables that are set: none, the name itself, the name and one below it, or the elements 0 and 1, 0 and 2, or
+  // 1 alone of a list.
+  pure val VARIABLES: Set[str] = Set("none", "name", "nested", "list", "gap", "noFirst")
+  // `${n}`, `${?n}`, `${n[]}`, and `${?n[]}`.
+  pure val FORMS: Set[str] = Set("req", "opt", "reqList", "optList")
+
+  // What the environment holds for a reference, or "" when it holds nothing. `[]` is for a single key only.
+  pure def variableValue(vars: str, isList: bool, isPath: bool): str =
+    if (isList) {
+      if (isPath) "" else if (vars == "list") "elements01" else if (vars == "gap") "element0" else ""
+    } else if (vars == "name") "variable" else if (vars == "nested") "object" else ""
+
+  pure def readReference(tree: str, vars: str, form: str, r: str): str = {
+    val path = tree.in(Set("nullParent", "nestedOmitted", "pending", "self"))
+    val found = if (tree == "quoted") "" else variableValue(vars, form.in(Set("reqList", "optList")), path)
+    val bound = tree.in(Set("value", "null", "omitted", "pending", "self"))
+    val isHidden = (bound and not(r == "envShadowsTree" and found != "")) or
+      (r == "omissionHidesEnv" and tree == "nestedOmitted")
+    if (isHidden and tree.in(Set("value", "null"))) tree
+    else if (not(isHidden) and found != "") found
+    else if (form.in(Set("opt", "optList"))) "missing"
+    else "unresolved"
+  }
+
+  // Each step resolves a fresh document with one reader and the selected tree.
+  action runEnvironment(tree: str, vars: str, form: str): bool = all {
+    phase.in(Set("edit", "environment")),
+    layers == [],
+    phase' = "environment",
+    reference' = Map("name" -> tree, "start" -> vars, "kind" -> form, "outcome" -> readReference(tree, vars, form, rule)),
+    resolvedKeys' = resolvedKeys,
+    rule' = rule,
+    kind' = kind,
+    target' = target,
+    fbKind' = fbKind,
+    budgetLimit' = budgetLimit,
+    errKind' = errKind,
+    stepsUsed' = stepsUsed,
+    layers' = layers,
+    xs' = xs,
+    ys' = ys,
+  }
+
+  action stepEnvironment = {
+    nondet container = oneOf(TREES)
+    nondet start = oneOf(VARIABLES)
+    nondet refKind = oneOf(FORMS)
+    runEnvironment(container, start, refKind)
+  }
+
+  // A lookup bound to a definition keeps its value or omission even after its parent resolves.
+  val treeHidesEnv: bool = phase == "environment" implies and {
+    reference.get("name").in(Set("value", "null")) implies reference.get("outcome") == reference.get("name"),
+    reference.get("name").in(Set("omitted", "pending", "self")) implies
+      reference.get("outcome").in(Set("missing", "unresolved")),
+  }
+
+  // A literal dot in a key cannot name a variable. An index suffix cannot expand a path.
+  val envNameEligible: bool = phase == "environment" implies and {
+    (reference.get("name") == "quoted" or
+      (reference.get("name").in(Set("nullParent", "nestedOmitted")) and reference.get("kind").in(Set("reqList", "optList"))))
+      implies reference.get("outcome").in(Set("missing", "unresolved")),
+  }
+
+  // Without a definition in the tree, `${n}` is the variable `n`, or the object of the variables below `n`.
+  val envFillsMissing: bool =
+    (phase == "environment" and reference.get("name").in(Set("absent", "nullParent", "nestedOmitted"))) implies and {
+      (reference.get("outcome") == "variable")
+        == (reference.get("start") == "name" and reference.get("kind").in(Set("req", "opt"))),
+      (reference.get("outcome") == "object")
+        == (reference.get("start") == "nested" and reference.get("kind").in(Set("req", "opt"))),
+    }
+
+  // `${n[]}` has the elements before the first gap, so it needs the element 0. Without one it is a missing value.
+  val envListEndsAtGap: bool = (phase == "environment" and reference.get("name") == "absent") implies and {
+    reference.get("outcome") == "elements01" implies reference.get("start") == "list",
+    reference.get("outcome") == "element0" implies reference.get("start") == "gap",
+    (reference.get("kind") == "optList" and reference.get("start") == "noFirst")
+      implies reference.get("outcome") == "missing",
+    (reference.get("kind") == "reqList" and reference.get("start") == "noFirst")
+      implies reference.get("outcome") == "unresolved",
+  }
+
   // What stands in a referenced list or object reads the final value of a field, also when that closes a cycle.
   val elementsReadFinal: bool = (phase == "list" and reference.get("name") != "own") implies and {
     reference.get("outcome") != "lower",
@@ -1217,6 +1323,7 @@ module config_resolution {
       and otherStacksKeepTheirLayers and ownStackIsReadOnce and completedAppendIsIsolated
       and copiedAppendAddsItsElementOnce and copiedAppendClosesNoCycle
       and selfRefReadsBelow and lookBackCrossesFields and appendKeepsBelow and readThroughLooksBack and depthBound
+      and treeHidesEnv and envFillsMissing and envListEndsAtGap and envNameEligible
 
   run referencedObjectReadsLaterChildTest =
     init.then(setLit("a")).then(runObject)
@@ -1402,6 +1509,50 @@ module config_resolution {
   run bugLayersReadTwiceTest =
     initLayersReadTwice.then(runCopies("above", "", "req"))
       .expect(not(copiedAppendClosesNoCycle) and copiedAppendAddsItsElementOnce)
+
+  run envFillsMissingTest =
+    init.then(runEnvironment("absent", "name", "req"))
+      .expect(reference.get("outcome") == "variable" and invariant)
+      .then(runEnvironment("nullParent", "nested", "opt"))
+      .expect(reference.get("outcome") == "object" and invariant)
+
+  run omittedChildTest =
+    init.then(runEnvironment("nestedOmitted", "name", "opt"))
+      .expect(reference.get("outcome") == "variable" and invariant)
+      .then(runEnvironment("nestedOmitted", "nested", "req"))
+      .expect(reference.get("outcome") == "object" and invariant)
+      .then(runEnvironment("self", "name", "opt"))
+      .expect(reference.get("outcome") == "missing" and invariant)
+      .then(runEnvironment("pending", "name", "req"))
+      .expect(reference.get("outcome") == "unresolved" and invariant)
+      .then(runEnvironment("quoted", "name", "opt"))
+      .expect(reference.get("outcome") == "missing" and invariant)
+      .then(runEnvironment("nestedOmitted", "list", "reqList"))
+      .expect(reference.get("outcome") == "unresolved" and invariant)
+
+  run bugOmissionHidesEnvTest =
+    initOmissionHidesEnv.then(runEnvironment("nestedOmitted", "name", "opt"))
+      .expect(not(envFillsMissing) and reference.get("outcome") == "missing")
+
+  run treeHidesEnvTest =
+    init.then(runEnvironment("value", "name", "req"))
+      .expect(reference.get("outcome") == "value" and invariant)
+      .then(runEnvironment("null", "name", "opt"))
+      .expect(reference.get("outcome") == "null" and invariant)
+      .then(runEnvironment("omitted", "name", "req"))
+      .expect(reference.get("outcome") == "unresolved" and invariant)
+
+  run envListEndsAtGapTest =
+    init.then(runEnvironment("absent", "list", "optList"))
+      .expect(reference.get("outcome") == "elements01" and invariant)
+      .then(runEnvironment("absent", "gap", "reqList"))
+      .expect(reference.get("outcome") == "element0" and invariant)
+      .then(runEnvironment("absent", "noFirst", "reqList"))
+      .expect(reference.get("outcome") == "unresolved" and invariant)
+
+  run bugEnvShadowsTreeTest =
+    initEnvShadowsTree.then(runEnvironment("null", "name", "req"))
+      .expect(not(treeHidesEnv) and reference.get("outcome") == "variable")
 
   run resolvedChainTest =
     init
@@ -1620,7 +1771,8 @@ module config_resolution {
 
 // The proof that `quint verify` runs: `invariant` holds after one step from any document that is
 // still being edited. Edits lead from such a document to another one, every other step but `idle`
-// ends the run, and `idle` changes nothing, so one step covers runs of every length.
+// ends the run, and `idle` changes nothing, so one step covers runs of every length. `runEnvironment` can
+// follow itself, but it overwrites all that it changed, so the first one already leads to the same state.
 module config_resolution_induction {
   import config_resolution as model
 
@@ -1668,8 +1820,10 @@ module config_resolution_induction {
   }
 
   action init = any { model::init, anyDocument }
-  action step = any { model::step, model::runObject, model::runAnyList, model::runAnyPath, model::runAnyEntry,
-    model::runAnyStacks, model::runConflictingAppend, model::runAnyCopies }
+  action step = any {
+    model::step, model::runObject, model::runAnyList, model::runAnyPath, model::runAnyEntry,
+    model::runAnyStacks, model::runConflictingAppend, model::runAnyCopies, model::stepEnvironment,
+  }
 
   // Every state that is still being edited is one that `anyDocument` can choose.
   val editsStayDocuments: bool = model::phase == "edit" implies and {

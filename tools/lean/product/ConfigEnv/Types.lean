@@ -20,6 +20,16 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
+/-- [fraktor_config_domain::env::env_lookup::EnvLookup]
+    Source: 'crates/config/domain/src/env/env_lookup.rs', lines 7:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive env.env_lookup.EnvLookup where
+| Blocked : env.env_lookup.EnvLookup
+| Cut : Std.Usize → env.env_lookup.EnvLookup
+| Name : env.env_lookup.EnvLookup
+| List : env.env_lookup.EnvLookup
+
 /-- [fraktor_config_domain::env::mangle_error::MangleError]
     Source: 'crates/config/domain/src/env/mangle_error.rs', lines 7:0-12:1
     Visibility: public -/

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/config/kernel/specs/interface/config_force_overrides_contract.qnt",
+  "source": "crates/config/kernel/tests/quint_replays/config_force_overrides_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-config-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-config-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Config kernel MBT",
+  "role": "negative",
+  "test": "config_force_overrides_mbt_test::forced_overrides_reject_application_wins"
+}

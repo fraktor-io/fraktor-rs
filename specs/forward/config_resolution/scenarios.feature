@@ -44,3 +44,9 @@ Feature: HOCON substitution cycle detection, lookup verdicts, and expansion budg
     Given a parsed HOCON Config with fields that are defined once or several times with +=
     When Config::resolve is invoked
     Then each append adds its element behind the list defined below it, a missing list counts as empty, a list that a substitution brings from below is read, and a value that is no list fails with WrongType
+
+  @SCN-CRES-008 @EARS-CRES-012 @EARS-CRES-013 @EARS-CRES-014 @status:forward-draft
+  Scenario: Fall back to environment variables for substitutions that the tree does not define
+    Given a parsed HOCON Config with substitutions, with and without the [] suffix, and an environment provider
+    When Config::resolve_with_env is invoked
+    Then a path that the tree does not define reads its variable or the object of the variables below it, a definition in the tree blocks the environment even when it is null, and a list ends at the first index that is not set

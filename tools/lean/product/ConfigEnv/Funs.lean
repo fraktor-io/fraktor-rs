@@ -21,6 +21,117 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
+/-- [fraktor_config_domain::env::env_lookup::{fraktor_config_domain::env::env_lookup::EnvLookup}::for_path]:
+    Source: 'crates/config/domain/src/env/env_lookup.rs', lines 22:2-32:3
+    Visibility: public -/
+def env.env_lookup.EnvLookup.for_path
+  (depth : Std.Usize) (literal_dot : Bool) (list_suffix : Bool) :
+  Result env.env_lookup.EnvLookup
+  := do
+  if literal_dot
+  then ok env.env_lookup.EnvLookup.Blocked
+  else
+    if depth = 0#usize
+    then ok env.env_lookup.EnvLookup.Blocked
+    else
+      if list_suffix
+      then
+        if depth = 1#usize
+        then ok env.env_lookup.EnvLookup.List
+        else ok env.env_lookup.EnvLookup.Blocked
+      else ok env.env_lookup.EnvLookup.Name
+
+/-- [fraktor_config_domain::env::env_lookup::{fraktor_config_domain::env::env_lookup::EnvLookup}::encloses]:
+    Source: 'crates/config/domain/src/env/env_lookup.rs', lines 36:2-38:3
+    Visibility: public -/
+def env.env_lookup.EnvLookup.encloses
+  (field_depth : Std.Usize) (depth : Std.Usize) («prefix» : Bool)
+  (reference : Bool) :
+  Result Bool
+  := do
+  if reference
+  then if «prefix»
+       then ok (field_depth < depth)
+       else ok false
+  else ok false
+
+/-- [fraktor_config_domain::env::env_lookup::{fraktor_config_domain::env::env_lookup::EnvLookup}::in_chain]:
+    Source: 'crates/config/domain/src/env/env_lookup.rs', lines 43:2-49:3
+    Visibility: public -/
+def env.env_lookup.EnvLookup.in_chain
+  (self : env.env_lookup.EnvLookup) (look_back : Option Bool)
+  (enclosing : Option Std.Usize) :
+  Result env.env_lookup.EnvLookup
+  := do
+  match look_back with
+  | none =>
+    match enclosing with
+    | none => ok self
+    | some place => ok (env.env_lookup.EnvLookup.Cut place)
+  | some b => if b
+              then ok env.env_lookup.EnvLookup.Blocked
+              else ok self
+
+/-- [fraktor_config_domain::env::env_lookup::{fraktor_config_domain::env::env_lookup::EnvLookup}::use_object]:
+    Source: 'crates/config/domain/src/env/env_lookup.rs', lines 53:2-55:3
+    Visibility: public -/
+def env.env_lookup.EnvLookup.use_object
+  (descendants : Std.Usize) : Result Bool := do
+  ok (descendants != 0#usize)
+
+/-- [fraktor_config_domain::env::env_lookup::{fraktor_config_domain::env::env_lookup::EnvLookup}::exposes_omission]:
+    Source: 'crates/config/domain/src/env/env_lookup.rs', lines 59:2-61:3
+    Visibility: public -/
+def env.env_lookup.EnvLookup.exposes_omission
+  (depth : Std.Usize) (already_read : Bool) : Result Bool := do
+  if depth > 1#usize
+  then ok (¬ already_read)
+  else ok false
+
+/-- [fraktor_config_domain::env::field_order::{fraktor_config_domain::env::field_order::FieldOrder}::extend]:
+    Source: 'crates/config/domain/src/env/field_order.rs', lines 14:2-16:3
+    Visibility: public -/
+def env.field_order.FieldOrder.extend
+  (hash : Std.U32) (unit : Std.U16) : Result Std.U32 := do
+  let i ← lift (core.num.U32.wrapping_mul hash 31#u32)
+  let i1 ← lift (UScalar.cast .U32 unit)
+  ok (core.num.U32.wrapping_add i i1)
+
+/-- [fraktor_config_domain::env::field_order::{fraktor_config_domain::env::field_order::FieldOrder}::mask]: loop 0:
+    Source: 'crates/config/domain/src/env/field_order.rs', lines 26:4-29:5
+    Visibility: public -/
+@[rust_loop]
+def env.field_order.FieldOrder.mask_loop
+  (groups : Std.Usize) (mask : Std.U32) : Result Std.U32 := do
+  if groups > 0#usize
+  then
+    let i ← lift (core.num.U32.wrapping_mul mask 2#u32)
+    let mask1 ← lift (core.num.U32.wrapping_add i 1#u32)
+    let groups1 ← groups / 2#usize
+    env.field_order.FieldOrder.mask_loop groups1 mask1
+  else ok mask
+partial_fixpoint
+
+/-- [fraktor_config_domain::env::field_order::{fraktor_config_domain::env::field_order::FieldOrder}::mask]:
+    Source: 'crates/config/domain/src/env/field_order.rs', lines 20:2-31:3
+    Visibility: public -/
+def env.field_order.FieldOrder.mask (fields : Std.Usize) : Result Std.U32 := do
+  if fields = 0#usize
+  then ok 15#u32
+  else
+    let i ← fields - 1#usize
+    let groups ← i / 12#usize
+    env.field_order.FieldOrder.mask_loop groups 15#u32
+
+/-- [fraktor_config_domain::env::field_order::{fraktor_config_domain::env::field_order::FieldOrder}::rank]:
+    Source: 'crates/config/domain/src/env/field_order.rs', lines 35:2-37:3
+    Visibility: public -/
+def env.field_order.FieldOrder.rank
+  (hash : Std.U32) (mask : Std.U32) : Result Std.U32 := do
+  let i ← hash >>> 16#i32
+  let i1 ← lift (hash ^^^ i)
+  ok (i1 &&& mask)
+
 /-- [fraktor_config_domain::env::force_key_mangling::{fraktor_config_domain::env::force_key_mangling::ForceKeyMangling}::PREFIX]
     Source: 'crates/config/domain/src/env/force_key_mangling.rs', lines 17:2-17:45 -/
 @[global_simps, irreducible]
