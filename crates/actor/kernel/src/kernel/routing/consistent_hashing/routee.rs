@@ -31,7 +31,7 @@ use crate::kernel::routing::Routee;
 /// A local reference carries no host and no port. Its text takes them from the address of the system that holds
 /// the router, so that routers on different nodes place the same routees alike.
 ///
-/// Mirrors `org.apache.pekko.routing.ConsistentRoutee` (`ConsistentHashing.scala:443-459`).
+/// Mirrors `org.apache.pekko.routing.ConsistentRoutee` (`ConsistentHashing.scala:443-457`).
 #[derive(Clone, Debug)]
 pub struct ConsistentRoutee {
   routee: Routee,
