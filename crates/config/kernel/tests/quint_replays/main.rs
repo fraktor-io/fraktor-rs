@@ -10,6 +10,7 @@ mod config_include_mbt_test;
 mod config_inert_include_mbt_test;
 mod config_resolution_mbt_test;
 mod copied_reading_mbt_test;
+mod covered_object_mbt_test;
 mod include_budget_mbt_test;
 mod list_index_probe_mbt_test;
 mod mbt_support_test;

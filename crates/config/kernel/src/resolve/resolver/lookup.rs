@@ -108,6 +108,7 @@ impl Resolver<'_> {
     let back = self.visibility(path.segments(), self.chain.start()).looks_back_from();
     let cut_links = self.cut_links;
     let tree_value = match self.lookup_raw(path, seen_links)? {
+      | ExtractOutcome::Found(ConfigValue::Object(object), _) => Some(ConfigValue::Object(object.after_lookup())),
       | ExtractOutcome::Found(value, _) => Some(value),
       | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => None,
       | ExtractOutcome::Unresolvable => return Ok(Lookup::Unresolvable),
@@ -382,7 +383,10 @@ impl Resolver<'_> {
         | ExtractOutcome::MissingInObject => {},
         | ExtractOutcome::HiddenByNonObject => {
           return Ok(match found {
-            | Some(top) => ExtractOutcome::Found(top.with_ignores_fallbacks(), read_to_end),
+            | Some(ConfigValue::Object(top)) => {
+              ExtractOutcome::Found(ConfigValue::Object(top.hidden_from_lookup()), read_to_end)
+            },
+            | Some(top) => ExtractOutcome::Found(top, read_to_end),
             | None => ExtractOutcome::HiddenByNonObject,
           });
         },
@@ -536,13 +540,9 @@ impl Resolver<'_> {
       | Lookup::Missing => Err(unresolved_error(reference)),
       // What this lookup has read to its end is another path than the one that goes on with `rest`.
       | Lookup::Tree(raw_sub) | Lookup::Environment(raw_sub) => {
-        let reopened = match raw_sub {
-          | ConfigValue::Object(obj) => ConfigValue::Object(obj.reopened()),
-          | other => other,
-        };
         let sub_path = reference.target();
         let path = [sub_path.segments(), rest].concat();
-        let found = self.extract_path(&reopened, &path, sub_path.len(), seen_links)?;
+        let found = self.extract_path(&raw_sub, &path, sub_path.len(), seen_links)?;
         let place = self.visibility(sub_path.segments(), self.chain.start()).looks_back_from();
         let own = place.filter(|&place| !rest.is_empty() && self.active_layers[place].field == sub_path.segments());
         Ok(Some(match (found, own) {

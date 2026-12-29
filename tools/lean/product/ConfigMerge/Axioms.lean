@@ -11,3 +11,6 @@ import ConfigMerge
 #print axioms fraktor_config_domain.fallback_assoc_on_kinds
 #print axioms fraktor_config_domain.resolved_non_object_idempotent
 #print axioms fraktor_config_domain.list_never_merges
+#print axioms fraktor_config_domain.object_is_closed_iff_replaced_or_hidden
+#print axioms fraktor_config_domain.copy_is_closed_iff_its_object_has_replaced_a_value
+#print axioms fraktor_config_domain.kept_operands_lose_no_replaced_value

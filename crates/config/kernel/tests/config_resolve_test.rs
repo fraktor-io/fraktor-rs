@@ -482,10 +482,12 @@ fn resolution_keeps_which_objects_ignore_fallbacks() {
   assert_eq!(hidden_missing.resolve().unwrap().get_int("k.p").unwrap(), 1);
 }
 
+/// An object that has replaced a value merges with nothing below it, and its copy is the same value
+/// (`HOCON.md:207-212,228-238`). The published `com.typesafe:config:1.4.9` jar gives this value (#3631).
 #[test]
-fn a_substituted_object_merges_where_it_is_copied_to() {
+fn a_copy_of_an_object_that_has_replaced_a_value_merges_with_nothing_below() {
   let c = resolve("src = 0\nsrc = { p = 1, n = 0, n { a = 1 } }\nk = { z = 9, n { b = 2 } }\nk = ${src}");
-  assert_eq!(c.get_value("k").unwrap().render_json(), r#"{"n":{"a":1,"b":2},"p":1,"z":9}"#);
+  assert_eq!(c.get_value("k").unwrap().render_json(), r#"{"n":{"a":1},"p":1}"#);
 }
 
 #[test]

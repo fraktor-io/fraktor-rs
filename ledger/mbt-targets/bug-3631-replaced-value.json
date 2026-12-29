@@ -1,0 +1,18 @@
+{
+  "issue": 3631,
+  "behavior": "An object that has replaced a value of another kind merges with nothing below that value, and its copy is the same value (HOCON.md:207-212,228-238). The entry of such an object still merges",
+  "spec": "crates/config/kernel/specs/interface/config_covered_object_contract.qnt",
+  "module": "config_covered_object_contract",
+  "run": "replacedValueEndsTheMergeTest",
+  "replay": "config-covered-object",
+  "evidence": {
+    "operation": "Copy `a` with `a.x = ${late}`, above nothing, above `a.x = [1]` and above `a = [1]`, beside the object `{x = {x = 2}}`, above it, into `a` itself, and copy the entry `a.x` alone: in one pass, in two passes with `late = {z = 3}` as a fallback of the second, and from the text of the first pass",
+    "observation": "The copy has `{z = 3}` alone when its object has replaced a list, and `{x = 2, z = 3}` otherwise, in every mode",
+    "pending": {
+      "quint": "Locally, quint test passes 3 runs, and mutantsBreakTheInvariantTest breaks the invariant with each negative control; no CI run is recorded yet",
+      "reach": "Locally, covered_objects_match_the_cached_walks reaches all 36 documents on the cached traces; the live run has not run locally, and no CI run is recorded yet",
+      "rust": "Locally, covered_objects_reject_the_cached_mutants names the document and the values that differ; no CI run is recorded yet",
+      "before_fix": "Locally, on the resolver before the fix, the cached walks stop at `Text of a.x = [1], a.x = ${late}, b = {x = {x = 2}}, b = ${a}`: expected Alone, got Merged; no CI run is recorded"
+    }
+  }
+}
