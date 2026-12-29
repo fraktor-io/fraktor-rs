@@ -30,6 +30,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::rc::Rc;
 
+use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
