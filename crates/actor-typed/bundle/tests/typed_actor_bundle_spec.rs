@@ -151,7 +151,11 @@ mod serialize_messages {
       Serializer, SerializerId,
     },
   };
-  use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behaviors};
+  use fraktor_actor_typed_kernel::{
+    actor_system::ActorSystem,
+    behavior::Behaviors,
+    receptionist::{Listing, ServiceKey},
+  };
 
   #[derive(Debug, PartialEq)]
   struct Request(u8);
@@ -222,13 +226,33 @@ mod serialize_messages {
   }
 
   #[test]
+  fn an_erased_receptionist_listing_keeps_its_library_exemption() {
+    let listing = Listing::new(&ServiceKey::<Request>::new("requests"), []);
+    for settings in settings() {
+      let (mut system, received) = receiver::<Listing>(ActorSystemSetup::empty().with_setup(settings));
+      system.guardian().unsafe_upcast::<Listing>().tell(listing.clone());
+      system.run_until_idle();
+      assert_eq!(received.try_recv(), Ok(listing.clone()));
+    }
+  }
+
+  #[test]
   fn unbound_typed_message_is_logged_and_never_delivered() {
+    assert_unbound_rejected(|system| system.tell(Request(1)));
+  }
+
+  #[test]
+  fn unbound_erased_message_is_logged_and_never_delivered() {
+    assert_unbound_rejected(|system| system.guardian().unsafe_upcast::<Request>().tell(Request(1)));
+  }
+
+  fn assert_unbound_rejected(send: impl Fn(&ActorSystem<Request>)) {
     for settings in settings() {
       let (mut system, received) = receiver(ActorSystemSetup::empty().with_setup(settings));
       let (log, errors) = mpsc::channel();
       let listener = system.classic().downgrade().function_ref("errors", move |_, message| log.send(message).unwrap());
       system.classic().event_stream().subscribe(Some(listener), EventClass::of::<Error>());
-      system.tell(Request(1));
+      send(&system);
       system.run_until_idle();
 
       assert_eq!(received.try_iter().collect::<Vec<_>>(), Vec::<Request>::new());
