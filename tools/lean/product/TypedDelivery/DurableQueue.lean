@@ -44,10 +44,13 @@ def keepComplete (kept : Kept) (p : Part) : Result Kept := do
     let progress ← kept.progress.store p.seq
     ok ⟨[], kept.complete ++ [p], progress⟩
 
-/-- The whole loop. -/
-def cleanup (progress : DurableQueueProgress) (parts : List Part) : Result Kept := do
-  let start ← progress.without_messages
-  parts.foldlM keepComplete ⟨[], [], start⟩
+/-- Pekko v2.0.0 (`DurableProducerQueue.scala:107-109`) keeps the original progress when
+every message is whole, including when there are no unconfirmed messages. -/
+def cleanup (progress : DurableQueueProgress) (parts : List Part) : Result Kept :=
+  if parts.all (fun p => p.first && p.last) then ok ⟨[], parts, progress⟩
+  else do
+    let start ← progress.without_messages
+    parts.foldlM keepComplete ⟨[], [], start⟩
 
 /-- Every chunk that is not the last one stands directly before the next chunk of its message. -/
 def Complete : List Part → Prop
@@ -121,8 +124,10 @@ private def start (d : DurableQueueProgress) : Kept :=
   ⟨[], [], { d with current := core.num.U64.saturating_add d.highest_confirmed 1#u64 }⟩
 
 private theorem cleanup_total (d : DurableQueueProgress) (parts : List Part) :
-    cleanup d parts = ok (parts.foldl keep (start d)) := by
-  simp [cleanup, DurableQueueProgress.without_messages, lift, fold_total, start]
+    cleanup d parts = ok (if parts.all (fun p => p.first && p.last) then
+      ⟨[], parts, d⟩ else parts.foldl keep (start d)) := by
+  unfold cleanup
+  split <;> simp [DurableQueueProgress.without_messages, lift, fold_total, start]
 
 private theorem complete_append {a b : List Part} (ha : Complete a) (hb : Complete b) :
     Complete (a ++ b) := by
@@ -135,6 +140,14 @@ private theorem complete_append {a b : List Part} (ha : Complete a) (hb : Comple
       | nil => exact ha
       | cons q more => exact ⟨.inl ha, hb⟩
     | cons q more => exact ⟨ha.1, ih ha.2⟩
+
+private theorem complete_whole (parts : List Part)
+    (h : parts.all (fun p => p.first && p.last) = true) : Complete parts := by
+  induction parts with
+  | nil => trivial
+  | cons p rest ih =>
+    rw [List.all_cons, Bool.and_eq_true, Bool.and_eq_true] at h
+    exact complete_append (a := [p]) h.1.2 (ih h.2)
 
 private theorem complete_chunks {waiting : List Part} {p : Part}
     (h : ∀ q ∈ waiting.tail, q.first = false) (hf : p.first = false) (hl : p.last = true) :
@@ -190,18 +203,23 @@ private theorem holds_fold {highest : U64} (parts : List Part) {seen : List Part
 
 /-- Pekko v2.0.0 (`DurableProducerQueue.scala:104-133`), for every list of stored messages and every
 progress: the cleanup never fails, what stays are complete messages in their order, no confirmation
-is lost, and the next message comes directly behind the last one that stays, or behind the highest
-confirmation when nothing stays. -/
+is lost, and an all-whole queue retains its sequence. Only a queue with chunks recomputes
+the next sequence from the last complete message or the highest confirmation. -/
 theorem cleanup_leaves_complete_messages (d : DurableQueueProgress) (parts : List Part) :
     ∃ kept, cleanup d parts = ok kept ∧ Complete kept.complete ∧
       kept.complete.Sublist parts ∧
       kept.progress.highest_confirmed = d.highest_confirmed ∧
-      kept.progress.current.val = behind d.highest_confirmed kept.complete := by
+      (if parts.all (fun p => p.first && p.last) then kept.complete = parts ∧ kept.progress = d
+       else kept.progress.current.val = behind d.highest_confirmed kept.complete) := by
+  refine ⟨_, cleanup_total d parts, ?_⟩
+  split
+  · rename_i h
+    exact ⟨complete_whole parts h, List.Sublist.refl _, rfl, rfl, rfl⟩
   have hstart : Holds [] d.highest_confirmed (start d) :=
     ⟨by simp [start], trivial, by simp [start], rfl, by simp [start, behind, saturating_succ]⟩
   have h := holds_fold parts hstart
   rw [List.nil_append] at h
-  exact ⟨_, cleanup_total d parts, h.complete, (List.sublist_append_left _ _).trans h.sublist,
+  exact ⟨h.complete, (List.sublist_append_left _ _).trans h.sublist,
     h.confirmed, h.current⟩
 
 private theorem keep_only_adds (parts : List Part) (kept : Kept) :
@@ -238,6 +256,8 @@ theorem cleanup_keeps_every_complete_message (d : DurableQueueProgress)
         message = b :: middle ++ [e]) :
     ∃ kept, cleanup d (before ++ message ++ after) = ok kept ∧ message <:+: kept.complete := by
   refine ⟨_, cleanup_total _ _, ?_⟩
+  split
+  · exact ⟨before, after, rfl⟩
   rw [List.foldl_append, List.foldl_append]
   generalize before.foldl keep (start d) = kept
   obtain ⟨more, hmore⟩ := keep_only_adds after (message.foldl keep kept)
