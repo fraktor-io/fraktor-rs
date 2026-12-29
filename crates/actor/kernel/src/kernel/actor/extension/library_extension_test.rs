@@ -25,9 +25,7 @@
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use super::{
-  LibraryExtension, RegisterFn, EXPECTED_FROM_FRAKTOR, FRAKTOR_MARK, LIBRARY_EXTENSIONS, LIBRARY_MARK, SENTINEL,
-};
+use super::{LibraryExtension, RegisterFn, Registration, EXPECTED_FROM_FRAKTOR, LIBRARY_EXTENSIONS, SENTINEL};
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::extension::ExtensionError;
 use crate::kernel::tests::ChannelBoundary;
@@ -54,9 +52,9 @@ fn an_entry_without_a_mark_is_refused_before_any_step_runs() {
   // The second entry stands for memory start-up never initialised: the
   // count is right, the mark is not.
   let entries = [
-    LibraryExtension { mark: FRAKTOR_MARK, register: must_not_run },
-    LibraryExtension { mark: 0x2000_0000, register: must_not_run },
-    LibraryExtension { mark: LIBRARY_MARK, register: must_not_run },
+    LibraryExtension::registered_by_fraktor(Registration::Callback(must_not_run)),
+    LibraryExtension { mark: 0x2000_0000, ..LibraryExtension::registered_by_library(must_not_run) },
+    LibraryExtension::registered_by_library(must_not_run),
   ];
   let mut system = new_system();
 
@@ -68,8 +66,8 @@ fn an_entry_without_a_mark_is_refused_before_any_step_runs() {
 
 #[test]
 fn a_sentinel_outside_the_collected_entries_is_refused() {
-  let entries = [LibraryExtension { mark: LIBRARY_MARK, register: must_not_run }];
-  let elsewhere = LibraryExtension { mark: FRAKTOR_MARK, register: must_not_run };
+  let entries = [LibraryExtension::registered_by_library(must_not_run)];
+  let elsewhere = LibraryExtension::registered_by_fraktor(Registration::Callback(must_not_run));
 
   let error = LibraryExtension::verify(&entries, &elsewhere, 0).expect_err("the check fails");
 
@@ -81,8 +79,8 @@ fn a_missing_registration_of_fraktor_is_refused() {
   // fraktor expects two registrations of its own and finds one, as when
   // the crate of one of its extensions was not linked.
   let entries = [
-    LibraryExtension { mark: FRAKTOR_MARK, register: must_not_run },
-    LibraryExtension { mark: LIBRARY_MARK, register: must_not_run },
+    LibraryExtension::registered_by_fraktor(Registration::Callback(must_not_run)),
+    LibraryExtension::registered_by_library(must_not_run),
   ];
 
   let error = LibraryExtension::verify(&entries, &entries[0], 2).expect_err("the check fails");
@@ -100,8 +98,8 @@ fn entries_that_pass_the_check_all_run() {
     Ok(())
   };
   let entries = [
-    LibraryExtension { mark: FRAKTOR_MARK, register: counts_a_step },
-    LibraryExtension { mark: LIBRARY_MARK, register: counts_a_step },
+    LibraryExtension::registered_by_fraktor(Registration::Callback(counts_a_step)),
+    LibraryExtension::registered_by_library(counts_a_step),
   ];
   let mut system = new_system();
 

@@ -61,21 +61,27 @@ const _: fn() -> &'static linkme::DistributedSlice<[LibraryExtension]> = || &LIB
   not(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = "")),
   distributed_slice(LIBRARY_EXTENSIONS)
 )]
-static SENTINEL: LibraryExtension = LibraryExtension::registered_by_fraktor(|_system| Ok(()));
+static SENTINEL: LibraryExtension = LibraryExtension::registered_by_fraktor(Registration::Callback(|_| Ok(())));
 
 /// The entry corresponding to SerializationExtension in Pekko's reference.conf.
 #[cfg_attr(
   not(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = "")),
   distributed_slice(LIBRARY_EXTENSIONS)
 )]
-static SERIALIZATION: LibraryExtension =
-  LibraryExtension::registered_by_fraktor(|system| system.register_extension(&SerializationExtension).map(|_| ()));
+static SERIALIZATION: LibraryExtension = LibraryExtension::registered_by_fraktor(Registration::Serialization);
 
 /// The number of registrations fraktor itself makes, including the sentinel.
 const EXPECTED_FROM_FRAKTOR: usize = 2;
 
 /// The step that registers one extension in a starting system.
 type RegisterFn = fn(&mut ActorSystem) -> Result<(), ExtensionError>;
+
+enum Registration {
+  Callback(RegisterFn),
+  // A constructor pointer here would keep the execution host ABI live in
+  // every binary that links the kernel, even without an actor system.
+  Serialization,
+}
 
 /// The mark of a registration fraktor itself makes.
 const FRAKTOR_MARK: u32 = 0x4652_4B46;
@@ -98,7 +104,7 @@ const LIBRARY_MARK: u32 = 0x4652_4B4C;
 /// flash (see [`library_extension!`](crate::library_extension)).
 pub struct LibraryExtension {
   mark: u32,
-  register: RegisterFn,
+  registration: Registration,
 }
 
 impl LibraryExtension {
@@ -106,16 +112,19 @@ impl LibraryExtension {
   /// Not part of the API: write the macro instead.
   #[doc(hidden)]
   pub const fn registered_by_library(register: RegisterFn) -> Self {
-    Self { mark: LIBRARY_MARK, register }
+    Self { mark: LIBRARY_MARK, registration: Registration::Callback(register) }
   }
 
   /// An entry fraktor itself registers.
-  pub(crate) const fn registered_by_fraktor(register: RegisterFn) -> Self {
-    Self { mark: FRAKTOR_MARK, register }
+  const fn registered_by_fraktor(registration: Registration) -> Self {
+    Self { mark: FRAKTOR_MARK, registration }
   }
 
   pub(super) fn register_into(&self, system: &mut ActorSystem) -> Result<(), ExtensionError> {
-    (self.register)(system)
+    match self.registration {
+      | Registration::Callback(register) => register(system),
+      | Registration::Serialization => system.register_extension(&SerializationExtension).map(|_| ()),
+    }
   }
 
   /// Reads this entry's mark from memory.
