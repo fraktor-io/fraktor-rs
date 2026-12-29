@@ -6,8 +6,11 @@
     "crates/actor-typed/domain/src/delivery_demand.rs",
     "crates/actor-typed/domain/src/delivery_stash.rs",
     "crates/actor-typed/domain/src/delivery_window.rs",
+    "crates/actor-typed/domain/src/durable_queue_attempt.rs",
+    "crates/actor-typed/domain/src/durable_queue_progress.rs",
     "crates/actor-typed/kernel/src/delivery/producer.rs",
-    "crates/actor-typed/kernel/src/delivery/consumer.rs"
+    "crates/actor-typed/kernel/src/delivery/consumer.rs",
+    "crates/actor-typed/kernel/src/delivery/durable_producer_queue/state.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -17,7 +20,7 @@
   "axioms_file": "product/TypedDelivery/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor-typed/domain",
-    "start_from": "crate::chunk_collection::ChunkCollection::decide,crate::delivery_arrival::DeliveryArrival::decide,crate::delivery_arrival::DeliveryArrival::decide_without_resend,crate::delivery_chunk::DeliveryChunk::cut,crate::delivery_demand::DeliveryDemand::send,crate::delivery_demand::DeliveryDemand::send_chunk,crate::delivery_demand::DeliveryDemand::request,crate::delivery_demand::DeliveryDemand::acknowledge,crate::delivery_demand::DeliveryDemand::limit_without_resend,crate::delivery_stash::DeliveryStash::decide,crate::delivery_stash::DeliveryStash::is_drained,crate::delivery_window::DeliveryWindow::open,crate::delivery_window::DeliveryWindow::open_at,crate::delivery_window::DeliveryWindow::open_without_resend,crate::delivery_window::DeliveryWindow::retry_without_resend,crate::delivery_window::DeliveryWindow::confirm,crate::delivery_window::DeliveryWindow::collect,crate::delivery_window::DeliveryWindow::is_request_valid",
+    "start_from": "crate::chunk_collection::ChunkCollection::decide,crate::delivery_arrival::DeliveryArrival::decide,crate::delivery_arrival::DeliveryArrival::decide_without_resend,crate::delivery_chunk::DeliveryChunk::cut,crate::delivery_demand::DeliveryDemand::send,crate::delivery_demand::DeliveryDemand::send_chunk,crate::delivery_demand::DeliveryDemand::request,crate::delivery_demand::DeliveryDemand::acknowledge,crate::delivery_demand::DeliveryDemand::limit_without_resend,crate::delivery_demand::DeliveryDemand::rewind,crate::delivery_stash::DeliveryStash::decide,crate::delivery_stash::DeliveryStash::is_drained,crate::delivery_window::DeliveryWindow::open,crate::delivery_window::DeliveryWindow::open_at,crate::delivery_window::DeliveryWindow::open_without_resend,crate::delivery_window::DeliveryWindow::retry_without_resend,crate::delivery_window::DeliveryWindow::confirm,crate::delivery_window::DeliveryWindow::collect,crate::delivery_window::DeliveryWindow::is_request_valid,crate::durable_queue_attempt::DurableQueueAttempt::retry,crate::durable_queue_progress::DurableQueueProgress::store,crate::durable_queue_progress::DurableQueueProgress::confirm,crate::durable_queue_progress::DurableQueueProgress::keeps,crate::durable_queue_progress::DurableQueueProgress::without_messages,crate::durable_queue_progress::DurableQueueProgress::demand",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "TypedDelivery.llbc",

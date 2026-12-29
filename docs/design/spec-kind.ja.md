@@ -491,6 +491,7 @@ base は、`xtask mbt-replay-policy` が比べる commit である。Pull Reques
 | `system_message_types` | `crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt` | `SysMsg` | `mailbox_scheduling`、`system_replay_tail`、`bubble_walker` |
 | `fsm_timer_types` | `crates/actor/kernel/specs/interface/fsm_timing_contract.qnt` | `TimerMode` | `fsm_timing`、`fsm_timing_replay`、`fsm_timer_cadence` |
 | `typed_delivery_chunked_rules` | `crates/actor-typed/kernel/specs/interface/typed_delivery_chunked_contract.qnt` | `Asked` | `typed_delivery_chunked_contract`、`typed_delivery_only_flow_control` |
+| `durable_producer_queue_rules` | `crates/actor-typed/kernel/specs/interface/durable_producer_queue_contract.qnt` | `Qualifier` | `durable_producer_queue_contract`, `typed_delivery_durable_queue_contract` |
 | `xtask_spec_types` | `tools/xtask/specs/spec_kind.qnt` | `Finding` | `spec_kind`、`spec_separation` |
 
 名前が同じだけの型は分けたままにする。`State`、`Action`、`Phase` などの名前は、1 つの仕様の中での型の役割を表していて、ドメインの型ではない。

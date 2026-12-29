@@ -31,9 +31,6 @@ pub struct DeliveryDemand {
 }
 
 impl DeliveryDemand {
-  /// The producer is asked for one message before any consumer requests more.
-  pub const INITIAL: Self = Self { sent: 0, through: 1, confirmed: 0, requested: true };
-
   /// Accepts the message that answers the open request, and asks for another
   /// one while the limit allows it. Returns nothing when no request is open.
   #[must_use]
@@ -56,6 +53,14 @@ impl DeliveryDemand {
       | Some(next) => Some(Self { requested: next.requested || !last, ..next }),
       | None => None,
     }
+  }
+
+  /// Goes back to the message with sequence `first`, whose chunks a durable queue
+  /// has to store again (`ProducerControllerImpl.scala:632-637`). The request to
+  /// the producer stays as it is.
+  #[must_use]
+  pub const fn rewind(self, first: u64) -> Self {
+    Self { sent: first.saturating_sub(1), ..self }
   }
 
   /// Applies a consumer request. A higher limit opens a request to the

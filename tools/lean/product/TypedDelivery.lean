@@ -1,1 +1,1 @@
-import TypedDelivery.Proofs
+import TypedDelivery.DurableQueue
