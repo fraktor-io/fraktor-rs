@@ -321,6 +321,13 @@ pub const fn fraktor_actor_domain::serialization::SerializerIdVerdict::decide(sa
 pub const fn fraktor_actor_domain::serialization::SerializerWarnings::is_foreign_due(pekko_class: bool, pekko_serializer: bool) -> bool	serialization-java-warning
 pub const fn fraktor_actor_domain::serialization::SerializerWarnings::is_java_due(self, java_serializer: bool, exempt_name: bool, no_verification_needed: bool) -> bool	serialization-java-warning
 pub const fn fraktor_actor_domain::serialization::SerializerWarnings::new(java_usage: bool, no_verification: bool) -> Self	serialization-java-warning
+pub const fn fraktor_actor_domain::serialization::decompression::Crc32::update(self, bytes: &[u8]) -> Self	serialization-gzip-framing
+pub const fn fraktor_actor_domain::serialization::decompression::Crc32::value(self) -> u32	serialization-gzip-framing
+pub const fn fraktor_actor_domain::serialization::decompression::DecompressionBudget::new(max: i64) -> Self	serialization-decompression-limit
+pub const fn fraktor_actor_domain::serialization::decompression::DecompressionBudget::step(self, produced: u64) -> DecompressionStep	serialization-decompression-limit
+pub const fn fraktor_actor_domain::serialization::decompression::GzipHeader::read(bytes: &[u8]) -> Self	serialization-gzip-framing
+pub const fn fraktor_actor_domain::serialization::decompression::GzipHeader::read_following(bytes: &[u8]) -> Option<usize>	serialization-gzip-framing
+pub const fn fraktor_actor_domain::serialization::decompression::GzipTrailer::read(bytes: &[u8], checksum: Crc32, length: u64) -> Self	serialization-gzip-framing
 pub const fn fraktor_actor_domain::supervision::HookOutcomeResolution::is_failed(self) -> bool	hook-failed
 pub const fn fraktor_actor_domain::supervision::HookOutcomeResolution::resolve(caught_panic: bool, returned_error: bool, has_death_pact: bool) -> Self	hook-outcome
 pub const fn fraktor_actor_domain::supervision::InitializationWrapperKind::wraps_start(self) -> bool	supervision-decision
@@ -542,6 +549,7 @@ pub const fn fraktor_actor_kernel::kernel::runtime_setup::PreparedBoundary::new(
 pub const fn fraktor_actor_kernel::kernel::serialization::ByteArraySerializer::new(id: SerializerId) -> Self	serialization-identifiers
 pub const fn fraktor_actor_kernel::kernel::serialization::Serialization::max_nesting_depth(&self) -> u32	serialization-nesting-bound
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationError::kind(&self) -> SerializationErrorKind	serialization-errors-and-null
+pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_max_decompressed_size(mut self, max_decompressed_size: i64) -> Self	serialization-decompression-limit
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_max_nesting_depth(mut self, max_nesting_depth: u32) -> Self	serialization-nesting-bound
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_warn_about_java_serializer_usage(mut self, enabled: bool) -> Self	serialization-java-warning
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_warn_on_no_serialization_verification(mut self, enabled: bool) -> Self	serialization-java-warning
@@ -2498,6 +2506,8 @@ pub const fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::WAITING: u32	
 pub const fraktor_actor_domain::executor::CallingThreadQueueVisits::NONE: Self	calling-thread-queue-visits
 pub const fraktor_actor_domain::executor::CallingThreadQueueVisits::SWEEP_FROM: usize	calling-thread-queue-visits
 pub const fraktor_actor_domain::routing::ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR: u32	gap-actor-domain
+pub const fraktor_actor_domain::serialization::decompression::Crc32::EMPTY: Self	serialization-gzip-framing
+pub const fraktor_actor_domain::serialization::decompression::GzipTrailer::LENGTH: usize	serialization-gzip-framing
 pub const fraktor_actor_kernel::kernel::actor::CLUSTER_PROVIDER_FQCN: &str	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::LOCAL_PROVIDER_FQCN: &str	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::REMOTE_PROVIDER_FQCN: &str	gap-actor-executor
@@ -2561,6 +2571,7 @@ pub const fraktor_actor_kernel::kernel::io::dns::RecordType::WKS: Self	gap-host-
 pub const fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreakerSettings::DEFAULT_MAX_RESET_TIMEOUT: Duration	data-value
 pub const fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerFailureError::TIMEOUT_CLASS: &'static str	circuit-breaker-registry-allowlist
 pub const fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerOpenError::DEFAULT_MESSAGE: &'static str	data-value
+pub const fraktor_actor_kernel::kernel::serialization::SerializationSettings::DEFAULT_MAX_DECOMPRESSED_SIZE: i64	serialization-decompression-limit
 pub const fraktor_actor_kernel::kernel::serialization::SerializationSettings::DEFAULT_MAX_NESTING_DEPTH: u32	data-value
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::BYTES: Self	data-value
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::JAVA: Self	data-value
@@ -2857,6 +2868,9 @@ pub enum fraktor_actor_domain::routing::TailChoppingStep	gap-actor-domain
 pub enum fraktor_actor_domain::serialization::BindingCandidates	serialization-binding-choice
 pub enum fraktor_actor_domain::serialization::BindingChoice	serialization-binding-choice
 pub enum fraktor_actor_domain::serialization::SerializerIdVerdict	serialization-id-claim
+pub enum fraktor_actor_domain::serialization::decompression::DecompressionStep	serialization-decompression-limit
+pub enum fraktor_actor_domain::serialization::decompression::GzipHeader	serialization-gzip-framing
+pub enum fraktor_actor_domain::serialization::decompression::GzipTrailer	serialization-gzip-framing
 pub enum fraktor_actor_domain::supervision::HookOutcomeResolution	gap-actor-domain
 pub enum fraktor_actor_domain::supervision::InitializationWrapperKind	supervision-decision
 pub enum fraktor_actor_domain::supervision::LoggedCause	supervision-decision
@@ -2945,6 +2959,7 @@ pub enum fraktor_actor_kernel::kernel::text::version::VersionParseError	gap-coll
 pub enum fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError	data-value
 pub enum fraktor_actor_port::ExecutionFailure	data-value
+pub enum fraktor_actor_port::compression::InflateError	serialization-gzip-framing
 pub enum fraktor_actor_port::dns::NameserverAddressError	gap-ports
 pub enum fraktor_actor_port::dns::resolv_conf::ResolvConfParseError	data-value
 pub enum fraktor_actor_port::executor::ExecutorKind	data-value
@@ -3457,6 +3472,7 @@ pub fn fraktor_actor_adaptor_std::ChannelBoundary::exit_on_fatal_error(&self) ->
 pub fn fraktor_actor_adaptor_std::ChannelBoundary::monotonic_time(&self) -> Duration	gap-host-sync
 pub fn fraktor_actor_adaptor_std::ChannelBoundary::new() -> Self	gap-host-sync
 pub fn fraktor_actor_adaptor_std::ChannelBoundary::wake_signal(&self) -> Arc<dyn WakeSignal>	gap-host-sync
+pub fn fraktor_actor_adaptor_std::MinizGzipInflater::new(compressed: &'a [u8]) -> Self	serialization-gzip-framing
 pub fn fraktor_actor_adaptor_std::RevolverSchedulerDriver::close(&self)	gap-host-sync
 pub fn fraktor_actor_adaptor_std::RevolverSchedulerDriver::start<S: SchedulerTick + 'static>(scheduler: StdArc<S>) -> Self	gap-host-sync
 pub fn fraktor_actor_adaptor_std::SenderThreadTrampoline::new() -> Self	gap-host-sync
@@ -5119,6 +5135,8 @@ pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializerWithStringMan
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializerWithStringManifest::manifest(&self, message: &Message) -> Cow<'static, str>	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::ByteBufferSerializer::deserialize_binary_buffer(&self, buffer: &mut ByteBuffer, manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-byte-arrays
 pub fn fraktor_actor_kernel::kernel::serialization::ByteBufferSerializer::to_binary_into(&self, message: &Message, buffer: &mut ByteBuffer) -> Result<(), SerializationError>	serialization-byte-arrays
+pub fn fraktor_actor_kernel::kernel::serialization::Decompression::gunzip(inflater: &mut dyn GzipInflater, max_decompressed_size: i64) -> Result<Vec<u8>, SerializationError>	serialization-decompression-limit
+pub fn fraktor_actor_kernel::kernel::serialization::Decompression::max_decompressed_size(system: &ActorSystem) -> i64	serialization-decompression-limit
 pub fn fraktor_actor_kernel::kernel::serialization::DeserializeContext::deserialize_nested(&mut self, bytes: &[u8], id: SerializerId, manifest: &str) -> Result<Message, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::NullSerializer::is_null_message(message: &Message) -> bool	serialization-errors-and-null
 pub fn fraktor_actor_kernel::kernel::serialization::NullSerializer::null_message() -> Message	serialization-errors-and-null
@@ -5278,6 +5296,7 @@ pub fn fraktor_actor_port::WakeSignal::notify(&self)	gap-ports
 pub fn fraktor_actor_port::WakeSignal::wait(&self, max: Duration) -> bool	gap-ports
 pub fn fraktor_actor_port::WakeSignal::wait_timeout(&self, _limit: Duration) -> Result<WaitOutcome, CannotBlock>	std-timed-wait
 pub fn fraktor_actor_port::WakeSignalFactory::new_signal(&self) -> Box<dyn WakeSignal>	gap-ports
+pub fn fraktor_actor_port::compression::GzipInflater::read(&mut self, buffer: &mut [u8]) -> Result<usize, InflateError>	serialization-gzip-framing
 pub fn fraktor_actor_port::dns::HostDnsConfiguration::name_servers(&self) -> Option<Vec<SocketAddr>>	gap-ports
 pub fn fraktor_actor_port::dns::HostDnsConfiguration::resolv_conf(&self) -> Option<ResolvConf>	gap-ports
 pub fn fraktor_actor_port::dns::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	gap-ports
@@ -9702,6 +9721,16 @@ pub fraktor_actor_domain::serialization::BindingChoice::OnlyJava	serialization-b
 pub fraktor_actor_domain::serialization::SerializerIdVerdict::AlreadySame	serialization-id-claim
 pub fraktor_actor_domain::serialization::SerializerIdVerdict::Conflict	serialization-id-claim
 pub fraktor_actor_domain::serialization::SerializerIdVerdict::Insert	serialization-id-claim
+pub fraktor_actor_domain::serialization::decompression::DecompressionStep::Continue(DecompressionBudget)	serialization-decompression-limit
+pub fraktor_actor_domain::serialization::decompression::DecompressionStep::Exceeded	serialization-decompression-limit
+pub fraktor_actor_domain::serialization::decompression::GzipHeader::ChecksumMismatch	serialization-gzip-framing
+pub fraktor_actor_domain::serialization::decompression::GzipHeader::Complete(usize)	serialization-gzip-framing
+pub fraktor_actor_domain::serialization::decompression::GzipHeader::NotGzip	serialization-gzip-framing
+pub fraktor_actor_domain::serialization::decompression::GzipHeader::Truncated	serialization-gzip-framing
+pub fraktor_actor_domain::serialization::decompression::GzipHeader::UnsupportedMethod	serialization-gzip-framing
+pub fraktor_actor_domain::serialization::decompression::GzipTrailer::Mismatch	serialization-gzip-framing
+pub fraktor_actor_domain::serialization::decompression::GzipTrailer::Truncated	serialization-gzip-framing
+pub fraktor_actor_domain::serialization::decompression::GzipTrailer::Valid	serialization-gzip-framing
 pub fraktor_actor_domain::supervision::HookOutcomeResolution::ActorError	gap-actor-domain
 pub fraktor_actor_domain::supervision::HookOutcomeResolution::Completed	gap-actor-domain
 pub fraktor_actor_domain::supervision::HookOutcomeResolution::DeathPact	gap-actor-domain
@@ -10152,6 +10181,12 @@ pub fraktor_actor_port::ExecutionFailure::NoThread(NoThread)	data-value
 pub fraktor_actor_port::ExecutionFailure::Rejected(RejectedExecution)	data-value
 pub fraktor_actor_port::RunnableVTable::drop: unsafe fn (* const ())	runnable
 pub fraktor_actor_port::RunnableVTable::run: unsafe fn (* const ())	runnable
+pub fraktor_actor_port::compression::InflateError::CorruptData	serialization-gzip-framing
+pub fraktor_actor_port::compression::InflateError::CorruptHeader	serialization-gzip-framing
+pub fraktor_actor_port::compression::InflateError::CorruptTrailer	serialization-gzip-framing
+pub fraktor_actor_port::compression::InflateError::NotGzip	serialization-gzip-framing
+pub fraktor_actor_port::compression::InflateError::Truncated	serialization-gzip-framing
+pub fraktor_actor_port::compression::InflateError::UnsupportedMethod	serialization-gzip-framing
 pub fraktor_actor_port::dns::NameserverAddressError::InvalidPort	gap-ports
 pub fraktor_actor_port::dns::NameserverAddressError::Unparseable	gap-ports
 pub fraktor_actor_port::dns::NameserverAddressError::UnsupportedHost	gap-ports
@@ -12562,6 +12597,7 @@ pub mod fraktor_actor_domain::pattern::detached	namespace
 pub mod fraktor_actor_domain::receive_timeout	namespace
 pub mod fraktor_actor_domain::routing	namespace
 pub mod fraktor_actor_domain::serialization	namespace
+pub mod fraktor_actor_domain::serialization::decompression	namespace
 pub mod fraktor_actor_domain::supervision	namespace
 pub mod fraktor_actor_domain::timing	scheduled-clock-rules
 pub mod fraktor_actor_domain::version	manifest-info
@@ -12650,6 +12686,7 @@ pub mod fraktor_actor_kernel::kernel::timing	namespace
 pub mod fraktor_actor_kernel::kernel::timing::pretty_duration	namespace
 pub mod fraktor_actor_kernel::kernel::timing::timeout	namespace
 pub mod fraktor_actor_kernel::kernel::timing::token_bucket	namespace
+pub mod fraktor_actor_port::compression	namespace
 pub mod fraktor_actor_port::dns	namespace
 pub mod fraktor_actor_port::dns::resolv_conf	namespace
 pub mod fraktor_actor_port::executor	namespace
@@ -12996,6 +13033,7 @@ pub struct fraktor_actor_adaptor_embassy::EmbassyTaskSpawner	embassy-task-spawne
 pub struct fraktor_actor_adaptor_embassy::EmbassyTimeClock	embassy-time-clock
 pub struct fraktor_actor_adaptor_embassy::EmbassyWakeSignal	embassy-host-signal
 pub struct fraktor_actor_adaptor_std::ChannelBoundary<E>	gap-host-sync
+pub struct fraktor_actor_adaptor_std::MinizGzipInflater<'a>	serialization-gzip-framing
 pub struct fraktor_actor_adaptor_std::RevolverSchedulerDriver	gap-host-sync
 pub struct fraktor_actor_adaptor_std::SenderThreadTrampoline	gap-host-sync
 pub struct fraktor_actor_adaptor_std::StdExecutionHost	gap-host-sync
@@ -13080,6 +13118,8 @@ pub struct fraktor_actor_domain::routing::SmallestMailboxScan	smallest-mailbox-r
 pub struct fraktor_actor_domain::routing::TailChoppingSchedule	gap-actor-domain
 pub struct fraktor_actor_domain::routing::UnderutilizationSnapshot	data-value
 pub struct fraktor_actor_domain::serialization::SerializerWarnings	serialization-java-warning
+pub struct fraktor_actor_domain::serialization::decompression::Crc32	serialization-gzip-framing
+pub struct fraktor_actor_domain::serialization::decompression::DecompressionBudget	serialization-decompression-limit
 pub struct fraktor_actor_domain::supervision::RestartHistory	gap-actor-domain
 pub struct fraktor_actor_domain::supervision::RetryLimit	gap-actor-domain
 pub struct fraktor_actor_domain::supervision::StrategySelectionInput	supervision-decision
@@ -13370,6 +13410,7 @@ pub struct fraktor_actor_kernel::kernel::runtime_setup::BoundaryRuntimeSetup	act
 pub struct fraktor_actor_kernel::kernel::runtime_setup::PreparedBoundary	actor-system-creation
 pub struct fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer<S>	serialization-async-sync-call
 pub struct fraktor_actor_kernel::kernel::serialization::ByteArraySerializer	serialization-byte-arrays
+pub struct fraktor_actor_kernel::kernel::serialization::Decompression	serialization-decompression-limit
 pub struct fraktor_actor_kernel::kernel::serialization::DeserializeContext<'a>	serialization-message-roundtrip
 pub struct fraktor_actor_kernel::kernel::serialization::NullSerializer	serialization-errors-and-null
 pub struct fraktor_actor_kernel::kernel::serialization::SerializableType	data-value
@@ -14595,6 +14636,7 @@ pub trait fraktor_actor_port::TaskSpawner	gap-ports
 pub trait fraktor_actor_port::Transport<E: Send>: Send + Sync	gap-ports
 pub trait fraktor_actor_port::WakeSignal: Send + Sync	gap-ports
 pub trait fraktor_actor_port::WakeSignalFactory: Send + Sync	gap-ports
+pub trait fraktor_actor_port::compression::GzipInflater	serialization-gzip-framing
 pub trait fraktor_actor_port::dns::HostDnsConfiguration	gap-ports
 pub trait fraktor_actor_port::id::IdGenerator: Send + Sync	gap-ports
 pub trait fraktor_actor_port::scheduler::SchedulerTick: Send + Sync	gap-ports

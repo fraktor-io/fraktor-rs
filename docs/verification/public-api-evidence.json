@@ -6147,6 +6147,40 @@
     ],
     "scope": "\u516c\u958b\u306e ActorSystem \u8d77\u52d5\u3001\u8a2d\u5b9a\u3057\u305f\u30d5\u30a1\u30af\u30c8\u30ea\u540d\u3068\u76f4\u5217\u5316\u5668\u306e ID\u3001\u518d\u5165\u6642\u306e\u5931\u6557\u3001\u516c\u958b\u5f8c\u306e ID \u3068\u53d6\u5f97\u7d50\u679c\u3092\u7167\u5408\u3059\u308b\u3002"
   },
+  "serialization-decompression-limit": {
+    "lean": [
+      "tools/lean/product/SerializationVerdicts/DecompressionProofs.lean#step_refines",
+      "tools/lean/product/SerializationVerdicts/DecompressionProofs.lean#payload_accepted_iff_within_maximum"
+    ],
+    "mbt": [
+      "decompression"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/decompression_contract.qnt#nothingAboveTheLimit",
+      "crates/actor/kernel/specs/interface/decompression_contract.qnt#onlyMoreThanTheLimitFails",
+      "crates/actor/kernel/specs/interface/decompression_contract.qnt#negativeIsUnlimited",
+      "crates/actor/kernel/specs/interface/decompression_contract.qnt#stopsJustPastTheLimit"
+    ],
+    "scope": "How far a gzipped payload may expand, for every maximum and every split into chunks, and that nothing is read once it is too large."
+  },
+  "serialization-gzip-framing": {
+    "lean": [
+      "tools/lean/product/SerializationVerdicts/DecompressionProofs.lean#update_refines",
+      "tools/lean/product/SerializationVerdicts/DecompressionProofs.lean#value_refines",
+      "tools/lean/product/SerializationVerdicts/DecompressionProofs.lean#header_refines",
+      "tools/lean/product/SerializationVerdicts/DecompressionProofs.lean#following_refines",
+      "tools/lean/product/SerializationVerdicts/DecompressionProofs.lean#trailer_refines"
+    ],
+    "mbt": [
+      "decompression"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/decompression_contract.qnt#payloadIsWhole",
+      "crates/actor/kernel/specs/interface/decompression_contract.qnt#damageIsNoPayload",
+      "crates/actor/kernel/specs/interface/decompression_contract.qnt#garbageIsIgnored"
+    ],
+    "scope": "The header, the checksum, the length and the following members of a gzip stream, for every slice of bytes, and the reader of the standard adaptor on real streams."
+  },
   "serialization-id-claim": {
     "lean": [
       "tools/lean/product/SerializationVerdicts/Proofs.lean#id_verdict_refines",

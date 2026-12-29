@@ -63,6 +63,7 @@ dependencies = [
  "getrandom 0.3.4",
  "jiff",
  "libc",
+ "miniz_oxide",
  "windows-sys",
 ]
 

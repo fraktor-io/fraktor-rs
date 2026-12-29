@@ -32,6 +32,7 @@ mod channel_boundary;
 pub mod condvar;
 pub mod dns;
 pub mod id;
+mod miniz_gzip_inflater;
 mod process_user;
 mod retry_jitter;
 mod revolver_scheduler_driver;
@@ -51,6 +52,7 @@ pub mod tracing_callsites;
 mod unwind_catcher;
 
 pub use channel_boundary::ChannelBoundary;
+pub use miniz_gzip_inflater::MinizGzipInflater;
 pub use process_user::user_name;
 pub use retry_jitter::seed_retry_jitter;
 pub use revolver_scheduler_driver::RevolverSchedulerDriver;

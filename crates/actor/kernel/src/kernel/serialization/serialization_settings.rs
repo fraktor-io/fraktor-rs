@@ -73,6 +73,7 @@ pub struct SerializationSettings {
   pub(super) bindings: Vec<(String, String)>,
   identifiers: Vec<(String, SerializerId)>,
   pub(super) max_nesting_depth: u32,
+  pub(super) max_decompressed_size: i64,
   pub(super) warn_about_java_serializer_usage: bool,
   pub(super) warn_on_no_serialization_verification: bool,
 }
@@ -81,10 +82,20 @@ impl SerializationSettings {
   /// The default of `pekko.actor.serialization-max-nesting-depth`.
   pub const DEFAULT_MAX_NESTING_DEPTH: u32 = 32;
 
+  /// The default of `pekko.serialization.max-decompressed-size`, which is `unlimited`.
+  pub const DEFAULT_MAX_DECOMPRESSED_SIZE: i64 = -1;
+
   /// Sets how deep payloads may enclose payloads when a message is read
   /// (`pekko.actor.serialization-max-nesting-depth`).
   pub const fn with_max_nesting_depth(mut self, max_nesting_depth: u32) -> Self {
     self.max_nesting_depth = max_nesting_depth;
+    self
+  }
+
+  /// Sets how many bytes a compressed payload may expand to when a serializer decompresses it
+  /// (`pekko.serialization.max-decompressed-size`). A negative number means no limit.
+  pub const fn with_max_decompressed_size(mut self, max_decompressed_size: i64) -> Self {
+    self.max_decompressed_size = max_decompressed_size;
     self
   }
 
@@ -156,6 +167,7 @@ impl Default for SerializationSettings {
       bindings: Self::entries(&REFERENCE_BINDINGS),
       identifiers: REFERENCE_IDENTIFIERS.iter().map(|(key, id)| (String::from(*key), *id)).collect(),
       max_nesting_depth: Self::DEFAULT_MAX_NESTING_DEPTH,
+      max_decompressed_size: Self::DEFAULT_MAX_DECOMPRESSED_SIZE,
       warn_about_java_serializer_usage: true,
       warn_on_no_serialization_verification: true,
     }
