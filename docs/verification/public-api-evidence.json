@@ -5699,7 +5699,15 @@
       "tools/lean/product/RemoteTls/Proofs.lean#peer_subject_no_shared_name_iff",
       "tools/lean/product/RemoteTls/Proofs.lean#peer_subject_no_certificate_iff"
     ],
-    "scope": "The verdict on the names of a peer. The theorems give it for every list of names."
+    "mbt": [
+      "remote-peer-subject-verifier"
+    ],
+    "quint": [
+      "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt#onlyAVerifierRefuses",
+      "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt#refusedSessionsShareNoName",
+      "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt#verifiedSessionsShareAName"
+    ],
+    "scope": "The verifier that compares the names of the peer's certificate with the own ones. The theorems give the verdict for every list of names. A walk presents certificates with one name, several names, and none to loopback sessions of the std and the Tokio adaptor, with the verifier on either side, and has a negative control for each rule. Example tests cover the reasons of a refusal and certificates that cannot be read."
   },
   "remote-tls-session": {
     "mbt": [

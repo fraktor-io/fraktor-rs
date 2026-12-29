@@ -6794,9 +6794,12 @@ pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_accepted_magic(mut s
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_accepted_protocols(mut self, protocols: Vec<String>) -> Result<Self, TcpBindConfigError>	remote-bind-config-refusal
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_bind_host(mut self, host: impl Into<String>) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::stream::StdBoundListener::new(listener: StdTcpListener, recorder: Recorder) -> Self	remote-inbound-transport
+pub fn fraktor_remote_adaptor_std::tls::PeerSubjectVerifier::new(certificate: &CertificateDer<'_>) -> Result<Self, TlsError>	remote-tls-peer-subject
+pub fn fraktor_remote_adaptor_std::tls::PeerSubjectVerifier::verify(&self, session: &TlsSession) -> Result<(), TlsError>	remote-tls-peer-subject
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::from_settings(settings: &SslSettings, credentials: &SslCredentials, cryptography: &CryptoProvider, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TlsError>	remote-tls-settings
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::new(server: Arc<ServerConfig>, client: Arc<ClientConfig>) -> Self	remote-tls-session
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::with_client_verifier(mut self, verifier: impl Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync + 'static) -> Self	remote-tls-session
+pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::with_peer_subject_verifier(self, verifier: PeerSubjectVerifier) -> Self	remote-tls-peer-subject
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::with_server_verifier(mut self, verifier: impl Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync + 'static) -> Self	remote-tls-session
 pub fn fraktor_remote_adaptor_std::tls::StdTlsHandshake::complete(mut self) -> Result<StdTcpConnection, TcpTransportError>	remote-tls-session
 pub fn fraktor_remote_adaptor_std::tls::StdTlsHandshake::set_read_timeout(&self, timeout: Option<Duration>) -> Result<(), TcpTransportError>	remote-tls-session
@@ -13728,6 +13731,7 @@ pub struct fraktor_remote_adaptor_std::tcp::TcpBindConfig	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::tcp::stream::StdBoundListener	remote-inbound-transport
 pub struct fraktor_remote_adaptor_std::tcp::stream::StdIncomingConnection	remote-stream-connection
 pub struct fraktor_remote_adaptor_std::tcp::stream::StdTcpConnector	remote-stream-connection
+pub struct fraktor_remote_adaptor_std::tls::PeerSubjectVerifier	remote-tls-peer-subject
 pub struct fraktor_remote_adaptor_std::tls::RustlsEngineProvider	remote-tls-session
 pub struct fraktor_remote_adaptor_std::tls::SslCredentials	data-value
 pub struct fraktor_remote_adaptor_std::tls::SslSettings	remote-tls-settings

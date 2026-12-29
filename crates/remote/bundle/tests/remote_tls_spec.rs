@@ -20,6 +20,7 @@
 mod remote_tls {
   mod bad_record;
   mod certificates;
+  mod peer_subject_replay;
   mod quint_replay;
   mod replay;
   mod session;

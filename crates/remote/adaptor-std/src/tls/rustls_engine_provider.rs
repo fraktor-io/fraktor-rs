@@ -30,7 +30,7 @@ use rustls::{
 use super::{
   any_name_verifier::AnyNameVerifier,
   rustls_record_processor::{failed, RustlsRecordProcessor},
-  SslCredentials, SslSettings,
+  PeerSubjectVerifier, SslCredentials, SslSettings,
 };
 
 type Verifier = dyn Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync;
@@ -102,6 +102,16 @@ impl RustlsEngineProvider {
   ) -> Self {
     self.server_verifier = Arc::new(verifier);
     self
+  }
+
+  /// Takes only peers that share a subject name with this node, on outbound and on inbound connections
+  /// (`RotatingKeysSSLEngineProvider.scala:171-176`).
+  #[must_use]
+  pub fn with_peer_subject_verifier(self, verifier: PeerSubjectVerifier) -> Self {
+    let of_client = verifier.clone();
+    self
+      .with_client_verifier(move |_, session| of_client.verify(session))
+      .with_server_verifier(move |_, session| verifier.verify(session))
   }
 }
 

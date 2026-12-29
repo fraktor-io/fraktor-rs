@@ -18,12 +18,16 @@
 //! (Pekko `remote/artery/tcp/SSLEngineProvider.scala`, `ArteryTcpTransport.scala:122-150,247-265`).
 
 mod any_name_verifier;
+mod der_reader;
+mod peer_subject_verifier;
 mod rustls_engine_provider;
 mod rustls_record_processor;
 mod ssl_credentials;
 mod ssl_settings;
 mod std_tls_handshake;
+mod x509_readers;
 
+pub use peer_subject_verifier::PeerSubjectVerifier;
 pub use rustls_engine_provider::RustlsEngineProvider;
 pub use ssl_credentials::SslCredentials;
 pub use ssl_settings::SslSettings;
