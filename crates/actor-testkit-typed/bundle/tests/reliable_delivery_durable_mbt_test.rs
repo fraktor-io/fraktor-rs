@@ -251,7 +251,7 @@ fn scripted_queue(script: SharedScript) -> Behavior<Command<String>> {
   Behaviors::supervise(queue).on_failure_any(SupervisorStrategy::restart())
 }
 
-struct DurableWalk {
+struct DurableWalk<const WORKERS: bool = false> {
   path: DurablePath,
   script: SharedScript,
   demand: Option<RequestNext<String>>,
@@ -259,7 +259,7 @@ struct DurableWalk {
   seen: Seen,
 }
 
-impl DurableWalk {
+impl<const WORKERS: bool> DurableWalk<WORKERS> {
   fn with(content: Content) -> Self {
     let script = Arc::new(Mutex::new(Script::new(content.state())));
     let settings = ProducerControllerSettings {
@@ -268,7 +268,7 @@ impl DurableWalk {
       durable_queue_retry_attempts: ATTEMPTS,
       resend_first_interval: NEVER,
     };
-    let path = DurablePath::new("ReliableDeliveryDurableMbt", scripted_queue(Arc::clone(&script)), settings);
+    let path = DurablePath::start("ReliableDeliveryDurableMbt", scripted_queue(Arc::clone(&script)), settings, WORKERS);
     // The queue fails on purpose, and every failure would print a stack.
     path.kit.system().classic().event_stream().set_log_level(LogLevel::Off);
     let replies = Inbox::new(&path.kit);
@@ -355,7 +355,7 @@ impl DurableWalk {
   }
 }
 
-impl Walk for DurableWalk {
+impl<const WORKERS: bool> Walk for DurableWalk<WORKERS> {
   type Observation = Observation;
 
   fn begin() -> Self {
@@ -409,7 +409,7 @@ impl Walk for DurableWalk {
   }
 }
 
-impl Driver for WalkDriver<DurableWalk> {
+impl<const WORKERS: bool> Driver for WalkDriver<DurableWalk<WORKERS>> {
   type State = Snapshot<Observation>;
 
   fn step(&mut self, step: &Step) -> Result {
@@ -436,7 +436,7 @@ fn from_env() -> ReplayMode {
   ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE")
 }
 
-fn run_mbt(mode: ReplayMode, spec: &str, driver: WalkDriver<DurableWalk>) -> Result {
+fn run_mbt<const WORKERS: bool>(mode: ReplayMode, spec: &str, driver: WalkDriver<DurableWalk<WORKERS>>) -> Result {
   let config = config(spec);
   if mode == ReplayMode::Cache {
     return replay_cached(&config, driver);
@@ -673,7 +673,7 @@ fn a_late_confirmation_cannot_erase_messages_held_for_a_replacement() {
     (Heard::Request { confirmed: 4, through: 6, support_resend: true, via_timeout: false }, true),
     (Heard::Request { confirmed: 4, through: 6, support_resend: true, via_timeout: false }, false),
   ] {
-    let mut walk = DurableWalk::with(Content::TwoUnconfirmed);
+    let mut walk = DurableWalk::<false>::with(Content::TwoUnconfirmed);
     for action in ["producerStarts", "consumerRegisters", "queueAnswers"] {
       assert!(walk.perform(action));
     }
@@ -754,7 +754,7 @@ fn a_message_without_demand_fails_the_controller_after_the_storage() {
 /// highest confirmation (`ProducerControllerImpl.scala:245-248`).
 #[test]
 fn the_first_loaded_message_is_marked_as_the_first() {
-  let mut walk = DurableWalk::begin();
+  let mut walk = DurableWalk::<false>::begin();
   walk.script.lock().expect("script").state = State {
     current_seq_nr: 5,
     highest_confirmed_seq_nr: 1,
@@ -773,6 +773,12 @@ fn the_first_loaded_message_is_marked_as_the_first() {
 #[test]
 fn a_durable_queue_matches_the_cached_walks() {
   matches_the_model(ReplayMode::Cache);
+}
+
+#[test]
+fn a_durable_queue_matches_the_cached_walks_on_threads() {
+  run_mbt(ReplayMode::Cache, SPEC, WalkDriver::<DurableWalk<true>>::default())
+    .expect("worker threads run the durable controller and its queue");
 }
 
 #[test]
@@ -796,6 +802,13 @@ fn a_durable_queue_rejects_the_cached_mutants() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn a_durable_queue_matches_quint() {
   matches_the_model(from_env());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn a_durable_queue_matches_quint_on_threads() {
+  run_mbt(from_env(), SPEC, WalkDriver::<DurableWalk<true>>::default())
+    .expect("worker threads run the durable controller and its queue");
 }
 
 #[test]
