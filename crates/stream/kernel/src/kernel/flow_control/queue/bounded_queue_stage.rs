@@ -28,7 +28,7 @@ use super::{
   BoundedSourceQueue, QueueOfferResult,
 };
 use crate::kernel::{
-  error::{StreamDetachedError, StreamError},
+  error::{NoMoreElementsNeededError, StreamDetachedError, StreamError},
   operators::SourceStage,
   shape::OutletId,
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
@@ -116,16 +116,18 @@ impl<T: Send + 'static> OutHandler for BoundedOutHandler<T> {
     run_bounded_stage(&self.0, cx)
   }
 
+  /// Later offers answer with `cause`, whatever its kind (`BoundedSourceQueue.scala:64-67`). No cause is
+  /// `NoMoreElementsNeeded` (`GraphStage.scala:768`).
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    drop(cause);
+    let told = cause.clone().unwrap_or_else(|| StreamError::from_error(NoMoreElementsNeededError));
     let discarded: Vec<T> = self.0.with(|inner| {
       if !matches!(inner.state, BoundedState::Done(_)) {
-        inner.state = BoundedState::Done(QueueOfferResult::Failure(StreamError::from_message("Stream cancelled")));
+        inner.state = BoundedState::Done(QueueOfferResult::Failure(told));
       }
       inner.buffer.drain(..).collect()
     });
     drop(discarded);
-    cx.complete_stage();
+    cx.cancel_stage(cause);
     Ok(())
   }
 }
