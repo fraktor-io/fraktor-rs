@@ -28276,7 +28276,7 @@ nodes:
     module: remote
     class: PeerSubjectVerifierSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -28287,14 +28287,19 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-adaptor-std
+    test_file: crates/remote/adaptor-std/src/tls/peer_subject_verifier_test.rs
+    tests_not_counted:
+    - test: fail_for_a_peer_without_a_certificate_that_can_be_read
+      kind: auxiliary
+      reason: 'SessionVerifier.scala:59-63 (docs/decisions/ledger-schema-draft.md).'
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/classic/transport/PekkoProtocolSpec.scala
   name: remote:PekkoProtocolSpec
   kind: test
@@ -30004,7 +30009,7 @@ nodes:
     module: remote
     class: X509ReadersSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -30015,14 +30020,28 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-adaptor-std
+    test_file: crates/remote/adaptor-std/src/tls/x509_readers_test.rs
+    tests_not_counted:
+    - test: only_dns_names_count_among_the_alternative_names
+      kind: auxiliary
+      reason: 'X509Readers.scala:38-50 (docs/decisions/ledger-schema-draft.md).'
+    - test: the_first_common_name_counts_unless_a_type_that_sorts_before_it_shares_its_place
+      kind: auxiliary
+      reason: 'X509Readers.scala:33-36 (docs/decisions/ledger-schema-draft.md).'
+    - test: a_common_name_of_any_text_type_is_read
+      kind: auxiliary
+      reason: 'X509Readers.scala:33-36 (docs/decisions/ledger-schema-draft.md).'
+    - test: a_certificate_that_cannot_be_read_is_refused
+      kind: auxiliary
+      reason: 'X509Readers.scala:31-53 (docs/decisions/ledger-schema-draft.md).'
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/ConfigSSLEngineProviderSpec.scala
   name: remote:ConfigSSLEngineProviderSpec
   kind: test

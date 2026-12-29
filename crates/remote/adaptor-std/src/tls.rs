@@ -25,6 +25,8 @@ mod rustls_record_processor;
 mod ssl_credentials;
 mod ssl_settings;
 mod std_tls_handshake;
+#[cfg(test)]
+mod tls_resources_test;
 mod x509_readers;
 
 pub use peer_subject_verifier::PeerSubjectVerifier;
