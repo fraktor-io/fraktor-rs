@@ -17,6 +17,10 @@
 //! Contract tests for `Address` and `AddressFromUriString` derived from Pekko v2.0.0
 //! `actor/src/main/scala/org/apache/pekko/actor/Address.scala`.
 
+mod support {
+  mod no_catch_host;
+}
+
 use core::cmp::Ordering;
 use fraktor_actor_kernel::kernel::actor::address::AddressDisplay;
 
