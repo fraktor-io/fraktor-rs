@@ -130,8 +130,13 @@ pub(crate) fn await_result<T: Clone>(value: &SinkValue<T>) -> T {
 }
 
 /// Polls `probe` until it returns a value.
-pub(crate) fn await_some<T>(what: &str, mut probe: impl FnMut() -> Option<T>) -> T {
-  let deadline = Instant::now() + dilated(WAIT);
+pub(crate) fn await_some<T>(what: &str, probe: impl FnMut() -> Option<T>) -> T {
+  await_some_within(WAIT, what, probe)
+}
+
+/// Polls `probe` until it returns a value, for the dilated `max` at most.
+pub(crate) fn await_some_within<T>(max: Duration, what: &str, mut probe: impl FnMut() -> Option<T>) -> T {
+  let deadline = Instant::now() + dilated(max);
   loop {
     if let Some(value) = probe() {
       return value;
