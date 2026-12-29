@@ -55,7 +55,7 @@ fn lease_of(settings: LeaseSettings) -> Arc<dyn Lease> {
 }
 
 /// The configuration of `LeaseProviderSpec.scala:42-73`. `made_by_b` counts the leases of `LeaseB`.
-fn setup(made_by_b: &Arc<AtomicUsize>) -> CoordinationSetup {
+pub(crate) fn setup(made_by_b: &Arc<AtomicUsize>) -> CoordinationSetup {
   let made_by_b = Arc::clone(made_by_b);
   CoordinationSetup::new()
     .with_implementation("LeaseA", |settings, _| Ok(lease_of(settings)))
@@ -71,7 +71,7 @@ fn setup(made_by_b: &Arc<AtomicUsize>) -> CoordinationSetup {
     .with_lease_config("lease-fallback-to-defaults", LeaseConfig::new().with_lease_class("LeaseA"))
 }
 
-fn provider(system: &TestSystem) -> Arc<LeaseProvider> {
+pub(crate) fn provider(system: &TestSystem) -> Arc<LeaseProvider> {
   LeaseProvider::get(&system.system.downgrade()).expect("the provider")
 }
 
