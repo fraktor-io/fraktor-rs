@@ -6,13 +6,63 @@ The decisions of the remote deployer (#455), translated from the Quint model
 |---|---|
 | `outcomeOf`, `routerFor` of the contract | `parse` |
 | `layerOver` of the contract | `Router.wrapsRemote` |
+| `outcomeOfNodes` and the `RemoteObject` of `outcomeOf` | `withReference`, `getString`, `getStringList` |
 | `RemoteActorRefProvider.scala:454-473`, which the contract leaves out | `lookupRemotes`, `lookup` |
 
 Pekko v2.0.0, `remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:35-56`,
+`actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:269-275`,
+`remote/src/main/resources/reference.conf:140-156`,
 `remote/src/main/scala/org/apache/pekko/remote/routing/RemoteRouterConfig.scala:87-93`.
 -/
 
 namespace RemoteDeployer.Spec
+
+/-- A value of a configuration. The fields of an object are what it has at each key. -/
+inductive Value where
+  | null
+  | scalar (text : String)
+  | list (items : List Value)
+  | object (fields : String → Option Value)
+  | unresolved
+
+/-- `config.withFallback(default)` (`Deployer.scala:271`) at the one path that `reference.conf` gives `reference`:
+objects are merged key by key, and any other value that is written hides what the fallback has at its path and
+beneath it. -/
+def withReference (reference : Value) : List String → Option Value → Value
+  | [], none => reference
+  | [], some written => written
+  | key :: rest, none =>
+    .object fun k => if k = key then some (withReference reference rest none) else none
+  | key :: rest, some (.object fields) =>
+    .object fun k => if k = key then some (withReference reference rest (fields key)) else fields k
+  | _ :: _, some written => written
+
+/-- The value at a path. A getter throws when there is none, and when a value above it is no object. -/
+def valueAt : List String → Value → Option Value
+  | [], value => some value
+  | key :: rest, .object fields => (fields key).bind (valueAt rest)
+  | _ :: _, _ => none
+
+/-- The value as a text, where `none` is an exception of `getString`. -/
+def asText : Value → Option String
+  | .scalar text => some text
+  | _ => none
+
+/-- The items of a list, where `none` is an exception of `getStringList`. An object is a list of its `indexed`
+values, the ones that have a number as key, when it has any. -/
+def asList (indexed : (String → Option Value) → List Value) : Value → Option (List Value)
+  | .list items => some items
+  | .object fields => if indexed fields = [] then none else some (indexed fields)
+  | _ => none
+
+/-- `getString` (`RemoteDeployer.scala:41`). -/
+def getString (path : List String) (config : Value) : Option String :=
+  (valueAt path config).bind asText
+
+/-- `getStringList` (`RemoteDeployer.scala:45`). -/
+def getStringList (indexed : (String → Option Value) → List Value) (path : List String)
+    (config : Value) : Option (List String) :=
+  ((valueAt path config).bind (asList indexed)).bind (List.mapM asText)
 
 /-- The routers that the deployer tells apart (`RemoteDeployer.scala:46-50`). -/
 inductive Kind where

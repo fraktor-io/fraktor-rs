@@ -15,7 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 use super::{
-  DeployParseVerdict, PathHead, RemoteNodeName, RemotePathStrip, RouterFallbackVerdict, RouterShape, TargetNodes,
+  DeployParseVerdict, PathHead, RemoteNodeName, RemotePathStrip, RouterFallbackVerdict, RouterShape, SettingForm,
+  SettingReading, TargetNodes,
 };
 
 const NODES: [TargetNodes; 3] = [TargetNodes::Empty, TargetNodes::Addresses, TargetNodes::Malformed];
@@ -62,5 +63,22 @@ fn a_system_actor_has_a_deployment_only_without_a_hop() {
     assert_eq!(step(PathHead::User), RemotePathStrip::LookUpBelow);
     assert_eq!(step(PathHead::Other), RemotePathStrip::NoDeployment);
     assert_eq!(step(PathHead::End), RemotePathStrip::NoDeployment);
+  }
+}
+
+#[test]
+fn only_a_key_that_is_not_written_takes_the_default() {
+  use SettingReading::{Default, Refused, Written};
+  for (form, text, list) in [
+    (SettingForm::Missing, Default, Default),
+    (SettingForm::BelowValue, Refused, Refused),
+    (SettingForm::Null, Refused, Refused),
+    (SettingForm::Scalar, Written, Refused),
+    (SettingForm::List, Refused, Written),
+    (SettingForm::IndexedObject, Refused, Written),
+    (SettingForm::Object, Refused, Refused),
+    (SettingForm::Unresolved, Refused, Refused),
+  ] {
+    assert_eq!((form.read_as_text(), form.read_as_list()), (text, list), "{form:?}");
   }
 }

@@ -7,6 +7,8 @@
     "crates/remote/domain/src/remote_deployer/remote_path_strip.rs",
     "crates/remote/domain/src/remote_deployer/router_fallback_verdict.rs",
     "crates/remote/domain/src/remote_deployer/router_shape.rs",
+    "crates/remote/domain/src/remote_deployer/setting_form.rs",
+    "crates/remote/domain/src/remote_deployer/setting_reading.rs",
     "crates/remote/domain/src/remote_deployer/target_nodes.rs"
   ],
   "src_dir": "product",
@@ -17,7 +19,7 @@
   "axioms_file": "product/RemoteDeployer/Axioms.lean",
   "extract": {
     "crate_dir": "crates/remote/domain",
-    "start_from": "crate::remote_deployer::deploy_parse_verdict::DeployParseVerdict::of,crate::remote_deployer::router_fallback_verdict::RouterFallbackVerdict::of,crate::remote_deployer::remote_path_strip::RemotePathStrip::of,crate::remote_deployer::remote_path_strip::RemotePathStrip::HOP_ELEMENTS",
+    "start_from": "crate::remote_deployer::deploy_parse_verdict::DeployParseVerdict::of,crate::remote_deployer::router_fallback_verdict::RouterFallbackVerdict::of,crate::remote_deployer::remote_path_strip::RemotePathStrip::of,crate::remote_deployer::remote_path_strip::RemotePathStrip::HOP_ELEMENTS,crate::remote_deployer::setting_form::SettingForm::read_as_text,crate::remote_deployer::setting_form::SettingForm::read_as_list",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

@@ -27,7 +27,8 @@ use fraktor_actor_domain::actor::DeploySetting::{Given, NotGiven};
 use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{
-  DeploymentSection, DeploymentValue, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection,
+  DeploymentSection, DeploymentValue, DeploymentValueError, NumberOfInstances, OptimalSizeExploringResizerSection,
+  ResizerSection,
 };
 
 fn settings(entries: &[(&str, DeploymentValue)]) -> BTreeMap<String, DeploymentValue> {
@@ -81,6 +82,31 @@ fn the_pool_mailbox_of_two_spellings_is_the_one_that_a_merge_keeps() {
   let both = section(&[("pool-dispatcher.mailbox", "plain".into()), (r#""pool-dispatcher".mailbox"#, "quoted".into())]);
   let read = both.read_pool_dispatcher_mailbox();
   assert_eq!(read, both.with_fallback(DeploymentSection::default()).read_pool_dispatcher_mailbox());
+}
+
+/// A key below a value that is no object is not the same as a key that is not written.
+#[test]
+fn a_setting_is_read_by_the_keys_of_its_path() {
+  let host = || DeploymentValue::Object(settings(&[("host", "wallace".into())]));
+  for (path, value) in [("remote", host()), ("remote.host", "wallace".into()), (r#""remote".host"#, "wallace".into())] {
+    let given = section(&[(path, value)]);
+    assert_eq!(given.setting(&["remote"]), Ok(Some(host())), "{path}");
+    assert_eq!(given.setting(&["remote", "host"]), Ok(Some("wallace".into())), "{path}");
+    for absent in [&["host"][..], &["remote", "port"], &[]] {
+      assert_eq!(given.setting(absent), Ok(None), "{path}: {absent:?}");
+    }
+    assert_eq!(given.setting(&["remote", "host", "name"]), Err(DeploymentValueError::NotAnObject), "{path}");
+  }
+  for value in [DeploymentValue::Null, "text".into(), DeploymentValue::List(vec![host()])] {
+    let error = section(&[("target", value)]).setting(&["target", "nodes"]).expect_err("no object is above the key");
+    assert_eq!(error, DeploymentValueError::NotAnObject);
+    assert_eq!(error.to_string(), "a key above the value holds a value that is no object");
+  }
+  let empty = section(&[("target", DeploymentValue::Object(BTreeMap::new()))]);
+  assert_eq!(empty.setting(&["target", "nodes"]), Ok(None));
+  assert_eq!(empty.setting(&["target"]), Ok(Some(DeploymentValue::Object(BTreeMap::new()))));
+  let waiting = section(&[("target", DeploymentValue::Substitution("${b}".into()))]);
+  assert_eq!(waiting.setting(&["target", "nodes"]), Err(DeploymentValueError::NotResolved));
 }
 
 #[test]

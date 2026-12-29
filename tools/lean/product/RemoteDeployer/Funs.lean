@@ -100,4 +100,54 @@ def remote_deployer.router_fallback_verdict.RouterFallbackVerdict.of
     ok
       remote_deployer.router_fallback_verdict.RouterFallbackVerdict.LayerOverIt
 
+/-- [fraktor_remote_domain::remote_deployer::setting_form::{fraktor_remote_domain::remote_deployer::setting_form::SettingForm}::read_as_text]:
+    Source: 'crates/remote/domain/src/remote_deployer/setting_form.rs', lines 48:2-56:3
+    Visibility: public -/
+def remote_deployer.setting_form.SettingForm.read_as_text
+  (self : remote_deployer.setting_form.SettingForm) :
+  Result remote_deployer.setting_reading.SettingReading
+  := do
+  match self with
+  | remote_deployer.setting_form.SettingForm.Missing =>
+    ok remote_deployer.setting_reading.SettingReading.Default
+  | remote_deployer.setting_form.SettingForm.BelowValue =>
+    ok remote_deployer.setting_reading.SettingReading.Refused
+  | remote_deployer.setting_form.SettingForm.Null =>
+    ok remote_deployer.setting_reading.SettingReading.Refused
+  | remote_deployer.setting_form.SettingForm.Scalar =>
+    ok remote_deployer.setting_reading.SettingReading.Written
+  | remote_deployer.setting_form.SettingForm.List =>
+    ok remote_deployer.setting_reading.SettingReading.Refused
+  | remote_deployer.setting_form.SettingForm.IndexedObject =>
+    ok remote_deployer.setting_reading.SettingReading.Refused
+  | remote_deployer.setting_form.SettingForm.Object =>
+    ok remote_deployer.setting_reading.SettingReading.Refused
+  | remote_deployer.setting_form.SettingForm.Unresolved =>
+    ok remote_deployer.setting_reading.SettingReading.Refused
+
+/-- [fraktor_remote_domain::remote_deployer::setting_form::{fraktor_remote_domain::remote_deployer::setting_form::SettingForm}::read_as_list]:
+    Source: 'crates/remote/domain/src/remote_deployer/setting_form.rs', lines 61:2-67:3
+    Visibility: public -/
+def remote_deployer.setting_form.SettingForm.read_as_list
+  (self : remote_deployer.setting_form.SettingForm) :
+  Result remote_deployer.setting_reading.SettingReading
+  := do
+  match self with
+  | remote_deployer.setting_form.SettingForm.Missing =>
+    ok remote_deployer.setting_reading.SettingReading.Default
+  | remote_deployer.setting_form.SettingForm.BelowValue =>
+    ok remote_deployer.setting_reading.SettingReading.Refused
+  | remote_deployer.setting_form.SettingForm.Null =>
+    ok remote_deployer.setting_reading.SettingReading.Refused
+  | remote_deployer.setting_form.SettingForm.Scalar =>
+    ok remote_deployer.setting_reading.SettingReading.Refused
+  | remote_deployer.setting_form.SettingForm.List =>
+    ok remote_deployer.setting_reading.SettingReading.Written
+  | remote_deployer.setting_form.SettingForm.IndexedObject =>
+    ok remote_deployer.setting_reading.SettingReading.Written
+  | remote_deployer.setting_form.SettingForm.Object =>
+    ok remote_deployer.setting_reading.SettingReading.Refused
+  | remote_deployer.setting_form.SettingForm.Unresolved =>
+    ok remote_deployer.setting_reading.SettingReading.Refused
+
 end fraktor_remote_domain
