@@ -18,17 +18,18 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::ActorSystem,
+    actor_system::{ActorSystem, WeakActorSystem},
     dead_letter::DeadLetter,
-    dispatch_settings::{DispatchSettings, MailboxDefinition, PushTimeout},
+    dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics, PushTimeout},
     setup::ActorSystemSetup,
     supervision::ActorError,
     Actor, ActorContext, Props,
   },
+  dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
   event::EventClass,
-  message::Message,
+  message::{Envelope, Message},
 };
-use fraktor_actor_port::executor::ExecutorSettings;
+use fraktor_actor_port::{executor::ExecutorSettings, sync::LockFactory};
 use std::sync::{Arc, Mutex};
 
 const UNBOUNDED: &str = "org.apache.pekko.dispatch.SingleConsumerOnlyUnboundedMailbox";
@@ -101,6 +102,83 @@ fn unbounded_ping_pong() {
 #[test]
 fn bounded_ping_pong() {
   ping_pong(BOUNDED, MailboxDefinition::bounded(1, 0));
+}
+
+/// `CustomMailboxSpec.MyMailboxType` (`MailboxConfigSpec.scala:244-250`).
+struct MyMailboxType {
+  made: Arc<Mutex<Vec<Arc<MyMailbox>>>>,
+}
+
+/// `CustomMailboxSpec.MyMailbox`, which keeps its owner (`MailboxConfigSpec.scala:252-254`).
+struct MyMailbox {
+  owner: ActorRef,
+  queue: UnboundedQueue,
+  taken: Mutex<usize>,
+}
+
+impl MessageQueueFactory for MyMailboxType {
+  fn create_queue(
+    &self,
+    owner: Option<&ActorRef>,
+    system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
+    let owner = owner.expect("no mailbox owner given").clone();
+    assert!(system.is_some(), "no actor system given");
+    let queue = Arc::new(MyMailbox { owner, queue: UnboundedQueue::new(locks), taken: Mutex::new(0) });
+    self.made.lock().unwrap().push(Arc::clone(&queue));
+    queue
+  }
+}
+
+impl MessageQueue for MyMailbox {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    *self.taken.lock().unwrap() += 1;
+    self.queue.enqueue_classified(envelope)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    self.queue.dequeue()
+  }
+
+  fn has_messages(&self) -> bool {
+    self.queue.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.queue.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.queue.drain()
+  }
+}
+
+// Dispatcher configuration must: support custom mailboxType
+//
+// The original reads the class of the actor's queue. Here the queue that the mailbox type
+// made for the actor is the one that takes what the actor is sent.
+#[test]
+fn support_custom_mailbox_type() {
+  let made = Arc::new(Mutex::new(Vec::new()));
+  let mut settings = DispatchSettings::new();
+  settings.define_dispatcher("my-dispatcher", MailboxDefinition::default()).set_dispatcher_mailbox_kind(
+    "my-dispatcher",
+    MailboxKind::Custom(Arc::new(MyMailboxType { made: Arc::clone(&made) }), MailboxSemantics::Unbounded),
+  );
+  let mut system = ActorSystem::with_setup(
+    "CustomMailbox",
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty().with_setup(settings),
+  );
+
+  let actor = system.actor_of(Props::empty().with_dispatcher("my-dispatcher"));
+  system.run_until_idle();
+  actor.tell("hello", actor.no_sender());
+
+  let queues = made.lock().unwrap();
+  let [queue] = queues.as_slice() else { panic!("the actor has one queue, not {}", queues.len()) };
+  assert_eq!((&queue.owner, *queue.taken.lock().unwrap()), (&actor, 1));
 }
 
 #[test]
