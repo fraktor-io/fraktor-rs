@@ -19,5 +19,6 @@
   "target": "coverage_mbt",
   "test": "replay::publishes_macro_methods",
   "job": "check",
+  "selection_tracking_issue": 561,
   "step": "Run cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test coverage_mbt"
 }
