@@ -3,9 +3,9 @@ domain: file_descriptor
 domain_code: FDG
 quint:
   specs:
-  - spec: crates/actor/testkit/specs/interface/file_descriptor_contract.qnt
+  - spec: crates/actor-testkit/bundle/specs/interface/file_descriptor_contract.qnt
     model_internal: [init, step]
-  - spec: crates/actor/testkit/specs/boundary/descriptor_reads_boundary.qnt
+  - spec: crates/actor-testkit/bundle/specs/boundary/descriptor_reads_boundary.qnt
     model_internal: [init, step]
 pekko:
   ref: v2.0.0
@@ -29,12 +29,12 @@ scenarios:
     - mbt-replays/metrics-kit-file-descriptor.json
     - mbt-replays/descriptor-reads.json
     rust_tests:
-    - crates/actor/testkit/tests/metrics_kit_file_descriptor_regression_test.rs::public_descriptor_gauges_follow_quint
-    - crates/actor/testkit/tests/metrics_kit_file_descriptor_regression_test.rs::rejects_swapped_gauge_names
-    - crates/actor/testkit/src/metrics_kit/file_descriptor_gauge_test.rs::gauges_follow_file_descriptor_samples
-    - crates/actor/testkit/src/metrics_kit/file_descriptor_gauge_test.rs::rejects_premature_division
-    - crates/actor/testkit/src/metrics_kit/file_descriptor_gauge_test.rs::readings_preserve_counts_and_divide_only_after_both_reads_succeed
-    - crates/actor/testkit/tests/file_descriptor_metric_set_spec.rs::read_file_descriptor_counts_through_the_public_management_interface
+    - crates/actor-testkit/bundle/tests/metrics_kit_file_descriptor_regression_test.rs::public_descriptor_gauges_follow_quint
+    - crates/actor-testkit/bundle/tests/metrics_kit_file_descriptor_regression_test.rs::rejects_swapped_gauge_names
+    - crates/actor-testkit/bundle/src/metrics_kit/file_descriptor_gauge_test.rs::gauges_follow_file_descriptor_samples
+    - crates/actor-testkit/bundle/src/metrics_kit/file_descriptor_gauge_test.rs::rejects_premature_division
+    - crates/actor-testkit/bundle/src/metrics_kit/file_descriptor_gauge_test.rs::readings_preserve_counts_and_divide_only_after_both_reads_succeed
+    - crates/actor-testkit/bundle/tests/file_descriptor_metric_set_spec.rs::read_file_descriptor_counts_through_the_public_management_interface
     pekko_sources:
     - testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSet.scala:31-41
     - testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSetSpec.scala:30-40

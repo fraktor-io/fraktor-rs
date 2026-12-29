@@ -98,7 +98,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
 
     def test_stream_crates_and_lean_only_skips_all_heavy_jobs(self) -> None:
         files = [
-            "crates/stream/testkit/src/lib.rs",
+            "crates/stream-testkit/bundle/src/lib.rs",
             "crates/stream-typed/kernel/src/lib.rs",
             "tools/lean/product/StreamDomain/Proofs.lean",
         ]
@@ -110,7 +110,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), _only("no-std-reentry"))
 
     def test_testkit_typed_only_skips_all_heavy_jobs(self) -> None:
-        files = ["crates/actor-typed/testkit/src/logging_test_kit/logging_event.rs"]
+        files = ["crates/actor-typed-testkit/bundle/src/logging_test_kit/logging_event.rs"]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
 
     def test_config_crates_skip_all_heavy_jobs_and_are_not_docs_only(self) -> None:
@@ -181,7 +181,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
         )
 
     def test_mixed_stream_and_website_pr_skips_heavy_jobs_but_is_not_docs_only(self) -> None:
-        files = ["crates/stream/testkit/src/lib.rs", "website/zensical.toml"]
+        files = ["crates/stream-testkit/bundle/src/lib.rs", "website/zensical.toml"]
         self.assertFalse(mod.docs_only("pull_request", files))
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
 
@@ -1244,7 +1244,7 @@ class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
             ("crates/fraktor-actor-adaptor-std", "crates/actor/adaptor-std", "fraktor-actor-adaptor-std"),
             ("crates/fraktor-actor", "crates/actor/bundle", "fraktor-actor"),
             ("crates/fraktor-stream-kernel", "crates/stream/kernel", "fraktor-stream-kernel"),
-            ("crates/fraktor-testkit", "crates/actor/testkit", "fraktor-testkit"),
+            ("crates/fraktor-testkit", "crates/actor-testkit/bundle", "fraktor-testkit"),
             ("crates/fraktor-config-domain", "crates/config/domain", "fraktor-config-domain"),
         ]
         with tempfile.TemporaryDirectory() as tmp:

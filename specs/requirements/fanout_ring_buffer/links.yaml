@@ -42,8 +42,8 @@ scenarios:
     - mbt-replays/stream-fanout-ring-buffer.json
     rust_tests:
     - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
-    - crates/stream/testkit/tests/fixed_buffer_spec.rs::produce_bounded_buffers_when_capacity_exceeds_max_fixed_buffer_size
-    - crates/stream/testkit/tests/resizable_multi_reader_ring_buffer_spec.rs::multi_reader_oldest_cursor_tracking_growth_and_removal
+    - crates/stream-testkit/bundle/tests/fixed_buffer_spec.rs::produce_bounded_buffers_when_capacity_exceeds_max_fixed_buffer_size
+    - crates/stream-testkit/bundle/tests/resizable_multi_reader_ring_buffer_spec.rs::multi_reader_oldest_cursor_tracking_growth_and_removal
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:42-70
     - stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:129-143
@@ -72,7 +72,7 @@ scenarios:
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/fanout_rejection_mbt_test.rs::fanout_rejection_replays_all_runs
     - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
-    - crates/stream/testkit/tests/fanout_publisher_behavior_spec.rs::keep_remaining_subscribers_running_when_one_cancels_before_upstream_completes
+    - crates/stream-testkit/bundle/tests/fanout_publisher_behavior_spec.rs::keep_remaining_subscribers_running_when_one_cancels_before_upstream_completes
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:134-142
     - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:262-279
@@ -96,7 +96,7 @@ scenarios:
     - mbt-replays/stream-fanout-ring-buffer.json
     rust_tests:
     - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
-    - crates/stream/testkit/tests/fanout_publisher_behavior_spec.rs::fail_with_subscription_timeout_exception_on_subscriber_timeout
+    - crates/stream-testkit/bundle/tests/fanout_publisher_behavior_spec.rs::fail_with_subscription_timeout_exception_on_subscriber_timeout
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:92-113
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:123-127

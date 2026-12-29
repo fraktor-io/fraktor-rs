@@ -1,6 +1,6 @@
 {
-  "spec": "crates/persistence/query/specs/interface/persistence_query_cursor_contract.qnt",
-  "source": "crates/persistence/query/tests/persistence_query_cursor_mbt_test.rs",
+  "spec": "crates/persistence-query/bundle/specs/interface/persistence_query_cursor_contract.qnt",
+  "source": "crates/persistence-query/bundle/tests/persistence_query_cursor_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-query",
   "role": "negative",

@@ -4,7 +4,7 @@ English | [日本語](./issue-198-fsm-timing-actor-ref.ja.md)
 
 This document records Stage 1 (design and its accompanying Quint specification only) of [Issue #198](https://github.com/fraktor-io/fraktor-rs/issues/198) ([PR #288](https://github.com/fraktor-io/fraktor-rs/pull/288)). Implementation and tests follow in Stage 2 after this design passes independent review. In Stage 2, the Claude Opus 5.5 assignee writes tests in red first, and the implementation assignee writes only the implementation needed to pass those tests without modifying them. Neither implementation, tests, nor the ledger are touched during the stage for this document and `crates/actor/kernel/specs/interface/fsm_timing_contract.qnt`.
 
-The targets are `FSMTimingSpec` and `ActorRefSpec` in Pekko v2.0.0 (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`) under `actor-tests`. The upstream core sources are `FSM.scala` in `actor` (named timers, state timeouts, timer operations from `onTransition`, re-arming state timeouts on `stay()` and unhandled events, dynamic replacement of `whenUnhandled`) and `ActorRef.scala` / `Actor.scala` / `ActorCell.scala` / `LocalActorRefProvider` (asynchronous creation and path inclusion in `ActorInitializationException`, nested creation, `context.child`, `EmptyLocalActorRef`, and serialization). The port destinations are `crates/actor/bundle` (and `crates/actor/testkit` for missing `EventFilter` extensions). Dependency [Issue #180](https://github.com/fraktor-io/fraktor-rs/issues/180) (`receiveWhile`, `TestLatch`) and [Issue #200](https://github.com/fraktor-io/fraktor-rs/issues/200) ([PR #283](https://github.com/fraktor-io/fraktor-rs/pull/283), `Executor` deadline index and `await_envelope` deadline truncation) are already in `main` (`53014ed`).
+The targets are `FSMTimingSpec` and `ActorRefSpec` in Pekko v2.0.0 (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`) under `actor-tests`. The upstream core sources are `FSM.scala` in `actor` (named timers, state timeouts, timer operations from `onTransition`, re-arming state timeouts on `stay()` and unhandled events, dynamic replacement of `whenUnhandled`) and `ActorRef.scala` / `Actor.scala` / `ActorCell.scala` / `LocalActorRefProvider` (asynchronous creation and path inclusion in `ActorInitializationException`, nested creation, `context.child`, `EmptyLocalActorRef`, and serialization). The port destinations are `crates/actor/bundle` (and `crates/actor-testkit/bundle` for missing `EventFilter` extensions). Dependency [Issue #180](https://github.com/fraktor-io/fraktor-rs/issues/180) (`receiveWhile`, `TestLatch`) and [Issue #200](https://github.com/fraktor-io/fraktor-rs/issues/200) ([PR #283](https://github.com/fraktor-io/fraktor-rs/pull/283), `Executor` deadline index and `await_envelope` deadline truncation) are already in `main` (`53014ed`).
 
 Process rules follow `docs/guides/porting-rules.md`. Precedent design documents are `docs/design/issue-181-testfsmref.md` ([PR #275](https://github.com/fraktor-io/fraktor-rs/pull/275)), `docs/design/issue-200-receive-timeout.md` ([PR #283](https://github.com/fraktor-io/fraktor-rs/pull/283)), and `docs/design/issue-234-multithread-executor.md` (Stage 6: [Issue #257](https://github.com/fraktor-io/fraktor-rs/issues/257)). Policy follows `docs/guides/porting-rules.md` (prioritizing Pekko semantics over speed) and `docs/guides/porting-and-design.md` (§2.3). New Rust and Quint files carry Apache-2.0 headers.
 
@@ -175,7 +175,7 @@ After each subcase, verify the following in place of upstream `intercept[ActorIn
 - Counts use `EventSinkRegistry`'s `arm` / `matched` instead of `EventFilter::intercept`, and an `Error` subscription additionally checks 1 error per failing actor path and 0 for non-failing actors (`check_initialization_case`).
 - `Terminated` is collected alongside `Error` via `receive_while` instead of `expect_msg_terminated` because their relative order is not fixed.
 
-Production line numbers in this section (`executor_value.rs:1605-1624`, `fraktor_spec.rs:87`) refer to `53014ed`. On `main` `c3641762`, `Create` catching lives in `create_now` in `crates/actor/kernel/src/kernel/executor/executor_value.rs:5521`, and `UnwindCatcher` lives at `crates/actor/testkit/src/fraktorspec/fraktor_spec.rs:140`.
+Production line numbers in this section (`executor_value.rs:1605-1624`, `fraktor_spec.rs:87`) refer to `53014ed`. On `main` `c3641762`, `Create` catching lives in `create_now` in `crates/actor/kernel/src/kernel/executor/executor_value.rs:5521`, and `UnwindCatcher` lives at `crates/actor-testkit/bundle/src/fraktorspec/fraktor_spec.rs:140`.
 
 ### 1.4 Cases depending on `#234` Stage 6 (`#257`): FSMTimingSpec cases 7 and 8
 
@@ -295,7 +295,7 @@ Verified directly against `main` (`53014ed`), which already includes [PR #275](h
 
 ## 3. Additions and public API shape
 
-Following syn-check's type-per-file and flat-module rules, place new types directly under `crates/actor/bundle/src/kernel/actor/` (no nested subdirectories). Additions live in the `crates/actor/bundle` kernel and `crates/actor/testkit` `event_filter` (plus removing the duplicate driver in `TestFsmRef`). Do not break existing public API signatures or generic bounds.
+Following syn-check's type-per-file and flat-module rules, place new types directly under `crates/actor/bundle/src/kernel/actor/` (no nested subdirectories). Additions live in the `crates/actor/bundle` kernel and `crates/actor-testkit/bundle` `event_filter` (plus removing the duplicate driver in `TestFsmRef`). Do not break existing public API signatures or generic bounds.
 
 ### 3.1 FSM timers, state timeouts, and firing delivery (Option C adopted)
 
@@ -373,7 +373,7 @@ Concrete design of Option C (additions to `executor_value.rs`):
   - `FixedDelay`: after firing, re-register next deadline at `now.checked_add(delay)` (upstream `FixedDelayMode`).
   - `FixedRate`: after firing, re-register next deadline at `deadline.checked_add(delay)` (upstream `FixedRateMode`). **Advancing the clock by a large jump fires all intermediate intervals (catch-up)**, matching upstream `FixedRateMode` (`getAndAdd` in `LightArrayRevolverScheduler.scala`). The number of firings per entry is bounded by deadlines `<= now` without re-reading `now`.
   - **Sending auto-received messages via timers (L7):** upstream `FSM.scala:141-145` sends `AutoReceivedMessage` (`PoisonPill`, `Kill`, etc.) unwrapped rather than wrapped in `Timer`. Because `Executor::invoke` (`executor_value.rs:2408-2470`) treats `"PoisonPill"` / `"Kill"` as auto-received messages, wrap only **other messages** in `FsmTimerMark::Named`. Send `"PoisonPill"` / `"Kill"` unwrapped so `PoisonPill` stops and `Kill` fails as upstream. Remove `Single` from the live table on send since the unwrapped message never reaches the FSM state function (observationally identical to removal on receipt).
-- **Single-driver unification (Cursor Bugbot "Dual timer drivers would double-fire"):** remove `TestFsmRef`'s `drive_timers` thread (`crates/actor/testkit/src/test_fsm_ref/test_fsm_ref_value.rs`). Unify `FsmControl::SetState { timeout: Some(d) }` and `FsmControl::StartTimer` in `Fsm::handle_control` to register on the same `Executor` deadline index so all FSMs (normal and `TestFsmRef`) run on one driver. Keep `FsmHandle` readers (`is_timer_active`, `is_state_timer_active`, etc.) synchronized for compatibility. `TestFsmRef`'s `stop_driver` field is also removed (L6).
+- **Single-driver unification (Cursor Bugbot "Dual timer drivers would double-fire"):** remove `TestFsmRef`'s `drive_timers` thread (`crates/actor-testkit/bundle/src/test_fsm_ref/test_fsm_ref_value.rs`). Unify `FsmControl::SetState { timeout: Some(d) }` and `FsmControl::StartTimer` in `Fsm::handle_control` to register on the same `Executor` deadline index so all FSMs (normal and `TestFsmRef`) run on one driver. Keep `FsmHandle` readers (`is_timer_active`, `is_state_timer_active`, etc.) synchronized for compatibility. `TestFsmRef`'s `stop_driver` field is also removed (L6).
 - **Compliance with `#200` conditions (`issue-200-receive-timeout.md:364` §13-3, L8):**
   - (b) No general timer table: the FSM index holds only `FsmTimerSlot` (`State` / `Named(String)`) and `FsmTimerMark`. `receive_timeout_index` stays separate. No `Scheduler` port is introduced.
   - (c) Document the Stage 5 limitation: **in Stage 5's multithreaded pool, idle FSM timers do not fire** (same as `#200`: deadlines are not checked for actors nobody drives via `run_one`/`await_envelope`). Transcribe this constraint to both `#256` (Stage 5) and `#257` (§8).
@@ -522,7 +522,7 @@ Therefore, place the path in the cause message rather than the log message. Do n
 
 ### 3.5 `fraktor-testkit` `EventFilter` extensions (avoiding duplicate public APIs, review H2)
 
-Current public surface (`crates/actor/testkit/src/event_filter/event_filter_value.rs`, `event_filter.rs`, `event_sink_registry.rs`):
+Current public surface (`crates/actor-testkit/bundle/src/event_filter/event_filter_value.rs`, `event_filter.rs`, `event_sink_registry.rs`):
 
 - `pub enum EventFilter { Error { cause_name, message }, Warning, Info { start } }`, with constructors `error()`, `warning()`, `info()`, `typed(&str)`, matcher `apply(&dyn LogEvent) -> bool`, refiners `with_message(&str)` (works only on `Error`) and `start(&str)` (works only on `Info`), and `intercept(&self, &mut ActorSystem, impl FnOnce() -> R) -> R` asserting exactly 1 match.
 - `pub struct EventSinkRegistry`: `new()`, `arm(EventFilter) -> usize`, `disarm(usize)`, `matched(usize) -> usize`.
@@ -532,7 +532,7 @@ Current public surface (`crates/actor/testkit/src/event_filter/event_filter_valu
 Align with upstream `EventFilter.warning(message, source, start, pattern, occurrences)` (`TestEventListener.scala:235-243`) and `doMatch` (`:150-157`):
 
 ```rust
-// crates/actor/testkit/src/event_filter/event_filter_value.rs
+// crates/actor-testkit/bundle/src/event_filter/event_filter_value.rs
 // Replace the public enum with an opaque struct (reduces public surface;
 // confirmed 0 workspace sites construct or match variants directly).
 #[derive(Clone, Debug)]
@@ -560,7 +560,7 @@ impl EventFilter {
   pub fn with_occurrences(self, occurrences: usize) -> Self;
 }
 
-// crates/actor/testkit/src/event_filter.rs
+// crates/actor-testkit/bundle/src/event_filter.rs
 impl EventFilter {
   /// Existing. Asserts `assert_eq!(matched, self.occurrences)` (default 1 keeps current behavior).
   /// Takes `&mut ActorSystem`, so `body` cannot call `spec.within` / `expect_msg` / `actor_of`.
@@ -568,7 +568,7 @@ impl EventFilter {
   pub fn intercept<R>(&self, system: &mut ActorSystem, body: impl FnOnce() -> R) -> R;
 }
 
-// crates/actor/testkit/src/fraktor_spec.rs (new M1 API avoiding borrow conflicts)
+// crates/actor-testkit/bundle/src/fraktor_spec.rs (new M1 API avoiding borrow conflicts)
 impl FraktorSpec {
   /// `FraktorSpec` counterpart to `EventFilter::intercept`. Allows calling
   /// `self.within`, `self.test_kit_mut().expect_msg`, and `self.system_mut().actor_of_named` inside `body`.
@@ -583,8 +583,8 @@ impl FraktorSpec {
 - **Why not an associated function on `EventFilter` (M1):** upstream calls `within` and `expectMsg` inside `filterEvents(...) { ... }` (`FSMTimingSpec.scala:143-159`), and ActorRefSpec cases 1 and 11 call `actorOf` inside the block (`ActorRefSpec.scala:156-283`, `:443`). Because `EventFilter::intercept` takes `&mut ActorSystem` and `ActorSystem` is not `Clone` (`actor_system_value.rs:89-95`), calling `spec.within`, `spec.test_kit_mut()`, or `spec.system_mut()` inside `body` causes a borrow conflict. Existing tests worked around this with manual `registry.arm` / `matched` / `disarm` (`supervisor_tree_spec.rs:101-127`, `ticket669_spec.rs:126-127`, `actor_timeout_spec.rs:72`). Cases needing `spec` inside the block (FSMTimingSpec case 10, ActorRefSpec cases 1, 2, 11) use `FraktorSpec`'s methods; others can use `EventFilter::intercept`.
 - **Matching rules (upstream `doMatch`):** `level` must match, `source` (if set) must equal `log_source`, and `text` (`Exact`/`Start`/`Contains`) must match. `Error` additionally checks `cause_name`, and matches `text` against either `message()` or `cause_message()` (§3.4), matching `ErrorFilter.matches` (`TestEventListener.scala:332-339`). Among `with_message`, `start`, and `contains`, the last call wins (upstream also holds only one of `message`, `pattern`, or `start`).
 - **Why `contains` instead of `pattern`:** upstream `pattern` uses regex `findFirstIn` (substring match). This test only needs `"/user/failingActor:"` with no regex metacharacters, so substring matching gives the same result. Adding regex requires deciding whether to add the `regex` crate to testkit, which is outside this issue. Naming a non-regex check `with_pattern` would mislead readers, so name it `contains` and add regex `pattern` in a separate issue when needed (such as `ActorTimeoutSpec.scala:30` `".*unhandled message from.*hallo"`).
-- **Default `occurrences`:** upstream defaults to `Int.MaxValue` (no count check, `TestEventListener.scala:194-204`, `:107-110`). At initial design time, `intercept` defaulted to 1 because existing tests relied on it. Because that diverged from upstream, [#425](https://github.com/fraktor-io/fraktor-rs/issues/425) restored the default to `usize::MAX` (PR #554, `b09f74a`; `crates/actor/testkit/src/event_filter/event_filter_value.rs:74,87,95,109`, checked by `EventFilter::assert_matched` at `:126`, `main` `c3641762`). All cases that specify `occurrences` upstream pass `with_occurrences` explicitly.
-- **Match counting:** upstream `TestEventListener.filter` (`TestEventListener.scala:593-597`) scans filters from newest to oldest via `exists`, counting an event against only the first matching filter. At initial design time, `EventSinkRegistry::publish` counted against every matching filter; because this issue's filters do not overlap, changing it was deferred to avoid affecting `actor_timeout_spec.rs:72`. Later, [#382](https://github.com/fraktor-io/fraktor-rs/issues/382) aligned `EventSinkRegistry::publish` (`crates/actor/testkit/src/event_filter/event_sink_registry.rs:209-218`, PR #583, `e6ae767`, `main` `c3641762`) with upstream so only the newest matching filter counts each event.
+- **Default `occurrences`:** upstream defaults to `Int.MaxValue` (no count check, `TestEventListener.scala:194-204`, `:107-110`). At initial design time, `intercept` defaulted to 1 because existing tests relied on it. Because that diverged from upstream, [#425](https://github.com/fraktor-io/fraktor-rs/issues/425) restored the default to `usize::MAX` (PR #554, `b09f74a`; `crates/actor-testkit/bundle/src/event_filter/event_filter_value.rs:74,87,95,109`, checked by `EventFilter::assert_matched` at `:126`, `main` `c3641762`). All cases that specify `occurrences` upstream pass `with_occurrences` explicitly.
+- **Match counting:** upstream `TestEventListener.filter` (`TestEventListener.scala:593-597`) scans filters from newest to oldest via `exists`, counting an event against only the first matching filter. At initial design time, `EventSinkRegistry::publish` counted against every matching filter; because this issue's filters do not overlap, changing it was deferred to avoid affecting `actor_timeout_spec.rs:72`. Later, [#382](https://github.com/fraktor-io/fraktor-rs/issues/382) aligned `EventSinkRegistry::publish` (`crates/actor-testkit/bundle/src/event_filter/event_sink_registry.rs:209-218`, PR #583, `e6ae767`, `main` `c3641762`) with upstream so only the newest matching filter counts each event.
 - **Internal `EventSinkRegistry` fix:** change `arm`'s return value from a `Vec` index to a monotonically increasing stable ID so `Vec::remove` during multi-filter `filter_events` or nested `intercept` does not shift indices. Public signatures stay unchanged.
 - **Two existing tests (L11):** `local_actor_ref_provider_spec.rs:105` and `actor_configuration_verification_property_test.rs:143` currently pass only because `Warning` discarded `with_message(...)`. **In Stage 2, do not change them to exact-match the current non-upstream format** (`Actor[...]` wrapper and quoted `"hello"`). Choose one of:
   1. Change to `start(&format!("unhandled message from {}", dead_letters.path()))` (prefix match, matching upstream `EventFilter.warning(start = ...)` and preserving original test intent).
@@ -629,7 +629,7 @@ Add no external crates; use fixed-seed SplitMix64 matching existing ports (`rece
 
 ## 6. State transitions and Quint (single-file spec)
 
-**Written (created and verified alongside this design; updated 2026-11-28 in #341-#344).** Existing `crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt` (#181) focuses on external `TestFsmRef` `set_state` and handle state, and does not model normal `Fsm` state timeout selection (default, `forMax(Infinite)`, `forMax(After)`, `stay()`, unhandled events, re-arming on `StateTimeout`) or restart `instance_id` isolation.
+**Written (created and verified alongside this design; updated 2026-11-28 in #341-#344).** Existing `crates/actor/kernel/specs/interface/test_fsm_ref_contract.qnt` (#181) focuses on external `TestFsmRef` `set_state` and handle state, and does not model normal `Fsm` state timeout selection (default, `forMax(Infinite)`, `forMax(After)`, `stay()`, unhandled events, re-arming on `StateTimeout`) or restart `instance_id` isolation.
 
 Following `scripts/quint-check-specs.sh` rules (each `crates/*/specs/*.qnt` must define `init`, `step`, `val invariant`, at least one `*Test` `run`, and achieve `max > 1` under `quint run --invariant=invariant`), keep the model, invariants, positive tests, and negative controls in **one file: `crates/actor/kernel/specs/interface/fsm_timing_contract.qnt`** (review M3). Reproduce mutation, reachability, and count checks via `scripts/quint_fsm_timing_mutants.py` (§6.5).
 
@@ -868,7 +868,7 @@ python3 scripts/quint_fsm_timing_mutants.py --full --samples 5000   # (a) full t
   - `crates/actor/bundle/tests/unhandled_notification_spec.rs:132`: unaffected because `Message::new`'s `Debug` output is unchanged.
   - `ActorInitializationException` path (§3.4): unaffected because the path goes into `cause_message`, leaving `message` unchanged.
   - `crates/actor/bundle/tests/local_actor_ref_provider_spec.rs:105` and `crates/actor/bundle/tests/actor_configuration_verification_property_test.rs:143`: previously passed only because `Warning` discarded `with_message`. In Stage 2, switch to `start(...)` prefix matching rather than locking in the current non-upstream format (§3.5, L11).
-  - **One `TestFsmRef` unit test (L6):** `the_timer_driver_ends_when_the_machine_stops_for_good` (`crates/actor/testkit/src/test_fsm_ref/test_fsm_ref_value_test.rs:41-55`) reads `fsm.stop_driver` and will not compile once `drive_timers` and `stop_driver` are removed. **Because the implementer cannot edit tests, the red-test author must:**
+  - **One `TestFsmRef` unit test (L6):** `the_timer_driver_ends_when_the_machine_stops_for_good` (`crates/actor-testkit/bundle/src/test_fsm_ref/test_fsm_ref_value_test.rs:41-55`) reads `fsm.stop_driver` and will not compile once `drive_timers` and `stop_driver` are removed. **Because the implementer cannot edit tests, the red-test author must:**
     1. Delete that test (its subject `drive_timers` no longer exists).
     2. Add a unit test under `crates/actor/bundle/src/kernel/executor/` (where index inspection is `pub(crate)`) verifying that after `system.stop(&target)` and `run_until_idle()`, no FSM deadline entries remain for that actor.
     3. Add a test verifying that `#181` design line 219 (`TestFsmRef::is_timer_active` sees internally started timers) holds via `FsmHandle` synchronization.
@@ -1231,7 +1231,7 @@ This confirms the hypothesis in §6.4 item 1. Removing the guard broke 0 existin
 **Handoff to muse:** §11.3 item 2 plus items 2 and 3 above (`Ordering::Relaxed` suffices for reading the termination flag).
 
 **Handoff to test assignee:**
-- Add to `crates/actor/testkit/tests/test_fsm_ref_regression_test.rs` (using `catch_unwind`): A (red: after `set_state(..., Some(60s))` + `system.stop`, `is_state_timer_active`, `state_name`, `state_data`, `is_timer_active`, `set_state`, `start_single_timer`, and `cancel_timer` all panic with `"underlying actor is terminated"`), B (green before/after: ordinary message clears slot before stop), C (green before/after: panic restart yields `false` without panicking).
+- Add to `crates/actor-testkit/bundle/tests/test_fsm_ref_regression_test.rs` (using `catch_unwind`): A (red: after `set_state(..., Some(60s))` + `system.stop`, `is_state_timer_active`, `state_name`, `state_data`, `is_timer_active`, `set_state`, `start_single_timer`, and `cancel_timer` all panic with `"underlying actor is terminated"`), B (green before/after: ordinary message clears slot before stop), C (green before/after: panic restart yields `false` without panicking).
 - Add a unit test in new `crates/actor/bundle/src/kernel/actor/fsm_test.rs` directly holding `FsmHandle` (`attach_handle`) verifying `handle.is_state_timer_active()` remains `true` after stop (both while armed and after `StateTimeout` -> non-arming transition).
 - Zero existing tests break from #361.
 

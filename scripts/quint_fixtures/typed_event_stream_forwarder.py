@@ -7,7 +7,7 @@ from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt",
-    out="crates/actor-typed/testkit/tests/typed_event_stream_forwarder_traces.json",
+    out="crates/actor-typed-testkit/bundle/tests/typed_event_stream_forwarder_traces.json",
     runs=(
         "subscribeAndPublishTest",
         "overlappingTopicsTest",

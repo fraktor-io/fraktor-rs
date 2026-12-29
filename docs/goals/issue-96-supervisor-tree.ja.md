@@ -67,13 +67,13 @@ requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入
 
 - 本番の actor 処理は `crates/actor/bundle/src` に置く（gap が実証された場合だけ）
 - 統合テストは `crates/actor/bundle/tests/supervisor_tree_spec.rs` に置く（1 ノード 1 ファイル。actor を検証するテストを actor crate の `tests/` に置く既存の規則に従う。同じ crate には監督の既存例 `crates/actor/bundle/tests/supervisor_misc_spec.rs` と `crates/actor/bundle/tests/actor_life_cycle_spec.rs` がある）
-- testkit 側の補助が要る場合は `crates/actor/testkit/src` に置く。ただし、このゴールに必要な 9 能力は実装済みであり、testkit の追加を前提にしない
+- testkit 側の補助が要る場合は `crates/actor-testkit/bundle/src` に置く。ただし、このゴールに必要な 9 能力は実装済みであり、testkit の追加を前提にしない
 
 ## write_scope
 
 - `crates/actor/bundle/tests/supervisor_tree_spec.rs`（新規、統合テスト）
 - `crates/actor/bundle/src/**`（本番の gap が後述の red で実証された場合だけ）
-- `crates/actor/testkit/**`（必要な場合だけ。上の 9 能力の既存実装で足りないと red で判明した場合に限る）
+- `crates/actor-testkit/bundle/**`（必要な場合だけ。上の 9 能力の既存実装で足りないと red で判明した場合に限る）
 - ワークスペース直下の `Cargo.toml` と `Cargo.lock`
 - `ledger/nodes.yaml`。対象ノードの `cases` と `status`、`rust.crate`、`rust.test_file` の欄だけ
 

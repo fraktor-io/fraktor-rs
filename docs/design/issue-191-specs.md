@@ -225,7 +225,7 @@ Limit edge values match upstream (L4): `0` maps to `Off` (do not create the list
 
 Upstream starts the listener automatically during `ActorSystem` startup when `LogDeadLetters > 0`. To avoid altering the system creation path, the port uses an explicit startup call (recommended in design review Discussion Point 3). Startup captures the `Clock`, the `deadLetters` ref, and the termination flag. Because `FraktorSpec` has no config-string constructor, tests call `start_dead_letter_listener(settings)` once before spawning actors.
 
-Info delivery (M5): testkit `EventFilter::intercept` reads `event_sink`, not the event stream. Following `publish_child_failure` and `publish_unhandled`, the listener publishes Info events to both the event stream and the event sink. We also add `EventFilter::info()` and `start` prefix matching to testkit (`crates/actor/testkit/src/event_filter/`), letting `DeadLetterSuspensionSpec` keep its upstream structure.
+Info delivery (M5): testkit `EventFilter::intercept` reads `event_sink`, not the event stream. Following `publish_child_failure` and `publish_unhandled`, the listener publishes Info events to both the event stream and the event sink. We also add `EventFilter::info()` and `start` prefix matching to testkit (`crates/actor-testkit/bundle/src/event_filter/`), letting `DeadLetterSuspensionSpec` keep its upstream structure.
 
 The state machine mirrors upstream `DeadLetterListener` directly:
 

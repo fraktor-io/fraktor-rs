@@ -225,7 +225,7 @@ impl ActorSystem {
 
 原典は `ActorSystem` の開始時に `LogDeadLetters > 0` ならリスナーを作る。移植はシステム生成の経路を変えないため、明示の開始呼び出しにする（設計レビューの論点 3 もこの形を推奨した）。開始のときに、時計（`Clock`）、deadLetters の参照、終了の旗を捕まえる。`FraktorSpec` が設定文字列を持たないことと合わせ、テストはアクターを作る前に `start_dead_letter_listener(settings)` を 1 回呼ぶ。
 
-Info の届け方（M5）。testkit の `EventFilter::intercept` は event stream ではなく `event_sink` を読む。executor は失敗と unhandled について stream と sink の両方へ同じイベントを出す前例がある（`publish_child_failure`、`publish_unhandled`）。リスナーも同じく、Info を event stream と event sink の両方へ出す。あわせて testkit へ `EventFilter::info()` と `start` の前方一致を足す（`crates/actor/testkit/src/event_filter/`）。SuspensionSpec はこの 2 つを使って原典の形のまま書く。
+Info の届け方（M5）。testkit の `EventFilter::intercept` は event stream ではなく `event_sink` を読む。executor は失敗と unhandled について stream と sink の両方へ同じイベントを出す前例がある（`publish_child_failure`、`publish_unhandled`）。リスナーも同じく、Info を event stream と event sink の両方へ出す。あわせて testkit へ `EventFilter::info()` と `start` の前方一致を足す（`crates/actor-testkit/bundle/src/event_filter/`）。SuspensionSpec はこの 2 つを使って原典の形のまま書く。
 
 状態機械の中身は原典の `DeadLetterListener` の字面どおりに写す。
 

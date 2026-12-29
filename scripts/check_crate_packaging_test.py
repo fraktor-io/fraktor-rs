@@ -344,22 +344,22 @@ publish = false
             self.assertEqual([v.code for v in violations], ["invalid-manifest"])
 
     def test_pinned_path_accepts_its_pinned_name_only(self) -> None:
-        self.set_tables(pinned={"crates/actor/testkit": "fraktor-testkit"}, legacy={})
-        self.assert_layout({"crates/actor/testkit": "fraktor-testkit"}, [])
+        self.set_tables(pinned={"crates/actor-testkit/bundle": "fraktor-testkit"}, legacy={})
+        self.assert_layout({"crates/actor-testkit/bundle": "fraktor-testkit"}, [])
         messages = self.assert_layout(
-            {"crates/actor/testkit": "fraktor-actor-testkit"}, [("crates/actor/testkit", "package-name-mismatch")]
+            {"crates/actor-testkit/bundle": "fraktor-actor-testkit"}, [("crates/actor-testkit/bundle", "package-name-mismatch")]
         )
         self.assertIn("'fraktor-testkit'", messages[0])
 
     def test_pinned_path_without_a_crate_rejected(self) -> None:
-        self.set_tables(pinned={"crates/actor/testkit": "fraktor-testkit"}, legacy={})
+        self.set_tables(pinned={"crates/actor-testkit/bundle": "fraktor-testkit"}, legacy={})
         messages = self.assert_layout(
-            {"crates/foo/bundle": "fraktor-foo"}, [("crates/actor/testkit", "stale-layout-row")]
+            {"crates/foo/bundle": "fraktor-foo"}, [("crates/actor-testkit/bundle", "stale-layout-row")]
         )
         self.assertIn("PINNED_PACKAGE_NAMES", messages[0])
 
     def test_every_role_of_the_list_accepted(self) -> None:
-        roles = ("domain", "kernel", "port", "testkit", "adaptor-tokio")
+        roles = ("domain", "kernel", "port", "adaptor-tokio")
         self.assert_layout({f"crates/foo-typed/{role}": f"fraktor-foo-typed-{role}" for role in roles}, [])
 
     def test_other_roles_rejected(self) -> None:
@@ -370,6 +370,7 @@ publish = false
             ("crates/foo/typed-domain", "fraktor-foo-typed-domain"),
             ("crates/foo/typed-kernel", "fraktor-foo-typed-kernel"),
             ("crates/foo/query", "fraktor-foo-query"),
+            ("crates/foo/testkit", "fraktor-foo-testkit"),
             ("crates/foo/adaptor-domain", "fraktor-foo-adaptor-domain"),
             ("crates/foo-kernel/bundle", "fraktor-foo-kernel"),
         ):
@@ -436,7 +437,7 @@ publish = false
 
     def test_a_temporary_package_name_is_warned_about(self) -> None:
         path, name = "crates/foo-typed/kernel", "fraktor-foo-typed"
-        self.set_tables(pinned={path: name, "crates/actor/testkit": "fraktor-testkit"}, legacy={})
+        self.set_tables(pinned={path: name, "crates/actor-testkit/bundle": "fraktor-testkit"}, legacy={})
         out, err = io.StringIO(), io.StringIO()
         with (
             mock.patch.object(check_crate_packaging, "TEMPORARY_PACKAGE_NAMES", {path: "#1"}),
@@ -444,7 +445,7 @@ publish = false
             contextlib.redirect_stdout(out),
             contextlib.redirect_stderr(err),
         ):
-            self.assert_layout({path: name, "crates/actor/testkit": "fraktor-testkit"}, [])
+            self.assert_layout({path: name, "crates/actor-testkit/bundle": "fraktor-testkit"}, [])
         warnings = [line for line in err.getvalue().splitlines() if "temporary-package-name" in line]
         annotations = [line for line in out.getvalue().splitlines() if "temporary-package-name" in line]
         self.assertEqual(len(warnings), 1)
@@ -525,12 +526,12 @@ class RepositoryLayoutTests(unittest.TestCase):
         self.assertEqual(check_crate_packaging.layout_report(check_crate_packaging.ROOT).violations, [])
 
     def test_freeze_of_roles_never_grows(self) -> None:
-        self.assertLessEqual(set(check_crate_packaging.LEGACY_ROLE_CRATES), {"crates/persistence/query"})
+        self.assertLessEqual(set(check_crate_packaging.LEGACY_ROLE_CRATES), set())
 
     def test_every_temporary_package_name_is_pinned(self) -> None:
         pinned = set(check_crate_packaging.PINNED_PACKAGE_NAMES)
         self.assertLessEqual(set(check_crate_packaging.TEMPORARY_PACKAGE_NAMES), pinned)
-        permanent = {"crates/actor/testkit", "crates/actor-typed/testkit"}
+        permanent = {"crates/actor-testkit/bundle", "crates/actor-typed-testkit/bundle"}
         self.assertEqual(pinned - set(check_crate_packaging.TEMPORARY_PACKAGE_NAMES), permanent)
 
 

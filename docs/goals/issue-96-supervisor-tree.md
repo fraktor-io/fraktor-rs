@@ -67,13 +67,13 @@ Only humans may add or remove nodes. The case count is an approximate ledger fig
 
 - Production actor logic goes under `crates/actor/bundle/src` (only if a gap is proven by red).
 - The integration test goes in `crates/actor/bundle/tests/supervisor_tree_spec.rs` (1 file per node, following the existing convention of placing actor verification tests in the actor crate's `tests/`; the same crate already contains supervision examples `crates/actor/bundle/tests/supervisor_misc_spec.rs` and `crates/actor/bundle/tests/actor_life_cycle_spec.rs`).
-- Any required testkit helpers go under `crates/actor/testkit/src`. However, all 9 capabilities required by this goal are already implemented, so no testkit additions are assumed.
+- Any required testkit helpers go under `crates/actor-testkit/bundle/src`. However, all 9 capabilities required by this goal are already implemented, so no testkit additions are assumed.
 
 ## write_scope
 
 - `crates/actor/bundle/tests/supervisor_tree_spec.rs` (new integration test)
 - `crates/actor/bundle/src/**` (only if a production gap is proven by the red run described below)
-- `crates/actor/testkit/**` (only if needed, strictly when red proves that existing implementations of the 9 capabilities above are insufficient)
+- `crates/actor-testkit/bundle/**` (only if needed, strictly when red proves that existing implementations of the 9 capabilities above are insufficient)
 - Workspace root `Cargo.toml` and `Cargo.lock`
 - `ledger/nodes.yaml`: only the `cases`, `status`, `rust.crate`, and `rust.test_file` fields of the target node
 

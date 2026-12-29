@@ -15,7 +15,7 @@ def project(_field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/actor_context_adapter_ask_contract.qnt",
-    out="crates/actor-typed/testkit/tests/actor_context_adapter_ask_traces.json",
+    out="crates/actor-typed-testkit/bundle/tests/actor_context_adapter_ask_traces.json",
     runs=(
         "messageAdapterOverwriteTest",
         "spawnAdapterEffectsOrderTest",

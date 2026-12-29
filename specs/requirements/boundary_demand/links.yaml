@@ -6,9 +6,9 @@ quint:
   specs:
     - spec: crates/stream/kernel/specs/interface/boundary_demand_contract.qnt
       model_internal: [init, step, idle]
-    - spec: crates/stream/testkit/specs/interface/test_sink_probe_contract.qnt
+    - spec: crates/stream-testkit/bundle/specs/interface/test_sink_probe_contract.qnt
       model_internal: [init, step, idle]
-    - spec: crates/stream/testkit/specs/interface/test_publisher_probe_contract.qnt
+    - spec: crates/stream-testkit/bundle/specs/interface/test_publisher_probe_contract.qnt
       model_internal: [init, step, openNextProbe]
 pekko:
   ref: v2.0.0
@@ -27,9 +27,9 @@ scenarios:
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/stream/kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::to_strict
-      - crates/stream/testkit/tests/test_publisher_subscriber_spec.rs::have_all_events_accessible_from_manual_probes
-      - crates/stream/testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::to_strict
+      - crates/stream-testkit/bundle/tests/test_publisher_subscriber_spec.rs::have_all_events_accessible_from_manual_probes
+      - crates/stream-testkit/bundle/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:517-525
@@ -44,8 +44,8 @@ scenarios:
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/stream/kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::to_strict
-      - crates/stream/testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::to_strict
+      - crates/stream-testkit/bundle/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:162-175
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:209-248
@@ -57,8 +57,8 @@ scenarios:
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/stream/kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::to_strict
-      - crates/stream/testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::to_strict
+      - crates/stream-testkit/bundle/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:589-603
@@ -69,8 +69,8 @@ scenarios:
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/stream/kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::to_strict
-      - crates/stream/testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::to_strict
+      - crates/stream-testkit/bundle/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-588
 
@@ -90,11 +90,11 @@ scenarios:
       - test_sink_probe_contract::expectComplete
     mbt_replays: [mbt-replays/stream-test-sink-probe.json]
     rust_tests:
-      - crates/stream/testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::expect_next_or_error_with_right_element
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::expect_next_or_error_with_right_exception
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::expect_error
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::expect_next_n_given_specific_elements
+      - crates/stream-testkit/bundle/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::expect_next_or_error_with_right_element
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::expect_next_or_error_with_right_exception
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::expect_error
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::expect_next_n_given_specific_elements
     pekko_sources:
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:562-574
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:609-617
@@ -121,14 +121,14 @@ scenarios:
       - test_sink_probe_contract::expectNextChainingPF
     mbt_replays: [mbt-replays/stream-test-sink-probe.json]
     rust_tests:
-      - crates/stream/testkit/tests/test_publisher_subscriber_spec.rs::handle_gracefully_partial_function_that_is_not_suitable
-      - crates/stream/testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::expect_next_or_error_fail_if_the_next_element_is_not_the_expected_one
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::expect_error_fail_if_no_error_signalled
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::expect_complete_should_fail_if_error_signalled
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::expect_complete_should_fail_if_next_element_signalled
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::expect_next_pf_should_fail_with_wrong_element
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::expect_next_chaining_pf_should_fail_with_wrong_element
+      - crates/stream-testkit/bundle/tests/test_publisher_subscriber_spec.rs::handle_gracefully_partial_function_that_is_not_suitable
+      - crates/stream-testkit/bundle/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::expect_next_or_error_fail_if_the_next_element_is_not_the_expected_one
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::expect_error_fail_if_no_error_signalled
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::expect_complete_should_fail_if_error_signalled
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::expect_complete_should_fail_if_next_element_signalled
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::expect_next_pf_should_fail_with_wrong_element
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::expect_next_chaining_pf_should_fail_with_wrong_element
     pekko_sources:
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:67
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:609-617
@@ -148,9 +148,9 @@ scenarios:
     mbt_replays: [mbt-replays/stream-test-sink-probe.json]
     # Source.tick は未移植のため、Rust の試験では遅れて届く要素をスレッドが Probe へ渡す。
     rust_tests:
-      - crates/stream/testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::expect_next_with_timeout_pf_should_fail_after_timeout_when_element_delayed
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::expect_next_chaining_pf_should_fail_after_timeout_when_element_delayed
+      - crates/stream-testkit/bundle/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::expect_next_with_timeout_pf_should_fail_after_timeout_when_element_delayed
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::expect_next_chaining_pf_should_fail_after_timeout_when_element_delayed
     pekko_sources:
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:808-813
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:833-836
@@ -163,8 +163,8 @@ scenarios:
     quint_actions: [test_sink_probe_contract::emitNext, test_sink_probe_contract::emitError, test_sink_probe_contract::toStrict]
     mbt_replays: [mbt-replays/stream-test-sink-probe.json]
     rust_tests:
-      - crates/stream/testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
-      - crates/stream/testkit/tests/stream_test_kit_spec.rs::to_strict_with_failing_source
+      - crates/stream-testkit/bundle/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
+      - crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs::to_strict_with_failing_source
     pekko_sources:
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:919-944
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:36-65
@@ -187,9 +187,9 @@ scenarios:
       - test_publisher_probe_contract::expectRequest
     mbt_replays: [mbt-replays/stream-test-publisher-probe.json]
     rust_tests:
-      - crates/stream/testkit/tests/test_publisher_probe/replay.rs::test_publisher_probe_matches_quint_spec
-      - crates/stream/testkit/tests/test_publisher_subscriber_spec.rs::handle_gracefully_partial_function_that_is_not_suitable
-      - crates/stream/testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
+      - crates/stream-testkit/bundle/tests/test_publisher_probe/replay.rs::test_publisher_probe_matches_quint_spec
+      - crates/stream-testkit/bundle/tests/test_publisher_subscriber_spec.rs::handle_gracefully_partial_function_that_is_not_suitable
+      - crates/stream-testkit/bundle/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:226-229
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:310-350

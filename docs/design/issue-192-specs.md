@@ -76,7 +76,7 @@ Upstream helper actors: `Super` handles `GetForwarder` by registering a forwardi
 
 ## 2. Existing implementation and additions
 
-Inspection of `crates/actor/bundle` and `crates/actor/testkit`:
+Inspection of `crates/actor/bundle` and `crates/actor-testkit/bundle`:
 
 | Item | Existing status |
 |:---|:---|

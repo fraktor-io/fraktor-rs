@@ -13,6 +13,7 @@ use std::env;
 use std::io;
 
 const STREAM_KERNEL: &str = "fraktor-stream-kernel";
+const STREAM_TESTKIT: &str = "fraktor-stream-testkit";
 const STREAM_TYPED: &str = "fraktor-stream-typed-kernel";
 
 #[test]
@@ -146,8 +147,8 @@ fn typed_and_remote_crates_can_use_public_kernel_domain_values() {
     fixture.write(package, "src/lib.rs", use_decision);
   }
   assert_eq!(fixture.violations(), [
+    "crates/actor-typed-testkit/bundle/src/lib.rs:1: fraktor_actor_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
     "crates/actor-typed/kernel/src/lib.rs:1: fraktor_actor_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
-    "crates/actor-typed/testkit/src/lib.rs:1: fraktor_actor_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
     "crates/actor/bundle/src/lib.rs:1: fraktor_actor_domain::actor::Value (forbidden actor crate dependency)",
     "crates/remote/kernel/src/lib.rs:1: fraktor_actor_domain::executor::Decision (remote kernel may only use public kernel domain value objects)",
   ]);
@@ -189,30 +190,35 @@ fn typed_crates_reaching_an_adaptor_or_the_bundle_are_rejected() {
   assert_eq!(
     fixture.violations(),
     [
+      "crates/actor-typed-testkit/bundle/src/lib.rs:1: fraktor_actor_adaptor_std::notify_input (forbidden actor crate dependency)",
       "crates/actor-typed/kernel/src/lib.rs:2: fraktor_actor_adaptor_std::notify_input (forbidden actor crate dependency)",
       "crates/actor-typed/kernel/src/lib.rs:3: fraktor_actor::start (forbidden actor crate dependency)",
-      "crates/actor-typed/testkit/src/lib.rs:1: fraktor_actor_adaptor_std::notify_input (forbidden actor crate dependency)",
     ]
   );
 }
 
 #[test]
 fn a_stream_crate_reaching_the_typed_streams_is_rejected() {
-  let fixture = Fixture::new("stream-typed");
-  fixture.manifest(STREAM_KERNEL, &[]);
-  fixture.write(STREAM_KERNEL, "src/lib.rs", "pub fn run() {}\n");
-  fixture.manifest(STREAM_TYPED, &[STREAM_KERNEL]);
-  fixture.write(STREAM_TYPED, "src/lib.rs", "pub fn ask() { fraktor_stream_kernel::run(); }\n");
-  assert_eq!(fixture.violations(), Vec::<String>::new());
+  for (source, directory) in [(STREAM_KERNEL, "crates/stream/kernel"), (STREAM_TESTKIT, "crates/stream-testkit/bundle")]
+  {
+    let fixture = Fixture::new("stream-typed");
+    fixture.manifest(source, &[]);
+    fixture.write(source, "src/lib.rs", "pub fn run() {}\n");
+    fixture.manifest(STREAM_TYPED, &[source]);
+    fixture.write(STREAM_TYPED, "src/lib.rs", &format!("pub fn ask() {{ {}::run(); }}\n", source.replace('-', "_")));
+    assert_eq!(fixture.violations(), Vec::<String>::new(), "{source}");
 
-  fixture.manifest(STREAM_KERNEL, &[STREAM_TYPED]);
-  fixture.write(STREAM_KERNEL, "src/lib.rs", "pub fn run() { fraktor_stream_typed_kernel::ask(); }\n");
-  fixture.manifest(STREAM_TYPED, &[]);
-  fixture.write(STREAM_TYPED, "src/lib.rs", "pub fn ask() {}\n");
-  assert_eq!(
-    fixture.violations(),
-    ["crates/stream/kernel/src/lib.rs:1: fraktor_stream_typed_kernel::ask (crates/stream must not depend on crates/stream-typed)"]
-  );
+    fixture.manifest(source, &[STREAM_TYPED]);
+    fixture.write(source, "src/lib.rs", "pub fn run() { fraktor_stream_typed_kernel::ask(); }\n");
+    fixture.manifest(STREAM_TYPED, &[]);
+    fixture.write(STREAM_TYPED, "src/lib.rs", "pub fn ask() {}\n");
+    let reason = "the classic stream crates must not depend on crates/stream-typed";
+    assert_eq!(
+      fixture.violations(),
+      [format!("{directory}/src/lib.rs:1: fraktor_stream_typed_kernel::ask ({reason})")],
+      "{source}"
+    );
+  }
 }
 
 #[test]
@@ -550,9 +556,10 @@ impl Fixture {
       | BUNDLE => "crates/actor/bundle".to_owned(),
       | TYPED => "crates/actor-typed/kernel".to_owned(),
       | TYPED_DOMAIN => "crates/actor-typed/domain".to_owned(),
-      | TESTKIT_TYPED => "crates/actor-typed/testkit".to_owned(),
+      | TESTKIT_TYPED => "crates/actor-typed-testkit/bundle".to_owned(),
       | REMOTE_KERNEL => "crates/remote/kernel".to_owned(),
       | STREAM_KERNEL => "crates/stream/kernel".to_owned(),
+      | STREAM_TESTKIT => "crates/stream-testkit/bundle".to_owned(),
       | STREAM_TYPED => "crates/stream-typed/kernel".to_owned(),
       | other => format!("crates/actor/{other}"),
     }

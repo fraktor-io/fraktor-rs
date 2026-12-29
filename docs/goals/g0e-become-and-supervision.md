@@ -42,12 +42,12 @@ Only a human may add or remove nodes. Case counts are ledger approximations; the
 
 - Place `become` / `unbecome`, child name registration, and supervision strategy hooks in `crates/actor/bundle/src`.
 - Place both test nodes in `crates/actor/bundle/tests/` (1 file per node, following the G0d rule that `actor-tests` live in the actor crate being verified).
-- Place any needed testkit helpers in `crates/actor/testkit/src`.
+- Place any needed testkit helpers in `crates/actor-testkit/bundle/src`.
 
 ## write_scope
 
 - `crates/actor/bundle/**`
-- `crates/actor/testkit/**`
+- `crates/actor-testkit/bundle/**`
 - Workspace root `Cargo.toml` and `Cargo.lock`
 - `ledger/nodes.yaml`: only the 2 target nodes
 

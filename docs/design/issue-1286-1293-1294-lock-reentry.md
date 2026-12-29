@@ -156,7 +156,7 @@ On single-context hosts (such as interrupt-disabling critical-section locks), an
 
 - The buffer stores each message as a keyed `Option<T>`. Reading takes the entry out under the buffer lock and lends it out, running `Clone`, `PartialEq`, and user closures unlocked. `Drop` returns the entry (including during panic unwinding) and drops it outside the lock if the slot was cleared.
 - Reading a lent-out entry again panics with `StashBuffer: the message at position N is lent out ...` instead of hanging, for both same-thread re-entry and cross-thread access.
-- Because upstream reads shared values single-threaded, this is listed as an environment difference in `docs/pekko-differences.md`, with regression tests in `crates/actor-typed/testkit/tests/stash_buffer_lock_test.rs`.
+- Because upstream reads shared values single-threaded, this is listed as an environment difference in `docs/pekko-differences.md`, with regression tests in `crates/actor-typed-testkit/bundle/tests/stash_buffer_lock_test.rs`.
 
 This combines the #1266 structural rule (run user code outside locks) with #1294's diagnostic-panic policy at value granularity, explaining re-entry even after releasing the lock. Because lending requires per-value design, it cannot be applied uniformly to all kernel locks; #1294 detection acts as the net catching anything missed by individual fixes.
 

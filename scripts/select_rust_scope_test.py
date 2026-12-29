@@ -25,8 +25,11 @@ GRAPH = {
     "fraktor-actor-kernel": ("crates/actor/kernel", {"fraktor-actor-port"}),
     "fraktor-actor-typed-kernel": ("crates/actor-typed/kernel", {"fraktor-actor-kernel"}),
     "fraktor-actor": ("crates/actor/bundle", {"fraktor-actor-kernel", "fraktor-actor-port", "fraktor-testkit"}),
-    "fraktor-testkit": ("crates/actor/testkit", {"fraktor-actor", "fraktor-actor-kernel"}),
-    "fraktor-testkit-typed": ("crates/actor-typed/testkit", {"fraktor-actor-kernel", "fraktor-actor-typed-kernel"}),
+    "fraktor-testkit": ("crates/actor-testkit/bundle", {"fraktor-actor", "fraktor-actor-kernel"}),
+    "fraktor-testkit-typed": (
+        "crates/actor-typed-testkit/bundle",
+        {"fraktor-actor-kernel", "fraktor-actor-typed-kernel"},
+    ),
 }
 
 
@@ -45,7 +48,7 @@ class SelectRustScopeTest(unittest.TestCase):
 
     def test_dev_dependency_cycle_selects_both_crates_only(self) -> None:
         self.assertEqual(
-            scope_for_paths(["crates/actor/testkit/src/lib.rs"], GRAPH), {"fraktor-testkit", "fraktor-actor"}
+            scope_for_paths(["crates/actor-testkit/bundle/src/lib.rs"], GRAPH), {"fraktor-testkit", "fraktor-actor"}
         )
 
     def test_crate_name_prefix_is_not_ownership(self) -> None:

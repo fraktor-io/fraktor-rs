@@ -56,14 +56,14 @@ Only a human may add or remove nodes.
 
 ## Placement
 
-- Create 1 new crate: `crates/actor/testkit` (Plan C rule 1).
-- Place the 3 tests in `crates/actor/testkit/tests/`, with 1 file per node (Plan C rule 3).
-- Place `PekkoSpec` as a public module in `crates/actor/testkit/src/`.
+- Create 1 new crate: `crates/actor-testkit/bundle` (Plan C rule 1).
+- Place the 3 tests in `crates/actor-testkit/bundle/tests/`, with 1 file per node (Plan C rule 3).
+- Place `PekkoSpec` as a public module in `crates/actor-testkit/bundle/src/`.
 - Place the minimal actor core and executor inside `crates/actor/bundle` (following the `kernel` / `adaptor` phase 1 layout).
 
 ## write_scope
 
-- `crates/actor/testkit/**`
+- `crates/actor-testkit/bundle/**`
 - `crates/actor/bundle/**` (must not break existing `ActorPath` or G0a tests)
 - Workspace root `Cargo.toml` (adding `members`) and `Cargo.lock`
 - `ledger/nodes.yaml` (only the entries for the 4 target nodes)

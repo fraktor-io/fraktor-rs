@@ -329,7 +329,7 @@ scenarios:
       fsm_timing_contract::initializeOverrideAfterArmsOnNoDefaultTest, because start_with takes no timeout, which
       Pekko's startWith does (FSM.scala:487).
     rust_tests:
-      - crates/actor/testkit/src/test_fsm_ref/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
+      - crates/actor-testkit/bundle/src/test_fsm_ref/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:691-702
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:886-913
@@ -339,7 +339,7 @@ scenarios:
     quint_actions: [fsm_timing_contract::receiveOrdinaryReplying]
     mbt_replays: [mbt-replays/fsm-timing-initialize-replying-unhandled.json]
     rust_tests:
-      - crates/actor/testkit/src/test_fsm_ref/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
+      - crates/actor-testkit/bundle/src/test_fsm_ref/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:303-310
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:874-892
@@ -350,7 +350,7 @@ scenarios:
     quint_actions: [fsm_timing_contract::replaceWhenUnhandled, fsm_timing_contract::receiveUnhandled]
     mbt_replays: [mbt-replays/fsm-timing-initialize-replying-unhandled.json]
     rust_tests:
-      - crates/actor/testkit/src/test_fsm_ref/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
+      - crates/actor-testkit/bundle/src/test_fsm_ref/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:682-689
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:768-773

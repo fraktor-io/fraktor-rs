@@ -221,13 +221,13 @@ fn flat_and_grouped_layouts_produce_identical_badges_and_summary() {
     &[
       ("fraktor-actor", "crates/actor/bundle"),
       ("fraktor-actor-kernel", "crates/actor/kernel"),
-      ("fraktor-testkit", "crates/actor/testkit"),
+      ("fraktor-testkit", "crates/actor-testkit/bundle"),
     ],
   );
   let grouped_reports = json!([
     report("./crates/actor/bundle/src/lib.rs", 1_000),
     report("./crates/actor/kernel/src/kernel/tests/deadline.rs", 7),
-    report("./crates/actor/testkit/src/lib.rs", 11),
+    report("./crates/actor-testkit/bundle/src/lib.rs", 11),
   ]);
   let grouped_out =
     run_in(grouped_dir.path(), tokei(json!(1_234_567), json!(1_018), grouped_reports).to_string().as_bytes());

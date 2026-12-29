@@ -75,7 +75,7 @@ fraktor-stream-typed-kernel ──> fraktor-stream-kernel, fraktor-actor-typed-k
 | Location | Specs Placed Here | Rationale |
 |:---|:---|:---|
 | `crates/stream/kernel` tests | System-free specs (Phase 2 interpreter specs; upstream uses `GraphInterpreterSpecKit` without actors or materializers) | Runs solely against the `no_std` kernel public surface |
-| `crates/stream/testkit/tests/` | Specs requiring an `ActorSystem` and materializer (Phase 1 single `SourceSpec` case, testkit specs, and most of Phase 3+) | `testkit` provides the `std` system (bundle `fraktor-actor`) via `fraktor-testkit`; matches the precedent of placing typed specs under `fraktor-testkit-typed/tests/` (`actor-typed-plan.md` §3.3, #1830) |
+| `crates/stream-testkit/bundle/tests/` | Specs requiring an `ActorSystem` and materializer (Phase 1 single `SourceSpec` case, testkit specs, and most of Phase 3+) | `testkit` provides the `std` system (bundle `fraktor-actor`) via `fraktor-testkit`; matches the precedent of placing typed specs under `fraktor-testkit-typed/tests/` (`actor-typed-plan.md` §3.3, #1830) |
 
 Placement is decided per spec in each phase issue and recorded in `rust.test_file` in the ledger.
 

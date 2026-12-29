@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_remote_testkit
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::direction::{fraktor_remote_testkit::testconductor::throttle_domain::direction::Direction}::includes]:
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/direction.rs', lines 31:2-37:3
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/direction.rs', lines 31:2-37:3
     Visibility: public -/
 def testconductor.throttle_domain.direction.Direction.includes
   (self : testconductor.throttle_domain.direction.Direction)
@@ -43,7 +43,7 @@ def testconductor.throttle_domain.direction.Direction.includes
   | testconductor.throttle_domain.direction.Direction.Both => ok true
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::{fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::TokenBucket}::with_rate]:
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/token_bucket.rs', lines 38:2-40:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/token_bucket.rs', lines 38:2-40:3 -/
 def testconductor.throttle_domain.token_bucket.TokenBucket.with_rate
   (bits_per_second : Std.U64) :
   Result testconductor.throttle_domain.token_bucket.TokenBucket
@@ -57,7 +57,7 @@ def testconductor.throttle_domain.token_bucket.TokenBucket.with_rate
     }
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::throttle_mode::{fraktor_remote_testkit::testconductor::throttle_domain::throttle_mode::ThrottleMode}::from_bits_per_second]:
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/throttle_mode.rs', lines 34:2-42:3
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/throttle_mode.rs', lines 34:2-42:3
     Visibility: public -/
 def
   testconductor.throttle_domain.throttle_mode.ThrottleMode.from_bits_per_second
@@ -77,7 +77,7 @@ def
         tb)
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::{fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::TokenBucket}::narrow]:
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/token_bucket.rs', lines 70:2-78:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/token_bucket.rs', lines 70:2-78:3 -/
 def testconductor.throttle_domain.token_bucket.TokenBucket.narrow
   (tokens : Std.I64) : Result Std.I32 := do
   if tokens > 2147483647#i64
@@ -88,19 +88,19 @@ def testconductor.throttle_domain.token_bucket.TokenBucket.narrow
     else ok (IScalar.cast .I32 tokens)
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::RATE_PER_TOKEN]
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/token_bucket.rs', lines 20:0-20:35 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/token_bucket.rs', lines 20:0-20:35 -/
 @[global_simps, irreducible]
 def testconductor.throttle_domain.token_bucket.RATE_PER_TOKEN : Std.U128 :=
   8000#u128
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::NANOS_PER_MILLI]
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/token_bucket.rs', lines 17:0-17:39 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/token_bucket.rs', lines 17:0-17:39 -/
 @[global_simps, irreducible]
 def testconductor.throttle_domain.token_bucket.NANOS_PER_MILLI : Std.U64 :=
   1000000#u64
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::{fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::TokenBucket}::generated]:
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/token_bucket.rs', lines 44:2-52:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/token_bucket.rs', lines 44:2-52:3 -/
 def testconductor.throttle_domain.token_bucket.TokenBucket.generated
   (self : testconductor.throttle_domain.token_bucket.TokenBucket)
   (now_nanos : Std.U64) :
@@ -117,7 +117,7 @@ def testconductor.throttle_domain.token_bucket.TokenBucket.generated
   else ok (UScalar.cast .U32 tokens)
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::{fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::TokenBucket}::consume]:
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/token_bucket.rs', lines 64:2-68:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/token_bucket.rs', lines 64:2-68:3 -/
 def testconductor.throttle_domain.token_bucket.TokenBucket.consume
   (self : testconductor.throttle_domain.token_bucket.TokenBucket)
   (now_nanos : Std.U64) (tokens : Std.U32) :
@@ -141,7 +141,7 @@ def testconductor.throttle_domain.token_bucket.TokenBucket.consume
   ok { self with last_send_nanos := now_nanos, available := i6 }
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::{fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::TokenBucket}::is_available]:
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/token_bucket.rs', lines 55:2-61:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/token_bucket.rs', lines 55:2-61:3 -/
 def testconductor.throttle_domain.token_bucket.TokenBucket.is_available
   (self : testconductor.throttle_domain.token_bucket.TokenBucket)
   (now_nanos : Std.U64) (tokens : Std.U32) :
@@ -160,7 +160,7 @@ def testconductor.throttle_domain.token_bucket.TokenBucket.is_available
     ok (i3 >= i4)
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::throttle_mode::{fraktor_remote_testkit::testconductor::throttle_domain::throttle_mode::ThrottleMode}::try_consume]:
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/throttle_mode.rs', lines 45:2-57:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/throttle_mode.rs', lines 45:2-57:3 -/
 def testconductor.throttle_domain.throttle_mode.ThrottleMode.try_consume
   (self : testconductor.throttle_domain.throttle_mode.ThrottleMode)
   (now_nanos : Std.U64) (tokens : Std.U32) :
@@ -201,7 +201,7 @@ def testconductor.throttle_domain.throttle_mode.ThrottleMode.try_consume
     else ok { next := self, admitted := false }
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::{fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::TokenBucket}::nanos_to_available]:
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/token_bucket.rs', lines 81:2-96:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/token_bucket.rs', lines 81:2-96:3 -/
 def testconductor.throttle_domain.token_bucket.TokenBucket.nanos_to_available
   (self : testconductor.throttle_domain.token_bucket.TokenBucket)
   (now_nanos : Std.U64) (tokens : Std.U32) :
@@ -229,7 +229,7 @@ def testconductor.throttle_domain.token_bucket.TokenBucket.nanos_to_available
       else ok (UScalar.cast .U64 nanos)
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::throttle_mode::{fraktor_remote_testkit::testconductor::throttle_domain::throttle_mode::ThrottleMode}::nanos_to_available]:
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/throttle_mode.rs', lines 61:2-66:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/throttle_mode.rs', lines 61:2-66:3 -/
 def testconductor.throttle_domain.throttle_mode.ThrottleMode.nanos_to_available
   (self : testconductor.throttle_domain.throttle_mode.ThrottleMode)
   (now_nanos : Std.U64) (tokens : Std.U32) :

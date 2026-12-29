@@ -1,6 +1,6 @@
 {
-  "spec": "crates/actor/testkit/specs/interface/receive_while_contract.qnt",
-  "source": "crates/actor/testkit/src/receive_while_mbt_test.rs",
+  "spec": "crates/actor-testkit/bundle/specs/interface/receive_while_contract.qnt",
+  "source": "crates/actor-testkit/bundle/src/receive_while_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "mode": "quint-connect",

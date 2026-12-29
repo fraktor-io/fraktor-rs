@@ -564,7 +564,7 @@ pub(crate) struct ByteChunk {
 
 **現行 `fraktor-rs` の調査結果（`origin/main` `68a48a7` 時点で再確認）**：
 
-- ワークスペースの2クレート（`crates/actor/bundle`、`crates/actor/testkit`）を全検索した結果、`serde` の依存も、`SerializationExtension` / `Serializer` 等の直列化モジュール・拡張も **一切存在しない**（`crates/` 内に現れる `Serializer` 語は `kernel/io/dns/` の DNS ワイヤ形式パーサのコメント参照のみ）。
+- ワークスペースの2クレート（`crates/actor/bundle`、`crates/actor-testkit/bundle`）を全検索した結果、`serde` の依存も、`SerializationExtension` / `Serializer` 等の直列化モジュール・拡張も **一切存在しない**（`crates/` 内に現れる `Serializer` 語は `kernel/io/dns/` の DNS ワイヤ形式パーサのコメント参照のみ）。
 - `docs/goals/issue-192-specs.md:32`（`FunctionRefSpec` の E3）でも「fraktor にはメッセージの直列化が無い」ことが確認されている。また `docs/guides/porting-and-design.md:58` でも直列化バインディングは後段の任意クレートとして位置づけられている。
 
 **`not_built` に入れない理由**（決定の背景）：

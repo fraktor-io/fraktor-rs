@@ -32,7 +32,7 @@ structure Placed (path group role : List U8) : Prop where
 
 /-- The roles that are one fixed name. -/
 def namedRoles : List (List U8) :=
-  [ascii "domain", ascii "kernel", ascii "port", ascii "testkit", ascii "bundle"]
+  [ascii "domain", ascii "kernel", ascii "port", ascii "bundle"]
 
 /-- The closed list of roles: `namedRoles`, and `adaptor-<name>` for every name. -/
 def IsRole (directory : List U8) : Prop :=

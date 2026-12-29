@@ -1,6 +1,6 @@
 {
-  "spec": "crates/remote/testkit/specs/interface/remote_testconductor_client_startup_contract.qnt",
-  "source": "crates/remote/testkit/tests/remote_testconductor_client_startup/replay.rs",
+  "spec": "crates/remote-testkit/bundle/specs/interface/remote_testconductor_client_startup_contract.qnt",
+  "source": "crates/remote-testkit/bundle/tests/remote_testconductor_client_startup/replay.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-testkit",
   "role": "positive",

@@ -48,17 +48,17 @@
 | `actor/SupervisorTreeSpec.scala` | G0issue96 | 1 | 同じ blob | `crates/actor/bundle/tests/supervisor_tree_spec.rs` |
 | `actor/Ticket669Spec.scala` | G0issue98 | 2 | `870d4499cc` #2235 | `crates/actor/bundle/tests/ticket669_spec.rs` |
 | `actor/UidClashTest.scala` | G0issue115 | 1 | 同じ blob | `crates/actor/bundle/tests/uid_clash_test.rs` |
-| `testkit/DefaultTimeoutSpec.scala` | G0b | 1 | `9dfca01566` #3348、`870d4499cc` #2235 | `crates/actor/testkit/tests/default_timeout_spec.rs` |
-| `testkit/ExplicitlyTriggeredSchedulerSpec.scala` | G0issue119 | 8 | 同じ blob | `crates/actor/testkit/tests/explicitly_triggered_scheduler_spec.rs` |
-| `testkit/ImplicitSenderSpec.scala` | G0b | 1 | `9dfca01566` #3348、`870d4499cc` #2235 | `crates/actor/testkit/tests/implicit_sender_spec.rs` |
-| `testkit/PekkoSpec.scala` | G0b | 0 | `29dc5e8df3` #3048、`870d4499cc` #2235、`8254acc0e8` #2234 | `crates/actor/testkit/src/fraktorspec/fraktor_spec.rs` |
-| `testkit/TestActorsSpec.scala` | G0b | 2 | 同じ blob | `crates/actor/testkit/tests/test_actors_spec.rs` |
-| `testkit/TestEventListenerSpec.scala` | G0d | 9 | 同じ blob | `crates/actor/testkit/tests/test_event_listener_spec.rs` |
-| `testkit/TestProbeSpec.scala` | G0c | 16 | `870d4499cc` #2235 | `crates/actor/testkit/tests/test_probe_spec.rs` |
-| `testkit/TestTimeSpec.scala` | G0issue121 | 3 | 同じ blob | `crates/actor/testkit/tests/test_time_spec.rs` |
+| `testkit/DefaultTimeoutSpec.scala` | G0b | 1 | `9dfca01566` #3348、`870d4499cc` #2235 | `crates/actor-testkit/bundle/tests/default_timeout_spec.rs` |
+| `testkit/ExplicitlyTriggeredSchedulerSpec.scala` | G0issue119 | 8 | 同じ blob | `crates/actor-testkit/bundle/tests/explicitly_triggered_scheduler_spec.rs` |
+| `testkit/ImplicitSenderSpec.scala` | G0b | 1 | `9dfca01566` #3348、`870d4499cc` #2235 | `crates/actor-testkit/bundle/tests/implicit_sender_spec.rs` |
+| `testkit/PekkoSpec.scala` | G0b | 0 | `29dc5e8df3` #3048、`870d4499cc` #2235、`8254acc0e8` #2234 | `crates/actor-testkit/bundle/src/fraktorspec/fraktor_spec.rs` |
+| `testkit/TestActorsSpec.scala` | G0b | 2 | 同じ blob | `crates/actor-testkit/bundle/tests/test_actors_spec.rs` |
+| `testkit/TestEventListenerSpec.scala` | G0d | 9 | 同じ blob | `crates/actor-testkit/bundle/tests/test_event_listener_spec.rs` |
+| `testkit/TestProbeSpec.scala` | G0c | 16 | `870d4499cc` #2235 | `crates/actor-testkit/bundle/tests/test_probe_spec.rs` |
+| `testkit/TestTimeSpec.scala` | G0issue121 | 3 | 同じ blob | `crates/actor-testkit/bundle/tests/test_time_spec.rs` |
 
 - 各 Rust テストの冒頭に、v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）と照合したことと上のコミットを書いた。v1.7.1 の出典の行は履歴として残した。
-- `testkit/.../PekkoSpec.scala` は fixture（ケース 0）で、Rust 側の `crates/actor/testkit/src/fraktorspec/fraktor_spec.rs` の冒頭には原典の版の記載がない。そのため、冒頭には何も足していない。差分は Scala 3 のワイルドカードと JavaConverters の置き換えだけである。
+- `testkit/.../PekkoSpec.scala` は fixture（ケース 0）で、Rust 側の `crates/actor-testkit/bundle/src/fraktorspec/fraktor_spec.rs` の冒頭には原典の版の記載がない。そのため、冒頭には何も足していない。差分は Scala 3 のワイルドカードと JavaConverters の置き換えだけである。
 - 台帳は 39 ノードを `verified_against: v2.0.0` にした。#168 の `UnsynchronizedByteArrayInputStreamSpec` と合わせて、green のノードで v1.7.1 のまま残るのは `ActorSystemScala213PlusSpec` の 1 件だけになる（下の「保留：ActorSystemScala213PlusSpec」）。
 
 ## ゴール文書の出典の更新（補足 13 件）

@@ -40,7 +40,7 @@ quint:
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/testkit/specs/interface/dead_letter_warning_subscription_contract.qnt
+    - spec: crates/actor-testkit/bundle/specs/interface/dead_letter_warning_subscription_contract.qnt
       model_internal: [init, step]
 pekko:
   ref: v2.0.0

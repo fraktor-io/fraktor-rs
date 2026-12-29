@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/actor/testkit/src/manual_scheduler.rs"
+    "crates/actor-testkit/bundle/src/manual_scheduler.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

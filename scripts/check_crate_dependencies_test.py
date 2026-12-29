@@ -1021,9 +1021,10 @@ class CrateDependenciesTest(unittest.TestCase):
 
     def test_no_crate_of_the_stream_group_reaches_the_typed_streams(self) -> None:
         # Pekko's `stream-typed` is built on `stream`, never the other way round (#3426).
-        directory = Path(__file__).resolve().parents[1] / "crates/stream"
-        names = [tomllib.loads(path.read_text())["package"]["name"] for path in directory.glob("*/Cargo.toml")]
-        self.assertIn("fraktor-stream", names)
+        crates = Path(__file__).resolve().parents[1] / "crates"
+        manifests = [*crates.glob("stream/*/Cargo.toml"), *crates.glob("stream-testkit/*/Cargo.toml")]
+        names = [tomllib.loads(path.read_text())["package"]["name"] for path in manifests]
+        self.assertLessEqual({"fraktor-stream", "fraktor-stream-testkit"}, set(names))
         for name, target in product(sorted(names), ("fraktor-stream-typed", "fraktor-stream-typed-kernel")):
             for kind in KINDS:
                 with self.subTest(name=name, target=target, kind=kind):

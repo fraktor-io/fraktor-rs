@@ -1,6 +1,6 @@
 {
-  "spec": "crates/persistence/query/specs/interface/durable_state_store_query_contract.qnt",
-  "source": "crates/persistence/query/tests/durable_state_store_query/replay.rs",
+  "spec": "crates/persistence-query/bundle/specs/interface/durable_state_store_query_contract.qnt",
+  "source": "crates/persistence-query/bundle/tests/durable_state_store_query/replay.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-query",
   "role": "negative",

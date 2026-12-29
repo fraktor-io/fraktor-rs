@@ -315,7 +315,7 @@ Linux で `cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings` �
 
 | 証跡 | 方法 |
 |:--|:--|
-| 旧パスを使う外部のコンパイル | `crates/actor/testkit`（189行が `fraktor_actor::kernel::...` を使う）、`tools/no-test-support-verify`、`tools/execution-host-link-check`、`tests/ask_type_names.rs` |
+| 旧パスを使う外部のコンパイル | `crates/actor-testkit/bundle`（189行が `fraktor_actor::kernel::...` を使う）、`tools/no-test-support-verify`、`tools/execution-host-link-check`、`tests/ask_type_names.rs` |
 | 型の同一性 | 旧パスと新パスの型を、同じ関数の引数に渡す試験（`fn same(_: fraktor_actor::adaptor::AskError) {}` に `fraktor_actor_kernel::kernel::pattern::AskError` を渡す）。17件、`TerminationWaitError`、9件 |
 | std の有無 | `--no-default-features` で、`fraktor_actor::adaptor` の型が無いこと、`fraktor_actor::kernel` の型があること（`tools/no-test-support-verify`） |
 | 公開面の差分 | `scripts/pub_api_diff.py` で、分ける前と後の公開名の一覧を比べる。増えるのは `fraktor_actor_kernel` の crate だけで、`fraktor_actor` の公開名は減らない |
@@ -355,7 +355,7 @@ Linux で `cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings` �
 
 | 利用 | 種類 | (a) のときの形 | 理由 |
 |:--|:--|:--|:--|
-| `crates/actor/testkit/tests/library_extension_from_another_crate_test.rs:47` | 利用者の入口の試験 | 旧パス `fraktor_actor::library_extension!` のまま | linkme に依存しない外の crate が、バンドルのパスで登録できることを確かめる試験である |
+| `crates/actor-testkit/bundle/tests/library_extension_from_another_crate_test.rs:47` | 利用者の入口の試験 | 旧パス `fraktor_actor::library_extension!` のまま | linkme に依存しない外の crate が、バンドルのパスで登録できることを確かめる試験である |
 | `crates/actor/bundle/tests/extension_spec.rs:173`、`:176` | 利用者の入口の試験 | 旧パスのまま | バンドルの利用者として、拡張の登録の振る舞い（Pekko の ExtensionSpec）を確かめる |
 | `tools/embedded-link-check/src/main.rs:43` | 利用者の入口（ボードの最終のバイナリ） | 旧パスのまま | ボードの利用者は、バンドル `fraktor-actor` に `default-features = false` で依存する（`Cargo.toml:18`）。この検査は、その利用者の最終のバイナリで、登録が `-Tfraktor-ext.x` で FLASH に置かれることを確かめる。定義元のパスに変えるには、`fraktor-actor-kernel` への依存を足すことになり、利用者の形から離れる。(b) のときは、定義元のパスと kernel の crate への依存に変える |
 | `kernel/extension/library_extension.rs` の doc の例（`fraktor_actor::library_extension!(MetricsId)` と `use fraktor_actor::kernel::...`） | kernel の crate の doctest | 定義元 `fraktor_actor_kernel::library_extension!` と `fraktor_actor_kernel::kernel::...` | doctest は kernel の crate の中で組まれ、kernel の crate はバンドルに依存できない（依存の向き）。(a)(b)(c) のどれでも変える（S10-2 の手順 3） |
@@ -453,7 +453,7 @@ fixture の kernel で測った §24 の選んだ仕組み（系の開始で `de
 
 ### (2) の時点で組めないもの、落ちるもの
 
-- `fraktor_actor::library_extension!` を使う3か所（`crates/actor/bundle/tests/extension_spec.rs`、`crates/actor/testkit/tests/library_extension_from_another_crate_test.rs`、`tools/embedded-link-check/src/main.rs`）は、(3) のコミットまで組めない。`--all-targets` の clippy とワークスペースの試験は (3) の後で通る見込み。
+- `fraktor_actor::library_extension!` を使う3か所（`crates/actor/bundle/tests/extension_spec.rs`、`crates/actor-testkit/bundle/tests/library_extension_from_another_crate_test.rs`、`tools/embedded-link-check/src/main.rs`）は、(3) のコミットまで組めない。`--all-targets` の clippy とワークスペースの試験は (3) の後で通る見込み。
 - `ledger/tools/pekko_baseline.py check-ledger`：(1) で `FrequencySketchSpec` の `rust.cases_outside_test_file` の2件（`frequency_sketch_value_test.rs`、`fast_frequency_sketch_test.rs`）が kernel の crate に移り、外の試験が `rust.crate` の `src` の下にあることを求めていた台帳の検査は落ちていた。決定 A で、(1) の続きのコミットで直した（下の「残る判断と未測」）。
 - `scripts/s10_3_split_kernel_test.py`：試験は今の木にスクリプトを流すので、(2) の後は ci.yml とバンドルの manifest が「旧とも新とも違う」で3本落ちていた。スクリプトとその試験は、分割の PR の前に消した（下の「残る判断と未測」）。
 - CI 待ち：ワークスペースの全試験、MBT（kernel-source-tests の ask の MBT を含む）、kernel の crate の doc の試験（ワークスペースの feature の統合の下）、Linux と Windows のリンクの対照、試験の前と後の比べ（`compare_test_runs.py runs`）。

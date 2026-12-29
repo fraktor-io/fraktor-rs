@@ -39,8 +39,8 @@ scenarios:
     rust_tests:
     - crates/stream/kernel/tests/async_callback_map_mbt_test.rs::async_callback_map_runs_replay_on_interpreter
     - crates/stream/kernel/tests/async_callback_map_mbt_test.rs::async_callback_map_rejects_a_flush_that_loses_the_early_events
-    - crates/stream/testkit/tests/async_callback_spec.rs::the_support_for_async_callbacks_must_invoke_early
-    - crates/stream/testkit/tests/async_callback_spec.rs::the_support_for_async_callbacks_must_fail_the_feedback_future_if_stage_is_stopped
+    - crates/stream-testkit/bundle/tests/async_callback_spec.rs::the_support_for_async_callbacks_must_invoke_early
+    - crates/stream-testkit/bundle/tests/async_callback_spec.rs::the_support_for_async_callbacks_must_fail_the_feedback_future_if_stage_is_stopped
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1462-1530
   SCN-SAM-002:
@@ -66,12 +66,12 @@ scenarios:
     - mbt-replays/stream-async-callback-map.json
     rust_tests:
     - crates/stream/kernel/tests/async_callback_map_mbt_test.rs::async_callback_map_runs_replay_on_interpreter
-    - crates/stream/testkit/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_produce_future_elements_in_order
-    - crates/stream/testkit/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_not_run_more_futures_than_requested_parallelism
-    - crates/stream/testkit/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_complete_without_requiring_further_demand_parallelism_2
+    - crates/stream-testkit/bundle/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_produce_future_elements_in_order
+    - crates/stream-testkit/bundle/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_not_run_more_futures_than_requested_parallelism
+    - crates/stream-testkit/bundle/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_complete_without_requiring_further_demand_parallelism_2
     - crates/stream/kernel/tests/async_callback_map_mbt_test.rs::async_callback_map_rejects_an_element_emitted_before_the_zero
-    - crates/stream/testkit/tests/flow_scan_async_spec.rs::a_scan_async_must_complete_after_zero_element_has_been_consumed
-    - crates/stream/testkit/tests/flow_scan_async_spec.rs::a_scan_async_with_the_restarting_decider_should_skip_error_values_with_a_failed_scan
+    - crates/stream-testkit/bundle/tests/flow_scan_async_spec.rs::a_scan_async_must_complete_after_zero_element_has_been_consumed
+    - crates/stream-testkit/bundle/tests/flow_scan_async_spec.rs::a_scan_async_with_the_restarting_decider_should_skip_error_values_with_a_failed_scan
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:468-756
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1355-1475
@@ -96,8 +96,8 @@ scenarios:
     rust_tests:
     - crates/stream/kernel/tests/async_callback_map_mbt_test.rs::async_callback_map_runs_replay_on_interpreter
     - crates/stream/kernel/tests/async_callback_map_mbt_test.rs::async_callback_map_rejects_a_decider_asked_twice_for_one_failure
-    - crates/stream/testkit/tests/flow_map_async_unordered_spec.rs::a_flow_with_map_async_unordered_must_produce_future_elements_in_the_order_they_are_ready
-    - crates/stream/testkit/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_not_invoke_the_decider_twice_for_the_same_failed_future
+    - crates/stream-testkit/bundle/tests/flow_map_async_unordered_spec.rs::a_flow_with_map_async_unordered_must_produce_future_elements_in_the_order_they_are_ready
+    - crates/stream-testkit/bundle/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_not_invoke_the_decider_twice_for_the_same_failed_future
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1325-1337
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1503-1620

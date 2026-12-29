@@ -621,7 +621,7 @@ class EvidencePolicyTests(unittest.TestCase):
                 "step": "quint-connect MBT",
             },
             "testkit-r": {
-                "source": "crates/actor/testkit/src/t.rs",
+                "source": "crates/actor-testkit/bundle/src/t.rs",
                 "package": "fraktor-testkit",
                 "target": "fraktor_testkit",
                 "test": "tk_mbt_test::one",
@@ -691,7 +691,7 @@ class EvidencePolicyTests(unittest.TestCase):
                         "binaries": [
                             {
                                 "package": "fraktor-testkit",
-                                "manifest": "crates/actor/testkit/Cargo.toml",
+                                "manifest": "crates/actor-testkit/bundle/Cargo.toml",
                                 "target": "fraktor_testkit",
                                 "listed": True,
                                 "mode": "ignored",

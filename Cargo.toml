@@ -3,7 +3,7 @@ members = [
     "crates/actor-typed/bundle",
     "crates/actor-typed/domain",
     "crates/actor-typed/kernel",
-    "crates/actor-typed/testkit",
+    "crates/actor-typed-testkit/bundle",
     "crates/actor/adaptor-embassy",
     "crates/actor/adaptor-std",
     "crates/actor/adaptor-tokio",
@@ -12,7 +12,7 @@ members = [
     "crates/actor/domain",
     "crates/actor/kernel",
     "crates/actor/port",
-    "crates/actor/testkit",
+    "crates/actor-testkit/bundle",
     "crates/cluster-sharding/domain",
     "crates/cluster/domain",
     "crates/config/domain",
@@ -34,15 +34,15 @@ members = [
     "crates/persistence/domain",
     "crates/persistence/kernel",
     "crates/persistence/port",
-    "crates/persistence/query",
-    "crates/persistence/testkit",
+    "crates/persistence-query/bundle",
+    "crates/persistence-testkit/bundle",
     "crates/remote/adaptor-std",
     "crates/remote/adaptor-tokio",
     "crates/remote/bundle",
     "crates/remote/domain",
     "crates/remote/kernel",
     "crates/remote/port",
-    "crates/remote/testkit",
+    "crates/remote-testkit/bundle",
     "crates/stream-typed/bundle",
     "crates/stream-typed/kernel",
     "crates/stream/adaptor-deflate",
@@ -53,7 +53,7 @@ members = [
     "crates/stream/domain",
     "crates/stream/kernel",
     "crates/stream/port",
-    "crates/stream/testkit",
+    "crates/stream-testkit/bundle",
     "examples",
     "tools/fraktor-testkit-itf",
     "tools/fraktor-testkit-pbt",
@@ -99,8 +99,8 @@ fraktor-persistence-adaptor-tokio = { version = "0.1.0", path = "crates/persiste
 fraktor-persistence-domain = { version = "0.1.0", path = "crates/persistence/domain" }
 fraktor-persistence-kernel = { version = "0.1.0", path = "crates/persistence/kernel" }
 fraktor-persistence-port = { version = "0.1.0", path = "crates/persistence/port" }
-fraktor-persistence-query = { version = "0.1.0", path = "crates/persistence/query" }
-fraktor-persistence-testkit = { version = "0.1.0", path = "crates/persistence/testkit" }
+fraktor-persistence-query = { version = "0.1.0", path = "crates/persistence-query/bundle" }
+fraktor-persistence-testkit = { version = "0.1.0", path = "crates/persistence-testkit/bundle" }
 fraktor-persistence-typed = { version = "0.1.0", path = "crates/persistence-typed/bundle" }
 fraktor-persistence-typed-kernel = { version = "0.1.0", path = "crates/persistence-typed/kernel" }
 fraktor-persistence-typed-domain = { version = "0.1.0", path = "crates/persistence-typed/domain" }
@@ -110,7 +110,7 @@ fraktor-remote-adaptor-tokio = { version = "0.1.0", path = "crates/remote/adapto
 fraktor-remote-domain = { version = "0.1.0", path = "crates/remote/domain" }
 fraktor-remote-kernel = { version = "0.1.0", path = "crates/remote/kernel" }
 fraktor-remote-port = { version = "0.1.0", path = "crates/remote/port" }
-fraktor-remote-testkit = { version = "0.1.0", path = "crates/remote/testkit" }
+fraktor-remote-testkit = { version = "0.1.0", path = "crates/remote-testkit/bundle" }
 fraktor-stream = { version = "0.1.0", path = "crates/stream/bundle", default-features = false }
 fraktor-stream-adaptor-deflate = { version = "0.1.0", path = "crates/stream/adaptor-deflate" }
 fraktor-stream-adaptor-std = { version = "0.1.0", path = "crates/stream/adaptor-std" }
@@ -119,13 +119,13 @@ fraktor-stream-adaptor-zstd = { version = "0.1.0", path = "crates/stream/adaptor
 fraktor-stream-domain = { version = "0.1.0", path = "crates/stream/domain" }
 fraktor-stream-kernel = { version = "0.1.0", path = "crates/stream/kernel" }
 fraktor-stream-port = { version = "0.1.0", path = "crates/stream/port" }
-fraktor-stream-testkit = { version = "0.1.0", path = "crates/stream/testkit" }
+fraktor-stream-testkit = { version = "0.1.0", path = "crates/stream-testkit/bundle" }
 fraktor-stream-typed = { version = "0.1.0", path = "crates/stream-typed/bundle" }
 fraktor-stream-typed-kernel = { version = "0.1.0", path = "crates/stream-typed/kernel" }
-fraktor-testkit = { version = "0.1.0", path = "crates/actor/testkit" }
+fraktor-testkit = { version = "0.1.0", path = "crates/actor-testkit/bundle" }
 fraktor-testkit-itf = { version = "0.0.0", path = "tools/fraktor-testkit-itf" }
 fraktor-testkit-pbt = { version = "0.0.0", path = "tools/fraktor-testkit-pbt" }
-fraktor-testkit-typed = { version = "0.1.0", path = "crates/actor-typed/testkit" }
+fraktor-testkit-typed = { version = "0.1.0", path = "crates/actor-typed-testkit/bundle" }
 
 [workspace.lints.rust]
 dropping_copy_types = "deny"

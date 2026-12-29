@@ -121,9 +121,9 @@ fn each_registered_replay_is_checked_on_the_cached_shard_that_runs_it() {
   }
 }
 
-/// A crate lies at `crates/<group>/<role>`, and the suites of `crates/<group>-typed` run with those of `<group>`,
-/// whose crates they build too. The suites with a manifest of their own choose a group, and the examples, which lie
-/// outside `crates/`, run with the edge crates.
+/// A crate lies at `crates/<group>/<role>`, and the suites of `crates/<group>-typed`, `crates/<group>-testkit` and
+/// `crates/<group>-query` run with those of `<group>`, whose crates they build too. The suites with a manifest of their
+/// own choose a group, and the examples, which lie outside `crates/`, run with the edge crates.
 #[test]
 fn a_suite_names_the_group_of_its_crate() {
   let mut groups = BTreeMap::from([("fraktor-examples".to_owned(), "edge".to_owned())]);
@@ -133,7 +133,8 @@ fn a_suite_names_the_group_of_its_crate() {
       let table: toml::Table = manifest.parse().unwrap();
       let package = table["package"]["name"].as_str().unwrap().to_owned();
       let directory = group.file_name().unwrap().to_str().unwrap();
-      groups.insert(package, directory.strip_suffix("-typed").unwrap_or(directory).to_owned());
+      let module = directory.strip_suffix("-testkit").or(directory.strip_suffix("-query")).unwrap_or(directory);
+      groups.insert(package, module.strip_suffix("-typed").unwrap_or(module).to_owned());
     }
   }
   let own = |suite: &&Suite| !suite.args.contains(&"--manifest-path");

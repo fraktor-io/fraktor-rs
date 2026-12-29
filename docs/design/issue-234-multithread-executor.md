@@ -1870,7 +1870,7 @@ Protocol §7.5 (`scripts/stage1-bench.sh`, A = `main` before stage `b591452`, B 
 Lock counts come from `LockCell::with` in the Condition 1 counting test. Boxing the cell mid-benchmark reduced S3 from 240 ns
 to 174 ns (11.11.13).
 
-Testkit waiting (`crates/actor/testkit/tests/wait_latency_bench.rs`, cross-thread send to `expect_msg` return, 200 samples):
+Testkit waiting (`crates/actor-testkit/bundle/tests/wait_latency_bench.rs`, cross-thread send to `expect_msg` return, 200 samples):
 direct to test actor median 10 µs, p99 59 µs, max 0.15 ms; via actor to test actor median 14 µs, p99 0.22 ms, max 0.39 ms.
 Does not fall back to `POLL_INTERVAL` (10 ms) sleep.
 
@@ -5732,7 +5732,7 @@ When another thread drove the system while a sender thread held the permit to ex
 
 #### Conditions for Closing Rows 103 and 186
 
-- Row 103: `TestFSMRefSpec`'s "allow access to state data" (`TestFSMRefSpec.scala:38-40`) passes without `settle` after `tell` (Neon's RED, `allows_access_to_state_data` in `crates/actor/testkit/tests/test_fsm_ref_spec.rs`).
+- Row 103: `TestFSMRefSpec`'s "allow access to state data" (`TestFSMRefSpec.scala:38-40`) passes without `settle` after `tell` (Neon's RED, `allows_access_to_state_data` in `crates/actor-testkit/bundle/tests/test_fsm_ref_spec.rs`).
 - Row 186: Place the test actor on the CallingThread dispatcher so `TestProbeSpec`'s "reply to futures" (:32-39), "reply to messages" (:41-48), and "properly send and reply to messages" (:50-57) pass with `expect_msg_within(0, ..)` without relying on timeout-driven settle. Verify that `AutoPilot` runs before `tell` returns via a test that reads `AutoPilot`'s side effect immediately after sending.
 - In systems that do not define the testkit dispatcher (`pekko.test.calling-thread-dispatcher`) (`ActorSystem::new` without `FraktorSpec`), the test actor runs on the default dispatcher and timeout waits settle the system (the #1213 behavior). In upstream, testkit's `reference.conf` always defines this dispatcher, so `TestKit` cannot be used without it (`Dispatcher [pekko.test.calling-thread-dispatcher] not configured`). Supporting this case in fraktor is a compatible extension; behavior in systems that define the dispatcher matches upstream.
 - When the mailbox queue panics during a run driven on the sender's thread, re-reservation during unwind enqueues instead of driving on the sender's thread (`submit_queued`); driving would re-enter the same `dequeue` during unwind (`calling_thread_unwind_test.rs`). Upstream's `runQueue` stops on failure and rethrows to the sender (:279-306). Runs held during test actor creation are likewise enqueued if creation unwinds, and on system shutdown `stop_all` collects and drops them outside the lock. Deciding whether to hold and appending a held run occur under the same lock as draining them.

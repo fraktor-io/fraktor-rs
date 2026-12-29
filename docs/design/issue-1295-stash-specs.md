@@ -21,7 +21,7 @@ The divergence where the parent user guardian logs `TypedActorFailedError` a sec
 
 Formal verification extended `crates/actor-typed/kernel/specs/interface/stash_unstash_failure_contract.qnt` with resume transitions (`resumeFailure`, `crashResume`, `failErrorResume`), remaining stash count (`stashed`), and invariants `resumeAsPekko`, `stashKeepsTheRest`, and `restartEmptiesStash`. The MBT (`stash_unstash_failure_mbt_test.rs`) constructs restart and resume with `Behaviors::supervise` and the stash with `Behaviors::with_stash` on the initial behavior, and adds 3 negative controls (resume ignores preserved behavior, resume drops the stash, and restart retains the old stash).
 
-(Addendum, #1394) Group T1 (#1394) added typed `ActorSystem`, `ActorTestKit`, and `TestProbe`, and ported the 8 cases waiting only on T1 in the table below to `crates/actor-typed/testkit/tests/stash_spec.rs`. The remaining 11 cases waited on #1397 (T4), #1395 (T5), and #1396 (T7). The remainder of this section records the state at the time of the initial PR.
+(Addendum, #1394) Group T1 (#1394) added typed `ActorSystem`, `ActorTestKit`, and `TestProbe`, and ported the 8 cases waiting only on T1 in the table below to `crates/actor-typed-testkit/bundle/tests/stash_spec.rs`. The remaining 11 cases waited on #1397 (T4), #1395 (T5), and #1396 (T7). The remainder of this section records the state at the time of the initial PR.
 
 None of the 19 cases in `scaladsl/StashSpec` are ported in the initial PR. Every case spawns actors in a live system and verifies them with `TestProbe`, and typed does not yet have a system, `TestProbe`, or `Behaviors.supervise`. Rewriting them to `BehaviorTestKit` would test the stub context rather than a real actor cell. Matching `ActorContextSpec` in #1273, they are left unrewritten with their waiting groups and reasons recorded in the ledger (operations decision, 2026-12-06).
 
@@ -69,5 +69,5 @@ Fraktor unifies the Scala and Java DSLs (`issue-1200-actor-typed-t0a.md`). Both 
 ## Verification
 
 - Read upstream `StashSpec.scala` and `StashBufferTest.java` (v2.0.0) to count cases and required test kit features.
-- Confirmed from `crates/actor-typed/kernel/src` and `crates/actor-typed/testkit/src` that the typed crates do not yet provide a system, `TestProbe`, `supervise`, or `LoggingTestKit`.
+- Confirmed from `crates/actor-typed/kernel/src` and `crates/actor-typed-testkit/bundle/src` that the typed crates do not yet provide a system, `TestProbe`, `supervise`, or `LoggingTestKit`.
 - `spec_port_gaps.py` in the acceptance criteria lands in #1290 and was not run in this PR.

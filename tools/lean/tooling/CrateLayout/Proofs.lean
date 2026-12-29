@@ -263,11 +263,6 @@ private theorem port_eq : (Array.to_slice crate_layout.PORT).val = ascii "port" 
   simp only [crate_layout.PORT]
   decide
 
-private theorem testkit_eq : (Array.to_slice crate_layout.TESTKIT).val = ascii "testkit" := by
-  rw [Array.val_to_slice]
-  simp only [crate_layout.TESTKIT]
-  decide
-
 private theorem adaptor_eq : (Array.to_slice crate_layout.ADAPTOR_PREFIX).val = ascii "adaptor-" := by
   rw [Array.val_to_slice]
   simp only [crate_layout.ADAPTOR_PREFIX]
@@ -505,7 +500,7 @@ private theorem is_role_cases (directory : Slice U8) :
   obtain ⟨adaptor, ea, ha⟩ := is_adaptor_cases directory
   refine ⟨decide (directory.val ∈ namedRoles) || adaptor, ?_, by simp [IsRole, ha]⟩
   unfold crate_layout.is_role
-  simp only [lift, bind_ok, equal_eq, domain_eq, kernel_eq, port_eq, testkit_eq, bundle_eq, ea,
+  simp only [lift, bind_ok, equal_eq, domain_eq, kernel_eq, port_eq, bundle_eq, ea,
     decide_eq_true_eq]
   split_ifs <;> simp_all [namedRoles]
 
@@ -792,15 +787,15 @@ private theorem is_role_iff (directory : List U8) :
     exact ⟨adaptor, by simpa using more, rfl⟩
 
 /-- The definitions of `Spec` on names of this repository. The role of a typed domain crate is `domain`, an
-adaptor has a name, and `typed`, `kernel-domain` and `query` are no roles. -/
+adaptor has a name, and `typed`, `kernel-domain`, `query` and `testkit` are no roles. -/
 theorem spec_examples :
     Placed (ascii "crates/coordination/bundle") (ascii "coordination") (ascii "bundle") ∧
       nameOfPath (ascii "coordination") (ascii "bundle") = ascii "fraktor-coordination" ∧
       nameOfPath (ascii "actor-typed") (ascii "domain") = ascii "fraktor-actor-typed-domain" ∧
       IsRole (ascii "domain") ∧ IsRole (ascii "adaptor-tokio") ∧ ¬ IsRole (ascii "adaptor-") ∧
       ¬ IsRole (ascii "typed") ∧ ¬ IsRole (ascii "kernel-domain") ∧ ¬ IsRole (ascii "query") ∧
-      EndsInRole (ascii "typed-kernel") := by
-  refine ⟨⟨by decide, by decide, by decide, by decide, by decide⟩, by decide, by decide, ?_, ?_, ?_, ?_, ?_, ?_,
+      ¬ IsRole (ascii "testkit") ∧ EndsInRole (ascii "typed-kernel") := by
+  refine ⟨⟨by decide, by decide, by decide, by decide, by decide⟩, by decide, by decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ascii "typed", ascii "kernel", by decide, ?_⟩ <;>
     rw [is_role_iff] <;> decide
 

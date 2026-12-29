@@ -11,8 +11,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = ROOT / "crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt"
-FIXTURE = ROOT / "crates/actor/testkit/tests/test_fsm_ref_receive_traces.json"
+SPEC = ROOT / "crates/actor/kernel/specs/interface/test_fsm_ref_contract.qnt"
+FIXTURE = ROOT / "crates/actor-testkit/bundle/tests/test_fsm_ref_receive_traces.json"
 RUN = "setStateIsVisibleBeforeCallerResumesTest"
 
 

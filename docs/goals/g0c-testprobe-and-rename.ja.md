@@ -59,7 +59,7 @@ requires: [G0b]（PR #21 が main に入り、`rollup.py --goal G0b` が exit 0 
 
 ### 対象
 
-- **fixture 型と派生名**（`crates/actor/testkit`）
+- **fixture 型と派生名**（`crates/actor-testkit/bundle`）
   - 型 `PekkoSpec` → `FraktorSpec`、`PekkoSpecHooks` → `FraktorSpecHooks`
   - モジュール `pekkospec` → `fraktorspec`
   - ファイル `pekko_spec.rs`、`pekko_spec_hooks.rs`、`pekko_spec_test.rs` → `fraktor_spec*.rs`
@@ -89,8 +89,8 @@ requires: [G0b]（PR #21 が main に入り、`rollup.py --goal G0b` が exit 0 
 
 ## 置き場所
 
-- TestProbe などの TestKit の能力は `crates/actor/testkit/src` に置く
-- TestProbeSpec のテストは `crates/actor/testkit/tests/` に置く（1 ノード 1 ファイル）
+- TestProbe などの TestKit の能力は `crates/actor-testkit/bundle/src` に置く
+- TestProbeSpec のテストは `crates/actor-testkit/bundle/tests/` に置く（1 ノード 1 ファイル）
 - ForwardActorSpec のテストは `crates/actor/bundle/tests/` に置く（案C 規則 3。actor-tests は
   主たる検証対象の actor のテストに置き、fraktor-testkit は dev-dependency で使う）
 - ask、pipeTo、子アクター、監督、watch の実装は `crates/actor/bundle` に置く
@@ -98,7 +98,7 @@ requires: [G0b]（PR #21 が main に入り、`rollup.py --goal G0b` が exit 0 
 ## write_scope
 
 - 移植の段:
-  - `crates/actor/testkit/**`
+  - `crates/actor-testkit/bundle/**`
   - `crates/actor/bundle/**`
   - ワークスペース直下の `Cargo.toml` と `Cargo.lock`
   - `ledger/nodes.yaml`。対象 2 ノードの欄と、PekkoSpec ノードの `rust.test_file` 欄（判断 B の例外）だけ

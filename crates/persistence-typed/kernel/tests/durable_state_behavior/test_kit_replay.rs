@@ -51,7 +51,7 @@ use crate::{
   state_sourced_effector::now,
 };
 
-const SPEC: &str = "../../persistence/testkit/specs/interface/durable_state_behavior_test_kit_contract.qnt";
+const SPEC: &str = "../../persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt";
 /// The runs of the contract, each with its number of states.
 const RUNS: [(&str, usize); 7] = [
   ("commandTest", 5),

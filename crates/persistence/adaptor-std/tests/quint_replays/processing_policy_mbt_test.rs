@@ -59,7 +59,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::mbt_support_test::{pick, run_mbt, Walks};
 
-const SPEC: &str = "../testkit/specs/interface/persistence_processing_policy_contract.qnt";
+const SPEC: &str = "../../persistence-testkit/bundle/specs/interface/persistence_processing_policy_contract.qnt";
 const CUSTOM: &str = "refused by the custom policy";
 const NO_COUNTED_POLICY: &str = "NoCountedPolicy";
 const COUNTED: &str = "refused by counted policy ";

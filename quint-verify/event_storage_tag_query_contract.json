@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/testkit/specs/interface/event_storage_tag_query_contract.qnt",
+  "spec": "crates/persistence-testkit/bundle/specs/interface/event_storage_tag_query_contract.qnt",
   "main": "event_storage_tag_query_contract",
   "invariant": "invariant",
   "max_steps": 4,

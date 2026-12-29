@@ -1,10 +1,10 @@
-"""The fixture of crates/actor/testkit/specs/interface/console_reporter_contract.qnt (#739)."""
+"""The fixture of crates/actor-testkit/bundle/specs/interface/console_reporter_contract.qnt (#739)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant
 
-SPEC = "crates/actor/testkit/specs/interface/console_reporter_contract.qnt"
+SPEC = "crates/actor-testkit/bundle/specs/interface/console_reporter_contract.qnt"
 
 # The runs that keep the output lock contract and end in a state a real kit
 # reaches. Left out (mbt-replays/ lists each with its reason): the runs
@@ -49,7 +49,7 @@ def project(field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec=SPEC,
-    out="crates/actor/testkit/tests/console_reporter_traces.json",
+    out="crates/actor-testkit/bundle/tests/console_reporter_traces.json",
     runs=RUNS,
     fields=(
         "console",

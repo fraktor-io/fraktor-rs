@@ -22,7 +22,7 @@ def mutant(name: str, action: str, term: str = "closeAwaitsTermination") -> Muta
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/typed_actor_system_close_contract.qnt",
-    out="crates/actor-typed/testkit/tests/typed_actor_system_close_traces.json",
+    out="crates/actor-typed-testkit/bundle/tests/typed_actor_system_close_traces.json",
     runs=(
         "closeWithoutChildrenTest",
         "closeStopsPinnedChildrenTest",

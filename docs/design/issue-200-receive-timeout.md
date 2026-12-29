@@ -52,7 +52,7 @@
 
 ## 2. 本体の現状（fraktor-rs にあるものと無いもの）
 
-`crates/actor/bundle` と `crates/actor/testkit` を探した結果は次のとおりである。
+`crates/actor/bundle` と `crates/actor-testkit/bundle` を探した結果は次のとおりである。
 
 | 対象 | 現状 |
 |:---|:---|

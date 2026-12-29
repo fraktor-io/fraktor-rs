@@ -23,7 +23,7 @@ def project(field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/typed_pool_router_contract.qnt",
-    out="crates/actor-typed/testkit/tests/typed_pool_router_traces.json",
+    out="crates/actor-typed-testkit/bundle/tests/typed_pool_router_traces.json",
     runs=(
         "routesRoundRobinTest",
         "keepsRoutingAfterStopTest",

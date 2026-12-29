@@ -19,7 +19,7 @@ requires: [G0e]（G0e の成果が main に入り、`rollup.py --goal G0a` か�
 - Rust への写像の要点であり、このゴールの設計の中心は、分類子のモデルである。Scala の実行時クラス階層（Class の isAssignableFrom と trait の継承）は Rust には無い。分類子は型で表し、上位型の関係は明示的に登録するモデルにする。テスト自身が階層を定義するため、テスト側が上位型の関係を宣言する形が原典の意味論に最も近い。実装の最初の段で、分類子とサブチャンネルのモデルの設計案を示してから実装へ進むこと。
 - 移植済みの土台は、Logging の値型（`crates/actor/bundle/src/kernel/actor/Logging/` の log_event、log_level、event_sink）、EventFilter と TestEventListener（G0d、testkit 側）、watch と Terminated（G0c）、TestProbe（G0c）、fishForMessage（G0c）である。EventBus と EventStream の本体、LoggingBus、サブチャンネルの索引は main にまだ無い（2026-11-14 に origin/main 4359cef で確認した）。
 - G0f で新しく作るものは、EventBus の分類の仕組み一式（LookupClassification、ScanningClassification、SubchannelClassification、ActorEventBus と ManagedActorClassification）、EventStream（LoggingBus、ログレベルの管理、既定ロガーの起動、UnhandledMessage の扱い）、TerminatedUnsubscriber（終了の監視と自動解除と Debug ログ）、ActorSystem の eventStream の接合、testkit の within である。
-- within について。EventStreamSpec が使う testkit の within は未実装である（origin/main の crates 全体に該当の実装は無いことを 2026-11-14 に確認した）。このゴールで `crates/actor/testkit` に実装し、`ledger/capabilities.yaml` の within の provided_by を G0f にする（G0c の expect-no-message、G0d の event-filter と同じ扱い）。
+- within について。EventStreamSpec が使う testkit の within は未実装である（origin/main の crates 全体に該当の実装は無いことを 2026-11-14 に確認した）。このゴールで `crates/actor-testkit/bundle` に実装し、`ledger/capabilities.yaml` の within の provided_by を G0f にする（G0c の expect-no-message、G0d の event-filter と同じ扱い）。
 - 設定について。原典は設定テキストでロガーとログレベルと debug フラグを指定するが、設定体系（HOCON 相当）の再現範囲は未決定の設計判断であるため、このゴールでは設定テキストの解釈は作らない。EventStream の debug は原典でもコンストラクタの引数で切り替える面があり、プログラム側の指定で受ける。システムの既定ロガーの構成もプログラム側の指定に留める。この扱いは移植の忠実さの判断として、プルリクエスト本文に記録する。
 - null の扱いについて（2026-11-15、オーナーが決定した）。EventStreamSpec の 2 ケースは、null の購読者を IllegalArgumentException で拒否することを検証する。Rust では null を None へ対応づける。購読者の入力は Option で表し、None の購読者は原典の IllegalArgumentException に相当する形で拒否する。2 ケースは None を渡して拒否を検証する形で移植し、除外しない。Option を受ける面の具体的な形は、実装の最初の段の設計案で示す。
 - 台帳の depends_on_impl.modules は対象 2 ノードとも空である（seed 未抽出）。G0e の再開時の扱いと同じく、run の中で補完する。
@@ -42,12 +42,12 @@ requires: [G0e]（G0e の成果が main に入り、`rollup.py --goal G0a` か�
 
 - EventBus と EventStream と TerminatedUnsubscriber の実装は `crates/actor/bundle/src` に置く
 - テストは 2 ノードとも `crates/actor/bundle/tests/` に置く（1 ノード 1 ファイル。actor-tests は主たる検証対象の actor のテストに置くという G0d の規則に従う）
-- within は `crates/actor/testkit/src` に置く
+- within は `crates/actor-testkit/bundle/src` に置く
 
 ## write_scope
 
 - `crates/actor/bundle/**`
-- `crates/actor/testkit/**`
+- `crates/actor-testkit/bundle/**`
 - ワークスペース直下の `Cargo.toml` と `Cargo.lock`
 - `ledger/nodes.yaml`。対象 2 ノードの欄だけ
 - `ledger/capabilities.yaml`。within の provided_by の欄だけ

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/stream/testkit/specs/interface/graph_terminal_source_contract.qnt",
+  "spec": "crates/stream-testkit/bundle/specs/interface/graph_terminal_source_contract.qnt",
   "main": "graph_terminal_source",
   "invariant": "invariant",
   "max_steps": 6,

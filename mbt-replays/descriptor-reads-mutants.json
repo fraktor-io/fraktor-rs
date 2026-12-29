@@ -1,6 +1,6 @@
 {
-  "spec": "crates/actor/testkit/specs/boundary/descriptor_reads_boundary.qnt",
-  "source": "crates/actor/testkit/src/metrics_kit/file_descriptor_gauge_test.rs",
+  "spec": "crates/actor-testkit/bundle/specs/boundary/descriptor_reads_boundary.qnt",
+  "source": "crates/actor-testkit/bundle/src/metrics_kit/file_descriptor_gauge_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "mode": "quint-connect",

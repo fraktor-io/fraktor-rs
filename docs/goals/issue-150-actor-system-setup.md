@@ -134,7 +134,7 @@ already_green ではない。`kernel::setup` がなく、コンパイルに失�
 | `cargo test --workspace` | 0 | 69 スイート、696 passed / 0 failed / 0 ignored |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0 |
+| syn-check（`crates/actor/bundle`、`crates/actor-testkit/bundle`） | 0 | 両方 `clean: true`、違反0 |
 | `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `goal_complete_gate_test.py`、`verify_red_test.py`、`verify_green_test.py`、`verify_green_test_aislop.py`、`verify_green_test_crate.py` | 0 | 成功 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |

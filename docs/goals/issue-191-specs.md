@@ -19,7 +19,7 @@ Case counts were counted directly from the v2.0.0 upstream files rather than usi
 
 ## What changed
 
-All changes are in `crates/actor/bundle` and `crates/actor/testkit`, following the invariants in design section 3 (delivery D1 through D7, listener L1 through L7):
+All changes are in `crates/actor/bundle` and `crates/actor-testkit/bundle`, following the invariants in design section 3 (delivery D1 through D7, listener L1 through L7):
 
 - Dead letter types (new): `DeadLetter`, `SuppressedDeadLetter`, `Dropped`, `AllDeadLetters` (channel marker and `AnyDeadLetter` view), suppression marker trait `DeadLetterSuppression`, `DeadLetterSettings`, and `DeadLetterLogLimit`.
 - Routing (new): `DeadLettersShared` holds the suppression set (`BTreeSet<TypeId>`, `no_std`) and a weak reference to the event bus, routing undeliverable envelopes, messages sent directly to `deadLetters`, and unresolved selections according to design rules. Under D7, `DeadLetter` envelopes addressed to a stopped actor are dropped rather than published to the bus (matching upstream `Mailboxes.scala` lines 69-71).
@@ -94,7 +94,7 @@ Tests were placed before production code (`675361e`, production code unchanged):
 | `cargo clippy --workspace --all-targets -- -D warnings` | Passed |
 | `cargo fmt --check` | Passed (stable; nightly rustfmt differs on existing files and was not used) |
 | `scripts/quint-check-specs.sh` | All 6 specs passed (including this spec) |
-| syn checker (`crates/actor/bundle`, `crates/actor/testkit`) | 0 violations, 0 suppressions |
+| syn checker (`crates/actor/bundle`, `crates/actor-testkit/bundle`) | 0 violations, 0 suppressions |
 | `npm run check:aislop` | Matches accepted baseline |
 | Ledger checks (`pekko_baseline.py check-ledger`, `check-refs`, `relocate_nodes.py check`, `report_ledger_1to1.py check`) | Passed |
 | License header check (`license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`) | Passed (903 files, 0 missing, 0 errors); matches regenerated origin manifest |

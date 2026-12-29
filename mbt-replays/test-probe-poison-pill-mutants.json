@@ -1,6 +1,6 @@
 {
-  "spec": "crates/actor/testkit/specs/interface/test_probe_poison_pill_contract.qnt",
-  "source": "crates/actor/testkit/tests/test_probe_poison_pill_mbt_test.rs",
+  "spec": "crates/actor-testkit/bundle/specs/interface/test_probe_poison_pill_contract.qnt",
+  "source": "crates/actor-testkit/bundle/tests/test_probe_poison_pill_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "role": "negative",
@@ -10,6 +10,6 @@
   "test": "test_probe_poison_pill_rejects_the_queued_pill",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/actor/testkit/tests/test_probe_poison_pill_pill_is_a_message_traces.json",
+  "fixture": "crates/actor-testkit/bundle/tests/test_probe_poison_pill_pill_is_a_message_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

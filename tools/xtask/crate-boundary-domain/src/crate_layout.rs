@@ -19,7 +19,6 @@ const BUNDLE: [u8; 6] = *b"bundle";
 const DOMAIN: [u8; 6] = *b"domain";
 const KERNEL: [u8; 6] = *b"kernel";
 const PORT: [u8; 4] = *b"port";
-const TESTKIT: [u8; 7] = *b"testkit";
 const ADAPTOR_PREFIX: [u8; 8] = *b"adaptor-";
 const NAME_PREFIX: [u8; 8] = *b"fraktor-";
 const HYPHEN: [u8; 1] = *b"-";
@@ -94,7 +93,6 @@ fn is_role(directory: &[u8]) -> bool {
   equal(directory, &DOMAIN)
     || equal(directory, &KERNEL)
     || equal(directory, &PORT)
-    || equal(directory, &TESTKIT)
     || equal(directory, &BUNDLE)
     || is_adaptor(directory)
 }

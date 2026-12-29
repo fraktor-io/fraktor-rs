@@ -20,7 +20,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-virtual-publisher.json]
     rust_tests:
       - crates/stream/kernel/tests/virtual_publisher_mbt_test.rs::virtual_publisher_runs_replay
-      - crates/stream/testkit/tests/source_spec.rs::single_source_must_reject_later_subscriber
+      - crates/stream-testkit/bundle/tests/source_spec.rs::single_source_must_reject_later_subscriber
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:477-516
       - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
@@ -32,7 +32,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-virtual-publisher.json]
     rust_tests:
       - crates/stream/kernel/tests/virtual_publisher_mbt_test.rs::virtual_publisher_runs_replay
-      - crates/stream/testkit/tests/source_spec.rs::single_source_must_reject_later_subscriber
+      - crates/stream-testkit/bundle/tests/source_spec.rs::single_source_must_reject_later_subscriber
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:477-516
       - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
@@ -44,7 +44,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-virtual-publisher.json]
     rust_tests:
       - crates/stream/kernel/tests/virtual_publisher_mbt_test.rs::virtual_publisher_runs_replay
-      - crates/stream/testkit/tests/source_spec.rs::single_source_must_reject_later_subscriber
+      - crates/stream-testkit/bundle/tests/source_spec.rs::single_source_must_reject_later_subscriber
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:520-533
       - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:98-104
@@ -55,7 +55,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-virtual-publisher.json]
     rust_tests:
       - crates/stream/kernel/tests/virtual_publisher_mbt_test.rs::virtual_publisher_runs_replay
-      - crates/stream/testkit/tests/source_spec.rs::single_source_must_reject_later_subscriber
+      - crates/stream-testkit/bundle/tests/source_spec.rs::single_source_must_reject_later_subscriber
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:520-533
       - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:98-104
@@ -66,7 +66,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-virtual-publisher.json]
     rust_tests:
       - crates/stream/kernel/tests/virtual_publisher_mbt_test.rs::virtual_publisher_runs_replay
-      - crates/stream/testkit/tests/source_spec.rs::single_source_must_reject_later_subscriber
+      - crates/stream-testkit/bundle/tests/source_spec.rs::single_source_must_reject_later_subscriber
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:520-533
   SCN-SVP-006:

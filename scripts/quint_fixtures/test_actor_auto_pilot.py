@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/testkit/specs/interface/test_actor_auto_pilot_contract.qnt (#1548)."""
+"""The fixture of crates/actor-testkit/bundle/specs/interface/test_actor_auto_pilot_contract.qnt (#1548)."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/testkit/specs/interface/test_actor_auto_pilot_contract.qnt",
-    out="crates/actor/testkit/tests/test_actor_auto_pilot_traces.json",
+    spec="crates/actor-testkit/bundle/specs/interface/test_actor_auto_pilot_contract.qnt",
+    out="crates/actor-testkit/bundle/tests/test_actor_auto_pilot_traces.json",
     runs=(
         "haveAnAutoPilotTest",
         "replaceAutoPilotTest",

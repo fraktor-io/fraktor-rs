@@ -48,17 +48,17 @@ This record covers the remaining `green` nodes after Batch 1 ([batch-1.md](batch
 | `actor/SupervisorTreeSpec.scala` | G0issue96 | 1 | Same blob | `crates/actor/bundle/tests/supervisor_tree_spec.rs` |
 | `actor/Ticket669Spec.scala` | G0issue98 | 2 | `870d4499cc` #2235 | `crates/actor/bundle/tests/ticket669_spec.rs` |
 | `actor/UidClashTest.scala` | G0issue115 | 1 | Same blob | `crates/actor/bundle/tests/uid_clash_test.rs` |
-| `testkit/DefaultTimeoutSpec.scala` | G0b | 1 | `9dfca01566` #3348, `870d4499cc` #2235 | `crates/actor/testkit/tests/default_timeout_spec.rs` |
-| `testkit/ExplicitlyTriggeredSchedulerSpec.scala` | G0issue119 | 8 | Same blob | `crates/actor/testkit/tests/explicitly_triggered_scheduler_spec.rs` |
-| `testkit/ImplicitSenderSpec.scala` | G0b | 1 | `9dfca01566` #3348, `870d4499cc` #2235 | `crates/actor/testkit/tests/implicit_sender_spec.rs` |
-| `testkit/PekkoSpec.scala` | G0b | 0 | `29dc5e8df3` #3048, `870d4499cc` #2235, `8254acc0e8` #2234 | `crates/actor/testkit/src/fraktorspec/fraktor_spec.rs` |
-| `testkit/TestActorsSpec.scala` | G0b | 2 | Same blob | `crates/actor/testkit/tests/test_actors_spec.rs` |
-| `testkit/TestEventListenerSpec.scala` | G0d | 9 | Same blob | `crates/actor/testkit/tests/test_event_listener_spec.rs` |
-| `testkit/TestProbeSpec.scala` | G0c | 16 | `870d4499cc` #2235 | `crates/actor/testkit/tests/test_probe_spec.rs` |
-| `testkit/TestTimeSpec.scala` | G0issue121 | 3 | Same blob | `crates/actor/testkit/tests/test_time_spec.rs` |
+| `testkit/DefaultTimeoutSpec.scala` | G0b | 1 | `9dfca01566` #3348, `870d4499cc` #2235 | `crates/actor-testkit/bundle/tests/default_timeout_spec.rs` |
+| `testkit/ExplicitlyTriggeredSchedulerSpec.scala` | G0issue119 | 8 | Same blob | `crates/actor-testkit/bundle/tests/explicitly_triggered_scheduler_spec.rs` |
+| `testkit/ImplicitSenderSpec.scala` | G0b | 1 | `9dfca01566` #3348, `870d4499cc` #2235 | `crates/actor-testkit/bundle/tests/implicit_sender_spec.rs` |
+| `testkit/PekkoSpec.scala` | G0b | 0 | `29dc5e8df3` #3048, `870d4499cc` #2235, `8254acc0e8` #2234 | `crates/actor-testkit/bundle/src/fraktorspec/fraktor_spec.rs` |
+| `testkit/TestActorsSpec.scala` | G0b | 2 | Same blob | `crates/actor-testkit/bundle/tests/test_actors_spec.rs` |
+| `testkit/TestEventListenerSpec.scala` | G0d | 9 | Same blob | `crates/actor-testkit/bundle/tests/test_event_listener_spec.rs` |
+| `testkit/TestProbeSpec.scala` | G0c | 16 | `870d4499cc` #2235 | `crates/actor-testkit/bundle/tests/test_probe_spec.rs` |
+| `testkit/TestTimeSpec.scala` | G0issue121 | 3 | Same blob | `crates/actor-testkit/bundle/tests/test_time_spec.rs` |
 
 - Each Rust test file header was updated to record verification against v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`) and the commits above, while preserving the original v1.7.1 source line as history.
-- `testkit/.../PekkoSpec.scala` is a fixture (0 cases), and `crates/actor/testkit/src/fraktorspec/fraktor_spec.rs` has no upstream version header, so nothing was added to it. Its diff consists only of Scala 3 wildcards and `JavaConverters` replacements.
+- `testkit/.../PekkoSpec.scala` is a fixture (0 cases), and `crates/actor-testkit/bundle/src/fraktorspec/fraktor_spec.rs` has no upstream version header, so nothing was added to it. Its diff consists only of Scala 3 wildcards and `JavaConverters` replacements.
 - All 39 nodes were set to `verified_against: v2.0.0` in the ledger. Combined with `UnsynchronizedByteArrayInputStreamSpec` from #168, only `ActorSystemScala213PlusSpec` remains at `v1.7.1` among `green` nodes (see Retirement and carryover below).
 
 ## Goal document citation updates (13 supplemental items)

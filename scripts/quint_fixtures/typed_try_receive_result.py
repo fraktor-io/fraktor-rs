@@ -6,7 +6,7 @@ from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/typed_try_receive_result_contract.qnt",
-    out="crates/actor-typed/testkit/tests/typed_try_receive_result_traces.json",
+    out="crates/actor-typed-testkit/bundle/tests/typed_try_receive_result_traces.json",
     runs=(
         "deferredErrTest",
         "receiveErrThenPostStopOkTest",

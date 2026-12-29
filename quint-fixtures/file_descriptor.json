@@ -1,6 +1,6 @@
 {
-  "spec": "crates/actor/testkit/specs/interface/file_descriptor_contract.qnt",
-  "out": "crates/actor/testkit/tests/file_descriptor_traces.json",
+  "spec": "crates/actor-testkit/bundle/specs/interface/file_descriptor_contract.qnt",
+  "out": "crates/actor-testkit/bundle/tests/file_descriptor_traces.json",
   "fields": ["names", "unix", "unsupported"],
   "projection": {"bigint": "integer"},
   "runs": ["publicGaugesTest"],

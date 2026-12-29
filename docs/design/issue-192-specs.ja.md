@@ -77,7 +77,7 @@ Rust のテスト関数は実行件数に合わせて立てる（FunctionRefSpec
 
 ## 2. 本体の有無と、新しく足すもの
 
-`crates/actor/bundle` と `crates/actor/testkit` を調べた結果は次のとおりである。
+`crates/actor/bundle` と `crates/actor-testkit/bundle` を調べた結果は次のとおりである。
 
 | 対象 | 既存の有無 |
 |:---|:---|

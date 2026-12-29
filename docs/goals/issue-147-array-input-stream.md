@@ -145,7 +145,7 @@ already_green ではない。既存の入力ストリームに mark・reset・sk
 | `cargo test --workspace` | 0 | 67 スイート、683 passed / 0 failed / 0 ignored |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0 |
+| syn-check（`crates/actor/bundle`、`crates/actor-testkit/bundle`） | 0 | 両方 `clean: true`、違反0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `goal_complete_gate_test.py`、`verify_red_test.py`、`verify_green_test.py`、`verify_green_test_aislop.py`、`verify_green_test_crate.py` | 0 | 成功 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |
@@ -218,7 +218,7 @@ uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml -
 | `cargo test -p fraktor-actor --test unsynchronized_byte_array_input_stream_spec --test byte_string_builder_spec --test byte_string_builder_scala213_plus_spec --test byte_string_test --test byte_string_input_stream_spec` | 0 | 3、3、3、2、3 passed |
 | `cargo test --workspace` | 0 | 69 スイート、697 passed / 0 failed / 0 ignored |
 | `cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings` | 0 | 差分なし、警告なし |
-| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0 |
+| syn-check（`crates/actor/bundle`、`crates/actor-testkit/bundle`） | 0 | 両方 `clean: true`、違反0 |
 | `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `goal_complete_gate_test.py`、`verify_red_test.py`、`verify_green_test.py`、`verify_green_test_aislop.py`、`verify_green_test_crate.py` | 0 | 成功 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |

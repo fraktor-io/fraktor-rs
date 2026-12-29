@@ -155,7 +155,7 @@ Info を見るテストは、自分で `loglevel = INFO` を与えている（`D
 
 ### 2.3 FraktorSpec の組み立て
 
-`crates/actor/testkit/src/fraktorspec/fraktor_spec.rs:109-139` は、`ActorSystem::with_setup_and_failure_catcher`
+`crates/actor-testkit/bundle/src/fraktorspec/fraktor_spec.rs:109-139` は、`ActorSystem::with_setup_and_failure_catcher`
 で系を作り、そのあとで dead letter の trampoline（`:130`）と event sink（`:132`）を入れる。
 setup を受け取る公開の constructor は無い。設定の文字列も持たない。
 

@@ -93,7 +93,7 @@ Implications of this constraint:
 
 - Production actor logic goes under `crates/actor/bundle/src` (only if a gap is proven by red).
 - The integration test goes in `crates/actor/bundle/tests/ticket669_spec.rs` (1 file per node, following the existing convention of placing actor verification tests in the actor crate's `tests/`).
-- Any required testkit helpers go under `crates/actor/testkit/src`. However, all 7 capabilities required by this goal are already implemented, so no testkit additions are assumed.
+- Any required testkit helpers go under `crates/actor-testkit/bundle/src`. However, all 7 capabilities required by this goal are already implemented, so no testkit additions are assumed.
 
 ## Boundary of Part 1 (This Preparation Task)
 

@@ -59,7 +59,7 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `MarkerLoggin
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
 | syn-check（`crates/actor/bundle`、Release/locked） | 0 | violations 0、parse_failures 0 |
-| syn-check（`crates/actor/testkit`、Release/locked） | 0 | violations 0、parse_failures 0 |
+| syn-check（`crates/actor-testkit/bundle`、Release/locked） | 0 | violations 0、parse_failures 0 |
 
 | 台帳コマンド | 終了値 | 実測 |
 |:---|---:|:---|

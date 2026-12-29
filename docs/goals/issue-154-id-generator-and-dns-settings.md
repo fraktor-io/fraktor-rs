@@ -190,7 +190,7 @@ already_green ではない。製品に ID 生成と設定値の型がなく、2�
 | `cargo test --workspace` | 0 | 71 スイート、772 passed / 0 failed / 0 ignored（PR の指摘への対応前は 768、独立レビューの対応前は 769） |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0、抑制0 |
+| syn-check（`crates/actor/bundle`、`crates/actor-testkit/bundle`） | 0 | 両方 `clean: true`、違反0、抑制0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `goal_complete_gate_test.py`、`verify_red_test.py`、`verify_green_test.py`、`verify_green_test_aislop.py`、`verify_green_test_crate.py` | 0 | 成功 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |
@@ -316,7 +316,7 @@ CodeRabbit は当初は利用上限でレビューせず、`7849874` で上の2�
 | `cargo test --workspace` | 0 | 失敗0（lib の単体テストは 400 → 440） |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0、抑制0。`cfg-std-forbid`（kernel の std）と `port-adaptor-boundary` を含む |
+| syn-check（`crates/actor/bundle`、`crates/actor-testkit/bundle`） | 0 | 両方 `clean: true`、違反0、抑制0。`cfg-std-forbid`（kernel の std）と `port-adaptor-boundary` を含む |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `goal_complete_gate_test.py`、`verify_red_test.py`、`verify_green_test.py`、`verify_green_test_aislop.py`、`verify_green_test_crate.py` | 0 | 成功 |
 
@@ -413,6 +413,6 @@ CI に Windows のジョブ（`windows-latest`）を足し、`cargo test -p frak
 | `cargo test -p fraktor-actor --lib adaptor::windows_ip_helper` | 0 | macOS では 0 件（5件とも `#[cfg(windows)]`。CI の Windows ジョブで実行する） |
 | `cargo clippy -p fraktor-actor --all-targets -- -D warnings`（macOS） | 0 | 警告なし |
 | `cargo clippy --target x86_64-pc-windows-msvc -p fraktor-actor --all-targets -- -D warnings`（macOS からの検査） | 0 | 警告なし。`windows-sys` の型とフィールドの名前がコンパイルで合うことも確かめた |
-| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0、抑制0。新しいモジュールは `adaptor` の直下に置いた（`system_host_dns_configuration` の子にすると、`module-wiring` が葉でないモジュールからの再エクスポートとして拒む） |
+| syn-check（`crates/actor/bundle`、`crates/actor-testkit/bundle`） | 0 | 両方 `clean: true`、違反0、抑制0。新しいモジュールは `adaptor` の直下に置いた（`system_host_dns_configuration` の子にすると、`module-wiring` が葉でないモジュールからの再エクスポートとして拒む） |
 
 Windows の実機での実行は、CI の Windows ジョブで確かめる。手元の macOS では、OS の呼び出しの部分（`windows_ip_helper::read_adapters` の Windows 版）は検査だけで、実行していない。

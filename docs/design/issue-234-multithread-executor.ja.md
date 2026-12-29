@@ -1856,7 +1856,7 @@ S5〜S7 を足し、§7.5 の交互の手順で、A＝段に入る直前の main
 
 ロックの回数は、条件 1 の数え上げのテストが数えた値（`LockCell::with`）である。計測の途中で、実行のたびにセル全体を値で 2 回写していたのを箱に入れて直した（S3 で 240 ns から 174 ns。11.11.13）。
 
-testkit の待ち（`crates/actor/testkit/tests/wait_latency_bench.rs`、別のスレッドからの送信から `expect_msg` が返るまで、200 回）：test actor へ直接は中央値 10 µs、p99 59 µs、最大 0.15 ms。アクターを経て test actor へは中央値 14 µs、p99 0.22 ms、最大 0.39 ms。`POLL_INTERVAL`（10 ms）の眠りには落ちていない。
+testkit の待ち（`crates/actor-testkit/bundle/tests/wait_latency_bench.rs`、別のスレッドからの送信から `expect_msg` が返るまで、200 回）：test actor へ直接は中央値 10 µs、p99 59 µs、最大 0.15 ms。アクターを経て test actor へは中央値 14 µs、p99 0.22 ms、最大 0.39 ms。`POLL_INTERVAL`（10 ms）の眠りには落ちていない。
 
 ### 11.12 段 4a で決めること（[Issue #253](https://github.com/fraktor-io/fraktor-rs/issues/253)）
 
@@ -7154,7 +7154,7 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 
 #### 行103・行186 を閉じる条件
 
-- 行103：`TestFSMRefSpec` の「allow access to state data」（`TestFSMRefSpec.scala:38-40`）が、`tell` の後の `settle` なしで通る（Neon の RED、`crates/actor/testkit/tests/test_fsm_ref_spec.rs` の `allows_access_to_state_data`）。
+- 行103：`TestFSMRefSpec` の「allow access to state data」（`TestFSMRefSpec.scala:38-40`）が、`tell` の後の `settle` なしで通る（Neon の RED、`crates/actor-testkit/bundle/tests/test_fsm_ref_spec.rs` の `allows_access_to_state_data`）。
 - 行186：test actor を CallingThread の dispatcher に載せ、`TestProbeSpec` の「reply to futures」（:32-39）・「reply to messages」（:41-48）・「properly send and reply to messages」（:50-57）が `expect_msg_within(0, ..)` のまま、時間切れの settle に頼らずに通る。AutoPilot が `tell` から戻る前に走ることを、送った直後に AutoPilot の副作用を読む試験で確かめる。
 - testkit の dispatcher（`pekko.test.calling-thread-dispatcher`）を定義しない系（`FraktorSpec` を使わない `ActorSystem::new`）では、test actor は既定の dispatcher で動き、時間切れの待ちが系を settle する（#1213 の形）。原典では testkit の `reference.conf` が常にこの dispatcher を定義するので、定義の無い系で `TestKit` を使えない（`Dispatcher [pekko.test.calling-thread-dispatcher] not configured`）。fraktor はこの場合も動く拡張で、定義のある系の振る舞いは原典と同じ。
 - 送り手のスレッドで回す run の中でメールボックスの queue が panic したとき、その巻き戻りでの予約し直しは送り手のスレッドで回さずに積む（`submit_queued`）。回すと巻き戻りの中で同じ `dequeue` に入り直す（`calling_thread_unwind_test.rs`）。原典の `runQueue` は失敗で止まり、送り手に投げ直す（:279-306）。test actor の生成の間に止めておいた run も、生成が巻き戻ったときは積み、系の終わりには `stop_all` が集めてロックの外で捨てる。止めるかどうかの判断と止めた run の追加は、取り出しと同じロックの中で行う。

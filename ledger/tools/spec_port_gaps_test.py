@@ -59,7 +59,7 @@ class Fixture:
         self.crates = root / "crates"
         self.pekko = root / "pekko"
         kernel_dir = "crates/actor/kernel" if two_level else "crates/fraktor-actor-kernel"
-        testkit_dir = "crates/actor/testkit" if two_level else "crates/fraktor-testkit"
+        testkit_dir = "crates/actor-testkit/bundle" if two_level else "crates/fraktor-testkit"
         write(root, "Cargo.toml", f'[workspace]\nmembers = ["{kernel_dir}", "{testkit_dir}"]\nresolver = "2"\n')
         write(root, f"{kernel_dir}/Cargo.toml", '[package]\nname = "fraktor-actor-kernel"\nversion = "0.1.0"\nedition = "2021"\n')
         write(root, f"{kernel_dir}/src/lib.rs", "")
@@ -344,7 +344,7 @@ class SpecPortGapsTest(unittest.TestCase):
         write(
             fixture.root,
             "Cargo.toml",
-            '[workspace]\nmembers = ["crates/actor/kernel", "crates/actor/testkit", "crates/actor/no-src"]\nresolver = "2"\n',
+            '[workspace]\nmembers = ["crates/actor/kernel", "crates/actor-testkit/bundle", "crates/actor/no-src"]\nresolver = "2"\n',
         )
         write(
             fixture.root,

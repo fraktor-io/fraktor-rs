@@ -53,14 +53,14 @@ Only a human may add or remove nodes.
 ## Placement
 
 - Place log event types (`Logging` `Error` / `Warning`, `Error.NoCause`, and origin representation) in `crates/actor/bundle/src`. Because actor runtime operations (`Kill` failures, supervision restarts) emit events, placing these types in `fraktor-testkit` would introduce a cyclic regular dependency opposite `fraktor-testkit -> fraktor-actor`. Upstream also defines `LogEvent` in the actor module's `Logging.scala` (see the dependency analysis section).
-- Place `EventFilter` and `TestEventListener` in `crates/actor/testkit/src`, referencing the actor crate's log event types (these are TestKit capabilities; `fraktor-actor` depends on `fraktor-testkit` only as a `dev-dependency`).
+- Place `EventFilter` and `TestEventListener` in `crates/actor-testkit/bundle/src`, referencing the actor crate's log event types (these are TestKit capabilities; `fraktor-actor` depends on `fraktor-testkit` only as a `dev-dependency`).
 - Place the minimal event stream, lifecycle hooks, and `become` implementation in `crates/actor/bundle/src`.
-- Place `TestEventListenerSpec` tests in `crates/actor/testkit/tests/` (1 file per node).
+- Place `TestEventListenerSpec` tests in `crates/actor-testkit/bundle/tests/` (1 file per node).
 - Place `ActorLifeCycleSpec` tests in `crates/actor/bundle/tests/` (Plan C rule 3: `actor-tests` belong in the actor crate being verified, with `fraktor-testkit` as a `dev-dependency`).
 
 ## write_scope
 
-- `crates/actor/testkit/**`
+- `crates/actor-testkit/bundle/**`
 - `crates/actor/bundle/**`
 - Workspace root `Cargo.toml` and `Cargo.lock`
 - `ledger/nodes.yaml`: only the 2 target nodes

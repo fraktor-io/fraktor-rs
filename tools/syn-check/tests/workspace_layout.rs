@@ -74,7 +74,7 @@ const FLAT: LayoutSpec = LayoutSpec {
 const TWO_LEVEL: LayoutSpec = LayoutSpec {
   actor_kernel: "crates/actor/kernel",
   actor_adaptor: "crates/actor/adaptor",
-  actor_testkit: "crates/actor/testkit",
+  actor_testkit: "crates/actor-testkit/bundle",
   stream_kernel: "crates/stream/kernel",
   deleted_sibling: "crates/actor/deleted/src",
 };

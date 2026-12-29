@@ -634,7 +634,7 @@ class ShardingTests(unittest.TestCase):
                                 ignored=["tk_mbt_test::one"],
                                 selected=["tk_mbt_test::one"],
                                 package="fraktor-testkit",
-                                manifest="crates/actor/testkit/Cargo.toml",
+                                manifest="crates/actor-testkit/bundle/Cargo.toml",
                             ),
                         ],
                     )
@@ -670,7 +670,7 @@ class ShardingTests(unittest.TestCase):
                                 ignored=["tk_mbt_test::one"],
                                 selected=["tk_mbt_test::one"],
                                 package="fraktor-testkit",
-                                manifest="crates/actor/testkit/Cargo.toml",
+                                manifest="crates/actor-testkit/bundle/Cargo.toml",
                             ),
                         ],
                     )
@@ -707,7 +707,7 @@ class ShardingTests(unittest.TestCase):
                                 ignored=["tk_mbt_test::one"],
                                 selected=["tk_mbt_test::one"],
                                 package="fraktor-testkit",
-                                manifest="crates/actor/testkit/Cargo.toml",
+                                manifest="crates/actor-testkit/bundle/Cargo.toml",
                             ),
                         ],
                     )

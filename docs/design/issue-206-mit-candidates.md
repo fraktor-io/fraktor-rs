@@ -12,7 +12,7 @@
 | | 件数 |
 |:---|--:|
 | `crates/actor/bundle` | 47 |
-| `crates/actor/testkit` | 8 |
+| `crates/actor-testkit/bundle` | 8 |
 | 実装 | 25 |
 | 単体テスト（`src` の下の `*_test.rs`） | 26 |
 | 統合テスト（`tests/`） | 4 |
@@ -103,11 +103,11 @@ awk -F'\t' 'NR > 1 && $7 == "crates" && $8 == "保留" {print $1}' docs/design/i
 | 45 | `crates/actor/bundle/tests/g0f_review_g_dropped_bus.rs` | 統合テスト |  |  |  | | |
 | 46 | `crates/actor/bundle/tests/independent_watch_compatibility.rs` | 統合テスト |  |  |  | | |
 | 47 | `crates/actor/bundle/tests/unhandled_message_forwarder_ownership.rs` | 統合テスト |  |  | 自分で書いた | | |
-| 48 | `crates/actor/testkit/src/default_timeout.rs` | 実装 |  | `DefaultTimeoutSpec.scala` |  | | |
-| 49 | `crates/actor/testkit/src/fraktorspec.rs` | 実装 |  | `FSMActorSpec.scala` |  | | |
-| 50 | `crates/actor/testkit/src/implicit_sender.rs` | 実装 |  | `ImplicitSenderSpec.scala` |  | | |
-| 51 | `crates/actor/testkit/src/manual_scheduler/manual_scheduler_task.rs` | 実装 | `ManualSchedulerTask` |  | 自分で書いた | | |
-| 52 | `crates/actor/testkit/src/manual_scheduler/registration.rs` | 実装 | `Registration` |  | 自分で書いた | | |
-| 53 | `crates/actor/testkit/src/manual_scheduler/registration_id.rs` | 実装 | `RegistrationId` |  |  | | |
-| 54 | `crates/actor/testkit/src/test_kit/expected_messages.rs` | 実装 |  |  |  | | |
-| 55 | `crates/actor/testkit/src/test_kit_extension/test_time_factor.rs` | 実装 | `TestTimeFactor` | `TestActor.scala`, `TestActors.scala` | 自分で書いた | | |
+| 48 | `crates/actor-testkit/bundle/src/default_timeout.rs` | 実装 |  | `DefaultTimeoutSpec.scala` |  | | |
+| 49 | `crates/actor-testkit/bundle/src/fraktorspec.rs` | 実装 |  | `FSMActorSpec.scala` |  | | |
+| 50 | `crates/actor-testkit/bundle/src/implicit_sender.rs` | 実装 |  | `ImplicitSenderSpec.scala` |  | | |
+| 51 | `crates/actor-testkit/bundle/src/manual_scheduler/manual_scheduler_task.rs` | 実装 | `ManualSchedulerTask` |  | 自分で書いた | | |
+| 52 | `crates/actor-testkit/bundle/src/manual_scheduler/registration.rs` | 実装 | `Registration` |  | 自分で書いた | | |
+| 53 | `crates/actor-testkit/bundle/src/manual_scheduler/registration_id.rs` | 実装 | `RegistrationId` |  |  | | |
+| 54 | `crates/actor-testkit/bundle/src/test_kit/expected_messages.rs` | 実装 |  |  |  | | |
+| 55 | `crates/actor-testkit/bundle/src/test_kit_extension/test_time_factor.rs` | 実装 | `TestTimeFactor` | `TestActor.scala`, `TestActors.scala` | 自分で書いた | | |

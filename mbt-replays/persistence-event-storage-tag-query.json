@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/testkit/specs/interface/event_storage_tag_query_contract.qnt",
+  "spec": "crates/persistence-testkit/bundle/specs/interface/event_storage_tag_query_contract.qnt",
   "source": "crates/persistence/adaptor-std/tests/quint_replays/event_storage_tag_query_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-testkit",
