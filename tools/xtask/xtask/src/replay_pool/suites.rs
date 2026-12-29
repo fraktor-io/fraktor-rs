@@ -565,6 +565,13 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(2),
+    group:  Group::Actor,
+    step:   "System drop MBT",
+    args:   &["-p", "fraktor-actor", "--features", "tokio", "--test", "system_drop_mbt_test"],
+    filter: None,
+  },
+  Suite {
     shards: Shards::One(1),
     group:  Group::Tools,
     step:   "ITF cache domain MBT",
