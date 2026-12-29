@@ -156,8 +156,14 @@ impl DeployedRouter {
   /// ([`PoolRouteePlacement::with_fallback`](crate::kernel::routing::router_config::PoolRouteePlacement::with_fallback)).
   pub(crate) fn layered_over(&self, props: Props) -> Result<Props, ConfigurationError> {
     let code = self.in_code().placed_over(props.deployed_router())?;
-    let fallback = code.fallback_family(props.deployed_router());
-    let layered = match (RouterFallback::decide(code.family(), fallback), code) {
+    let fallback = props.deployed_router();
+    let decided = RouterFallback::decide_placed(
+      code.family(),
+      code.routee_placement().is_some(),
+      fallback.family(),
+      fallback.routee_placement().is_some(),
+    );
+    let layered = match (decided, code) {
       | (RouterFallback::TakeFallback, _) => return Ok(props),
       | (RouterFallback::Refuse, code) => {
         let expected =
@@ -187,16 +193,6 @@ impl DeployedRouter {
         Ok(Self::PoolConfig(pool.with_routee_placement(placement)))
       },
       | other => Ok(other),
-    }
-  }
-
-  /// The kind of `fallback` as the pool or group in this router sees it. A pool with a placement is layered over
-  /// the local pool of another one, and every other router over a pool that is none of the special kinds.
-  fn fallback_family(&self, fallback: &DeployedRouter) -> RouterFamily {
-    if fallback.routee_placement().is_some() && self.routee_placement().is_none() {
-      RouterFamily::Pool
-    } else {
-      fallback.family()
     }
   }
 

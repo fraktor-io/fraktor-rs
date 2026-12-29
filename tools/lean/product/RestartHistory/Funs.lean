@@ -14867,7 +14867,7 @@ def routing.router_family.RouterFamily.is_pool
   | routing.router_family.RouterFamily.Custom => ok false
 
 /-- [fraktor_actor_domain::routing::router_fallback::{fraktor_actor_domain::routing::router_fallback::RouterFallback}::over_pool]:
-    Source: 'crates/actor/domain/src/routing/router_fallback.rs', lines 94:2-100:3 -/
+    Source: 'crates/actor/domain/src/routing/router_fallback.rs', lines 120:2-126:3 -/
 def routing.router_fallback.RouterFallback.over_pool
   (fallback : routing.router_family.RouterFamily) (resizer : Bool) :
   Result routing.router_fallback.RouterFallback
@@ -14934,6 +14934,23 @@ def routing.router_fallback.RouterFallback.decide
       ok routing.router_fallback.RouterFallback.Refuse
   | routing.router_family.RouterFamily.Custom =>
     ok routing.router_fallback.RouterFallback.KeepPreferred
+
+/-- [fraktor_actor_domain::routing::router_fallback::{fraktor_actor_domain::routing::router_fallback::RouterFallback}::decide_placed]:
+    Source: 'crates/actor/domain/src/routing/router_fallback.rs', lines 107:2-118:3
+    Visibility: public -/
+def routing.router_fallback.RouterFallback.decide_placed
+  (preferred : routing.router_family.RouterFamily) (is_preferred_placed : Bool)
+  (fallback : routing.router_family.RouterFamily) (is_fallback_placed : Bool) :
+  Result routing.router_fallback.RouterFallback
+  := do
+  if is_fallback_placed
+  then
+    if is_preferred_placed
+    then routing.router_fallback.RouterFallback.decide preferred fallback
+    else
+      routing.router_fallback.RouterFallback.decide preferred
+        routing.router_family.RouterFamily.Pool
+  else routing.router_fallback.RouterFallback.decide preferred fallback
 
 /-- [fraktor_actor_domain::routing::router_family::{impl core::clone::Clone for fraktor_actor_domain::routing::router_family::RouterFamily}::clone]:
     Source: 'crates/actor/domain/src/routing/router_family.rs', lines 25:9-25:14

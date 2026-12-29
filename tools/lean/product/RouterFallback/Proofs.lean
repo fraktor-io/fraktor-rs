@@ -1,7 +1,7 @@
 import RestartHistory.Funs
 import RouterFallback.Spec
 
-/-! Proofs about `RouterFallback::decide` and `RouterFamily::is_pool`
+/-! Proofs about `RouterFallback::decide`, `RouterFallback::decide_placed` and `RouterFamily::is_pool`
 (`crates/actor/domain/src/routing/`, #1358), against the Spec translated from
 `crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt`:
 
@@ -16,6 +16,10 @@ import RouterFallback.Spec
 | `givenRouterLayers` (FromConfig, groups, custom)        | `from_config_groups_and_custom_keep_themselves` |
 | `mismatchedHashingThrows`, `refusalHasACause`           | `refusal_is_hashing_over_another_kind`          |
 | mutant `mutantBalancingTakesResizer`                    | `refutes_mutant_balancing_takes_resizer`        |
+
+`decide_placed` is proved against `Spec.withFallback`, which is read from `RemoteRouterConfig.scala:47, 87-93` (#455):
+`decide_placed_refines` covers every pair of kinds with every pair of placements, and the theorems after it state what
+that means for the routers of Pekko.
 -/
 
 namespace RouterFallback.Proofs
@@ -93,6 +97,49 @@ theorem refusal_is_hashing_over_another_kind (preferred fallback : RustFamily)
 
 theorem refutes_mutant_balancing_takes_resizer :
     mutantBalancingTakesResizer .balancingPool .pool ≠ verdict .balancingPool .pool := by
+  decide
+
+/-- The Pekko router that a Rust kind and its placement stand for. -/
+def absRouter (kind : RustFamily) (isPlaced : Bool) : Router :=
+  if isPlaced then .remote (absKind kind) else .plain (absKind kind)
+
+/- Informal: exhaustive case split on both kinds and both placements shows `RouterFallback::decide_placed` is total
+and returns the Rust value of `Spec.withFallback`. -/
+theorem decide_placed_refines (preferred fallback : RustFamily) (preferredPlaced fallbackPlaced : Bool) :
+    routing.router_fallback.RouterFallback.decide_placed preferred preferredPlaced fallback fallbackPlaced
+      = ok (concrete (withFallback (absRouter preferred preferredPlaced) (absRouter fallback fallbackPlaced))) := by
+  cases preferredPlaced <;> cases fallbackPlaced <;>
+    simp [routing.router_fallback.RouterFallback.decide_placed, decide_refines, absRouter, withFallback, absKind]
+
+/- Informal: a consistent-hashing router refuses a remote pool, whatever its local pool is. -/
+theorem hashing_refuses_every_remote_pool (preferred fallback : RustFamily)
+    (h : preferred = .ConsistentHashingPool ∨ preferred = .ConsistentHashingGroup) :
+    routing.router_fallback.RouterFallback.decide_placed preferred false fallback true = ok .Refuse := by
+  rcases h with rfl | rfl <;> simp [decide_placed_refines, absRouter, withFallback, absKind, verdict, concrete]
+
+/- Informal: the hash mapping of a pool is taken over only between consistent-hashing pools, and out of a remote pool
+only by another remote pool. -/
+theorem hash_mapping_leaves_a_remote_pool_only_for_a_remote_pool (preferred fallback : RustFamily)
+    (preferredPlaced fallbackPlaced resizer : Bool)
+    (h : routing.router_fallback.RouterFallback.decide_placed preferred preferredPlaced fallback fallbackPlaced
+      = ok (.FillUnset resizer true)) :
+    preferred = .ConsistentHashingPool ∧ fallback = .ConsistentHashingPool ∧
+      (fallbackPlaced = true → preferredPlaced = true) := by
+  cases preferred <;> cases fallback <;> cases preferredPlaced <;> cases fallbackPlaced <;>
+    simp_all [decide_placed_refines, absRouter, withFallback, absKind, verdict, isPool, concrete]
+
+/- Informal: the placement of the preferred pool changes nothing over a router that is no remote pool. -/
+theorem a_local_fallback_does_not_see_the_placement (preferred fallback : RustFamily) (preferredPlaced : Bool) :
+    routing.router_fallback.RouterFallback.decide_placed preferred preferredPlaced fallback false
+      = routing.router_fallback.RouterFallback.decide preferred fallback := by
+  cases preferredPlaced <;> simp [decide_placed_refines, decide_refines, absRouter, withFallback]
+
+theorem refutes_mutant_looks_through_remote :
+    mutantLooksThroughRemote (.plain .chPool) (.remote .chPool) ≠ withFallback (.plain .chPool) (.remote .chPool) := by
+  decide
+
+theorem refutes_mutant_remote_sees_a_pool :
+    mutantRemoteSeesAPool (.remote .chPool) (.remote .chPool) ≠ withFallback (.remote .chPool) (.remote .chPool) := by
   decide
 
 end RouterFallback.Proofs
