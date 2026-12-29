@@ -36994,7 +36994,7 @@ nodes:
     tests_not_counted:
     - test: head_yields_an_error_for_empty_stream
       kind: auxiliary
-      reason: "HeadSinkSpec.scala:73-77 without the check of the exception type. It checks the message."
+      reason: "HeadSinkSpec.scala:73-77 without the NoSuchElementException type check (#77, #3040); checks the error message only."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   name: stream-tests:HubSpec
