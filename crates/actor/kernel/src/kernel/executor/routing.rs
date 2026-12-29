@@ -64,6 +64,7 @@ use crate::kernel::routing::management::AdjustPoolSize;
 use crate::kernel::routing::management::GetRoutees;
 use crate::kernel::routing::management::RemoveRoutee;
 use crate::kernel::routing::management::Routees;
+use crate::kernel::routing::routed_endpoint::ResizablePool;
 use crate::kernel::routing::routed_endpoint::Resize;
 use crate::kernel::routing::routed_endpoint::RoutedEndpoint;
 use crate::kernel::routing::router_config::PoolKind;
@@ -231,6 +232,23 @@ fn change_pool_size(
   Ok(())
 }
 
+/// Resizes a pool that has a resize in progress (`ResizablePoolCell.resize`,
+/// `Resizer.scala:311-325`).
+fn resize_pool(
+  context: &mut ActorContext<'_>,
+  routed: &RoutedEndpoint,
+  pool: &ResizablePool,
+  routee_props: &Props,
+) -> Result<(), ActorError> {
+  let resized = pool.resize_in_progress(|resizer| {
+    let current = routed.routees();
+    pool.try_report_message_count(&current)?;
+    let requested = resizer.resize(&current)?;
+    change_pool_size(context, routed, routee_props, requested)
+  });
+  resized.transpose().map(drop)
+}
+
 /// The head actor of a pool or group router.
 ///
 /// Mirrors `org.apache.pekko.routing.RouterActor` and `RouterPoolActor`:
@@ -277,16 +295,7 @@ impl Actor for RouterHeadActor {
       }
       if let (Some(pool), RouterHeadMode::Pool { routee_props, .. }) = (routed.resizable(), &self.mode) {
         if message.is::<Resize>() {
-          pool
-            .resize_in_progress(|resizer| {
-              let current = routed.routees();
-              pool.try_report_message_count(&current)?;
-              let requested = resizer.resize(&current)?;
-              change_pool_size(context, routed, routee_props, requested)?;
-              Ok::<(), ActorError>(())
-            })
-            .transpose()?;
-          return Ok(());
+          return resize_pool(context, routed, pool, routee_props);
         }
         if let Some(adjust) = message.downcast_ref::<AdjustPoolSize>() {
           let current_size = i32::try_from(routed.routees().len()).unwrap_or(i32::MAX);
@@ -304,7 +313,12 @@ impl Actor for RouterHeadActor {
         return Ok(());
       }
       if !RoutedEndpoint::is_management_message(&message) {
-        return routed.route_buffered_message(&context.self_ref(), message, context.sender());
+        let resizes = routed.route_buffered_message(message, context.sender())?;
+        if let (true, Some(pool), RouterHeadMode::Pool { routee_props, .. }) = (resizes, routed.resizable(), &self.mode)
+        {
+          resize_pool(context, routed, pool, routee_props)?;
+        }
+        return Ok(());
       }
     }
     context.unhandled(message);
@@ -818,7 +832,7 @@ impl SharedTables {
   }
 
   /// Starts the initial routees and runs the initial resize while keeping
-  /// the endpoint holding normal messages. The caller lets them go after the head
+  /// the endpoint holding what the pool is sent. The caller lets them go after the head
   /// is scheduled (`RepointableActorRef.scala:129-131, 224-250`, #2652), or when
   /// this fails.
   fn start_pool_routees_holding(&self, head: &ActorRef, pool: PoolRoutees) -> Result<(), RouterPartFailure> {

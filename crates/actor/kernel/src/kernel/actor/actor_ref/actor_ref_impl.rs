@@ -496,14 +496,15 @@ impl ActorRef {
   /// messages. The message that the actor is processing is not among them, and
   /// a handle without a mailbox, such as a remote one, answers `false`.
   ///
-  /// Mirrors `Cell.hasMessages` (`ActorCell.scala:350-354`).
+  /// Mirrors `Cell.hasMessages` (`ActorCell.scala:350-354`), and what a starting
+  /// router holds counts as in its `UnstartedCell` (`RepointableActorRef.scala:309-312`).
   pub fn has_mailbox_messages(&self) -> bool {
-    self.mailbox_endpoint().is_some_and(|mailbox| mailbox.has_messages())
+    self.endpoint().held_count() > 0 || self.mailbox_endpoint().is_some_and(|mailbox| mailbox.has_messages())
   }
 
   /// Returns how many pending normal messages this handle's mailbox holds.
   pub(crate) fn mailbox_message_count(&self) -> usize {
-    self.mailbox_endpoint().map_or(0, |mailbox| mailbox.number_of_messages())
+    self.endpoint().held_count() + self.mailbox_endpoint().map_or(0, |mailbox| mailbox.number_of_messages())
   }
 
   /// Sends a message to the actor, naming `sender` as the sender.
@@ -597,7 +598,8 @@ impl ActorRef {
   /// fatal, so this catches every panic. Without a failure catcher the kernel
   /// cannot catch, and the panic unwinds to the sender.
   pub(crate) fn catch_send(&self, mailbox: &Mailbox<ActorCell>, send: impl FnOnce()) {
-    if mailbox.awaits_queue() {
+    // The mailbox of a router keeps a system message for the start (`RepointableActorRef.scala:292-303`).
+    if mailbox.awaits_queue() && !matches!(self.endpoint(), Endpoint::Routed(_)) {
       return self.report_send_without_queue(mailbox);
     }
     let Some(catcher) = mailbox.failure_catcher() else {

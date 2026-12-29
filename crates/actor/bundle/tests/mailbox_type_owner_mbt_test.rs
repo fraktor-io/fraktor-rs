@@ -59,7 +59,11 @@ use fraktor_actor_kernel::kernel::{
     DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
   },
   message::{Envelope, Message},
-  routing::router_config::GroupRouterConfig,
+  routing::{
+    management::{AddRoutee, GetRoutees, Routees},
+    router_config::{GroupRouterConfig, PoolKind, RouterConfig},
+    Resizer, Routee,
+  },
 };
 use fraktor_actor_port::{
   sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
@@ -76,7 +80,7 @@ use support::{differences_after, Compared, Differences, Fields, Trail};
 const SPEC: &str = "../kernel/specs/interface/mailbox_type_owner_contract.qnt";
 const MODULE: &str = "mailbox_type_owner_contract";
 /// The random walks of a replay, and the steps of each.
-const WALKS: (usize, usize) = (80, 9);
+const WALKS: (usize, usize) = (160, 9);
 const MAILBOX: &str = "keeps-its-owner";
 const BALANCING: &str = "balancing";
 const REJECTING: &str = "rejecting";
@@ -85,6 +89,8 @@ const TWO: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1);
 const SUBJECT: &str = "subject";
 /// The actor that handles what a router gets.
 const ROUTEE: &str = "routee";
+/// The first routee that a pool makes.
+const FIRST: &str = "$a";
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "tag")]
@@ -93,6 +99,31 @@ enum Way {
   TopLevel,
   Member,
   Router,
+  Pool,
+  TopLevelPool,
+}
+
+impl Way {
+  fn is_top_level(self) -> bool {
+    matches!(self, Self::TopLevel | Self::TopLevelPool)
+  }
+
+  fn is_pool(self) -> bool {
+    matches!(self, Self::Pool | Self::TopLevelPool)
+  }
+
+  fn is_router(self) -> bool {
+    self == Self::Router || self.is_pool()
+  }
+}
+
+/// What the actor is sent before its start.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag")]
+enum Sent {
+  Word,
+  Add,
+  Ask,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -130,6 +161,8 @@ struct Seen {
   queue: bool,
   made: usize,
   got: usize,
+  routees: usize,
+  answers: Vec<usize>,
 }
 
 impl Fields for Seen {
@@ -141,6 +174,8 @@ impl Fields for Seen {
       ("queue", self.queue.to_string()),
       ("made", self.made.to_string()),
       ("got", self.got.to_string()),
+      ("routees", self.routees.to_string()),
+      ("answers", format!("{:?}", self.answers)),
     ]
   }
 }
@@ -156,6 +191,8 @@ enum Word {
 #[derive(Default)]
 struct Facts {
   asked: Given,
+  /// The mailbox type was asked for the first routee of a pool.
+  is_preparing: bool,
   /// The actor that the mailbox type was given, or that was returned to its caller.
   subject: Option<ActorRef>,
   word: Option<Word>,
@@ -167,6 +204,10 @@ struct Facts {
   is_sender_inside: bool,
   may_sender_leave: bool,
   got: usize,
+  /// How many routees a router has said that it has, for each question of the walk.
+  answers: Vec<usize>,
+  /// The routees of a router at rest, as it has said to the replay itself.
+  routees: Option<Vec<Routee>>,
   probed: usize,
   watched: usize,
   ended: BTreeSet<String>,
@@ -220,6 +261,15 @@ impl MessageQueueFactory for HoldingType {
       | (None, None) => Given::WithNothing,
       | (owner, system) => panic!("{owner:?} comes with a system that runs: {system:?}"),
     };
+    let is_routee = owner.is_some_and(|owner| owner.path().parent().name() == SUBJECT);
+    if is_routee {
+      // The resizer makes the later routees of a pool, whose head runs then.
+      if owner.is_some_and(|owner| owner.path().name() == FIRST) {
+        self.0.change(|facts| facts.is_preparing = true);
+        assert_eq!(self.0.hold(|facts| facts.word.take()), Word::MakeQueue, "the mailbox type throws");
+      }
+      return Arc::new(UnboundedQueue::new(locks));
+    }
     self.0.change(|facts| {
       facts.asked = asked;
       facts.subject = facts.subject.take().or_else(|| owner.cloned());
@@ -313,6 +363,19 @@ impl DispatcherExecutorFactory for Rejecting {
   }
 }
 
+/// Adds a routee for the first message that a pool routes.
+struct GrowsOnFirstMessage;
+
+impl Resizer for GrowsOnFirstMessage {
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
+    Ok(message_counter == 1)
+  }
+
+  fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
+    Ok(1)
+  }
+}
+
 /// A message that counts.
 struct Plain;
 
@@ -362,7 +425,15 @@ struct Stage {
   parent: ActorRef,
   watcher: ActorRef,
   routee: ActorRef,
+  /// Notes the answers to the questions of the walk.
+  asker: ActorRef,
+  /// Notes the routees for the replay itself.
+  counter: ActorRef,
   way: Way,
+  /// What the walk has sent before the start, and whether the pool had its queue by then.
+  early: Vec<(Sent, bool)>,
+  is_stopping: bool,
+  is_started: bool,
   sender: Option<JoinHandle<()>>,
 }
 
@@ -387,7 +458,31 @@ impl Stage {
       system.try_actor_of(Props::new(move || Player(Arc::clone(&board))), Some(name)).expect("the name is free")
     };
     let (parent, watcher, routee) = (player("parent"), player("watcher"), player(ROUTEE));
-    let mut stage = Self { system, board, rejecting, parent, watcher, routee, way: Way::Child, sender: None };
+    let noted = Arc::clone(&board);
+    let asker = system.function_ref("asker", move |_, message: Message| {
+      let routees = message.downcast_ref::<Routees>().map(|routees| routees.routees().len());
+      noted.change(|facts| facts.answers.extend(routees));
+    });
+    let noted = Arc::clone(&board);
+    let counter = system.function_ref("counter", move |_, message: Message| {
+      let routees = message.downcast_ref::<Routees>().map(|routees| routees.routees().to_vec());
+      noted.change(|facts| facts.routees = routees);
+    });
+    let mut stage = Self {
+      system,
+      board,
+      rejecting,
+      parent,
+      watcher,
+      routee,
+      asker,
+      counter,
+      way: Way::Child,
+      early: Vec::new(),
+      is_stopping: false,
+      is_started: false,
+      sender: None,
+    };
     let parent = stage.parent.clone();
     stage.watch(&parent);
     stage
@@ -435,8 +530,10 @@ impl Stage {
         let router = GroupRouterConfig::new(GroupKind::RoundRobin, vec![self.routee.path().to_string()]);
         self.tell(&self.parent, Create(props.with_mailbox(MAILBOX).with_group_router(router)));
       },
-      | Way::TopLevel => {
-        let created = self.system.try_actor_of(props.with_mailbox(MAILBOX), Some(SUBJECT)).expect("the name is free");
+      | Way::Pool => self.tell(&self.parent, Create(Self::pool(props))),
+      | Way::TopLevel | Way::TopLevelPool => {
+        let props = if way.is_pool() { Self::pool(props) } else { props.with_mailbox(MAILBOX) };
+        let created = self.system.try_actor_of(props, Some(SUBJECT)).expect("the name is free");
         self.board.change(|facts| {
           facts.subject = Some(created);
           facts.answer = Outcome::Returned;
@@ -446,6 +543,35 @@ impl Stage {
     self.wait_until("the mailbox type at work", |facts| facts.asked != Given::NotAsked);
   }
 
+  fn pool(props: Props) -> Props {
+    let router = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(GrowsOnFirstMessage);
+    props.with_mailbox(MAILBOX).with_router(router)
+  }
+
+  fn send_early(&mut self, sent: Sent) {
+    let subject = self.subject();
+    let is_preparing = self.board.facts.lock().unwrap().is_preparing;
+    self.early.push((sent, is_preparing));
+    match sent {
+      | Sent::Word => self.tell(&subject, Plain),
+      | Sent::Add => self.tell(&subject, AddRoutee::new(Routee::ActorRef(self.routee.clone()))),
+      | Sent::Ask => subject.tell(GetRoutees, self.asker.clone()),
+    }
+  }
+
+  /// A question came once the pool had its queue, behind a change that came before.
+  fn has_a_late_question(&self) -> bool {
+    self.early.iter().any(|(sent, is_preparing)| *sent != Sent::Ask && !is_preparing)
+      && self.early.contains(&(Sent::Ask, true))
+  }
+
+  fn stop_early(&mut self) {
+    let subject = self.subject();
+    self.watch(&subject);
+    self.system.stop(&subject);
+    self.is_stopping = true;
+  }
+
   /// Lets the mailbox type end as `word` says, and waits for the answer to the caller.
   fn say(&mut self, word: Word) {
     self.board.change(|facts| facts.word = Some(word));
@@ -453,16 +579,47 @@ impl Stage {
   }
 
   /// Waits until the actor has handled all that it was sent.
+  ///
+  /// A router answers for itself, and then each of its routees does.
   fn probe(&mut self) {
-    let probed = self.board.facts.lock().unwrap().probed;
-    self.tell(&self.subject(), Probe);
-    self.wait_until("the answer of the actor", |facts| facts.probed > probed);
+    let subject = self.subject();
+    let targets = if self.way.is_router() {
+      self.board.change(|facts| facts.routees = None);
+      subject.tell(GetRoutees, self.counter.clone());
+      self.wait_until("the routees of the router", |facts| facts.routees.is_some());
+      let routees = self.board.facts.lock().unwrap().routees.clone().unwrap_or_default();
+      let target = |routee: &Routee| match routee {
+        | Routee::ActorRef(routee) => routee.clone(),
+        // The one path of the group.
+        | _ => self.routee.clone(),
+      };
+      routees.iter().map(target).collect()
+    } else {
+      vec![subject]
+    };
+    let probed = self.board.facts.lock().unwrap().probed + targets.len();
+    targets.iter().for_each(|target| self.tell(target, Probe));
+    self.wait_until("the answer of the actor", |facts| facts.probed >= probed);
   }
 
   fn make_queue(&mut self) {
+    if self.way.is_pool() {
+      self.board.change(|facts| facts.word = Some(Word::MakeQueue));
+      return self.wait_until("the mailbox type at work for the routee", |facts| facts.is_preparing);
+    }
+    self.start();
+  }
+
+  /// Lets the mailbox type return the last queue that the actor needs, and the actor start.
+  fn start(&mut self) {
     self.say(Word::MakeQueue);
-    self.probe();
+    self.is_started = true;
     let subject = self.subject();
+    if self.is_stopping {
+      let path = subject.path().to_string();
+      return self.wait_until("the end of the router", |facts| facts.ended.contains(&path));
+    }
+    self.probe();
     self.watch(&subject);
   }
 
@@ -474,7 +631,7 @@ impl Stage {
 
   fn refuse(&mut self) {
     self.say(Word::Throw);
-    if self.way == Way::TopLevel {
+    if self.way.is_top_level() {
       let subject = self.subject();
       self.wait_until("the end of an actor without a queue", |_| subject.is_terminated());
     }
@@ -504,12 +661,14 @@ impl Stage {
     self.system.stop(&ends);
     let path = ends.path().to_string();
     self.wait_until("the end of the actor", |facts| facts.ended.contains(&path));
+    self.board.change(|facts| facts.routees = None);
   }
 
   fn terminate(&mut self) {
     drop(self.system.terminate());
     let terminated = self.system.when_terminated();
     self.wait_until("the end of the system", |_| terminated.is_completed());
+    self.board.change(|facts| facts.routees = None);
   }
 
   fn seen(&self) -> Seen {
@@ -521,6 +680,8 @@ impl Stage {
       queue: facts.mark.strong_count() > 0,
       made: facts.made,
       got: facts.got,
+      routees: facts.routees.as_ref().map_or(0, Vec::len),
+      answers: facts.answers.clone(),
     }
   }
 
@@ -528,28 +689,38 @@ impl Stage {
   fn end(mut self) {
     let is_held = |facts: &Facts| facts.asked != Given::NotAsked && facts.made == 0;
     if is_held(&self.board.facts.lock().unwrap()) && !self.is_refused() {
-      self.say(Word::MakeQueue);
+      self.make_queue();
+    }
+    let is_preparing = self.board.facts.lock().unwrap().is_preparing;
+    if is_preparing && !self.is_started && !self.is_refused() {
+      self.start();
     }
     if self.sender.is_some() {
       self.board.change(|facts| facts.may_sender_leave = true);
       self.sender.take().map(JoinHandle::join);
     }
     self.terminate();
-    let Self { system, board, parent, watcher, routee, .. } = self;
-    drop((system, parent, watcher, routee));
+    let Self { system, board, parent, watcher, routee, asker, counter, .. } = self;
+    drop((system, parent, watcher, routee, asker, counter));
     // Taking the actor out of the factory's board would break a cycle through its mailbox.
     let (subject, mark) = {
       let facts = board.facts.lock().unwrap();
       (facts.subject.as_ref().map(ActorRef::downgrade), facts.mark.clone())
     };
     drop(board);
+    // The thread that ran an actor last may not have returned from that run yet.
+    let limit = Instant::now() + limit();
+    let is_gone = || mark.strong_count() == 0 && subject.as_ref().is_none_or(|subject| subject.upgrade().is_none());
+    while !is_gone() && Instant::now() < limit {
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(1)));
+    }
     assert_eq!(mark.strong_count(), 0, "the queue outlives the system");
     assert!(subject.is_none_or(|subject| subject.upgrade().is_none()), "the reference outlives the system");
   }
 
   fn is_refused(&self) -> bool {
     self.board.facts.lock().unwrap().answer == Outcome::Threw
-      || (self.way == Way::TopLevel && self.subject().is_terminated())
+      || (self.way.is_top_level() && self.subject().is_terminated())
   }
 }
 
@@ -570,13 +741,18 @@ struct OwnerDriver {
 impl OwnerDriver {
   fn apply(stage: &mut Stage, step: &dyn StepView) -> ReplayResult {
     match step.action_taken() {
-      | "create" => stage.create(pick(step, "way")?),
+      | "create" | "createAs" => stage.create(pick(step, "way")?),
       | "mutantOwnerIsMissing" | "mutantQueueComesFirst" => stage.create(Way::Child),
       | "mutantTeamGetsAnOwner" => stage.create(Way::Member),
-      | "sendEarly" => stage.tell(&stage.subject(), Plain),
+      | "sendEarly" | "sendThisEarly" => stage.send_early(pick(step, "sent")?),
+      | "stopEarly" => stage.stop_early(),
+      | "startPool"
+      | "mutantQuestionOvertakesTheBacklog"
+      | "mutantQuestionOvertakesTheResize"
+      | "mutantEarlyStopIsLost" => stage.start(),
       | "makeQueue" | "mutantEarlyMessageIsLost" | "mutantRouterLosesAnEarlyMessage" => stage.make_queue(),
       | "makeQueueAndStrand" => stage.strand(),
-      | "refuseQueue" => stage.refuse(),
+      | "refuseQueue" | "refuseRoutee" => stage.refuse(),
       | "send" => {
         stage.tell(&stage.subject(), Plain);
         stage.probe();
@@ -624,7 +800,11 @@ impl ReplayDriver for OwnerDriver {
     }
     let stage = self.stage.as_mut().ok_or_else(|| io::Error::other("a walk starts with `init`"))?;
     Self::apply(stage, step)?;
-    self.taken.borrow_mut().insert(format!("{action} {:?}", stage.way));
+    let mut taken = self.taken.borrow_mut();
+    taken.insert(format!("{action} {:?}", stage.way));
+    if action == "startPool" && stage.has_a_late_question() {
+      taken.insert(format!("startPool {:?} with a late question", stage.way));
+    }
     Ok(())
   }
 
@@ -681,17 +861,24 @@ fn replay(step: &str, mode: ReplayMode) -> (BTreeSet<String>, Differences) {
 }
 
 fn assert_matches_the_model(mode: ReplayMode) {
-  let (taken, differences) = replay("step", mode);
-  assert!(differences.is_empty(), "the systems leave the model: {differences:#?}");
+  let mut taken = BTreeSet::new();
+  for walk in ["step", "stepOfAStartingPool"] {
+    let (steps, differences) = replay(walk, mode);
+    assert!(differences.is_empty(), "{walk}: the systems leave the model: {differences:#?}");
+    taken.extend(steps);
+  }
   let of_every_way = ["create", "makeQueue", "refuseQueue", "send", "close"];
   let of_an_own_queue = ["enterQueue", "leaveQueue", "restart"];
+  let of_a_pool = ["create", "sendEarly", "stopEarly", "makeQueue", "refuseQueue", "startPool", "send", "close"];
   let mut expected: BTreeSet<_> = ["Child", "TopLevel", "Member"]
     .iter()
     .flat_map(|way| of_every_way.iter().chain(&of_an_own_queue).map(move |action| format!("{action} {way}")))
     .chain(of_every_way.map(|action| format!("{action} Router")))
     .collect();
   expected.extend(["Child", "TopLevel", "Router"].map(|way| format!("sendEarly {way}")));
-  expected.insert("makeQueueAndStrand Child".to_owned());
+  expected.extend(["Pool", "TopLevelPool"].iter().flat_map(|way| of_a_pool.map(|action| format!("{action} {way}"))));
+  expected.extend(["Pool", "TopLevelPool"].map(|way| format!("startPool {way} with a late question")));
+  expected.extend(["stopEarly Router", "makeQueueAndStrand Child", "refuseRoutee Pool"].map(str::to_owned));
   let missing: Vec<_> = expected.difference(&taken).collect();
   assert!(missing.is_empty(), "no walk takes {missing:?}");
 }
@@ -712,6 +899,9 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
     ("mutantStepQueueGoesUnderASender", "mutantQueueGoesUnderASender", &[("queue", "false", "true")]),
     ("mutantStepEarlyMessageIsLost", "mutantEarlyMessageIsLost", &[("got", "0", "1")]),
     ("mutantStepRouterLosesAnEarlyMessage", "mutantRouterLosesAnEarlyMessage", &[("got", "0", "1")]),
+    ("mutantStepQuestionOvertakesTheBacklog", "mutantQuestionOvertakesTheBacklog", &[("answers", "[1]", "[2]")]),
+    ("mutantStepQuestionOvertakesTheResize", "mutantQuestionOvertakesTheResize", &[("answers", "[1]", "[2]")]),
+    ("mutantStepEarlyStopIsLost", "mutantEarlyStopIsLost", &[("queue", "true", "false"), ("routees", "1", "0")]),
   ] {
     let differences = replay(walk, mode).1;
     let expected = differences_after(action, found);

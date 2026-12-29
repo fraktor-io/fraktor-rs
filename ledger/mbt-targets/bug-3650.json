@@ -1,0 +1,18 @@
+{
+  "issue": 3650,
+  "behavior": "A router queues everything that it is sent before its start is over, whatever its kind, and handles it afterwards in the order in which it was sent. So `GetRoutees` from the mailbox type of the first routee counts the routee that the mailbox type of the head has added before, and a stop that comes before the start ends the router once it has started",
+  "spec": "crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt",
+  "module": "mailbox_type_owner_contract",
+  "run": "aStartingPoolKeepsTheOrderTest",
+  "replay": "mailbox-type-owner",
+  "evidence": {
+    "operation": "Create a pool with a mailbox type of the user, below an actor and at the top level. While the mailbox type makes the queue of the head, send `AddRoutee` or a message that makes the resizer add a routee. While it makes the queue of the first routee, send `GetRoutees`. In other walks, watch and stop the pool in one of the two places",
+    "observation": "The answer to `GetRoutees` has two routees, not one. A pool that is stopped before its start ends, and its watcher gets `Terminated`",
+    "pending": {
+      "quint": "Locally, quint test passes the 19 runs, ten of which break one rule each, and the invariant holds in 3,000 random walks; no CI run is recorded yet",
+      "reach": "Locally, mailbox_type_owner_matches_cached_walks passes on the 320 cached walks, and it asserts that a question follows a change of the routees while the pool starts; no CI run is recorded yet",
+      "rust": "Locally, mailbox_type_owner_rejects_each_cached_mutant stops at each of the ten mutants, three of them of this issue; no CI run is recorded yet",
+      "before_fix": "Locally, mailbox_type_owner_matches_cached_walks fails without the change of the routing code: after `AddRoutee`, `makeQueue` and `GetRoutees`, `answers` is [2] in the model and [1] in the system; no CI run is recorded"
+    }
+  }
+}

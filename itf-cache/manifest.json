@@ -21944,11 +21944,11 @@
       "kind": "run",
       "main": "mailbox_type_owner_contract",
       "seed": "0x3553",
-      "max_samples": 80,
+      "max_samples": 160,
       "max_steps": 9,
       "mbt": true,
-      "qnt_closure_hash": "37d999d2dccb5fa74d387184401f8aab660ebaa31bf7b31da26bb9e78512794b",
-      "itf_json_hash": "b54342f73c4dbd477632bb68c81c548beeb9b0fcb34f9f9e2cec99c4c64b5487"
+      "qnt_closure_hash": "0fbbe26256f2ae665ca57aa553cc9246e02ce0f2d8c493efd0b0e37c98f526ab",
+      "itf_json_hash": "bdb5311f6e5d16718507cc1309c1f3567efac826ab53fd746bba8d7e48db71d9"
     },
     "mailbox_type_owner_contract/mutantStepEarlyMessageIsLost": {
       "spec": "crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt",
@@ -21957,11 +21957,11 @@
       "main": "mailbox_type_owner_contract",
       "step": "mutantStepEarlyMessageIsLost",
       "seed": "0x3553",
-      "max_samples": 80,
+      "max_samples": 160,
       "max_steps": 9,
       "mbt": true,
-      "qnt_closure_hash": "37d999d2dccb5fa74d387184401f8aab660ebaa31bf7b31da26bb9e78512794b",
-      "itf_json_hash": "1a6b0b2d9e9b168baefc2d5821abd1fd2e7d88d61a25128f0250935cb19fbd70"
+      "qnt_closure_hash": "0fbbe26256f2ae665ca57aa553cc9246e02ce0f2d8c493efd0b0e37c98f526ab",
+      "itf_json_hash": "52a83d4b7f5ae4bda10ea4e19ccdd421fdd4e7dac85bf15928d3dac24b3f45af"
     },
     "mailbox_type_owner_contract/mutantStepOwnerIsMissing": {
       "spec": "crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt",
@@ -21970,11 +21970,11 @@
       "main": "mailbox_type_owner_contract",
       "step": "mutantStepOwnerIsMissing",
       "seed": "0x3553",
-      "max_samples": 80,
+      "max_samples": 160,
       "max_steps": 9,
       "mbt": true,
-      "qnt_closure_hash": "37d999d2dccb5fa74d387184401f8aab660ebaa31bf7b31da26bb9e78512794b",
-      "itf_json_hash": "ec1c55321ed661bd6e5c918b632e787143b83c2db1f3139b67e9c09948415fba"
+      "qnt_closure_hash": "0fbbe26256f2ae665ca57aa553cc9246e02ce0f2d8c493efd0b0e37c98f526ab",
+      "itf_json_hash": "ade6b36885cb23dce56e19c174aa34a075f2e35dc77e760980f3cc17bdcd3f5f"
     },
     "mailbox_type_owner_contract/mutantStepQueueComesFirst": {
       "spec": "crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt",
@@ -21983,11 +21983,11 @@
       "main": "mailbox_type_owner_contract",
       "step": "mutantStepQueueComesFirst",
       "seed": "0x3553",
-      "max_samples": 80,
+      "max_samples": 160,
       "max_steps": 9,
       "mbt": true,
-      "qnt_closure_hash": "37d999d2dccb5fa74d387184401f8aab660ebaa31bf7b31da26bb9e78512794b",
-      "itf_json_hash": "1eca56fb9255bec1e654fd8e92984adffa85425ecdf849e04de0f361b71ebb6d"
+      "qnt_closure_hash": "0fbbe26256f2ae665ca57aa553cc9246e02ce0f2d8c493efd0b0e37c98f526ab",
+      "itf_json_hash": "b7d1a8805416cc019c9fb0d75128302ffc5bc50e890e1e1c712c7c6d0da04fe7"
     },
     "mailbox_type_owner_contract/mutantStepQueueGoesUnderASender": {
       "spec": "crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt",
@@ -21996,11 +21996,11 @@
       "main": "mailbox_type_owner_contract",
       "step": "mutantStepQueueGoesUnderASender",
       "seed": "0x3553",
-      "max_samples": 80,
+      "max_samples": 160,
       "max_steps": 9,
       "mbt": true,
-      "qnt_closure_hash": "37d999d2dccb5fa74d387184401f8aab660ebaa31bf7b31da26bb9e78512794b",
-      "itf_json_hash": "67ff3b0ebccc7eae641347ac3242f92b8dc7507ce1ed8c19b63ead4275147f17"
+      "qnt_closure_hash": "0fbbe26256f2ae665ca57aa553cc9246e02ce0f2d8c493efd0b0e37c98f526ab",
+      "itf_json_hash": "7db0c24a863e38b744cb7acb72d4f4500d1e0347401669133316bbf074884ba4"
     },
     "mailbox_type_owner_contract/mutantStepQueueOutlivesTheActor": {
       "spec": "crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt",
@@ -22009,11 +22009,11 @@
       "main": "mailbox_type_owner_contract",
       "step": "mutantStepQueueOutlivesTheActor",
       "seed": "0x3553",
-      "max_samples": 80,
+      "max_samples": 160,
       "max_steps": 9,
       "mbt": true,
-      "qnt_closure_hash": "37d999d2dccb5fa74d387184401f8aab660ebaa31bf7b31da26bb9e78512794b",
-      "itf_json_hash": "78ec059865c284b1f14e7591bdc527c63d939e2550bf22e6dc956217dc21d1fd"
+      "qnt_closure_hash": "0fbbe26256f2ae665ca57aa553cc9246e02ce0f2d8c493efd0b0e37c98f526ab",
+      "itf_json_hash": "a967063f0a9e33d74036d6f136a476d8e861a7b052481e9d3128be5a85e1d5e3"
     },
     "mailbox_type_owner_contract/mutantStepRouterLosesAnEarlyMessage": {
       "spec": "crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt",
@@ -22022,11 +22022,11 @@
       "main": "mailbox_type_owner_contract",
       "step": "mutantStepRouterLosesAnEarlyMessage",
       "seed": "0x3553",
-      "max_samples": 80,
+      "max_samples": 160,
       "max_steps": 9,
       "mbt": true,
-      "qnt_closure_hash": "37d999d2dccb5fa74d387184401f8aab660ebaa31bf7b31da26bb9e78512794b",
-      "itf_json_hash": "7d2b64d52a9d2807b91eb2387a5c12d6b6d8195518bca6f9e8cddd10f663ad9f"
+      "qnt_closure_hash": "0fbbe26256f2ae665ca57aa553cc9246e02ce0f2d8c493efd0b0e37c98f526ab",
+      "itf_json_hash": "71fbb0802082f8c86735de95e5452c4b657a1eee516287c4187d8f8ed2a2d30a"
     },
     "mailbox_type_owner_contract/mutantStepTeamGetsAnOwner": {
       "spec": "crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt",
@@ -22035,11 +22035,63 @@
       "main": "mailbox_type_owner_contract",
       "step": "mutantStepTeamGetsAnOwner",
       "seed": "0x3553",
-      "max_samples": 80,
+      "max_samples": 160,
       "max_steps": 9,
       "mbt": true,
-      "qnt_closure_hash": "37d999d2dccb5fa74d387184401f8aab660ebaa31bf7b31da26bb9e78512794b",
-      "itf_json_hash": "dff058487f9a5523522805a4b6a23efc9974413ba5fc44dd859bc56ba9f4661a"
+      "qnt_closure_hash": "0fbbe26256f2ae665ca57aa553cc9246e02ce0f2d8c493efd0b0e37c98f526ab",
+      "itf_json_hash": "605785a82176d3d1c0a4cce5bbad6cb14b0049f40ed2b4cbd6fcae2254801f73"
+    },
+    "mailbox_type_owner_contract/mutantStepQuestionOvertakesTheBacklog": {
+      "spec": "crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt",
+      "trace": "itf-cache/traces/mailbox_type_owner_contract/mutantStepQuestionOvertakesTheBacklog.itf.json",
+      "kind": "run",
+      "main": "mailbox_type_owner_contract",
+      "step": "mutantStepQuestionOvertakesTheBacklog",
+      "seed": "0x3553",
+      "max_samples": 160,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "0fbbe26256f2ae665ca57aa553cc9246e02ce0f2d8c493efd0b0e37c98f526ab",
+      "itf_json_hash": "ff4c08f7e0ac45f3466dd831c62794a840020db3ff45a2a15ee7cc7853a75a8b"
+    },
+    "mailbox_type_owner_contract/mutantStepQuestionOvertakesTheResize": {
+      "spec": "crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt",
+      "trace": "itf-cache/traces/mailbox_type_owner_contract/mutantStepQuestionOvertakesTheResize.itf.json",
+      "kind": "run",
+      "main": "mailbox_type_owner_contract",
+      "step": "mutantStepQuestionOvertakesTheResize",
+      "seed": "0x3553",
+      "max_samples": 160,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "0fbbe26256f2ae665ca57aa553cc9246e02ce0f2d8c493efd0b0e37c98f526ab",
+      "itf_json_hash": "3f2f2dedb68427371133122b365c2e7d2d2fedf8b8ff2d212cce610428d7ec3f"
+    },
+    "mailbox_type_owner_contract/mutantStepEarlyStopIsLost": {
+      "spec": "crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt",
+      "trace": "itf-cache/traces/mailbox_type_owner_contract/mutantStepEarlyStopIsLost.itf.json",
+      "kind": "run",
+      "main": "mailbox_type_owner_contract",
+      "step": "mutantStepEarlyStopIsLost",
+      "seed": "0x3553",
+      "max_samples": 160,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "0fbbe26256f2ae665ca57aa553cc9246e02ce0f2d8c493efd0b0e37c98f526ab",
+      "itf_json_hash": "4797903344b14647e9b19025d42b0c660d356c1f2097628cbbbf423cb3a5b2be"
+    },
+    "mailbox_type_owner_contract/stepOfAStartingPool": {
+      "spec": "crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt",
+      "trace": "itf-cache/traces/mailbox_type_owner_contract/stepOfAStartingPool.itf.json",
+      "kind": "run",
+      "main": "mailbox_type_owner_contract",
+      "step": "stepOfAStartingPool",
+      "seed": "0x3553",
+      "max_samples": 160,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "0fbbe26256f2ae665ca57aa553cc9246e02ce0f2d8c493efd0b0e37c98f526ab",
+      "itf_json_hash": "d540e29421c92d86e0b58bf8f719b53ad0ceeead82226d322b7294f55f846f6c"
     },
     "malformed_selection_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/malformed_selection_contract.qnt",

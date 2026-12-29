@@ -3,7 +3,7 @@
   "main": "mailbox_type_owner_contract",
   "invariant": "invariant",
   "max_steps": 4,
-  "timeout_sec": 60,
+  "timeout_sec": 120,
   "full_max_steps": 8,
-  "full_timeout_sec": 120
+  "full_timeout_sec": 300
 }

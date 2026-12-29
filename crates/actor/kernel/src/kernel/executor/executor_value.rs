@@ -3495,7 +3495,13 @@ impl SharedTables {
       drop(target.send_system_message(SystemMessage::Terminate));
       return;
     }
-    let Some(mailbox) = self.mailbox_of(target) else {
+    // An actor has its mailbox before its parent holds it. The mailbox keeps the stop for the
+    // start, as every cell does (`RepointableActorRef.scala:257,292-303`).
+    let new_mailbox = || {
+      let is_open = self.is_local(target) && !target.mailbox_is_closed();
+      target.mailbox_endpoint().filter(|_| is_open).cloned()
+    };
+    let Some(mailbox) = self.mailbox_of(target).or_else(new_mailbox) else {
       if self.is_local(target) && target.mailbox_is_closed() {
         self.route_closed_system_message(SystemMessage::Terminate, target.clone());
       }
