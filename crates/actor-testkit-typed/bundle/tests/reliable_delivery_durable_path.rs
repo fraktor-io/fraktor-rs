@@ -76,6 +76,14 @@ impl DurablePath {
     Self { kit, clock, settings, controller, stopped, requests, wire }
   }
 
+  /// Starts a controller, a producer and a consumer controller.
+  pub(super) fn connected(name: &str, queue: Behavior<Command<String>>, settings: ProducerControllerSettings) -> Self {
+    let path = Self::new(name, queue, settings);
+    path.start_producer();
+    path.register_consumer();
+    path
+  }
+
   /// Stops the controller, and starts a new one that no side is connected to.
   pub(super) fn replace(&mut self, queue: Behavior<Command<String>>) {
     self.kit.stop(&self.controller);
@@ -113,6 +121,15 @@ impl DurablePath {
 
   pub(super) fn elapse(&self, duration: Duration) {
     self.clock.elapse(&self.kit, duration);
+    settle(&self.kit);
+  }
+
+  pub(super) fn demand(&self) -> RequestNext<String> {
+    self.requests.take().expect("the producer was asked for a message")
+  }
+
+  pub(super) fn send(&self, message: &str) {
+    self.demand().send_next_to.tell(message.to_owned());
     settle(&self.kit);
   }
 

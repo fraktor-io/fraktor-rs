@@ -9604,24 +9604,25 @@ nodes:
     module: actor-typed-tests
     class: DurableProducerControllerSpec
     test_cases_approx: 6
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 6 upstream v2.0.0 cases to crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_controller_spec.rs (#434)."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'await-assert', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
   depends_on_impl:
-    modules: []
+    modules: [actor-typed]
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_controller_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerQueueSpec.scala
   name: actor-typed-tests:DurableProducerQueueSpec
@@ -9630,24 +9631,25 @@ nodes:
     module: actor-typed-tests
     class: DurableProducerQueueSpec
     test_cases_approx: 3
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 3 upstream v2.0.0 cases to crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_queue_spec.rs (#434)."
   needs:
     testkit: []
     premise_flags: []
   depends_on_impl:
-    modules: []
+    modules: [actor-typed]
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_queue_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableWorkPullingSpec.scala
   name: actor-typed-tests:DurableWorkPullingSpec
@@ -11250,10 +11252,11 @@ nodes:
     module: actor-typed-tests
     class: ReliableDeliveryRandomSpec
     test_cases_approx: 4
-  status: red
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: "2 of 4 cases are ported and pass with whole and with chunked messages (L156, L204). The two cases with a flaky DurableProducerQueue (L172, L187) need DurableProducerQueue, which is not implemented yet (#434)."
+    kind: ported
+    reason: "Ported all 4 upstream v2.0.0 cases to crates/actor-testkit-typed/bundle/tests/reliable_delivery_random_spec.rs, each with whole and with chunked messages (#434)."
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'log-capturing']
     premise_flags: ['random', 'current-time-millis']
@@ -11262,8 +11265,8 @@ nodes:
     coverage: approx
   cases:
     total: 4
-    ported: 2
-    passing: 2
+    ported: 4
+    passing: 4
     excluded: []
   rust:
     crate: fraktor-testkit-typed
