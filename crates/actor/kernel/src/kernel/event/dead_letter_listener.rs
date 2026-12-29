@@ -40,6 +40,7 @@ use crate::kernel::actor::UnhandledMessage;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::message::Message;
 use crate::kernel::timing::pretty_duration::PrettyDurationInput;
+use fraktor_actor_domain::actor::DeadLetterShutdownPolicy;
 
 /// The marker name Pekko publishes for a dead letter.
 const DEAD_LETTER_MARKER: &str = "pekkoDeadLetter";
@@ -92,11 +93,17 @@ impl DeadLetterListener {
   /// `is_suppressed` answers whether a payload is marked for suppression;
   /// the caller passes the routing table's predicate so this state machine
   /// stays free of the registry.
+  ///
+  /// `run_terminates` answers whether the coordinated shutdown that has started
+  /// terminates the system, or `None` when none has started. It is asked only for
+  /// an event that would be counted, and only while logging during shutdown is off,
+  /// as Pekko's `suppressedDuringShutdown` does (`DeadLetterListener.scala:171-197`).
   pub fn on_event(
     &mut self,
     event: &AnyDeadLetter<'_>,
     now: Duration,
     is_suppressed: &dyn Fn(&Message) -> bool,
+    run_terminates: &mut dyn FnMut() -> Option<bool>,
   ) -> Option<String> {
     if self.stopped {
       return None;
@@ -110,6 +117,10 @@ impl DeadLetterListener {
       }
     }
     if self.settings.limit() == DeadLetterLogLimit::Off {
+      return None;
+    }
+    let log_during_shutdown = self.settings.log_during_shutdown();
+    if !log_during_shutdown && DeadLetterShutdownPolicy::suppresses(log_during_shutdown, run_terminates()) {
       return None;
     }
     // The count saturates instead of wrapping: wrapping to 1 inside a

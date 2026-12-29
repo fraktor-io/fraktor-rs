@@ -22,8 +22,13 @@
 
 //! The dead letter listener below `/system`, and its start and removal for [`SharedTables`].
 
+#[cfg(test)]
+#[path = "listener_test.rs"]
+mod tests;
+
 use core::time::Duration;
 
+use fraktor_actor_domain::actor::DeadLetterShutdownPolicy;
 use fraktor_actor_port::Clock;
 
 use super::super::{executor_value::SharedTables, spawn::SpawnOrigin, ShardBoundary};
@@ -36,7 +41,7 @@ use crate::kernel::{
     supervision::{ActorError, FailureCause, SupervisorStrategy},
     Actor, ActorContext, Props,
   },
-  event::{self, DeadLetterListener, EventStreamBusWeak},
+  event::{self, DeadLetterListener, DeadLetterShutdownRun, EventStreamBusWeak},
   execution_host,
   message::Message,
   sync::{Arc, LockCell},
@@ -59,6 +64,7 @@ struct DeadLetterListenerActor {
   boundary: Arc<dyn ShardBoundary>,
   bus: Option<EventStreamBusWeak>,
   sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>,
+  shutdown: DeadLetterShutdownRun,
 }
 
 impl DeadLetterListenerActor {
@@ -79,7 +85,10 @@ impl Actor for DeadLetterListenerActor {
     };
     let now = self.now();
     let shared = self.shared.clone();
-    let text = self.listener.on_event(&event, now, &|candidate: &Message| shared.is_suppressed(candidate));
+    let shutdown = &mut self.shutdown;
+    let text = self.listener.on_event(&event, now, &|candidate: &Message| shared.is_suppressed(candidate), &mut || {
+      shutdown.terminates(|| context.system())
+    });
     if let Some(text) = text {
       let info = event::dead_letter_info(&event, &text);
       if let Some(bus) = self.bus.as_ref() {
@@ -148,6 +157,7 @@ impl SharedTables {
       boundary: boundary.clone(),
       bus: bus.clone(),
       sink: sink.clone(),
+      shutdown: DeadLetterShutdownRun::default(),
     });
     let path = self.root.with_child("system").with_child("deadLetterListener");
     let parent = self.system_guardian.clone();
@@ -171,7 +181,11 @@ impl SharedTables {
     // (`ActorSystem.scala:1100`).
     let strategy = SupervisorStrategy::default_strategy();
     let listener = self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props, true);
-    let previous = self.inner.with(|s| s.dead_letter_listener.replace(listener.clone()));
+    let stops_first = DeadLetterShutdownPolicy::stops_listener_first(settings.log_during_shutdown());
+    let previous = self.inner.with(|s| {
+      s.dead_letter_listener_stops_first = stops_first;
+      s.dead_letter_listener.replace(listener.clone())
+    });
     drop(previous);
     listener
   }

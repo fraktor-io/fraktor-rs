@@ -17,11 +17,13 @@
 //! Model-based tests that replay `specs/dead_letter_listener.qnt` traces against
 //! [`DeadLetterListener`](super::super::DeadLetterListener) via `quint-connect`.
 //!
-//! The counting traces drive the listener directly. The lifecycle traces drive
+//! The counting traces drive the listener directly, and it asks the coordinated
+//! shutdown of a running actor system. The lifecycle traces drive
 //! an actor system and observe Info delivery and listener shutdown.
 
 use alloc::{format, string::ToString};
 use core::{
+  any::TypeId,
   num::NonZeroU32,
   sync::atomic::{AtomicUsize, Ordering},
   time::Duration,
@@ -40,7 +42,13 @@ use super::{
 };
 use crate::kernel::{
   actor::actor_ref::ActorRef,
-  actor::actor_system::ActorSystem,
+  actor::actor_system::{
+    coordinated_shutdown::{
+      settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+      CoordinatedShutdown, Reason, ShutdownReasonOverride, UnknownReason,
+    },
+    ActorSystem,
+  },
   actor::setup::ActorSystemSetup,
   actor::{
     dead_letter::SuppressedDeadLetter,
@@ -48,7 +56,7 @@ use crate::kernel::{
     Actor, ActorContext, Props,
   },
   dispatch::SystemMessage,
-  event::EventClass,
+  event::{DeadLetterShutdownRun, EventClass},
   sync::Arc,
   tests::{
     assert_rejects_mutants_at, assert_rejects_run_mutants, named_mbt_config, pick_bool, pick_i64, run_mbt,
@@ -81,6 +89,66 @@ struct DeadLetterListenerState {
   #[serde(rename = "justResumed")]
   just_resumed: bool,
   lifecycle: ListenerLifecycleState,
+  shutdown: ShutdownState,
+}
+
+/// What the listener did with the last event it took, as the spec's `ShutdownOutcome` names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "tag")]
+enum ShutdownOutcome {
+  Idle,
+  Logged,
+  SuppressedByShutdown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ShutdownState {
+  suppressed: i64,
+  last_outcome: ShutdownOutcome,
+}
+
+const NO_OUTCOME: ShutdownState = ShutdownState { suppressed: 0, last_outcome: ShutdownOutcome::Idle };
+
+/// The reason whose `terminate-actor-system` the settings below turn off.
+#[derive(Debug)]
+struct NonTerminatingReason;
+
+impl Reason for NonTerminatingReason {}
+
+/// A system whose coordinated shutdown the listener asks, as the listener's actor does.
+struct ShutdownWorld {
+  system: ActorSystem,
+  run: DeadLetterShutdownRun,
+}
+
+impl ShutdownWorld {
+  fn start(terminate_actor_system: bool) -> Self {
+    let mut config = CoordinatedShutdownConfig {
+      terminate_actor_system,
+      run_by_actor_system_terminate: terminate_actor_system,
+      ..CoordinatedShutdownConfig::default()
+    };
+    let keeps_the_system = ShutdownReasonOverride { terminate_actor_system: Some(false), ..Default::default() };
+    config.reason_overrides.insert(TypeId::of::<NonTerminatingReason>(), keeps_the_system);
+    let settings = CoordinatedShutdownSettings::try_from(config).expect("the settings do not contradict each other");
+    let setup = ActorSystemSetup::empty().and(settings).and(DeadLetterSettings::new(DeadLetterLogLimit::Off, None));
+    let system = ActorSystem::with_setup("ListenerShutdownMbt", Arc::new(ChannelBoundary::new()), setup);
+    Self { system, run: DeadLetterShutdownRun::default() }
+  }
+
+  /// Starts a run that stays in progress, because nothing drives the system.
+  fn begin(&self, reason: impl Reason) {
+    drop(CoordinatedShutdown::get(&self.system).run(reason));
+  }
+}
+
+/// Ends the system, so that no phase of its shutdown is left waiting.
+impl Drop for ShutdownWorld {
+  fn drop(&mut self) {
+    self.system.downgrade().abort();
+    self.system.run_until_idle();
+  }
 }
 
 struct DeadLetterListenerDriver {
@@ -93,8 +161,8 @@ struct DeadLetterListenerDriver {
   last_not_logged: i64,
   just_resumed: bool,
   lifecycle: Option<ListenerLifecycle>,
-  log_on_shutdown: bool,
-  terminating_shutdown: bool,
+  shutdown: ShutdownState,
+  world: ShutdownWorld,
 }
 
 impl Default for DeadLetterListenerDriver {
@@ -115,23 +183,28 @@ impl Default for DeadLetterListenerDriver {
       last_not_logged: -1,
       just_resumed: false,
       lifecycle: None,
-      log_on_shutdown: false,
-      terminating_shutdown: false,
+      shutdown: NO_OUTCOME,
+      world: ShutdownWorld::start(true),
     }
   }
 }
 
 impl DeadLetterListenerDriver {
   fn feed(&mut self, event: &AnyDeadLetter<'_>) -> Result {
-    // DeadLetterListenerShutdownSpec (#1801) is still unported in Rust; gate
-    // counted deliveries here when log-dead-letters-during-shutdown = off and a
-    // terminating shutdown is in progress.
-    if !self.log_on_shutdown && self.terminating_shutdown && !matches!(event, AnyDeadLetter::Suppressed(_)) {
-      self.just_resumed = false;
-      return Ok(());
-    }
     let now = Duration::from_secs(self.now as u64);
-    if let Some(line) = self.listener.on_event(event, now, &never_suppressed) {
+    let counted = self.listener.count;
+    let ShutdownWorld { system, run } = &mut self.world;
+    let line = self.listener.on_event(event, now, &never_suppressed, &mut || run.terminates(|| system.downgrade()));
+    // An event that is neither logged nor counted met the shutdown, unless its kind is never counted.
+    if !matches!(event, AnyDeadLetter::Suppressed(_)) {
+      self.shutdown.last_outcome = match &line {
+        | Some(_) => ShutdownOutcome::Logged,
+        | None if self.listener.count == counted => ShutdownOutcome::SuppressedByShutdown,
+        | None => ShutdownOutcome::Idle,
+      };
+      self.shutdown.suppressed += i64::from(self.shutdown.last_outcome == ShutdownOutcome::SuppressedByShutdown);
+    }
+    if let Some(line) = line {
       self.logged += 1;
       self.last_log_count = parse_logged_count(&line)?;
       self.just_resumed = line.contains("The counter will be reset now");
@@ -142,6 +215,13 @@ impl DeadLetterListenerDriver {
       self.just_resumed = false;
     }
     Ok(())
+  }
+}
+
+impl DeadLetterListenerDriver {
+  fn begin_shutdown(&mut self, reason: impl Reason) {
+    self.world.begin(reason);
+    self.shutdown.last_outcome = ShutdownOutcome::Idle;
   }
 }
 
@@ -184,6 +264,7 @@ impl State<DeadLetterListenerDriver> for DeadLetterListenerState {
       last_not_logged: driver.last_not_logged,
       just_resumed: driver.just_resumed,
       lifecycle,
+      shutdown: driver.shutdown,
     })
   }
 }
@@ -204,16 +285,17 @@ impl ReplayDriver for DeadLetterListenerDriver {
           DeadLetterLogLimit::Count(non_zero)
         };
         let duration = Duration::from_secs(d as u64);
-        self.listener =
-          DeadLetterListener::new(DeadLetterSettings::new(limit, Some(duration)), self.dead_letters.clone());
+        let log_on_shutdown = if step.action_taken() == "init" { pick_bool(step, "logOnShutdown")? } else { false };
+        let settings = DeadLetterSettings::new(limit, Some(duration)).with_log_during_shutdown(log_on_shutdown);
+        self.listener = DeadLetterListener::new(settings, self.dead_letters.clone());
         self.now = 0;
         self.logged = 0;
         self.last_log_count = -1;
         self.last_not_logged = -1;
         self.just_resumed = false;
         self.lifecycle = None;
-        self.log_on_shutdown = if step.action_taken() == "init" { pick_bool(step, "logOnShutdown")? } else { false };
-        self.terminating_shutdown = false;
+        self.shutdown = NO_OUTCOME;
+        self.world = ShutdownWorld::start(true);
       },
       | "receiveDeadLetter" | "Counted" => {
         let dead = DeadLetter::from_message(Message::new(1_i32), self.recipient.clone(), self.recipient.clone());
@@ -263,10 +345,13 @@ impl ReplayDriver for DeadLetterListenerDriver {
       | "lifecycleDrainStop" => {
         self.lifecycle.as_mut().expect("lifecycle trace starts a listener").step("DrainStop")?;
       },
-      | "shutdownBeginTerminating" => {
-        self.terminating_shutdown = true;
+      | "shutdownBeginTerminating" => self.begin_shutdown(UnknownReason),
+      | "shutdownBeginNonTerminating" => {
+        // The settings of a system are fixed at its start, so this run gets a system of its own.
+        self.world = ShutdownWorld::start(false);
+        self.begin_shutdown(UnknownReason);
       },
-      | "shutdownBeginNonTerminating" | "shutdownBeginReasonOverrideNonTerminating" => {},
+      | "shutdownBeginReasonOverrideNonTerminating" => self.begin_shutdown(NonTerminatingReason),
       | action => {
         return Err(io::Error::other(format!("unexpected action `{action}`")).into());
       },
@@ -331,9 +416,52 @@ fn dead_letter_listener_rejects_counting_mutants() {
         },
         "receiveDeadLetter",
       ),
+      (
+        TraceMutant {
+          name: "log-while-terminating",
+          from: "if (suppressedDuringShutdown(shutdown.logDuringShutdown, shutdown.phase)) all {",
+          to: concat!(
+            "if (kind != DeadLetterKind and ",
+            "suppressedDuringShutdown(shutdown.logDuringShutdown, shutdown.phase)) all {",
+          ),
+          differs: |model: &DeadLetterListenerState, rust| only_one_suppresses(rust, model),
+        },
+        "receiveDeadLetter",
+      ),
+      (
+        TraceMutant {
+          name: "suppress-while-not-terminating",
+          from: "if (suppressedDuringShutdown(shutdown.logDuringShutdown, shutdown.phase)) all {",
+          to: concat!(
+            "if (suppressedDuringShutdown(shutdown.logDuringShutdown, shutdown.phase) or (",
+            "kind == DeadLetterKind and not(shutdown.logDuringShutdown) and shutdown.phase != Running)) all {",
+          ),
+          differs: |model: &DeadLetterListenerState, rust| only_one_suppresses(model, rust),
+        },
+        "receiveDeadLetter",
+      ),
+      (
+        TraceMutant {
+          name: "suppress-with-logging-on",
+          from: "if (suppressedDuringShutdown(shutdown.logDuringShutdown, shutdown.phase)) all {",
+          to: concat!(
+            "if (suppressedDuringShutdown(shutdown.logDuringShutdown, shutdown.phase) or (",
+            "kind == DeadLetterKind and terminatingShutdownInProgress(shutdown.phase))) all {",
+          ),
+          differs: |model: &DeadLetterListenerState, rust| only_one_suppresses(model, rust),
+        },
+        "receiveDeadLetter",
+      ),
     ],
     DeadLetterListenerDriver::default,
   );
+}
+
+/// Returns whether `left` left the event unlogged for the shutdown and `right` did not.
+fn only_one_suppresses(left: &DeadLetterListenerState, right: &DeadLetterListenerState) -> bool {
+  left.shutdown.suppressed == right.shutdown.suppressed + 1
+    && left.shutdown.last_outcome == ShutdownOutcome::SuppressedByShutdown
+    && right.shutdown.last_outcome != ShutdownOutcome::SuppressedByShutdown
 }
 
 #[derive(Default)]

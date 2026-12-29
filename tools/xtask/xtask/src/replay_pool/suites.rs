@@ -513,6 +513,8 @@ pub(super) const SUITES: &[Suite] = &[
       "watch_with_registration_mbt_test",
       "--test",
       "actor_system_abort_mbt_test",
+      "--test",
+      "dead_letters_during_shutdown_mbt_test",
     ],
     filter: None,
   },

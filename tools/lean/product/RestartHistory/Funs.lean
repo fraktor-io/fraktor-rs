@@ -2136,6 +2136,128 @@ def actor.clock_verdict.ClockVerdict.decide
       then ok actor.clock_verdict.ClockVerdict.Accept
       else ok actor.clock_verdict.ClockVerdict.Refuse
 
+/-- [fraktor_actor_domain::actor::dead_letter_shutdown_policy::{impl core::clone::Clone for fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy}::clone]:
+    Source: 'crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs', lines 28:9-28:14
+    Visibility: public -/
+def
+  actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreCloneClone.clone
+  (self : actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy) :
+  Result actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor::dead_letter_shutdown_policy::{impl core::clone::Clone for fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy}]
+    Source: 'crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs', lines 28:9-28:14 -/
+@[reducible]
+def
+  actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreCloneClone
+  : core.clone.Clone actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy
+  := {
+  clone :=
+    actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor::dead_letter_shutdown_policy::{impl core::marker::Copy for fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy}]
+    Source: 'crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs', lines 28:16-28:20 -/
+@[reducible]
+def
+  actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreMarkerCopy
+  : core.marker.Copy actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy
+  := {
+  cloneInst :=
+    actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::actor::dead_letter_shutdown_policy::{impl core::fmt::Debug for fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy}::fmt]:
+    Source: 'crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs', lines 28:22-28:27
+    Visibility: public -/
+def
+  actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreFmtDebug.fmt
+  (self : actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  core.fmt.Formatter.write_str f (toStr "DeadLetterShutdownPolicy")
+
+/-- Trait implementation: [fraktor_actor_domain::actor::dead_letter_shutdown_policy::{impl core::fmt::Debug for fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy}]
+    Source: 'crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs', lines 28:22-28:27 -/
+@[reducible]
+def
+  actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreFmtDebug
+  : core.fmt.Debug actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy
+  := {
+  fmt :=
+    actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::actor::dead_letter_shutdown_policy::{impl core::cmp::PartialEq<fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy> for fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy}::eq]:
+    Source: 'crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs', lines 28:29-28:38
+    Visibility: public -/
+def
+  actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreCmpPartialEqDeadLetterShutdownPolicy.eq
+  (self : actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy)
+  (other : actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy) :
+  Result Bool
+  := do
+  ok true
+
+/-- Trait implementation: [fraktor_actor_domain::actor::dead_letter_shutdown_policy::{impl core::cmp::PartialEq<fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy> for fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy}]
+    Source: 'crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs', lines 28:29-28:38 -/
+@[reducible]
+impl_def
+  actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreCmpPartialEqDeadLetterShutdownPolicy
+  : core.cmp.PartialEq
+  actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy
+  actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy := {
+  eq :=
+    actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreCmpPartialEqDeadLetterShutdownPolicy.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreCmpPartialEqDeadLetterShutdownPolicy
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor::dead_letter_shutdown_policy::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy}]
+    Source: 'crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs', lines 28:29-28:38 -/
+@[reducible]
+def
+  actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor::dead_letter_shutdown_policy::{impl core::cmp::Eq for fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy}]
+    Source: 'crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs', lines 28:40-28:42 -/
+@[reducible]
+impl_def
+  actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreCmpEq :
+  core.cmp.Eq actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy := {
+  partialEqInst :=
+    actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreCmpPartialEqDeadLetterShutdownPolicy
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::actor::dead_letter_shutdown_policy::{fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy}::suppresses]:
+    Source: 'crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs', lines 37:2-42:3
+    Visibility: public -/
+def actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.suppresses
+  (log_during_shutdown : Bool) (run_terminates : Option Bool) :
+  Result Bool
+  := do
+  match run_terminates with
+  | none => ok false
+  | some terminates =>
+    if terminates
+    then ok (¬ log_during_shutdown)
+    else ok false
+
+/-- [fraktor_actor_domain::actor::dead_letter_shutdown_policy::{fraktor_actor_domain::actor::dead_letter_shutdown_policy::DeadLetterShutdownPolicy}::stops_listener_first]:
+    Source: 'crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs', lines 46:2-48:3
+    Visibility: public -/
+def
+  actor.dead_letter_shutdown_policy.DeadLetterShutdownPolicy.stops_listener_first
+  (log_during_shutdown : Bool) : Result Bool := do
+  ok (¬ log_during_shutdown)
+
 /-- [fraktor_actor_domain::actor::deploy_setting::{impl core::clone::Clone for fraktor_actor_domain::actor::deploy_setting::DeploySetting<T>}::clone]:
     Source: 'crates/actor/domain/src/actor/deploy_setting.rs', lines 32:9-32:14
     Visibility: public -/

@@ -459,6 +459,9 @@ pub(super) struct ExecutorState {
   scheduler_stopped: bool,
   abandoned: bool,
   pub(super) dead_letter_listener: Option<ActorRef>,
+  /// Whether the end of the system stops the listener before `/user`, which it
+  /// does unless dead letters are logged during shutdown (`ActorSystem.scala:1146`).
+  pub(super) dead_letter_listener_stops_first: bool,
   pub(super) dispatch_settings: DispatchSettings,
   pub(super) scheduler_tick_duration: Duration,
   /// The warning Pekko's scheduler logs when it raised the tick, held until
@@ -758,6 +761,7 @@ impl Executor {
       scheduler_stopped: false,
       abandoned: false,
       dead_letter_listener: None,
+      dead_letter_listener_stops_first: true,
       dispatch_settings: DispatchSettings::default(),
       scheduler_tick_duration: scheduler.tick_duration(),
       tick_duration_warning: scheduler.tick_duration_warning().map(String::from),
@@ -5067,8 +5071,8 @@ impl SharedTables {
   ///
   /// Mirrors Pekko's `ActorSystemImpl.finalTerminate` (`ActorSystem.scala:1143-1148`):
   /// marks the system as told to end, unsubscribes and stops the dead-letter listener if
-  /// still registered, ensures an unstarted user guardian is offered, and sends
-  /// `Terminate` to `/user`. Termination then cascades through `/user` ->
+  /// still registered and dead letters are not logged during shutdown, ensures an unstarted
+  /// user guardian is offered, and sends `Terminate` to `/user`. Termination then cascades through `/user` ->
   /// `/system` (hooks + loggers) -> `/` -> `BubbleWalker` -> termination
   /// callbacks on the default dispatcher -> scheduler close -> `when_terminated`.
   pub(crate) fn begin_termination(&self) {
@@ -5076,8 +5080,10 @@ impl SharedTables {
     if self.is_terminated() {
       return;
     }
-    let listener =
-      self.inner.with(|s| s.dead_letter_listener.take().map(|listener| (listener, s.event_stream.clone())));
+    let listener = self.inner.with(|s| {
+      let first = if s.dead_letter_listener_stops_first { s.dead_letter_listener.take() } else { None };
+      first.map(|listener| (listener, s.event_stream.clone()))
+    });
     if let Some((listener, stream)) = listener {
       if let Some(stream) = stream {
         stream.unsubscribe_all(Some(listener.clone()));

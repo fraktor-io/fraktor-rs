@@ -69,6 +69,10 @@ fn never_suppressed(_: &Message) -> bool {
   false
 }
 
+fn no_shutdown() -> Option<bool> {
+  None
+}
+
 /// The name the port gives a system message's `kind`: the module path of
 /// `SystemMessage`, as its type name shows it, and the kind.
 fn system_message_kind(kind: &str) -> String {
@@ -86,7 +90,7 @@ fn a_system_message_dead_letter_is_logged_under_its_kind() {
     DeadLetterListener::new(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None), dead_letters);
   let dead = DeadLetter::from_message(Message::new(SystemMessage::Create { failure: None }), target.clone(), target);
 
-  let line = listener.on_event(&AnyDeadLetter::DeadLetter(&dead), Duration::ZERO, &never_suppressed);
+  let line = listener.on_event(&AnyDeadLetter::DeadLetter(&dead), Duration::ZERO, &never_suppressed, &mut no_shutdown);
   let line = line.expect("the listener logs an unlimited dead letter");
   assert!(
     line.contains(&format!("[{}]", system_message_kind("Create"))),
@@ -105,7 +109,7 @@ fn a_resume_dead_letter_is_logged_under_its_kind() {
     DeadLetterListener::new(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None), dead_letters);
   let dead = DeadLetter::from_message(Message::new(SystemMessage::Resume { cause: None }), target.clone(), target);
 
-  let line = listener.on_event(&AnyDeadLetter::DeadLetter(&dead), Duration::ZERO, &never_suppressed);
+  let line = listener.on_event(&AnyDeadLetter::DeadLetter(&dead), Duration::ZERO, &never_suppressed, &mut no_shutdown);
   let line = line.expect("the listener logs an unlimited dead letter");
   assert!(
     line.contains(&format!("[{}]", system_message_kind("Resume"))),
@@ -127,7 +131,8 @@ fn a_suppressed_system_message_is_not_logged() {
     DeadLetterListener::new(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None), dead_letters.clone());
   let suppressed = SuppressedDeadLetter::from_message(Message::new(SystemMessage::Terminate), target, dead_letters);
 
-  let line = listener.on_event(&AnyDeadLetter::Suppressed(&suppressed), Duration::ZERO, &never_suppressed);
+  let line =
+    listener.on_event(&AnyDeadLetter::Suppressed(&suppressed), Duration::ZERO, &never_suppressed, &mut no_shutdown);
   assert!(line.is_none(), "a suppressed report is not logged: {line:?}");
 }
 
@@ -202,8 +207,9 @@ fn dead_letter_formats_real_actors_with_non_zero_uid_and_keeps_log_source_plain(
   let dead = DeadLetter::new(1_i32, sender.clone(), recipient.clone());
   let event = AnyDeadLetter::DeadLetter(&dead);
 
-  let line =
-    listener.on_event(&event, Duration::ZERO, &never_suppressed).expect("unlimited listener must log dead letter");
+  let line = listener
+    .on_event(&event, Duration::ZERO, &never_suppressed, &mut no_shutdown)
+    .expect("unlimited listener must log dead letter");
 
   let rest =
     line.strip_prefix("Message [i32] from ").unwrap_or_else(|| panic!("unexpected dead letter prefix: {line:?}"));
@@ -235,7 +241,7 @@ fn dead_letter_omits_uid_when_undefined_and_omits_dead_letters_sender() {
 
   let to_missing = DeadLetter::new(1_i32, dead_letters.clone(), missing);
   let line = listener
-    .on_event(&AnyDeadLetter::DeadLetter(&to_missing), Duration::ZERO, &never_suppressed)
+    .on_event(&AnyDeadLetter::DeadLetter(&to_missing), Duration::ZERO, &never_suppressed, &mut no_shutdown)
     .expect("dead letter to unresolved ref must be logged");
   let expected_missing = format!(
     "Message [i32] to Actor[{missing_path}] was not delivered. [1] dead letters encountered. \
@@ -246,7 +252,7 @@ fn dead_letter_omits_uid_when_undefined_and_omits_dead_letters_sender() {
 
   let to_dead_letters = DeadLetter::new(2_i32, dead_letters.clone(), dead_letters.clone());
   let line = listener
-    .on_event(&AnyDeadLetter::DeadLetter(&to_dead_letters), Duration::ZERO, &never_suppressed)
+    .on_event(&AnyDeadLetter::DeadLetter(&to_dead_letters), Duration::ZERO, &never_suppressed, &mut no_shutdown)
     .expect("dead letter to deadLetters must be logged");
   let dead_letters_path = dead_letters.path();
   let expected_dead_letters = format!(
@@ -269,7 +275,7 @@ fn dropped_and_unhandled_format_real_actors_with_uid_and_omit_foreign_dead_lette
 
   let dropped = Dropped::new(1_i32, "queue full", Some(sender.clone()), recipient.clone());
   let line = listener
-    .on_event(&AnyDeadLetter::Dropped(&dropped), Duration::ZERO, &never_suppressed)
+    .on_event(&AnyDeadLetter::Dropped(&dropped), Duration::ZERO, &never_suppressed, &mut no_shutdown)
     .expect("dropped event must be logged");
   let rest = line.strip_prefix("Message [i32] from ").unwrap_or_else(|| panic!("unexpected dropped prefix: {line:?}"));
   let (sender_token, rest) =
@@ -282,7 +288,7 @@ fn dropped_and_unhandled_format_real_actors_with_uid_and_omit_foreign_dead_lette
 
   let unhandled = UnhandledMessage::new(2_i32, sender.clone(), recipient.clone());
   let line = listener
-    .on_event(&AnyDeadLetter::Unhandled(&unhandled), Duration::ZERO, &never_suppressed)
+    .on_event(&AnyDeadLetter::Unhandled(&unhandled), Duration::ZERO, &never_suppressed, &mut no_shutdown)
     .expect("unhandled event must be logged");
   let rest =
     line.strip_prefix("Message [i32] from ").unwrap_or_else(|| panic!("unexpected unhandled prefix: {line:?}"));
@@ -297,13 +303,13 @@ fn dropped_and_unhandled_format_real_actors_with_uid_and_omit_foreign_dead_lette
   let foreign_dropped =
     Dropped::new(3_i32, "no party", Some(foreign_dead_letters.clone()), foreign_dead_letters.clone());
   let line = listener
-    .on_event(&AnyDeadLetter::Dropped(&foreign_dropped), Duration::ZERO, &never_suppressed)
+    .on_event(&AnyDeadLetter::Dropped(&foreign_dropped), Duration::ZERO, &never_suppressed, &mut no_shutdown)
     .expect("foreign deadLetters dropped must be logged");
   assert_eq!(line, format!("Message [i32] was dropped. no party. [3] dead letters encountered. {DEAD_LETTER_FOOTER}"));
 
   let foreign_unhandled = UnhandledMessage::new(4_i32, foreign_dead_letters.clone(), foreign_dead_letters);
   let line = listener
-    .on_event(&AnyDeadLetter::Unhandled(&foreign_unhandled), Duration::ZERO, &never_suppressed)
+    .on_event(&AnyDeadLetter::Unhandled(&foreign_unhandled), Duration::ZERO, &never_suppressed, &mut no_shutdown)
     .expect("foreign deadLetters unhandled must be logged");
   assert_eq!(line, format!("Message [i32] was unhandled. [4] dead letters encountered. {DEAD_LETTER_FOOTER}"));
 }
@@ -320,7 +326,7 @@ fn dropped_without_sender_has_no_sender_and_names_no_origin() {
   assert!(senderless.sender().is_none());
   assert!(AnyDeadLetter::Dropped(&senderless).sender().is_none());
   let line = listener
-    .on_event(&AnyDeadLetter::Dropped(&senderless), Duration::ZERO, &never_suppressed)
+    .on_event(&AnyDeadLetter::Dropped(&senderless), Duration::ZERO, &never_suppressed, &mut no_shutdown)
     .expect("a dropped event without a sender must be logged");
   let rest =
     line.strip_prefix("Message [i32] to ").unwrap_or_else(|| panic!("a senderless drop names no origin: {line:?}"));
@@ -332,7 +338,7 @@ fn dropped_without_sender_has_no_sender_and_names_no_origin() {
   let with_sender = Dropped::new(2_i32, "queue full", Some(sender.clone()), recipient);
   assert_eq!(AnyDeadLetter::Dropped(&with_sender).sender(), Some(&sender));
   let line = listener
-    .on_event(&AnyDeadLetter::Dropped(&with_sender), Duration::ZERO, &never_suppressed)
+    .on_event(&AnyDeadLetter::Dropped(&with_sender), Duration::ZERO, &never_suppressed, &mut no_shutdown)
     .expect("a dropped event with a sender must be logged");
   assert!(line.starts_with("Message [i32] from "), "a real sender is named: {line:?}");
 }

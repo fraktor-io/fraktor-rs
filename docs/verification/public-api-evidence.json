@@ -1606,6 +1606,28 @@
     ],
     "scope": "EventFilterDecision and EventFilterSource encode the pure filter-matching and event-stream/sink routing decisions behind dead_letter_warning_subscription.qnt."
   },
+  "dead-letter-listener-event": {
+    "mbt": [
+      "dead-letter-listener"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt#invariant"
+    ],
+    "scope": "What the dead letter listener does with one event: it counts it, logs it, keeps silent while suspended, or leaves it out because the system shuts down. The counting walks feed the listener directly, let it ask the coordinated shutdown of a real system, and compare its count, its log line, and the outcome of the shutdown after every event."
+  },
+  "dead-letters-during-shutdown": {
+    "lean": [
+      "tools/lean/product/DeadLetterShutdownPolicy/Proofs.lean#suppresses_refines",
+      "tools/lean/product/DeadLetterShutdownPolicy/Proofs.lean#stops_listener_first_refines"
+    ],
+    "mbt": [
+      "dead-letters-during-shutdown"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/dead_letters_during_shutdown_contract.qnt#invariant"
+    ],
+    "scope": "Which dead letters an actor system logs while it shuts down. A walk publishes dead letters on a real system whose shutdown a task holds, and a user actor publishes a last one as the system ends, with a negative control for each of four rules. The proofs cover both decisions for every setting and every state of the shutdown."
+  },
   "death-pact-supervision": {
     "quint": [
       "crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt#invariant"

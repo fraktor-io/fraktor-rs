@@ -481,6 +481,11 @@ path = "tests/actor_system_abort_mbt_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "dead_letters_during_shutdown_mbt_test"
+path = "tests/dead_letters_during_shutdown_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "watch_with_registration_mbt_test"
 path = "tests/watch_with_registration_mbt_test.rs"
 required-features = ["std"]
