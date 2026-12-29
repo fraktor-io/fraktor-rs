@@ -15,7 +15,7 @@ use super::{unresolved_error, Reference, Resolver, Visit};
 use crate::{
   config_error::ConfigError,
   resolve::env_fallback::{env_list, env_value},
-  value::{ConcatPart, ConfigPath, ConfigValue, Origin, Unresolved},
+  value::{ConcatPart, ConfigPath, ConfigValue, Unresolved},
 };
 
 /// A substitution that a lookup follows, together with what is left of the path behind it. Another child of the same
@@ -434,8 +434,7 @@ impl Resolver<'_> {
           | CopyForm::AsFound => value,
           | CopyForm::Reference => {
             let is_whole = self.is_whole_value(&path, &exhausted);
-            let reference =
-              reference_to(path, CopyForm::needs_optional_reference(sub_opt, value.may_be_omitted()), value.origin())?;
+            let reference = self.reference_to(path, sub_opt, &value)?;
             if is_whole {
               reference.set_apart()
             } else {
@@ -448,6 +447,28 @@ impl Resolver<'_> {
       },
       | outcome => Ok(outcome),
     }
+  }
+
+  /// Only an optional link in the document can cut a cycle. A visit with fewer layers left can still
+  /// resolve to an absent definition (`HOCON.md:630-642,714-717,849-853`).
+  fn reference_to(
+    &self,
+    path: Vec<String>,
+    link_is_optional: bool,
+    value: &ConfigValue,
+  ) -> Result<ConfigValue, ConfigError> {
+    let visibility = self.visibility(&path, self.chain.start());
+    let narrowed = visibility.looks_back_from().or(visibility.active_layer_inside());
+    let visit = Visit { path: ConfigPath::from_segments(path)?, layers_left: self.layers_left(narrowed) };
+    let active = self.visit_ids.get(&visit).is_some_and(|&id| self.visit_stack.contains(id));
+    let optional = CopyForm::needs_optional_reference(link_is_optional, !active && value.may_be_omitted());
+    Ok(ConfigValue::Unresolved(Unresolved::Substitution {
+      path: visit.path,
+      include_keys: 0,
+      optional,
+      list_suffix: false,
+      origin: value.origin().clone(),
+    }))
   }
 
   /// Whether what the outermost lookup found for the field at `path` has nothing below it. `exhausted` has the merge
@@ -496,17 +517,6 @@ impl Resolver<'_> {
       },
     }
   }
-}
-
-fn reference_to(path: Vec<String>, optional: bool, origin: &Origin) -> Result<ConfigValue, ConfigError> {
-  let path = ConfigPath::from_segments(path)?;
-  Ok(ConfigValue::Unresolved(Unresolved::Substitution {
-    path,
-    include_keys: 0,
-    optional,
-    list_suffix: false,
-    origin: origin.clone(),
-  }))
 }
 
 fn build_seen_cycle_chain(seen: &[Link], repeated: &Link) -> Vec<String> {

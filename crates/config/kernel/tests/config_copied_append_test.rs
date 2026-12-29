@@ -204,6 +204,14 @@ fn a_copied_entry_without_a_value_is_left_out() {
   ]);
 }
 
+#[test]
+fn a_copied_reference_in_a_cycle_keeps_the_fallback_in_its_own_field() {
+  assert_resolves(&[
+    ("a.x = ${?c.x}, a = ${?a}, b.x = 7, a.x = ${?b.x}, b = ${a}", r#"{"a":{},"b":{"x":7}}"#),
+    ("a.x = ${?c.x}, b.x = 7, a.x = ${?b.x}, b = ${a}", r#"{"a":{"x":7},"b":{"x":7}}"#),
+  ]);
+}
+
 /// While `a` is evaluated, `${a}` in `c` stands for the layers below, and that is all of it. So what the lookup made of
 /// `c.x` is complete, and the reference to `b.x` in it does not read the lower layer of `b` (#3568).
 #[test]
