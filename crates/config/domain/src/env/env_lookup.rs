@@ -37,8 +37,16 @@ impl EnvLookup {
     reference && prefix && field_depth < depth
   }
 
+  /// Whether a reference that looks back finds the definition that it stands in. `entered_again` says that its field was
+  /// entered by a look back already. An append that is the only definition of its field reads nothing but itself, also
+  /// where a copy of it is evaluated (`HOCON.md:684-689,738-746`).
+  #[must_use]
+  pub const fn closes_cycle(entered_again: bool, only_append: bool, own_field: bool) -> bool {
+    entered_again || (only_append && own_field)
+  }
+
   /// A look back can escape an enclosing reference, but cannot re-enter the same layer twice.
-  /// `look_back` is absent for a final lookup and otherwise says whether the field already recurred.
+  /// `look_back` is absent for a final lookup and otherwise says whether it closes a cycle.
   #[must_use]
   pub const fn in_chain(self, look_back: Option<bool>, enclosing: Option<usize>) -> Self {
     match (look_back, enclosing) {

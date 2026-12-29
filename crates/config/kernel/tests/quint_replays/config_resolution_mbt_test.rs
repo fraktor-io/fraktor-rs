@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Dual-mode (`live` / `cache`) Quint MBT replay of `config_resolution_contract.qnt` against
-//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501, #3512, #3513, #3531, #3541),
-//! partial resolves (#3178), and the fallback to an in-memory environment (#1018).
+//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501, #3512, #3513, #3531, #3541,
+//! #3568), partial resolves (#3178), and the fallback to an in-memory environment (#1018).
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -17,7 +17,7 @@ use fraktor_config_kernel::{
 use fraktor_config_port::{EnvError, EnvProvider};
 
 use crate::mbt_support_test::{
-  bigint, extract_states, field_bigint, field_list, field_str, field_str_map, run_mbt, Walks,
+  bigint, cached_traces, extract_states, field_bigint, field_list, field_str, field_str_map, run_mbt, Walks,
 };
 
 const SPEC: &str = "specs/interface/config_resolution_contract.qnt";
@@ -66,7 +66,11 @@ const fn copy_walks(init: &'static str) -> Walks {
 }
 
 const fn environment_walks(init: &'static str) -> Walks {
-  Walks { main: "config_resolution", init, step: "stepEnvironment", samples: MUTANT_SAMPLES }
+  Walks { main: "config_resolution", init, step: "stepEnvironment", samples: LIST_SAMPLES }
+}
+
+const fn whole_value_walks(init: &'static str) -> Walks {
+  Walks { main: "config_resolution", init, step: "stepWholeValues", samples: LIST_SAMPLES }
 }
 
 const fn walks(init: &'static str, samples: usize) -> Walks {
@@ -1394,6 +1398,7 @@ fn read_reference(hocon: &str, env: &SetVariables, path: &str) -> String {
   let resolved = match config.resolve_with_env(ResolveOptions::default(), env) {
     | Ok(resolved) => resolved,
     | Err(ConfigError::UnresolvedSubstitution { .. }) => return "unresolved".to_owned(),
+    | Err(ConfigError::WrongType { .. }) => return "wrongType".to_owned(),
     | Err(other) => panic!("unexpected error for `{hocon}`: {other:?}"),
   };
   let Some(value) = resolved.root().get("r") else {
@@ -1403,6 +1408,7 @@ fn read_reference(hocon: &str, env: &SetVariables, path: &str) -> String {
   let known = [
     (r#""tree""#.to_owned(), "value"),
     ("null".to_owned(), "null"),
+    ("[1]".to_owned(), "ownAppend"),
     (format!(r#""{path}""#), "variable"),
     (format!(r#"{{"below":"{path}.below"}}"#), "object"),
     (format!(r#"["{path}_0"]"#), "element0"),
@@ -1431,6 +1437,7 @@ fn replay_environment_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String,
         | "nestedOmitted" => ("p.c = ${?unset}\n", "p.c"),
         | "pending" => ("n.k = ${?unset}\n", "n.k"),
         | "self" => ("p.c = ${?p.c}\n", "p.c"),
+        | "ownAppend" => ("p.c = ${?p.c} [1]\np = ${p}\n", "p.c"),
         | "quoted" => ("", "p.c"),
         | other => panic!("unexpected tree `{other}`"),
       };
@@ -1480,6 +1487,7 @@ fn config_resolution_matches_environment_lookups() {
     ("pending", &["missing", "unresolved"]),
     ("self", &["missing", "unresolved"]),
     ("quoted", &["missing", "unresolved"]),
+    ("ownAppend", &["ownAppend"]),
   ] {
     let of_tree: Vec<_> = seen.iter().filter(|(name, _)| name == tree).map(|(_, outcome)| outcome.as_str()).collect();
     assert_eq!(of_tree, outcomes, "{tree}");
@@ -1502,7 +1510,7 @@ fn config_resolution_rejects_env_shadows_tree() {
     "the mutant read no variable: {mismatch:?}"
   );
   assert!(
-    matches!(mismatch.actual.as_str(), "value" | "null" | "missing" | "unresolved"),
+    matches!(mismatch.actual.as_str(), "value" | "null" | "missing" | "unresolved" | "ownAppend"),
     "the kernel read the environment: {mismatch:?}"
   );
 }
@@ -1520,4 +1528,178 @@ fn config_resolution_rejects_omission_hides_env() {
   assert_eq!((mismatch.action.as_str(), mismatch.field), ("stepEnvironment", "reference"));
   assert!(matches!(mismatch.expected.as_str(), "missing" | "unresolved"), "wrong omission {mismatch:?}");
   assert!(matches!(mismatch.actual.as_str(), "variable" | "object"), "missing fallback {mismatch:?}");
+}
+
+/// The document that the spec names `name`, and the field that a reader reads in it.
+fn build_whole_value_hocon(name: &str, start: &str, mark: &str, has_literal: bool) -> String {
+  let (fields, read) = match name {
+    | "identity" => {
+      let below = if has_literal { "a = {x = [1]}\n" } else { "" };
+      (format!("{below}a = ${{b}}\nb = {{x = ${{?a.x}} [2]}}\nb = ${{{mark}b}}"), "a.x")
+    },
+    | "outer" => {
+      let below = if has_literal { "[1]" } else { "{x = 1}" };
+      let layers = "b = ${c}\nc = ${a}\nc.x += 2\na = ${b.x}";
+      (format!("b.x = {below}\na.x = ${{{mark}b.x}}\n{layers}"), "a")
+    },
+    | "partial" => {
+      let lowest = if has_literal { "{x = {x = ${late}}}" } else { "{x = ${late}}" };
+      (format!("c.x = {lowest}\nc.x = ${{late}}\nc.x = ${{c}}"), "c.x")
+    },
+    | other => panic!("unexpected document `{other}`"),
+  };
+  let reader = if start.is_empty() { String::new() } else { format!("{start} = ${{{mark}{read}}}\n") };
+  reader + &fields
+}
+
+/// Resolves `document`. The value of `late` comes with the second resolve of a "partial" one.
+fn resolve_whole_value(name: &str, document: &str) -> Result<Config, ConfigError> {
+  let parsed = Config::parse_str(document).expect("valid document");
+  if name != "partial" {
+    return parsed.resolve();
+  }
+  let partial = parsed.resolve_with(ResolveOptions::default().with_allow_unresolved(true))?;
+  partial.with_fallback(&Config::parse_str("late = {z = 3}").expect("valid document")).resolve()
+}
+
+/// The elements at `path`. In a "partial" document, the `z` of the object there and of every `x` inside it.
+fn whole_value_at(config: &Config, name: &str, path: &str) -> String {
+  if name != "partial" {
+    return config.get_int_list(path).map_or_else(
+      |error| format!("{error:?}"),
+      |items| items.iter().map(i32::to_string).collect::<Vec<_>>().join(","),
+    );
+  }
+  let objects = successors(Some(path.to_owned()), |path| Some(format!("{path}.x")));
+  let present = objects.take_while(|path| config.has_path(path).expect("valid path"));
+  let read = |path: String| config.get_int(&format!("{path}.z")).map_or_else(|e| format!("{e:?}"), |z| z.to_string());
+  present.map(read).collect::<Vec<_>>().join(",")
+}
+
+/// Compares the two fields that the spec names for the document, and then the reader. Returns every document and reader
+/// with whether a literal stands below it.
+fn replay_whole_value_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String, String, bool)>, Mismatch> {
+  let mut seen = BTreeSet::new();
+  for (trace_index, trace) in traces.iter().enumerate() {
+    for (step_index, state) in extract_states(trace).iter().enumerate() {
+      let action = field_str(state, "mbt::actionTaken");
+      if action != "runAnyWholeValue" {
+        continue;
+      }
+      let reference = field_str_map(state, "reference");
+      let (name, start) = (&reference["name"], &reference["start"]);
+      let mark = if reference["kind"] == "opt" { "?" } else { "" };
+      let has_literal = field_str_map(state, "fbKind")["b"] == "lit";
+      let resolved = resolve_whole_value(name, &build_whole_value_hocon(name, start, mark, has_literal));
+      let mut fields = match name.as_str() {
+        | "identity" => vec![("xs", "xs", "a.x"), ("ys", "ys", "b.x")],
+        | "outer" => vec![("xs", "xs", "a"), ("ys", "ys", "c.x")],
+        | _ => vec![("xs", "xs", "c.x")],
+      };
+      if !start.is_empty() {
+        fields.push(("start", "xs", start));
+      }
+      for (field, values, path) in fields {
+        let expected = match reference["outcome"].as_str() {
+          | "value" => elements(field_list(state, values)),
+          | outcome => outcome.to_owned(),
+        };
+        let actual = match &resolved {
+          | Ok(config) => whole_value_at(config, name, path),
+          | Err(ConfigError::Cycle { .. }) => "cycle".to_owned(),
+          | Err(ConfigError::WrongType { .. }) => "wrongType".to_owned(),
+          | Err(error) => format!("{error:?}"),
+        };
+        if actual != expected {
+          return Err(Mismatch {
+            trace_index,
+            step_index,
+            action: format!("{action} {name}"),
+            field,
+            expected,
+            actual,
+          });
+        }
+      }
+      seen.insert((name.clone(), start.clone(), has_literal));
+    }
+  }
+  Ok(seen)
+}
+
+fn matches_whole_values(traces: &[ConfigValue]) {
+  let seen =
+    replay_whole_value_traces(traces).expect("a value that a lookup has read to its end must be handed on whole");
+  let mut documents = BTreeSet::new();
+  for name in ["identity", "outer", "partial"] {
+    for has_literal in [false, true] {
+      let starts: &[&str] = if name == "identity" && has_literal { &[""] } else { &["", "0", "zz"] };
+      documents.extend(starts.iter().map(|start| (name.to_owned(), (*start).to_owned(), has_literal)));
+    }
+  }
+  assert_eq!(seen, documents);
+}
+
+/// The first divergence of the walks of a mutant is in the document `name`, where the spec and the kernel have one of
+/// the pairs in `values`.
+fn rejects_whole_values(traces: &[ConfigValue], name: &str, values: [(&str, &str); 2]) {
+  let mismatch = replay_whole_value_traces(traces).expect_err("the mutant must diverge");
+  assert_eq!((mismatch.action, mismatch.field), (format!("runAnyWholeValue {name}"), "xs"));
+  let found = (mismatch.expected.as_str(), mismatch.actual.as_str());
+  assert!(values.contains(&found), "{name}: {found:?} is none of {values:?}");
+}
+
+/// The element of the append is there twice.
+fn rejects_identity_appends_twice(traces: &[ConfigValue]) {
+  rejects_whole_values(traces, "identity", [("2,2", "2"), ("1,2,2", "1,2")]);
+}
+
+/// The lower layer of `b.x` leaks into the value that `b` has from `c`.
+fn rejects_outer_stack_leaks(traces: &[ConfigValue]) {
+  rejects_whole_values(traces, "outer", [("wrongType", "2"), ("1,2", "2")]);
+}
+
+/// An entry with the path of its field closes a cycle.
+fn rejects_copy_closes_cycle(traces: &[ConfigValue]) {
+  rejects_whole_values(traces, "partial", [("cycle", "3,3,3"), ("cycle", "3,3,3,3")]);
+}
+
+#[test]
+fn config_resolution_matches_the_cached_walks_of_whole_values() {
+  matches_whole_values(&cached_traces(SPEC, whole_value_walks("init")));
+}
+
+#[test]
+fn config_resolution_rejects_the_cached_mutants_of_whole_values() {
+  rejects_identity_appends_twice(&cached_traces(SPEC, whole_value_walks("initIdentityAppendsTwice")));
+  rejects_outer_stack_leaks(&cached_traces(SPEC, whole_value_walks("initOuterStackLeaks")));
+  rejects_copy_closes_cycle(&cached_traces(SPEC, whole_value_walks("initCopyClosesCycle")));
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_matches_whole_values() {
+  let test = "config_resolution_mbt_test::config_resolution_matches_whole_values";
+  run_mbt(SPEC, whole_value_walks("init"), test, matches_whole_values);
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_identity_appends_twice() {
+  let test = "config_resolution_mbt_test::config_resolution_rejects_identity_appends_twice";
+  run_mbt(SPEC, whole_value_walks("initIdentityAppendsTwice"), test, rejects_identity_appends_twice);
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_outer_stack_leaks() {
+  let test = "config_resolution_mbt_test::config_resolution_rejects_outer_stack_leaks";
+  run_mbt(SPEC, whole_value_walks("initOuterStackLeaks"), test, rejects_outer_stack_leaks);
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_copy_closes_cycle() {
+  let test = "config_resolution_mbt_test::config_resolution_rejects_copy_closes_cycle";
+  run_mbt(SPEC, whole_value_walks("initCopyClosesCycle"), test, rejects_copy_closes_cycle);
 }

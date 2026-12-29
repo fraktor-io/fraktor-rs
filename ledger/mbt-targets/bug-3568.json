@@ -1,0 +1,18 @@
+{
+  "issue": 3568,
+  "behavior": "A lookup hands on a whole value once: a field that overrides itself with `${b}` evaluates an append below it in one place, a value that another field took from a merge stack that is read to its end does not merge with the layers of its reader, and an entry that a partial resolve left with the path of its field closes no cycle (HOCON.md:669-694,738-756,849-853)",
+  "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
+  "module": "config_resolution",
+  "run": "identityLayerChangesNothingTest",
+  "replay": "config-resolution-whole-values",
+  "evidence": {
+    "operation": "Resolve `a = ${b}, b = {x = ${?a.x} [2]}, b = ${b}`, `b.x = {x = 1}, a.x = ${b.x}, b = ${c}, c = ${a}, c.x += 2, a = ${b.x}`, and, in two steps with `late = {z = 3}` as the fallback of the second one, `c.x = {x = ${late}}, c.x = ${late}, c.x = ${c}`, each with another literal below it, with a reader before all other keys, after them, and without one, and with required and optional references",
+    "observation": "The element of the append is there once, the lower layer of `b.x` is not in `a`, `b.x` or `c.x`, and the two-step resolve has the value of the direct one",
+    "pending": {
+      "quint": "Locally, quint test passes 75 runs, and bugIdentityAppendsTwiceTest, bugOuterStackLeaksTest, bugOuterStackLeaksIntoAListTest and bugCopyClosesCycleTest break the invariants; no CI run is recorded yet",
+      "reach": "Locally, config_resolution_matches_the_cached_walks_of_whole_values passes on the cached traces; the live run has not run locally, and no CI run is recorded yet",
+      "rust": "Locally, config_resolution_rejects_the_cached_mutants_of_whole_values names the document and the field that differ for each of the three mutants; no CI run is recorded yet",
+      "before_fix": "Locally, on the resolver before the fix, the cached walks stop at `runAnyWholeValue identity: xs: expected 2, got 2,2`; no CI run is recorded"
+    }
+  }
+}

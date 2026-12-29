@@ -4,12 +4,13 @@ import ConfigResolve.Spec
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
 `ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128; `StackWindow`,
 `LookupVisibility`, #1015; `ReferenceChain`, #3501; `PathWalk`, #3512;
-`ObjectCarriers`, #3513; `StackExhaustion`, #3531; `StackScope`, `CopyForm`, #3541).
+`ObjectCarriers`, #3513; `StackExhaustion`, #3531; `StackScope`, `CopyForm`, #3541;
+`NamedField`, `CycleEnd`, `ReferenceVisits`, #3568).
 
 The visibility proofs formalize `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`,
 `lookBack`, `selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce`,
-`entryKeepsBelow`, `otherStacksKeepTheirLayers`, `ownStackIsReadOnce`, `copiedAppendAddsItsElementOnce` and
-`copiedAppendClosesNoCycle` in
+`entryKeepsBelow`, `otherStacksKeepTheirLayers`, `ownStackIsReadOnce`, `copiedAppendAddsItsElementOnce`,
+`copiedAppendClosesNoCycle`, `identityLayerChangesNothing`, `stackReadToItsEndAddsNothing` and `cycleHasAReference` in
 `crates/config/kernel/specs/interface/config_resolution_contract.qnt`.
 
 Covers the theorems of `ConfigResolve` that `docs/design/config-forward-specs.md` lists, and those of `CycleCut` and
@@ -686,8 +687,8 @@ theorem window_excludes_current (current len : Std.Usize) :
   exact ⟨window, start, stop, hbelow, hstart, hstop, fun index own_or_later read =>
     Nat.not_lt.mpr own_or_later ((hread index).mp read).1⟩
 
-open resolve.around_layer resolve.copy_form resolve.lookup_visibility resolve.object_carriers resolve.path_walk
-  resolve.stack_exhaustion resolve.stack_scope resolve.reference_chain Visibility
+open resolve.around_layer resolve.copy_form resolve.cycle_end resolve.lookup_visibility resolve.named_field
+  resolve.object_carriers resolve.path_walk resolve.reference_visits resolve.stack_exhaustion resolve.stack_scope resolve.reference_chain Visibility
 
 /-- Apply the extracted accumulator from the outermost layer inward. -/
 def lookupLayers (boundary : Std.Usize) : List Layer → Result LookupVisibility
@@ -726,6 +727,16 @@ theorem lookup_visibility_spec (boundary : Std.Usize) (layers : List Layer) :
       state.reads_final_value = ok final ∧ (final = true ↔ reusable layers) := by
   obtain ⟨s, hs, _, hb, hi, hm⟩ := lookup_layers_spec boundary layers
   exact ⟨s, s.final_value, hs, by rw [← hb]; rfl, by rw [← hi]; rfl, rfl, hm⟩
+
+/-- For arbitrary stacks: an entry takes the remembered value of its path exactly when it stands where every reader sees
+    it, when the value was made of the append in the entry, or when no covering field is under substitution. -/
+theorem entry_reuse_spec (boundary : Std.Usize) (layers : List Layer) (isFinalReading isSameAppend : Bool) :
+    ∃ state reuses, lookupLayers boundary layers = ok state ∧
+      state.reuses_entry isFinalReading isSameAppend = ok reuses ∧
+      (reuses = true ↔ isFinalReading = true ∨ isSameAppend = true ∨ reusable layers) := by
+  obtain ⟨state, final, hs, _, _, hfinal, hiff⟩ := lookup_visibility_spec boundary layers
+  refine ⟨state, isFinalReading || isSameAppend || final, hs, ?_, by simp [hiff, or_assoc]⟩
+  cases isFinalReading <;> cases isSameAppend <;> simp [LookupVisibility.reuses_entry, hfinal]
 
 /-- Upon entering an object its children can see all definitions, regardless of how many
     layers the substitution chain traversed to reach it (`childReadsFinal`). Neither the field nor an
@@ -952,6 +963,66 @@ theorem walk_owns_from_its_start (start : Std.Usize) (children : List Std.Usize)
   | cons depth children ih =>
     obtain ⟨w, hw, hs⟩ := ih
     exact ⟨{ w with left := depth }, by simp [pathWalk, hw, PathWalk.enter_child], hs⟩
+
+/-- A merge stack from before a lookup completes what the lookup took from it for another field, however many children
+    the lookup went on into (`stackReadToItsEndAddsNothing`, HOCON.md:738-746). -/
+theorem completes_iff_taken_from_a_stack_before (start : Std.Usize) (children : List Std.Usize) (owner : Std.Usize)
+    (isOwnShare : Bool) :
+    ∃ mark w completes, StackExhaustion.below owner = ok mark ∧ mark.place = ok owner ∧
+      pathWalk start children = ok w ∧ mark.completes w isOwnShare = ok completes ∧
+      (completes = true ↔ owner < start ∧ isOwnShare = false) := by
+  obtain ⟨w, owned, hw, howned, hiff⟩ := walk_owns_from_its_start start children owner
+  refine ⟨⟨owner⟩, w, !owned && !isOwnShare, rfl, rfl, hw, ?_, ?_⟩
+  · cases owned <;> cases isOwnShare <;> simp [StackExhaustion.completes, howned]
+  · have hbefore : owned = false ↔ owner < start := by
+      rw [← not_le, ← hiff, Bool.not_eq_true]
+    simp [hbefore]
+
+/-- No merge stack that the lookup goes through ends at such a mark. So what it found tells itself that it is whole. -/
+theorem completing_mark_ends_no_stack_of_the_lookup (start : Std.Usize) (children : List Std.Usize)
+    (owner place : Std.Usize) (inLookup : start ≤ place) :
+    ∃ mark w completes, StackExhaustion.below owner = ok mark ∧ pathWalk start children = ok w ∧
+      mark.completes w false = ok completes ∧ (completes = true → mark.ends (some place) = ok false) := by
+  obtain ⟨mark, w, completes, hmark, hplace, hw, hc, hiff⟩ :=
+    completes_iff_taken_from_a_stack_before start children owner false
+  refine ⟨mark, w, completes, hmark, hw, hc, fun h => ?_⟩
+  obtain rfl : (⟨owner⟩ : StackExhaustion) = mark := by simpa [StackExhaustion.below] using hmark
+  have hlt := (hiff.mp h).1
+  have hne : place ≠ owner := fun h => by subst h; exact absurd hlt (not_lt.mpr inLookup)
+  simp [StackExhaustion.ends, hne]
+
+/-- Apply the extracted transitions from the outermost reference inward. -/
+def visitsAfter : List Std.Usize → Result ReferenceVisits
+  | [] => ReferenceVisits.new
+  | visits :: _ => ReferenceVisits.follow visits
+
+/-- A field that is reached once more closes a cycle exactly when a reference was followed since its visit began
+    (`cycleHasAReference`, HOCON.md:669-694). On one way inward visits only begin, so their number never falls. -/
+theorem cycle_closes_iff_reference_since (references : List Std.Usize) (begins : references.Pairwise (· ≥ ·))
+    (place : Std.Usize) :
+    ∃ state closes, visitsAfter references = ok state ∧ state.closes_cycle place = ok closes ∧
+      (closes = true ↔ ReferenceSince references place) := by
+  cases references with
+  | nil => exact ⟨⟨0#usize⟩, decide (place < 0#usize), rfl, rfl, by simp [ReferenceSince]⟩
+  | cons visits outer =>
+    refine ⟨⟨visits⟩, decide (place < visits), rfl, rfl, ?_⟩
+    have hle := (List.pairwise_cons.mp begins).1
+    constructor
+    · intro h
+      exact ⟨visits, List.mem_cons_self, of_decide_eq_true h⟩
+    · rintro ⟨other, hmem, hlt⟩
+      rcases List.mem_cons.mp hmem with rfl | hmem
+      · simpa using hlt
+      · exact decide_eq_true (lt_of_lt_of_le hlt (hle other hmem))
+
+/-- The end of a cycle that looking back did not break. HOCON.md:714-717,849-853: an optional reference is missing and a
+    required one fails. HOCON.md:738-746: a stack that has given its whole value adds nothing, so the reference that
+    leads back to it closes no cycle. A partial resolve never fails, and leaves a required reference written. -/
+theorem cycle_end_spec (isOptional keepsUnresolved isApart : Bool) :
+    ∃ last, CycleEnd.decide isOptional keepsUnresolved isApart = ok last ∧
+      (last = CycleEnd.Omitted ↔ isOptional = true ∨ isApart = true) ∧
+      (last = CycleEnd.Fails ↔ isOptional = false ∧ isApart = false ∧ keepsUnresolved = false) := by
+  cases isOptional <;> cases keepsUnresolved <;> cases isApart <;> simp [CycleEnd.decide]
 
 /-- Apply the extracted transitions from the root of a document inward. -/
 def carriersAt : List Std.Usize → Result ObjectCarriers
@@ -1368,30 +1439,59 @@ theorem free_reference_iff_no_field_in_common {α : Type} [DecidableEq α] (path
   by_cases ht : target <+: path <;> by_cases hp : path <+: target <;> simp [CopyForm.is_free_reference, ht, hp]
 
 /-- What a reader has of a value that a lookup handed on in the given form. `written` is what the value itself means
-    in a field, and `final` what a reference to its field means there. -/
-def readCopy {Field Value : Type} (written final : Field → Value) (owner reader : Field) : CopyForm → Value
-  | .AsFound => written reader
-  | .Reference => final reader
-  | .InItsField => written owner
+    in a field, and `final` what the field that was looked up has there. The value may have no value (`none`). -/
+def readCopy {Field Value : Type} (written final : Field → Option Value) (owner reader : Field) (isOptional : Bool) :
+    CopyForm → Read Value
+  | .AsFound => readField (written reader)
+  | .Reference => readReference isOptional (final reader)
+  | .InItsField => readField (written owner)
 
 /-- Whatever form is chosen, every reader has the value as it is in the field that it is written in
-    (`copiedAppendAddsItsElementOnce`). The three assumptions are what the three flags mean. -/
-theorem copy_has_the_value_of_its_field {Field Value : Type} (written final : Field → Value) (owner : Field)
-    (isFree namesField holdsEverywhere : Bool)
+    (`copiedAppendAddsItsElementOnce`), and a field without a value is left out and does not fail. The assumptions are
+    what the flags mean. Nothing is known of a value that names the looked up field itself. A required reference on the
+    way fails before when the field has no value, so only a definition that may be omitted leaves the field without one
+    (HOCON.md:625-642). -/
+theorem copy_has_the_value_of_its_field {Field Value : Type} (written final : Field → Option Value) (owner : Field)
+    (isFree holdsEverywhere linkIsOptional mayBeOmitted : Bool) (named : NamedField)
     (free : isFree = true → ∀ reader, written reader = written owner)
-    (names : namesField = true → ∀ reader, written reader = final reader)
-    (everywhere : holdsEverywhere = true → ∀ reader, final reader = written owner) :
-    ∃ form, CopyForm.decide isFree namesField holdsEverywhere = ok form ∧
-      ∀ reader, readCopy written final owner reader form = written owner := by
+    (names : named = NamedField.Another → ∀ reader, written reader = final reader)
+    (everywhere : holdsEverywhere = true → ∀ reader, final reader = written owner)
+    (exists_unless_omitted : mayBeOmitted = false → written owner ≠ none) :
+    ∃ form isOptional, CopyForm.decide isFree named holdsEverywhere = ok form ∧
+      CopyForm.needs_optional_reference linkIsOptional mayBeOmitted = ok isOptional ∧
+      ∀ reader, readCopy written final owner reader isOptional form = readField (written owner) := by
+  have hneeds : CopyForm.needs_optional_reference linkIsOptional mayBeOmitted = ok (linkIsOptional || mayBeOmitted) := by
+    cases linkIsOptional <;> simp [CopyForm.needs_optional_reference]
   cases isFree with
-  | true => exact ⟨.AsFound, by simp [CopyForm.decide], free rfl⟩
+  | true => exact ⟨.AsFound, _, by simp [CopyForm.decide], hneeds, fun r => by simp [readCopy, free rfl r]⟩
   | false =>
     cases holdsEverywhere with
-    | false => exact ⟨.InItsField, by cases namesField <;> simp [CopyForm.decide], fun _ => rfl⟩
+    | false => exact ⟨.InItsField, _, by cases named <;> simp [CopyForm.decide], hneeds, fun _ => rfl⟩
     | true =>
-      cases namesField with
-      | true =>
-        exact ⟨.AsFound, by simp [CopyForm.decide], fun reader => (names rfl reader).trans (everywhere rfl reader)⟩
-      | false => exact ⟨.Reference, by simp [CopyForm.decide], everywhere rfl⟩
+      have href : ∀ reader, readCopy written final owner reader (linkIsOptional || mayBeOmitted) .Reference =
+          readField (written owner) := by
+        intro reader
+        rw [readCopy, everywhere rfl reader]
+        cases hv : written owner with
+        | some found => rfl
+        | none =>
+          have homitted : mayBeOmitted = true := by
+            cases mayBeOmitted with
+            | true => rfl
+            | false => exact absurd hv (exists_unless_omitted rfl)
+          simp [readReference, readField, homitted]
+      cases named with
+      | Nothing => exact ⟨.Reference, _, by simp [CopyForm.decide], hneeds, href⟩
+      | Itself => exact ⟨.Reference, _, by simp [CopyForm.decide], hneeds, href⟩
+      | Another =>
+        exact ⟨.AsFound, _, by simp [CopyForm.decide], hneeds, fun r => by
+          simp [readCopy, names rfl r, everywhere rfl r]⟩
+
+/-- With `b = {x = ${?a.x} [2]}` and `b = ${b}`, a lookup of `b.x` finds a definition of `b.x` itself. No reader gets that
+    definition to evaluate it beside the field, which would add its element twice (`identityLayerChangesNothing`,
+    HOCON.md:738-756). -/
+theorem definition_of_the_field_itself_is_not_handed_on (holdsEverywhere : Bool) :
+    ∃ form, CopyForm.decide false NamedField.Itself holdsEverywhere = ok form ∧ form ≠ CopyForm.AsFound := by
+  cases holdsEverywhere <;> simp [CopyForm.decide]
 
 end fraktor_config_domain

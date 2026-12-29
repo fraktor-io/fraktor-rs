@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::resolve::NamedField;
+
 /// The form in which a lookup hands on what it found behind a reference.
 ///
 /// `a = ${c}` with `c = {z += 6}` copies the append `z = ${?c.z} [6]`, and the reference in it is a self-reference of
@@ -23,12 +25,24 @@ impl CopyForm {
     !is_around && !is_inside
   }
 
-  /// Decides the form of a value. `is_free` tells whether it means the same in every field, as a value without
-  /// references does. `names_field` tells whether it is a reference or a copy itself, and `holds_everywhere` whether
-  /// the field has the same value for a reader at any other place.
+  /// Whether the reference in [`Self::Reference`] has to be an optional one. `link_is_optional` tells whether the lookup
+  /// went through an optional reference, and `may_be_omitted` whether what it found may turn out to be no value, as
+  /// `${?m}${?m}` does. The field that was looked up is left out then, and nothing fails (`HOCON.md:630-642`).
   #[must_use]
-  pub const fn decide(is_free: bool, names_field: bool, holds_everywhere: bool) -> Self {
-    if is_free || (names_field && holds_everywhere) {
+  pub const fn needs_optional_reference(link_is_optional: bool, may_be_omitted: bool) -> bool {
+    link_is_optional || may_be_omitted
+  }
+
+  /// Decides the form of a value. `is_free` tells whether it means the same in every field, as a value without
+  /// references does. `named` is the field that it names already, and `holds_everywhere` tells whether the field that was
+  /// looked up has the same value for a reader at any other place.
+  ///
+  /// A value that names another field stands for the whole value of that field, and is handed on as it is. A definition
+  /// of the looked up field itself does not: a reader who evaluates it beside the field evaluates the append in it twice
+  /// (`HOCON.md:738-756`). So that reader gets a reference to the field.
+  #[must_use]
+  pub const fn decide(is_free: bool, named: NamedField, holds_everywhere: bool) -> Self {
+    if is_free || (matches!(named, NamedField::Another) && holds_everywhere) {
       Self::AsFound
     } else if holds_everywhere {
       Self::Reference

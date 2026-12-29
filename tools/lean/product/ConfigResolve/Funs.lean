@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_config_domain
 
 /-- [fraktor_config_domain::resolve::copy_form::{fraktor_config_domain::resolve::copy_form::CopyForm}::is_free_reference]:
-    Source: 'crates/config/domain/src/resolve/copy_form.rs', lines 22:2-24:3
+    Source: 'crates/config/domain/src/resolve/copy_form.rs', lines 24:2-26:3
     Visibility: public -/
 def resolve.copy_form.CopyForm.is_free_reference
   (is_around : Bool) (is_inside : Bool) : Result Bool := do
@@ -30,17 +30,32 @@ def resolve.copy_form.CopyForm.is_free_reference
   then ok false
   else ok (¬ is_inside)
 
+/-- [fraktor_config_domain::resolve::copy_form::{fraktor_config_domain::resolve::copy_form::CopyForm}::needs_optional_reference]:
+    Source: 'crates/config/domain/src/resolve/copy_form.rs', lines 32:2-34:3
+    Visibility: public -/
+def resolve.copy_form.CopyForm.needs_optional_reference
+  (link_is_optional : Bool) (may_be_omitted : Bool) : Result Bool := do
+  if link_is_optional
+  then ok true
+  else ok may_be_omitted
+
 /-- [fraktor_config_domain::resolve::copy_form::{fraktor_config_domain::resolve::copy_form::CopyForm}::decide]:
-    Source: 'crates/config/domain/src/resolve/copy_form.rs', lines 30:2-38:3
+    Source: 'crates/config/domain/src/resolve/copy_form.rs', lines 44:2-52:3
     Visibility: public -/
 def resolve.copy_form.CopyForm.decide
-  (is_free : Bool) (names_field : Bool) (holds_everywhere : Bool) :
+  (is_free : Bool) (named : resolve.named_field.NamedField)
+  (holds_everywhere : Bool) :
   Result resolve.copy_form.CopyForm
   := do
   if is_free
   then ok resolve.copy_form.CopyForm.AsFound
   else
-    if names_field
+    let b ←
+      match named with
+      | resolve.named_field.NamedField.Nothing => ok false
+      | resolve.named_field.NamedField.Another => ok true
+      | resolve.named_field.NamedField.Itself => ok false
+    if b
     then
       if holds_everywhere
       then ok resolve.copy_form.CopyForm.AsFound
@@ -97,6 +112,23 @@ def resolve.cycle_cut.CycleCut.end_visit
     if lowest < place
     then ok (false, { lowest := self.lowest })
     else ok (true, { lowest := none })
+
+/-- [fraktor_config_domain::resolve::cycle_end::{fraktor_config_domain::resolve::cycle_end::CycleEnd}::decide]:
+    Source: 'crates/config/domain/src/resolve/cycle_end.rs', lines 24:2-32:3
+    Visibility: public -/
+def resolve.cycle_end.CycleEnd.decide
+  (is_optional : Bool) (keeps_unresolved : Bool) (is_apart : Bool) :
+  Result resolve.cycle_end.CycleEnd
+  := do
+  if is_optional
+  then ok resolve.cycle_end.CycleEnd.Omitted
+  else
+    if is_apart
+    then ok resolve.cycle_end.CycleEnd.Omitted
+    else
+      if keeps_unresolved
+      then ok resolve.cycle_end.CycleEnd.StaysWritten
+      else ok resolve.cycle_end.CycleEnd.Fails
 
 /-- [fraktor_config_domain::resolve::cycle_verdict::{fraktor_config_domain::resolve::cycle_verdict::CycleVerdict}::is_inside]: loop 0:
     Source: 'crates/config/domain/src/resolve/cycle_verdict.rs', lines 37:4-44:3 -/
@@ -319,6 +351,21 @@ def resolve.lookup_visibility.LookupVisibility.reads_final_value
   (self : resolve.lookup_visibility.LookupVisibility) : Result Bool := do
   ok self.final_value
 
+/-- [fraktor_config_domain::resolve::lookup_visibility::{fraktor_config_domain::resolve::lookup_visibility::LookupVisibility}::reuses_entry]:
+    Source: 'crates/config/domain/src/resolve/lookup_visibility.rs', lines 61:2-63:3
+    Visibility: public -/
+def resolve.lookup_visibility.LookupVisibility.reuses_entry
+  (self : resolve.lookup_visibility.LookupVisibility) (is_final_reading : Bool)
+  (is_same_append : Bool) :
+  Result Bool
+  := do
+  if is_final_reading
+  then ok true
+  else
+    if is_same_append
+    then ok true
+    else resolve.lookup_visibility.LookupVisibility.reads_final_value self
+
 /-- [fraktor_config_domain::resolve::object_carriers::{fraktor_config_domain::resolve::object_carriers::ObjectCarriers}::new]:
     Source: 'crates/config/domain/src/resolve/object_carriers.rs', lines 21:2-23:3
     Visibility: public -/
@@ -435,6 +482,29 @@ def resolve.reference_chain.ReferenceChain.impl.reentry_start
   (self : resolve.reference_chain.ReferenceChain) : Result Std.Usize := do
   ok self.reentry_start
 
+/-- [fraktor_config_domain::resolve::reference_visits::{fraktor_config_domain::resolve::reference_visits::ReferenceVisits}::new]:
+    Source: 'crates/config/domain/src/resolve/reference_visits.rs', lines 20:2-22:3
+    Visibility: public -/
+def resolve.reference_visits.ReferenceVisits.new
+  : Result resolve.reference_visits.ReferenceVisits := do
+  ok { start := 0#usize }
+
+/-- [fraktor_config_domain::resolve::reference_visits::{fraktor_config_domain::resolve::reference_visits::ReferenceVisits}::follow]:
+    Source: 'crates/config/domain/src/resolve/reference_visits.rs', lines 26:2-28:3
+    Visibility: public -/
+def resolve.reference_visits.ReferenceVisits.follow
+  (visits : Std.Usize) : Result resolve.reference_visits.ReferenceVisits := do
+  ok { start := visits }
+
+/-- [fraktor_config_domain::resolve::reference_visits::{fraktor_config_domain::resolve::reference_visits::ReferenceVisits}::closes_cycle]:
+    Source: 'crates/config/domain/src/resolve/reference_visits.rs', lines 32:2-34:3
+    Visibility: public -/
+def resolve.reference_visits.ReferenceVisits.closes_cycle
+  (self : resolve.reference_visits.ReferenceVisits) (place : Std.Usize) :
+  Result Bool
+  := do
+  ok (place < self.start)
+
 /-- [fraktor_config_domain::resolve::resolve_verdict::{fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict}::decide]:
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 21:2-33:3
     Visibility: public -/
@@ -482,14 +552,14 @@ def resolve.resolve_verdict.ResolveVerdict.yields_value
   | resolve.resolve_verdict.ResolveVerdict.ErrorUnresolved => ok false
 
 /-- [fraktor_config_domain::resolve::stack_exhaustion::{fraktor_config_domain::resolve::stack_exhaustion::StackExhaustion}::below]:
-    Source: 'crates/config/domain/src/resolve/stack_exhaustion.rs', lines 21:2-23:3
+    Source: 'crates/config/domain/src/resolve/stack_exhaustion.rs', lines 23:2-25:3
     Visibility: public -/
 def resolve.stack_exhaustion.StackExhaustion.below
   (place : Std.Usize) : Result resolve.stack_exhaustion.StackExhaustion := do
   ok { owner := place }
 
 /-- [fraktor_config_domain::resolve::stack_exhaustion::{fraktor_config_domain::resolve::stack_exhaustion::StackExhaustion}::ends]:
-    Source: 'crates/config/domain/src/resolve/stack_exhaustion.rs', lines 28:2-33:3
+    Source: 'crates/config/domain/src/resolve/stack_exhaustion.rs', lines 30:2-35:3
     Visibility: public -/
 def resolve.stack_exhaustion.StackExhaustion.ends
   (self : resolve.stack_exhaustion.StackExhaustion) (stack : Option Std.Usize)
@@ -499,6 +569,26 @@ def resolve.stack_exhaustion.StackExhaustion.ends
   match stack with
   | none => ok false
   | some place => ok (place = self.owner)
+
+/-- [fraktor_config_domain::resolve::stack_exhaustion::{fraktor_config_domain::resolve::stack_exhaustion::StackExhaustion}::place]:
+    Source: 'crates/config/domain/src/resolve/stack_exhaustion.rs', lines 39:2-41:3
+    Visibility: public -/
+def resolve.stack_exhaustion.StackExhaustion.place
+  (self : resolve.stack_exhaustion.StackExhaustion) : Result Std.Usize := do
+  ok self.owner
+
+/-- [fraktor_config_domain::resolve::stack_exhaustion::{fraktor_config_domain::resolve::stack_exhaustion::StackExhaustion}::completes]:
+    Source: 'crates/config/domain/src/resolve/stack_exhaustion.rs', lines 49:2-51:3
+    Visibility: public -/
+def resolve.stack_exhaustion.StackExhaustion.completes
+  (self : resolve.stack_exhaustion.StackExhaustion)
+  (walk : resolve.path_walk.PathWalk) (is_own_share : Bool) :
+  Result Bool
+  := do
+  let b ← resolve.path_walk.PathWalk.owns walk self.owner
+  if b
+  then ok false
+  else ok (¬ is_own_share)
 
 /-- [fraktor_config_domain::resolve::stack_scope::{fraktor_config_domain::resolve::stack_scope::StackScope}::document]:
     Source: 'crates/config/domain/src/resolve/stack_scope.rs', lines 24:2-26:3

@@ -206,16 +206,19 @@ impl Resolver<'_> {
   /// Reads the environment for `reference`, which looks back from the layer at `back`.
   ///
   /// Nothing is read when the reference closes a cycle: the field that it looks back in was itself entered by a look
-  /// back, or a field around its path is a reference that is still being evaluated.
+  /// back or has no other definition, or a field around its path is a reference that is still being evaluated.
   fn read_env(&mut self, reference: Reference<'_>, back: Option<usize>) -> Result<Option<ConfigValue>, ConfigError> {
     let Some(env) = self.env else {
       return Ok(None);
     };
     let path = reference.target();
-    let repeated = back.map(|place| self.is_reached_by_look_back(place));
+    let closes_cycle = back.map(|place| {
+      let layer = &self.active_layers[place];
+      EnvLookup::closes_cycle(self.is_reached_by_look_back(place), layer.is_only_append, layer.field == path.segments())
+    });
     let literal_dot = path.segments().iter().any(|key| key.contains('.'));
     let lookup = EnvLookup::for_path(path.len(), literal_dot, reference.list_suffix);
-    match lookup.in_chain(repeated, self.active_reference_around(path.segments())) {
+    match lookup.in_chain(closes_cycle, self.active_reference_around(path.segments())) {
       | EnvLookup::Blocked => Ok(None),
       | EnvLookup::Cut(field) => {
         self.cycle_cut.cut(field);
@@ -426,17 +429,37 @@ impl Resolver<'_> {
     match outcome? {
       | Some(ExtractOutcome::Found(value, exhausted)) => {
         let mut path = [sub_path.segments(), rest].concat();
-        let names_field =
-          matches!(value, ConfigValue::Unresolved(Unresolved::Substitution { .. } | Unresolved::Copied { .. }));
-        let copy = match CopyForm::decide(value.is_free_of(&path), names_field, holds_everywhere) {
+        let named = value.named_field(&path);
+        let copy = match CopyForm::decide(value.is_free_of(&path), named, holds_everywhere) {
           | CopyForm::AsFound => value,
-          | CopyForm::Reference => reference_to(path, sub_opt, value.origin())?,
+          | CopyForm::Reference => {
+            let is_whole = self.is_whole_value(&path, &exhausted);
+            let reference =
+              reference_to(path, CopyForm::needs_optional_reference(sub_opt, value.may_be_omitted()), value.origin())?;
+            if is_whole {
+              reference.set_apart()
+            } else {
+              reference
+            }
+          },
           | CopyForm::InItsField => value.copied_from(&mut path)?,
         };
         Ok(Some(ExtractOutcome::Found(copy, exhausted)))
       },
       | outcome => Ok(outcome),
     }
+  }
+
+  /// Whether what the outermost lookup found for the field at `path` has nothing below it. `exhausted` has the merge
+  /// stacks that were read to their end on the way.
+  fn is_whole_value(&self, path: &[String], exhausted: &[StackExhaustion]) -> bool {
+    let Some(walk) = self.walks.first() else {
+      return false;
+    };
+    exhausted.iter().any(|mark| {
+      let layer = self.active_layers.get(mark.place());
+      layer.is_some_and(|layer| mark.completes(*walk, path.starts_with(&layer.field)))
+    })
   }
 
   fn extract_below_substitution(

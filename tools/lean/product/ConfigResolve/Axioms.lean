@@ -44,3 +44,9 @@ import ConfigResolve
 #print axioms fraktor_config_domain.copy_has_the_value_of_its_field
 #print axioms fraktor_config_domain.included_lookup_order
 #print axioms fraktor_config_domain.lookup_ends_for_every_number_of_keys
+#print axioms fraktor_config_domain.definition_of_the_field_itself_is_not_handed_on
+#print axioms fraktor_config_domain.entry_reuse_spec
+#print axioms fraktor_config_domain.completes_iff_taken_from_a_stack_before
+#print axioms fraktor_config_domain.completing_mark_ends_no_stack_of_the_lookup
+#print axioms fraktor_config_domain.cycle_closes_iff_reference_since
+#print axioms fraktor_config_domain.cycle_end_spec

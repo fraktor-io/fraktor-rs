@@ -168,3 +168,90 @@ fn a_required_reference_to_a_field_without_lower_layers_stays_a_cycle() {
     }
   }
 }
+
+/// `b = ${b}` resolves to the overridden value of `b` (`HOCON.md:744-756`). So it changes nothing, and an append in
+/// `b` that comes back through another field still adds its element once (#3568).
+#[test]
+fn an_identity_layer_does_not_evaluate_an_append_once_more() {
+  let reader = |fields: &str, copy: &str, expected: &str| {
+    assert_same_for_every_reader(fields, copy, expected);
+    assert_resolves(&[(&format!("0 = ${{b.x}}, {fields}"), &format!(r#"{{"0":{copy},{expected}}}"#))]);
+  };
+  let both = r#""a":{"x":[2]},"b":{"x":[2]}"#;
+  reader("a = ${b}, b = {x = ${?a.x} [2]}, b = ${b}", "[2]", both);
+  reader("a = ${b}, b = {x = ${?a.x} [2]}, b = ${?b}, b = ${b}", "[2]", both);
+  reader("b = {x = ${?a.x} [2]}, b = ${b}, a = ${b}", "[2]", both);
+  reader("b.x = ${?a.x} [2], a = ${?b}, b = ${?b}", "[2]", both);
+  let below = r#""a":{"x":[1,2]},"b":{"x":[1,2]}"#;
+  assert_resolves(&[
+    ("a = {x = [1]}, a = ${b}, b = {x = ${?a.x} [2]}, b = ${b}", &format!("{{{below}}}")),
+    ("a = ${b}, b = {x = [1]}, b = {x = ${?b.x} [2]}, b = ${b}", &format!("{{{below}}}")),
+    ("b = {x = {y = ${?a.x.y} [2]}}, b = ${b}, a = ${b}", r#"{"a":{"x":{"y":[2]}},"b":{"x":{"y":[2]}}}"#),
+    ("a.y = ${?c.y} [4], a = ${?a}, c = ${?c}, c = ${?a}", r#"{"a":{"y":[4]},"c":{"y":[4]}}"#),
+  ]);
+}
+
+/// An entry of optional references may have no value. Reading it through another field, or through an identity layer, is
+/// no failure (`HOCON.md:630-642`).
+#[test]
+fn a_copied_entry_without_a_value_is_left_out() {
+  assert_resolves(&[
+    ("0 = ${?c.x}, b = {x = ${?m}${?m}}, c = ${b}", r#"{"b":{},"c":{}}"#),
+    ("c = ${b}, c = {y = 1}, d = ${?c.x}, b = {x = ${?m}${?m}}", r#"{"b":{},"c":{"y":1}}"#),
+    ("0 = ${?c.x}, b = {x = ${?m}${?m}}, b = {x = ${?n}${?m}}, c = ${b}", r#"{"b":{},"c":{}}"#),
+    ("b = {x = ${?b.x}}, c = ${b}, b = ${b}, c = ${?c.x}", r#"{"b":{},"c":{}}"#),
+    ("b = {x = ${?m}${?m}}, b = ${b}, c = ${b}, 0 = ${?c.x}", r#"{"b":{},"c":{}}"#),
+  ]);
+}
+
+/// While `a` is evaluated, `${a}` in `c` stands for the layers below, and that is all of it. So what the lookup made of
+/// `c.x` is complete, and the reference to `b.x` in it does not read the lower layer of `b` (#3568).
+#[test]
+fn a_value_from_an_exhausted_outer_stack_reads_no_layer_of_the_stack_that_it_is_copied_to() {
+  let appended = r#"{"a":[2],"b":{"x":[2]},"c":{"x":[2]}}"#;
+  for mark in ["", "?"] {
+    for lower in ["{x = 1}", "[1]"] {
+      let start = format!("b.x = {lower}, a.x = ${{{mark}b.x}}, b = ${{c}}");
+      assert_resolves(&[
+        (&format!("{start}, c = ${{a}}, c.x += 2, a = ${{b.x}}"), appended),
+        (&format!("{start}, c = ${{a}}, c.x = ${{?c.x}} [2], a = ${{b.x}}"), appended),
+        (&format!("{start}, c.x = [5], c = ${{a}}, a = ${{b.x}}"), r#"{"a":[5],"b":[5],"c":[5]}"#),
+        (&format!("{start}, c = ${{a}}, c.x = 3, a = ${{b.x}}"), r#"{"a":3,"b":{"x":3},"c":{"x":3}}"#),
+      ]);
+    }
+    let start = format!("b.x = [1], a.x = ${{{mark}b.x}}, b = ${{c}}");
+    assert_resolves(&[(&format!("{start}, c = ${{a}}, a = ${{b.x}}"), r#"{"a":[1],"b":[1],"c":[1]}"#)]);
+  }
+}
+
+/// What the outer field holds itself is its own share of the stack, and still reads the layers below.
+#[test]
+fn a_value_of_the_outer_field_itself_still_reads_the_layers_below() {
+  assert_resolves(&[
+    ("b.x = [1], a.x = ${?b.x} [2], b = ${a}, a = ${b.x}", r#"{"a":[1,2],"b":[1,2]}"#),
+    ("a.x = [7], c = ${a}, c.x += 2, a = ${c.x}", r#"{"a":[7,2],"c":{"x":[7,2]}}"#),
+    ("b.x = [1], a.x = [7], b = ${a}, b.x += 2, a = ${b.x}", r#"{"a":[7,2],"b":{"x":[7,2]}}"#),
+    ("a.x = [7], b.x = ${c.x}, c = ${a}, c.x += 2, a = ${b.x}", r#"{"a":[7,2],"b":{"x":[7,2]},"c":{"x":[7,2]}}"#),
+    ("a.x = [7], b = ${c.x}, c = ${a}, c.x += 2, a = ${b}", r#"{"a":[7,2],"b":[7,2],"c":{"x":[7,2]}}"#),
+    ("a = {x = ${b.x}}, b = ${c}, a = ${b}, c.x = 1, b = ${c.x}, c = ${a}", r#"{"a":1,"b":1,"c":1}"#),
+  ]);
+}
+
+/// A cycle has a reference on it. A copy that a partial resolve left inside `c.x.x` has an entry of the same name, and
+/// no reference leads from one to the other (`HOCON.md:669-694`, #3568).
+#[test]
+fn a_partial_resolve_leaves_no_cycle_in_a_copy_of_the_object_around_it() {
+  for (hocon, expected) in [
+    ("c.x = {x = ${late}}, c.x = ${late}, c.x = ${c}", r#"{"c":{"x":{"x":{"x":{"z":3},"z":3},"z":3}},"late":{"z":3}}"#),
+    (
+      "c.x = {x = {x = ${late}}}, c.x = ${late}, c.x = ${c}",
+      r#"{"c":{"x":{"x":{"x":{"x":{"z":3},"z":3},"z":3},"z":3}},"late":{"z":3}}"#,
+    ),
+  ] {
+    let partial = parse(hocon).resolve_with(ResolveOptions::default().with_allow_unresolved(true));
+    let partial = partial.unwrap_or_else(|error| panic!("{hocon}: {error}"));
+    let resolved = partial.with_fallback(&parse("late = {z = 3}")).resolve();
+    assert_eq!(resolved.map(|config| config.to_string()), Ok(expected.to_owned()), "{hocon}");
+    assert_resolves(&[(&format!("{hocon}, late = {{z = 3}}"), expected)]);
+  }
+}

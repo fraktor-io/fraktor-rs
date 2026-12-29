@@ -146,6 +146,24 @@ fn a_definition_without_a_value_blocks_the_fallback() {
   }
 }
 
+/// `b.x` has the append as its only definition, which `b = ${b}` does not change (`HOCON.md:738-746`).
+#[test]
+fn an_append_that_is_copied_blocks_the_fallback_as_well() {
+  let env = MemoryEnv::new(&[("b.x", "from-env"), ("c", "from-env")]);
+  for (hocon, expected) in [
+    ("b.x += 3, 0 = ${?b.x}", r#"{"0":[3],"b":{"x":[3]}}"#),
+    ("b.x += 3, b = ${b}, 0 = ${?b.x}", r#"{"0":[3],"b":{"x":[3]}}"#),
+    ("b.x += 3, b = ${?b}, b = ${b}, 0 = ${?b.x}", r#"{"0":[3],"b":{"x":[3]}}"#),
+    ("b.x += 3, a = ${b}, b = ${b}, 0 = ${?a.x}", r#"{"0":[3],"a":{"x":[3]},"b":{"x":[3]}}"#),
+    ("b.x = ${?b.x} y, b = ${b}, b = {z = 1}, r = ${b.x}", r#"{"b":{"x":" y","z":1},"r":" y"}"#),
+    // The append is the lower one of two definitions here, and the upper one has no value.
+    ("c = ${?c} y, c = ${?unset}, 0 = ${?c}", r#"{"0":"from-env y","c":"from-env y"}"#),
+  ] {
+    let resolved = resolve(hocon, ResolveOptions::default(), &env).unwrap_or_else(|error| panic!("{hocon}: {error}"));
+    assert_eq!(resolved.to_string(), expected, "{hocon}");
+  }
+}
+
 #[test]
 fn an_omitted_child_is_absent_in_the_resolved_parent() {
   let env = MemoryEnv::new(&[("p.c", "from-env"), ("n.k", "later"), ("p.c_0", "element")]);

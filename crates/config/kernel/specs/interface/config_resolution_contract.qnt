@@ -6,7 +6,7 @@
 // #1014 CFG-11, #1015 CFG-12, #1016 CFG-13), the lists around a reference (#3501), the
 // path of a reference that goes on into a child (#3512), the entries of a referenced object (#3513), the merge
 // stack that a self-reference reads to its end (#3531), the appends that a reference copies into another field
-// (#3541), and the fallback to environment variables (#1018 CFG-15).
+// (#3541), the values that a lookup hands on whole (#3568), and the fallback to environment variables (#1018 CFG-15).
 //
 // Behavioral reference: Lightbend `config` v1.4.9 (Apache-2.0, #974 exception):
 // - `HOCON.md#substitutions`: required `${path}` fails when absent; optional
@@ -49,6 +49,12 @@
 //   self-reference of `c.x.k` alone, so it reads the lower layers of that field, also when `a = ${c}` copies the append.
 //   Read as a reference of `a`, it would have the final value of `c.x.k`, with the element in it already. The published
 //   jar gives the same values for every document of `runCopies`.
+// - `HOCON.md:738-756`: `b = ${b}` has the value of the overridden `b` and adds nothing, so an append in that value is not
+//   evaluated again. `HOCON.md:669-678`: `${a}` in another field, read while `a` is evaluated, has all that stands below
+//   the current layer of `a`. The field that reads it gets a whole value, and none of its own lower layers belongs to it.
+//   `HOCON.md:669-694,849-853`: a cycle leads from a field back to it through a reference. An entry that a partial
+//   resolve wrote inside a field has the path of that field, and is reached through none. The published jar gives the
+//   same values for every document of `runWholeValue`.
 // - `HOCON.md#self-referential-substitutions` (`:653-717`), `:738-761` and `:849-853`: a
 //   reference to the field that is being evaluated reads the layers below the current
 //   one, also when it is reached through another field. With nothing below, an optional
@@ -94,7 +100,8 @@ module config_resolution {
   // entry that `0 = ${start}` reads before all others, or "" without such a field, and `outcome` is "value" or "cycle".
   // For `runStacks`, `name` is one of `ROUTES`, and `start` is the field that reads the path. For `runCopies`, `name` is
   // one of `COPIES`, `start` is the field that reads `a.x`, or "" without such a field, and `outcome` is "value" or
-  // "cycle".
+  // "cycle". For `runWholeValue`, `name` is one of `WHOLE_VALUES`, `start` is the field that reads the value, or "", and
+  // `outcome` is "value", "wrongType" or "cycle".
   // For `runEnvironment`, `name` is one of `TREES`, `start` one of `VARIABLES`, and `kind` one of `FORMS`.
   var reference: str -> str
   // The layers of `x`, the lowest first: "base" is `x = [n]`, "append" is `x += n`, and
@@ -104,6 +111,7 @@ module config_resolution {
   // `runStacks`, `xs` has the elements that the path reads. For `runConflictingAppend`, `layers` builds the earlier
   // `a.k`, `ys` holds the competing append in the first object, and `xs` is what `0 = ${a.k}` reads. For
   // `runCopies`, `xs` has the elements of the copy, and `ys` those of the field that the append is written in.
+  // `runWholeValue` says what they hold for each document.
   var xs: List[int]
   var ys: List[int]
 
@@ -426,6 +434,15 @@ module config_resolution {
 
   // Mutant 24: a removed child still blocks a reference first read after its parent resolved.
   action initOmissionHidesEnv = initWith("omissionHidesEnv", "edit")
+
+  // Mutant 25: a reference of a field to its own overridden value evaluates an append in that value once more.
+  action initIdentityAppendsTwice = initWith("identityAppendsTwice", "edit")
+
+  // Mutant 26: a value that was read to its end still merges with the lower layers of the field that reads it.
+  action initOuterStackLeaks = initWith("outerStackLeaks", "edit")
+
+  // Mutant 27: an entry inside a field closes a cycle when it has the path of that field, without any reference.
+  action initCopyClosesCycle = initWith("copyClosesCycle", "edit")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -1111,8 +1128,10 @@ module config_resolution {
   val copiedAppendClosesNoCycle: bool = phase == "copies" implies reference.get("outcome") == "value"
 
   // `omitted` is a top-level definition. `nestedOmitted` reads p.c after p resolved, `pending` reads
-  // n.k before n resolved, and `self` reads p.c while p.c itself is being evaluated.
-  pure val TREES: Set[str] = Set("absent", "value", "null", "omitted", "nullParent", "nestedOmitted", "pending", "self", "quoted")
+  // n.k before n resolved, and `self` reads p.c while p.c itself is being evaluated. In `ownAppend`, an append is the only
+  // definition of p.c, and `p = ${p}` stands above it, so a lookup finds a copy of the append.
+  pure val TREES: Set[str] = Set("absent", "value", "null", "omitted", "nullParent", "nestedOmitted", "pending", "self", "quoted",
+    "ownAppend")
   // The variables that are set: none, the name itself, the name and one below it, or the elements 0 and 1, 0 and 2, or
   // 1 alone of a list.
   pure val VARIABLES: Set[str] = Set("none", "name", "nested", "list", "gap", "noFirst")
@@ -1126,12 +1145,12 @@ module config_resolution {
     } else if (vars == "name") "variable" else if (vars == "nested") "object" else ""
 
   pure def readReference(tree: str, vars: str, form: str, r: str): str = {
-    val path = tree.in(Set("nullParent", "nestedOmitted", "pending", "self"))
+    val path = tree.in(Set("nullParent", "nestedOmitted", "pending", "self", "ownAppend"))
     val found = if (tree == "quoted") "" else variableValue(vars, form.in(Set("reqList", "optList")), path)
-    val bound = tree.in(Set("value", "null", "omitted", "pending", "self"))
+    val bound = tree.in(Set("value", "null", "omitted", "pending", "self", "ownAppend"))
     val isHidden = (bound and not(r == "envShadowsTree" and found != "")) or
       (r == "omissionHidesEnv" and tree == "nestedOmitted")
-    if (isHidden and tree.in(Set("value", "null"))) tree
+    if (isHidden and tree.in(Set("value", "null", "ownAppend"))) tree
     else if (not(isHidden) and found != "") found
     else if (form.in(Set("opt", "optList"))) "missing"
     else "unresolved"
@@ -1165,7 +1184,7 @@ module config_resolution {
 
   // A lookup bound to a definition keeps its value or omission even after its parent resolves.
   val treeHidesEnv: bool = phase == "environment" implies and {
-    reference.get("name").in(Set("value", "null")) implies reference.get("outcome") == reference.get("name"),
+    reference.get("name").in(Set("value", "null", "ownAppend")) implies reference.get("outcome") == reference.get("name"),
     reference.get("name").in(Set("omitted", "pending", "self")) implies
       reference.get("outcome").in(Set("missing", "unresolved")),
   }
@@ -1195,6 +1214,95 @@ module config_resolution {
     (reference.get("kind") == "reqList" and reference.get("start") == "noFirst")
       implies reference.get("outcome") == "unresolved",
   }
+
+  // The documents in which a lookup finds a whole value. `b` has a literal below it when `fbKind` of `b` is "lit":
+  // - "identity": `a = ${b}, b = {x = ${?a.x} [2]}, b = ${b}`, after `a = {x = [1]}` with the literal. `xs` and `ys` have
+  //   the elements of `a.x` and `b.x`.
+  // - "outer": `b.x = {x = 1}, a.x = ${b.x}, b = ${c}, c = ${a}, c.x += 2, a = ${b.x}`, and `b.x = [1]` with the literal.
+  //   `xs` and `ys` have the elements of `a` and `c.x`.
+  // - "partial": `c.x = {x = ${late}}, c.x = ${late}, c.x = ${c}`, and `c.x = {x = {x = ${late}}}` with the literal. The
+  //   first resolve leaves `${late}` written, and the second one has `late = {z = 3}` as its fallback. `xs` has the `z` of
+  //   `c.x` and of each object inside it, the outermost first.
+  // The field `start` reads the value before all other keys ("0") or after them ("zz"). `kind` is that of its reference,
+  // of `${b}` in "identity", and of `${b.x}` in `a.x` in "outer".
+  pure val WHOLE_VALUES: Set[str] = Set("identity", "outer", "partial")
+
+  // Elements, or why the resolve fails.
+  type Whole = { outcome: str, xs: List[int], ys: List[int] }
+
+  pure def wholeValue(name: str, hasLiteral: bool, r: str): Whole =
+    if (name == "identity") {
+      val below = if (hasLiteral) [1] else []
+      // `${b}` has the append below it, and the append of 2 is evaluated in that one place.
+      val value = if (r == "identityAppendsTwice") below.concat([2, 2]) else below.concat([2])
+      { outcome: "value", xs: value, ys: value }
+    } else if (name == "outer") {
+      // `c.x` is the list of its append alone: `${a}` has nothing for `c.x` but what `b.x` gives `a.x`, and `b.x` reads
+      // `c.x` through `${c}`. The lower `b.x` belongs to `b`, and `b` has the whole value from `c`.
+      if (r != "outerStackLeaks") { outcome: "value", xs: [2], ys: [2] }
+      else if (hasLiteral) { outcome: "value", xs: [1, 2], ys: [1, 2] }
+      else { outcome: "wrongType", xs: [], ys: [] }
+    } else {
+      // Each `${c}` adds the lower `c.x` as the entry `x` of the upper one.
+      if (r == "copyClosesCycle") { outcome: "cycle", xs: [], ys: [] }
+      else { outcome: "value", xs: if (hasLiteral) [3, 3, 3, 3] else [3, 3, 3], ys: [] }
+    }
+
+  action runWholeValue(name: str, start: str, k: str): bool = {
+    val whole = wholeValue(name, fbKind.get("b") == "lit", rule)
+    all {
+      phase == "edit",
+      layers == [],
+      // With a reader of `a.x`, the jar loses the `[1]` that `a` has below. The text does not decide it, so the contract
+      // names no reader there.
+      (name == "identity" and fbKind.get("b") == "lit") implies start == "",
+      phase' = "whole",
+      reference' = Map("name" -> name, "start" -> start, "kind" -> k, "outcome" -> whole.outcome),
+      xs' = whole.xs,
+      ys' = whole.ys,
+      resolvedKeys' = resolvedKeys,
+      rule' = rule,
+      kind' = kind,
+      target' = target,
+      fbKind' = fbKind,
+      budgetLimit' = budgetLimit,
+      errKind' = errKind,
+      stepsUsed' = stepsUsed,
+      layers' = layers,
+    }
+  }
+
+  action runAnyWholeValue = {
+    nondet name = oneOf(WHOLE_VALUES)
+    nondet reader = oneOf(Set("", "0", "zz"))
+    nondet refKind = oneOf(Set("req", "opt"))
+    runWholeValue(name, reader, refKind)
+  }
+
+  action stepWholeValues = any {
+    setFallbackLit("b"),
+    runAnyWholeValue,
+    idle,
+  }
+
+  def isWhole(name: str): bool = phase == "whole" and reference.get("name") == name
+
+  // The overriding `b = ${b}` changes nothing. So `b.x` has the element of its append once, after what is below it.
+  val identityLayerChangesNothing: bool = isWhole("identity") implies and {
+    xs == ys,
+    xs.select(e => e == 2) == [2],
+    xs.select(e => e == 1).length() == (if (fbKind.get("b") == "lit") 1 else 0),
+  }
+
+  // The lower `b.x` is no part of what `c.x` has, whatever it is.
+  val stackReadToItsEndAddsNothing: bool = isWhole("outer") implies and {
+    reference.get("outcome") == "value",
+    xs == ys,
+    xs.indices().forall(i => xs[i] != 1),
+  }
+
+  // No reference leads from the field to the entry with its path, so a partial resolve and one with `late` end.
+  val cycleHasAReference: bool = isWhole("partial") implies reference.get("outcome") == "value"
 
   // What stands in a referenced list or object reads the final value of a field, also when that closes a cycle.
   val elementsReadFinal: bool = (phase == "list" and reference.get("name") != "own") implies and {
@@ -1232,7 +1340,8 @@ module config_resolution {
   // stands before the element of a layer comes from the layers strictly below that layer, down to the last "base".
   // After `runEntry`, `xs` holds the elements of `a.l`, whose layers are not in `layers`. `entryKeepsBelow` covers them.
   // After `runStacks`, it holds those of a path, which `ownStackIsReadOnce` covers, and after `runCopies` those of a
-  // copy, which `copiedAppendAddsItsElementOnce` covers.
+  // copy, which `copiedAppendAddsItsElementOnce` covers. After `runWholeValue`, `identityLayerChangesNothing` and
+  // `stackReadToItsEndAddsNothing` cover them.
   val selfRefReadsBelow: bool = and {
     KEYS.forall(k => (kind.get(k).in(Set("req", "opt")) and target.get(k) == k) implies and {
       (phase == "resolved" and fbKind.get(k) == "lit") implies resolvedKeys.get(k) == "fb",
@@ -1240,7 +1349,7 @@ module config_resolution {
         implies (kind.get(k) == "opt" and resolvedKeys.get(k) == "absent"),
     }),
     errKind == "cycle" implies KEYS.exists(k => inReqCycle(k, kind, target) and fbKind.get(k) != "lit"),
-    not(phase.in(Set("entry", "stacks", "copies"))) implies xs.indices().forall(p => xs[p] != Y_ELEMENT implies {
+    not(phase.in(Set("entry", "stacks", "copies", "whole"))) implies xs.indices().forall(p => xs[p] != Y_ELEMENT implies {
       def isHidden(i) = layers.indices().exists(j => j > i and layers[j] == "base")
       val readable = layers.indices().filter(i => i + 1 < xs[p] and not(isHidden(i))).map(i => i + 1)
       xs.indices().filter(q => q < p and xs[q] != Y_ELEMENT).map(q => xs[q]) == readable
@@ -1322,6 +1431,7 @@ module config_resolution {
       and pathReadsFinal and pathKeepsLookBack and entryAddsItsElementOnce and entryKeepsBelow
       and otherStacksKeepTheirLayers and ownStackIsReadOnce and completedAppendIsIsolated
       and copiedAppendAddsItsElementOnce and copiedAppendClosesNoCycle
+      and identityLayerChangesNothing and stackReadToItsEndAddsNothing and cycleHasAReference
       and selfRefReadsBelow and lookBackCrossesFields and appendKeepsBelow and readThroughLooksBack and depthBound
       and treeHidesEnv and envFillsMissing and envListEndsAtGap and envNameEligible
 
@@ -1541,6 +1651,8 @@ module config_resolution {
       .expect(reference.get("outcome") == "null" and invariant)
       .then(runEnvironment("omitted", "name", "req"))
       .expect(reference.get("outcome") == "unresolved" and invariant)
+      .then(runEnvironment("ownAppend", "name", "opt"))
+      .expect(reference.get("outcome") == "ownAppend" and invariant)
 
   run envListEndsAtGapTest =
     init.then(runEnvironment("absent", "list", "optList"))
@@ -1553,6 +1665,47 @@ module config_resolution {
   run bugEnvShadowsTreeTest =
     initEnvShadowsTree.then(runEnvironment("null", "name", "req"))
       .expect(not(treeHidesEnv) and reference.get("outcome") == "variable")
+
+  // `0 = ${a.x}, a = ${b}, b = {x = ${?a.x} [2]}, b = ${b}`
+  run identityLayerChangesNothingTest =
+    init.then(runWholeValue("identity", "0", "req"))
+      .expect(xs == [2] and ys == [2] and invariant)
+
+  // `a = {x = [1]}, a = ${b}, b = {x = ${?a.x} [2]}, b = ${?b}`
+  run identityLayerKeepsWhatIsBelowTest =
+    init.then(setFallbackLit("b")).then(runWholeValue("identity", "", "opt"))
+      .expect(xs == [1, 2] and ys == [1, 2] and invariant)
+
+  // `b.x = {x = 1}, a.x = ${b.x}, b = ${c}, c = ${a}, c.x += 2, a = ${b.x}`
+  run stackReadToItsEndAddsNothingTest =
+    init.then(runWholeValue("outer", "", "req"))
+      .expect(xs == [2] and ys == [2] and invariant)
+
+  // `zz = ${?a}, b.x = [1], a.x = ${?b.x}, b = ${c}, c = ${a}, c.x += 2, a = ${b.x}`
+  run stackReadToItsEndAddsNoLowerListTest =
+    init.then(setFallbackLit("b")).then(runWholeValue("outer", "zz", "opt"))
+      .expect(xs == [2] and ys == [2] and invariant)
+
+  // `c.x = {x = ${late}}, c.x = ${late}, c.x = ${c}`, and then with `late = {z = 3}`
+  run cycleHasAReferenceTest =
+    init.then(runWholeValue("partial", "", "req"))
+      .expect(xs == [3, 3, 3] and invariant)
+
+  run bugIdentityAppendsTwiceTest =
+    initIdentityAppendsTwice.then(runWholeValue("identity", "", "req"))
+      .expect(not(identityLayerChangesNothing) and stackReadToItsEndAddsNothing and xs == [2, 2])
+
+  run bugOuterStackLeaksTest =
+    initOuterStackLeaks.then(runWholeValue("outer", "", "req"))
+      .expect(not(stackReadToItsEndAddsNothing) and reference.get("outcome") == "wrongType")
+
+  run bugOuterStackLeaksIntoAListTest =
+    initOuterStackLeaks.then(setFallbackLit("b")).then(runWholeValue("outer", "", "req"))
+      .expect(not(stackReadToItsEndAddsNothing) and xs == [1, 2])
+
+  run bugCopyClosesCycleTest =
+    initCopyClosesCycle.then(runWholeValue("partial", "", "req"))
+      .expect(not(cycleHasAReference) and identityLayerChangesNothing and stackReadToItsEndAddsNothing)
 
   run resolvedChainTest =
     init
@@ -1823,6 +1976,7 @@ module config_resolution_induction {
   action step = any {
     model::step, model::runObject, model::runAnyList, model::runAnyPath, model::runAnyEntry,
     model::runAnyStacks, model::runConflictingAppend, model::runAnyCopies, model::stepEnvironment,
+    model::runAnyWholeValue,
   }
 
   // Every state that is still being edited is one that `anyDocument` can choose.

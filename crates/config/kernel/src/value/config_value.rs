@@ -19,7 +19,7 @@ use fraktor_config_domain::{
   concat::{ConcatKind, IndexKey},
   literal::{EscapeDecoding, NumberShape},
   merge::{MergeDecision, ValueKind},
-  resolve::CopyForm,
+  resolve::{CopyForm, NamedField},
   text::NestingBudget,
 };
 
@@ -265,9 +265,31 @@ impl ConfigValue {
     }
   }
 
+  /// Whether this value may turn out to be no value: every reference in it is optional, and nothing else is in it.
+  pub(crate) fn may_be_omitted(&self) -> bool {
+    match self {
+      | Self::Unresolved(Unresolved::Substitution { optional, .. }) => *optional,
+      | Self::Unresolved(Unresolved::Concatenation(parts, _)) => {
+        parts.iter().all(|part| part.gap().is_empty() && part.value().may_be_omitted())
+      },
+      | Self::Unresolved(Unresolved::DelayedMerge(layers, _)) => layers.iter().all(Self::may_be_omitted),
+      | Self::Unresolved(Unresolved::Copied { value, .. }) => value.may_be_omitted(),
+      | _ => false,
+    }
+  }
+
+  /// The field that this value names, seen from the field at `path`.
+  pub(crate) fn named_field(&self, path: &[String]) -> NamedField {
+    match self {
+      | Self::Unresolved(Unresolved::Copied { field, .. }) if field.segments() == path => NamedField::Itself,
+      | Self::Unresolved(Unresolved::Substitution { .. } | Unresolved::Copied { .. }) => NamedField::Another,
+      | _ => NamedField::Nothing,
+    }
+  }
+
   /// Copies this value of the field at `path`. What depends on its place there keeps the name of its field.
   pub(crate) fn copied_from(self, path: &mut Vec<String>) -> Result<Self, ConfigError> {
-    if self.is_free_of(path) {
+    if self.is_free_of(path) || self.named_field(path) == NamedField::Itself {
       return Ok(self);
     }
     let Self::Object(obj) = self else {
@@ -282,6 +304,14 @@ impl ConfigValue {
       entries.insert(key.clone(), copy);
     }
     Ok(Self::Object(obj.with_entries(entries)))
+  }
+
+  /// Makes this value a merge stack of its own. It merges with the layers of the field that it is copied to, and what is
+  /// in it does not read them. A stack that is added to another one gives its layers to it, so this one is a layer.
+  pub(crate) fn set_apart(self) -> Self {
+    let origin = self.origin().clone();
+    let own = Self::Unresolved(Unresolved::DelayedMerge(vec![self], origin.clone()));
+    Self::Unresolved(Unresolved::DelayedMerge(vec![own], origin))
   }
 
   pub(crate) fn write_json(&self, out: &mut String) {
