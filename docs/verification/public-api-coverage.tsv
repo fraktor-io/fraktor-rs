@@ -8805,6 +8805,7 @@ pub fn fraktor_testkit_typed::TestKitSettings::expect_no_message_default_timeout
 pub fn fraktor_testkit_typed::TestKitSettings::filter_leeway(&self) -> Duration	gap-testkit-state
 pub fn fraktor_testkit_typed::TestKitSettings::new() -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::TestKitSettings::single_expect_default_timeout(&self) -> Duration	gap-testkit-state
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::create() -> Self	typed-caller-name-test-harness
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::create_dead_letter_probe(&self) -> TestProbe<DeadLetter>	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::create_dropped_message_probe(&self) -> TestProbe<Dropped>	typed-dropped-probe-test-harness
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::create_test_probe<M: Send + Debug + 'static>(&self) -> TestProbe<M>	gap-testkit-state

@@ -20,6 +20,8 @@
 
 use std::{
   fmt::Debug,
+  panic::Location,
+  path::Path,
   sync::{
     atomic::{AtomicU64, AtomicUsize, Ordering},
     Arc,
@@ -74,6 +76,25 @@ impl SubscriptionSentinel {
 }
 
 impl ActorTestKit<TestKitCommand> {
+  /// Creates a test kit whose system is named after the source file of the
+  /// caller, so that a test in `tests/ping_spec.rs` names it `ping_spec`.
+  ///
+  /// Mirrors `ActorTestKit.create()` (`javadsl/ActorTestKit.scala:48-49`),
+  /// which names the system after the test class: the first class on the call
+  /// stack that is not part of the test kit and not abstract
+  /// (`TestKitUtils.scala:35-65`). Rust has no test class, so the file of the
+  /// calling test stands for it. A helper that creates the test kit for the
+  /// tests of other files passes its own caller on with `#[track_caller]`.
+  ///
+  /// # Panics
+  ///
+  /// Panics as [`Self::new`] does.
+  #[track_caller]
+  pub fn create() -> Self {
+    let file = Path::new(Location::caller().file());
+    Self::new(&file.file_stem().unwrap_or_default().to_string_lossy())
+  }
+
   /// Creates a test kit whose system is named after `name`, with the
   /// package name dropped and the invalid characters replaced, so that
   /// `"scala.collection.immutable.Vector"` names it `Vector`.
