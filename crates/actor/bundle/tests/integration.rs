@@ -259,6 +259,7 @@ mod logging_receive_property_test;
 mod logging_receive_spec;
 mod logging_variant_actors_test;
 mod mailbox_order_property_test;
+mod manifest_info_spec;
 mod marker_logging_spec;
 mod mdc_value_test;
 mod message_buffer_model_test;

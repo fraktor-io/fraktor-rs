@@ -5047,6 +5047,7 @@ pub fn fraktor_actor_kernel::kernel::text::glob::GlobPattern::new(pattern: &str)
 pub fn fraktor_actor_kernel::kernel::text::helpers::current_time_millis_to_utc_string(timestamp: i64) -> String	gap-collections
 pub fn fraktor_actor_kernel::kernel::text::helpers::timestamp(time: i64) -> String	gap-collections
 pub fn fraktor_actor_kernel::kernel::text::version::FraktorVersion::require(library_name: &str, required_version: &str, current_version: &str) -> Result<(), UnsupportedFraktorVersion>	gap-collections
+pub fn fraktor_actor_kernel::kernel::text::version::ManifestInfo::check_same_version(product_name: &str, dependencies: &[& str], versions: &[(&str, Version)]) -> Option<String>	manifest-info
 pub fn fraktor_actor_kernel::kernel::text::version::UnsupportedFraktorVersion::current_version(&self) -> &str	gap-collections
 pub fn fraktor_actor_kernel::kernel::text::version::UnsupportedFraktorVersion::library_name(&self) -> &str	gap-collections
 pub fn fraktor_actor_kernel::kernel::text::version::UnsupportedFraktorVersion::required_version(&self) -> &str	gap-collections
@@ -12982,6 +12983,7 @@ pub struct fraktor_actor_kernel::kernel::sync::switch::LockedSwitch<'a>	gap-host
 pub struct fraktor_actor_kernel::kernel::sync::switch::Switch	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::text::glob::GlobPattern	gap-collections
 pub struct fraktor_actor_kernel::kernel::text::version::FraktorVersion	gap-collections
+pub struct fraktor_actor_kernel::kernel::text::version::ManifestInfo	manifest-info
 pub struct fraktor_actor_kernel::kernel::text::version::UnsupportedFraktorVersion	gap-collections
 pub struct fraktor_actor_kernel::kernel::text::version::Version	gap-collections
 pub struct fraktor_actor_kernel::kernel::timing::timeout::Timeout	gap-actor-time
