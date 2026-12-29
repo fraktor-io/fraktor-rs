@@ -15,8 +15,6 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../scaladsl/FlowJoinSpec.scala` (Pekko v2.0.0).
-//!
-//! "allow for merge preferred cycle" (`:81-96`) is not ported: there is no `MergePreferred` yet.
 
 extern crate fraktor_actor;
 
@@ -31,7 +29,7 @@ use fraktor_stream_kernel::{
     attributes::Attributes,
     dsl::{Flow, Sink, Source},
     graph_ops::{
-      junction::{Broadcast, Concat, Interleave, Merge},
+      junction::{Broadcast, Concat, Interleave, Merge, MergePreferred},
       zip_unzip::Zip,
       GraphDsl, GraphFlow, GraphFragment,
     },
@@ -46,7 +44,7 @@ use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, Interprete
 use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphSourceProbe, GraphVecSource};
 use fraktor_stream_testkit::testkit::{TestSink, TestSubscriber};
 
-use super::stream_system::StreamSystem;
+use super::{grouped::grouped, stream_system::StreamSystem};
 
 const LIMIT: usize = 1_000;
 const TRAVELER: &str = "lonely traveler";
@@ -76,16 +74,9 @@ fn run<M: Send + 'static>(cycle: &GraphFragment<(), M>, mat: &StreamMaterializer
   mat.materialize_graph(&builder.build(value).expect("a closed graph")).expect("the stream runs")
 }
 
-/// `Flow[Int].grouped(size)`.
-///
-/// `grouped`, `filter` and `take` are typed operators of `FlowWithContext` only, so here and in
-/// [`odd_times_ten`] the elements carry an empty context.
-fn grouped(size: usize) -> Flow<i32, Vec<i32>, NotUsed> {
-  let groups = FlowWithContext::as_source_with_context(|_: &i32| ()).grouped(size);
-  groups.as_flow().via(Flow::from_function(|(group, _)| group))
-}
-
 /// `filter(_ % 2 == 1).map(_ * 10).buffer(size, backpressure).take(size)` (`FlowJoinSpec.scala:50-54`).
+///
+/// `filter` and `take` are typed operators of `FlowWithContext` only, so the elements carry an empty context.
 fn odd_times_ten(size: u32) -> GraphFlow<i32, i32, NotUsed> {
   let tens = FlowWithContext::as_source_with_context(|_: &i32| ()).filter(|x| x % 2 == 1).map(|x| x * 10);
   let buffered = tens.as_flow().via_stage(BufferStage::new(size, OverflowStrategy::Backpressure));
@@ -148,6 +139,27 @@ fn allow_for_merge_cycle() {
   expect_traveler(&mut kit);
   kit.cancel_downstream(sink, None, LIMIT);
   assert!(kit.interpreter().is_completed());
+}
+
+/// A Flow using join must: allow for merge preferred cycle (`FlowJoinSpec.scala:81-96`).
+#[test]
+fn allow_for_merge_preferred_cycle() {
+  let flow = GraphFlow::new(|b| {
+    let (source, source_mat) = Source::single(TRAVELER).graph().add_to(b)?;
+    let merge = b.add(MergePreferred::<Travel>::new(1, false).unwrap());
+    let broadcast = b.add(Broadcast::<Travel>::new(2, true).unwrap());
+    let (sink, probe) = TestSink::probe::<Travel>().graph().add_to(b)?;
+    b.discard(source_mat)?;
+    b.connect(source, merge.preferred())?;
+    b.connect(merge.outlet(), broadcast.inlet())?;
+    b.connect(broadcast.out(0), sink)?;
+    Ok((FlowShape::new(merge.in_port(0), broadcast.out(1)), probe))
+  });
+
+  let mat = stream_system();
+  let probe = run(&flow.join(GraphFlow::identity()), &mat);
+  probe.request(1).expect_next(TRAVELER);
+  probe.cancel();
 }
 
 /// A Flow using join must: allow for zip cycle (`FlowJoinSpec.scala:98-126`).
