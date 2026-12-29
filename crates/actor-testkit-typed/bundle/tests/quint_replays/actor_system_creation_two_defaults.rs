@@ -17,14 +17,13 @@
 //! Replays `actor_system_creation_contract.qnt` in a binary that links two default
 //! runtimes.
 
-mod creation;
+mod actor_system_creation;
 #[expect(dead_code, reason = "these walks have a size of their own")]
-#[path = "../quint_replays/walks.rs"]
 mod walks;
 
 use std::collections::BTreeSet;
 
-use creation::{Answer, Answers, Creation, FreshBoundaries, Place};
+use actor_system_creation::{Answer, Answers, Creation, FreshBoundaries, Place};
 use fraktor_actor_kernel::kernel::{
   runtime_setup::{RuntimeSource, DEFAULT_RUNTIMES},
   sync::Arc,
