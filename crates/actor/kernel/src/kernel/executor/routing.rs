@@ -122,13 +122,13 @@ pub(super) struct PoolRoutees {
 }
 
 impl PoolRoutees {
-  /// Closes the mailboxes of routees whose head never starts. A mailbox that never
-  /// reached the table lets its own executor go here, as a pinned routee's does when
-  /// it closes (#256).
-  pub(super) fn abandon(self) {
+  /// Releases the head and its prepared routees if the head could not attach.
+  fn abandon(self) {
+    self.endpoint.head_mailbox().close_after_failed_creation();
     for routee in self.routees {
       routee.abandon();
     }
+    self.endpoint.abandon_holding();
   }
 }
 
@@ -154,7 +154,7 @@ impl PreparedRoutee {
   /// Closes a prepared routee's mailbox before it enters the actor table,
   /// releasing any dedicated executor such as a pinned dispatcher (#256, #2883).
   fn abandon(self) {
-    drop(self.mailbox.1.close());
+    self.mailbox.1.close_after_failed_creation();
   }
 }
 
@@ -588,8 +588,8 @@ impl SharedTables {
       match self.prepare_pool_routees(&head_ref, head_dispatcher, &routee_props, count) {
         | Ok(routees) => routees,
         | Err(routee) => {
+          mailbox.close_after_failed_creation();
           routed.abandon_holding();
-          drop(mailbox.close());
           let problem = Self::router_queue_problem(&path, &props);
           return Err(ConfigurationError::with_source(problem, routee).into());
         },
@@ -682,20 +682,21 @@ impl SharedTables {
     let parent_ref = parent.clone();
     let parent_ref = parent_ref.as_ref();
     let own = head.self_ref().clone();
-    let attached = self.attach_pool_head(
-      head,
-      parent,
-      #[cfg(feature = "test-support")]
-      strategy,
-      origin,
-      recheck_parent,
-    );
+    let attached = RouterPartFailure::of(|| {
+      self.attach_pool_head(
+        head,
+        parent,
+        #[cfg(feature = "test-support")]
+        strategy,
+        origin,
+        recheck_parent,
+      )
+    });
     let head = match attached {
       | Ok(head) => head,
-      | Err(error) => {
-        first.endpoint.abandon_holding();
+      | Err(failure) => {
         first.abandon();
-        return Err((own, RouterPartFailure::Refused(error)));
+        return Err((own, failure));
       },
     };
     let (head_ref, mailbox) = (head.self_ref.clone(), Arc::clone(&head.mailbox));
@@ -843,7 +844,7 @@ impl SharedTables {
           })
         },
         | Err(error) => {
-          drop(mailbox.1.close());
+          mailbox.1.close_after_failed_creation();
           Err(RouterPartFailure::Refused(error))
         },
       };

@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/mailbox_point_unwind_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/mailbox_point_unwind_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "mailbox-point-unwind-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::mailbox_point_unwind_mbt_test::mailbox_point_unwind_matches_quint_spec",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

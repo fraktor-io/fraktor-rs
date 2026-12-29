@@ -50,7 +50,7 @@ use crate::kernel::{
     Props,
   },
   dispatch::{mailbox::Mailbox, SystemMessage},
-  execution_host::{catch_unwind, resume_panic},
+  execution_host::{catch_unwind, resume_panic, settle_unwind},
   sync::Arc,
 };
 
@@ -528,7 +528,7 @@ impl SharedTables {
       false
     });
     if refused {
-      drop(mailbox.close());
+      mailbox.close_after_failed_creation();
       panic!("{TERMINATED_MESSAGE}");
     }
     if !origin.is_deferred() {
@@ -585,10 +585,15 @@ impl SharedTables {
   /// Nobody else knows it, unless its queue has handed out its reference. Its mailbox
   /// takes no run before this, so `Create` still comes first.
   fn queue_create(&self, mailbox: &Mailbox<ActorCell>, parent: Option<&ActorRef>, self_ref: &ActorRef) {
-    if !mailbox.point() {
-      mailbox.system_enqueue(SystemMessage::Create { failure: None }).ok();
-    }
-    self.tell_parent_of_child(parent, self_ref);
+    settle_unwind(
+      || {
+        if !mailbox.point() {
+          mailbox.system_enqueue(SystemMessage::Create { failure: None }).ok();
+        }
+        self.tell_parent_of_child(parent, self_ref);
+      },
+      || mailbox.close_after_failed_creation(),
+    );
   }
 
   /// Sends `parent` the `Supervise` of a child that waits for nothing from it.
@@ -709,7 +714,7 @@ impl SharedTables {
       false
     });
     if refused {
-      drop(mailbox.close());
+      mailbox.close_after_failed_creation();
       return Err(ActorSpawnError::Terminating.into());
     }
     if let Err(error) = Self::start_installed_actor(&mailbox) {

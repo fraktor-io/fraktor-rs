@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/mailbox_point_unwind_boundary.qnt",
+  "main": "mailbox_point_unwind_boundary",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 60,
+  "full_max_steps": 2,
+  "full_timeout_sec": 60
+}
