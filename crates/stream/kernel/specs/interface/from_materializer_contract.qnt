@@ -35,7 +35,7 @@ module from_materializer_contract {
   }
 
   // fraktor-added: record each stimulus for replay.
-  type Action = Init({ operator: Operator, creation: Creation }) | StartStage | FinishStream
+  type Action = Init({ operator: Operator, creation: Creation }) | StartStage | FinishStream | Idle
 
   // fraktor-added: one stream with a deferred graph.
   var state: State
@@ -98,8 +98,15 @@ module from_materializer_contract {
     lastAction' = FinishStream,
   }
 
+  // fraktor-added: terminal stutter once the value and both sides are settled, so that Apalache reports no
+  // deadlock there.
+  action idle: bool = all {
+    state.value != Pending, state.upstream != Supplying, state.downstream != Waiting,
+    state' = state, lastAction' = Idle,
+  }
+
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { startStage, finishStream }
+  action step: bool = any { startStage, finishStream, idle }
 
   // fraktor-added: only the factory is guarded, so the value is left to the abrupt stop of the stage.
   action bugFailureEndsAbruptly: bool = all {
