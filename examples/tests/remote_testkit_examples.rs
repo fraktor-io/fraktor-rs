@@ -319,7 +319,7 @@ fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
 fn failure_detector_quarantine_and_flight_recorder_capture_node_loss() {
   let clock = FakeClock::new(0);
   let settings = PhiAccrualSettings::default_settings().with_threshold(8.0).expect("valid threshold");
-  let mut probe = PhiAccrualFailureDetector::new(settings, clock.clone()).expect("valid probe");
+  let probe = PhiAccrualFailureDetector::new(settings, clock.clone()).expect("valid probe");
   let clock_for_fd = clock.clone();
   let registry = FailureDetectorRegistry::new(move || {
     PhiAccrualFailureDetector::new(settings, clock_for_fd.clone()).expect("valid fd")
