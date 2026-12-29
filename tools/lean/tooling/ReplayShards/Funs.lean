@@ -25,25 +25,28 @@ namespace check_domain
     Source: 'check-domain/src/replay_shards.rs', lines 10:0-10:35
     Visibility: public -/
 @[global_simps, irreducible]
-def replay_shards.CACHED_SHARDS : Std.Usize := 2#usize
+def replay_shards.CACHED_SHARDS : Std.Usize := 4#usize
 
 /-- [check_domain::replay_shards::{check_domain::replay_shards::Group}::cached_shard]:
-    Source: 'check-domain/src/replay_shards.rs', lines 39:2-44:3
+    Source: 'check-domain/src/replay_shards.rs', lines 43:2-50:3
     Visibility: public -/
 def replay_shards.Group.cached_shard
   (self : replay_shards.Group) : Result Std.Usize := do
   match self with
   | replay_shards.Group.Actor => ok 2#usize
-  | replay_shards.Group.Config => ok 1#usize
+  | replay_shards.Group.ActorAdaptor => ok 1#usize
+  | replay_shards.Group.ActorTyped => ok 3#usize
+  | replay_shards.Group.Config => ok 4#usize
   | replay_shards.Group.Coordination => ok 2#usize
   | replay_shards.Group.Edge => ok 1#usize
-  | replay_shards.Group.Persistence => ok 1#usize
+  | replay_shards.Group.KernelSource => ok 4#usize
+  | replay_shards.Group.Persistence => ok 3#usize
   | replay_shards.Group.Remote => ok 1#usize
-  | replay_shards.Group.Stream => ok 1#usize
-  | replay_shards.Group.Tools => ok 1#usize
+  | replay_shards.Group.Stream => ok 2#usize
+  | replay_shards.Group.Tools => ok 4#usize
 
 /-- [check_domain::replay_shards::{check_domain::replay_shards::Shard}::owner]:
-    Source: 'check-domain/src/replay_shards.rs', lines 58:2-64:3
+    Source: 'check-domain/src/replay_shards.rs', lines 64:2-70:3
     Visibility: public -/
 def replay_shards.Shard.owner
   (self : replay_shards.Shard) (shards : replay_shards.Shards)
@@ -60,7 +63,7 @@ def replay_shards.Shard.owner
     ok (some i)
 
 /-- [check_domain::replay_shards::{check_domain::replay_shards::Shard}::runs]:
-    Source: 'check-domain/src/replay_shards.rs', lines 66:2-72:3
+    Source: 'check-domain/src/replay_shards.rs', lines 72:2-78:3
     Visibility: public -/
 def replay_shards.Shard.runs
   (self : replay_shards.Shard) (shards : replay_shards.Shards)
@@ -77,7 +80,7 @@ def replay_shards.Shard.runs
   | some owner => ok (owner = number)
 
 /-- [check_domain::replay_shards::{check_domain::replay_shards::Shard}::part_of]:
-    Source: 'check-domain/src/replay_shards.rs', lines 75:2-81:3
+    Source: 'check-domain/src/replay_shards.rs', lines 81:2-87:3
     Visibility: public -/
 def replay_shards.Shard.part_of
   (self : replay_shards.Shard) (shards : replay_shards.Shards)

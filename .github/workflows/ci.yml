@@ -41,8 +41,8 @@ on:
         description: Outcome of the fast-gates job's last step, check:aislop (empty when the job did not run)
         value: ${{ jobs.fast-gates.outputs.last-step-result }}
       itf-mbt-ran:
-        description: Whether both shards of the pull_request cached ITF MBT job ran through their last step (true, each shard by name when they differ, or empty when skipped)
-        value: ${{ jobs.itf-mbt.outputs.shard-1-ran != jobs.itf-mbt.outputs.shard-2-ran && format('shard 1 {0}, shard 2 {1}', jobs.itf-mbt.outputs.shard-1-ran, jobs.itf-mbt.outputs.shard-2-ran) || jobs.itf-mbt.outputs.shard-1-ran }}
+        description: Whether itf-cache-verify and all four shards of itf-mbt ran through their last step (true, or each of the five by name)
+        value: ${{ jobs.itf-cache-verify.outputs.ran == 'true' && jobs.itf-mbt.outputs.shard-1-ran == 'true' && jobs.itf-mbt.outputs.shard-2-ran == 'true' && jobs.itf-mbt.outputs.shard-3-ran == 'true' && jobs.itf-mbt.outputs.shard-4-ran == 'true' && 'true' || format('cache {0}, shard 1 {1}, shard 2 {2}, shard 3 {3}, shard 4 {4}', jobs.itf-cache-verify.outputs.ran, jobs.itf-mbt.outputs.shard-1-ran, jobs.itf-mbt.outputs.shard-2-ran, jobs.itf-mbt.outputs.shard-3-ran, jobs.itf-mbt.outputs.shard-4-ran) }}
       quint-pr-checks-needed:
         description: Whether pr-ci-jobs required quint-pr-checks for this pull_request (true, false, or empty)
         value: ${{ jobs.pr-ci-jobs.outputs.quint-pr-checks }}
@@ -1110,29 +1110,56 @@ jobs:
   # 1161 s of its 1500 on ubuntu-latest on 2026-12-13 (#2691).
   #
   # A Ready pull request runs `itf-mbt` (cached ITF replay with zero Node.js /
-  # quint CLI startup) plus conditional `quint-pr-checks` when specs, declared
-  # fixtures, or Quint tooling change (#2879 Phase 3). Fraktor CI Gate requires
+  # quint CLI startup) and `itf-cache-verify` (the cache that it replays) plus
+  # conditional `quint-pr-checks` when specs, declared fixtures, or Quint
+  # tooling change (#2879 Phase 3). Fraktor CI Gate requires
   # `itf-mbt-ran=true` and, whenever `quint-pr-checks-needed != false`,
   # `quint-pr-checks-ran=true` (#2477). The full live `quint` matrix (specs,
   # fixtures, mutants, and live MBT) runs on `schedule` and `workflow_dispatch`
   # only, where Quint Net opens a bug issue for a failure. In `merge_group`,
-  # `itf-mbt`, `quint-pr-checks`, `quint-parts`, and `quint` are skipped (#959).
+  # `itf-mbt`, `itf-cache-verify`, `quint-pr-checks`, `quint-parts`, and `quint`
+  # are skipped (#959).
   # The MBT part keeps the job id `quint`, which the MBT replay registrations name.
+  #
+  # Verifies the 1:1 manifest coverage and the dual SHA-256 hashes of the traces
+  # that `itf-mbt` replays. It runs exactly when `itf-mbt` runs, beside it: as a
+  # step of shard 1 it took up to 208 seconds of the slowest shard. Fraktor CI
+  # Gate requires both jobs through `itf-mbt-ran`.
+  itf-cache-verify:
+    needs: [pr-ci-jobs]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.pr-ci-jobs.outputs.docs-only != 'true' && !github.event.pull_request.draft }}
+    # About 4 minutes, so it takes no runner from the self-hosted pool.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      ran: ${{ steps.ran.outputs.ran }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+      - name: Verify ITF trace cache (1:1 coverage)
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify --require-full-coverage
+      # Keep this step last and without an `if`: it runs only when every
+      # step before it passed, and Fraktor CI Gate fails a run without it.
+      - name: Report that itf-cache-verify ran
+        id: ran
+        run: echo "ran=true" | tee -a "$GITHUB_OUTPUT"
+
   # Fast cached ITF MBT replay on Ready pull requests (#2879 Phase 3).
-  # Zero Node.js / quint CLI startup: verifies 1:1 manifest coverage and dual
-  # SHA-256 hashes, replays every registered `job == "quint"` MBT suite
-  # (including #[ignore] tests and tools/kernel-source-tests) in cache mode,
-  # checks zero silent skips, and verifies FRAKTOR_MBT_TRACE_EVIDENCE coverage.
-  # Two shards split the suites by crate group, so that both take about half of
-  # the 23 to 25 minutes one job took of its 30 (#3430). Each checks the replays
-  # it owns. The table is in tools/xtask/xtask/src/replay_pool/suites.rs.
+  # Zero Node.js / quint CLI startup: replays every registered `job == "quint"`
+  # MBT suite (including #[ignore] tests and tools/kernel-source-tests) in cache
+  # mode, checks zero silent skips, and verifies FRAKTOR_MBT_TRACE_EVIDENCE coverage.
+  # Four shards split the suites by crate group (#3430). Two took a median 14.2
+  # and 13.1 minutes, at most 22.1 and 18.0. Each checks the replays it owns. The
+  # table is in tools/xtask/xtask/src/replay_pool/suites.rs.
   itf-mbt:
     needs: [pr-ci-jobs]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.pr-ci-jobs.outputs.docs-only != 'true' && !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1147,10 +1174,14 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    # One name per shard: the last shard to end would overwrite an output that both set.
+    # One name per shard, because the last shard to end overwrites an output that two set. The ''
+    # of the other shards overwrites nothing: "An output with an empty value is not set, so it does
+    # not override a value set by another matrix job" (GitHub workflow syntax, jobs.<job_id>.outputs).
     outputs:
       shard-1-ran: ${{ matrix.shard == 1 && steps.ran.outputs.ran || '' }}
       shard-2-ran: ${{ matrix.shard == 2 && steps.ran.outputs.ran || '' }}
+      shard-3-ran: ${{ matrix.shard == 3 && steps.ran.outputs.ran || '' }}
+      shard-4-ran: ${{ matrix.shard == 4 && steps.ran.outputs.ran || '' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -1162,20 +1193,17 @@ jobs:
           key: quint-mbt
           save-if: false
           workspaces: tools/kernel-source-tests
-      - name: Verify ITF trace cache (1:1 coverage)
-        if: ${{ matrix.shard == 1 }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify --require-full-coverage
       - name: Cached ITF MBT replay
         env:
           FRAKTOR_MBT_MODE: cache
           FRAKTOR_MBT_TRACE_EVIDENCE: ${{ runner.temp }}/mbt-trace-evidence.jsonl
           FRAKTOR_REPO_ROOT: ${{ github.workspace }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard "${{ matrix.shard }}/2"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard "${{ matrix.shard }}/4"
       - name: MBT replays are selected
         if: ${{ !cancelled() }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard "${{ matrix.shard }}/2" --check-selection
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard "${{ matrix.shard }}/4" --check-selection
       - name: Verify MBT trace evidence (#1982)
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence "$RUNNER_TEMP/mbt-trace-evidence.jsonl" --root . --job quint --shard "${{ matrix.shard }}/2" --lists "$RUNNER_TEMP/mbt-test-lists"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence "$RUNNER_TEMP/mbt-trace-evidence.jsonl" --root . --job quint --shard "${{ matrix.shard }}/4" --lists "$RUNNER_TEMP/mbt-test-lists"
       # Keep this step last and without an `if`: it runs only when every
       # step before it passed, and Fraktor CI Gate fails a run in which a
       # shard did not reach it.

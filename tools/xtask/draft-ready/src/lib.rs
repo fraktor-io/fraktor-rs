@@ -75,7 +75,7 @@ fn from_workflow(check: &Value, workflow: &str) -> bool {
 }
 
 fn ready_only_scalar_main_ci(name: &str) -> bool {
-  matches!(name, "Run CI / check" | "Run CI / check-tests" | "Run CI / check-lints")
+  matches!(name, "Run CI / check" | "Run CI / check-tests" | "Run CI / check-lints" | "Run CI / itf-cache-verify")
 }
 
 /// Matrix jobs whose Draft skip uses the unexpanded/unsharded check name while a Ready run

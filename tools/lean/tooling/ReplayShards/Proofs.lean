@@ -32,7 +32,7 @@ theorem cached_unique (suite : Suite) (a b : Usize) (first : Runs (.Cached a) su
   rw [Runs, cached_runs b owner suite named, ok.injEq, decide_eq_true_eq] at second
   exact first.symm.trans second
 
-/-- A number that the matrix does not have, such as 0 or 3, runs nothing. -/
+/-- A number that the matrix does not have, such as 0 or 5, runs nothing. -/
 theorem cached_outside_matrix (number : Usize) (suite : Suite) (outside : ¬ InMatrix number) :
     Shard.runs (.Cached number) suite.shards suite.group = ok false := by
   obtain ⟨owner, named, inside⟩ := cached_shard_in_matrix suite.group
@@ -48,26 +48,31 @@ theorem cached_has_group_iff (number : Usize) :
     have stopped := cached_outside_matrix number ⟨.Each, group⟩ outside
     exact absurd ((runs .Each).symm.trans stopped) (by simp)
   · intro inside
-    have either : number = 1#usize ∨ number = 2#usize := by
+    have one_of : number = 1#usize ∨ number = 2#usize ∨ number = 3#usize ∨ number = 4#usize := by
       simp only [InMatrix, CACHED_SHARDS] at inside
       scalar_tac
-    rcases either with rfl | rfl
+    rcases one_of with rfl | rfl | rfl | rfl
     · exact ⟨.Remote, fun shards => cached_runs 1#usize 1#usize ⟨shards, .Remote⟩ rfl⟩
     · exact ⟨.Actor, fun shards => cached_runs 2#usize 2#usize ⟨shards, .Actor⟩ rfl⟩
+    · exact ⟨.Persistence, fun shards => cached_runs 3#usize 3#usize ⟨shards, .Persistence⟩ rfl⟩
+    · exact ⟨.Tools, fun shards => cached_runs 4#usize 4#usize ⟨shards, .Tools⟩ rfl⟩
 
-/-- Shard 2 runs exactly the suites that shard 1 does not run. -/
-theorem cached_second_runs_the_rest (suite : Suite) :
-    cachedRuns 2#usize suite = !cachedRuns 1#usize suite := by
-  obtain ⟨shards, group⟩ := suite
-  cases group <;> simp [cachedRuns, Shard.runs, Shard.owner, Group.cached_shard, Result.match.ok]
-
-/-- The suites of both shards together are the whole table, for any table. -/
+/-- The suites of the four shards together are the whole table, for any table: none is lost, and none
+runs twice. -/
 theorem cached_shards_run_the_table (suites : List Suite) :
-    (suites.filter (cachedRuns 1#usize) ++ suites.filter (cachedRuns 2#usize)).Perm suites := by
-  have rest : cachedRuns 2#usize = fun suite => !cachedRuns 1#usize suite :=
-    funext cached_second_runs_the_rest
-  rw [rest]
-  exact List.filter_append_perm _ suites
+    (suites.filter (cachedRuns 1#usize) ++ (suites.filter (cachedRuns 2#usize) ++
+      (suites.filter (cachedRuns 3#usize) ++ suites.filter (cachedRuns 4#usize)))).Perm suites := by
+  induction suites with
+  | nil => exact .nil
+  | cons suite rest whole =>
+    refine .trans ?_ (whole.cons suite)
+    obtain ⟨shards, group⟩ := suite
+    cases group <;>
+      simp [cachedRuns, Shard.runs, Shard.owner, Group.cached_shard, Result.match.ok] <;>
+      first
+      | exact (List.perm_middle.append_left _).trans List.perm_middle
+      | exact ((List.perm_middle.append_left _).append_left _).trans
+          ((List.perm_middle.append_left _).trans List.perm_middle)
 
 /-- The number of a shard does not matter for the owner of a suite. -/
 private theorem owner_sibling (shard : Shard) (number : Usize) (suite : Suite) :

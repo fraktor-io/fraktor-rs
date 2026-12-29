@@ -105,6 +105,15 @@ pub enum MergeGroupTestsVerdict {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ItfMbtVerdict {
+  Ok,
+  MalformedShard,
+  MissingAll,
+  /// The first shard without a passed job.
+  MissingShard(u8),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum QuintShardsVerdict {
   Ok,
   InvalidMatrixParts,
@@ -240,6 +249,35 @@ pub fn check_merge_group_tests(has_unknown: bool, has_shard_1: bool, has_shard_2
     return MergeGroupTestsVerdict::MissingShard2;
   }
   MergeGroupTestsVerdict::Ok
+}
+
+/// The matrix of `itf-mbt` has four shards, and each argument tells whether that shard passed.
+pub fn check_itf_mbt(
+  has_unknown: bool,
+  has_shard_1: bool,
+  has_shard_2: bool,
+  has_shard_3: bool,
+  has_shard_4: bool,
+) -> ItfMbtVerdict {
+  if has_unknown {
+    return ItfMbtVerdict::MalformedShard;
+  }
+  if !has_shard_1 && !has_shard_2 && !has_shard_3 && !has_shard_4 {
+    return ItfMbtVerdict::MissingAll;
+  }
+  if !has_shard_1 {
+    return ItfMbtVerdict::MissingShard(1);
+  }
+  if !has_shard_2 {
+    return ItfMbtVerdict::MissingShard(2);
+  }
+  if !has_shard_3 {
+    return ItfMbtVerdict::MissingShard(3);
+  }
+  if !has_shard_4 {
+    return ItfMbtVerdict::MissingShard(4);
+  }
+  ItfMbtVerdict::Ok
 }
 
 pub fn shard_index_valid(index: u8, total: u8) -> bool {

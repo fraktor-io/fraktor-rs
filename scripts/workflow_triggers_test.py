@@ -1027,7 +1027,7 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         for part in ("specs", "mbt", "fixtures"):
             self.assertEqual(steps_of_part(quint, part)[-1], last["name"], part)
         self.assertEqual(quint["outputs"]["ran"], "${{ steps.ran.outputs.ran }}")
-        for job_name in ("itf-mbt", "quint-pr-checks"):
+        for job_name in ("itf-mbt", "itf-cache-verify", "quint-pr-checks"):
             job = workflow["jobs"][job_name]
             job_last = job["steps"][-1]
             self.assertEqual((job_last.get("id"), job_last.get("if")), ("ran", None), job_name)
@@ -1292,29 +1292,34 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
         self.assertTrue(gate_passes(self.script, "pull_request", "false", full_check="true"))
 
     def test_a_pr_fails_when_itf_mbt_did_not_run(self):
-        for bad in ("", "false", "skipped", "shard 1 true, shard 2 "):
+        for bad in ("", "false", "skipped", "cache true, shard 1 true, shard 2 true, shard 3 , shard 4 true"):
             with self.subTest(itf_mbt_ran=bad):
                 self.assertFalse(gate_passes(self.script, "pull_request", "false", full_check="true", itf_mbt_ran=bad))
 
-    def test_a_pr_needs_both_shards_of_itf_mbt(self):
+    def test_a_pr_needs_the_cache_verification_and_every_shard_of_itf_mbt(self):
         # A shard sets only its own output, and only its last step sets it (#3430).
         workflow = load("ci.yml")
         job = workflow["jobs"]["itf-mbt"]
-        self.assertEqual(job["strategy"]["matrix"], {"shard": [1, 2]})
+        self.assertEqual(job["strategy"]["matrix"], {"shard": [1, 2, 3, 4]})
+        cache_outputs = workflow["jobs"]["itf-cache-verify"]["outputs"]
+        self.assertEqual(cache_outputs, {"ran": "${{ steps.ran.outputs.ran }}"})
         value = workflow["on"]["workflow_call"]["outputs"]["itf-mbt-ran"]["value"]
-        for ran in itertools.product(("true", ""), repeat=2):
+        for cache, *ran in itertools.product(("true", ""), repeat=5):
             outputs = {}
             for shard, last_step in enumerate(ran, start=1):
                 context = {"matrix": {"shard": shard}, "steps": {"ran": {"outputs": {"ran": last_step}}}}
                 for name, expression in job["outputs"].items():
-                    # GitHub keeps the value that a shard set over the empty one of the other.
+                    # GitHub does not set an empty output, so it keeps the value of another shard.
                     outputs[name] = evaluate(expression, context) or outputs.get(name, "")
-            itf_mbt_ran = evaluate(value, {"jobs": {"itf-mbt": {"outputs": outputs}}})
-            with self.subTest(ran=ran, itf_mbt_ran=itf_mbt_ran):
+            jobs = {"itf-mbt": {"outputs": outputs}, "itf-cache-verify": {"outputs": {"ran": cache}}}
+            itf_mbt_ran = evaluate(value, {"jobs": jobs})
+            with self.subTest(cache=cache, ran=ran, itf_mbt_ran=itf_mbt_ran):
                 passed = gate_passes(
                     self.script, "pull_request", "false", full_check="true", itf_mbt_ran=str(itf_mbt_ran)
                 )
-                self.assertEqual(passed, ran == ("true", "true"))
+                self.assertEqual(passed, [cache, *ran] == ["true"] * 5)
+        # A merge group skips both jobs, so it reports the last value above, and the gate does not read it.
+        self.assertTrue(gate_passes(self.script, "merge_group", "skipped", itf_mbt_ran=str(itf_mbt_ran)))
 
     def test_a_pr_fails_when_full_check_is_not_true(self):
         # Negative control 1 (#2043): #1778's gate allowed FULL_CHECK=false on pull_request;
@@ -1562,8 +1567,9 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                     continue
                 with self.subTest(event=event_name, base_ref=base_ref, job=name):
                     self.assertTrue(ci_job_runs(jobs, name, event_name, base_ref))
-            with self.subTest(event=event_name, base_ref=base_ref, job="itf-mbt"):
-                self.assertEqual(ci_job_runs(jobs, "itf-mbt", event_name, base_ref), event_name == "pull_request")
+            for name in ("itf-mbt", "itf-cache-verify"):
+                with self.subTest(event=event_name, base_ref=base_ref, job=name):
+                    self.assertEqual(ci_job_runs(jobs, name, event_name, base_ref), event_name == "pull_request")
 
     def test_the_fast_gates_job_survives_the_skipped_pr_ci_jobs(self):
         # Negative control (#2477, #249): without `!cancelled()` the job is skipped

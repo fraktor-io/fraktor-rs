@@ -23,12 +23,12 @@ const QUINT_PARTS_CMD: &str = "python3 scripts/ci_quint_parts.py --event \"$EVEN
 const ITF_CACHE_VERIFY_CMD: &str =
   "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify --require-full-coverage";
 const ITF_MBT_REPLAY_CMD: &str =
-  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard \"${{ matrix.shard }}/2\"";
-const ITF_MBT_SELECTION_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard \"${{ matrix.shard }}/2\" --check-selection";
-const ITF_MBT_EVIDENCE_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \"${{ matrix.shard }}/2\" --lists \"$RUNNER_TEMP/mbt-test-lists\"";
-/// `true` only when both shards ran through their last step. Otherwise the text names each shard, or
-/// is empty when neither ran.
-pub(super) const ITF_MBT_RAN: &str = "${{ jobs.itf-mbt.outputs.shard-1-ran != jobs.itf-mbt.outputs.shard-2-ran && format('shard 1 {0}, shard 2 {1}', jobs.itf-mbt.outputs.shard-1-ran, jobs.itf-mbt.outputs.shard-2-ran) || jobs.itf-mbt.outputs.shard-1-ran }}";
+  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard \"${{ matrix.shard }}/4\"";
+const ITF_MBT_SELECTION_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard \"${{ matrix.shard }}/4\" --check-selection";
+const ITF_MBT_EVIDENCE_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \"${{ matrix.shard }}/4\" --lists \"$RUNNER_TEMP/mbt-test-lists\"";
+/// `true` only when `itf-cache-verify` and all four shards ran through their last step. Otherwise
+/// the text names each of the five.
+pub(super) const ITF_MBT_RAN: &str = "${{ jobs.itf-cache-verify.outputs.ran == 'true' && jobs.itf-mbt.outputs.shard-1-ran == 'true' && jobs.itf-mbt.outputs.shard-2-ran == 'true' && jobs.itf-mbt.outputs.shard-3-ran == 'true' && jobs.itf-mbt.outputs.shard-4-ran == 'true' && 'true' || format('cache {0}, shard 1 {1}, shard 2 {2}, shard 3 {3}, shard 4 {4}', jobs.itf-cache-verify.outputs.ran, jobs.itf-mbt.outputs.shard-1-ran, jobs.itf-mbt.outputs.shard-2-ran, jobs.itf-mbt.outputs.shard-3-ran, jobs.itf-mbt.outputs.shard-4-ran) }}";
 const RAN_OUTPUT_CMD: &str = "echo \"ran=true\" | tee -a \"$GITHUB_OUTPUT\"";
 
 /// Enforces `quint-parts`'s outputs and plumbing into `scripts/ci_quint_parts.py`.
@@ -51,11 +51,30 @@ pub(super) fn quint_parts_structural(job: &Value) -> bool {
   outputs_ok && choose_ok
 }
 
+/// Enforces the `itf-cache-verify` job: the mandatory 1:1 `itf-cache verify
+/// --require-full-coverage` of the traces that `itf-mbt` replays, and `Report that itf-cache-verify
+/// ran` last.
+pub(super) fn itf_cache_verify_job_structural(job: &Value) -> bool {
+  let Some(steps) = job["steps"].as_array() else { return false };
+  let [checkout, rust, verify, ran] = steps.as_slice() else { return false };
+  job.get("strategy").is_none()
+    && job["runs-on"] == "ubuntu-latest"
+    && job["outputs"] == json!({ "ran": "${{ steps.ran.outputs.ran }}" })
+    && steps.iter().all(|step| step.get("continue-on-error").is_none() && step.get("if").is_none())
+    && checkout["uses"].as_str().is_some_and(|uses| uses.starts_with("actions/checkout@"))
+    && checkout.get("with").is_none()
+    && rust["uses"] == "./.github/actions/workspace-rust"
+    && verify["name"] == "Verify ITF trace cache (1:1 coverage)"
+    && exact_single_command(verify, ITF_CACHE_VERIFY_CMD)
+    && ran["name"] == "Report that itf-cache-verify ran"
+    && ran["id"] == "ran"
+    && exact_single_command(ran, RAN_OUTPUT_CMD)
+}
+
 /// Enforces the `itf-mbt` job's fast cached ITF replay on `pull_request` (#2879 Phase 3):
-/// zero Node.js / quint CLI setup, mandatory 1:1 `itf-cache verify --require-full-coverage`,
-/// `FRAKTOR_MBT_MODE=cache`, and `Report that itf-mbt ran` last. Its two shards (#3430) each run
-/// `replay-pool --shard`, `--check-selection` and `mbt-trace-evidence` for their own suites, and
-/// report under a name of their own. Shard 1 alone verifies the cache.
+/// zero Node.js / quint CLI setup, `FRAKTOR_MBT_MODE=cache`, and `Report that itf-mbt ran` last.
+/// Its four shards (#3430) each run `replay-pool --shard`, `--check-selection` and
+/// `mbt-trace-evidence` for their own suites, and report under a name of their own.
 pub(super) fn itf_mbt_job_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
   if !super::cargo_jobs::job_uses_cargo_build_jobs("itf-mbt", job, None, None) {
@@ -74,11 +93,6 @@ pub(super) fn itf_mbt_job_structural(job: &Value) -> bool {
     .iter()
     .position(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")) && s["with"]["fetch-depth"] == 2);
   let rust_idx = steps.iter().position(|s| s["uses"] == "./.github/actions/workspace-rust" && s.get("if").is_none());
-  let verify_cache_idx = steps.iter().position(|s| {
-    s["name"] == "Verify ITF trace cache (1:1 coverage)"
-      && s["if"] == "${{ matrix.shard == 1 }}"
-      && exact_single_command(s, ITF_CACHE_VERIFY_CMD)
-  });
   let replay_idx = steps.iter().position(|s| {
     s["name"] == "Cached ITF MBT replay"
       && s.get("if").is_none()
@@ -103,15 +117,17 @@ pub(super) fn itf_mbt_job_structural(job: &Value) -> bool {
       && exact_single_command(s, RAN_OUTPUT_CMD)
   });
   let order_ok = matches!(
-    (checkout_idx, rust_idx, verify_cache_idx, replay_idx, selection_idx, evidence_idx),
-    (Some(c), Some(r), Some(vc), Some(rp), Some(sel), Some(ev))
-      if c < r && r < vc && vc < rp && rp < sel && sel < ev && ev + 1 < steps.len()
+    (checkout_idx, rust_idx, replay_idx, selection_idx, evidence_idx),
+    (Some(c), Some(r), Some(rp), Some(sel), Some(ev))
+      if c < r && r < rp && rp < sel && sel < ev && ev + 1 < steps.len()
   );
-  job["strategy"] == json!({ "fail-fast": false, "matrix": { "shard": [1, 2] } })
+  job["strategy"] == json!({ "fail-fast": false, "matrix": { "shard": [1, 2, 3, 4] } })
     && job["outputs"]
       == json!({
         "shard-1-ran": "${{ matrix.shard == 1 && steps.ran.outputs.ran || '' }}",
-        "shard-2-ran": "${{ matrix.shard == 2 && steps.ran.outputs.ran || '' }}"
+        "shard-2-ran": "${{ matrix.shard == 2 && steps.ran.outputs.ran || '' }}",
+        "shard-3-ran": "${{ matrix.shard == 3 && steps.ran.outputs.ran || '' }}",
+        "shard-4-ran": "${{ matrix.shard == 4 && steps.ran.outputs.ran || '' }}"
       })
     && no_hidden_continue
     && no_node_or_quint

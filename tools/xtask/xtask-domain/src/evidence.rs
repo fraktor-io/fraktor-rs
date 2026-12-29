@@ -7,9 +7,10 @@ use alloc::{
 
 use crate::{
   evidence_policy::{
-    check_execution_host, check_merge_group_tests, check_quint_shards, check_row, classify_event, classify_stage,
-    is_binding_valid, is_bound, part_shards_complete, shard_index_valid, verifies_live_quint, BindingFacts,
-    ExecutionHostVerdict, MergeGroupTestsVerdict, QuintShardsVerdict, RowVerdict, SourceKind,
+    check_execution_host, check_itf_mbt, check_merge_group_tests, check_quint_shards, check_row, classify_event,
+    classify_stage, is_binding_valid, is_bound, part_shards_complete, shard_index_valid, verifies_live_quint,
+    BindingFacts, ExecutionHostVerdict, ItfMbtVerdict, MergeGroupTestsVerdict, QuintShardsVerdict, RowVerdict,
+    SourceKind,
   },
   selection::Plan,
 };
@@ -21,6 +22,8 @@ pub const MERGE_GROUP_PREFLIGHT_OBLIGATION: &str = "merge-group-preflight";
 /// The shards of each job that a matrix splits in two. A row names one as `<obligation>:<shard>`.
 pub const TWO_SHARDS: [&str; 2] = ["1", "2"];
 pub const ITF_MBT_OBLIGATION: &str = "itf-mbt";
+/// The shards of `itf-mbt`. A row names one as `itf-mbt:<shard>`.
+pub const ITF_MBT_SHARDS: [&str; 4] = ["1", "2", "3", "4"];
 pub const MERGE_GROUP_TESTS_OBLIGATION: &str = "merge-group-tests";
 pub const QUINT_SHARD_PREFIX: &str = "quint-shard:";
 
@@ -161,12 +164,20 @@ fn verify_execution_host(seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
   }
 }
 
-/// Both shards of `merge-group-tests` or of `itf-mbt` must have passed. The rule for the two is the
-/// same.
-fn verify_two_shards(obligation: &str, seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
+/// A shard of `obligation` that `known` does not name, and whether each known one passed.
+fn shards_of<'a, const N: usize>(
+  obligation: &str,
+  known: [&str; N],
+  seen: &BTreeSet<&'a str>,
+) -> (Option<&'a str>, [bool; N]) {
   let shards = || seen.iter().filter_map(|ob| ob.strip_prefix(obligation)?.strip_prefix(':'));
-  let unknown = shards().find(|shard| !TWO_SHARDS.contains(shard));
-  let [has_shard_1, has_shard_2] = TWO_SHARDS.map(|shard| shards().any(|seen| seen == shard));
+  (shards().find(|shard| !known.contains(shard)), known.map(|shard| shards().any(|seen| seen == shard)))
+}
+
+/// Both shards of `merge-group-tests` must have passed.
+fn verify_merge_group_tests(seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
+  let obligation = MERGE_GROUP_TESTS_OBLIGATION;
+  let (unknown, [has_shard_1, has_shard_2]) = shards_of(obligation, TWO_SHARDS, seen);
   let row = |shard: &str| format!("{obligation}:{shard}");
   match check_merge_group_tests(unknown.is_some(), has_shard_1, has_shard_2) {
     | MergeGroupTestsVerdict::Ok => Ok(()),
@@ -174,6 +185,20 @@ fn verify_two_shards(obligation: &str, seen: &BTreeSet<&str>) -> Result<(), Veri
     | MergeGroupTestsVerdict::MissingAll => Err(VerifyError::MissingObligation(obligation.to_string())),
     | MergeGroupTestsVerdict::MissingShard1 => Err(VerifyError::MissingObligation(row(TWO_SHARDS[0]))),
     | MergeGroupTestsVerdict::MissingShard2 => Err(VerifyError::MissingObligation(row(TWO_SHARDS[1]))),
+  }
+}
+
+/// All four shards of `itf-mbt` must have passed.
+fn verify_itf_mbt(seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
+  let obligation = ITF_MBT_OBLIGATION;
+  let (unknown, [first, second, third, fourth]) = shards_of(obligation, ITF_MBT_SHARDS, seen);
+  match check_itf_mbt(unknown.is_some(), first, second, third, fourth) {
+    | ItfMbtVerdict::Ok => Ok(()),
+    | ItfMbtVerdict::MalformedShard => {
+      Err(VerifyError::MalformedShard(format!("{obligation}:{}", unknown.unwrap_or_default())))
+    },
+    | ItfMbtVerdict::MissingAll => Err(VerifyError::MissingObligation(obligation.to_string())),
+    | ItfMbtVerdict::MissingShard(shard) => Err(VerifyError::MissingObligation(format!("{obligation}:{shard}"))),
   }
 }
 
@@ -234,8 +259,12 @@ pub fn verified(plan: &Plan, expected: RunBinding<'_>, rows: &[Row<'_>]) -> Resu
       verify_execution_host(&seen)?;
       continue;
     }
-    if [MERGE_GROUP_TESTS_OBLIGATION, ITF_MBT_OBLIGATION].contains(req) {
-      verify_two_shards(req, &seen)?;
+    if *req == MERGE_GROUP_TESTS_OBLIGATION {
+      verify_merge_group_tests(&seen)?;
+      continue;
+    }
+    if *req == ITF_MBT_OBLIGATION {
+      verify_itf_mbt(&seen)?;
       continue;
     }
     if !seen.contains(req) {

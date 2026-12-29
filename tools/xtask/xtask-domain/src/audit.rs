@@ -8,7 +8,8 @@ use alloc::{
 use crate::{
   evidence::{
     binding_valid, verified, Row, RunBinding, VerifyError, EXECUTION_HOST_PLATFORMS, EXECUTION_HOST_PREFIX,
-    ITF_MBT_OBLIGATION, MERGE_GROUP_PREFLIGHT_OBLIGATION, MERGE_GROUP_TESTS_OBLIGATION, QUINT_SHARD_PREFIX, TWO_SHARDS,
+    ITF_MBT_OBLIGATION, ITF_MBT_SHARDS, MERGE_GROUP_PREFLIGHT_OBLIGATION, MERGE_GROUP_TESTS_OBLIGATION,
+    QUINT_SHARD_PREFIX, TWO_SHARDS,
   },
   evidence_policy::{resolve_check_provenance, shard_index_valid, CheckScope},
   selection::Plan,
@@ -104,6 +105,7 @@ fn map_primary_name(name: &str) -> Option<&'static str> {
     | "Run CI / no-std-reentry" | "no-std-reentry" => Some("heavy/no-std-reentry"),
     | "Run CI / trusted-base" | "trusted-base" => Some("trusted-base"),
     | "Run CI / candidate" | "candidate" => Some("candidate"),
+    | "Run CI / itf-cache-verify" | "itf-cache-verify" => Some("itf-cache-verify"),
     | "Run CI / quint-pr-checks" | "quint-pr-checks" => Some("quint-pr-checks"),
     | "Run CI / quint-parts" | "quint-parts" => Some("quint-parts"),
     | "Run CI / quint-end" | "quint-end" => Some("quint-end"),
@@ -251,12 +253,12 @@ fn normalize_job<'a>(
     }
     return;
   }
-  for (obligation, prefixes) in [
-    (MERGE_GROUP_TESTS_OBLIGATION, ["Run CI / merge-group-tests (", "merge-group-tests ("]),
-    (ITF_MBT_OBLIGATION, ["Run CI / itf-mbt (", "itf-mbt ("]),
+  for (obligation, shards, prefixes) in [
+    (MERGE_GROUP_TESTS_OBLIGATION, &TWO_SHARDS[..], ["Run CI / merge-group-tests (", "merge-group-tests ("]),
+    (ITF_MBT_OBLIGATION, &ITF_MBT_SHARDS[..], ["Run CI / itf-mbt (", "itf-mbt ("]),
   ] {
     if let Some(shard) = strip_parens(job.name, &prefixes) {
-      let ok = passed && TWO_SHARDS.contains(&shard);
+      let ok = passed && shards.contains(&shard);
       rows.push(NormalizedRow { obligation: format!("{obligation}:{shard}"), binding, passed: ok });
       return;
     }

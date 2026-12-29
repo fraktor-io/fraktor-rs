@@ -101,6 +101,7 @@ fn snapshot(v: &Value) -> Snapshot {
         "Run CI / check-tools",
         "Run CI / check-tests-workspace",
         "Run CI / itf-mbt",
+        "Run CI / itf-cache-verify",
         "Run CI / merge-group-preflight",
         "Run CI / merge-group-tests",
       ] {
@@ -1022,6 +1023,7 @@ fn pr_2114_exact_rollup_and_veil_spec_checks_skip_rules() {
       ("check-tests", "Run CI / check-tests", "Main PR CI"),
       ("check-tests-ws", "Run CI / check-tests-workspace", "Main PR CI"),
       ("itf-mbt", "Run CI / itf-mbt", "Main PR CI"),
+      ("itf-cache", "Run CI / itf-cache-verify", "Main PR CI"),
       ("check-lints", "Run CI / check-lints", "Main PR CI"),
       ("check-tools", "Run CI / check-tools", "Main PR CI"),
       ("mg-pre", "Run CI / merge-group-preflight", "Main PR CI"),
@@ -1261,15 +1263,18 @@ fn main_ci_conditional_jobs_are_recognized_by_draft_ready() {
 fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
   // GitHub reports a matrix job that it skips once, without a shard.
   const ITF: &str = "Run CI / itf-mbt";
-  const ITF_SHARDS: [&str; 2] = ["Run CI / itf-mbt (1)", "Run CI / itf-mbt (2)"];
+  const ITF_SHARDS: [&str; 4] =
+    ["Run CI / itf-mbt (1)", "Run CI / itf-mbt (2)", "Run CI / itf-mbt (3)", "Run CI / itf-mbt (4)"];
+  const CACHE: &str = "Run CI / itf-cache-verify";
   const QUINT: &str = "Run CI / quint-pr-checks";
 
   let mut draft = clean();
-  insert_check(&mut draft, ITF, "SKIPPED");
-  insert_check(&mut draft, QUINT, "SKIPPED");
-  assert!(draft.eligible(), "a Draft PR skips both jobs");
+  for name in [ITF, CACHE, QUINT] {
+    insert_check(&mut draft, name, "SKIPPED");
+  }
+  assert!(draft.eligible(), "a Draft PR skips the three jobs");
 
-  for name in [ITF, ITF_SHARDS[0], ITF_SHARDS[1], QUINT] {
+  for name in [ITF, CACHE, QUINT].into_iter().chain(ITF_SHARDS) {
     let mut failed = clean();
     insert_check(&mut failed, name, "FAILURE");
     assert!(!failed.eligible(), "a failed {name} blocks a Draft PR");
@@ -1280,26 +1285,31 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
     assert!(!foreign.eligible(), "a skipped {name} from another workflow blocks a Draft PR");
   }
 
-  // The Ready run reports both shards beside the skip that the Draft run left on the same head.
-  for (itf, quint, green) in [
-    (["SUCCESS", "SUCCESS"], "SKIPPED", true),
-    (["SUCCESS", "SUCCESS"], "SUCCESS", true),
-    (["SKIPPED", "SUCCESS"], "SUCCESS", false),
-    (["SUCCESS", "SKIPPED"], "SUCCESS", false),
-    (["FAILURE", "SUCCESS"], "SKIPPED", false),
-    (["SUCCESS", "FAILURE"], "SKIPPED", false),
-    (["SUCCESS", "CANCELLED"], "SKIPPED", false),
-    (["SUCCESS", "SUCCESS"], "FAILURE", false),
-  ] {
-    let released = ready_pr_releases_slot(|s| {
+  // The Ready run reports the four shards beside the skip that the Draft run left on the same head,
+  // and one check that does not pass keeps the slot, whichever shard or job it is.
+  let ready_run = |changed: &str, conclusion: &str| {
+    ready_pr_releases_slot(|s| {
       insert_check(s, ITF, "SKIPPED");
-      for (shard, conclusion) in ITF_SHARDS.into_iter().zip(itf) {
-        insert_check(s, shard, conclusion);
+      for name in ITF_SHARDS.into_iter().chain([CACHE, QUINT]) {
+        insert_check(s, name, if name == changed { conclusion } else { "SUCCESS" });
       }
-      insert_check(s, QUINT, quint);
-    });
-    assert_eq!(released, green, "Ready code PR with itf-mbt {itf:?} and quint-pr-checks {quint}");
+    })
+  };
+  assert!(ready_run("", ""), "a Ready code PR whose checks all passed releases its slot");
+  assert!(ready_run(QUINT, "SKIPPED"), "a Ready code PR may skip {QUINT}");
+  assert!(!ready_run(QUINT, "FAILURE"), "a failed {QUINT} keeps the slot");
+  for name in ITF_SHARDS.into_iter().chain([CACHE]) {
+    for conclusion in ["SKIPPED", "FAILURE", "CANCELLED"] {
+      assert!(!ready_run(name, conclusion), "{name} with {conclusion} keeps the slot");
+    }
   }
+  // A run from before the split reported two shards and no job for the cache.
+  let two_shards = ready_pr_releases_slot(|s| {
+    insert_check(s, ITF, "SKIPPED");
+    insert_check(s, ITF_SHARDS[0], "SUCCESS");
+    insert_check(s, ITF_SHARDS[1], "SUCCESS");
+  });
+  assert!(two_shards, "a Ready code PR with a run from before the split releases its slot");
   // The same holds for the shards of check-tools next to the unexpanded check of the Draft skip.
   for (shards, green) in [
     (["SUCCESS", "SUCCESS"], true),
@@ -1331,19 +1341,21 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
     }
     s.checks.remove("check");
     insert_check(s, "Run CI / docs-check", "SUCCESS");
-    for name in ["Run CI / check", "Run CI / check-tests", "Run CI / check-lints", "Run CI / check-tools", ITF, QUINT] {
+    for name in
+      ["Run CI / check", "Run CI / check-tests", "Run CI / check-lints", "Run CI / check-tools", ITF, CACHE, QUINT]
+    {
       insert_check(s, name, "SKIPPED");
     }
   };
   let mut docs_draft = clean();
   docs_only(&mut docs_draft);
-  assert!(docs_draft.eligible(), "a docs-only Draft PR skips both jobs");
-  assert!(ready_pr_releases_slot(docs_only), "a docs-only Ready PR skips both jobs");
+  assert!(docs_draft.eligible(), "a docs-only Draft PR skips the three jobs");
+  assert!(ready_pr_releases_slot(docs_only), "a docs-only Ready PR skips the three jobs");
 }
 
 #[test]
 fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code() {
-  for name in ["Run CI / check", "Run CI / check-tests", "Run CI / check-lints"] {
+  for name in ["Run CI / check", "Run CI / check-tests", "Run CI / check-lints", "Run CI / itf-cache-verify"] {
     let mut draft = clean();
     let mut c = job(name, "Main PR CI");
     c["conclusion"] = json!("SKIPPED");

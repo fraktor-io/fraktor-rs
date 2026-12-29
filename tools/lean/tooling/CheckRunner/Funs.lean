@@ -189,7 +189,7 @@ def evidence.advance
   | phase.Phase.Cancelled => ok current_phase
 
 /-- [check_domain::inventory_parity]:
-    Source: 'check-domain/src/lib.rs', lines 44:0-55:1
+    Source: 'check-domain/src/lib.rs', lines 47:0-58:1
     Visibility: public -/
 def inventory_parity
   (cargo : presence.Presence) (nextest : presence.Presence) :

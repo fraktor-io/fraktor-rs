@@ -202,6 +202,7 @@ pub(crate) fn resolve(changes: &[Change<'_>], consumers: &[Change<'_>], uncertai
     required.extend([
       "check",
       "syn_checker",
+      "itf-cache-verify",
       "itf-mbt",
       "quint-pr-checks",
       "windows",
