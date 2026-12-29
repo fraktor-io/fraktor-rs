@@ -13,7 +13,8 @@
 // Rust-specific transitions:
 //   (1) in-flight / deferred : a worker that was rung and has not looked yet
 //       (`Rung`), and one that yields (`Yielding`).
-//   (2) Drop before completion : `endRuntime` drops the workers with their futures.
+//   (2) Drop before completion : a runtime that ends drops the workers with their futures.
+//       tokio_dispatcher_end_impl.qnt has that. Here the runtime goes on.
 //   (3) re-entry : `submitInside`, a task that submits to its own executor.
 //
 // Tokio puts a task that is woken inside another one into a slot of the calling
@@ -34,7 +35,7 @@
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171, actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala:60-72
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:332-345, actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:480-495
-// Differences: a runtime that ends before the system takes the workers with it. The tasks that wait are then dropped.
+// Differences: none here. tokio_dispatcher_end_impl.qnt shows what becomes of the tasks when the runtime ends before the system.
 module tokio_dispatcher_impl {
   import tokio_dispatcher_rules as contract from "../boundary/tokio_dispatcher_boundary"
 
@@ -187,7 +188,7 @@ module tokio_dispatcher_impl {
             dropped: dropped,
             takenAfterClose: false,
             refusedWhileOpen: false,
-            droppedBesideWorker: false,
+            droppedBesideThread: false,
           },
         }
         all {
@@ -262,19 +263,6 @@ module tokio_dispatcher_impl {
     },
   }
 
-  // fraktor-added: the runtime ends before the system, and drops the workers.
-  action endRuntime: bool = all {
-    count(state, Set(Running)) == 0,
-    count(state, Set(Left)) < 2,
-    state' = {
-      ...state,
-      waiting: 0,
-      closed: true,
-      workers: state.workers.keys().mapBy(w => { ...state.workers.get(w), phase: Left }),
-      seen: contract::abandon(state.seen, state.waiting, 0),
-    },
-  }
-
   // fraktor-added: the thread that has taken `w` along blocks in a task, and the other one falls asleep.
   action strand(w: int): bool = all {
     Set(Looking, Rung).contains(phaseOf(state, w)),
@@ -315,7 +303,7 @@ module tokio_dispatcher_impl {
   // fraktor-added: next-state relation of threads that Tokio wakes in time.
   action ledStep: bool = {
     nondet w = WORKERS.oneOf()
-    any { submit, submitInside(w), look(w), settle(w), wake(w), finish(w), panicIn(w), goOn(w), close, endRuntime }
+    any { submit, submitInside(w), look(w), settle(w), wake(w), finish(w), panicIn(w), goOn(w), close }
   }
 
   // fraktor-added: next-state relation without an end, so that walks get to more hand-overs.
@@ -455,12 +443,6 @@ module tokio_dispatcher_impl {
     .expect(state.seen.refused == 1 and phaseOf(state, 1) == Running and invariant)
     .then(finish(1)).then(look(1)).then(look(2))
     .expect(count(state, Set(Left)) == 2 and invariant)
-
-  // fraktor-added: the workers go with their runtime, and so do the tasks that wait.
-  run endOfRuntimeDropsTasksTest = start
-    .then(submit).then(submit).then(endRuntime)
-    .expect(state.seen.dropped == 2 and invariant)
-    .then(submit).expect(state.seen.refused == 1 and invariant)
 
   // fraktor-added: a yield comes after the runs of the setting.
   run yieldAfterRunsTest = start

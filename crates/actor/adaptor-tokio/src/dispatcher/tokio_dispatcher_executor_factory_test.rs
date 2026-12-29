@@ -14,7 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use core::{num::NonZeroUsize, time::Duration};
+use core::{
+  num::NonZeroUsize,
+  sync::atomic::{AtomicUsize, Ordering},
+  time::Duration,
+};
 use std::{
   sync::{mpsc::channel, Arc, Mutex},
   thread,
@@ -22,6 +26,7 @@ use std::{
 
 use fraktor_actor_port::{
   executor::{ExecutorKind, ExecutorSettings, FixedPoolSize},
+  thread::ThreadNumbers,
   DispatcherExecutor, DispatcherExecutorFactory, Runnable,
 };
 use tokio::runtime::{Builder, Runtime};
@@ -68,11 +73,49 @@ fn an_executor_has_a_worker_for_each_thread_of_the_runtime() {
 
 #[test]
 fn the_default_dispatcher_gets_the_workers_of_a_runtime_that_has_several() {
-  let current_thread = Builder::new_current_thread().build().expect("a runtime");
-  for (runtime, expected) in [(current_thread, None), (runtime(1), None), (runtime(2), Some(2)), (runtime(3), Some(3))]
-  {
+  for threads in [2, 3] {
+    let runtime = runtime(threads);
     let factory = TokioDispatcherExecutorFactory::for_default_dispatcher(runtime.handle());
-    assert_eq!(factory.map(|factory| factory.workers), expected.map(number));
+    assert_eq!(workers(&*factory.create("workers"), 5), threads);
+  }
+}
+
+// `reference.conf:476-486`
+#[test]
+fn the_default_dispatcher_gets_the_pool_of_pekko_on_a_runtime_with_one_worker() {
+  let expected = scaled(8, 1.0, 64);
+  assert!((8..=64).contains(&expected));
+  let current_thread = Builder::new_current_thread().build().expect("a runtime");
+  for runtime in [current_thread, runtime(1)] {
+    let factory = TokioDispatcherExecutorFactory::for_default_dispatcher(runtime.handle());
+    assert_eq!(workers(&*factory.create("threads"), expected + 2), expected);
+    let parallelism = |threads| ExecutorSettings::empty().with_parallelism_min(threads).with_parallelism_max(threads);
+    for threads in [1, expected + 1] {
+      assert_eq!(workers(&*factory.create_with_settings("threads", &parallelism(threads)), expected + 2), threads);
+    }
+  }
+}
+
+/// Gives the numbers of a system that has started nine threads.
+struct FromTen(AtomicUsize);
+
+impl ThreadNumbers for FromTen {
+  fn next_number(&self) -> usize {
+    self.0.fetch_add(1, Ordering::SeqCst) + 10
+  }
+}
+
+// `ThreadPoolBuilder.scala:235-253`
+#[test]
+fn the_threads_of_all_executors_take_their_numbers_from_the_system() {
+  let runtime = runtime(1);
+  let factory = TokioDispatcherExecutorFactory::for_default_dispatcher(runtime.handle()).with_workers(number(1));
+  let factory = factory.numbered_by(Box::new(FromTen(AtomicUsize::new(0)))).expect("the threads have numbers");
+  for (executor, name) in [(factory.create("default"), "default-10"), (factory.create_pinned("pinned"), "pinned-11")] {
+    let (sender, received) = channel();
+    let task = Runnable::new(move || drop(sender.send(thread::current().name().map(str::to_owned))));
+    executor.execute(task).expect("the executor takes the task");
+    assert_eq!(received.recv_timeout(dilated(WAIT)), Ok(Some(name.to_owned())));
   }
 }
 
@@ -124,8 +167,9 @@ fn a_pinned_executor_outlives_the_runtime() {
   let executor = TokioDispatcherExecutorFactory::new(runtime.handle()).create_pinned("pinned");
   drop(runtime);
   let (sender, received) = channel();
-  executor.execute(Runnable::new(move || sender.send(()).expect("the test listens"))).expect("the thread goes on");
-  assert_eq!(received.recv_timeout(dilated(WAIT)), Ok(()));
+  let task = move || sender.send(thread::current().name().map(str::to_owned)).expect("the test listens");
+  executor.execute(Runnable::new(task)).expect("the thread goes on");
+  assert_eq!(received.recv_timeout(dilated(WAIT)), Ok(Some("pinned-1".to_owned())), "the first thread goes on");
 }
 
 // `ThreadPoolBuilder.scala:51-52`

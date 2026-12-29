@@ -734,12 +734,12 @@ structure executor.calling_thread_queue_visits.CallingThreadQueueVisits where
   last_visit : Std.U64
 
 /-- [fraktor_actor_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision]
-    Source: 'crates/actor/domain/src/executor/default_dispatcher_decision.rs', lines 23:0-28:1
+    Source: 'crates/actor/domain/src/executor/default_dispatcher_decision.rs', lines 23:0-29:1
     Visibility: public -/
 @[discriminant isize]
 inductive executor.default_dispatcher_decision.DefaultDispatcherDecision where
 | RunOnWorkers : executor.default_dispatcher_decision.DefaultDispatcherDecision
-| DriveOnBlockingThreads :
+| RunOnEnteredThreads :
   executor.default_dispatcher_decision.DefaultDispatcherDecision
 
 /-- [fraktor_actor_domain::executor::fatal_delivery_state::FatalDeliveryState]
@@ -793,6 +793,25 @@ structure executor.pool_drain_input.PoolDrainInput where
   end_due : Bool
   completed_since_drive : Bool
 
+/-- [fraktor_actor_domain::executor::queue_leave_decision::QueueLeaveDecision]
+    Source: 'crates/actor/domain/src/executor/queue_leave_decision.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive executor.queue_leave_decision.QueueLeaveDecision where
+| LeaveToOthers : executor.queue_leave_decision.QueueLeaveDecision
+| Rescue : executor.queue_leave_decision.QueueLeaveDecision
+| Close : executor.queue_leave_decision.QueueLeaveDecision
+
+/-- [fraktor_actor_domain::executor::queue_rescue::QueueRescue]
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 27:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive executor.queue_rescue.QueueRescue where
+| Never : executor.queue_rescue.QueueRescue
+| Ready : executor.queue_rescue.QueueRescue
+| Retiring : executor.queue_rescue.QueueRescue
+| Reserved : executor.queue_rescue.QueueRescue
+
 /-- [fraktor_actor_domain::executor::runs_before_yield::RunsBeforeYield]
     Source: 'crates/actor/domain/src/executor/runs_before_yield.rs', lines 27:0-30:1
     Visibility: public -/
@@ -833,10 +852,11 @@ inductive executor.worker_count_decision.WorkerCountDecision where
 | Refuse : executor.worker_count_decision.WorkerCountDecision
 
 /-- [fraktor_actor_domain::executor::worker_count_input::WorkerCountInput]
-    Source: 'crates/actor/domain/src/executor/worker_count_input.rs', lines 25:0-36:1
+    Source: 'crates/actor/domain/src/executor/worker_count_input.rs', lines 25:0-38:1
     Visibility: public -/
 structure executor.worker_count_input.WorkerCountInput where
   limit : Std.Usize
+  own_size : Std.Usize
   parallelism : Option Std.Usize
   core_pool_size : Option Std.Usize
   max_pool_size : Option Std.Usize

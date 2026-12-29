@@ -100,6 +100,7 @@ Do not move VOs without decision logic (plain enums or wrappers) by themselves. 
 | `executor/lookout_round.rs` | `LookoutRound` | LookoutRound | Extracted |
 | `executor/permit_acquire_decision.rs` | `PermitAcquireDecision` | PermitAcquire | Hand-written model (`rust_paths` empty) |
 | `executor/pool_drain_decision.rs`, `pool_drain_input.rs` | `PoolDrainDecision`, `PoolDrainInput` | PoolDrain | Extracted |
+| `executor/queue_rescue.rs`, `queue_leave_decision.rs` | `QueueRescue`, `QueueLeaveDecision` | QueueRescue | Extracted |
 | `executor/runs_before_yield.rs` | `RunsBeforeYield` | RunsBeforeYield | Extracted |
 | `executor/termination_settle_decision.rs`, `termination_settle_input.rs` | `TerminationSettleDecision`, `TerminationSettleInput` | TerminationSettle | Extracted |
 | `executor/worker_count_decision.rs`, `worker_count_input.rs` | `WorkerCountDecision`, `WorkerCountInput` | WorkerCount | Extracted |

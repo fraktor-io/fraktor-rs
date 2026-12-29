@@ -12,8 +12,9 @@ The contract cites Pekko v2.0.0 for them:
 `actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:527-537,582-593` and
 `actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala:175-185`.
 
-The contract has no limit on the number of threads. The executor on Tokio adds one, since its
-workers share the threads of a runtime that somebody else owns: `capped`.
+The contract has no limit on the number of threads. The executor on Tokio adds one for workers that
+share the threads of a runtime that somebody else owns: `capped`. For threads of its own, the limit is
+the largest number there is (#3601).
 -/
 
 namespace WorkerCount.Spec

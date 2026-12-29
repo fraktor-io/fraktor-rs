@@ -8351,6 +8351,8 @@ impl_def dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline
     dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline
   le := core.cmp.PartialOrd.le.trait_default
     dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline
+  gt := core.cmp.PartialOrd.gt.trait_default
+    dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline
 }
 
 /-- Trait implementation: [fraktor_actor_domain::dns::cache_deadline::{impl core::cmp::Ord for fraktor_actor_domain::dns::cache_deadline::CacheDeadline}]
@@ -9749,7 +9751,7 @@ impl_def
 }
 
 /-- [fraktor_actor_domain::executor::default_dispatcher_decision::{fraktor_actor_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision}::decide]:
-    Source: 'crates/actor/domain/src/executor/default_dispatcher_decision.rs', lines 37:2-43:3
+    Source: 'crates/actor/domain/src/executor/default_dispatcher_decision.rs', lines 41:2-47:3
     Visibility: public -/
 def executor.default_dispatcher_decision.DefaultDispatcherDecision.decide
   (workers : Std.Usize) :
@@ -9761,7 +9763,7 @@ def executor.default_dispatcher_decision.DefaultDispatcherDecision.decide
       executor.default_dispatcher_decision.DefaultDispatcherDecision.RunOnWorkers
   else
     ok
-      executor.default_dispatcher_decision.DefaultDispatcherDecision.DriveOnBlockingThreads
+      executor.default_dispatcher_decision.DefaultDispatcherDecision.RunOnEnteredThreads
 
 /-- [fraktor_actor_domain::executor::fatal_delivery_state::{impl core::clone::Clone for fraktor_actor_domain::executor::fatal_delivery_state::FatalDeliveryState}::clone]:
     Source: 'crates/actor/domain/src/executor/fatal_delivery_state.rs', lines 25:9-25:14
@@ -10357,6 +10359,217 @@ def executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpEq : core.cmp.Eq
     executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
+/-- [fraktor_actor_domain::executor::queue_leave_decision::{impl core::clone::Clone for fraktor_actor_domain::executor::queue_leave_decision::QueueLeaveDecision}::clone]:
+    Source: 'crates/actor/domain/src/executor/queue_leave_decision.rs', lines 20:9-20:14
+    Visibility: public -/
+def executor.queue_leave_decision.QueueLeaveDecision.Insts.CoreCloneClone.clone
+  (self : executor.queue_leave_decision.QueueLeaveDecision) :
+  Result executor.queue_leave_decision.QueueLeaveDecision
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::executor::queue_leave_decision::{impl core::clone::Clone for fraktor_actor_domain::executor::queue_leave_decision::QueueLeaveDecision}]
+    Source: 'crates/actor/domain/src/executor/queue_leave_decision.rs', lines 20:9-20:14 -/
+@[reducible]
+def executor.queue_leave_decision.QueueLeaveDecision.Insts.CoreCloneClone :
+  core.clone.Clone executor.queue_leave_decision.QueueLeaveDecision := {
+  clone :=
+    executor.queue_leave_decision.QueueLeaveDecision.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::executor::queue_leave_decision::{impl core::marker::Copy for fraktor_actor_domain::executor::queue_leave_decision::QueueLeaveDecision}]
+    Source: 'crates/actor/domain/src/executor/queue_leave_decision.rs', lines 20:16-20:20 -/
+@[reducible]
+def executor.queue_leave_decision.QueueLeaveDecision.Insts.CoreMarkerCopy :
+  core.marker.Copy executor.queue_leave_decision.QueueLeaveDecision := {
+  cloneInst :=
+    executor.queue_leave_decision.QueueLeaveDecision.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::executor::queue_leave_decision::{impl core::cmp::PartialEq<fraktor_actor_domain::executor::queue_leave_decision::QueueLeaveDecision> for fraktor_actor_domain::executor::queue_leave_decision::QueueLeaveDecision}::eq]:
+    Source: 'crates/actor/domain/src/executor/queue_leave_decision.rs', lines 20:22-20:31
+    Visibility: public -/
+def
+  executor.queue_leave_decision.QueueLeaveDecision.Insts.CoreCmpPartialEqQueueLeaveDecision.eq
+  (self : executor.queue_leave_decision.QueueLeaveDecision)
+  (other : executor.queue_leave_decision.QueueLeaveDecision) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::executor::queue_leave_decision::{impl core::cmp::PartialEq<fraktor_actor_domain::executor::queue_leave_decision::QueueLeaveDecision> for fraktor_actor_domain::executor::queue_leave_decision::QueueLeaveDecision}]
+    Source: 'crates/actor/domain/src/executor/queue_leave_decision.rs', lines 20:22-20:31 -/
+@[reducible]
+impl_def
+  executor.queue_leave_decision.QueueLeaveDecision.Insts.CoreCmpPartialEqQueueLeaveDecision
+  : core.cmp.PartialEq executor.queue_leave_decision.QueueLeaveDecision
+  executor.queue_leave_decision.QueueLeaveDecision := {
+  eq :=
+    executor.queue_leave_decision.QueueLeaveDecision.Insts.CoreCmpPartialEqQueueLeaveDecision.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    executor.queue_leave_decision.QueueLeaveDecision.Insts.CoreCmpPartialEqQueueLeaveDecision
+}
+
+/-- Trait implementation: [fraktor_actor_domain::executor::queue_leave_decision::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::executor::queue_leave_decision::QueueLeaveDecision}]
+    Source: 'crates/actor/domain/src/executor/queue_leave_decision.rs', lines 20:22-20:31 -/
+@[reducible]
+def
+  executor.queue_leave_decision.QueueLeaveDecision.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  executor.queue_leave_decision.QueueLeaveDecision := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::executor::queue_leave_decision::{impl core::cmp::Eq for fraktor_actor_domain::executor::queue_leave_decision::QueueLeaveDecision}]
+    Source: 'crates/actor/domain/src/executor/queue_leave_decision.rs', lines 20:33-20:35 -/
+@[reducible]
+impl_def executor.queue_leave_decision.QueueLeaveDecision.Insts.CoreCmpEq :
+  core.cmp.Eq executor.queue_leave_decision.QueueLeaveDecision := {
+  partialEqInst :=
+    executor.queue_leave_decision.QueueLeaveDecision.Insts.CoreCmpPartialEqQueueLeaveDecision
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    executor.queue_leave_decision.QueueLeaveDecision.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::executor::queue_rescue::{impl core::clone::Clone for fraktor_actor_domain::executor::queue_rescue::QueueRescue}::clone]:
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 26:9-26:14
+    Visibility: public -/
+def executor.queue_rescue.QueueRescue.Insts.CoreCloneClone.clone
+  (self : executor.queue_rescue.QueueRescue) :
+  Result executor.queue_rescue.QueueRescue
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::executor::queue_rescue::{impl core::clone::Clone for fraktor_actor_domain::executor::queue_rescue::QueueRescue}]
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 26:9-26:14 -/
+@[reducible]
+def executor.queue_rescue.QueueRescue.Insts.CoreCloneClone : core.clone.Clone
+  executor.queue_rescue.QueueRescue := {
+  clone := executor.queue_rescue.QueueRescue.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::executor::queue_rescue::{impl core::marker::Copy for fraktor_actor_domain::executor::queue_rescue::QueueRescue}]
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 26:16-26:20 -/
+@[reducible]
+def executor.queue_rescue.QueueRescue.Insts.CoreMarkerCopy : core.marker.Copy
+  executor.queue_rescue.QueueRescue := {
+  cloneInst := executor.queue_rescue.QueueRescue.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::executor::queue_rescue::{impl core::cmp::PartialEq<fraktor_actor_domain::executor::queue_rescue::QueueRescue> for fraktor_actor_domain::executor::queue_rescue::QueueRescue}::eq]:
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 26:22-26:31
+    Visibility: public -/
+def executor.queue_rescue.QueueRescue.Insts.CoreCmpPartialEqQueueRescue.eq
+  (self : executor.queue_rescue.QueueRescue)
+  (other : executor.queue_rescue.QueueRescue) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::executor::queue_rescue::{impl core::cmp::PartialEq<fraktor_actor_domain::executor::queue_rescue::QueueRescue> for fraktor_actor_domain::executor::queue_rescue::QueueRescue}]
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 26:22-26:31 -/
+@[reducible]
+impl_def executor.queue_rescue.QueueRescue.Insts.CoreCmpPartialEqQueueRescue :
+  core.cmp.PartialEq executor.queue_rescue.QueueRescue
+  executor.queue_rescue.QueueRescue := {
+  eq := executor.queue_rescue.QueueRescue.Insts.CoreCmpPartialEqQueueRescue.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    executor.queue_rescue.QueueRescue.Insts.CoreCmpPartialEqQueueRescue
+}
+
+/-- Trait implementation: [fraktor_actor_domain::executor::queue_rescue::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::executor::queue_rescue::QueueRescue}]
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 26:22-26:31 -/
+@[reducible]
+def executor.queue_rescue.QueueRescue.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq executor.queue_rescue.QueueRescue := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::executor::queue_rescue::{impl core::cmp::Eq for fraktor_actor_domain::executor::queue_rescue::QueueRescue}]
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 26:33-26:35 -/
+@[reducible]
+impl_def executor.queue_rescue.QueueRescue.Insts.CoreCmpEq : core.cmp.Eq
+  executor.queue_rescue.QueueRescue := {
+  partialEqInst :=
+    executor.queue_rescue.QueueRescue.Insts.CoreCmpPartialEqQueueRescue
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    executor.queue_rescue.QueueRescue.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::executor::queue_rescue::{fraktor_actor_domain::executor::queue_rescue::QueueRescue}::retire]:
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 43:2-48:3
+    Visibility: public -/
+def executor.queue_rescue.QueueRescue.retire
+  (self : executor.queue_rescue.QueueRescue) (closed : Bool) :
+  Result executor.queue_rescue.QueueRescue
+  := do
+  match self with
+  | executor.queue_rescue.QueueRescue.Never =>
+    ok executor.queue_rescue.QueueRescue.Never
+  | executor.queue_rescue.QueueRescue.Ready =>
+    if closed
+    then ok executor.queue_rescue.QueueRescue.Ready
+    else ok executor.queue_rescue.QueueRescue.Retiring
+  | executor.queue_rescue.QueueRescue.Retiring =>
+    ok executor.queue_rescue.QueueRescue.Retiring
+  | executor.queue_rescue.QueueRescue.Reserved =>
+    ok executor.queue_rescue.QueueRescue.Reserved
+
+/-- [fraktor_actor_domain::executor::queue_rescue::{fraktor_actor_domain::executor::queue_rescue::QueueRescue}::retires_workers]:
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 52:2-54:3
+    Visibility: public -/
+def executor.queue_rescue.QueueRescue.retires_workers
+  (self : executor.queue_rescue.QueueRescue) : Result Bool := do
+  match self with
+  | executor.queue_rescue.QueueRescue.Never => ok false
+  | executor.queue_rescue.QueueRescue.Ready => ok false
+  | executor.queue_rescue.QueueRescue.Retiring => ok true
+  | executor.queue_rescue.QueueRescue.Reserved => ok false
+
+/-- [fraktor_actor_domain::executor::queue_rescue::{fraktor_actor_domain::executor::queue_rescue::QueueRescue}::is_reserved]:
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 58:2-60:3
+    Visibility: public -/
+def executor.queue_rescue.QueueRescue.is_reserved
+  (self : executor.queue_rescue.QueueRescue) : Result Bool := do
+  match self with
+  | executor.queue_rescue.QueueRescue.Never => ok false
+  | executor.queue_rescue.QueueRescue.Ready => ok false
+  | executor.queue_rescue.QueueRescue.Retiring => ok false
+  | executor.queue_rescue.QueueRescue.Reserved => ok true
+
+/-- [fraktor_actor_domain::executor::queue_rescue::{fraktor_actor_domain::executor::queue_rescue::QueueRescue}::leave]:
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 68:2-76:3
+    Visibility: public -/
+def executor.queue_rescue.QueueRescue.leave
+  (self : executor.queue_rescue.QueueRescue) (others : Std.Usize)
+  (closed : Bool) (waiting : Std.Usize) :
+  Result executor.queue_leave_decision.QueueLeaveDecision
+  := do
+  if others > 0#usize
+  then ok executor.queue_leave_decision.QueueLeaveDecision.LeaveToOthers
+  else
+    match self with
+    | executor.queue_rescue.QueueRescue.Never =>
+      ok executor.queue_leave_decision.QueueLeaveDecision.Close
+    | executor.queue_rescue.QueueRescue.Ready =>
+      if closed
+      then
+        if waiting > 0#usize
+        then ok executor.queue_leave_decision.QueueLeaveDecision.Rescue
+        else ok executor.queue_leave_decision.QueueLeaveDecision.Close
+      else ok executor.queue_leave_decision.QueueLeaveDecision.Rescue
+    | executor.queue_rescue.QueueRescue.Retiring =>
+      if closed
+      then
+        if waiting > 0#usize
+        then ok executor.queue_leave_decision.QueueLeaveDecision.Rescue
+        else ok executor.queue_leave_decision.QueueLeaveDecision.Close
+      else ok executor.queue_leave_decision.QueueLeaveDecision.Rescue
+    | executor.queue_rescue.QueueRescue.Reserved =>
+      ok executor.queue_leave_decision.QueueLeaveDecision.Close
+
 /-- [fraktor_actor_domain::executor::runs_before_yield::{impl core::clone::Clone for fraktor_actor_domain::executor::runs_before_yield::RunsBeforeYield}::clone]:
     Source: 'crates/actor/domain/src/executor/runs_before_yield.rs', lines 26:9-26:14
     Visibility: public -/
@@ -10747,9 +10960,9 @@ def executor.worker_count_decision.WorkerCountDecision.decide
     match input.core_pool_size with
     | none =>
       let workers ←
-        if input.limit = 0#usize
+        if input.own_size = 0#usize
         then ok 1#usize
-        else ok input.limit
+        else ok input.own_size
       if workers < input.limit
       then
         ok (executor.worker_count_decision.WorkerCountDecision.Start workers)
@@ -10843,18 +11056,21 @@ def
   := do
   if self.limit = other.limit
   then
-    let b ←
-      core.option.Option.Insts.CoreCmpPartialEqOption.eq
-        core.cmp.PartialEqUsize self.parallelism other.parallelism
-    if b
+    if self.own_size = other.own_size
     then
-      let b1 ←
+      let b ←
         core.option.Option.Insts.CoreCmpPartialEqOption.eq
-          core.cmp.PartialEqUsize self.core_pool_size other.core_pool_size
-      if b1
+          core.cmp.PartialEqUsize self.parallelism other.parallelism
+      if b
       then
-        core.option.Option.Insts.CoreCmpPartialEqOption.eq
-          core.cmp.PartialEqUsize self.max_pool_size other.max_pool_size
+        let b1 ←
+          core.option.Option.Insts.CoreCmpPartialEqOption.eq
+            core.cmp.PartialEqUsize self.core_pool_size other.core_pool_size
+        if b1
+        then
+          core.option.Option.Insts.CoreCmpPartialEqOption.eq
+            core.cmp.PartialEqUsize self.max_pool_size other.max_pool_size
+        else ok false
       else ok false
     else ok false
   else ok false

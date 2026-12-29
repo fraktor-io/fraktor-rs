@@ -42,7 +42,7 @@ impl WorkerCountDecision {
       | (Some(threads), _, _) | (None, Some(threads), None) => threads,
       | (None, Some(0), Some(0)) => return Self::Refuse,
       | (None, Some(core), Some(_)) => core,
-      | (None, None, _) => input.limit,
+      | (None, None, _) => input.own_size,
     };
     let workers = if asked == 0 { 1 } else { asked };
     Self::Start(if workers < input.limit { workers } else { input.limit })

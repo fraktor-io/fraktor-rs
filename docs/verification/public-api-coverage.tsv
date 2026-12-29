@@ -236,6 +236,10 @@ pub const fn fraktor_actor_domain::executor::LookoutRound::millis(self, holders:
 pub const fn fraktor_actor_domain::executor::LookoutRound::new(base_millis: u64) -> Self	lookout-round
 pub const fn fraktor_actor_domain::executor::PermitAcquireDecision::decide(same_context_holds: bool, permit_free: bool, system_waits: bool, caller_can_wait: bool, may_defer: bool) -> Self	gap-actor-domain
 pub const fn fraktor_actor_domain::executor::PoolDrainDecision::decide(input: PoolDrainInput) -> Self	pool-drain
+pub const fn fraktor_actor_domain::executor::QueueRescue::is_reserved(self) -> bool	queue-rescue
+pub const fn fraktor_actor_domain::executor::QueueRescue::leave(self, others: usize, closed: bool, waiting: usize) -> QueueLeaveDecision	queue-rescue
+pub const fn fraktor_actor_domain::executor::QueueRescue::retire(self, closed: bool) -> Self	queue-rescue
+pub const fn fraktor_actor_domain::executor::QueueRescue::retires_workers(self) -> bool	queue-rescue
 pub const fn fraktor_actor_domain::executor::RunsBeforeYield::end_run(&mut self) -> bool	runs-before-yield
 pub const fn fraktor_actor_domain::executor::RunsBeforeYield::new(runs_per_yield: u32) -> Self	runs-before-yield
 pub const fn fraktor_actor_domain::executor::TerminationSettleDecision::decide(input: TerminationSettleInput) -> Self	termination-settle
@@ -2755,6 +2759,8 @@ pub enum fraktor_actor_domain::executor::DefaultDispatcherDecision	default-dispa
 pub enum fraktor_actor_domain::executor::FatalDeliveryState	gap-actor-domain
 pub enum fraktor_actor_domain::executor::PermitAcquireDecision	gap-actor-domain
 pub enum fraktor_actor_domain::executor::PoolDrainDecision	gap-actor-domain
+pub enum fraktor_actor_domain::executor::QueueLeaveDecision	queue-rescue
+pub enum fraktor_actor_domain::executor::QueueRescue	queue-rescue
 pub enum fraktor_actor_domain::executor::TerminationSettleDecision	gap-actor-domain
 pub enum fraktor_actor_domain::executor::WorkerCountDecision	worker-count
 pub enum fraktor_actor_domain::extension::ExtensionCaller	extension-reentry
@@ -3415,7 +3421,7 @@ pub fn fraktor_actor_adaptor_tokio::TokioSignal::new() -> Self	tokio-signal
 pub fn fraktor_actor_adaptor_tokio::TokioSpawner::new(handle: &Handle) -> Self	tokio-spawner
 pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::close(&self)	tokio-tick-driver
 pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::start<S: SchedulerTick + 'static>(handle: &Handle, scheduler: Arc<S>) -> Self	tokio-tick-driver
-pub fn fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory::for_default_dispatcher(handle: &Handle) -> Option<Self>	default-dispatcher-choice
+pub fn fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory::for_default_dispatcher(handle: &Handle) -> Self	default-dispatcher-choice
 pub fn fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory::new(handle: &Handle) -> Self	tokio-dispatcher
 pub fn fraktor_actor_adaptor_wasm::Driver::pump(&mut self) -> Poll<Terminated>	wasm-browser-host-adapter
 pub fn fraktor_actor_adaptor_wasm::Driver::start(system: ActorSystem, control: Arc<DriveControl<HostWakeSignal>>, host: Arc<dyn Host>) -> Self	wasm-browser-host-adapter
@@ -9379,7 +9385,7 @@ pub fraktor_actor_domain::executor::CallingThreadLockDecision::AcquireAndProcess
 pub fraktor_actor_domain::executor::CallingThreadLockDecision::Done	gap-actor-domain
 pub fraktor_actor_domain::executor::CallingThreadLockDecision::EnqueueOnly	gap-actor-domain
 pub fraktor_actor_domain::executor::CallingThreadLockDecision::WaitAndRetry	gap-actor-domain
-pub fraktor_actor_domain::executor::DefaultDispatcherDecision::DriveOnBlockingThreads	default-dispatcher-choice
+pub fraktor_actor_domain::executor::DefaultDispatcherDecision::RunOnEnteredThreads	default-dispatcher-choice
 pub fraktor_actor_domain::executor::DefaultDispatcherDecision::RunOnWorkers	default-dispatcher-choice
 pub fraktor_actor_domain::executor::FatalDeliveryState::Escaped	gap-actor-domain
 pub fraktor_actor_domain::executor::FatalDeliveryState::Handling	gap-actor-domain
@@ -9403,6 +9409,13 @@ pub fraktor_actor_domain::executor::PoolDrainInput::in_flight_workers: usize	poo
 pub fraktor_actor_domain::executor::PoolDrainInput::inside_own_work: bool	pool-drain
 pub fraktor_actor_domain::executor::PoolDrainInput::live_work: usize	pool-drain
 pub fraktor_actor_domain::executor::PoolDrainInput::work_waits: bool	pool-drain
+pub fraktor_actor_domain::executor::QueueLeaveDecision::Close	queue-rescue
+pub fraktor_actor_domain::executor::QueueLeaveDecision::LeaveToOthers	queue-rescue
+pub fraktor_actor_domain::executor::QueueLeaveDecision::Rescue	queue-rescue
+pub fraktor_actor_domain::executor::QueueRescue::Never	queue-rescue
+pub fraktor_actor_domain::executor::QueueRescue::Ready	queue-rescue
+pub fraktor_actor_domain::executor::QueueRescue::Reserved	queue-rescue
+pub fraktor_actor_domain::executor::QueueRescue::Retiring	queue-rescue
 pub fraktor_actor_domain::executor::TerminationSettleDecision::AdvanceEnd	gap-actor-domain
 pub fraktor_actor_domain::executor::TerminationSettleDecision::DriveFatalShutdown	gap-actor-domain
 pub fraktor_actor_domain::executor::TerminationSettleDecision::FinishSystem	gap-actor-domain
@@ -9420,6 +9433,7 @@ pub fraktor_actor_domain::executor::WorkerCountDecision::Start(usize)	worker-cou
 pub fraktor_actor_domain::executor::WorkerCountInput::core_pool_size: Option<usize>	worker-count
 pub fraktor_actor_domain::executor::WorkerCountInput::limit: usize	worker-count
 pub fraktor_actor_domain::executor::WorkerCountInput::max_pool_size: Option<usize>	worker-count
+pub fraktor_actor_domain::executor::WorkerCountInput::own_size: usize	worker-count
 pub fraktor_actor_domain::executor::WorkerCountInput::parallelism: Option<usize>	worker-count
 pub fraktor_actor_domain::extension::ExtensionCaller::Classic(Option<usize>)	extension-reentry
 pub fraktor_actor_domain::extension::ExtensionCaller::Weak(Option<usize>)	extension-reentry

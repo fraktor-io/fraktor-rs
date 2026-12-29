@@ -24,12 +24,15 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_domain::executor::{QueueLeaveDecision, QueueRescue};
 use fraktor_actor_port::Runnable;
 use tokio::{
   runtime::Handle,
   sync::{futures::OwnedNotified, Notify},
   task,
 };
+
+use super::thread_starter::ThreadStarter;
 
 #[cfg(test)]
 #[path = "run_queue_test.rs"]
@@ -47,9 +50,11 @@ pub(super) struct RunQueue {
   bell: Arc<Notify>,
   /// Rings for the lookout.
   alarm: Condvar,
-  /// The runtime whose tasks the workers are, or `None` for a worker with a
-  /// thread of its own.
+  /// The runtime whose tasks the workers are, or `None` for workers with threads
+  /// of their own.
   handle: Option<Handle>,
+  /// Starts the thread that takes the place of the workers when the runtime ends.
+  threads: Option<ThreadStarter>,
 }
 
 /// What the queue has for a worker.
@@ -65,7 +70,7 @@ pub(super) enum Sight {
   /// A task waits.
   Waiting,
   Empty,
-  /// All workers have left.
+  /// All workers have left the runtime.
   Over,
 }
 
@@ -78,13 +83,37 @@ struct QueueState {
   running: usize,
   /// Whether the lookout sleeps until a task comes.
   dozing: bool,
+  rescue: QueueRescue,
+}
+
+impl QueueState {
+  /// Whether no worker is left that the runtime could keep waiting.
+  fn needs_no_lookout(&self) -> bool {
+    self.workers == 0 || self.rescue.is_reserved()
+  }
 }
 
 impl RunQueue {
   /// A queue for `workers` workers, each of which has to [`leave`](Self::leave).
   pub(super) fn new(workers: usize, handle: Option<Handle>) -> Self {
-    let state = QueueState { tasks: VecDeque::new(), closed: false, workers, resting: 0, running: 0, dozing: false };
-    Self { state: Mutex::new(state), bell: Arc::new(Notify::new()), alarm: Condvar::new(), handle }
+    let state = QueueState {
+      tasks: VecDeque::new(),
+      closed: false,
+      workers,
+      resting: 0,
+      running: 0,
+      dozing: false,
+      rescue: QueueRescue::Never,
+    };
+    Self { state: Mutex::new(state), bell: Arc::new(Notify::new()), alarm: Condvar::new(), handle, threads: None }
+  }
+
+  /// Lets a thread of `threads` take the place of the workers when they leave
+  /// because the runtime has ended.
+  pub(super) fn with_rescue(mut self, threads: ThreadStarter) -> Self {
+    self.state.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).rescue = QueueRescue::Ready;
+    self.threads = Some(threads);
+    self
   }
 
   /// Takes `task`, rings a resting worker for it and wakes the lookout, or hands
@@ -111,11 +140,14 @@ impl RunQueue {
   }
 
   /// Notes that the run of the last task is over if the worker `has_run` one,
-  /// and gives it the oldest task that waits.
+  /// and gives it the oldest task that waits, unless the runtime has ended.
   pub(super) fn next(&self, has_run: bool) -> Next {
     let mut state = self.lock();
     if has_run {
       state.running -= 1;
+    }
+    if state.rescue.retires_workers() {
+      return Next::Leave;
     }
     match state.tasks.pop_front() {
       | Some(task) => {
@@ -128,10 +160,11 @@ impl RunQueue {
   }
 
   /// Registers `call` for the next ring, unless a task has arrived since the
-  /// worker found the queue empty, or the queue has been closed.
+  /// worker found the queue empty, the queue has been closed, or the runtime has
+  /// ended.
   pub(super) fn rest(&self, call: Pin<&mut OwnedNotified>) -> bool {
     let mut state = self.lock();
-    if state.closed || !state.tasks.is_empty() {
+    if state.closed || state.rescue.retires_workers() || !state.tasks.is_empty() {
       return false;
     }
     call.enable();
@@ -160,33 +193,73 @@ impl RunQueue {
     state.running >= state.workers
   }
 
-  /// Takes a worker off. The last one closes the queue and drops the tasks that
-  /// nobody is left to run, as when the runtime ends before the system.
-  pub(super) fn leave(&self) {
+  /// Retires the workers with threads of their own, because the runtime has ended.
+  /// Each one ends its current task and leaves the others to the last one.
+  ///
+  /// The workers of a closed queue go on until it is empty.
+  pub(super) fn retire(&self) {
+    let mut state = self.lock();
+    state.rescue = state.rescue.retire(state.closed);
+    if !state.rescue.retires_workers() {
+      return;
+    }
+    state.resting = 0;
+    drop(state);
+    self.bell.notify_waiters();
+  }
+
+  /// Takes a worker off.
+  ///
+  /// Returns where to start a thread that takes the place of the workers, when the
+  /// last one leaves because the runtime has ended. The queue counts the worker of
+  /// that thread already. It asks only once, so when that thread does not start,
+  /// its worker closes the queue.
+  ///
+  /// Without such a thread, the last worker closes the queue and drops the tasks
+  /// that nobody is left to run.
+  #[must_use = "the queue counts a worker for the thread that has to be started"]
+  pub(super) fn leave(&self) -> Option<&ThreadStarter> {
     let mut state = self.lock();
     state.workers -= 1;
-    if state.workers > 0 {
-      return;
+    match state.rescue.leave(state.workers, state.closed, state.tasks.len()) {
+      | QueueLeaveDecision::LeaveToOthers => return None,
+      | QueueLeaveDecision::Rescue => {
+        state.rescue = QueueRescue::Reserved;
+        state.workers = 1;
+        // The runtime may have dropped a worker that rested, or that had run a task.
+        state.resting = 0;
+        state.running = 0;
+        drop(state);
+        self.alarm.notify_all();
+        return self.threads.as_ref();
+      },
+      | QueueLeaveDecision::Close => {},
     }
     state.closed = true;
     let orphans = mem::take(&mut state.tasks);
     drop(state);
     self.alarm.notify_all();
     drop(orphans);
+    None
+  }
+
+  /// Whether all workers have left.
+  pub(super) fn is_over(&self) -> bool {
+    self.lock().workers == 0
   }
 
   /// Sleeps until a task is in the queue, and gives the workers `round` to take it.
   pub(super) fn watch(&self, round: Duration) -> Sight {
     let mut state = self.lock();
     state.dozing = state.tasks.is_empty();
-    let awake = self.alarm.wait_while(state, |state| state.dozing && state.workers > 0);
+    let awake = self.alarm.wait_while(state, |state| state.dozing && !state.needs_no_lookout());
     let state = awake.unwrap_or_else(|poisoned| poisoned.into_inner());
-    let after = self.alarm.wait_timeout_while(state, round, |state| state.workers > 0);
+    let after = self.alarm.wait_timeout_while(state, round, |state| !state.needs_no_lookout());
     let (state, _) = after.unwrap_or_else(|poisoned| poisoned.into_inner());
-    match (state.workers, state.tasks.is_empty()) {
-      | (0, _) => Sight::Over,
-      | (_, true) => Sight::Empty,
-      | (_, false) => Sight::Waiting,
+    match (state.needs_no_lookout(), state.tasks.is_empty()) {
+      | (true, _) => Sight::Over,
+      | (false, true) => Sight::Empty,
+      | (false, false) => Sight::Waiting,
     }
   }
 

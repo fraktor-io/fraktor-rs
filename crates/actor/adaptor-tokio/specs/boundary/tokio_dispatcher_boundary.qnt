@@ -8,7 +8,7 @@
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171, actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala:60-72
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:332-345, actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:480-495
-// Differences: a runtime that ends before the system takes the workers with it. The tasks that wait are then dropped.
+// Differences: a runtime that ends before the system takes its workers with it. One thread takes their place, and the tasks that wait are dropped only when the system starts no thread.
 module tokio_dispatcher_rules {
   // fraktor-added: counts of tasks, and a flag for each promise that a step breaks.
   type Contract = {
@@ -18,7 +18,7 @@ module tokio_dispatcher_rules {
     dropped: int,
     takenAfterClose: bool,
     refusedWhileOpen: bool,
-    droppedBesideWorker: bool,
+    droppedBesideThread: bool,
   }
 
   // fraktor-added: nothing has been handed over.
@@ -29,7 +29,7 @@ module tokio_dispatcher_rules {
     dropped: 0,
     takenAfterClose: false,
     refusedWhileOpen: false,
-    droppedBesideWorker: false,
+    droppedBesideThread: false,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:153-155
@@ -43,9 +43,10 @@ module tokio_dispatcher_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala:60-70
   pure def start(c: Contract): Contract = { ...c, started: c.started + 1 }
 
-  // fraktor-added: the executor gives up `tasks` that wait while it has `workers`.
-  pure def abandon(c: Contract, tasks: int, workers: int): Contract =
-    { ...c, dropped: c.dropped + tasks, droppedBesideWorker: c.droppedBesideWorker or (tasks > 0 and workers > 0) }
+  // `threads` says whether the system can start a thread for them.
+  // fraktor-added: the executor gives up `tasks` that wait, though it has `workers` or could have a thread.
+  pure def abandon(c: Contract, tasks: int, workers: int, threads: bool): Contract =
+    { ...c, dropped: c.dropped + tasks, droppedBesideThread: c.droppedBesideThread or (tasks > 0 and (workers > 0 or threads)) }
 
   // `waiting` tasks are in the queue, `asleep` workers do nothing until somebody
   // wakes them, and `coming` ones will look at the queue without that.
@@ -54,7 +55,7 @@ module tokio_dispatcher_rules {
     c.taken == c.started + c.dropped + waiting,
     not(c.takenAfterClose),
     not(c.refusedWhileOpen),
-    not(c.droppedBesideWorker),
+    not(c.droppedBesideThread),
     asleep > 0 implies waiting <= coming,
   }
 }

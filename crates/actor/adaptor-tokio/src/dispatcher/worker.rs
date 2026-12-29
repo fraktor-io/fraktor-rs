@@ -116,7 +116,10 @@ impl Worker {
 
 impl Drop for Worker {
   fn drop(&mut self) {
-    self.queue.leave();
+    if let Some(threads) = self.queue.leave() {
+      // Without a thread, the worker for it has left the queue as well, and closed it.
+      drop(threads.start(&self.queue));
+    }
   }
 }
 

@@ -1,6 +1,6 @@
 import WorkerCount
 #print axioms WorkerCount.Proofs.a_parallelism_goes_before_a_pool
-#print axioms WorkerCount.Proofs.settings_without_a_size_get_the_limit
+#print axioms WorkerCount.Proofs.settings_without_a_size_get_the_size_of_the_executor
 #print axioms WorkerCount.Proofs.a_pool_gets_its_capacity
 #print axioms WorkerCount.Proofs.a_pool_without_a_maximum_gets_its_capacity
 #print axioms WorkerCount.Proofs.refuses_exactly_a_pool_that_never_has_a_thread

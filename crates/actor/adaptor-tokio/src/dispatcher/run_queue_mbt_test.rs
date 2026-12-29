@@ -49,7 +49,6 @@ use serde::Deserialize;
 use tokio::{
   runtime::{Builder, Handle, Runtime},
   sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender},
-  task::JoinHandle,
 };
 
 use crate::{
@@ -308,7 +307,6 @@ struct Seat {
   phase: Phase,
   orders: UnboundedSender<Order>,
   task: Option<Sender<Command>>,
-  follower: Option<JoinHandle<()>>,
 }
 
 struct Scene {
@@ -331,15 +329,15 @@ impl Scene {
     let queue = Arc::new(RunQueue::new(2, handle));
     let (reports, events) = channel();
     let seats = [1, 2].map(|id| (id, Self::seat(id, &queue, runtime.handle(), &reports))).into();
-    let executor = Arc::new(TokioDispatcherExecutor { queue, refusal: None });
+    let executor = Arc::new(TokioDispatcherExecutor { queue, watch: None, refusal: None });
     Self { flaw, runtime: Some(runtime), executor, seats, events, reports, started: 0, refused: 0, dropped: 0, watch }
   }
 
   fn seat(id: i64, queue: &Arc<RunQueue>, runtime: &Handle, reports: &Sender<Event>) -> Seat {
     let runs = RUNS_PER_YIELD.try_into().expect("a number above zero");
     let (orders, received) = unbounded_channel();
-    let follower = runtime.spawn(follow(id, Worker::new(Arc::clone(queue), runs), received, reports.clone()));
-    Seat { phase: Phase::Looking, orders, task: None, follower: Some(follower) }
+    drop(runtime.spawn(follow(id, Worker::new(Arc::clone(queue), runs), received, reports.clone())));
+    Seat { phase: Phase::Looking, orders, task: None }
   }
 
   fn seat_of(&mut self, id: i64) -> &mut Seat {
@@ -422,17 +420,6 @@ impl Scene {
     self.order(id, order);
   }
 
-  fn end_runtime(&mut self) {
-    let followers: Vec<_> = self.seats.values_mut().filter_map(|seat| seat.follower.take()).collect();
-    let runtime = self.runtime.as_ref().expect("the runtime has not ended");
-    for follower in followers {
-      follower.abort();
-      runtime.block_on(follower).ok();
-    }
-    while self.take(Duration::ZERO) {}
-    self.seats.values_mut().for_each(|seat| seat.phase = Phase::Left);
-  }
-
   fn play(&mut self, action: &str, id: i64) {
     match action {
       | "start" => *self = Self::new(self.flaw, Rc::clone(&self.watch)),
@@ -452,7 +439,6 @@ impl Scene {
       | "finish" | "mutantFinishWithoutYield" => self.end(id, Command::End),
       | "panicIn" => self.end(id, Command::Panic),
       | "close" => self.ring(|scene| scene.executor.shutdown()),
-      | "endRuntime" => self.end_runtime(),
       | other => panic!("unexpected action {other}"),
     }
   }
@@ -563,19 +549,15 @@ pub(super) fn outcome(step: &str, verdict: QuintResult, watch: &RefCell<Watch>) 
   }
 }
 
-#[test]
-#[ignore = "quint-connect dual-mode MBT (runs via xtask replay-pool)"]
-fn tokio_dispatcher_follows_its_model() {
+fn assert_follows(mode: ReplayMode) {
   for step in ["ledStep", "openStep"] {
-    if let Err(divergence) = replay(walks(), step, Flaw::None) {
+    if let Err(divergence) = replay(mode, step, Flaw::None) {
       panic!("{step}: the executor leaves its model: {divergence}");
     }
   }
 }
 
-#[test]
-#[ignore = "cached quint-connect MBT negative control (runs via xtask replay-pool)"]
-fn a_broken_tokio_dispatcher_leaves_the_model() {
+fn assert_broken_executors_leave() {
   for (flaw, divergence) in [
     (Flaw::SettlesBlindly, "settle: worker 1: expected Looking, got Resting"),
     (Flaw::RingsIntoSlot, "submitInside: worker 2: expected Rung, got InSlot"),
@@ -585,17 +567,44 @@ fn a_broken_tokio_dispatcher_leaves_the_model() {
   }
 }
 
-#[test]
-#[ignore = "cached quint-connect MBT negative control (runs via xtask replay-pool)"]
-fn tokio_dispatcher_leaves_broken_models() {
+fn assert_leaves_broken_models() {
   for (step, divergence) in [
     ("settleBlindlyStep", "mutantSettleBlindly: worker 1: expected Resting, got Looking"),
     ("ringIntoSlotStep", "mutantRingIntoSlot: worker 1: expected InSlot, got Rung"),
     ("submitSilentlyStep", "mutantSubmitSilently: worker 1: expected Resting, got Rung"),
-    ("takeAfterCloseStep", "mutantTakeAfterClose: waiting: expected 3, got 2"),
+    ("takeAfterCloseStep", "mutantTakeAfterClose: waiting: expected 2, got 1"),
     ("finishWithoutYieldStep", "mutantFinishWithoutYield: worker 1: expected Looking, got Yielding"),
   ] {
     let verdict = replay(ReplayMode::Cache, step, Flaw::None);
     assert_eq!(verdict, Err(divergence.to_owned()), "{step}");
   }
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT (runs via xtask replay-pool)"]
+fn tokio_dispatcher_follows_its_model() {
+  assert_follows(walks());
+}
+
+#[test]
+#[ignore = "cached quint-connect MBT negative control (runs via xtask replay-pool)"]
+fn a_broken_tokio_dispatcher_leaves_the_model() {
+  assert_broken_executors_leave();
+}
+
+#[test]
+#[ignore = "cached quint-connect MBT negative control (runs via xtask replay-pool)"]
+fn tokio_dispatcher_leaves_broken_models() {
+  assert_leaves_broken_models();
+}
+
+#[test]
+fn tokio_dispatcher_follows_its_cached_walks() {
+  assert_follows(ReplayMode::Cache);
+}
+
+#[test]
+fn broken_tokio_dispatchers_leave_the_cached_walks() {
+  assert_broken_executors_leave();
+  assert_leaves_broken_models();
 }

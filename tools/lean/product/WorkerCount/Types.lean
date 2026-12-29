@@ -29,10 +29,11 @@ inductive executor.worker_count_decision.WorkerCountDecision where
 | Refuse : executor.worker_count_decision.WorkerCountDecision
 
 /-- [fraktor_actor_domain::executor::worker_count_input::WorkerCountInput]
-    Source: 'crates/actor/domain/src/executor/worker_count_input.rs', lines 25:0-36:1
+    Source: 'crates/actor/domain/src/executor/worker_count_input.rs', lines 25:0-38:1
     Visibility: public -/
 structure executor.worker_count_input.WorkerCountInput where
   limit : Std.Usize
+  own_size : Std.Usize
   parallelism : Option Std.Usize
   core_pool_size : Option Std.Usize
   max_pool_size : Option Std.Usize

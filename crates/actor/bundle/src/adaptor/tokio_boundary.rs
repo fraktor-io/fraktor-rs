@@ -38,9 +38,9 @@ use tokio::runtime::Handle;
 pub(super) struct TokioBoundary {
   transport: TokioChannel<Envelope>,
   wait_clock: SystemClock,
-  /// Makes the executors of the default dispatcher, on a runtime where an actor
-  /// that blocks leaves another worker to the rest of the application.
-  workers: Option<TokioDispatcherExecutorFactory>,
+  /// Makes the executors of the default dispatcher. An actor that blocks on them
+  /// always leaves a worker of the runtime to the rest of the application.
+  workers: TokioDispatcherExecutorFactory,
 }
 
 impl TokioBoundary {
@@ -84,14 +84,11 @@ impl ShardBoundary for TokioBoundary {
   }
 
   fn default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
-    Some(match &self.workers {
-      | Some(workers) => Arc::new(workers.clone()),
-      | None => Arc::new(ForkJoinExecutorFactory::default_dispatcher()),
-    })
+    Some(Arc::new(self.workers.clone()))
   }
 
   fn runs_default_dispatcher(&self) -> bool {
-    self.workers.is_some()
+    true
   }
 
   fn internal_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
