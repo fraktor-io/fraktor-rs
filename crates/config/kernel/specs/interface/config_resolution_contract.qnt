@@ -4,7 +4,8 @@
 // Contract for lazy HOCON `${path}` and `${?path}` substitution resolution with
 // cycle detection, merge stacks, self-references, and expansion budgets (#1013 CFG-10,
 // #1014 CFG-11, #1015 CFG-12, #1016 CFG-13), the lists around a reference (#3501), the
-// path of a reference that goes on into a child (#3512), and the entries of a referenced object (#3513).
+// path of a reference that goes on into a child (#3512), the entries of a referenced object (#3513), and the merge
+// stack that a self-reference reads to its end (#3531).
 //
 // Behavioral reference: Lightbend `config` v1.4.9 (Apache-2.0, #974 exception):
 // - `HOCON.md#substitutions`: required `${path}` fails when absent; optional
@@ -37,6 +38,10 @@
 //   `HOCON.md:684-691` does not exclude it. The values were also observed on the published jar. It differs in one
 //   order of evaluation: `0 = ${b.l}, a = ${b} {m = 1}` with `${?a.l}` in `b.l` is a cycle there. This contract follows
 //   `HOCON.md:714-717`, where the optional link of a cycle is missing.
+// - `HOCON.md:738-746`: the self-reference in `a = ${a}` refers to the overridden field `a`, so it reads the lower layers
+//   of `a` and of no other field. `HOCON.md:197-205,398-399`: a field on the way there, `b.x.z = 3, b = ${a}`, still
+//   merges with its own layers, and `b = {x.z = 3} ${a}` with the object before the reference. The published jar gives
+//   the same values for every document of `runStacks`.
 // - `HOCON.md#self-referential-substitutions` (`:653-717`), `:738-761` and `:849-853`: a
 //   reference to the field that is being evaluated reads the layers below the current
 //   one, also when it is reached through another field. With nothing below, an optional
@@ -67,11 +72,13 @@ module config_resolution {
   // of `CONTAINERS`, and `outcome` is what the reference `${start}` or `${?start}` inside reads. For `runPath`, `name`
   // is one of `READERS`, and `outcome` is what its path reads. For `runEntry`, `name` is one of `SHAPES`, `start` is the
   // entry that `0 = ${start}` reads before all others, or "" without such a field, and `outcome` is "value" or "cycle".
+  // For `runStacks`, `name` is one of `ROUTES`, and `start` is the field that reads the path.
   var reference: str -> str
   // The layers of `x`, the lowest first: "base" is `x = [n]`, "append" is `x += n`, and
   // "through" is `x = ${?y} [n]`, where `n` is the place of the layer from 1 on.
   var layers: List[str]
-  // The elements of `x` and `y` once the document is resolved. For `runEntry`, those of `a.l` and `b.l`.
+  // The elements of `x` and `y` once the document is resolved. For `runEntry`, those of `a.l` and `b.l`. For
+  // `runStacks`, `xs` has the elements that the path reads.
   var xs: List[int]
   var ys: List[int]
 
@@ -373,6 +380,12 @@ module config_resolution {
 
   // Mutant 17: an entry of a referenced object loses the lower value of the field that it is the value of.
   action initEntryLosesBelow = initWith("entryLosesBelow", "edit")
+
+  // Mutant 18: a self-reference ends the merge stacks of the other fields on the way to it, too.
+  action initExhaustionLeaks = initWith("exhaustionLeaks", "edit")
+
+  // Mutant 19: a self-reference does not end its own merge stack, which adds its lower layers once more.
+  action initExhaustionIgnored = initWith("exhaustionIgnored", "edit")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -903,6 +916,67 @@ module config_resolution {
     }
   }
 
+  // How a path comes to the self-reference of `a`, whose lower layer is `a.x.k += 1`, with `<r>` for `${` or `${?`. The
+  // other fields have the layers `b.x.z = 3` and `c.x.w = 4` below their reference when `fbKind` of `b` is "lit".
+  // - "itself": `0 = <r>a.x}, a = <r>a}`
+  // - "twice": `0 = <r>a.x}, a = <r>a}, a.y.k += 2, a = <r>a}`, where both references end the same stack
+  // - "direct": `0 = <r>b.x}, a = <r>a}, b = <r>a}`
+  // - "hops": `0 = <r>c.x}, a = <r>a}, b = <r>a}, c = <r>b}`
+  // - "concat": `0 = <r>b.x}, a = <r>a}, b = {x.z = 3} <r>a}`, where `b` is no merge stack
+  // - "behind": `0 = <r>a.x}, a = <r>b}, b = <r>a}`, where `a` refers to itself through `b`
+  pure val ROUTES: Set[str] = Set("itself", "twice", "direct", "hops", "concat", "behind")
+
+  action runStacks(route: str, start: str, k: str): bool = {
+    val hasOthers = fbKind.get("b") == "lit"
+    val others = if (hasOthers and rule != "exhaustionLeaks") "there" else "missing"
+    all {
+      phase == "edit",
+      layers == [],
+      fbKind.get("a") == "lit",
+      hasOthers implies not(route.in(Set("itself", "twice"))),
+      phase' = "stacks",
+      reference' = Map("name" -> route, "start" -> start, "kind" -> k, "outcome" -> "value"),
+      xs' = if (rule == "exhaustionIgnored") [1, 1] else [1],
+      ys' = ys,
+      resolvedKeys' = Map("x.z" -> others, "x.w" -> if (route == "hops") others else "missing"),
+      rule' = rule,
+      kind' = kind,
+      target' = target,
+      fbKind' = fbKind,
+      budgetLimit' = budgetLimit,
+      errKind' = errKind,
+      stepsUsed' = stepsUsed,
+      layers' = layers,
+    }
+  }
+
+  action runAnyStacks = {
+    nondet route = oneOf(ROUTES)
+    nondet reader = oneOf(Set("0", "zz"))
+    nondet refKind = oneOf(Set("req", "opt"))
+    runStacks(route, reader, refKind)
+  }
+
+  action stepStacks = any {
+    setFallbackLit("a"),
+    setFallbackLit("b"),
+    runAnyStacks,
+    idle,
+  }
+
+  // A self-reference ends the merge stack of its own field alone. Every other field on the way, and a concatenation,
+  // still adds what stands below the reference.
+  val otherStacksKeepTheirLayers: bool = phase == "stacks" implies {
+    val hasOthers = fbKind.get("b") == "lit"
+    and {
+      (resolvedKeys.get("x.z") == "there") == hasOthers,
+      (resolvedKeys.get("x.w") == "there") == (hasOthers and reference.get("name") == "hops"),
+    }
+  }
+
+  // The self-reference has read the lower layers of its field, so they are merged once.
+  val ownStackIsReadOnce: bool = phase == "stacks" implies xs == [1]
+
   // What stands in a referenced list or object reads the final value of a field, also when that closes a cycle.
   val elementsReadFinal: bool = (phase == "list" and reference.get("name") != "own") implies and {
     reference.get("outcome") != "lower",
@@ -938,6 +1012,7 @@ module config_resolution {
   // that refers to itself has the value below it or none, and only a field with nothing below it fails. In `x`, what
   // stands before the element of a layer comes from the layers strictly below that layer, down to the last "base".
   // After `runEntry`, `xs` holds the elements of `a.l`, whose layers are not in `layers`. `entryKeepsBelow` covers them.
+  // After `runStacks`, it holds those of a path, which `ownStackIsReadOnce` covers.
   val selfRefReadsBelow: bool = and {
     KEYS.forall(k => (kind.get(k).in(Set("req", "opt")) and target.get(k) == k) implies and {
       (phase == "resolved" and fbKind.get(k) == "lit") implies resolvedKeys.get(k) == "fb",
@@ -945,7 +1020,7 @@ module config_resolution {
         implies (kind.get(k) == "opt" and resolvedKeys.get(k) == "absent"),
     }),
     errKind == "cycle" implies KEYS.exists(k => inReqCycle(k, kind, target) and fbKind.get(k) != "lit"),
-    phase != "entry" implies xs.indices().forall(p => xs[p] != Y_ELEMENT implies {
+    not(phase.in(Set("entry", "stacks"))) implies xs.indices().forall(p => xs[p] != Y_ELEMENT implies {
       def isHidden(i) = layers.indices().exists(j => j > i and layers[j] == "base")
       val readable = layers.indices().filter(i => i + 1 < xs[p] and not(isHidden(i))).map(i => i + 1)
       xs.indices().filter(q => q < p and xs[q] != Y_ELEMENT).map(q => xs[q]) == readable
@@ -1025,6 +1100,7 @@ module config_resolution {
     noPartialSuccess and cycleIffGraphCycle and optionalMissingRemoves and mergeStackOrder and budgetBound
       and partialKeepsReference and childReadsFinal and elementsReadFinal and ownListLooksBack
       and pathReadsFinal and pathKeepsLookBack and entryAddsItsElementOnce and entryKeepsBelow
+      and otherStacksKeepTheirLayers and ownStackIsReadOnce
       and selfRefReadsBelow and lookBackCrossesFields and appendKeepsBelow and readThroughLooksBack and depthBound
 
   run referencedObjectReadsLaterChildTest =
@@ -1132,6 +1208,44 @@ module config_resolution {
   run bugEntryLosesBelowTest =
     initEntryLosesBelow.then(setFallbackLit("a")).then(runEntry("direct", "", "req"))
       .expect(not(entryKeepsBelow) and xs == [2])
+
+  // `0 = ${b.x}, a.x.k += 1, a = ${a}, b.x.z = 3, b = ${a}`
+  run selfReferenceLeavesAnotherStackItsLayersTest =
+    init.then(setFallbackLit("a")).then(setFallbackLit("b")).then(runStacks("direct", "0", "req"))
+      .expect(xs == [1] and resolvedKeys == Map("x.z" -> "there", "x.w" -> "missing") and invariant)
+
+  // `zz = ${?c.x}, a.x.k += 1, a = ${?a}, b.x.z = 3, b = ${?a}, c.x.w = 4, c = ${?b}`
+  run selfReferenceLeavesEveryStackOnTheWayItsLayersTest =
+    init.then(setFallbackLit("a")).then(setFallbackLit("b")).then(runStacks("hops", "zz", "opt"))
+      .expect(xs == [1] and resolvedKeys == Map("x.z" -> "there", "x.w" -> "there") and invariant)
+
+  // `0 = ${b.x}, a.x.k += 1, a = ${a}, b = {x.z = 3} ${a}`
+  run selfReferenceLeavesAConcatenationItsObjectsTest =
+    init.then(setFallbackLit("a")).then(setFallbackLit("b")).then(runStacks("concat", "0", "req"))
+      .expect(resolvedKeys.get("x.z") == "there" and invariant)
+
+  // `0 = ${a.x}, a.x.k += 1, a = ${b}, b.x.z = 3, b = ${a}`
+  run selfReferenceBehindAnotherFieldLeavesItsLayersTest =
+    init.then(setFallbackLit("a")).then(setFallbackLit("b")).then(runStacks("behind", "0", "req"))
+      .expect(xs == [1] and resolvedKeys.get("x.z") == "there" and invariant)
+
+  // `0 = ${a.x}, a.x.k += 1, a = ${a}`
+  run selfReferenceEndsItsOwnStackTest =
+    init.then(setFallbackLit("a")).then(runStacks("itself", "0", "req"))
+      .expect(xs == [1] and resolvedKeys.get("x.z") == "missing" and invariant)
+
+  // `0 = ${a.x}, a.x.k += 1, a = ${a}, a.y.k += 2, a = ${a}`
+  run twoSelfReferencesEndTheirStackTest =
+    init.then(setFallbackLit("a")).then(runStacks("twice", "0", "req"))
+      .expect(xs == [1] and resolvedKeys.get("x.z") == "missing" and invariant)
+
+  run bugExhaustionLeaksTest =
+    initExhaustionLeaks.then(setFallbackLit("a")).then(setFallbackLit("b")).then(runStacks("direct", "0", "req"))
+      .expect(not(otherStacksKeepTheirLayers) and ownStackIsReadOnce and resolvedKeys.get("x.z") == "missing")
+
+  run bugExhaustionIgnoredTest =
+    initExhaustionIgnored.then(setFallbackLit("a")).then(runStacks("itself", "0", "req"))
+      .expect(not(ownStackIsReadOnce) and otherStacksKeepTheirLayers and xs == [1, 1])
 
   run resolvedChainTest =
     init
@@ -1398,7 +1512,8 @@ module config_resolution_induction {
   }
 
   action init = any { model::init, anyDocument }
-  action step = any { model::step, model::runObject, model::runAnyList, model::runAnyPath, model::runAnyEntry }
+  action step = any { model::step, model::runObject, model::runAnyList, model::runAnyPath, model::runAnyEntry,
+    model::runAnyStacks }
 
   // Every state that is still being edited is one that `anyDocument` can choose.
   val editsStayDocuments: bool = model::phase == "edit" implies and {

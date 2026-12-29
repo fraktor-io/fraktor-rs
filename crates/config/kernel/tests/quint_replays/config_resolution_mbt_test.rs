@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Dual-mode (`live` / `cache`) Quint MBT replay of `config_resolution_contract.qnt` against
-//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501, #3512, #3513) and partial resolves
-//! (#3178).
+//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501, #3512, #3513, #3531) and partial
+//! resolves (#3178).
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -50,6 +50,10 @@ const fn path_walks(init: &'static str) -> Walks {
 
 const fn entry_walks(init: &'static str) -> Walks {
   Walks { main: "config_resolution", init, step: "stepEntries", samples: LIST_SAMPLES }
+}
+
+const fn stack_walks(init: &'static str) -> Walks {
+  Walks { main: "config_resolution", init, step: "stepStacks", samples: LIST_SAMPLES }
 }
 
 const fn walks(init: &'static str, samples: usize) -> Walks {
@@ -1049,4 +1053,120 @@ fn config_resolution_rejects_entry_loses_below() {
   .expect_err("an entry that loses its lower value must diverge");
   assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyEntry", "xs"));
   assert_eq!((mismatch.expected.as_str(), mismatch.actual.as_str()), ("2", "1,2"));
+}
+
+/// The field `reader` reads the entry `x` behind a self-reference of `a`. The spec describes each `route`.
+fn build_stacks_hocon(route: &str, reader: &str, mark: &str, has_others: bool) -> String {
+  let reference = |path: &str| format!("${{{mark}{path}}}");
+  let with_layer = |layer: &str, field: &str| {
+    if has_others {
+      format!("{layer}\n{field}\n")
+    } else {
+      format!("{field}\n")
+    }
+  };
+  let a = format!("a = {}\n", reference("a"));
+  let b = with_layer("b.x.z = 3", &format!("b = {}", reference("a")));
+  let (path, fields) = match route {
+    | "itself" => ("a.x", a),
+    | "twice" => ("a.x", format!("{a}a.y.k += 2\n{a}")),
+    | "direct" => ("b.x", a + &b),
+    | "hops" => ("c.x", a + &b + &with_layer("c.x.w = 4", &format!("c = {}", reference("b")))),
+    | "concat" => {
+      let object = if has_others { "{x.z = 3} " } else { "" };
+      ("b.x", a + &format!("b = {object}{}\n", reference("a")))
+    },
+    | "behind" => ("a.x", format!("a = {}\n", reference("b")) + &b),
+    | other => panic!("unexpected route `{other}`"),
+  };
+  format!("{reader} = {}\na.x.k += 1\n{fields}", reference(path))
+}
+
+/// Compares the elements that the reader has, and then the keys of the other fields. Returns every route with whether
+/// the other fields have layers.
+fn replay_stacks_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String, bool)>, Mismatch> {
+  let mut seen = BTreeSet::new();
+  for (trace_index, trace) in traces.iter().enumerate() {
+    for (step_index, state) in extract_states(trace).iter().enumerate() {
+      let action = field_str(state, "mbt::actionTaken");
+      if action != "runAnyStacks" {
+        continue;
+      }
+      let reference = field_str_map(state, "reference");
+      let (route, reader) = (&reference["name"], &reference["start"]);
+      let mark = if reference["kind"] == "opt" { "?" } else { "" };
+      let has_others = field_str_map(state, "fbKind")["b"] == "lit";
+      let document = build_stacks_hocon(route, reader, mark, has_others);
+      let resolved = Config::parse_str(&document).expect("valid document").resolve();
+      let entry = |key: &str| match &resolved {
+        | Ok(config) if config.has_path(&format!("{reader}.{key}")).expect("valid path") => "there".to_owned(),
+        | Ok(_) => "missing".to_owned(),
+        | Err(error) => format!("{error:?}"),
+      };
+      let read = match &resolved {
+        | Ok(config) => config.get_int_list(&format!("{reader}.k")).map_or_else(
+          |error| format!("{error:?}"),
+          |items| items.iter().map(i32::to_string).collect::<Vec<_>>().join(","),
+        ),
+        | Err(error) => format!("{error:?}"),
+      };
+      let keys = field_str_map(state, "resolvedKeys");
+      for (field, expected, actual) in [
+        ("xs", elements(field_list(state, "xs")), read),
+        ("x.z", keys["x.z"].clone(), entry("z")),
+        ("x.w", keys["x.w"].clone(), entry("w")),
+      ] {
+        if actual != expected {
+          return Err(Mismatch { trace_index, step_index, action: action.to_owned(), field, expected, actual });
+        }
+      }
+      seen.insert((route.clone(), has_others));
+    }
+  }
+  Ok(seen)
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_matches_stacks_of_self_references() {
+  let seen = run_mbt(
+    SPEC,
+    stack_walks("init"),
+    "config_resolution_mbt_test::config_resolution_matches_stacks_of_self_references",
+    replay_stacks_traces,
+  )
+  .expect("a self-reference must end the merge stack of its own field alone");
+  let mut walks = vec![("itself".to_owned(), false), ("twice".to_owned(), false)];
+  for route in ["direct", "hops", "concat", "behind"] {
+    walks.extend([(route.to_owned(), false), (route.to_owned(), true)]);
+  }
+  assert_eq!(seen, walks.into_iter().collect());
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_exhaustion_leaks() {
+  let mismatch = run_mbt(
+    SPEC,
+    stack_walks("initExhaustionLeaks"),
+    "config_resolution_mbt_test::config_resolution_rejects_exhaustion_leaks",
+    replay_stacks_traces,
+  )
+  .expect_err("a self-reference that ends the stack of another field must diverge");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyStacks", "x.z"));
+  assert_eq!((mismatch.expected.as_str(), mismatch.actual.as_str()), ("missing", "there"));
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_exhaustion_ignored() {
+  let mismatch = run_mbt(
+    SPEC,
+    stack_walks("initExhaustionIgnored"),
+    "config_resolution_mbt_test::config_resolution_rejects_exhaustion_ignored",
+    replay_stacks_traces,
+  )
+  .expect_err("a self-reference that does not end its own stack must diverge");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyStacks", "xs"));
+  assert_eq!((mismatch.expected.as_str(), mismatch.actual.as_str()), ("1,1", "1"), "the element is there twice");
 }

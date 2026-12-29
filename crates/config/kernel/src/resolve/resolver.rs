@@ -17,7 +17,7 @@ use fraktor_config_domain::{
   merge::ValueKind,
   resolve::{
     CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility, ObjectCarriers, PathWalk,
-    ReferenceChain, ResolveVerdict, StackWindow, VisitError, VisitStack,
+    ReferenceChain, ResolveVerdict, StackExhaustion, StackWindow, VisitError, VisitStack,
   },
 };
 
@@ -71,9 +71,8 @@ type LayersLeft = (usize, usize);
 
 #[derive(Debug, Clone)]
 enum ExtractOutcome {
-  Found(ConfigValue),
-  /// Like `Found`, but the lookup read everything that stands below, too.
-  Last(ConfigValue),
+  /// A value, and the merge stacks around it that have nothing left to add to it.
+  Found(ConfigValue, Vec<StackExhaustion>),
   MissingInObject,
   HiddenByNonObject,
   /// A required substitution on the way has no value, and unresolved substitutions are allowed.
@@ -266,11 +265,8 @@ impl Resolver<'_> {
     let layer = &self.active_layers[place];
     let (depth, below) = (layer.field.len(), layer.below.clone());
     match self.in_walk(|resolver| resolver.extract_from_layers(&below, field, depth, &mut Vec::new())) {
-      | Ok(
-        ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)))
-        | ExtractOutcome::Last(ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _))),
-      ) => layers,
-      | Ok(ExtractOutcome::Found(only) | ExtractOutcome::Last(only)) => vec![only],
+      | Ok(ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)), _)) => layers,
+      | Ok(ExtractOutcome::Found(only, _)) => vec![only],
       | _ => Vec::new(),
     }
   }
@@ -375,7 +371,7 @@ impl Resolver<'_> {
       }
     }
     let raw_target = match self.lookup_raw(target_path.segments(), &mut Vec::new())? {
-      | ExtractOutcome::Found(value) | ExtractOutcome::Last(value) => Some(value),
+      | ExtractOutcome::Found(value, _) => Some(value),
       | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => None,
       | ExtractOutcome::Unresolvable => return self.unresolved_or_err(target_path, optional, origin),
     };
@@ -465,7 +461,7 @@ impl Resolver<'_> {
       }
       let (depth, below) = (around.field.len(), around.below.clone());
       let outcome = self.in_walk(|resolver| resolver.extract_from_layers(&below, &field, depth, seen_links))?;
-      if let ExtractOutcome::Found(value) | ExtractOutcome::Last(value) = outcome {
+      if let ExtractOutcome::Found(value, _) = outcome {
         layers.push(value);
       }
     }
@@ -581,7 +577,7 @@ impl Resolver<'_> {
   ) -> Result<ExtractOutcome, ConfigError> {
     self.consume_budget(0, 1)?;
     let Some(key) = path.get(depth) else {
-      return Ok(ExtractOutcome::Found(value.clone()));
+      return Ok(ExtractOutcome::Found(value.clone(), Vec::new()));
     };
     match value {
       | ConfigValue::Object(obj) => match obj.get(key) {
@@ -601,7 +597,7 @@ impl Resolver<'_> {
         if parts.iter().any(|p| !matches!(p.value(), ConfigValue::Object(_) | ConfigValue::Unresolved(_))) {
           return Ok(ExtractOutcome::HiddenByNonObject);
         }
-        self.merge_extracted(parts.iter().rev().map(ConcatPart::value), |resolver, _, part| {
+        self.merge_extracted(None, parts.iter().rev().map(ConcatPart::value), |resolver, _, part| {
           resolver.extract_path(part, path, depth, seen_links)
         })
       },
@@ -630,57 +626,59 @@ impl Resolver<'_> {
       return Ok(match layers {
         | [] => ExtractOutcome::MissingInObject,
         // A layer with a reference stays a stack, so that nothing stands below it once it is evaluated.
-        | [only] if only.is_resolved() => ExtractOutcome::Found(only.clone()),
-        | [top, ..] => ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::DelayedMerge(
-          layers.to_vec(),
-          top.origin().clone(),
-        ))),
+        | [only] if only.is_resolved() => ExtractOutcome::Found(only.clone(), Vec::new()),
+        | [top, ..] => ExtractOutcome::Found(
+          ConfigValue::Unresolved(Unresolved::DelayedMerge(layers.to_vec(), top.origin().clone())),
+          Vec::new(),
+        ),
       });
     }
-    self.merge_extracted(layers.iter(), |resolver, index, layer| {
+    self.merge_extracted(Some(self.active_layers.len()), layers.iter(), |resolver, index, layer| {
       resolver.in_layer(&path[..depth], layers, index, |resolver| resolver.extract_path(layer, path, depth, seen_links))
     })
   }
 
-  /// Merges what `extract` finds in each layer, the winning one first, until a layer hides the rest.
+  /// Merges what `extract` finds in each layer, the winning one first, until a layer hides the rest or the rest is read
+  /// already. `stack` is the place of the current layer, and a concatenation has none.
   fn merge_extracted<'v>(
     &mut self,
+    stack: Option<usize>,
     layers: impl Iterator<Item = &'v ConfigValue>,
     mut extract: impl FnMut(&mut Self, usize, &ConfigValue) -> Result<ExtractOutcome, ConfigError>,
   ) -> Result<ExtractOutcome, ConfigError> {
-    let mut acc: Option<ConfigValue> = None;
+    let mut found: Option<ConfigValue> = None;
+    // Like `found`, as a value that is merged below sees it.
+    let mut above: Option<ConfigValue> = None;
+    let mut read_to_end = Vec::new();
     for (index, layer) in layers.enumerate() {
       match extract(self, index, layer)? {
-        | ExtractOutcome::Found(val) => {
-          let merged = match acc {
-            | Some(top) => top.with_fallback(&val),
-            | None => val,
-          };
-          if !matches!(merged.value_kind(), ValueKind::Object | ValueKind::Unresolved) {
-            return Ok(ExtractOutcome::Found(merged));
+        | ExtractOutcome::Found(val, exhausted) => {
+          let (own, outer): (Vec<_>, Vec<_>) = exhausted.into_iter().partition(|mark| mark.ends(stack));
+          let is_complete = !outer.is_empty();
+          read_to_end.extend(outer);
+          let merge = |val: &ConfigValue| above.as_ref().map_or_else(|| val.clone(), |top| top.with_fallback(val));
+          let merged = merge(&val);
+          if !own.is_empty()
+            || !matches!(merged.value_kind(), ValueKind::Object | ValueKind::Unresolved)
+            || matches!(layer, ConfigValue::Object(o) if o.value_kind() == ValueKind::ClosedObject)
+          {
+            return Ok(ExtractOutcome::Found(merged, read_to_end));
           }
-          acc = Some(merged);
-          if matches!(layer, ConfigValue::Object(o) if o.value_kind() == ValueKind::ClosedObject) {
-            return Ok(acc.map_or(ExtractOutcome::MissingInObject, ExtractOutcome::Found));
-          }
-        },
-        | ExtractOutcome::Last(val) => {
-          return Ok(match acc {
-            | Some(top) => ExtractOutcome::Last(top.with_fallback(&val)),
-            | None => ExtractOutcome::Last(val),
-          });
+          // What the self-reference of a stack around this one has read is complete without the layers of this merge.
+          above = Some(if is_complete { merge(&val.set_apart()) } else { merged.clone() });
+          found = Some(merged);
         },
         | ExtractOutcome::MissingInObject => {},
         | ExtractOutcome::HiddenByNonObject => {
-          return Ok(match acc {
-            | Some(top) => ExtractOutcome::Found(top.with_ignores_fallbacks()),
+          return Ok(match found {
+            | Some(top) => ExtractOutcome::Found(top.with_ignores_fallbacks(), read_to_end),
             | None => ExtractOutcome::HiddenByNonObject,
           });
         },
         | ExtractOutcome::Unresolvable => return Ok(ExtractOutcome::Unresolvable),
       }
     }
-    Ok(acc.map_or(ExtractOutcome::MissingInObject, ExtractOutcome::Found))
+    Ok(found.map_or(ExtractOutcome::MissingInObject, |value| ExtractOutcome::Found(value, read_to_end)))
   }
 
   /// Fails when one more merge layer would be deeper than the limit.
@@ -740,11 +738,8 @@ impl Resolver<'_> {
     self.walk_cut = around.join(self.walk_cut);
     seen_links.pop();
     match outcome? {
-      | ExtractOutcome::Found(value) if holds_everywhere && !rest.is_empty() => {
-        Ok(ExtractOutcome::Found(as_reference(value, [sub_path.segments(), rest].concat(), sub_opt)?))
-      },
-      | ExtractOutcome::Last(value) if holds_everywhere && !rest.is_empty() => {
-        Ok(ExtractOutcome::Last(as_reference(value, [sub_path.segments(), rest].concat(), sub_opt)?))
+      | ExtractOutcome::Found(value, exhausted) if holds_everywhere && !rest.is_empty() => {
+        Ok(ExtractOutcome::Found(as_reference(value, [sub_path.segments(), rest].concat(), sub_opt)?, exhausted))
       },
       | outcome => Ok(outcome),
     }
@@ -769,7 +764,8 @@ impl Resolver<'_> {
           Err(ConfigError::UnresolvedSubstitution { origin: sub_origin.clone(), path: sub_path.render() })
         }
       },
-      | ExtractOutcome::Found(raw_sub) | ExtractOutcome::Last(raw_sub) => {
+      // What this lookup has read to its end is another path than the one that goes on with `rest`.
+      | ExtractOutcome::Found(raw_sub, _) => {
         let reopened = match raw_sub {
           | ConfigValue::Object(obj) => ConfigValue::Object(obj.reopened()),
           | other => other,
@@ -777,11 +773,14 @@ impl Resolver<'_> {
         let path = [sub_path.segments(), rest].concat();
         let found = self.extract_path(&reopened, &path, sub_path.len(), seen_links)?;
         let place = self.visibility(sub_path.segments(), self.chain.start()).looks_back_from();
-        let is_own_field = place.is_some_and(|place| self.active_layers[place].field == sub_path.segments());
-        Ok(match found {
+        let own = place.filter(|&place| !rest.is_empty() && self.active_layers[place].field == sub_path.segments());
+        Ok(match (found, own) {
           // `a = ${a}` has read all layers below the current one.
-          | ExtractOutcome::Found(value) if is_own_field && !rest.is_empty() => ExtractOutcome::Last(value),
-          | other => other,
+          | (ExtractOutcome::Found(value, mut exhausted), Some(place)) => {
+            exhausted.push(StackExhaustion::below(place));
+            ExtractOutcome::Found(value, exhausted)
+          },
+          | (other, _) => other,
         })
       },
     }

@@ -4,11 +4,11 @@ import ConfigResolve.Spec
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
 `ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128; `StackWindow`,
 `LookupVisibility`, #1015; `ReferenceChain`, #3501; `PathWalk`, #3512;
-`ObjectCarriers`, #3513).
+`ObjectCarriers`, #3513; `StackExhaustion`, #3531).
 
 The visibility proofs formalize `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`,
-`lookBack`, `selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce` and
-`entryKeepsBelow` in
+`lookBack`, `selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce`,
+`entryKeepsBelow`, `otherStacksKeepTheirLayers` and `ownStackIsReadOnce` in
 `crates/config/kernel/specs/interface/config_resolution_contract.qnt`.
 
 Covers the theorems of `ConfigResolve` that `docs/design/config-forward-specs.md` lists, and those of `CycleCut` and
@@ -685,7 +685,7 @@ theorem window_excludes_current (current len : Std.Usize) :
   exact ⟨window, start, stop, hbelow, hstart, hstop, fun index own_or_later read =>
     Nat.not_lt.mpr own_or_later ((hread index).mp read).1⟩
 
-open resolve.lookup_visibility resolve.object_carriers resolve.path_walk resolve.reference_chain Visibility
+open resolve.lookup_visibility resolve.object_carriers resolve.path_walk resolve.stack_exhaustion resolve.reference_chain Visibility
 
 /-- Apply the extracted accumulator from the outermost layer inward. -/
 def lookupLayers (boundary : Std.Usize) : List Layer → Result LookupVisibility
@@ -1050,5 +1050,139 @@ theorem layer_carries_entries_once (inner containers : List Std.Usize) (depth : 
       have hnext := hhead next rfl
       have hle := (List.pairwise_cons.mp (List.pairwise_cons.mp adds).2).1 depth (by simp)
       scalar_tac
+
+/-- A mark ends the merge stack whose self-reference left it, and no other merge. This holds for every place and for a
+    concatenation, which is no merge stack. -/
+theorem exhaustion_ends_iff_own_stack (owner : Std.Usize) (stack : Option Std.Usize) :
+    ∃ mark ended, StackExhaustion.below owner = ok mark ∧ mark.ends stack = ok ended ∧
+      (ended = true ↔ stack = some owner) := by
+  cases stack with
+  | none => exact ⟨⟨owner⟩, false, rfl, rfl, by simp⟩
+  | some place => exact ⟨⟨owner⟩, decide (place = owner), rfl, rfl, by simp⟩
+
+/-- Tell the marks of one value apart: whether one ends the merge, and the marks for the merges around it. -/
+def splitMarks (stack : Option Std.Usize) : List Std.Usize → Result (Bool × List StackExhaustion)
+  | [] => ok (false, [])
+  | owner :: owners => do
+    let mark ← StackExhaustion.below owner
+    let ended ← mark.ends stack
+    let (anyEnded, outer) ← splitMarks stack owners
+    if ended then ok (true, outer) else ok (anyEnded, mark :: outer)
+
+/-- Merge values from the one that wins on, with the extracted judgment. The result has the number of values that were
+    read, and the marks for the merges around this one. -/
+def mergeLayers (stack : Option Std.Usize) : List (List Std.Usize) → Result (Nat × List StackExhaustion)
+  | [] => ok (0, [])
+  | owners :: below => do
+    let (ended, outer) ← splitMarks stack owners
+    if ended then ok (1, outer) else do
+      let (read, more) ← mergeLayers stack below
+      ok (read + 1, outer ++ more)
+
+private theorem split_marks_spec (stack : Option Std.Usize) (owners : List Std.Usize) :
+    ∃ ended outer, splitMarks stack owners = ok (ended, outer) ∧
+      (ended = true ↔ ∃ owner ∈ owners, stack = some owner) ∧
+      ∀ place : Std.Usize, (⟨place⟩ : StackExhaustion) ∈ outer ↔ place ∈ owners ∧ stack ≠ some place := by
+  induction owners with
+  | nil => exact ⟨false, [], rfl, by simp, by simp⟩
+  | cons owner owners ih =>
+    obtain ⟨ended, outer, hs, hended, houter⟩ := ih
+    obtain ⟨mark, own, hbelow, hends, hown⟩ := exhaustion_ends_iff_own_stack owner stack
+    obtain rfl : (⟨owner⟩ : StackExhaustion) = mark := by simpa [StackExhaustion.below] using hbelow
+    cases own with
+    | true =>
+      have heq := hown.mp rfl
+      refine ⟨true, outer, by simp [splitMarks, hbelow, hends, hs], by simp [heq], fun place => ?_⟩
+      rw [houter]
+      constructor
+      · rintro ⟨hmem, hne⟩
+        exact ⟨List.mem_cons_of_mem _ hmem, hne⟩
+      · rintro ⟨hmem, hne⟩
+        rcases List.mem_cons.mp hmem with rfl | hmem
+        · exact absurd heq hne
+        · exact ⟨hmem, hne⟩
+    | false =>
+      have hne : stack ≠ some owner := fun h => by simpa using hown.mpr h
+      refine ⟨ended, ⟨owner⟩ :: outer, by simp [splitMarks, hbelow, hends, hs], by simp [hended, hne], fun place => ?_⟩
+      rw [List.mem_cons, houter, List.mem_cons]
+      constructor
+      · rintro (h | ⟨hmem, hp⟩)
+        · obtain rfl : place = owner := congrArg StackExhaustion.owner h
+          exact ⟨Or.inl rfl, hne⟩
+        · exact ⟨Or.inr hmem, hp⟩
+      · rintro ⟨rfl | hmem, hp⟩
+        · exact Or.inl rfl
+        · exact Or.inr ⟨hmem, hp⟩
+
+/-- For every list of values and marks, a merge reads exactly the values that no self-reference of its own field stands
+    above. It hands on the marks of the other fields in what it has read, and none of its own. -/
+theorem merge_reads_up_to_its_own_self_reference (stack : Option Std.Usize) (layers : List (List Std.Usize)) :
+    ∃ read outer, mergeLayers stack layers = ok (read, outer) ∧
+      (∀ index, index < read ↔ IsRead stack layers index) ∧
+      ∀ place : Std.Usize, (⟨place⟩ : StackExhaustion) ∈ outer ↔
+        (∃ owners ∈ layers.take read, place ∈ owners) ∧ stack ≠ some place := by
+  induction layers with
+  | nil => exact ⟨0, [], rfl, by simp [IsRead], by simp⟩
+  | cons owners below ih =>
+    obtain ⟨ended, outer, hs, hended, houter⟩ := split_marks_spec stack owners
+    cases ended with
+    | true =>
+      obtain ⟨owner, hmem, heq⟩ := hended.mp rfl
+      refine ⟨1, outer, by simp [mergeLayers, hs], fun index => ?_, fun place => by simp [houter]⟩
+      cases index with
+      | zero => simp [IsRead]
+      | succ index =>
+        constructor
+        · intro h
+          exact absurd (Nat.lt_of_succ_lt_succ h) (Nat.not_lt_zero _)
+        · rintro ⟨_, hall⟩
+          exact absurd heq (hall owners (by simp) owner hmem)
+    | false =>
+      have hnone : ∀ owner ∈ owners, stack ≠ some owner := fun owner hmem heq => by
+        simpa using hended.mpr ⟨owner, hmem, heq⟩
+      obtain ⟨read, more, hm, hread, hmore⟩ := ih
+      refine ⟨read + 1, outer ++ more, by simp [mergeLayers, hs, hm], fun index => ?_, fun place => ?_⟩
+      · cases index with
+        | zero => simp [IsRead]
+        | succ index =>
+          rw [Nat.succ_lt_succ_iff, hread]
+          simp only [IsRead, List.length_cons, Nat.succ_lt_succ_iff, List.take_succ_cons, List.forall_mem_cons]
+          exact and_congr_right fun _ => ⟨fun h => ⟨hnone, h⟩, fun h => h.2⟩
+      · rw [List.mem_append, houter, hmore, List.take_succ_cons]
+        simp only [List.exists_mem_cons_iff]
+        constructor
+        · rintro (⟨h, hp⟩ | ⟨h, hp⟩)
+          · exact ⟨Or.inl h, hp⟩
+          · exact ⟨Or.inr h, hp⟩
+        · rintro ⟨h | h, hp⟩
+          · exact Or.inl ⟨h, hp⟩
+          · exact Or.inr ⟨h, hp⟩
+
+/-- A merge without a self-reference of its own field reads every value, whatever other fields a lookup has read to
+    their end, and hands on every mark (`otherStacksKeepTheirLayers`). `none` is a concatenation, which always does. -/
+theorem other_stacks_keep_their_layers (stack : Option Std.Usize) (layers : List (List Std.Usize))
+    (others : ∀ owners ∈ layers, ∀ owner ∈ owners, stack ≠ some owner) :
+    ∃ outer, mergeLayers stack layers = ok (layers.length, outer) ∧
+      ∀ owners ∈ layers, ∀ owner ∈ owners, (⟨owner⟩ : StackExhaustion) ∈ outer := by
+  obtain ⟨read, outer, hm, hread, houter⟩ := merge_reads_up_to_its_own_self_reference stack layers
+  have hall : ∀ index, index < read ↔ index < layers.length := fun index =>
+    (hread index).trans ⟨fun h => h.1, fun h => ⟨h, fun owners hmem => others owners (List.mem_of_mem_take hmem)⟩⟩
+  obtain rfl : read = layers.length :=
+    Nat.le_antisymm (Nat.le_of_not_lt fun h => absurd ((hall _).mp h) (Nat.lt_irrefl _))
+      (Nat.le_of_not_lt fun h => absurd ((hall _).mpr h) (Nat.lt_irrefl _))
+  refine ⟨outer, hm, fun owners hmem owner howner => (houter owner).mpr ⟨⟨owners, ?_, howner⟩, ?_⟩⟩
+  · rwa [List.take_length]
+  · exact others owners hmem owner howner
+
+/-- The self-reference of a field ends its merge stack, whatever stands below (`ownStackIsReadOnce`). -/
+theorem own_stack_is_read_once (owner : Std.Usize) (above : List (List Std.Usize)) (owners : List Std.Usize)
+    (below : List (List Std.Usize)) (own : owner ∈ owners) :
+    ∃ read outer, mergeLayers (some owner) (above ++ owners :: below) = ok (read, outer) ∧
+      read ≤ above.length + 1 ∧ (⟨owner⟩ : StackExhaustion) ∉ outer := by
+  obtain ⟨read, outer, hm, hread, houter⟩ :=
+    merge_reads_up_to_its_own_self_reference (some owner) (above ++ owners :: below)
+  refine ⟨read, outer, hm, Nat.le_of_not_lt fun h => ?_, fun h => ((houter owner).mp h).2 rfl⟩
+  have := ((hread _).mp h).2 owners (by simp [List.take_append, List.take_of_length_le]) owner own
+  exact this rfl
 
 end fraktor_config_domain

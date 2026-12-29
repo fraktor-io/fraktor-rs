@@ -186,6 +186,23 @@ impl ConfigValue {
     }
   }
 
+  /// Puts every value that waits for resolution into a merge stack of its own, so that a self-reference in it does not
+  /// see a layer that is merged below.
+  pub(crate) fn set_apart(self) -> Self {
+    match self {
+      | Self::Object(obj) if !obj.is_resolved() => {
+        let entries = obj.entries().iter().map(|(key, value)| (key.clone(), value.clone().set_apart())).collect();
+        Self::Object(obj.with_entries(entries))
+      },
+      | Self::Unresolved(_) => {
+        let origin = self.origin().clone();
+        let own = Self::Unresolved(Unresolved::DelayedMerge(vec![self], origin.clone()));
+        Self::Unresolved(Unresolved::DelayedMerge(vec![own], origin))
+      },
+      | other => other,
+    }
+  }
+
   pub(crate) fn write_json(&self, out: &mut String) {
     match self {
       | Self::Null(_) => out.push_str("null"),

@@ -31,3 +31,7 @@ import ConfigResolve
 #print axioms fraktor_config_domain.object_carriers_spec
 #print axioms fraktor_config_domain.entry_is_carried_iff_value_of_field
 #print axioms fraktor_config_domain.layer_carries_entries_once
+#print axioms fraktor_config_domain.exhaustion_ends_iff_own_stack
+#print axioms fraktor_config_domain.merge_reads_up_to_its_own_self_reference
+#print axioms fraktor_config_domain.other_stacks_keep_their_layers
+#print axioms fraktor_config_domain.own_stack_is_read_once

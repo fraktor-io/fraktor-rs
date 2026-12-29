@@ -3,8 +3,9 @@ import ConfigResolve.Funs
 
 /-! The lookup rules of `crates/config/kernel/specs/interface/config_resolution_contract.qnt`,
 `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`, `lookBack`,
-`selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce` and `entryKeepsBelow`
-(HOCON.md:669-694,719-736,745-761,790-825,845-853).
+`selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce`, `entryKeepsBelow`,
+`otherStacksKeepTheirLayers` and `ownStackIsReadOnce` (HOCON.md:197-205,398-399,669-694,719-736,738-761,790-825,
+845-853).
 The innermost layer is first in these lists. A field covers the path if it is a prefix of the path.
 The path contains the field if it is a prefix of the field. Both hold exactly at equality. -/
 
@@ -76,5 +77,13 @@ def LeftBehind (start : Std.Usize) (children : List Std.Usize) (place : Std.Usiz
     `a = ${b}` adds the layer of `a` after the object around `a` was entered and before `b` is. -/
 def ValueOf (containers : List Std.Usize) (place : Std.Usize) : Prop :=
   ∃ depth outer, containers = depth :: outer ∧ place < depth ∧ ∀ around ∈ outer, around ≤ place
+
+/-- Whether a merge of the values in `layers` reads the one at `index`. `stack` is the place of the current layer of a
+    merge stack, or `none` for a concatenation. The value that wins is first, and every value comes with the places of
+    the layers whose self-reference its lookup has gone through.
+    HOCON.md:197-205,398-399: a merge reads every value. HOCON.md:738-746: only the self-reference of the field itself
+    has read what is below it already. -/
+def IsRead (stack : Option Std.Usize) (layers : List (List Std.Usize)) (index : Nat) : Prop :=
+  index < layers.length ∧ ∀ owners ∈ layers.take index, ∀ owner ∈ owners, stack ≠ some owner
 
 end fraktor_config_domain.Visibility
