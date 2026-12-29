@@ -24,7 +24,7 @@ use workflows_domain::{
   MainPushConcurrency, MainPushFault, Policy, ShortCheckOutcomes, ShortCheckSelection, ShortChecksVerdict, StepOutcome,
   CHECK, CI_ONLY, DOCS_CHECK, EVENTS, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS,
   LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE,
-  SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
+  SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS_SHARDS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -113,7 +113,7 @@ pub(super) fn run(command: &[String]) -> Check {
       Ok(())
     },
     | _ => Err(
-      "expected check-workflows [--if-needed --gates GATES | --needs | --receipt tests|lints|tools | \
+      "expected check-workflows [--if-needed --gates GATES | --needs | --receipt tests|lints|tools-1|tools-2 | \
        --verify-short-checks | --publish]"
         .into(),
     ),
@@ -175,13 +175,19 @@ fn verify_short_checks() -> Check {
   }
 }
 
+fn lane_steps(lane: &str) -> Result<&'static [&'static str], Box<dyn Error>> {
+  match lane {
+    | "tests" => Ok(TESTS),
+    | "lints" => Ok(LINTS),
+    | "tools-1" => Ok(TOOLS_SHARDS[0]),
+    | "tools-2" => Ok(TOOLS_SHARDS[1]),
+    | _ => Err("unknown lane".into()),
+  }
+}
+
 fn lane_record(lane: &str) -> Result<Value, Box<dyn Error>> {
-  let (steps, notifications) = match lane {
-    | "tests" => (TESTS, &["inventory", "start", "tests"][..]),
-    | "lints" => (LINTS, &["lints"][..]),
-    | "tools" => (TOOLS, &["tools"][..]),
-    | _ => return Err("unknown lane".into()),
-  };
+  let steps = lane_steps(lane)?;
+  let notifications = if lane == "tests" { vec!["inventory", "start", "tests"] } else { vec![lane] };
   let run = env::var("GITHUB_RUN_ID")?.parse::<u64>()?;
   let attempt = env::var("GITHUB_RUN_ATTEMPT")?.parse::<u32>()?;
   let sha = env::var("GITHUB_SHA")?;
@@ -195,14 +201,8 @@ fn lane_record(lane: &str) -> Result<Value, Box<dyn Error>> {
 
 fn receipt(lane: &str) -> Check {
   let record = lane_record(lane)?;
-  let steps = match lane {
-    | "tests" => TESTS,
-    | "lints" => LINTS,
-    | "tools" => TOOLS,
-    | _ => return Err("unknown lane".into()),
-  };
   let outcomes: Value = serde_json::from_str(&env::var("CHECK_STEPS")?)?;
-  for id in steps {
+  for id in lane_steps(lane)? {
     if outcomes[*id]["outcome"] != "success" {
       return Err(format!("missing success for {id}").into());
     }
@@ -460,7 +460,7 @@ fn validate(needs: Option<Value>) -> Check {
       let file = PathBuf::from(env::var("RUNNER_TEMP")?).join(format!("{lane}.json"));
       OpenOptions::new().write(true).create_new(true).open(file)?.write_all(raw.as_bytes())?;
     }
-    check_tools::check_tools_receipt(&data, lane_record("tools")?)?;
+    check_tools::check_tools_receipts(&data, [lane_record("tools-1")?, lane_record("tools-2")?])?;
   }
   python_debt::report(Path::new("."))?;
   Ok(())

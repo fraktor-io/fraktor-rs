@@ -93,10 +93,16 @@ fn observe_cli(event: &str, docs_only: bool, diff: &str) -> bool {
       cmd.arg("--files");
     },
     | "product_only" => {
-      cmd.args(["--files", &format!("{actor_dir}/src/lib.rs"), &format!("{actor_dir}/tests/spec.rs")]);
+      cmd.args([
+        "--files",
+        &format!("{actor_dir}/src/lib.rs"),
+        &format!("{actor_dir}/tests/spec.rs"),
+        "docs/verification/public-api-coverage.tsv",
+      ]);
     },
     | "has_non_product" => {
-      cmd.args(["--files", &format!("{actor_dir}/src/lib.rs"), "tools/xtask/xtask/src/main.rs"]);
+      let tool = "tools/xtask/xtask/src/main.rs";
+      cmd.args(["--files", &format!("{actor_dir}/src/lib.rs"), tool, "docs/verification/public-api-coverage.tsv"]);
     },
     | other => panic!("unknown diff state: {other}"),
   }

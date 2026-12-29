@@ -10,7 +10,10 @@ use std::{
 
 use sha2::{Digest, Sha256};
 use tempfile::tempdir;
-use workflows_domain::{contract::XTASK_TESTS_ELSEWHERE, LINTS, SINGLE, TESTS, TOOLS};
+use workflows_domain::{
+  contract::{TOOLS_SHARD_IF, XTASK_TESTS_ELSEWHERE},
+  LINTS, SINGLE, TESTS, TOOLS_SHARDS,
+};
 
 #[path = "workflows/docs_deploy.rs"]
 mod docs_deploy;
@@ -47,13 +50,13 @@ fn publish_requires_both_success_and_evidence() {
 fn tools_receipt_requires_the_selected_syn_check_tests() {
   let output = env::temp_dir().join(format!("workflow-receipt-{}", id()));
   fs::File::create_new(&output).unwrap();
-  let steps: serde_json::Map<_, _> = TOOLS
+  let steps: serde_json::Map<_, _> = TOOLS_SHARDS[1]
     .iter()
     .filter(|id| **id != "SynTests")
     .map(|id| (id.to_string(), serde_json::json!({"outcome":"success"})))
     .collect();
   let result = Command::new(env!("CARGO_BIN_EXE_xtask"))
-    .args(["check-workflows", "--receipt", "tools"])
+    .args(["check-workflows", "--receipt", "tools-2"])
     .env("GITHUB_OUTPUT", &output)
     .env("GITHUB_EVENT_NAME", "merge_group")
     .env("GITHUB_RUN_ID", "321")
@@ -195,11 +198,12 @@ const RECEIPT: &str =
   "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests\n";
 const SYN_SCAN: &str = "exec cargo run -j \"${CARGO_BUILD_JOBS:-2}\" --quiet --release --locked \\\n  --manifest-path \
                         tools/syn-check/Cargo.toml -- --format text --workspace";
-const SYN_CHECK_TESTS: &str = "      - name: syn-check tests\n        id: SynTests\n        run: python3 \
+const SYN_CHECK_TESTS: &str =
+  "      - name: syn-check tests\n        id: SynTests\n        if: ${{ matrix.shard == 2 }}\n        run: python3 \
                                scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- \
                                cargo test --locked --manifest-path tools/syn-check/Cargo.toml\n";
 
-/// Shared steps have the same digest after removing the split job's `id`.
+/// Shared steps have the same digest after removing the split job's `id` and shard condition.
 #[test]
 fn single_layout_digests_match_the_split_steps() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -213,6 +217,9 @@ fn single_layout_digests_match_the_split_steps() {
       }
       let label = step["name"].as_str().or(step["uses"].as_str()).unwrap().to_owned();
       step.as_object_mut().unwrap().remove("id");
+      if job == "check-tools" && step["if"].as_str().is_some_and(|cond| TOOLS_SHARD_IF.contains(&cond)) {
+        step.as_object_mut().unwrap().remove("if");
+      }
       split.push((label, format!("{:x}", Sha256::digest(step.to_string()))));
     }
   }
@@ -303,9 +310,9 @@ const XTASK_BINS: [&str; 8] =
   ["xtask", "clippy-public-docs", "coverage", "pr-readiness", "release", "signal-policy", "quint-shim", "mbt-evidence"];
 
 /// Every test target of every member of the xtask workspace runs in a required step. A target left
-/// out of the `Workflow replays` step or the fast gates fails the check by name, and so does every
-/// target of a line written in a form that runs fewer targets than it names, which the check cannot
-/// resolve (#1805).
+/// out of the two xtask steps of `check-tools` or the fast gates fails the check by name, and so
+/// does every target of a line written in a form that runs fewer targets than it names, which the
+/// check cannot resolve (#1805).
 #[test]
 fn every_xtask_workspace_target_runs_in_a_required_step() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -359,14 +366,17 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
   };
   // A step that does not read as a plain script runs nothing, so all of its targets are named.
   let step = || [xtask_tests(), domains(), domain_targets()].concat();
-  let root_step = || [step(), vec![unrun("workflow-verify", "lib", "workflow_verify")]].concat();
+  // `Workflow replays` runs the root package, the other xtask step the rest of the workspace.
+  let root_step = || vec![unrun("workflow-verify", "lib", "workflow_verify")];
+  let both_steps = || [step(), root_step()].concat();
   let clippy = "          cargo clippy --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets";
   let check = "          cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests\n";
+  let tools_matrix = "      fail-fast: false\n      matrix:\n        shard: [1, 2]\n    timeout-minutes: 30\n";
   let quint = "PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test";
   for (file, from, to, expected) in [
     (ci, domain_line.as_str(), "", domain_targets()),
     (ci, clippy, &format!("          set +e\n{clippy}"), step()),
-    (ci, check, &format!("          exit 0\n{check}"), step()),
+    (ci, check, &format!("          exit 0\n{check}"), root_step()),
     (ci, &domain_line, &format!("          if false; then\n{domain_line}          fi\n"), step()),
     (ci, &domain_line, &format!("          cat > /dev/null <<'EOF'\n{domain_line}          EOF\n"), step()),
     (ci, quint, "PATH=/tmp/fake cargo test", step()),
@@ -387,15 +397,24 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
     ),
     (
       ci,
-      "        id: Workflow\n",
+      "        id: Workflow\n        if: ${{ matrix.shard == 1 }}\n",
       "        id: Workflow\n        if: ${{ github.event_name == 'schedule' }}\n",
+      root_step(),
+    ),
+    (
+      ci,
+      "        id: Crates\n        if: ${{ matrix.shard == 2 }}\n",
+      "        id: Crates\n        if: ${{ matrix.shard == 3 }}\n",
       step(),
     ),
+    // A shard condition counts only under the matrix that has one job for each shard.
+    (ci, tools_matrix, &tools_matrix.replace("[1, 2]", "[1]"), both_steps()),
+    (ci, tools_matrix, &tools_matrix.replace("[1, 2]\n", "[1, 2]\n        exclude:\n          - shard: 2\n"), both_steps()),
     (
       ci,
       "      CHECK_TIMEOUT_MINUTES: 30\n      CARGO_PROFILE_TEST_DEBUG: line-tables-only\n",
       "      CHECK_TIMEOUT_MINUTES: 30\n      CARGO_PROFILE_TEST_DEBUG: line-tables-only\n      RUSTFLAGS: --cfg=skip\n",
-      step(),
+      both_steps(),
     ),
     (ci, " --test routes", "", vec![unrun("xtask", "test", "routes")]),
     (ci, "-p xtask --test pr_readiness", "-p xtask --bin xtask", vec![unrun("xtask", "test", "pr_readiness")]),

@@ -24,8 +24,8 @@ use serde_json::{json, Map, Value};
 use tempfile::tempdir;
 use xtask_domain::{
   audit::{
-    CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TESTS_JOB_NAME, CHECK_TOOLS_JOB_NAME, MERGE_GROUP_PREFLIGHT_JOB_NAME,
-    QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
+    CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TESTS_JOB_NAME, CHECK_TOOLS_JOB_NAME, CHECK_TOOLS_SHARD_JOB_NAMES,
+    MERGE_GROUP_PREFLIGHT_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
   },
   evidence::{binding_valid, RunBinding},
 };
@@ -337,7 +337,9 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
       if case.quint_shards_step_ok && mutant != Mutant::DropQuintShardsStep {
         shards_steps.push(json!({ "name": QUINT_SHARDS_STEP, "conclusion": "success" }));
       }
-      jobs.push(job(CHECK_TOOLS_JOB_NAME, head, run, attempt, "success", Value::Array(shards_steps)));
+      let skipped = json!([{ "name": QUINT_SHARDS_STEP, "conclusion": "skipped" }]);
+      jobs.push(job(CHECK_TOOLS_SHARD_JOB_NAMES[0], head, run, attempt, "success", skipped));
+      jobs.push(job(CHECK_TOOLS_SHARD_JOB_NAMES[1], head, run, attempt, "success", Value::Array(shards_steps)));
     } else {
       jobs.push(job(CHECK_TOOLS_JOB_NAME, head, run, attempt, "skipped", json!([])));
     }

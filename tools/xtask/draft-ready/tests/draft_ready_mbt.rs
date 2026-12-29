@@ -1300,6 +1300,24 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
     });
     assert_eq!(released, green, "Ready code PR with itf-mbt {itf:?} and quint-pr-checks {quint}");
   }
+  // The same holds for the shards of check-tools next to the unexpanded check of the Draft skip.
+  for (shards, green) in [
+    (["SUCCESS", "SUCCESS"], true),
+    (["SUCCESS", "FAILURE"], false),
+    (["FAILURE", "SUCCESS"], false),
+    (["SUCCESS", "CANCELLED"], false),
+  ] {
+    let released = ready_pr_releases_slot(|s| {
+      insert_check(s, "Run CI / check-tools", "SKIPPED");
+      for (shard, conclusion) in ["Run CI / check-tools (1)", "Run CI / check-tools (2)"].into_iter().zip(shards) {
+        insert_check(s, shard, conclusion);
+      }
+      for shard in ITF_SHARDS {
+        insert_check(s, shard, "SUCCESS");
+      }
+    });
+    assert_eq!(released, green, "Ready code PR with check-tools shards {shards:?}");
+  }
   // A Ready run that skips the job itself leaves the same check. Fraktor CI Gate fails then, and
   // that keeps the slot.
   assert!(!ready_pr_releases_slot(|s| {

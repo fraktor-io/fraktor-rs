@@ -13,7 +13,7 @@ use std::{
 };
 
 use serde_json::{json, Value};
-use workflows_domain::{contract::pinned_files, LINTS, TESTS, TOOLS};
+use workflows_domain::{contract::pinned_files, LINTS, TESTS, TOOLS_SHARDS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
@@ -69,7 +69,8 @@ fn producer(root: &Path, lane: &str) -> String {
   let ids = match lane {
     | "tests" => TESTS,
     | "lints" => LINTS,
-    | "tools" => TOOLS,
+    | "tools-1" => TOOLS_SHARDS[0],
+    | "tools-2" => TOOLS_SHARDS[1],
     | other => panic!("unknown lane {other}"),
   };
   for id in ids {
@@ -335,11 +336,11 @@ fn replay(root: &Path, case: &str) -> bool {
     | "cancelled" | "late" | "lost" | "failed" | "reentrant" | "complete" => {
       let tests = producer(root, "tests");
       let lints = producer(root, "lints");
-      let tools = producer(root, "tools");
+      let tools = [producer(root, "tools-1"), producer(root, "tools-2")];
       let mut data = json!({
         "check-tests": {"result":"success","outputs":{"receipt":tests}},
         "check-lints": {"result":"success","outputs":{"receipt":lints}},
-        "check-tools": {"result":"success","outputs":{"receipt":tools}},
+        "check-tools": {"result":"success","outputs":{"receipt-1":tools[0],"receipt-2":tools[1]}},
         "pr-ci-jobs": {"outputs":{"run-check-tools":"true"}}
       });
       match case {

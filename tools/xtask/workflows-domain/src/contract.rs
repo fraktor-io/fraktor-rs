@@ -105,7 +105,11 @@ pub const CHECK: &[(&str, &str)] = &[
   ("Publish verified completion", "e86b6776dbfee0182983164a90944c15efea4d47dc67ac6563d9395472d8d4ee"),
 ];
 pub const TESTS: &[&str] = &["Inventory", "Nextest", "Port", "Tracing", "Replays"];
-pub const TOOLS: &[&str] = &["Draft", "Workflow", "Shards", "SynTests", "Replays"];
+/// The steps each shard of `check-tools` records in its receipt.
+pub const TOOLS_SHARDS: [&[&str]; 2] =
+  [&["Draft", "Workflow", "Replays"], &["Crates", "Shards", "SynTests", "Replays"]];
+/// The condition of a step that only one shard of `check-tools` runs.
+pub const TOOLS_SHARD_IF: [&str; 2] = ["${{ matrix.shard == 1 }}", "${{ matrix.shard == 2 }}"];
 pub const LINTS: &[&str] = &[
   "Docs",
   "Clippy",

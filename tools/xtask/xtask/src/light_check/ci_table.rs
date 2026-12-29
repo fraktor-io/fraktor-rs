@@ -183,7 +183,12 @@ pub(super) const HEAVY_CHECKS: &[HeavyCheck] = &[
   left(
     "xtask clippy, tests and workflow replays",
     Inputs::Code,
-    &[(CHECK_TOOLS, "Workflow replays"), (CHECK_TOOLS, "Replay draft decisions"), (PREFLIGHT, "Workflow replays")],
+    &[
+      (CHECK_TOOLS, "Workflow replays"),
+      (CHECK_TOOLS, "xtask CLI and domain tests"),
+      (CHECK_TOOLS, "Replay draft decisions"),
+      (PREFLIGHT, "Workflow replays"),
+    ],
   ),
   left(
     "tests of the other tools (domains, quint shards, syn-check)",

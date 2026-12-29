@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace tools_check_domain
 
 /-- [tools_check_domain::EventKind]
-    Source: 'tools-check-domain/src/lib.rs', lines 13:0-19:1
+    Source: 'tools-check-domain/src/lib.rs', lines 14:0-20:1
     Visibility: public -/
 @[discriminant isize]
 inductive EventKind where
@@ -32,11 +32,12 @@ inductive EventKind where
 | Other : EventKind
 
 /-- [tools_check_domain::PathKind]
-    Source: 'tools-check-domain/src/lib.rs', lines 23:0-48:1
+    Source: 'tools-check-domain/src/lib.rs', lines 24:0-51:1
     Visibility: public -/
 @[discriminant isize]
 inductive PathKind where
 | ProductCrateCode : PathKind
+| ProductRecord : PathKind
 | CrateManifest : PathKind
 | CrateBuildScript : PathKind
 | Tools : PathKind
@@ -50,7 +51,7 @@ inductive PathKind where
 | Other : PathKind
 
 /-- [tools_check_domain::DiffState]
-    Source: 'tools-check-domain/src/lib.rs', lines 52:0-61:1
+    Source: 'tools-check-domain/src/lib.rs', lines 55:0-64:1
     Visibility: public -/
 @[discriminant isize]
 inductive DiffState where
@@ -60,7 +61,7 @@ inductive DiffState where
 | HasNonProductPath : DiffState
 
 /-- [tools_check_domain::CheckToolsInput]
-    Source: 'tools-check-domain/src/lib.rs', lines 65:0-69:1
+    Source: 'tools-check-domain/src/lib.rs', lines 68:0-72:1
     Visibility: public -/
 structure CheckToolsInput where
   event : EventKind
@@ -68,7 +69,7 @@ structure CheckToolsInput where
   diff : DiffState
 
 /-- [tools_check_domain::JobOutcome]
-    Source: 'tools-check-domain/src/lib.rs', lines 73:0-78:1
+    Source: 'tools-check-domain/src/lib.rs', lines 76:0-81:1
     Visibility: public -/
 @[discriminant isize]
 inductive JobOutcome where
@@ -78,7 +79,7 @@ inductive JobOutcome where
 | Skipped : JobOutcome
 
 /-- [tools_check_domain::GateVerdict]
-    Source: 'tools-check-domain/src/lib.rs', lines 82:0-85:1
+    Source: 'tools-check-domain/src/lib.rs', lines 85:0-88:1
     Visibility: public -/
 @[discriminant isize]
 inductive GateVerdict where
@@ -86,7 +87,7 @@ inductive GateVerdict where
 | Fail : GateVerdict
 
 /-- [tools_check_domain::QuintPrPathKind]
-    Source: 'tools-check-domain/src/lib.rs', lines 241:0-260:1
+    Source: 'tools-check-domain/src/lib.rs', lines 255:0-274:1
     Visibility: public -/
 @[discriminant isize]
 inductive QuintPrPathKind where
@@ -101,7 +102,7 @@ inductive QuintPrPathKind where
 | Other : QuintPrPathKind
 
 /-- [tools_check_domain::QuintPrDiffState]
-    Source: 'tools-check-domain/src/lib.rs', lines 264:0-273:1
+    Source: 'tools-check-domain/src/lib.rs', lines 278:0-287:1
     Visibility: public -/
 @[discriminant isize]
 inductive QuintPrDiffState where
@@ -111,7 +112,7 @@ inductive QuintPrDiffState where
 | HasQuintCheckPath : QuintPrDiffState
 
 /-- [tools_check_domain::QuintPrChecksInput]
-    Source: 'tools-check-domain/src/lib.rs', lines 277:0-281:1
+    Source: 'tools-check-domain/src/lib.rs', lines 291:0-295:1
     Visibility: public -/
 structure QuintPrChecksInput where
   event : EventKind

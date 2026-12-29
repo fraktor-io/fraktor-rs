@@ -13,7 +13,8 @@
 //!
 //! Only the steps of required jobs (`check-tests`/`check`, `check-lints`, `no-std-reentry`,
 //! `kernel-no-std`) that read as a plain script count. Such a step has only `name`, `id` and `run`,
-//! and the workflow and job set only the environment names in `ENV`. Every line of its script,
+//! (and `if` in the forms of `allowed_ifs`), and the workflow and job set only the environment
+//! names in `ENV`. Every line of its script,
 //! after joining `\` continuations, is a comment, `set -e`/`set -eo pipefail`/`set -euo pipefail`,
 //! or one `cargo` command, possibly behind the MBT selection wrapper of the step and the prefixes
 //! in `PREFIXES`, with no shell syntax outside quotes. Any other line (`set +e`, `exit`, `if`, a
@@ -47,9 +48,10 @@ use std::{
   process::Command,
 };
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use workflows_domain::{
-  contract::XTASK_TESTS_ELSEWHERE, counts_manifest, xtask_test_run, ManifestPlace, XtaskTestRun, XtaskTestTarget,
+  contract::{TOOLS_SHARD_IF, XTASK_TESTS_ELSEWHERE},
+  counts_manifest, xtask_test_run, ManifestPlace, XtaskTestRun, XtaskTestTarget,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -346,7 +348,7 @@ fn command(line: &str, step: &str) -> Option<ScriptCommand> {
 /// other line, such as `set +e`, `exit`, an `if` block, a heredoc or another prefix, makes the
 /// whole step unreadable, so a caller fails closed. A caller must also check the job with
 /// `plain_job`.
-fn read_step_with_if(step: &Value, allowed_if: Option<&str>) -> Option<Vec<ScriptCommand>> {
+fn read_step_with_if(step: &Value, allowed_ifs: &[&str]) -> Option<Vec<ScriptCommand>> {
   let obj = step.as_object()?;
   if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "run" | "if" | "timeout-minutes")) {
     return None;
@@ -355,7 +357,7 @@ fn read_step_with_if(step: &Value, allowed_if: Option<&str>) -> Option<Vec<Scrip
     return None;
   }
   if let Some(cond) = obj.get("if") {
-    if allowed_if.is_none_or(|expected| cond.as_str() != Some(expected)) {
+    if !cond.as_str().is_some_and(|cond| allowed_ifs.contains(&cond)) {
       return None;
     }
   }
@@ -368,6 +370,16 @@ fn read_step_with_if(step: &Value, allowed_if: Option<&str>) -> Option<Vec<Scrip
     commands.push(command(line, name)?);
   }
   Some(commands)
+}
+
+/// The conditions under which a step of the job still counts. Each shard condition holds in one job
+/// of exactly this matrix, so its step runs once; under any other matrix the step counts as unread.
+fn allowed_ifs(job_name: &str, job: &Value) -> &'static [&'static str] {
+  match job_name {
+    | "kernel-no-std" => &[KERNEL_NO_STD_STEP_IF],
+    | "check-tools" if job["strategy"]["matrix"] == json!({ "shard": [1, 2] }) => &TOOLS_SHARD_IF,
+    | _ => &[],
+  }
 }
 
 /// Whether the workflow and the job set only the environment names in `ENV` and no defaults, so
@@ -443,13 +455,10 @@ fn resolved(ci: &Value) -> Result<Vec<Run>> {
     if !plain_job(ci, job) {
       continue;
     }
-    let allowed_if = (job_name == "kernel-no-std").then_some(KERNEL_NO_STD_STEP_IF);
+    let allowed = allowed_ifs(job_name, job);
     let steps = job["steps"].as_array().into_iter().flatten();
     runs.extend(
-      steps
-        .filter_map(|step| read_step_with_if(step, allowed_if))
-        .flatten()
-        .filter_map(|command| resolve(&command.words)),
+      steps.filter_map(|step| read_step_with_if(step, allowed)).flatten().filter_map(|command| resolve(&command.words)),
     );
   }
   Ok(runs)
@@ -541,10 +550,10 @@ fn execution_host_link_check_runs(ci: &Value) -> bool {
 fn step_rows(ci: &Value) -> Result<Vec<String>> {
   let mut rows = vec![];
   for (job_name, job) in cargo_jobs(ci)? {
-    let allowed_if = (job_name == "kernel-no-std").then_some(KERNEL_NO_STD_STEP_IF);
+    let allowed = allowed_ifs(job_name, job);
     for step in job["steps"].as_array().into_iter().flatten().filter(|step| step.get("run").is_some()) {
       let name = step["name"].as_str().unwrap_or("(unnamed)");
-      match read_step_with_if(step, allowed_if) {
+      match read_step_with_if(step, allowed) {
         | None => rows.push(format!("not-read\t{name}")),
         | Some(commands) => {
           for command in commands {

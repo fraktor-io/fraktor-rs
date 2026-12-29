@@ -12,7 +12,7 @@ use std::{
 use serde_json::{json, Value};
 use tempfile::tempdir;
 use workflow_verify::xtask_cli;
-use workflows_domain::{LINTS, TESTS, TOOLS};
+use workflows_domain::{LINTS, TESTS, TOOLS_SHARDS};
 
 const MAKEFILE: &str = include_str!("../../../Makefile.toml");
 const SCRIPT: &str = include_str!("../../../scripts/check_fast_gates.sh");
@@ -135,7 +135,12 @@ fn identity(cmd: &mut Command) {
 
 fn receipts(root: &Path) -> Value {
   let mut data = json!({"pr-ci-jobs":{"outputs":{"run-check-tools":"true"}}});
-  for (lane, ids) in [("tests", TESTS), ("lints", LINTS), ("tools", TOOLS)] {
+  for (lane, job, output, ids) in [
+    ("tests", "check-tests", "receipt", TESTS),
+    ("lints", "check-lints", "receipt", LINTS),
+    ("tools-1", "check-tools", "receipt-1", TOOLS_SHARDS[0]),
+    ("tools-2", "check-tools", "receipt-2", TOOLS_SHARDS[1]),
+  ] {
     let mut steps = json!({});
     for id in ids {
       steps[*id] = json!({"outcome":"success"});
@@ -144,16 +149,17 @@ fn receipts(root: &Path) -> Value {
     fs::write(&path, "").unwrap();
     let mut cmd = xtask_cli();
     identity(&mut cmd);
-    let output = cmd
+    let recorded = cmd
       .args(["check-workflows", "--receipt", lane])
       .env("CHECK_STEPS", steps.to_string())
       .env("GITHUB_OUTPUT", &path)
       .output()
       .unwrap();
-    assert_eq!(output.status.code(), Some(0), "{lane} receipt: {}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(recorded.status.code(), Some(0), "{lane} receipt: {}", String::from_utf8_lossy(&recorded.stderr));
     let text = fs::read_to_string(path).unwrap();
     let receipt = text.trim().strip_prefix("receipt=").unwrap();
-    data[format!("check-{lane}")] = json!({"result":"success","outputs":{"receipt":receipt}});
+    data[job]["result"] = json!("success");
+    data[job]["outputs"][output] = json!(receipt);
   }
   data
 }

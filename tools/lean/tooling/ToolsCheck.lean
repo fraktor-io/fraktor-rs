@@ -36,20 +36,29 @@ theorem product_code_only_skips_pr_and_mq :
     should_run_check_tools ⟨.MergeGroup, false, .ProductCodeOnly⟩ = ok false :=
   ⟨rfl, rfl⟩
 
-/-- Every non-product path kind requires `check-tools`. -/
-theorem non_product_path_requires_check_tools (k : PathKind) (h : k ≠ .ProductCrateCode) :
+/-- Every path kind except product code and product records requires `check-tools`. -/
+theorem non_product_path_requires_check_tools (k : PathKind)
+    (h : k ≠ .ProductCrateCode ∧ k ≠ .ProductRecord) :
     path_requires_check_tools k = ok true := by
   cases k with
-  | ProductCrateCode => exact False.elim (h rfl)
+  | ProductCrateCode => exact False.elim (h.1 rfl)
+  | ProductRecord => exact False.elim (h.2 rfl)
   | _ => rfl
 
-/-- Combining any non-product path into any diff state forces `should_run_check_tools = ok true`. -/
+/-- Combining any path but product code and records into any diff state forces `should_run_check_tools = ok true`. -/
 theorem non_product_path_forces_run (e : EventKind) (s : DiffState) (k : PathKind)
-    (h : k ≠ .ProductCrateCode) :
+    (h : k ≠ .ProductCrateCode ∧ k ≠ .ProductRecord) :
     (do let s' ← combine_path s k; should_run_check_tools ⟨e, false, s'⟩) = ok true := by
   cases k with
-  | ProductCrateCode => exact False.elim (h rfl)
+  | ProductCrateCode => exact False.elim (h.1 rfl)
+  | ProductRecord => exact False.elim (h.2 rfl)
   | _ => cases s <;> cases e <;> simp [combine_path, path_requires_check_tools, should_run_check_tools]
+
+/-- No later path, a product record included, clears a requirement that an earlier path or a failed diff set. -/
+theorem required_diff_state_absorbs_every_path (e : EventKind) (s : DiffState) (k : PathKind)
+    (h : s = .Unavailable ∨ s = .HasNonProductPath) :
+    (do let s' ← combine_path s k; should_run_check_tools ⟨e, false, s'⟩) = ok true := by
+  rcases h with rfl | rfl <;> cases e <;> cases k <;> simp [combine_path, should_run_check_tools]
 
 /-- Gate soundness: when `check-tools` is required, a skipped `check-tools` never passes (#2477). -/
 theorem gate_rejects_skipped_when_required (tests lints : JobOutcome) :
