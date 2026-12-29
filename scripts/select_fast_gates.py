@@ -19,6 +19,7 @@ from select_fast_gates_git import changed_paths, license_inputs_changed, merge_b
 from select_fast_gates_inputs import (  # noqa: E402
     EXTRA_TESTS,
     GATE_INPUTS,
+    LEDGER_NODES_TESTS,
     PYTHON_TEST_FILES,
     RUN_ELSEWHERE,
     SLOW_TEST_INPUTS,
@@ -103,6 +104,14 @@ def python_tests(root: Path) -> list[PythonTest]:
     return [PythonTest(path, SLOW_TEST_INPUTS.get(path)) for path in paths]
 
 
+def ledger_nodes_tests(root: Path) -> list[PythonTest]:
+    """The python tests a docs-only change runs: the ones that read ledger/nodes.yaml."""
+    tests = [test for test in python_tests(root) if test.path in LEDGER_NODES_TESTS]
+    if missing := sorted(set(LEDGER_NODES_TESTS) - {test.path for test in tests}):
+        raise DiscoveryError(f"LEDGER_NODES_TESTS names {', '.join(missing)}, which the python gate does not run")
+    return tests
+
+
 def select_python_tests(run_all: bool) -> tuple[list[PythonTest], list[PythonTest]]:
     """Return the python tests to run and the ones the change does not reach."""
     tests = python_tests(Path.cwd())
@@ -172,6 +181,9 @@ def main() -> None:
     try:
         if args.report_python_gate_skipped:
             report_python_gate_skipped()
+            return
+        if args.python_tests and args.docs_only:
+            print("\n".join(test.path for test in ledger_nodes_tests(Path.cwd())))
             return
         if args.python_tests:
             print_python_tests(run_all)

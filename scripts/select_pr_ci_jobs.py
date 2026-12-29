@@ -7,8 +7,8 @@ missing/zero base SHA, git diff error, empty file list, or path outside the
 explicitly proven dependency table enables all 5 heavy jobs.
 
 It also reports docs-only: a pull_request, merge_group, or push targeting main
-that changes only allowed Markdown and PNG images, website/**, or tools/doc-semantic-verify/**
-files (excluding *.qnt and DOCS_ONLY_EXCLUDED) runs docs-check instead of
+that changes only allowed Markdown and PNG images, website/**, tools/doc-semantic-verify/**
+files (excluding *.qnt and DOCS_ONLY_EXCLUDED), or ledger/nodes.yaml runs docs-check instead of
 check, fast-gates, quint, windows, id-allocator, and the 5 heavy jobs
 (docs/design/ci-md-only-skip-design.md).
 """
@@ -29,6 +29,7 @@ import crate_paths  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 ZERO_SHA = "0" * 40
+REGULAR_MODES = ("000000", "100644", "100755")  # git's modes of an absent file and of a regular one
 
 HEAVY_JOBS: tuple[str, ...] = (
     "no-std-reentry",
@@ -57,18 +58,18 @@ PRODUCT_CODE_SUBDIRS: frozenset[str] = frozenset({"src", "tests", "specs", "benc
 PRODUCT_RECORDS = ("docs/verification/public-api-coverage.tsv", "docs/verification/public-api-evidence.json")
 DOCS_ONLY_EVENTS: frozenset[str] = frozenset({"pull_request", "merge_group", "push"})
 DOCS_ONLY_PREFIXES: tuple[str, ...] = ("website/", "tools/doc-semantic-verify/")
-# Explicit fail-closed allowlist for non-executable .github/ files (#418).
-# Workflows, actions, scripts, tests, dependabot, and any unknown .github/
-# files remain fail-closed (docs_only = false).
+# No build reads it, and `check_fast_gates.sh --docs-only` runs its every check.
+DOCS_ONLY_EXACT: frozenset[str] = frozenset({"ledger/nodes.yaml"})
+# Explicit fail-closed allowlist for non-executable .github/ files (#418). Workflows, actions,
+# scripts, tests, dependabot, and any unknown .github/ files stay docs_only = false.
 GITHUB_DOCS_ONLY_EXACT: frozenset[str] = frozenset({".github/CODEOWNERS"})
 GITHUB_DOCS_ONLY_EXCLUDED_PREFIXES: tuple[str, ...] = (".github/actions/", ".github/tests/")
 GITHUB_ISSUE_TEMPLATE_PREFIX = ".github/ISSUE_TEMPLATE/"
 GITHUB_ISSUE_TEMPLATE_EXTENSIONS: tuple[str, ...] = (".md", ".yml", ".yaml")
 # A PNG is documentation as Markdown is; every other image format still runs everything.
 DOCS_ONLY_SUFFIXES: tuple[str, ...] = (".md", ".png")
-# Markdown or an image that a build or a Rust test may read: crate or tool sources
-# and tests can read a file (tools/syn-check/tests/legacy_ui reads its RESULTS.md
-# and SUMMARY.md). The tests of qnt-spec-lint read the templates of the spec-kind pages (#3000).
+# Markdown or an image that a build or a Rust test may read (tools/syn-check/tests/legacy_ui reads its
+# RESULTS.md and SUMMARY.md). The tests of qnt-spec-lint read the templates of the spec-kind pages (#3000).
 DOCS_ONLY_EXCLUDED: tuple[str, ...] = (".github/*", "crates/*", "tools/*/src/*", "tools/*/tests/*")
 DOCS_ONLY_EXCLUDED += ("docs/design/spec-kind.md", "docs/design/spec-kind.ja.md")
 
@@ -205,14 +206,13 @@ def _is_allowed_github_docs_path(path: str) -> bool:
 
 def _is_docs_only_path(raw_path: str) -> bool:
     """True when a single repository-relative path is allowed in a docs-only change."""
+    if raw_path in DOCS_ONLY_EXACT:  # not normalized: `ledger\nodes.yaml` names another file
+        return True
     path = _normalize_path(raw_path)
     if not path or path.startswith("/") or path.endswith("/") or ".." in path.split("/"):
         return False
-    # website/** and tools/doc-semantic-verify/** (including markdown test
-    # fixtures such as tools/doc-semantic-verify/tests/*.md) are verified by
-    # docs-ci.yml and are never read by Rust/Cargo tests. Check these explicit
-    # prefixes first so DOCS_ONLY_EXCLUDED ("tools/*/tests/*") applies only to
-    # general Markdown and images outside them.
+    # docs-ci.yml verifies these directories, test fixtures included, and no Rust test reads them.
+    # Checked first, so DOCS_ONLY_EXCLUDED ("tools/*/tests/*") applies only to files outside them.
     if path.startswith(DOCS_ONLY_PREFIXES):
         return not path.endswith(".qnt")
     if path.startswith(".github/"):
@@ -293,14 +293,14 @@ def read_git_file(repo_root: Path, rev: str) -> Callable[[str], str | None]:
 
 
 def git_changed_files(base: str, head: str, repo_root: Path = ROOT) -> list[str] | None:
-    """Return paths changed in `base..head`, or None on missing base or git error."""
+    """Return paths changed in `base..head`, or None on missing base, git error, symbolic link, or submodule."""
     base_clean = base.strip()
     head_clean = head.strip()
     if not base_clean or base_clean == ZERO_SHA or not head_clean:
         return None
     try:
         proc = subprocess.run(
-            ["git", "-C", str(repo_root), "diff", "-z", "--name-only", "--no-renames", f"{base_clean}..{head_clean}"],
+            ["git", "-C", str(repo_root), "diff", "-z", "--raw", "--no-renames", f"{base_clean}..{head_clean}"],
             check=True,
             capture_output=True,
             text=True,
@@ -308,7 +308,11 @@ def git_changed_files(base: str, head: str, repo_root: Path = ROOT) -> list[str]
     except (OSError, UnicodeError, subprocess.CalledProcessError) as error:
         print(f"warning: git diff failed ({error}); enabling all heavy jobs", file=sys.stderr)
         return None
-    return [entry for entry in proc.stdout.split("\0") if entry]
+    fields = proc.stdout.split("\0")[:-1]  # `:<old mode> <new mode> <old blob> <new blob> <status>`, then the path
+    if any(mode not in REGULAR_MODES for entry in fields[::2] for mode in entry[1:].split(" ")[:2]):
+        print("warning: a changed path is no regular file; enabling all heavy jobs", file=sys.stderr)
+        return None
+    return fields[1::2]
 
 
 def skips_check_tools(raw_path: str, *, repo_root: Path = ROOT, crate_map: dict[str, str] | None = None) -> bool:

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::fs;
+use std::{fs, process::Command};
 
 use super::fixture::*;
 
@@ -188,7 +188,7 @@ fn licenses_and_pekko() {
   db.change("crates/a/src/lib.rs", |db| {
     let log = db.success(&[]);
     require_call(&log, GATES[3].1);
-    assert!(!log.contains(PREPARE));
+    assert!(!log.contains("prepare_pekko_source.sh"));
   });
   let db = Repo::new();
   db.git(&["rm", "docs/licensed.md"]);
@@ -306,14 +306,93 @@ fn docs_without_node_modules() {
   ] {
     assert!(log.lines().any(|l| l == call), "{call}");
   }
-  for call in [
-    GATES[0].1,
-    GATES[1].1,
-    HYGIENE,
-    GATES[5].1,
-    PREPARE,
-    "uv run --with pyyaml python3 ledger/tools/pekko_baseline.py check-ledger --ledger ledger/nodes.yaml",
-  ] {
+  for call in LEDGER_CALLS {
+    require_call(&log, call);
+  }
+  let calls: Vec<_> = log.lines().collect();
+  let at = |call: &str| calls.iter().position(|line| line.starts_with(call)).unwrap_or_else(|| panic!("{call}\n{log}"));
+  assert_eq!(at(PREPARE), 0, "pekko/ is prepared first");
+  let first_reader = LEDGER_CALLS.iter().map(|call| at(call)).min().unwrap();
+  assert!(at("cargo install ") < first_reader, "the ledger tools run the installed xtask\n{log}");
+  let python = db.tests.iter().filter(|path| log.contains(&format!("python3 {path}\n"))).count();
+  assert_eq!(python, 4, "only the tests that read the ledger run\n{log}");
+  for call in [GATES[0].1, GATES[1].1, HYGIENE, GATES[5].1, "--test ledger_scala_cases_corpus"] {
     assert!(!log.contains(call), "{call}");
   }
+}
+
+/// Several gates fetch a missing `MBT_BASE_SHA` themselves, and in a shallow clone those parallel
+/// fetches race for one lock. The commands are recorded here, so only the script can have fetched it.
+#[test]
+fn a_missing_base_commit_is_fetched_before_the_gates() {
+  let mut db = Repo::new();
+  db.command.env("GITHUB_ACTIONS", "true");
+  // Without a remote, a fetch would fail the run: none happens for these.
+  for base in ["", "0000000000000000000000000000000000000000", "HEAD"] {
+    db.command.env("MBT_BASE_SHA", base);
+    db.success(&["--docs-only"]);
+  }
+
+  let remote = Repo::new();
+  remote.write("docs/notes.md", "the base of a dispatched run");
+  remote.commit();
+  let output = |root, args: &[&str]| Command::new("git").current_dir(root).args(args).output().unwrap();
+  let head = output(remote.root(), &["rev-parse", "HEAD"]);
+  let base = String::from_utf8(head.stdout).unwrap().trim().to_owned();
+  db.command.env("MBT_BASE_SHA", &base);
+  let (out, log) = db.run(&["--docs-only"]);
+  assert_ne!(out.status.code(), Some(0), "a base that cannot be fetched stops the run");
+  assert_eq!(log, "", "no command runs without the base");
+
+  db.git(&["remote", "add", "origin", remote.root().to_str().unwrap()]);
+  let commit = format!("{base}^{{commit}}");
+  assert!(!output(db.root(), &["cat-file", "-e", &commit]).status.success());
+  db.success(&["--docs-only"]);
+  assert!(output(db.root(), &["cat-file", "-e", &commit]).status.success());
+}
+
+/// What reads `ledger/nodes.yaml` beyond the checks that a documentation-only run always had. Such a
+/// change skips the fast-gates and check-tools jobs, so its own run must not lose one of these.
+const LEDGER_CALLS: [&str; 6] = [
+  "uv run --with pyyaml python3 ledger/tools/pekko_baseline.py check-ledger --ledger ledger/nodes.yaml",
+  "uv run --with pyyaml python3 ledger/tools/pekko_baseline_test.py",
+  "uv run --with pyyaml python3 ledger/tools/conditional_exclusion_test.py",
+  "uv run --with pyyaml python3 ledger/tools/report_ledger_1to1_test.py",
+  "uv run --with pyyaml python3 scripts/select_fast_gates_audit_test.py",
+  "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask -- --exact \
+   goal_complete_gate::tests::real_goal_documents_all_match_current_ledger_single_parse \
+   crate_status_matrix::tests::every_group_of_this_repository_has_a_row_and_the_rows_add_up",
+];
+
+#[test]
+fn a_docs_only_run_fails_with_each_ledger_check() {
+  let mut db = Repo::new();
+  db.command.env("GITHUB_ACTIONS", "true");
+  let checks = [
+    "uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check",
+    "uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py check",
+    "uv run python3 ledger/tools/pekko_baseline.py check-refs",
+    "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs",
+    GATES[2].1,
+  ];
+  for call in LEDGER_CALLS.into_iter().chain(checks) {
+    db.command.env("FAIL_CALL", call);
+    let (out, log) = db.run(&["--docs-only"]);
+    require_call(&log, call);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{call}\n{err}");
+    assert!(err.contains("[FAIL] (docs) ") && err.contains("gate-stderr-marker"), "{call}\n{err}");
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("fast gates: ALL PASS"), "{call}");
+  }
+}
+
+#[test]
+fn a_docs_only_run_stops_before_the_gates_when_a_ledger_test_is_gone() {
+  let mut db = Repo::new();
+  db.command.env("GITHUB_ACTIONS", "true");
+  db.git(&["rm", "-q", "ledger/tools/conditional_exclusion_test.py"]);
+  let (out, log) = db.run(&["--docs-only"]);
+  assert_eq!(out.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&out.stderr).contains("LEDGER_NODES_TESTS names"));
+  assert!(!log.contains(GATES[2].1), "{log}");
 }

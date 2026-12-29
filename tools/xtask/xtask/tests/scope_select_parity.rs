@@ -100,6 +100,41 @@ fn both_rules_treat_a_png_as_markdown() {
   }
 }
 
+/// The ledger data is documentation by its full name alone, so no other tracked or untracked file
+/// near it may match in either rule.
+#[test]
+fn both_rules_accept_only_the_exact_ledger_file() {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    .ancestors()
+    .find(|dir| dir.join("scripts/select_pr_ci_jobs.py").is_file())
+    .expect("repository root");
+  let cases = [
+    ("ledger/nodes.yaml", true),
+    ("ledger/README.md", true),
+    ("ledger/other.yaml", false),
+    ("ledger/nodes.yml", false),
+    ("ledger/nodes.yaml.bak", false),
+    ("ledger/nodes.yaml/x", false),
+    ("ledger/nodes.yaml/", false),
+    ("ledger/capabilities.yaml", false),
+    ("ledger/tools/pekko_baseline.py", false),
+    ("Ledger/nodes.yaml", false),
+    ("x/ledger/nodes.yaml", false),
+    ("nodes.yaml", false),
+    ("./ledger/nodes.yaml", false),
+    (" ledger/nodes.yaml", false),
+    ("ledger/nodes.yaml ", false),
+    ("ledger\\nodes.yaml", false),
+    ("ledger//nodes.yaml", false),
+    ("", false),
+  ];
+  let paths: Vec<String> = cases.iter().map(|(path, _)| (*path).to_owned()).collect();
+  let ci = python_rule(root, &paths);
+  for (path, expected) in cases {
+    assert_eq!((docs_path(path), ci[path]), (expected, expected), "{path:?}: (xtask, CI)");
+  }
+}
+
 #[test]
 fn the_paths_of_the_acceptance_examples_are_classified_as_documentation() {
   for path in ["README.md", "examples/README.md", "examples/README.ja.md", "website/package.json"] {

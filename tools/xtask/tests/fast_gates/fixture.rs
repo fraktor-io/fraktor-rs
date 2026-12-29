@@ -16,7 +16,8 @@ pub const REGULAR: &str = "public-api python ledger license hygiene";
 pub const RUST: &str = "public-api license hygiene aislop";
 pub const LEDGER_RUST: &str = "public-api ledger license hygiene aislop";
 pub const PUBLIC: &str = "uv run python3 scripts/check_public_hygiene.py";
-pub const PREPARE: &str = "prepare_pekko_source.sh";
+pub const PREPARE: &str = "PEKKO_SOURCE_SKIP_NPM=1 prepare_pekko_source.sh";
+pub const PREPARE_WITH_NPM: &str = "PEKKO_SOURCE_SKIP_NPM=0 prepare_pekko_source.sh";
 pub const ORIGINS: &str = "uv run --with pyyaml python3 tools/license-headers/check_changed_origins.py";
 pub const HYGIENE: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- src-hygiene";
 pub fn require_call(log: &str, call: &str) {
@@ -239,7 +240,10 @@ impl Repo {
       assert_eq!(has(call), selected(gate), "{gate}: {log}");
     }
     assert_eq!(has("uv run python3 scripts/check_test_time_factor.py"), selected("hygiene"));
-    assert_eq!(has(PREPARE), (selected("ledger") || selected("license")) && !self.root().join("pekko/.git").exists());
+    // aislop alone reads node_modules, so every other run prepares pekko/ without `npm ci`.
+    let prepares = (selected("ledger") || selected("license")) && !self.root().join("pekko/.git").exists();
+    assert_eq!(has(PREPARE), prepares && !selected("aislop"), "{log}");
+    assert_eq!(has(PREPARE_WITH_NPM), prepares && selected("aislop"), "{log}");
     log
   }
 }

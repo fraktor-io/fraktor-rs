@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 use alloc::{collections::BTreeSet, vec, vec::Vec};
 
+use crate::docs_change::{is_docs_change, is_docs_path, is_read_by_tests, is_text_or_image};
+
 pub(crate) const JOBS: [&str; 5] = [
   "heavy/no-std-reentry",
   "heavy/kernel-no-std",
@@ -63,34 +65,9 @@ fn product(path: &str) -> Option<u8> {
   })
 }
 
-/// Text and the images it shows: the file names that are documentation outside the excluded
-/// directories, as `DOCS_ONLY_SUFFIXES` in `scripts/select_pr_ci_jobs.py`.
-fn md_or_png(p: &str) -> bool {
-  p.ends_with(".md") || p.ends_with(".png")
-}
-
-/// The pages whose templates the tests of `qnt-spec-lint` read (#3000).
-fn read_by_tests(p: &str) -> bool {
-  matches!(p, "docs/design/spec-kind.md" | "docs/design/spec-kind.ja.md")
-}
-
-/// True when `p` is a documentation path the Clippy selection may skip (#1656).
+/// Whether `p` is a documentation path, by the proved rule of `docs_change`.
 pub fn docs_path(p: &str) -> bool {
-  if p.starts_with("website/") || p.starts_with("tools/doc-semantic-verify/") {
-    return !p.ends_with(".qnt");
-  }
-  if p.starts_with(".github/") {
-    if p.starts_with(".github/actions/") || p.starts_with(".github/tests/") {
-      return false;
-    }
-    return p == ".github/CODEOWNERS"
-      || p.ends_with(".md")
-      || (p.starts_with(".github/ISSUE_TEMPLATE/") && (p.ends_with(".yaml") || p.ends_with(".yml")));
-  }
-  md_or_png(p)
-    && !read_by_tests(p)
-    && !p.starts_with("crates/")
-    && !(p.starts_with("tools/") && (p.contains("/src/") || p.contains("/tests/")))
+  is_docs_path(p.as_bytes())
 }
 
 fn impact(c: &Change<'_>, consumer: bool) -> Impact {
@@ -127,7 +104,7 @@ fn impact(c: &Change<'_>, consumer: bool) -> Impact {
       return Product(EMBED);
     }
   }
-  if docs_path(p) {
+  if is_docs_change(p.as_bytes(), c.regular) {
     return Docs;
   }
   if (c.added || consumer) && pinned(p, c.blob) {
@@ -139,7 +116,7 @@ fn impact(c: &Change<'_>, consumer: bool) -> Impact {
     | "tools/xtask/xtask-domain/src/release.rs"
     | "tools/xtask/xtask/src/bin/release.rs"
     | "tools/xtask/xtask/tests/release.rs" => Tool,
-    | _ if read_by_tests(p) => Tool,
+    | _ if is_read_by_tests(p.as_bytes()) => Tool,
 
     | _ if p.starts_with("tools/kernel-source-tests/") || p.starts_with("tools/kernel-test-host/") => Product(KERNEL),
     | _ if p.starts_with("tools/no-std-reentry-verify/") => Product(REENTRY),
@@ -231,7 +208,7 @@ fn docs_targets(changes: &[Change<'_>], consumers: &[Change<'_>]) -> Vec<&'stati
     let meta = matches!(p, "scripts/detect_docs_ci_changes.py" | ".github/workflows/docs-ci.yml");
     site |= meta || p.starts_with("website/");
     semantic |= meta || p.starts_with("website/docs/") || p.starts_with("tools/doc-semantic-verify/");
-    hygiene |= site || semantic || p.starts_with("docs/") || md_or_png(p) || docs_path(p);
+    hygiene |= site || semantic || p.starts_with("docs/") || is_text_or_image(p.as_bytes()) || docs_path(p);
   }
   if hygiene {
     targets.push("docs-ci/hygiene");

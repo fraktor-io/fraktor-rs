@@ -58,6 +58,9 @@ fn facts(state: &Value) -> Change {
 /// The documentation rule `scripts/select_pr_ci_jobs.py` applies to one path, restated
 /// here so the replay fails when the two rules drift apart.
 fn docs_rule(path: &str) -> bool {
+  if path == "ledger/nodes.yaml" {
+    return true;
+  }
   if path.starts_with("website/") || path.starts_with("tools/doc-semantic-verify/") {
     return !path.ends_with(".qnt");
   }
@@ -77,8 +80,8 @@ fn docs_rule(path: &str) -> bool {
 /// Builds a Git repository whose change has the state's facts and returns the CLI verdict.
 ///
 /// `changed` is whether the change names any path. `docs` is whether every named path is
-/// documentation: a documentation-only state names `examples/README.md` and an image, a state
-/// with a non-documentation path names `crates/actor/bundle/src/lib.rs` as well.
+/// documentation: a documentation-only state names `examples/README.md`, an image, and the ledger
+/// data, a state with a non-documentation path names `crates/actor/bundle/src/lib.rs` as well.
 fn observe(change: Change, root: &Path) -> String {
   git(root, &["init", "-q", "-b", "main"]);
   write(root, "examples/README.md", "# Examples\n");
@@ -90,6 +93,7 @@ fn observe(change: Change, root: &Path) -> String {
   if change.changed {
     write(root, "examples/README.md", "# Examples\n\nSee the guide.\n");
     write(root, "docs/assets/logo.png", "image");
+    write(root, "ledger/nodes.yaml", "nodes: []\n");
     if !change.docs {
       write(root, "crates/actor/bundle/src/lib.rs", "pub fn base() {}\npub fn added() {}\n");
     }
@@ -105,7 +109,7 @@ fn observe(change: Change, root: &Path) -> String {
 /// the CLI answer is compared. A change with paths either names only documentation paths
 /// or names one non-documentation path; an empty change names none.
 fn consistent(change: Change) -> bool {
-  let docs = ["examples/README.md", "README.md", "docs/assets/logo.png"];
+  let docs = ["examples/README.md", "README.md", "docs/assets/logo.png", "ledger/nodes.yaml"];
   let rust = "crates/actor/bundle/src/lib.rs";
   if !change.changed {
     return true;

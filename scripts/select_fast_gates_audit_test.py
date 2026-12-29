@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -22,7 +23,8 @@ SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
 sys.path.insert(0, str(SCRIPTS))
 
-from select_fast_gates_inputs import GATE_INPUTS, LEDGER_NODES  # noqa: E402
+from select_fast_gates import ledger_nodes_tests, python_tests  # noqa: E402
+from select_fast_gates_inputs import GATE_INPUTS, LEDGER_NODES, LEDGER_NODES_TESTS  # noqa: E402
 from select_fast_gates_ledger import ledger_path_matcher, ledger_registered_inputs, registered_mbt_inputs  # noqa: E402
 
 AUDIT_HOOK_SOURCE = """import os, sys
@@ -44,6 +46,11 @@ if log_path:
                     handle.write(rel + "\\n")
     sys.addaudithook(_hook)
 """
+
+# A path expression that names the ledger of this repository, not one of a fixture.
+REAL_LEDGER = re.compile(
+    r"""\b(?:REPO|ROOT|REPO_ROOT)\s*/\s*(?:"ledger"\s*/\s*"nodes\.yaml"|"ledger/nodes\.yaml"|LEDGER_NODES\b)"""
+)
 
 GATE_AUDIT_COMMANDS = (
     ("python", False, ("scripts/mbt_registry.py", "check")),
@@ -84,6 +91,25 @@ def uncovered_paths(
             and not (gate == "python" and path in mbt_inputs)
         }
     )
+
+
+class LedgerNodesTestsTest(unittest.TestCase):
+    """`check_fast_gates.sh --docs-only` runs every python test that reads the real ledger."""
+
+    def test_the_list_is_exactly_the_python_tests_that_name_the_real_ledger(self) -> None:
+        readers = {
+            test.path
+            for test in python_tests(REPO)
+            if REAL_LEDGER.search((REPO / test.path).read_text(encoding="utf-8"))
+        }
+        self.assertEqual(sorted(LEDGER_NODES_TESTS), sorted(readers))
+        self.assertEqual([test.path for test in ledger_nodes_tests(REPO)], sorted(readers))
+
+    def test_the_pattern_tells_the_real_ledger_from_a_fixture(self) -> None:
+        for text in ('REPO / "ledger" / "nodes.yaml"', 'REPO_ROOT / "ledger/nodes.yaml"', "str(REPO / LEDGER_NODES)"):
+            self.assertRegex(text, REAL_LEDGER)
+        for text in ('root / "ledger" / "nodes.yaml"', 'Path(tmp) / "nodes.yaml"', 'REPO / "ledger" / "other.yaml"'):
+            self.assertNotRegex(text, REAL_LEDGER)
 
 
 class FastGateInputsAuditTest(unittest.TestCase):

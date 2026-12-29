@@ -175,6 +175,7 @@ fn only_xtask_checkers_run_as_cargo() {
     spec_kind,
     qnt_spec_lint,
     goal_complete_gate,
+    r"cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask -- --exact \",
     &format!(r#"queue_task "public-api" "xtask public-api-coverage" {public_api}"#),
     &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
     &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
@@ -2781,8 +2782,8 @@ fn workflow_selection_uses_real_git_and_cli() {
       # Cargo.lock also selects Python. Its real selector checks these paths against the Git index.
       PYTHONPATH=scripts python3 -B - <<'PY'
 from pathlib import Path
-from select_fast_gates_inputs import EXTRA_TESTS, RUN_ELSEWHERE, SLOW_TEST_INPUTS
-for name in (*EXTRA_TESTS, *RUN_ELSEWHERE, *SLOW_TEST_INPUTS):
+from select_fast_gates_inputs import EXTRA_TESTS, LEDGER_NODES_TESTS, RUN_ELSEWHERE, SLOW_TEST_INPUTS
+for name in (*EXTRA_TESTS, *LEDGER_NODES_TESTS, *RUN_ELSEWHERE, *SLOW_TEST_INPUTS):
     path = Path(name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.touch()
@@ -2812,7 +2813,7 @@ PY
       # Cargo.lock selects the ledger gate too. Skip its warm-up and run the built CLI for validation.
       mkdir -p pekko/.git
       printf '%s\n' '#!/bin/sh' '[ "$1" = --list ] && { echo "    run"; exit 0; }' '[ "$#" -eq 1 ] && [ "$1" = --version ] && exit 0' \
-        '[ "$1" = install ] && exit 0' '[ "$1" = metadata ] && exec "$REAL_CARGO" "$@"' '[ "$1" = run ] || exit 1' \
+        '[ "$1" = install ] && exit 0' '[ "$1" = test ] && exit 0' '[ "$1" = metadata ] && exec "$REAL_CARGO" "$@"' '[ "$1" = run ] || exit 1' \
         'while [ "$1" != -- ]; do shift; done' 'shift' '[ "$1" = public-api-coverage ] && exit 0' \
         '[ "$1" = goal-complete-gate ] && exit 0' '[ "$1" = src-hygiene ] && exit 0' \
         '[ "$1" = merge-group-split ] && exit 0' '[ "$1" = spec-kind ] && exit 0' \

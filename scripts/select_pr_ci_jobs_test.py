@@ -20,6 +20,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import gha_expr  # noqa: E402
+import select_fast_gates  # noqa: E402
 import select_pr_ci_jobs as mod  # noqa: E402
 import yaml  # noqa: E402
 
@@ -278,6 +279,8 @@ class DocsOnlyTests(unittest.TestCase):
             ["tools/syn-check/README.md"],
             ["docs/assets/logo.png"],
             ["README.ja.md", "README.md", "docs/assets/logo.png"],
+            ["ledger/nodes.yaml"],
+            ["ledger/nodes.yaml", "docs/foo.md", "ledger/README.md", "website/zensical.toml"],
             ["scripts/issue-263/README.md", "benchmarks/actor-compare/README.md", "docs/guides/coding-rules.md"],
             [
                 "website/zensical.toml",
@@ -419,6 +422,47 @@ class DocsOnlyTests(unittest.TestCase):
                             mod.select_pr_ci_jobs("pull_request", paths),
                         )
 
+    def test_only_the_exact_ledger_file_is_docs_only_and_mixing_it_fails_closed(self) -> None:
+        disallowed = (
+            "ledger/tools/pekko_baseline.py",
+            "ledger/tools/ledger_node_check.py",
+            "ledger/other.yaml",
+            "ledger/capabilities.yaml",
+            "ledger/nodes.yml",
+            "ledger/nodes.yaml.bak",
+            "ledger/nodes.yaml/x",
+            "ledger/nodes.yaml/",
+            "ledger/sub/nodes.yaml",
+            "ledger/mbt-targets/actor.json",
+            "Ledger/nodes.yaml",
+            "x/ledger/nodes.yaml",
+            "nodes.yaml",
+            "./ledger/nodes.yaml",
+            " ledger/nodes.yaml",
+            "ledger/nodes.yaml ",
+            "ledger\\nodes.yaml",
+            "ledger//nodes.yaml",
+            "ledger/../ledger/nodes.yaml",
+            "/ledger/nodes.yaml",
+            "crates/actor/kernel/src/lib.rs",
+            "crates/actor/kernel/specs/a.qnt",
+            "tools/lean/product/PoolDrain/Proofs.lean",
+            "tools/xtask/xtask/src/goal_complete_gate.rs",
+            "scripts/check_fast_gates.sh",
+            ".github/workflows/ci.yml",
+            "Cargo.toml",
+        )
+        for event, base_ref in (("pull_request", "main"), ("merge_group", "refs/heads/main")):
+            for path in disallowed:
+                with self.subTest(event=event, path=path):
+                    self.assertFalse(mod.docs_only(event, [path], base_ref=base_ref))
+                    for paths in (["ledger/nodes.yaml", path], [path, "ledger/nodes.yaml", "docs/foo.md"]):
+                        self.assertFalse(mod.docs_only(event, paths, base_ref=base_ref), paths)
+                    if not path.startswith("crates/"):
+                        self.assertTrue(
+                            mod.run_check_tools(event, ["ledger/nodes.yaml", path], base_ref=base_ref), path
+                        )
+
     def test_other_events_targets_and_unknown_changes_fail_closed(self) -> None:
         for event in ("workflow_dispatch", "schedule", ""):
             self.assertFalse(mod.docs_only(event, ["README.md"]), event)
@@ -486,6 +530,12 @@ class MarkdownEmbedProblemsTests(unittest.TestCase):
                 ],
             ),
         )
+
+    def test_embedding_the_ledger_fails(self) -> None:
+        text = 'const LEDGER: &str = include_str!("../../../ledger/nodes.yaml");\n'
+        calls, problems = markdown_embed_problems("tools/x/src/m.rs", text)
+        self.assertEqual((calls, len(problems)), (1, 1))
+        self.assertIn("embeds ledger/nodes.yaml", problems[0])
 
     def test_adding_the_target_to_the_exclusion_allows_it(self) -> None:
         text = '#![doc = include_str!("../README.md")]\n'
@@ -689,6 +739,52 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
                         args = ["--event", "pull_request", "--base-ref", "main", "--base", base_sha]
                         mod.main([*args, "--repo-root", str(repo), "--github-output", ""])
                     self.assertEqual(json.loads(buf.getvalue())[mod.DOCS_ONLY], expected)
+
+    def test_cli_runs_everything_when_a_changed_path_is_no_regular_file(self) -> None:
+        everything = {**ALL_TRUE, mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            commit = _init_temp_repo(repo)
+            blob = _run_git(repo, "rev-parse", "HEAD:README.md")
+            target = _run_git(repo, "hash-object", "-w", "README.md")
+            for index, path in enumerate(("ledger/nodes.yaml", "docs/foo.md")):
+                # Each mode against an absent file and a regular one, so that both columns of the raw diff count.
+                for before, after, light in (
+                    (None, "100644", True),
+                    ("100644", "100755", True),
+                    ("100644", None, True),
+                    (None, "120000", False),
+                    ("100644", "120000", False),
+                    ("120000", "100644", False),
+                    ("120000", None, False),
+                    ("100644", "160000", False),
+                    ("160000", None, False),
+                ):
+                    revisions = []
+                    for mode in (before, after):
+                        _run_git(repo, "read-tree", commit)
+                        if mode is not None:
+                            entry = commit if mode == "160000" else target if mode == "120000" else blob
+                            _run_git(repo, "update-index", "--add", "--cacheinfo", f"{mode},{entry},{path}")
+                        # A regular documentation file changes as well: one such path must not hide the other.
+                        if mode == after:
+                            _run_git(repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},docs/z.md")
+                        tree = _run_git(repo, "write-tree")
+                        revisions.append(_run_git(repo, "commit-tree", tree, "-p", commit, "-m", f"change {index}"))
+                    for event, base_ref in (("pull_request", "main"), ("merge_group", "refs/heads/main")):
+                        with self.subTest(path=path, before=before, after=after, event=event):
+                            buf, err = io.StringIO(), io.StringIO()
+                            with redirect_stdout(buf), mock.patch.object(sys, "stderr", err):
+                                args = ["--event", event, "--base-ref", base_ref, "--base", revisions[0]]
+                                args += ["--head", revisions[1], "--repo-root", str(repo), "--github-output", ""]
+                                self.assertEqual(mod.main(args), 0)
+                            selection = json.loads(buf.getvalue())
+                            if light:
+                                self.assertTrue(selection[mod.DOCS_ONLY], selection)
+                            else:
+                                quint = {mod.QUINT_PR_CHECKS: event == "pull_request"}
+                                self.assertEqual(selection, {**everything, **quint})
+                                self.assertIn("no regular file", err.getvalue())
 
     def test_cli_git_diff_reads_mbt_replay_from_head_not_worktree(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1044,6 +1140,18 @@ class CiWorkflowWiringTests(unittest.TestCase):
         step_runs = [str(step.get("run", "")) for step in docs_check["steps"]]
         self.assertFalse(any("npm ci" in run for run in step_runs), step_runs)
         self.assertFalse(any("prepare_pekko_source.sh" in run for run in step_runs), step_runs)
+        # The job has no pinned Node, and its last step reaches prepare_pekko_source.sh through the
+        # fast gates. So every call there must decide about npm, and a docs-only run must have no gate
+        # that installs it. tools/xtask/tests/fast_gates/selection.rs runs the script and records the value.
+        script = (mod.ROOT / "scripts" / "check_fast_gates.sh").read_text(encoding="utf-8")
+        commands = [line.strip() for line in script.splitlines() if not re.match(r"\s*(#|echo )", line)]
+        self.assertEqual([line for line in commands if re.search(r"\bnpm (ci|install)\b", line)], [])
+        self.assertEqual(
+            [line for line in commands if "prepare_pekko_source.sh" in line],
+            ['PEKKO_SOURCE_SKIP_NPM="$skip_npm" bash tools/pekko-source/prepare_pekko_source.sh'],
+        )
+        self.assertIn("  skip_npm=1\n  if selected aislop; then\n    skip_npm=0\n  fi\n", script)
+        self.assertNotIn("aislop", select_fast_gates.select_gates(False, docs_only=True))
         for step_name in ("Verify merge group parents", "Ignored tests name no issue this PR closes (#1557)"):
             check_step = next(step for step in self.jobs["check-tests"]["steps"] if step.get("name") == step_name)
             docs_step = next(step for step in docs_check["steps"] if step.get("name") == step_name)
@@ -1133,6 +1241,47 @@ class FraktorCiGateTests(unittest.TestCase):
                 )
             self.assertEqual(self._exit_code("failure", event, **skipped_check, DOCS_CHECK_RESULT="success"), 1, event)
 
+    def _gate_of_change(self, event: str, paths: list[str], results: dict[str, str]) -> int:
+        """The gate's answer for a change, from the selector's own classification and the results of the jobs."""
+        base_ref = "refs/heads/main" if event == "merge_group" else "main"
+        light = mod.docs_only(event, paths, base_ref=base_ref)
+        return self._exit_code("success", event, DOCS_ONLY="true" if light else "false", **results)
+
+    def test_a_ledger_only_change_needs_docs_check_and_any_other_ledger_change_needs_the_full_jobs(self) -> None:
+        light_run = {
+            "CHECK_RESULT": "",
+            "FAST_GATES_RESULT": "",
+            "MERGE_GROUP_PREFLIGHT_RESULT": "",
+            "MERGE_GROUP_TESTS_RESULT": "",
+            "FULL_CHECK": "",
+            "ITF_MBT_RAN": "",
+            "QUINT_PR_CHECKS_NEEDED": "false",
+            "QUINT_PR_CHECKS_RAN": "",
+            "DOCS_CHECK_RESULT": "success",
+        }
+        full_run = {"DOCS_CHECK_RESULT": ""}
+        light = (["ledger/nodes.yaml"], ["ledger/nodes.yaml", "docs/foo.md"])
+        full = (
+            ["ledger/nodes.yaml", "ledger/tools/pekko_baseline.py"],
+            ["ledger/nodes.yaml", "crates/actor/kernel/src/lib.rs"],
+            ["ledger/other.yaml"],
+        )
+        for event in ("pull_request", "merge_group"):
+            for paths in light:
+                with self.subTest(event=event, paths=paths):
+                    self.assertEqual(self._gate_of_change(event, paths, light_run), 0)
+                    # The ledger checks run inside docs-check, so a run without its result has not checked the ledger.
+                    for result in ("failure", "cancelled", "skipped", ""):
+                        results = {**light_run, "DOCS_CHECK_RESULT": result}
+                        self.assertEqual(self._gate_of_change(event, paths, results), 1, result)
+            for paths in full:
+                with self.subTest(event=event, paths=paths):
+                    self.assertEqual(self._gate_of_change(event, paths, full_run), 0)
+                    self.assertEqual(self._gate_of_change(event, paths, light_run), 1)
+                    for result in ("failure", "cancelled", "skipped", ""):
+                        results = {**full_run, "FAST_GATES_RESULT": result}
+                        self.assertEqual(self._gate_of_change(event, paths, results), 1, result)
+
     def test_docs_only_is_ignored_for_other_events_and_when_not_true(self) -> None:
         skipped_check = {
             "CHECK_RESULT": "",
@@ -1220,6 +1369,8 @@ class RunCheckToolsSelectionTests(unittest.TestCase):
     def test_docs_only_skips_check_tools(self) -> None:
         self.assertFalse(mod.run_check_tools("pull_request", ["docs/guides/testing-and-verification.md"]))
         self.assertFalse(mod.run_check_tools("merge_group", ["README.md"], base_ref="refs/heads/main"))
+        self.assertFalse(mod.run_check_tools("pull_request", ["ledger/nodes.yaml"]))
+        self.assertFalse(mod.run_check_tools("merge_group", ["ledger/nodes.yaml"], base_ref="refs/heads/main"))
 
     def test_fail_closed_on_empty_none_other_events_and_non_main(self) -> None:
         self.assertTrue(mod.run_check_tools("pull_request", None))

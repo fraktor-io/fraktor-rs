@@ -12,7 +12,8 @@
 # Usage:
 #   bash scripts/check_fast_gates.sh
 #   bash scripts/check_fast_gates.sh --all
-#   bash scripts/check_fast_gates.sh --docs-only
+#   bash scripts/check_fast_gates.sh --docs-only   # CI's docs-check: the document checks and every
+#     check of ledger/nodes.yaml, which a docs-only change may contain
 #   bash scripts/check_fast_gates.sh [--all] --skip-aislop
 #   FAST_GATES_LIGHT=1 bash scripts/check_fast_gates.sh   # no aislop, and only the Python tests the
 #     change names; `xtask light-check` sets it unless CI skips fast-gates for the change, and
@@ -78,11 +79,23 @@ if selected aislop; then
   fi
 fi
 
-# Serial warm-up phase: prepare pekko/ and uv environments before spawning parallel workers.
-# The license gate reads PEKKO_REPO when it is set; the ledger gate always reads pekko/.
-if { selected ledger || { selected license && [ -z "${PEKKO_REPO:-}" ]; }; } && [ ! -d "$repo_root/pekko/.git" ] && [ ! -f "$repo_root/pekko/.git" ]; then
+# Serial warm-up phase: fetch the base commit and prepare pekko/ and uv environments before spawning
+# parallel workers. Several gates fetch a missing base themselves, and parallel fetches in a shallow
+# clone race for .git/shallow.lock; check_direct_spin_mutex.py compares with nothing without it.
+if [[ -n "${MBT_BASE_SHA:-}" && "$MBT_BASE_SHA" != 0000000000000000000000000000000000000000 ]] \
+  && ! git cat-file -e "${MBT_BASE_SHA}^{commit}" 2>/dev/null; then
+  git fetch --no-tags --depth=1 origin "$MBT_BASE_SHA"
+fi
+
+# The license gate reads PEKKO_REPO when it is set; the ledger and docs gates always read pekko/.
+if { selected ledger || selected docs || { selected license && [ -z "${PEKKO_REPO:-}" ]; }; } && [ ! -d "$repo_root/pekko/.git" ] && [ ! -f "$repo_root/pekko/.git" ]; then
   echo "info: pekko/ baseline source not found; preparing via tools/pekko-source/prepare_pekko_source.sh" >&2
-  bash tools/pekko-source/prepare_pekko_source.sh
+  # Only aislop reads node_modules here. CI's docs-check has no pinned Node and must not run npm ci.
+  skip_npm=1
+  if selected aislop; then
+    skip_npm=0
+  fi
+  PEKKO_SOURCE_SKIP_NPM="$skip_npm" bash tools/pekko-source/prepare_pekko_source.sh
 fi
 
 task_manifest="$(mktemp)"
@@ -139,10 +152,23 @@ if selected docs; then
     uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check
   queue_task "docs" "ledger/tools/report_ledger_1to1.py" \
     uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py check
+  queue_task "docs" "ledger/tools/pekko_baseline.py check-ledger" \
+    uv run --with pyyaml python3 ledger/tools/pekko_baseline.py check-ledger --ledger ledger/nodes.yaml
   queue_task "docs" "ledger/tools/pekko_baseline.py check-refs" \
     uv run python3 ledger/tools/pekko_baseline.py check-refs
   queue_task "docs" "xtask goal-complete-gate --check-docs" \
     cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs
+  # The tests that read ledger/nodes.yaml in the python gate and in the check-tools job, which a
+  # docs-only change skips. fast_gates_run_test.rs fails when a name below selects no test.
+  python_tests="$(python3 scripts/select_fast_gates.py --python-tests --docs-only)"
+  while IFS= read -r test; do
+    [ -n "$test" ] || continue
+    queue_task "docs" "$test" uv run --with pyyaml python3 "$test"
+  done <<< "$python_tests"
+  queue_task "docs" "xtask tests that read ledger/nodes.yaml" \
+    cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask -- --exact \
+    goal_complete_gate::tests::real_goal_documents_all_match_current_ledger_single_parse \
+    crate_status_matrix::tests::every_group_of_this_repository_has_a_row_and_the_rows_add_up
 fi
 
 if selected public-api; then
@@ -240,7 +266,7 @@ if [ -s "$task_manifest" ]; then
   # ledger/tools/ledger_scala_cases.py runs (#1183). Gate tasks in the parallel phase run cargo on
   # the same target directory and rewrite target/debug/xtask, so install a copy here under a root
   # no other cargo command writes; cargo install replaces it in one step under a running caller.
-  if selected python || selected ledger; then
+  if selected python || selected ledger || selected docs; then
     cargo install --locked --debug --path tools/xtask/xtask --bin xtask \
       --root tools/xtask/target/ledger-scala-cases --target-dir tools/xtask/target
   fi

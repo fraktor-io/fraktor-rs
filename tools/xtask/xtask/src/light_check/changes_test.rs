@@ -140,6 +140,9 @@ fn the_selector_of_ci_decides_what_is_documentation_only() {
   for (paths, expected) in [
     (&["website/scripts/check.py", "tools/doc-semantic-verify/verify.py"][..], true),
     (&["docs/verification/mbt-fixture-exceptions.md"], true),
+    (&["ledger/nodes.yaml", "README.md"], true),
+    (&["ledger/nodes.yaml", "ledger/tools/pekko_baseline.py"], false),
+    (&["ledger/other.yaml"], false),
     (&["README.md", "Cargo.lock"], false),
     (&["scripts/check_pr.sh"], false),
   ] {
