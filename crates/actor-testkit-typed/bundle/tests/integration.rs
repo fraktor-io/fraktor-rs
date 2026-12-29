@@ -104,6 +104,7 @@ mod logging_event_missing_message_test;
 mod logging_test_kit_spec;
 mod logging_test_kit_test;
 mod mailbox_doc_spec;
+mod mailbox_doc_test;
 mod mailbox_selector_spec;
 mod manual_time_spec;
 mod manual_timer_example_spec;
