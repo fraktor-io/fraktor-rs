@@ -22,9 +22,16 @@ use core::time::Duration;
 /// (`pekko.reliable-delivery.producer-controller.durable-queue.resend-first-interval = 1s`).
 const DEFAULT_RESEND_FIRST_INTERVAL: Duration = Duration::from_secs(1);
 
+/// Default time that the durable queue has for an answer
+/// (`pekko.reliable-delivery.producer-controller.durable-queue.request-timeout = 3s`).
+const DEFAULT_DURABLE_QUEUE_REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Default number of asks before the controller gives up
+/// (`pekko.reliable-delivery.producer-controller.durable-queue.retry-attempts = 10`).
+const DEFAULT_DURABLE_QUEUE_RETRY_ATTEMPTS: u32 = 10;
+
 /// Settings of a [`ProducerController`](super::ProducerController), mirroring
-/// `ProducerController.Settings` (`ProducerController.scala:158-255`). The
-/// settings of the durable queue come with that queue.
+/// `ProducerController.Settings` (`ProducerController.scala:158-255`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProducerControllerSettings {
   /// Interval at which the first unconfirmed message is sent again.
@@ -37,11 +44,21 @@ pub struct ProducerControllerSettings {
   /// actor system. Without one, the producer controller fails on the first
   /// message.
   pub chunk_large_messages_bytes: u32,
+  /// Time that the durable queue has to load its state or to store a message.
+  pub durable_queue_request_timeout: Duration,
+  /// Number of times that the durable queue is asked before the controller fails with
+  /// [`TimeoutError`](fraktor_actor_kernel::kernel::routing::TimeoutError).
+  pub durable_queue_retry_attempts: u32,
 }
 
 impl Default for ProducerControllerSettings {
   /// The values of Pekko's `reference.conf`.
   fn default() -> Self {
-    Self { resend_first_interval: DEFAULT_RESEND_FIRST_INTERVAL, chunk_large_messages_bytes: 0 }
+    Self {
+      resend_first_interval: DEFAULT_RESEND_FIRST_INTERVAL,
+      chunk_large_messages_bytes: 0,
+      durable_queue_request_timeout: DEFAULT_DURABLE_QUEUE_REQUEST_TIMEOUT,
+      durable_queue_retry_attempts: DEFAULT_DURABLE_QUEUE_RETRY_ATTEMPTS,
+    }
   }
 }

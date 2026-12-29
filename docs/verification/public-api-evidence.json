@@ -8685,7 +8685,15 @@
       "tools/lean/product/TypedDelivery/Proofs.lean#chunk_is_group",
       "tools/lean/product/TypedDelivery/Proofs.lean#send_chunk_asks_after_last",
       "tools/lean/product/TypedDelivery/Proofs.lean#collecting_renews_iff_half_window",
-      "tools/lean/product/TypedDelivery/Proofs.lean#collection_iff"
+      "tools/lean/product/TypedDelivery/Proofs.lean#collection_iff",
+      "tools/lean/product/TypedDelivery/DurableQueue.lean#store_goes_on_behind",
+      "tools/lean/product/TypedDelivery/DurableQueue.lean#confirm_takes_the_maximum",
+      "tools/lean/product/TypedDelivery/DurableQueue.lean#removed_iff_reached",
+      "tools/lean/product/TypedDelivery/DurableQueue.lean#cleanup_leaves_complete_messages",
+      "tools/lean/product/TypedDelivery/DurableQueue.lean#cleanup_keeps_every_complete_message",
+      "tools/lean/product/TypedDelivery/DurableQueue.lean#restart_goes_on_where_the_queue_is",
+      "tools/lean/product/TypedDelivery/DurableQueue.lean#rewind_gives_the_first_chunk_its_sequence",
+      "tools/lean/product/TypedDelivery/DurableQueue.lean#retry_below_the_limit"
     ],
     "mbt": [
       "typed-delivery",
@@ -8694,7 +8702,9 @@
       "typed-delivery-graceful-stop",
       "typed-delivery-only-flow-control",
       "typed-delivery-chunked",
-      "typed-delivery-failed-read"
+      "typed-delivery-failed-read",
+      "durable-producer-queue",
+      "typed-delivery-durable-queue"
     ],
     "quint": [
       "crates/actor-typed/kernel/specs/impl/typed_delivery_impl.qnt#invariant",
@@ -8703,9 +8713,11 @@
       "crates/actor-typed/kernel/specs/interface/typed_delivery_graceful_stop_contract.qnt#invariant",
       "crates/actor-typed/kernel/specs/interface/typed_delivery_only_flow_control_contract.qnt#invariant",
       "crates/actor-typed/kernel/specs/interface/typed_delivery_chunked_contract.qnt#invariant",
-      "crates/actor-typed/kernel/specs/interface/typed_delivery_failed_read_contract.qnt#invariant"
+      "crates/actor-typed/kernel/specs/interface/typed_delivery_failed_read_contract.qnt#invariant",
+      "crates/actor-typed/kernel/specs/interface/durable_producer_queue_contract.qnt#invariant",
+      "crates/actor-typed/kernel/specs/interface/typed_delivery_durable_queue_contract.qnt#invariant"
     ],
-    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence, replace the producer controller from either side so the consumer switches on the first message of the new one, and ask through askNextTo so the producer replies with each sequence the consumer confirms. Stop a consumer controller after it delivered what it holds, and deliver with flow control only, where a gap is accepted and a retried request opens a new window. Split a message into chunks that each take a slot of the window, and put it together again before the delivery, also after lost chunks and a new producer controller."
+    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence, replace the producer controller from either side so the consumer switches on the first message of the new one, and ask through askNextTo so the producer replies with each sequence the consumer confirms. Stop a consumer controller after it delivered what it holds, and deliver with flow control only, where a gap is accepted and a retried request opens a new window. Split a message into chunks that each take a slot of the window, and put it together again before the delivery, also after lost chunks and a new producer controller. Give the producer controller a durable queue that stores every message before it is sent and every confirmation, and go on with the unconfirmed messages after a restart, also when the queue fails or stops."
   },
   "typed-dropped-probe-test-harness": {
     "exclude": "test-harness",

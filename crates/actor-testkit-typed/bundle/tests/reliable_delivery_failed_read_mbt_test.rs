@@ -142,7 +142,8 @@ impl Walk for FailedReadWalk {
     let deliveries = Inbox::new(&kit);
     let retries = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&retries);
-    let settings = ProducerControllerSettings { chunk_large_messages_bytes: 2, resend_first_interval: NEVER };
+    let settings =
+      ProducerControllerSettings { chunk_large_messages_bytes: 2, resend_first_interval: NEVER, ..Default::default() };
     let producer: ActorRef<ProducerController<Order>> = kit.spawn(Behaviors::intercept(
       move || {
         let seen = Arc::clone(&seen);

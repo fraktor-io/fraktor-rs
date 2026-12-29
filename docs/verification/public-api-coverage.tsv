@@ -644,6 +644,9 @@ pub const fn fraktor_actor_typed_kernel::delivery::ConsumerController::register_
 pub const fn fraktor_actor_typed_kernel::delivery::ConsumerController::start(consumer: ActorRef<Delivery<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_kernel::delivery::ProducerController::register_consumer(consumer: ActorRef<ConsumerController<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_kernel::delivery::ProducerController::start(producer: ActorRef<RequestNext<T>>) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_kernel::delivery::durable_producer_queue::MessageSent::is_first_chunk(&self) -> bool	typed-delivery
+pub const fn fraktor_actor_typed_kernel::delivery::durable_producer_queue::MessageSent::is_last_chunk(&self) -> bool	typed-delivery
+pub const fn fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::empty() -> Self	typed-delivery
 pub const fn fraktor_actor_typed_kernel::extension::ExtensionSetup::ext_id_key(&self) -> ExtensionKey	typed-extensions
 pub const fn fraktor_actor_typed_kernel::internal::routing::RoundRobinLogic::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_kernel::logging::LogLevel::from_classic(level: ClassicLogLevel) -> Option<Self>	gap-actor-event
@@ -2482,6 +2485,7 @@ pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_L
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_STRING: Self	data-value
 pub const fraktor_actor_typed_domain::DurableQueueAttempt::FIRST: Self	typed-delivery
 pub const fraktor_actor_typed_domain::DurableQueueProgress::EMPTY: Self	typed-delivery
+pub const fraktor_actor_typed_kernel::delivery::durable_producer_queue::NO_QUALIFIER: &str	typed-delivery
 pub const fraktor_actor_typed_kernel::props::DispatcherSelector::DEFAULT_BLOCKING_IO_DISPATCHER: &'static str	data-value
 pub const fraktor_actor_typed_kernel::props::MailboxSelector::DEFAULT_MAILBOX_ID: &'static str	typed-default-mailbox
 pub const fraktor_actor_typed_kernel::props::PropsLookup::DISPATCHER_DEFAULT: u8	data-value
@@ -2869,6 +2873,8 @@ pub enum fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError	data
 pub enum fraktor_actor_typed_kernel::context::PipedFailure<E>	typed-pipe-to-self
 pub enum fraktor_actor_typed_kernel::delivery::DeliveryArgumentError	typed-delivery
 pub enum fraktor_actor_typed_kernel::delivery::DeliveryStateError	typed-delivery
+pub enum fraktor_actor_typed_kernel::delivery::MessageOrChunk<T>	typed-delivery
+pub enum fraktor_actor_typed_kernel::delivery::durable_producer_queue::Command<T>	typed-delivery
 pub enum fraktor_actor_typed_kernel::eventstream::AllDeadLetters	data-value
 pub enum fraktor_actor_typed_kernel::internal::supervision::RestartSupervisorError	typed-supervision
 pub enum fraktor_actor_typed_kernel::internal::supervision::SupervisorSignal	gap-typed-runtime
@@ -5443,8 +5449,17 @@ pub fn fraktor_actor_typed_kernel::delivery::ConsumerController::with_service_ke
 pub fn fraktor_actor_typed_kernel::delivery::ConsumerController::with_settings(settings: ConsumerControllerSettings) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed_kernel::delivery::ConsumerController::with_window(size: u32) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed_kernel::delivery::ProducerController::create(producer_id: impl Into<String>) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::ProducerController::with_durable_queue(producer_id: impl Into<String>, durable_queue: Behavior<Command<T>>, settings: ProducerControllerSettings) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed_kernel::delivery::ProducerController::with_resend_first_interval(producer_id: impl Into<String>, resend_first_interval: Duration) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed_kernel::delivery::ProducerController::with_settings(producer_id: impl Into<String>, settings: ProducerControllerSettings) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::durable_producer_queue::MessageSent::from_chunked(seq_nr: u64, chunk: ChunkedMessage, ack: bool, confirmation_qualifier: impl Into<ConfirmationQualifier>, timestamp_millis: i64) -> Self	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::durable_producer_queue::MessageSent::new(seq_nr: u64, message: T, ack: bool, confirmation_qualifier: impl Into<ConfirmationQualifier>, timestamp_millis: i64) -> Self	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::durable_producer_queue::MessageSent::with_confirmation_qualifier(self, qualifier: impl Into<ConfirmationQualifier>) -> Self	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::durable_producer_queue::MessageSent::with_timestamp_millis(self, timestamp_millis: i64) -> Self	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::add_message_sent(mut self, sent: MessageSent<T>) -> Self	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::cleanup(mut self, confirmation_qualifiers: &BTreeSet<ConfirmationQualifier>) -> Self	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::cleanup_partial_chunked_messages(mut self) -> Self	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::confirmed(mut self, seq_nr: u64, confirmation_qualifier: impl Into<ConfirmationQualifier>, timestamp_millis: i64) -> Self	typed-delivery
 pub fn fraktor_actor_typed_kernel::eventstream::DeadLetter::classic(&self) -> &ClassicDeadLetter	gap-actor-event
 pub fn fraktor_actor_typed_kernel::eventstream::DeadLetter::from_classic(classic: ClassicDeadLetter) -> Self	gap-actor-event
 pub fn fraktor_actor_typed_kernel::eventstream::DeadLetter::recipient(&self) -> &ClassicActorRef	gap-actor-event
@@ -10015,6 +10030,11 @@ pub fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError::Transfor
 pub fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError::UnhandledUnstashStart	data-value
 pub fraktor_actor_typed_kernel::context::PipedFailure::Failed(E)	typed-pipe-to-self
 pub fraktor_actor_typed_kernel::context::PipedFailure::Panicked(ActorError)	typed-pipe-to-self
+pub fraktor_actor_typed_kernel::delivery::ChunkedMessage::first_chunk: bool	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::ChunkedMessage::last_chunk: bool	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::ChunkedMessage::manifest: Arc<str>	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::ChunkedMessage::serialized: ByteString	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::ChunkedMessage::serializer_id: SerializerId	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::ConsumerControllerSettings::flow_control_window: u32	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::ConsumerControllerSettings::only_flow_control: bool	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::ConsumerControllerSettings::resend_interval_max: Duration	typed-delivery
@@ -10026,16 +10046,35 @@ pub fraktor_actor_typed_kernel::delivery::Delivery::seq_nr: u64	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::DeliveryArgumentError::ConfirmedBeyondRequest { confirmed: u64, through: u64 }	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::DeliveryArgumentError::NotLocal { actor: String }	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::DeliveryStateError::ChunksRemaining { remaining: usize }	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::DeliveryStateError::DurableQueueTerminated	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::DeliveryStateError::FirstChunkNotFound { unconfirmed: Vec<u64> }	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::DeliveryStateError::NoDemand { requested: bool, through: u64, current: u64 }	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::MessageOrChunk::Chunk(ChunkedMessage)	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::MessageOrChunk::Message(T)	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::MessageWithConfirmation::message: T	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::MessageWithConfirmation::reply_to: ActorRef<u64>	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::ProducerControllerSettings::chunk_large_messages_bytes: u32	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::ProducerControllerSettings::durable_queue_request_timeout: Duration	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::ProducerControllerSettings::durable_queue_retry_attempts: u32	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::ProducerControllerSettings::resend_first_interval: Duration	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::RequestNext::ask_next_to: ActorRef<MessageWithConfirmation<T>>	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::RequestNext::confirmed_seq_nr: u64	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::RequestNext::current_seq_nr: u64	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::RequestNext::producer_id: String	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::RequestNext::send_next_to: ActorRef<T>	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::Command::LoadState { reply_to: ActorRef<State<T>> }	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::Command::StoreMessageConfirmed { seq_nr: u64, confirmation_qualifier: ConfirmationQualifier, timestamp_millis: i64 }	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::Command::StoreMessageSent { sent: MessageSent<T>, reply_to: ActorRef<StoreMessageSentAck> }	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::MessageSent::ack: bool	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::MessageSent::confirmation_qualifier: ConfirmationQualifier	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::MessageSent::message: MessageOrChunk<T>	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::MessageSent::seq_nr: u64	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::MessageSent::timestamp_millis: i64	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::confirmed_seq_nr: BTreeMap<ConfirmationQualifier, (u64, i64)>	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::current_seq_nr: u64	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::highest_confirmed_seq_nr: u64	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::unconfirmed: Vec<MessageSent<T>>	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::StoreMessageSentAck::stored_seq_nr: u64	typed-delivery
 pub fraktor_actor_typed_kernel::eventstream::AllDeadLetters::DeadLetter(DeadLetter)	data-value
 pub fraktor_actor_typed_kernel::eventstream::AllDeadLetters::Dropped(Dropped)	data-value
 pub fraktor_actor_typed_kernel::eventstream::AllDeadLetters::SuppressedDeadLetter(SuppressedDeadLetter)	data-value
@@ -12283,6 +12322,7 @@ pub mod fraktor_actor_typed_kernel::behavior::error	namespace
 pub mod fraktor_actor_typed_kernel::behavior::poison_pill	namespace
 pub mod fraktor_actor_typed_kernel::context	namespace
 pub mod fraktor_actor_typed_kernel::delivery	namespace
+pub mod fraktor_actor_typed_kernel::delivery::durable_producer_queue	typed-delivery
 pub mod fraktor_actor_typed_kernel::eventstream	namespace
 pub mod fraktor_actor_typed_kernel::extension	typed-extensions
 pub mod fraktor_actor_typed_kernel::internal	namespace
@@ -13041,6 +13081,7 @@ pub struct fraktor_actor_typed_kernel::context::EffectorTurn	persistence-typed-e
 pub struct fraktor_actor_typed_kernel::context::PipeToSelfRequest<T: 'static>	typed-pipe-to-self
 pub struct fraktor_actor_typed_kernel::context::SentAsk<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed_kernel::context::WrongActorContextError	typed-stateful-behavior
+pub struct fraktor_actor_typed_kernel::delivery::ChunkedMessage	typed-delivery
 pub struct fraktor_actor_typed_kernel::delivery::Confirmed	typed-delivery
 pub struct fraktor_actor_typed_kernel::delivery::ConsumerController<T>	typed-delivery
 pub struct fraktor_actor_typed_kernel::delivery::ConsumerControllerSettings	typed-delivery
@@ -13049,6 +13090,9 @@ pub struct fraktor_actor_typed_kernel::delivery::MessageWithConfirmation<T>	type
 pub struct fraktor_actor_typed_kernel::delivery::ProducerController<T>	typed-delivery
 pub struct fraktor_actor_typed_kernel::delivery::ProducerControllerSettings	typed-delivery
 pub struct fraktor_actor_typed_kernel::delivery::RequestNext<T>	typed-delivery
+pub struct fraktor_actor_typed_kernel::delivery::durable_producer_queue::MessageSent<T>	typed-delivery
+pub struct fraktor_actor_typed_kernel::delivery::durable_producer_queue::State<T>	typed-delivery
+pub struct fraktor_actor_typed_kernel::delivery::durable_producer_queue::StoreMessageSentAck	typed-delivery
 pub struct fraktor_actor_typed_kernel::eventstream::DeadLetter	gap-actor-event
 pub struct fraktor_actor_typed_kernel::eventstream::Dropped	data-value
 pub struct fraktor_actor_typed_kernel::eventstream::EventStream	stored-value
@@ -14320,6 +14364,7 @@ pub type fraktor_actor_typed_kernel::context::ErasedAskRequestSender = Box<dyn F
 pub type fraktor_actor_typed_kernel::context::ErasedAskResponseMapper<T> = Arc<dyn Fn(Result<Box<dyn Any + Send>, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync>	typed-context-ask-failure
 pub type fraktor_actor_typed_kernel::context::ErasedMessageAdapter<T> = Arc<dyn Fn(Box<dyn Any + Send>) -> T + Send + Sync>	gap-typed-runtime
 pub type fraktor_actor_typed_kernel::context::PipedAdaptation<T> = Box<dyn FnOnce() -> T + Send>	typed-pipe-to-self
+pub type fraktor_actor_typed_kernel::delivery::durable_producer_queue::ConfirmationQualifier = String	typed-delivery
 pub type fraktor_actor_typed_kernel::extension::ExtensionId::Ext	typed-extensions
 pub type fraktor_actor_typed_kernel::internal::context::erased::RewrapBehaviorFn<'a, U> = &'a dyn Fn(&Behavior<U>) -> Box<dyn Any + Send>	data-value
 pub type fraktor_coordination::lease::LeaseFuture = Pin<Box<dyn Future<Output = Result<bool, LeaseError>> + Send>>	data-value

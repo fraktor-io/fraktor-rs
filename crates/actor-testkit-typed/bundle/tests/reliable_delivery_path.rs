@@ -187,15 +187,12 @@ pub(super) fn recorded_producer<T: Clone + Debug + Send + Sync + 'static>(
   )
 }
 
-/// Returns a flag that is set when `consumer` stops.
-pub(super) fn watch<T: Clone + Send + Sync + 'static>(
-  kit: &ActorTestKit,
-  consumer: &ActorRef<ConsumerController<T>>,
-) -> Arc<AtomicBool> {
+/// Returns a flag that is set when `controller` stops.
+pub(super) fn watch<M: Send + 'static>(kit: &ActorTestKit, controller: &ActorRef<M>) -> Arc<AtomicBool> {
   let stopped = Arc::new(AtomicBool::new(false));
-  let (flag, consumer) = (Arc::clone(&stopped), consumer.clone());
+  let (flag, controller) = (Arc::clone(&stopped), controller.clone());
   kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
-    ctx.watch(&consumer);
+    ctx.watch(&controller);
     let flag = Arc::clone(&flag);
     Behaviors::receive_signal(move |_, signal| {
       if matches!(signal, Signal::Terminated(_)) {
@@ -372,7 +369,7 @@ pub(super) fn registration(consumer: &ConsumerEnd) -> Heard {
   Heard::Register(format!("{:?}", ProducerController::register_consumer(consumer.controller.clone())))
 }
 
-fn hear(text: &str) -> Option<Heard> {
+pub(super) fn hear(text: &str) -> Option<Heard> {
   if text.contains("Request {") {
     Some(Heard::Request {
       confirmed: number(text, "confirmed: "),

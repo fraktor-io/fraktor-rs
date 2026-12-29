@@ -62,7 +62,7 @@ pub(super) const fn sent(seq: u64, begins: bool, ends: bool) -> Sent {
   Sent { seq, mark: seq == 1, begins, ends }
 }
 
-fn read(message: &ConsumerController<String>) -> Sent {
+pub(super) fn read(message: &ConsumerController<String>) -> Sent {
   let text = format!("{message:?}");
   let chunk = text.split("ChunkedMessage(").nth(1).unwrap_or_else(|| panic!("no chunk in {text}"));
   let flags: Vec<&str> = chunk.split(',').collect();
@@ -103,7 +103,11 @@ fn spawn_producer(
   record: &Arc<Mutex<Record>>,
   chunk_size: u32,
 ) -> (ActorRef<ProducerController<String>>, Inbox<RequestNext<String>>) {
-  let settings = ProducerControllerSettings { resend_first_interval: NEVER, chunk_large_messages_bytes: chunk_size };
+  let settings = ProducerControllerSettings {
+    resend_first_interval: NEVER,
+    chunk_large_messages_bytes: chunk_size,
+    ..Default::default()
+  };
   let controller = ProducerController::with_settings("p", settings);
   let producer = kit.spawn(recorded_producer(Arc::clone(record), Arc::default(), controller));
   let requests = Inbox::new(kit);

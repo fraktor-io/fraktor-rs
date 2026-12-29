@@ -30,13 +30,21 @@ use fraktor_actor_typed_domain::DeliveryChunk;
 
 use crate::{adapter::typed::TypedActorContextOps, context::ActorContext};
 
-#[derive(Clone)]
-pub(super) struct ChunkedMessage {
-  pub(super) serialized: ByteString,
-  pub(super) first_chunk: bool,
-  pub(super) last_chunk: bool,
-  pub(super) serializer_id: SerializerId,
-  pub(super) manifest: Arc<str>,
+/// A part of a serialized message (`ChunkedMessage.scala:25-40`).
+///
+/// The fields are open so that a durable queue can write a chunk to its storage and read it back.
+#[derive(Clone, PartialEq)]
+pub struct ChunkedMessage {
+  /// The bytes of this part.
+  pub serialized: ByteString,
+  /// The message begins with this part.
+  pub first_chunk: bool,
+  /// The message ends with this part.
+  pub last_chunk: bool,
+  /// Identifier of the serializer that wrote the message.
+  pub serializer_id: SerializerId,
+  /// Type hint for the serializer.
+  pub manifest: Arc<str>,
 }
 
 impl ChunkedMessage {
