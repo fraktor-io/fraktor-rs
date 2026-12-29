@@ -26,6 +26,12 @@ requirements:
     description: If substitutions form a cycle or exceed the visit-stack capacity, then the visit stack rejects the push without mutating the stack, and popping after a successful push restores the prior stack.
     status: forward-draft
     sources: [HOCON.md#substitutions@v1.4.9]
+  - id: SRS-CRES-004
+    parent: SRS-CRES-000
+    title: Self-reference
+    description: When a field refers to its own path, directly or through other fields, the resolver reads the value defined below it in the merge stack, and a required reference with nothing below fails as a cycle.
+    status: forward-draft
+    sources: [HOCON.md#self-referential-substitutions@v1.4.9, HOCON.md#examples-of-self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReference@v1.4.9]
   - id: SRS-CRES-006
     parent: SRS-CRES-000
     title: Delayed merge

@@ -8,7 +8,7 @@ upstream:
 quint:
   specs:
     - spec: crates/config/kernel/specs/interface/config_resolution_contract.qnt
-      model_internal: [init, initWith, initWithBudget, initLinks, initSkipCycleCheck, initOptionalMissingFails, initReverseMergeOrder, initOptionalLinkKeepsCycle, step, stepLinks, setLit, setReq, setOpt, setFallbackLit, setBudget, runResolve, partialWith, runPartial, runPartialRewriting, runPartialGrowing, stepRewriting, stepGrowing, idle, initAppend, initAppendDropsBelow, initInnermostLookBack, initNoDepthLimit, bugAppendDropsBelowTest, bugInnermostLookBackTest, bugNoDepthLimitTest, addLayer]
+      model_internal: [init, initWith, initWithBudget, initLinks, initSkipCycleCheck, initOptionalMissingFails, initReverseMergeOrder, initOptionalLinkKeepsCycle, step, stepLinks, setLit, setReq, setOpt, setFallbackLit, setBudget, runResolve, partialWith, runPartial, runPartialRewriting, runPartialGrowing, stepRewriting, stepGrowing, idle, initAppend, initAppendDropsBelow, initInnermostLookBack, initNoDepthLimit, initSelfReferenceReadsCurrentValue, stepSelfReferences, bugSelfReferenceReadsCurrentValueTest, bugAppendDropsBelowTest, bugInnermostLookBackTest, bugNoDepthLimitTest, addLayer]
 scenarios:
   SCN-CRES-001:
     quint_runs: [optionalMissingRemovesTest]
@@ -45,6 +45,14 @@ scenarios:
     lean_theorems: [fraktor_config_domain.unresolved_winner_delays]
     fuzz_targets: [config_resolve]
     upstream_sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, HOCON.md#value-concatenation@v1.4.9, ConfigTest.scala::test09DelayedMerge@v1.4.9]
+  SCN-CRES-006:
+    quint_runs: [requiredSelfReferenceReadsBelowTest, requiredSelfReferenceWithNothingBelowTest, requiredCycleLooksBackWhereItIsEnteredTest, lookBackThroughAnotherFieldTest]
+    quint_invariants: [selfRefReadsBelow, cycleIffGraphCycle, lookBackCrossesFields]
+    mbt_replays: [mbt-replays/config-resolution.json]
+    rust_tests: [crates/config/domain/tests/config_resolve_test.rs::stack_window_holds_the_layers_below_the_current_one, crates/config/domain/tests/config_resolve_test.rs::stack_window_is_empty_below_the_last_layer_and_past_it, crates/config/kernel/tests/config_self_ref_test.rs::a_self_reference_reads_the_earlier_definition, crates/config/kernel/tests/config_self_ref_test.rs::an_optional_self_reference_without_an_earlier_definition_is_missing, crates/config/kernel/tests/config_self_ref_test.rs::a_required_self_reference_without_an_earlier_definition_is_a_cycle, crates/config/kernel/tests/config_self_ref_test.rs::a_self_reference_through_other_fields_reads_the_earlier_definition, crates/config/kernel/tests/config_self_ref_test.rs::a_cycle_of_two_merge_stacks_breaks_at_the_key_that_is_resolved_first, crates/config/kernel/tests/config_self_ref_test.rs::a_self_reference_inside_a_stack_merges_with_the_layers_around_it, crates/config/kernel/tests/config_self_ref_test.rs::a_self_reference_along_a_path_reads_below_and_one_inside_an_object_reads_the_final_value, crates/config/kernel/tests/config_self_ref_test.rs::a_reference_from_a_child_field_is_no_self_reference, crates/config/kernel/tests/config_self_ref_test.rs::a_reference_from_inside_a_list_or_an_object_never_looks_back, crates/config/kernel/tests/config_self_ref_test.rs::a_hidden_substitution_is_never_evaluated, crates/config/kernel/tests/config_self_ref_test.rs::a_self_reference_reads_what_the_objects_around_its_field_hold_below, crates/config/kernel/tests/config_self_ref_test.rs::a_partial_resolve_looks_back_and_reports_cycles]
+    lean_theorems: [fraktor_config_domain.window_excludes_current, fraktor_config_domain.window_strictly_below]
+    fuzz_targets: [config_resolve]
+    upstream_sources: [HOCON.md#self-referential-substitutions@v1.4.9, HOCON.md#examples-of-self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReference@v1.4.9]
 negative_control_runs:
   - run: initSkipCycleCheck
     breaks: [cycleIffGraphCycle]
@@ -70,6 +78,9 @@ negative_control_runs:
   - run: initInnermostLookBack
     breaks: [appendKeepsBelow]
     ears: [EARS-CRES-007]
+  - run: initSelfReferenceReadsCurrentValue
+    breaks: [selfRefReadsBelow]
+    ears: [EARS-CRES-009]
   - run: initNoDepthLimit
     breaks: [depthBound]
     ears: [EARS-CRES-005]

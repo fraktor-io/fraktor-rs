@@ -3,6 +3,7 @@
 //! Lazy memoized substitution resolver backed by `fraktor-config-domain::resolve`.
 
 use alloc::{
+  borrow::Cow,
   collections::BTreeMap,
   string::{String, ToString},
   vec,
@@ -13,7 +14,8 @@ use fraktor_config_domain::{
   concat::{ConcatDecision, ConcatKind, IndexKey},
   merge::ValueKind,
   resolve::{
-    CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, ResolveVerdict, VisitError, VisitStack,
+    CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, ResolveVerdict, StackWindow, VisitError,
+    VisitStack,
   },
 };
 
@@ -28,6 +30,27 @@ enum ResolvedSlot {
   Value(ConfigValue),
   Omitted,
 }
+
+/// A merge layer that is being evaluated.
+struct ActiveLayer {
+  field: Vec<String>,
+  /// The layers of `field` below this one.
+  below: Vec<ConfigValue>,
+  /// Whether a reference to `field` reads `below`. A reference inside a list or an object looks at the final value
+  /// (`HOCON.md:684-689`).
+  looks_back: bool,
+}
+
+/// A path together with the layers that are left to a reference to it, which looks back when they are not `None`. The
+/// same path with fewer layers left is another visit and closes no cycle.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Visit {
+  path: ConfigPath,
+  layers_left: Option<LayersLeft>,
+}
+
+/// The number of segments of the field that looks back, and the number of its layers below the current one.
+type LayersLeft = (usize, usize);
 
 #[derive(Debug, Clone)]
 enum ExtractOutcome {
@@ -44,10 +67,10 @@ pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Re
     options,
     visit_stack: VisitStack::new(options.max_depth()),
     budget: ExpansionBudget::new(options.max_bytes(), options.max_steps()),
-    path_ids: BTreeMap::new(),
+    visit_ids: BTreeMap::new(),
     id_paths: Vec::new(),
     memo: BTreeMap::new(),
-    looking_back: Vec::new(),
+    active_layers: Vec::new(),
     cycle_cut: CycleCut::new(),
   };
   let mut prefix = Vec::new();
@@ -59,12 +82,10 @@ struct Resolver<'a> {
   options: ResolveOptions,
   visit_stack: VisitStack,
   budget: ExpansionBudget,
-  path_ids: BTreeMap<ConfigPath, u32>,
+  visit_ids: BTreeMap<Visit, u32>,
   id_paths: Vec<ConfigPath>,
   memo: BTreeMap<ConfigPath, ResolvedSlot>,
-  /// The fields whose merge layers are being evaluated, with what stands below the current layer. A list or an
-  /// object has `None` there: a reference inside it looks at the final value (`HOCON.md:680-688`).
-  looking_back: Vec<(ConfigPath, Option<Vec<ConfigValue>>)>,
+  active_layers: Vec<ActiveLayer>,
   /// The fields that an optional reference read as omitted while they were being evaluated. A field above one of
   /// them which is omitted for this reason is evaluated again later.
   cycle_cut: CycleCut,
@@ -81,14 +102,9 @@ impl Resolver<'_> {
     for (key, value) in obj.entries() {
       prefix.push(key.clone());
       let path = ConfigPath::from_segments(prefix.clone())?;
-      let slot = if use_memo {
-        if let Some(cached) = self.memo.get(&path).cloned() {
-          cached
-        } else {
-          self.resolve_entry_value(&path, value, prefix, true)?
-        }
-      } else {
-        self.resolve_entry_value(&path, value, prefix, false)?
+      let slot = match self.memo.get(&path).cloned() {
+        | Some(cached) if use_memo || self.reads_final_value(&path) => cached,
+        | _ => self.resolve_entry_value(&path, value, prefix, use_memo)?,
       };
       prefix.pop();
       if let ResolvedSlot::Value(resolved) = slot {
@@ -123,7 +139,16 @@ impl Resolver<'_> {
     if value.is_resolved() {
       return Ok(ResolvedSlot::Value(value.clone()));
     }
-    let node_id = self.intern_path(path);
+    let node_id = self.intern(path, None);
+    if self.visit_stack.contains(node_id) {
+      if let Some(place) = self.looks_back_from(path.segments()) {
+        let below = self.layers_below(place, &mut Vec::new())?;
+        return match self.eval_delayed_merge(path, &below, value.origin())? {
+          | ResolvedSlot::Omitted => Err(ConfigError::Cycle { chain: self.build_cycle_chain(node_id) }),
+          | slot => Ok(slot),
+        };
+      }
+    }
     self.push_node(node_id)?;
     let result = self.eval_value(path, value, use_memo);
     let is_final = self.pop_node(node_id);
@@ -191,62 +216,124 @@ impl Resolver<'_> {
     optional: bool,
     origin: &Origin,
   ) -> Result<ResolvedSlot, ConfigError> {
-    if optional {
-      let layer = self.looking_back.iter().rev().find(|(path, _)| path == target_path);
-      if let Some(below) = layer.and_then(|(_, below)| below.clone()) {
-        let slot = self.eval_delayed_merge(target_path, &below, origin)?;
-        if matches!(slot, ResolvedSlot::Omitted) {
-          let target_id = self.intern_path(target_path);
-          self.cut(target_id);
-        }
-        return self.finish_substitution(slot, target_path, optional, origin);
+    let place = self.looks_back_from(target_path.segments());
+    // An object around a field that is being evaluated holds what stands below the current layer of that field.
+    let narrowed = place.or_else(|| self.active_layer_inside(target_path.segments()));
+    let is_final = narrowed.is_none();
+    if is_final {
+      if let Some(cached) = self.memo.get(target_path).cloned() {
+        return self.finish_substitution(cached, target_path, optional, origin);
       }
     }
-    if let Some(cached) = self.memo.get(target_path).cloned() {
-      return self.finish_substitution(cached, target_path, optional, origin);
-    }
-    let raw_target = match self.lookup_raw(target_path, origin, &mut Vec::new())? {
+    let raw_target = match self.lookup_raw(target_path.segments(), &mut Vec::new())? {
       | ExtractOutcome::Found(value) => Some(value),
       | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => None,
       | ExtractOutcome::Unresolvable => return self.unresolved_or_err(target_path, optional, origin),
     };
-    let tree_present = raw_target.is_some();
-    match ResolveVerdict::decide(optional, tree_present, false, false) {
-      | ResolveVerdict::OmitOptional => Ok(ResolvedSlot::Omitted),
-      | ResolveVerdict::ErrorUnresolved => self.unresolved_or_err(target_path, optional, origin),
-      | ResolveVerdict::UseEnvFallback => self.unresolved_or_err(target_path, optional, origin),
-      | ResolveVerdict::UseTreeValue => {
-        let Some(raw_val) = raw_target else {
-          return self.unresolved_or_err(target_path, optional, origin);
-        };
-        let target_id = self.intern_path(target_path);
-        match self.visit_stack.push(target_id) {
-          | Ok(()) => {},
-          | Err(VisitError::Cycle) => {
-            if optional {
-              self.cut(target_id);
-              return Ok(ResolvedSlot::Omitted);
-            }
-            return Err(ConfigError::Cycle { chain: self.build_cycle_chain(target_id) });
-          },
-          | Err(VisitError::DepthExceeded) => {
-            return Err(ConfigError::ExpansionExceeded { limit: self.visit_stack.capacity() as u64 });
-          },
-        }
-        let result = self.eval_value(target_path, &raw_val, true);
-        let is_final = self.pop_node(target_id);
-        match result {
-          | Ok(slot) => {
-            if should_memoize(&slot, is_final) {
-              self.memo.insert(target_path.clone(), slot.clone());
-            }
-            self.finish_substitution(slot, target_path, optional, origin)
-          },
-          | Err(ConfigError::Cycle { chain }) if optional && self.caller_in_chain(&chain) => Ok(ResolvedSlot::Omitted),
-          | Err(err) => Err(err),
-        }
-      },
+    let field_id = self.intern(target_path, None);
+    // The field that is being evaluated is entered once more below its current layer. Each time fewer layers are left.
+    let is_entered_again = place.is_some_and(|place| self.active_layers[place].field == target_path.segments())
+      && self.visit_stack.contains(field_id);
+    let target_id = if is_entered_again { field_id } else { self.intern(target_path, self.layers_left(narrowed)) };
+    let Some(raw_target) = raw_target else {
+      return self.finish_missing(target_id, is_entered_again, optional, origin);
+    };
+    if !is_entered_again {
+      match self.visit_stack.push(target_id) {
+        | Ok(()) => {},
+        | Err(VisitError::Cycle) => {
+          if optional {
+            self.cut(target_id);
+            return Ok(ResolvedSlot::Omitted);
+          }
+          return Err(ConfigError::Cycle { chain: self.build_cycle_chain(target_id) });
+        },
+        | Err(VisitError::DepthExceeded) => {
+          return Err(ConfigError::ExpansionExceeded { limit: self.visit_stack.capacity() as u64 });
+        },
+      }
     }
+    let result = self.eval_value(target_path, &raw_target, is_final);
+    if is_entered_again {
+      return match result? {
+        | ResolvedSlot::Omitted => self.finish_missing(target_id, true, optional, origin),
+        | slot => self.finish_substitution(slot, target_path, optional, origin),
+      };
+    }
+    let is_settled = self.pop_node(target_id);
+    match result {
+      | Ok(slot) => {
+        if is_final && should_memoize(&slot, is_settled) {
+          self.memo.insert(target_path.clone(), slot.clone());
+        }
+        self.finish_substitution(slot, target_path, optional, origin)
+      },
+      | Err(ConfigError::Cycle { chain }) if optional && self.caller_in_chain(&chain) => Ok(ResolvedSlot::Omitted),
+      | Err(err) => Err(err),
+    }
+  }
+
+  /// The place in `active_layers` of the layer whose lower ones a reference to `path` reads. `None` when the
+  /// reference looks at the final value.
+  fn looks_back_from(&self, path: &[String]) -> Option<usize> {
+    let innermost = self.active_layers.iter().rposition(|layer| path.starts_with(&layer.field))?;
+    self.active_layers[innermost].looks_back.then_some(innermost)
+  }
+
+  fn layers_left(&self, place: Option<usize>) -> Option<LayersLeft> {
+    place.map(|place| &self.active_layers[place]).map(|layer| (layer.field.len(), layer.below.len()))
+  }
+
+  /// Whether no layer around `path` or of it is being evaluated below which a reference looks.
+  fn reads_final_value(&self, path: &ConfigPath) -> bool {
+    !self.active_layers.iter().any(|layer| layer.looks_back && path.segments().starts_with(&layer.field))
+  }
+
+  /// The place in `active_layers` of the innermost layer that looks back and stands below `path`.
+  fn active_layer_inside(&self, path: &[String]) -> Option<usize> {
+    let is_inside = |field: &[String]| field.len() > path.len() && field.starts_with(path);
+    self.active_layers.iter().rposition(|layer| layer.looks_back && is_inside(&layer.field))
+  }
+
+  /// What a reference reads that looks back from the layer at `place`: the lower layers of the field, and below
+  /// them what the lower layers of the objects around it have there.
+  fn layers_below(&mut self, place: usize, seen_subs: &mut Vec<Visit>) -> Result<Vec<ConfigValue>, ConfigError> {
+    let field = self.active_layers[place].field.clone();
+    let mut layers = self.active_layers[place].below.clone();
+    for outer in (0..place).rev() {
+      let around = &self.active_layers[outer];
+      if !field.starts_with(&around.field) {
+        continue;
+      }
+      // Everything around the field stands in the layers already when it is entered once more.
+      if around.looks_back {
+        break;
+      }
+      let (depth, below) = (around.field.len(), around.below.clone());
+      if let ExtractOutcome::Found(value) = self.extract_from_layers(&below, &field, depth, seen_subs)? {
+        layers.push(value);
+      }
+    }
+    Ok(layers)
+  }
+
+  /// A reference whose target has no value. When the target is being evaluated, the reference closes a cycle that
+  /// looking back did not break (`HOCON.md:849-853`).
+  fn finish_missing(
+    &mut self,
+    target_id: u32,
+    closes_cycle: bool,
+    optional: bool,
+    origin: &Origin,
+  ) -> Result<ResolvedSlot, ConfigError> {
+    let target_path = self.id_paths[target_id as usize].clone();
+    if closes_cycle {
+      if !optional && !self.options.allow_unresolved() {
+        return Err(ConfigError::Cycle { chain: self.build_cycle_chain(target_id) });
+      }
+      self.cut(target_id);
+    }
+    self.finish_substitution(ResolvedSlot::Omitted, &target_path, optional, origin)
   }
 
   fn finish_substitution(
@@ -288,39 +375,38 @@ impl Resolver<'_> {
     }
   }
 
-  fn lookup_raw(
-    &mut self,
-    target_path: &ConfigPath,
-    origin: &Origin,
-    seen_subs: &mut Vec<ConfigPath>,
-  ) -> Result<ExtractOutcome, ConfigError> {
-    let segs = target_path.segments();
-    let Some(first) = segs.first() else {
-      return Ok(ExtractOutcome::MissingInObject);
-    };
-    let Some(entry) = self.root.get(first).cloned() else {
-      return Ok(ExtractOutcome::MissingInObject);
-    };
-    if segs.len() == 1 {
-      return Ok(ExtractOutcome::Found(entry));
+  /// The value of `path` before its own substitutions are resolved. The part of `path` that a field under evaluation
+  /// covers is read below the current layer of that field.
+  fn lookup_raw(&mut self, path: &[String], seen_subs: &mut Vec<Visit>) -> Result<ExtractOutcome, ConfigError> {
+    if let Some(place) = self.looks_back_from(path) {
+      let depth = self.active_layers[place].field.len();
+      let below = self.layers_below(place, seen_subs)?;
+      if !below.is_empty() {
+        self.reserve_layer()?;
+      }
+      return self.extract_from_layers(&below, path, depth, seen_subs);
     }
-    self.extract_path(&entry, &segs[1..], origin, seen_subs)
+    let Some(entry) = path.first().and_then(|first| self.root.get(first)).cloned() else {
+      return Ok(ExtractOutcome::MissingInObject);
+    };
+    self.extract_path(&entry, path, 1, seen_subs)
   }
 
+  /// Follows `path` in `value`, which stands at the first `depth` segments of it.
   fn extract_path(
     &mut self,
     value: &ConfigValue,
-    segs: &[String],
-    origin: &Origin,
-    seen_subs: &mut Vec<ConfigPath>,
+    path: &[String],
+    depth: usize,
+    seen_subs: &mut Vec<Visit>,
   ) -> Result<ExtractOutcome, ConfigError> {
     self.consume_budget(0, 1)?;
-    if segs.is_empty() {
+    let Some(key) = path.get(depth) else {
       return Ok(ExtractOutcome::Found(value.clone()));
-    }
+    };
     match value {
-      | ConfigValue::Object(obj) => match obj.get(&segs[0]) {
-        | Some(child) => self.extract_path(child, &segs[1..], origin, seen_subs),
+      | ConfigValue::Object(obj) => match obj.get(key) {
+        | Some(child) => self.extract_path(child, path, depth + 1, seen_subs),
         | None => {
           if obj.value_kind() == ValueKind::ClosedObject {
             Ok(ExtractOutcome::HiddenByNonObject)
@@ -330,17 +416,18 @@ impl Resolver<'_> {
         },
       },
       | ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) => {
-        self.extract_from_layers(layers, segs, origin, seen_subs)
+        self.extract_from_layers(layers, path, depth, seen_subs)
       },
       | ConfigValue::Unresolved(Unresolved::Concatenation(parts, _)) => {
         if parts.iter().any(|p| !matches!(p.value(), ConfigValue::Object(_) | ConfigValue::Unresolved(_))) {
           return Ok(ExtractOutcome::HiddenByNonObject);
         }
-        let rev_layers: Vec<ConfigValue> = parts.iter().rev().map(|p| p.value().clone()).collect();
-        self.extract_from_layers(&rev_layers, segs, origin, seen_subs)
+        self.merge_extracted(parts.iter().rev().map(ConcatPart::value), |resolver, _, part| {
+          resolver.extract_path(part, path, depth, seen_subs)
+        })
       },
       | ConfigValue::Unresolved(Unresolved::Substitution { path: sub_path, optional: sub_opt, origin: sub_origin }) => {
-        match self.extract_from_substitution(sub_path, *sub_opt, sub_origin, segs, origin, seen_subs) {
+        match self.extract_from_substitution(sub_path, *sub_opt, sub_origin, &path[depth..], seen_subs) {
           | Err(ConfigError::Cycle { chain }) if decide_cycle(*sub_opt, sub_path, &chain) == CycleVerdict::OmitLink => {
             Ok(ExtractOutcome::MissingInObject)
           },
@@ -351,16 +438,40 @@ impl Resolver<'_> {
     }
   }
 
+  /// Follows `path` in the merge stack of its first `depth` segments. A layer that refers to its own field reads the
+  /// layers below it.
   fn extract_from_layers(
     &mut self,
     layers: &[ConfigValue],
-    segs: &[String],
-    origin: &Origin,
-    seen_subs: &mut Vec<ConfigPath>,
+    path: &[String],
+    depth: usize,
+    seen_subs: &mut Vec<Visit>,
+  ) -> Result<ExtractOutcome, ConfigError> {
+    if depth == path.len() {
+      return Ok(match layers {
+        | [] => ExtractOutcome::MissingInObject,
+        // A layer with a reference stays a stack, so that nothing stands below it once it is evaluated.
+        | [only] if only.is_resolved() => ExtractOutcome::Found(only.clone()),
+        | [top, ..] => ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::DelayedMerge(
+          layers.to_vec(),
+          top.origin().clone(),
+        ))),
+      });
+    }
+    self.merge_extracted(layers.iter(), |resolver, index, layer| {
+      resolver.in_layer(&path[..depth], layers, index, |resolver| resolver.extract_path(layer, path, depth, seen_subs))
+    })
+  }
+
+  /// Merges what `extract` finds in each layer, the winning one first, until a layer hides the rest.
+  fn merge_extracted<'v>(
+    &mut self,
+    layers: impl Iterator<Item = &'v ConfigValue>,
+    mut extract: impl FnMut(&mut Self, usize, &ConfigValue) -> Result<ExtractOutcome, ConfigError>,
   ) -> Result<ExtractOutcome, ConfigError> {
     let mut acc: Option<ConfigValue> = None;
-    for layer in layers {
-      match self.extract_path(layer, segs, origin, seen_subs)? {
+    for (index, layer) in layers.enumerate() {
+      match extract(self, index, layer)? {
         | ExtractOutcome::Found(val) => {
           let merged = match acc {
             | Some(top) => top.with_fallback(&val),
@@ -387,29 +498,71 @@ impl Resolver<'_> {
     Ok(acc.map_or(ExtractOutcome::MissingInObject, ExtractOutcome::Found))
   }
 
+  /// Fails when one more merge layer would be deeper than the limit.
+  fn reserve_layer(&self) -> Result<(), ConfigError> {
+    let limit = self.options.max_depth();
+    if self.active_layers.len() < limit {
+      Ok(())
+    } else {
+      Err(ConfigError::ExpansionExceeded { limit: limit as u64 })
+    }
+  }
+
+  /// Runs `read` while the layer at `index` of the merge stack of `field` is the current one.
+  fn in_layer<T>(
+    &mut self,
+    field: &[String],
+    layers: &[ConfigValue],
+    index: usize,
+    read: impl FnOnce(&mut Self) -> Result<T, ConfigError>,
+  ) -> Result<T, ConfigError> {
+    self.reserve_layer()?;
+    let window = StackWindow::below(index, layers.len());
+    self.active_layers.push(ActiveLayer {
+      field: field.to_vec(),
+      below: layers[window.start()..window.end()].to_vec(),
+      looks_back: matches!(layers[index], ConfigValue::Unresolved(_)),
+    });
+    let result = read(self);
+    self.active_layers.pop();
+    result
+  }
+
+  /// Follows `rest` in the value that the substitution to `sub_path` stands for.
   fn extract_from_substitution(
     &mut self,
     sub_path: &ConfigPath,
     sub_opt: bool,
     sub_origin: &Origin,
-    segs: &[String],
-    origin: &Origin,
-    seen_subs: &mut Vec<ConfigPath>,
+    rest: &[String],
+    seen_subs: &mut Vec<Visit>,
   ) -> Result<ExtractOutcome, ConfigError> {
-    if seen_subs.contains(sub_path) {
+    let layers_left = self.layers_left(self.looks_back_from(sub_path.segments()));
+    let visit = Visit { path: sub_path.clone(), layers_left };
+    if seen_subs.contains(&visit) {
       if sub_opt {
         return Ok(ExtractOutcome::MissingInObject);
       }
-      return Err(ConfigError::Cycle { chain: build_seen_cycle_chain(seen_subs, sub_path) });
+      return Err(ConfigError::Cycle { chain: build_seen_cycle_chain(seen_subs, &visit) });
     }
     if seen_subs.len() >= self.options.max_depth() {
       return Err(ConfigError::ExpansionExceeded { limit: self.options.max_depth() as u64 });
     }
-    seen_subs.push(sub_path.clone());
-    let sub_target = self.lookup_raw(sub_path, sub_origin, seen_subs);
-    let popped = seen_subs.pop();
-    debug_assert_eq!(popped.as_ref(), Some(sub_path));
-    match sub_target? {
+    seen_subs.push(visit);
+    let outcome = self.extract_below_substitution(sub_path, sub_opt, sub_origin, rest, seen_subs);
+    seen_subs.pop();
+    outcome
+  }
+
+  fn extract_below_substitution(
+    &mut self,
+    sub_path: &ConfigPath,
+    sub_opt: bool,
+    sub_origin: &Origin,
+    rest: &[String],
+    seen_subs: &mut Vec<Visit>,
+  ) -> Result<ExtractOutcome, ConfigError> {
+    match self.lookup_raw(sub_path.segments(), seen_subs)? {
       | ExtractOutcome::Unresolvable => Ok(ExtractOutcome::Unresolvable),
       | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => {
         if sub_opt {
@@ -425,11 +578,8 @@ impl Resolver<'_> {
           | ConfigValue::Object(obj) => ConfigValue::Object(obj.reopened()),
           | other => other,
         };
-        seen_subs.push(sub_path.clone());
-        let outcome = self.extract_path(&reopened, segs, origin, seen_subs);
-        let popped = seen_subs.pop();
-        debug_assert_eq!(popped.as_ref(), Some(sub_path));
-        outcome
+        let path = [sub_path.segments(), rest].concat();
+        self.extract_path(&reopened, &path, sub_path.len(), seen_subs)
       },
     }
   }
@@ -536,13 +686,15 @@ impl Resolver<'_> {
   ) -> Result<ResolvedSlot, ConfigError> {
     let mut winner: Option<ConfigValue> = None;
     for (index, layer) in layers.iter().enumerate() {
-      if self.looking_back.len() >= self.options.max_depth() {
-        return Err(ConfigError::ExpansionExceeded { limit: self.options.max_depth() as u64 });
-      }
-      let below = matches!(layer, ConfigValue::Unresolved(_)).then(|| layers[index + 1..].to_vec());
-      self.looking_back.push((current_path.clone(), below));
-      let slot = self.eval_value(current_path, layer, false);
-      self.looking_back.pop();
+      let visible = match (&winner, layer) {
+        | (Some(ConfigValue::Object(above)), ConfigValue::Object(below)) => {
+          Cow::Owned(ConfigValue::Object(below.without_hidden_by(above)))
+        },
+        | _ => Cow::Borrowed(layer),
+      };
+      let slot = self.in_layer(current_path.segments(), layers, index, |resolver| {
+        resolver.eval_value(current_path, &visible, false)
+      });
       let ResolvedSlot::Value(value) = slot? else {
         continue;
       };
@@ -564,13 +716,14 @@ impl Resolver<'_> {
     Ok(winner.map_or(ResolvedSlot::Omitted, ResolvedSlot::Value))
   }
 
-  fn intern_path(&mut self, path: &ConfigPath) -> u32 {
-    if let Some(&id) = self.path_ids.get(path) {
+  fn intern(&mut self, path: &ConfigPath, layers_left: Option<LayersLeft>) -> u32 {
+    let visit = Visit { path: path.clone(), layers_left };
+    if let Some(&id) = self.visit_ids.get(&visit) {
       return id;
     }
     let id = u32::try_from(self.id_paths.len()).unwrap_or(u32::MAX);
     self.id_paths.push(path.clone());
-    self.path_ids.insert(path.clone(), id);
+    self.visit_ids.insert(visit, id);
     id
   }
 
@@ -626,11 +779,9 @@ impl Resolver<'_> {
   }
 }
 
-fn build_seen_cycle_chain(seen: &[ConfigPath], repeated: &ConfigPath) -> Vec<String> {
-  let start = seen.iter().position(|p| p == repeated).unwrap_or(0);
-  let mut chain: Vec<String> = seen[start..].iter().map(ConfigPath::render).collect();
-  chain.push(repeated.render());
-  chain
+fn build_seen_cycle_chain(seen: &[Visit], repeated: &Visit) -> Vec<String> {
+  let start = seen.iter().position(|visit| visit == repeated).unwrap_or(0);
+  seen[start..].iter().chain([repeated]).map(|visit| visit.path.render()).collect()
 }
 
 /// Asks the domain what a cycle below the link to `path` means. Every entry of `chain` is numbered

@@ -2,17 +2,16 @@
 import ConfigResolve.Funs
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
-`ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128).
+`ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128; `StackWindow`, #1015).
 
-Covers the 11 cycle-detection, cycle-verdict, lookup-verdict, and expansion-budget theorems of `ConfigResolve` per
-`docs/design/config-forward-specs.md` (`window_excludes_current` and `window_strictly_below` land
-in CFG-12 when `StackWindow` is introduced). -/
+Covers the theorems of `ConfigResolve` that `docs/design/config-forward-specs.md` lists, and those of `CycleCut` and
+`FieldOutcome`. -/
 
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
 open resolve.cycle_cut resolve.cycle_verdict resolve.expansion_budget resolve.expansion_error
-  resolve.field_outcome resolve.resolve_verdict
+  resolve.field_outcome resolve.resolve_verdict resolve.stack_window
   resolve.visit_error resolve.visit_stack
 
 /-- Whether `node` occurs in the active prefix `[0, min len MAX_CAPACITY)` of `s`. -/
@@ -618,5 +617,41 @@ theorem memoized_iff_settled (outcome : FieldOutcome) (places : List Std.Usize)
   | Resolved => exact ⟨mark, final, rest, true, hmark, hend, rfl, by simp⟩
   | Unresolved => exact ⟨mark, final, rest, false, hmark, hend, rfl, by simp⟩
   | Omitted => exact ⟨mark, final, rest, final, hmark, hend, rfl, by simp [hfinal]⟩
+
+/-- A reference that looks back from layer `current` of a merge stack reads exactly the layers that were defined
+    before it, for every stack and every place, also one past its end, where there are none. A stack lists the
+    winning layer first, so an earlier definition has a higher index. HOCON.md:701-704 of config v1.4.9: the field
+    and all fields which override it are removed from the lookup document. The two ends always cut a valid slice
+    out of the stack. -/
+theorem window_strictly_below (current len : Std.Usize) :
+    ∃ window start stop, StackWindow.below current len = ok window ∧
+      StackWindow.impl.start window = ok start ∧ StackWindow.impl.end window = ok stop ∧
+      start.val ≤ stop.val ∧ stop.val ≤ len.val ∧
+      ∀ index : Nat, (start.val ≤ index ∧ index < stop.val) ↔ (current.val < index ∧ index < len.val) := by
+  by_cases h : current < len
+  · have hlt : current.val < len.val := by scalar_tac
+    have hadd := Std.Usize.add_spec (x := current) (y := 1#usize) (by scalar_tac)
+    cases hnext : (current + 1#usize : Result Std.Usize) with
+    | ret next =>
+      have hval : next.val = current.val + 1 := by simpa [hnext] using hadd
+      refine ⟨⟨next, len⟩, next, len, by simp [StackWindow.below, h, hnext], rfl, rfl,
+        hval ▸ hlt, Nat.le_refl _, fun index => ?_⟩
+      rw [hval, Nat.succ_le_iff]
+    | _ => simp [hnext] at hadd
+  · have hge : len.val ≤ current.val := by scalar_tac
+    refine ⟨⟨len, len⟩, len, len, by simp [StackWindow.below, h], rfl, rfl,
+      Nat.le_refl _, Nat.le_refl _, fun index => ⟨fun read => ?_, fun earlier => ?_⟩⟩
+    · exact absurd read.2 (Nat.not_lt.mpr read.1)
+    · exact absurd (Nat.lt_trans earlier.1 earlier.2) (Nat.not_lt.mpr hge)
+
+/-- A reference that looks back never reads its own layer or one that was defined later, so a self-reference is no
+    cycle by itself. HOCON.md:745-747 of config v1.4.9: it resolves to the earlier value. -/
+theorem window_excludes_current (current len : Std.Usize) :
+    ∃ window start stop, StackWindow.below current len = ok window ∧
+      StackWindow.impl.start window = ok start ∧ StackWindow.impl.end window = ok stop ∧
+      ∀ index : Nat, index ≤ current.val → ¬ (start.val ≤ index ∧ index < stop.val) := by
+  obtain ⟨window, start, stop, hbelow, hstart, hstop, _, _, hread⟩ := window_strictly_below current len
+  exact ⟨window, start, stop, hbelow, hstart, hstop, fun index own_or_later read =>
+    Nat.not_lt.mpr own_or_later ((hread index).mp read).1⟩
 
 end fraktor_config_domain

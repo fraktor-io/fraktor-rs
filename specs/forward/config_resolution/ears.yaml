@@ -50,3 +50,15 @@ requirements:
     text: While unresolved substitutions are allowed, resolution shall keep a reference whose lookup passes an unresolvable required substitution exactly as written and shall never create another path from it.
     status: forward-draft
     sources: [HOCON.md#substitutions@v1.4.9, ConfigTest.scala::allowUnresolvedDoesAllowUnresolved@v1.4.9]
+  - id: EARS-CRES-009
+    parent: SRS-CRES-004
+    pattern: event_driven
+    text: When a substitution refers to the field that is being evaluated, the resolver shall read only the layers of its merge stack strictly below the current one.
+    status: forward-draft
+    sources: [HOCON.md#self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReferenceTopOfStack@v1.4.9, ConfigSubstitutionTest.scala::substSelfReferenceAlongPathMoreComplex@v1.4.9]
+  - id: EARS-CRES-010
+    parent: SRS-CRES-004
+    pattern: unwanted
+    text: If a required self-reference has no layer below it, or stands inside a list or an object, then the resolver shall fail with the cycle that it closes.
+    status: forward-draft
+    sources: [HOCON.md#self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReferenceUndefined@v1.4.9, ConfigSubstitutionTest.scala::substSelfReferenceInArray@v1.4.9]

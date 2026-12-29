@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Pure substitution-resolution cycle detection, lookup verdicts, and expansion budgets (#1012).
+//! Pure substitution-resolution cycle detection, lookup verdicts, expansion budgets (#1012), and the layers that a
+//! self-reference reads (#1015).
 
 mod cycle_cut;
 mod cycle_verdict;
@@ -8,6 +9,7 @@ mod expansion_budget;
 mod expansion_error;
 mod field_outcome;
 mod resolve_verdict;
+mod stack_window;
 mod visit_error;
 mod visit_stack;
 
@@ -17,5 +19,6 @@ pub use expansion_budget::ExpansionBudget;
 pub use expansion_error::ExpansionError;
 pub use field_outcome::FieldOutcome;
 pub use resolve_verdict::ResolveVerdict;
+pub use stack_window::StackWindow;
 pub use visit_error::VisitError;
 pub use visit_stack::VisitStack;
