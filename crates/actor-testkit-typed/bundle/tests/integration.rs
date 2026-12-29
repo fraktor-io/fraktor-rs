@@ -91,6 +91,7 @@ mod guardian_stop_test;
 mod interaction_patterns_spec;
 mod interaction_patterns_test;
 mod intercept_spec;
+mod intercept_test;
 mod local_actor_ref_provider_log_messages_spec;
 mod local_pubsub_spec;
 mod local_pubsub_test;
