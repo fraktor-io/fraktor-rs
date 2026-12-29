@@ -18,9 +18,11 @@ pub fn union(left: bool, right: bool) -> bool {
   left || right
 }
 
-/// A single closure declared at a macro site can have many caller paths.
-pub fn shared_site(macro_body: bool, one_closure: bool, closure_instance: bool) -> bool {
-  macro_body && one_closure && closure_instance
+/// Every expansion of a macro body shares the position of a closure or function
+/// declared there, whatever its path. The source line alone tells that position
+/// only when it declares no other one.
+pub fn shared_site(macro_body: bool, sole_declaration: bool) -> bool {
+  macro_body && sole_declaration
 }
 
 /// LLVM prints a count of at least 10^18 with the `E` suffix. No test run
