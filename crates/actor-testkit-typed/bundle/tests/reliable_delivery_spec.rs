@@ -18,6 +18,7 @@
 //! relative producer and consumer speeds, and replacement of the destination
 //! and of the producer.
 
+mod durable_work_pulling_spec;
 mod reliable_delivery_ask_mbt_test;
 mod reliable_delivery_chunked_mbt_test;
 mod reliable_delivery_chunked_path;
@@ -40,6 +41,8 @@ mod reliable_delivery_retry_test;
 mod reliable_delivery_threads;
 mod reliable_delivery_walk;
 mod reliable_delivery_window_mbt_test;
+mod work_pulling_path;
+mod work_pulling_spec;
 
 use std::{
   cell::RefCell,
