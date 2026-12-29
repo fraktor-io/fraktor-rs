@@ -207,24 +207,36 @@ fn a_copy_whose_text_would_change_its_meaning_is_a_reference() {
       "a=${?c}{y=2},c=${?d.p},c=${?d.q},d=${late}",
     ),
     ("a = {q = 1}, a = ${c}, c = 5, c = ${late}", "late = {z = 3}", "a={q=1},a=${c},c=5,c=${late}"),
-    ("a = {x = [2]}, a = {x = ${late}}, a = ${?a.x}", "late = {z = 3}", "a={x=[2],x=${late}},a=${a.x}"),
+    ("a = {x = [2]}, a = {x = ${late}}, a = ${?a.x}", "late = {z = 3}", "a={x=[2],x=${late}},a=${?a.x}"),
     (
       "b.x = ${late}, b.x = ${late}, b.x += 1, z = ${b.x}",
       "late = [3]",
-      "b={x=${late},x=${late},x=${b.x}[1]},z=${b.x}",
+      "b={x=${late},x=${late},x=${?b.x}[1]},z=${b.x}",
     ),
   ] {
     assert_eq!(partial_text(document, late), format!("{{{expected}}}"));
   }
 }
 
-/// Whitespace between missing substitutions still supplies a string (HOCON.md:331-333,630-642).
+/// A copy is written with the reference that the document has. Whether its value may be missing does not matter: a
+/// required reference to a missing value has to fail in the text as well (#3649).
 #[test]
-fn a_gap_in_a_copied_merge_layer_keeps_the_reference_required() {
-  for (gap, reference) in [("", "${?c}"), (" ", "${c}")] {
-    let document = format!(r#"a = ${{?c}}"!", c = ${{?d.p}}{gap}${{?d.q}}, c = ${{?d.r}}, d = ${{late}}"#);
+fn a_copied_merge_layer_is_read_as_the_document_reads_it() {
+  for (gap, reference) in [("", "${?c}"), (" ", "${?c}"), (" ", "${c}")] {
+    let document = format!(r#"a = {reference}"!", c = ${{?d.p}}{gap}${{?d.q}}, c = ${{?d.r}}, d = ${{late}}"#);
     let text = partial_text(&document, "late = {}");
     assert!(text.starts_with(&format!("{{a={reference}")), "{document}: {text}");
+  }
+}
+
+/// An entry of a copied object has no reference of its own, so its value decides. Whitespace between missing
+/// substitutions still supplies a string (HOCON.md:331-333,630-642).
+#[test]
+fn a_gap_in_an_entry_of_a_copied_object_keeps_the_reference_required() {
+  for (gap, reference) in [("", "${?o.c}"), (" ", "${o.c}")] {
+    let document = format!(r#"a = ${{o}}, o = {{c = ${{?d.p}}, c = ${{?o.c.k}}{gap}${{?d.q}}}}, d = ${{late}}"#);
+    let text = partial_text(&document, "late = {}");
+    assert!(text.starts_with(&format!("{{a={{c={reference}}}")), "{document}: {text}");
   }
 }
 

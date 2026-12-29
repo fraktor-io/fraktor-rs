@@ -2,9 +2,9 @@
 
 //! One operand of an unresolved HOCON value concatenation.
 
-use alloc::string::String;
+use alloc::{boxed::Box, string::String};
 
-use crate::value::{config_value::write_json_string, ConfigValue};
+use crate::value::{config_value::write_json_string, ConfigValue, Unresolved};
 
 /// Value of an unresolved concatenation together with the unquoted whitespace written before it.
 ///
@@ -14,11 +14,30 @@ use crate::value::{config_value::write_json_string, ConfigValue};
 pub struct ConcatPart {
   gap: String,
   value: ConfigValue,
+  /// The reference that a partial resolution has put `value` in the place of.
+  reference: Option<Box<ConfigValue>>,
 }
 
 impl ConcatPart {
   pub(crate) fn new(gap: String, value: ConfigValue) -> Self {
-    Self { gap, value }
+    Self { gap, value, reference: None }
+  }
+
+  /// This part with the value that a partial resolution has found for it. While that value waits for others, the part
+  /// keeps the reference that was written in its place.
+  pub(crate) fn evaluated(&self, value: ConfigValue) -> Self {
+    let reference = match (&self.reference, &self.value) {
+      | _ if value.is_resolved() => None,
+      | (Some(reference), _) => Some(reference.clone()),
+      | (None, written @ ConfigValue::Unresolved(Unresolved::Substitution { .. })) => Some(Box::new(written.clone())),
+      | _ => None,
+    };
+    Self { gap: self.gap.clone(), value, reference }
+  }
+
+  /// The reference that stood in the place of the value.
+  pub(crate) fn reference(&self) -> Option<&ConfigValue> {
+    self.reference.as_deref()
   }
 
   /// Returns the unquoted whitespace between the previous part and this one.

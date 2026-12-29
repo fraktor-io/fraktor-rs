@@ -4,12 +4,7 @@
 
 mod lookup;
 
-use alloc::{
-  borrow::Cow,
-  collections::BTreeMap,
-  string::{String, ToString},
-  vec::Vec,
-};
+use alloc::{borrow::Cow, collections::BTreeMap, string::String, vec::Vec};
 
 use core::mem::replace;
 
@@ -18,7 +13,7 @@ use fraktor_config_domain::{
   env::{EnvLookup, FieldOrder},
   merge::ValueKind,
   resolve::{
-    cycle::{CopiedEntry, CycleEnd, ReferenceVisits},
+    cycle::{CopiedEntry, CopiedReading, CycleEnd, ReferenceVisits},
     CycleCut, ExpansionBudget, ExpansionError, LookupPlace, LookupVisibility, ObjectCarriers, PathWalk, ReferenceChain,
     ResolveVerdict, StackScope, VisitError, VisitStack,
   },
@@ -406,12 +401,17 @@ impl Resolver<'_> {
       },
       | Unresolved::Concatenation(parts, origin) => self.eval_concat(current_path, parts, origin),
       | Unresolved::DelayedMerge(layers, origin) => self.eval_delayed_merge(current_path, layers, origin),
-      | Unresolved::Copied { field, value } => self.eval_copied(field, value),
+      | Unresolved::Copied { field, value, reading } => self.eval_copied(field, value, *reading),
     }
   }
 
   /// Evaluates a value that was copied from `field` in that field.
-  fn eval_copied(&mut self, field: &ConfigPath, value: &ConfigValue) -> Result<ResolvedSlot, ConfigError> {
+  fn eval_copied(
+    &mut self,
+    field: &ConfigPath,
+    value: &ConfigValue,
+    reading: CopiedReading,
+  ) -> Result<ResolvedSlot, ConfigError> {
     let node_id = self.intern(field, None);
     let is_entered = !self.visit_stack.contains(node_id);
     if is_entered {
@@ -429,13 +429,20 @@ impl Resolver<'_> {
       self.cut(node_id);
       return Err(ConfigError::Cycle { chain: self.build_cycle_chain(node_id) });
     }
-    self.finish_substitution(
-      result?,
+    let slot = match result {
+      | Err(ConfigError::Cycle { chain }) if reading.ends_cycle(is_entered, self.caller_in_chain(&chain)) => {
+        return Ok(ResolvedSlot::Omitted);
+      },
+      | result => result?,
+    };
+    self.finish_copy(
+      slot,
+      reading,
       Reference {
         path: field,
         include_keys: 0,
         from_root: None,
-        optional: true,
+        optional: !reading.needs_value(is_entered),
         list_suffix: false,
         origin: value.origin(),
       },
@@ -579,6 +586,16 @@ impl Resolver<'_> {
   }
 
   fn finish_substitution(&mut self, slot: ResolvedSlot, reference: Reference<'_>) -> Result<ResolvedSlot, ConfigError> {
+    self.finish_copy(slot, CopiedReading::of_reference(reference.optional), reference)
+  }
+
+  /// Hands on the value of the field that `reference` names. A copy that is left behind remembers its `reading`.
+  fn finish_copy(
+    &mut self,
+    slot: ResolvedSlot,
+    reading: CopiedReading,
+    reference: Reference<'_>,
+  ) -> Result<ResolvedSlot, ConfigError> {
     match slot {
       | ResolvedSlot::Omitted => match ResolveVerdict::decide(reference.optional, false, false, false) {
         | ResolveVerdict::OmitOptional => Ok(ResolvedSlot::Omitted),
@@ -592,7 +609,8 @@ impl Resolver<'_> {
         };
         // A partial resolve leaves layers behind that are evaluated later.
         if self.options.allow_unresolved() {
-          return copy.copied_from(&mut reference.target().segments().to_vec()).map(ResolvedSlot::Value);
+          let copy = copy.copied_from(&mut reference.target().segments().to_vec())?;
+          return Ok(ResolvedSlot::Value(copy.read_by(reading)));
         }
         Ok(ResolvedSlot::Value(copy))
       },
@@ -658,7 +676,7 @@ impl Resolver<'_> {
     }
     if slots.iter().any(|(_, slot)| matches!(slot, ResolvedSlot::Value(v) if !v.is_resolved())) {
       let kept = slots.into_iter().map(|(part, slot)| match slot {
-        | ResolvedSlot::Value(value) => ConcatPart::new(part.gap().to_string(), value),
+        | ResolvedSlot::Value(value) => part.evaluated(value),
         | ResolvedSlot::Omitted => part.clone(),
       });
       return Ok(ResolvedSlot::Value(ConfigValue::Unresolved(Unresolved::Concatenation(

@@ -1445,10 +1445,11 @@
       "tools/lean/product/ConfigResolve/Proofs.lean#cycle_end_spec",
       "tools/lean/product/ConfigResolve/Proofs.lean#copied_entry_keeps_its_field_iff",
       "tools/lean/product/ConfigResolve/Proofs.lean#copied_entry_closes_cycle_iff",
+      "tools/lean/product/ConfigResolve/Proofs.lean#copied_reading_answers_as_last_reference",
       "tools/lean/product/ConfigResolve/Lookup.lean#included_lookup_order",
       "tools/lean/product/ConfigResolve/Lookup.lean#lookup_ends_for_every_number_of_keys"
     ],
-    "scope": "HOCON 1.0 substitution visit stack cycle detection, required/optional lookup verdicts, sticky expansion budgets (#1012), the verdict on a cycle below a link (#3186), which omissions are final and remembered (#3128, #3636), visibility of merge layers and cached entries (#1015), where a chain of references starts (#3501), which layers a path leaves behind (#3512), which layers an object is the value of (#3513), which merge stack a self-reference ends (#3531), in which field a copied value is evaluated (#3541), when a copied definition can disappear, when a value is whole and when a cycle closes (#3568), when an entry refers to itself through a copy of its object (#3632), and the places at which a substitution of an included document is looked up (#1021)."
+    "scope": "HOCON 1.0 substitution visit stack cycle detection, required/optional lookup verdicts, sticky expansion budgets (#1012), the verdict on a cycle below a link (#3186), which omissions are final and remembered (#3128, #3636), visibility of merge layers and cached entries (#1015), where a chain of references starts (#3501), which layers a path leaves behind (#3512), which layers an object is the value of (#3513), which merge stack a self-reference ends (#3531), in which field a copied value is evaluated (#3541), when a copied definition can disappear, when a value is whole and when a cycle closes (#3568), when an entry refers to itself through a copy of its object (#3632), how a copy answers for the reference that read it (#3631, #3649), and the places at which a substitution of an included document is looked up (#1021)."
   },
   "config-units-domain": {
     "lean": [

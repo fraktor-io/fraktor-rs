@@ -9,8 +9,8 @@ use fraktor_config_domain::{
   env::EnvLookup,
   merge::ValueKind,
   resolve::{
-    cycle::CopiedEntry, AroundLayer, CopyForm, CycleCut, CycleVerdict, LookupStep, PathWalk, ResolveVerdict,
-    StackExhaustion,
+    cycle::{CopiedEntry, CopiedReading},
+    AroundLayer, CopyForm, CycleCut, CycleVerdict, LookupStep, PathWalk, ResolveVerdict, StackExhaustion,
   },
 };
 
@@ -152,8 +152,8 @@ impl Resolver<'_> {
       return Ok(ExtractOutcome::MissingInObject);
     };
     match self.in_walk(|resolver| resolver.extract_path(&entry, path, 1, seen_links))? {
-      | ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::Copied { field, value }), exhausted) => {
-        self.enter_copy_again(field, value, exhausted, seen_links)
+      | ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::Copied { field, value, reading }), exhausted) => {
+        self.enter_copy_again(field, value, reading, exhausted, seen_links)
       },
       | outcome => Ok(outcome),
     }
@@ -164,19 +164,23 @@ impl Resolver<'_> {
     &mut self,
     field: ConfigPath,
     value: Box<ConfigValue>,
+    reading: CopiedReading,
     exhausted: Vec<StackExhaustion>,
     seen_links: &mut Vec<Link>,
   ) -> Result<ExtractOutcome, ConfigError> {
     let place = self.visibility(field.segments(), self.chain.start()).looks_back_from();
     let Some(place) = place.filter(|&place| self.active_layers[place].field == field.segments()) else {
-      return Ok(ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::Copied { field, value }), exhausted));
+      return Ok(ExtractOutcome::Found(
+        ConfigValue::Unresolved(Unresolved::Copied { field, value, reading }),
+        exhausted,
+      ));
     };
     let below = self.layers_below(place, seen_links)?;
     if below.is_empty() {
       return Ok(ExtractOutcome::MissingInObject);
     }
     let value = Box::new(ConfigValue::Unresolved(Unresolved::DelayedMerge(below, value.origin().clone())));
-    Ok(ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::Copied { field, value }), exhausted))
+    Ok(ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::Copied { field, value, reading }), exhausted))
   }
 
   /// Runs `read` as a walk of its own.
@@ -312,7 +316,7 @@ impl Resolver<'_> {
         };
         self.follow_substitution(reference, &path[depth..], seen_links)
       },
-      | ConfigValue::Unresolved(Unresolved::Copied { field, value }) => {
+      | ConfigValue::Unresolved(Unresolved::Copied { field, value, .. }) => {
         let path = [field.segments(), &path[depth..]].concat();
         let layers = value.merge_layers();
         match self.in_walk(|resolver| resolver.extract_from_layers(layers, &path, field.len(), seen_links))? {
@@ -443,7 +447,11 @@ impl Resolver<'_> {
         let mut path = [sub_path.segments(), rest].concat();
         if self.keeps_entry_field(&value, &path, !rest.is_empty(), looks_back)? {
           let field = ConfigPath::from_segments(path)?;
-          let copy = ConfigValue::Unresolved(Unresolved::Copied { field, value: Box::new(value) });
+          let copy = ConfigValue::Unresolved(Unresolved::Copied {
+            field,
+            value: Box::new(value),
+            reading: CopiedReading::Entry,
+          });
           return Ok(Some(ExtractOutcome::Found(copy, exhausted)));
         }
         let named = value.named_field(&path);

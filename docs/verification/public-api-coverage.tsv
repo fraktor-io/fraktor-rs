@@ -797,6 +797,11 @@ pub const fn fraktor_config_domain::resolve::StackWindow::end(self) -> usize	con
 pub const fn fraktor_config_domain::resolve::StackWindow::start(self) -> usize	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::cycle::CopiedEntry::decide(closes_cycle: bool, is_own_layer: bool, has_below: bool) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::cycle::CopiedEntry::keeps_its_field(is_reference: bool, is_inside: bool, looks_back: bool, is_visited: bool) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::CopiedReading::ends_cycle(self, is_entered: bool, is_in_cycle: bool) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::CopiedReading::is_optional_in_text(self, may_be_omitted: bool) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::CopiedReading::needs_value(self, is_entered: bool) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::CopiedReading::of_reference(is_optional: bool) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::CopiedReading::read_again(self, by: Self) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::cycle::CycleEnd::decide(is_optional: bool, keeps_unresolved: bool, is_apart: bool) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::cycle::ReferenceVisits::closes_cycle(self, place: usize) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::cycle::ReferenceVisits::follow(visits: usize) -> Self	config-resolve-domain
@@ -3009,6 +3014,7 @@ pub enum fraktor_config_domain::resolve::NamedField	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ResolveVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::VisitError	config-resolve-domain
 pub enum fraktor_config_domain::resolve::cycle::CopiedEntry	config-resolve-domain
+pub enum fraktor_config_domain::resolve::cycle::CopiedReading	config-resolve-domain
 pub enum fraktor_config_domain::resolve::cycle::CycleEnd	config-resolve-domain
 pub enum fraktor_config_domain::resolve::omission::ValueShape	config-resolve-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
@@ -10503,6 +10509,9 @@ pub fraktor_config_domain::resolve::VisitError::Cycle	config-resolve-domain
 pub fraktor_config_domain::resolve::VisitError::DepthExceeded	config-resolve-domain
 pub fraktor_config_domain::resolve::cycle::CopiedEntry::ClosesCycle	config-resolve-domain
 pub fraktor_config_domain::resolve::cycle::CopiedEntry::Missing	config-resolve-domain
+pub fraktor_config_domain::resolve::cycle::CopiedReading::Entry	config-resolve-domain
+pub fraktor_config_domain::resolve::cycle::CopiedReading::Optional	config-resolve-domain
+pub fraktor_config_domain::resolve::cycle::CopiedReading::Required	config-resolve-domain
 pub fraktor_config_domain::resolve::cycle::CycleEnd::Fails	config-resolve-domain
 pub fraktor_config_domain::resolve::cycle::CycleEnd::Omitted	config-resolve-domain
 pub fraktor_config_domain::resolve::cycle::CycleEnd::StaysWritten	config-resolve-domain
@@ -10559,7 +10568,7 @@ pub fraktor_config_kernel::value::ConfigValue::Object(ConfigObject)	config-kerne
 pub fraktor_config_kernel::value::ConfigValue::String(String, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Unresolved(Unresolved)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::Concatenation(Vec<ConcatPart>, Origin)	config-kernel-resolve
-pub fraktor_config_kernel::value::Unresolved::Copied { field: ConfigPath, value: Box<ConfigValue> }	config-kernel-resolve
+pub fraktor_config_kernel::value::Unresolved::Copied { field: ConfigPath, value: Box<ConfigValue>, reading: CopiedReading }	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::DelayedMerge(Vec<ConfigValue>, Origin)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::Substitution { path: ConfigPath, include_keys: usize, optional: bool, list_suffix: bool, origin: Origin }	config-kernel-resolve
 pub fraktor_config_port::EnvError::NotUnicode { name: String }	config-kernel-env
