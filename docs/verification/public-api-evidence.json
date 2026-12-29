@@ -997,6 +997,22 @@
     ],
     "scope": "Exactly the numbers below the one that stands for a member that is not up are numbers of a member."
   },
+  "config-adaptor-std-env": {
+    "exclude": "pure-dto-accessor",
+    "reason": "A unit struct without a state. Each call of the port reads the environment of the process once and compares names. The test target std_ports checks this in child processes, and the fallback that uses the port has its evidence in config-kernel-env."
+  },
+  "config-adaptor-std-include": {
+    "mbt": [
+      "config-include-sandbox"
+    ],
+    "quint": [
+      "crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt#canonicalInsideRootUnlessOptIn",
+      "crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt#lexicalAndCanonicalAgreeWithoutLinks",
+      "crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt#hoconComesLast",
+      "crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt#onlyAbsentIsPassedOver"
+    ],
+    "scope": "Which files `FsIncludeResolver` reads for an include below a root directory with a symbolic link, with and without the opt-in to files outside (#1022)."
+  },
   "config-concat-domain": {
     "lean": [
       "tools/lean/product/ConfigConcat/Proofs.lean#concat_strings_is_string",

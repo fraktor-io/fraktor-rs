@@ -478,6 +478,14 @@ name = "fraktor-cluster-sharding-domain"
 version = "0.1.0"
 
 [[package]]
+name = "fraktor-config-adaptor-std"
+version = "0.1.0"
+dependencies = [
+ "fraktor-config-kernel",
+ "fraktor-config-port",
+]
+
+[[package]]
 name = "fraktor-config-domain"
 version = "0.1.0"
 

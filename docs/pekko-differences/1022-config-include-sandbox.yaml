@@ -1,0 +1,14 @@
+category: Intended difference (files outside the root directory are refused unless the caller opts in)
+topic: Which files an `include` in a configuration file may read through `fraktor-config-adaptor-std`
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:280`'
+current_behavior: >-
+  Pekko v2.0.0 loads its configuration files with Lightbend `config` v1.4.9, which reads an included file wherever it
+  lies. In fraktor, `FsIncludeResolver` follows every symbolic link of the target first and refuses a document whose
+  canonical path is outside the canonical root directory. The load then fails, also when the include is optional.
+  `FsIncludeResolver::allow_outside_root()` removes the limit.
+  The contract is `crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt`.
+issue: '#1022'
+resolution_plan: >-
+  Keep. The project owner approved this default and its opt-in on 2026-12-18 in decision 6 of #974 (design decision
+  OD-12 in `docs/design/config-hocon-architecture.md`).
+status: —
