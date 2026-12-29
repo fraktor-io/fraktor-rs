@@ -382,7 +382,7 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
   use xtask_domain::{
     audit::{
       audit, normalize, Capture, Check, Job, Step, CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TESTS_JOB_NAME,
-      CHECK_TOOLS_JOB_NAME, MERGE_GROUP_PREFLIGHT_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
+      CHECK_TOOLS_SHARD_JOB_NAMES, MERGE_GROUP_PREFLIGHT_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
     },
     evidence::{verified, Row, VerifyError},
   };
@@ -420,7 +420,8 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
       job(CHECK_JOB_NAME, vec![]),
       job(CHECK_LINTS_JOB_NAME, vec![Step { name: SYN_CHECKER_STEP, conclusion: "success" }]),
       job(CHECK_TESTS_JOB_NAME, vec![]),
-      job(CHECK_TOOLS_JOB_NAME, vec![Step { name: QUINT_SHARDS_STEP, conclusion: "success" }]),
+      job(CHECK_TOOLS_SHARD_JOB_NAMES[0], vec![Step { name: QUINT_SHARDS_STEP, conclusion: "skipped" }]),
+      job(CHECK_TOOLS_SHARD_JOB_NAMES[1], vec![Step { name: QUINT_SHARDS_STEP, conclusion: "success" }]),
       skipped_job(MERGE_GROUP_PREFLIGHT_JOB_NAME),
       skipped_job("Run CI / docs-check"),
       job("Run CI / windows", vec![]),
@@ -449,7 +450,7 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
 
   // Legacy layout with quint shards domain (#2620) on check-tests also passes.
   let mut legacy_tests = full_capture();
-  legacy_tests.jobs.retain(|j| j.name != CHECK_TOOLS_JOB_NAME);
+  legacy_tests.jobs.retain(|j| !CHECK_TOOLS_SHARD_JOB_NAMES.contains(&j.name));
   legacy_tests
     .jobs
     .iter_mut()
@@ -461,7 +462,7 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
 
   // Steps placed only on Run CI / check do not satisfy check-lints / check-tools obligations.
   let mut wrong_job_steps = full_capture();
-  wrong_job_steps.jobs.retain(|j| j.name != CHECK_LINTS_JOB_NAME && j.name != CHECK_TOOLS_JOB_NAME);
+  wrong_job_steps.jobs.retain(|j| j.name != CHECK_LINTS_JOB_NAME && !CHECK_TOOLS_SHARD_JOB_NAMES.contains(&j.name));
   wrong_job_steps.jobs.iter_mut().find(|j| j.name == CHECK_JOB_NAME).unwrap().steps =
     vec![Step { name: SYN_CHECKER_STEP, conclusion: "success" }, Step {
       name:       QUINT_SHARDS_STEP,
@@ -474,9 +475,25 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
   no_syn.jobs.iter_mut().find(|j| j.name == CHECK_LINTS_JOB_NAME).unwrap().steps.clear();
   assert_eq!(audit(&plan, &no_syn), Err(VerifyError::MissingObligation("syn_checker".into())));
 
+  // The shard that skips the quint step does not satisfy its obligation for the other shard.
+  let mut only_skipped = full_capture();
+  only_skipped.jobs.retain(|j| j.name != CHECK_TOOLS_SHARD_JOB_NAMES[1]);
+  assert_eq!(audit(&plan, &only_skipped), Err(VerifyError::MissingObligation("quint-shards".into())));
+
+  // Nor does a job name outside the two shards.
+  let mut unknown_shard = full_capture();
+  unknown_shard.jobs.iter_mut().find(|j| j.name == CHECK_TOOLS_SHARD_JOB_NAMES[1]).unwrap().name =
+    "Run CI / check-tools (3)";
+  assert_eq!(audit(&plan, &unknown_shard), Err(VerifyError::MissingObligation("quint-shards".into())));
+
+  // A shard that fails without the quint step fails under its own name.
+  let mut failed_shard = full_capture();
+  failed_shard.jobs.iter_mut().find(|j| j.name == CHECK_TOOLS_SHARD_JOB_NAMES[0]).unwrap().conclusion = "failure";
+  assert_eq!(audit(&plan, &failed_shard), Err(VerifyError::FailedObligation(CHECK_TOOLS_SHARD_JOB_NAMES[0].into())));
+
   // Failed quint shards domain (#2620) step on check-tools fails.
   let mut bad_qsd = full_capture();
-  bad_qsd.jobs.iter_mut().find(|j| j.name == CHECK_TOOLS_JOB_NAME).unwrap().steps[0].conclusion = "failure";
+  bad_qsd.jobs.iter_mut().find(|j| j.name == CHECK_TOOLS_SHARD_JOB_NAMES[1]).unwrap().steps[0].conclusion = "failure";
   assert_eq!(audit(&plan, &bad_qsd), Err(VerifyError::FailedObligation("quint-shards".into())));
 
   // Failed check-lints job without steps still fails audit.
@@ -544,7 +561,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
   use xtask_domain::{
     audit::{
       audit, Capture, Check, Job, Step, CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TOOLS_JOB_NAME,
-      MERGE_GROUP_PREFLIGHT_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
+      CHECK_TOOLS_SHARD_JOB_NAMES, MERGE_GROUP_PREFLIGHT_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
     },
     evidence::VerifyError,
   };
@@ -644,6 +661,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
   // Even when check-tools is optional, a failed check-tools job still fails audit.
   let mut failed_optional_tools = config_capture.clone();
   let tools_job = failed_optional_tools.jobs.iter_mut().find(|j| j.name == CHECK_TOOLS_JOB_NAME).unwrap();
+  tools_job.name = CHECK_TOOLS_SHARD_JOB_NAMES[1];
   tools_job.conclusion = "failure";
   tools_job.steps = vec![Step { name: QUINT_SHARDS_STEP, conclusion: "failure" }];
   assert_eq!(audit(&config_plan, &failed_optional_tools), Err(VerifyError::FailedObligation("quint-shards".into())));

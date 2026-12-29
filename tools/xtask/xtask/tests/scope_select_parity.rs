@@ -245,7 +245,7 @@ sys.path.insert(0, "scripts")
 import select_pr_ci_jobs as jobs
 payload = json.loads(sys.stdin.read())
 cmap = payload["crate_map"]
-print(json.dumps({path: jobs.is_product_code_path(path, crate_map=cmap) for path in payload["paths"]}))
+print(json.dumps({path: jobs.skips_check_tools(path, crate_map=cmap) for path in payload["paths"]}))
 "#;
     let mut child = Command::new("python3")
       .current_dir(root)
@@ -294,11 +294,11 @@ print(json.dumps({path: jobs.is_product_code_path(path, crate_map=cmap) for path
     let py_map = run_py(test_paths, cmap);
     let mut mismatches = Vec::new();
     for path in test_paths {
-      let rust_is_product = normalize(path, cmap)
+      let rust_skips = normalize(path, cmap)
         .is_some_and(|c| !tools_check_domain::path_requires_check_tools(tools_check_domain::classify_path(&c)));
-      let py_is_product = py_map.get(path).copied().unwrap_or(false);
-      if rust_is_product != py_is_product {
-        mismatches.push((path.clone(), rust_is_product, py_is_product));
+      let py_skips = py_map.get(path).copied().unwrap_or(false);
+      if rust_skips != py_skips {
+        mismatches.push((path.clone(), rust_skips, py_skips));
       }
     }
     assert!(

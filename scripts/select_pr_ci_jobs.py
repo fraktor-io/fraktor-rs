@@ -53,6 +53,8 @@ QUINT_PR_CHECKS_PATTERNS: tuple[str, ...] = tuple(
     """.split()
 )
 PRODUCT_CODE_SUBDIRS: frozenset[str] = frozenset({"src", "tests", "specs", "benches", "examples"})
+# Records whose content no step of `check-tools` reads (`tools_check_domain::is_product_record`).
+PRODUCT_RECORDS = ("docs/verification/public-api-coverage.tsv", "docs/verification/public-api-evidence.json")
 DOCS_ONLY_EVENTS: frozenset[str] = frozenset({"pull_request", "merge_group", "push"})
 DOCS_ONLY_PREFIXES: tuple[str, ...] = ("website/", "tools/doc-semantic-verify/")
 # Explicit fail-closed allowlist for non-executable .github/ files (#418).
@@ -309,8 +311,8 @@ def git_changed_files(base: str, head: str, repo_root: Path = ROOT) -> list[str]
     return [entry for entry in proc.stdout.split("\0") if entry]
 
 
-def is_product_code_path(raw_path: str, *, repo_root: Path = ROOT, crate_map: dict[str, str] | None = None) -> bool:
-    """True only for existing product crate code paths `<crate_dir>/(src|tests|specs|benches|examples)/...` (#2075, #2184)."""
+def skips_check_tools(raw_path: str, *, repo_root: Path = ROOT, crate_map: dict[str, str] | None = None) -> bool:
+    """True only for product records and existing `<crate_dir>/(src|tests|specs|benches|examples)/...` (#2075, #2184)."""
     if raw_path != raw_path.strip():
         return False
     path = raw_path
@@ -319,8 +321,10 @@ def is_product_code_path(raw_path: str, *, repo_root: Path = ROOT, crate_map: di
     if not path or path.startswith("/") or path.endswith("/") or "\\" in path:
         return False
     parts = path.split("/")
-    if any(part in ("", ".", "..") for part in parts) or parts[0] != "crates":
+    if any(part in ("", ".", "..") for part in parts) or (path not in PRODUCT_RECORDS and parts[0] != "crates"):
         return False
+    if path in PRODUCT_RECORDS:
+        return True
     canonical = crate_paths.canonicalize_crate_path(path, read_repo_file(repo_root), crate_map, "running check-tools")
     if canonical is None:
         return False
@@ -352,7 +356,7 @@ def run_check_tools(
     )
     if not ok:
         return True
-    return not all(is_product_code_path(path, repo_root=repo_root, crate_map=resolved_crates) for path in path_list)
+    return not all(skips_check_tools(path, repo_root=repo_root, crate_map=resolved_crates) for path in path_list)
 
 
 def _is_quint_pr_check_path(path: str) -> bool:

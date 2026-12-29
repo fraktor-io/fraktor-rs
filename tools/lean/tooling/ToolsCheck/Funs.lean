@@ -22,11 +22,12 @@ set_option maxRecDepth 2048
 namespace tools_check_domain
 
 /-- [tools_check_domain::path_requires_check_tools]:
-    Source: 'tools-check-domain/src/lib.rs', lines 88:0-103:1
+    Source: 'tools-check-domain/src/lib.rs', lines 91:0-106:1
     Visibility: public -/
 def path_requires_check_tools (kind : PathKind) : Result Bool := do
   match kind with
   | PathKind.ProductCrateCode => ok false
+  | PathKind.ProductRecord => ok false
   | PathKind.CrateManifest => ok true
   | PathKind.CrateBuildScript => ok true
   | PathKind.Tools => ok true
@@ -40,7 +41,7 @@ def path_requires_check_tools (kind : PathKind) : Result Bool := do
   | PathKind.Other => ok true
 
 /-- [tools_check_domain::combine_path]:
-    Source: 'tools-check-domain/src/lib.rs', lines 106:0-118:1
+    Source: 'tools-check-domain/src/lib.rs', lines 109:0-121:1
     Visibility: public -/
 def combine_path (state : DiffState) (kind : PathKind) : Result DiffState := do
   match state with
@@ -58,7 +59,7 @@ def combine_path (state : DiffState) (kind : PathKind) : Result DiffState := do
   | DiffState.HasNonProductPath => ok DiffState.HasNonProductPath
 
 /-- [tools_check_domain::should_run_check_tools]:
-    Source: 'tools-check-domain/src/lib.rs', lines 121:0-134:1
+    Source: 'tools-check-domain/src/lib.rs', lines 124:0-137:1
     Visibility: public -/
 def should_run_check_tools (input : CheckToolsInput) : Result Bool := do
   match input.event with
@@ -85,7 +86,7 @@ def should_run_check_tools (input : CheckToolsInput) : Result Bool := do
   | EventKind.Other => ok true
 
 /-- [tools_check_domain::check_gate_verdict]:
-    Source: 'tools-check-domain/src/lib.rs', lines 139:0-157:1
+    Source: 'tools-check-domain/src/lib.rs', lines 142:0-160:1
     Visibility: public -/
 def check_gate_verdict
   (tests : JobOutcome) (lints : JobOutcome) (tools_required : Bool)
@@ -128,7 +129,7 @@ def check_gate_verdict
   else ok GateVerdict.Fail
 
 /-- [tools_check_domain::path_requires_quint_pr_checks]:
-    Source: 'tools-check-domain/src/lib.rs', lines 284:0-296:1
+    Source: 'tools-check-domain/src/lib.rs', lines 298:0-310:1
     Visibility: public -/
 def path_requires_quint_pr_checks (kind : QuintPrPathKind) : Result Bool := do
   match kind with
@@ -143,7 +144,7 @@ def path_requires_quint_pr_checks (kind : QuintPrPathKind) : Result Bool := do
   | QuintPrPathKind.Other => ok false
 
 /-- [tools_check_domain::combine_quint_pr_path]:
-    Source: 'tools-check-domain/src/lib.rs', lines 299:0-311:1
+    Source: 'tools-check-domain/src/lib.rs', lines 313:0-325:1
     Visibility: public -/
 def combine_quint_pr_path
   (state : QuintPrDiffState) (kind : QuintPrPathKind) :
@@ -164,7 +165,7 @@ def combine_quint_pr_path
   | QuintPrDiffState.HasQuintCheckPath => ok QuintPrDiffState.HasQuintCheckPath
 
 /-- [tools_check_domain::should_run_quint_pr_checks]:
-    Source: 'tools-check-domain/src/lib.rs', lines 314:0-327:1
+    Source: 'tools-check-domain/src/lib.rs', lines 328:0-341:1
     Visibility: public -/
 def should_run_quint_pr_checks (input : QuintPrChecksInput) : Result Bool := do
   match input.event with

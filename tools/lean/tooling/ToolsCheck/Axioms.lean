@@ -9,6 +9,7 @@ import ToolsCheck
 #print axioms tools_check_domain.product_code_only_skips_pr_and_mq
 #print axioms tools_check_domain.non_product_path_requires_check_tools
 #print axioms tools_check_domain.non_product_path_forces_run
+#print axioms tools_check_domain.required_diff_state_absorbs_every_path
 #print axioms tools_check_domain.gate_rejects_skipped_when_required
 #print axioms tools_check_domain.gate_rejects_failed_or_cancelled_when_required
 #print axioms tools_check_domain.gate_passes_skipped_when_not_required

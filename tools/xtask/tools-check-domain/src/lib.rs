@@ -3,9 +3,10 @@
 //!
 //! `check-tools` runs `tools/xtask` replays, `draft-ready`, `quint-shards-domain`, and
 //! `syn-check` tests in parallel with `check-tests`. On pull requests and merge groups that
-//! change only existing product crate code (`crates/<crate>/{src,tests,specs,benches,examples}/**`),
-//! `check-tools` may be skipped. Any diff error, empty diff, non-product path, schedule, or
-//! workflow dispatch forces `check-tools` to run.
+//! change only existing product crate code (`crates/<crate>/{src,tests,specs,benches,examples}/**`)
+//! and product records whose content none of these tests read, `check-tools` may be skipped. Any
+//! diff error, empty diff, non-product path, schedule, or workflow dispatch forces `check-tools` to
+//! run.
 #![no_std]
 
 /// The GitHub Actions event kind that triggered `ci.yml`.
@@ -23,6 +24,8 @@ pub enum EventKind {
 pub enum PathKind {
   /// `crates/<crate>/(src|tests|specs|benches|examples)/...`
   ProductCrateCode,
+  /// One of the records in `is_product_record`, whose content no step of `check-tools` reads
+  ProductRecord,
   /// `crates/<crate>/Cargo.toml`
   CrateManifest,
   /// `crates/<crate>/build.rs`
@@ -54,9 +57,9 @@ pub enum DiffState {
   Unavailable,
   /// Diff succeeded with zero changed paths.
   Empty,
-  /// Diff succeeded with at least one path and every path is `ProductCrateCode`.
+  /// Diff succeeded with at least one path and every path is `ProductCrateCode` or `ProductRecord`.
   ProductCodeOnly,
-  /// Diff succeeded with at least one path outside `ProductCrateCode`.
+  /// Diff succeeded with at least one path of any other kind.
   HasNonProductPath,
 }
 
@@ -87,7 +90,7 @@ pub enum GateVerdict {
 /// Whether a single path kind forces `check-tools` to run.
 pub fn path_requires_check_tools(kind: PathKind) -> bool {
   match kind {
-    | PathKind::ProductCrateCode => false,
+    | PathKind::ProductCrateCode | PathKind::ProductRecord => false,
     | PathKind::CrateManifest
     | PathKind::CrateBuildScript
     | PathKind::Tools
@@ -156,6 +159,14 @@ pub fn check_gate_verdict(
   }
 }
 
+/// Records that a product change updates next to its code and whose content no step of
+/// `check-tools` reads. The fast gates check the content and fail when a file is missing.
+/// `ledger/nodes.yaml` and `docs/pekko-differences/` are not in the list: `goal_complete_gate`
+/// tests depend on them.
+fn is_product_record(path: &str) -> bool {
+  matches!(path, "docs/verification/public-api-coverage.tsv" | "docs/verification/public-api-evidence.json")
+}
+
 /// Classifies a single repository-relative path into its `PathKind`.
 pub fn classify_path(raw: &str) -> PathKind {
   if raw != raw.trim() {
@@ -179,6 +190,9 @@ pub fn classify_path(raw: &str) -> PathKind {
     | "mbt-replays.json" => return PathKind::MbtReplays,
     | "quint-verify.json" => return PathKind::QuintVerify,
     | _ => {},
+  }
+  if is_product_record(path) {
+    return PathKind::ProductRecord;
   }
   if path.starts_with("tools/") {
     return PathKind::Tools;

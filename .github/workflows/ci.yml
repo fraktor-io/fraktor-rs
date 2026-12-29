@@ -646,9 +646,12 @@ jobs:
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt lints
 
   # Tooling tests (`tools/xtask`, `draft-ready`, `quint-shards-domain`, `syn-check`) run in
-  # parallel with `check-tests` and are skipped on pure existing-crate product-code PRs (#2075).
+  # parallel with `check-tests` and are skipped on PRs that change only existing-crate product code and the
+  # product records whose content no step here reads (#2075, `is_product_record` in `tools-check-domain`).
   # Hourly `main` runs (`schedule`), `workflow_dispatch`, and any non-product/unknown/unavailable
   # diff fail closed and run this job in full.
+  # Shard 1 runs `draft-ready` and the `tools/xtask` root package, shard 2 everything else. `xtask
+  # xtask-tests` fails unless the steps of both shards together run every test target.
   check-tools:
     needs: [pr-ci-jobs, schedule-gate]
     if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
@@ -663,39 +666,61 @@ jobs:
         && github.event.pull_request.head.repo.full_name == github.repository
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     timeout-minutes: 30
     permissions:
       contents: read
     env:
       CHECK_TIMEOUT_MINUTES: 30
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    # One name per shard: the last shard to end would overwrite an output that both set.
     outputs:
-      receipt: ${{ steps.receipt.outputs.receipt }}
+      receipt-1: ${{ matrix.shard == 1 && steps.receipt.outputs.receipt || '' }}
+      receipt-2: ${{ matrix.shard == 2 && steps.receipt.outputs.receipt || '' }}
     steps:
       - *check_start
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
         with:
           targets: wasm32-unknown-unknown
-      - uses: ./.github/actions/cargo-build-jobs
-      - *verify_pr
-      - *verify_group
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      # Only the Cargo registry is cached. Restoring the target directories (736 MB) took 4 to 8
+      # minutes on ARM64 and saved 3 seconds of a 14 second build. The steps come before
+      # cargo-build-jobs because rust-cache hashes every CARGO_* variable into its key, so runners
+      # with another number of cores would never share a cache. `workspaces` names the workspaces
+      # this shard builds, and check-workflows compares the two.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: ${{ matrix.shard == 1 }}
         with:
-          key: check-tools-${{ runner.arch }}
+          shared-key: check-tools-1
+          cache-targets: false
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: |
             tools/xtask
             tools/xtask/draft-ready
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: ${{ matrix.shard == 2 }}
+        with:
+          shared-key: check-tools-2
+          cache-targets: false
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          workspaces: |
+            tools/xtask
             tools/xtask/draft-ready-domain
             tools/syn-check
             tools/quint-shards-domain
             tools/lean/correspondence
             tools/ledger-domain
             tools/module-file-domain
+      - uses: ./.github/actions/cargo-build-jobs
+      - *verify_pr
+      - *verify_group
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - name: Replay draft decisions
         id: Draft
+        if: ${{ matrix.shard == 1 }}
         run: |
           cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check
           cargo clippy --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
@@ -717,10 +742,16 @@ jobs:
       # other (#1805).
       - name: Workflow replays
         id: Workflow
+        if: ${{ matrix.shard == 1 }}
         run: |
-          cargo clippy --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings
           cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
           PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test --locked --manifest-path tools/xtask/Cargo.toml
+      # The rest of the tools/xtask workspace: clippy, the tests of the CLI and its bins, and the domain crates.
+      - name: xtask CLI and domain tests
+        id: Crates
+        if: ${{ matrix.shard == 2 }}
+        run: |
+          cargo clippy --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings
           PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test cargo_mutants --test coverage_mbt --test issue_labeler --test md_links --test release --test routes --test scope_select_parity --test trees
           PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness
           cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim --bin mbt-evidence
@@ -730,6 +761,7 @@ jobs:
           cargo test --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
       # Unit tests for standalone tool domain crates and Lean correspondence (#1920).
       - name: tool domain and correspondence tests (#1920)
+        if: ${{ matrix.shard == 2 }}
         run: |
           cargo test --locked --manifest-path tools/lean/correspondence/Cargo.toml
           cargo test --locked --manifest-path tools/ledger-domain/Cargo.toml
@@ -738,8 +770,10 @@ jobs:
       # quint_shards.qnt and its comparison with the Python planners (#2620).
       - name: quint shards domain (#2620)
         id: Shards
+        if: ${{ matrix.shard == 2 }}
         run: python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test --locked --manifest-path tools/quint-shards-domain/Cargo.toml
       - name: quint shards differential (#2620)
+        if: ${{ matrix.shard == 2 }}
         run: |
           for seed in 1 2 3; do
             python3 tools/quint-shards-domain/differential.py --seed "$seed" --count 20000 \
@@ -750,17 +784,18 @@ jobs:
       # replays run (#1171).
       - name: syn-check tests
         id: SynTests
+        if: ${{ matrix.shard == 2 }}
         run: python3 scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test --locked --manifest-path tools/syn-check/Cargo.toml
       - name: MBT replays are selected
         id: Replays
         if: ${{ !cancelled() }}
-        run: python3 scripts/mbt_test_selection.py --job check check --scope tools
+        run: python3 scripts/mbt_test_selection.py --job check check --scope tools --shard "${{ matrix.shard }}/2" --unit-owner tools/xtask/xtask/Cargo.toml=2 --unit-owner tools/quint-shards-domain/Cargo.toml=2 --unit-owner tools/syn-check/Cargo.toml=2
       - *check_timeout
       - name: Record tools evidence
         id: receipt
         env:
           CHECK_STEPS: ${{ toJSON(steps) }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tools
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt "tools-${{ matrix.shard }}"
 
   check:
     needs: [check-tests, check-lints, check-tools, pr-ci-jobs, schedule-gate]
@@ -835,19 +870,6 @@ jobs:
           GROUP_REF: ${{ github.event.merge_group.head_ref }}
         run: python3 scripts/check_ignored_tests.py --annotate merge-group --repo "$GITHUB_REPOSITORY" --base "$GROUP_BASE" --head "$GROUP_HEAD" --head-ref "$GROUP_REF"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: check-tools-${{ runner.arch }}
-          save-if: false
-          workspaces: |
-            tools/xtask
-            tools/xtask/draft-ready
-            tools/xtask/draft-ready-domain
-            tools/syn-check
-            tools/quint-shards-domain
-            tools/lean/correspondence
-            tools/ledger-domain
-            tools/module-file-domain
       - name: syn checker
         shell: bash
         env:

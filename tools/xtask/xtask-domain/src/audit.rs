@@ -17,7 +17,10 @@ use crate::{
 pub const CHECK_JOB_NAME: &str = "Run CI / check";
 pub const CHECK_LINTS_JOB_NAME: &str = "Run CI / check-lints";
 pub const CHECK_TESTS_JOB_NAME: &str = "Run CI / check-tests";
+/// The check of a skipped `check-tools`: GitHub reports a matrix job that it skips once, without a
+/// shard.
 pub const CHECK_TOOLS_JOB_NAME: &str = "Run CI / check-tools";
+pub const CHECK_TOOLS_SHARD_JOB_NAMES: [&str; 2] = ["Run CI / check-tools (1)", "Run CI / check-tools (2)"];
 pub const MERGE_GROUP_PREFLIGHT_JOB_NAME: &str = "Run CI / merge-group-preflight";
 pub const MERGE_GROUP_TESTS_JOB_NAME: &str = "Run CI / merge-group-tests";
 pub const KERNEL_NO_STD_JOB_NAME: &str = "Run CI / kernel-no-std";
@@ -148,7 +151,10 @@ fn is_pr_syn_checker_job(event: &str, name: &str) -> bool {
 }
 
 fn is_pr_quint_shards_job(event: &str, name: &str) -> bool {
-  event == "pull_request" && matches!(name, CHECK_TOOLS_JOB_NAME | "check-tools" | CHECK_TESTS_JOB_NAME | "check-tests")
+  let check_tools = strip_parens(name, &["Run CI / check-tools (", "check-tools ("]);
+  event == "pull_request"
+    && (check_tools.is_some_and(|shard| TWO_SHARDS.contains(&shard))
+      || matches!(name, CHECK_TESTS_JOB_NAME | "check-tests"))
 }
 
 fn push_syn_checker_steps<'a>(job: &Job<'a>, binding: RunBinding<'a>, passed: bool, out: &mut Vec<NormalizedRow<'a>>) {
@@ -169,12 +175,14 @@ fn push_step_job<'a>(
   out: &mut Vec<NormalizedRow<'a>>,
 ) {
   let mut emitted_failed_step = false;
+  // The shard of `check-tools` that does not run the quint step reports it as skipped and proves
+  // nothing about it. If no job runs the step, its obligation is missing.
   for step in &job.steps {
     let step_passed = passed && step.conclusion == "success";
     if syn_checker && step.name == SYN_CHECKER_STEP {
       emitted_failed_step |= !step_passed;
       out.push(NormalizedRow { obligation: "syn_checker".to_string(), binding, passed: step_passed });
-    } else if quint_shards && step.name == QUINT_SHARDS_STEP {
+    } else if quint_shards && step.name == QUINT_SHARDS_STEP && step.conclusion != "skipped" {
       emitted_failed_step |= !step_passed;
       for ob in QUINT_SHARDS_OBLIGATIONS {
         out.push(NormalizedRow { obligation: ob.to_string(), binding, passed: step_passed });

@@ -1158,6 +1158,17 @@ class RunCheckToolsSelectionTests(unittest.TestCase):
                 self.assertFalse(mod.run_check_tools(event, product_paths))
         self.assertFalse(mod.run_check_tools("merge_group", product_paths, base_ref="refs/heads/main"))
 
+    def test_product_records_skip_check_tools_and_never_clear_a_requirement(self) -> None:
+        records = ["docs/verification/public-api-coverage.tsv", "docs/verification/public-api-evidence.json"]
+        product = "crates/actor/bundle/src/lib.rs"
+        for event in ("pull_request", "merge_group"):
+            self.assertFalse(mod.run_check_tools(event, [product, *records]))
+        for record in records:
+            for order in ([record, "tools/xtask/src/lib.rs"], ["tools/xtask/src/lib.rs", record]):
+                self.assertTrue(mod.run_check_tools("pull_request", order), order)
+            for event in ("schedule", "workflow_dispatch"):
+                self.assertTrue(mod.run_check_tools(event, [record]), (event, record))
+
     def test_non_product_paths_force_check_tools(self) -> None:
         forcing_paths = [
             "crates/actor/bundle/Cargo.toml",
@@ -1173,6 +1184,17 @@ class RunCheckToolsSelectionTests(unittest.TestCase):
             "quint-verify/tools_check.json",
             "quint-fixtures/tools_check.json",
             "docs/guides/testing-and-verification.md",
+            "docs/design/spec-kind.md",
+            "docs/verification/spec-separation.lock",
+            "docs/verification/public-api-baseline.sha256",
+            "docs/verification/x/public-api-coverage.tsv",
+            "docs/verification/../verification/public-api-coverage.tsv",
+            "docs/pekko-differences/2530.yaml",
+            "ledger/nodes.yaml",
+            "ledger/tools/ledger_scala_cases.py",
+            "ledger/mbt-targets/actor.json",
+            "itf-cache/manifest.json",
+            " docs/verification/public-api-coverage.tsv",
             "crates//src/file.rs",
             "crates/./src/file.rs",
             "crates/../src/file.rs",
