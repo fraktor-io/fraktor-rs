@@ -169,6 +169,20 @@ fn object_and_list_substitution_concatenation_whitespace_rules() {
   );
 }
 
+#[test]
+fn a_referenced_object_reads_the_final_child_of_the_merged_object() {
+  for (document, expected) in [
+    ("a = ${b}, a = {x = 1}, b = {y = ${a.x}}", 1),
+    ("a = {x = 1}, a = ${b}, a = {x = 3}, b = {x = 2, y = ${a.x}}", 3),
+    ("a = ${c}, a = {x = 4}, c = ${b}, b = {y = ${?a.x}}", 4),
+  ] {
+    let config = resolve(document);
+    for path in ["a.x", "a.y", "b.y"] {
+      assert_eq!(config.get_int(path).unwrap(), expected, "{document} at {path}");
+    }
+  }
+}
+
 // ConfigSubstitutionTest (6): avoidDelayedMergeObjectResolveProblem1..6.
 #[test]
 fn avoid_delayed_merge_object_resolve_problems_1_through_6() {
@@ -189,12 +203,11 @@ fn avoid_delayed_merge_object_resolve_problems_1_through_6() {
   assert_eq!(p3.get_int("a.y").unwrap(), 1);
   assert_eq!(p3.get_int("b.y").unwrap(), 1);
 
-  // Problem 4: the substitution is the current layer of `a` while `b` is read for it, so `${a.x}` looks back at the
-  // first definition and never sees the `x` that `b` itself brings (observed on the published jar).
+  // Problem 4: top substitution object overrides key and references merged path
   let p4 = resolve("a = { x = 1 }\na = ${b}\nb = { x = 2, y = ${a.x} }");
   assert_eq!(p4.get_int("a.x").unwrap(), 2);
-  assert_eq!(p4.get_int("a.y").unwrap(), 1);
-  assert_eq!(p4.get_int("b.y").unwrap(), 1);
+  assert_eq!(p4.get_int("a.y").unwrap(), 2);
+  assert_eq!(p4.get_int("b.y").unwrap(), 2);
 
   // Problem 5: deeply nested delayed merge object cross-reference
   let p5 = resolve("a = { n = { x = 10 } }\na = ${b}\nb = { n = { y = ${a.n.x} } }");
