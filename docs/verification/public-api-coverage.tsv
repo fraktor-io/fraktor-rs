@@ -8935,6 +8935,7 @@ pub fn fraktor_testkit::test_kit::TestKit::new(system: ActorSystem) -> Self	gap-
 pub fn fraktor_testkit::test_kit::TestKit::next_test_actor_id() -> usize	typed-system-test-harness
 pub fn fraktor_testkit::test_kit::TestKit::receive_n(&mut self, n: usize, max: Duration) -> Vec<ReceivedMessage>	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestKit::receive_while<T>(&mut self, limits: ReceiveWhile, pick: impl FnMut(&Message) -> Option<T>) -> Vec<T>	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestKit::remaining_or_default(&self) -> Duration	testkit-java-api-test-harness
 pub fn fraktor_testkit::test_kit::TestKit::set_auto_pilot<P: AutoPilot + 'static>(&self, pilot: P)	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestKit::shutdown(&mut self)	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestKit::system(&self) -> &ActorSystem	gap-testkit-state
@@ -8950,22 +8951,38 @@ pub fn fraktor_testkit::test_kit::TestLatch::open(&self)	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestLatch::ready(&self, system: &ActorSystem, max: Duration)	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestLatch::reset(&self)	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::await_cond(&mut self, condition: impl FnMut() -> bool, max: Duration)	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestProbe::await_cond_every(&mut self, condition: impl FnMut() -> bool, max: Duration, interval: Duration, message: &str)	testkit-java-api-test-harness
 pub fn fraktor_testkit::test_kit::TestProbe::child_actor_of(&mut self, props: Props) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::child_actor_of_named(&mut self, props: Props, name: &str) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::child_actor_of_with_supervisor(&mut self, props: Props, strategy: SupervisorStrategy) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::expect_msg<E>(&mut self, expected: &E) -> Message where E: ?Sized + fmt::Debug, Message: PartialEq<E>	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_all_of<E>(&mut self, expected: &[& E]) -> Vec<Message> where E: ?Sized + fmt::Debug, Message: PartialEq<E>	testkit-java-api-test-harness
+pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_all_of_within<E>(&mut self, max: Duration, expected: &[& E]) -> Vec<Message> where E: ?Sized + fmt::Debug, Message: PartialEq<E>	testkit-java-api-test-harness
 pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_any_class_of<T: Any + Clone>(&mut self, classes: &[ClassOf<T>]) -> T	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_any_class_of_within<T: Any + Clone>(&mut self, max: Duration, classes: &[ClassOf<T>]) -> T	testkit-java-api-test-harness
+pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_any_of<E>(&mut self, expected: &[& E]) -> Message where E: ?Sized + fmt::Debug, Message: PartialEq<E>	testkit-java-api-test-harness
+pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_any_of_within<E>(&mut self, max: Duration, expected: &[& E]) -> Message where E: ?Sized + fmt::Debug, Message: PartialEq<E>	testkit-java-api-test-harness
 pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_hint<E>(&mut self, max: Duration, hint: &str, expected: &E) -> Message where E: ?Sized + fmt::Debug, Message: PartialEq<E>	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_pf<T>(&mut self, max: Duration, hint: &str, pick: impl FnOnce(&Message) -> Option<T>) -> T	testkit-java-api-test-harness
 pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_terminated_within(&mut self, max: Duration) -> Terminated	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_type<T: Any + Clone>(&mut self) -> T	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_type_within<T: Any + Clone>(&mut self, max: Duration) -> T	testkit-java-api-test-harness
 pub fn fraktor_testkit::test_kit::TestProbe::expect_msg_within<E>(&mut self, max: Duration, expected: &E) -> Message where E: ?Sized + fmt::Debug, Message: PartialEq<E>	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::expect_no_message(&mut self, max: Duration)	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestProbe::expect_no_message_default(&mut self)	testkit-java-api-test-harness
+pub fn fraktor_testkit::test_kit::TestProbe::expect_terminated(&mut self, target: &ActorRef, max: Duration) -> Terminated	testkit-java-api-test-harness
 pub fn fraktor_testkit::test_kit::TestProbe::fish_for_message(&mut self, max: Duration, predicate: impl Fn(&Message) -> bool) -> Message	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestProbe::fish_for_message_hint(&mut self, max: Duration, hint: &str, pick: impl Fn(&Message) -> Option<bool>) -> Message	testkit-java-api-test-harness
 pub fn fraktor_testkit::test_kit::TestProbe::fish_for_specific_message<T>(&mut self, max: Duration, pick: impl Fn(&Message) -> Option<T>) -> T	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestProbe::fish_for_specific_message_hint<T>(&mut self, max: Duration, hint: &str, pick: impl Fn(&Message) -> Option<T>) -> T	testkit-java-api-test-harness
+pub fn fraktor_testkit::test_kit::TestProbe::forward(&self, target: &ActorRef)	testkit-java-api-test-harness
 pub fn fraktor_testkit::test_kit::TestProbe::ignore_msg(&self, filter: impl Fn(&Message) -> bool + Send + 'static)	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestProbe::ignore_no_msg(&self)	testkit-java-api-test-harness
 pub fn fraktor_testkit::test_kit::TestProbe::last_message(&self) -> &ReceivedMessage	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestProbe::msg_available(&self) -> bool	testkit-java-api-test-harness
 pub fn fraktor_testkit::test_kit::TestProbe::new(system: &mut ActorSystem) -> Self	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::receive_n(&mut self, n: usize, max: Duration) -> Vec<ReceivedMessage>	testkit-probe-receive-n-test-harness
+pub fn fraktor_testkit::test_kit::TestProbe::receive_one(&mut self, max: Duration) -> Option<ReceivedMessage>	testkit-java-api-test-harness
 pub fn fraktor_testkit::test_kit::TestProbe::receive_while<T>(&mut self, limits: ReceiveWhile, pick: impl FnMut(&Message) -> Option<T>) -> Vec<T>	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::ref_handle(&self) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::send(&self, target: &ActorRef, message: impl Any + Send + Sync)	gap-testkit-state

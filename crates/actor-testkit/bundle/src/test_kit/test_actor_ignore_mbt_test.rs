@@ -103,12 +103,16 @@ impl TestActorIgnoreDriver {
     self.system.run_until_idle();
   }
 
-  fn filter(&self, filter: FilterTag) -> Ignore {
+  /// The message of `ignoreNoMsg` for `NoFilter`, and that of `ignoreMsg` for
+  /// the others.
+  fn set_ignore(&self, filter: FilterTag) -> SetIgnore {
     match filter {
-      | FilterTag::NoFilter => Box::new(|_| false),
-      | FilterTag::DropEven => Box::new(|message| message.downcast_ref::<i64>().is_some_and(|m| m % 2 == 0)),
-      | FilterTag::DropAll => Box::new(|_| true),
-      | FilterTag::Reentrant => reentrant(self.actor.downgrade(), self.sender.clone()),
+      | FilterTag::NoFilter => SetIgnore::none(),
+      | FilterTag::DropEven => {
+        SetIgnore::new(Box::new(|message| message.downcast_ref::<i64>().is_some_and(|m| m % 2 == 0)))
+      },
+      | FilterTag::DropAll => SetIgnore::new(Box::new(|_| true)),
+      | FilterTag::Reentrant => SetIgnore::new(reentrant(self.actor.downgrade(), self.sender.clone())),
     }
   }
 }
@@ -150,8 +154,8 @@ impl ReplayDriver for TestActorIgnoreDriver {
       | "init" => self.restart(),
       | "send" => self.deliver(pick::<i64>(step, "m")?),
       | "setIgnore" => {
-        let filter = self.filter(pick::<FilterTag>(step, "f")?);
-        self.deliver(SetIgnore::new(filter));
+        let set = self.set_ignore(pick::<FilterTag>(step, "f")?);
+        self.deliver(set);
       },
       | other => return Err(io::Error::other(format!("unexpected test actor action `{other}`")).into()),
     }

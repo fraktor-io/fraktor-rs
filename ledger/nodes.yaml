@@ -42071,10 +42071,10 @@ nodes:
     module: testkit
     class: TestKitApiTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles compileOnlyTestCase (TestKitApiTest.java:26-181), which calls every method of the Java TestKit on null. The port makes the same calls on a real system. The Java TestKit wraps a TestProbe (testkit/javadsl/TestKit.scala:54), so TestProbe got the methods it lacked.'
   needs:
     testkit: ['test-kit', 'test-actor', 'expect-msg', 'expect-no-message', 'expect-terminated', 'last-sender', 'await-assert', 'await-cond', 'fish-for-message', 'receive-while', 'receive-n', 'receive-one', 'ignore-msg', 'set-auto-pilot']
     premise_flags: []
@@ -42082,14 +42082,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit
+    test_file: crates/actor-testkit/bundle/tests/test_kit_api_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: testkit/src/test/scala/org/apache/pekko/testkit/TestProbeSpec.scala
   name: testkit:TestProbeSpec
   kind: test

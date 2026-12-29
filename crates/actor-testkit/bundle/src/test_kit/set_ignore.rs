@@ -23,7 +23,7 @@ use crate::test_kit::actor::Ignore;
 /// Replaces the ignore filter of the test actor from its place in the
 /// mailbox on.
 ///
-/// Mirrors `TestActor.SetIgnore`. The filter sits behind a lock only so the
+/// Mirrors `TestActor.SetIgnore`, whose `None` ends the ignoring. The filter sits behind a lock only so the
 /// message can be shared as a [`Message`](fraktor_actor_kernel::kernel::message::Message);
 /// the test actor takes it out once.
 pub(crate) struct SetIgnore {
@@ -33,6 +33,11 @@ pub(crate) struct SetIgnore {
 impl SetIgnore {
   pub(crate) fn new(filter: Ignore) -> Self {
     Self { filter: Mutex::new(Some(filter)) }
+  }
+
+  /// The message that takes the filter away, as `SetIgnore(None)` does.
+  pub(crate) fn none() -> Self {
+    Self { filter: Mutex::new(None) }
   }
 
   /// Takes the filter out of the message.

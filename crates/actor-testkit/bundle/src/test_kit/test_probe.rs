@@ -26,6 +26,7 @@ use fraktor_actor_kernel::kernel::actor::{Props, Terminated};
 use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::test_kit::expected_messages::ClassOf;
+use crate::test_kit::test_kit_base::CONDITION_INTERVAL;
 use crate::test_kit::AutoPilot;
 use crate::test_kit::ReceiveWhile;
 use crate::test_kit::ReceivedMessage;
@@ -89,6 +90,25 @@ impl TestProbe {
     target.tell(message, self.base.test_actor());
   }
 
+  /// Sends the last message the probe took from its queue to `target`, from
+  /// the sender it came from.
+  ///
+  /// Mirrors `TestProbe.forward(actor)`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when no message has been taken yet.
+  pub fn forward(&self, target: &ActorRef) {
+    let last = self.last_message();
+    target.tell(last.message().clone(), last.sender().clone());
+  }
+
+  /// Returns whether a message waits in the queue of the probe, corresponding
+  /// to `msgAvailable`.
+  pub fn msg_available(&self) -> bool {
+    self.base.msg_available()
+  }
+
   /// Returns the last message the probe took from its queue.
   ///
   /// # Panics
@@ -110,6 +130,11 @@ impl TestProbe {
   /// Drops each message that `filter` accepts before it is queued.
   pub fn ignore_msg(&self, filter: impl Fn(&Message) -> bool + Send + 'static) {
     self.base.ignore_msg(Box::new(filter));
+  }
+
+  /// Stops dropping messages, corresponding to `ignoreNoMsg`.
+  pub fn ignore_no_msg(&self) {
+    self.base.ignore_no_msg();
   }
 
   /// Starts a child of the probe's test actor with a generated name and the
@@ -185,10 +210,96 @@ impl TestProbe {
     self.base.expect_msg_type(max)
   }
 
+  /// Waits at most `max` for the next message and returns it when it carries a
+  /// `T`.
+  pub fn expect_msg_type_within<T: Any + Clone>(&mut self, max: Duration) -> T {
+    let max = self.base.settings().dilated(max);
+    self.base.expect_msg_type(max)
+  }
+
+  /// Waits at most `max` for the next message and returns what `pick` makes of
+  /// it, naming `hint` when it fails.
+  ///
+  /// Mirrors `expectMsgPF(max, hint)(f)`: a `None` of `pick` stands for a
+  /// message that the partial function is not defined at.
+  ///
+  /// # Panics
+  ///
+  /// Panics when no message arrives within the dilated `max`, or when `pick`
+  /// returns `None`.
+  pub fn expect_msg_pf<T>(&mut self, max: Duration, hint: &str, pick: impl FnOnce(&Message) -> Option<T>) -> T {
+    let max = self.base.settings().dilated(max);
+    self.base.expect_msg_pf(max, hint, pick)
+  }
+
+  /// Waits for the next message and returns it when it equals one of
+  /// `expected`.
+  pub fn expect_msg_any_of<E>(&mut self, expected: &[&E]) -> Message
+  where
+    E: ?Sized + fmt::Debug,
+    Message: PartialEq<E>,
+  {
+    let max = self.default_timeout();
+    self.base.expect_msg_any_of(max, expected)
+  }
+
+  /// Waits at most `max` for the next message and returns it when it equals
+  /// one of `expected`.
+  pub fn expect_msg_any_of_within<E>(&mut self, max: Duration, expected: &[&E]) -> Message
+  where
+    E: ?Sized + fmt::Debug,
+    Message: PartialEq<E>,
+  {
+    let max = self.base.settings().dilated(max);
+    self.base.expect_msg_any_of(max, expected)
+  }
+
+  /// Waits for one message per entry in `expected`, in any order, and returns
+  /// them in the order in which they arrived.
+  pub fn expect_msg_all_of<E>(&mut self, expected: &[&E]) -> Vec<Message>
+  where
+    E: ?Sized + fmt::Debug,
+    Message: PartialEq<E>,
+  {
+    let max = self.default_timeout();
+    self.base.expect_msg_all_of(max, expected)
+  }
+
+  /// Waits at most `max` for one message per entry in `expected`, in any order.
+  pub fn expect_msg_all_of_within<E>(&mut self, max: Duration, expected: &[&E]) -> Vec<Message>
+  where
+    E: ?Sized + fmt::Debug,
+    Message: PartialEq<E>,
+  {
+    let max = self.base.settings().dilated(max);
+    self.base.expect_msg_all_of(max, expected)
+  }
+
   /// Waits for the next message and returns it when it is of one of `classes`.
   pub fn expect_msg_any_class_of<T: Any + Clone>(&mut self, classes: &[ClassOf<T>]) -> T {
     let max = self.default_timeout();
     self.base.expect_msg_any_class_of(max, classes)
+  }
+
+  /// Waits at most `max` for the next message and returns it when it is of one
+  /// of `classes`.
+  pub fn expect_msg_any_class_of_within<T: Any + Clone>(&mut self, max: Duration, classes: &[ClassOf<T>]) -> T {
+    let max = self.base.settings().dilated(max);
+    self.base.expect_msg_any_class_of(max, classes)
+  }
+
+  /// Waits at most `max` for the next message and returns it when it is the
+  /// `Terminated` of `target`, which the probe must [`watch`](Self::watch).
+  ///
+  /// Mirrors `expectTerminated(target, max)`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when no message arrives within the dilated `max`, or when the next
+  /// message is not the [`Terminated`] of `target`.
+  pub fn expect_terminated(&mut self, target: &ActorRef, max: Duration) -> Terminated {
+    let max = self.base.settings().dilated(max);
+    self.base.expect_terminated(target, max)
   }
 
   /// Waits at most `max` for the next message and returns it when it is a
@@ -213,12 +324,24 @@ impl TestProbe {
   /// Waits until `max` for no message at all.
   ///
   /// `max` is used as given; Pekko's `expectNoMessage(max)` does not dilate its
-  /// argument either. The port has no argument-less `expectNoMessage` yet. For
-  /// the dilated default, compute it from the public settings:
-  /// `let settings = TestKitSettings::from_system(system); settings.dilated(
-  /// settings.expect_no_message_default_timeout())`.
+  /// argument either.
   pub fn expect_no_message(&mut self, max: Duration) {
     self.base.expect_no_message(max);
+  }
+
+  /// Waits for no message at all until the dilated default of the settings has
+  /// passed, corresponding to `expectNoMessage()`.
+  pub fn expect_no_message_default(&mut self) {
+    let settings = self.base.settings();
+    self.base.expect_no_message(settings.dilated(settings.expect_no_message_default_timeout()));
+  }
+
+  /// Takes the next message, waiting at most `max` for it, or returns `None`.
+  ///
+  /// Mirrors `receiveOne`: `max` is not dilated, and a `max` of zero only takes
+  /// a message that has already arrived.
+  pub fn receive_one(&mut self, max: Duration) -> Option<ReceivedMessage> {
+    self.base.receive_one(max)
   }
 
   /// Waits until `condition` holds or the dilated `max` has passed.
@@ -228,8 +351,22 @@ impl TestProbe {
   /// keeps running between evaluations. A condition that never holds fails with
   /// a `timeout` assertion.
   pub fn await_cond(&mut self, condition: impl FnMut() -> bool, max: Duration) {
+    self.await_cond_every(condition, max, CONDITION_INTERVAL, "");
+  }
+
+  /// Does what [`await_cond`](Self::await_cond) does, evaluating the condition
+  /// every `interval` and naming `message` when it fails.
+  ///
+  /// Mirrors `awaitCond(p, max, interval, message)`: only `max` is dilated.
+  pub fn await_cond_every(
+    &mut self,
+    condition: impl FnMut() -> bool,
+    max: Duration,
+    interval: Duration,
+    message: &str,
+  ) {
     let max = self.base.settings().dilated(max);
-    self.base.await_cond(condition, max);
+    self.base.await_cond(condition, max, interval, message);
   }
 
   /// Receives `n` messages before a single shared deadline.
@@ -260,7 +397,27 @@ impl TestProbe {
   /// Panics when no message is accepted before `max` passes.
   pub fn fish_for_message(&mut self, max: Duration, predicate: impl Fn(&Message) -> bool) -> Message {
     let max = self.base.settings().dilated(max);
-    self.base.fish_for_message(max, predicate)
+    self.base.fish_for_message(max, "", |message| Some(predicate(message)))
+  }
+
+  /// Waits until `pick` answers `Some(true)` for a message, dropping the ones
+  /// before it, and names `hint` when it fails.
+  ///
+  /// Mirrors `fishForMessage(max, hint)(f)`: a `None` of `pick` stands for a
+  /// message that the partial function is not defined at.
+  ///
+  /// # Panics
+  ///
+  /// Panics when no message is accepted before `max` passes, or when `pick`
+  /// returns `None`.
+  pub fn fish_for_message_hint(
+    &mut self,
+    max: Duration,
+    hint: &str,
+    pick: impl Fn(&Message) -> Option<bool>,
+  ) -> Message {
+    let max = self.base.settings().dilated(max);
+    self.base.fish_for_message(max, hint, pick)
   }
 
   /// Waits until `pick` accepts a message, returning what it picks.
@@ -270,7 +427,23 @@ impl TestProbe {
   /// Panics when no message is picked before `max` passes.
   pub fn fish_for_specific_message<T>(&mut self, max: Duration, pick: impl Fn(&Message) -> Option<T>) -> T {
     let max = self.base.settings().dilated(max);
-    self.base.fish_for_specific_message(max, pick)
+    self.base.fish_for_specific_message(max, "", pick)
+  }
+
+  /// Does what [`fish_for_specific_message`](Self::fish_for_specific_message)
+  /// does, and names `hint` when it fails.
+  ///
+  /// # Panics
+  ///
+  /// Panics when no message is picked before `max` passes.
+  pub fn fish_for_specific_message_hint<T>(
+    &mut self,
+    max: Duration,
+    hint: &str,
+    pick: impl Fn(&Message) -> Option<T>,
+  ) -> T {
+    let max = self.base.settings().dilated(max);
+    self.base.fish_for_specific_message(max, hint, pick)
   }
 
   fn default_timeout(&self) -> Duration {

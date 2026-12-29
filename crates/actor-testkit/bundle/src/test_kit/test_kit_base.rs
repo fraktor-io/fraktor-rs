@@ -33,6 +33,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::actor::Terminated;
 use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
@@ -63,7 +64,7 @@ static TEST_ACTOR_ID: AtomicUsize = AtomicUsize::new(0);
 /// a boundary that does not signal arrivals by itself.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 /// The default interval at which Pekko's `awaitCond` evaluates a condition.
-const CONDITION_INTERVAL: Duration = Duration::from_millis(100);
+pub(crate) const CONDITION_INTERVAL: Duration = Duration::from_millis(100);
 /// The most messages a wait whose time is up delivers while it looks for a
 /// message to the test actor.
 const SETTLE_LIMIT: usize = 1024;
@@ -209,6 +210,18 @@ impl TestKitBase {
     self.test_actor.tell(SetIgnore::new(filter), self.system.dead_letters());
   }
 
+  /// Takes the filter of [`ignore_msg`](Self::ignore_msg) away.
+  ///
+  /// Mirrors `ignoreNoMsg`, which tells the test actor `SetIgnore(None)`.
+  pub(crate) fn ignore_no_msg(&self) {
+    self.test_actor.tell(SetIgnore::none(), self.system.dead_letters());
+  }
+
+  /// Returns whether a message waits in the queue, as `msgAvailable` does.
+  pub(crate) fn msg_available(&self) -> bool {
+    self.queue.has_messages()
+  }
+
   /// Installs the pilot that runs for each message before it is queued.
   ///
   /// Mirrors `setAutoPilot`, which tells the test actor `SetAutoPilot`.
@@ -245,6 +258,68 @@ impl TestKitBase {
       | Some(value) => value.clone(),
       | None => panic!("expected a value of the expected type, found {found:?}"),
     }
+  }
+
+  /// Waits for the next message and returns what `pick` makes of it.
+  ///
+  /// Mirrors `TestKitBase.expectMsgPF`: a `None` of `pick` stands for a message
+  /// that the partial function is not defined at, and fails the call.
+  pub(crate) fn expect_msg_pf<T>(&mut self, max: Duration, hint: &str, pick: impl FnOnce(&Message) -> Option<T>) -> T {
+    let Some(received) = self.receive_one(max) else {
+      panic!("timeout ({max:?}) during expectMsg: {hint}");
+    };
+    let found = received.message();
+    pick(found).unwrap_or_else(|| panic!("expected: {hint} but got unexpected message {found:?}"))
+  }
+
+  /// Waits for the next message and returns it when it is the `Terminated` of
+  /// `target`.
+  ///
+  /// Mirrors `TestKitBase.expectTerminated`.
+  pub(crate) fn expect_terminated(&mut self, target: &ActorRef, max: Duration) -> Terminated {
+    self.expect_msg_pf(max, &format!("Terminated {target}"), |message| {
+      message.downcast_ref::<Terminated>().filter(|terminated| terminated.target() == target).cloned()
+    })
+  }
+
+  /// Waits for the next message and returns it when it equals one of
+  /// `expected`.
+  ///
+  /// Mirrors `TestKitBase.expectMsgAnyOf_internal`.
+  pub(crate) fn expect_msg_any_of<E>(&mut self, max: Duration, expected: &[&E]) -> Message
+  where
+    E: ?Sized + Debug,
+    Message: PartialEq<E>,
+  {
+    let Some(received) = self.receive_one(max) else {
+      panic!("timeout ({max:?}) during expectMsgAnyOf waiting for {expected:?}");
+    };
+    let found = received.message();
+    assert!(expected.iter().any(|expected| *found == **expected), "found unexpected {found:?}");
+    found.clone()
+  }
+
+  /// Waits for one message per entry in `expected` and returns them in the
+  /// order in which they arrived.
+  ///
+  /// Mirrors `TestKitBase.expectMsgAllOf_internal`: every entry must equal a
+  /// received message, and every received message an entry, in any order.
+  pub(crate) fn expect_msg_all_of<E>(&mut self, max: Duration, expected: &[&E]) -> Vec<Message>
+  where
+    E: ?Sized + Debug,
+    Message: PartialEq<E>,
+  {
+    let received: Vec<Message> =
+      self.receive_n(expected.len(), max).iter().map(|received| received.message().clone()).collect();
+    let missing: Vec<&&E> =
+      expected.iter().filter(|expected| !received.iter().any(|message| *message == ***expected)).collect();
+    let unexpected: Vec<&Message> =
+      received.iter().filter(|message| !expected.iter().any(|expected| **message == **expected)).collect();
+    let missing_part = if missing.is_empty() { String::new() } else { format!("not found {missing:?} ") };
+    let unexpected_part =
+      if unexpected.is_empty() { String::new() } else { format!("found unexpected {unexpected:?}") };
+    assert!(missing.is_empty() && unexpected.is_empty(), "{missing_part}{unexpected_part}");
+    received
   }
 
   /// Waits for the next message and returns it when it is of one of `classes`.
@@ -346,7 +421,7 @@ impl TestKitBase {
   /// single-expect default outside one.
   ///
   /// Mirrors `TestKitBase.remainingOrDefault`.
-  fn remaining_or_default(&self) -> Duration {
+  pub(crate) fn remaining_or_default(&self) -> Duration {
     match *self.scope.borrow() {
       | Some(deadline) => deadline.saturating_duration_since(Instant::now()),
       | None => self.settings.dilated(self.settings.single_expect_default_timeout()),
@@ -394,10 +469,7 @@ impl TestKitBase {
   ///
   /// `max` is used as given. Unlike `expectMsg`, Pekko does not dilate the
   /// value of `expectNoMessage`; its own documentation says "Supplied value is
-  /// not dilated". This port has no argument-less `expectNoMessage` yet, so a
-  /// test that wants the dilated default computes it from the settings:
-  /// `let settings = TestKitSettings::from_system(system); settings.dilated(
-  /// settings.expect_no_message_default_timeout())`.
+  /// not dilated".
   pub(crate) fn expect_no_message(&mut self, max: Duration) {
     let max = self.clamp(max);
     let start = Instant::now();
@@ -426,28 +498,39 @@ impl TestKitBase {
     }
   }
 
-  /// Waits until `predicate` accepts a message, dropping the ones before it.
+  /// Waits until `pick` answers `Some(true)` for a message, dropping the ones
+  /// before it for which it answers `Some(false)`.
   ///
-  /// Mirrors `TestKitBase.fishForMessage`: it shares one deadline across the
+  /// Mirrors `TestKitBase.fishForMessage`: a `None` of `pick` stands for a
+  /// message that the partial function is not defined at, and fails the call. It
+  /// shares one deadline across the
   /// whole call and hands the remaining time to `receiveOne` for each message,
   /// so every discarded message also updates `lastMessage`, and the call fails
-  /// when the deadline passes before `predicate` accepts a message.
+  /// when the deadline passes before `pick` accepts a message.
   ///
   /// Each iteration measures the remaining time again, as `fishForMessage`
   /// does with `receiveOne(end - now)`. `receiveOne` still takes a message that
   /// is already queued even when the remaining time is zero, which is what
   /// Pekko's `pollFirst` does, so messages that are already waiting are never
   /// abandoned at the deadline.
-  pub(crate) fn fish_for_message(&mut self, max: Duration, predicate: impl Fn(&Message) -> bool) -> Message {
+  pub(crate) fn fish_for_message(
+    &mut self,
+    max: Duration,
+    hint: &str,
+    pick: impl Fn(&Message) -> Option<bool>,
+  ) -> Message {
     let end = Instant::now() + max;
     let mut budget = SETTLE_LIMIT;
     loop {
       let remaining = end.saturating_duration_since(Instant::now());
       let Some(received) = self.receive_one_settling(remaining, &mut budget) else {
-        panic!("timeout ({max:?}) during fishForMessage");
+        panic!("timeout ({max:?}) during fishForMessage, hint: {hint}");
       };
-      if predicate(received.message()) {
-        return received.message().clone();
+      let found = received.message();
+      match pick(found) {
+        | Some(true) => return found.clone(),
+        | Some(false) => {},
+        | None => panic!("fishForMessage({hint}) found unexpected message {found:?}"),
       }
     }
   }
@@ -459,13 +542,18 @@ impl TestKitBase {
   /// receives, and fails when the deadline passes before `pick` accepts one.
   /// The remaining time is measured again on each iteration, and a message
   /// that is already queued is still taken at the deadline.
-  pub(crate) fn fish_for_specific_message<T>(&mut self, max: Duration, pick: impl Fn(&Message) -> Option<T>) -> T {
+  pub(crate) fn fish_for_specific_message<T>(
+    &mut self,
+    max: Duration,
+    hint: &str,
+    pick: impl Fn(&Message) -> Option<T>,
+  ) -> T {
     let end = Instant::now() + max;
     let mut budget = SETTLE_LIMIT;
     loop {
       let remaining = end.saturating_duration_since(Instant::now());
       let Some(received) = self.receive_one_settling(remaining, &mut budget) else {
-        panic!("timeout ({max:?}) during fishForSpecificMessage");
+        panic!("timeout ({max:?}) during fishForSpecificMessage, hint: {hint}");
       };
       if let Some(value) = pick(received.message()) {
         return value;
@@ -527,17 +615,25 @@ impl TestKitBase {
   /// first wait, so an already true condition returns without sleeping. The
   /// deadline runs on the monotonic clock and the actor system keeps running
   /// between evaluations, so a message that makes the condition true is
-  /// delivered during the wait. A condition that never holds fails with a
-  /// `timeout` assertion; a panic raised by the condition itself propagates.
-  pub(crate) fn await_cond(&mut self, mut condition: impl FnMut() -> bool, max: Duration) {
+  /// delivered during the wait. The wait between two evaluations lasts
+  /// `interval`, or the time left when that is shorter. A condition that never
+  /// holds fails with a `timeout` assertion that carries `message`; a panic
+  /// raised by the condition itself propagates.
+  pub(crate) fn await_cond(
+    &mut self,
+    mut condition: impl FnMut() -> bool,
+    max: Duration,
+    interval: Duration,
+    message: &str,
+  ) {
     let stop = Instant::now() + max;
     loop {
       if condition() {
         return;
       }
       let remaining = stop.saturating_duration_since(Instant::now());
-      assert!(remaining > Duration::ZERO, "timeout {max:?} expired");
-      self.drive_for(remaining.min(CONDITION_INTERVAL));
+      assert!(remaining > Duration::ZERO, "timeout {max:?} expired: {message}");
+      self.drive_for(remaining.min(interval));
     }
   }
 
