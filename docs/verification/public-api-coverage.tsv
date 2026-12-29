@@ -1340,6 +1340,8 @@ pub const fn fraktor_remote_domain::remote_daemon::SupervisorWatch::on_removed(i
 pub const fn fraktor_remote_domain::remote_deployer::DeployParseVerdict::of(remote: RemoteNodeName, nodes: TargetNodes, router: RouterShape) -> Self	remote-deployer
 pub const fn fraktor_remote_domain::remote_deployer::RemotePathStrip::of(head: PathHead, is_below_hop: bool) -> Self	remote-deployer
 pub const fn fraktor_remote_domain::remote_deployer::RouterFallbackVerdict::of(is_remote: bool, wraps_remote: bool) -> Self	remote-deployer
+pub const fn fraktor_remote_domain::remote_deployer::SettingForm::read_as_list(self) -> SettingReading	remote-deployer
+pub const fn fraktor_remote_domain::remote_deployer::SettingForm::read_as_text(self) -> SettingReading	remote-deployer
 pub const fn fraktor_remote_domain::remote_deployment::ArgumentLayout::of(args: usize, manifests: usize, serializer_ids: usize, has_manifest: usize) -> Self	remote-daemon-msg-create
 pub const fn fraktor_remote_domain::remote_deployment::DeploymentAdmission::decide(is_registered: bool, is_allow_list_enabled: bool, is_listed: bool) -> Self	remote-daemon-msg-create
 pub const fn fraktor_remote_domain::remote_provider::ActorOfRoute::decide(is_system_actor: bool, scope: MergedScope, is_local_only: bool, allows_unsafe_use: bool, is_permitted: bool) -> Self	remote-actor-ref-provider
@@ -3099,6 +3101,8 @@ pub enum fraktor_remote_domain::remote_deployer::RemoteNodeName	data-value
 pub enum fraktor_remote_domain::remote_deployer::RemotePathStrip	data-value
 pub enum fraktor_remote_domain::remote_deployer::RouterFallbackVerdict	data-value
 pub enum fraktor_remote_domain::remote_deployer::RouterShape	data-value
+pub enum fraktor_remote_domain::remote_deployer::SettingForm	data-value
+pub enum fraktor_remote_domain::remote_deployer::SettingReading	data-value
 pub enum fraktor_remote_domain::remote_deployer::TargetNodes	data-value
 pub enum fraktor_remote_domain::remote_deployment::ArgumentLayout	remote-daemon-msg-create
 pub enum fraktor_remote_domain::remote_deployment::DeploymentAdmission	remote-daemon-msg-create
@@ -3982,6 +3986,7 @@ pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::lookup(&self, elem
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::lookup_path(&self, path: &str) -> Option<&Deploy>	deployer-look-up
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::parse_section(key: String, section: DeploymentSection, routers: &CustomRouterRegistry) -> Result<Option<Deploy>, DeployError>	remote-deployer
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::empty() -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::setting(&self, path: &[& str]) -> Result<Option<DeploymentValue>, DeploymentValueError>	remote-deployer
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::with_fallback(mut self, mut other: DeploymentSection) -> Self	deploy-setting
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::as_boolean(&self) -> Result<Option<bool>, DeploymentValueError>	remote-daemon-msg-create
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::as_double(&self) -> Result<Option<f64>, DeploymentValueError>	remote-daemon-msg-create
@@ -9675,6 +9680,7 @@ pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::Number(String)
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::Object(BTreeMap<String, DeploymentValue>)	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::Substitution(String)	remote-daemon-msg-create
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::Text(String)	data-value
+pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValueError::NotAnObject	remote-deployer
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValueError::NotResolved	remote-daemon-msg-create
 pub fraktor_actor_kernel::kernel::actor::deploy::GroupKind::Broadcast	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::GroupKind::ConsistentHashing { virtual_nodes_factor: u32 }	gap-actor-config
@@ -11150,6 +11156,17 @@ pub fraktor_remote_domain::remote_deployer::RouterFallbackVerdict::RefuseNested	
 pub fraktor_remote_domain::remote_deployer::RouterShape::NoRouter	data-value
 pub fraktor_remote_domain::remote_deployer::RouterShape::Other	data-value
 pub fraktor_remote_domain::remote_deployer::RouterShape::Pool	data-value
+pub fraktor_remote_domain::remote_deployer::SettingForm::BelowValue	data-value
+pub fraktor_remote_domain::remote_deployer::SettingForm::IndexedObject	data-value
+pub fraktor_remote_domain::remote_deployer::SettingForm::List	data-value
+pub fraktor_remote_domain::remote_deployer::SettingForm::Missing	data-value
+pub fraktor_remote_domain::remote_deployer::SettingForm::Null	data-value
+pub fraktor_remote_domain::remote_deployer::SettingForm::Object	data-value
+pub fraktor_remote_domain::remote_deployer::SettingForm::Scalar	data-value
+pub fraktor_remote_domain::remote_deployer::SettingForm::Unresolved	data-value
+pub fraktor_remote_domain::remote_deployer::SettingReading::Default	data-value
+pub fraktor_remote_domain::remote_deployer::SettingReading::Refused	data-value
+pub fraktor_remote_domain::remote_deployer::SettingReading::Written	data-value
 pub fraktor_remote_domain::remote_deployer::TargetNodes::Addresses	data-value
 pub fraktor_remote_domain::remote_deployer::TargetNodes::Empty	data-value
 pub fraktor_remote_domain::remote_deployer::TargetNodes::Malformed	data-value

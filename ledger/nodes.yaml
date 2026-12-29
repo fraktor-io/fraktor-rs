@@ -28711,6 +28711,21 @@ nodes:
     - test: blank_values_deploy_locally
       kind: auxiliary
       reason: 'RemoteDeployer.scala:44-46 (#455).'
+    - test: an_object_at_remote_is_refused
+      kind: auxiliary
+      reason: 'RemoteDeployer.scala:41 (#3518).'
+    - test: target_nodes_of_another_shape_are_refused
+      kind: auxiliary
+      reason: 'RemoteDeployer.scala:45 over Deployer.scala:271 (#3518).'
+    - test: an_object_with_numbers_as_keys_is_a_list_of_target_nodes
+      kind: auxiliary
+      reason: 'RemoteDeployer.scala:45, as fraktor-config-kernel reads a list (#3518).'
+    - test: keys_in_quotes_are_the_same_keys
+      kind: auxiliary
+      reason: 'RemoteDeployer.scala:41, 45 (#3518).'
+    - test: a_target_without_nodes_deploys_locally
+      kind: auxiliary
+      reason: 'Deployer.scala:271 with reference.conf:140-156 (#3518).'
     - test: values_of_another_type_are_refused
       kind: auxiliary
       reason: 'RemoteDeployer.scala:41,45 (#455).'

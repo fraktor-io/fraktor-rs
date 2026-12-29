@@ -6,6 +6,10 @@ import RemoteDeployer
 #print axioms RemoteDeployer.Proofs.malformed_target_node_fails_every_router
 #print axioms RemoteDeployer.Proofs.target_nodes_wraps_only_pools_never_groups_or_no_router
 #print axioms RemoteDeployer.Proofs.nested_remote_router_always_rejected
+#print axioms RemoteDeployer.Proofs.value_with_reference
+#print axioms RemoteDeployer.Proofs.text_reading_is_get_string
+#print axioms RemoteDeployer.Proofs.list_reading_is_get_string_list
+#print axioms RemoteDeployer.Proofs.only_a_key_that_is_not_written_reads_as_default
 #print axioms RemoteDeployer.Proofs.hop_elements
 #print axioms RemoteDeployer.Proofs.search_below_hop
 #print axioms RemoteDeployer.Proofs.lookup_refines

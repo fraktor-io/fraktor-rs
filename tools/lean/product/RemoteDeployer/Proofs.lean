@@ -9,6 +9,9 @@ Proofs about the decisions of the remote deployer (`crates/remote/domain/src/rem
 | `malformedNodesFailEveryRouter` | `malformed_target_node_fails_every_router` |
 | `onlyPoolsGetTargetNodes` | `target_nodes_wraps_only_pools_never_groups_or_no_router` |
 | `nestedPoolsAreRefused` | `nested_remote_router_always_rejected` |
+| `RemoteDeployer.scala:41` over `Deployer.scala:271` | `text_reading_is_get_string` |
+| `RemoteDeployer.scala:45` over `Deployer.scala:271` | `list_reading_is_get_string_list` |
+| `wrongTypedNodesAreRefused` | `only_a_key_that_is_not_written_reads_as_default` |
 | `RemoteActorRefProvider.scala:454-473` | `lookup_refines`, `lookup_remotes_strips_exact_triples_and_terminates` |
 -/
 import RemoteDeployer.Funs
@@ -112,6 +115,118 @@ theorem nested_remote_router_always_rejected (other : Spec.Router) :
       router_fallback_verdict.RouterFallbackVerdict.of]
   | .remote (.remote inner) => simp [Spec.Router.isRemote, Spec.Router.wrapsRemote,
       router_fallback_verdict.RouterFallbackVerdict.of]
+
+/-- What a section holds at a path: the value, that nothing is written, or that a value above is no object. -/
+inductive Held where
+  | missing
+  | belowValue
+  | value (value : Spec.Value)
+
+/-- What the section `written` holds at a path. -/
+def heldAt : List String → Option Spec.Value → Held
+  | _, none => .missing
+  | [], some value => .value value
+  | key :: rest, some (.object fields) => heldAt rest (fields key)
+  | _ :: _, some _ => .belowValue
+
+/-- The form that the deployer sees, where `indexed` are the values with a number as key. -/
+def formOf (indexed : (String → Option Spec.Value) → List Spec.Value) :
+    Held → setting_form.SettingForm
+  | .missing => .Missing
+  | .belowValue => .BelowValue
+  | .value .null => .Null
+  | .value (.scalar _) => .Scalar
+  | .value (.list _) => .List
+  | .value (.object fields) => if indexed fields = [] then .Object else .IndexedObject
+  | .value .unresolved => .Unresolved
+
+/-- What the deployer takes for a reading: the default, the written value as `convert` reads it, or nothing. -/
+def taken {α : Type} (default : α) (convert : Spec.Value → Option α) (held : Held) :
+    setting_reading.SettingReading → Option α
+  | .Default => some default
+  | .Written => match held with
+    | .value value => convert value
+    | _ => none
+  | .Refused => none
+
+/-- The value at a path of the section over `reference.conf`, by what the section holds there. -/
+theorem value_with_reference (reference : Spec.Value) (path : List String)
+    (written : Option Spec.Value) :
+    Spec.valueAt path (Spec.withReference reference path written) =
+      match heldAt path written with
+      | .missing => some reference
+      | .belowValue => none
+      | .value value => some value := by
+  induction path generalizing written with
+  | nil => cases written <;> simp [Spec.withReference, Spec.valueAt, heldAt]
+  | cons key rest ih =>
+    cases written with
+    | none =>
+      have h := ih none
+      have hMissing : heldAt rest none = .missing := by cases rest <;> rfl
+      simpa [Spec.withReference, Spec.valueAt, heldAt, hMissing] using h
+    | some value =>
+      cases value <;> simp [Spec.withReference, Spec.valueAt, heldAt, ih]
+
+/- Informal: for every section, path, and default, reading a key as a text by its form is `getString` over
+`reference.conf`, exceptions included. -/
+theorem text_reading_is_get_string
+    (indexed : (String → Option Spec.Value) → List Spec.Value) (default : String)
+    (path : List String) (written : Option Spec.Value) :
+    ∃ reading, setting_form.SettingForm.read_as_text (formOf indexed (heldAt path written)) =
+        ok reading ∧
+      taken default Spec.asText (heldAt path written) reading =
+        Spec.getString path (Spec.withReference (.scalar default) path written) := by
+  rw [Spec.getString, value_with_reference]
+  cases heldAt path written with
+  | missing => simp [formOf, setting_form.SettingForm.read_as_text, taken, Spec.asText]
+  | belowValue => simp [formOf, setting_form.SettingForm.read_as_text, taken]
+  | value value =>
+    cases value with
+    | object fields =>
+      by_cases hIndexed : indexed fields = [] <;>
+        simp [formOf, hIndexed, setting_form.SettingForm.read_as_text, taken, Spec.asText]
+    | _ => simp [formOf, setting_form.SettingForm.read_as_text, taken, Spec.asText]
+
+/- Informal: for every section, path, and way to number keys, reading a key as a list by its form and then each
+item as a text is `getStringList` over `reference.conf` with its empty list, exceptions included. -/
+theorem list_reading_is_get_string_list
+    (indexed : (String → Option Spec.Value) → List Spec.Value) (path : List String)
+    (written : Option Spec.Value) :
+    ∃ reading, setting_form.SettingForm.read_as_list (formOf indexed (heldAt path written)) =
+        ok reading ∧
+      (taken [] (Spec.asList indexed) (heldAt path written) reading).bind (List.mapM Spec.asText) =
+        Spec.getStringList indexed path (Spec.withReference (.list []) path written) := by
+  rw [Spec.getStringList, value_with_reference]
+  cases heldAt path written with
+  | missing => simp [formOf, setting_form.SettingForm.read_as_list, taken, Spec.asList]
+  | belowValue => simp [formOf, setting_form.SettingForm.read_as_list, taken]
+  | value value =>
+    cases value with
+    | object fields =>
+      by_cases hIndexed : indexed fields = [] <;>
+        simp [formOf, hIndexed, setting_form.SettingForm.read_as_list, taken, Spec.asList]
+    | _ => simp [formOf, setting_form.SettingForm.read_as_list, taken, Spec.asList]
+
+/- Informal: no value that is written, at the path or above it, reads as the default. -/
+theorem only_a_key_that_is_not_written_reads_as_default
+    (indexed : (String → Option Spec.Value) → List Spec.Value) (held : Held) :
+    (setting_form.SettingForm.read_as_text (formOf indexed held) = ok .Default ↔ held = .missing) ∧
+      (setting_form.SettingForm.read_as_list (formOf indexed held) = ok .Default ↔
+        held = .missing) := by
+  cases held with
+  | missing => simp [formOf, setting_form.SettingForm.read_as_text,
+      setting_form.SettingForm.read_as_list]
+  | belowValue => simp [formOf, setting_form.SettingForm.read_as_text,
+      setting_form.SettingForm.read_as_list]
+  | value value =>
+    cases value with
+    | object fields =>
+      by_cases hIndexed : indexed fields = [] <;>
+        simp [formOf, hIndexed, setting_form.SettingForm.read_as_text,
+          setting_form.SettingForm.read_as_list]
+    | _ => simp [formOf, setting_form.SettingForm.read_as_text,
+        setting_form.SettingForm.read_as_list]
 
 /-- What a path begins with. -/
 def headOf : List String → path_head.PathHead

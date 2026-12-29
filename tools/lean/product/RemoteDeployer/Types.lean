@@ -88,4 +88,27 @@ inductive remote_deployer.router_fallback_verdict.RouterFallbackVerdict where
   remote_deployer.router_fallback_verdict.RouterFallbackVerdict
 | LayerOverIt : remote_deployer.router_fallback_verdict.RouterFallbackVerdict
 
+/-- [fraktor_remote_domain::remote_deployer::setting_form::SettingForm]
+    Source: 'crates/remote/domain/src/remote_deployer/setting_form.rs', lines 26:0-43:1
+    Visibility: public -/
+@[discriminant isize]
+inductive remote_deployer.setting_form.SettingForm where
+| Missing : remote_deployer.setting_form.SettingForm
+| BelowValue : remote_deployer.setting_form.SettingForm
+| Null : remote_deployer.setting_form.SettingForm
+| Scalar : remote_deployer.setting_form.SettingForm
+| List : remote_deployer.setting_form.SettingForm
+| IndexedObject : remote_deployer.setting_form.SettingForm
+| Object : remote_deployer.setting_form.SettingForm
+| Unresolved : remote_deployer.setting_form.SettingForm
+
+/-- [fraktor_remote_domain::remote_deployer::setting_reading::SettingReading]
+    Source: 'crates/remote/domain/src/remote_deployer/setting_reading.rs', lines 22:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive remote_deployer.setting_reading.SettingReading where
+| Default : remote_deployer.setting_reading.SettingReading
+| Written : remote_deployer.setting_reading.SettingReading
+| Refused : remote_deployer.setting_reading.SettingReading
+
 end fraktor_remote_domain

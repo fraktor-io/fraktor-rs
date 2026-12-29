@@ -23,6 +23,8 @@ mod remote_node_name;
 mod remote_path_strip;
 mod router_fallback_verdict;
 mod router_shape;
+mod setting_form;
+mod setting_reading;
 mod target_nodes;
 
 #[cfg(test)]
@@ -35,4 +37,6 @@ pub use remote_node_name::RemoteNodeName;
 pub use remote_path_strip::RemotePathStrip;
 pub use router_fallback_verdict::RouterFallbackVerdict;
 pub use router_shape::RouterShape;
+pub use setting_form::SettingForm;
+pub use setting_reading::SettingReading;
 pub use target_nodes::TargetNodes;

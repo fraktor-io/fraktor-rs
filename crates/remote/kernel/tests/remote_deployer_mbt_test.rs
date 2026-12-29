@@ -75,16 +75,22 @@ impl Node {
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(tag = "tag", content = "value")]
 enum RemoteKey {
+  NoRemote,
   Blank,
   At(Node),
   Unparseable,
+  RemoteObject,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "tag", content = "value")]
 enum TargetNodes {
+  NoTarget,
   Addresses(Vec<Node>),
   Malformed,
+  IndexedNodes(Vec<Node>),
+  NodesObject,
+  TargetText,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -163,11 +169,11 @@ impl Walk {
       | RemoteKey::At(at) => tagged("At", &node(&at.address())),
       | other => unit(&format!("{other:?}")),
     };
+    let list = |nodes: &[Node]| nodes.iter().map(|target| node(&target.address())).collect();
     let nodes = match nodes {
-      | TargetNodes::Addresses(nodes) => {
-        tagged("Addresses", &nodes.iter().map(|target| node(&target.address())).collect())
-      },
-      | TargetNodes::Malformed => unit("Malformed"),
+      | TargetNodes::Addresses(nodes) => tagged("Addresses", &list(nodes)),
+      | TargetNodes::IndexedNodes(nodes) => tagged("IndexedNodes", &list(nodes)),
+      | other => unit(&format!("{other:?}")),
     };
     json!({ "remote": remote, "nodes": nodes, "router": unit(&format!("{router:?}")) })
   }
@@ -176,15 +182,24 @@ impl Walk {
   fn read(&mut self, remote: RemoteKey, nodes: &TargetNodes, router: RouterKind) {
     let text = |value: &str| DeploymentValue::Text(value.to_owned());
     let uri = |node: &Node| text(&format!("pekko://sys@{}:7355", node.host()));
-    let remote_text = match &remote {
-      | RemoteKey::Blank => text(""),
-      | RemoteKey::At(node) => uri(node),
-      | RemoteKey::Unparseable => text("nowhere"),
+    let list = |items| vec![("target.nodes".to_owned(), DeploymentValue::List(items))];
+    let mut settings = match nodes {
+      | TargetNodes::NoTarget => Vec::new(),
+      | TargetNodes::Addresses(nodes) => list(nodes.iter().map(uri).collect()),
+      | TargetNodes::Malformed => list(vec![uri(&Node::Wallace), text("nowhere")]),
+      | TargetNodes::IndexedNodes(nodes) => {
+        nodes.iter().enumerate().map(|(index, node)| (format!("target.nodes.{index}"), uri(node))).collect()
+      },
+      | TargetNodes::NodesObject => vec![("target.nodes.a".to_owned(), text("b"))],
+      | TargetNodes::TargetText => vec![("target".to_owned(), text("not-an-object"))],
     };
-    let targets = match nodes {
-      | TargetNodes::Addresses(nodes) => nodes.iter().map(uri).collect(),
-      | TargetNodes::Malformed => vec![uri(&Node::Wallace), text("nowhere")],
-    };
+    settings.extend(match &remote {
+      | RemoteKey::NoRemote => None,
+      | RemoteKey::Blank => Some(("remote".to_owned(), text(""))),
+      | RemoteKey::At(node) => Some(("remote".to_owned(), uri(node))),
+      | RemoteKey::Unparseable => Some(("remote".to_owned(), text("nowhere"))),
+      | RemoteKey::RemoteObject => Some(("remote.host".to_owned(), text("wallace"))),
+    });
     let selection = match router {
       | RouterKind::NoRouter => RouterSelection::FromCode,
       | RouterKind::Pool => RouterSelection::RoundRobinPool,
@@ -193,22 +208,27 @@ impl Walk {
     let written = DeploymentSection {
       router: selection.into(),
       nr_of_instances: NumberOfInstances::Value(3).into(),
-      settings: [("remote".to_owned(), remote_text), ("target.nodes".to_owned(), DeploymentValue::List(targets))]
-        .into(),
+      settings: settings.into_iter().collect(),
       ..DeploymentSection::empty()
     };
     let deployer = RemoteDeployer::from_sections([(PATH.to_owned(), written)], &CustomRouterRegistry::new());
     (self.section, self.routee, self.layering) = (Self::section(remote, nodes, router), None, unit("NotLayered"));
     (self.outcome, self.pool) = match deployer {
       | Ok(deployer) => Self::deployed(deployer.lookup_path(PATH).expect("the section names the path")),
-      | Err(DeployError::Configuration(error)) if error.to_string() == "unparseable remote node name [nowhere]" => {
-        (unit("UnparseableNodeName"), None)
-      },
-      | Err(DeployError::Configuration(error)) if error.to_string() == "Malformed URL: nowhere" => {
-        (unit("MalformedTargetNode"), None)
-      },
+      | Err(DeployError::Configuration(error)) => (unit(Self::refusal(&error.to_string())), None),
       | Err(other) => panic!("the model has no such failure: {other}"),
     };
+  }
+
+  /// The outcome of the model that a section refused for `reason` has.
+  fn refusal(reason: &str) -> &'static str {
+    match reason {
+      | "unparseable remote node name [nowhere]" => "UnparseableNodeName",
+      | "Malformed URL: nowhere" => "MalformedTargetNode",
+      | "[remote] of [/service] has a type other than STRING" => "RemoteWrongType",
+      | "[target.nodes] of [/service] has a type other than list of STRING" => "TargetNodesWrongType",
+      | other => panic!("the model has no such failure: {other}"),
+    }
   }
 
   fn deployed(deploy: &Deploy) -> (Value, Option<RouterConfig>) {
@@ -290,7 +310,7 @@ impl Replayed for Walk {
   fn apply(&mut self, action: &str, picks: &Picks<'_>) {
     match action {
       | "init" => *self = Self::default(),
-      | "read" => self.read(picks.get("remote"), &picks.get("nodes"), picks.get("router")),
+      | "read" | "readOtherShape" => self.read(picks.get("remote"), &picks.get("nodes"), picks.get("router")),
       | "readRemotePool" => {
         self.read(RemoteKey::Blank, &TargetNodes::Addresses(picks.get("targets")), RouterKind::Pool);
       },
@@ -301,6 +321,13 @@ impl Replayed for Walk {
         self.read(RemoteKey::Blank, &TargetNodes::Addresses(vec![Node::Wallace]), RouterKind::Group);
       },
       | "mutantAllowNestedRemoteRouter" => self.layer(Fallback::RemoteOverRemote),
+      | "mutantRemoteObjectIsNotWritten" => {
+        self.read(RemoteKey::RemoteObject, &TargetNodes::NoTarget, RouterKind::Pool);
+      },
+      | "mutantNodesObjectIsNotWritten" => {
+        self.read(RemoteKey::NoRemote, &TargetNodes::NodesObject, RouterKind::Pool);
+      },
+      | "mutantTargetTextIsNotWritten" => self.read(RemoteKey::NoRemote, &TargetNodes::TargetText, RouterKind::Pool),
       | other => panic!("the driver does not know the action `{other}`"),
     }
   }
@@ -343,7 +370,7 @@ fn remote_deployer_matches_quint_spec() {
   } else {
     run_test(driver, config("step"))
   };
-  let actions = ["init", "read", "readRemotePool", "newRoutee", "layer", "crossTheWire"];
+  let actions = ["init", "read", "readOtherShape", "readRemotePool", "newRoutee", "layer", "crossTheWire"];
   assert_eq!(log.assert_followed(outcome), actions.map(str::to_owned).into());
 }
 
@@ -355,6 +382,7 @@ fn remote_deployer_rejects_each_mutant() {
   let deployed = |router: Value| tagged("Deployed", &json!({ "router": router, "scope": unit("NoScope") }));
   let wrapped = deployed(tagged("RemotePool", &json!([unit("Wallace")])));
   let group = deployed(tagged("Plain", &unit("Group")));
+  let not_written = deployed(tagged("Plain", &unit("Pool")));
   let layered = tagged("LayeredOver", &unit("RemoteOverRemote"));
   for (action, governed, expected) in [
     ("mutantWrapGroupInRemoteRouter", &["state.outcome"][..], Some(("outcome", wrapped, group))),
@@ -364,6 +392,17 @@ fn remote_deployer_rejects_each_mutant() {
       Some(("layering", layered, unit("NestedRefused"))),
     ),
     ("mutantWrongNodeCycleOrder", &["state.routee"], None),
+    (
+      "mutantRemoteObjectIsNotWritten",
+      &["state.outcome"],
+      Some(("outcome", not_written.clone(), unit("RemoteWrongType"))),
+    ),
+    (
+      "mutantNodesObjectIsNotWritten",
+      &["state.outcome"],
+      Some(("outcome", not_written.clone(), unit("TargetNodesWrongType"))),
+    ),
+    ("mutantTargetTextIsNotWritten", &["state.outcome"], Some(("outcome", not_written, unit("TargetNodesWrongType")))),
   ] {
     let step = format!("{action}Step");
     let (driver, log) = drive(&step, Walk::default());

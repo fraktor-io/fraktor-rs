@@ -328,12 +328,26 @@ impl DeploymentSection {
     self.pool_dispatcher.given().copied()
   }
 
+  /// The value that [`settings`](Self::settings) hold at the keys of `path`, whichever spelling they were written
+  /// under. An object comes with all its keys, although each of them has a path of its own there. `None` is a key
+  /// that is not written.
+  ///
+  /// The keys that the other fields hold are not looked at.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`DeploymentValueError::NotAnObject`] when a key above holds a value that is no object, and
+  /// [`DeploymentValueError::NotResolved`] when that value waits for a substitution.
+  pub fn setting(&self, path: &[&str]) -> Result<Option<DeploymentValue>, DeploymentValueError> {
+    SettingTree::from_settings(self.settings.clone()).take(path)
+  }
+
   /// The `mailbox` of the section's `pool-dispatcher`, which stands in [`settings`](Self::settings).
   ///
-  /// `hasPath` skips absent and null values. `getString` rejects lists and objects (`Dispatchers.scala:342-343`).
+  /// `hasPath` skips absent and null values, and a path below a value that is no object. `getString` rejects lists and objects (`Dispatchers.scala:342-343`).
   /// Both read the keys of the path, so `"pool-dispatcher".mailbox` names the same setting.
   pub(crate) fn read_pool_dispatcher_mailbox(&self) -> Result<Option<String>, ConfigurationError> {
-    let value = SettingTree::from_settings(self.settings.clone()).take(&["pool-dispatcher", "mailbox"]);
+    let value = self.setting(&["pool-dispatcher", "mailbox"]).unwrap_or(None);
     let setting = match &value {
       | None => PoolMailboxSetting::Missing { has_children: false },
       | Some(DeploymentValue::Object(fields)) if !fields.is_empty() => {

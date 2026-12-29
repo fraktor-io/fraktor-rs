@@ -27,7 +27,9 @@ use core::str::Chars;
 
 use fraktor_actor_domain::actor::{DeploySetting, MergeShape, SettingRetention, SettingShadowing, SettingShape};
 
-use super::{deployment_value::DeploymentValue, typed_setting::TypedSetting};
+use super::{
+  deployment_value::DeploymentValue, deployment_value_error::DeploymentValueError, typed_setting::TypedSetting,
+};
 
 /// An object of a configuration, whose values know the paths they were written under.
 ///
@@ -212,12 +214,21 @@ impl SettingTree {
   }
 
   /// Takes the value out that stands at the keys of `path`, whichever spelling it was written under.
-  pub(super) fn take(&mut self, path: &[&str]) -> Option<DeploymentValue> {
-    let (key, rest) = path.split_first()?;
-    match self.nodes.remove(*key)? {
-      | node if rest.is_empty() => Some(node.into_value()),
-      | Node::Object(mut object) => object.take(rest),
-      | Node::Value(..) => None,
+  ///
+  /// # Errors
+  ///
+  /// A value above `path` that is no object: [`DeploymentValueError::NotResolved`] when it waits for a
+  /// substitution, and [`DeploymentValueError::NotAnObject`] otherwise.
+  pub(super) fn take(&mut self, path: &[&str]) -> Result<Option<DeploymentValue>, DeploymentValueError> {
+    let Some((key, rest)) = path.split_first() else {
+      return Ok(None);
+    };
+    match self.nodes.remove(*key) {
+      | None => Ok(None),
+      | Some(node) if rest.is_empty() => Ok(Some(node.into_value())),
+      | Some(Node::Object(mut object)) => object.take(rest),
+      | Some(Node::Value(_, value)) if value.is_unresolved() => Err(DeploymentValueError::NotResolved),
+      | Some(Node::Value(..)) => Err(DeploymentValueError::NotAnObject),
     }
   }
 

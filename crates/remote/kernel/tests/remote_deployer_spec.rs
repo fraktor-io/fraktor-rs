@@ -210,6 +210,91 @@ fn values_of_another_type_are_refused() {
   }
 }
 
+fn object(fields: &[(&str, DeploymentValue)]) -> DeploymentValue {
+  DeploymentValue::Object(fields.iter().map(|(key, value)| ((*key).to_owned(), value.clone())).collect())
+}
+
+const ROUTERS: [RouterSelection; 3] =
+  [RouterSelection::RoundRobinPool, RouterSelection::RoundRobinGroup, RouterSelection::FromCode];
+
+/// `getString("remote")` throws for an object (`RemoteDeployer.scala:41`), before `target.nodes` is read. The keys of
+/// an object have paths of their own in a section.
+#[test]
+fn an_object_at_remote_is_refused() {
+  let host = [("host", text("wallace"))];
+  for (key, value) in [
+    ("remote", object(&host)),
+    ("remote", object(&[])),
+    ("remote", object(&[("0", text(WALLACE))])),
+    ("remote.host", text("wallace")),
+    ("remote.node.host", text("wallace")),
+    ("\"remote\".host", text("wallace")),
+  ] {
+    for router in ROUTERS {
+      let settings = [(key, value.clone()), ("target.nodes", texts(&["no address"]))];
+      assert_eq!(refused(section(router, &settings)), "[remote] of [/service2] has a type other than STRING", "{key}");
+    }
+  }
+}
+
+/// `getStringList("target.nodes")` throws for an object without a number among its keys, and for a `target` that is no
+/// object, which hides the one of `reference.conf` (`RemoteDeployer.scala:45`, `Deployer.scala:271`).
+#[test]
+fn target_nodes_of_another_shape_are_refused() {
+  let nodes = [("a", text("b"))];
+  for (key, value) in [
+    ("target.nodes", object(&nodes)),
+    ("target.nodes", object(&[])),
+    ("target.nodes.a", text("b")),
+    ("target", object(&[("nodes", object(&nodes))])),
+    ("target.\"nodes\".a", text("b")),
+    ("target.nodes.0.host", text(WALLACE)),
+    ("target", text("not-an-object")),
+    ("target", texts(&[WALLACE])),
+    ("target", DeploymentValue::Null),
+  ] {
+    for router in ROUTERS {
+      for remote in [None, Some(("remote", text("")))] {
+        let settings: Vec<_> = [(key, value.clone())].into_iter().chain(remote).collect();
+        let reason = refused(section(router.clone(), &settings));
+        assert_eq!(reason, "[target.nodes] of [/service2] has a type other than list of STRING", "{key}: {value:?}");
+      }
+    }
+    let settings = [(key, value), ("remote", text(WALLACE))];
+    let deployment = deployed(section(RouterSelection::RoundRobinPool, &settings));
+    assert_eq!(deployment.scope, RemoteScope { node: on("wallace") }.into(), "`target.nodes` is not read");
+  }
+}
+
+/// `getStringList` takes an object with numbers as keys for a list in the order of the numbers.
+#[test]
+fn an_object_with_numbers_as_keys_is_a_list_of_target_nodes() {
+  let settings =
+    [("target.nodes.10", text(WALLACE)), ("target.nodes.9", text(GROMIT)), ("target.nodes.name", text("no address"))];
+  let deployment = deployed(section(RouterSelection::RoundRobinPool, &settings));
+  let DeployedRouter::PoolConfig(pool) = deployment.router.in_code() else { panic!("a pool: {:?}", deployment.router) };
+  assert_eq!(RemoteRouterConfig::from_pool(&pool).expect("a remote pool").nodes(), [on("gromit"), on("wallace")]);
+}
+
+/// Quotes around a key change nothing.
+#[test]
+fn keys_in_quotes_are_the_same_keys() {
+  let remote = deployed(section(RouterSelection::FromCode, &[("\"remote\"", text(WALLACE))]));
+  assert_eq!(remote.scope, RemoteScope { node: on("wallace") }.into());
+  let targets = [("\"target\".\"nodes\"", texts(&["nowhere"]))];
+  assert_eq!(refused(section(RouterSelection::FromCode, &targets)), "Malformed URL: nowhere");
+}
+
+/// An object at `target` without `nodes` is merged with the one of `reference.conf`.
+#[test]
+fn a_target_without_nodes_deploys_locally() {
+  for (key, value) in [("target", object(&[])), ("target.other", text("value")), ("remotely", text("nowhere"))] {
+    let deployment = deployed(section(RouterSelection::RoundRobinPool, &[(key, value)]));
+    assert_eq!(deployment.scope, DeploySetting::NotGiven);
+    assert_eq!(deployment.router, DeployedRouter::PoolConfig(RouterConfig::new(PoolKind::RoundRobin, 3)));
+  }
+}
+
 /// What the local deployer refuses, and the values that it alone reads.
 #[test]
 fn the_rest_of_a_section_is_read_as_the_local_deployer_reads_it() {

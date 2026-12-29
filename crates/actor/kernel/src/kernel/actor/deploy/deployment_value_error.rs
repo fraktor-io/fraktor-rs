@@ -18,19 +18,25 @@
 
 use core::{error::Error, fmt};
 
-/// The refusal of [`DeploymentValue::as_text`](super::DeploymentValue::as_text) and of the other readers there.
+/// The refusal of [`DeploymentValue::as_text`](super::DeploymentValue::as_text) and of the other readers there, and
+/// of [`DeploymentSection::setting`](super::DeploymentSection::setting).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DeploymentValueError {
   /// The value holds a substitution, which only resolving the configuration replaces.
   ///
   /// Mirrors `ConfigException.NotResolved`.
   NotResolved,
+  /// A key above the value holds a value that is no object, `null` too.
+  ///
+  /// Mirrors the `ConfigException.WrongType` and `ConfigException.Null` that a getter throws for such a path.
+  NotAnObject,
 }
 
 impl fmt::Display for DeploymentValueError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
       | Self::NotResolved => f.write_str("the value holds a substitution that is not resolved"),
+      | Self::NotAnObject => f.write_str("a key above the value holds a value that is no object"),
     }
   }
 }

@@ -16,19 +16,26 @@
 
 //! The deployer of a system with remoting.
 
-use alloc::{format, string::String, vec::Vec};
+use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 
 use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     address::AddressFromUriString,
-    deploy::{CustomRouterRegistry, Deploy, DeployError, DeployedRouter, Deployer, DeploymentSection, DeploymentValue},
+    deploy::{
+      CustomRouterRegistry, Deploy, DeployError, DeployedRouter, Deployer, DeploymentSection, DeploymentValue,
+      DeploymentValueError,
+    },
     error::ConfigurationError,
   },
   routing::router_config::RouterConfig,
 };
+use fraktor_config_kernel::{
+  value::{ConfigObject, ConfigValue, Origin},
+  Config,
+};
 use fraktor_remote_domain::remote_deployer::{
-  DeployParseVerdict, PathHead, RemoteNodeName, RemotePathStrip, RouterShape, TargetNodes,
+  DeployParseVerdict, PathHead, RemoteNodeName, RemotePathStrip, RouterShape, SettingForm, SettingReading, TargetNodes,
 };
 
 use super::RemoteScope;
@@ -47,7 +54,7 @@ impl RemoteDeployer {
   /// The key of the node that an actor is deployed on.
   const REMOTE: &'static str = "remote";
   /// The key of the nodes that the routees of a pool are deployed on.
-  const TARGET_NODES: &'static str = "target.nodes";
+  const TARGET_NODES: [&'static str; 2] = ["target", "nodes"];
 
   /// Builds a deployer from the key and the section of each deployment, as
   /// [`Deployer::from_sections_with_routers`] does.
@@ -59,7 +66,8 @@ impl RemoteDeployer {
   ///
   /// As [`Deployer::from_sections_with_routers`], and [`DeployError::Configuration`] for a `remote` that is no
   /// address, and for an item of `target.nodes` that is none, whatever router the section has
-  /// (`RemoteDeployer.scala:41-46`).
+  /// (`RemoteDeployer.scala:41-46`). A value of another type is refused too, such as an object at `remote` or a
+  /// `target` that is no object: only a key that is not written reads as blank.
   pub fn from_sections(
     sections: impl IntoIterator<Item = (String, DeploymentSection)>,
     routers: &CustomRouterRegistry,
@@ -148,22 +156,67 @@ impl RemoteDeployer {
 
   /// `getString("remote")`, which `reference.conf` sets to the empty text.
   fn remote(deploy: &Deploy) -> Result<String, ConfigurationError> {
-    match deploy.section.settings.get(Self::REMOTE) {
-      | None => Ok(String::new()),
-      | Some(value) => Self::text(value).ok_or_else(|| Self::wrong_type(deploy, Self::REMOTE, "STRING")),
+    let value = deploy.section.setting(&[Self::REMOTE]);
+    match (Self::form_at(&value).read_as_text(), value) {
+      | (SettingReading::Default, _) => Some(String::new()),
+      | (SettingReading::Written, Ok(Some(value))) => Self::text(&value),
+      | _ => None,
     }
+    .ok_or_else(|| Self::wrong_type(deploy, Self::REMOTE, "STRING"))
   }
 
   /// `getStringList("target.nodes")`, which `reference.conf` sets to the empty list.
   fn target_nodes(deploy: &Deploy) -> Result<Vec<String>, ConfigurationError> {
-    match deploy.section.settings.get(Self::TARGET_NODES) {
-      | None => Some(Vec::new()),
-      | Some(DeploymentValue::List(items)) => items.iter().map(Self::text).collect::<Option<_>>(),
-      | Some(_) => None,
+    let value = deploy.section.setting(&Self::TARGET_NODES);
+    match (Self::form_at(&value).read_as_list(), value) {
+      | (SettingReading::Default, _) => Some(Vec::new()),
+      | (SettingReading::Written, Ok(Some(value))) => Self::items(value).iter().map(Self::text).collect(),
+      | _ => None,
     }
-    .ok_or_else(|| Self::wrong_type(deploy, Self::TARGET_NODES, "list of STRING"))
+    .ok_or_else(|| Self::wrong_type(deploy, &Self::TARGET_NODES.join("."), "list of STRING"))
   }
 
+  fn form_at(value: &Result<Option<DeploymentValue>, DeploymentValueError>) -> SettingForm {
+    match value {
+      | Ok(None) => SettingForm::Missing,
+      | Ok(Some(value)) => Self::form(value),
+      | Err(DeploymentValueError::NotAnObject) => SettingForm::BelowValue,
+      | Err(DeploymentValueError::NotResolved) => SettingForm::Unresolved,
+    }
+  }
+
+  fn form(value: &DeploymentValue) -> SettingForm {
+    match value {
+      | DeploymentValue::Null => SettingForm::Null,
+      | DeploymentValue::Boolean(_) | DeploymentValue::Number(_) | DeploymentValue::Text(_) => SettingForm::Scalar,
+      | DeploymentValue::List(_) => SettingForm::List,
+      | DeploymentValue::Object(fields) if !Self::indexes(fields).is_empty() => SettingForm::IndexedObject,
+      | DeploymentValue::Object(_) => SettingForm::Object,
+      | DeploymentValue::Substitution(_) | DeploymentValue::DelayedMerge(_) => SettingForm::Unresolved,
+    }
+  }
+
+  /// The items of a list, or the values of an object whose keys are numbers, in the order of the numbers.
+  fn items(value: DeploymentValue) -> Vec<DeploymentValue> {
+    match value {
+      | DeploymentValue::List(items) => items,
+      | DeploymentValue::Object(mut fields) => {
+        Self::indexes(&fields).iter().filter_map(|index| fields.remove(index)).collect()
+      },
+      | _ => Vec::new(),
+    }
+  }
+
+  /// The keys that are numbers, in their order. `Config::get_string_list` picks and sorts them, as it does for an
+  /// object that it reads as a list.
+  fn indexes(fields: &BTreeMap<String, DeploymentValue>) -> Vec<String> {
+    let origin = || Origin::new("deployment", 1);
+    let keys = fields.keys().map(|key| (key.clone(), ConfigValue::String(key.clone(), origin()))).collect();
+    let root = [(String::from("keys"), ConfigValue::Object(ConfigObject::new(keys, origin())))].into();
+    Config::from_object(ConfigObject::new(root, origin())).get_string_list("keys").unwrap_or_default()
+  }
+
+  /// The value as a text, which `getString` and each item of `getStringList` take.
   fn text(value: &DeploymentValue) -> Option<String> {
     value.as_text().ok().flatten().map(String::from)
   }
