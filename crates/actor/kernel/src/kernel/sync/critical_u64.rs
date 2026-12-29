@@ -53,6 +53,11 @@ impl CriticalU64 {
     critical_section::with(|token| self.value.borrow(token).get())
   }
 
+  /// Replaces the value by `value`.
+  pub fn store(&self, value: u64, _order: Ordering) {
+    critical_section::with(|token| self.value.borrow(token).set(value));
+  }
+
   /// Adds `step`, wrapping around at the width, and returns the value from
   /// before.
   pub fn fetch_add(&self, step: u64, _order: Ordering) -> u64 {

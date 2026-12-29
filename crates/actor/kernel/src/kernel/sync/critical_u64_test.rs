@@ -37,7 +37,7 @@ fn every_call_answers_as_a_64_bit_atomic() {
     for step in 0..STEPS {
       let operand = next_random(&mut random);
       let before = expected;
-      let (answer, required) = match operand % 3 {
+      let (answer, required) = match operand % 4 {
         | 0 => {
           expected = before.wrapping_add(operand);
           (Ok(value.fetch_add(operand, Ordering::Relaxed)), Ok(before))
@@ -47,6 +47,11 @@ fn every_call_answers_as_a_64_bit_atomic() {
           expected = sum.unwrap_or(before);
           let add = |found: u64| found.checked_add(operand);
           (value.fetch_update(Ordering::Relaxed, Ordering::Relaxed, add), sum.map(|_| before).ok_or(before))
+        },
+        | 2 => {
+          expected = operand;
+          value.store(operand, Ordering::Relaxed);
+          (Ok(before), Ok(before))
         },
         | _ => (Ok(value.load(Ordering::Relaxed)), Ok(before)),
       };

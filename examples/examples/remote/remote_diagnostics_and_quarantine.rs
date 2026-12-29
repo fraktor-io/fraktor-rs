@@ -94,7 +94,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let settings = PhiAccrualSettings::default_settings()
     .with_threshold(8.0)
     .map_err(|err| io::Error::other(format!("invalid phi threshold: {err:?}")))?;
-  let mut probe_fd = PhiAccrualFailureDetector::new(settings, clock.clone())
+  let probe_fd = PhiAccrualFailureDetector::new(settings, clock.clone())
     .map_err(|err| io::Error::other(format!("invalid probe failure detector: {err:?}")))?;
   let clock_for_fd = clock.clone();
   let registry = FailureDetectorRegistry::new(move || {

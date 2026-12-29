@@ -46,11 +46,11 @@ impl<T> AtomicReference<T> {
     self.current.with(|current| Arc::clone(current))
   }
 
-  /// Replaces the value with `new`, whatever it is.
-  pub(super) fn set(&self, new: T) {
+  /// Replaces the value with `new`, whatever it is, and returns the old one.
+  #[must_use = "the caller decides where the old value is dropped"]
+  pub(super) fn get_and_set(&self, new: T) -> Arc<T> {
     let new = Arc::new(new);
-    // The old value leaves the section before it is dropped.
-    drop(self.current.with(|current| mem::replace(current, new)));
+    self.current.with(|current| mem::replace(current, new))
   }
 
   /// Replaces the value with `new` if it is still `expected`, and returns whether it was.

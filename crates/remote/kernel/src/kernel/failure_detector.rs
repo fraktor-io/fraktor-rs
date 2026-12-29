@@ -21,6 +21,7 @@
 //! The `FailureDetector` interface (`FailureDetector.scala:22-41`).
 
 mod atomic_reference;
+mod creation_leftovers;
 mod deadline_failure_detector;
 mod default_failure_detector_registry;
 mod failure_detector_error;

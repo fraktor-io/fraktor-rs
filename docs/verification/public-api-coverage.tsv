@@ -4878,6 +4878,7 @@ pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryCont
 pub fn fraktor_actor_kernel::kernel::sync::CriticalU64::fetch_add(&self, step: u64, _order: Ordering) -> u64	critical-u64
 pub fn fraktor_actor_kernel::kernel::sync::CriticalU64::fetch_update(&self, _set_order: Ordering, fetch_order: Ordering, mut next: impl FnMut(u64) -> Option<u64>) -> Result<u64, u64>	critical-u64
 pub fn fraktor_actor_kernel::kernel::sync::CriticalU64::load(&self, _order: Ordering) -> u64	critical-u64
+pub fn fraktor_actor_kernel::kernel::sync::CriticalU64::store(&self, value: u64, _order: Ordering)	critical-u64
 pub fn fraktor_actor_kernel::kernel::sync::LendCell::lend(&self) -> Option<Lent<'_, T>>	lend-cell
 pub fn fraktor_actor_kernel::kernel::sync::LendCell::take(&self) -> Option<T>	lend-cell
 pub fn fraktor_actor_kernel::kernel::sync::switch::LockedSwitch::is_off(&self) -> bool	gap-host-sync
