@@ -70,7 +70,7 @@ repository = "https://github.com/fraktor-io/fraktor-rs"
 homepage = "https://github.com/fraktor-io/fraktor-rs"
 
 [workspace.dependencies]
-fraktor-actor = { version = "0.0.0", path = "crates/actor/bundle" }
+fraktor-actor = { version = "0.0.0", path = "crates/actor/bundle", default-features = false }
 fraktor-actor-adaptor-embassy = { version = "0.0.0", path = "crates/actor/adaptor-embassy" }
 fraktor-actor-adaptor-std = { version = "0.0.0", path = "crates/actor/adaptor-std" }
 fraktor-actor-adaptor-tokio = { version = "0.0.0", path = "crates/actor/adaptor-tokio" }
@@ -93,7 +93,7 @@ fraktor-edge-adaptor-tokio = { version = "0.0.0", path = "crates/edge/adaptor-to
 fraktor-edge-domain = { version = "0.0.0", path = "crates/edge/domain" }
 fraktor-edge-kernel = { version = "0.0.0", path = "crates/edge/kernel" }
 fraktor-edge-port = { version = "0.0.0", path = "crates/edge/port" }
-fraktor-persistence = { version = "0.0.0", path = "crates/persistence/bundle" }
+fraktor-persistence = { version = "0.0.0", path = "crates/persistence/bundle", default-features = false }
 fraktor-persistence-adaptor-std = { version = "0.0.0", path = "crates/persistence/adaptor-std" }
 fraktor-persistence-adaptor-tokio = { version = "0.0.0", path = "crates/persistence/adaptor-tokio" }
 fraktor-persistence-domain = { version = "0.0.0", path = "crates/persistence/domain" }

@@ -240,7 +240,7 @@ path = "tests/quint_replays/main.rs"
 workspace = true
 
 [dependencies]
-fraktor-actor = { workspace = true }
+fraktor-actor = { workspace = true, features = ["std"] }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-domain = { workspace = true }
 fraktor-actor-port = { workspace = true }
