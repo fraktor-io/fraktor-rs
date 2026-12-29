@@ -27972,10 +27972,10 @@ nodes:
     module: remote
     class: MiscMessageSerializerSpec
     test_cases_approx: 12
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'Ten of the twelve cases (lines 180, 187, 210, 274 and 289, #2803, lines 216, 231, 246 and 260, #2933, and line 163, #445) are ported. The scenarios of lines 153 and 158 have round trips for the messages of the module, with Optional, Done, NotUsed, the classic heartbeats, RemoteRouterConfig and the exceptions of ThrowableSupport among them. They are not counted yet because no test runs both cases over the whole list of scenarios (#455).'
+    reason: 'All 12 cases pass. The cases of lines 153 and 158 run over the 47 scenarios of lines 95-151, which are in misc_message_scenarios.rs. The others came with #2803 (lines 180, 187, 210, 274 and 289), #2933 (lines 216, 231, 246 and 260) and #3441 (line 163).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor']
     premise_flags: ['java-serialization']
@@ -27984,8 +27984,8 @@ nodes:
     coverage: approx
   cases:
     total: 12
-    ported: 10
-    passing: 10
+    ported: 12
+    passing: 12
     excluded: []
   rust:
     crate: fraktor-remote-kernel
@@ -28002,19 +28002,19 @@ nodes:
       reason: 'The Option and ActorRef scenarios of lines 100-150 (#2803).'
     - test: messages_without_content
       kind: auxiliary
-      reason: 'The PoisonPill, Kill, LocalScope, Done, NotUsed and RemoteWatcher.Heartbeat scenarios of lines 100-150 (#2803, #2933, #445).'
+      reason: 'The PoisonPill, Kill, LocalScope, Done, NotUsed and RemoteWatcher.Heartbeat scenarios of lines 100-150 (#2803, #2933, #3441).'
     - test: a_heartbeat_response_carries_the_uid
       kind: auxiliary
-      reason: 'The RemoteWatcher.HeartbeatRsp scenario of line 120, and MiscMessageSerializer.scala:124-126,523-525 (#445).'
+      reason: 'The RemoteWatcher.HeartbeatRsp scenario of line 120, and MiscMessageSerializer.scala:124-126,523-525 (#3441).'
     - test: optionals_keep_their_manifest
       kind: auxiliary
-      reason: 'The Optional scenarios of lines 115-116, and MiscMessageSerializer.scala:114-119,396-397,473-480 (#445).'
+      reason: 'The Optional scenarios of lines 115-116, and MiscMessageSerializer.scala:114-119,396-397,473-480 (#3441).'
     - test: only_an_option_holds_null
       kind: auxiliary
-      reason: 'MiscMessageSerializer.scala:469,478, where Optional.of refuses a null payload and Some does not (#445).'
+      reason: 'MiscMessageSerializer.scala:469,478, where Optional.of refuses a null payload and Some does not (#3441).'
     - test: an_optional_of_null_is_refused
       kind: auxiliary
-      reason: 'Optional.of, which MiscMessageSerializer.scala:478 calls, refuses null (#445).'
+      reason: 'Optional.of, which MiscMessageSerializer.scala:478 calls, refuses null (#3441).'
     - test: status_and_status_reply
       kind: auxiliary
       reason: 'The Status and StatusReply scenarios of lines 100-150 (#2803).'
@@ -28032,10 +28032,10 @@ nodes:
       reason: 'MiscMessageSerializer.scala:568-573,608-620 (#2803).'
     - test: a_remote_router_config_encloses_its_local_pool
       kind: auxiliary
-      reason: 'The RemoteRouterConfig scenario of lines 145-147, and MiscMessageSerializer.scala:269-274,638-643 (#455).'
+      reason: 'The RemoteRouterConfig scenario of lines 145-147, and MiscMessageSerializer.scala:269-274,638-643 (#3514).'
     - test: an_unfit_remote_router_config_is_refused
       kind: auxiliary
-      reason: 'RemoteRouterConfig.scala:44, and MiscMessageSerializer.scala:269-274,638-643 (#455).'
+      reason: 'RemoteRouterConfig.scala:44, and MiscMessageSerializer.scala:269-274,638-643 (#3514).'
     - test: from_config_and_the_default_resizer
       kind: auxiliary
       reason: 'The FromConfig and DefaultResizer scenarios of lines 100-150 (#2803).'
@@ -28043,6 +28043,7 @@ nodes:
       kind: auxiliary
       reason: 'WireFormats.proto:154-167, units and lengths that no FiniteDuration has (#2803).'
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/serialization/NestedPayloadDepthSpec.scala
   name: remote:NestedPayloadDepthSpec
   kind: test
