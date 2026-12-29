@@ -16,7 +16,9 @@
 
 //! Port of `stream-tests/.../scaladsl/FlowRecoverWithSpec.scala` (#1889).
 //!
-//! The two cases built on `Source.fromJavaStream` (GAP-SSR-002) are not ported here.
+//! `Source.fromJavaStream(() => Stream.of(..))` is [`RecoverSource::from_iterator`]: `RecoverWith` opens a
+//! fresh stream and emits its elements without counting an attempt, as it does for an iterator
+//! (`Ops.scala:2398-2405`).
 //! `Source(list).map(f)` alternatives are composed source graphs ([`RecoverSource::from_graph`]);
 //! `Source(list)`, `Source.single`, `Source.empty`, `Source.failed` and a completed `Source.future`
 //! keep their value-presented fast paths (`Ops.scala:2375-2414`).
@@ -189,6 +191,15 @@ fn recover_with_a_failed_source() {
   .expect_next(101)
   .expect_complete();
   assert_eq!(count.load(Ordering::SeqCst), 100);
+}
+
+/// `FlowRecoverWithSpec.scala:118-125`.
+#[test]
+fn recover_with_a_java_stream_source() {
+  run_failed(RecoverWithStage::new(|_| Some(RecoverSource::from_iterator(|| [1, 2, 3].into_iter()))))
+    .request(4)
+    .expect_next_n([1, 2, 3])
+    .expect_complete();
 }
 
 #[test]
@@ -548,6 +559,14 @@ fn failed_three_times_then(last: fn() -> RecoverSource<i32>) -> (RecoverWithStag
 fn recover_with_failed_source_then_iterable_source() {
   let (stage, count) = failed_three_times_then(|| RecoverSource::from_vec(vec![10, 20, 30]));
   run_failed(stage).request(4).expect_next_n([10, 20, 30]).expect_complete();
+  assert_eq!(count.load(Ordering::SeqCst), 3);
+}
+
+/// `FlowRecoverWithSpec.scala:582-599`.
+#[test]
+fn recover_with_failed_source_then_java_stream_source() {
+  let (stage, count) = failed_three_times_then(|| RecoverSource::from_iterator(|| [10, 20].into_iter()));
+  run_failed(stage).request(3).expect_next_n([10, 20]).expect_complete();
   assert_eq!(count.load(Ordering::SeqCst), 3);
 }
 
