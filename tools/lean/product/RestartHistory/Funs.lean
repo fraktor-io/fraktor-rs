@@ -11265,7 +11265,7 @@ impl_def executor.queue_rescue.QueueRescue.Insts.CoreCmpEq : core.cmp.Eq
 }
 
 /-- [fraktor_actor_domain::executor::queue_rescue::{fraktor_actor_domain::executor::queue_rescue::QueueRescue}::retire]:
-    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 43:2-48:3
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 42:2-47:3
     Visibility: public -/
 def executor.queue_rescue.QueueRescue.retire
   (self : executor.queue_rescue.QueueRescue) (closed : Bool) :
@@ -11287,12 +11287,18 @@ def executor.queue_rescue.QueueRescue.retire
     Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 52:2-54:3
     Visibility: public -/
 def executor.queue_rescue.QueueRescue.retires_workers
-  (self : executor.queue_rescue.QueueRescue) : Result Bool := do
-  match self with
-  | executor.queue_rescue.QueueRescue.Never => ok false
-  | executor.queue_rescue.QueueRescue.Ready => ok false
-  | executor.queue_rescue.QueueRescue.Retiring => ok true
-  | executor.queue_rescue.QueueRescue.Reserved => ok false
+  (self : executor.queue_rescue.QueueRescue) (running : Std.Usize) :
+  Result Bool
+  := do
+  let b ←
+    match self with
+    | executor.queue_rescue.QueueRescue.Never => ok false
+    | executor.queue_rescue.QueueRescue.Ready => ok false
+    | executor.queue_rescue.QueueRescue.Retiring => ok true
+    | executor.queue_rescue.QueueRescue.Reserved => ok false
+  if b
+  then ok (running = 0#usize)
+  else ok false
 
 /-- [fraktor_actor_domain::executor::queue_rescue::{fraktor_actor_domain::executor::queue_rescue::QueueRescue}::is_reserved]:
     Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 58:2-60:3

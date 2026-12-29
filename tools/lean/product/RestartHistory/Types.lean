@@ -854,7 +854,7 @@ inductive executor.queue_leave_decision.QueueLeaveDecision where
 | Close : executor.queue_leave_decision.QueueLeaveDecision
 
 /-- [fraktor_actor_domain::executor::queue_rescue::QueueRescue]
-    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 27:0-37:1
+    Source: 'crates/actor/domain/src/executor/queue_rescue.rs', lines 27:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive executor.queue_rescue.QueueRescue where
