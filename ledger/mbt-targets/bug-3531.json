@@ -1,18 +1,18 @@
 {
   "issue": 3531,
-  "behavior": "A self-reference that a lookup goes through ends the merge stack of its own field alone, and every other field on the way still merges its lower layers (HOCON.md:197-205,398-399,738-746)",
+  "behavior": "A self-reference ends only its own field's merge stack. Other fields still merge their lower layers, but those layers cannot extend a list read by the self-reference (HOCON.md:197-205,398-399,719-736,745-748)",
   "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
   "module": "config_resolution",
   "run": "selfReferenceLeavesAnotherStackItsLayersTest",
   "replay": "config-resolution-stacks",
   "evidence": {
-    "operation": "Resolve a reference to `a.x`, `b.x` or `c.x` that goes through `a = ${a}` with `a.x.k += 1` below, directly, twice in the same field, through one or two other fields with layers of their own, through a concatenation, and with `a` referring to itself behind another field",
-    "observation": "The reader has the element of `a.x.k` once, and the keys that the other fields have below their references",
+    "operation": "Resolve a reference to `a.x`, `b.x` or `c.x` that goes through `a = ${a}` with `a.x.k += 1` below, directly, twice in the same field, through one or two other fields with layers of their own, through a concatenation, and with `a` referring to itself behind another field. Also resolve `0 = ${a.k}, a.k += 1, a = {k += 2} ${a}` in config-resolution-conflicting-append.",
+    "observation": "The reader has the element of `a.x.k` once, and the keys that the other fields have below their references. In the conflicting append case, `0` reads `[1]`.",
     "pending": {
-      "quint": "Locally, quint test passes 57 runs, and bugExhaustionLeaksTest and bugExhaustionIgnoredTest break the invariant; no CI run is recorded yet",
-      "reach": "Locally, the body of config_resolution_matches_stacks_of_self_references passes on cached and live traces; no CI run is recorded yet",
-      "rust": "Locally, the bodies of config_resolution_rejects_exhaustion_leaks and config_resolution_rejects_exhaustion_ignored name the step and the field that differ; no CI run is recorded yet",
-      "before_fix": "Locally, the replay stops at `runAnyStacks: x.z: expected there, got missing` on the resolver before the fix; no CI run is recorded"
+      "quint": "All 59 local Quint tests pass. bugExhaustionLeaksTest, bugExhaustionIgnoredTest and bugAppendReadsSiblingTest each break the targeted invariant. No CI run is recorded yet.",
+      "reach": "config_resolution_matches_stacks_of_self_references and config_resolution_matches_conflicting_append pass locally on cached and live traces. No CI run is recorded yet.",
+      "rust": "config_resolution_rejects_exhaustion_leaks and config_resolution_rejects_exhaustion_ignored identify the action and field. config_resolution_rejects_append_reads_sibling checks step 2 of runConflictingAppend, where the mutant gives `[2,1]` and the resolver gives `[1]` at `0`. No CI run is recorded yet.",
+      "before_fix": "The pre-fix resolver lost x.z in runAnyStacks. Bypassing set_apart locally changes `0` from `[1]` to `[2,1]` at step 2 of runConflictingAppend and makes the negative control agree with the resolver. No CI run is recorded yet."
     }
   }
 }

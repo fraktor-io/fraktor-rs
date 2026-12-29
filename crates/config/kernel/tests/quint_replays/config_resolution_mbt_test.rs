@@ -56,6 +56,10 @@ const fn stack_walks(init: &'static str) -> Walks {
   Walks { main: "config_resolution", init, step: "stepStacks", samples: LIST_SAMPLES }
 }
 
+const fn conflicting_append_walk(init: &'static str) -> Walks {
+  Walks { main: "config_resolution", init, step: "stepConflictingAppend", samples: 1 }
+}
+
 const fn walks(init: &'static str, samples: usize) -> Walks {
   Walks { main: "config_resolution", init, step: "step", samples }
 }
@@ -1169,4 +1173,62 @@ fn config_resolution_rejects_exhaustion_ignored() {
   .expect_err("a self-reference that does not end its own stack must diverge");
   assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyStacks", "xs"));
   assert_eq!((mismatch.expected.as_str(), mismatch.actual.as_str()), ("1,1", "1"), "the element is there twice");
+}
+
+/// The earlier append and the competing object become observable together when `0` reads `a.k`.
+fn replay_conflicting_append(traces: &[ConfigValue]) -> Result<usize, Mismatch> {
+  let mut checked = 0;
+  for (trace_index, trace) in traces.iter().enumerate() {
+    for (step_index, state) in extract_states(trace).iter().enumerate() {
+      let action = field_str(state, "mbt::actionTaken");
+      if action != "runConflictingAppend" {
+        continue;
+      }
+      let mut document = String::from("0 = ${a.k}");
+      for (index, layer) in field_list(state, "layers").iter().enumerate() {
+        match layer {
+          | ConfigValue::String(kind, _) if kind == "append" => document.push_str(&format!(", a.k += {}", index + 1)),
+          | other => panic!("unexpected layer {other:?}"),
+        }
+      }
+      let sibling = elements(field_list(state, "ys"));
+      document.push_str(&format!(", a = {{k += {sibling}}} ${{a}}"));
+      let resolved = Config::parse_str(&document).expect("valid document").resolve().expect("resolvable appends");
+      let read = resolved.get_int_list("0").expect("the reader must see a list");
+      let actual = read.iter().map(i32::to_string).collect::<Vec<_>>().join(",");
+      let expected = elements(field_list(state, "xs"));
+      if actual != expected {
+        return Err(Mismatch { trace_index, step_index, action: action.to_owned(), field: "0", expected, actual });
+      }
+      checked += 1;
+    }
+  }
+  Ok(checked)
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_matches_conflicting_append() {
+  let checked = run_mbt(
+    SPEC,
+    conflicting_append_walk("init"),
+    "config_resolution_mbt_test::config_resolution_matches_conflicting_append",
+    replay_conflicting_append,
+  )
+  .expect("the completed append must not read the other object's list");
+  assert_eq!(checked, 1, "the trace must resolve the conflicting append once");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_append_reads_sibling() {
+  let mismatch = run_mbt(
+    SPEC,
+    conflicting_append_walk("initAppendReadsSibling"),
+    "config_resolution_mbt_test::config_resolution_rejects_append_reads_sibling",
+    replay_conflicting_append,
+  )
+  .expect_err("the sibling's 2 must not precede the completed append's 1");
+  assert_eq!((mismatch.step_index, mismatch.action.as_str(), mismatch.field), (2, "runConflictingAppend", "0"));
+  assert_eq!((mismatch.expected.as_str(), mismatch.actual.as_str()), ("2,1", "1"));
 }
