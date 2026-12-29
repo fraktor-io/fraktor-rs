@@ -33082,9 +33082,9 @@ nodes:
     module: stream-tests
     class: FlowFoldWhileSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec']
@@ -33093,14 +33093,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_pub_sub/flow_fold_while_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowForeachSpec.scala
   name: stream-tests:FlowForeachSpec
   kind: test
@@ -33108,9 +33109,9 @@ nodes:
     module: stream-tests
     class: FlowForeachSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'stream-testkit']
@@ -33119,14 +33120,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_pub_sub/flow_foreach_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
   name: stream-tests:FlowFromFutureSpec
   kind: test
@@ -34157,10 +34159,10 @@ nodes:
     module: stream-tests
     class: FlowPublisherSinkSpec
     test_cases_approx: 2
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "1 of 2 cases ported. FlowPublisherSinkSpec.scala:26-32 needs JavaFlowSupport.Source.asSubscriber (JavaFlowSupport.scala:62-64), which is Source.asSubscriber (Source.scala:712) with a converted type. fraktor-stream-kernel does not have it."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -34168,13 +34170,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_pub_sub/flow_publisher_sink_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverSpec.scala
   name: stream-tests:FlowRecoverSpec
@@ -34454,10 +34456,10 @@ nodes:
     module: stream-tests
     class: FlowStatefulMapConcatSpec
     test_cases_approx: 4
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "0 of 4 cases ported. FlowStatefulMapConcatSpec.scala:34-49, :51-74, :76-100 and :102-131 need Flow.statefulMapConcat (Flow.scala:1299-1300), which runs the supervised stage StatefulMapConcat (Ops.scala:2541) with a StatefulMapConcatAccumulator. fraktor-stream-kernel has none of them."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -34465,9 +34467,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
@@ -37391,10 +37393,10 @@ nodes:
     module: stream-tests
     class: PublisherSinkSpec
     test_cases_approx: 3
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "2 of 3 cases ported. PublisherSinkSpec.scala:51-55 needs Source.asSubscriber (Source.scala:712), whose SubscriberSource materializes a VirtualProcessor (Modules.scala:59-69). fraktor-stream-kernel has neither of them."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -37402,13 +37404,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_pub_sub/publisher_sink_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
   name: stream-tests:QueueSinkSpec
@@ -38035,10 +38037,10 @@ nodes:
     module: stream-tests
     class: SourceFromPublisherSpec
     test_cases_approx: 1
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The only case (SourceFromPublisherSpec.scala:32-36) is pendingUntilFixed, so the total leaves it out, as it does for AttributesSpec. Pekko v2.0.0 does not meet its expectation of a request for 2: the input boundary takes its size from the stage that owns the inlet (PhasedFusingActorMaterializer.scala:817). The port sends the same request for 16. Whether such a node may be green is for the owner to decide."
   needs:
     testkit: ['test-kit', 'stream-testkit']
     premise_flags: []
@@ -38046,13 +38048,17 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 0
+    ported: 0
+    passing: 0
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_pub_sub/source_from_publisher_spec.rs
+    tests_not_counted:
+    - test: input_buffer_of_the_source_does_not_reach_the_boundary
+      kind: auxiliary
+      reason: "Pins the request that Pekko v2.0.0 sends in the pendingUntilFixed case SourceFromPublisherSpec.scala:32-36, a spec of docs/design/stream-port-plan.md (3.2)."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/SourceLocationAttributeSpec.scala
   name: stream-tests:SourceLocationAttributeSpec
@@ -38659,9 +38665,9 @@ nodes:
     module: stream-tests
     class: SubscriberSinkSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
@@ -38670,14 +38676,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_pub_sub/subscriber_sink_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SubscriberSourceSpec.scala
   name: stream-tests:SubscriberSourceSpec
   kind: test
