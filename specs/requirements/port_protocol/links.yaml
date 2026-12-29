@@ -20,7 +20,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
       - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
-      - crates/stream/testkit/tests/source_spec.rs::single_source_must_produce_element
+      - crates/stream-testkit/bundle/tests/source_spec.rs::single_source_must_produce_element
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:46-58
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:655-694
@@ -34,7 +34,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
       - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
-      - crates/stream/testkit/tests/source_spec.rs::single_source_must_produce_element
+      - crates/stream-testkit/bundle/tests/source_spec.rs::single_source_must_produce_element
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:674-694
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:900-917
@@ -45,7 +45,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
       - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
-      - crates/stream/testkit/tests/source_spec.rs::single_source_must_produce_element
+      - crates/stream-testkit/bundle/tests/source_spec.rs::single_source_must_produce_element
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:663-673
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
@@ -56,7 +56,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
       - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_rejects_broken_modes
-      - crates/stream/testkit/tests/chasing_events_spec.rs::propagate_complete_if_enqueued_immediately_after_push
+      - crates/stream-testkit/bundle/tests/chasing_events_spec.rs::propagate_complete_if_enqueued_immediately_after_push
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:870-917
       - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:111-129
@@ -67,7 +67,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
       - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_rejects_broken_modes
-      - crates/stream/testkit/tests/chasing_events_spec.rs::propagate_cancel_if_enqueued_immediately_after_pull
+      - crates/stream-testkit/bundle/tests/chasing_events_spec.rs::propagate_cancel_if_enqueued_immediately_after_pull
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:877-882
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
@@ -79,7 +79,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-port-protocol.json, mbt-replays/stream-port-protocol-walks.json]
     rust_tests:
       - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
-      - crates/stream/testkit/tests/graph_interpreter_ports_spec.rs::ignore_push_while_cancelling_both_chasing_modes
+      - crates/stream-testkit/bundle/tests/graph_interpreter_ports_spec.rs::ignore_push_while_cancelling_both_chasing_modes
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:872-893
       - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterPortsSpec.scala:662-683
@@ -90,9 +90,9 @@ scenarios:
     mbt_replays: [mbt-replays/stream-port-protocol.json, mbt-replays/stream-port-protocol-walks.json]
     rust_tests:
       - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
-      - crates/stream/testkit/tests/graph_interpreter_ports_spec.rs::clear_ungrabbed_element_even_when_cancelled_both_chasing_modes
-      - crates/stream/testkit/tests/graph_interpreter_ports_spec.rs::keep_ungrabbed_element_when_cancelled_after_the_upstream_ended_both_chasing_modes
-      - crates/stream/testkit/tests/graph_merge_spec.rs::emit_the_element_of_a_completed_input_after_an_eager_completion
+      - crates/stream-testkit/bundle/tests/graph_interpreter_ports_spec.rs::clear_ungrabbed_element_even_when_cancelled_both_chasing_modes
+      - crates/stream-testkit/bundle/tests/graph_interpreter_ports_spec.rs::keep_ungrabbed_element_when_cancelled_after_the_upstream_ended_both_chasing_modes
+      - crates/stream-testkit/bundle/tests/graph_merge_spec.rs::emit_the_element_of_a_completed_input_after_an_eager_completion
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:799-852
@@ -104,9 +104,9 @@ scenarios:
     mbt_replays: [mbt-replays/stream-port-protocol.json, mbt-replays/stream-port-protocol-walks.json]
     rust_tests:
       - crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
-      - crates/stream/testkit/tests/cancellation_strategy_spec.rs::after_delay_keeps_an_element_that_arrives_during_the_delay
-      - crates/stream/testkit/tests/cancellation_strategy_spec.rs::after_delay_discards_the_element_when_the_timer_fires
-      - crates/stream/testkit/tests/cancellation_strategy_spec.rs::after_delay_releases_the_element_when_the_upstream_ends_during_the_delay
+      - crates/stream-testkit/bundle/tests/cancellation_strategy_spec.rs::after_delay_keeps_an_element_that_arrives_during_the_delay
+      - crates/stream-testkit/bundle/tests/cancellation_strategy_spec.rs::after_delay_discards_the_element_when_the_timer_fires
+      - crates/stream-testkit/bundle/tests/cancellation_strategy_spec.rs::after_delay_releases_the_element_when_the_upstream_ends_during_the_delay
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:142-145
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:775-852

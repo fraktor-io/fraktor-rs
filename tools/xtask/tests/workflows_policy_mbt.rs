@@ -207,7 +207,7 @@ fn syn_case(case: &str, script: &mut String) -> String {
       "crates/actor/bundle crates/stream/bundle examples",
       format!(
         "the syn-check scan must cover every crates/* directory and examples, missing \
-         crates/actor-typed/bundle, crates/actor-typed/domain, crates/actor-typed/kernel and {} \
+         crates/actor-testkit/bundle, crates/actor-typed-testkit/bundle, crates/actor-typed/bundle and {} \
          more, unexpected none {first}",
         crate_dirs().len() - 5
       ),

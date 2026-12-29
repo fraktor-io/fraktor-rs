@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_remote_testkit
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::{fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::BarrierMachine}::new]:
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_machine.rs', lines 32:2-34:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_machine.rs', lines 32:2-34:3 -/
 def testconductor.barrier_domain.barrier_machine.BarrierMachine.new
   : Result testconductor.barrier_domain.barrier_machine.BarrierMachine := do
   ok
@@ -34,7 +34,7 @@ def testconductor.barrier_domain.barrier_machine.BarrierMachine.new
     }
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::{fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::BarrierMachine}::after_restart]:
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_machine.rs', lines 37:2-39:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_machine.rs', lines 37:2-39:3 -/
 def testconductor.barrier_domain.barrier_machine.BarrierMachine.after_restart
   : Result testconductor.barrier_domain.barrier_machine.BarrierMachine := do
   ok
@@ -46,7 +46,7 @@ def testconductor.barrier_domain.barrier_machine.BarrierMachine.after_restart
     }
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::{fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::BarrierMachine}::stay]:
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_machine.rs', lines 148:2-150:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_machine.rs', lines 148:2-150:3 -/
 def testconductor.barrier_domain.barrier_machine.BarrierMachine.stay
   (self : testconductor.barrier_domain.barrier_machine.BarrierMachine)
   (effect : testconductor.barrier_domain.barrier_effect.BarrierEffect) :
@@ -55,7 +55,7 @@ def testconductor.barrier_domain.barrier_machine.BarrierMachine.stay
   ok { next := self, effect }
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::{fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::BarrierMachine}::raise]:
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_machine.rs', lines 152:2-154:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_machine.rs', lines 152:2-154:3 -/
 def testconductor.barrier_domain.barrier_machine.BarrierMachine.raise
   (self : testconductor.barrier_domain.barrier_machine.BarrierMachine)
   (fault : testconductor.barrier_domain.coordination_fault.CoordinationFault) :
@@ -66,7 +66,7 @@ def testconductor.barrier_domain.barrier_machine.BarrierMachine.raise
     fault)
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::{fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::BarrierMachine}::handle_barrier]:
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_machine.rs', lines 137:2-146:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_machine.rs', lines 137:2-146:3 -/
 def testconductor.barrier_domain.barrier_machine.BarrierMachine.handle_barrier
   (self : testconductor.barrier_domain.barrier_machine.BarrierMachine)
   (registered : Std.U64) (arrived : Std.U64)
@@ -107,7 +107,7 @@ def testconductor.barrier_domain.barrier_machine.BarrierMachine.handle_barrier
         otherwise
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::{fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::BarrierMachine}::remove_client]:
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_machine.rs', lines 117:2-134:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_machine.rs', lines 117:2-134:3 -/
 def testconductor.barrier_domain.barrier_machine.BarrierMachine.remove_client
   (self : testconductor.barrier_domain.barrier_machine.BarrierMachine)
   (is_known : Bool) (registered : Std.U64) (arrived : Std.U64) :
@@ -138,7 +138,7 @@ def testconductor.barrier_domain.barrier_machine.BarrierMachine.remove_client
         testconductor.barrier_domain.barrier_effect.BarrierEffect.Noop
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::{fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::BarrierMachine}::join]:
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_machine.rs', lines 105:2-114:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_machine.rs', lines 105:2-114:3 -/
 def testconductor.barrier_domain.barrier_machine.BarrierMachine.join
   (self : testconductor.barrier_domain.barrier_machine.BarrierMachine)
   (barrier : Std.U32) (registered : Std.U64) (arrived : Std.U64)
@@ -162,7 +162,7 @@ def testconductor.barrier_domain.barrier_machine.BarrierMachine.join
         testconductor.barrier_domain.barrier_effect.BarrierEffect.Noop
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::{fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::BarrierMachine}::open]:
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_machine.rs', lines 93:2-102:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_machine.rs', lines 93:2-102:3 -/
 def testconductor.barrier_domain.barrier_machine.BarrierMachine.open
   (self : testconductor.barrier_domain.barrier_machine.BarrierMachine)
   (barrier : Std.U32) (is_known : Bool) (is_alone : Bool)
@@ -204,7 +204,7 @@ def testconductor.barrier_domain.barrier_machine.BarrierMachine.open
         false)
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::{fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::BarrierMachine}::client_disconnected]:
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_machine.rs', lines 79:2-90:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_machine.rs', lines 79:2-90:3 -/
 def
   testconductor.barrier_domain.barrier_machine.BarrierMachine.client_disconnected
   (self : testconductor.barrier_domain.barrier_machine.BarrierMachine)
@@ -225,7 +225,7 @@ def
         testconductor.barrier_domain.barrier_effect.BarrierEffect.Noop
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::{fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::BarrierMachine}::register_node]:
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_machine.rs', lines 70:2-76:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_machine.rs', lines 70:2-76:3 -/
 def testconductor.barrier_domain.barrier_machine.BarrierMachine.register_node
   (self : testconductor.barrier_domain.barrier_machine.BarrierMachine)
   (is_known : Bool) :
@@ -240,7 +240,7 @@ def testconductor.barrier_domain.barrier_machine.BarrierMachine.register_node
       testconductor.barrier_domain.barrier_effect.BarrierEffect.Noop
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::{fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::BarrierMachine}::step]:
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_machine.rs', lines 41:2-67:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_machine.rs', lines 41:2-67:3 -/
 def testconductor.barrier_domain.barrier_machine.BarrierMachine.step
   (self : testconductor.barrier_domain.barrier_machine.BarrierMachine)
   (input : testconductor.barrier_domain.barrier_input.BarrierInput) :
@@ -292,7 +292,7 @@ def testconductor.barrier_domain.barrier_machine.BarrierMachine.step
         testconductor.barrier_domain.coordination_fault.CoordinationFault.BarrierTimeout
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::startup_gate::{fraktor_remote_testkit::testconductor::barrier_domain::startup_gate::StartupGate}::new]:
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/startup_gate.rs', lines 28:2-30:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/startup_gate.rs', lines 28:2-30:3 -/
 def testconductor.barrier_domain.startup_gate.StartupGate.new
   (initial_participants : Std.U32) :
   Result testconductor.barrier_domain.startup_gate.StartupGate
@@ -300,7 +300,7 @@ def testconductor.barrier_domain.startup_gate.StartupGate.new
   ok { initial_participants }
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::startup_gate::{fraktor_remote_testkit::testconductor::barrier_domain::startup_gate::StartupGate}::register]:
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/startup_gate.rs', lines 33:2-48:3 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/startup_gate.rs', lines 33:2-48:3 -/
 def testconductor.barrier_domain.startup_gate.StartupGate.register
   (self : testconductor.barrier_domain.startup_gate.StartupGate)
   (is_known : Bool) (others : Std.U32) :

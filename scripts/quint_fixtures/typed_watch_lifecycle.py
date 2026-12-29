@@ -14,7 +14,7 @@ def project(field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/typed_watch_lifecycle_contract.qnt",
-    out="crates/actor-typed/testkit/tests/typed_watch_lifecycle_traces.json",
+    out="crates/actor-typed-testkit/bundle/tests/typed_watch_lifecycle_traces.json",
     runs=(
         "idempotentWatchTest",
         "idempotentWatchWithTest",

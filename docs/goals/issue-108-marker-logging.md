@@ -59,7 +59,7 @@ Re-measured in the working tree (HEAD `14626a9cf2f7459b285f2e457ca9e227e59c7efc`
 | `cargo fmt --check` | 0 | No diff |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | No warnings |
 | syn-check (`crates/actor/bundle`, Release/locked) | 0 | 0 violations, 0 parse failures |
-| syn-check (`crates/actor/testkit`, Release/locked) | 0 | 0 violations, 0 parse failures |
+| syn-check (`crates/actor-testkit/bundle`, Release/locked) | 0 | 0 violations, 0 parse failures |
 
 | Ledger command | Exit code | Measured result |
 |:---|---:|:---|

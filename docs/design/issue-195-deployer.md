@@ -97,7 +97,7 @@ DeployerSpec の大半は HOCON の `pekko.actor.deployment` の節を読むケ�
 
 ## 2. 本体の有無と、新しく足すもの
 
-`crates/actor/bundle` と `crates/actor/testkit` を調べた結果は次のとおりである。
+`crates/actor/bundle` と `crates/actor-testkit/bundle` を調べた結果は次のとおりである。
 
 | 対象 | 既存の有無 |
 |:---|:---|

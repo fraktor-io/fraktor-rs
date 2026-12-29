@@ -44,13 +44,13 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-restart-backoff.json
     rust_tests:
-    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_reset_exponential_backoff_back_to_minimum_when_source_runs_for_at_least_minimum_backoff_without_completing
-    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_not_restart_the_source_when_max_restarts_is_reached
-    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_reset_max_restarts_when_source_runs_for_at_least_minimum_backoff_without_completing
-    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_allow_using_with_max_restarts_instead_of_min_backoff_to_determine_the_max_restarts_reset_time
-    - crates/stream/testkit/tests/restart_spec.rs::a_sink_should_not_restart_the_sink_when_max_restarts_is_reached
-    - crates/stream/testkit/tests/restart_spec.rs::a_sink_should_reset_max_restarts_when_sink_runs_for_at_least_minimum_backoff_without_completing
-    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_not_restart_on_completion_when_max_restarts_is_reached
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_source_should_reset_exponential_backoff_back_to_minimum_when_source_runs_for_at_least_minimum_backoff_without_completing
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_source_should_not_restart_the_source_when_max_restarts_is_reached
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_source_should_reset_max_restarts_when_source_runs_for_at_least_minimum_backoff_without_completing
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_source_should_allow_using_with_max_restarts_instead_of_min_backoff_to_determine_the_max_restarts_reset_time
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_sink_should_not_restart_the_sink_when_max_restarts_is_reached
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_sink_should_reset_max_restarts_when_sink_runs_for_at_least_minimum_backoff_without_completing
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_flow_should_not_restart_on_completion_when_max_restarts_is_reached
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:305-331
   SCN-SRR-002:
@@ -75,10 +75,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-retry-flow.json
     rust_tests:
-    - crates/stream/testkit/tests/retry_flow_spec.rs::retry_flow_with_backoff_should_retry_up_to_max_retries_times_and_then_return_failed_element
-    - crates/stream/testkit/tests/retry_flow_spec.rs::backing_off_should_have_min_backoff
-    - crates/stream/testkit/tests/retry_flow_spec.rs::backing_off_should_use_min_backoff_for_every_try
-    - crates/stream/testkit/tests/retry_flow_spec.rs::backing_off_should_exponentially_backoff_between_retries
+    - crates/stream-testkit/bundle/tests/retry_flow_spec.rs::retry_flow_with_backoff_should_retry_up_to_max_retries_times_and_then_return_failed_element
+    - crates/stream-testkit/bundle/tests/retry_flow_spec.rs::backing_off_should_have_min_backoff
+    - crates/stream-testkit/bundle/tests/retry_flow_spec.rs::backing_off_should_use_min_backoff_for_every_try
+    - crates/stream-testkit/bundle/tests/retry_flow_spec.rs::backing_off_should_exponentially_backoff_between_retries
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:70-152
   SCN-SRR-003:
@@ -130,14 +130,14 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-restart-backoff.json
     rust_tests:
-    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_restart_on_completion
-    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_restart_on_failure
-    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_backoff_before_restart
-    - crates/stream/testkit/tests/restart_spec.rs::a_sink_should_restart_on_cancellation
-    - crates/stream/testkit/tests/restart_spec.rs::a_sink_should_backoff_before_restart
-    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_restart_on_completion
-    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_restart_on_failure
-    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_on_failures_with_backoff_wrapped_flow_exception_should_restart_configured_times
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_source_should_restart_on_completion
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_source_should_restart_on_failure
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_source_should_backoff_before_restart
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_sink_should_restart_on_cancellation
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_sink_should_backoff_before_restart
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_flow_should_restart_on_completion
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_flow_should_restart_on_failure
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_flow_should_on_failures_with_backoff_wrapped_flow_exception_should_restart_configured_times
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:121-140
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:180-203
@@ -165,15 +165,15 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-restart-backoff.json
     rust_tests:
-    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_cancel_the_currently_running_source_when_cancelled
-    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_not_restart_the_source_when_cancelled_while_backing_off
-    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_stop_on_completion_if_it_should_only_be_restarted_in_failures
-    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_fail_the_stream_when_restart_on_returns_false
-    - crates/stream/testkit/tests/restart_spec.rs::a_sink_should_not_restart_the_sink_when_completed_while_backing_off
-    - crates/stream/testkit/tests/restart_spec.rs::a_sink_should_fail_the_stream_when_restart_on_returns_false
-    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_continue_running_flow_out_port_after_in_has_been_sent_completion
-    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_continue_running_flow_in_port_after_out_has_been_cancelled
-    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_fail_the_stream_when_restart_on_returns_false
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_source_should_cancel_the_currently_running_source_when_cancelled
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_source_should_not_restart_the_source_when_cancelled_while_backing_off
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_source_should_stop_on_completion_if_it_should_only_be_restarted_in_failures
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_source_should_fail_the_stream_when_restart_on_returns_false
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_sink_should_not_restart_the_sink_when_completed_while_backing_off
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_sink_should_fail_the_stream_when_restart_on_returns_false
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_flow_should_continue_running_flow_out_port_after_in_has_been_sent_completion
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_flow_should_continue_running_flow_in_port_after_out_has_been_cancelled
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_flow_should_fail_the_stream_when_restart_on_returns_false
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:180-212
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:273-298
@@ -191,8 +191,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-restart-backoff.json
     rust_tests:
-    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_restart_on_cancellation
-    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_stop_on_cancellation_when_using_only_on_failures_with_backoff
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_flow_should_restart_on_cancellation
+    - crates/stream-testkit/bundle/tests/restart_spec.rs::a_flow_should_stop_on_cancellation_when_using_only_on_failures_with_backoff
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:100-107
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:336-384

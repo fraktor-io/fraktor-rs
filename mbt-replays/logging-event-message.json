@@ -1,6 +1,6 @@
 {
-  "spec": "crates/actor-typed/testkit/specs/interface/logging_event_message_contract.qnt",
-  "source": "crates/actor-typed/testkit/tests/quint_replays/logging_event_message_mbt_test.rs",
+  "spec": "crates/actor-typed-testkit/bundle/specs/interface/logging_event_message_contract.qnt",
+  "source": "crates/actor-typed-testkit/bundle/tests/quint_replays/logging_event_message_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit-typed",
   "role": "positive",
@@ -9,8 +9,8 @@
     "logging-event-message-mutants"
   ],
   "target_files": [
-    "crates/actor-typed/testkit/src/logging_test_kit/logging_event.rs",
-    "crates/actor-typed/testkit/src/logging_test_kit/logging_test_kit_impl.rs"
+    "crates/actor-typed-testkit/bundle/src/logging_test_kit/logging_event.rs",
+    "crates/actor-typed-testkit/bundle/src/logging_test_kit/logging_test_kit_impl.rs"
   ],
   "package": "fraktor-testkit-typed",
   "target": "quint_replays",

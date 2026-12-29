@@ -30,11 +30,11 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `ActorTimeout
 
 対応する [Rust テスト](../../crates/actor/bundle/tests/actor_timeout_spec.rs) は2件、除外なし。`NonReplyingActor::receive` は `hallo` の受信だけを `AtomicBool` に記録し、返信を送らない。受信フラグの assertion により、未配送のまま期限切れを返す経路を成功として扱わない。
 
-fixture は `FraktorSpec::test_kit_settings()` の `dilated` を通して200 msと500 msを個別に生成する。[TestKitSettings](../../crates/actor/testkit/src/test_kit_extension/test_kit_settings.rs) の現在の time factor は1.0なので、ask の期限は200 ms、呼び出し側の待機上限は200 + 500 = 700 msとなる。500 msは待機余裕であり、ask の期限へ足さない。fixture 所有の200 msは、このテストの既定値であり、TestKitSettings の汎用 default timeout（5秒）とは別である。
+fixture は `FraktorSpec::test_kit_settings()` の `dilated` を通して200 msと500 msを個別に生成する。[TestKitSettings](../../crates/actor-testkit/bundle/src/test_kit_extension/test_kit_settings.rs) の現在の time factor は1.0なので、ask の期限は200 ms、呼び出し側の待機上限は200 + 500 = 700 msとなる。500 msは待機余裕であり、ask の期限へ足さない。fixture 所有の200 msは、このテストの既定値であり、TestKitSettings の汎用 default timeout（5秒）とは別である。
 
 [ask の実装](../../crates/actor/kernel/src/kernel/pattern/ask_future.rs) は `ask_with_timeout` の送信時点で期限を生成し、`start_ask` が共有 `AskState` に保持して `tell` で配送する。`try_await_result` は別の待機上限を生成する。`AskState::outcome_at` は期限に達した未完了の ask を失敗として確定する。`result_for_wait` は単一の driver ステップが両期限を過ぎても、先に達した期限を `AskError::AskTimedOut` または `AskError::WaitTimedOut` として返す。
 
-[FraktorSpec](../../crates/actor/testkit/src/fraktorspec/fraktor_spec.rs) は system 作成時に `attach_wait_driver` を呼ぶ。[待機 driver](../../crates/actor/bundle/src/adaptor/wait_driver.rs) は宛先と同じ shard のキーを使い、`try_await_result` → `drive_until` → `WeakActorSystem::run_one` → executor の `deliver` を通じてアクターを実行する。原典の background dispatcher に対し、この移植では待機スレッドが system を駆動する。単に待機して配送を省略するテストではない。
+[FraktorSpec](../../crates/actor-testkit/bundle/src/fraktorspec/fraktor_spec.rs) は system 作成時に `attach_wait_driver` を呼ぶ。[待機 driver](../../crates/actor/bundle/src/adaptor/wait_driver.rs) は宛先と同じ shard のキーを使い、`try_await_result` → `drive_until` → `WeakActorSystem::run_one` → executor の `deliver` を通じてアクターを実行する。原典の background dispatcher に対し、この移植では待機スレッドが system を駆動する。単に待機して配送を省略するテストではない。
 
 両テストの結果型 assertion は `Err(AskError::AskTimedOut)` だけを受け入れ、返信成功や `WaitTimedOut` を拒否する。経過時間が設定した ask 期限以上であることも assertion で確認する。個別の経過時間は未記録であり、下記の実行時間は対象テスト全体の表示値であって、実行環境による遅延の上限保証ではない。
 

@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_remote_testkit
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::coordination_fault::CoordinationFault]
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/coordination_fault.rs', lines 19:0-32:1 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/coordination_fault.rs', lines 19:0-32:1 -/
 @[discriminant isize]
 inductive testconductor.barrier_domain.coordination_fault.CoordinationFault
   where
@@ -39,7 +39,7 @@ inductive testconductor.barrier_domain.coordination_fault.CoordinationFault
   testconductor.barrier_domain.coordination_fault.CoordinationFault
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_effect::BarrierEffect]
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_effect.rs', lines 21:0-38:1 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_effect.rs', lines 21:0-38:1 -/
 @[discriminant isize]
 inductive testconductor.barrier_domain.barrier_effect.BarrierEffect where
 | Noop : testconductor.barrier_domain.barrier_effect.BarrierEffect
@@ -60,7 +60,7 @@ inductive testconductor.barrier_domain.barrier_effect.BarrierEffect where
   testconductor.barrier_domain.barrier_effect.BarrierEffect
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_input::BarrierInput]
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_input.rs', lines 23:0-36:1 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_input.rs', lines 23:0-36:1 -/
 @[discriminant isize]
 inductive testconductor.barrier_domain.barrier_input.BarrierInput where
 | RegisterNode :
@@ -87,14 +87,14 @@ inductive testconductor.barrier_domain.barrier_input.BarrierInput where
 | StateTimeout : testconductor.barrier_domain.barrier_input.BarrierInput
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_phase::BarrierPhase]
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_phase.rs', lines 19:0-24:1 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_phase.rs', lines 19:0-24:1 -/
 @[discriminant isize]
 inductive testconductor.barrier_domain.barrier_phase.BarrierPhase where
 | Idle : testconductor.barrier_domain.barrier_phase.BarrierPhase
 | Waiting : testconductor.barrier_domain.barrier_phase.BarrierPhase
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_machine::BarrierMachine]
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_machine.rs', lines 21:0-28:1 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_machine.rs', lines 21:0-28:1 -/
 structure testconductor.barrier_domain.barrier_machine.BarrierMachine where
   phase : testconductor.barrier_domain.barrier_phase.BarrierPhase
   barrier : Std.U32
@@ -102,19 +102,19 @@ structure testconductor.barrier_domain.barrier_machine.BarrierMachine where
   failed : Bool
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::barrier_transition::BarrierTransition]
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/barrier_transition.rs', lines 21:0-24:1 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/barrier_transition.rs', lines 21:0-24:1 -/
 structure testconductor.barrier_domain.barrier_transition.BarrierTransition
   where
   next : testconductor.barrier_domain.barrier_machine.BarrierMachine
   effect : testconductor.barrier_domain.barrier_effect.BarrierEffect
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::startup_gate::StartupGate]
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/startup_gate.rs', lines 22:0-25:1 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/startup_gate.rs', lines 22:0-25:1 -/
 structure testconductor.barrier_domain.startup_gate.StartupGate where
   initial_participants : Std.U32
 
 /-- [fraktor_remote_testkit::testconductor::barrier_domain::startup_outcome::StartupOutcome]
-    Source: 'crates/remote/testkit/src/testconductor/barrier_domain/startup_outcome.rs', lines 19:0-30:1 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/barrier_domain/startup_outcome.rs', lines 19:0-30:1 -/
 @[discriminant isize]
 inductive testconductor.barrier_domain.startup_outcome.StartupOutcome where
 | Wait : testconductor.barrier_domain.startup_outcome.StartupOutcome

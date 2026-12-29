@@ -140,7 +140,7 @@ already_green ではない。製品に DNS メッセージを読む型がなく�
 | `cargo test --workspace` | 0 | 66 スイート、662 passed / 0 failed / 0 ignored |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0、抑制0 |
+| syn-check（`crates/actor/bundle`、`crates/actor-testkit/bundle`） | 0 | 両方 `clean: true`、違反0、抑制0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |
 | `goal_complete_gate_test.py`、`verify_red_test.py`、`verify_green_test.py` | 0 | 成功 |

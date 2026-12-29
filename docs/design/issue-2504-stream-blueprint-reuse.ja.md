@@ -9,7 +9,7 @@
 - 書いた時点の main：`71ce8cb85`（stream の crate は第 1 版の `0502caf7c` から変わっていない）
 - レビュー：第 1 版へのレビューは独立設計レビュー記録（`2504-design-review/review.md`）、第 2 版への再レビューは同じ場所の `review-2.md`、第 3 版と試作の突き合わせは `check-v3.md`。指摘ごとの扱いは 12 節。
 - 試作の報告：同じ場所の `proto.md`（試作の源と差分は `proto-src/`）。この文書で「試作：`<試験名>`」と書くのは、その報告の使い捨ての crate `proto-2504` の試験で、`cargo test` で通ったもの。試作は kernel の段そのものは書き換えておらず、線形の段は今の kernel の段を実体化ごとに作り直す包みで代えた。
-- 原典：Apache Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）。本番コードの `stream/src/main/scala/org/apache/pekko/stream/` を `P:`、試験の `stream-tests/src/test/scala/org/apache/pekko/stream/` を `T:` と略す。fraktor の `crates/stream/kernel/src/` を `K:`、`crates/stream/testkit/` を `TK:`、`crates/stream/bundle/src/` を `S:` と略す。未マージのコードは SHA を添える。
+- 原典：Apache Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）。本番コードの `stream/src/main/scala/org/apache/pekko/stream/` を `P:`、試験の `stream-tests/src/test/scala/org/apache/pekko/stream/` を `T:` と略す。fraktor の `crates/stream/kernel/src/` を `K:`、`crates/stream-testkit/bundle/` を `TK:`、`crates/stream/bundle/src/` を `S:` と略す。未マージのコードは SHA を添える。
 
 第 4 版で変えたこと（`check-v3.md` の設計の指摘 4 件。どれも第 3 版の形で原典と違う観察になることを試作の試験で確かめてから直した）：
 
@@ -577,7 +577,7 @@ git grep -nE "Flow::from_function|GraphDsl::new|create_logic|io_result\(" -- exa
 | `blueprint_reuse_runs` | 同じ `ThrottleStage` を 2 回使う流れを `AsyncTimeChain`（`StageTimerRegistry` つき）で 2 本、1 つの `MapStage` を 2 本、shared の switch の流れを 2 本 | 各流れの出力と、同じ時刻の需要、数の列、`listener_count` | `reuse_throttle_must_work_if_there_are_two_throttles_in_different_streams`、`v3_shared_user_function_counts_across_runs`、`v3_shared_switch_is_the_value_of_every_materialization_and_stops_all`、`v3_unstarted_or_unfinished_interpreter_leaves_no_listener` |
 | `blueprint_reuse_factories` | `InputStreamSourceStage`・`RecoverWithStage` と `RecoverSource`・受信と発信の TCP | ファクトリの呼び出し数、`IoResultFuture::value()`、2 回目の `materialize` の `Err` | `v3_outgoing_connection_connects_only_when_started`、`v3_incoming_connection_second_materialization_fails_at_once` |
 
-`AsyncTimeChain` は testkit にあり、今の kernel の dev-dependency に無い（`crates/stream/kernel/Cargo.toml:23-27`）。タイマーの要る再生は `crates/stream/testkit/tests/` に置き、`mbt-replays` の登録の `package`・`target` をそこに合わせる。監督の `Restart` でファクトリを作り直す経路は、一般の `Source.fromIterator` が main に無いので今は再生しない。回復の切り替えと初回の起動だけを再生する。
+`AsyncTimeChain` は testkit にあり、今の kernel の dev-dependency に無い（`crates/stream/kernel/Cargo.toml:23-27`）。タイマーの要る再生は `crates/stream-testkit/bundle/tests/` に置き、`mbt-replays` の登録の `package`・`target` をそこに合わせる。監督の `Restart` でファクトリを作り直す経路は、一般の `Source.fromIterator` が main に無いので今は再生しない。回復の切り替えと初回の起動だけを再生する。
 
 ### 9.4 負の対照
 

@@ -6,7 +6,7 @@ from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt",
-    out="crates/actor-typed/testkit/tests/typed_supervision_traces.json",
+    out="crates/actor-typed-testkit/bundle/tests/typed_supervision_traces.json",
     runs=(
         "noStdActorErrorRestartAndLimitTest",
         "typeMismatchEscalatesTest",

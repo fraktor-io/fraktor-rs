@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor-typed/kernel/specs/impl/typed_pipe_to_self_tasks_impl.qnt",
-  "source": "crates/actor-typed/testkit/tests/quint_replays/typed_pipe_to_self_tasks_mbt_test.rs",
+  "source": "crates/actor-typed-testkit/bundle/tests/quint_replays/typed_pipe_to_self_tasks_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed-kernel",
   "role": "negative",

@@ -36,12 +36,12 @@ scenarios:
     rust_tests:
     - crates/stream/kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_runs_replay
     - crates/stream/kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_rejects_broken_modes
-    - crates/stream/testkit/tests/bidi_flow_spec.rs::work_top_bottom_in_isolation
-    - crates/stream/testkit/tests/bidi_flow_spec.rs::materialize_to_its_value
-    - crates/stream/testkit/tests/bidi_flow_spec.rs::combine_materialization_values
-    - crates/stream/testkit/tests/flow_join_spec.rs::allow_for_merge_cycle
-    - crates/stream/testkit/tests/flow_join_spec.rs::allow_for_concat_cycle
-    - crates/stream/testkit/tests/flow_join_spec.rs::allow_for_interleave_cycle
+    - crates/stream-testkit/bundle/tests/bidi_flow_spec.rs::work_top_bottom_in_isolation
+    - crates/stream-testkit/bundle/tests/bidi_flow_spec.rs::materialize_to_its_value
+    - crates/stream-testkit/bundle/tests/bidi_flow_spec.rs::combine_materialization_values
+    - crates/stream-testkit/bundle/tests/flow_join_spec.rs::allow_for_merge_cycle
+    - crates/stream-testkit/bundle/tests/flow_join_spec.rs::allow_for_concat_cycle
+    - crates/stream-testkit/bundle/tests/flow_join_spec.rs::allow_for_interleave_cycle
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/BidiFlow.scala:23-325
   SCN-BCF-002:
@@ -61,7 +61,7 @@ scenarios:
     rust_tests:
     - crates/stream/kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_runs_replay
     - crates/stream/kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_rejects_broken_modes
-    - crates/stream/testkit/tests/coupled_termination_flow_spec.rs::test_interpreter_effects_table
+    - crates/stream-testkit/bundle/tests/coupled_termination_flow_spec.rs::test_interpreter_effects_table
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlow.scala:21-51
 negative_control_runs:

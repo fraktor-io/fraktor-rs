@@ -40,7 +40,7 @@ Target files were counted with `git ls-files` (untracked files are excluded).
 
 | Item | Measured value |
 |:---|:---|
-| Total `crates/**/*.rs` | 350 files (`crates/actor/bundle`: 297, `crates/actor/testkit`: 53) |
+| Total `crates/**/*.rs` | 350 files (`crates/actor/bundle`: 297, `crates/actor-testkit/bundle`: 53) |
 | Of which `crates/*/src/**/*.rs` (excluding `*_test.rs`) | 207 files (76 with `Mirrors \`org.apache.pekko...\``, 86 mentioning `Pekko`) |
 | Of which existing port markers (`Ported from` / `Port of` / `Checked against Pekko`) | 52 files (all under `crates/*/tests/`: `fraktor-actor` 44, `fraktor-testkit` 8). The strict case-sensitive word-boundary definition yields the same 52 files |
 | `crates/**/*.rs` origin breakdown (classification table, §3.3) | 295 Pekko-derived (116 flagged `要確認`), 55 original (`MIT OR Apache-2.0` candidates, unverified) |
@@ -70,7 +70,7 @@ Stages refer to the sequence in §8.1. Stage A publishes `Apache-2.0` only; Stag
 | `LICENSE-APACHE` (new) | Pure Apache License 2.0 text (201 lines, SHA-256 `c71d239d...`) | A |
 | `NOTICE` (updated) | Short `fraktor-rs` preamble + verbatim 74-line upstream `pekko/NOTICE` (`9fbd2283b1`) + verbatim hash-prospector (lines 272-299) and Caffeine (lines 303-305) sections from `pekko/LICENSE` (Decision 7.1, §2.4) | A |
 | `README.md` (updated) | Add License section. Stage A describes `Apache-2.0` only; Stage B adds dual-licensing and the contribution clause (M4, §2.5) | A, B |
-| `crates/actor/bundle/Cargo.toml`, `crates/actor/testkit/Cargo.toml` | Add `license = "Apache-2.0"` (Decision 6.3) | A |
+| `crates/actor/bundle/Cargo.toml`, `crates/actor-testkit/bundle/Cargo.toml` | Add `license = "Apache-2.0"` (Decision 6.3) | A |
 | `docs/design/issue-206-file-origin.tsv`, `issue-206-origin-decisions.tsv`, `tools/license-headers/classify_file_origin.py` and `origin_*.py` (placed in this design commit) | Classification table (433 rows), human decisions, and classification script. The header tool reads columns `走査範囲`, `付けるSPDX`, `原典ファイル`, and `第三者の表示` from this TSV (§3.4.2) | Done |
 | `tools/license-headers/license_headers.py` and `_test.py` | Replace existing `apply_ported_headers.py` / `_test.py`. Implement per-kind header formatting (copying upstream notices, §3.1), structured block recognition (F1), strict marker matching (F2), marker-independent `--remove` (F4), `--check` for all manifest rows and new files (M1), external header allowlisting (M3), BOM/shebang/non-UTF-8/Unicode newline handling, and PBT | A |
 | `crates/**/*.rs` (295 files with `付けるSPDX` = `Apache-2.0`) | Apply `Apache-2.0` headers with copied upstream notices (including the 116 `要確認` files, Decision 6.2) | A |
@@ -463,7 +463,7 @@ By crate (`crates/**/*.rs`):
 | Crate | Total | Pekko-derived | Of which `要確認` | Non-`要確認` Pekko-derived | Original |
 |:---|--:|--:|--:|--:|--:|
 | `crates/actor/bundle` | 297 | 250 | 103 | 147 | 47 |
-| `crates/actor/testkit` | 53 | 45 | 13 | 32 | 8 |
+| `crates/actor-testkit/bundle` | 53 | 45 | 13 | 32 | 8 |
 | Total | 350 | 295 | 116 | 179 | 55 |
 
 By file category under `crates/` (`tests/` = integration tests, `*_test.rs` = unit tests under `src`, `src` implementation = all other files):
@@ -722,7 +722,7 @@ Comparing candidates:
 |:---|:---|:---|:---|
 | `Cargo.toml` (root virtual workspace) | None (no `[package]`) | Unchanged | Crates differ (mixed Pekko-derived vs. fully original), so each package `Cargo.toml` declares its own |
 | `crates/actor/bundle/Cargo.toml` | Unset | `"Apache-2.0"` | §3.3 shows 250 Pekko-derived (including 103 `要確認`) + 47 original candidates out of 297 files. By absorption, `Apache-2.0 AND (MIT OR Apache-2.0) == Apache-2.0`. Comment above notes original files are `MIT OR Apache-2.0` |
-| `crates/actor/testkit/Cargo.toml` | Unset | `"Apache-2.0"` | 45 Pekko-derived (including 13 `要確認`) + 8 original candidates out of 53 files. Same rationale |
+| `crates/actor-testkit/bundle/Cargo.toml` | Unset | `"Apache-2.0"` | 45 Pekko-derived (including 13 `要確認`) + 8 original candidates out of 53 files. Same rationale |
 | `tools/syn-check/Cargo.toml` | Unset | `"MIT OR Apache-2.0"` | All 33 files are fully original (0 Pekko-derived). Set in Stage B (after confirming legacy `*-lint` origin, L1) |
 | `package.json` | `"Apache-2.0"` | `"Apache-2.0"` (unchanged) | `private: true` (not published to npm; CI `aislop` runner only). Matches effective repository-wide `Apache-2.0` |
 

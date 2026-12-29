@@ -109,7 +109,7 @@ nodes:
       approved_at: 2026-12-15
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_test_kit_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_test_kit_spec.rs
     tests_not_counted:
     - test: configures_typed_setup_and_settings_without_hocon
       kind: auxiliary
@@ -144,7 +144,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_test_kit_java_test.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_test_kit_java_test.rs
   goal: null
 - id: actor-testkit-typed/src/test/scala/docs/org/apache/pekko/actor/testkit/typed/scaladsl/AsyncTestingExampleSpec.scala
   name: actor-testkit-typed:AsyncTestingExampleSpec
@@ -223,7 +223,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/behavior_test_kit_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/behavior_test_kit_spec.rs
     tests_not_counted:
     - test: stubbed_actor_context_must_start_child_setup_immediately_on_spawn
       kind: auxiliary
@@ -526,7 +526,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/logging_test_kit_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/logging_test_kit_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/java/org/apache/pekko/actor/testkit/typed/javadsl/LoggingTestKitTest.java
@@ -583,12 +583,12 @@ nodes:
         ManualTimeSpec.scala:116-120 exercises the Java adapters for the same delayed-message
         check as lines 112-114. Rust has one DSL. Exclude the adapter case only while the
         Rust test below verifies that a message delivered during the probe wait is detected.
-      alternative: crates/actor-typed/testkit/tests/manual_time_spec.rs::manual_time_expect_no_message_for_detects_a_delayed_message_with_the_scala_dsl
+      alternative: crates/actor-typed-testkit/bundle/tests/manual_time_spec.rs::manual_time_expect_no_message_for_detects_a_delayed_message_with_the_scala_dsl
       approved_by: "owner (2026-12-15)"
       approved_at: '2026-12-15'
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/manual_time_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/manual_time_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/scala/docs/org/apache/pekko/actor/testkit/typed/scaladsl/ManualTimerExampleSpec.scala
@@ -615,7 +615,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/manual_timer_example_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/manual_timer_example_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/java/jdocs/org/apache/pekko/actor/testkit/typed/javadsl/ManualTimerExampleTest.java
@@ -774,7 +774,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/test_appender_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/test_appender_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/TestProbeSpec.scala
@@ -802,7 +802,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/test_probe_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/test_probe_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/java/org/apache/pekko/actor/testkit/typed/javadsl/TestProbeTest.java
@@ -829,7 +829,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/test_probe_test.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/test_probe_test.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/AbstractActorPreRestartFinalSpec.scala
@@ -3681,11 +3681,11 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "work with same-thread dispatcher plus blocking"
-      reason: "原典 L216-233。CallingThreadDispatcher 上の転送と blocking 内の同期返信を確かめる試験。Rust には Scala の BlockContext 捕捉がなく、TestActorRef の dispatcher 選択と送信者への返信は crates/actor/testkit/tests/test_actor_ref_spec.rs:734 sets_calling_thread_dispatcher と crates/actor/testkit/tests/test_actor_ref_spec.rs:777 proxies_receive_with_sender で確認する。"
+      reason: "原典 L216-233。CallingThreadDispatcher 上の転送と blocking 内の同期返信を確かめる試験。Rust には Scala の BlockContext 捕捉がなく、TestActorRef の dispatcher 選択と送信者への返信は crates/actor-testkit/bundle/tests/test_actor_ref_spec.rs:738 sets_calling_thread_dispatcher と crates/actor-testkit/bundle/tests/test_actor_ref_spec.rs:781 proxies_receive_with_sender で確認する。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "work with same-thread dispatcher as executor with blocking"
-      reason: "原典 L235-256。CallingThreadDispatcher を直接実行し、BlockContext でバッチを掃き出す機構を除外する。TestActorRef が同期配送用の dispatcher を選ぶことは crates/actor/testkit/tests/test_actor_ref_spec.rs:734 sets_calling_thread_dispatcher で確認する。#1508 のインライン実行器は既定 dispatcher にタスクを順に引き渡す。#2145 の crates/actor/kernel/src/kernel/actor/actor_system.rs:744-753 も既定 dispatcher に一般のタスクを渡す。これらの経路は Scala の BlockContext を持たない。"
+      reason: "原典 L235-256。CallingThreadDispatcher を直接実行し、BlockContext でバッチを掃き出す機構を除外する。TestActorRef が同期配送用の dispatcher を選ぶことは crates/actor-testkit/bundle/tests/test_actor_ref_spec.rs:738 sets_calling_thread_dispatcher で確認する。#1508 のインライン実行器は既定 dispatcher にタスクを順に引き渡す。#2145 の crates/actor/kernel/src/kernel/actor/actor_system.rs:450-459 も既定 dispatcher に一般のタスクを渡す。これらの経路は Scala の BlockContext を持たない。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
   rust:
@@ -7517,7 +7517,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_context_ask_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_context_ask_spec.rs
     tests_not_counted:
     - test: actor_context_ask_zero_timeout_sends_once_and_maps_only_failure
       kind: auxiliary
@@ -7555,7 +7555,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_context_ask_test.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_context_ask_test.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextDelegateSpec.scala
@@ -7582,7 +7582,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_context_delegate_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_context_delegate_spec.rs
     tests_not_counted:
     - test: delegate_preserves_the_typed_failure_of_the_delegator_for_the_outer_supervisor
       kind: auxiliary
@@ -7639,7 +7639,7 @@ nodes:
       approved_at: 2026-12-13
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_context_pipe_to_self_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_context_pipe_to_self_spec.rs
     tests_not_counted:
     - test: the_scala_dsl_actor_context_pipe_to_self_must_handle_adapted_none
       kind: auxiliary
@@ -7681,7 +7681,7 @@ nodes:
       approved_at: 2026-12-13
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_context_pipe_to_self_test.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_context_pipe_to_self_test.rs
     tests_not_counted:
     - test: handle_adapted_none
       kind: auxiliary
@@ -7715,7 +7715,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_context_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_context_spec.rs
     tests_not_counted:
     - test: an_actor_context_with_timers_delivers_single_timer_in_real_system
       kind: auxiliary
@@ -7776,7 +7776,7 @@ nodes:
         approved_at: 2026-12-17
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_logging_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_logging_spec.rs
     tests_not_counted:
       - test: alternative_default_logger_name_identifies_behavior_actor_type
         kind: auxiliary
@@ -7853,7 +7853,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_ref_ignore_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_ref_ignore_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorRefResolverSpec.scala
@@ -7880,7 +7880,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_ref_resolver_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_ref_resolver_spec.rs
     tests_not_counted:
     - test: actor_ref_resolver_resolves_a_uid_fragment_written_in_bmp_decimal_digits
       kind: auxiliary
@@ -7911,7 +7911,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_ref_serialization_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_ref_serialization_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala-2.13+/org/apache/pekko/actor/typed/ActorSystemScala213PlusSpec.scala
@@ -7964,7 +7964,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/typed_actor_system_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/typed_actor_system_spec.rs
     tests_not_counted:
     - test: close_method_awaits_the_stop_of_actors_on_a_pinned_dispatcher
       kind: auxiliary
@@ -8002,7 +8002,7 @@ nodes:
       approved_at: 2026-12-15
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_system_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_system_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/ActorSystemTest.java
@@ -8030,7 +8030,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_system_test.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_system_test.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorThreadSpec.scala
@@ -8090,7 +8090,7 @@ nodes:
       approved_at: "2026-12-15"
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/actor_thread_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/actor_thread_spec.rs
     tests_not_counted:
     - test: a_task_of_the_execution_context_runs_while_the_actor_processes_its_message
       kind: auxiliary
@@ -8122,10 +8122,10 @@ nodes:
       fulfilled: true
       evidence: "crates/actor-typed/kernel/src/behavior/behaviors.rs"
     - kind: rust_test
-      target: "crates/actor-typed/testkit/tests/actor_thread_spec.rs"
+      target: "crates/actor-typed-testkit/bundle/tests/actor_thread_spec.rs"
       description: "Cases 5-6: ActorTestKit runtime tests verifying message_adapter and ask mappers execute on the target actor's receive thread and ctx.children() succeeds on delivery."
       fulfilled: true
-      evidence: "crates/actor-typed/testkit/tests/actor_thread_spec.rs"
+      evidence: "crates/actor-typed-testkit/bundle/tests/actor_thread_spec.rs"
     - kind: rust_doc_test
       target: "crates/actor-typed/kernel/src/behavior/extensible_behavior.rs"
       description: "Cases 7-8: compile_fail doctest proving ExtensibleBehavior cannot store &mut dyn ActorContext<T>, paired with shared_extensible_behavior_receives_distinct_actor_context_self_paths."
@@ -8180,16 +8180,16 @@ nodes:
     passing: 9
     excluded:
     - name: default to crash the actor or AbstractBehavior
-      reason: 'Pekko v2.0.0 (9fbd2283) AdaptationFailureSpec.scala:33-36, 73, 89-101 tests scaladsl.AbstractBehavior default receiveSignal rethrow of MessageAdaptionFailure. fraktor-actor-typed-kernel omits AbstractBehavior in favor of ExtensibleBehavior (#427, #902). Substitute test: extensible_behavior_propagating_adaption_failure_crashes_actor in crates/actor-typed/testkit/tests/adaptation_failure_spec.rs.'
+      reason: 'Pekko v2.0.0 (9fbd2283) AdaptationFailureSpec.scala:33-36, 73, 89-101 tests scaladsl.AbstractBehavior default receiveSignal rethrow of MessageAdaptionFailure. fraktor-actor-typed-kernel omits AbstractBehavior in favor of ExtensibleBehavior (#427, #902). Substitute test: extensible_behavior_propagating_adaption_failure_crashes_actor in crates/actor-typed-testkit/bundle/tests/adaptation_failure_spec.rs.'
       approved_by: "owner (2026-12-17)"
       approved_at: 2026-12-17
     - name: default to crash the actor or AbstractBehavior handling other signals
-      reason: 'Pekko v2.0.0 (9fbd2283) AdaptationFailureSpec.scala:38-46, 74, 89-101 tests scaladsl.AbstractBehavior overriding onSignal for PreRestart only and falling back to AbstractBehavior default MessageAdaptionFailure rethrow. fraktor-actor-typed-kernel omits AbstractBehavior in favor of ExtensibleBehavior (#427, #902). Substitute test: extensible_behavior_propagating_adaption_failure_while_handling_other_signals_crashes_actor in crates/actor-typed/testkit/tests/adaptation_failure_spec.rs.'
+      reason: 'Pekko v2.0.0 (9fbd2283) AdaptationFailureSpec.scala:38-46, 74, 89-101 tests scaladsl.AbstractBehavior overriding onSignal for PreRestart only and falling back to AbstractBehavior default MessageAdaptionFailure rethrow. fraktor-actor-typed-kernel omits AbstractBehavior in favor of ExtensibleBehavior (#427, #902). Substitute test: extensible_behavior_propagating_adaption_failure_while_handling_other_signals_crashes_actor in crates/actor-typed-testkit/bundle/tests/adaptation_failure_spec.rs.'
       approved_by: "owner (2026-12-17)"
       approved_at: 2026-12-17
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/adaptation_failure_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/adaptation_failure_spec.rs
     tests_not_counted:
     - test: extensible_behavior_propagating_adaption_failure_crashes_actor
       kind: auxiliary
@@ -8225,7 +8225,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/adapter_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/adapter_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/AdapterTest.java
   name: actor-typed-tests:AdapterTest
@@ -8278,7 +8278,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/aggregator_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/aggregator_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/AggregatorTest.java
@@ -8331,12 +8331,12 @@ nodes:
     passing: 11
     excluded:
     - name: "provide a symbolic alias that works the same"
-      reason: "Pekko v2.0.0 AskSpec.scala:103-107 tests Scala AskPattern.Askable.? symbolic alias (AskPattern.scala:85-87). In Rust, ? is a reserved Try operator and cannot be defined as an infix method on ActorRef<T>. Substitute test: succeed_when_the_actor_is_alive in crates/actor-typed/testkit/tests/ask_spec.rs."
+      reason: "Pekko v2.0.0 AskSpec.scala:103-107 tests Scala AskPattern.Askable.? symbolic alias (AskPattern.scala:85-87). In Rust, ? is a reserved Try operator and cannot be defined as an infix method on ActorRef<T>. Substitute test: succeed_when_the_actor_is_alive in crates/actor-typed-testkit/bundle/tests/ask_spec.rs."
       approved_by: "owner (2026-12-15)"
       approved_at: 2026-12-15
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/ask_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/ask_spec.rs
     tests_not_counted:
     - test: a_classic_reply_remains_readable_after_the_first_wait
       kind: auxiliary
@@ -8413,7 +8413,7 @@ nodes:
       approved_at: 2026-12-06
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/behavior_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/behavior_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/BubblingSampleTest.java
@@ -8467,7 +8467,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/cancel_receive_timeout_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/cancel_receive_timeout_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/coexistence/ClassicSupervisingTypedSpec.scala
@@ -8481,7 +8481,7 @@ nodes:
   verified_against: v2.0.0
   triage:
     kind: ported
-    reason: "Ported all 8 upstream v2.0.0 cases to crates/actor-typed/testkit/tests/classic_supervising_typed_spec.rs (#435)."
+    reason: "Ported all 8 upstream v2.0.0 cases to crates/actor-typed-testkit/bundle/tests/classic_supervising_typed_spec.rs (#435)."
   needs:
     testkit: ['test-kit', 'test-actor', 'expect-msg', 'expect-no-message', 'test-probe', 'expect-terminated', 'log-capturing']
     premise_flags: []
@@ -8495,7 +8495,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/classic_supervising_typed_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/classic_supervising_typed_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/coexistence/ClassicWatchingTypedSpec.scala
   name: actor-typed-tests:ClassicWatchingTypedSpec
@@ -8508,7 +8508,7 @@ nodes:
   verified_against: v2.0.0
   triage:
     kind: ported
-    reason: "Ported all 2 upstream v2.0.0 cases to crates/actor-typed/testkit/tests/classic_watching_typed_spec.rs (#435)."
+    reason: "Ported all 2 upstream v2.0.0 cases to crates/actor-typed-testkit/bundle/tests/classic_watching_typed_spec.rs (#435)."
   needs:
     testkit: ['test-kit', 'test-probe', 'expect-terminated', 'log-capturing']
     premise_flags: []
@@ -8522,7 +8522,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/classic_watching_typed_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/classic_watching_typed_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/coexistence/ClassicWatchingTypedTest.java
   name: actor-typed-tests:ClassicWatchingTypedTest
@@ -8576,7 +8576,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/reliable_delivery_consumer_test.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/reliable_delivery_consumer_test.rs
     tests_not_counted:
     - test: a_replaced_destination_may_stop
       kind: auxiliary
@@ -8640,7 +8640,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/deferred_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/deferred_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/DispatcherSelectorSpec.scala
@@ -8667,7 +8667,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/dispatcher_selector_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/dispatcher_selector_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/DispatcherSelectorTest.java
@@ -8721,7 +8721,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/dispatchers_doc_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/dispatchers_doc_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/DispatchersDocTest.java
@@ -8854,7 +8854,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/event_stream_doc_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/event_stream_doc_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/eventstream/EventStreamDocTest.java
@@ -8909,7 +8909,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/event_stream_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/event_stream_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/eventstream/EventStreamSuperClassDocTest.java
@@ -8991,7 +8991,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/extension_doc_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/extension_doc_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/extensions/ExtensionDocTest.java
@@ -9046,7 +9046,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/extensions_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/extensions_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/ExtensionsTest.java
@@ -9260,7 +9260,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/graceful_stop_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/graceful_stop_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/adapter/GuardianStartupSpec.scala
@@ -9287,7 +9287,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/guardian_startup_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/guardian_startup_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala-3/docs/org/apache/pekko/typed/InteractionPatterns3Spec.scala
@@ -9368,7 +9368,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/interaction_patterns_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/interaction_patterns_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/InteractionPatternsTest.java
@@ -9396,7 +9396,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/interaction_patterns_test.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/interaction_patterns_test.rs
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/InterceptSpec.scala
   name: actor-typed-tests:InterceptSpec
@@ -9423,7 +9423,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/intercept_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/intercept_spec.rs
     tests_not_counted:
     - test: with_mdc_clears_the_message_mdc_when_the_behavior_panics
       kind: auxiliary
@@ -9532,7 +9532,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/local_actor_ref_provider_log_messages_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/local_actor_ref_provider_log_messages_spec.rs
     tests_not_counted:
       - test: local_actor_ref_provider_logs_unknown_path_when_serializer_initializes_resolver_first
         kind: auxiliary
@@ -9566,7 +9566,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/local_pubsub_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/local_pubsub_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/receptionist/LocalReceptionistSpec.scala
@@ -9593,7 +9593,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/local_receptionist_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/local_receptionist_spec.rs
     tests_not_counted:
     - test: listing_constructors_and_equality_use_set_semantics
       kind: auxiliary
@@ -9624,7 +9624,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/log_messages_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/log_messages_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/LoggerOpsSpec.scala
@@ -9651,7 +9651,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/logger_ops_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/logger_ops_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/MailboxDocSpec.scala
@@ -9678,7 +9678,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/mailbox_doc_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/mailbox_doc_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/MailboxDocTest.java
@@ -9732,7 +9732,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/mailbox_selector_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/mailbox_selector_spec.rs
     tests_not_counted:
     - test: typed_default_mailbox_is_rejected_on_balancing_dispatcher_while_explicit_and_override_succeed
       kind: auxiliary
@@ -9763,7 +9763,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/scaladsl_mailbox_selector_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/scaladsl_mailbox_selector_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/MailboxSelectorTest.java
@@ -9816,7 +9816,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/message_adapter_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/message_adapter_spec.rs
     tests_not_counted:
     - test: message_adapters_must_stop_spawned_adapter_via_context_stop
       kind: auxiliary
@@ -9850,7 +9850,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/monitor_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/monitor_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/OOIntroSpec.scala
@@ -9957,7 +9957,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/on_signal_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/on_signal_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/OrElseSpec.scala
@@ -9984,7 +9984,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/or_else_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/or_else_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/routing/PoolRouterSpec.scala
@@ -10011,7 +10011,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/pool_router_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/pool_router_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/ProducerControllerSpec.scala
@@ -10038,7 +10038,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/reliable_delivery_producer_test.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/reliable_delivery_producer_test.rs
     tests_not_counted:
     - test: a_message_without_demand_fails_the_producer_controller
       kind: auxiliary
@@ -10074,7 +10074,7 @@ nodes:
   verified_against: v2.0.0
   triage:
     kind: ported
-    reason: "Ported all 6 upstream v2.0.0 cases to crates/actor-typed/testkit/tests/props_adapter_spec.rs with ActorTags, Deploy.tags, and typed default mailbox in PropsAdapter (#426)."
+    reason: "Ported all 6 upstream v2.0.0 cases to crates/actor-typed-testkit/bundle/tests/props_adapter_spec.rs with ActorTags, Deploy.tags, and typed default mailbox in PropsAdapter (#426)."
   needs:
     testkit: []
     premise_flags: []
@@ -10088,7 +10088,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/props_adapter_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/props_adapter_spec.rs
     tests_not_counted:
     - test: tags_alone_are_enumerated
       kind: auxiliary
@@ -10124,7 +10124,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/props_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/props_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/ReceiveBuilderTest.java
@@ -10178,7 +10178,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/receive_partial_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/receive_partial_spec.rs
     tests_not_counted:
     - test: an_unhandled_message_event_must_carry_the_message_each_declining_behavior_leaves
       kind: auxiliary
@@ -10236,7 +10236,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/receptionist_api_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/receptionist_api_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/receptionist/ReceptionistApiTest.java
@@ -10303,7 +10303,7 @@ nodes:
   verified_against: v2.0.0
   triage:
     kind: ported
-    reason: "Ported all 7 upstream v2.0.0 cases to crates/actor-typed/testkit/tests/reliable_delivery_spec.rs (#433)."
+    reason: "Ported all 7 upstream v2.0.0 cases to crates/actor-typed-testkit/bundle/tests/reliable_delivery_spec.rs (#433)."
   needs:
     testkit: ['actor-test-kit', 'expect-terminated', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -10317,7 +10317,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/reliable_delivery_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/reliable_delivery_spec.rs
     tests_not_counted:
     - test: replacement_after_every_message_is_confirmed_starts_at_the_next_sequence
       kind: auxiliary
@@ -10451,7 +10451,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/routers_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/routers_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/RoutersTest.java
@@ -10505,7 +10505,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/routing_logic_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/routing_logic_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SchedulerSpec.scala
@@ -10532,7 +10532,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/scheduler_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/scheduler_spec.rs
     tests_not_counted:
     - test: typed_schedule_once_delivers_on_actor_dispatcher_when_default_is_blocked
       kind: auxiliary
@@ -10589,7 +10589,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/service_key_serialization_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/service_key_serialization_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/SpawnProtocolDocSpec.scala
@@ -10616,7 +10616,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/spawn_protocol_doc_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/spawn_protocol_doc_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/SpawnProtocolDocTest.java
@@ -10670,7 +10670,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/spawn_protocol_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/spawn_protocol_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/StashBufferInstrumentationPointsSpec.scala
@@ -10724,7 +10724,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/stash_buffer_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/stash_buffer_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/StashBufferTest.java
@@ -10787,7 +10787,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/stash_doc_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/stash_doc_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/StashDocTest.java
@@ -10840,7 +10840,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/stash_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/stash_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StopSpec.scala
@@ -10867,7 +10867,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/stop_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/stop_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/supervision/SupervisionCompileOnlyTest.java
@@ -10936,7 +10936,7 @@ nodes:
       approved_at: '2026-12-12'
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/supervision_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/supervision_spec.rs
     tests_not_counted:
     - test: stubbed::std_stubbed_restart_handles_an_unwinding_panic
       kind: auxiliary
@@ -10967,7 +10967,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/terminated_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/terminated_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/TimerSpec.scala
@@ -10994,7 +10994,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/timer_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/timer_spec.rs
     tests_not_counted:
     - test: logs_debug_when_discarding_removed_and_old_generation_timers
       kind: auxiliary
@@ -11025,7 +11025,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/transform_messages_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/transform_messages_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/coexistence/TypedSupervisingClassicSpec.scala
@@ -11039,7 +11039,7 @@ nodes:
   verified_against: v2.0.0
   triage:
     kind: ported
-    reason: "Ported the upstream v2.0.0 case to crates/actor-typed/testkit/tests/typed_supervising_classic_spec.rs (#435)."
+    reason: "Ported the upstream v2.0.0 case to crates/actor-typed-testkit/bundle/tests/typed_supervising_classic_spec.rs (#435)."
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -11053,7 +11053,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/typed_supervising_classic_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/typed_supervising_classic_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/coexistence/TypedWatchingClassicSpec.scala
   name: actor-typed-tests:TypedWatchingClassicSpec
@@ -11066,7 +11066,7 @@ nodes:
   verified_against: v2.0.0
   triage:
     kind: ported
-    reason: "Ported the upstream v2.0.0 case to crates/actor-typed/testkit/tests/typed_watching_classic_spec.rs (#435)."
+    reason: "Ported the upstream v2.0.0 case to crates/actor-typed-testkit/bundle/tests/typed_watching_classic_spec.rs (#435)."
   needs:
     testkit: ['test-kit', 'test-probe', 'expect-terminated', 'log-capturing']
     premise_flags: []
@@ -11080,7 +11080,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/typed_watching_classic_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/typed_watching_classic_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/coexistence/TypedWatchingClassicTest.java
   name: actor-typed-tests:TypedWatchingClassicTest
@@ -11134,7 +11134,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit-typed
-    test_file: crates/actor-typed/testkit/tests/watch_spec.rs
+    test_file: crates/actor-typed-testkit/bundle/tests/watch_spec.rs
     tests_not_counted:
     - test: watch_with_debug_renders_the_values_of_both_messages
       kind: auxiliary
@@ -23114,7 +23114,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-persistence-testkit
-    test_file: crates/persistence/testkit/tests/durable_state_behavior_test_kit_spec.rs
+    test_file: crates/persistence-testkit/bundle/tests/durable_state_behavior_test_kit_spec.rs
     tests_not_counted:
     - test: clear_the_state_for_good_while_a_write_is_open
       kind: auxiliary
@@ -29306,7 +29306,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-remote-testkit
-    test_file: crates/remote/testkit/tests/barrier_spec.rs
+    test_file: crates/remote-testkit/bundle/tests/barrier_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: remote-tests/src/test/scala/org/apache/pekko/remote/testconductor/ControllerSpec.scala
@@ -29333,7 +29333,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-remote-testkit
-    test_file: crates/remote/testkit/tests/controller_spec.rs
+    test_file: crates/remote-testkit/bundle/tests/controller_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: remote-tests/src/test/scala/org/apache/pekko/remote/classic/RemotingFailedToBindSpec.scala
@@ -30501,7 +30501,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/script_runner_test.rs
+    test_file: crates/stream-testkit/bundle/tests/script_runner_test.rs
     tests_not_counted:
     - test: script_allows_a_phase_outputs_only_after_its_last_input
       kind: auxiliary
@@ -30573,7 +30573,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/stream_test_kit_all_stages_stopped_test.rs
+    test_file: crates/stream-testkit/bundle/tests/stream_test_kit_all_stages_stopped_test.rs
     tests_not_counted:
     - test: accepts_the_maximum_timeout_on_an_empty_materializer
       kind: auxiliary
@@ -30612,7 +30612,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/stream_test_kit_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/stream_test_kit_spec.rs
     tests_not_counted:
     - test: to_strict_uses_the_remaining_budget_for_a_missing_subscription
       kind: auxiliary
@@ -30643,7 +30643,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/test_publisher_subscriber_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/test_publisher_subscriber_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
@@ -30670,7 +30670,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/actor_graph_interpreter_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/actor_graph_interpreter_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/ActorMaterializerSpec.scala
   name: stream-tests:ActorMaterializerSpec
@@ -30923,7 +30923,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/async_callback_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/async_callback_spec.rs
     tests_not_counted:
     - test: linear_probe_leaves_rescheduled_async_inputs_for_the_next_observation
       kind: auxiliary
@@ -30954,7 +30954,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/attributes_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/attributes_spec.rs
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/AttributesTest.java
   name: stream-tests:AttributesTest
@@ -31019,7 +31019,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/bidi_flow_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/bidi_flow_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
@@ -31103,7 +31103,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/cancellation_strategy_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/cancellation_strategy_spec.rs
     tests_not_counted:
     - test: after_delay_keeps_an_element_that_arrives_during_the_delay
       kind: auxiliary
@@ -31139,7 +31139,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/chasing_events_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/chasing_events_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
@@ -31256,7 +31256,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/coupled_termination_flow_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/coupled_termination_flow_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/DeflateAutoFlushSpec.scala
@@ -31588,7 +31588,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/fixed_buffer_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/fixed_buffer_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToAllSpec.scala
@@ -31704,7 +31704,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_batch_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_batch_spec.rs
     tests_not_counted:
     - test: non_clone_batch_restarts_without_the_partial_update
       kind: auxiliary
@@ -31735,7 +31735,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_batch_weighted_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_batch_weighted_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala
@@ -31762,7 +31762,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_buffer_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_buffer_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectFirstSpec.scala
@@ -31997,7 +31997,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_conflate_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_conflate_spec.rs
     tests_not_counted:
     - test: try_conflate_resumes_or_restarts_after_partial_mutation
       kind: auxiliary
@@ -32054,7 +32054,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_detacher_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_detacher_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDispatcherSpec.scala
@@ -32081,7 +32081,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_dispatcher_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_dispatcher_spec.rs
     tests_not_counted:
     - test: a_dispatcher_attribute_moves_only_its_flow
       kind: auxiliary
@@ -32111,7 +32111,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_do_on_cancel_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_do_on_cancel_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnFirstSpec.scala
@@ -32138,7 +32138,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_do_on_first_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_do_on_first_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropRepeatedSpec.scala
@@ -32269,7 +32269,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_expand_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_expand_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala
@@ -32296,7 +32296,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_extrapolate_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_extrapolate_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFilterSpec.scala
@@ -32538,7 +32538,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_from_future_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_from_future_spec.rs
     tests_not_counted:
     - test: failure_after_materialization_needs_no_request
       kind: auxiliary
@@ -32727,7 +32727,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_idle_inject_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_idle_inject_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInitialDelaySpec.scala
@@ -32754,7 +32754,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_initial_delay_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_initial_delay_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveAllSpec.scala
@@ -32807,7 +32807,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_interleave_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_interleave_spec.rs
     tests_not_counted:
     - test: one_delayed_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix
       kind: auxiliary
@@ -32910,7 +32910,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_join_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_join_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
   name: stream-tests:FlowKillSwitchSpec
@@ -32936,7 +32936,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_kill_switch_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_kill_switch_spec.rs
     tests_not_counted:
     - test: shared_kill_switch_names_itself_and_the_flows_it_hands_out
       kind: auxiliary
@@ -33120,7 +33120,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_map_async_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_map_async_spec.rs
     cases_outside_test_file:
     - case: 'A Flow with mapAsync must: log error when future fails with resume supervision'
       file: crates/stream/kernel/src/async_map_test.rs
@@ -33167,7 +33167,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_map_async_unordered_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_map_async_unordered_spec.rs
     cases_outside_test_file:
     - case: 'A Flow with mapAsyncUnordered must: log error when future fails with resume supervision'
       file: crates/stream/kernel/src/async_map_test.rs
@@ -33240,7 +33240,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_map_error_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_map_error_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapSpec.scala
@@ -33397,7 +33397,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_on_complete_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_on_complete_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorCompleteSpec.scala
@@ -33424,7 +33424,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_on_error_complete_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_on_error_complete_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorContinueSpec.scala
@@ -33451,7 +33451,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_on_error_continue_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_on_error_continue_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
@@ -33478,7 +33478,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_or_else_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_or_else_spec.rs
     tests_not_counted:
     - test: completes_after_primary_emits_even_while_fallback_cancellation_is_pending
       kind: auxiliary
@@ -33586,7 +33586,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_recover_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_recover_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
@@ -33613,7 +33613,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_recover_with_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_recover_with_spec.rs
     tests_not_counted:
     - test: a_future_source_runs_as_a_primary_source
       kind: auxiliary
@@ -33669,7 +33669,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_scan_async_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_scan_async_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala
@@ -33908,7 +33908,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_supervision_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_supervision_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
@@ -34082,7 +34082,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_throttle_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_throttle_spec.rs
     tests_not_counted:
     - test: throttle_for_various_cost_elements_must_work_for_real_scenario_with_automatic_burst_size
       kind: auxiliary
@@ -34243,7 +34243,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_wire_tap_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_wire_tap_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextLogSpec.scala
@@ -34296,7 +34296,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/flow_with_context_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/flow_with_context_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/FlowWithContextTest.java
@@ -34642,7 +34642,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/from_materialization_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/from_materialization_spec.rs
     tests_not_counted:
     - test: source_from_materializer_propagates_a_failure_of_the_created_source
       kind: auxiliary
@@ -34672,7 +34672,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/fusing_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/fusing_spec.rs
     tests_not_counted:
     - test: graph_dsl_diamond_splits_async_branch_and_nested_fragments_keep_distinct_islands
       kind: auxiliary
@@ -34728,7 +34728,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/graph_balance_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/graph_balance_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
@@ -34755,7 +34755,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/graph_broadcast_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/graph_broadcast_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphConcatSpec.scala
@@ -34782,7 +34782,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/graph_concat_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/graph_concat_spec.rs
     tests_not_counted:
     - test: work_with_two_immediately_completed_publishers
       kind: auxiliary
@@ -34895,7 +34895,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/graph_interpreter_failure_modes_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/graph_interpreter_failure_modes_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterPortsSpec.scala
   name: stream-tests:GraphInterpreterPortsSpec
@@ -34921,7 +34921,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/graph_interpreter_ports_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/graph_interpreter_ports_spec.rs
     tests_not_counted:
     - test: keep_ungrabbed_element_when_cancelled_after_the_upstream_ended_both_chasing_modes
       kind: auxiliary
@@ -34951,7 +34951,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/graph_interpreter_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/graph_interpreter_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
   name: stream-tests:GraphMatValueSpec
@@ -35089,7 +35089,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/graph_merge_prioritized_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/graph_merge_prioritized_spec.rs
     tests_not_counted:
     - test: work_with_two_immediately_completed_publishers
       kind: auxiliary
@@ -35190,7 +35190,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/graph_merge_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/graph_merge_spec.rs
     tests_not_counted:
     - test: emit_the_element_of_a_completed_input_after_an_eager_completion
       kind: auxiliary
@@ -35299,7 +35299,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/graph_partition_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/graph_partition_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
@@ -35326,7 +35326,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/graph_stage_logic_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/graph_stage_logic_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphStageTimersSpec.scala
   name: stream-tests:GraphStageTimersSpec
@@ -35352,7 +35352,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/graph_stage_timers_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/graph_stage_timers_spec.rs
     tests_not_counted:
     - test: graph_stage_timer_support_rejects_zero_rate_without_changing_the_key
       kind: auxiliary
@@ -35441,7 +35441,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/graph_wire_tap_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/graph_wire_tap_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
@@ -35761,7 +35761,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/hub_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/hub_spec.rs
     tests_not_counted:
     - test: a_full_hub_completes_nobody_before_the_slowest_consumer_goes_on
       kind: auxiliary
@@ -35895,7 +35895,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/interpreter_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/interpreter_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterStressSpec.scala
   name: stream-tests:InterpreterStressSpec
@@ -35921,7 +35921,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/interpreter_stress_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/interpreter_stress_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala
   name: stream-tests:InterpreterSupervisionSpec
@@ -35947,7 +35947,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/interpreter_supervision_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/interpreter_supervision_spec.rs
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/JavaFlowSupportCompileTest.java
   name: stream-tests:JavaFlowSupportCompileTest
@@ -36080,7 +36080,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/keep_going_stage_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/keep_going_stage_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/KillSwitchTest.java
@@ -36361,7 +36361,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/lifecycle_interpreter_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/lifecycle_interpreter_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
   name: stream-tests:LinearTraversalBuilderSpec
@@ -36716,7 +36716,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/resizable_multi_reader_ring_buffer_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/resizable_multi_reader_ring_buffer_spec.rs
     tests_not_counted:
     - test: initially_be_empty_1
       kind: auxiliary
@@ -36764,7 +36764,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/restart_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/restart_spec.rs
     tests_not_counted:
     - test: a_source_should_release_the_factory_when_the_stream_has_ended
       kind: auxiliary
@@ -36795,7 +36795,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/retry_flow_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/retry_flow_spec.rs
     tests_not_counted:
     - test: retry_flow_with_backoff_and_context_should_keep_the_materialized_value_of_the_inner_flow
       kind: auxiliary
@@ -36864,7 +36864,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/reverse_arrow_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/reverse_arrow_spec.rs
     tests_not_counted:
     - test: reject_automatic_wiring_when_every_output_is_already_connected
       kind: auxiliary
@@ -36894,7 +36894,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/runnable_graph_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/runnable_graph_spec.rs
     tests_not_counted:
     - test: runnable_graph_attribute_operations_preserve_type_and_mat_value
       kind: auxiliary
@@ -37520,7 +37520,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/source_with_context_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/source_with_context_spec.rs
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/SourceWithContextThrottleTest.java
   name: stream-tests:SourceWithContextThrottleTest
@@ -37784,7 +37784,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/stream_dispatcher_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/stream_dispatcher_spec.rs
     tests_not_counted:
     - test: default_dispatcher_attribute_matches_materializer_default
       kind: auxiliary
@@ -37853,7 +37853,7 @@ nodes:
     reason: "Java DSL 固有テスト（Rust は単一 DSL）。対応する scaladsl 移植・独自 27 ケース・コンパイル専用 5 件の代替試験完了をもって閉じる条件付き除外"
     alternatives:
       - kind: rust_test
-        target: "crates/stream/testkit"
+        target: "crates/stream-testkit/bundle"
         description: "抽象基底クラス（@Test 0 件）の共通テストハーネス相当を fraktor-stream-testkit で提供（段 1〜4）"
         fulfilled: false
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/SubInletOutletSpec.scala
@@ -37984,7 +37984,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/system_materializer_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/system_materializer_spec.rs
     tests_not_counted:
     - test: default_system_materializer_runs_streams_and_derives_additional_instances
       kind: auxiliary
@@ -38172,7 +38172,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/timeouts_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/timeouts_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala
   name: stream-tests:TlsSpec
@@ -38302,7 +38302,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/with_context_usage_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/with_context_usage_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/SourceWithContextTest.java
@@ -38405,7 +38405,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/fanout_publisher_behavior_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/fanout_publisher_behavior_spec.rs
     tests_not_counted:
     - test: subscription_timeout_counts_from_the_latest_time_the_materializer_was_given
       kind: auxiliary
@@ -38436,7 +38436,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-testkit
-    test_file: crates/stream/testkit/tests/instrumentation_points_spec.rs
+    test_file: crates/stream-testkit/bundle/tests/instrumentation_points_spec.rs
   goal: null
   conditional_exclusion:
     bundle: bundle-4-instrumentation
@@ -38805,11 +38805,11 @@ nodes:
         description: "PekkoSubscriberBlackboxVerification（継承 @Test 26 件: Rule 2.x 19・Rule 3.x 7）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscriber_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscriber_rules_test.rs"
         description: "Reactive Streams Rule 2.x Subscriber 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/ConcatTest.scala
@@ -38851,15 +38851,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/EmptyPublisherTest.scala
@@ -38902,15 +38902,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/FanoutPublisherTest.scala
@@ -38952,15 +38952,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/FilePublisherTest.scala
@@ -39002,15 +39002,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/FlatMapConcatDoubleSubscriberTest.scala
@@ -39052,11 +39052,11 @@ nodes:
         description: "PekkoSubscriberBlackboxVerification（継承 @Test 26 件: Rule 2.x 19・Rule 3.x 7）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscriber_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscriber_rules_test.rs"
         description: "Reactive Streams Rule 2.x Subscriber 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/FlatMapPrefixTest.scala
@@ -39098,15 +39098,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/FlattenTest.scala
@@ -39148,15 +39148,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/FoldSinkSubscriberTest.scala
@@ -39198,11 +39198,11 @@ nodes:
         description: "PekkoSubscriberBlackboxVerification（継承 @Test 26 件: Rule 2.x 19・Rule 3.x 7）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscriber_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscriber_rules_test.rs"
         description: "Reactive Streams Rule 2.x Subscriber 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/ForeachSinkSubscriberTest.scala
@@ -39244,11 +39244,11 @@ nodes:
         description: "PekkoSubscriberBlackboxVerification（継承 @Test 26 件: Rule 2.x 19・Rule 3.x 7）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscriber_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscriber_rules_test.rs"
         description: "Reactive Streams Rule 2.x Subscriber 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/FusableProcessorTest.scala
@@ -39290,19 +39290,19 @@ nodes:
         description: "PekkoIdentityProcessorVerification（継承 @Test 68 件: Rule 1.x 21・Rule 2.x 19・Rule 3.x 21・他 7）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscriber_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscriber_rules_test.rs"
         description: "Reactive Streams Rule 2.x Subscriber 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Reactive Streams IdentityProcessor 規約テスト（上流 onError 即時伝搬・過去需要伝搬等）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/FuturePublisherTest.scala
@@ -39344,15 +39344,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/GroupByTest.scala
@@ -39394,15 +39394,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/InputStreamSourceTest.scala
@@ -39444,15 +39444,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/IterablePublisherTest.scala
@@ -39494,15 +39494,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/IterablePublisherViaJavaFlowPublisherTest.scala
@@ -39544,15 +39544,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/MapTest.scala
@@ -39595,19 +39595,19 @@ nodes:
         description: "PekkoIdentityProcessorVerification（継承 @Test 68 件: Rule 1.x 21・Rule 2.x 19・Rule 3.x 21・他 7）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscriber_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscriber_rules_test.rs"
         description: "Reactive Streams Rule 2.x Subscriber 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Reactive Streams IdentityProcessor 規約テスト（上流 onError 即時伝搬・過去需要伝搬等）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/MaybeSourceTest.scala
@@ -39649,15 +39649,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/PrefixAndTailTest.scala
@@ -39699,15 +39699,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/SingleElementSourceTest.scala
@@ -39749,15 +39749,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/SinkholeSubscriberTest.scala
@@ -39799,15 +39799,15 @@ nodes:
         description: "SubscriberWhiteboxVerification（継承 @Test 27 件: Rule 2.x 19・Rule 3.x 7・他 1）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscriber_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscriber_rules_test.rs"
         description: "Reactive Streams Rule 2.x Subscriber Whitebox 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Whitebox happy path 検証を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/SplitWhenTest.scala
@@ -39849,15 +39849,15 @@ nodes:
         description: "PekkoPublisherVerification（継承 @Test 38 件: Rule 1.x 20・Rule 3.x 14・他 4）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Publisher ハーネス検証（1/3 要素生成・maxElements・再帰上限）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/TransformProcessorTest.scala
@@ -39899,19 +39899,19 @@ nodes:
         description: "PekkoIdentityProcessorVerification（継承 @Test 68 件: Rule 1.x 21・Rule 2.x 19・Rule 3.x 21・他 7）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscriber_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscriber_rules_test.rs"
         description: "Reactive Streams Rule 2.x Subscriber 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Reactive Streams IdentityProcessor 規約テスト（上流 onError 即時伝搬・過去需要伝搬等）を実装・通過"
         fulfilled: false
 - id: stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/VirtualPublisherTest.scala
@@ -39953,19 +39953,19 @@ nodes:
         description: "PekkoIdentityProcessorVerification（継承 @Test 68 件: Rule 1.x 21・Rule 2.x 19・Rule 3.x 21・他 7）の不変条件を Quint で検証"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_publisher_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_publisher_rules_test.rs"
         description: "Reactive Streams Rule 1.x Publisher 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscriber_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscriber_rules_test.rs"
         description: "Reactive Streams Rule 2.x Subscriber 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_subscription_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_subscription_rules_test.rs"
         description: "Reactive Streams Rule 3.x Subscription 規約テストを実装・通過"
         fulfilled: false
       - kind: rust_test
-        target: "crates/stream/testkit/tests/rs_processor_rules_test.rs"
+        target: "crates/stream-testkit/bundle/tests/rs_processor_rules_test.rs"
         description: "Reactive Streams IdentityProcessor 規約テスト（上流 onError 即時伝搬・過去需要伝搬等）を実装・通過"
         fulfilled: false
 - id: stream-typed/src/test/java/docs/javadsl/ActorFlowCompileTest.java
@@ -40360,16 +40360,16 @@ nodes:
     passing: 2
     excluded:
     - name: display thread counts if enabled
-      reason: "v2.0.0 の testkit/src/test/scala/org/apache/pekko/testkit/CoronerSpec.scala L56-66。原典は JVM の ThreadMXBean（getThreadCount、resetPeakThreadCount、getPeakThreadCount）が数えるプロセスのスレッド数と最大値を報告に書くことを観測する。Rust の標準ライブラリにはプロセスのスレッドを数える API が無いので、等価には確かめられない。代わりに、報告の形（題名、アーキテクチャ、OS、使える並列度の行の順）を crates/actor/testkit/src/coroner_test.rs で確かめる（件数に含めない）。承認：オーナー本人（j5ik2o）がオーナー承認で「除外として承認し、代わりのテストを足す」と回答した。この記録はその転記"
+      reason: "v2.0.0 の testkit/src/test/scala/org/apache/pekko/testkit/CoronerSpec.scala L56-66。原典は JVM の ThreadMXBean（getThreadCount、resetPeakThreadCount、getPeakThreadCount）が数えるプロセスのスレッド数と最大値を報告に書くことを観測する。Rust の標準ライブラリにはプロセスのスレッドを数える API が無いので、等価には確かめられない。代わりに、報告の形（題名、アーキテクチャ、OS、使える並列度の行の順）を crates/actor-testkit/bundle/src/coroner_test.rs で確かめる（件数に含めない）。承認：オーナー本人（j5ik2o）がオーナー承認で「除外として承認し、代わりのテストを足す」と回答した。この記録はその転記"
       approved_by: j5ik2o
       approved_at: 2026-11-25
     - name: display deadlock information in its report
-      reason: "v2.0.0 の testkit/src/test/scala/org/apache/pekko/testkit/CoronerSpec.scala L68-152。原典は 2 本のスレッドを ReentrantLock で互いに待たせ、JVM が ownable synchronizer の所有者を追って見つけた deadlock を、ThreadMXBean.findDeadlockedThreads とスレッドのダンプで報告に書くことを観測する。Rust の標準ライブラリはほかのスレッドを列挙できず、Mutex の所有者も見せないので、等価には確かめられない。代わりに、報告が報告したスレッドの名前とそのスタックを含むこと、watch の期限切れの報告が Coroner のスレッドから出ることを crates/actor/testkit/src/coroner_test.rs で確かめる（件数に含めない）。承認：オーナー本人（j5ik2o）がオーナー承認で「除外として承認し、代わりのテストを足す」と回答した。この記録はその転記"
+      reason: "v2.0.0 の testkit/src/test/scala/org/apache/pekko/testkit/CoronerSpec.scala L68-152。原典は 2 本のスレッドを ReentrantLock で互いに待たせ、JVM が ownable synchronizer の所有者を追って見つけた deadlock を、ThreadMXBean.findDeadlockedThreads とスレッドのダンプで報告に書くことを観測する。Rust の標準ライブラリはほかのスレッドを列挙できず、Mutex の所有者も見せないので、等価には確かめられない。代わりに、報告が報告したスレッドの名前とそのスタックを含むこと、watch の期限切れの報告が Coroner のスレッドから出ることを crates/actor-testkit/bundle/src/coroner_test.rs で確かめる（件数に含めない）。承認：オーナー本人（j5ik2o）がオーナー承認で「除外として承認し、代わりのテストを足す」と回答した。この記録はその転記"
       approved_by: j5ik2o
       approved_at: 2026-11-25
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/tests/coroner_spec.rs
+    test_file: crates/actor-testkit/bundle/tests/coroner_spec.rs
   goal: G0issue180
   verified_against: v2.0.0
 - id: testkit/src/test/scala/org/apache/pekko/testkit/DefaultTimeoutSpec.scala
@@ -40396,7 +40396,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/tests/default_timeout_spec.rs
+    test_file: crates/actor-testkit/bundle/tests/default_timeout_spec.rs
   goal: G0b
   verified_against: v2.0.0
 - id: testkit/src/test/scala/org/apache/pekko/testkit/ExplicitlyTriggeredSchedulerSpec.scala
@@ -40423,7 +40423,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/tests/explicitly_triggered_scheduler_spec.rs
+    test_file: crates/actor-testkit/bundle/tests/explicitly_triggered_scheduler_spec.rs
   goal: G0issue119
   verified_against: v2.0.0
 - id: testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSetSpec.scala
@@ -40451,7 +40451,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/tests/file_descriptor_metric_set_spec.rs
+    test_file: crates/actor-testkit/bundle/tests/file_descriptor_metric_set_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: testkit/src/test/scala/org/apache/pekko/testkit/ImplicitSenderSpec.scala
@@ -40478,7 +40478,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/tests/implicit_sender_spec.rs
+    test_file: crates/actor-testkit/bundle/tests/implicit_sender_spec.rs
   goal: G0b
   verified_against: v2.0.0
 - id: testkit/src/test/scala/org/apache/pekko/testkit/metrics/MetricsKitSpec.scala
@@ -40505,7 +40505,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/tests/metrics_kit_spec.rs
+    test_file: crates/actor-testkit/bundle/tests/metrics_kit_spec.rs
   goal: G0issue183
   verified_against: v2.0.0
 - id: testkit/src/test/scala/org/apache/pekko/testkit/PekkoSpec.scala
@@ -40532,7 +40532,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/src/fraktorspec/fraktor_spec.rs
+    test_file: crates/actor-testkit/bundle/src/fraktorspec/fraktor_spec.rs
   goal: G0b
   verified_against: v2.0.0
 - id: testkit/src/test/scala/org/apache/pekko/testkit/PekkoSpecSpec.scala
@@ -40559,7 +40559,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/tests/pekko_spec_spec.rs
+    test_file: crates/actor-testkit/bundle/tests/pekko_spec_spec.rs
   goal: G0issue8
   verified_against: v2.0.0
 - id: testkit/src/test/scala/org/apache/pekko/testkit/TestActorRefSpec.scala
@@ -40586,7 +40586,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/tests/test_actor_ref_spec.rs
+    test_file: crates/actor-testkit/bundle/tests/test_actor_ref_spec.rs
     tests_not_counted:
     - test: supports_nested_actor_creation_with_test_actor_ref_in_the_constructor
       kind: auxiliary
@@ -40617,7 +40617,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/tests/test_actors_spec.rs
+    test_file: crates/actor-testkit/bundle/tests/test_actors_spec.rs
   goal: G0b
   verified_against: v2.0.0
 - id: testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala
@@ -40644,7 +40644,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/tests/test_event_listener_spec.rs
+    test_file: crates/actor-testkit/bundle/tests/test_event_listener_spec.rs
   goal: G0d
   verified_against: v2.0.0
 - id: testkit/src/test/scala/org/apache/pekko/testkit/TestFSMRefSpec.scala
@@ -40671,7 +40671,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/tests/test_fsm_ref_spec.rs
+    test_file: crates/actor-testkit/bundle/tests/test_fsm_ref_spec.rs
   goal: G0issue181
   verified_against: v2.0.0
 - id: testkit/src/test/java/org/apache/pekko/testkit/javadsl/TestKitApiTest.java
@@ -40724,7 +40724,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/tests/test_probe_spec.rs
+    test_file: crates/actor-testkit/bundle/tests/test_probe_spec.rs
   goal: G0c
   verified_against: v2.0.0
 - id: testkit/src/test/scala/org/apache/pekko/testkit/TestTimeSpec.scala
@@ -40751,7 +40751,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-testkit
-    test_file: crates/actor/testkit/tests/test_time_spec.rs
+    test_file: crates/actor-testkit/bundle/tests/test_time_spec.rs
   goal: G0issue121
   verified_against: v2.0.0
 # 退役したノード（現行の基準の原典にファイルが無く、ケースを後継のノードへ引き継いだもの）。

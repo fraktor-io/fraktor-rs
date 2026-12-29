@@ -5,7 +5,7 @@ quint:
   specs:
   - spec: crates/stream/kernel/specs/interface/basic_sources_sinks_contract.qnt
     model_internal: [init, step, idle]
-  - spec: crates/stream/testkit/specs/interface/graph_seq_sink_contract.qnt
+  - spec: crates/stream-testkit/bundle/specs/interface/graph_seq_sink_contract.qnt
     model_internal: [init, step]
 pekko:
   ref: v2.0.0
@@ -107,8 +107,8 @@ scenarios:
     - mbt-replays/stream-graph-seq-sink.json
     - mbt-replays/stream-graph-seq-sink-negative.json
     rust_tests:
-    - crates/stream/testkit/tests/graph_seq_sink_mbt_test.rs::replay_graph_seq_sink
-    - crates/stream/testkit/tests/graph_seq_sink_mbt_test.rs::reject_graph_seq_sink_mutants
+    - crates/stream-testkit/bundle/tests/graph_seq_sink_mbt_test.rs::replay_graph_seq_sink
+    - crates/stream-testkit/bundle/tests/graph_seq_sink_mbt_test.rs::reject_graph_seq_sink_mutants
     pekko_sources:
     - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala:29-42
 negative_control_runs:

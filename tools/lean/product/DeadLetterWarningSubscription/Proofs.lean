@@ -4,7 +4,7 @@ import DeadLetterWarningSubscription.Spec
 /-! Proofs of `EventFilterDecision` and `EventFilterSource`
 (`crates/actor/domain/src/event/`, #1399), extracted by Aeneas into
 `DeadLetterWarningSubscription.Funs`, against the Spec translated from
-`crates/actor/testkit/specs/interface/dead_letter_warning_subscription_contract.qnt`:
+`crates/actor-testkit/bundle/specs/interface/dead_letter_warning_subscription_contract.qnt`:
 
 | `dead_letter_warning_subscription.qnt` | theorem |
 |---|---|

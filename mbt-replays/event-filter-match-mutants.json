@@ -1,6 +1,6 @@
 {
-  "spec": "crates/actor/testkit/specs/interface/event_filter_match_contract.qnt",
-  "source": "crates/actor/testkit/src/event_filter_match_mbt_test.rs",
+  "spec": "crates/actor-testkit/bundle/specs/interface/event_filter_match_contract.qnt",
+  "source": "crates/actor-testkit/bundle/src/event_filter_match_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "mode": "quint-connect",

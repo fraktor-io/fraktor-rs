@@ -32,7 +32,7 @@ module crate_layout_rules {
   pure def isPlaced(path: List[Words]): bool = path.length() == 3 and path[0] == ["crates"]
 
   // fraktor-added: the roles that are one fixed name.
-  pure val NAMED_ROLES: Set[Words] = Set(["domain"], ["kernel"], ["port"], ["testkit"], ["bundle"])
+  pure val NAMED_ROLES: Set[Words] = Set(["domain"], ["kernel"], ["port"], ["bundle"])
 
   // fraktor-added: the closed list of roles, with `adaptor-<name>` for every name.
   pure def isRole(directory: Words): bool =
@@ -87,7 +87,7 @@ module crate_layout_boundary {
   import crate_layout_rules.*
 
   // fraktor-added: the pinned path of the model.
-  pure val TESTKIT: List[Words] = [["crates"], ["actor"], ["testkit"]]
+  pure val TESTKIT: List[Words] = [["crates"], ["actor", "testkit"], ["bundle"]]
 
   // fraktor-added: the frozen path of the model.
   pure val FROZEN: List[Words] = [["crates"], ["cluster"], ["kernel", "domain"]]
@@ -105,9 +105,10 @@ module crate_layout_boundary {
     [["crates"], ["distributed", "data"], ["adaptor", "lmdb"]],
     [["crates"], ["distributed", "data"], ["adaptor", "lmdb", "domain"]],
     [["crates"], ["persistence"], ["query"]],
+    [["crates"], ["actor"], ["testkit"]],
     [["crates"], ["stream"], ["kernel", "domain"]],
     [["crates"], ["a"], ["b"], ["c"]],
-    [["tools"], ["actor"], ["testkit"]],
+    [["tools"], ["actor", "testkit"], ["bundle"]],
     TESTKIT,
     FROZEN
   )
@@ -296,7 +297,7 @@ module crate_layout_boundary {
     .expect(state.seen.verdict == Accepted and invariant)
     .then(judge(ONE_LEVEL)).expect(state.seen.verdict == WrongDepth and invariant)
     .then(judge(withRows([["crates"], ["a"], ["b"], ["c"]], []))).expect(state.seen.verdict == WrongDepth and invariant)
-    .then(judge(withRows([["tools"], ["actor"], ["testkit"]], ["fraktor", "testkit"])))
+    .then(judge(withRows([["tools"], ["actor", "testkit"], ["bundle"]], ["fraktor", "testkit"])))
     .expect(state.seen.verdict == WrongDepth and invariant)
 
   // fraktor-added: rule B with and without the pinned row.
@@ -316,6 +317,8 @@ module crate_layout_boundary {
     .expect(state.seen.verdict == Accepted and invariant)
     .then(judge(OPEN_ROLE)).expect(state.seen.verdict == WrongRole and invariant)
     .then(judge(withRows([["crates"], ["persistence"], ["query"]], [])))
+    .expect(state.seen.verdict == WrongRole and invariant)
+    .then(judge(withRows([["crates"], ["actor"], ["testkit"]], ["fraktor", "testkit"])))
     .expect(state.seen.verdict == WrongRole and invariant)
     .then(judge(withRows([["crates"], ["actor", "kernel"], ["bundle"]], ["fraktor", "actor", "kernel"])))
     .expect(state.seen.verdict == WrongRole and invariant)

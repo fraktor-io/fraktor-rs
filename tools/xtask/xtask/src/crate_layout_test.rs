@@ -7,9 +7,9 @@ fn judge(path: &str, name: &str, pinned: &[PinnedName]) -> Judged {
 
 #[test]
 fn the_expected_name_in_a_report_is_accepted() {
-  let pinned = [PinnedName { path: b"crates/actor/testkit".to_vec(), name: b"fraktor-testkit".to_vec() }];
+  let pinned = [PinnedName { path: b"crates/actor-testkit/bundle".to_vec(), name: b"fraktor-testkit".to_vec() }];
   for (path, expected) in [
-    ("crates/actor/testkit", "fraktor-testkit"),
+    ("crates/actor-testkit/bundle", "fraktor-testkit"),
     ("crates/distributed-data/bundle", "fraktor-distributed-data"),
     ("crates/actor/adaptor-tokio", "fraktor-actor-adaptor-tokio"),
   ] {

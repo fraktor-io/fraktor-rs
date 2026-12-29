@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/kernel/specs/interface/fsm_timing_contract.qnt",
-  "source": "crates/actor/testkit/src/test_fsm_ref/fsm_timing_clock_mbt_test.rs",
+  "source": "crates/actor-testkit/bundle/src/test_fsm_ref/fsm_timing_clock_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "quint-connect",

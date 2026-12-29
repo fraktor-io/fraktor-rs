@@ -42,12 +42,12 @@ requires: [G0d]（プルリクエスト #50 が main に入り、`rollup.py --go
 
 - become/unbecome、子の名前の登録、監督戦略のフックの実装は `crates/actor/bundle/src` に置く
 - テストは 2 ノードとも `crates/actor/bundle/tests/` に置く（1 ノード 1 ファイル。actor-tests は主たる検証対象の actor のテストに置くという G0d の規則に従う）
-- testkit 側の補助が要る場合は `crates/actor/testkit/src` に置く
+- testkit 側の補助が要る場合は `crates/actor-testkit/bundle/src` に置く
 
 ## write_scope
 
 - `crates/actor/bundle/**`
-- `crates/actor/testkit/**`
+- `crates/actor-testkit/bundle/**`
 - ワークスペース直下の `Cargo.toml` と `Cargo.lock`
 - `ledger/nodes.yaml`。対象 2 ノードの欄だけ
 

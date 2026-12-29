@@ -14,7 +14,7 @@ It checks files with a `src` directory below `crates/`. It skips test files (`te
 
 ## Exemption
 
-The string literals of `crates/actor/testkit/src/event_filter/cause_hierarchy.rs` are exempt. That file is the table of the upstream exception classes that `EventFilter` matches, so its strings are data. A constructor in that file still counts. The exemption is `STRING_TAG_EXEMPT` in [the rule](../src/rules/generic_exception_usage.rs).
+The string literals of `crates/actor-testkit/bundle/src/event_filter/cause_hierarchy.rs` are exempt. That file is the table of the upstream exception classes that `EventFilter` matches, so its strings are data. A constructor in that file still counts. The exemption is `STRING_TAG_EXEMPT` in [the rule](../src/rules/generic_exception_usage.rs).
 
 ## What it does not flag
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/stream/testkit/specs/interface/test_sink_probe_contract.qnt`."""
+"""Fixture for `crates/stream-testkit/bundle/specs/interface/test_sink_probe_contract.qnt`."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/stream/testkit/specs/interface/test_sink_probe_contract.qnt",
-    out="crates/stream/testkit/tests/test_sink_probe_traces.json",
+    spec="crates/stream-testkit/bundle/specs/interface/test_sink_probe_contract.qnt",
+    out="crates/stream-testkit/bundle/tests/test_sink_probe_traces.json",
     runs=(
         "expectNextElementsThenCompleteTest",
         "expectNextOrErrorAcceptsErrorTest",

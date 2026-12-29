@@ -35,9 +35,9 @@ Because the upstream files have not been verified one by one, **copyright years 
 | 21 | `crates/actor/bundle/tests/supervision_all_for_one_regression.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
 | 22 | `crates/actor/bundle/tests/switch_extra_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
 | 23 | `crates/actor/bundle/tests/switch_model_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
-| 24 | `crates/actor/testkit/src/fraktorspec/fraktor_spec_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 25 | `crates/actor/testkit/src/lib.rs` | Upstream path | Strong evidence exists, but no single upstream file could be resolved | Unverified |
-| 26 | `crates/actor/testkit/src/manual_scheduler/shared_state.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 27 | `crates/actor/testkit/src/manual_scheduler_test.rs` | Upstream correspondence/port wording (Pekko not named) | Contains "corresponding to", "the ported", "original `X`", or cross-line "the original" (H1 rule 3) | Unverified |
-| 28 | `crates/actor/testkit/src/test_kit/expected_messages/class_of.rs` | Mirrors | Strong evidence exists, but no single upstream file could be resolved | Unverified |
-| 29 | `crates/actor/testkit/src/test_kit/test_kit_value_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 24 | `crates/actor-testkit/bundle/src/fraktorspec/fraktor_spec_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 25 | `crates/actor-testkit/bundle/src/lib.rs` | Upstream path | Strong evidence exists, but no single upstream file could be resolved | Unverified |
+| 26 | `crates/actor-testkit/bundle/src/manual_scheduler/shared_state.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 27 | `crates/actor-testkit/bundle/src/manual_scheduler_test.rs` | Upstream correspondence/port wording (Pekko not named) | Contains "corresponding to", "the ported", "original `X`", or cross-line "the original" (H1 rule 3) | Unverified |
+| 28 | `crates/actor-testkit/bundle/src/test_kit/expected_messages/class_of.rs` | Mirrors | Strong evidence exists, but no single upstream file could be resolved | Unverified |
+| 29 | `crates/actor-testkit/bundle/src/test_kit/test_kit_value_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |

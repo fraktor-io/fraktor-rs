@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
-  "source": "crates/actor/testkit/tests/executor_timer_deadline_mbt_test.rs",
+  "source": "crates/actor-testkit/bundle/tests/executor_timer_deadline_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "quint-connect",

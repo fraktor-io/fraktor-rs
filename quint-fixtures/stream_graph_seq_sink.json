@@ -1,6 +1,6 @@
 {
-  "spec": "crates/stream/testkit/specs/interface/graph_seq_sink_contract.qnt",
-  "out": "crates/stream/testkit/tests/graph_seq_sink_traces.json",
+  "spec": "crates/stream-testkit/bundle/specs/interface/graph_seq_sink_contract.qnt",
+  "out": "crates/stream-testkit/bundle/tests/graph_seq_sink_traces.json",
   "fields": ["original", "cloned"],
   "projection": {"bigint": "integer"},
   "runs": ["interleavedTest", "emptyTest"],

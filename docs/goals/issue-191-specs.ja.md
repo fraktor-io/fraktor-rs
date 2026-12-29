@@ -19,7 +19,7 @@ ConsistencySpec は、このゴールには含めていない。fraktor の `Act
 
 ## 何を変えたか
 
-すべて `crates/actor/bundle` と `crates/actor/testkit` である。設計の §3 の不変条件（配送 D1〜D7、リスナー L1〜L7）に沿って実装した。
+すべて `crates/actor/bundle` と `crates/actor-testkit/bundle` である。設計の §3 の不変条件（配送 D1〜D7、リスナー L1〜L7）に沿って実装した。
 
 - dead letter の型（新規）：`DeadLetter`、`SuppressedDeadLetter`、`Dropped`、`AllDeadLetters`（チャンネルの目印と `AnyDeadLetter` のビュー）、抑制の目印トレイト `DeadLetterSuppression`、`DeadLetterSettings` と `DeadLetterLogLimit`。
 - 振り分け（新規）：`DeadLettersShared` が抑制の集合（`BTreeSet<TypeId>`、no_std）とバスへの弱い参照を持ち、配送できない封筒、deadLetters 宛ての配送、解決できない宛先を、設計の規則どおりに振り分ける。停止したアクター宛ての `DeadLetter` は D7 により捨て、バスへ流さない（原典 `Mailboxes.scala` の 69〜71 行）。
@@ -94,7 +94,7 @@ ConsistencySpec は、このゴールには含めていない。fraktor の `Act
 | `cargo clippy --workspace --all-targets -- -D warnings` | 成功 |
 | `cargo fmt --check` | 成功（stable。nightly の rustfmt は既存ファイルの書式と違うので使っていない） |
 | `scripts/quint-check-specs.sh` | 全 6 仕様 pass（この仕様を含む） |
-| syn checker（`crates/actor/bundle`、`crates/actor/testkit`） | 違反 0、抑制 0 |
+| syn checker（`crates/actor/bundle`、`crates/actor-testkit/bundle`） | 違反 0、抑制 0 |
 | `npm run check:aislop` | 既知の指摘と一致 |
 | 台帳の検査（`pekko_baseline.py check-ledger`、`check-refs`、`relocate_nodes.py check`、`report_ledger_1to1.py check`） | 成功 |
 | ライセンスヘッダー検査（`license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`） | 成功（903 件、missing 0、errors 0）。線引き一覧の再生成とも一致 |

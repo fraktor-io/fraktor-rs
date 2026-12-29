@@ -143,7 +143,7 @@ already_green ではない。製品に `kernel::io` モジュールがなく、2
 | `cargo test --workspace` | 0 | 62 スイート、538 passed / 0 failed / 0 ignored（ボット指摘の対応後は 541、独立レビューの対応後は 544 passed） |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`。fraktor-actor は 178 files、違反0、抑制0 |
+| syn-check（`crates/actor/bundle`、`crates/actor-testkit/bundle`） | 0 | 両方 `clean: true`。fraktor-actor は 178 files、違反0、抑制0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |
 
@@ -215,7 +215,7 @@ uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml -
 | `cargo test -p fraktor-actor --lib system_host_dns` | 0 | 43 passed |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
 | `cargo fmt --check` | 0 | 差分なし |
-| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`。fraktor-actor は 250 files、違反0、抑制0 |
+| syn-check（`crates/actor/bundle`、`crates/actor-testkit/bundle`） | 0 | 両方 `clean: true`。fraktor-actor は 250 files、違反0、抑制0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | CI の python テスト5本（`goal_complete_gate_test.py` など） | 0 | すべて成功 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |

@@ -325,9 +325,9 @@
   },
   "behavior-test-kit-effect-equality": {
     "pbt": [
-      "crates/actor-typed/testkit/tests/behavior_test_kit_effect_equality_property_test.rs#scheduled_is_equal_exactly_when_delay_target_and_message_are_equal",
-      "crates/actor-typed/testkit/tests/behavior_test_kit_effect_equality_property_test.rs#watched_with_is_equal_exactly_when_target_and_message_are_equal",
-      "crates/actor-typed/testkit/tests/behavior_test_kit_effect_equality_property_test.rs#ask_initiated_is_equal_exactly_when_target_timeout_and_response_type_are_equal"
+      "crates/actor-typed-testkit/bundle/tests/behavior_test_kit_effect_equality_property_test.rs#scheduled_is_equal_exactly_when_delay_target_and_message_are_equal",
+      "crates/actor-typed-testkit/bundle/tests/behavior_test_kit_effect_equality_property_test.rs#watched_with_is_equal_exactly_when_target_and_message_are_equal",
+      "crates/actor-typed-testkit/bundle/tests/behavior_test_kit_effect_equality_property_test.rs#ask_initiated_is_equal_exactly_when_target_timeout_and_response_type_are_equal"
     ],
     "scope": "On random pairs drawn from small domains, Scheduled, WatchedWithErased, and AskInitiated built with expected compare equal exactly when the fields of Pekko's first parameter list are equal (delay, target, and message; target and message; target, response timeout, and response type), and their getters return the values they were built with."
   },
@@ -340,7 +340,7 @@
       "behavior-test-kit-effects"
     ],
     "quint": [
-      "crates/actor-typed/testkit/specs/interface/behavior_test_kit_effects_contract.qnt#invariant"
+      "crates/actor-typed-testkit/bundle/specs/interface/behavior_test_kit_effects_contract.qnt#invariant"
     ],
     "scope": "A real BehaviorTestKit replays the Quint runs of behavior_test_kit_effects.qnt: each command the behavior handles records, through StubbedActorContext, the Effect variant Pekko EffectfulActorContext records (Spawned with its child name, SpawnedAnonymous, Stopped, Watched, Unwatched, Scheduled, TimerScheduled with its key and overriding flag, TimerCancelled only for an active key, and one TimerCancelled per active key on cancel-all), checked step by step with negative controls."
   },
@@ -806,7 +806,7 @@
       "test-fsm-ref"
     ],
     "quint": [
-      "crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/test_fsm_ref_contract.qnt#invariant"
     ],
     "scope": "Fsm::when_unhandled installs the handler that runs for an event no state function handled. The test-fsm-ref MBT replay builds its machine with when_unhandled and runs test_fsm_ref.qnt against a real TestFsmRef."
   },
@@ -1531,7 +1531,7 @@
       "tools/lean/product/DeadLetterWarningSubscription/Proofs.lean#stop_preserves_invariant"
     ],
     "quint": [
-      "crates/actor/testkit/specs/interface/dead_letter_warning_subscription_contract.qnt#invariant"
+      "crates/actor-testkit/bundle/specs/interface/dead_letter_warning_subscription_contract.qnt#invariant"
     ],
     "scope": "EventFilterDecision and EventFilterSource encode the pure filter-matching and event-stream/sink routing decisions behind dead_letter_warning_subscription.qnt."
   },
@@ -2379,8 +2379,8 @@
       "fsm-timing"
     ],
     "quint": [
-      "crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt#invariant",
-      "crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt#syncSetStateKeepsReservations",
+      "crates/actor/kernel/specs/interface/test_fsm_ref_contract.qnt#invariant",
+      "crates/actor/kernel/specs/interface/test_fsm_ref_contract.qnt#syncSetStateKeepsReservations",
       "crates/actor/kernel/specs/interface/fsm_timing_contract.qnt#invariant"
     ],
     "scope": "FsmHandle synchronous set_state, sentinel ordering, timer and state-timer mirror records, lifecycle markers, and FsmDataSlot single-use transfer exercised through TestFsmRef and FSM timing MBT replays."
@@ -2507,8 +2507,8 @@
   },
   "kernel-watch-display": {
     "quint": [
-      "crates/actor-typed/testkit/specs/interface/watch_with_failure_text_contract.qnt#watchWith",
-      "crates/actor-typed/testkit/specs/interface/watch_with_failure_text_contract.qnt#noEnvelope"
+      "crates/actor-typed/kernel/specs/interface/watch_with_failure_text_contract.qnt#watchWith",
+      "crates/actor-typed/kernel/specs/interface/watch_with_failure_text_contract.qnt#noEnvelope"
     ],
     "scope": "\u5225\u306e\u7d42\u4e86\u30e1\u30c3\u30bb\u30fc\u30b8\u3067\u767b\u9332\u3057\u305f\u3068\u304d\u3001\u5931\u6557\u6587\u306b\u5229\u7528\u8005\u304c\u6307\u5b9a\u3059\u308b\u8868\u73fe\u3092\u51fa\u3059\u3002"
   },
@@ -2714,11 +2714,11 @@
       "descriptor-reads"
     ],
     "pbt": [
-      "crates/actor/testkit/src/metrics_kit/file_descriptor_gauge_test.rs#readings_preserve_counts_and_divide_only_after_both_reads_succeed"
+      "crates/actor-testkit/bundle/src/metrics_kit/file_descriptor_gauge_test.rs#readings_preserve_counts_and_divide_only_after_both_reads_succeed"
     ],
     "quint": [
-      "crates/actor/testkit/specs/interface/file_descriptor_contract.qnt#invariant",
-      "crates/actor/testkit/specs/boundary/descriptor_reads_boundary.qnt#invariant"
+      "crates/actor-testkit/bundle/specs/interface/file_descriptor_contract.qnt#invariant",
+      "crates/actor-testkit/bundle/specs/boundary/descriptor_reads_boundary.qnt#invariant"
     ],
     "scope": "An external replay calls FileDescriptorMetricSet::new, gauges and FileDescriptorGauge::value to observe ordered names and OS result variants. Internal reader tests separately check exact counts, first errors, zero limits and finite ratios."
   },
@@ -2863,22 +2863,22 @@
       "persistence-processing-policy"
     ],
     "pbt": [
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#expect_next_persisted_type_and_receive_persisted_in_order",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#reject_next_persisted_stacks_and_keeps_actor_alive",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#fail_next_persisted_stops_actor_and_stacks",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#persist_for_recovery_persisted_in_storage_and_fail_next_read",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#fail_next_delete_and_custom_policy_work",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#clear_operations_and_multiple_journals_are_isolated",
-      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_expect_next_type_and_nothing_persisted",
-      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_fail_next_persisted_stacks_and_notifies_actor",
-      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_persist_for_recovery_fail_read_and_custom_policy",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#a_policy_for_no_operation_hides_the_earlier_policy",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#a_deletion_does_not_move_the_position_of_the_next_expected_event"
+      "crates/persistence-testkit/bundle/tests/persistence_test_kit_spec.rs#expect_next_persisted_type_and_receive_persisted_in_order",
+      "crates/persistence-testkit/bundle/tests/persistence_test_kit_spec.rs#reject_next_persisted_stacks_and_keeps_actor_alive",
+      "crates/persistence-testkit/bundle/tests/persistence_test_kit_spec.rs#fail_next_persisted_stops_actor_and_stacks",
+      "crates/persistence-testkit/bundle/tests/persistence_test_kit_spec.rs#persist_for_recovery_persisted_in_storage_and_fail_next_read",
+      "crates/persistence-testkit/bundle/tests/persistence_test_kit_spec.rs#fail_next_delete_and_custom_policy_work",
+      "crates/persistence-testkit/bundle/tests/persistence_test_kit_spec.rs#clear_operations_and_multiple_journals_are_isolated",
+      "crates/persistence-testkit/bundle/tests/snapshot_test_kit_spec.rs#snapshot_expect_next_type_and_nothing_persisted",
+      "crates/persistence-testkit/bundle/tests/snapshot_test_kit_spec.rs#snapshot_fail_next_persisted_stacks_and_notifies_actor",
+      "crates/persistence-testkit/bundle/tests/snapshot_test_kit_spec.rs#snapshot_persist_for_recovery_fail_read_and_custom_policy",
+      "crates/persistence-testkit/bundle/tests/persistence_test_kit_spec.rs#a_policy_for_no_operation_hides_the_earlier_policy",
+      "crates/persistence-testkit/bundle/tests/persistence_test_kit_spec.rs#a_deletion_does_not_move_the_position_of_the_next_expected_event"
     ],
     "quint": [
-      "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt#countsHold",
-      "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt#previousIsBack",
-      "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt#usedUpIsNotActive"
+      "crates/persistence-testkit/bundle/specs/interface/persistence_processing_policy_contract.qnt#countsHold",
+      "crates/persistence-testkit/bundle/specs/interface/persistence_processing_policy_contract.qnt#previousIsBack",
+      "crates/persistence-testkit/bundle/specs/interface/persistence_processing_policy_contract.qnt#usedUpIsNotActive"
     ],
     "scope": "Verify actor-backed PersistenceTestKit and SnapshotTestKit plugins, expectation cursors, recovery preloading, clear modes, and stackable rejection/failure processing policies. The replay runs the counted policies, their restoration, and policies set by another thread during a write on the journal and on the snapshot store."
   },
@@ -3034,7 +3034,7 @@
       "persistence-durable-state-store-query"
     ],
     "quint": [
-      "crates/persistence/query/specs/interface/durable_state_store_query_contract.qnt#invariant"
+      "crates/persistence-query/bundle/specs/interface/durable_state_store_query_contract.qnt#invariant"
     ],
     "scope": "Both read journal dispatch routes replay live and finite change queries over the in-memory store of the testkit: exclusive offsets, the most recent change of each state, deletions with their tag, other tags, a finite end in spite of later writes, and resumption after a cancelled or completed stream."
   },
@@ -3184,11 +3184,11 @@
       "persistence-event-storage-tag-query"
     ],
     "pbt": [
-      "crates/persistence/testkit/tests/in_memory_read_journal_spec.rs#a_tag_page_holds_the_rows_between_its_offsets"
+      "crates/persistence-testkit/bundle/tests/in_memory_read_journal_spec.rs#a_tag_page_holds_the_rows_between_its_offsets"
     ],
     "quint": [
-      "crates/persistence/query/specs/interface/durable_state_store_query_contract.qnt#invariant",
-      "crates/persistence/testkit/specs/interface/event_storage_tag_query_contract.qnt#invariant"
+      "crates/persistence-query/bundle/specs/interface/durable_state_store_query_contract.qnt#invariant",
+      "crates/persistence-testkit/bundle/specs/interface/event_storage_tag_query_contract.qnt#invariant"
     ],
     "scope": "Projections read what real effectors store in memory, with checkpoints, tag filters, deletions, later writes and limited demand. Quint replays cover the order of the writes, refused and failed writes, deletions, a reader that resumes after its last offset, and the state change queries. The bounds and errors of a page have example tests."
   },
@@ -3200,7 +3200,7 @@
     ],
     "pbt": [
       "crates/persistence/kernel/tests/async_write_journal/response_order_spec.rs#write_responses_come_in_request_order_whichever_write_ends_first",
-      "crates/persistence/testkit/tests/journal_actor/replay_test.rs#a_replay_in_batches_of_any_size_sends_what_one_replay_sends"
+      "crates/persistence-testkit/bundle/tests/journal_actor/replay_test.rs#a_replay_in_batches_of_any_size_sends_what_one_replay_sends"
     ],
     "quint": [
       "crates/persistence/kernel/specs/interface/persistence_journal_writes_contract.qnt#invariant",
@@ -3230,8 +3230,8 @@
       "persistence-journal-plugin-contract"
     ],
     "pbt": [
-      "crates/persistence/testkit/tests/plugin_tck_spec.rs#in_memory_plugins_pass_full_tck_across_immediate_and_deferred_answers",
-      "crates/persistence/testkit/tests/plugin_tck_spec.rs#replay_hands_over_events_before_its_failure_across_all_modes"
+      "crates/persistence-testkit/bundle/tests/plugin_tck_spec.rs#in_memory_plugins_pass_full_tck_across_immediate_and_deferred_answers",
+      "crates/persistence-testkit/bundle/tests/plugin_tck_spec.rs#replay_hands_over_events_before_its_failure_across_all_modes"
     ],
     "quint": [
       "crates/persistence/bundle/specs/interface/persistence_journal_plugin_contract.qnt#invariant"
@@ -3369,7 +3369,7 @@
       "persistence-query-cursor"
     ],
     "quint": [
-      "crates/persistence/query/specs/interface/persistence_query_cursor_contract.qnt#invariant"
+      "crates/persistence-query/bundle/specs/interface/persistence_query_cursor_contract.qnt#invariant"
     ],
     "scope": "Both read journal dispatch routes materialize demand-driven sources. The cursor proofs cover bounded pulls, delivery, stale replies, inclusive bounds and empty results. The identifier scan proofs cover names created below the last delivered one. The UUID proofs cover every text a tag offset may hold and the order of version-one UUIDs. The stream replay observes cancellation, asynchronous wakeups and refresh timers."
   },
@@ -3551,9 +3551,9 @@
   },
   "persistence-testkit": {
     "pbt": [
-      "crates/persistence/testkit/tests/plugin_tck_spec.rs#in_memory_plugins_pass_full_tck_across_immediate_and_deferred_answers",
-      "crates/persistence/testkit/tests/plugin_tck_spec.rs#replay_hands_over_events_before_its_failure_across_all_modes",
-      "crates/persistence/testkit/tests/plugin_tck_spec.rs#fault_injection_wake_gate_and_time_dilation_behave_deterministically"
+      "crates/persistence-testkit/bundle/tests/plugin_tck_spec.rs#in_memory_plugins_pass_full_tck_across_immediate_and_deferred_answers",
+      "crates/persistence-testkit/bundle/tests/plugin_tck_spec.rs#replay_hands_over_events_before_its_failure_across_all_modes",
+      "crates/persistence-testkit/bundle/tests/plugin_tck_spec.rs#fault_injection_wake_gate_and_time_dilation_behave_deterministically"
     ],
     "scope": "Verify fraktor-persistence-testkit in-memory plugins, deterministic pending futures and wake gates, fault injection, plugin registry, time dilation, and reusable Plugin TCK suites across direct/registry and sync/async routes."
   },
@@ -5135,8 +5135,8 @@
       "remote-testconductor-startup"
     ],
     "quint": [
-      "crates/remote/testkit/specs/interface/remote_testconductor_barrier_contract.qnt#invariant",
-      "crates/remote/testkit/specs/interface/remote_testconductor_startup_contract.qnt#invariant"
+      "crates/remote-testkit/bundle/specs/interface/remote_testconductor_barrier_contract.qnt#invariant",
+      "crates/remote-testkit/bundle/specs/interface/remote_testconductor_startup_contract.qnt#invariant"
     ],
     "scope": "The controller and the barrier coordinator of the multi-node test conductor. A walk registers, removes, and loses clients, enters, gives up, and times out barriers on the real actors, and compares what each client is told and which failure the log names, with a negative control for each of seven rules. A second walk registers and loses the participants of a startup, and compares who is told to start and who is told that the startup has failed, with five negative controls. The 31 cases of BarrierSpec and the 3 cases of ControllerSpec add the queries."
   },
@@ -5158,9 +5158,9 @@
       "remote-testconductor-half-close"
     ],
     "quint": [
-      "crates/remote/testkit/specs/interface/remote_testconductor_client_end_contract.qnt#invariant",
-      "crates/remote/testkit/specs/interface/remote_testconductor_client_startup_contract.qnt#invariant",
-      "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt#invariant"
+      "crates/remote-testkit/bundle/specs/interface/remote_testconductor_client_end_contract.qnt#invariant",
+      "crates/remote-testkit/bundle/specs/interface/remote_testconductor_client_startup_contract.qnt#invariant",
+      "crates/remote-testkit/bundle/specs/interface/remote_testconductor_fault_injection_contract.qnt#invariant"
     ],
     "scope": "The test conductor, its players, and the simulated network between the nodes. A walk throttles, drops, and passes on what a node sends and receives, ends the connection, opens it from either node, lets a new connection wait for a command, closes one side while a write or unread input waits, and compares what each node hears, whether a write is acknowledged, and how the connection ends, with a negative control for each of eleven rules. The commands take the way over the controller and the player of two real actor systems, except for the ends of a connection, which the players ignore as in Pekko and which the network does itself. A second walk starts a client before or after the controller, on the real player and the real connection of three actor systems whose clocks the test moves: the client starts with the last participant, or gives up when its last attempt fails, when a wait takes too long, or when its name is taken, with a negative control for each of five rules. A third walk closes the control channel of a client while a command waits for it, or shuts the client down with or without an abort, and compares what the requester is told, whether the server of the connection stops, and whether the node cleans up, with a negative control for each of four rules. The proofs cover the token bucket. The other operations of the conductor are covered by test_conductor_spec.rs."
   },
@@ -5432,8 +5432,8 @@
   },
   "restart-stash-capacity-setting": {
     "pbt": [
-      "crates/actor-typed/testkit/tests/restart_stash_capacity_test.rs#the_settings_of_the_system_name_the_capacity_of_its_setup",
-      "crates/actor-typed/testkit/tests/restart_stash_capacity_test.rs#the_setup_of_the_system_limits_the_restart_stash"
+      "crates/actor-typed-testkit/bundle/tests/restart_stash_capacity_test.rs#the_settings_of_the_system_name_the_capacity_of_its_setup",
+      "crates/actor-typed-testkit/bundle/tests/restart_stash_capacity_test.rs#the_setup_of_the_system_limits_the_restart_stash"
     ],
     "scope": "The settings of a running system report the RestartStashCapacity of its setup for 0, 7, 1000 and usize::MAX, and 1000 without one. An actor reads the same setup when it prepares a restart: with capacities 0 to 3 it handles exactly that many of the 4 messages that waited."
   },
@@ -5484,7 +5484,7 @@
       "router-delivery-paths"
     ],
     "pbt": [
-      "crates/actor-typed/testkit/tests/hot_path_counts/routing_test.rs#selections_preserve_delivery_and_dead_letters_when_taken_into_ownership"
+      "crates/actor-typed-testkit/bundle/tests/hot_path_counts/routing_test.rs#selections_preserve_delivery_and_dead_letters_when_taken_into_ownership"
     ],
     "quint": [
       "crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt#invariant",
@@ -5566,7 +5566,7 @@
       "crates/actor/kernel/src/kernel/actor/setup/scheduler_setup_test.rs#a_system_without_a_scheduler_setup_runs_on_its_revolver_scheduler"
     ],
     "quint": [
-      "crates/actor/testkit/specs/interface/explicitly_triggered_scheduler_contract.qnt#cancelledHandleHasNoPendingRun"
+      "crates/actor-testkit/bundle/specs/interface/explicitly_triggered_scheduler_contract.qnt#cancelledHandleHasNoPendingRun"
     ],
     "scope": "SchedulerSetup \u3092\u5165\u308c\u305f\u30b7\u30b9\u30c6\u30e0\u3067 ActorSystem::scheduler\u30fb\u5f31\u3044\u53c2\u7167\u30fbactor \u306e context \u304c\u5de5\u5834\u306e\u4f5c\u3063\u305f\u30b9\u30b1\u30b8\u30e5\u30fc\u30e9\u3092\u8fd4\u3057\u3001\u30b7\u30b9\u30c6\u30e0\u3054\u3068\u306b\u5225\u306e\u5b9f\u4f53\u306b\u306a\u308a\u3001\u5165\u308c\u306a\u3044\u30b7\u30b9\u30c6\u30e0\u306f\u56de\u8ee2\u5f0f\u30b9\u30b1\u30b8\u30e5\u30fc\u30e9\u306e\u307e\u307e\u3067\u3042\u308b\u3053\u3068\u3092\u7167\u5408\u3059\u308b\u3002dyn Scheduler \u304b\u3089\u5177\u4f53\u306e\u578b\u3078\u623b\u305b\u308b\u3053\u3068\u3092\u4f7f\u3044\u3001\u5dee\u3057\u66ff\u3048\u305f ManualScheduler \u306e Scheduler \u3068\u3057\u3066\u306e\u4e88\u7d04\u30fb\u505c\u6b62\u30fb\u53d6\u6d88\u3092 .qnt \u3068 MBT \u3067\u7167\u5408\u3059\u308b\u3002"
   },
@@ -5870,8 +5870,8 @@
   },
   "stash-unstash-failure": {
     "pbt": [
-      "crates/actor-typed/testkit/tests/unstash_failure_test.rs#a_described_panic_keeps_its_text_through_an_unstash",
-      "crates/actor-typed/testkit/tests/unstash_failure_test.rs#the_inner_layer_of_a_described_panic_shows_its_text"
+      "crates/actor-typed-testkit/bundle/tests/unstash_failure_test.rs#a_described_panic_keeps_its_text_through_an_unstash",
+      "crates/actor-typed-testkit/bundle/tests/unstash_failure_test.rs#the_inner_layer_of_a_described_panic_shows_its_text"
     ],
     "quint": [
       "crates/actor-typed/kernel/specs/interface/restart_stash_contract.qnt#invariant",
@@ -6806,7 +6806,7 @@
       "stream-graph-interpreter-spec-kit"
     ],
     "quint": [
-      "crates/stream/testkit/specs/interface/graph_interpreter_spec_kit_contract.qnt#invariant"
+      "crates/stream-testkit/bundle/specs/interface/graph_interpreter_spec_kit_contract.qnt#invariant"
     ],
     "scope": "The replay drives GraphInterpreterSpecKit::one_bounded and a GraphSinkProbe created with new and materialized on the second GraphDsl connection. It checks the sink's inlet and outlet counts, shape and labels at setup. Each step compares outstanding demand, upstream and downstream state and the caller's drained event log, including RequestOne, OnNext, OnComplete, OnError and Cancel. Negative controls change a request, a completion event, the failure state or the cancellation label."
   },
@@ -6831,7 +6831,7 @@
       "stream-graph-seq-sink"
     ],
     "quint": [
-      "crates/stream/testkit/specs/interface/graph_seq_sink_contract.qnt#invariant"
+      "crates/stream-testkit/bundle/specs/interface/graph_seq_sink_contract.qnt#invariant"
     ],
     "scope": "GraphSeqSink and its clone materialize independent results. Each requests an element on startup and after each push, preserves input order and retains its own terminal outcome and prefix after completion or failure."
   },
@@ -6840,7 +6840,7 @@
       "stream-graph-terminal-source"
     ],
     "quint": [
-      "crates/stream/testkit/specs/interface/graph_terminal_source_contract.qnt#invariant"
+      "crates/stream-testkit/bundle/specs/interface/graph_terminal_source_contract.qnt#invariant"
     ],
     "scope": "GraphTerminalSource::completed and ::failed signal once at startup or on the first lazy pull. The replay checks error messages, graph completion and the entire probe log across idle execution, demand and cancellation before demand."
   },
@@ -7676,9 +7676,9 @@
       "stream-test-publisher-probe"
     ],
     "quint": [
-      "crates/stream/testkit/specs/interface/test_publisher_probe_contract.qnt#expectRequestUpdatesPending",
-      "crates/stream/testkit/specs/interface/test_publisher_probe_contract.qnt#timesOutOnlyWithoutEvent",
-      "crates/stream/testkit/specs/interface/test_publisher_probe_contract.qnt#unmatchedEventAlwaysRejects"
+      "crates/stream-testkit/bundle/specs/interface/test_publisher_probe_contract.qnt#expectRequestUpdatesPending",
+      "crates/stream-testkit/bundle/specs/interface/test_publisher_probe_contract.qnt#timesOutOnlyWithoutEvent",
+      "crates/stream-testkit/bundle/specs/interface/test_publisher_probe_contract.qnt#unmatchedEventAlwaysRejects"
     ],
     "scope": "A convenience TestPublisher probe on its real subscription: expect_event_pf passes only an event that the partial function is defined for, consumes and rejects any other event without a change of the demand, expect_request takes the subscription first and adds exactly the demand that it returns, and each call without an event times out."
   },
@@ -7687,7 +7687,7 @@
       "stream-test-sink-probe"
     ],
     "quint": [
-      "crates/stream/testkit/specs/interface/test_sink_probe_contract.qnt#invariant"
+      "crates/stream-testkit/bundle/specs/interface/test_sink_probe_contract.qnt#invariant"
     ],
     "scope": "TestSink.Probe \u306e\u671f\u5f85\u304c\u5c4a\u3044\u305f\u4fe1\u53f7\u3092\u6d88\u8cbb\u3057\u3066\u901a\u308b\u304b\u3001\u8981\u7d20\u3084\u7d42\u7aef\u306e\u4e0d\u4e00\u81f4\u3001\u6642\u9593\u5207\u308c\u3001toStrict \u306e\u5931\u6557\u3067 AssertionError \u3092\u51fa\u3059\u304b\u3092\u518d\u751f\u3059\u308b\u3002"
   },
@@ -8062,7 +8062,7 @@
       "test-fsm-ref"
     ],
     "quint": [
-      "crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/test_fsm_ref_contract.qnt#invariant"
     ],
     "scope": "TestFsmRef::new starts a machine that its factory builds with the context of the actor. The test-fsm-ref MBT replay makes the machine of each walk with it and runs test_fsm_ref.qnt against the machine."
   },
@@ -8084,8 +8084,8 @@
   },
   "testkit-time-factor": {
     "pbt": [
-      "crates/actor/testkit/src/test_kit_extension/test_kit_settings_test.rs#standalone_dilation_preserves_whole_and_half_milliseconds",
-      "crates/actor/testkit/src/test_kit_extension/test_kit_settings_test.rs#standalone_waits_use_the_same_factor_as_system_settings"
+      "crates/actor-testkit/bundle/src/test_kit_extension/test_kit_settings_test.rs#standalone_dilation_preserves_whole_and_half_milliseconds",
+      "crates/actor-testkit/bundle/src/test_kit_extension/test_kit_settings_test.rs#standalone_waits_use_the_same_factor_as_system_settings"
     ],
     "scope": "\u500d\u7387\u3054\u3068\u306b\u8a66\u9a13\u306e\u6642\u9593\u3092\u500d\u7387\u3069\u304a\u308a\u306b\u4f38\u7e2e\u3057\u3001actor system \u306e\u8a2d\u5b9a\u3068\u540c\u3058\u5024\u306b\u306a\u308b\u3053\u3068\u3092\u3001\u8907\u6570\u306e\u500d\u7387\u3068\u9577\u3055\u3067\u7167\u5408\u3059\u308b\u3002"
   },
@@ -8094,7 +8094,7 @@
       "test-actor-watch"
     ],
     "quint": [
-      "crates/actor/testkit/specs/boundary/test_actor_watch_boundary.qnt#invariant"
+      "crates/actor-testkit/bundle/specs/boundary/test_actor_watch_boundary.qnt#invariant"
     ],
     "scope": "TestKit and TestProbe tell the test actor a message for each watch and unwatch. The test actor acts on the requests in the order of the messages sent to it, an unwatch withdraws the watch asked before it, and a stopped test actor leaves the requests to dead letters."
   },
@@ -8496,7 +8496,7 @@
       "typed-context-execution-context"
     ],
     "quint": [
-      "crates/actor-typed/testkit/specs/interface/behavior_test_kit_tasks_contract.qnt#invariant",
+      "crates/actor-typed-testkit/bundle/specs/interface/behavior_test_kit_tasks_contract.qnt#invariant",
       "crates/actor-typed/kernel/specs/interface/context_execution_context_contract.qnt#invariant"
     ],
     "scope": "An actor hands tasks to the execution context of its ActorContext. In a running system each task runs on the dispatcher of the actor, beside the turn that hands it over, and also after the actor has stopped. BehaviorTestKit runs the tasks after a start and after a message, in the order they came, and a child that starts hands over its tasks through ErasedActorContext."
@@ -8586,9 +8586,9 @@
       "manual-time"
     ],
     "quint": [
-      "crates/actor-typed/testkit/specs/interface/manual_time_contract.qnt#firingsNotAhead",
-      "crates/actor-typed/testkit/specs/interface/manual_time_contract.qnt#pendingRegistersNothing",
-      "crates/actor-typed/testkit/specs/interface/manual_time_contract.qnt#singleFiresOnce"
+      "crates/actor-typed-testkit/bundle/specs/interface/manual_time_contract.qnt#firingsNotAhead",
+      "crates/actor-typed-testkit/bundle/specs/interface/manual_time_contract.qnt#pendingRegistersNothing",
+      "crates/actor-typed-testkit/bundle/specs/interface/manual_time_contract.qnt#singleFiresOnce"
     ],
     "scope": "ManualTime \u306e time_passes \u304c\u5f85\u3063\u3066\u3044\u308b\u958b\u59cb\u3092\u5c4a\u3051\u3066\u304b\u3089\u6642\u8a08\u3092\u9032\u3081\u3001expect_no_message_for \u304c\u9032\u3081\u305f\u5f8c\u306b\u5c4a\u304f\u901a\u77e5\u3092\u898b\u3064\u3051\u308b\u3053\u3068\u3092\u3001\u5358\u767a\u30fb\u7e70\u308a\u8fd4\u3057\u306e\u30bf\u30a4\u30de\u3068 actor \u306e\u4e2d\u304b\u3089\u306e\u9032\u884c\u3067\u7167\u5408\u3059\u308b\u3002"
   },
@@ -8600,10 +8600,10 @@
   },
   "typed-partial-receive": {
     "pbt": [
-      "crates/actor-typed/testkit/tests/receive_partial_spec.rs#an_unhandled_message_event_must_carry_the_message_each_declining_behavior_leaves",
-      "crates/actor-typed/testkit/tests/receive_partial_spec.rs#an_unhandled_message_event_must_carry_the_message_an_intercepted_declining_behavior_leaves",
-      "crates/actor-typed/testkit/tests/receive_partial_spec.rs#interception_must_not_reconstruct_consumed_or_converted_messages",
-      "crates/actor-typed/testkit/tests/receive_partial_spec.rs#a_behavior_test_kit_must_see_the_unhandled_behavior_for_a_message_given_back"
+      "crates/actor-typed-testkit/bundle/tests/receive_partial_spec.rs#an_unhandled_message_event_must_carry_the_message_each_declining_behavior_leaves",
+      "crates/actor-typed-testkit/bundle/tests/receive_partial_spec.rs#an_unhandled_message_event_must_carry_the_message_an_intercepted_declining_behavior_leaves",
+      "crates/actor-typed-testkit/bundle/tests/receive_partial_spec.rs#interception_must_not_reconstruct_consumed_or_converted_messages",
+      "crates/actor-typed-testkit/bundle/tests/receive_partial_spec.rs#a_behavior_test_kit_must_see_the_unhandled_behavior_for_a_message_given_back"
     ],
     "scope": "On a real ActorSystem, Behaviors::empty and each of receive_partial, try_receive_partial, receive_message_partial and try_receive_message_partial\u2014both directly and wrapped by BehaviorInterceptor::around_receive and ReceiveTarget::apply (including built-in supervisors)\u2014publish an UnhandledMessage carrying the very non-Clone message they gave back, and publish nothing for a message they handle. Through BehaviorTestKit, each of the five turns a message it gave back from Behavior::interpret_message into the unhandled behavior via PartialReceive::into_behavior."
   },
@@ -8893,8 +8893,8 @@
   },
   "typed-try-tell": {
     "pbt": [
-      "crates/actor-typed/testkit/tests/try_tell_test.rs#try_tell_delivers_given_messages_and_nothing_for_none",
-      "crates/actor-typed/testkit/tests/actor_context_spec.rs#an_actor_context_must_not_allow_null_messages"
+      "crates/actor-typed-testkit/bundle/tests/try_tell_test.rs#try_tell_delivers_given_messages_and_nothing_for_none",
+      "crates/actor-typed-testkit/bundle/tests/actor_context_spec.rs#an_actor_context_must_not_allow_null_messages"
     ],
     "scope": "ActorRef::try_tell and ActorSystem::try_tell on a running system: five finite sequences of given and missing messages, sent through the system and through its guardian. Each given message arrives once and in order, and each None returns InvalidMessageError::null_message and delivers nothing."
   },
@@ -8906,7 +8906,7 @@
       "typed-actor-adapter-receive"
     ],
     "pbt": [
-      "crates/actor-typed/testkit/tests/receive_partial_spec.rs#a_registered_adapter_preserves_nested_erased_boxes_like_direct_delivery"
+      "crates/actor-typed-testkit/bundle/tests/receive_partial_spec.rs#a_registered_adapter_preserves_nested_erased_boxes_like_direct_delivery"
     ],
     "scope": "UnhandledMessage::with_message returns the declined protocol value after upcast or adaptation, including both layers of a nested box. Consuming the message before returning unhandled leaves an empty event. Handling it publishes no event."
   },
@@ -8915,9 +8915,9 @@
       "watch-with-failure-text"
     ],
     "quint": [
-      "crates/actor-typed/testkit/specs/interface/watch_with_failure_text_contract.qnt#watchWith",
-      "crates/actor-typed/testkit/specs/interface/watch_with_failure_text_contract.qnt#noEnvelope",
-      "crates/actor-typed/testkit/specs/interface/watch_with_failure_text_contract.qnt#fromIsRegistered"
+      "crates/actor-typed/kernel/specs/interface/watch_with_failure_text_contract.qnt#watchWith",
+      "crates/actor-typed/kernel/specs/interface/watch_with_failure_text_contract.qnt#noEnvelope",
+      "crates/actor-typed/kernel/specs/interface/watch_with_failure_text_contract.qnt#fromIsRegistered"
     ],
     "scope": "\u5225\u306e\u7d42\u4e86\u30e1\u30c3\u30bb\u30fc\u30b8\u3067\u4e8c\u5ea6\u767b\u9332\u3057\u305f\u3068\u304d\u3001\u5229\u7528\u8005\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u306e\u578b\u540d\u307e\u305f\u306f Debug \u8868\u73fe\u3092\u5931\u6557\u6587\u306b\u51fa\u3059\u3002"
   },
@@ -9071,7 +9071,7 @@
       "crates/persistence-typed/kernel/tests/durable_state_behavior/query_spec.rs#a_question_after_a_poison_pill_is_answered_before_the_aggregate_stops"
     ],
     "quint": [
-      "crates/persistence/testkit/specs/interface/durable_state_behavior_test_kit_contract.qnt#invariant"
+      "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt#invariant"
     ],
     "scope": "Replay commands, replies, restarts and cleared stores of the durable state test kit against its real actor and store. The ported spec covers the serialization checks and the failures. The questions to the aggregate wait for the recovery and for an open write, also after a poison pill."
   }

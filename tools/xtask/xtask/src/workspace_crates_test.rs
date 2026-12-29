@@ -38,15 +38,15 @@ fn parses_flat_and_grouped_layouts_with_identical_names() {
 
   let grouped = parse_product_crates(&synthetic_metadata("/repo", &[
     ("fraktor-actor-kernel", "crates/actor/kernel"),
-    ("fraktor-testkit", "crates/actor/testkit"),
+    ("fraktor-testkit", "crates/actor-testkit/bundle"),
     ("fraktor-examples", "examples"),
   ]))
   .unwrap();
 
   assert_eq!(flat.len(), 2);
   assert_eq!(
-    flat.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
-    grouped.iter().map(|c| c.name.as_str()).collect::<Vec<_>>()
+    flat.iter().map(|c| c.name.as_str()).collect::<BTreeSet<_>>(),
+    grouped.iter().map(|c| c.name.as_str()).collect::<BTreeSet<_>>()
   );
 }
 

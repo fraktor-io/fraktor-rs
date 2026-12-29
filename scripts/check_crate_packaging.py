@@ -6,7 +6,7 @@ Every `Cargo.toml` under `crates/`, whether or not it is a workspace member, sit
 at `crates/<group>/<role>/Cargo.toml`, and the path decides the package name:
 `crates/<group>/bundle` holds `fraktor-<group>`, and every other
 `crates/<group>/<role>` holds `fraktor-<group>-<role>`. The roles are a closed list:
-`domain`, `kernel`, `port`, `testkit`, `bundle` and `adaptor-<name>`. The crates in
+`domain`, `kernel`, `port`, `bundle` and `adaptor-<name>`. The crates in
 `LEGACY_ROLE_CRATES` still have another role, and every run warns about each of them
 until it has moved. This script finds the manifests, holds the two tables of
 exceptions, and words the messages. The verdicts come from `xtask crate-layout`,
@@ -42,12 +42,12 @@ REQUIRED_ROOT_FILES: tuple[str, ...] = ("LICENSE-APACHE", "NOTICE")
 REQUIRED_EXCLUDE_PATTERNS: tuple[str, ...] = ("**/*.qnt",)
 CRATE_LAYOUT = "crates/<group>/<role>/Cargo.toml"
 BUNDLE_ROLE = "bundle"
-ROLES: tuple[str, ...] = ("domain", "kernel", "port", "testkit", "bundle", "adaptor-<name>")
+ROLES: tuple[str, ...] = ("domain", "kernel", "port", "bundle", "adaptor-<name>")
 # Permanent public names that follow Pekko's modules (docs/guides/porting-and-design.md:140).
 # No other name is accepted at these paths, and the check fails when a path is gone.
 PINNED_PACKAGE_NAMES: dict[str, str] = {
-    "crates/actor/testkit": "fraktor-testkit",
-    "crates/actor-typed/testkit": "fraktor-testkit-typed",
+    "crates/actor-testkit/bundle": "fraktor-testkit",
+    "crates/actor-typed-testkit/bundle": "fraktor-testkit-typed",
 }
 # The rows of `PINNED_PACKAGE_NAMES` that are not permanent, each with the issue whose next change renames the
 # crate and deletes both rows. A crate moves under its old name first, because `xtask` finds a moved crate by
@@ -55,7 +55,7 @@ PINNED_PACKAGE_NAMES: dict[str, str] = {
 TEMPORARY_PACKAGE_NAMES: dict[str, str] = {}
 # Crates whose role is not in the closed list yet, with the path that each one moves to. Never add a row, and
 # delete the row of a crate in the change that moves it.
-LEGACY_ROLE_CRATES: dict[str, str] = {"crates/persistence/query": "a path that is not decided yet"}
+LEGACY_ROLE_CRATES: dict[str, str] = {}
 # The words for each code of `xtask crate-layout`.
 LAYOUT_MESSAGES: dict[str, str] = {
     "crate-layout": (

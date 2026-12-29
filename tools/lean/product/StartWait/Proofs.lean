@@ -2,7 +2,7 @@
 `TestActorRef::wait_for_start` and `TestFsmRef::start` (#2008).
 
 Rust counterpart:
-* `crates/actor/testkit/src/test_actor_ref/start_wait_step.rs`:
+* `crates/actor-testkit/bundle/src/test_actor_ref/start_wait_step.rs`:
   - `StartWaitStep::decide`
   - `StartWaitStep::should_sleep`
   - `StartWaitStep::bounded_sleep`
@@ -24,7 +24,7 @@ Informal argument:
 namespace StartWait
 
 /-- Pure outcome of one lock-free start-wait iteration, matching
-`StartWaitStep` in `crates/actor/testkit/src/test_actor_ref/start_wait_step.rs`. -/
+`StartWaitStep` in `crates/actor-testkit/bundle/src/test_actor_ref/start_wait_step.rs`. -/
 inductive StartWaitStep where
   | started
   | failedToStart

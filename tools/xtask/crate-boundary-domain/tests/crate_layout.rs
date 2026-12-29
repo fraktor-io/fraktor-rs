@@ -4,7 +4,7 @@ use crate_boundary_domain::crate_layout::{
 };
 
 fn pinned() -> Vec<PinnedName> {
-  vec![PinnedName { path: b"crates/actor/testkit".to_vec(), name: b"fraktor-testkit".to_vec() }]
+  vec![PinnedName { path: b"crates/actor-testkit/bundle".to_vec(), name: b"fraktor-testkit".to_vec() }]
 }
 
 fn frozen() -> Vec<Vec<u8>> {
@@ -24,9 +24,10 @@ fn accepts_the_name_that_the_path_asks_for() {
     ("crates/foo/domain", "fraktor-foo-domain"),
     ("crates/foo/kernel", "fraktor-foo-kernel"),
     ("crates/foo/port", "fraktor-foo-port"),
-    ("crates/foo-typed/testkit", "fraktor-foo-typed-testkit"),
+    ("crates/foo-testkit/bundle", "fraktor-foo-testkit"),
+    ("crates/foo-query/bundle", "fraktor-foo-query"),
     ("crates/distributed-data/adaptor-lmdb", "fraktor-distributed-data-adaptor-lmdb"),
-    ("crates/actor/testkit", "fraktor-testkit"),
+    ("crates/actor-testkit/bundle", "fraktor-testkit"),
     ("crates/cluster/kernel-domain", "fraktor-cluster-kernel-domain"),
   ] {
     assert_verdict(path, name, LayoutVerdict::Accepted);
@@ -61,6 +62,7 @@ fn refuses_roles_outside_the_list_that_are_not_frozen() {
     "crates/foo/typed-kernel",
     "crates/foo/typed",
     "crates/foo/query",
+    "crates/foo/testkit",
     "crates/foo/subdomain",
     "crates/foo/domains",
     "crates/foo/Domain",
@@ -79,7 +81,6 @@ fn refuses_a_group_and_an_adaptor_whose_name_ends_in_a_role() {
     "crates/foo-domain/bundle",
     "crates/foo-kernel/bundle",
     "crates/foo-port/domain",
-    "crates/foo-testkit/bundle",
     "crates/foo-bundle/kernel",
     "crates/foo-adaptor-std/bundle",
     "crates/-domain/bundle",
@@ -101,7 +102,7 @@ fn refuses_a_group_and_an_adaptor_whose_name_ends_in_a_role() {
 #[test]
 fn an_exception_frees_from_one_rule_only() {
   let pinned = LayoutVerdict::WrongName(ExpectedName::Pinned(b"fraktor-testkit"));
-  assert_verdict("crates/actor/testkit", "fraktor-actor-testkit", pinned);
+  assert_verdict("crates/actor-testkit/bundle", "fraktor-actor-testkit", pinned);
   let frozen = LayoutVerdict::WrongName(ExpectedName::Role { group: b"cluster", role: b"kernel-domain" });
   assert_verdict("crates/cluster/kernel-domain", "fraktor-cluster-domain", frozen);
 }

@@ -1,6 +1,6 @@
 import ManualRegistration.Spec
 
-/-! Source: crates/actor/testkit/specs/interface/explicitly_triggered_scheduler_contract.qnt,
+/-! Source: crates/actor-testkit/bundle/specs/interface/explicitly_triggered_scheduler_contract.qnt,
     registrationFits and registrationBoundaries. -/
 
 namespace ManualRegistration

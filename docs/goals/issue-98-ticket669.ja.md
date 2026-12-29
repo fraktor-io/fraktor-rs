@@ -93,7 +93,7 @@ requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入
 
 - 本番の actor 処理は `crates/actor/bundle/src` に置く（red で gap が実証された場合だけ）
 - 統合テストは `crates/actor/bundle/tests/ticket669_spec.rs` に置く（1 ノード 1 ファイル。actor を検証するテストを actor crate の `tests/` に置く既存の規則に従う）
-- testkit 側の補助が要る場合は `crates/actor/testkit/src` に置く。ただし、このゴールに必要な 7 能力は実装済みであり、testkit の追加を前提にしない
+- testkit 側の補助が要る場合は `crates/actor-testkit/bundle/src` に置く。ただし、このゴールに必要な 7 能力は実装済みであり、testkit の追加を前提にしない
 
 ## 前半タスク（この準備タスク）の境界
 

@@ -61,7 +61,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-stage-lifecycle.json]
     rust_tests:
       - crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_rejects_broken_modes
-      - crates/stream/testkit/tests/graph_stage_logic_spec.rs::emit_all_things_before_completing
+      - crates/stream-testkit/bundle/tests/graph_stage_logic_spec.rs::emit_all_things_before_completing
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:910-914
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:970-974
@@ -74,7 +74,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-stage-lifecycle.json]
     rust_tests:
       - crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_rejects_broken_modes
-      - crates/stream/testkit/tests/keep_going_stage_spec.rs::still_be_alive_after_all_ports_have_been_closed_until_implicitly_failed_via_exception
+      - crates/stream-testkit/bundle/tests/keep_going_stage_spec.rs::still_be_alive_after_all_ports_have_been_closed_until_implicitly_failed_via_exception
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:957-979
       - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/KeepGoingStageSpec.scala:137-197

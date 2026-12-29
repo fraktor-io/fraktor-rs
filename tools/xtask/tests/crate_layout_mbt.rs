@@ -24,9 +24,9 @@ const SPEC: &str = "specs/boundary/crate_layout_boundary.qnt";
 const MAIN: &str = "crate_layout_boundary";
 const SEED: &str = "0x3362";
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 3] = [("depthTest", 4), ("nameTest", 5), ("roleTest", 11)];
+const RUNS: [(&str, usize); 3] = [("depthTest", 4), ("nameTest", 5), ("roleTest", 12)];
 /// Every path of the model, which the random walks must reach.
-const PATHS: usize = 16;
+const PATHS: usize = 17;
 
 /// Words that are joined by `-`.
 type Words = Vec<String>;
@@ -329,7 +329,7 @@ fn accept_unpinned_name_diverges() {
   let answer = departs(
     "mutantPinnedPathKeepsBothNamesTest",
     "MutantPinnedPathKeepsBothNames",
-    "crates/actor/testkit",
+    "crates/actor-testkit/bundle",
     "fraktor-actor-testkit",
   );
   let expected = ("WrongName".to_owned(), Some("fraktor-testkit".to_owned()));

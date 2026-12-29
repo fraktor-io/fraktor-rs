@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/kernel/specs/impl/timer_floor_impl.qnt",
-  "source": "crates/actor/testkit/src/timer_floor_mbt_test.rs",
+  "source": "crates/actor-testkit/bundle/src/timer_floor_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "quint-connect",

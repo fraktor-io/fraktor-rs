@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_remote_testkit
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::token_bucket::TokenBucket]
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/token_bucket.rs', lines 28:0-34:1
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/token_bucket.rs', lines 28:0-34:1
     Visibility: public -/
 structure testconductor.throttle_domain.token_bucket.TokenBucket where
   capacity : Std.U32
@@ -30,7 +30,7 @@ structure testconductor.throttle_domain.token_bucket.TokenBucket where
   available : Std.I32
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::throttle_mode::ThrottleMode]
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/throttle_mode.rs', lines 21:0-28:1
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/throttle_mode.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive testconductor.throttle_domain.throttle_mode.ThrottleMode where
@@ -41,13 +41,13 @@ inductive testconductor.throttle_domain.throttle_mode.ThrottleMode where
   testconductor.throttle_domain.throttle_mode.ThrottleMode
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::consumption::Consumption]
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/consumption.rs', lines 21:0-26:1 -/
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/consumption.rs', lines 21:0-26:1 -/
 structure testconductor.throttle_domain.consumption.Consumption where
   next : testconductor.throttle_domain.throttle_mode.ThrottleMode
   admitted : Bool
 
 /-- [fraktor_remote_testkit::testconductor::throttle_domain::direction::Direction]
-    Source: 'crates/remote/testkit/src/testconductor/throttle_domain/direction.rs', lines 19:0-26:1
+    Source: 'crates/remote-testkit/bundle/src/testconductor/throttle_domain/direction.rs', lines 19:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive testconductor.throttle_domain.direction.Direction where

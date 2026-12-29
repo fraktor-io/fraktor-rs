@@ -40,7 +40,7 @@
 
 | 項目 | 実測結果 |
 |:---|:---|
-| `crates/**/*.rs` 総数 | 350 件（`crates/actor/bundle` 297 件、`crates/actor/testkit` 53 件） |
+| `crates/**/*.rs` 総数 | 350 件（`crates/actor/bundle` 297 件、`crates/actor-testkit/bundle` 53 件） |
 | うち `crates/*/src/**/*.rs`（`*_test.rs` 除く） | 207 件（`Mirrors \`org.apache.pekko...\`` あり 76 件、`Pekko` 言及 86 件） |
 | うち既存移植マーカーあり（`Ported from` / `Port of` / `Checked against Pekko`） | 52 件（すべて `crates/*/tests/`：`fraktor-actor` 44 件、`fraktor-testkit` 8 件）。大文字小文字を区別して語の境界を見る厳密な定義でも 52 件 |
 | `crates/**/*.rs` の由来（線引き一覧、§3.3） | Pekko 由来 295 件（うち要確認 116 件）、自分で書いた 55 件（`MIT OR Apache-2.0` の候補。照合前） |
@@ -70,7 +70,7 @@
 | `LICENSE-APACHE`（新規） | 純粋な Apache License 2.0 原文（201 行、SHA-256 `c71d239d...`） | A |
 | `NOTICE`（更新） | `fraktor-rs` の短い前置き＋原典 `pekko/NOTICE`（`9fbd2283b1`）74 行の一字一句同一の全文＋原典 `pekko/LICENSE` の hash-prospector の節（272〜299 行）と Caffeine の節（303〜305 行）の原文（決定 7.1、§2.4） | A |
 | `README.md`（更新） | ライセンス節を追加。段 A は `Apache-2.0` の説明だけ、段 B で二重ライセンスと貢献条項（M4）を足す（§2.5） | A、B |
-| `crates/actor/bundle/Cargo.toml`、`crates/actor/testkit/Cargo.toml` | `license = "Apache-2.0"` を追加（決定 6.3） | A |
+| `crates/actor/bundle/Cargo.toml`、`crates/actor-testkit/bundle/Cargo.toml` | `license = "Apache-2.0"` を追加（決定 6.3） | A |
 | `docs/design/issue-206-file-origin.tsv`、`issue-206-origin-decisions.tsv`、`tools/license-headers/classify_file_origin.py` と `origin_*.py`（この設計のコミットで置いた） | 線引き一覧（433 行）、人の決定、それを出す判定スクリプト。ヘッダーツールの入力は、この TSV の `走査範囲`、`付けるSPDX`、`原典ファイル`、`第三者の表示` の列（§3.4.2） | 済 |
 | `tools/license-headers/license_headers.py` および `_test.py` | 既存 `apply_ported_headers.py` / `_test.py` を置き換え。種別ごとのヘッダーの書き分け（原典の表示の写し、§3.1）、構造化ブロック認識（F1）、厳密マーカー照合（F2）、マーカー非依存 `--remove`（F4）、一覧の全件と新しいファイルへの `--check`（M1）、外部のヘッダーの許可（M3）、BOM/shebang/非 UTF-8/Unicode 改行、PBT を実装する | A |
 | `crates/**/*.rs`（`付けるSPDX` が `Apache-2.0` の 295 件） | 原典の表示を写した `Apache-2.0` のヘッダーを付ける（要確認の 116 件を含む。決定 6.2） | A |
@@ -461,7 +461,7 @@ TSV の列：
 | クレート | 全件 | Pekko 由来 | うち要確認 | 要確認でない Pekko 由来 | 自分で書いた |
 |:---|--:|--:|--:|--:|--:|
 | `crates/actor/bundle` | 297 | 250 | 103 | 147 | 47 |
-| `crates/actor/testkit` | 53 | 45 | 13 | 32 | 8 |
+| `crates/actor-testkit/bundle` | 53 | 45 | 13 | 32 | 8 |
 | 合計 | 350 | 295 | 116 | 179 | 55 |
 
 `crates/` の種別べつ（`tests/` は統合テスト、`*_test.rs` は `src` の下の単体テスト、`src` 実装はそれ以外）：
@@ -720,7 +720,7 @@ Pekko 由来ファイル（`Apache-2.0` のみ）と自作ファイル（`MIT OR
 |:---|:---|:---|:---|
 | `Cargo.toml`（ルート仮想ワークスペース） | なし（`[package]` なし） | なしのまま | クレートごとに構成（Pekko 混在か完全自作か）が異なるため、各パッケージの `Cargo.toml` で明示する |
 | `crates/actor/bundle/Cargo.toml` | 未設定 | `"Apache-2.0"` | 線引き一覧（§3.3）の実測で、297 件のうち Pekko 由来 250 件（要確認 103 件を含む）と自作の候補 47 件の混在。吸収律より `Apache-2.0 AND (MIT OR Apache-2.0) == Apache-2.0`。直上コメントで自作ファイルが `MIT OR Apache-2.0` である旨を補足 |
-| `crates/actor/testkit/Cargo.toml` | 未設定 | `"Apache-2.0"` | 同 53 件のうち Pekko 由来 45 件（要確認 13 件を含む）と自作の候補 8 件の混在。上と同じ理由 |
+| `crates/actor-testkit/bundle/Cargo.toml` | 未設定 | `"Apache-2.0"` | 同 53 件のうち Pekko 由来 45 件（要確認 13 件を含む）と自作の候補 8 件の混在。上と同じ理由 |
 | `tools/syn-check/Cargo.toml` | 未設定 | `"MIT OR Apache-2.0"` | 全 33 ファイルが完全自作（Pekko 由来 0 件を実測済み）。段 B で設定する（旧 `*-lint` が自作かを確かめてから。L1） |
 | `package.json` | `"Apache-2.0"` | `"Apache-2.0"`（維持） | `private: true`（npm 非公開、CI 用 `aislop` 実行のみ）。リポジトリ全体の有効ライセンスは同じく吸収律により `Apache-2.0` であり整合する |
 

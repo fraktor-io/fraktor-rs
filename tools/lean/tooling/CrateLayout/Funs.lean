@@ -55,14 +55,8 @@ def crate_layout.KERNEL : Array Std.U8 6#usize :=
 def crate_layout.PORT : Array Std.U8 4#usize :=
   Array.make 4#usize [ 112#u8, 111#u8, 114#u8, 116#u8 ]
 
-/-- [crate_boundary_domain::crate_layout::TESTKIT]
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 22:0-22:37 -/
-@[global_simps, irreducible]
-def crate_layout.TESTKIT : Array Std.U8 7#usize :=
-  Array.make 7#usize [ 116#u8, 101#u8, 115#u8, 116#u8, 107#u8, 105#u8, 116#u8 ]
-
 /-- [crate_boundary_domain::crate_layout::ADAPTOR_PREFIX]
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 23:0-23:45 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 22:0-22:45 -/
 @[global_simps, irreducible]
 def crate_layout.ADAPTOR_PREFIX : Array Std.U8 8#usize :=
   Array.make 8#usize [
@@ -70,7 +64,7 @@ def crate_layout.ADAPTOR_PREFIX : Array Std.U8 8#usize :=
     ]
 
 /-- [crate_boundary_domain::crate_layout::NAME_PREFIX]
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 24:0-24:42 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 23:0-23:42 -/
 @[global_simps, irreducible]
 def crate_layout.NAME_PREFIX : Array Std.U8 8#usize :=
   Array.make 8#usize [
@@ -78,12 +72,12 @@ def crate_layout.NAME_PREFIX : Array Std.U8 8#usize :=
     ]
 
 /-- [crate_boundary_domain::crate_layout::HYPHEN]
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 25:0-25:30 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 24:0-24:30 -/
 @[global_simps, irreducible]
 def crate_layout.HYPHEN : Array Std.U8 1#usize := Array.make 1#usize [ 45#u8 ]
 
 /-- [crate_boundary_domain::crate_layout::equal]: loop 0:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 226:2-233:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 224:2-231:1 -/
 @[rust_loop]
 def crate_layout.equal_loop
   (left : Slice Std.U8) (right : Slice Std.U8) (index : Std.Usize) :
@@ -103,7 +97,7 @@ def crate_layout.equal_loop
 partial_fixpoint
 
 /-- [crate_boundary_domain::crate_layout::equal]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 221:0-233:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 219:0-231:1 -/
 def crate_layout.equal
   (left : Slice Std.U8) (right : Slice Std.U8) : Result Bool := do
   let i := Slice.len left
@@ -113,7 +107,7 @@ def crate_layout.equal
   else crate_layout.equal_loop left right 0#usize
 
 /-- [crate_boundary_domain::crate_layout::first_row]: loop 0:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 176:2-183:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 174:2-181:1 -/
 @[rust_loop]
 def crate_layout.first_row_loop
   (pinned : Slice crate_layout.pinned_name.PinnedName) (path : Slice Std.U8)
@@ -135,7 +129,7 @@ def crate_layout.first_row_loop
 partial_fixpoint
 
 /-- [crate_boundary_domain::crate_layout::first_row]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 174:0-183:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 172:0-181:1 -/
 @[reducible]
 def crate_layout.first_row
   (pinned : Slice crate_layout.pinned_name.PinnedName) (path : Slice Std.U8) :
@@ -144,7 +138,7 @@ def crate_layout.first_row
   crate_layout.first_row_loop pinned path 0#usize
 
 /-- [crate_boundary_domain::crate_layout::pinned_name]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 164:0-171:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 162:0-169:1 -/
 def crate_layout.pinned_name
   (pinned : Slice crate_layout.pinned_name.PinnedName) (path : Slice Std.U8) :
   Result (Option (Slice Std.U8))
@@ -159,7 +153,7 @@ def crate_layout.pinned_name
   else ok none
 
 /-- [crate_boundary_domain::crate_layout::strip_prefix]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 209:0-219:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 207:0-217:1 -/
 def crate_layout.strip_prefix
   (text : Slice Std.U8) («prefix» : Slice Std.U8) :
   Result (Option (Slice Std.U8))
@@ -177,7 +171,7 @@ def crate_layout.strip_prefix
     else ok none
 
 /-- [crate_boundary_domain::crate_layout::is_joined]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 153:0-161:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 151:0-159:1 -/
 def crate_layout.is_joined
   (text : Slice Std.U8) (group : Slice Std.U8) (role : Slice Std.U8) :
   Result Bool
@@ -193,7 +187,7 @@ def crate_layout.is_joined
     | some rest1 => crate_layout.equal rest1 role
 
 /-- [crate_boundary_domain::crate_layout::is_named]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 138:0-150:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 136:0-148:1 -/
 def crate_layout.is_named
   («name» : Slice Std.U8)
   (expected : crate_layout.expected_name.ExpectedName) :
@@ -216,7 +210,7 @@ def crate_layout.is_named
     | some rest => crate_layout.is_joined rest group role
 
 /-- [crate_boundary_domain::crate_layout::expected_name]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 130:0-136:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 128:0-134:1 -/
 def crate_layout.expected_name
   (group : Slice Std.U8) (role : Slice Std.U8) (pinned : Option (Slice Std.U8))
   :
@@ -233,7 +227,7 @@ def crate_layout.expected_name
     ok (crate_layout.expected_name.ExpectedName.Pinned «name»)
 
 /-- [crate_boundary_domain::crate_layout::is_adaptor]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 102:0-107:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 100:0-105:1 -/
 def crate_layout.is_adaptor (directory : Slice Std.U8) : Result Bool := do
   let s ← lift (Array.to_slice crate_layout.ADAPTOR_PREFIX)
   let o ← crate_layout.strip_prefix directory s
@@ -243,7 +237,7 @@ def crate_layout.is_adaptor (directory : Slice Std.U8) : Result Bool := do
                     ok (¬ b)
 
 /-- [crate_boundary_domain::crate_layout::is_role]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 93:0-100:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 92:0-98:1 -/
 def crate_layout.is_role (directory : Slice Std.U8) : Result Bool := do
   let s ← lift (Array.to_slice crate_layout.DOMAIN)
   let b ← crate_layout.equal directory s
@@ -260,19 +254,14 @@ def crate_layout.is_role (directory : Slice Std.U8) : Result Bool := do
       if b2
       then ok true
       else
-        let s3 ← lift (Array.to_slice crate_layout.TESTKIT)
+        let s3 ← lift (Array.to_slice crate_layout.BUNDLE)
         let b3 ← crate_layout.equal directory s3
         if b3
         then ok true
-        else
-          let s4 ← lift (Array.to_slice crate_layout.BUNDLE)
-          let b4 ← crate_layout.equal directory s4
-          if b4
-          then ok true
-          else crate_layout.is_adaptor directory
+        else crate_layout.is_adaptor directory
 
 /-- [crate_boundary_domain::crate_layout::is_role_suffix]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 123:0-128:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 121:0-126:1 -/
 def crate_layout.is_role_suffix (text : Slice Std.U8) : Result Bool := do
   let s ← lift (Array.to_slice crate_layout.HYPHEN)
   let o ← crate_layout.strip_prefix text s
@@ -281,7 +270,7 @@ def crate_layout.is_role_suffix (text : Slice Std.U8) : Result Bool := do
   | some directory => crate_layout.is_role directory
 
 /-- [crate_boundary_domain::crate_layout::ends_in_role]: loop 0:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 112:2-120:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 110:2-118:1 -/
 @[rust_loop]
 def crate_layout.ends_in_role_loop
   (directory : Slice Std.U8) (index : Std.Usize) : Result Bool := do
@@ -299,13 +288,13 @@ def crate_layout.ends_in_role_loop
 partial_fixpoint
 
 /-- [crate_boundary_domain::crate_layout::ends_in_role]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 110:0-120:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 108:0-118:1 -/
 @[reducible]
 def crate_layout.ends_in_role (directory : Slice Std.U8) : Result Bool := do
   crate_layout.ends_in_role_loop directory 0#usize
 
 /-- [crate_boundary_domain::crate_layout::follows_roles]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 88:0-90:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 87:0-89:1 -/
 def crate_layout.follows_roles
   (group : Slice Std.U8) (role : Slice Std.U8) : Result Bool := do
   let b ← crate_layout.is_role role
@@ -319,7 +308,7 @@ def crate_layout.follows_roles
   else ok false
 
 /-- [crate_boundary_domain::crate_layout::first_slash]: loop 0:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 200:2-207:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 198:2-205:1 -/
 @[rust_loop]
 def crate_layout.first_slash_loop
   (text : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
@@ -336,13 +325,13 @@ def crate_layout.first_slash_loop
 partial_fixpoint
 
 /-- [crate_boundary_domain::crate_layout::first_slash]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 198:0-207:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 196:0-205:1 -/
 @[reducible]
 def crate_layout.first_slash (text : Slice Std.U8) : Result Std.Usize := do
   crate_layout.first_slash_loop text 0#usize
 
 /-- [crate_boundary_domain::crate_layout::split_at_slash]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 186:0-195:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 184:0-193:1 -/
 def crate_layout.split_at_slash
   (text : Slice Std.U8) :
   Result (Option ((Slice Std.U8) × (Slice Std.U8)))
@@ -357,7 +346,7 @@ def crate_layout.split_at_slash
   else ok none
 
 /-- [crate_boundary_domain::crate_layout::placement]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 70:0-84:1 -/
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 69:0-83:1 -/
 def crate_layout.placement
   (path : Slice Std.U8) :
   Result (Option ((Slice Std.U8) × (Slice Std.U8)))
@@ -387,7 +376,7 @@ def crate_layout.placement
           else ok o1
 
 /-- [crate_boundary_domain::crate_layout::lists]: loop 0:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 51:2-58:1
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 50:2-57:1
     Visibility: public -/
 @[rust_loop]
 def crate_layout.lists_loop
@@ -410,7 +399,7 @@ def crate_layout.lists_loop
 partial_fixpoint
 
 /-- [crate_boundary_domain::crate_layout::lists]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 49:0-58:1
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 48:0-57:1
     Visibility: public -/
 @[reducible]
 def crate_layout.lists
@@ -420,7 +409,7 @@ def crate_layout.lists
   crate_layout.lists_loop rows path 0#usize
 
 /-- [crate_boundary_domain::crate_layout::judge_crate]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 29:0-46:1
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 28:0-45:1
     Visibility: public -/
 def crate_layout.judge_crate
   (path : Slice Std.U8) («name» : Option (Slice Std.U8))
@@ -464,7 +453,7 @@ def crate_layout.judge_crate
       else ok crate_layout.layout_verdict.LayoutVerdict.WrongRole
 
 /-- [crate_boundary_domain::crate_layout::notice_for]:
-    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 61:0-67:1
+    Source: 'crate-boundary-domain/src/crate_layout.rs', lines 60:0-66:1
     Visibility: public -/
 def crate_layout.notice_for
   (frozen : Slice (alloc.vec.Vec Std.U8)) :

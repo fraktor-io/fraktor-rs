@@ -30,7 +30,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-graph-interpreter.json]
     rust_tests:
       - crates/stream/kernel/tests/graph_interpreter_mbt_test.rs::graph_interpreter_runs_replay
-      - crates/stream/testkit/tests/graph_interpreter_spec.rs::suspend_and_resume_on_event_limit
+      - crates/stream-testkit/bundle/tests/graph_interpreter_spec.rs::suspend_and_resume_on_event_limit
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:241-241
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:344-345
@@ -45,7 +45,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-graph-interpreter.json]
     rust_tests:
       - crates/stream/kernel/tests/graph_interpreter_mbt_test.rs::graph_interpreter_runs_replay
-      - crates/stream/testkit/tests/chasing_events_spec.rs::propagate_complete_if_enqueued_immediately_after_push
+      - crates/stream-testkit/bundle/tests/chasing_events_spec.rs::propagate_complete_if_enqueued_immediately_after_push
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:884-935
       - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:101-129
@@ -60,7 +60,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-graph-interpreter.json]
     rust_tests:
       - crates/stream/kernel/tests/graph_interpreter_mbt_test.rs::graph_interpreter_runs_replay
-      - crates/stream/testkit/tests/graph_interpreter_failure_modes_spec.rs::handle_failure_on_on_push
+      - crates/stream-testkit/bundle/tests/graph_interpreter_failure_modes_spec.rs::handle_failure_on_on_push
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:364-371
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
@@ -73,7 +73,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-graph-interpreter.json]
     rust_tests:
       - crates/stream/kernel/tests/graph_interpreter_mbt_test.rs::graph_interpreter_runs_replay
-      - crates/stream/testkit/tests/interpreter_supervision_spec.rs::resume_when_map_throws
+      - crates/stream-testkit/bundle/tests/interpreter_supervision_spec.rs::resume_when_map_throws
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-99
       - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala:31-194
@@ -84,7 +84,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-graph-interpreter.json]
     rust_tests:
       - crates/stream/kernel/tests/graph_interpreter_mbt_test.rs::graph_interpreter_runs_replay
-      - crates/stream/testkit/tests/lifecycle_interpreter_spec.rs::call_pre_start_before_post_stop_for_zero_port_stages
+      - crates/stream-testkit/bundle/tests/lifecycle_interpreter_spec.rs::call_pre_start_before_post_stop_for_zero_port_stages
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:250-263
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:346-376
@@ -98,7 +98,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-graph-interpreter.json]
     rust_tests:
       - crates/stream/kernel/tests/graph_interpreter_mbt_test.rs::graph_interpreter_runs_replay
-      - crates/stream/testkit/tests/graph_interpreter_spec.rs::release_all_stage_references_when_finishing_an_active_interpreter
+      - crates/stream-testkit/bundle/tests/graph_interpreter_spec.rs::release_all_stage_references_when_finishing_an_active_interpreter
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:381-410
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:801-823

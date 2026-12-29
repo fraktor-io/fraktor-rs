@@ -1,6 +1,6 @@
 {
-  "spec": "crates/actor/testkit/specs/interface/explicitly_triggered_scheduler_contract.qnt",
-  "source": "crates/actor/testkit/tests/explicitly_triggered_scheduler_mbt_test.rs",
+  "spec": "crates/actor-testkit/bundle/specs/interface/explicitly_triggered_scheduler_contract.qnt",
+  "source": "crates/actor-testkit/bundle/tests/explicitly_triggered_scheduler_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "role": "negative",
@@ -11,8 +11,8 @@
   "job": "check",
   "step": "cargo test",
   "fixtures": [
-    "crates/actor/testkit/tests/explicitly_triggered_scheduler_stop_reschedules_traces.json",
-    "crates/actor/testkit/tests/explicitly_triggered_scheduler_traces.json"
+    "crates/actor-testkit/bundle/tests/explicitly_triggered_scheduler_stop_reschedules_traces.json",
+    "crates/actor-testkit/bundle/tests/explicitly_triggered_scheduler_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py"
 }

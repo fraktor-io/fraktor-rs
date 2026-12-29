@@ -27,4 +27,4 @@ miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-a
 fraktor-actor = { path = "../../actor/bundle" }
 fraktor-actor-kernel = { path = "../../actor/kernel" }
 fraktor-stream-kernel = { path = "../kernel" }
-fraktor-stream-testkit = { path = "../testkit" }
+fraktor-stream-testkit = { path = "../../stream-testkit/bundle" }

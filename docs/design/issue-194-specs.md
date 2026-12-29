@@ -109,7 +109,7 @@ fraktor-rs には、ルーター、dispatcher の登録表、設定の検証、`
 
 ### 2.0 既存実装の有無
 
-`crates/actor/bundle` と `crates/actor/testkit` を読んだ結果は次のとおりである。
+`crates/actor/bundle` と `crates/actor-testkit/bundle` を読んだ結果は次のとおりである。
 
 | 対象 | 有無 | 根拠 |
 |:---|:---|:---|
@@ -122,7 +122,7 @@ fraktor-rs には、ルーター、dispatcher の登録表、設定の検証、`
 | パスから `ActorRef` を同期的に解決する（`provider.resolveActorRef(path)`） | **無い** | `ActorSystem::actor_selection` は配送時に解決する選択であり、解決した参照を返す API は無い。ただし、パスを保った空の参照を作る `next_actor_ref(path, boundary)` はすでにあり、`deliver_selection` が使っている。Pekko の `EmptyLocalActorRef` に当たる形である（M2） |
 | guardian（`/`、`/user`、`/system`）への未処理メッセージの報告 | **無い** | guardian は実在のアクターではなく、パスもセルも無い。guardian のパスへの選択は未解決として dead letter へ流れる。`UnhandledMessage` の発行そのもの（`Executor::publish_unhandled`）と警告文（`unhandled message from <sender>: <message>`）はある |
 | 停止したセルの `Props` の解放（`ActorCell.terminatedProps` への置き換え） | 対象が無い | 実物では、停止したセルは `Executor::stop_with_sender` が表から外して捨てる（`executor_value.rs` の 931 行付近）。`ActorRef` は id、世代、path、boundary だけを持ち、セルを持たない。したがって停止後に残るセルは無く、番兵へ置き換える対象も無い（H2） |
-| testkit（`FraktorSpec`、`TestProbe` の expect 系、`EventFilter`、`await_assert`） | ある | `crates/actor/testkit` に `FraktorSpec`、`TestProbe::expect_msg_type`、`expect_no_message`、`watch` と終了の期待、`EventFilter::intercept`、`await_assert` がある。この 3 本の needs はおおむね満たされている |
+| testkit（`FraktorSpec`、`TestProbe` の expect 系、`EventFilter`、`await_assert`） | ある | `crates/actor-testkit/bundle` に `FraktorSpec`、`TestProbe::expect_msg_type`、`expect_no_message`、`watch` と終了の期待、`EventFilter::intercept`、`await_assert` がある。この 3 本の needs はおおむね満たされている |
 | stash | ある（容量の上限は無い） | `ActorContext::stash`／`unstash_all`。容量の上限と `StashOverflowException` は未移植であり、文書にもそう書かれている。この 3 本のケースは stash を使わないため、この issue では触れない（§5） |
 | ルーター（pool、`Props.withRouter`） | **無い** | `crates/` 全体に router／pool の型が無い。`Props` が持つのは factory と dispatcher 名だけである |
 | dispatcher の登録表と存在の検査（`Dispatchers.hasDispatcher`） | **無い** | dispatcher は `Props::with_dispatcher` で名前を記録するだけであり、名前が実在するかどうかを誰も見ない。#234 の設計は段 5 で `kernel/dispatch/dispatchers.rs` に `Dispatchers` を置く計画であり、この issue の登録表はその計画と重なる（M1） |

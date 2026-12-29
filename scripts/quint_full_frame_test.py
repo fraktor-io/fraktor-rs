@@ -29,7 +29,7 @@ import quint_full_frame  # noqa: E402
 from mbt_registry_fixture import write_registry  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-AUTO_RECEIVE = "crates/actor/testkit/specs/interface/test_actor_auto_receive_contract.qnt"
+AUTO_RECEIVE = "crates/actor-testkit/bundle/specs/interface/test_actor_auto_receive_contract.qnt"
 
 
 def entry(spec, **budget):

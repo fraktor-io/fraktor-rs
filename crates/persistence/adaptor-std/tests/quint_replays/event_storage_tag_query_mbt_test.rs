@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{run_mbt, Walks};
 
-const SPEC: &str = "../testkit/specs/interface/event_storage_tag_query_contract.qnt";
+const SPEC: &str = "../../persistence-testkit/bundle/specs/interface/event_storage_tag_query_contract.qnt";
 const TAG: &str = "red";
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]

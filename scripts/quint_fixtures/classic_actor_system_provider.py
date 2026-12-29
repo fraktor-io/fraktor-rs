@@ -20,7 +20,7 @@ def project(field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/classic_actor_system_provider_contract.qnt",
-    out="crates/actor-typed/testkit/tests/classic_actor_system_provider_traces.json",
+    out="crates/actor-typed-testkit/bundle/tests/classic_actor_system_provider_traces.json",
     runs=("registerAndLookUpTest", "keepsFailedCreationTest", "systemActorsAndTerminationTest"),
     fields=("terminated", "extState", "creations", "systemActors", "lastProvider", "lastResult"),
     project=project,

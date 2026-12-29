@@ -1,10 +1,10 @@
 {
   "rust_paths": [
-    "crates/remote/testkit/src/testconductor/throttle_domain.rs",
-    "crates/remote/testkit/src/testconductor/throttle_domain/consumption.rs",
-    "crates/remote/testkit/src/testconductor/throttle_domain/direction.rs",
-    "crates/remote/testkit/src/testconductor/throttle_domain/throttle_mode.rs",
-    "crates/remote/testkit/src/testconductor/throttle_domain/token_bucket.rs"
+    "crates/remote-testkit/bundle/src/testconductor/throttle_domain.rs",
+    "crates/remote-testkit/bundle/src/testconductor/throttle_domain/consumption.rs",
+    "crates/remote-testkit/bundle/src/testconductor/throttle_domain/direction.rs",
+    "crates/remote-testkit/bundle/src/testconductor/throttle_domain/throttle_mode.rs",
+    "crates/remote-testkit/bundle/src/testconductor/throttle_domain/token_bucket.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -13,7 +13,7 @@
   ],
   "axioms_file": "product/RemoteTestConductorThrottle/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/remote/testkit",
+    "crate_dir": "crates/remote-testkit/bundle",
     "start_from": "crate::testconductor::throttle_domain::direction::Direction::includes,crate::testconductor::throttle_domain::throttle_mode::ThrottleMode::from_bits_per_second,crate::testconductor::throttle_domain::throttle_mode::ThrottleMode::try_consume,crate::testconductor::throttle_domain::throttle_mode::ThrottleMode::nanos_to_available",
     "rustc_cap_lints": true,
     "cargo_args": [

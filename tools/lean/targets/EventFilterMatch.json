@@ -1,7 +1,7 @@
 {
   "rust_paths": [
-    "crates/actor/testkit/src/event_filter.rs",
-    "crates/actor/testkit/src/event_filter/event_filter_impl.rs"
+    "crates/actor-testkit/bundle/src/event_filter.rs",
+    "crates/actor-testkit/bundle/src/event_filter/event_filter_impl.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

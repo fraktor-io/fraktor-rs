@@ -104,7 +104,7 @@ Production code under `fraktor-actor/src` has zero calls to public `ActorSystem:
 
 ### 2.3 `FraktorSpec` assembly
 
-`crates/actor/testkit/src/fraktorspec/fraktor_spec.rs:109-139` creates the system with `ActorSystem::with_setup_and_failure_catcher`, then installs the dead-letter trampoline (`:130`) and event sink (`:132`). There is no public constructor taking `Setup`, and no config string.
+`crates/actor-testkit/bundle/src/fraktorspec/fraktor_spec.rs:109-139` creates the system with `ActorSystem::with_setup_and_failure_catcher`, then installs the dead-letter trampoline (`:130`) and event sink (`:132`). There is no public constructor taking `Setup`, and no config string.
 
 ### 2.4 Locking discipline
 

@@ -121,7 +121,7 @@ Items not yet ported are listed below. None of them is exercised by the 17 T0a c
 
 ## Test location and host
 
-Per Decision 1 in §5.2 of the plan, typed's lib keeps only pure tests that need no host. PR 1 adds no lib tests. All 17 cases use the test kit and live in `crates/actor-typed/testkit/tests/`, one file per node (`terminated_spec.rs`, `or_else_spec.rs`, and `stash_buffer_spec.rs` in PR 2). (Migrated directly under Cargo auto-discovered `tests/` in #1830.)
+Per Decision 1 in §5.2 of the plan, typed's lib keeps only pure tests that need no host. PR 1 adds no lib tests. All 17 cases use the test kit and live in `crates/actor-typed-testkit/bundle/tests/`, one file per node (`terminated_spec.rs`, `or_else_spec.rs`, and `stash_buffer_spec.rs` in PR 2). (Migrated directly under Cargo auto-discovered `tests/` in #1830.)
 
 The test binaries use kernel `ActorPath` and `Address`, but they create no system and therefore do not reference execution host symbols. This mirrors how kernel doctests link without a host. We added `fraktor-actor-typed-kernel` to the CI `thumbv7em` `cargo check` to verify `no_std` compilation.
 
@@ -155,7 +155,7 @@ Verified results (`quint` 0.32.0, 5000 samples each, up to 10 steps):
 - No invariant is violated. All three actions (`stash`, `clear`, `unstash`) and all four reactions (`stash`, `stashTwice`, `clear`, `clearThenStash`) occur at least once. Both mid-call overflow and stopping at the requested count with remaining items occur.
 - Both broken variants violate invariants: `takes_what_it_stashed` (draining until empty) violates `callTakesAtMostItsStartSize`, and `clear_misses_the_call` (mid-call clear fails to remove remaining items) violates `clearedNeverDelivered`.
 
-The Rust replay (`crates/actor-typed/testkit/tests/stash_buffer_mbt_test.rs`) replays 6 runs against the real `StashBuffer` and stub context, checking buffer contents, delivery order, and overflow count at every step. As negative controls, it replays traces from both broken models and verifies they diverge at the call step: the first model delivers the newly stashed 3 while the implementation stops at `[1, 2]` and leaves 3 buffered; the second model delivers a cleared message while the implementation does not.
+The Rust replay (`crates/actor-typed-testkit/bundle/tests/stash_buffer_mbt_test.rs`) replays 6 runs against the real `StashBuffer` and stub context, checking buffer contents, delivery order, and overflow count at every step. As negative controls, it replays traces from both broken models and verifies they diverge at the call step: the first model delivers the newly stashed 3 while the implementation stops at `[1, 2]` and leaves 3 buffered; the second model delivers a cleared message while the implementation does not.
 
 This mechanism differs from classic `crates/actor/kernel/specs/interface/bounded_stash_contract.qnt`. Classic `unstashAll` prepends the stash back onto the mailbox and drops the oldest items to dead letters on overflow. Both share FIFO and capacity invariants, whereas typed interprets synchronously within the call, caps the count at the size on entry, and rejects messages that do not fit.
 

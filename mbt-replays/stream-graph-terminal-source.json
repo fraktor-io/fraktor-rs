@@ -1,11 +1,11 @@
 {
-  "spec": "crates/stream/testkit/specs/interface/graph_terminal_source_contract.qnt",
-  "source": "crates/stream/testkit/tests/graph_terminal_source_mbt_test.rs",
+  "spec": "crates/stream-testkit/bundle/specs/interface/graph_terminal_source_contract.qnt",
+  "source": "crates/stream-testkit/bundle/tests/graph_terminal_source_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-testkit",
   "role": "positive",
   "mode": "fixture",
-  "fixture": "crates/stream/testkit/tests/graph_terminal_source_traces.json",
+  "fixture": "crates/stream-testkit/bundle/tests/graph_terminal_source_traces.json",
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "negative_controls": [
     "stream-graph-terminal-source-premature",

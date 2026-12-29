@@ -75,7 +75,7 @@ fraktor-stream-typed-kernel ──> fraktor-stream-kernel, fraktor-actor-typed-k
 | 置き場 | 移す Spec | 理由 |
 |:---|:---|:---|
 | `crates/stream/kernel` の試験 | 系を使わない Spec（段2の interpreter の Spec。原典は `GraphInterpreterSpecKit` で actor も materializer も使わない） | no_std の kernel の公開の面だけで回る |
-| `crates/stream/testkit/tests/` | 系と materializer を使う Spec（段1の `SourceSpec` の1件と testkit の Spec、段3以降の大半） | testkit は `fraktor-testkit` を通して std の系（バンドル `fraktor-actor`）を持つ。typed の Spec を `fraktor-testkit-typed/tests/` 直下に置いた前例（`actor-typed-plan.md` §3.3、#1830）と同じ形 |
+| `crates/stream-testkit/bundle/tests/` | 系と materializer を使う Spec（段1の `SourceSpec` の1件と testkit の Spec、段3以降の大半） | testkit は `fraktor-testkit` を通して std の系（バンドル `fraktor-actor`）を持つ。typed の Spec を `fraktor-testkit-typed/tests/` 直下に置いた前例（`actor-typed-plan.md` §3.3、#1830）と同じ形 |
 
 どちらに置くかは Spec ごとに段の issue で決め、台帳の `rust.test_file` に書く。
 

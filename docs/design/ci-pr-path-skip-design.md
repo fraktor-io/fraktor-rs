@@ -44,7 +44,7 @@
    `Cargo.toml`, `Cargo.lock`, `rust-toolchain`, `rust-toolchain.toml`, `.cargo/*`, `.github/*`, `scripts/*`
 4. 依存表（`PATH_RULES`）に明示されていない未知のパス（未知のトップレベルファイル、未知の `crates/*`、未知の `tools/*`、絶対パス、`..` を含むパス）。
 
-明確に非影響と証明できる変更（`docs/*`, `examples/*`, `specs/requirements/*`, `ledger/*`, `quint-verify/*`, `quint-verify.json`, `tools/lean/*`, `legacy-workflow/*`, `README*.md`, `AGENTS.md`, `CLAUDE.md`, `SECURITY.md`, `NOTICE`, `LICENSE-APACHE`, `crates/fraktor-stream-*/*`, `crates/actor/testkit/*`, `crates/actor-typed/testkit/*`, および `job` が 6 ジョブ外の `mbt-replays/*.json`）のみで構成される場合、非影響ジョブを `false` とする。
+明確に非影響と証明できる変更（`docs/*`, `examples/*`, `specs/requirements/*`, `ledger/*`, `quint-verify/*`, `quint-verify.json`, `tools/lean/*`, `legacy-workflow/*`, `README*.md`, `AGENTS.md`, `CLAUDE.md`, `SECURITY.md`, `NOTICE`, `LICENSE-APACHE`, `crates/fraktor-stream-*/*`, `crates/actor-testkit/bundle/*`, `crates/actor-typed-testkit/bundle/*`, および `job` が 6 ジョブ外の `mbt-replays/*.json`）のみで構成される場合、非影響ジョブを `false` とする。
 
 出力形式:
 - 標準出力: 6 ジョブの `true`/`false` を含む JSON オブジェクト（1 行）。
@@ -82,7 +82,7 @@
 | 8 | legacy-2253 | `5a003254f` | 104 | 0 / 6 | なし | `crates/fraktor-stream-*`, `ledger`, `mbt-replays` (`quint`/`check`), `specs/requirements`, `tools/lean` | なし（Stream + Lean のみ） |
 | 9 | legacy-2258 | `d4d7bf3b9` | 2 | 0 / 6 | なし | `README.md`, `README.ja.md` | なし（文書のみ） |
 | 10 | legacy-2261 | `d6fa2c324` | 9 | 0 / 6 | なし | `examples/*` | なし（独立例題クレートのみ） |
-| 11 | legacy-2259 | `eccb632c1` | 21 | 6 / 0 | 全 6 本 | `crates/actor-typed/kernel`, `crates/actor-typed/testkit`, `scripts/quint_fixtures/*`, `tools/lean` | なし（`scripts/*` フェイルクローズ） |
+| 11 | legacy-2259 | `eccb632c1` | 21 | 6 / 0 | 全 6 本 | `crates/actor-typed/kernel`, `crates/actor-typed-testkit/bundle`, `scripts/quint_fixtures/*`, `tools/lean` | なし（`scripts/*` フェイルクローズ） |
 | 12 | legacy-2255 | `7cd7b2d4b` | 61 | 6 / 0 | 全 6 本 | `docs/pekko-differences`, `scripts/*`, `tools/requirements-trace` | なし（`scripts/*` フェイルクローズ） |
 | 13 | legacy-2256 | `971f3e77c` | 14 | 1 / 5 | `kernel-no-std` | `mbt-replays`（`kernel-no-std` + `quint`）, `quint-verify` | なし（`kernel-no-std` 登録を捕捉） |
 | 14 | legacy-2245 | `a4fedb86d` | 38 | 6 / 0 | 全 6 本 | `crates/actor/kernel`, `tools/kernel-source-tests`, `tools/kernel-test-host` | なし（kernel 修正） |

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt",
+  "spec": "crates/persistence-testkit/bundle/specs/interface/persistence_processing_policy_contract.qnt",
   "main": "persistence_processing_policy_contract",
   "invariant": "invariant",
   "max_steps": 3,

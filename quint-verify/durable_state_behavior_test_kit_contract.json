@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/testkit/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+  "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
   "main": "durable_state_behavior_test_kit_contract",
   "invariant": "invariant",
   "max_steps": 3,
