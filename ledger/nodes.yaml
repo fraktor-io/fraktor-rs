@@ -31864,10 +31864,10 @@ nodes:
     module: stream-tests
     class: AggregateWithBoundarySpec
     test_cases_approx: 6
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "8 of 12 cases run on stream actors (AggregateWithBoundarySpec.scala:35-167). The four timer cases (:239-281, 283-322, 324-376, 378-400) are open: AggregateWithBoundaryStage has no emitOnTimer (AggregateWithBoundary.scala:34, 51-78), recorded as GAP-SLF-003 in specs/requirements/lazy_future_unfold/links.yaml."
   needs:
     testkit: ['extends-stream-spec', 'pekko-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -31875,13 +31875,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 12
+    ported: 8
+    passing: 8
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/aggregate_with_boundary_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/AsyncCallbackSpec.scala
   name: stream-tests:AsyncCallbackSpec
@@ -33309,10 +33309,10 @@ nodes:
     module: stream-tests
     class: FlowFilterSpec
     test_cases_approx: 6
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "4 of 6 cases run on stream actors (FlowFilterSpec.scala:35-72, 102-109). :74-95 (filter out elements without demand) and :96-98 (complete without demand if remaining elements are filtered out) need a production fix: Filter pulls in preStart and holds one element until it is asked for (Ops.scala:105-139), but FlowWithContext::filter pulls only on demand."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -33320,13 +33320,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_filter_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala
   name: stream-tests:FlowFlatMapConcatParallelismSpec
@@ -33665,10 +33665,10 @@ nodes:
     module: stream-tests
     class: FlowGroupedWeightedSpec
     test_cases_approx: 9
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "6 of 9 cases run on stream actors (FlowGroupedWeightedSpec.scala:29-84). :86-92 (negative minWeight) and :102-112 (negative cost) cannot be written, because GroupedWeightedStage takes u64 weights where Pekko takes Long and fails the stage (Ops.scala:798-800, 816-817). :94-100 (minWeight is 0) expects the message 'requirement failed: minWeight must be greater than 0', and the stage panics without the prefix 'requirement failed: '."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -33676,13 +33676,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 9
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_grouped_weighted_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
   name: stream-tests:FlowGroupedWithinSpec
@@ -34688,9 +34688,9 @@ nodes:
     module: stream-tests
     class: FlowScanSpec
     test_cases_approx: 8
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
@@ -34699,14 +34699,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 8
+    passing: 8
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_scan_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSectionSpec.scala
   name: stream-tests:FlowSectionSpec
   kind: test
@@ -35216,10 +35217,10 @@ nodes:
     module: stream-tests
     class: FlowWatchTerminationSpec
     test_cases_approx: 6
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "5 of 6 cases run on stream actors (FlowWatchTerminationSpec.scala:31-76). :78-85 (fail future when stream abruptly terminated) is open and needs a production fix: when the materializer shuts down before the island subscribes to its publisher, RetainedPublisher fails the stream with MaterializerError::ShutDown. Pekko starts the shell and aborts it with AbruptTerminationException (ActorGraphInterpreter.scala:272-277, 1074-1080)."
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -35227,13 +35228,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_watch_termination_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWireTapSpec.scala
   name: stream-tests:FlowWireTapSpec
