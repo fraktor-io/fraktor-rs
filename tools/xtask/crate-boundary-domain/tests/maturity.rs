@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::*;
+use crate_boundary_domain::maturity::{classify, Coverage, Layers, Maturity};
 
 fn covered(green: u32, counted: u32) -> Coverage {
   Coverage { green, counted }
@@ -36,10 +36,10 @@ fn a_group_without_a_bundle_stays_at_the_lowest_level() {
 }
 
 #[test]
-fn a_percentage_is_rounded_down_and_absent_without_suites() {
-  assert_eq!(covered(0, 0).percent(), None);
-  assert_eq!(covered(0, 3).percent(), Some(0));
-  assert_eq!(covered(2, 3).percent(), Some(66));
-  assert_eq!(covered(999, 1000).percent(), Some(99));
-  assert_eq!(covered(3, 3).percent(), Some(100));
+fn the_halfway_boundary_holds_at_the_largest_suite_count() {
+  let below = covered(u32::MAX / 2, u32::MAX);
+  let above = covered(u32::MAX / 2 + 1, u32::MAX);
+  assert_eq!(classify(Layers::Bundled, below, u32::MAX), Maturity::Beta);
+  assert_eq!(classify(Layers::Bundled, above, u32::MAX), Maturity::Usable);
+  assert_eq!(classify(Layers::Bundled, covered(u32::MAX, 0), 5), Maturity::Beta);
 }

@@ -11,7 +11,6 @@ use page::Language;
 use super::domain_primitives::tree_at;
 
 mod matrix;
-mod maturity;
 mod page;
 mod sources;
 
