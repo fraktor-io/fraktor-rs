@@ -1,0 +1,18 @@
+-- SPDX-License-Identifier: Apache-2.0
+import PersistenceExamples
+
+#print axioms PersistenceExamples.accepted_iff_allowed
+#print axioms PersistenceExamples.closed_cart_refuses
+#print axioms PersistenceExamples.sum_stays_in_range
+#print axioms PersistenceExamples.sum_is_positive
+#print axioms PersistenceExamples.refused_change_stores_nothing
+#print axioms PersistenceExamples.accepted_change_stores_one_event
+#print axioms PersistenceExamples.accepted_change_fits
+#print axioms PersistenceExamples.persisted_is_consistent
+#print axioms PersistenceExamples.step_is_consistent
+#print axioms PersistenceExamples.every_walk_recovers_its_cart
+#print axioms PersistenceExamples.closed_cart_never_changes
+#print axioms PersistenceExamples.every_walk_recovers_its_stock
+#print axioms PersistenceExamples.each_write_takes_one_revision
+#print axioms PersistenceExamples.deletion_keeps_counting
+#print axioms PersistenceExamples.delivery_keeps_the_shelf

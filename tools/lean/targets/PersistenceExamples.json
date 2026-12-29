@@ -1,0 +1,16 @@
+{
+  "rust_paths": [
+    "examples/src/persistence_event_sourced_typed.rs",
+    "examples/src/persistence_event_sourced_typed/cart.rs",
+    "examples/src/persistence_durable_state_typed.rs",
+    "examples/src/persistence_durable_state_typed/stock.rs"
+  ],
+  "src_dir": "examples",
+  "lean_paths": [
+    "tools/lean/examples/PersistenceExamples.lean",
+    "tools/lean/examples/PersistenceExamples/*"
+  ],
+  "axioms_file": "examples/PersistenceExamples/Axioms.lean",
+  "extract": null,
+  "depends_on": []
+}
