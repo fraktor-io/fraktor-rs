@@ -203,6 +203,7 @@ mod fsm_transition_property_test;
 mod fsm_transition_spec;
 mod function_ref_model_test;
 mod function_ref_spec;
+mod future2_actor_spec;
 mod g0f_review_a_no_duplicate_failure_delivery;
 mod g0f_review_a_system_failure_log;
 mod g0f_review_c1_intermediate_unsubscribe;

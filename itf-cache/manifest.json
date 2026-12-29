@@ -55849,6 +55849,75 @@
       "max_samples": 1,
       "qnt_closure_hash": "841e4ac1f21e23ad0a26689e1f8c734b2187e4b04888825820266fcf7b3c35c7",
       "itf_json_hash": "a7adcdb91b69b6e7d97d08895b3d9737e9b32845393b31e0d934594808360f0a"
+    },
+    "pipe_to_chain_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt",
+      "trace": "itf-cache/traces/pipe_to_chain_contract/init.itf.json",
+      "kind": "run",
+      "main": "pipe_to_chain_contract",
+      "init": "init",
+      "seed": "0x9170",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "d591d330502700731088b60d6e29fa8a43504032f0367c9fbdefcb98de146b29",
+      "itf_json_hash": "488df9e87019d14e0b40d8aebf6ae4a3f7e53cde4456df0e42dd7bbb19764a60"
+    },
+    "pipe_to_chain_contract/mutantStepAsideWaits": {
+      "spec": "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt",
+      "trace": "itf-cache/traces/pipe_to_chain_contract/mutantStepAsideWaits.itf.json",
+      "kind": "run",
+      "main": "pipe_to_chain_contract",
+      "init": "init",
+      "step": "mutantStepAsideWaits",
+      "seed": "0x9170",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "d591d330502700731088b60d6e29fa8a43504032f0367c9fbdefcb98de146b29",
+      "itf_json_hash": "de86ffe1d8abc72701dbcbcd54117fc09360edd1d3fb19b8410aca738caf919a"
+    },
+    "pipe_to_chain_contract/mutantStepRefusalIsForgotten": {
+      "spec": "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt",
+      "trace": "itf-cache/traces/pipe_to_chain_contract/mutantStepRefusalIsForgotten.itf.json",
+      "kind": "run",
+      "main": "pipe_to_chain_contract",
+      "init": "init",
+      "step": "mutantStepRefusalIsForgotten",
+      "seed": "0x9170",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "d591d330502700731088b60d6e29fa8a43504032f0367c9fbdefcb98de146b29",
+      "itf_json_hash": "2322a3a2d289cd0fb06f088aae1540d0ef03b905a16440dbaf1e5bcba45f4de4"
+    },
+    "pipe_to_chain_contract/mutantStepSecondDoesNotWait": {
+      "spec": "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt",
+      "trace": "itf-cache/traces/pipe_to_chain_contract/mutantStepSecondDoesNotWait.itf.json",
+      "kind": "run",
+      "main": "pipe_to_chain_contract",
+      "init": "init",
+      "step": "mutantStepSecondDoesNotWait",
+      "seed": "0x9170",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "d591d330502700731088b60d6e29fa8a43504032f0367c9fbdefcb98de146b29",
+      "itf_json_hash": "23ab6a931db4f4f689b4eae8f9c5f93aa9ee464a016e8be3bcc46eefcb95ea78"
+    },
+    "pipe_to_chain_contract/mutantStepSecondGetsNothing": {
+      "spec": "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt",
+      "trace": "itf-cache/traces/pipe_to_chain_contract/mutantStepSecondGetsNothing.itf.json",
+      "kind": "run",
+      "main": "pipe_to_chain_contract",
+      "init": "init",
+      "step": "mutantStepSecondGetsNothing",
+      "seed": "0x9170",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "d591d330502700731088b60d6e29fa8a43504032f0367c9fbdefcb98de146b29",
+      "itf_json_hash": "b2ab4c40cf623c84bf87126e24ea2b09f9f1c3c266ec4a3362267924e403a60c"
     }
   }
 }
