@@ -17,18 +17,24 @@
 //! Which sequence number each handler reads, over a journal and a snapshot store that wait for the trace.
 
 use std::{
+  fmt,
   future::{poll_fn, ready, Future, Ready},
   marker::PhantomData,
   mem,
   pin::Pin,
   sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex,
   },
   task::{Poll, Waker},
+  thread,
+  time::{Duration, Instant},
 };
 
-use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef as ClassicActorRef, setup::ActorSystemSetup};
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_ref::ActorRef as ClassicActorRef, setup::ActorSystemSetup, supervision::ActorError},
+  message::Message,
+};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
@@ -40,23 +46,29 @@ use fraktor_persistence_kernel::{
   snapshot::SnapshotStore,
 };
 use fraktor_persistence_port::snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort};
+use fraktor_persistence_testkit::dilated;
 use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
 use fraktor_persistence_typed_kernel::{
   behavior::{Effect, EventSourcedBehavior},
   signal::{EffectorSignal, EventSourcedSignal},
-  EventSourcedEffectorConfig,
+  EventAdapter, EventSourcedEffectorConfig,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
+use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use super::gated_replay_journal::GatedReplayJournal;
 use crate::{
-  effector::{persistence_setup, run_until_idle, test_kit_with_setup, Answer, Event, HeldJournal, IdAdapter, TestKit},
+  effector::{
+    persistence_setup, run_until_idle, system_on_threads, test_kit_with_setup, Answer, Event, IdAdapter, TestKit,
+    PATIENCE,
+  },
   mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant, ReplayDriver},
 };
 
 const SPEC: &str = "specs/interface/event_sourced_behavior_sequence_number_contract.qnt";
-const RUNS: [(&str, usize); 7] = [
+const RUNS: [(&str, usize); 11] = [
   ("handlersTest", 10),
   ("unstashTest", 9),
   ("snapshotTest", 11),
@@ -64,8 +76,13 @@ const RUNS: [(&str, usize); 7] = [
   ("recoverySnapshotTest", 8),
   ("signalTest", 11),
   ("snapshotSignalTest", 14),
+  ("adaptedReplayTest", 18),
+  ("droppedEndsTest", 15),
+  ("brokenReplayTest", 16),
+  ("adaptedRetentionTest", 15),
 ];
 const HELD_SNAPSHOT_STORE: &str = "held-snapshots";
+const GATED_JOURNAL: &str = "gated-journal";
 /// The event handler refuses this event.
 const REFUSED: u64 = 0;
 /// No run gives more signals to one actor.
@@ -73,6 +90,10 @@ const MAX_SIGNALS: usize = 5;
 const PLAIN: u64 = 1;
 /// `snapshot_when` asks for a snapshot after this event.
 const SNAPSHOT: u64 = 2;
+/// The adapter makes nothing of this event when it is replayed.
+const DROPPED: u64 = 3;
+/// The adapter makes two events of this one when it is replayed.
+const SPLIT: u64 = 4;
 
 type Subject = EventSourcedBehavior<Command, Event, String>;
 
@@ -81,6 +102,8 @@ enum Command {
   Read,
   One,
   Batch,
+  Dropped,
+  Split,
   Snapshot,
   Hold,
   Release,
@@ -88,7 +111,7 @@ enum Command {
   ThrowInBatch,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "tag")]
 enum Phase {
   AwaitingPermit,
@@ -97,6 +120,7 @@ enum Phase {
   Handling,
   Writing,
   Saving,
+  Stopped,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -106,6 +130,7 @@ enum Handler {
   OnEvent,
   ThenRun,
   OnRecoveryCompleted,
+  OnRecoveryFailed,
   OnSnapshotCompleted,
   OnSignal,
 }
@@ -125,12 +150,41 @@ struct Reading {
 }
 
 /// The rest of the model's state shows itself in the readings of the later steps.
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 struct Seen {
   phase: Phase,
   stored: u64,
   snapshot: u64,
+  delivered: u64,
   readings: Vec<Reading>,
+}
+
+/// Reads [`Seen`] again each time it is serialized, because an actor on threads goes on meanwhile.
+struct Live(Box<dyn Fn() -> Seen>);
+
+impl PartialEq for Live {
+  fn eq(&self, other: &Self) -> bool {
+    (self.0)() == (other.0)()
+  }
+}
+
+impl fmt::Debug for Live {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    (self.0)().fmt(f)
+  }
+}
+
+impl Serialize for Live {
+  fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+    (self.0)().serialize(serializer)
+  }
+}
+
+impl<'de> Deserialize<'de> for Live {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    let seen = Seen::deserialize(deserializer)?;
+    Ok(Self(Box::new(move || seen.clone())))
+  }
 }
 
 /// What the handlers of the actors share.
@@ -140,12 +194,43 @@ struct Notes {
   has_recovered: AtomicBool,
   /// Whether the held command may run.
   is_releasing: AtomicBool,
+  /// How many stored events the adapter got.
+  delivered: AtomicU64,
+  /// Whether the adapter fails at the next stored event.
+  is_breaking: AtomicBool,
 }
 
 impl Notes {
   fn read(&self, by: Handler, seq_nr: impl Into<Option<u64>>) {
     let seq_nr = seq_nr.into().map_or(SeqNr::None, SeqNr::Some);
     self.readings.lock().expect("readings").push(Reading { by, seq_nr });
+  }
+}
+
+/// Drops, splits or refuses a stored event.
+struct NotingAdapter(Arc<Notes>);
+
+impl EventAdapter<Event> for NotingAdapter {
+  fn adapt_to_journal(&self, event: &Event) -> Message {
+    IdAdapter.adapt_to_journal(event)
+  }
+
+  fn manifest(&self, event: &Event) -> String {
+    IdAdapter.manifest(event)
+  }
+
+  fn adapt_from_journal(&self, payload: &Message, manifest: &str) -> Result<Vec<Event>, ActorError> {
+    self.0.delivered.fetch_add(1, Ordering::Relaxed);
+    if self.0.is_breaking.load(Ordering::Relaxed) {
+      return Err(ActorError::message("a stored event that cannot be read"));
+    }
+    let mut events = IdAdapter.adapt_from_journal(payload, manifest)?;
+    match events[0].0 {
+      | DROPPED => events.clear(),
+      | SPLIT => events.push(Event(SPLIT, PhantomData)),
+      | _ => {},
+    }
+    Ok(events)
   }
 }
 
@@ -257,8 +342,8 @@ fn numbered(notes: &Arc<Notes>, retains: bool) -> Behavior<Command> {
     assert_ne!(event.0, REFUSED, "a refused event");
     event.0.to_string()
   };
-  let config =
-    EventSourcedEffectorConfig::new_with_sequence_number("sequence-number", String::new, on_event, IdAdapter);
+  let adapter = NotingAdapter(Arc::clone(notes));
+  let config = EventSourcedEffectorConfig::new_with_sequence_number("sequence-number", String::new, on_event, adapter);
   let behavior = EventSourcedBehavior::from_config(config, move |_: &String, command: &Command, handle| {
     let (after, handle_after) = (Arc::clone(&commands), handle.clone());
     let then_run = move |_: &String| after.read(Handler::ThenRun, Subject::last_sequence_number(&handle_after));
@@ -272,6 +357,8 @@ fn numbered(notes: &Arc<Notes>, retains: bool) -> Behavior<Command> {
       | Command::Read => Effect::none().then_run(then_run).into(),
       | Command::One | Command::Hold => Effect::persist(event(PLAIN)).then_run(then_run).into(),
       | Command::Batch => Effect::persist_all(vec![event(PLAIN), event(PLAIN)]).then_run(then_run).into(),
+      | Command::Dropped => Effect::persist(event(DROPPED)).then_run(then_run).into(),
+      | Command::Split => Effect::persist(event(SPLIT)).then_run(then_run).into(),
       | Command::Snapshot => Effect::persist(event(SNAPSHOT)).then_run(then_run).into(),
       | Command::ThrowOne => Effect::persist(event(REFUSED)).then_run(then_run).into(),
       | Command::ThrowInBatch => Effect::persist_all(vec![event(PLAIN), event(REFUSED)]).then_run(then_run).into(),
@@ -285,6 +372,9 @@ fn numbered(notes: &Arc<Notes>, retains: bool) -> Behavior<Command> {
       | EffectorSignal::Persistence(EventSourcedSignal::RecoveryCompleted) => {
         signals.has_recovered.store(true, Ordering::Relaxed);
         signals.read(Handler::OnRecoveryCompleted, sequence_number);
+      },
+      | EffectorSignal::Persistence(EventSourcedSignal::RecoveryFailed(_)) => {
+        signals.read(Handler::OnRecoveryFailed, sequence_number);
       },
       | EffectorSignal::Persistence(EventSourcedSignal::SnapshotCompleted(_)) => {
         signals.read(Handler::OnSnapshotCompleted, sequence_number);
@@ -303,9 +393,10 @@ fn numbered(notes: &Arc<Notes>, retains: bool) -> Behavior<Command> {
   }
 }
 
-struct Numbered {
+/// The actor runs on the threads of its system, or else on the one of the test.
+struct Numbered<const THREADS: bool> {
   kit: TestKit,
-  journal: HeldJournal,
+  journal: GatedReplayJournal,
   snapshots: HeldSnapshots,
   notes: Arc<Notes>,
   others: Vec<ActorRef<()>>,
@@ -323,33 +414,55 @@ fn permitter(kit: &TestKit) -> ClassicActorRef {
   Persistence::get(&kit.system().classic().downgrade()).expect("persistence").recovery_permitter()
 }
 
-impl Numbered {
+impl<const THREADS: bool> Numbered<THREADS> {
   fn new() -> Self {
-    let (journal, snapshots) = (HeldJournal::default(), HeldSnapshots::default());
+    let (journal, snapshots) = (GatedReplayJournal::default(), HeldSnapshots::default());
     let store = snapshots.clone();
     let plugin = PluginSettings::new(move |_, _| {
       let store = store.clone();
       Ok(SnapshotStore::props(move || store.clone()))
     });
-    let persistence = persistence_setup(&journal)
+    let persistence = persistence_setup(&journal.held)
       .with_max_concurrent_recoveries(1)
+      .with_plugin(GATED_JOURNAL, journal.plugin())
+      .with_default_journal(GATED_JOURNAL)
       .with_plugin(HELD_SNAPSHOT_STORE, plugin)
       .with_default_snapshot_store(HELD_SNAPSHOT_STORE);
-    let kit = test_kit_with_setup("SequenceNumber", ActorSystemSetup::empty().with_setup(persistence));
+    let kit = if THREADS {
+      ActorTestKit::from_system(system_on_threads(Behaviors::empty(), "SequenceNumberPool", persistence))
+    } else {
+      test_kit_with_setup("SequenceNumber", ActorSystemSetup::empty().with_setup(persistence))
+    };
     let holder = kit.spawn(Behaviors::receive_message(|RecoveryPermitGranted| Behaviors::same()));
     let holder = holder.to_classic().expect("a classic actor");
     permitter(&kit).tell(RequestRecoveryPermit, holder.clone());
-    run_until_idle(&kit);
     let (notes, others) = (Arc::default(), spawn_others(&kit));
     let actor = kit.spawn(subject(&notes, &others, false));
-    run_until_idle(&kit);
-    Self { kit, journal, snapshots, notes, others, actor, holder, has_permit: false }
+    let numbered = Self { kit, journal, snapshots, notes, others, actor, holder, has_permit: false };
+    numbered.settle();
+    numbered
+  }
+
+  /// Runs what the last stimulus started. Threads need no help.
+  fn settle(&self) {
+    if !THREADS {
+      run_until_idle(&self.kit);
+    }
+  }
+
+  fn wait(&self, is_ready: impl Fn() -> bool) {
+    self.settle();
+    let deadline = Instant::now() + dilated(PATIENCE);
+    while !is_ready() {
+      assert!(THREADS && Instant::now() < deadline, "the actor does not get there");
+      thread::yield_now();
+    }
   }
 
   fn permit(&mut self) {
     self.has_permit = true;
     permitter(&self.kit).tell(ReturnRecoveryPermit, self.holder.clone());
-    run_until_idle(&self.kit);
+    self.wait(|| self.snapshots.is_loading());
   }
 
   /// Gives the actor what it still waits for before the replay of its events.
@@ -359,15 +472,36 @@ impl Numbered {
     }
     if self.snapshots.is_loading() {
       self.snapshots.finish_load();
-      run_until_idle(&self.kit);
+      self.wait(|| self.journal.held.is_waiting());
     }
+  }
+
+  /// Starts the replay of the stored events. Returns whether there is one, because the journal ends the
+  /// recovery at once when nothing is left after the snapshot.
+  fn start_replay(&mut self) -> bool {
+    self.load();
+    let has_events = stored(&self.journal) > self.snapshots.last();
+    if self.journal.held.is_waiting() {
+      self.journal.held.answer(Answer::Accept);
+      if has_events {
+        self.wait(|| self.journal.is_replaying());
+      }
+    }
+    has_events
+  }
+
+  fn deliver_one(&mut self, is_breaking: bool) {
+    assert!(self.start_replay(), "a stored event is left");
+    self.notes.is_breaking.store(is_breaking, Ordering::Relaxed);
+    self.journal.deliver_one();
   }
 
   fn restart(&mut self, retains: bool) {
     self.kit.stop(&self.actor);
-    run_until_idle(&self.kit);
+    // The replay of an actor that failed still runs, and the end of the system would wait for it.
+    self.journal.finish();
     permitter(&self.kit).tell(RequestRecoveryPermit, self.holder.clone());
-    run_until_idle(&self.kit);
+    self.settle();
     self.has_permit = false;
     self.notes = Arc::default();
     self.others = spawn_others(&self.kit);
@@ -375,8 +509,12 @@ impl Numbered {
   }
 }
 
-impl ItfReplayDriver for Numbered {
-  type State = Seen;
+fn stored(journal: &GatedReplayJournal) -> u64 {
+  journal.held.rows().last().map_or(0, |row| row.sequence_nr)
+}
+
+impl<const THREADS: bool> ItfReplayDriver for Numbered<THREADS> {
+  type State = Live;
 
   fn config() -> ReplayConfig {
     ReplayConfig { state: &["state"], nondet: &["lastAction"] }
@@ -388,18 +526,22 @@ impl ItfReplayDriver for Numbered {
       | "Start" => {},
       | "Permit" => self.permit(),
       | "Load" => self.load(),
+      | "Replay" => self.deliver_one(false),
+      | "BreakReplay" => self.deliver_one(true),
       | "Recover" => {
-        self.load();
-        self.journal.answer(Answer::Accept);
+        self.start_replay();
+        self.journal.finish();
       },
       | "Signal" => self.kit.stop(&self.others.pop().expect("an actor that is watched")),
-      | "Confirm" => self.journal.answer(Answer::Accept),
+      | "Confirm" => self.journal.held.answer(Answer::Accept),
       | "Save" => self.snapshots.finish(),
       | "Restart" => self.restart(false),
       | "RestartRetaining" => self.restart(true),
       | "Read" => self.actor.tell(Command::Read),
       | "WriteOne" => self.actor.tell(Command::One),
       | "WriteBatch" => self.actor.tell(Command::Batch),
+      | "WriteDropped" => self.actor.tell(Command::Dropped),
+      | "WriteSplit" => self.actor.tell(Command::Split),
       | "WriteSnapshot" => self.actor.tell(Command::Snapshot),
       | "WriteRelease" => self.actor.tell(Command::Release),
       | "Hold" => self.actor.tell(Command::Hold),
@@ -407,34 +549,37 @@ impl ItfReplayDriver for Numbered {
       | "ThrowInBatch" => self.actor.tell(Command::ThrowInBatch),
       | action => panic!("unknown action {action}"),
     }
-    run_until_idle(&self.kit);
+    self.settle();
     Ok(())
   }
 
-  fn observe_state(&self) -> QuintResult<Seen> {
-    let phase = if self.snapshots.is_loading() {
-      Phase::Loading
-    } else if self.snapshots.is_saving() {
-      Phase::Saving
-    } else {
-      match (self.journal.is_waiting(), self.notes.has_recovered.load(Ordering::Relaxed)) {
+  fn observe_state(&self) -> QuintResult<Live> {
+    let (journal, snapshots, notes) = (self.journal.clone(), self.snapshots.clone(), Arc::clone(&self.notes));
+    let (system, actor) = (self.kit.system().classic().downgrade(), self.actor.to_classic().expect("a classic actor"));
+    Ok(Live(Box::new(move || {
+      let is_waiting = journal.held.is_waiting() || journal.is_replaying();
+      let phase = match (is_waiting, notes.has_recovered.load(Ordering::Relaxed)) {
+        | _ if system.is_actor_terminated(&actor) => Phase::Stopped,
+        | _ if snapshots.is_loading() => Phase::Loading,
+        | _ if snapshots.is_saving() => Phase::Saving,
         | (false, false) => Phase::AwaitingPermit,
         | (true, false) => Phase::Replaying,
         | (true, true) => Phase::Writing,
         | (false, true) => Phase::Handling,
+      };
+      Seen {
+        phase,
+        stored: stored(&journal),
+        snapshot: snapshots.last(),
+        delivered: notes.delivered.load(Ordering::Relaxed),
+        readings: notes.readings.lock().expect("readings").clone(),
       }
-    };
-    Ok(Seen {
-      phase,
-      stored: self.journal.rows().last().map_or(0, |row| row.sequence_nr),
-      snapshot: self.snapshots.last(),
-      readings: self.notes.readings.lock().expect("readings").clone(),
-    })
+    })))
   }
 }
 
-impl Driver for Numbered {
-  type State = Seen;
+impl<const THREADS: bool> Driver for Numbered<THREADS> {
+  type State = Live;
 
   fn config() -> Config {
     <Self as ItfReplayDriver>::config().into()
@@ -445,10 +590,12 @@ impl Driver for Numbered {
   }
 }
 
-impl ReplayDriver for Numbered {}
+impl<const THREADS: bool> ReplayDriver for Numbered<THREADS> {
+  const PATIENCE: Option<Duration> = if THREADS { Some(PATIENCE) } else { None };
+}
 
-impl State<Numbered> for Seen {
-  fn from_driver(driver: &Numbered) -> QuintResult<Self> {
+impl<const THREADS: bool> State<Numbered<THREADS>> for Live {
+  fn from_driver(driver: &Numbered<THREADS>) -> QuintResult<Self> {
     driver.observe_state()
   }
 }
@@ -456,7 +603,8 @@ impl State<Numbered> for Seen {
 #[test]
 #[ignore = "requires Quint or the registered trace cache"]
 fn the_sequence_number_follows_the_contract() {
-  replay_mbt(SPEC, &RUNS, Numbered::new);
+  replay_mbt(SPEC, &RUNS, Numbered::<false>::new);
+  replay_mbt(SPEC, &RUNS, Numbered::<true>::new);
 }
 
 #[test]
@@ -467,7 +615,7 @@ fn the_handlers_reject_other_sequence_numbers() {
       name: "BugEventSeesTheOldNumber",
       run: "handlersTest",
       edits: &[("readings.append(saw(OnEvent, n))", "readings.append(saw(OnEvent, n - 1))")],
-      violates: ("eventSeesItsNumber", "writeOne"),
+      violates: ("eventSeesItsNumber", "writeSnapshot"),
       diverges: r#"handlersTest step 2 WriteOne.readings: expected [{"by":{"tag":"OnCommand"},"seqNr":{"tag":"Some","value":0}},{"by":{"tag":"OnEvent"},"seqNr":{"tag":"Some","value":0}}], got [{"by":{"tag":"OnCommand"},"seqNr":{"tag":"Some","value":0}},{"by":{"tag":"OnEvent"},"seqNr":{"tag":"Some","value":1}}]"#,
     },
     Mutant {
@@ -488,7 +636,7 @@ fn the_handlers_reject_other_sequence_numbers() {
       name: "BugThrowTakesTheNumberBack",
       run: "throwTest",
       edits: &[("...s, current: s.stateSeqNr + count,\n", "...s, current: s.stateSeqNr,\n")],
-      violates: ("throwKeepsTheNumber", "throwOne"),
+      violates: ("throwKeepsTheNumber", "throwInBatch"),
       diverges: r#"throwTest step 3 Read.readings: expected [{"by":{"tag":"OnCommand"},"seqNr":{"tag":"Some","value":0}},{"by":{"tag":"ThenRun"},"seqNr":{"tag":"Some","value":0}}], got [{"by":{"tag":"OnCommand"},"seqNr":{"tag":"Some","value":1}},{"by":{"tag":"ThenRun"},"seqNr":{"tag":"Some","value":0}}]"#,
     },
     Mutant {
@@ -505,6 +653,20 @@ fn the_handlers_reject_other_sequence_numbers() {
       violates: ("onlyTheReplayMakesTheNumberReadable", "signal"),
       diverges: r#"signalTest step 1 Signal.readings: expected [{"by":{"tag":"OnSignal"},"seqNr":{"tag":"Some","value":0}}], got [{"by":{"tag":"OnSignal"},"seqNr":{"tag":"None"}}]"#,
     },
+    Mutant {
+      name: "BugDroppedEventMovesTheNumber",
+      run: "adaptedReplayTest",
+      edits: &[("if (events == []) s.stateSeqNr else n", "n")],
+      violates: ("droppedEventKeepsTheNumber", "replay"),
+      diverges: r#"adaptedReplayTest step 13 Signal.readings: expected [{"by":{"tag":"OnSignal"},"seqNr":{"tag":"Some","value":2}}], got [{"by":{"tag":"OnSignal"},"seqNr":{"tag":"Some","value":1}}]"#,
+    },
+    Mutant {
+      name: "BugBrokenEventKeepsTheNumber",
+      run: "brokenReplayTest",
+      edits: &[("saw(OnRecoveryFailed, n)]", "saw(OnRecoveryFailed, s.stateSeqNr)]")],
+      violates: ("failedReplaySeesTheStoredEvent", "breakReplay"),
+      diverges: r#"brokenReplayTest step 13 BreakReplay.readings: expected [{"by":{"tag":"OnRecoveryFailed"},"seqNr":{"tag":"Some","value":1}}], got [{"by":{"tag":"OnRecoveryFailed"},"seqNr":{"tag":"Some","value":3}}]"#,
+    },
   ];
-  assert_rejects_mutants(SPEC, &mutants, Numbered::new);
+  assert_rejects_mutants(SPEC, &mutants, Numbered::<false>::new);
 }

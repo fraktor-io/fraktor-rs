@@ -15,7 +15,14 @@
 // This file has been modified from the Apache Pekko original.
 
 //! `EventSourcedSequenceNumberSpec.scala:90-174` over the journal of the persistence test kit and a slow
-//! snapshot store.
+//! snapshot store, and the numbers of the stored events that an adapter drops, splits or refuses.
+
+mod event_sourced_behavior {
+  mod stepping_journal;
+  mod stepping_kit;
+
+  pub(crate) use stepping_kit::{step, stepping_journal, stepping_test_kit};
+}
 
 use std::{
   future::{ready, Future, Ready},
@@ -24,6 +31,7 @@ use std::{
   time::Duration,
 };
 
+use event_sourced_behavior::{step, stepping_journal, stepping_test_kit};
 use fraktor_actor_kernel::kernel::{
   actor::{setup::ActorSystemSetup, supervision::ActorError},
   message::Message,
@@ -32,15 +40,20 @@ use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
 };
-use fraktor_persistence_kernel::{extension::PluginSettings, snapshot::SnapshotStore};
+use fraktor_persistence_kernel::{
+  extension::PluginSettings,
+  journal::{JournalSettings, ReplayFilterSettings},
+  replay::ReplayFilterMode,
+  snapshot::SnapshotStore,
+};
 use fraktor_persistence_port::snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort};
 use fraktor_persistence_testkit::{dilated, kit::PersistenceTestKitPlugin};
 use fraktor_persistence_typed_kernel::{
   behavior::{Effect, EventSourcedBehavior},
   signal::{EffectorSignal, EventSourcedSignal},
-  EventAdapter, EventSourcedEffectorConfig,
+  EventAdapter, EventSourcedEffectorConfig, JournalFailureError,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
 
 const SLOW_SNAPSHOT_STORE: &str = "slow-snapshot-store";
 
@@ -258,4 +271,128 @@ fn a_signal_keeps_the_number_of_a_refused_event() {
   actor.tell("read");
   actor.tell("read");
   expect(&probe, &["1 read", "0 read"]);
+}
+
+/// Drops, splits or refuses a stored event by its text, and tells `probe` that it got one.
+struct EvolvingAdapter(ActorRef<String>);
+
+impl EventAdapter<String> for EvolvingAdapter {
+  fn adapt_to_journal(&self, event: &String) -> Message {
+    TextAdapter.adapt_to_journal(event)
+  }
+
+  fn adapt_from_journal(&self, payload: &Message, manifest: &str) -> Result<Vec<String>, ActorError> {
+    let events = TextAdapter.adapt_from_journal(payload, manifest)?;
+    self.0.tell(format!("fromJournal {}", events[0]));
+    match events[0].as_str() {
+      | "dropped" => Ok(Vec::new()),
+      | "split" => Ok(["split1", "split2"].map(str::to_owned).into()),
+      | "refused" => Err(ActorError::message("a refused event")),
+      | _ => Ok(events),
+    }
+  }
+}
+
+/// Persists each command, and watches `others`.
+fn evolving(probe: ActorRef<String>, others: Vec<ActorRef<()>>) -> Behavior<&'static str> {
+  Behaviors::setup(move |context| {
+    for other in &others {
+      context.watch(other);
+    }
+    let (stored, events, signals) = (probe.clone(), probe.clone(), probe.clone());
+    let on_event = move |_: String, event: &String, sequence_number: u64| {
+      events.tell(format!("{sequence_number} eventHandler {event}"));
+      event.clone()
+    };
+    let adapter = EvolvingAdapter(probe.clone());
+    let config = EventSourcedEffectorConfig::new_with_sequence_number("evolving", String::new, on_event, adapter);
+    EventSourcedBehavior::from_config(config, move |_: &String, command: &&'static str, handle| {
+      let (probe, handle) = (stored.clone(), handle.clone());
+      Effect::persist((*command).to_owned())
+        .then_run(move |_: &String| probe.tell(format!("{} thenRun", Subject::last_sequence_number(&handle))))
+    })
+    .receive_signal(move |_, signal, sequence_number| {
+      let signal = match signal {
+        | EffectorSignal::Persistence(EventSourcedSignal::RecoveryCompleted) => "onRecoveryComplete",
+        | EffectorSignal::Persistence(EventSourcedSignal::RecoveryFailed(_)) => "onRecoveryFailure",
+        | EffectorSignal::Actor(signal) if signal.terminated().is_some() => "terminated",
+        | _ => return Ok(false),
+      };
+      signals.tell(format!("{} {signal}", sequence_number.expect("the events are replayed")));
+      Ok(true)
+    })
+    .into_behavior()
+  })
+}
+
+/// Starts a journal that replays one event for each step, and stores `events` in it.
+fn evolving_kit(events: &[&'static str]) -> (ActorTestKit, TestProbe<String>) {
+  let filter = ReplayFilterSettings::new().with_mode(ReplayFilterMode::Off);
+  let settings = JournalSettings::new().with_replay_batch_size(1).with_replay_filter(filter);
+  let kit = stepping_test_kit("EvolvingSequenceNumberSpec", settings);
+  let probe = kit.create_test_probe::<String>();
+  let actor = kit.spawn(evolving(probe.actor_ref().clone(), Vec::new()));
+  let journal = stepping_journal(&kit);
+  step(&kit, &journal);
+  expect(&probe, &["0 onRecoveryComplete"]);
+  for (event, sequence_number) in events.iter().zip(1..) {
+    actor.tell(*event);
+    step(&kit, &journal);
+    probe.expect_message(format!("{sequence_number} eventHandler {event}"));
+    probe.expect_message(format!("{sequence_number} thenRun"));
+  }
+  kit.stop(&actor);
+  (kit, probe)
+}
+
+/// `state.seqNr` moves inside `handleEvent` only (`ReplayingEvents.scala:138-194`), so an event that the
+/// adapter drops keeps the number, and the events of a split one share theirs. The recovery ends with the
+/// highest number of the journal (`ReplayingEvents.scala:206-210`).
+#[test]
+fn a_replayed_event_that_the_adapter_drops_keeps_the_number() {
+  let (kit, probe) = evolving_kit(&["first", "dropped", "split", "dropped"]);
+  let others = [(); 2].map(|()| kit.spawn(Behaviors::empty::<()>()));
+  let actor = kit.spawn(evolving(probe.actor_ref().clone(), others.to_vec()));
+  let journal = stepping_journal(&kit);
+  step(&kit, &journal);
+
+  step(&kit, &journal);
+  expect(&probe, &["fromJournal first", "1 eventHandler first"]);
+
+  step(&kit, &journal);
+  expect(&probe, &["fromJournal dropped"]);
+  kit.stop(&others[0]);
+  expect(&probe, &["1 terminated"]);
+
+  step(&kit, &journal);
+  expect(&probe, &["fromJournal split", "3 eventHandler split1", "3 eventHandler split2"]);
+  kit.stop(&others[1]);
+  expect(&probe, &["3 terminated"]);
+
+  step(&kit, &journal);
+  expect(&probe, &["fromJournal dropped", "4 onRecoveryComplete"]);
+
+  actor.tell("last");
+  step(&kit, &journal);
+  expect(&probe, &["5 eventHandler last", "5 thenRun"]);
+}
+
+/// The number moves to an event whose adapter fails, before the signal handler runs
+/// (`ReplayingEvents.scala:195-199,268-292`).
+#[test]
+fn a_replayed_event_that_the_adapter_refuses_moves_the_number() {
+  let (kit, probe) = evolving_kit(&["first", "dropped", "refused"]);
+  let journal = stepping_journal(&kit);
+  LoggingTestKit::error_cause::<JournalFailureError>().with_message_contains("Last known sequence number [3]").expect(
+    kit.system(),
+    || {
+      let actor = kit.spawn(evolving(probe.actor_ref().clone(), Vec::new()));
+      for _ in 0..4 {
+        step(&kit, &journal);
+      }
+      expect(&probe, &["fromJournal first", "1 eventHandler first", "fromJournal dropped"]);
+      expect(&probe, &["fromJournal refused", "3 onRecoveryFailure"]);
+      probe.expect_terminated(&actor);
+    },
+  );
 }

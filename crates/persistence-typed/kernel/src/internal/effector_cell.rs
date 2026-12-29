@@ -313,17 +313,17 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     true
   }
 
-  /// Records the sequence number of a delivered journal message in Phase 3, even if the event
-  /// adapter filters it out. Only an applied event or a finished batch is progress for the recovery
-  /// timeout (`ReplayingEvents.scala:145-200`).
-  pub(crate) fn mark_replayed_message(&self, seq_nr: u64) {
-    self.meta.lock().numbers = EffectorSequenceNumbers::at(seq_nr);
+  /// Follows a delivered journal message in Phase 3, of which the event adapter made `adapted_events`
+  /// events, or `None` when it failed (`ReplayingEvents.scala:138-199`).
+  pub(crate) fn mark_replayed_message(&self, seq_nr: u64, adapted_events: Option<usize>) {
+    let mut meta = self.meta.lock();
+    meta.numbers = meta.numbers.replayed(seq_nr, adapted_events);
   }
 
-  /// Records a replayed event in Phase 3 (`ReplayingEvents`).
-  pub(crate) fn record_replayed_event(&self, seq_nr: u64) {
+  /// Counts an event that is about to be applied in Phase 3 (`ReplayingEvents`). Only such an event or a
+  /// finished batch is progress for the recovery timeout (`ReplayingEvents.scala:146,176,184,202`).
+  pub(crate) fn record_replayed_event(&self) {
     let mut meta = self.meta.lock();
-    meta.numbers = EffectorSequenceNumbers::at(seq_nr);
     if let EffectorPhaseState::ReplayingEvents { events_replayed, event_seen_in_interval } = &mut meta.phase {
       *events_replayed += 1;
       *event_seen_in_interval = true;

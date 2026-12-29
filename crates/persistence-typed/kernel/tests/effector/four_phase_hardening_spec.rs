@@ -634,7 +634,7 @@ fn should_not_count_a_filtered_replay_event_as_recovery_progress() {
   // Seed 2 events: event `1` (will be filtered out on replay) and event `2` (kept).
   seed_events(&kit, "filtered-rec", &[1, 2]);
 
-  let failures = Arc::new(Mutex::new(0));
+  let failures = Arc::new(Mutex::new(Vec::new()));
   let noted = Arc::clone(&failures);
   let cfg = EventSourcedEffectorConfig::new(
     "filtered-rec",
@@ -647,8 +647,9 @@ fn should_not_count_a_filtered_replay_event_as_recovery_progress() {
   )
   .with_snapshot_adapter(CsvStateAdapter)
   .with_signal_handler(move |_, signal| {
-    let failed = matches!(signal, EffectorSignal::Persistence(EventSourcedSignal::RecoveryFailed(_)));
-    *noted.lock().expect("failures") += usize::from(failed);
+    if let EffectorSignal::Persistence(EventSourcedSignal::RecoveryFailed(cause)) = signal {
+      noted.lock().expect("failures").push(cause.to_string());
+    }
     Ok(true)
   });
   let log = Arc::new(Mutex::new(Vec::new()));
@@ -658,7 +659,12 @@ fn should_not_count_a_filtered_replay_event_as_recovery_progress() {
   // Event `1` was delivered and filtered to nothing, and the batch has not ended: no progress.
   ManualTime::from_system(kit.system()).time_passes(Duration::from_secs(2));
   run_until_idle(&kit);
-  assert_eq!(*failures.lock().expect("failures"), 1, "the filtered event does not renew the timeout");
+  {
+    let failures = failures.lock().expect("failures");
+    assert_eq!(failures.len(), 1, "the filtered event does not renew the timeout");
+    // Nor does it move the number (`ReplayingEvents.scala:191,244`).
+    assert!(failures[0].ends_with("highest sequence number seen [0]"), "{}", failures[0]);
+  }
 
   journal.release_second_half();
   run_until_idle(&kit);

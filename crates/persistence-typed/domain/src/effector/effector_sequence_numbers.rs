@@ -48,6 +48,20 @@ impl EffectorSequenceNumbers {
     Self { state: sequence_nr, current: Some(sequence_nr) }
   }
 
+  /// Follows the replay of the stored event `sequence_nr`, of which the event adapter made `adapted_events`
+  /// events, or `None` when it failed (`ReplayingEvents.scala:138-199`).
+  ///
+  /// Only an event that is applied moves the numbers (`ReplayingEvents.scala:146,188-192`), so an event that
+  /// the adapter drops keeps them. A failure moves them too, before the signal handler runs
+  /// (`ReplayingEvents.scala:195-198`).
+  #[must_use]
+  pub const fn replayed(self, sequence_nr: u64, adapted_events: Option<usize>) -> Self {
+    match adapted_events {
+      | Some(0) => self,
+      | _ => Self::at(sequence_nr),
+    }
+  }
+
   /// Moves only the number that the handlers read, as before the handler of each event of a write
   /// (`Running.scala:544,617`). No failure takes it back.
   #[must_use]

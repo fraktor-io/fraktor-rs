@@ -3295,10 +3295,12 @@
     "lean": [
       "tools/lean/product/PersistenceTypedDomain/Proofs.lean#sequence_number_unreadable_before_replay",
       "tools/lean/product/PersistenceTypedDomain/Proofs.lean#sequence_number_readable_at_replay",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#replayed_event_moves_number_unless_dropped",
       "tools/lean/product/PersistenceTypedDomain/Proofs.lean#sequence_number_settles_only_in_handling_commands",
       "tools/lean/product/PersistenceTypedDomain/Proofs.lean#refused_event_number_stays_until_settled",
       "tools/lean/product/PersistenceTypedDomain/Proofs.lean#confirmed_event_never_lowers_state",
       "tools/lean/product/PersistenceTypedDomain/Proofs.lean#recovery_ends_at_highest_number",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#recovery_ends_the_same_after_dropped_event",
       "tools/lean/product/PersistenceTypedDomain/Proofs.lean#readable_sequence_number_stays_readable"
     ],
     "mbt": [
@@ -3307,7 +3309,7 @@
     "quint": [
       "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt#invariant"
     ],
-    "scope": "Give the command, event and signal handlers and the side effects of an event sourced behavior the sequence number of the last event, and signal handlers none before the replay starts, during recovery, single writes, batches, unstashing, snapshots and after an event handler that fails."
+    "scope": "Give the command, event and signal handlers and the side effects of an event sourced behavior the sequence number of the last event, and signal handlers none before the replay starts, during recovery, also of stored events that the event adapter drops, splits or refuses, single writes, batches, unstashing, snapshots and after an event handler that fails."
   },
   "persistence-eventsourced-mode": {
     "lean": [

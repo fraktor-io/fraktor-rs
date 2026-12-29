@@ -50,6 +50,18 @@ fn an_empty_journal_has_a_number_and_an_unread_one_has_none() {
 }
 
 #[test]
+fn only_a_replayed_event_that_the_adapter_drops_keeps_the_numbers() {
+  for before in [EffectorSequenceNumbers::at(0), EffectorSequenceNumbers::at(3)] {
+    for sequence_nr in [1, 4, u64::MAX] {
+      assert_eq!(before.replayed(sequence_nr, Some(0)), before);
+      for adapted_events in [Some(1), Some(2), Some(usize::MAX), None] {
+        assert_eq!(before.replayed(sequence_nr, adapted_events), EffectorSequenceNumbers::at(sequence_nr));
+      }
+    }
+  }
+}
+
+#[test]
 fn a_refused_event_moves_only_the_number_that_the_handlers_read() {
   let numbers = EffectorSequenceNumbers::at(3).with_current(4);
   assert_eq!((numbers.state(), numbers.current()), (3, Some(4)));
