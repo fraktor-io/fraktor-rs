@@ -32098,9 +32098,9 @@ nodes:
     module: stream-tests
     class: FailedSourceSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec', 'default-timeout', 'stream-testkit']
@@ -32109,14 +32109,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/failed_source_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutProcessorSpec.scala
   name: stream-tests:FanoutProcessorSpec
   kind: test
@@ -32436,10 +32437,10 @@ nodes:
     module: stream-tests
     class: FlowCollectSpec
     test_cases_approx: 2
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "0 of 2 cases ported. FlowCollectSpec.scala:30-40 and :42-54 need Flow.collect (Flow.scala:1764), which runs the supervised stage Collect (Ops.scala:231). fraktor-stream-kernel has neither of them. The operator of FlowWithContext is another one (FlowWithContextOps.scala:203) and does not stand in for it."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -32447,9 +32448,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
@@ -32812,10 +32813,10 @@ nodes:
     module: stream-tests
     class: FlowDropSpec
     test_cases_approx: 2
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "0 of 2 cases ported. FlowDropSpec.scala:27-36 and :38-46 need Flow.drop (Flow.scala:2344), which runs the stage Drop (Ops.scala:382). fraktor-stream-kernel has neither of them. The operator of FlowWithContext is another one (FlowWithContextOps.scala:335) and does not stand in for it. Its count is a usize, so it cannot take the -1 of :40 either."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -32823,9 +32824,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
@@ -33894,9 +33895,9 @@ nodes:
     module: stream-tests
     class: FlowMapSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
@@ -33905,14 +33906,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_map_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
   name: stream-tests:FlowMapWithResourceSpec
   kind: test
@@ -34589,10 +34591,10 @@ nodes:
     module: stream-tests
     class: FlowTakeSpec
     test_cases_approx: 3
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "0 of 3 cases ported. FlowTakeSpec.scala:35-44, :46-51 and :53-56 need Flow.take (Flow.scala:2380), which runs the stage Take (Ops.scala:353). fraktor-stream-kernel has neither of them. The operator of FlowWithContext is another one (FlowWithContextOps.scala:353) and does not stand in for it. Its count is a usize, so it cannot take the -1 of :48 and :55 either."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -34600,9 +34602,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
@@ -37255,10 +37257,10 @@ nodes:
     module: stream-tests
     class: NeverSourceSpec
     test_cases_approx: 1
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "0 of 1 case ported. NeverSourceSpec.scala:26-40 needs Source.never (Source.scala:621-622), which runs the stage NeverSource (GraphStages.scala:479-491). fraktor-stream-kernel has neither of them."
   needs:
     testkit: ['extends-stream-spec', 'default-timeout', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -37266,9 +37268,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
@@ -37916,9 +37918,9 @@ nodes:
     module: stream-tests
     class: SinkFoldSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec']
@@ -37927,14 +37929,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/sink_fold_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkForeachAsyncSpec.scala
   name: stream-tests:SinkForeachAsyncSpec
   kind: test
