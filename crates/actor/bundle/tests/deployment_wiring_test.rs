@@ -135,6 +135,50 @@ fn a_deployed_dispatcher_overrides_the_dispatcher_of_the_props() {
   assert!(system.actor_of_named(props, "elsewhere").is_ok());
 }
 
+type SeenProps = Arc<Mutex<Vec<(Option<String>, Option<String>)>>>;
+
+/// Records the dispatcher and the mailbox of `ActorContext::props`, and fails on every message.
+struct PropsProbe(SeenProps);
+
+impl PropsProbe {
+  fn look(&self, context: &ActorContext<'_>) {
+    let props = context.props();
+    let names = (props.dispatcher().map(str::to_string), props.mailbox().map(str::to_string));
+    self.0.lock().unwrap().push(names);
+  }
+}
+
+impl Actor for PropsProbe {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.look(context);
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.look(context);
+    Err(ActorError::message("restart"))
+  }
+}
+
+/// `ActorContext.props` (`ActorCell.scala:73`) returns the `Props` of the cell, which already have
+/// the deployment applied (`ActorRefProvider.scala:691-708`), also after a restart.
+#[test]
+fn an_actor_reads_its_props_with_the_deployment_applied() {
+  let mut system = system(&[("/deployed", section("", BOUNDED))]);
+  let seen = SeenProps::default();
+  let sink = Arc::clone(&seen);
+  let props = Props::new(move || PropsProbe(Arc::clone(&sink)));
+  let props = props.with_dispatcher("bounded-dispatcher").with_mailbox(UNBOUNDED_DEQUE);
+  for (name, mailbox) in [("deployed", BOUNDED), ("free", UNBOUNDED_DEQUE)] {
+    let actor = system.actor_of_named(props.clone(), name).unwrap();
+    actor.tell("fail", actor.no_sender());
+    system.run_until_idle();
+    let names = (Some("bounded-dispatcher".to_string()), Some(mailbox.to_string()));
+    // Before the first message, on it, and in the instance that replaces the failed one.
+    assert_eq!(mem::take(&mut *seen.lock().unwrap()), [names.clone(), names.clone(), names]);
+  }
+}
+
 #[test]
 fn a_dispatcher_same_as_parent_inherits_from_parent() {
   let mut system = system(&[("/inherit", section("..", ""))]);

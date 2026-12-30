@@ -124,6 +124,14 @@ impl<'a> ActorContext<'a> {
     (self.sender, self.death_pact, self.current_message)
   }
 
+  /// Returns the recipe this actor was created from, with its deployment applied.
+  ///
+  /// Mirrors `ActorContext.props` (`ActorCell.scala:73`).
+  #[must_use]
+  pub const fn props(&self) -> &Props {
+    &self.local.props
+  }
+
   /// Returns a handle to the actor that is handling the message.
   pub fn self_ref(&self) -> ActorRef {
     self.self_ref.clone()
