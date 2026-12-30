@@ -15,8 +15,6 @@
 // This file has been modified from the Apache Pekko original.
 
 use core::time::Duration;
-use std::io::{self, Write};
-use std::process;
 use std::sync::Arc;
 
 use fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks;
@@ -25,18 +23,19 @@ use fraktor_actor_adaptor_std::{
   thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory},
   user_name, StdProcessExit, StdThreadSpawner, SystemClock, UnwindCatcher,
 };
-use fraktor_actor_adaptor_tokio::{dispatcher::TokioDispatcherExecutorFactory, TokioChannel};
+use fraktor_actor_adaptor_tokio::{dispatcher::TokioDispatcherExecutorFactory, TokioSignal};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_kernel::kernel::pattern::seed_calculate_delay;
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::ThreadSpawner;
-use fraktor_actor_port::{Clock, DispatcherExecutorFactory, ProcessExit, Transport, WakeSignal};
+use fraktor_actor_port::{Clock, DispatcherExecutorFactory, ProcessExit, WakeSignal};
 use tokio::runtime::Handle;
 
+use super::fatal_exit::exit_after_fatal_error;
+
 pub(super) struct TokioBoundary {
-  transport: TokioChannel<Envelope>,
+  signal: Arc<TokioSignal>,
   wait_clock: SystemClock,
   /// Makes the executors of the default dispatcher. An actor that blocks on them
   /// always leaves a worker of the runtime to the rest of the application.
@@ -48,7 +47,7 @@ impl TokioBoundary {
   pub(super) fn new(handle: &Handle) -> Self {
     seed_retry_jitter(seed_calculate_delay);
     Self {
-      transport: TokioChannel::new(),
+      signal: Arc::new(TokioSignal::new()),
       wait_clock: SystemClock::new(),
       workers: TokioDispatcherExecutorFactory::for_default_dispatcher(handle),
     }
@@ -61,10 +60,7 @@ impl ShardBoundary for TokioBoundary {
   }
 
   fn exit_on_fatal_error(&self) {
-    let mut stderr = io::stderr().lock();
-    drop(writeln!(stderr, "fraktor: exiting the process after a fatal actor system failure"));
-    drop(stderr.flush());
-    process::exit(-1)
+    exit_after_fatal_error()
   }
 
   fn process_exit(&self) -> Option<Arc<dyn ProcessExit>> {
@@ -103,27 +99,10 @@ impl ShardBoundary for TokioBoundary {
     Some(self.wait_clock.monotonic())
   }
 
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.transport.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.transport.has_pending()
-  }
-
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
-    Some(self.transport.wake_signal())
+    Some(self.signal.clone())
   }
 
-  fn close(&self) {
-    self.transport.close();
-  }
+  /// Nothing to release: the clock and the signal end with this object.
+  fn close(&self) {}
 }

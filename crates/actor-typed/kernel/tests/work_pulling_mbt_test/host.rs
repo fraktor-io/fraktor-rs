@@ -20,7 +20,6 @@
 use std::{
   any::Any,
   cell::{Cell, RefCell},
-  collections::VecDeque,
   fmt::Debug,
   mem::take,
   panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
@@ -28,7 +27,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{executor::ShardBoundary, message::Envelope};
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
@@ -90,30 +89,13 @@ pub(crate) fn drain<T>(shared: &Shared<Vec<T>>) -> Vec<T> {
   take(&mut *shared.lock().expect("a list"))
 }
 
-/// The mailbox of the system, and a clock that the replay moves.
+/// A clock that the replay moves.
 #[derive(Default)]
 struct Boundary {
-  envelopes: Mutex<VecDeque<Envelope>>,
   now: Mutex<Duration>,
 }
 
 impl ShardBoundary for Boundary {
-  fn post(&self, envelope: Envelope) {
-    self.envelopes.lock().expect("envelopes").push_back(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.envelopes.lock().expect("envelopes").pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.envelopes.lock().expect("envelopes").is_empty()
-  }
-
   fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {

@@ -31,8 +31,6 @@ use crate::kernel::dispatch::calling_thread::CountedTask;
 use crate::kernel::dispatch::calling_thread::Handed;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::calling_thread::Queued;
-use crate::kernel::dispatch::calling_thread::Turn;
-use crate::kernel::dispatch::calling_thread::TurnOf;
 use crate::kernel::dispatch::calling_thread::WorkShare;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
@@ -40,7 +38,6 @@ use crate::kernel::dispatch::mailbox::MailboxRun;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
 use crate::kernel::dispatch::pool::{DispatcherPool, ExecutorLink, HandOverFailure, SecondRefusal, SlotRunner};
 use crate::kernel::executor::SharedTables;
-use crate::kernel::message::Envelope;
 use crate::kernel::sync::LockCell;
 use crate::kernel::sync::SetOnce;
 use crate::kernel::sync::{Arc, Weak};
@@ -135,10 +132,9 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// Returns the executor `task` runs on, or `None` when a caller runs it by
   /// hand.
   fn slot_of(&self, task: &ManualTask<C>) -> Option<usize> {
-    let pool = self.pool()?;
+    self.pool()?;
     match task {
       | ManualTask::Run(run) => run.pool_slot(),
-      | ManualTask::Envelope(_) => pool.default_slot(),
       | ManualTask::TerminationCallbacks(_) => None,
     }
   }
@@ -153,6 +149,11 @@ impl<C: MailboxCell> ManualExecutor<C> {
   pub(crate) fn with_reservations(mut self, reservations: Arc<ReservationTracker>) -> Self {
     self.reservations = Some(reservations);
     self
+  }
+
+  /// Returns the slot that holds the tables of the system, once it is known.
+  pub(crate) fn owner(&self) -> Option<&Arc<spin::Once<Weak<SharedTables>>>> {
+    self.owner.as_ref()
   }
 
   /// Returns the tables of the system this dispatcher belongs to, while the
@@ -354,17 +355,8 @@ impl<C: MailboxCell> ManualExecutor<C> {
     }
   }
 
-  /// Puts `envelope` at the end of the list, and returns what follows, which
-  /// the caller hands to [`follow_up`](Self::follow_up).
-  ///
-  /// Only what follows calls out of the system. A caller that keeps other
-  /// threads waiting lets them go in between (#2628).
-  pub(crate) fn queue_envelope(&self, envelope: Envelope) -> Queued<C> {
-    let task = ManualTask::Envelope(envelope);
-    let slot = self.slot_of(&task);
-    self.queue(task, slot)
-  }
-
+  /// Puts `task` at the end of the list, and returns what follows, which the
+  /// caller hands to [`follow_up`](Self::follow_up).
   fn queue(&self, task: ManualTask<C>, slot: Option<usize>) -> Queued<C> {
     let task = match self.counted(task) {
       | Ok(task) => task,
@@ -462,32 +454,31 @@ impl<C: MailboxCell> ManualExecutor<C> {
   }
 
   /// Takes the first runnable task that no pool executor runs.
-  pub(crate) fn pop(this: &Arc<Self>) -> Option<ReadyTask<C>> {
+  pub(crate) fn pop(this: &Arc<Self>) -> Option<CountedTask<C>> {
     Self::pop_where(this, Some(None), false)
   }
 
   /// Takes the first runnable task that no pool executor runs and that handles
   /// [work of the system](ManualTask::is_system_work), and leaves the tasks
   /// before it in the list.
-  pub(crate) fn pop_system_work(this: &Arc<Self>) -> Option<ReadyTask<C>> {
+  pub(crate) fn pop_system_work(this: &Arc<Self>) -> Option<CountedTask<C>> {
     Self::pop_where(this, Some(None), true)
   }
 
   /// Takes the first runnable task, also one an executor of the pools runs,
   /// for a caller that must finish the work itself, as a termination does.
-  pub(crate) fn pop_any(this: &Arc<Self>) -> Option<ReadyTask<C>> {
+  pub(crate) fn pop_any(this: &Arc<Self>) -> Option<CountedTask<C>> {
     Self::pop_where(this, None, false)
   }
 
   /// Returns whether [`pop_any`](Self::pop_any) finds a task now.
   pub(crate) fn has_any_runnable(&self) -> bool {
-    let pooled = self.pool().is_some();
-    self.tasks.with(|tasks| tasks.as_ref().is_some_and(|queue| queue.first_runnable(pooled).is_some()))
+    self.tasks.with(|tasks| tasks.as_ref().is_some_and(ManualQueue::has_runnable))
   }
 
   /// Takes the first runnable task of the executor `slot` of the pools, for a
   /// ticket of that executor.
-  pub(crate) fn pop_for(this: &Arc<Self>, slot: usize) -> Option<ReadyTask<C>> {
+  pub(crate) fn pop_for(this: &Arc<Self>, slot: usize) -> Option<CountedTask<C>> {
     Self::pop_where(this, Some(Some(slot)), false)
   }
 
@@ -496,23 +487,18 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// `None`. A system without pools has only tasks a caller drives.
   /// With `system_work_only`, a task that handles no work of the system is
   /// passed over.
-  fn pop_where(this: &Arc<Self>, slot: Option<Option<usize>>, system_work_only: bool) -> Option<ReadyTask<C>> {
+  fn pop_where(this: &Arc<Self>, slot: Option<Option<usize>>, system_work_only: bool) -> Option<CountedTask<C>> {
     let pooled = this.pool().is_some();
-    let (task, turn) = this.tasks.with(|tasks| {
+    this.tasks.with(|tasks| {
       let queue = tasks.as_mut()?;
       let index = match slot {
-        | Some(slot) if pooled || system_work_only => queue
-          .runnable_index_where(&|task| this.slot_of(task) == slot && (!system_work_only || task.is_system_work()))?,
-        | _ => queue.first_runnable(pooled)?,
+        | Some(slot) if pooled || system_work_only => {
+          queue.index_where(&|task| this.slot_of(task) == slot && (!system_work_only || task.is_system_work()))?
+        },
+        | _ => 0,
       };
-      let task = queue.remove(index)?;
-      let turn = ManualQueue::recipient_of(&task).filter(|_| this.slot_of(&task).is_some()).map(|recipient| {
-        queue.busy_recipients.insert(recipient);
-        TurnOf::Recipient(recipient)
-      });
-      Some((task, turn))
-    })?;
-    Some((task, turn.map(|of| Turn::new(this, of))))
+      queue.remove(index)
+    })
   }
 
   /// Returns whether a task a caller can drive by hand is runnable.
@@ -526,20 +512,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
     if self.pool().is_none() {
       return queue.has_runnable();
     }
-    queue.runnable_index_where(&|task| self.slot_of(task).is_none()).is_some()
-  }
-
-  pub(super) fn finish_turn(&self, of: TurnOf) -> bool {
-    let ready = self.tasks.with(|tasks| {
-      let Some(queue) = tasks else { return false };
-      let was_ready = self.drivable(queue);
-      let TurnOf::Recipient(recipient) = of;
-      queue.busy_recipients.remove(&recipient);
-      !was_ready && self.drivable(queue)
-    });
-    self.hand_parked_tickets_over();
-    self.wake_sleepers();
-    ready
+    queue.index_where(&|task| self.slot_of(task).is_none()).is_some()
   }
 
   pub(crate) fn notify(&self) {
@@ -587,7 +560,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
         remaining.iter().find_map(|&(slot, left)| {
           (left > 0
             && !refused.contains(&slot)
-            && queue.runnable_index_where(&|task| self.slot_of(task) == Some(slot)).is_some())
+            && queue.index_where(&|task| self.slot_of(task) == Some(slot)).is_some())
           .then_some(slot)
         })
       });
@@ -618,7 +591,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
     }
     pool.park(slot);
     let runnable = self.tasks.with(|tasks| {
-      tasks.as_ref().is_some_and(|queue| queue.runnable_index_where(&|task| self.slot_of(task) == Some(slot)).is_some())
+      tasks.as_ref().is_some_and(|queue| queue.index_where(&|task| self.slot_of(task) == Some(slot)).is_some())
     });
     if runnable {
       self.hand_parked_tickets_over();
@@ -706,6 +679,3 @@ impl Drop for ParkUnlessTaken<'_> {
 fn mailbox_address<C>(mailbox: &Mailbox<C>) -> usize {
   ptr::from_ref(mailbox) as usize
 }
-
-/// A task taken out of the list, and the turn it has taken, if it runs in one.
-pub(crate) type ReadyTask<C> = (CountedTask<C>, Option<Turn<C>>);

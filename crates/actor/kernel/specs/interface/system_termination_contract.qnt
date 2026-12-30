@@ -941,46 +941,6 @@ module system_guardian_rules {
   }
 }
 
-// Contract rules for `pooled_boundary_delivery_impl.qnt` (#2395, #2446): every
-// envelope sent to a guardian on a pooled system is either delivered through its
-// mailbox or routed to dead letters on close, never stranded at the boundary or
-// lost, and each guardian processes one envelope at a time in send order.
-module pooled_guardian_delivery_rules {
-  type Contract = {
-    anyStranded: bool,
-    anyLost: bool,
-    exclusiveOk: bool,
-    orderOk: bool,
-  }
-
-  pure val fresh: Contract = {
-    anyStranded: false,
-    anyLost: false,
-    exclusiveOk: true,
-    orderOk: true,
-  }
-
-  pure def observe(
-    c: Contract,
-    anyStranded: bool,
-    anyLost: bool,
-    exclusiveOk: bool,
-    orderOk: bool,
-  ): Contract = {
-    anyStranded: c.anyStranded or anyStranded,
-    anyLost: c.anyLost or anyLost,
-    exclusiveOk: c.exclusiveOk and exclusiveOk,
-    orderOk: c.orderOk and orderOk,
-  }
-
-  pure def contractHolds(c: Contract): bool = and {
-    not(c.anyStranded),
-    not(c.anyLost),
-    c.exclusiveOk,
-    c.orderOk,
-  }
-}
-
 // Contract rules for `dispatcher_direct_run_impl.qnt` (#105, #1564, #2446):
 // each open mailbox has at most one active or waiting run, closed mailboxes
 // keep no waiting run, reservations balance live runs, and double rejection

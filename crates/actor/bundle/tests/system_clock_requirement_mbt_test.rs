@@ -43,7 +43,6 @@ use fraktor_actor_kernel::kernel::{
     setup::{ActorSystemSetup, ClockSetup, SchedulerSetup},
   },
   executor::ShardBoundary,
-  message::Envelope,
 };
 use fraktor_actor_port::{
   thread::{NoThread, ThreadSpawner},
@@ -115,22 +114,6 @@ impl ShardBoundary for SwitchedClockBoundary {
 
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
     self.channel.wake_signal()
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.channel.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.channel.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.channel.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.channel.has_pending()
   }
 
   // One boundary serves every system of a walk, so its channel stays open.

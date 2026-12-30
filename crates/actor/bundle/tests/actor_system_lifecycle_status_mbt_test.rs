@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, Setup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::WakeSignal;
 use serde::Deserialize;
@@ -152,22 +152,6 @@ impl ShardBoundary for NamedUserBoundary {
 
   fn exit_on_fatal_error(&self) {
     self.transport.exit_on_fatal_error();
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.transport.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.transport.has_pending()
   }
 
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {

@@ -22,11 +22,11 @@
 
 //! Creation, registration, and end of function references for [`SharedTables`].
 
-use alloc::{boxed::Box, format, string::String, vec::Vec};
+use alloc::{format, string::String, vec::Vec};
 
 use super::{
   executor_value::{SharedTables, TERMINATED_MESSAGE},
-  FunctionBoundary, ShardBoundary,
+  FunctionBoundary,
 };
 use crate::kernel::{
   actor::{
@@ -48,13 +48,12 @@ pub(crate) use state::FunctionRefState;
 pub(super) use watch_outcome::FunctionWatchOutcome;
 
 impl SharedTables {
-  /// Creates the boundary of a function reference, which tells a waiting
-  /// caller when its handler has run.
-  fn function_boundary(&self, boundary: FunctionBoundary) -> Arc<dyn ShardBoundary> {
-    match &self.arrivals {
-      | Some(arrivals) => Arc::from(Box::new(boundary.with_arrivals(Arc::clone(arrivals))) as Box<dyn ShardBoundary>),
-      | None => Arc::from(Box::new(boundary) as Box<dyn ShardBoundary>),
-    }
+  /// Has `function` tell a waiting caller when its handler has run.
+  fn announced(&self, function: FunctionBoundary) -> Arc<FunctionBoundary> {
+    Arc::new(match &self.arrivals {
+      | Some(arrivals) => function.with_arrivals(Arc::clone(arrivals)),
+      | None => function,
+    })
   }
 
   /// Registers a function below `/system`, running `handler` for each message
@@ -105,12 +104,10 @@ impl SharedTables {
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
   {
     let dead_letters = self.dead_letters();
-    let boundary = self.function_boundary(FunctionBoundary::new_naming_recipient(
-      FunctionBoundary::function_handler(handler),
-      dead_letters,
-    ));
+    let function =
+      self.announced(FunctionBoundary::new_naming_recipient(FunctionBoundary::function_handler(handler), dead_letters));
     let fn_state = Arc::new(FunctionRefState::new(&*self.locks));
-    next_actor_ref(path, boundary)
+    next_actor_ref(path, function)
       .with_uid(next_actor_uid())
       .with_owner_executor(self.id)
       .with_system_route(self.non_cell_system_route())
@@ -191,12 +188,10 @@ impl SharedTables {
     let name = if name_suffix.is_empty() { base } else { format!("{base}-{name_suffix}") };
     let path = parent.path().with_child(&name);
     let dead_letters = self.dead_letters();
-    let boundary = self.function_boundary(FunctionBoundary::new_with_dead_letters(
-      FunctionBoundary::function_handler(handler),
-      dead_letters,
-    ));
+    let function = self
+      .announced(FunctionBoundary::new_with_dead_letters(FunctionBoundary::function_handler(handler), dead_letters));
     let fn_state = Arc::new(FunctionRefState::new(&*self.locks));
-    next_actor_ref(path, boundary)
+    next_actor_ref(path, function)
       .with_kind(ActorRefKind::FunctionRef)
       .with_uid(next_actor_uid())
       .with_owner_executor(self.id)
@@ -251,8 +246,8 @@ impl SharedTables {
     let Some(fn_state) = reference.function_ref_state() else {
       return false;
     };
-    if let Some(boundary) = reference.boundary() {
-      boundary.close();
+    if let Some(function) = reference.function() {
+      function.close();
     }
     let Some((watching, outside_watching, watched_by)) = fn_state.take_on_stop() else {
       return false;

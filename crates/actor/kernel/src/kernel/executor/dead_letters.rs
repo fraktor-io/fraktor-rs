@@ -38,7 +38,8 @@ use crate::kernel::{
     dead_letter::{DeadLetter, DeadLettersShared},
   },
   dispatch::SystemMessage,
-  event, executor,
+  event,
+  executor::FunctionBoundary,
   message::{Envelope, Message},
   sync::{Arc, Weak},
 };
@@ -72,17 +73,16 @@ impl SharedTables {
     // The handler routes through the shared state, which the executor fills
     // with the event stream's table once the system is built. The routing
     // rules name the handle itself as the processing reference. The handler
-    // holds it weakly: a strong link would cycle handle -> boundary -> handler
-    // -> handle, and dropping a system would leak the boundary, the handler,
-    // and the shared routing state with it.
+    // holds it weakly: a strong link would cycle handle -> function -> handle, and
+    // dropping a system would leak the function and the shared routing state with
+    // it.
     ActorRef::for_dead_letters(next_actor_id(), root.with_child("deadLetters"), |this| {
-      let handler = Arc::from(Box::new(move |sender: &ActorRef, message: Message| {
+      let function = FunctionBoundary::new(move |sender, message| {
         if let Some(dead_letters) = this.upgrade() {
           shared.route_at_dead_letters(message, sender.clone(), &dead_letters);
         }
-      }) as Box<dyn Fn(&ActorRef, Message) + Send + Sync>);
-      let boundary = Arc::from(Box::new(executor::FunctionBoundary::new(handler)) as Box<dyn executor::ShardBoundary>);
-      DeadLettersEndpoint { boundary, owner }
+      });
+      DeadLettersEndpoint { function: Arc::new(function), owner }
     })
   }
 

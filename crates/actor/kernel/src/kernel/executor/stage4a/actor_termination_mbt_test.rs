@@ -734,11 +734,7 @@ impl World {
       let mailboxes: Vec<_> =
         refs.iter().filter_map(|(name, actor)| executor.mailbox_of(actor).map(|mailbox| (*name, mailbox))).collect();
       loop {
-        let polled = executor.take_one_from_boundary();
-        let Some((task, turn)) = ManualExecutor::pop(&executor.manual) else {
-          if polled {
-            continue;
-          }
+        let Some(task) = ManualExecutor::pop(&executor.manual) else {
           return;
         };
         let owner = match &*task {
@@ -751,7 +747,7 @@ impl World {
             held.push((name, task));
           },
           | None => {
-            run_popped_task(executor, (task, turn));
+            run_popped_task(executor, task);
           },
         }
       }
@@ -765,7 +761,7 @@ impl World {
     self.held = others;
     Executor::lend(self.system.executor_for_test(), |executor| {
       for (_, task) in mine {
-        run_popped_task(executor, (task, None));
+        run_popped_task(executor, task);
       }
     });
     let respawned = self.shared.lock().unwrap().respawned.take();

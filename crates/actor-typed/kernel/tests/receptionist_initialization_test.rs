@@ -23,7 +23,7 @@ use std::sync::LazyLock;
 use std::time::Instant;
 use std::{
   cell::{Cell, RefCell},
-  collections::{hash_map::RandomState, VecDeque},
+  collections::hash_map::RandomState,
   convert::Infallible,
   env,
   hash::{BuildHasher, Hasher},
@@ -47,7 +47,6 @@ use fraktor_actor_kernel::kernel::{
     ClassicActorSystemProvider,
   },
   executor::ShardBoundary,
-  message::Envelope,
 };
 use fraktor_actor_port::{define_execution_host, CompletionSignal, ExecutionHost, PanicPayload, WakeSignal};
 use fraktor_actor_typed_kernel::{
@@ -175,38 +174,10 @@ impl ExecutionHost for Host {
 
 define_execution_host!(Host);
 
-#[derive(Default)]
-struct Boundary {
-  queue: Mutex<(bool, VecDeque<Envelope>)>,
-}
+struct Boundary;
 
 impl ShardBoundary for Boundary {
-  fn post(&self, envelope: Envelope) {
-    let mut queue = self.queue.lock().unwrap();
-    if !queue.0 {
-      queue.1.push_back(envelope);
-    }
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.queue.lock().unwrap().1.pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.queue.lock().unwrap().1.is_empty()
-  }
-
-  fn close(&self) {
-    self.queue.lock().unwrap().0 = true;
-  }
-
-  fn is_closed(&self) -> bool {
-    self.queue.lock().unwrap().0
-  }
+  fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
     static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -269,7 +240,7 @@ fn typed_system_prepares_its_receptionist_before_the_guardian_on_every_host() {
         seen.send(context.system().receptionist()).unwrap();
         Behaviors::empty::<()>()
       });
-      let mut system = ActorSystem::new(guardian, "receptionist-v4-prepared", Arc::new(Boundary::default()));
+      let mut system = ActorSystem::new(guardian, "receptionist-v4-prepared", Arc::new(Boundary));
       let path = receptionist_path(system.classic_system());
       assert!(!system.classic_system().resolve_actor_ref(&path).is_terminated(), "prepared before startup returned");
       system.classic_system_mut().run_until_idle();
@@ -304,12 +275,7 @@ fn typed_preparation_failure_fails_the_constructor_on_every_host() {
       let deployer = Deployer::from_sections([("/localReceptionist".into(), section)]).unwrap();
       let setup = ActorSystemSetup::empty().with_setup(deployer);
       let started = panic::catch_unwind(AssertUnwindSafe(|| {
-        ActorSystem::with_setup(
-          Behaviors::empty::<()>(),
-          "receptionist-v4-broken",
-          Arc::new(Boundary::default()),
-          setup,
-        )
+        ActorSystem::with_setup(Behaviors::empty::<()>(), "receptionist-v4-broken", Arc::new(Boundary), setup)
       }));
       let Err(payload) = started else { panic!("startup succeeded with a broken receptionist deployment") };
       let message = panic_text(payload);
@@ -323,7 +289,7 @@ fn typed_preparation_failure_fails_the_constructor_on_every_host() {
 fn classic_system_keeps_its_receptionist_lazy_on_every_host() {
   for mode in HOSTS {
     on_host(mode, || {
-      let classic = ClassicSystem::new("receptionist-v4-classic", Arc::new(Boundary::default()));
+      let classic = ClassicSystem::new("receptionist-v4-classic", Arc::new(Boundary));
       let path = receptionist_path(&classic);
       assert!(classic.resolve_actor_ref(&path).is_terminated(), "a classic system does not start the receptionist");
       let first = classic.to_typed().unwrap().receptionist();
@@ -348,7 +314,7 @@ impl Contest {
     let setup = deadline.map_or_else(ActorSystemSetup::empty, |deadline| {
       ActorSystemSetup::empty().with_setup(ExtensionCreationTimeout::new(deadline))
     });
-    let classic = Arc::new(ClassicSystem::with_setup(name, Arc::new(Boundary::default()), setup));
+    let classic = Arc::new(ClassicSystem::with_setup(name, Arc::new(Boundary), setup));
     let (hold, entered, release) = hold(panics);
     let owner = Arc::clone(&classic);
     let leader = spawn(mode, move || {
@@ -397,7 +363,7 @@ fn waitable_followers_share_the_unprepared_receptionist_past_the_classic_deadlin
 fn every_access_gets_the_failure_of_a_receptionist_whose_name_is_taken() {
   for mode in HOSTS {
     on_host(mode, move || {
-      let classic = Arc::new(ClassicSystem::new("receptionist-v4-taken", Arc::new(Boundary::default())));
+      let classic = Arc::new(ClassicSystem::new("receptionist-v4-taken", Arc::new(Boundary)));
       classic.to_typed().unwrap().system_actor_of(Behaviors::empty::<()>(), "localReceptionist").unwrap();
       let first = access(|| classic.to_typed().unwrap().receptionist()).unwrap_err();
       assert!(first.contains("ActorCreationError") && first.contains("[localReceptionist] is not unique"), "{first}");
@@ -426,7 +392,7 @@ fn panicking_leader_keeps_its_panic_and_releases_the_waiting_follower() {
 #[test]
 fn known_reentry_returns_without_waiting_on_itself() {
   on_host(HostMode::Waitable, || {
-    let classic = Arc::new(ClassicSystem::new("receptionist-v4-reentry", Arc::new(Boundary::default())));
+    let classic = Arc::new(ClassicSystem::new("receptionist-v4-reentry", Arc::new(Boundary)));
     let (nested_result, nested_seen) = mpsc::channel();
     let nested = Arc::clone(&classic);
     NESTED.with(|slot| {
@@ -462,7 +428,7 @@ fn no_signal_follower_of_an_unprepared_classic_system_gets_the_in_progress_failu
 #[test]
 fn sequential_first_access_of_an_unprepared_classic_system_works_without_a_wait_signal() {
   on_host(HostMode::NoSignal, || {
-    let classic = ClassicSystem::new("receptionist-v4-sequential", Arc::new(Boundary::default()));
+    let classic = ClassicSystem::new("receptionist-v4-sequential", Arc::new(Boundary));
     let first = classic.to_typed().unwrap().receptionist();
     assert_eq!(first.path(), &receptionist_path(&classic));
     assert_eq!(Receptionist::get(&classic).actor_ref(), &first);
@@ -473,7 +439,7 @@ fn sequential_first_access_of_an_unprepared_classic_system_works_without_a_wait_
 fn classic_system_that_selects_the_preparation_shares_the_receptionist_without_a_wait_signal() {
   on_host(HostMode::NoSignal, || {
     let setup = ActorSystemSetup::empty().with_setup(Receptionist::preparation());
-    let classic = Arc::new(ClassicSystem::with_setup("receptionist-v4-opt-in", Arc::new(Boundary::default()), setup));
+    let classic = Arc::new(ClassicSystem::with_setup("receptionist-v4-opt-in", Arc::new(Boundary), setup));
     let path = receptionist_path(&classic);
     assert!(!classic.resolve_actor_ref(&path).is_terminated(), "prepared while the classic system started");
     let adapter = classic.cached_adapter(|_| -> ActorSystem<Infallible> { panic!("the start creates the adapter") });
@@ -499,7 +465,7 @@ fn classic_system_that_selects_the_preparation_shares_the_receptionist_without_a
 #[test]
 fn conversions_report_an_adapter_in_the_making_and_a_failed_one() {
   on_host(HostMode::NoSignal, || {
-    let mut classic = Arc::new(ClassicSystem::new("conversion-nosignal", Arc::new(Boundary::default())));
+    let mut classic = Arc::new(ClassicSystem::new("conversion-nosignal", Arc::new(Boundary)));
     let (hold, entered, release) = hold(true);
     let owner = Arc::clone(&classic);
     let leader = spawn(HostMode::NoSignal, move || {
@@ -565,12 +531,8 @@ fn typed_constructor_keeps_the_callers_preparations_on_every_host() {
       let callers =
         ExtensionPreparation::new::<CallerExtensionId>(prepare_caller_extension).then(Receptionist::preparation());
       let setup = ActorSystemSetup::empty().with_setup(callers);
-      let system = ActorSystem::with_setup(
-        Behaviors::empty::<()>(),
-        "receptionist-v4-joined",
-        Arc::new(Boundary::default()),
-        setup,
-      );
+      let system =
+        ActorSystem::with_setup(Behaviors::empty::<()>(), "receptionist-v4-joined", Arc::new(Boundary), setup);
       let classic = system.classic_system();
       assert!(classic.has_extension(&CallerExtensionId), "the caller's preparation still ran");
       let path = receptionist_path(classic);

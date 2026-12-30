@@ -18,7 +18,7 @@ use alloc::vec::Vec;
 use loom::thread;
 
 use crate::kernel::dispatch::{
-  calling_thread::{ManualExecutor, ManualTask},
+  calling_thread::{CountedTask, ManualExecutor, ManualTask},
   mailbox::{CloseDrain, Mailbox, MailboxCell, MailboxRun, Next},
   message_queue::UnboundedQueue,
   RunLimits, SystemMessage, Throughput,
@@ -136,7 +136,7 @@ pub fn a_system_message_comes_while_the_actor_starts() {
   };
 
   Mailbox::point_and_enqueue_create(&mailbox);
-  let started = ManualExecutor::pop(&executor).map(|(task, _)| task.into_task());
+  let started = ManualExecutor::pop(&executor).map(CountedTask::into_task);
   if let Some(ManualTask::Run(run)) = started {
     run_until_idle(Some(run));
   }

@@ -34,7 +34,6 @@ use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
-use crate::kernel::dispatch::mailbox::MailboxRun;
 use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::mailbox::RunOutcome;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
@@ -42,7 +41,7 @@ use crate::kernel::dispatch::RunLimits;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::dispatch::ThroughputDeadline;
-use crate::kernel::executor::NoOpBoundary;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
@@ -51,14 +50,6 @@ use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::Clock;
 
 use core::mem;
-
-impl<C: MailboxCell> Mailbox<C> {
-  /// Takes the run that waits in `this`, if any (for MBT replays driving
-  /// individual mailbox runs).
-  pub(crate) fn take_waiting_run(this: &Arc<Self>) -> Option<MailboxRun<C>> {
-    Self::claim_waiting(Arc::clone(this))
-  }
-}
 
 type Hook = Box<dyn FnMut(&Mailbox<Recorder>, u32) + Send>;
 
@@ -102,7 +93,7 @@ impl MailboxCell for Recorder {
 
 fn envelope(value: u32) -> Envelope {
   let root = RootActorPath::new(Address::new("fraktor", "mailbox-run-test"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
   Envelope::new(actor.clone(), Message::new(value), actor)
 }
 
@@ -391,7 +382,7 @@ mod unwind {
   use crate::kernel::dispatch::RunLimits;
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::dispatch::Throughput;
-  use crate::kernel::executor::NoOpBoundary;
+  use crate::kernel::executor::FunctionBoundary;
   use crate::kernel::message::Envelope;
   use crate::kernel::message::Message;
   use crate::kernel::sync::Arc;
@@ -439,7 +430,7 @@ mod unwind {
 
   fn envelope(value: u32) -> Envelope {
     let root = RootActorPath::new(Address::new("fraktor", "mailbox-unwind-test"));
-    let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+    let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
     Envelope::without_recipient(Message::new(value), actor)
   }
 
@@ -1121,7 +1112,7 @@ mod std_locks {
     use crate::kernel::dispatch::RunLimits;
     use crate::kernel::dispatch::SystemMessage;
     use crate::kernel::dispatch::Throughput;
-    use crate::kernel::executor::NoOpBoundary;
+    use crate::kernel::executor::FunctionBoundary;
     use crate::kernel::message::Envelope;
     use crate::kernel::message::Message;
     use crate::kernel::tests::StdLockFactory;
@@ -1184,7 +1175,7 @@ mod std_locks {
         let (mailbox, submit) = (Arc::clone(&mailbox), submit.clone());
         thread::spawn(move || {
           let root = RootActorPath::new(Address::new("fraktor", "std-lock-test"));
-          let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+          let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
           for index in 0..EACH {
             let envelope = Envelope::new(actor.clone(), Message::new(sender * EACH + index), actor.clone());
             assert!(mailbox.enqueue(envelope).is_ok());

@@ -25,7 +25,6 @@
 // here names it.
 extern crate fraktor_actor as _;
 
-use std::collections::VecDeque;
 use std::panic::catch_unwind;
 #[cfg(feature = "std")]
 use std::panic::AssertUnwindSafe;
@@ -36,35 +35,17 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 #[cfg(feature = "std")]
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::Envelope;
 #[cfg(feature = "std")]
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::{execution_context_id, execution_host};
 
-/// A boundary of its own, carrying envelopes in a queue.
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use std::any::Any;
 use std::thread;
-#[derive(Default)]
-struct QueueBoundary(Mutex<VecDeque<Envelope>>);
+/// A boundary of its own, which supplies the clock of the platform.
+struct OwnBoundary;
 
-impl ShardBoundary for QueueBoundary {
-  fn post(&self, envelope: Envelope) {
-    self.0.lock().unwrap().push_back(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.lock().unwrap().pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.0.lock().unwrap().is_empty()
-  }
-
+impl ShardBoundary for OwnBoundary {
   fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
@@ -82,11 +63,7 @@ struct CallBack(Outcome);
 
 #[cfg(feature = "std")]
 impl Actor for CallBack {
-  fn receive(
-    &mut self,
-    context: &mut ActorContext<'_>,
-    _message: Message,
-  ) -> Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
     let outcome = catch_unwind(AssertUnwindSafe(|| context.system().run_one())).map_err(panic_text);
     *self.0.lock().unwrap() = Some(outcome);
     Ok(())
@@ -127,7 +104,7 @@ mod std_host {
   /// that holds its permit apart, as before the port.
   #[test]
   fn a_system_on_its_own_boundary_lets_receive_call_back_into_it() {
-    let mut system = ActorSystem::new("OwnBoundary", Arc::new(QueueBoundary::default()));
+    let mut system = ActorSystem::new("OwnBoundary", Arc::new(OwnBoundary));
     assert_eq!(call_back_from_receive(&mut system), Ok(false));
   }
 
@@ -135,7 +112,7 @@ mod std_host {
   /// after it. Neither order changes what either system does.
   #[test]
   fn the_order_in_which_the_boundaries_are_made_does_not_matter() {
-    let mut own = ActorSystem::new("OwnFirst", Arc::new(QueueBoundary::default()));
+    let mut own = ActorSystem::new("OwnFirst", Arc::new(OwnBoundary));
     assert_eq!(call_back_from_receive(&mut own), Ok(false));
     let mut standard = ActorSystem::new("StandardSecond", Arc::new(ChannelBoundary::new()));
     assert_eq!(call_back_from_receive(&mut standard), Ok(false));
@@ -190,6 +167,6 @@ mod no_std_host {
   #[test]
   #[should_panic(expected = "no source of randomness")]
   fn creating_a_system_panics_for_want_of_randomness() {
-    drop(ActorSystem::new("NoContext", Arc::new(QueueBoundary::default())));
+    drop(ActorSystem::new("NoContext", Arc::new(OwnBoundary)));
   }
 }

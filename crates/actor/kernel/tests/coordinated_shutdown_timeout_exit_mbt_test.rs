@@ -271,22 +271,6 @@ impl ShardBoundary for ReplayBoundary {
     Some(Arc::clone(&self.exit) as Arc<dyn ProcessExit>)
   }
 
-  fn post(&self, envelope: Envelope) {
-    self.queue.lock().unwrap().push_back(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.queue.lock().unwrap().pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.queue.lock().unwrap().is_empty()
-  }
-
   fn close(&self) {
     self.queue.lock().unwrap().clear();
   }

@@ -30,7 +30,6 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, Setup};
 use fraktor_actor_kernel::kernel::dispatch::Dispatchers;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::WakeSignal;
 use fraktor_actor_typed_kernel::{
@@ -79,32 +78,12 @@ impl ShardBoundary for NamedUserBoundary {
     self.transport.reentry_context_id()
   }
 
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.transport.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.transport.has_pending()
-  }
-
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
     self.transport.wake_signal()
   }
 
   fn close(&self) {
     self.transport.close();
-  }
-
-  fn is_closed(&self) -> bool {
-    self.transport.is_closed()
   }
 }
 

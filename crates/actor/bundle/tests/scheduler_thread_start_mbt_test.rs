@@ -45,7 +45,6 @@ use fraktor_actor_kernel::kernel::actor::scheduler::extension::ExtensionSchedule
 use fraktor_actor_kernel::kernel::actor::scheduler::Scheduler as _;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup, Setup};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_kernel::kernel::runtime_setup::{PreparedBoundary, RuntimeSource};
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::Clock;
@@ -144,22 +143,6 @@ impl ShardBoundary for Platform {
 
   fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
     self.threads.clone().map(|threads| threads as Arc<dyn ThreadSpawner>)
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.channel.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.channel.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.channel.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.channel.has_pending()
   }
 
   fn close(&self) {

@@ -49,10 +49,10 @@ fn watching_stopped_function_ref_including_self_does_not_leak_state_or_boundary(
 
   let weak_first_ref = first_actor.downgrade();
   let weak_first_state = Arc::downgrade(first_actor.function_ref_state().expect("first FunctionRefState"));
-  let weak_first_boundary = Arc::downgrade(first_actor.boundary().expect("first RoutedBoundary"));
+  let weak_first_function = Arc::downgrade(first_actor.function().expect("first RoutedBoundary"));
   let weak_second_ref = second_actor.downgrade();
   let weak_second_state = Arc::downgrade(second_actor.function_ref_state().expect("second FunctionRefState"));
-  let weak_second_boundary = Arc::downgrade(second_actor.boundary().expect("second RoutedBoundary"));
+  let weak_second_function = Arc::downgrade(second_actor.function().expect("second RoutedBoundary"));
 
   system.stop(&first_actor);
   system.stop(&second_actor);
@@ -71,10 +71,10 @@ fn watching_stopped_function_ref_including_self_does_not_leak_state_or_boundary(
 
   assert!(weak_first_ref.upgrade().is_none(), "stopped self-watched FunctionRef must not leak");
   assert!(weak_first_state.upgrade().is_none(), "stopped self-watched FunctionRefState must not leak");
-  assert!(weak_first_boundary.upgrade().is_none(), "stopped self-watched RoutedBoundary must not leak");
+  assert!(weak_first_function.upgrade().is_none(), "stopped self-watched RoutedBoundary must not leak");
   assert!(weak_second_ref.upgrade().is_none(), "stopped mutually-watched FunctionRef must not leak");
   assert!(weak_second_state.upgrade().is_none(), "stopped mutually-watched FunctionRefState must not leak");
-  assert!(weak_second_boundary.upgrade().is_none(), "stopped mutually-watched RoutedBoundary must not leak");
+  assert!(weak_second_function.upgrade().is_none(), "stopped mutually-watched RoutedBoundary must not leak");
 
   system.terminate();
 }

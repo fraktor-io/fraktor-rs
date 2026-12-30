@@ -138,7 +138,7 @@ fn a_watched_actor_forgets_its_watchers_on_a_dead_node() {
     (ELSEWHERE, ActorRefKind::Remote, "elsewhere"),
     ("pekko://DeathWatch/user/local", ActorRefKind::Child, "local"),
   ] {
-    watch_from_outside(&executor, &watchee, &recording_watcher(&executor, path, kind, name, &order));
+    watch_from_outside(&executor, &watchee, &recording_watcher(path, kind, name, &order));
   }
   executor.run_until_idle();
   assert!(is_subscribed(&executor, &watchee));
@@ -201,7 +201,7 @@ fn an_actor_is_subscribed_while_it_has_a_remote_reference() {
   let executor = death_watch_executor();
   let (actor, _) = spawn_recorder(&executor);
   let local = executor.try_spawn_user(Props::empty(), None).unwrap();
-  let remote_watcher = recording_watcher(&executor, ELSEWHERE, ActorRefKind::Remote, "remote", &Order::default());
+  let remote_watcher = recording_watcher(ELSEWHERE, ActorRefKind::Remote, "remote", &Order::default());
   let subscribed = |expected: bool, after: &str| {
     executor.run_until_idle();
     assert_eq!(is_subscribed(&executor, &actor), expected, "after {after}");
@@ -325,7 +325,7 @@ fn a_function_reference_forgets_its_watchers_on_a_dead_node() {
   });
   let reference = function.as_actor_ref();
   let order = Order::default();
-  let watcher = |path, name| recording_watcher(&executor, path, ActorRefKind::Remote, name, &order);
+  let watcher = |path, name| recording_watcher(path, ActorRefKind::Remote, name, &order);
   watch_from_outside(&executor, &reference, &watcher(ON_NODE, "dead"));
   watch_from_outside(&executor, &reference, &watcher(ELSEWHERE, "elsewhere"));
 

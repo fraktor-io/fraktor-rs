@@ -8,7 +8,7 @@ use fraktor_actor_domain::actor::Address;
 
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::next_actor_ref;
-use crate::kernel::executor::NoOpBoundary;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::Arc;
 
@@ -25,7 +25,7 @@ unsafe impl Sync for Numbered {}
 /// Returns an envelope with a message that says `number`, made by the caller.
 pub(crate) fn numbered(number: u32) -> Envelope {
   let root = RootActorPath::new(Address::new("fraktor", "loom"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
   Envelope::new(actor.clone(), Message::new(Numbered(UnsafeCell::new(number))), actor)
 }
 

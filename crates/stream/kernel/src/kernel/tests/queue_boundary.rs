@@ -16,48 +16,22 @@
 
 //! In-memory boundary for an actor system driven by the replay.
 
-use std::{
-  collections::VecDeque,
-  sync::Mutex,
-  time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
-use fraktor_actor_kernel::kernel::{executor::ShardBoundary, message::Envelope};
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 
 pub(crate) struct QueueBoundary {
-  queue: Mutex<Option<VecDeque<Envelope>>>,
   epoch: Instant,
 }
 
 impl QueueBoundary {
   pub(crate) fn new() -> Self {
-    Self { queue: Mutex::new(Some(VecDeque::new())), epoch: Instant::now() }
+    Self { epoch: Instant::now() }
   }
 }
 
 impl ShardBoundary for QueueBoundary {
-  fn post(&self, envelope: Envelope) {
-    if let Some(queue) = &mut *self.queue.lock().expect("boundary queue") {
-      queue.push_back(envelope);
-    }
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.queue.lock().expect("boundary queue").as_mut()?.pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    self.queue.lock().expect("boundary queue").as_ref().is_some_and(|queue| !queue.is_empty())
-  }
-
-  fn close(&self) {
-    let queue = self.queue.lock().expect("boundary queue").take();
-    drop(queue);
-  }
+  fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
     Some(self.epoch.elapsed())

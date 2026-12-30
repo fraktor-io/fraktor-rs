@@ -164,7 +164,7 @@ impl<S: ReplySink> TemporaryReply<S> {
 }
 
 impl<S: ReplySink + 'static> TemporaryReply<S> {
-  /// Makes the address of `reply`, `/temp/{prefix}$n` under `root`, and its boundary, which
+  /// Makes the address of `reply`, `/temp/{prefix}$n` under `root`, and its function, which
   /// the end of the address closes. A message that comes later goes to `dead_letters`.
   pub(crate) fn address(
     reply: &Arc<Self>,
@@ -183,9 +183,11 @@ impl<S: ReplySink + 'static> TemporaryReply<S> {
         }
       }
     };
-    let boundary = Arc::new(match dead_letters {
-      | Some(dead_letters) => FunctionBoundary::new_naming_recipient(Arc::new(handler), dead_letters),
-      | None => FunctionBoundary::new(Arc::new(handler)),
+    let function = Arc::new(match dead_letters {
+      | Some(dead_letters) => {
+        FunctionBoundary::new_naming_recipient(FunctionBoundary::sender_handler(handler), dead_letters)
+      },
+      | None => FunctionBoundary::new(handler),
     });
     let route_reply = Arc::clone(reply);
     let system_route: SystemRoute = Arc::new(move |message, recipient| match message {
@@ -196,8 +198,8 @@ impl<S: ReplySink + 'static> TemporaryReply<S> {
     });
     let name = format!("{prefix}${}", NEXT_REPLIER.fetch_add(1, Ordering::Relaxed));
     let path = ActorPath::from_root(root).with_child("temp").with_child(&name);
-    let closes = Arc::downgrade(&boundary);
-    (ActorRef::for_temporary_reply(next_actor_id(), path, boundary, system_route), closes)
+    let closes = Arc::downgrade(&function);
+    (ActorRef::for_temporary_reply(next_actor_id(), path, function, system_route), closes)
   }
 
   /// Has `scheduler` end `reply` with the failure `cause` gives after `timeout`, unless it

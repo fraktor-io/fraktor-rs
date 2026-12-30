@@ -52,8 +52,8 @@ use fraktor_testkit::test_kit_extension::TestTimeFactor;
 #[cfg(feature = "tokio")]
 use {
   fraktor_actor_adaptor_tokio::TokioSpawner, fraktor_actor_kernel::kernel::executor::ShardBoundary,
-  fraktor_actor_kernel::kernel::message::Envelope, fraktor_actor_port::supervision::FailureCatcher,
-  fraktor_actor_port::thread::ThreadSpawner, fraktor_actor_port::TaskSpawner, tokio::runtime::Builder,
+  fraktor_actor_port::supervision::FailureCatcher, fraktor_actor_port::thread::ThreadSpawner,
+  fraktor_actor_port::TaskSpawner, tokio::runtime::Builder,
 };
 
 thread_local! {
@@ -512,22 +512,6 @@ impl ShardBoundary for NeverBlocks {
 
   fn monotonic_time(&self) -> Option<Duration> {
     self.0.monotonic_time()
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.0.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.0.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.0.has_pending()
   }
 
   fn close(&self) {

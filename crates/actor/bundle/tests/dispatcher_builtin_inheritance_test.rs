@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
   INTERNAL_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_port::supervision::FailureCatcher;
@@ -309,18 +309,6 @@ fn blocking_io_mailbox_processes_one_message_per_run_while_internal_processes_fi
     }
     fn monotonic_time(&self) -> Option<Duration> {
       self.inner.monotonic_time()
-    }
-    fn post(&self, envelope: Envelope) {
-      self.inner.post(envelope);
-    }
-    fn poll(&self) -> Option<Envelope> {
-      self.inner.poll()
-    }
-    fn poll_within(&self, max: Duration) -> Option<Envelope> {
-      self.inner.poll_within(max)
-    }
-    fn has_pending(&self) -> bool {
-      self.inner.has_pending()
     }
     fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
       self.inner.wake_signal()

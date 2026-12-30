@@ -45,7 +45,7 @@ use fraktor_actor_kernel::kernel::actor::{
   Actor, ActorContext, PoisonPill, Props,
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use serde::Deserialize;
 
@@ -144,22 +144,6 @@ impl ShardBoundary for ExitRecordingBoundary {
     let future = self.future.lock().unwrap().clone();
     let seen = self.counts.seen(future.as_ref());
     self.exits.lock().unwrap().push(seen);
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.transport.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.transport.has_pending()
   }
 
   fn close(&self) {

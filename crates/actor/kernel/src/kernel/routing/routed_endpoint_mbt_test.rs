@@ -253,7 +253,7 @@ impl ReplayDriver for EndpointDriver {
       | "addRoutee" => {
         let fixture = self.fixture()?;
         let probe = Dropping(Arc::clone(&fixture.observed));
-        let boundary = FunctionBoundary::new(Arc::new(move |_: &ActorRef, _: Message| probe.record_delivery()));
+        let boundary = FunctionBoundary::new(move |_: &ActorRef, _: Message| probe.record_delivery());
         let path = fixture.system.dead_letters().path().parent().with_child("routee");
         fixture.endpoint.add_routee(Routee::ActorRef(next_actor_ref(path, Arc::new(boundary))));
         Ok(())

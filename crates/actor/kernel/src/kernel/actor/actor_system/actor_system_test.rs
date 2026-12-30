@@ -16,8 +16,8 @@
 
 //! Unit tests for [`ActorSystem`](super::ActorSystem).
 
+use alloc::string::String;
 use alloc::vec::Vec;
-use alloc::{collections::VecDeque, string::String};
 use alloc::{string::ToString, sync::Arc};
 use core::future::ready;
 use core::sync::atomic::AtomicUsize;
@@ -38,7 +38,6 @@ use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::Terminated;
 use crate::kernel::executor::ShardBoundary;
-use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 
 use super::ActorSystem;
@@ -110,34 +109,18 @@ mod scheduler_close_order_mbt_test;
 #[cfg(test)]
 mod logger_start_tests;
 
-struct QueueBoundary {
-  queue: Mutex<VecDeque<Envelope>>,
+/// A boundary with a clock and nothing else.
+struct ClockBoundary {
   started: Instant,
 }
 
-impl QueueBoundary {
+impl ClockBoundary {
   fn new() -> Self {
-    Self { queue: Mutex::new(VecDeque::new()), started: Instant::now() }
+    Self { started: Instant::now() }
   }
 }
 
-impl ShardBoundary for QueueBoundary {
-  fn post(&self, envelope: Envelope) {
-    self.queue.lock().unwrap().push_back(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.queue.lock().unwrap().pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.queue.lock().unwrap().is_empty()
-  }
-
+impl ShardBoundary for ClockBoundary {
   fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
@@ -146,7 +129,7 @@ impl ShardBoundary for QueueBoundary {
 }
 
 fn system(name: &str) -> ActorSystem {
-  ActorSystem::new(name, Arc::new(QueueBoundary::new()))
+  ActorSystem::new(name, Arc::new(ClockBoundary::new()))
 }
 
 /// Regression (review of PR #230): starting the dead letter listener
@@ -206,51 +189,6 @@ impl Actor for Relay {
   }
 }
 
-struct EndlessBoundary {
-  polls: AtomicUsize,
-  sink: Arc<Mutex<Vec<&'static str>>>,
-  cap: usize,
-  target: Mutex<Option<ActorRef>>,
-  started: Instant,
-}
-
-impl EndlessBoundary {
-  fn new(sink: Arc<Mutex<Vec<&'static str>>>, cap: usize) -> Self {
-    Self { polls: AtomicUsize::new(0), sink, cap, target: Mutex::new(None), started: Instant::now() }
-  }
-}
-
-impl ShardBoundary for EndlessBoundary {
-  fn post(&self, _envelope: Envelope) {}
-
-  fn poll(&self) -> Option<Envelope> {
-    let polls = self.polls.fetch_add(1, Ordering::SeqCst);
-    if self.sink.lock().unwrap().is_empty() && polls < self.cap {
-      let target = self.target.lock().unwrap().clone();
-      match target {
-        | Some(target) => Some(Envelope::new(target.clone(), Message::new("queued"), target)),
-        | None => None,
-      }
-    } else {
-      None
-    }
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    false
-  }
-
-  fn close(&self) {}
-
-  fn monotonic_time(&self) -> Option<Duration> {
-    Some(self.started.elapsed())
-  }
-}
-
 struct Recorder {
   seen: Arc<Mutex<Vec<ActorRef>>>,
 }
@@ -283,14 +221,14 @@ fn every_constructor_refuses_an_invalid_name_with_the_original_message() {
   type Constructor = fn(&str) -> ActorSystem;
   let constructors: [(&str, Constructor); 5] = [
     ("new", system),
-    ("with_setup", |name| ActorSystem::with_setup(name, Arc::new(QueueBoundary::new()), ActorSystemSetup::empty())),
+    ("with_setup", |name| ActorSystem::with_setup(name, Arc::new(ClockBoundary::new()), ActorSystemSetup::empty())),
     ("with_failure_catcher", |name| {
-      ActorSystem::with_failure_catcher(name, Arc::new(QueueBoundary::new()), Arc::new(tests::UnwindCatcher))
+      ActorSystem::with_failure_catcher(name, Arc::new(ClockBoundary::new()), Arc::new(tests::UnwindCatcher))
     }),
     ("with_setup_and_failure_catcher", |name| {
       ActorSystem::with_setup_and_failure_catcher(
         name,
-        Arc::new(QueueBoundary::new()),
+        Arc::new(ClockBoundary::new()),
         ActorSystemSetup::empty(),
         Arc::new(tests::UnwindCatcher),
       )
@@ -298,7 +236,7 @@ fn every_constructor_refuses_an_invalid_name_with_the_original_message() {
     ("with_dead_letter_trampoline", |name| {
       ActorSystem::with_dead_letter_trampoline(
         name,
-        Arc::new(QueueBoundary::new()),
+        Arc::new(ClockBoundary::new()),
         Arc::new(SenderThreadTrampoline::new()),
       )
     }),
@@ -327,7 +265,7 @@ fn a_system_created_with_a_setup_returns_it_and_runs_as_one_created_without() {
   let received = Arc::new(Mutex::new(Vec::new()));
   let observer = Arc::clone(&received);
   let setup = ActorSystemSetup::empty().with_setup(NamedSetup("first")).with_setup(NamedSetup("second"));
-  let mut system = ActorSystem::with_setup("PekkoCustomSpec", Arc::new(QueueBoundary::new()), setup);
+  let mut system = ActorSystem::with_setup("PekkoCustomSpec", Arc::new(ClockBoundary::new()), setup);
 
   assert_eq!(system.setup().get::<NamedSetup>(), Some(&NamedSetup("second")));
   assert_eq!(system.name(), "PekkoCustomSpec");
@@ -492,24 +430,6 @@ fn actor_of_after_terminate_is_rejected() {
   system.actor_of(Props::new(|| NoOp));
 }
 
-#[test]
-fn run_until_idle_delivers_from_the_boundary_while_the_queue_keeps_filling() {
-  let received = Arc::new(Mutex::new(Vec::new()));
-  let observer = Arc::clone(&received);
-  let boundary = Arc::new(EndlessBoundary::new(Arc::clone(&received), 1000));
-  let mut system = ActorSystem::new("PekkoCustomSpec", Arc::clone(&boundary) as Arc<_>);
-  let sink = system.actor_of(Props::new(move || Sink { received: Arc::clone(&observer) }));
-  // The sink starts in its own run (Pekko's `Create`); the boundary feeds it
-  // once it has started.
-  system.run_until_idle();
-  *boundary.target.lock().unwrap() = Some(sink);
-
-  system.run_until_idle();
-
-  assert_eq!(*received.lock().unwrap(), alloc::vec!["queued"]);
-  assert!(boundary.polls.load(Ordering::SeqCst) < 1000, "the sink was starved by the boundary");
-}
-
 struct LocalSink {
   received: Arc<Mutex<Vec<&'static str>>>,
 }
@@ -523,8 +443,7 @@ impl Actor for LocalSink {
   }
 }
 
-/// Sends the first message with `tell` (which posts to the boundary) and the
-/// second with `context.tell` (which stays on the shard-local queue). Both
+/// Sends the first message with `tell` and the second with `context.tell`. Both
 /// address the same actor, so the mix must still arrive in send order.
 struct MixedSender {
   by_tell: ActorRef,
@@ -591,7 +510,7 @@ fn a_child_started_with_the_stopping_strategy_stops_and_tells_its_watcher() {
   let observed = Arc::new(Mutex::new(Vec::<Terminated>::new()));
   let watched = Arc::new(Mutex::new(None));
   let failures = Arc::new(AtomicUsize::new(0));
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(QueueBoundary::new());
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ClockBoundary::new());
   let mut system = ActorSystem::with_failure_catcher("PekkoCustomSpec", boundary, Arc::new(UnwindCatcher));
   let watcher = system.actor_of(Props::new({
     let observed = Arc::clone(&observed);
@@ -897,7 +816,7 @@ fn fails_first_message_or_panics_on_recreation(creations: Arc<AtomicUsize>) -> P
 fn a_child_whose_post_restart_fails_is_stopped() {
   let observed = Arc::new(Mutex::new(Vec::<Terminated>::new()));
   let watched = Arc::new(Mutex::new(None));
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(QueueBoundary::new());
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ClockBoundary::new());
   let mut system = ActorSystem::with_failure_catcher("PekkoCustomSpec", boundary, Arc::new(tests::UnwindCatcher));
   let watcher = system.actor_of(Props::new({
     let observed = Arc::clone(&observed);
@@ -928,7 +847,7 @@ fn a_child_whose_factory_fails_on_restart_is_stopped() {
   let creations = Arc::new(AtomicUsize::new(0));
   let observed = Arc::new(Mutex::new(Vec::<Terminated>::new()));
   let watched = Arc::new(Mutex::new(None));
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(QueueBoundary::new());
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ClockBoundary::new());
   let mut system = ActorSystem::with_failure_catcher("PekkoCustomSpec", boundary, Arc::new(tests::UnwindCatcher));
   let watcher = system.actor_of(Props::new({
     let observed = Arc::clone(&observed);
@@ -1000,7 +919,7 @@ fn a_child_whose_factory_fails_stops_the_retained_instance_again() {
   let post_stops = Arc::new(AtomicUsize::new(0));
   let observed = Arc::new(Mutex::new(Vec::<Terminated>::new()));
   let watched = Arc::new(Mutex::new(None));
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(QueueBoundary::new());
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ClockBoundary::new());
   let mut system = ActorSystem::with_failure_catcher("PekkoCustomSpec", boundary, Arc::new(tests::UnwindCatcher));
   let watcher = system.actor_of(Props::new({
     let observed = Arc::clone(&observed);
@@ -1045,7 +964,7 @@ fn a_child_whose_post_restart_fails_stops_the_old_and_new_instances() {
   let post_stops = Arc::new(AtomicUsize::new(0));
   let observed = Arc::new(Mutex::new(Vec::<Terminated>::new()));
   let watched = Arc::new(Mutex::new(None));
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(QueueBoundary::new());
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ClockBoundary::new());
   let mut system = ActorSystem::with_failure_catcher("PekkoCustomSpec", boundary, Arc::new(tests::UnwindCatcher));
   let watcher = system.actor_of(Props::new({
     let observed = Arc::clone(&observed);
@@ -1107,7 +1026,7 @@ fn a_child_whose_pre_start_always_fails_stops_under_the_default_strategy() {
   let post_stops = Arc::new(AtomicUsize::new(0));
   let observed = Arc::new(Mutex::new(Vec::<Terminated>::new()));
   let watched = Arc::new(Mutex::new(None));
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(QueueBoundary::new());
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ClockBoundary::new());
   let mut system = ActorSystem::with_failure_catcher("PekkoCustomSpec", boundary, Arc::new(tests::UnwindCatcher));
   let watcher = system.actor_of(Props::new({
     let observed = Arc::clone(&observed);
@@ -1140,7 +1059,7 @@ fn a_child_told_to_kill_stops_under_the_default_strategy() {
   let post_stops = Arc::new(AtomicUsize::new(0));
   let observed = Arc::new(Mutex::new(Vec::<Terminated>::new()));
   let watched = Arc::new(Mutex::new(None));
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(QueueBoundary::new());
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ClockBoundary::new());
   let mut system = ActorSystem::with_failure_catcher("PekkoCustomSpec", boundary, Arc::new(tests::UnwindCatcher));
   let watcher = system.actor_of(Props::new({
     let observed = Arc::clone(&observed);
@@ -1239,7 +1158,7 @@ impl Actor for FailsStartUntil {
 fn a_start_failure_is_offered_to_the_decider() {
   let attempts = Arc::new(AtomicUsize::new(0));
   let received = Arc::new(Mutex::new(Vec::<&'static str>::new()));
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(QueueBoundary::new());
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ClockBoundary::new());
   let mut system = ActorSystem::with_failure_catcher("PekkoCustomSpec", boundary, Arc::new(tests::UnwindCatcher));
   let parent = system.actor_of(Props::new(|| NoOp));
   let strategy = supervision::SupervisorStrategy::one_for_one(3).with_decider(|_child, failure| match failure.kind() {
@@ -1270,7 +1189,7 @@ fn a_start_failure_is_offered_to_the_decider() {
 
 #[test]
 fn a_name_is_free_again_after_a_child_that_failed_its_start_stopped() {
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(QueueBoundary::new());
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ClockBoundary::new());
   let mut system = ActorSystem::with_failure_catcher("PekkoCustomSpec", boundary, Arc::new(tests::UnwindCatcher));
   let parent = system.actor_of(Props::new(|| NoOp));
   let failed = system.downgrade().spawn_child(
@@ -1331,7 +1250,7 @@ impl Actor for StopsAChildThenFails {
 
 #[test]
 fn a_stop_requested_before_a_failure_still_runs() {
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(QueueBoundary::new());
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ClockBoundary::new());
   let mut system = ActorSystem::with_failure_catcher("PekkoCustomSpec", boundary, Arc::new(tests::UnwindCatcher));
   let victim = system.actor_of(Props::new(|| NoOp));
   let failing = system.actor_of(Props::new({
@@ -1386,7 +1305,7 @@ fn the_dead_letter_listener_publishes_to_the_event_sink_installed_after_it_start
 }
 
 fn with_catcher(name: &str) -> ActorSystem {
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(QueueBoundary::new());
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ClockBoundary::new());
   ActorSystem::with_failure_catcher(name, boundary, Arc::new(tests::UnwindCatcher))
 }
 

@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::{
 };
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 
 use fraktor_actor::adaptor;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -66,22 +66,6 @@ impl ShardBoundary for GuardedClockBoundary {
     }
     self.clock_reads.fetch_add(1, Ordering::SeqCst);
     panic!("a zero restart limit must not read the monotonic clock");
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.transport.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.transport.has_pending()
   }
 
   fn close(&self) {

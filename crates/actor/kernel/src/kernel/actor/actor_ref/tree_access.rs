@@ -37,7 +37,7 @@ impl ActorRef {
     self.edit(|core| {
       if let Endpoint::RoutedBoundary(routed) = &core.endpoint {
         let routed = RoutedBoundary {
-          boundary: Arc::clone(&routed.boundary),
+          function: Arc::clone(&routed.function),
           system_route: Arc::clone(&routed.system_route),
           owner: Some(tables),
           parent_key: routed.parent_key,
@@ -54,7 +54,7 @@ impl ActorRef {
     self.edit(|core| {
       if let Endpoint::RoutedBoundary(routed) = &core.endpoint {
         let routed = RoutedBoundary {
-          boundary: Arc::clone(&routed.boundary),
+          function: Arc::clone(&routed.function),
           system_route: Arc::clone(&routed.system_route),
           owner: routed.owner.clone(),
           parent_key: routed.parent_key,
@@ -86,7 +86,7 @@ impl ActorRef {
         return self;
       },
       | Endpoint::RoutedBoundary(routed) => RoutedBoundary {
-        boundary: Arc::clone(&routed.boundary),
+        function: Arc::clone(&routed.function),
         system_route: Arc::clone(&routed.system_route),
         owner: routed.owner.clone(),
         parent_key: Some(parent.key()),

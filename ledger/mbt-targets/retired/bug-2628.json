@@ -1,0 +1,1 @@
+"#2446 removed post and poll from the shard boundary. No thread moves an envelope from the boundary into the list of work any more, so the turn at the boundary and boundary_turn_impl.qnt are gone"

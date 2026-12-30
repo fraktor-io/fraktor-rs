@@ -50,12 +50,13 @@ use crate::kernel::actor::scheduler::{
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
-use crate::kernel::executor::{NoOpBoundary, ShardBoundary};
+use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
 #[cfg(feature = "blocking-api")]
 use crate::kernel::tests::dilated;
 use crate::kernel::tests::RunningClock;
+use crate::kernel::tests::SilentBoundary;
 use alloc::collections::VecDeque;
 use core::future;
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
@@ -224,7 +225,7 @@ fn shutdown_with_executor(
 ) -> (CoordinatedShutdown, LogLines) {
   let (lines, log) = recorded_log();
   let scheduler: Arc<dyn Scheduler> = Arc::clone(scheduler) as Arc<dyn Scheduler>;
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(NoOpBoundary);
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(SilentBoundary);
   let platform = SystemPlatform::read(&Arc::downgrade(&boundary), "test");
   let system = ActorSystem::with_setup("test", boundary, RunningClock::setup()).downgrade();
   (CoordinatedShutdown::new(settings, scheduler, executor, log, system, platform, &SpinLockFactory), lines)
@@ -497,7 +498,7 @@ fn a_panic_while_driving_leaves_the_run_drivable() {
   let log: ShutdownLog = Arc::new(move |level, _message| {
     assert!(level != LogLevel::Warning || flag.swap(true, Ordering::AcqRel), "the log panics");
   });
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(NoOpBoundary);
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(SilentBoundary);
   let platform = SystemPlatform::read(&Arc::downgrade(&boundary), "test");
   let system = ActorSystem::with_setup("test", boundary, RunningClock::setup()).downgrade();
   let shutdown = CoordinatedShutdown::new(
@@ -616,22 +617,6 @@ fn termination_watcher_wake_runs_next_phase_outside_executor_permit() {
   struct QueueBoundary(Mutex<VecDeque<Envelope>>, Instant);
 
   impl ShardBoundary for QueueBoundary {
-    fn post(&self, envelope: Envelope) {
-      self.0.lock().unwrap().push_back(envelope);
-    }
-
-    fn poll(&self) -> Option<Envelope> {
-      self.0.lock().unwrap().pop_front()
-    }
-
-    fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-      self.poll()
-    }
-
-    fn has_pending(&self) -> bool {
-      !self.0.lock().unwrap().is_empty()
-    }
-
     fn close(&self) {
       self.0.lock().unwrap().clear();
     }
@@ -759,20 +744,6 @@ impl ShardBoundary for HooksBoundary {
     Some(Arc::clone(&self.0))
   }
 
-  fn post(&self, _envelope: Envelope) {}
-
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-
-  fn has_pending(&self) -> bool {
-    false
-  }
-
   fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
@@ -795,7 +766,7 @@ fn add_cancellable_jvm_shutdown_hook_handles_missing_registry_started_run_and_sh
   let hooks_boundary: Arc<dyn ShardBoundary> =
     Arc::new(HooksBoundary(Arc::clone(&hooks) as Arc<dyn ShutdownHooks>, Instant::now()));
   let platform = SystemPlatform::read(&Arc::downgrade(&hooks_boundary), "hook-test");
-  let system = ActorSystem::with_setup("hook-test", Arc::new(NoOpBoundary), RunningClock::setup()).downgrade();
+  let system = ActorSystem::with_setup("hook-test", Arc::new(SilentBoundary), RunningClock::setup()).downgrade();
   let shutdown = CoordinatedShutdown::new(
     settings(true, true, Duration::from_secs(1)),
     Arc::clone(&scheduler) as Arc<dyn Scheduler>,
@@ -1088,22 +1059,6 @@ impl ShardBoundary for ExitRecordingBoundary {
 
   fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
     self.hooks.as_ref().map(|hooks| Arc::clone(hooks) as Arc<dyn ShutdownHooks>)
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.queue.lock().unwrap().push_back(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.queue.lock().unwrap().pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.queue.lock().unwrap().is_empty()
   }
 
   fn close(&self) {

@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::{
   executor::ExecutorSettings, supervision::FailureCatcher, thread::ThreadSpawner, DispatcherExecutor,
   DispatcherExecutorFactory, WakeSignal,
@@ -163,22 +163,6 @@ impl ShardBoundary for RunsDefaultDispatcher {
 
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
     self.channel.wake_signal()
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.channel.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.channel.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.channel.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.channel.has_pending()
   }
 
   fn close(&self) {

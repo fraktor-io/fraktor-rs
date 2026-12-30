@@ -34,7 +34,7 @@ use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use super::pooled_ticket_test::{pooled_executor_with_clock, Counter, Handling, HeldPool};
+use super::pooled_ticket_test::{listed_run, pooled_executor_with_clock, Counter, Handling, HeldPool};
 use super::{ControlledClock, Executor, FunctionRef, Props, RestOnUnwind, SharedTables};
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -720,9 +720,9 @@ fn a_parked_ticket_is_handed_over_at_the_end_of_a_run() {
   let Started { actor, mailbox: _mailbox, link } = system.start(Props::new(move || Counter(Arc::clone(&counted))));
   let RunningSystem { pool, executor, .. } = &system;
   pool.next.lock().unwrap().extend([Handling::Refuse, Handling::Refuse]);
-  let listed = Envelope::new(actor.clone(), Message::new("listed"), actor.no_sender());
-  let taken = executor.manual.follow_up(executor.manual.queue_envelope(listed));
-  assert!(taken.is_ok(), "the list takes the envelope");
+  let (unlisted, run) = listed_run(executor);
+  assert!(executor.manual.submit(run).is_some(), "the executor refuses the ticket twice");
+  drop(unlisted.close());
   assert_eq!((executor.manual.has_parked_tickets(), pool.held()), (true, 0), "the pool has refused the ticket twice");
   actor.tell("message", actor.no_sender());
 
@@ -732,5 +732,5 @@ fn a_parked_ticket_is_handed_over_at_the_end_of_a_run() {
   assert!(!executor.manual.has_parked_tickets());
   assert_eq!(Weak::strong_count(&link), 1, "the thread has given its own reference up");
   while pool.run_next() {}
-  assert_eq!(received.load(Ordering::SeqCst), 2, "the ticket delivers the envelope");
+  assert!(executor.manual.is_empty(), "the ticket takes the run out of the list");
 }

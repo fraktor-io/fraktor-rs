@@ -37,7 +37,6 @@ use fraktor_actor_kernel::kernel::{
     setup::{ActorSystemSetup, ClockSetup},
   },
   executor::ShardBoundary,
-  message::Envelope,
 };
 use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 // Links the host this crate defines.
@@ -106,20 +105,6 @@ struct FactoryBoundary {
 }
 
 impl ShardBoundary for FactoryBoundary {
-  fn post(&self, _envelope: Envelope) {}
-
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-
-  fn has_pending(&self) -> bool {
-    false
-  }
-
   fn close(&self) {}
 
   fn default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {

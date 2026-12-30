@@ -28,7 +28,7 @@ use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{
   Cancellable, InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
-use crate::kernel::executor::{NoOpBoundary, ShardBoundary};
+use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{Arc, Weak};
 use crate::loom_lock_factory::LoomLockFactory;
 
@@ -137,6 +137,13 @@ impl Scheduler for ShutDownScheduler {
   }
 }
 
+/// A platform that supplies nothing.
+struct SilentBoundary;
+
+impl ShardBoundary for SilentBoundary {
+  fn close(&self) {}
+}
+
 fn shutdown() -> CoordinatedShutdown {
   let phase = ShutdownPhaseConfig {
     depends_on: BTreeSet::new(),
@@ -152,7 +159,7 @@ fn shutdown() -> CoordinatedShutdown {
   let scheduler: Arc<dyn Scheduler> = Arc::new(ShutDownScheduler);
   let executor: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor::new());
   let log: Arc<dyn Fn(LogLevel, String) + Send + Sync> = Arc::new(|_, _| {});
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(NoOpBoundary);
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(SilentBoundary);
   let weak_boundary = Arc::downgrade(&boundary);
   let platform = SystemPlatform::read(&weak_boundary, "loom");
   let system = WeakActorSystem::new(

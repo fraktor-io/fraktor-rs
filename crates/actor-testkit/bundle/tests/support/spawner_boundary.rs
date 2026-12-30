@@ -21,7 +21,6 @@ use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::ThreadSpawner;
 use fraktor_actor_port::{DispatcherExecutorFactory, WakeSignal};
@@ -66,22 +65,6 @@ impl ShardBoundary for SpawnerBoundary {
 
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
     self.channel.wake_signal()
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.channel.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.channel.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.channel.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.channel.has_pending()
   }
 
   fn close(&self) {

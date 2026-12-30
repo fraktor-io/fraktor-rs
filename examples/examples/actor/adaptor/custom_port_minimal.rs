@@ -5,7 +5,7 @@
 //! No Pekko counterpart (fraktor extension).
 //!
 //! Teaches:
-//! - Implementing `Clock`, `ExecutionHost`, `TaskSpawner`, `Transport`, `WakeSignal`,
+//! - Implementing `Clock`, `ExecutionHost`, `TaskSpawner`, `WakeSignal`,
 //!   and `WakeSignalFactory` without `fraktor-actor-adaptor-std`, each in the
 //!   smallest shape this single-threaded, hand-driven loop needs
 //! - Where that shape is narrower than the port's contract (`WakeSignal::wait`,
@@ -18,7 +18,6 @@
 //! `cargo run -p fraktor-examples --example custom_port_minimal`
 
 use std::{
-  collections::VecDeque,
   convert::Infallible,
   future::{self, Future, Ready},
   io::{self, Write},
@@ -40,12 +39,12 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, Props,
   },
   executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
 };
 use fraktor_actor_port::{
   define_execution_host,
   supervision::{FailureCatcher, RunOutcome},
-  Clock, ExecutionHost, PanicPayload, TaskSpawner, Transport, WakeSignal, WakeSignalFactory,
+  Clock, ExecutionHost, PanicPayload, TaskSpawner, WakeSignal, WakeSignalFactory,
 };
 use fraktor_examples::run_example;
 
@@ -108,57 +107,6 @@ struct ManualWakeSignalFactory;
 impl WakeSignalFactory for ManualWakeSignalFactory {
   fn new_signal(&self) -> Box<dyn WakeSignal> {
     Box::new(ManualWakeSignal::new())
-  }
-}
-
-struct QueueState<E> {
-  items: VecDeque<E>,
-  closed: bool,
-}
-
-struct QueueTransport<E> {
-  state: Mutex<QueueState<E>>,
-  signal: Arc<ManualWakeSignal>,
-}
-
-impl<E> QueueTransport<E> {
-  fn new(signal: Arc<ManualWakeSignal>) -> Self {
-    Self { state: Mutex::new(QueueState { items: VecDeque::new(), closed: false }), signal }
-  }
-
-  fn is_closed(&self) -> bool {
-    self.state.lock().map_or(true, |guard| guard.closed)
-  }
-}
-
-impl<E: Send> Transport<E> for QueueTransport<E> {
-  fn post(&self, item: E) {
-    if let Ok(mut guard) = self.state.lock() {
-      if guard.closed {
-        return;
-      }
-      guard.items.push_back(item);
-    }
-    self.signal.notify();
-  }
-
-  fn poll(&self) -> Option<E> {
-    self.state.lock().ok()?.items.pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<E> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    self.state.lock().is_ok_and(|guard| !guard.items.is_empty())
-  }
-
-  fn close(&self) {
-    if let Ok(mut guard) = self.state.lock() {
-      guard.closed = true;
-    }
-    self.signal.notify();
   }
 }
 
@@ -246,13 +194,12 @@ impl TaskSpawner for InlineTaskSpawner {
 }
 
 struct CustomPortBoundary {
-  transport: QueueTransport<Envelope>,
   signal: Arc<ManualWakeSignal>,
 }
 
 impl CustomPortBoundary {
   fn new(signal: Arc<ManualWakeSignal>) -> Self {
-    Self { transport: QueueTransport::new(Arc::clone(&signal)), signal }
+    Self { signal }
   }
 }
 
@@ -265,33 +212,11 @@ impl ShardBoundary for CustomPortBoundary {
     Some(0)
   }
 
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.transport.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.transport.has_pending()
-  }
-
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
     Some(Arc::clone(&self.signal) as Arc<dyn WakeSignal>)
   }
 
-  fn close(&self) {
-    self.transport.close();
-  }
-
-  fn is_closed(&self) -> bool {
-    self.transport.is_closed()
-  }
+  fn close(&self) {}
 }
 
 struct RecorderActor {

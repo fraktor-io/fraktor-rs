@@ -41,7 +41,6 @@ pub(crate) use actor_uid::ActorUid;
 pub(crate) use creator_key::CreatorKey;
 pub(crate) use endpoint::DeadLettersEndpoint;
 pub(crate) use endpoint::Endpoint;
-pub(crate) use endpoint::GatedBoundary;
 pub(crate) use endpoint::RemoteEndpoint;
 pub(crate) use endpoint::RoutedBoundary;
 pub(crate) use endpoint::SystemRoute;

@@ -18,53 +18,20 @@
 
 use std::sync::LazyLock;
 use std::time::Instant;
-use std::{
-  collections::VecDeque,
-  sync::{Arc, Mutex},
-  time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
 use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   executor::ShardBoundary,
-  message::Envelope,
   serialization::setup::SerializationSetup,
 };
 use fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup;
 
-#[derive(Default)]
-struct TestBoundary {
-  queue: Mutex<(bool, VecDeque<Envelope>)>,
-}
+struct TestBoundary;
 
 impl ShardBoundary for TestBoundary {
-  fn post(&self, envelope: Envelope) {
-    let mut queue = self.queue.lock().expect("boundary lock");
-    if !queue.0 {
-      queue.1.push_back(envelope);
-    }
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.queue.lock().expect("boundary lock").1.pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.queue.lock().expect("boundary lock").1.is_empty()
-  }
-
-  fn close(&self) {
-    self.queue.lock().expect("boundary lock").0 = true;
-  }
-
-  fn is_closed(&self) -> bool {
-    self.queue.lock().expect("boundary lock").0
-  }
+  fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
     static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -89,5 +56,5 @@ pub(crate) fn start_system_from(
 ) -> ActorSystem {
   let address = Address::with_host_port("pekko", "serializers", "127.0.0.1", 25520);
   let setup = remoting(address).prepend_to(setup);
-  ActorSystem::with_setup("serializers", Arc::new(TestBoundary::default()), setup)
+  ActorSystem::with_setup("serializers", Arc::new(TestBoundary), setup)
 }

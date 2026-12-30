@@ -54,8 +54,6 @@ mod address_terminated_mbt_test;
 mod address_terminated_test;
 #[cfg(all(feature = "test-support", feature = "blocking-api"))]
 mod balancing_notice_mbt_test;
-mod boundary_turn_mbt_test;
-mod boundary_turn_test;
 #[cfg(feature = "test-support")]
 mod bounded_death_watch_mbt_test;
 mod bounded_stash_mbt_test;
@@ -90,7 +88,6 @@ mod non_user_guardian_failure_test;
 mod outside_watch_mbt_test;
 mod pool_drain_idle_mbt_test;
 mod pool_routee_refusal_mbt_test;
-mod pooled_boundary_delivery_mbt_test;
 mod pooled_ticket_test;
 mod receive_timeout_mbt_test;
 mod remote_watch_mbt_test;
@@ -117,7 +114,6 @@ use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::event;
 use crate::kernel::executor;
 use crate::kernel::executor::CellLocalState;
-use crate::kernel::message;
 use crate::kernel::sync;
 #[cfg(feature = "test-support")]
 use crate::kernel::sync::LockCell;
@@ -346,12 +342,8 @@ pub(super) fn observed_drain(executor: &Executor) {
   loop {
     observe_arrivals(executor);
     executor.fire_due_timers();
-    let polled = executor.take_one_from_boundary();
     observe_arrivals(executor);
     let Some(task) = ManualExecutor::pop(&executor.manual) else {
-      if polled {
-        continue;
-      }
       return;
     };
     run_popped_task(executor, task);
@@ -375,12 +367,12 @@ pub(super) fn observed_run_one(system: &mut ActorSystem) -> bool {
 }
 
 /// Runs a task the test has taken off the list itself.
-pub(super) fn run_popped_task(executor: &Executor, task: ReadyTask<ActorCell>) {
+pub(super) fn run_popped_task(executor: &Executor, task: CountedTask<ActorCell>) {
   executor.run_task(task, None);
 }
 
 /// Runs one task, reading the queues before and after it.
-pub(super) fn observed_run_task(executor: &Executor, task: ReadyTask<ActorCell>) {
+pub(super) fn observed_run_task(executor: &Executor, task: CountedTask<ActorCell>) {
   observe_arrivals(executor);
   run_popped_task(executor, task);
   observe_arrivals(executor);
@@ -544,22 +536,6 @@ struct ClockUntilClose {
 impl ShardBoundary for ClockUntilClose {
   fn monotonic_time(&self) -> Option<Duration> {
     (!self.closed.load(Ordering::Acquire)).then_some(Duration::from_secs(10))
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.transport.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.transport.has_pending()
   }
 
   fn close(&self) {
@@ -802,15 +778,14 @@ impl Actor for Guardian {
 }
 
 /// Regression (review of PR #230): the dead letters handler used to
-/// capture its own handle strongly, cycling handle -> boundary ->
-/// handler -> handle, so dropping an executor leaked the boundary, the
-/// handler, and the shared routing state.
+/// capture its own handle strongly, cycling handle -> function -> handle,
+/// so dropping an executor leaked the function and the shared routing state.
 #[test]
-fn dropping_the_executor_releases_the_dead_letters_boundary() {
+fn dropping_the_executor_releases_the_dead_letters_function() {
   let executor = death_watch_executor();
-  let boundary = Arc::downgrade(executor.dead_letters().boundary().expect("dead letters posts to a boundary"));
+  let function = Arc::downgrade(executor.dead_letters().function().expect("dead letters has a function"));
   drop(executor);
-  assert!(boundary.upgrade().is_none(), "the dead letters handle must not keep its own boundary alive");
+  assert!(function.upgrade().is_none(), "the dead letters handle must not keep its own function alive");
 }
 
 /// The scheduler's log of the close tasks names the executor that owns the
@@ -886,20 +861,19 @@ fn stopping_a_function_watcher_releases_its_cross_system_target_once() {
     let parent = owner.try_spawn_user(Props::empty(), None).unwrap();
     let function = owner.add_function_ref(&parent, |_, _| {});
     let watcher = function.as_actor_ref();
-    let boundary = Arc::downgrade(watcher.boundary().unwrap());
+    let boundary = Arc::downgrade(watcher.function().unwrap());
     let commands = Arc::new(Mutex::new(Vec::new()));
     let owner_weak = owner.self_shared();
     let seen = commands.clone();
-    let target = next_actor_ref(other.root.with_child("target"), other.boundary.clone()).with_system_route(Arc::new(
-      move |message, _| match message {
+    let target = next_actor_ref(other.root.with_child("target"), Arc::new(FunctionBoundary::ignoring()))
+      .with_system_route(Arc::new(move |message, _| match message {
         | SystemMessage::Watch { .. } => seen.lock().unwrap().push("watch"),
         | SystemMessage::Unwatch { watchee, watcher } => {
           assert!(!owner_weak.upgrade().unwrap().is_watching(&watcher, &watchee));
           seen.lock().unwrap().push("unwatch");
         },
         | _ => {},
-      },
-    ));
+      }));
 
     other.watch(&watcher, &target);
     assert!(!owner.is_watching(&watcher, &target), "external watch on an actor's FunctionRef is refused (#2624)");
@@ -968,13 +942,12 @@ fn a_live_function_ref_from_another_system_watches_through_this_system() {
   let commands = Arc::new(Mutex::new(Vec::new()));
   let seen = commands.clone();
   let third = death_watch_executor();
-  let remote = next_actor_ref(third.root.with_child("remote"), third.boundary.clone()).with_system_route(Arc::new(
-    move |message, _| {
+  let remote = next_actor_ref(third.root.with_child("remote"), Arc::new(FunctionBoundary::ignoring()))
+    .with_system_route(Arc::new(move |message, _| {
       if matches!(message, SystemMessage::Watch { .. }) {
         seen.lock().unwrap().push("watch");
       }
-    },
-  ));
+    }));
   let local = other.try_spawn_user(Props::empty(), None).unwrap();
 
   other.function_ref_watch(&function, &local);
@@ -1097,7 +1070,6 @@ mod death_watch_delivery_order {
   #[cfg(feature = "test-support")]
   pub(super) struct ObservedBoundary {
     channel: ChannelBoundary,
-    polls: AtomicUsize,
     signal: Arc<ReenterOnNotify>,
   }
 
@@ -1106,7 +1078,7 @@ mod death_watch_delivery_order {
     pub(super) fn new() -> Self {
       let channel = ChannelBoundary::new();
       let signal = Arc::new(ReenterOnNotify { inner: channel.wake_signal().unwrap(), next: Mutex::new(None) });
-      Self { channel, polls: AtomicUsize::new(0), signal }
+      Self { channel, signal }
     }
 
     pub(super) fn reenter_on_next_schedule(&self, system: WeakActorSystem) {
@@ -1116,23 +1088,6 @@ mod death_watch_delivery_order {
 
   #[cfg(feature = "test-support")]
   impl ShardBoundary for ObservedBoundary {
-    fn post(&self, envelope: Envelope) {
-      self.channel.post(envelope);
-    }
-
-    fn poll(&self) -> Option<Envelope> {
-      self.polls.fetch_add(1, Ordering::Relaxed);
-      self.channel.poll()
-    }
-
-    fn poll_within(&self, max: Duration) -> Option<Envelope> {
-      self.channel.poll_within(max)
-    }
-
-    fn has_pending(&self) -> bool {
-      self.channel.has_pending()
-    }
-
     fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
       Some(self.signal.clone())
     }
@@ -2469,7 +2424,7 @@ mod stage3 {
   use crate::kernel::actor::supervision::FailureCause;
   use crate::kernel::dispatch::calling_thread::ManualExecutor;
   use crate::kernel::executor;
-  use crate::kernel::message;
+
   use crate::kernel::tests::dilated;
   use alloc::vec;
   use fraktor_actor_port::WakeSignal;
@@ -3297,22 +3252,6 @@ mod stage3 {
       self.0.monotonic_time()
     }
 
-    fn post(&self, envelope: message::Envelope) {
-      self.0.post(envelope);
-    }
-
-    fn poll(&self) -> Option<message::Envelope> {
-      self.0.poll()
-    }
-
-    fn poll_within(&self, max: Duration) -> Option<message::Envelope> {
-      self.0.poll_within(max)
-    }
-
-    fn has_pending(&self) -> bool {
-      self.0.has_pending()
-    }
-
     fn close(&self) {
       self.0.close();
     }
@@ -3360,22 +3299,6 @@ mod stage3 {
   struct WithoutClock(ChannelBoundary);
 
   impl executor::ShardBoundary for WithoutClock {
-    fn post(&self, envelope: message::Envelope) {
-      self.0.post(envelope);
-    }
-
-    fn poll(&self) -> Option<message::Envelope> {
-      self.0.poll()
-    }
-
-    fn poll_within(&self, max: Duration) -> Option<message::Envelope> {
-      self.0.poll_within(max)
-    }
-
-    fn has_pending(&self) -> bool {
-      self.0.has_pending()
-    }
-
     fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
       self.0.wake_signal()
     }
@@ -4082,11 +4005,7 @@ mod stage4a {
       let mut aside = Vec::new();
       let mut phase = 0;
       loop {
-        let polled = executor.take_one_from_boundary();
-        let Some((task, turn)) = ManualExecutor::pop(&executor.manual) else {
-          if polled {
-            continue;
-          }
+        let Some(task) = ManualExecutor::pop(&executor.manual) else {
           if aside.is_empty() {
             return;
           }
@@ -4106,7 +4025,7 @@ mod stage4a {
           }
           reserved[phase].extend(mailboxes.iter().find(|(_, mailbox)| run.is_for(mailbox)).map(|(name, _)| *name));
         }
-        run_popped_task(executor, (task, turn));
+        run_popped_task(executor, task);
       }
     });
     reserved
@@ -6195,7 +6114,7 @@ mod stage4a {
       let Some(task) = ManualExecutor::pop(&executor.manual) else {
         break;
       };
-      let is_parent_turn = matches!(&*task.0, super::ManualTask::Run(run) if run.is_for(&parent_mailbox));
+      let is_parent_turn = matches!(&*task, super::ManualTask::Run(run) if run.is_for(&parent_mailbox));
       if is_parent_turn {
         arm_observation(executor);
       }
@@ -6360,7 +6279,7 @@ mod stage4a {
       let Some(task) = ManualExecutor::pop(&executor.manual) else {
         break;
       };
-      let is_parent_turn = matches!(&*task.0, super::ManualTask::Run(run) if run.is_for(&parent_mailbox));
+      let is_parent_turn = matches!(&*task, super::ManualTask::Run(run) if run.is_for(&parent_mailbox));
       if is_parent_turn {
         arm_observation(executor);
       }
@@ -7418,7 +7337,7 @@ mod stage4a {
       let completion = (0..24)
         .find_map(|_| {
           let task = ManualExecutor::pop(&executor.manual).expect("the last-child notification has not been processed");
-          let runs_x = matches!(&*task.0, super::ManualTask::Run(run) if run.is_for(&mailbox));
+          let runs_x = matches!(&*task, super::ManualTask::Run(run) if run.is_for(&mailbox));
           if runs_x && !executor.has_entry(&g) {
             Some(task)
           } else {
@@ -7467,7 +7386,7 @@ mod stage4a {
       let supervisor_run = (0..24)
         .find_map(|_| {
           let task = ManualExecutor::pop(&executor.manual).expect("the parent has not handled Failed");
-          if matches!(&*task.0, super::ManualTask::Run(run) if run.is_for(&parent_mailbox)) {
+          if matches!(&*task, super::ManualTask::Run(run) if run.is_for(&parent_mailbox)) {
             Some(task)
           } else {
             run_popped_task(executor, task);
@@ -8291,7 +8210,7 @@ mod closed_mailbox_system_messages {
     assert!(Mailbox::system_send(&mailbox, SystemMessage::Suspend).is_ok());
     let parent_run = ManualExecutor::pop_run(&executor.manual).expect("parent stop is scheduled");
     assert!(parent_run.is_for(&mailbox));
-    run_popped_task(&executor, (parent_run.into(), None));
+    run_popped_task(&executor, parent_run.into());
     assert!(!mailbox.is_closed());
     assert_eq!(mailbox.suspend_count(), 2, "the system message after Terminate was invoked");
     assert!(executor.is_terminating(&parent));
@@ -8299,7 +8218,7 @@ mod closed_mailbox_system_messages {
 
     let child_run = ManualExecutor::pop_run(&executor.manual).expect("child stop is scheduled");
     assert!(child_run.is_for(&child_mailbox));
-    run_popped_task(&executor, (child_run.into(), None));
+    run_popped_task(&executor, child_run.into());
     assert!(child_mailbox.is_closed());
     assert!(!mailbox.is_closed());
     assert!(mailbox.has_system_messages(), "the last child's notification is queued");
@@ -9626,7 +9545,7 @@ mod issue_444_stop_closed_child {
 
       let mut deferred_q = None;
       while let Some(task) = ManualExecutor::pop(&executor.manual) {
-        if matches!(&*task.0, ManualTask::Run(run) if run.is_for(&q_mailbox)) {
+        if matches!(&*task, ManualTask::Run(run) if run.is_for(&q_mailbox)) {
           assert!(deferred_q.is_none(), "q should only be scheduled once while deferred");
           deferred_q = Some(task);
         } else {
@@ -10285,22 +10204,6 @@ mod stage4c2_tests {
   }
 
   impl executor::ShardBoundary for CloseOrderBoundary {
-    fn post(&self, envelope: message::Envelope) {
-      self.channel.post(envelope);
-    }
-
-    fn poll(&self) -> Option<message::Envelope> {
-      self.channel.poll()
-    }
-
-    fn poll_within(&self, max: Duration) -> Option<message::Envelope> {
-      self.channel.poll_within(max)
-    }
-
-    fn has_pending(&self) -> bool {
-      self.channel.has_pending()
-    }
-
     fn close(&self) {
       self.log.lock().unwrap().push("boundary closed");
       self.channel.close();
@@ -10653,63 +10556,6 @@ mod stage4c2_tests {
     assert!(matches!(outcome, RunOutcome::Completed));
     assert!(dropped.load(Ordering::SeqCst), "cell must be dropped when mailbox closed during receive_directly");
     assert!(!mailbox.has_cell(), "closed mailbox must not retain the cell");
-  }
-
-  // #688 C2 (M-1): an envelope that the boundary delivers while its
-  // recipient is running reaches the recipient's open mailbox, as Pekko's
-  // `Dispatcher.dispatch` (`Dispatcher.scala:80-84`) enqueues without asking
-  // whether the actor is running.
-  #[test]
-  fn issue688_boundary_envelope_reaches_an_open_mailbox_with_its_cell_out() {
-    let executor = stage4c2_executor();
-    let (dead, _bus) = record_dead_letters(&executor);
-    let observed = Arc::new(Mutex::new(Vec::new()));
-    let received = observed.clone();
-    let shared = Arc::downgrade(&executor.shared_arc());
-    let actor = executor
-      .try_spawn_user(
-        Props::new(move || {
-          let (shared, received) = (shared.clone(), received.clone());
-          FnActor(move |ctx: &mut ActorContext<'_>, message: Message| {
-            let tag = *message.downcast_ref::<&str>().unwrap();
-            received.lock().unwrap().push(tag);
-            if tag == "hold" {
-              let shared = shared.upgrade().unwrap();
-              let target = ctx.self_ref();
-              let mailbox = shared.mailbox_of(&target).unwrap();
-              assert!(!mailbox.is_closed() && !mailbox.has_cell());
-              let sender = shared.dead_letters();
-              target.tell("mailbox-control", sender.clone());
-              boundary_alias(&shared, &target).tell("busy-boundary", sender);
-              assert!(shared.run_one(), "the nested driver must consume the boundary envelope");
-            }
-          })
-        }),
-        Some("busy-target"),
-      )
-      .unwrap();
-    executor.run_until_idle();
-    let alias = boundary_alias(&executor, &actor);
-    let sender = executor.dead_letters();
-    alias.tell("idle-boundary", sender.clone());
-    executor.run_until_idle();
-    actor.tell("hold", sender.clone());
-    executor.run_until_idle();
-    executor.stop(&actor);
-    executor.run_until_idle();
-    alias.tell("closed-boundary", sender);
-    executor.run_until_idle();
-
-    let dead: Vec<_> = dead.lock().unwrap().iter().map(|(_, tag)| *tag).collect();
-    assert_eq!(
-      (observed.lock().unwrap().as_slice(), dead.as_slice()),
-      (&["idle-boundary", "hold", "mailbox-control", "busy-boundary"][..], &["closed-boundary"][..]),
-    );
-  }
-
-  fn boundary_alias(executor: &SharedTables, actor: &ActorRef) -> ActorRef {
-    let (id, generation) = actor.key();
-    ActorRef::new(id, generation, actor.path(), executor.boundary.clone())
   }
 
   struct RegistersOnStop {

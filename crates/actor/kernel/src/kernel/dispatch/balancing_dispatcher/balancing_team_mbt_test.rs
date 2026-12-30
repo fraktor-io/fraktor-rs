@@ -74,7 +74,7 @@ use crate::kernel::{
     pool::DispatcherPool,
     RunLimits, SystemMessage, Throughput,
   },
-  executor::NoOpBoundary,
+  executor::FunctionBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory},
   tests::{
@@ -308,7 +308,7 @@ impl TeamDriver {
       Arc::new(BalancingTeam::new(Arc::new(UnboundedQueue::new(&SpinLockFactory)), teamwork, &SpinLockFactory));
     let members = MEMBERS.iter().map(|&number| (number, Self::member(&team, &executor))).collect();
     let root = RootActorPath::new(Address::new("fraktor", "balancing-team-mbt"));
-    let sender = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+    let sender = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
     Self {
       reached,
       teamwork,

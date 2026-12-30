@@ -58,7 +58,6 @@ use fraktor_actor_kernel::kernel::actor::PoisonPill;
 use fraktor_actor_kernel::kernel::actor::Terminated;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::TimeoutError;
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
@@ -1064,22 +1063,6 @@ struct HookBoundary {
 impl ShardBoundary for HookBoundary {
   fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
     Some(Arc::clone(&self.hooks) as Arc<dyn ShutdownHooks>)
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.inner.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.inner.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.inner.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.inner.has_pending()
   }
 
   fn close(&self) {

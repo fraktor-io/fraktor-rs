@@ -19,7 +19,6 @@
 //! `ActorRefProvider.scala:745-762`, `RoutedActorCell.scala:114-134`,
 //! `Resizer.scala:295-328`).
 
-use std::collections::VecDeque;
 use std::fmt::{self, Display};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::LazyLock;
@@ -37,7 +36,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, Directive, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::{CustomRouterConfig, FromConfig, PoolKind, RouterConfig};
 use fraktor_actor_kernel::kernel::routing::{OptimalSizeExploringResizer, Resizer, Routee, Router};
 use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
@@ -68,26 +67,9 @@ static HOST: NoCatchHost = NoCatchHost(AtomicU64::new(0));
 
 define_execution_host!(HOST);
 
-#[derive(Default)]
-struct QueueBoundary(Mutex<VecDeque<Envelope>>);
+struct SilentBoundary;
 
-impl ShardBoundary for QueueBoundary {
-  fn post(&self, envelope: Envelope) {
-    self.0.lock().unwrap().push_back(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.lock().unwrap().pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.0.lock().unwrap().is_empty()
-  }
-
+impl ShardBoundary for SilentBoundary {
   fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
@@ -190,7 +172,7 @@ struct Outcome {
 }
 
 fn create_child(setup: ActorSystemSetup, child: Props) -> Outcome {
-  let mut system = ActorSystem::with_setup("RouterFailure", Arc::new(QueueBoundary::default()), setup);
+  let mut system = ActorSystem::with_setup("RouterFailure", Arc::new(SilentBoundary), setup);
   let created = Created::default();
   let failures = Arc::default();
   let parent = Props::new({

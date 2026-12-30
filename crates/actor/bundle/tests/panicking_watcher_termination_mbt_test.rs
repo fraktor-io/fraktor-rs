@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, Props,
   },
   executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -88,26 +88,6 @@ struct NoCatcherBoundary {
 }
 
 impl ShardBoundary for NoCatcherBoundary {
-  fn post(&self, envelope: Envelope) {
-    self.inner.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.inner.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.inner.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.inner.has_pending()
-  }
-
-  fn is_closed(&self) -> bool {
-    self.inner.is_closed()
-  }
-
   fn close(&self) {
     self.inner.close();
   }

@@ -1,8 +1,0 @@
-{
-  "issue": 2395,
-  "behavior": "既定 dispatcher が実行器を持つ系では、guardian（`/`・`/user`・`/system`）の宛先への送りを internal-dispatcher 上の mailbox が誰も系を回さなくても届ける。同じ宛先への順番を守り、1 つの宛先には同時に 1 つだけ届け、mailbox が閉じたときの残りや後の送りは DeadLetter になって失われない",
-  "spec": "crates/actor/kernel/specs/impl/pooled_boundary_delivery_impl.qnt",
-  "module": "pooled_boundary_delivery",
-  "run": "fixedIdlePoolDeliversInOrderTest",
-  "replay": "pooled-boundary-delivery"
-}

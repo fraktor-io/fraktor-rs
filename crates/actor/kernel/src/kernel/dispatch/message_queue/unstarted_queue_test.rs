@@ -39,7 +39,7 @@ use crate::kernel::dispatch::message_queue::{
   ClassifiedEnvelope, MessagePriority, MessageQueue, UnboundedQueue, UnstartedOffer,
 };
 use crate::kernel::execution_host::describe_panic_payload;
-use crate::kernel::executor::NoOpBoundary;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use crate::kernel::tests::{dilated, finishes_within, on_a_host_that_answers_usize_max, SectionLocks};
@@ -62,7 +62,7 @@ impl UnstartedQueue {
 
 fn envelope(value: u32) -> Envelope {
   let root = RootActorPath::new(Address::new("fraktor", "unstarted-queue-test"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
   Envelope::new(actor.clone(), Message::new(value), actor)
 }
 

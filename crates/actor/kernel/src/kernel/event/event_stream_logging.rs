@@ -57,7 +57,6 @@ use crate::kernel::{
   },
   event::{EventClass, EventLogLevel},
   execution_host,
-  executor::ShardBoundary,
   message::Message,
   sync::{Arc, LockCell, SpinLockFactory},
 };
@@ -420,8 +419,7 @@ impl EventStream {
       });
       drop(late);
     };
-    let boundary = FunctionBoundary::new(Arc::from(Box::new(keep) as Box<dyn Fn(&ActorRef, Message) + Send + Sync>));
-    let asker = next_actor_ref(path, Arc::from(Box::new(boundary) as Box<dyn ShardBoundary>));
+    let asker = next_actor_ref(path, Arc::new(FunctionBoundary::new(keep)));
     logger.tell(InitializeLogger::new(self.bus.clone()), asker);
     let _remaining = self.drive_until(started, timeout, || answer.with(|slot| slot.is_some()));
     match answer.with(Option::take) {

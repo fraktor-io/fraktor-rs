@@ -25,11 +25,7 @@ use std::{
 use fraktor_actor_adaptor_embassy::{
   EmbassyBoundary, EmbassyClock, EmbassyExecutionHost, EmbassyHost, EmbassyWakeSignal,
 };
-use fraktor_actor_kernel::kernel::{
-  actor::actor_system::ActorSystem,
-  executor::ShardBoundary,
-  message::{Envelope, Message},
-};
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_port::{define_execution_host, AsyncWakeSignal, Clock, ExecutionHost, PanicPayload, WakeSignal};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -44,16 +40,9 @@ const SAMPLES: usize = 80;
 /// Few walks drop a registered wait and then raise the signal, so the mutants need more of them.
 const MUTANT_SAMPLES: usize = 400;
 const STEPS: usize = 15;
-const BOUNDARY_CAP: usize = 2;
 const CLOCK_TICK_MS: u64 = 10;
 const VIRTUAL_WAIT_LIMIT: Duration = Duration::from_millis(25);
 const UNKNOWN_TIMER_TOKEN: u32 = u32::MAX - 1;
-
-static MBT_RNG_SEQ: AtomicU64 = AtomicU64::new(0x2063_0001);
-
-fn next_mbt_rng() -> u64 {
-  MBT_RNG_SEQ.fetch_add(1, Ordering::AcqRel)
-}
 
 struct TestEmbassyExecutionHost;
 
@@ -143,25 +132,6 @@ impl Wake for CountingWaker {
   }
 }
 
-struct EnvelopeFactory {
-  system: ActorSystem,
-}
-
-impl EnvelopeFactory {
-  fn new() -> Self {
-    EmbassyExecutionHost::set_random_provider(Some(next_mbt_rng));
-    let host = Arc::new(FakeMbtHost::default());
-    let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-    let harvest_boundary = Arc::new(EmbassyBoundary::with_capacity(host, signal, 8));
-    let system = ActorSystem::new("embassy-mbt-envelopes", harvest_boundary);
-    Self { system }
-  }
-
-  fn next_envelope(&self, seq: u32) -> Envelope {
-    Envelope::new(self.system.guardian(), Message::new(seq), self.system.dead_letters())
-  }
-}
-
 fn wait_owned(
   signal: Arc<EmbassyWakeSignal>,
   limit: Option<Duration>,
@@ -180,16 +150,11 @@ struct EmbassySignalState {
   completed: i64,
   wakes: i64,
   ignored: i64,
-  queue_len: i64,
-  dropped_envelopes: i64,
-  try_post_rejected: i64,
-  closed: bool,
   clock_ticks: i64,
   last_action: String,
 }
 
 struct EmbassySignalDriver {
-  envelopes: EnvelopeFactory,
   host: Arc<FakeMbtHost>,
   signal: Arc<EmbassyWakeSignal>,
   boundary: Arc<EmbassyBoundary>,
@@ -203,29 +168,16 @@ struct EmbassySignalDriver {
   next_model_token: i64,
   completed: i64,
   ignored: i64,
-  queue_len: i64,
-  try_post_rejected: i64,
-  seq: u32,
   last_action: &'static str,
 }
 
 impl Default for EmbassySignalDriver {
   fn default() -> Self {
-    let envelopes = EnvelopeFactory::new();
-    let mut driver = Self::with_factory(envelopes);
-    driver.reset();
-    driver
-  }
-}
-
-impl EmbassySignalDriver {
-  fn with_factory(envelopes: EnvelopeFactory) -> Self {
     let host = Arc::new(FakeMbtHost::default());
     let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-    let boundary = Arc::new(EmbassyBoundary::with_capacity(host.clone(), Arc::clone(&signal), BOUNDARY_CAP));
+    let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
     let clock = EmbassyClock::new(host.clone());
     Self {
-      envelopes,
       host,
       signal,
       boundary,
@@ -239,32 +191,12 @@ impl EmbassySignalDriver {
       next_model_token: 0,
       completed: 0,
       ignored: 0,
-      queue_len: 0,
-      try_post_rejected: 0,
-      seq: 0,
       last_action: "init",
     }
   }
+}
 
-  fn reset(&mut self) {
-    self.wait0 = None;
-    self.wait1 = None;
-    self.host = Arc::new(FakeMbtHost::default());
-    self.signal = Arc::new(EmbassyWakeSignal::new(self.host.clone()));
-    self.boundary = Arc::new(EmbassyBoundary::with_capacity(self.host.clone(), Arc::clone(&self.signal), BOUNDARY_CAP));
-    self.clock = EmbassyClock::new(self.host.clone());
-    self.waker0 = Arc::new(CountingWaker::default());
-    self.waker1 = Arc::new(CountingWaker::default());
-    self.slot_host_token = [None, None];
-    self.host_to_model_token.clear();
-    self.next_model_token = 0;
-    self.completed = 0;
-    self.ignored = 0;
-    self.queue_len = 0;
-    self.try_post_rejected = 0;
-    self.last_action = "init";
-  }
-
+impl EmbassySignalDriver {
   fn poll_slot(&mut self, slot: usize) -> Result {
     let waker = Waker::from(Arc::clone(if slot == 0 { &self.waker0 } else { &self.waker1 }));
     let wait_slot = if slot == 0 { &mut self.wait0 } else { &mut self.wait1 };
@@ -313,9 +245,7 @@ impl EmbassySignalDriver {
       .map(|token| *self.host_to_model_token.get(&token).expect("every armed host token has a model token"))
       .collect();
     let monotonic = self.clock.monotonic();
-    assert_eq!(self.boundary.capacity(), BOUNDARY_CAP, "boundary capacity must stay invariant");
     assert_eq!(self.boundary.monotonic_time(), Some(monotonic), "boundary clock must match EmbassyClock");
-    assert_eq!(self.boundary.has_pending(), self.queue_len > 0, "has_pending must match queue length");
     EmbassySignalState {
       waiting0: self.wait0.is_some(),
       waiting1: self.wait1.is_some(),
@@ -323,10 +253,6 @@ impl EmbassySignalDriver {
       completed: self.completed,
       wakes: i64::try_from(self.waker0.count() + self.waker1.count()).expect("wakes fit i64"),
       ignored: self.ignored,
-      queue_len: self.queue_len,
-      dropped_envelopes: i64::try_from(self.boundary.dropped_envelopes()).expect("drops fit i64"),
-      try_post_rejected: self.try_post_rejected,
-      closed: self.boundary.is_closed(),
       clock_ticks: i64::try_from(u64::try_from(monotonic.as_millis()).expect("ms fits u64") / CLOCK_TICK_MS)
         .expect("clock ticks fit i64"),
       last_action: String::from(self.last_action),
@@ -345,9 +271,7 @@ impl ReplayDriver for EmbassySignalDriver {
 
   fn step(&mut self, step: &dyn StepView) -> Result {
     match step.action_taken() {
-      | "init" | "initLosesEarlyRaise" | "initKeepsEndedTimer" | "initWakesDroppedWait" | "initCountsTryPostAsDrop" => {
-        self.reset();
-      },
+      | "init" | "initLosesEarlyRaise" | "initKeepsEndedTimer" | "initWakesDroppedWait" => *self = Self::default(),
       | "notifyStep" => {
         self.signal.notify();
         self.last_action = "notifyStep";
@@ -397,33 +321,6 @@ impl ReplayDriver for EmbassySignalDriver {
           self.ignored += 1;
         }
         self.last_action = "lateTimerCallback";
-      },
-      | "boundaryTryPostStep" => {
-        self.seq = self.seq.wrapping_add(1);
-        let env = self.envelopes.next_envelope(self.seq);
-        match self.boundary.try_post(env) {
-          | Ok(()) => self.queue_len += 1,
-          | Err(_rejected) => self.try_post_rejected += 1,
-        }
-        self.last_action = "boundaryTryPostStep";
-      },
-      | "boundaryPostStep" => {
-        self.seq = self.seq.wrapping_add(1);
-        let env = self.envelopes.next_envelope(self.seq);
-        let before_drops = self.boundary.dropped_envelopes();
-        let closed_before = self.boundary.is_closed();
-        self.boundary.post(env);
-        let after_drops = self.boundary.dropped_envelopes();
-        if !closed_before && after_drops == before_drops {
-          self.queue_len += 1;
-        }
-        self.last_action = "boundaryPostStep";
-      },
-      | "boundaryPollStep" => {
-        if self.boundary.poll().is_some() {
-          self.queue_len -= 1;
-        }
-        self.last_action = "boundaryPollStep";
       },
       | "boundaryCloseStep" => {
         self.boundary.close();
@@ -532,13 +429,9 @@ fn differing_fields(model: &EmbassySignalState, rust: &EmbassySignalState) -> Ve
   [
     ("armed", model.armed != rust.armed),
     ("clockTicks", model.clock_ticks != rust.clock_ticks),
-    ("closed", model.closed != rust.closed),
     ("completed", model.completed != rust.completed),
-    ("droppedEnvelopes", model.dropped_envelopes != rust.dropped_envelopes),
     ("ignored", model.ignored != rust.ignored),
     ("lastAction", model.last_action != rust.last_action),
-    ("queueLen", model.queue_len != rust.queue_len),
-    ("tryPostRejected", model.try_post_rejected != rust.try_post_rejected),
     ("waiting0", model.waiting0 != rust.waiting0),
     ("waiting1", model.waiting1 != rust.waiting1),
     ("wakes", model.wakes != rust.wakes),
@@ -629,15 +522,8 @@ const MUTANTS: &[MutantCase] = &[
     name: "wakes-dropped-wait",
     init_action: "initWakesDroppedWait",
     // Each of these raises the signal, and the model also wakes a wait that was dropped.
-    ways: &[(&["notifyStep", "boundaryTryPostStep", "boundaryPostStep", "boundaryCloseStep"], &["wakes"])],
+    ways: &[(&["notifyStep", "boundaryCloseStep"], &["wakes"])],
     differs: |model, rust| model.wakes > rust.wakes,
-  },
-  MutantCase {
-    name: "counts-try-post-as-drop",
-    init_action: "initCountsTryPostAsDrop",
-    // The queue is full, and only the model counts the refused envelope as a silent drop.
-    ways: &[(&["boundaryTryPostStep"], &["droppedEnvelopes"])],
-    differs: |model, rust| model.dropped_envelopes == rust.dropped_envelopes + 1,
   },
 ];
 
@@ -694,40 +580,37 @@ fn watched(changes: &[fn(&mut EmbassySignalState)]) -> Vec<WalkDivergence> {
     let mut model = rust.clone();
     change(&mut model);
     *watch.borrow_mut() =
-      DivergenceWatch { current_action: "boundaryTryPostStep".into(), found: watch.take().found, ..Default::default() };
+      DivergenceWatch { current_action: "boundaryCloseStep".into(), found: watch.take().found, ..Default::default() };
     let model = WatchedState { state: model, watch: None };
     assert_eq!(model, WatchedState { state: rust.clone(), watch: Some(Rc::clone(&watch)) }, "the replay goes on");
   }
   watch.take().found
 }
 
-fn try_post_mutant() -> &'static MutantCase {
-  MUTANTS.iter().find(|mutant| mutant.name == "counts-try-post-as-drop").expect("a listed mutant")
+fn dropped_wait_mutant() -> &'static MutantCase {
+  MUTANTS.iter().find(|mutant| mutant.name == "wakes-dropped-wait").expect("a listed mutant")
 }
 
 #[test]
 fn a_listed_divergence_in_every_walk_is_accepted() {
-  let one_drop: fn(&mut EmbassySignalState) = |model| model.dropped_envelopes += 1;
-  assert_every_divergence(try_post_mutant(), &watched(&[one_drop, one_drop]));
+  let one_wake: fn(&mut EmbassySignalState) = |model| model.wakes += 1;
+  assert_every_divergence(dropped_wait_mutant(), &watched(&[one_wake, one_wake]));
 }
 
 #[test]
-#[should_panic(expected = "diverged unexpectedly at `boundaryTryPostStep` on [\"wakes\"]")]
+#[should_panic(expected = "diverged unexpectedly at `boundaryCloseStep` on [\"completed\"]")]
 fn an_unlisted_divergence_after_a_listed_one_is_reported() {
-  assert_every_divergence(
-    try_post_mutant(),
-    &watched(&[|model| model.dropped_envelopes += 1, |model| model.wakes += 1]),
-  );
+  assert_every_divergence(dropped_wait_mutant(), &watched(&[|model| model.wakes += 1, |model| model.completed += 1]));
 }
 
 #[test]
-#[should_panic(expected = "diverged unexpectedly at `boundaryTryPostStep` on [\"droppedEnvelopes\"]")]
+#[should_panic(expected = "diverged unexpectedly at `boundaryCloseStep` on [\"wakes\"]")]
 fn a_listed_field_with_another_value_is_reported() {
-  assert_every_divergence(try_post_mutant(), &watched(&[|model| model.dropped_envelopes += 2]));
+  assert_every_divergence(dropped_wait_mutant(), &watched(&[|model| model.wakes -= 1]));
 }
 
 #[test]
 #[should_panic(expected = "unexpectedly matched production Embassy adaptor")]
 fn a_mutant_that_never_diverges_is_reported() {
-  assert_every_divergence(try_post_mutant(), &watched(&[|_| {}]));
+  assert_every_divergence(dropped_wait_mutant(), &watched(&[|_| {}]));
 }

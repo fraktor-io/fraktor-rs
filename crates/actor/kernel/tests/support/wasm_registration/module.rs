@@ -83,38 +83,10 @@ impl ExecutionHost for Host {
 
 define_execution_host!(Host);
 
-#[derive(Default)]
-struct Boundary {
-  queue: Mutex<(bool, VecDeque<Envelope>)>,
-}
+struct Boundary;
 
 impl ShardBoundary for Boundary {
-  fn post(&self, envelope: Envelope) {
-    let mut queue = self.queue.lock().expect("boundary queue");
-    if !queue.0 {
-      queue.1.push_back(envelope);
-    }
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.queue.lock().expect("boundary queue").1.pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.queue.lock().expect("boundary queue").1.is_empty()
-  }
-
-  fn close(&self) {
-    self.queue.lock().expect("boundary queue").0 = true;
-  }
-
-  fn is_closed(&self) -> bool {
-    self.queue.lock().expect("boundary queue").0
-  }
+  fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
     Some(Duration::ZERO)
@@ -135,7 +107,7 @@ pub extern "C" fn initialize() {
 
 #[no_mangle]
 pub extern "C" fn start() -> bool {
-  let system = ActorSystem::new("test", Arc::new(Boundary::default()));
+  let system = ActorSystem::new("test", Arc::new(Boundary));
   #[cfg(not(empty))]
   let loaded = system.has_extension(&SerializationExtension) && system.has_extension(&SystemMaterializerId);
   #[cfg(empty)]

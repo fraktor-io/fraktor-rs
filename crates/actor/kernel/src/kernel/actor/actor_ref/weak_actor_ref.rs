@@ -16,11 +16,9 @@
 
 //! A handle that names one actor without keeping where its messages go alive.
 
-use alloc::boxed::Box;
-
 use super::{ActorRef, ActorRefCore, ActorRefIdentity, Endpoint};
 use crate::kernel::{
-  executor::{NoOpBoundary, ShardBoundary},
+  executor::FunctionBoundary,
   sync::{Arc, Weak},
 };
 
@@ -59,7 +57,7 @@ impl WeakActorRef {
 
   /// Returns a handle that names the actor and sends nowhere.
   pub(crate) fn unreachable(&self) -> ActorRef {
-    let nowhere = Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>);
+    let nowhere = Arc::new(FunctionBoundary::ignoring());
     ActorRef::from_core(Arc::new(ActorRefCore {
       identity: self.identity.clone(),
       endpoint: Endpoint::Boundary(nowhere),

@@ -24,7 +24,7 @@ use crate::kernel::{
   actor::actor_path::{ActorPath, RootActorPath},
   actor::actor_ref::next_actor_ref,
   dispatch::message_queue::{MessagePriority, MessageQueue},
-  executor::NoOpBoundary,
+  executor::FunctionBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory},
 };
@@ -61,7 +61,7 @@ impl QueueConditionFactory for NeverWaitsFactory {
 
 fn envelope(value: u32) -> Envelope {
   let root = RootActorPath::new(Address::new("fraktor", "bounded-priority-queue"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
   Envelope::new(actor.clone(), Message::new(value), actor)
 }
 

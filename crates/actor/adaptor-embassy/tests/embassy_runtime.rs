@@ -42,8 +42,7 @@ use fraktor_actor_kernel::kernel::{
     supervision::{ActorError, Directive, FailureCause, SupervisorStrategy},
     Actor, ActorContext, Props,
   },
-  executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
 };
 use fraktor_actor_port::timed_wait::CannotBlock;
 use fraktor_actor_port::{define_execution_host, Clock, ExecutionHost, PanicPayload, TaskSpawner, WakeSignal};
@@ -348,7 +347,7 @@ fn cooperative_driver_yields_between_actor_turns() {
   let profile = EmbassyProfile::rp2040();
   let host = Arc::new(FakeEmbassyHost::default());
   let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::from_profile(host.clone(), Arc::clone(&signal), profile));
+  let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
   let mut system = ActorSystem::with_setup("embassy-coop-yield", boundary, profile.actor_system_setup());
   let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
 
@@ -442,15 +441,12 @@ fn embassy_profile_rp2350_and_reduced_scheduler_wheel_fire_timers() {
     assert_eq!(mailbox.mailbox_capacity.and_then(|limit| limit.bound()), Some(cap));
     assert_eq!(mailbox.stash_capacity.and_then(|limit| limit.bound()), Some(cap));
     assert!(mailbox.push_timeout.is_some_and(PushTimeout::is_immediate));
-    let probe_host = Arc::new(FakeEmbassyHost::default());
-    let probe_signal = Arc::new(EmbassyWakeSignal::new(probe_host.clone()));
-    assert_eq!(EmbassyBoundary::from_profile(probe_host, probe_signal, profile).capacity(), cap);
   }
 
   let rp2350 = EmbassyProfile::rp2350();
   let host = Arc::new(FakeEmbassyHost::default());
   let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::from_profile(host.clone(), Arc::clone(&signal), rp2350));
+  let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
   let mut system = ActorSystem::with_setup(
     "embassy-rp2350-timers",
     boundary,
@@ -545,23 +541,10 @@ fn isr_to_task_handoff_posts_from_preempting_context_without_deadlock() {
   let profile = EmbassyProfile::rp2040();
   let host = Arc::new(FakeEmbassyHost::default());
   let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::from_profile(host.clone(), Arc::clone(&signal), profile));
+  let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
   let isr_channel = Arc::new(IsrHandoffChannel::new(Arc::clone(&signal)));
 
-  // Also verify `EmbassyBoundary::try_post` succeeds directly from Handler Mode
-  // (`Some(2)`) using `critical_section` synchronization.
-  let probe_host = Arc::new(FakeEmbassyHost::default());
-  let probe_signal = Arc::new(EmbassyWakeSignal::new(probe_host.clone()));
-  let probe_boundary = Arc::new(EmbassyBoundary::with_capacity(probe_host, probe_signal, 2));
-  let probe_system = ActorSystem::new("embassy-isr-probe", probe_boundary.clone());
-  while probe_boundary.poll().is_some() {}
-  let isr_env = Envelope::new(probe_system.guardian(), Message::new(7_u32), probe_system.dead_letters());
-  CURRENT_CONTEXT_ID.store(2, Ordering::Release);
-  assert!(probe_boundary.try_post(isr_env).is_ok(), "Handler Mode try_post must succeed via critical_section");
-  CURRENT_CONTEXT_ID.store(1, Ordering::Release);
-  assert!(probe_boundary.poll().is_some());
-
-  let mut system = ActorSystem::with_setup("embassy-isr-live", boundary.clone(), profile.actor_system_setup());
+  let mut system = ActorSystem::with_setup("embassy-isr-live", boundary, profile.actor_system_setup());
   let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
 
   let live_received = Arc::new(Mutex::new(Vec::new()));
@@ -587,8 +570,6 @@ fn isr_to_task_handoff_posts_from_preempting_context_without_deadlock() {
   });
 
   assert_eq!(*live_received.lock().expect("live received"), vec![77]);
-  assert_eq!(boundary.dropped_envelopes(), 0);
-  assert!(boundary.is_closed(), "shutdown closes the boundary");
 }
 
 #[derive(Debug)]
@@ -695,7 +676,7 @@ fn actor_error_supervision_recovers_under_panic_abort_contract() {
   let profile = EmbassyProfile::rp2040();
   let host = Arc::new(FakeEmbassyHost::default());
   let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::from_profile(host.clone(), Arc::clone(&signal), profile));
+  let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
   let mut system = ActorSystem::with_setup(
     "embassy-supervision",
     boundary,

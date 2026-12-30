@@ -77,7 +77,7 @@ use crate::kernel::{
     message_queue::{BoundedQueue, MessageQueue},
     RunLimits, Throughput,
   },
-  executor::NoOpBoundary,
+  executor::FunctionBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory, Weak},
   tests::{
@@ -236,7 +236,7 @@ impl AdmissionDriver {
   /// The driver of a mailbox with a queue of its own, or of one `in_a_team`.
   fn new(in_a_team: bool) -> Self {
     let root = RootActorPath::new(Address::new("fraktor", "mailbox-send-admission-mbt"));
-    let sender = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+    let sender = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
     let bounded = BoundedQueue::new(SENDERS.len(), &SpinLockFactory);
     let queue = CallingQueue::new(Arc::from(Box::new(bounded) as Box<dyn MessageQueue>));
     let way_back = Arc::clone(&queue.way_back);

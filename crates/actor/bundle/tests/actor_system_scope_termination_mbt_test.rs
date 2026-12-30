@@ -25,8 +25,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{termination::TerminationFuture, ActorSystem};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
-use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use serde::Deserialize;
 
 struct TrackedActor {
@@ -91,8 +90,10 @@ struct Harness {
   when_terminated: Option<TerminationFuture>,
   terminated_callback_ran: Arc<AtomicBool>,
   actor: Option<ActorRef>,
-  without_mailbox: Option<ActorRef>,
+  guardian: Option<ActorRef>,
   released: Arc<AtomicBool>,
+  /// The payload of every message. Each one that waits holds it once more.
+  sent: Arc<()>,
   scope_exited: bool,
   post_exit_sent: bool,
 }
@@ -105,8 +106,9 @@ impl Harness {
       when_terminated: None,
       terminated_callback_ran: Arc::new(AtomicBool::new(false)),
       actor: None,
-      without_mailbox: None,
+      guardian: None,
       released: Arc::new(AtomicBool::new(false)),
+      sent: Arc::new(()),
       scope_exited: false,
       post_exit_sent: false,
     }
@@ -123,7 +125,7 @@ impl Harness {
       scope_exited: self.scope_exited,
       actor_spawned: self.actor.is_some(),
       actor_released: self.released.load(Ordering::Relaxed),
-      boundary_has_pending: self.boundary.has_pending(),
+      boundary_has_pending: Arc::strong_count(&self.sent) > 1,
       terminated,
       when_terminated_completed,
       post_exit_sent: self.post_exit_sent,
@@ -145,9 +147,9 @@ impl Harness {
           })
           .expect("running system accepts termination callback");
         let when_terminated = system.when_terminated();
-        let without_mailbox = system.guardian();
+        let guardian = system.guardian();
         self.when_terminated = Some(when_terminated);
-        self.without_mailbox = Some(without_mailbox);
+        self.guardian = Some(guardian);
         self.system = Some(system);
       },
       | "spawnActor" => {
@@ -159,9 +161,9 @@ impl Harness {
       },
       | "sendInScope" => {
         let actor = self.actor.as_ref().expect("actor must be spawned");
-        let without_mailbox = self.without_mailbox.as_ref().expect("the user guardian must exist");
-        actor.tell((), actor.no_sender());
-        self.boundary.post(Envelope::new(without_mailbox.clone(), Message::new(()), without_mailbox.no_sender()));
+        let guardian = self.guardian.as_ref().expect("the user guardian must exist");
+        actor.tell(Arc::clone(&self.sent), actor.no_sender());
+        guardian.tell(Arc::clone(&self.sent), guardian.no_sender());
       },
       | "leaveScope" => {
         drop(self.system.take());
@@ -169,10 +171,10 @@ impl Harness {
       },
       | "sendAfterScope" => {
         if let Some(actor) = self.actor.as_ref() {
-          actor.tell((), actor.no_sender());
+          actor.tell(Arc::clone(&self.sent), actor.no_sender());
         }
-        if let Some(without_mailbox) = self.without_mailbox.as_ref() {
-          self.boundary.post(Envelope::new(without_mailbox.clone(), Message::new(()), without_mailbox.no_sender()));
+        if let Some(guardian) = self.guardian.as_ref() {
+          guardian.tell(Arc::clone(&self.sent), guardian.no_sender());
         }
         self.post_exit_sent = true;
       },

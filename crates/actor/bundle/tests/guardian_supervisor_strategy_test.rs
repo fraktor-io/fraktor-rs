@@ -70,7 +70,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherPrerequisites, Dispatchers, Throughput, INTERNAL_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use support::IdleScheduler;
@@ -234,22 +234,6 @@ impl ShardBoundary for ClocklessBoundary {
 
   fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
     self.transport.failure_catcher()
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.transport.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.transport.has_pending()
   }
 
   fn close(&self) {

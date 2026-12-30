@@ -33,7 +33,7 @@ use crate::kernel::{
     message_queue::{MessageQueue, UnboundedQueue, UnstartedQueue},
     MessageDispatcherInterceptor, RunLimits, SystemMessage, Throughput,
   },
-  executor::NoOpBoundary,
+  executor::FunctionBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory, Weak},
 };
@@ -60,7 +60,7 @@ impl MessageDispatcherInterceptor for Silent {}
 
 fn receiver() -> ActorRef {
   let root = RootActorPath::new(Address::new("fraktor", "offer-test"));
-  next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary))
+  next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()))
 }
 
 fn envelope(number: u32) -> Envelope {

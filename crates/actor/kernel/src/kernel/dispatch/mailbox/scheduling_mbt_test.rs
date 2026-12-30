@@ -87,7 +87,7 @@ use crate::kernel::{
     pool::{DispatcherPool, ExecutorLink, HandOverFailure, SlotRunner},
     RunLimits, SystemMessage, Throughput,
   },
-  executor::NoOpBoundary,
+  executor::FunctionBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory, Weak},
   tests::{assert_rejects_mutants_with_start, finishes_within, pick_value, run_mbt, TraceMutant},
@@ -273,7 +273,7 @@ impl Drop for Probe {
     let mailbox = self.log.mailbox.lock().upgrade();
     if let Some(mailbox) = mailbox {
       let root = RootActorPath::new(Address::new("fraktor", "mailbox-scheduling-mbt"));
-      let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+      let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
       let refused = mailbox.enqueue(Envelope::new(actor.clone(), Message::new(0_u32), actor)).is_err();
       self.log.refused.store(refused, Ordering::Relaxed);
     }

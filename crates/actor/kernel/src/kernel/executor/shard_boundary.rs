@@ -14,27 +14,27 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The port that carries messages across a shard boundary.
+//! The port through which a platform serves an actor system.
 
 use alloc::string::String;
 use core::time::Duration;
 
-use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::ThreadSpawner;
 use fraktor_actor_port::{DispatcherExecutorFactory, ProcessExit, WakeSignal};
 
-/// The transport that carries the messages that have no mailbox to go to.
+/// The services that a platform gives an actor system: its clock, its
+/// executors and threads, its failure catcher, and the ways to wait and to
+/// exit.
 ///
-/// A message to an actor goes onto the actor's mailbox. That includes the
-/// guardians and the event stream's unsubscriber. A boundary carries messages to a
-/// function reference that a caller made on a boundary of its own. A message for a
-/// path or a selection that names no actor never comes here: it is a dead letter at
-/// the send. Pekko has no direct equivalent: it always uses a mailbox and a
-/// dispatcher. The port keeps the kernel free of threading and IO, and the
-/// standard-library implementation lives in the adaptor.
+/// It carries no messages. A message to an actor goes onto the actor's mailbox,
+/// and a function reference handles its message on the sender
+/// (`ActorRef.scala:868-873`), as in Pekko. Pekko has no equivalent of this
+/// trait, because the JVM gives it these services. The port keeps the kernel
+/// free of threading and IO, and the standard-library implementation lives in
+/// the adaptor.
 pub trait ShardBoundary: Send + Sync {
   /// Reports elapsed monotonic time when the boundary supplies platform time.
   ///
@@ -219,47 +219,18 @@ pub trait ShardBoundary: Send + Sync {
     true
   }
 
-  /// Posts one envelope for another shard to pick up.
-  fn post(&self, envelope: Envelope);
-
-  /// Takes one envelope if one is already waiting.
-  ///
-  /// The threads that drive a system take turns with it, and each waits until
-  /// the call before its own has returned. So it must not wait for a thread
-  /// that may drive the same system (#2628).
-  fn poll(&self) -> Option<Envelope>;
-
-  /// Waits at most `max` for one envelope.
-  fn poll_within(&self, max: Duration) -> Option<Envelope>;
-
-  /// Returns whether an envelope is already waiting on this boundary.
-  ///
-  /// The end of a system asks this in a turn of its own, as [`poll`](Self::poll)
-  /// describes it. So this must not wait for such a thread either.
-  fn has_pending(&self) -> bool;
-
   /// Returns the signal that wakes a caller waiting for work for the system
-  /// of this boundary, when the boundary has one. The boundary raises it when
-  /// an envelope is posted; the system raises it when a mailbox has work or
-  /// a function reference has handled a message. Without one, a wait polls the boundary.
+  /// of this boundary, when the platform can block a caller. The system raises
+  /// it when a mailbox has work or a function reference has handled a message.
+  /// Without one, a wait looks once and returns.
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
     None
   }
 
-  /// Stops the boundary from taking new envelopes.
+  /// Tells the boundary that its system has ended.
   ///
-  /// After this call, `post` discards the envelope instead of handing it on,
-  /// so a terminated shard cannot accumulate messages that would keep its
-  /// handles, and through them the boundary, alive. Envelopes already waiting
-  /// can still be taken by `poll`, so the shard can drain them before it goes
-  /// away.
+  /// The system calls this once, after its last actor and its scheduler have
+  /// stopped. A boundary that holds a resource of the platform for the system
+  /// releases it here.
   fn close(&self);
-
-  /// Returns whether this boundary has stopped taking messages for good, as
-  /// a stopped function reference has, so that a handle posting here can
-  /// report its recipient as terminated. A boundary that keeps no such
-  /// state answers false.
-  fn is_closed(&self) -> bool {
-    false
-  }
 }

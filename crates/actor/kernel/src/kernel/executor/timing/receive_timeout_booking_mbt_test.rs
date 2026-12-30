@@ -63,7 +63,7 @@ use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput};
 use crate::kernel::executor::ShardBoundary;
-use crate::kernel::message::{Envelope, Message};
+use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{
   assert_rejects_run_mutants, dilated, named_mbt_config, pick_i64, run_mbt_with_step, ChannelBoundary, RunMutant,
@@ -297,22 +297,6 @@ impl ShardBoundary for StageBoundary {
 
   fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
     Some(Arc::new(SchedulerThread(StdArc::clone(&self.stage))))
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.mailbox.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.mailbox.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.mailbox.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.mailbox.has_pending()
   }
 
   /// The scheduler asks for this signal in every scheduling call, once the task is

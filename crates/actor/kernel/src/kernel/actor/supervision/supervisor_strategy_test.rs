@@ -32,7 +32,7 @@ use crate::kernel::actor::supervision::RestartLimit;
 use crate::kernel::actor::supervision::RestartWindow;
 use crate::kernel::actor::supervision::SupervisionContext;
 use crate::kernel::actor::supervision::SupervisorStrategy;
-use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::executor::FunctionBoundary;
 use fraktor_actor_domain::supervision::RestartHistory;
 
 impl SupervisorStrategy {
@@ -49,7 +49,7 @@ fn cause_of(kind: FailureKind) -> FailureCause {
 
 fn child_ref(name: &str) -> ActorRef {
   let path = ActorPath::from_string(&format!("pekko://test/user/{name}")).expect("the test path is valid");
-  next_actor_ref(path, Arc::new(ChannelBoundary::new()))
+  next_actor_ref(path, Arc::new(FunctionBoundary::ignoring()))
 }
 
 #[test]

@@ -1,0 +1,1 @@
+"#2446 removed the transport of messages from the shard boundary. A message for a guardian goes onto its own mailbox on pekko.actor.internal-dispatcher, so no envelope waits in a list of the pool any more, and pooled_boundary_delivery_impl.qnt has no code left to describe"

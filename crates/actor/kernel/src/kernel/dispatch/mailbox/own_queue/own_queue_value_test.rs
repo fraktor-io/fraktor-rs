@@ -30,7 +30,7 @@ use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::dispatch::mailbox::{AcquireCell, Mailbox, MailboxCell, Next};
 use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::{RunLimits, SystemMessage, Throughput};
-use crate::kernel::executor::NoOpBoundary;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, Weak};
 use fraktor_actor_domain::actor::Address;
@@ -58,7 +58,7 @@ const _: fn() = <IsMessageQueue<OwnQueue> as NotImplemented<_>>::check;
 
 fn envelope(value: u32) -> Envelope {
   let root = RootActorPath::new(Address::new("fraktor", "own-queue-test"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
   Envelope::new(actor.clone(), Message::new(value), actor)
 }
 

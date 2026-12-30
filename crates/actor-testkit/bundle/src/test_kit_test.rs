@@ -18,7 +18,6 @@
 
 use std::panic::catch_unwind;
 use std::panic::AssertUnwindSafe;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -29,7 +28,8 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_port::WakeSignal;
 
 use super::TestKit;
 use crate::test_kit::ReceiveWhile;
@@ -46,46 +46,39 @@ fn test_kit() -> TestKit {
   TestKit::new(ActorSystem::new("TestKitSpec", Arc::new(ChannelBoundary::new())))
 }
 
-struct SlowBoundary {
-  inner: ChannelBoundary,
-  released: AtomicBool,
+/// A signal whose wait lasts its whole time, and at whose end the message for
+/// `target` arrives.
+struct LateArrival {
+  target: Arc<Mutex<Option<ActorRef>>>,
 }
 
-impl SlowBoundary {
-  fn new() -> Self {
-    Self { inner: ChannelBoundary::new(), released: AtomicBool::new(false) }
+impl WakeSignal for LateArrival {
+  fn notify(&self) {}
+
+  fn wait(&self, max: Duration) -> bool {
+    thread::sleep(max);
+    let target = self.target.lock().unwrap().take();
+    if let Some(target) = target {
+      target.tell("hello", target.no_sender());
+    }
+    false
   }
+}
+
+struct SlowBoundary {
+  inner: ChannelBoundary,
+  signal: Arc<LateArrival>,
 }
 
 impl ShardBoundary for SlowBoundary {
-  fn post(&self, envelope: Envelope) {
-    self.inner.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    if self.released.load(Ordering::Acquire) {
-      self.inner.poll()
-    } else {
-      None
-    }
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    thread::sleep(max);
-    self.released.store(true, Ordering::Release);
-    self.inner.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    self.released.load(Ordering::Acquire) && self.inner.has_pending()
-  }
-
-  fn close(&self) {
-    self.inner.close();
-  }
+  fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
     self.inner.monotonic_time()
+  }
+
+  fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
+    Some(Arc::clone(&self.signal) as Arc<dyn WakeSignal>)
   }
 }
 
@@ -154,9 +147,11 @@ fn expect_msg_times_out_when_nothing_arrives() {
 
 #[test]
 fn expect_msg_receives_a_message_that_arrives_at_the_deadline() {
-  let mut kit = TestKit::new(ActorSystem::new("TestKitSpec", Arc::new(SlowBoundary::new())));
-  let test_actor = kit.test_actor();
-  test_actor.tell("hello", test_actor.clone());
+  let target = Arc::new(Mutex::new(None));
+  let boundary =
+    SlowBoundary { inner: ChannelBoundary::new(), signal: Arc::new(LateArrival { target: Arc::clone(&target) }) };
+  let mut kit = TestKit::new(ActorSystem::new("TestKitSpec", Arc::new(boundary)));
+  *target.lock().unwrap() = Some(kit.test_actor());
 
   let received = kit.expect_msg_within(Duration::from_millis(50), "hello");
 

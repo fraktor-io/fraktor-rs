@@ -37,6 +37,7 @@ use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup, SchedulerSetup};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, PoisonPill, Props};
 use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::AskError;
 use crate::kernel::sync::Arc;
@@ -163,7 +164,7 @@ impl Rig {
     let dead_letters = system.dead_letters();
     let owner = dead_letters.dead_letters_owner().expect("the dead letters know their system").clone();
     let path = ActorPath::from_root(dead_letters.path().root().clone()).with_child("target");
-    let target = next_actor_ref(path, Arc::new(ChannelBoundary::new()))
+    let target = next_actor_ref(path, Arc::new(FunctionBoundary::ignoring()))
       .with_system_route(Arc::new(move |message, _| match message {
         | SystemMessage::Watch { watcher, .. } => log.lock().unwrap().push(Seen::Watch(watcher)),
         | SystemMessage::Unwatch { watcher, .. } => log.lock().unwrap().push(Seen::Unwatch(watcher)),

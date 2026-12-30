@@ -70,24 +70,12 @@ impl<C: MailboxCell> ManualExecutor<C> {
     self.tasks.with(|tasks| tasks.as_ref().is_none_or(|queue| queue.tasks.is_empty()))
   }
 
-  /// Takes the first runnable task, when it is a run that takes no turn of
-  /// the user guardian.
+  /// Takes the first runnable task, when it is a run.
   pub(crate) fn pop_run(this: &Arc<Self>) -> Option<MailboxRun<C>> {
-    let (task, turn) = Self::pop(this)?;
-    match (task.into_parts(), turn) {
-      | ((_, ManualTask::Run(run)), None) => Some(run),
+    match Self::pop(this)?.into_parts() {
+      | (_, ManualTask::Run(run)) => Some(run),
       | _ => None,
     }
-  }
-
-  /// Returns what `read` finds in each envelope of the list, in order. A
-  /// closed list answers `None`.
-  pub(crate) fn envelopes_for_replay<T>(&self, read: impl Fn(&Envelope) -> T) -> Option<Vec<T>> {
-    let entry = |task: &ManualTask<C>| match task {
-      | ManualTask::Envelope(envelope) => Some(read(envelope)),
-      | _ => None,
-    };
-    self.tasks.with(|tasks| tasks.as_ref().map(|queue| queue.tasks.iter().filter_map(|task| entry(task)).collect()))
   }
 }
 

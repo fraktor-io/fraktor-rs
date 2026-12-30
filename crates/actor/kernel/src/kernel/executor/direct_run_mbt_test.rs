@@ -49,7 +49,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use super::pooled_ticket_test::executor_on;
+use super::pooled_ticket_test::{executor_on, listed_run};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
@@ -534,15 +534,12 @@ impl Replay {
     Ok(())
   }
 
-  /// Puts an envelope into the list of the system, whose ticket the executor
-  /// refuses twice. The slot keeps the ticket, and the envelope stays in the list,
-  /// as the replay runs no ticket.
+  /// Puts a run into the list of the system, whose ticket the executor refuses
+  /// twice. The slot keeps the ticket, and the run stays in the list, as the
+  /// replay runs no ticket.
   fn park(&mut self, c: i64) -> Result {
-    let actor = self.system.sender.clone();
-    let envelope = Envelope::new(actor.clone(), Message::new("listed"), actor.no_sender());
     self.call_system(c, None, move |system| {
-      let taken = system.manual.follow_up(system.manual.queue_envelope(envelope));
-      assert!(taken.is_ok(), "the list takes the envelope");
+      assert!(system.manual.submit(listed_run(system).1).is_some(), "the executor refuses the ticket twice");
     })?;
     self.refuse_ticket(c)
   }

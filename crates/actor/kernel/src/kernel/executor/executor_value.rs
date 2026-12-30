@@ -143,8 +143,6 @@ use crate::kernel::dispatch::calling_thread::CallingThreadRunner;
 use crate::kernel::dispatch::calling_thread::CountedTask;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
-use crate::kernel::dispatch::calling_thread::ReadyTask;
-use crate::kernel::dispatch::calling_thread::Turn;
 use crate::kernel::dispatch::calling_thread::WorkShare;
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::mailbox::own_queue::Seat;
@@ -180,9 +178,9 @@ use crate::kernel::executor::ArrivalNotice;
 use crate::kernel::executor::DeferredReply;
 use crate::kernel::executor::FailedMessage;
 use crate::kernel::executor::ScatterGatherTimeoutKey;
-use crate::kernel::executor::ShardBoundary;
 use crate::kernel::executor::TerminatedNotice;
 use crate::kernel::executor::WatchKey;
+use crate::kernel::executor::{FunctionBoundary, ShardBoundary};
 use crate::kernel::message::AutoReceivedKind;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
@@ -210,7 +208,6 @@ use core::any;
 use core::any::Any;
 use core::any::TypeId;
 use core::cell::Cell;
-use core::hint;
 use core::mem;
 use core::mem::ManuallyDrop;
 use core::ops::Deref;
@@ -261,10 +258,6 @@ pub(super) const MANUAL_THROUGHPUT: u32 = 5;
 /// its execution context, as `pekko.actor.default-dispatcher.throughput`
 /// (`reference.conf`).
 pub(super) const DEFAULT_THROUGHPUT: u32 = 5;
-
-/// How long a wait on a boundary without a wake signal polls the boundary
-/// before it looks at the mailboxes again.
-const POLL_SLICE: Duration = Duration::from_millis(1);
 /// The longest one sleep for an arrival lasts in a system whose callers wait
 /// for the permit (#256).
 const SHARED_ARRIVAL_SLICE: Duration = Duration::from_millis(10);
@@ -627,7 +620,7 @@ pub(crate) struct SharedTables {
   /// the system termination can deliver them before the next branch stops.
   queued_notices: AtomicUsize,
   /// The parent of `/`, which decides whether the termination completes.
-  pub(super) bubble_walker: BubbleWalker,
+  pub(super) bubble_walker: Arc<BubbleWalker>,
   /// The reference of the bubble walker, to which `/` reports its failure and
   /// its end.
   pub(super) root_guardian_parent: ActorRef,
@@ -640,12 +633,6 @@ pub(crate) struct SharedTables {
   /// `Executor`.
   pub(super) self_handle: Weak<Executor>,
   extensions: Option<Weak<dyn ExtensionRegistry>>,
-  /// Execution context ID currently between `boundary.poll()` and
-  /// `manual.queue_envelope()`, serialized so concurrent `run_one` drivers
-  /// preserve FIFO boundary delivery order without holding `inner`. A stage of
-  /// the end holds it while it looks for work, so that no envelope is between
-  /// the two then.
-  boundary_poll_owner: AtomicUsize,
   termination: TerminationFuture,
   pub(super) reservations: Arc<ReservationTracker>,
   /// Makes the locks of the system's mailboxes and queues, as the setup's
@@ -721,12 +708,12 @@ impl Executor {
     let root_children = Arc::new(ChildrenHub::new(&*locks));
     let user_children = Arc::new(ChildrenHub::with_strategy(&*locks, SupervisorStrategy::default_strategy()));
     let system_children = Arc::new(ChildrenHub::with_strategy(&*locks, SupervisorStrategy::default_strategy()));
-    let placeholder_root = next_actor_ref(root.clone(), boundary.clone()).with_kind(ActorRefKind::RootGuardian);
-    let placeholder_user = next_actor_ref(root.with_child("user"), boundary.clone()).with_kind(ActorRefKind::Child);
-    let placeholder_system = next_actor_ref(root.with_child("system"), boundary.clone()).with_kind(ActorRefKind::Child);
+    let placeholder = |path: ActorPath| next_actor_ref(path, Arc::new(FunctionBoundary::ignoring()));
+    let placeholder_root = placeholder(root.clone()).with_kind(ActorRefKind::RootGuardian);
+    let placeholder_user = placeholder(root.with_child("user")).with_kind(ActorRefKind::Child);
+    let placeholder_system = placeholder(root.with_child("system")).with_kind(ActorRefKind::Child);
     let signal = boundary.wake_signal();
-    let key = Arc::as_ptr(&boundary) as *const () as usize;
-    let manual = ManualExecutor::new(key, signal.clone(), &*locks);
+    let manual = ManualExecutor::new(Arc::as_ptr(&owner) as usize, signal.clone(), &*locks);
     let manual = manual.with_owner(Arc::clone(&owner));
     let manual = manual.with_dead_letters(Arc::downgrade(&dead_letters));
     let reservations = Arc::new(ReservationTracker::new(&*locks, Arc::clone(&settle_attention)));
@@ -826,7 +813,7 @@ impl Executor {
       }
       let mut state = state;
       state.self_shared = weak_shared.clone();
-      let bubble_walker = BubbleWalker::new(&root, weak_shared.clone(), &*locks);
+      let bubble_walker = Arc::new(BubbleWalker::new(&root, weak_shared.clone(), &*locks));
       let mut shared = SharedTables {
         id: ExecutorId::next(),
         provider,
@@ -835,7 +822,6 @@ impl Executor {
         manual,
         tree,
         arrivals,
-        boundary_poll_owner: AtomicUsize::new(0),
         root,
         event_sink,
         control_messages: Arc::new(LockCell::new(locks.new_lock(), "SharedTables::control_messages", BTreeSet::new())),
@@ -878,7 +864,7 @@ impl Executor {
         serialization_check: SerializationCheck::from_settings(setup.get::<SerializationSettings>()),
         failure_descriptions: setup.get::<FailureDescriptions>().cloned().unwrap_or_default(),
         queued_notices: AtomicUsize::new(0),
-        root_guardian_parent: bubble_walker.reference(),
+        root_guardian_parent: BubbleWalker::reference(&bubble_walker),
         bubble_walker,
         root_guardian: placeholder_root,
         user_guardian: placeholder_user,
@@ -1347,7 +1333,7 @@ impl SharedTables {
   }
 
   /// Returns whether `target` belongs to this system: its mailbox is run by
-  /// this executor, or it posts to this system's boundary.
+  /// this executor, or it is a path of this system that names no actor.
   pub(super) fn is_local(&self, target: &ActorRef) -> bool {
     target.system_key() == self.manual.key()
   }
@@ -1475,24 +1461,6 @@ impl SharedTables {
       self.scheduler_weak(),
       self.default_task_executor_weak(),
     )
-  }
-
-  /// Routes an envelope that the terminated system turned away or still held
-  /// through the dead letter rules on this thread, as a mailbox that has
-  /// closed sends what it holds to dead letters: each is a dead letter addressed
-  /// to its recipient (#2017).
-  fn route_to_dead_letters(&self, envelope: Envelope) {
-    let (recipient, message, sender) = envelope.into_parts();
-    if let Some(recipient) = recipient {
-      self.route_undeliverable(message, sender, recipient);
-    }
-  }
-
-  /// Returns whether an executor runs the work of no mailbox: an envelope
-  /// that a drive of the system has taken off the boundary into the list. The
-  /// kernel itself posts none there. A caller's own transport can.
-  fn delivers_on_pool(&self) -> bool {
-    self.manual.pool().is_some_and(|pool| pool.default_slot().is_some())
   }
 
   /// Creates a selection for `path` on this shard.
@@ -1923,7 +1891,7 @@ impl SharedTables {
   /// Creates the reference of a `path` that names no actor, as Pekko's
   /// `EmptyLocalActorRef`.
   pub(crate) fn empty_ref(&self, path: ActorPath) -> ActorRef {
-    next_actor_ref(path, self.boundary.clone()).with_boundary_gate(self.boundary_gate()).with_kind(ActorRefKind::Empty)
+    ActorRef::for_nobody(path, self.boundary_gate())
   }
 
   /// Returns the guardian handle for a guardian `path`, when it is one.
@@ -2033,29 +2001,24 @@ impl SharedTables {
   /// because it would wait for itself (#1224, #2242).
   ///
   /// What it reads, it reads in the order in which work moves, so nothing
-  /// passes it by. An envelope goes from the boundary through the hands of
-  /// the context that polls into the list, where it counts as live work, and
-  /// a piece of work that has ended meanwhile has marked the end due inside
-  /// `inner`, or has moved the epoch of the internal tasks, which come last.
+  /// passes it by: a piece of work that has ended has moved the epoch of the
+  /// internal tasks, which come last.
   pub(crate) fn pool_drain_decision(&self, observed_epoch: u64) -> PoolDrainDecision {
     let listed = self.manual.has_any_runnable();
-    let posted = !self.is_terminated() && self.boundary.has_pending();
-    let poller = self.boundary_poll_owner.load(Ordering::Acquire);
-    let polls_itself = poller == self.boundary_poller_key();
     let live_work = self.reservations.live();
     let over = self.end_is_over();
-    let held = self.inner.with(|s| s.driving_termination_callbacks || !s.deferred_completion_contexts.is_empty());
+    let end_held = self.inner.with(|s| s.driving_termination_callbacks || !s.deferred_completion_contexts.is_empty());
     let inside_own_work = self.is_inside_own_work();
     let internal = self.internal_task_executor.look();
     PoolDrainDecision::decide(PoolDrainInput {
-      work_waits: listed || (posted && !polls_itself) || internal.queued,
+      work_waits: listed || internal.queued,
       inside_own_work,
       live_work,
       in_flight_workers: internal.in_flight,
       // What another context does outside the tables cannot move an end on
       // that is over, so a subscriber it still calls holds nobody up.
       deferred_completions: if over { 0 } else { internal.deferred },
-      end_held: poller != 0 || held,
+      end_held,
       end_left: false,
       end_due: false,
       completed_since_drive: internal.completed_epoch != observed_epoch,
@@ -2063,12 +2026,11 @@ impl SharedTables {
   }
 
   /// Returns whether the calling context is inside work of the system that goes
-  /// on only after the caller returns: a run of one of its actors, a call from
-  /// the boundary, or a callback of its end.
+  /// on only after the caller returns: a run of one of its actors, or a
+  /// callback of its end.
   fn is_inside_own_work(&self) -> bool {
     let context = self.effective_context_id();
-    self.boundary_poll_owner.load(Ordering::Acquire) == self.boundary_poller_key()
-      || self.inner.with(|s| s.is_in_deferred_or_callbacks(context))
+    self.inner.with(|s| s.is_in_deferred_or_callbacks(context))
       || self.is_context_inside_actor(context)
       || self.internal_task_executor.look().own_deferred
   }
@@ -2239,7 +2201,7 @@ impl SharedTables {
   fn finish_after_termination_callbacks(&self) {
     let complete_guard = CompleteTerminationOnDrop { shared: self, complete_future: self.bubble_walker.has_ended() };
     let scheduler_guard = StopSchedulerOnDrop { shared: self };
-    self.cleanup_tables_and_boundary(true);
+    self.cleanup_tables_and_boundary();
     drop(scheduler_guard);
     drop(complete_guard);
   }
@@ -2306,7 +2268,7 @@ impl SharedTables {
     let complete_future = self.bubble_walker.has_ended() && !self.callbacks_rejected.load(Ordering::Acquire);
     let release_guard = ForceReleaseOnDrop { shared: self, complete_future };
     let scheduler_guard = StopSchedulerOnDrop { shared: self };
-    self.cleanup_tables_and_boundary(false);
+    self.cleanup_tables_and_boundary();
     drop(scheduler_guard);
     drop(release_guard);
   }
@@ -4335,9 +4297,8 @@ impl SharedTables {
     }
   }
 
-  /// Runs every mailbox that has work, and delivers every envelope that is
-  /// waiting at the boundary, until nothing is left or a task of the wheel has
-  /// come due, which the caller runs without the system's permit.
+  /// Runs every mailbox that has work, until nothing is left or a task of the
+  /// wheel has come due, which the caller runs without the system's permit.
   pub(crate) fn run_until_idle(&self) {
     self.drive_until_idle(ManualExecutor::pop, || {
       let due = self.scheduler.needs_drive();
@@ -4365,31 +4326,25 @@ impl SharedTables {
   /// asked before each of them and fires the deadlines that are due, says so.
   fn drive_until_idle(
     &self,
-    pop: impl Fn(&Arc<ManualExecutor<ActorCell>>) -> Option<ReadyTask<ActorCell>>,
+    pop: impl Fn(&Arc<ManualExecutor<ActorCell>>) -> Option<CountedTask<ActorCell>>,
     stops: impl Fn() -> bool,
   ) {
     while !stops() {
-      let polled = self.take_one_from_boundary();
       let Some(task) = pop(&self.manual) else {
-        if polled {
-          continue;
-        }
         return;
       };
       self.run_task(task, None);
     }
   }
 
-  /// Hands at most one normal message to an actor, or delivers at most one
-  /// envelope from the boundary, and returns whether it did.
+  /// Hands at most one normal message to an actor, and returns whether it did.
   pub(crate) fn run_one(&self) -> bool {
     self.fire_due_timers();
-    self.take_one_from_boundary();
     self.run_one_ready()
   }
 
   /// Runs at most one ready task that no pool executor runs (manual/calling-thread
-  /// dispatchers), without touching boundary polling or pool tasks.
+  /// dispatchers), without touching the timers or the tasks of a pool.
   pub(crate) fn run_one_manual_ready(&self) -> bool {
     self.run_one_ready()
   }
@@ -4399,9 +4354,8 @@ impl SharedTables {
   /// its `Create` and every parent its `Supervise` (#2875).
   ///
   /// A run hands its actor at most one normal message. Normal messages that
-  /// are left, envelopes, the boundary and due timers wait for the caller's
-  /// drive, so an actor that keeps sending itself messages does not hold this
-  /// call. `max_runs` ends it when the system work itself never does.
+  /// are left and due timers wait for the caller's drive, so an actor that
+  /// keeps sending itself messages does not hold this call. `max_runs` ends it when the system work itself never does.
   pub(crate) fn drain_manual_system_work(&self, max_runs: usize) {
     for _ in 0..max_runs {
       let Some(task) = ManualExecutor::pop_system_work(&self.manual) else {
@@ -4418,12 +4372,11 @@ impl SharedTables {
     for _ in 0..max_runs {
       self.fire_due_tasks();
       self.fire_due_timers();
-      let polled = self.take_one_from_boundary();
       match ManualExecutor::pop(&self.manual) {
         | Some(task) => {
           self.run_task(task, Some(Throughput::new(1)));
         },
-        | None if polled || self.scheduler.needs_drive() => {},
+        | None if self.scheduler.needs_drive() => {},
         | None => return,
       }
     }
@@ -4455,67 +4408,6 @@ impl SharedTables {
     false
   }
 
-  /// Moves the next envelope from the boundary into the list of work, and
-  /// returns whether there was one.
-  ///
-  /// The callers do this one at a time, so that the envelopes enter the list
-  /// in the order in which they left the boundary. Each waits for its turn
-  /// without a limit, so a turn ends before anything outside the system is
-  /// called. The executor that is offered the ticket, the subscribers that
-  /// hear of its refusal, the signal that wakes a waiting caller and the `Drop`
-  /// of an envelope the closed list refuses may each wait for a thread that
-  /// waits for its turn (#2628).
-  fn take_one_from_boundary(&self) -> bool {
-    let queued = {
-      let _turn = self.await_boundary_turn();
-      self.boundary.poll().map(|envelope| self.manual.queue_envelope(envelope))
-    };
-    let Some(queued) = queued else {
-      return false;
-    };
-    drop(self.manual.follow_up(queued));
-    true
-  }
-
-  /// Polls the boundary for at most `max` under the boundary turn, queues any
-  /// envelope taken into the work list before releasing the turn, and runs the
-  /// follow-up outside the turn (#2628, #2649).
-  fn take_one_from_boundary_within(&self, max: Duration) {
-    let queued = {
-      let _turn = self.await_boundary_turn();
-      self.boundary.poll_within(max).map(|envelope| self.manual.queue_envelope(envelope))
-    };
-    if let Some(queued) = queued {
-      drop(self.manual.follow_up(queued));
-    }
-  }
-
-  /// Waits until no other context reads the boundary.
-  fn await_boundary_turn(&self) -> BoundaryPollGuard<'_> {
-    loop {
-      if let Some(turn) = self.try_boundary_turn() {
-        return turn;
-      }
-      hint::spin_loop();
-    }
-  }
-
-  /// Names the calling context in `boundary_poll_owner`, where 0 is nobody.
-  fn boundary_poller_key(&self) -> usize {
-    self.effective_context_key().saturating_add(1)
-  }
-
-  /// Lets this context alone take envelopes from the boundary until it drops the
-  /// guard. Returns `None` while another context does. A context that already
-  /// has its turn goes on with it, or it would wait for itself.
-  fn try_boundary_turn(&self) -> Option<BoundaryPollGuard<'_>> {
-    let owner = self.boundary_poller_key();
-    match self.boundary_poll_owner.compare_exchange(0, owner, Ordering::Acquire, Ordering::Relaxed) {
-      | Err(current) if current != owner => None,
-      | entered => Some(BoundaryPollGuard { owner: &self.boundary_poll_owner, outermost: entered.is_ok() }),
-    }
-  }
-
   /// Tries to hand deferred end-of-system work (`CoordinatedShutdown`) to the
   /// internal dispatcher pool thread. Returns `true` only when the pool
   /// accepted the ticket for asynchronous execution (not inline on the caller).
@@ -4528,64 +4420,26 @@ impl SharedTables {
   }
 
   /// Runs one piece of work and returns whether it handed a normal message to
-  /// an actor or delivered an envelope.
-  pub(super) fn run_task(&self, taken: ReadyTask<ActorCell>, budget: Option<Throughput>) -> bool {
-    let (task, turn) = taken;
-    let (share, task) = task.into_parts();
+  /// an actor.
+  pub(super) fn run_task(&self, taken: CountedTask<ActorCell>, budget: Option<Throughput>) -> bool {
+    let (share, task) = taken.into_parts();
     if self.is_terminated() {
       drop(share);
-      match task {
-        | ManualTask::Envelope(envelope) if self.delivers_on_pool() => self.route_to_dead_letters(envelope),
-        | task => drop(task),
-      }
+      drop(task);
       return false;
     }
-    // An unwind drops them in reverse: the turn is released before the end of
-    // the system is requested (`Mailbox.scala:262-272`, #2639).
+    // An unwind requests the end of the system before it releases the share, so
+    // the work counts until then (`Mailbox.scala:262-272`, #2639).
     let fatal = FatalTerminateOnUnwind::new(self);
-    let turn = turn;
     let delivered = self.run_in_frame(task, budget);
-    let turn_ready = turn.is_some_and(Turn::finish);
     drop(share);
     fatal.disarm();
-    if turn_ready && !self.is_terminated() {
-      self.manual.notify();
-    }
     delivered
   }
 
-  /// Runs the piece of work a ticket of the pool took directly on the worker
-  /// thread.
-  pub(super) fn run_ticket_task(&self, (task, turn): ReadyTask<ActorCell>) {
-    let (share, task) = task.into_parts();
-    if self.is_terminated() {
-      drop(share);
-      match task {
-        | ManualTask::Envelope(envelope) if self.delivers_on_pool() => self.route_to_dead_letters(envelope),
-        | task => drop(task),
-      }
-      return;
-    }
-    // The turn is released before the end is requested, as in `run_task`.
-    let fatal = FatalTerminateOnUnwind::new(self);
-    let turn = turn;
-    self.run_in_frame(task, None);
-    let turn_ready = turn.is_some_and(Turn::finish);
-    drop(share);
-    fatal.disarm();
-    if turn_ready && !self.is_terminated() {
-      self.manual.notify();
-    }
-  }
-
-  /// Runs `task` and returns whether it handed a normal message to an actor
-  /// or delivered an envelope.
+  /// Runs `task` and returns whether it handed a normal message to an actor.
   fn run_in_frame(&self, task: ManualTask<ActorCell>, budget: Option<Throughput>) -> bool {
     match task {
-      | ManualTask::Envelope(envelope) => match envelope.into_parts() {
-        | (Some(recipient), message, sender) => self.deliver(recipient, message, sender, budget),
-        | (None, _, _) => false,
-      },
       | ManualTask::Run(run) => self.run_mailbox(run, budget),
       | ManualTask::TerminationCallbacks(callbacks) => {
         self.execute_termination_callbacks_and_complete(callbacks);
@@ -4623,11 +4477,11 @@ impl SharedTables {
     let fatal = FatalTerminateOnUnwind::new(self);
     let mut env = self;
     // Asked while the mailbox is still scheduled, which loses no wake-up. The end of
-    // a run makes no parked ticket runnable: only a busy recipient holds the tasks
-    // of the list back, and `finish_turn` and `notify` hand the tickets over
-    // themselves. The share of the run wakes who waits for it as it goes
-    // (`ReservationTracker::release`). A timer that comes due from here on waits for
-    // the next change of the system, like one that comes due after the run.
+    // a run makes no parked ticket runnable, because nothing holds the tasks of the
+    // list back, and `notify` hands the tickets over itself. The share of the run
+    // wakes who waits for it as it goes (`ReservationTracker::release`). A timer that
+    // comes due from here on waits for the next change of the system, like one that
+    // comes due after the run.
     let has_follow_up = || self.moment_of_due_timer().is_some() || self.manual.has_parked_tickets();
     let handled = run.handle(&mut env, has_follow_up);
     fatal.disarm();
@@ -4975,47 +4829,28 @@ impl SharedTables {
     })
   }
 
-  /// Waits at most `max` for work: a mailbox to run, an envelope at the
-  /// boundary, a message that reached a function reference, or a task of the
-  /// scheduler that waits for the next drive.
+  /// Waits at most `max` for work: a mailbox to run, a message that reached a
+  /// function reference, or a task of the scheduler that waits for the next
+  /// drive.
+  ///
+  /// On a boundary without a wake signal nothing can wake the caller, so this
+  /// looks once and returns.
   pub(crate) fn await_envelope(&self, max: Duration) -> bool {
     self.fire_due_timers();
     let arrived = self.arrivals.as_ref().map_or(0, |arrivals| arrivals.count());
     let has_work = |shared: &Self| {
       shared.manual.has_runnable()
         || shared.has_internal_tasks()
-        || shared.boundary.has_pending()
         || shared.arrivals.as_ref().is_some_and(|arrivals| arrivals.count() != arrived)
         || shared.scheduler.needs_drive()
     };
     if has_work(self) {
       return true;
     }
-    let wait_cap = self.time_until_next_timer().map_or(max, |wait| max.min(wait));
     let Some(arrivals) = self.arrivals.clone() else {
-      // Each slice takes the boundary turn (`boundary_poll_owner`) across
-      // `poll_within` and `queue_envelope`, so an envelope taken from the
-      // boundary enters the work list before another reader can take a later
-      // one (#2649). The turn ends before `follow_up` calls out to the pool,
-      // subscribers, or message `Drop`, and `poll_within` is capped by
-      // `POLL_SLICE` so no other reader waits without a limit (#2628).
-      let started = self.now_opt();
-      let mut waited = Duration::ZERO;
-      while waited < wait_cap {
-        let slice = (wait_cap - waited).min(POLL_SLICE);
-        self.take_one_from_boundary_within(slice);
-        waited = match (started, self.now_opt()) {
-          | (Some(started), Some(now)) => now.saturating_sub(started).max(waited + slice),
-          | _ => waited + slice,
-        };
-        self.fire_due_timers();
-        if has_work(self) {
-          return true;
-        }
-      }
-      self.fire_due_timers();
-      return has_work(self);
+      return false;
     };
+    let wait_cap = self.time_until_next_timer().map_or(max, |wait| max.min(wait));
     let use_boundary_clock = self.earliest_timer_deadline().is_none() && self.boundary.monotonic_time().is_some();
     let wait_clock = |shared: &Self| {
       if use_boundary_clock {
@@ -5103,19 +4938,19 @@ impl SharedTables {
     self.stop(self.user_guardian());
   }
 
-  fn cleanup_tables_and_boundary(&self, route_undelivered: bool) {
+  fn cleanup_tables_and_boundary(&self) {
     self.routes_closed.store(true, Ordering::SeqCst);
     execution_host::settle_unwind(
       || self.end_reply_deadlines_at_termination(),
-      || execution_host::ignore_unwind(|| self.close_tables_and_boundary(route_undelivered)),
+      || execution_host::ignore_unwind(|| self.close_tables_and_boundary()),
     );
-    self.close_tables_and_boundary(route_undelivered);
+    self.close_tables_and_boundary();
   }
 
   /// Closes what the routes led to. Once the tree is drained nothing finds its
   /// actors again, so what still has to close is guarded before the first step
   /// that drops what the user gave (#101).
-  fn close_tables_and_boundary(&self, route_undelivered: bool) {
+  fn close_tables_and_boundary(&self) {
     self.address_terminated_topic.clear();
     let (orphaned, teams) = self.inner.with(|s| {
       let orphaned = mem::take(&mut s.orphaned_stopping);
@@ -5132,7 +4967,7 @@ impl SharedTables {
     let held = Self::close_actor_mailboxes_for_stop_all(open_mailboxes);
     let shared: Vec<_> = open_teams.rest.by_ref().map(|(team, ..)| team.end()).collect();
     drop(open_teams);
-    let (undelivered, tasks) = self.close_queued_tasks();
+    let tasks = self.manual.close();
     drop(dropped_watchers);
     watches.release_non_cell_watches();
     drop(watches);
@@ -5147,12 +4982,6 @@ impl SharedTables {
     self.has_termination_callbacks.store(false, Ordering::Release);
     self.clear_scheduled_on_stop_all();
     self.close_boundary_once();
-    while self.boundary.poll().is_some() {}
-    if route_undelivered {
-      self.route_undelivered(undelivered);
-    } else {
-      drop(undelivered);
-    }
     drop(deferred);
   }
 
@@ -5200,8 +5029,8 @@ impl SharedTables {
   }
 
   fn close_function_ref_for_stop_all(reference: &ActorRef) {
-    if let Some(boundary) = reference.boundary() {
-      boundary.close();
+    if let Some(function) = reference.function() {
+      function.close();
     }
   }
 
@@ -5239,23 +5068,6 @@ impl SharedTables {
       drop(expire);
     }
     drop(dropped_rest);
-  }
-
-  /// Closes the list of work and returns what it held: the envelopes a pool
-  /// had still to deliver, and the other tasks.
-  fn close_queued_tasks(&self) -> (Vec<CountedTask<ActorCell>>, Vec<CountedTask<ActorCell>>) {
-    let on_pool = self.delivers_on_pool();
-    self.manual.close().into_iter().partition(|task| on_pool && matches!(&**task, ManualTask::Envelope(_)))
-  }
-
-  /// Sends what a pool had still to deliver to dead letters, as a mailbox
-  /// that closes sends what it holds there (`Mailbox.scala:355-373`).
-  fn route_undelivered(&self, undelivered: Vec<CountedTask<ActorCell>>) {
-    for task in undelivered {
-      if let ManualTask::Envelope(envelope) = task.into_task() {
-        self.route_to_dead_letters(envelope);
-      }
-    }
   }
 
   /// Asks the boundary the system was created with to close, once.
@@ -5357,11 +5169,10 @@ impl SharedTables {
 
   /// Returns what a handle that names no actor of this system knows of it.
   pub(crate) fn boundary_gate(&self) -> BoundaryGate {
-    let owner = Arc::new(spin::Once::new());
-    if let Some(tables) = self.dead_letters.dead_letters_owner() {
-      owner.call_once(|| tables.clone());
-    }
-    let gate = BoundaryGate::detached().with_owner(owner);
+    let gate = match self.manual.owner() {
+      | Some(owner) => BoundaryGate::detached().with_owner(Arc::clone(owner)),
+      | None => BoundaryGate::detached(),
+    };
     let gate = gate.with_dead_letters(self.dead_letters_weak());
     #[cfg(feature = "blocking-api")]
     let gate = gate.with_wait_drivers(Arc::clone(self.termination.wait_drivers()));
@@ -5387,8 +5198,8 @@ impl SharedTables {
     old.detached_noop()
   }
 
-  /// Returns the identity of the shard boundary this executor posts to.
-  pub(crate) fn boundary_key(&self) -> usize {
+  /// Returns the shard key of this system.
+  pub(crate) fn system_key(&self) -> usize {
     self.manual.key()
   }
 
@@ -5474,44 +5285,6 @@ impl SharedTables {
   /// or built-in `/user`).
   fn is_builtin_guardian(&self, target: &ActorRef) -> bool {
     target == &self.root_guardian || self.builtin_user_guardian() == Some(target) || target == &self.system_guardian
-  }
-
-  fn deliver(&self, recipient: ActorRef, message: Message, sender: ActorRef, budget: Option<Throughput>) -> bool {
-    // A recipient whose cell is out, because it is running a message on
-    // this call stack, still takes the envelope into its open mailbox, as
-    // Pekko's `Dispatcher.dispatch` enqueues without asking whether the
-    // actor runs (`Dispatcher.scala:80-84`). A closed mailbox hands it back.
-    // The queue of a balancing team takes it also for an actor that has
-    // stopped, as `BalancingDispatcher.dispatch` does not ask whether the
-    // receiver is open (`BalancingDispatcher.scala:106-109`).
-    let team_member = || recipient.mailbox_endpoint().filter(|mailbox| mailbox.has_team()).map(Arc::clone);
-    if let Some(mailbox) = self.mailbox_of(&recipient).or_else(team_member) {
-      let Some(message) = recipient.verified(&mailbox, message) else {
-        return true;
-      };
-      let mut queued = false;
-      recipient.catch_send(&mailbox, || {
-        mailbox.observer.dispatch(&recipient);
-        match mailbox.enqueue(mailbox.addressed(Envelope::without_recipient(message, sender), &recipient)) {
-          | Ok(()) => queued = true,
-          | Err(refused) => mailbox.route_refused_all(refused, &recipient),
-        }
-      });
-      let run = if queued { Mailbox::reserve_for_message(&mailbox) } else { None };
-      if let Some(run) = run {
-        if mailbox.pool_slot().is_some() {
-          // Its dispatcher runs it on a thread of its own (#256).
-          recipient.catch_send(&mailbox, || {
-            recipient.report_refusal(run.hand_over(), &mailbox);
-          });
-        } else {
-          self.run_mailbox(run, budget);
-        }
-      }
-      return true;
-    }
-    self.route_undeliverable(message, sender, recipient);
-    true
   }
 
   /// Fails `cell` with the panic that its handling of a system message raised
@@ -6789,20 +6562,6 @@ impl Drop for DeferredCompletionContextGuard<'_> {
   }
 }
 
-struct BoundaryPollGuard<'a> {
-  owner: &'a AtomicUsize,
-  /// Whether no call further out on the stack of this context has a guard.
-  outermost: bool,
-}
-
-impl Drop for BoundaryPollGuard<'_> {
-  fn drop(&mut self) {
-    if self.outermost {
-      self.owner.store(0, Ordering::SeqCst);
-    }
-  }
-}
-
 /// Puts a lent termination callback back in its slot when the call returns
 /// or unwinds. The slot's lock is taken only to swap the function back, and
 /// the value swapped out is empty.
@@ -6911,7 +6670,7 @@ impl Drop for StopSchedulerOnDrop<'_> {
 }
 
 /// Ensures `when_terminated` completion and keep-alive release run even if
-/// `boundary.close()`, `boundary.poll()`, or `scheduler.close()` unwinds.
+/// `boundary.close()` or `scheduler.close()` unwinds.
 struct CompleteTerminationOnDrop<'a> {
   shared: &'a SharedTables,
   complete_future: bool,
@@ -7061,7 +6820,7 @@ impl Drop for OrphanedStoppingGuard<'_> {
 impl Drop for SharedTables {
   fn drop(&mut self) {
     if !self.routes_closed.load(Ordering::Acquire) {
-      self.cleanup_tables_and_boundary(false);
+      self.cleanup_tables_and_boundary();
     }
   }
 }

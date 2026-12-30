@@ -23,7 +23,7 @@ use crate::kernel::dispatch::{
   message_queue::{BlockingBoundedQueue, ClassifiedEnvelope, MessageQueue},
   RunLimits, SystemMessage, Throughput,
 };
-use crate::kernel::executor::NoOpBoundary;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, Weak};
 use crate::loom_lock_factory::LoomLockFactory;
@@ -125,7 +125,7 @@ impl MailboxCell for NoCell {
 
 fn envelope(value: u32) -> Envelope {
   let root = RootActorPath::new(Address::new("fraktor", "loom"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
   Envelope::new(actor.clone(), Message::new(value), actor)
 }
 

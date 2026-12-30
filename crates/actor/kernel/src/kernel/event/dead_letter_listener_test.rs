@@ -36,7 +36,7 @@ use crate::kernel::actor::UnhandledMessage;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::event::dead_letter_listener::dead_letter_info;
 use crate::kernel::event::{DeadLetterListener, EventClass};
-use crate::kernel::executor::NoOpBoundary;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Message;
 use crate::kernel::tests::ChannelBoundary;
 
@@ -52,7 +52,7 @@ fn dead_letters_handle() -> ActorRef {
     0,
     0,
     actor_path::ActorPath::from_root(RootActorPath::new(Address::new("pekko", "Listener"))),
-    sync::Arc::new(ChannelBoundary::new()),
+    sync::Arc::new(FunctionBoundary::ignoring()),
   )
 }
 
@@ -61,7 +61,7 @@ fn target() -> ActorRef {
     1,
     0,
     actor_path::ActorPath::from_root(RootActorPath::new(Address::new("pekko", "Listener"))),
-    sync::Arc::new(ChannelBoundary::new()),
+    sync::Arc::new(FunctionBoundary::ignoring()),
   )
 }
 
@@ -161,7 +161,8 @@ fn default_listener_logs_the_system_message_kind_and_recipient_class() {
   ];
   for (index, (kind, class)) in classes.into_iter().enumerate() {
     let path = root.with_child(&format!("recipient-{index}"));
-    let recipient = ActorRef::new(100 + index as u64, 0, path.clone(), Arc::new(NoOpBoundary)).with_kind(kind);
+    let recipient =
+      ActorRef::new(100 + index as u64, 0, path.clone(), Arc::new(FunctionBoundary::ignoring())).with_kind(kind);
     let inner = Dropped::new(SystemMessage::Create { failure: None }, "sample", Some(sender.clone()), sender.clone());
     stream.publish(DeadLetter::new(inner, sender.clone(), recipient));
     // The listener is a mailbox actor, so its publication runs when the

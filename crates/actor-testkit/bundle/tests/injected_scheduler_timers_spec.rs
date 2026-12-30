@@ -42,7 +42,7 @@ use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Status;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, AskTimeoutError, Routee};
@@ -61,18 +61,6 @@ struct ClocklessBoundary(ChannelBoundary);
 impl ShardBoundary for ClocklessBoundary {
   fn monotonic_time(&self) -> Option<Duration> {
     None
-  }
-  fn post(&self, envelope: Envelope) {
-    self.0.post(envelope);
-  }
-  fn poll(&self) -> Option<Envelope> {
-    self.0.poll()
-  }
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.0.poll_within(max)
-  }
-  fn has_pending(&self) -> bool {
-    self.0.has_pending()
   }
   fn close(&self) {
     self.0.close();

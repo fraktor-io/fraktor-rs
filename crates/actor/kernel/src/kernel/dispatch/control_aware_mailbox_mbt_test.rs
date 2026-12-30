@@ -47,7 +47,7 @@ use serde::Deserialize;
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
 use crate::kernel::dispatch::message_queue::{BoundedControlAwareQueue, ControlAwareQueue, MessageQueue};
-use crate::kernel::executor::NoOpBoundary;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use fraktor_actor_domain::actor::Address;
@@ -114,7 +114,7 @@ struct World {
 impl World {
   fn new(bounded: bool) -> Self {
     let root = RootActorPath::new(Address::new("fraktor", "control-aware-mailbox-mbt"));
-    let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+    let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
     let is_control = |message: &Message| message.downcast_ref::<Item>().is_some_and(|item| item.control);
     let queue: Box<dyn MessageQueue> = if bounded {
       Box::new(BoundedControlAwareQueue::new(CAPACITY, is_control, &SpinLockFactory))

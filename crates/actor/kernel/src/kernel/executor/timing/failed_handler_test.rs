@@ -42,7 +42,7 @@ use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput};
 use crate::kernel::executor::ShardBoundary;
-use crate::kernel::message::{Envelope, Message};
+use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
 
@@ -149,22 +149,6 @@ impl ShardBoundary for StillBoundary {
 
   fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
     Some(Arc::new(HeldThreads))
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.channel.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.channel.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.channel.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.channel.has_pending()
   }
 
   /// The scheduler asks for this signal in every scheduling call.

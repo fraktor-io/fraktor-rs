@@ -30,7 +30,7 @@ use crate::kernel::{
     Actor, ActorContext, Props,
   },
   dispatch::{message_queue::MessageQueue, DispatcherConfig, DispatcherKind, Dispatchers},
-  executor::{NoOpBoundary, ShardBoundary},
+  executor::{FunctionBoundary, ShardBoundary},
   message::{Envelope, Message},
   sync::{Arc, LockCell, SpinLockFactory},
   tests::{on_a_host_that_answers_usize_max, ChannelBoundary},
@@ -54,7 +54,7 @@ fn queue(name: &str, limit: usize, timeout: PushTimeout) -> Arc<dyn MessageQueue
 
 fn envelope(id: usize) -> Envelope {
   let root = RootActorPath::new(Address::new("fraktor", "mailbox-config"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
   Envelope::new(actor.clone(), Message::new(id), actor)
 }
 
@@ -223,22 +223,6 @@ struct NamingBoundary {
 impl ShardBoundary for NamingBoundary {
   fn reentry_context_id(&self) -> Option<usize> {
     Some(self.named.load(Ordering::SeqCst))
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.inner.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.inner.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.inner.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.inner.has_pending()
   }
 
   fn close(&self) {

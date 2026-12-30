@@ -45,7 +45,7 @@ impl ActorTree {
 #[cfg(feature = "blocking-api")]
 fn address(name: &str) -> ActorRef {
   let path = ActorPath::from_string(&format!("pekko://LiveActors/temp/{name}")).expect("a valid path");
-  next_actor_ref(path, Arc::new(FunctionBoundary::new(Arc::new(|_: &ActorRef, _: Message| {}))))
+  next_actor_ref(path, Arc::new(FunctionBoundary::new(|_: &ActorRef, _: Message| {})))
 }
 
 #[cfg(feature = "blocking-api")]

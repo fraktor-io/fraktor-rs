@@ -52,7 +52,7 @@ use crate::kernel::{
   },
   dispatch::{DispatcherPrerequisites, Dispatchers, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
   runtime_setup::BoundaryRuntimeSetup,
   sync::Arc,
   tests::{ChannelBoundary, CondvarSignal},
@@ -213,22 +213,6 @@ impl ShardBoundary for ExhaustedBoundary {
     Some(Arc::new(NoExit))
   }
 
-  fn post(&self, envelope: Envelope) {
-    self.channel.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.channel.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.channel.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.channel.has_pending()
-  }
-
   fn close(&self) {
     self.channel.close();
   }
@@ -275,22 +259,6 @@ impl ClocklessBoundary {
 impl ShardBoundary for ClocklessBoundary {
   fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
     Some(Arc::<RefusedThreads>::clone(&self.threads))
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.channel.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.channel.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.channel.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.channel.has_pending()
   }
 
   fn close(&self) {
@@ -433,22 +401,6 @@ impl ShardBoundary for RecordingBoundary {
 
   fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
     Some(Arc::<RecordingSpawner>::clone(&self.spawner))
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.channel.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.channel.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.channel.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.channel.has_pending()
   }
 
   fn close(&self) {

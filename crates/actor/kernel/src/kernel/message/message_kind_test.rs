@@ -32,7 +32,7 @@ use crate::kernel::{
     timer::{InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg, TimerMsgHeader, TimerOwnerId},
     Identify, Kill, PoisonPill, Terminated,
   },
-  executor::NoOpBoundary,
+  executor::FunctionBoundary,
   message::{AutoReceivedKind, Message},
   sync::Arc,
 };
@@ -49,7 +49,7 @@ fn auto_received<M: Any + Send + Sync>(payload: M) -> Option<AutoReceivedKind> {
 #[test]
 fn the_cell_handles_what_pekko_auto_receives() {
   let path = ActorPath::from_root(RootActorPath::new(Address::new("fraktor", "kinds"))).with_child("stopped");
-  let terminated = Terminated::new(next_actor_ref(path, Arc::new(NoOpBoundary)), true, false);
+  let terminated = Terminated::new(next_actor_ref(path, Arc::new(FunctionBoundary::ignoring())), true, false);
 
   let address_terminated = AddressTerminated::new(Address::new("fraktor", "peer"));
   assert_eq!(auto_received(address_terminated), Some(AutoReceivedKind::AddressTerminated));

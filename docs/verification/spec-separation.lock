@@ -109,7 +109,6 @@ crates/actor/kernel/specs/impl/actor_termination_impl.qnt  # moved from crates/a
 crates/actor/kernel/specs/impl/actor_termination_tests_impl.qnt  # moved from crates/actor/bundle/specs/actor_termination_tests.qnt
 crates/actor/kernel/specs/impl/balancing_notice_impl.qnt  # moved from crates/actor/bundle/specs/balancing_notice.qnt
 crates/actor/kernel/specs/impl/balancing_team_impl.qnt  # moved from crates/actor/bundle/specs/balancing_team.qnt
-crates/actor/kernel/specs/impl/boundary_turn_impl.qnt  # moved from crates/actor/bundle/specs/boundary_turn.qnt
 crates/actor/kernel/specs/impl/bounded_death_watch_impl.qnt  # moved from crates/actor/bundle/specs/bounded_death_watch.qnt
 crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt  # moved from crates/actor/bundle/specs/bounded_push_wait.qnt
 crates/actor/kernel/specs/impl/calling_thread_dispatch_impl.qnt  # moved from crates/actor/bundle/specs/calling_thread_dispatch.qnt

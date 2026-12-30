@@ -22,10 +22,6 @@ impl<E> NoStdTransport<E> {
   pub fn new() -> Self {
     Self { state: Mutex::new(QueueState { items: VecDeque::new(), closed: false }) }
   }
-
-  pub(super) fn is_closed(&self) -> bool {
-    self.state.lock().closed
-  }
 }
 
 impl<E> Default for NoStdTransport<E> {

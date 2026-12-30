@@ -16,7 +16,6 @@
 
 //! Unit tests for the termination future.
 
-use alloc::boxed::Box;
 use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll};
@@ -30,7 +29,7 @@ use super::TerminationFuture;
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::Terminated;
-use crate::kernel::executor::{NoOpBoundary, ShardBoundary};
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::sync;
 
 struct CountingWaker {
@@ -50,7 +49,7 @@ impl Wake for CountingWaker {
 /// The outcome of the system `name`, whose `/` has ended.
 fn end_of(name: &str) -> Terminated {
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
-  let boundary = sync::Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>);
+  let boundary = sync::Arc::new(FunctionBoundary::ignoring());
   Terminated::new(next_actor_ref(root, boundary), true, true)
 }
 

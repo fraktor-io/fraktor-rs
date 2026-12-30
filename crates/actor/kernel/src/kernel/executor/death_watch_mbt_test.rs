@@ -49,7 +49,7 @@ use crate::kernel::{
     Actor, ActorContext, Props, Terminated,
   },
   dispatch::{
-    calling_thread::{ManualTask, ReadyTask},
+    calling_thread::{CountedTask, ManualTask},
     mailbox::Mailbox,
     SystemMessage,
   },
@@ -304,7 +304,7 @@ struct World {
   events: Arc<Mutex<ActorEvents>>,
   dead_letters: Arc<Mutex<Vec<String>>>,
   defer_watcher: bool,
-  held_watcher_run: Option<ReadyTask<ActorCell>>,
+  held_watcher_run: Option<CountedTask<ActorCell>>,
 }
 
 impl World {
@@ -375,14 +375,10 @@ impl World {
   fn settle_with_watcher_deferred(&mut self) {
     let mailbox = self.executor.mailbox_of(self.actor("w")).expect("watcher mailbox");
     Executor::lend(&self.executor, |executor| loop {
-      let polled = executor.take_one_from_boundary();
       let Some(task) = ManualExecutor::pop(&executor.manual) else {
-        if polled {
-          continue;
-        }
         break;
       };
-      if matches!(&*task.0, ManualTask::Run(run) if run.is_for(&mailbox)) {
+      if matches!(&*task, ManualTask::Run(run) if run.is_for(&mailbox)) {
         assert!(self.held_watcher_run.replace(task).is_none(), "one run owns the scheduled watcher mailbox");
       } else {
         run_popped_task(executor, task);

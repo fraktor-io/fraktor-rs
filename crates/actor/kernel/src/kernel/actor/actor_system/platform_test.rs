@@ -25,7 +25,6 @@ use core::time::Duration;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::error::UnsupportedOperationError;
 use crate::kernel::executor::ShardBoundary;
-use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::RunningClock;
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
@@ -69,20 +68,6 @@ impl ShardBoundary for PlatformBoundary {
 
   fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
     self.threads.clone().map(|threads| threads as Arc<dyn ThreadSpawner>)
-  }
-
-  fn post(&self, _envelope: Envelope) {}
-
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-
-  fn has_pending(&self) -> bool {
-    false
   }
 
   fn close(&self) {}

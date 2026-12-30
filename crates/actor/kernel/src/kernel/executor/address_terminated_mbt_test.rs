@@ -138,7 +138,7 @@ impl World {
     let told = Order::default();
     let near_path = "pekko://AddressTerminated/user/near#7";
     let mut world = Self {
-      near_watcher: recording_watcher(&executor, near_path, ActorRefKind::Child, NEAR, &told),
+      near_watcher: recording_watcher(near_path, ActorRefKind::Child, NEAR, &told),
       near: Self::settled(&executor, &pool).add_function_ref(&owner, |_, _| {}),
       executor,
       pool,
@@ -191,7 +191,7 @@ impl World {
     if who == NEAR {
       return self.near_watcher.clone();
     }
-    recording_watcher(&self.executor, ON_NODE, ActorRefKind::Remote, FAR, &self.told)
+    recording_watcher(ON_NODE, ActorRefKind::Remote, FAR, &self.told)
   }
 
   /// Changes who watches the watcher at once, as its run would.

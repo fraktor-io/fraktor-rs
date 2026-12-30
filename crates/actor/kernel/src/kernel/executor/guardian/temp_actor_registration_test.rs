@@ -23,17 +23,16 @@ use alloc::string::String;
 use super::TempActorRegistration;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
-use crate::kernel::executor::{ActorTree, FunctionBoundary, ShardBoundary};
-use crate::kernel::message::Message;
+use crate::kernel::executor::{ActorTree, FunctionBoundary};
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
 
 /// A reply address named `name` under `/temp`, with a weak handle on its
 /// boundary to see whether anything keeps it alive.
-fn address(name: &str) -> (ActorRef, Weak<dyn ShardBoundary>) {
+fn address(name: &str) -> (ActorRef, Weak<FunctionBoundary>) {
   let path = ActorPath::from_string(&format!("pekko://TempActorRegistration/temp/{name}")).expect("a valid path");
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(FunctionBoundary::new(Arc::new(|_: &ActorRef, _: Message| {})));
-  let weak = Arc::downgrade(&boundary);
-  (next_actor_ref(path, boundary), weak)
+  let function = Arc::new(FunctionBoundary::ignoring());
+  let weak = Arc::downgrade(&function);
+  (next_actor_ref(path, function), weak)
 }
 
 fn tree() -> Arc<ActorTree> {

@@ -747,12 +747,12 @@ impl ActorSystem {
     Executor::lend(&self.executor, |executor| executor.is_terminated())
   }
 
-  /// Returns the identity of the shard boundary this system posts to.
+  /// Returns the shard key, which tells this system from any other.
   ///
   /// A waiting `ask` uses the same identity, taken from the recipient handle,
   /// to find the step that drives this system.
   pub fn shard_key(&self) -> usize {
-    Executor::lend(&self.executor, |executor| executor.boundary_key())
+    Executor::lend(&self.executor, |executor| executor.system_key())
   }
 
   /// Returns the event sink the system publishes to, if one was installed.

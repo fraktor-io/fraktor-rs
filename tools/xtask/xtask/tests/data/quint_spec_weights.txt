@@ -178,7 +178,6 @@ crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt 360
 crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt 13000
 crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt 12000
 crates/actor/kernel/specs/interface/pool_routee_supervision_contract.qnt 9000
-crates/actor/kernel/specs/impl/pooled_boundary_delivery_impl.qnt 12000
 crates/actor/kernel/specs/impl/post_restart_supervision_impl.qnt 21000
 crates/actor/kernel/specs/interface/primitive_serializer_bounds_and_null_contract.qnt 8000
 crates/actor/kernel/specs/interface/priority_mailbox_contract.qnt 12000

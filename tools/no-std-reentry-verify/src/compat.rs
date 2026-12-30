@@ -29,7 +29,7 @@
 use alloc::sync::Arc;
 use core::time::Duration;
 
-use fraktor_actor_kernel::kernel::{actor::actor_system::ActorSystem, executor::ShardBoundary, message::Envelope};
+use fraktor_actor_kernel::kernel::{actor::actor_system::ActorSystem, executor::ShardBoundary};
 
 /// An implementation from before the method, with an inherent method of the
 /// same name and another signature.
@@ -43,20 +43,6 @@ impl OldBoundary {
 }
 
 impl ShardBoundary for OldBoundary {
-  fn post(&self, _envelope: Envelope) {}
-
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-
-  fn has_pending(&self) -> bool {
-    false
-  }
-
   fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {

@@ -43,7 +43,6 @@ use crate::kernel::actor::Identify;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Props;
 use crate::kernel::event::EventClass;
-use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Message;
 use crate::kernel::routing::router_config::PoolKind;
 use crate::kernel::routing::router_config::RouterConfig;
@@ -64,10 +63,8 @@ mod temp_container_mbt_test;
 use crate::kernel::actor::actor_ref::SystemRoute;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::executor;
 use crate::kernel::executor::Executor;
-use crate::kernel::executor::NoOpBoundary;
-use alloc::boxed::Box;
+use crate::kernel::executor::FunctionBoundary;
 #[cfg(feature = "blocking-api")]
 use core::time::Duration;
 struct NoOp;
@@ -620,16 +617,19 @@ fn from_path_works_from_guardian_and_upgraded_weak_ref() {
 
 #[test]
 fn from_path_with_empty_path_delivers_directly_to_isolated_anchor() {
-  let boundary = Arc::new(ChannelBoundary::new());
+  let received = Arc::new(spin::Mutex::new(Vec::new()));
+  let taken = Arc::clone(&received);
+  let function = FunctionBoundary::taking_envelopes(move |envelope| taken.lock().push(envelope));
   let path = ActorPath::from_string("fraktor://Isolated/user/a").expect("valid path");
-  let anchor = ActorRef::new(1, 0, path, Arc::clone(&boundary) as Arc<dyn ShardBoundary>);
+  let anchor = ActorRef::new(1, 0, path, Arc::new(function));
 
   ActorSelection::from_path(anchor.clone(), "").tell("direct", anchor.clone());
 
-  let envelope = boundary.poll().expect("empty path delivers directly to anchor");
-  assert!(boundary.poll().is_none());
-  assert_eq!(envelope.recipient(), Some(&anchor));
-  assert_eq!(envelope.message().downcast_ref::<&str>(), Some(&"direct"));
+  let envelope = received.lock().pop().expect("empty path delivers directly to anchor");
+  assert!(received.lock().is_empty());
+  let (recipient, message, _) = envelope.into_parts();
+  assert_eq!(recipient.as_ref(), Some(&anchor));
+  assert_eq!(message.downcast_ref::<&str>(), Some(&"direct"));
 }
 
 struct SelfRecorder {
@@ -912,8 +912,7 @@ fn parent_of_a_stopped_child_does_not_return_a_later_parent_incarnation_with_an_
   let user_path = system.dead_letters().path().root().with_child("user");
   let p_path = user_path.with_child("p");
   let c_path = p_path.with_child("c");
-  let boundary: Arc<dyn executor::ShardBoundary> =
-    Arc::from(Box::new(NoOpBoundary) as Box<dyn executor::ShardBoundary>);
+  let boundary = Arc::new(FunctionBoundary::ignoring());
   let route: SystemRoute = Arc::new(|_, _| {});
 
   let p1_state = Arc::new(FunctionRefState::new(&SpinLockFactory));

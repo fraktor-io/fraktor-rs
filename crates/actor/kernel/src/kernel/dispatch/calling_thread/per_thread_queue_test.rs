@@ -1783,7 +1783,7 @@ fn send_during_start_after_gather_preserves_sender_fifo_order() {
       mailbox::{MailboxCell, MailboxRun, Next, RunOutcome},
       RunLimits,
     },
-    executor::NoOpBoundary,
+    executor::FunctionBoundary,
   };
 
   struct HoldAfterGatherQueue {
@@ -1916,7 +1916,7 @@ fn send_during_start_after_gather_preserves_sender_fifo_order() {
   mailbox.install_cell(RecordingCell { handled: AllocArc::clone(&handled) });
 
   let root = RootActorPath::new(Address::new("fraktor", "ctd-start-order"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
 
   let (m1_sent_tx, m1_sent_rx) = mpsc::channel();
   let mailbox_t = Arc::clone(&mailbox);

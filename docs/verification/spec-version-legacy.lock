@@ -160,7 +160,6 @@ crates/actor/kernel/specs/impl/actor_termination_impl.qnt
 crates/actor/kernel/specs/impl/actor_termination_tests_impl.qnt
 crates/actor/kernel/specs/impl/balancing_notice_impl.qnt
 crates/actor/kernel/specs/impl/balancing_team_impl.qnt
-crates/actor/kernel/specs/impl/boundary_turn_impl.qnt
 crates/actor/kernel/specs/impl/bounded_death_watch_impl.qnt
 crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt
 crates/actor/kernel/specs/impl/bubble_walker_impl.qnt
@@ -203,7 +202,6 @@ crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt
 crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt
 crates/actor/kernel/specs/impl/mailbox_split_send_impl.qnt
 crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt
-crates/actor/kernel/specs/impl/pooled_boundary_delivery_impl.qnt
 crates/actor/kernel/specs/impl/post_restart_supervision_impl.qnt
 crates/actor/kernel/specs/impl/receive_timeout_booking_impl.qnt
 crates/actor/kernel/specs/impl/receive_timeout_calling_thread_impl.qnt

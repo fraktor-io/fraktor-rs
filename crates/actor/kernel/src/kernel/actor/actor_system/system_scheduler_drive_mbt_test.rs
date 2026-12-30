@@ -58,7 +58,7 @@ use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::{Dispatchers, DEFAULT_DISPATCHER_ID};
 use crate::kernel::executor::ShardBoundary;
-use crate::kernel::message::{Envelope, Message};
+use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{
   assert_all_rejected, pick_enum, pick_i64, rejected_as_named, run_mbt_with_step, ChannelBoundary,
@@ -167,25 +167,6 @@ struct PassingTime {
 }
 
 impl ShardBoundary for PassingTime {
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.poll().or_else(|| {
-      self.clock.pass(max);
-      None
-    })
-  }
-
-  fn has_pending(&self) -> bool {
-    self.transport.has_pending()
-  }
-
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
     match self.waiting {
       | Waiting::Polls => None,

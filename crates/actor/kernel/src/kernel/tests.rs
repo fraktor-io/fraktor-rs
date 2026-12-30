@@ -24,6 +24,7 @@ mod rival_locks;
 mod running_clock;
 mod section_locks;
 mod sender_thread_trampoline;
+mod silent_boundary;
 mod standard_out;
 mod std_lock_factory;
 #[cfg(feature = "test-support")]
@@ -50,6 +51,7 @@ pub(crate) use rival_locks::{Rival, RivalLocks};
 pub(crate) use running_clock::RunningClock;
 pub(crate) use section_locks::{at_every_place, step_by_step, SectionLocks, Steps};
 pub(crate) use sender_thread_trampoline::SenderThreadTrampoline;
+pub(crate) use silent_boundary::SilentBoundary;
 pub(crate) use standard_out::capture_standard_out;
 pub(crate) use std_lock_factory::StdLockFactory;
 #[cfg(feature = "test-support")]
