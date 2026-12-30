@@ -22974,7 +22974,7 @@ nodes:
     module: persistence
     class: OptionalSnapshotStoreSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -22985,14 +22985,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-adaptor-std
+    test_file: crates/persistence/adaptor-std/tests/classic_snapshot_specs/optional_snapshot_store_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/PerformanceSpec.scala
   name: persistence:PerformanceSpec
   kind: test
@@ -23308,7 +23309,7 @@ nodes:
     module: persistence
     class: SnapshotDecodeFailureSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -23319,14 +23320,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-adaptor-std
+    test_file: crates/persistence/adaptor-std/tests/classic_snapshot_specs/snapshot_decode_failure_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/SnapshotDirectoryFailureSpec.scala
   name: persistence:SnapshotDirectoryFailureSpec
   kind: test
@@ -23360,7 +23362,7 @@ nodes:
     module: persistence
     class: SnapshotFailureRobustnessSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -23371,14 +23373,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-adaptor-std
+    test_file: crates/persistence/adaptor-std/tests/classic_snapshot_specs/snapshot_failure_robustness_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/SnapshotRecoveryLocalStoreSpec.scala
   name: persistence:SnapshotRecoveryLocalStoreSpec
   kind: test
@@ -23386,7 +23389,7 @@ nodes:
     module: persistence
     class: SnapshotRecoveryLocalStoreSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -23397,14 +23400,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-adaptor-std
+    test_file: crates/persistence/adaptor-std/tests/classic_snapshot_specs/recovery_local_store_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/SnapshotRecoveryWithEmptyJournalSpec.scala
   name: persistence:SnapshotRecoveryWithEmptyJournalSpec
   kind: test
@@ -23412,7 +23416,7 @@ nodes:
     module: persistence
     class: SnapshotRecoveryWithEmptyJournalSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -23423,14 +23427,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-adaptor-std
+    test_file: crates/persistence/adaptor-std/tests/classic_snapshot_specs/empty_journal_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/SnapshotSerializationSpec.scala
   name: persistence:SnapshotSerializationSpec
   kind: test
@@ -23542,7 +23547,7 @@ nodes:
     module: persistence
     class: SnapshotSpec
     test_cases_approx: 9
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -23553,14 +23558,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 9
+    ported: 9
+    passing: 9
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-adaptor-std
+    test_file: crates/persistence/adaptor-std/tests/classic_snapshot_specs/snapshot_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/TimerPersistentActorSpec.scala
   name: persistence:TimerPersistentActorSpec
   kind: test
