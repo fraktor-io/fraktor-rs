@@ -317,6 +317,27 @@ fn a_dropped_system_closes_wherever_its_root_guardian_fails() {
   }
 }
 
+/// A caller driving the end still owns the forced close after the default dispatcher
+/// rejects the callbacks (`Dispatcher.scala:103-118`, `ActorSystem.scala:1335-1342`).
+#[test]
+fn refusing_the_callbacks_leaves_the_close_to_the_caller() {
+  let scene = Scene::new(true);
+  scene.abandon()();
+  scene.run_pool()();
+  scene.refuse_tasks();
+  scene.end_actor()();
+  scene.run_all();
+
+  let refused = scene.look();
+  assert_eq!(refused.walker, Walker::RootEnded);
+  assert_eq!(refused.callback, Callback::Dropped);
+  assert!(!refused.is_complete);
+  assert!(!refused.is_closed);
+
+  scene.close_by_force();
+  assert_eq!(scene.look(), ModelState { is_closed: true, ..refused });
+}
+
 struct Replay {
   scene: Scene,
 }

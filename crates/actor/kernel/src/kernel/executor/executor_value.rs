@@ -449,9 +449,8 @@ pub(super) struct ExecutorState {
   /// for their own completion.
   deferred_completion_contexts: BTreeMap<usize, usize>,
   system_termination_callbacks: SystemTerminationCallbacks,
-  /// Self-reference and extension registry held when `ActorSystem::drop` times
-  /// out on a pooled system, keeping the runtime and `CoordinatedShutdown`
-  /// alive until background threads finish termination.
+  /// Keeps the runtime and `CoordinatedShutdown` alive when `ActorSystem::drop`
+  /// hands termination over to background threads.
   self_keep_alive: Option<(Arc<Executor>, Arc<dyn ExtensionRegistry>)>,
   /// Set once termination completion or forced release drops `self_keep_alive`
   /// so a concurrent `keep_alive_until_terminated` cannot store a new handle.
@@ -2280,11 +2279,9 @@ impl SharedTables {
   /// Records that nobody can use the system any more, because its last handle
   /// is dropped.
   ///
-  /// After a failure of `/`, or after the default dispatcher has refused the
-  /// termination callbacks, the termination never completes, and the scheduler
-  /// and dispatchers go on until the last handle drops. Once every guardian has
-  /// finished and the system is abandoned, forced release frees its resources
-  /// without running termination callbacks or completing `when_terminated`.
+  /// A failure of `/` leaves termination open. Once every guardian has finished
+  /// and the system is abandoned, forced release frees its resources without
+  /// running termination callbacks or completing `when_terminated`.
   pub(crate) fn abandon(&self) {
     self.inner.with(|s| {
       s.abandoned = true;
@@ -2292,13 +2289,16 @@ impl SharedTables {
     self.release_abandoned_dead_end();
   }
 
-  /// Frees an abandoned system whose end can no longer complete.
+  /// A caller waiting for the end handles refused callbacks in `EndWait::settle`.
+  /// Only a system holding itself for background termination needs to release
+  /// itself on refusal. A failed root needs release even to end the wait.
   pub(crate) fn release_abandoned_dead_end(&self) {
-    if !self.is_terminated()
-      && (self.bubble_walker.has_failed() || self.callbacks_rejected.load(Ordering::Acquire))
-      && self.all_guardians_inactive()
-      && self.inner.with(|s| s.abandoned)
-    {
+    if self.is_terminated() || !self.all_guardians_inactive() {
+      return;
+    }
+    let failed = self.bubble_walker.has_failed();
+    let rejected = self.callbacks_rejected.load(Ordering::Acquire);
+    if self.inner.with(|s| s.abandoned && (failed || (rejected && s.self_keep_alive.is_some()))) {
       self.force_release();
     }
   }
@@ -6733,6 +6733,8 @@ impl Executor {
       drop(old_extensions);
       drop(old_executor);
     }
+    // A refusal can arrive between the wait timing out and the handover.
+    this.release_abandoned_dead_end();
   }
 
   /// Drives the system with `run`, and runs the internal tasks that wait

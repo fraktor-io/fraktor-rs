@@ -407,6 +407,7 @@ fn a_drop_after_refused_termination_callbacks_leaves_termination_incomplete() {
   let ran = Arc::clone(&callback_ran);
   system.register_on_termination(move || ran.store(true, Ordering::SeqCst)).expect("the system takes a callback");
   let end = system.when_terminated();
+  let scheduler = Arc::downgrade(&system.scheduler());
 
   let dropped = on_the_waiter(move || drop(system));
 
@@ -414,6 +415,7 @@ fn a_drop_after_refused_termination_callbacks_leaves_termination_incomplete() {
   await_condition("the end comes to the actors of /system", || refuses.load(Ordering::SeqCst));
   assert!(!callback_ran.load(Ordering::SeqCst), "the refused task runs no callback");
   await_condition("the callback is gone", || Arc::strong_count(&callback_ran) == 1);
+  await_condition("the handed-over system releases its scheduler", || scheduler.upgrade().is_none());
   assert!(!end.is_completed(), "a forced close completes nothing after the refusal");
 }
 
