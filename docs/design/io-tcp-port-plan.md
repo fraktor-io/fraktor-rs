@@ -93,7 +93,7 @@ Pass options as an ordered list of values. The adaptor applies them at each phas
 | After listener bind | Reserve a phase equivalent to `SocketOptionV2.afterBind`. None of the standard TCP options in this table act after bind |
 | After outgoing connect and during incoming adopt | Attempt default `TcpNoDelay(true)`, then apply explicit `SendBufferSize`, `TrafficClass`, `KeepAlive`, `OOBInline`, and `TcpNoDelay`. As in upstream, log and continue if default `TcpNoDelay` fails. Do not reapply pre-bind options to accepted sockets |
 
-Pekko also runs user-defined hooks that receive raw JVM sockets. The Rust design exposes phases and option values, and verifies hook failure and cleanup with a test adaptor that fails at the same phases. **Owner decision required (compatibility scope for user-defined socket options):** the boundary for limiting arbitrary raw-socket hooks to host Port extension points is not yet decided (evidence: `Inet.scala:37-81,110-169`, `TcpListener.scala:64-93`, `TcpConnection.scala:220-246`, `TcpIntegrationSpec.scala:188-207`; recommendation: make standard option lists and application phases the public contract and seek approval to confine custom hooks to host-side Port extension points). [`TcpListener.scala:64-93`][listener-bind], [`TcpConnection.scala:220-246`][complete-connect], [`TcpIntegrationSpec.scala:188-207`][integration-spec]
+Pekko also runs user-defined hooks that receive raw JVM sockets. The Rust design exposes phases and option values, and verifies hook failure and cleanup with a test adaptor that fails at the same phases. **Decided (#3745, 2026-12-30):** `Bind` and `Connect` take the standard options and apply them by phase. Hooks for a raw socket belong to the extension points of each host. [`TcpListener.scala:64-93`][listener-bind], [`TcpConnection.scala:220-246`][complete-connect], [`TcpIntegrationSpec.scala:188-207`][integration-spec]
 
 ## Readiness waiting and socket ownership
 
@@ -325,7 +325,6 @@ The items below are intentionally left open at design time for decision before s
 
 **Owner decisions required**
 
-- **Compatibility scope for user-defined socket options.** How far to support arbitrary hooks that receive raw JVM sockets (evidence: `Inet.scala:37-81,110-169`, `TcpListener.scala:64-93`, `TcpConnection.scala:220-246`, `TcpIntegrationSpec.scala:188-207`; recommendation: make standard option lists and application phases the public contract and seek approval to confine custom hooks to host-side Port extension points).
 - **`do_not_port` status for `ByteBufferCleanerSpec`.** How to classify the test that frees direct buffers via JVM reflection `invokeCleaner` (evidence: `ByteBufferCleanerSpec.scala:28-32`, `ByteBufferCleaner.java:48-67`; recommendation: mark `do_not_port` as JVM-specific and cover memory reclamation via W1 `BufferPool` and `BufferLease` RAII drop tests).
 - **`excluded` determination for upstream cases that cannot match verbatim.** Accounting for Java factories, OS-specific `pending` cases, effective `SO_SNDBUF` values, and Windows JDK-specific detection settings that do not match identically even in contract tests (evidence: `InetSocketOptionSpec.scala:33-81`, `TcpConnectionSpec.scala:110,313,523,890`, `Tcp.scala:640-644`; recommendation: count only cases verified by contract tests and request per-case approval with replacement test `file:line` for irreproducible cases).
 - **W6 `WritePath` ranges, path representation, platform differences, and exclusion candidates.** Finalizing UTF-8 path representation, range boundaries, platform differences, and exclusion candidates (evidence: `Tcp.scala:374-387`, `TcpConnection.scala:201-206,506-547`, `TcpConnectionSpec.scala:254`; recommendation: obtain approval on these points before starting W6 and count only verified cases in the ledger).
@@ -350,7 +349,8 @@ Per the design decision (owner-approved, 2026-12-11), start of this plan is sche
 
 - [ ] After W1. Covers kernel manager, listener, incoming, outgoing, shared connection, public TCP commands, setup and write decisions, and corresponding specs and MBT. Startup uses an explicitly injected transport.
 - [ ] Drive bind, connect, accept, register, bidirectional Write and ACK, close, abort, and unbind on real actors through the `IO(Tcp)` equivalent with a test Port. Verify 4 slots succeed and the next bind and connect return the original command. Under congestion, hold at most 1 pending write. Verify outputs byte for byte.
-- [ ] `cargo test -p fraktor-actor --test tcp_connection_spec --test tcp_listener_spec --test capacity_limit_spec --test tcp_connection_mbt_test`, `bash tools/lean/scripts/build.sh lake build TcpConnection`.
+- [ ] `cargo test -p fraktor-actor --test capacity_limit_spec --test tcp_push_mode_test --test tcp_connection_mbt_test`, `bash tools/lean/scripts/build.sh check TcpConnection`.
+- As built: `CapacityLimitSpec` is `green`. `TcpListenerSpec` and `TcpConnectionSpec` stay `unported` until W3, because both also cover pull mode and half-close. `Connect` takes a numeric `SocketAddr` only; hostnames follow with the DNS resolver. An accepted socket travels to its connection actor in a one-shot handle, and an unused handle closes the socket.
 
 ### W3 Pull Mode and half-close
 
