@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Ports of the specs that connect streams to publishers, subscribers, and procedures
+//! Ports of the specs that connect streams to publishers, subscribers, procedures, timers,
+//! and other streams
 //! (`stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/`), and what they share.
 
 mod flow_fold_while_spec;
@@ -22,8 +23,10 @@ mod flow_foreach_spec;
 mod flow_publisher_sink_spec;
 mod publisher_sink_spec;
 mod source_from_publisher_spec;
+mod source_sink_spec;
 mod subscriber_sink_spec;
 mod subscriber_source_spec;
+mod tick_source_spec;
 
 use std::sync::{
   atomic::{AtomicUsize, Ordering},

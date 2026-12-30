@@ -38914,10 +38914,11 @@ nodes:
     module: stream-tests
     class: SourceSinkSpec
     test_cases_approx: 6
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 6 upstream cases (SourceSinkSpec.scala:31-85) on Sink::source (Sink.scala:322). There is no Source.iterate yet, so the backpressure case reads an endless iterator on demand."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -38925,13 +38926,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_pub_sub/source_sink_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
   name: stream-tests:SourceSpec
@@ -39684,10 +39685,11 @@ nodes:
     module: stream-tests
     class: TickSourceSpec
     test_cases_approx: 8
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 8 upstream cases (TickSourceSpec.scala:26-140) on Source::tick (Source.scala:472). The time factor scales the ticks and the waits together."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'await-cond', 'stream-testkit']
     premise_flags: []
@@ -39695,13 +39697,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 8
+    passing: 8
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_pub_sub/tick_source_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
   name: stream-tests:TimeoutsSpec
