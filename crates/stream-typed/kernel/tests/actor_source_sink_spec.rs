@@ -56,7 +56,7 @@ use fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit;
 use fraktor_stream_testkit::testkit::graph::GraphSeqSink;
 use fraktor_stream_typed_kernel::{actor_sink::ActorSink, actor_source::ActorSource};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, behavior_test_kit::TestInbox};
 const LIMIT: usize = 100_000;
 fn dilated(d: Duration) -> Duration {
   TestTimeFactor::from_env().dilated(d)
@@ -212,7 +212,7 @@ fn verify_direct_sink(name: &str, end: impl FnOnce(&mut GraphInterpreter), termi
     let probe = kit.create_test_probe::<String>();
     let sink = ActorSink::actor_ref(probe.actor_ref().clone(), "DONE".into(), |e| {
       if e.downcast_ref::<AbruptStageTerminationError>().is_some() {
-        "ABRUPT".into()
+        format!("ABRUPT: {e}")
       } else {
         format!("FAILED: {e}")
       }
@@ -392,10 +392,26 @@ fn actor_sink_delivers_directly_without_delivery_actor() {
     },
     "FAILED: boom",
   );
-  verify_direct_sink("DirectAbort", |i| i.try_abort(StreamError::from_message("abort")), "ABRUPT");
+  // The classic stage stops: the error names `ActorRefSink` (`ActorRefSinkStage.scala:76-79`).
+  let abrupt = format!("ABRUPT: {}", AbruptStageTerminationError::new("ActorRefSink"));
+  verify_direct_sink("DirectAbort", |i| i.try_abort(StreamError::from_message("abort")), &abrupt);
   verify_adapted_target();
   verify_stopped_target(true);
   verify_stopped_target(false);
+}
+// `ActorRefAdapter.scala:60-68` — `toClassic` refuses a reference that no classic actor is behind.
+#[test]
+fn actor_sink_refuses_a_target_without_a_classic_reference() {
+  with_kit("SinkWithoutClassicTarget", |_, sup| {
+    let inbox = TestInbox::<String>::new();
+    let sink = ActorSink::actor_ref(inbox.actor_ref().clone(), "DONE".into(), |e| format!("FAILED: {e}"));
+    let (env, attrs) = (MaterializationEnv::empty().with_supervisor(sup.clone()), Attributes::none());
+    let Err(error) = sink.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)) else {
+      panic!("a target without a classic reference must fail the materialization");
+    };
+    assert_eq!(error.to_string(), "ActorSink requires a target with a classic actor address");
+    assert!(!inbox.has_messages());
+  });
 }
 #[test]
 fn actor_sink_with_backpressure_delivery_actor_stops_on_completion() {
