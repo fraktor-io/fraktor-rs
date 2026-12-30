@@ -46,7 +46,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | クレート | `std` / ランタイム | 役割 |
 | :--- | :--- | :--- |
 | `fraktor-actor` | 選択可（既定 `std`、`tokio`・`tracing`・`wasm`・`embassy` は任意） | `adaptor` モジュールを公開し、`ExecutionHost` を 1 つだけリンクするバンドル（`links = "fraktor_actor_execution_host"`） |
-| `fraktor-actor-typed` | 選択可（既定 `std`、`tokio`・`tracing`・`wasm`・`embassy` は任意） | `TypedActorBundle`（`create`、`create_with_setup`） |
+| `fraktor-actor-typed` | 選択可（既定 `std`、`tokio`・`tracing`・`wasm`・`embassy` は任意） | `fraktor-actor` をリンクするバンドルクレート。`use fraktor_actor_typed as _;` でリンクし、`ActorSystem::create` でシステムを起動する |
 | `fraktor-actor-adaptor-std` | `std` | 標準ライブラリ向けのポート実装（`StdExecutionHost`、`SystemClock`、`ChannelBoundary`） |
 | `fraktor-actor-adaptor-tokio` | Tokio | Tokio ランタイム統合（`TokioClock`, `TokioSpawner`, `TokioChannel`） |
 | `fraktor-actor-adaptor-wasm` | シングルスレッドの Wasm | ブラウザーと Node のイベントループとの統合（`WasmExecutionHost`、`Host`、`Driver`） |

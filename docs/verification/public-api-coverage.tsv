@@ -5613,8 +5613,6 @@ pub fn fraktor_actor_port::thread::NoThread::new(cause: Box<dyn Error + Send + S
 pub fn fraktor_actor_port::thread::ThreadFactory::new_thread(&self, task: Box<dyn FnOnce() + Send>) -> NewThread	thread-names
 pub fn fraktor_actor_port::thread::ThreadNumbers::next_number(&self) -> usize	thread-names
 pub fn fraktor_actor_port::thread::ThreadSpawner::spawn(&self, name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread>	thread-names
-pub fn fraktor_actor_typed::TypedActorBundle::create<T: Send + 'static>(guardian_behavior: Behavior<T>, name: &str) -> ActorSystem<T>	typed-actor-bundle
-pub fn fraktor_actor_typed::TypedActorBundle::create_with_setup<T: Send + 'static>(guardian_behavior: Behavior<T>, name: &str, setup: ActorSystemSetup) -> ActorSystem<T>	typed-actor-bundle
 pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::declare(&mut self, child: K, parent: K) -> Vec<SubclassRoute<K>>	typed-event-subclass-links
 pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::reaches(&self, from: K, to: K) -> bool	typed-event-subclass-links
 pub fn fraktor_actor_typed_domain::receptionist::Registry::deregister(&mut self, key: &K, actor: &A) -> Option<bool>	typed-receptionist
@@ -13810,7 +13808,6 @@ pub struct fraktor_actor_port::shutdown_hook::ShutdownHookId	coordinated-shutdow
 pub struct fraktor_actor_port::thread::NewThread	thread-names
 pub struct fraktor_actor_port::thread::NoThread	thread-names
 pub struct fraktor_actor_port::timed_wait::CannotBlock	std-timed-wait
-pub struct fraktor_actor_typed::TypedActorBundle	typed-actor-bundle
 pub struct fraktor_actor_typed_domain::DeliveryChunk	typed-delivery
 pub struct fraktor_actor_typed_domain::DeliveryDemand	typed-delivery
 pub struct fraktor_actor_typed_domain::DeliveryWindow	typed-delivery

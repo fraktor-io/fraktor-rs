@@ -14,21 +14,21 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Typed systems of [`TypedActorBundle`] on the threads of the standard library.
+//! Typed systems that `ActorSystem::create` starts on the threads of the standard library,
+//! and the serialization check on a system that its caller drives.
 
 use std::{
   sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc, Arc,
   },
-  thread,
-  time::{Duration, Instant},
+  time::Duration,
 };
 
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, StdLockFactory};
 use fraktor_actor_kernel::kernel::{actor::setup::ActorSystemSetup, dispatch::DispatcherPrerequisites};
 use fraktor_actor_port::sync::{LockFactory, RawLock};
-use fraktor_actor_typed::TypedActorBundle;
+use fraktor_actor_typed as _;
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
@@ -70,25 +70,14 @@ fn guardian(replies: mpsc::Sender<String>) -> Behavior<String> {
   })
 }
 
-/// Drives `system` until `answer` has a value. The system actors run on threads
-/// of their own, so one `run_until_idle` may return before they are done.
-fn drive_until<T: Send + 'static, R>(system: &mut ActorSystem<T>, mut answer: impl FnMut() -> Option<R>) -> R {
-  let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(10));
-  let since = Instant::now();
-  loop {
-    system.run_until_idle();
-    if let Some(value) = answer() {
-      return value;
-    }
-    assert!(since.elapsed() < limit, "the system gives no answer within {limit:?}");
-    thread::yield_now();
-  }
+fn limit() -> Duration {
+  TestTimeFactor::from_env().dilated(Duration::from_secs(10))
 }
 
 #[test]
 fn create_runs_the_guardian_and_ends_the_system_with_it() {
   let (replies, received) = mpsc::channel();
-  let mut system = TypedActorBundle::create(guardian(replies), "typed-bundle");
+  let system = ActorSystem::create(guardian(replies), "typed-bundle").expect("the system starts");
 
   assert_eq!(system.name(), "typed-bundle");
   assert_eq!(system.path().to_string(), "fraktor://typed-bundle/user");
@@ -97,12 +86,11 @@ fn create_runs_the_guardian_and_ends_the_system_with_it() {
     "the dispatchers get the signals and the locks of the standard library"
   );
   system.tell(String::from("fraktor"));
-  assert_eq!(drive_until(&mut system, || received.try_recv().ok()), "Hello, fraktor!");
+  assert_eq!(received.recv_timeout(limit()).expect("the greeting"), "Hello, fraktor!");
   assert!(!system.when_terminated().is_completed(), "the system runs as long as its guardian");
 
   system.tell(String::new());
-  let terminated = system.when_terminated();
-  drive_until(&mut system, || terminated.is_completed().then_some(()));
+  system.when_terminated().try_await_result(limit()).expect("the system ends with its guardian");
 }
 
 struct CountingLocks {
@@ -123,11 +111,12 @@ fn create_with_setup_keeps_the_prerequisites_of_the_caller() {
     .with_lock_factory(Arc::new(CountingLocks { made: Arc::clone(&made) }));
   let (replies, received) = mpsc::channel();
   let setup = ActorSystemSetup::empty().with_setup(prerequisites);
-  let mut system = TypedActorBundle::create_with_setup(guardian(replies), "typed-bundle-setup", setup);
+  let mut system =
+    ActorSystem::create_with_setup(guardian(replies), "typed-bundle-setup", setup).expect("the system starts");
 
   assert!(made.load(Ordering::Relaxed) > 0, "the system takes the locks of the caller's factory");
   system.tell(String::from("setup"));
-  assert_eq!(drive_until(&mut system, || received.try_recv().ok()), "Hello, setup!");
+  assert_eq!(received.recv_timeout(limit()).expect("the greeting"), "Hello, setup!");
   system.close().expect("the system ends within its limit");
 }
 
