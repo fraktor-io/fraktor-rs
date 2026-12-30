@@ -16,13 +16,9 @@
 
 //! The kinds of questions.
 
-use alloc::string::String;
-
-use crate::kernel::io::dns::client::DnsQuestion;
-
 /// Which records of a name a question asks for.
-#[derive(Clone, Copy)]
-pub(super) enum QuestionKind {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuestionKind {
   /// The IPv4 addresses.
   Ipv4,
   /// The IPv6 addresses.
@@ -32,12 +28,9 @@ pub(super) enum QuestionKind {
 }
 
 impl QuestionKind {
-  /// Returns the question of this kind about `name`.
-  pub(super) const fn question(self, id: i16, name: String) -> DnsQuestion {
-    match self {
-      | Self::Ipv4 => DnsQuestion::Question4 { id, name },
-      | Self::Ipv6 => DnsQuestion::Question6 { id, name },
-      | Self::Srv => DnsQuestion::Srv { id, name },
-    }
+  /// Selects the questions of an address request in the order of the two futures in `resolvedFut`.
+  #[must_use]
+  pub const fn addresses(ipv4: bool, ipv6: bool) -> (Option<Self>, Option<Self>) {
+    (if ipv4 { Some(Self::Ipv4) } else { None }, if ipv6 { Some(Self::Ipv6) } else { None })
   }
 }

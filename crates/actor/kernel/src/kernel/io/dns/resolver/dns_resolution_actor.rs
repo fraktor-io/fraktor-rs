@@ -36,10 +36,11 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::mem;
 
-use fraktor_actor_domain::dns::resolution::{ResolutionCursor, ResolutionState, SearchCandidate, SearchPlan};
+use fraktor_actor_domain::dns::resolution::{
+  QuestionKind, ResolutionCursor, ResolutionState, SearchCandidate, SearchPlan,
+};
 
 use super::pending_attempt::{AttemptQuestion, PendingAttempt};
-use super::question_kind::QuestionKind;
 use super::resolution_answer::ResolutionAnswer;
 use super::{InjectedDnsQuestionAnswer, QuestionPreInjection, ResolveFailed};
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -113,7 +114,7 @@ impl DnsResolutionActor {
     self.log.log(LogLevel::Debug, "Attempting to resolve {} with {}", &[&search_name, &resolver.path().to_string()]);
     self.search_name = search_name;
     let (first, second) = match self.request.request_type() {
-      | RequestType::Ip { ipv4, ipv6 } => (ipv4.then_some(QuestionKind::Ipv4), ipv6.then_some(QuestionKind::Ipv6)),
+      | RequestType::Ip { ipv4, ipv6 } => QuestionKind::addresses(ipv4, ipv6),
       | RequestType::Srv => (Some(QuestionKind::Srv), None),
     };
     let first = self.send_question(context, &resolver, first);

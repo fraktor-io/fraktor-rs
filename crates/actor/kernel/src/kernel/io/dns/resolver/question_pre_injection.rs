@@ -18,7 +18,8 @@
 
 use alloc::string::String;
 
-use super::question_kind::QuestionKind;
+use fraktor_actor_domain::dns::resolution::QuestionKind;
+
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::io::dns::client::DnsQuestion;
 use crate::kernel::timing::timeout::Timeout;
@@ -39,6 +40,11 @@ pub(crate) struct QuestionPreInjection {
 impl QuestionPreInjection {
   /// Returns the question as the DNS client gets it.
   pub(super) fn with_id(&self, id: i16) -> DnsQuestion {
-    self.kind.question(id, self.name.clone())
+    let name = self.name.clone();
+    match self.kind {
+      | QuestionKind::Ipv4 => DnsQuestion::Question4 { id, name },
+      | QuestionKind::Ipv6 => DnsQuestion::Question6 { id, name },
+      | QuestionKind::Srv => DnsQuestion::Srv { id, name },
+    }
   }
 }

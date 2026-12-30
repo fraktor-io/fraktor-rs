@@ -210,4 +210,21 @@ theorem verdict_refines (first second : QuestionReply) :
   cases first <;> cases second <;>
     simp [judged, AttemptReplies.new, AttemptReplies.verdict, WP.spec_ok, hasAnswers, fails, isSettled, replyOf]
 
+open dns.resolution.answer_cache dns.resolution.question_kind
+
+/-- `asking` (`:437-446`), including either or both disabled families. -/
+theorem address_questions (ipv4 ipv6 : Bool) :
+    QuestionKind.addresses ipv4 ipv6
+      ⦃ pair => (pair.1 = some .Ipv4 ↔ ipv4 = true) ∧ (pair.2 = some .Ipv6 ↔ ipv6 = true) ∧
+        (pair.1 = none ↔ ipv4 = false) ∧ (pair.2 = none ↔ ipv6 = false) ⦄ := by
+  cases ipv4 <;> cases ipv6 <;> simp [QuestionKind.addresses, WP.spec_ok]
+
+/-- `keeps` and `afterAnswer` (`:138-143`). Only an empty answer with Never skips the write. -/
+theorem cache_selection (empty negativeNever : Bool) :
+    AnswerCache.for_answer empty negativeNever
+      ⦃ choice => (choice = .Positive ↔ empty = false) ∧
+        (choice = .Negative ↔ empty = true ∧ negativeNever = false) ∧
+        (choice = .Skip ↔ empty = true ∧ negativeNever = true) ⦄ := by
+  cases empty <;> cases negativeNever <;> simp [AnswerCache.for_answer, WP.spec_ok]
+
 end DnsResolution.Proofs

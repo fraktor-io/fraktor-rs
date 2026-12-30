@@ -55,4 +55,51 @@ def fails (first second : Reply) : Prop := first = .failed ∨ isSettled first �
 /-- Both questions have their answers (`:448-452`). -/
 def hasAnswers (first second : Reply) : Prop := isSettled first ∧ isSettled second
 
+/-- `resolve` or `repliedAtOnce`, retaining the exact bytes and scope of the record (`:104-119`). -/
+inductive LiteralResult where
+  | lookup
+  | ipv4 (octets : List Nat)
+  | ipv6 (octets : List Nat) (scope : Option Nat)
+  | unknownHost
+  | namedZone
+
+/-- `v4Field` and `v4Literal` (`:161-162`). A pattern mismatch goes to DNS. A match outside the
+address range fails immediately. The decimal fields retain their order and value. -/
+def v4Result (fields : List (Option Nat)) (extra whole : Bool) : LiteralResult :=
+  match fields with
+  | [some a, some b, some c, some d] =>
+    if extra then .lookup
+    else if whole ∧ max (max a b) (max c d) ≤ 255 then .ipv4 [a,b,c,d] else .unknownHost
+  | _ => .lookup
+
+/-- The optional `%.+` of the IPv6 pattern (`:164-166`), including the non-match for a bare percent. -/
+inductive Scope where
+  | absent
+  | empty
+  | named
+  | number (id : Nat)
+
+/-- `scopedLiteral` after decoding an optional decimal (`:104-119`, #3715). -/
+def scopeOf (len : Nat) (decimal : Bool) (value : Option Nat) : Scope :=
+  if len = 0 then .empty
+  else match value with
+  | some n => if decimal ∧ n < 2^31 then .number n else .named
+  | none => .named
+
+/-- `repliedAtOnce` and `scopedLiteral` (`:104-119`, `:164-175`). An address returned as IPv4
+cannot carry an IPv6 scope. White space accepted by the pattern is not part of the address. -/
+def v6Result (address mapped : Option (List Nat)) (scope : Scope) (suffixMatches whole : Bool) :
+    LiteralResult :=
+  match address, mapped, scope, suffixMatches, whole with
+  | none, _, _, _, _ | _, _, .empty, _, _ | _, _, _, false, _ => .lookup
+  | _, _, _, _, false => .unknownHost
+  | _, some v4, .absent, _, _ => .ipv4 v4
+  | _, some _, _, _, _ => .unknownHost
+  | some bytes, none, .absent, _, _ => .ipv6 bytes none
+  | some bytes, none, .number n, _, _ => .ipv6 bytes (some n)
+  | _, none, .named, _, _ => .namedZone
+
+/-- Unicode line terminators other than CR and LF in the address pattern (`:164-166`). -/
+def unicodeBreak (c : Nat) : Prop := c = 0x85 ∨ c = 0x2028 ∨ c = 0x2029
+
 end DnsResolution.Spec

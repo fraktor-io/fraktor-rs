@@ -37,10 +37,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
+use fraktor_actor_domain::dns::resolution::{AnswerCache, NumericName};
 use fraktor_actor_port::id::IdGenerator;
 
 use super::dns_resolution_actor::DnsResolutionActor;
-use super::numeric_name::NumericName;
 use super::request_id_injector::RequestIdInjector;
 use super::resolution_answer::ResolutionAnswer;
 use super::{ResolveFailed, UnknownHost};
@@ -147,8 +147,8 @@ impl AsyncDnsResolver {
     let asker = context.sender();
     let (name, ttl) = (request.name().to_string(), Ttl::effectively_forever());
     let record = match numeric {
-      | NumericName::V4(ip) => ResourceRecord::A { name, ttl, ip: IpAddr::V4(ip) },
-      | NumericName::V6(ip, scope_id) => ResourceRecord::Aaaa { name, ttl, ip, scope_id },
+      | NumericName::V4(ip) => ResourceRecord::A { name, ttl, ip: IpAddr::V4(ip.into()) },
+      | NumericName::V6(ip, scope_id) => ResourceRecord::Aaaa { name, ttl, ip: ip.into(), scope_id },
       | NumericName::NamedZone => return context.tell(&asker, Status::failure(ResolveFailed::named_zone(&name))),
       | NumericName::Malformed => return context.tell(&asker, Status::failure(UnknownHost::new(&name))),
     };
@@ -177,15 +177,16 @@ impl AsyncDnsResolver {
   /// Keeps an answer as long as each of its records and the policy allow. An answer without records has a
   /// policy of its own.
   fn keep(&self, request: &Resolve, resolved: &Resolved) {
-    let policy = if resolved.records().is_empty() {
-      self.settings.negative_cache_policy()
-    } else {
-      let ttls = resolved.records().iter().map(|record| CachePolicy::Ttl(record.ttl()));
-      ttls.fold(self.settings.positive_cache_policy(), CachePolicy::shorter)
+    let negative = self.settings.negative_cache_policy();
+    let policy = match AnswerCache::for_answer(resolved.records().is_empty(), negative == CachePolicy::Never) {
+      | AnswerCache::Skip => return,
+      | AnswerCache::Negative => negative,
+      | AnswerCache::Positive => {
+        let ttls = resolved.records().iter().map(|record| CachePolicy::Ttl(record.ttl()));
+        ttls.fold(self.settings.positive_cache_policy(), CachePolicy::shorter)
+      },
     };
-    if policy != CachePolicy::Never || !resolved.records().is_empty() {
-      self.cache.put(request.clone(), Arc::new(resolved.clone()), policy);
-    }
+    self.cache.put(request.clone(), Arc::new(resolved.clone()), policy);
   }
 }
 
