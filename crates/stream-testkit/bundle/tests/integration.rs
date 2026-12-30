@@ -81,6 +81,8 @@ mod graph_interpreter_spec_kit_mbt_test;
 mod graph_merge_prioritized_n_spec;
 mod graph_merge_prioritized_spec;
 mod graph_merge_spec;
+mod graph_ops_integration_spec;
+mod graph_partial_spec;
 mod graph_partition_spec;
 mod graph_seq_sink_mbt_test;
 mod graph_stage_logic_spec;
