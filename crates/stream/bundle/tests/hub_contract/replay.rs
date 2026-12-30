@@ -461,7 +461,13 @@ pub(crate) fn assert_each_is_caught<O: Observation>(
             (version.call, scope.spawn(move || replay(walks).assert_divergence(version.caught)))
           })
           .collect();
-        running.into_iter().filter_map(|(call, played)| played.join().is_err().then_some(call)).collect::<Vec<_>>()
+        let mut failed = Vec::new();
+        for (call, played) in running {
+          if played.join().is_err() {
+            failed.push(call);
+          }
+        }
+        failed
       })
     })
     .collect();

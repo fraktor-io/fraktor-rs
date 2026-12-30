@@ -189,8 +189,8 @@ fn observe_actor_dispatcher(system: &ActorSystem, actor: &ActorRef) -> (&'static
   let rest = thread_name
     .strip_prefix(&prefix)
     .unwrap_or_else(|| panic!("thread name {thread_name:?} did not start with {prefix:?}"));
-  let dispatcher_id =
-    rest.rsplit_once('-').map(|(id, _)| id).unwrap_or_else(|| panic!("thread name {thread_name:?} had no thread id"));
+  let (dispatcher_id, _) =
+    rest.rsplit_once('-').unwrap_or_else(|| panic!("thread name {thread_name:?} had no thread id"));
   let throughput = system
     .lookup_dispatcher(dispatcher_id)
     .unwrap_or_else(|error| panic!("lookup for {dispatcher_id} failed: {error}"))

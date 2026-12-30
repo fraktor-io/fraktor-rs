@@ -23,6 +23,7 @@
 //! nothing is left, so it sees what each action did without waiting.
 
 use std::{
+  collections::BTreeSet,
   io, result,
   sync::{Arc, Mutex, MutexGuard},
   time::Duration,
@@ -417,10 +418,10 @@ fn typed_actor_adapter_receive_rejects_each_mutant() {
   ];
   for (mutant, ways) in expected {
     let found = replay(mutant).divergences;
-    let ways: Vec<Divergence> = ways
+    let ways: BTreeSet<Divergence> = ways
       .iter()
       .map(|(action, fields)| ((*action).to_owned(), fields.iter().map(|f| (*f).to_owned()).collect()))
       .collect();
-    assert_eq!(found, ways.into_iter().collect(), "`{mutant}` diverges only where its broken rule shows");
+    assert_eq!(found, ways, "`{mutant}` diverges only where its broken rule shows");
   }
 }

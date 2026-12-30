@@ -197,7 +197,7 @@ impl JournalPort for MbtJournal {
     from_sequence_nr: u64,
     to_sequence_nr: u64,
     max: u64,
-    recovery_callback: RecoveryCallback,
+    mut recovery_callback: RecoveryCallback,
   ) -> Self::ReplayFuture<'a> {
     let matching: Vec<_> = self
       .rows
@@ -210,7 +210,12 @@ impl JournalPort for MbtJournal {
       .take(max as usize)
       .cloned()
       .collect();
-    ready(matching.into_iter().try_for_each(recovery_callback))
+    for row in matching {
+      if let Err(error) = recovery_callback(row) {
+        return ready(Err(error));
+      }
+    }
+    ready(Ok(()))
   }
 
   fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {

@@ -1070,8 +1070,8 @@ mod a_byte_string {
       // type keeps from being written.
       check("behave as expected when asByteBuffers (3)", |input| {
         let a = input.byte_string();
-        let read_only: Vec<&[u8]> = a.value.as_byte_slices().collect();
-        assert!(!read_only.is_empty());
+        let read_only: Option<&[u8]> = a.value.as_byte_slices().next();
+        assert!(read_only.is_some());
       });
       check("behave as expected when asByteBuffers (4)", |input| {
         let a = input.byte_string();

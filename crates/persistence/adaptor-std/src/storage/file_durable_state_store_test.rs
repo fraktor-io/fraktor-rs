@@ -211,7 +211,11 @@ fn one_of_many_concurrent_updates_of_a_revision_succeeds() {
       let writers: Vec<_> = (0..WRITERS)
         .map(|_| scope.spawn(|| driver.drive(store.upsert_object(record("p1", revision))).expect("driver").is_ok()))
         .collect();
-      writers.into_iter().map(|writer| writer.join().expect("a writer")).filter(|accepted| *accepted).count()
+      let mut accepted = 0;
+      for writer in writers {
+        accepted += usize::from(writer.join().expect("a writer"));
+      }
+      accepted
     });
     assert_eq!(accepted, 1, "revision {revision}");
   }

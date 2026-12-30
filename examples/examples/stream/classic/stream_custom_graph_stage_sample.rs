@@ -152,8 +152,8 @@ fn run_custom_stage_pipeline(out: &mut dyn Write) -> io::Result<()> {
   let filter_counts = (interpreter.stage(1).pre_start_count(), interpreter.stage(1).post_stop_count());
   interpreter.finish();
 
-  let pairs = collected.lock().map(|guard| guard.clone()).unwrap_or_default();
-  let hooks = lifecycle.lock().map(|guard| guard.clone()).unwrap_or_default();
+  let pairs = collected.lock().map_or_else(|_| Vec::new(), |guard| guard.clone());
+  let hooks = lifecycle.lock().map_or_else(|_| Vec::new(), |guard| guard.clone());
   writeln!(out, "after-exec: processed={processed} completed={completed} filter_counts={filter_counts:?}")?;
   writeln!(out, "collected: {pairs:?}")?;
   writeln!(out, "lifecycle: {hooks:?}")

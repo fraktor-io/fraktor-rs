@@ -534,10 +534,9 @@ fn zip_unzip_alignment_rejects_broken_modes() {
     include_str!("zip_unzip_alignment_unzip_pull_ignores_cancelled_output_traces.json"),
   ] {
     for (run_name, rows) in &traces(fixture) {
-      let expected = EXPECTED_REJECTIONS
+      let &(_, expected) = EXPECTED_REJECTIONS
         .iter()
         .find(|(name, _)| name == run_name)
-        .map(|(_, mismatch)| *mismatch)
         .unwrap_or_else(|| panic!("{run_name}: no expected rejection recorded"));
       assert_eq!(
         replay_run(rows).err(),

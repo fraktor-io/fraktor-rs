@@ -470,10 +470,9 @@ fn window_limit_ops_rejects_broken_modes() {
     include_str!("window_limit_ops_early_drop_traces.json"),
   ] {
     for (run, rows) in &traces(fixture) {
-      let expected = EXPECTED_REJECTIONS
+      let &(_, expected) = EXPECTED_REJECTIONS
         .iter()
         .find(|(name, _)| name == run)
-        .map(|(_, mismatch)| *mismatch)
         .unwrap_or_else(|| panic!("{run}: no expected rejection recorded"));
       assert_eq!(replay_run(rows).err(), Some(expected), "{run}: the broken trace must fail on its own step and field");
       rejected += 1;

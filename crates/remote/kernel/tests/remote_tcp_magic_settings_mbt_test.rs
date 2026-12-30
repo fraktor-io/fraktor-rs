@@ -59,14 +59,11 @@ fn build(settings: &[String]) -> Value {
       if message == "tcp-magic must not be empty" {
         return unit("EmptyRejected");
       }
-      let setting = message
+      let (setting, produced) = message
         .strip_prefix("tcp-magic value [")
         .and_then(|rest| rest.split_once("] must produce at least 4 UTF-8 bytes, but produced ["))
-        .map(|(setting, produced)| {
-          assert_eq!(produced, format!("{}] bytes", setting.len()), "{message}");
-          setting
-        })
         .unwrap_or_else(|| panic!("unexpected rejection: {message}"));
+      assert_eq!(produced, format!("{}] bytes", setting.len()), "{message}");
       json!({ "tag": "TooShort", "value": setting })
     },
   }

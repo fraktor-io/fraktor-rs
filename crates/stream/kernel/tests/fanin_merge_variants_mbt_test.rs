@@ -296,10 +296,9 @@ fn fanin_merge_variants_rejects_broken_modes() {
     include_str!("fanin_merge_variants_eager_keeps_other_open_traces.json"),
   ] {
     for (run_name, rows) in &traces(fixture) {
-      let expected = EXPECTED_REJECTIONS
+      let &(_, expected) = EXPECTED_REJECTIONS
         .iter()
         .find(|(name, _)| name == run_name)
-        .map(|(_, mismatch)| *mismatch)
         .unwrap_or_else(|| panic!("{run_name}: no expected rejection recorded"));
       assert_eq!(
         replay_run(rows).err(),

@@ -144,9 +144,9 @@ impl Shared {
 
   fn actor(&self, id: i64) -> ActorRef {
     let refs = self.refs.lock().unwrap();
-    refs.iter().find(|(known, _)| *known == id).map(|(_, actor)| actor.clone()).unwrap_or_else(|| {
-      panic!("actor {id} is not known yet");
-    })
+    let (_, actor) =
+      refs.iter().find(|(known, _)| *known == id).unwrap_or_else(|| panic!("actor {id} is not known yet"));
+    actor.clone()
   }
 
   /// The spec's number of a sender. The no-op reference `AskFuture::pipe_to`

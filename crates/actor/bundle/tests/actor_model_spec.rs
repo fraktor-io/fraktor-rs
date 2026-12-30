@@ -523,7 +523,9 @@ pub(super) fn check_handle_queueing_from_multiple_threads(dispatcher_type: Dispa
   );
 
   system.stop(&a);
-  senders.into_iter().for_each(|sender| sender.join().expect("the sending thread"));
+  for sender in senders {
+    sender.join().expect("the sending thread");
+  }
 }
 
 /// Suspends the actor through the internal API that remoting hands system

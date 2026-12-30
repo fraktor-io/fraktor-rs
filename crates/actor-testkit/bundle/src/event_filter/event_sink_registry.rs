@@ -166,7 +166,7 @@ impl EventSinkRegistry {
 
   /// Returns how many events the filter armed with `id` has matched.
   pub fn matched(&self, id: usize) -> usize {
-    self.lock().armed.iter().find(|armed| armed.id == id).map(|armed| armed.matched).unwrap_or(0)
+    self.lock().armed.iter().find(|armed| armed.id == id).map_or(0, |armed| armed.matched)
   }
 
   pub(crate) fn with_filters<R>(&self, filters: &[EventFilter], system_uid: i64, body: impl FnOnce() -> R) -> R {
@@ -198,10 +198,7 @@ impl EventSinkRegistry {
   /// Reads all counts under one lock so they come from the same point in time.
   fn matched_all(&self, ids: &[usize]) -> Vec<usize> {
     let state = self.lock();
-    ids
-      .iter()
-      .map(|id| state.armed.iter().find(|entry| entry.id == *id).map(|entry| entry.matched).unwrap_or(0))
-      .collect()
+    ids.iter().map(|id| state.armed.iter().find(|entry| entry.id == *id).map_or(0, |entry| entry.matched)).collect()
   }
 
   fn unfiltered_dead_letter_warning(

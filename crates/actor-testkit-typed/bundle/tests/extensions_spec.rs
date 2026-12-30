@@ -174,7 +174,10 @@ fn return_the_same_instance_for_the_same_id_concurrently() {
       })
     })
     .collect();
-  let instances: Vec<_> = handles.into_iter().map(|h| h.join().expect("join")).collect();
+  let mut instances = Vec::with_capacity(handles.len());
+  for handle in handles {
+    instances.push(handle.join().expect("join"));
+  }
   assert_eq!((instances[0].0, id.0.load(Ordering::SeqCst)), (1, 1));
   assert!(instances.iter().all(|inst| Arc::ptr_eq(&instances[0], inst)));
   sys.close().expect("close");

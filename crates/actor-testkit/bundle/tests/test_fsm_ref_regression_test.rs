@@ -217,7 +217,7 @@ fn panic_text(payload: Box<dyn Any + Send>) -> String {
   if let Some(text) = payload.downcast_ref::<String>() {
     return text.clone();
   }
-  payload.downcast_ref::<&str>().map(|text| (*text).to_string()).unwrap_or_else(|| "<non-string panic>".to_string())
+  payload.downcast_ref::<&str>().map_or_else(|| "<non-string panic>".to_string(), |text| (*text).to_string())
 }
 
 #[derive(Clone)]

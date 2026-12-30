@@ -213,7 +213,7 @@ fn filter_events_handles_overflowing_time_factor_without_instant_panic() {
     spec.filter_events(&[filter], |_| {});
   }));
   let panic = outcome.expect_err("unmatched filter must still fail with count mismatch");
-  let message = panic.downcast_ref::<String>().map(String::as_str).unwrap_or("");
+  let message = panic.downcast_ref::<String>().map_or("", String::as_str);
   assert!(
     message.contains("expected 1 event(s)") && message.contains("but found 0"),
     "expected filter count mismatch, got: {message:?}"

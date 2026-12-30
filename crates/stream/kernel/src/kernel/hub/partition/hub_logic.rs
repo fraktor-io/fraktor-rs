@@ -120,7 +120,10 @@ impl<T: Send + 'static> InHandler for HubInHandler<T> {
         return Ok(());
       }
       let ids: Vec<u64> = hub.consumers.iter().map(|consumer| consumer.id).collect();
-      ids.into_iter().try_for_each(|id| hub.send(id, Queued::Completed))
+      for id in ids {
+        hub.send(id, Queued::Completed)?;
+      }
+      Ok(())
     })
   }
 

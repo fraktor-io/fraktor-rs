@@ -50,7 +50,9 @@ fn spawn_and_join<T: Send + Sync + 'static>(
       })
     })
     .collect();
-  handles.into_iter().for_each(|handle| handle.join().expect("producer join"));
+  for handle in handles {
+    handle.join().expect("producer join");
+  }
 }
 
 fn assert_drained(send_queue: &mut SendQueue<Msg>, producers: usize, demand: usize, expected: Range<usize>) {

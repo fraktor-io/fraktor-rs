@@ -45,7 +45,10 @@ fn threads_seeding_at_once_all_return_after_a_seed_and_later_calls_seed_no_more(
       })
     })
     .collect();
-  let seen: Vec<usize> = handles.into_iter().map(|handle| handle.join().expect("no panic")).collect();
+  let mut seen = Vec::with_capacity(THREADS);
+  for handle in handles {
+    seen.push(handle.join().expect("no panic"));
+  }
   assert!(seen.iter().all(|&seeds| seeds > 0), "a call returned before there was a seed: {seen:?}");
 
   let seeds = SEEDED.load(Ordering::SeqCst);

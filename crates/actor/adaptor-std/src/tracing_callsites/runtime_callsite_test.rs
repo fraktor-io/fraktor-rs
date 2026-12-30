@@ -111,8 +111,10 @@ fn threads_asking_for_one_shape_at_once_share_one_callsite() {
       })
     })
     .collect();
-  let made: Vec<usize> =
-    handles.into_iter().map(|handle| handle.join().expect("no panic").expect("the table has room")).collect();
+  let mut made = Vec::with_capacity(THREADS);
+  for handle in handles {
+    made.push(handle.join().expect("no panic").expect("the table has room"));
+  }
 
   assert!(made.windows(2).all(|pair| pair[0] == pair[1]), "{made:?}");
   assert_eq!(shapes_of(TARGET), 1);

@@ -87,9 +87,8 @@ fn target_file(create: bool, block: impl FnOnce(&PathBuf)) {
 }
 
 fn write(lines: &[String], sink: FileSinkStage) -> Result<IoResult, StreamError> {
-  let elements = lines.iter().map(|l| ByteString::from_string(l)).collect::<Vec<_>>();
   let (mut probe, result) = LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
-    elements.into_iter().map(Ok).collect(),
+    lines.iter().map(|l| Ok(ByteString::from_string(l))).collect(),
     Vec::new(),
     &sink,
     &Attributes::none(),

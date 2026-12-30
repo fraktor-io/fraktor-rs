@@ -179,7 +179,10 @@ fn concurrent_first_accesses_call_the_factory_once() {
       })
     })
     .collect();
-  let got: Vec<_> = callers.into_iter().map(|caller| caller.join().expect("the access succeeds")).collect();
+  let mut got = Vec::with_capacity(CALLERS);
+  for caller in callers {
+    got.push(caller.join().expect("the access succeeds"));
+  }
   assert_eq!(calls.load(Ordering::SeqCst), 1);
   assert!(got.iter().all(|receptionist| Arc::ptr_eq(receptionist, &got[0])));
   assert_eq!(got[0].actor_ref(), slot.take().actor_ref());

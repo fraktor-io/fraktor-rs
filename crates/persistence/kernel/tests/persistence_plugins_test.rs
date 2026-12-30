@@ -177,7 +177,10 @@ fn threads_that_ask_at_the_same_time_share_one_actor() {
       })
     })
     .collect();
-  let journals: Vec<_> = asking.into_iter().map(|thread| thread.join().expect("the thread ends")).collect();
+  let mut journals = Vec::with_capacity(asking.len());
+  for thread in asking {
+    journals.push(thread.join().expect("the thread ends"));
+  }
   assert!(journals.iter().all(|journal| *journal == journals[0]));
   assert_eq!(journals[0].path().to_string(), "fraktor://Plugins/system/my.plugin");
   assert_eq!(count.load(Ordering::Relaxed), 1);

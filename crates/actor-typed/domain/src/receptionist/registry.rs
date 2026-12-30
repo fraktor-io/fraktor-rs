@@ -109,14 +109,12 @@ impl<K: Clone + Ord, A: Clone + Eq, S: Clone, U: Clone> Registry<K, A, S, U> {
   }
 
   fn terminated(&mut self, actor: &A, action: ReceptionistAction) -> Vec<K> {
-    let keys: Vec<K> = self.entries.keys().cloned().collect();
+    let mut keys: Vec<K> = self.entries.keys().cloned().collect();
+    keys.retain(|key| {
+      let change = RegistryEntry { actor: actor.clone(), instance: None, subscriber: None };
+      self.apply(key, change, action)
+    });
     keys
-      .into_iter()
-      .filter(|key| {
-        let change = RegistryEntry { actor: actor.clone(), instance: None, subscriber: None };
-        self.apply(key, change, action)
-      })
-      .collect()
   }
 
   fn keys_where(&self, actor: &A, role: impl Fn(Membership) -> bool) -> Vec<K> {
