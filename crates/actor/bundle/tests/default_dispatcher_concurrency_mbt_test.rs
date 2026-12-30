@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `default_dispatcher_concurrency_contract.qnt` on systems that `spawn_system` starts on a
+//! Replays `default_dispatcher_concurrency_contract.qnt` on systems that `TokioRuntimeSetup` starts on a
 //! Tokio runtime with one worker, or with no worker of its own (#3601).
 //!
 //! Each actor stays inside `receive` until the replay lets it go. It also spawns a task on the
@@ -37,9 +37,12 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor::adaptor::{spawn_system, SpawnedActorSystem};
+use fraktor_actor::adaptor::TokioRuntimeSetup;
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext, Props},
+  actor::{
+    actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor,
+    ActorContext, Props,
+  },
   dispatch::{Dispatchers, DEFAULT_DISPATCHER_ID},
   message::Message,
 };
@@ -140,7 +143,7 @@ impl Actor for Stays {
 /// A system whose actors tell when they are inside `receive`.
 struct World {
   runtime: Runtime,
-  running: Option<SpawnedActorSystem>,
+  system: ActorSystem,
   limit: Duration,
   actors: BTreeMap<i64, ActorRef>,
   sender: ActorRef,
@@ -168,18 +171,18 @@ impl World {
         ((number, go), (number, Arc::new(Mutex::new(gate))))
       })
       .unzip();
-    let (running, (actors, sender)) =
-      spawn_system(runtime.handle(), "TokioTogether", dispatcher.setup(), move |system| {
-        let actors = gates.into_iter().map(|(number, go)| {
-          let events = reports.clone();
-          let props = Props::new(move || Stays { number, events: events.clone(), go: Arc::clone(&go) });
-          (number, system.actor_of(props))
-        });
-        (actors.collect(), system.dead_letters())
-      });
+    let setup = dispatcher.setup().with_setup(TokioRuntimeSetup::new(runtime.handle().clone()));
+    let mut system = ActorSystem::create_with_setup("TokioTogether", setup).expect("the system starts");
+    let actors = gates.into_iter().map(|(number, go)| {
+      let events = reports.clone();
+      let props = Props::new(move || Stays { number, events: events.clone(), go: Arc::clone(&go) });
+      (number, system.actor_of(props))
+    });
+    let actors = actors.collect();
+    let sender = system.dead_letters();
     Self {
       runtime,
-      running: Some(running),
+      system,
       limit: dispatcher.limit(),
       actors,
       sender,
@@ -240,11 +243,9 @@ impl World {
 impl Drop for World {
   fn drop(&mut self) {
     self.go.clear();
-    if let Some(running) = self.running.take() {
-      let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
-      let ended = self.runtime.block_on(async { timeout(limit, running.shutdown()).await });
-      ended.expect("the system ends within the limit").expect("the driver joins");
-    }
+    let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+    let ended = self.runtime.block_on(async { timeout(limit, self.system.terminate()).await });
+    ended.expect("the system ends within the limit");
   }
 }
 

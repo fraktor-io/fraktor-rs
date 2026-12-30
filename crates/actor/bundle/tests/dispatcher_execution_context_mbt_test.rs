@@ -68,7 +68,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 #[cfg(feature = "tokio")]
-use tokio::runtime::{Builder, Handle};
+use tokio::{runtime::Builder, time::timeout};
 
 const SPEC: &str = "../kernel/specs/interface/dispatcher_execution_context_contract.qnt";
 const SEED: &str = "0x2595";
@@ -1243,13 +1243,12 @@ fn pool_backed_system_without_boundary_factory_runs_tasks_off_the_caller_after_d
 
 #[cfg(feature = "tokio")]
 #[test]
-fn tokio_spawn_system_with_empty_setup_runs_execution_context_off_caller() {
+fn a_system_on_tokio_with_an_empty_setup_runs_execution_context_off_caller() {
   let runtime = Builder::new_current_thread().enable_all().build().expect("build tokio runtime");
   runtime.block_on(async {
-    let handle = Handle::current();
-    let (spawned, exec) = adaptor::spawn_system(&handle, "tokio-ec-default", ActorSystemSetup::empty(), |system| {
-      system.execution_context()
-    });
+    let setup = adaptor::TokioRuntimeSetup::current();
+    let system = ActorSystem::create_with_setup("tokio-ec-default", setup).expect("the system starts");
+    let exec = system.execution_context();
     let caller = thread::current().id();
     let (started_tx, started_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel::<()>();
@@ -1274,6 +1273,6 @@ fn tokio_spawn_system_with_empty_setup_runs_execution_context_off_caller() {
     );
     release_tx.send(()).expect("release worker");
     done_rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("task finished");
-    spawned.shutdown().await.expect("driver joined");
+    timeout(TestTimeFactor::from_env().dilated(WAIT), system.terminate()).await.expect("the system ends");
   });
 }
