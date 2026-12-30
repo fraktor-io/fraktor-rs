@@ -16,8 +16,7 @@
 
 //! Chained port operations of `~>` (`Graph.scala:1930-1960`).
 
-use alloc::boxed::Box;
-use core::{any::Any, error::Error};
+use core::error::Error;
 
 use fraktor_stream_domain::graph_ops::GraphWiringError;
 
@@ -213,22 +212,6 @@ impl<'a, T: Send + 'static> PortOps<'a, T> {
     partial: impl Fn(T) -> Option<Next> + Send + Sync + 'static,
   ) -> Result<PortOps<'a, Next>, GraphWiringError> {
     self.append(CollectStage::new(move |element| Ok(partial(element))))
-  }
-
-  /// Emits the elements that are a `Next`, and skips the other ones (`collectType`, `Flow.scala:1822-1823`).
-  ///
-  /// `Next` is the type of the elements itself, `Box<dyn Any + Send>`, or the type of the value that an element
-  /// turned into a `Box<dyn Any + Send>` holds. An element type of your own, such as a trait object or an enum,
-  /// implements `From<Element> for Box<dyn Any + Send>` for it. A trait object of another trait matches no
-  /// element: use [`collect`](Self::collect) for it.
-  ///
-  /// # Errors
-  /// Returns a wiring error if either port is unknown or already connected.
-  pub fn collect_type<Next: Send + 'static>(self) -> Result<PortOps<'a, Next>, GraphWiringError>
-  where
-    T: Into<Box<dyn Any + Send>>,
-  {
-    self.append(CollectStage::of_type())
   }
 
   /// Like [`collect`](Self::collect), with a function that may fail. The supervision strategy decides about

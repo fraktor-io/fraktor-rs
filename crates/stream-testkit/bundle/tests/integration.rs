@@ -35,7 +35,6 @@ mod flow_batch_spec;
 mod flow_batch_weighted_spec;
 mod flow_buffer_spec;
 mod flow_collect_spec;
-mod flow_collect_type_spec;
 mod flow_conflate_spec;
 mod flow_detacher_spec;
 mod flow_dispatcher_spec;

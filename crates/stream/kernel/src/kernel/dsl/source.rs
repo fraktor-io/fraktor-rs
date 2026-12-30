@@ -18,7 +18,7 @@
 //! `SourceSpec.scala:56-64`).
 
 use alloc::{boxed::Box, string::String, vec::Vec};
-use core::{any::Any, error::Error, fmt, iter, time::Duration};
+use core::{error::Error, fmt, iter, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
   logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher},
@@ -536,20 +536,6 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static,
   ) -> Source<Next, Mat> {
     self.via_stage(CollectStage::new(move |element| Ok(partial(element))))
-  }
-
-  /// Emits the elements that are a `Next`, and skips the other ones (`collectType`, `Flow.scala:1822-1823`).
-  ///
-  /// `Next` is the type of the elements itself, `Box<dyn Any + Send>`, or the type of the value that an element
-  /// turned into a `Box<dyn Any + Send>` holds. An element type of your own, such as a trait object or an enum,
-  /// implements `From<Element> for Box<dyn Any + Send>` for it. A trait object of another trait matches no
-  /// element: use [`collect`](Self::collect) for it.
-  #[must_use]
-  pub fn collect_type<Next: Send + 'static>(self) -> Source<Next, Mat>
-  where
-    Out: Into<Box<dyn Any + Send>>,
-  {
-    self.via_stage(CollectStage::of_type())
   }
 
   /// Like [`collect`](Self::collect), with a function that may fail. The supervision strategy decides about
