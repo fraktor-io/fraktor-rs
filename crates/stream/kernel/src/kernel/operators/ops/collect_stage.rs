@@ -16,66 +16,44 @@
 
 //! The supervised operator `collect` (`Ops.scala:231-274`).
 
-use alloc::{boxed::Box, vec};
-
-use fraktor_stream_domain::supervision::SupervisionOutcome;
-
 use crate::kernel::{
   error::StreamError,
-  operators::{FlowStage, TypedFlowStage},
+  operators::{
+    collect::{PartialFunction, SupervisedPartial},
+    FlowStage, TypedFlowStage,
+  },
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
-  sync::Arc,
   traversal::NotUsed,
 };
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 
-/// The partial function of the user: `Ok(None)` for an element that it is not defined for.
-type Partial<In, Out> = Arc<dyn Fn(In) -> Result<Option<Out>, StreamError> + Send + Sync>;
-
 /// Emits what a partial function answers, and asks for another element when it is not defined for one.
 pub(crate) struct CollectStage<In, Out> {
-  partial: Partial<In, Out>,
+  partial: PartialFunction<In, Out>,
 }
 
 impl<In: Send + 'static, Out: Send + 'static> CollectStage<In, Out> {
   pub(crate) fn new(partial: impl Fn(In) -> Result<Option<Out>, StreamError> + Send + Sync + 'static) -> Self {
-    let boxed: Box<dyn Fn(In) -> Result<Option<Out>, StreamError> + Send + Sync> = Box::new(partial);
-    Self { partial: Arc::from(boxed) }
+    Self { partial: PartialFunction::new(partial) }
   }
 }
 
 struct CollectHandler<In, Out> {
-  partial: Partial<In, Out>,
-  decider: SupervisionDecider,
-  /// False when the decider always stops: then a panic goes to the interpreter, which fails the stage.
-  catches_panics: bool,
+  partial: SupervisedPartial<In, Out>,
 }
 
 impl<In: Send + 'static, Out: Send + 'static> InOutHandler for CollectHandler<In, Out> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let element = cx.grab::<In>(IN)?;
-    let collected = if self.catches_panics {
-      StreamError::catching(|| (self.partial)(element)).unwrap_or_else(Err)
-    } else {
-      (self.partial)(element)
-    };
-    match collected {
-      | Ok(Some(value)) => cx.push(OUT, value).map_err(StreamError::from_protocol),
-      | Ok(None) => cx.pull(IN).map_err(StreamError::from_protocol),
-      | Err(error) => match self.decider.resolve_outcome(&error) {
-        | SupervisionOutcome::FailStage => {
-          cx.fail_stage(error);
-          Ok(())
-        },
-        | SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull => {
-          cx.pull(IN).map_err(StreamError::from_protocol)
-        },
-      },
-    }
+    self.partial.on_push(IN, cx, |cx, answer| {
+      match answer {
+        | Some(value) => cx.push(OUT, value),
+        | None => cx.pull(IN),
+      }
+      .map_err(StreamError::from_protocol)
+    })
   }
 
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
@@ -97,14 +75,7 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for CollectStage<In, Out
     out_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let decider = cx.inherited().supervision_decider();
-    let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
-    logic.set_label("collect");
-    logic.set_supervision_decider(decider.clone());
-    logic.set_attributes(cx.inherited());
-    let catches_panics = !decider.is_stopping();
-    logic.set_silent_stop_on_push(!catches_panics);
-    logic.set_in_out_handler(Box::new(CollectHandler { partial: self.partial.clone(), decider, catches_panics }));
+    let logic = self.partial.logic("collect", (in_conn, out_conn), cx, |partial| CollectHandler { partial });
     Ok((logic, NotUsed))
   }
 }
