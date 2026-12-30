@@ -16,7 +16,9 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy;
 use fraktor_persistence_domain::event_sourcing::Recovery;
 use fraktor_persistence_port::PersistencePluginId;
-use fraktor_persistence_typed_domain::{effector::TypedStashOverflowStrategy, event_sourcing::RetentionCriteria};
+use fraktor_persistence_typed_domain::{
+  effector::TypedStashOverflowStrategy, event_sourcing::RetentionCriteria, identity::PersistenceId,
+};
 
 use crate::{internal::NoOpSnapshotAdapter, signal::EffectorSignal, EventAdapter, PersistenceConfig, SnapshotAdapter};
 
@@ -91,8 +93,10 @@ where
     apply_event: impl Fn(S, &E, u64) -> S + Send + Sync + 'static,
     adapter: impl EventAdapter<E>,
   ) -> Self {
-    let persistence_id = persistence_id.into();
-    assert!(persistence_id.chars().any(|c| c > ' '), "persistenceId must not be empty");
+    let Ok(persistence_id) = PersistenceId::of_unique_id(persistence_id) else {
+      panic!("persistenceId must not be empty");
+    };
+    let persistence_id = String::from(persistence_id);
     let persistence = PersistenceConfig::typed(persistence_id.clone());
     Self {
       persistence,
