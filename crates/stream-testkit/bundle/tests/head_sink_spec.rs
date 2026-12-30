@@ -17,7 +17,7 @@
 //! Port of `stream-tests/.../scaladsl/HeadSinkSpec.scala`.
 //!
 //! `yield the first value when actively constructing` (`:52-64`) is not here: it needs `Source.asSubscriber`
-//! (`Source.scala:712`). `fail on abrupt termination` (`:103-112`) is not here either: it fails because of #3612.
+//! (`Source.scala:712`).
 
 extern crate fraktor_actor;
 
@@ -26,14 +26,14 @@ use std::{fmt::Debug, time::Duration};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::{Flow, Sink, Source},
-  error::StreamError,
+  error::{AbruptTerminationError, StreamError},
   operators::basic_sources_sinks::{HeadOptionSink, SinkValue},
 };
 use fraktor_stream_testkit::testkit::{PublisherEvent, TestPublisher};
 
 use super::{
   from_materialization_spec::sink_of,
-  stage_blueprint::{await_result, await_some_within, head},
+  stage_blueprint::{await_result, await_some, await_some_within, head},
   stream_system::StreamSystem,
 };
 
@@ -127,4 +127,16 @@ fn head_option_yields_none_for_empty_stream() {
   let mat = start();
   let f = Source::<i32>::from_vec(Vec::new()).run_with(&head_option(), &mat).expect("the stream runs");
   assert_eq!(await_within(&f, Duration::from_secs(1)).expect("the stream succeeds"), None);
+}
+
+/// A Flow with Sink.headOption must: fail on abrupt termination (`HeadSinkSpec.scala:103-112`).
+#[test]
+fn head_option_fails_on_abrupt_termination() {
+  let mat = start();
+  let source = TestPublisher::<i32>::probe();
+  let f = Source::from_publisher(source).run_with(&head_option(), &mat).expect("the stream runs");
+  mat.shutdown();
+
+  let error = await_some("the materialized value", || f.value()).expect_err("the stream fails");
+  assert!(error.downcast_ref::<AbruptTerminationError>().is_some(), "unexpected error: {error:?}");
 }

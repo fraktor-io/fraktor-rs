@@ -15,18 +15,22 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../scaladsl/TakeLastSinkSpec.scala`.
-//!
-//! `fail future when stream abruptly terminated` (`:86-93`) is not here: it fails because of #3612.
 
 extern crate fraktor_actor;
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::{Sink, Source},
+  error::AbruptTerminationError,
   operators::basic_sources_sinks::{SinkValue, TakeLastSink},
 };
+use fraktor_stream_testkit::testkit::TestPublisher;
 
-use super::{from_materialization_spec::sink_of, stage_blueprint::await_result, stream_system::StreamSystem};
+use super::{
+  from_materialization_spec::sink_of,
+  stage_blueprint::{await_result, await_some},
+  stream_system::StreamSystem,
+};
 
 /// The buffer sizes of `TakeLastSinkSpec.scala:27-30`.
 fn start() -> StreamSystem {
@@ -72,6 +76,18 @@ fn return_top_three_student_based_on_gpa_correctly() {
 #[test]
 fn return_the_number_of_elements_taken_when_the_stream_completes() {
   assert_eq!(last_of((1..=4).collect(), 5), [1, 2, 3, 4]);
+}
+
+/// Sink.takeLast must: fail future when stream abruptly terminated (`TakeLastSinkSpec.scala:86-93`).
+#[test]
+fn fail_future_when_stream_abruptly_terminated() {
+  let mat = start();
+  let probe = TestPublisher::<i32>::probe();
+  let future = Source::from_publisher(probe).run_with(&take_last(2), &mat).expect("the stream runs");
+  mat.shutdown();
+
+  let error = await_some("the materialized value", || future.value()).expect_err("the stream fails");
+  assert!(error.downcast_ref::<AbruptTerminationError>().is_some(), "unexpected error: {error:?}");
 }
 
 /// Sink.takeLast must: yield empty seq for empty stream (`TakeLastSinkSpec.scala:95-99`).
