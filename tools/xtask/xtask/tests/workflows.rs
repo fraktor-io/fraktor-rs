@@ -2859,7 +2859,7 @@ fn check_lints_rejects_remote_rust_cache() {
 }
 
 #[test]
-fn the_sccache_pilot_stays_in_two_jobs_with_named_optional_secrets() {
+fn the_sccache_pilot_stays_in_three_jobs_with_named_optional_secrets() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
   let root = copy_workflow_repo(&repo);
   let read = |name: &str| -> serde_json::Value {
@@ -2904,6 +2904,14 @@ fn the_sccache_pilot_stays_in_two_jobs_with_named_optional_secrets() {
   kernel.swap(index - 1, index);
   early["jobs"]["kernel-no-std"]["steps"] = serde_json::json!(kernel);
   rejected(&early, &caller, "job kernel-no-std: ./.github/actions/sccache-s3 must come after Swatinem/rust-cache");
+
+  // no-std-reentry keeps no target directory in rust-cache, so without sccache it compiles all.
+  let mut uncached = ci.clone();
+  let reentry = uncached["jobs"]["no-std-reentry"]["steps"].as_array_mut().unwrap();
+  let restores = |step: &&serde_json::Value| step["with"]["cache-targets"] == false;
+  assert_eq!(reentry.iter().filter(restores).count(), 1, "no-std-reentry restores its target directories");
+  reentry.retain(|step| step["id"] != "sccache");
+  rejected(&uncached, &caller, "job no-std-reentry lacks ./.github/actions/sccache-s3");
 
   let mut silent = ci.clone();
   let kernel = silent["jobs"]["kernel-no-std"]["steps"].as_array_mut().unwrap();

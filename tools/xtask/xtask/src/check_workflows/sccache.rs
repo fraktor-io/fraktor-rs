@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use super::Check;
 
 const ACTION: &str = "./.github/actions/sccache-s3";
-const JOBS: [&str; 2] = ["check-lints", "kernel-no-std"];
+const JOBS: [&str; 3] = ["check-lints", "kernel-no-std", "no-std-reentry"];
 
 fn position(steps: &[Value], found: impl Fn(&Value) -> bool) -> Option<usize> {
   steps.iter().position(found)
