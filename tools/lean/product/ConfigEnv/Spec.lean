@@ -72,4 +72,29 @@ def fieldSlots (fields : Nat) : Nat := 2 ^ (4 + Nat.size ((fields - 1) / 12))
 def rankBit (hash mask index : Nat) : Bool :=
   mask.testBit index && (hash.testBit index ^^ hash.testBit (index + 16))
 
+/-! ### Nested fields without a value (#3527)
+
+The reference outcomes of `standsApart`, `isSettledAsHidden` and `exposesVariable` in the same contract. -/
+
+/-- What the resolver goes into on the way to a reference. -/
+inductive Step where
+  /-- An operand of a merge stack. -/
+  | layer
+  /-- A list or an object that is written there. -/
+  | container
+  /-- What a reference that stands there refers to. -/
+  | reference
+deriving DecidableEq
+
+/-- The way, its latest step first, went through a reference that is an operand of a merge layer. -/
+def LedByLayer (way : List Step) : Prop := [.reference, .layer] <:+: way
+
+/-- What stands at the end of the way is an operand of a merge layer, or such an operand leads to it. -/
+def StandsApart (way : List Step) : Prop := LedByLayer way ∨ way.head? = some .layer
+
+/-- Whether a reader is told that the field is gone. Readers that do not stand apart hear what the first of them heard,
+    and every other reader sees the object as it is now. -/
+def Told (apart : Prop) (gone : Bool) (first : Option Bool) : Prop :=
+  (apart → gone = true) ∧ (¬ apart → first.getD gone = true)
+
 end fraktor_config_domain.EnvSpec

@@ -96,10 +96,8 @@ def env.env_lookup.EnvLookup.use_object
     Source: 'crates/config/domain/src/env/env_lookup.rs', lines 67:2-69:3
     Visibility: public -/
 def env.env_lookup.EnvLookup.exposes_omission
-  (depth : Std.Usize) (already_read : Bool) : Result Bool := do
-  if depth > 1#usize
-  then ok (¬ already_read)
-  else ok false
+  (depth : Std.Usize) : Result Bool := do
+  ok (depth > 1#usize)
 
 /-- [fraktor_config_domain::env::field_order::{fraktor_config_domain::env::field_order::FieldOrder}::extend]:
     Source: 'crates/config/domain/src/env/field_order.rs', lines 14:2-16:3
@@ -302,6 +300,48 @@ def env.force_key_mangling.ForceKeyMangling.mangle
           env.mangle_error.MangleError.LongUnderscoreRun, key1)
   else ok (core.result.Result.Ok none, key)
 
+/-- [fraktor_config_domain::env::known_omission::{fraktor_config_domain::env::known_omission::KnownOmission}::found]:
+    Source: 'crates/config/domain/src/env/known_omission.rs', lines 23:2-29:3
+    Visibility: public -/
+def env.known_omission.KnownOmission.found
+  (shares : Bool) (private_found : Std.U64) (exposures : Std.U64)
+  (visits : Std.Usize) :
+  Result env.known_omission.KnownOmission
+  := do
+  if shares
+  then
+    if private_found = 0#u64
+    then ok env.known_omission.KnownOmission.Shared
+    else ok (env.known_omission.KnownOmission.Private exposures visits)
+  else ok (env.known_omission.KnownOmission.Private exposures visits)
+
+/-- [fraktor_config_domain::env::known_omission::{fraktor_config_domain::env::known_omission::KnownOmission}::holds]:
+    Source: 'crates/config/domain/src/env/known_omission.rs', lines 33:2-38:3
+    Visibility: public -/
+def env.known_omission.KnownOmission.holds
+  (self : env.known_omission.KnownOmission) (shares : Bool)
+  (now_exposures : Std.U64) (now_visits : Std.Usize) :
+  Result Bool
+  := do
+  match self with
+  | env.known_omission.KnownOmission.Shared => ok shares
+  | env.known_omission.KnownOmission.Private exposures visits =>
+    if shares
+    then ok false
+    else
+      if exposures = now_exposures
+      then ok (visits = now_visits)
+      else ok false
+
+/-- [fraktor_config_domain::env::known_omission::{fraktor_config_domain::env::known_omission::KnownOmission}::is_private]:
+    Source: 'crates/config/domain/src/env/known_omission.rs', lines 42:2-44:3
+    Visibility: public -/
+def env.known_omission.KnownOmission.is_private
+  (self : env.known_omission.KnownOmission) : Result Bool := do
+  match self with
+  | env.known_omission.KnownOmission.Shared => ok false
+  | env.known_omission.KnownOmission.Private _ _ => ok true
+
 /-- [fraktor_config_domain::env::list_index_probe::{fraktor_config_domain::env::list_index_probe::ListIndexProbe}::new]:
     Source: 'crates/config/domain/src/env/list_index_probe.rs', lines 23:2-25:3
     Visibility: public -/
@@ -340,5 +380,76 @@ def env.list_index_probe.ListIndexProbe.record
 def env.list_index_probe.ListIndexProbe.impl.count
   (self : env.list_index_probe.ListIndexProbe) : Result Std.U64 := do
   ok self.count
+
+/-- [fraktor_config_domain::env::omission_memory::{fraktor_config_domain::env::omission_memory::OmissionMemory}::enter_layer]:
+    Source: 'crates/config/domain/src/env/omission_memory.rs', lines 24:2-29:3
+    Visibility: public -/
+def env.omission_memory.OmissionMemory.enter_layer
+  (self : env.omission_memory.OmissionMemory) :
+  Result env.omission_memory.OmissionMemory
+  := do
+  match self with
+  | env.omission_memory.OmissionMemory.Shared =>
+    ok env.omission_memory.OmissionMemory.Layer
+  | env.omission_memory.OmissionMemory.Layer =>
+    ok env.omission_memory.OmissionMemory.Layer
+  | env.omission_memory.OmissionMemory.Apart =>
+    ok env.omission_memory.OmissionMemory.Apart
+
+/-- [fraktor_config_domain::env::omission_memory::{fraktor_config_domain::env::omission_memory::OmissionMemory}::enter_container]:
+    Source: 'crates/config/domain/src/env/omission_memory.rs', lines 33:2-38:3
+    Visibility: public -/
+def env.omission_memory.OmissionMemory.enter_container
+  (self : env.omission_memory.OmissionMemory) :
+  Result env.omission_memory.OmissionMemory
+  := do
+  match self with
+  | env.omission_memory.OmissionMemory.Shared =>
+    ok env.omission_memory.OmissionMemory.Shared
+  | env.omission_memory.OmissionMemory.Layer =>
+    ok env.omission_memory.OmissionMemory.Shared
+  | env.omission_memory.OmissionMemory.Apart =>
+    ok env.omission_memory.OmissionMemory.Apart
+
+/-- [fraktor_config_domain::env::omission_memory::{fraktor_config_domain::env::omission_memory::OmissionMemory}::follow]:
+    Source: 'crates/config/domain/src/env/omission_memory.rs', lines 42:2-47:3
+    Visibility: public -/
+def env.omission_memory.OmissionMemory.follow
+  (self : env.omission_memory.OmissionMemory) :
+  Result env.omission_memory.OmissionMemory
+  := do
+  match self with
+  | env.omission_memory.OmissionMemory.Shared =>
+    ok env.omission_memory.OmissionMemory.Shared
+  | env.omission_memory.OmissionMemory.Layer =>
+    ok env.omission_memory.OmissionMemory.Apart
+  | env.omission_memory.OmissionMemory.Apart =>
+    ok env.omission_memory.OmissionMemory.Apart
+
+/-- [fraktor_config_domain::env::omission_memory::{fraktor_config_domain::env::omission_memory::OmissionMemory}::is_shared]:
+    Source: 'crates/config/domain/src/env/omission_memory.rs', lines 51:2-53:3
+    Visibility: public -/
+def env.omission_memory.OmissionMemory.is_shared
+  (self : env.omission_memory.OmissionMemory) : Result Bool := do
+  match self with
+  | env.omission_memory.OmissionMemory.Shared => ok true
+  | env.omission_memory.OmissionMemory.Layer => ok false
+  | env.omission_memory.OmissionMemory.Apart => ok false
+
+/-- [fraktor_config_domain::env::omission_memory::{fraktor_config_domain::env::omission_memory::OmissionMemory}::passes_over]:
+    Source: 'crates/config/domain/src/env/omission_memory.rs', lines 58:2-63:3
+    Visibility: public -/
+def env.omission_memory.OmissionMemory.passes_over
+  (self : env.omission_memory.OmissionMemory) (is_gone : Bool)
+  (settled : Option Bool) :
+  Result Bool
+  := do
+  match self with
+  | env.omission_memory.OmissionMemory.Shared =>
+    match settled with
+    | none => ok is_gone
+    | some first => ok first
+  | env.omission_memory.OmissionMemory.Layer => ok is_gone
+  | env.omission_memory.OmissionMemory.Apart => ok is_gone
 
 end fraktor_config_domain

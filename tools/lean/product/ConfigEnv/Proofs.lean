@@ -825,12 +825,123 @@ theorem env_object_precedence (children : Std.Usize) :
     EnvLookup.use_object children ⦃ object => object = true ↔ 0 < children.val ⦄ := by
   simp [EnvLookup.use_object, WP.spec_ok]
 
-/-- A missing child is visible only through a fresh lookup inside a resolved object. -/
-theorem env_omitted_child (depth : Std.Usize) (bound : Bool) :
-    EnvLookup.exposes_omission depth bound ⦃ exposed =>
-      exposed = false ↔ depth.val ≤ 1 ∨ bound = true ⦄ := by
-  unfold EnvLookup.exposes_omission
-  split <;> cases bound <;> simp [WP.spec_ok] <;> scalar_tac
+/-- A field at the top of the document hides its variable. Every nested field can expose it. -/
+theorem env_omitted_child (depth : Std.Usize) :
+    EnvLookup.exposes_omission depth ⦃ exposed => exposed = false ↔ depth.val ≤ 1 ⦄ := by
+  simp only [EnvLookup.exposes_omission, WP.spec_ok, decide_eq_false_iff_not]
+  scalar_tac
+
+/-! ### Who learns that a nested field has no value
+
+`standsApart`, `isSettledAsHidden`, `exposesVariable`, `treeHidesEnv` and `envFillsMissing` of the same contract. -/
+
+open env.omission_memory env.known_omission
+
+/-- One step of the resolver. -/
+def takeStep (memory : OmissionMemory) : Step → Result OmissionMemory
+  | .layer => OmissionMemory.enter_layer memory
+  | .container => OmissionMemory.enter_container memory
+  | .reference => OmissionMemory.follow memory
+
+/-- The memory at the end of a way, its latest step first. A field of the document starts with the shared one. -/
+def memoryAfter : List Step → Result OmissionMemory
+  | [] => ok .Shared
+  | step :: before => do
+    let memory ← memoryAfter before
+    takeStep memory step
+
+private theorem led_cons (step : Step) (before : List Step) :
+    LedByLayer (step :: before) ↔
+      (step = .reference ∧ before.head? = some .layer) ∨ LedByLayer before := by
+  unfold LedByLayer
+  rw [List.infix_cons_iff]
+  refine or_congr ?_ Iff.rfl
+  cases before with
+  | nil => simp [List.cons_prefix_cons]
+  | cons next rest =>
+    simp only [List.cons_prefix_cons, List.nil_prefix, and_true, List.head?_cons, Option.some.injEq]
+    exact and_congr eq_comm eq_comm
+
+private theorem memoryAfter_spec (way : List Step) : memoryAfter way ⦃ memory =>
+    (memory = .Apart ↔ LedByLayer way) ∧
+    (memory = .Layer ↔ ¬ LedByLayer way ∧ way.head? = some .layer) ⦄ := by
+  induction way with
+  | nil => simp [memoryAfter, WP.spec_ok, LedByLayer]
+  | cons step before ih =>
+    simp only [memoryAfter]
+    refine WP.spec_bind ih ?_
+    intro memory
+    rintro ⟨hapart, hlayer⟩
+    rw [led_cons]
+    by_cases hled : LedByLayer before <;> by_cases hhead : before.head? = some .layer <;>
+      cases memory <;> simp_all <;>
+      cases step <;>
+      simp [takeStep, OmissionMemory.enter_layer, OmissionMemory.enter_container, OmissionMemory.follow, WP.spec_ok]
+
+/-- On every way, a reference shares its omissions unless it is an operand of a merge layer or such an operand leads to
+    it. A list or an object that is written in the layer ends that only when no reference led there. -/
+theorem omission_shared_outside_layers (way : List Step) :
+    (do let memory ← memoryAfter way
+        OmissionMemory.is_shared memory) ⦃ shared => shared = true ↔ ¬ StandsApart way ⦄ := by
+  refine WP.spec_bind (memoryAfter_spec way) ?_
+  rintro memory ⟨hapart, hlayer⟩
+  unfold StandsApart
+  by_cases hled : LedByLayer way <;> by_cases hhead : way.head? = some .layer <;>
+    cases memory <;> simp_all [OmissionMemory.is_shared, WP.spec_ok]
+
+/-- Behind a reference of a merge layer nothing shares its omissions again, wherever the way goes on to. -/
+theorem omission_stays_apart_behind_layer (after before : List Step) :
+    memoryAfter (after ++ .reference :: .layer :: before) ⦃ memory => memory = .Apart ⦄ := by
+  refine WP.spec_mono (memoryAfter_spec _) ?_
+  rintro memory ⟨hapart, _⟩
+  exact hapart.mpr ⟨after, before, by simp⟩
+
+/-- A reader passes over the definition when the object around the field has lost it. Readers that do not stand apart
+    keep to what the first of them was told, whatever has become of the object. -/
+theorem omission_first_reader_settles (way : List Step) (gone : Bool) (first : Option Bool) :
+    (do let memory ← memoryAfter way
+        OmissionMemory.passes_over memory gone first) ⦃ passes =>
+      passes = true ↔ Told (StandsApart way) gone first ⦄ := by
+  refine WP.spec_bind (memoryAfter_spec way) ?_
+  rintro memory ⟨hapart, hlayer⟩
+  unfold Told StandsApart
+  by_cases hled : LedByLayer way <;> by_cases hhead : way.head? = some .layer <;>
+    cases memory <;> cases first <;> simp_all [OmissionMemory.passes_over, WP.spec_ok]
+
+/-- An omission is reused only between readers of one kind. Those that share need one that was found without any
+    private omission, and the others the same number of exposed variables and of open fields. -/
+theorem known_omission_reuse (finder reader : Bool) (privates exposures now : Std.U64) (visits here : Std.Usize) :
+    (do let known ← KnownOmission.found finder privates exposures visits
+        KnownOmission.holds known reader now here) ⦃ reused =>
+      reused = true ↔
+        (reader = true ∧ finder = true ∧ privates.val = 0) ∨
+        (reader = false ∧ (finder = true → ¬ privates.val = 0) ∧ exposures.val = now.val ∧ visits.val = here.val) ⦄ := by
+  have hzero : privates = 0#u64 ↔ privates.val = 0 := by
+    constructor
+    · rintro rfl
+      rfl
+    · exact fun h => UScalar.eq_of_val_eq h
+  have hnow : exposures = now ↔ exposures.val = now.val :=
+    ⟨fun h => by rw [h], fun h => UScalar.eq_of_val_eq h⟩
+  have hhere : visits = here ↔ visits.val = here.val :=
+    ⟨fun h => by rw [h], fun h => UScalar.eq_of_val_eq h⟩
+  rw [← hzero, ← hnow, ← hhere]
+  cases finder <;> cases reader <;> by_cases h : privates = 0#u64 <;> by_cases hn : exposures = now <;>
+    simp [KnownOmission.found, KnownOmission.holds, WP.spec_ok, h, hn]
+
+/-- An omission makes the ones that it is found in private exactly when it is private itself. -/
+theorem known_omission_private (finder : Bool) (privates exposures : Std.U64) (visits : Std.Usize) :
+    (do let known ← KnownOmission.found finder privates exposures visits
+        KnownOmission.is_private known) ⦃ isPrivate =>
+      isPrivate = false ↔ finder = true ∧ privates.val = 0 ⦄ := by
+  have hzero : privates = 0#u64 ↔ privates.val = 0 := by
+    constructor
+    · rintro rfl
+      rfl
+    · exact fun h => UScalar.eq_of_val_eq h
+  rw [← hzero]
+  cases finder <;> by_cases h : privates = 0#u64 <;>
+    simp [KnownOmission.found, KnownOmission.is_private, WP.spec_ok, h]
 
 /-- Appending a code unit evaluates one term of the base-31 polynomial modulo 2^32. -/
 theorem field_hash_step (hash : Std.U32) (unit : Std.U16) :
