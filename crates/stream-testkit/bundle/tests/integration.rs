@@ -72,6 +72,7 @@ mod flow_recover_with_spec;
 mod flow_reduce_spec;
 mod flow_scan_async_spec;
 mod flow_scan_spec;
+mod flow_stateful_map_concat_last_elements_test;
 mod flow_stateful_map_concat_spec;
 mod flow_supervision_spec;
 mod flow_switch_spec;
