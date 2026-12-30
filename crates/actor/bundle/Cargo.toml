@@ -252,6 +252,16 @@ path = "tests/async_dns_resolver_mbt_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "capacity_limit_spec"
+path = "tests/capacity_limit_spec.rs"
+required-features = ["std"]
+
+[[test]]
+name = "tcp_push_mode_test"
+path = "tests/tcp_push_mode_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "simple_dns_cache_mbt_test"
 path = "tests/simple_dns_cache_mbt_test.rs"
 required-features = ["std"]
