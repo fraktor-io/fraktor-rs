@@ -22660,10 +22660,10 @@ nodes:
     module: persistence
     class: EndToEndEventAdapterSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 3 upstream cases. The file journal stands for LevelDB: it also keeps events from one actor system to the next. As in the original, the second case writes with adaptersConfig despite its name (EndToEndEventAdapterSpec.scala:219)."
   needs:
     testkit: ['expect-msg', 'test-probe', 'expect-terminated']
     premise_flags: []
@@ -22671,14 +22671,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence
+    test_file: crates/persistence/bundle/tests/event_adapters/end_to_end_event_adapter_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/EventAdapterSpec.scala
   name: persistence:EventAdapterSpec
   kind: test
@@ -22686,10 +22687,10 @@ nodes:
     module: persistence
     class: EventAdapterSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 5 upstream cases on real persistent actors and one in-memory journal for each plugin of the original. The journals keep serialized events, so a test serializer stands for the Java serialization of the original. The logging adapter returns each event as it is, so the third case also counts its log entries."
   needs:
     testkit: ['implicit-sender', 'expect-msg', 'expect-terminated']
     premise_flags: []
@@ -22697,14 +22698,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence
+    test_file: crates/persistence/bundle/tests/event_adapters/event_adapter_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/EventSourcedActorDeleteFailureSpec.scala
   name: persistence:EventSourcedActorDeleteFailureSpec
   kind: test
