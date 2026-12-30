@@ -309,6 +309,7 @@ enum AndThen {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Channel {
+  alive: bool,
   phase: Phase,
   read: Wait,
   write: Wait,
@@ -325,7 +326,6 @@ struct Telling {
 #[serde(rename_all = "camelCase")]
 struct Handler {
   started: usize,
-  workers: BTreeSet<usize>,
   channels: [Channel; 4],
   waiting: Vec<u32>,
   refusals: usize,
@@ -377,7 +377,7 @@ impl From<Modelled> for Observed {
       ran: ran.map(|(worker, _)| worker).collect(),
       open,
       closing,
-      workers: state.workers,
+      workers: channels().filter_map(|(worker, channel)| channel.alive.then_some(worker)).collect(),
       waiting: state.waiting,
       refusals: state.refusals,
       places: state.places,
