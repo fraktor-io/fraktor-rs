@@ -88,6 +88,7 @@ pub(crate) trait ExtensionRegistry: Send + Sync {
     &self,
     key: &ExtensionKey,
     caller: ExtensionCaller,
+    mode: ExtensionRegistrationMode,
     fail_on_reentry: bool,
   ) -> Result<Option<ExtensionEntry>, ExtensionError>;
   /// The setup the system was created with.
@@ -200,12 +201,13 @@ impl ExtensionRegistry for ActorSystemExtensions {
     &self,
     key: &ExtensionKey,
     caller: ExtensionCaller,
+    mode: ExtensionRegistrationMode,
     fail_on_reentry: bool,
   ) -> Result<Option<ExtensionEntry>, ExtensionError> {
     let entry = if fail_on_reentry { self.access(key, caller) } else { self.get(key) };
     match entry {
       | Some(ExtensionEntry::Creating { pending, .. }) if !caller.reenters(pending.owner()) => {
-        let waiter = self.creation_waiter(ExtensionRegistrationMode::ClassicDeadline, caller, pending.owner());
+        let waiter = self.creation_waiter(mode, caller, pending.owner());
         self.wait_for_entry(key, &pending, waiter)
       },
       | existing => Ok(existing),
@@ -326,9 +328,10 @@ impl dyn ExtensionRegistry {
     &self,
     id: &E,
     caller: ExtensionCaller,
+    mode: ExtensionRegistrationMode,
   ) -> Result<Arc<E::Ext>, ExtensionError> {
     self
-      .lookup_or_wait(&ExtensionKey::of(id), caller, true)?
+      .lookup_or_wait(&ExtensionKey::of(id), caller, mode, true)?
       .map_or_else(|| Err(ExtensionError::not_registered()), Self::result::<E>)
   }
 
@@ -471,7 +474,7 @@ impl ActorSystem {
   pub fn extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
     let extensions = self.extensions.registry().ok_or_else(ExtensionError::not_registered)?;
     let caller = extensions.classic_caller(&self.executor);
-    extensions.lookup_waiting(id, caller)
+    extensions.lookup_waiting(id, caller, ExtensionRegistrationMode::ClassicDeadline)
   }
 
   pub(crate) fn extension_creation_failure<E: ExtensionId>(&self, id: &E) -> Option<ExtensionError> {
@@ -496,7 +499,9 @@ impl ActorSystem {
       return false;
     };
     let caller = extensions.classic_caller(&self.executor);
-    matches!(extensions.lookup_or_wait(&ExtensionKey::of(id), caller, false), Ok(Some(ExtensionEntry::Created(_))))
+    let mode = ExtensionRegistrationMode::ClassicDeadline;
+    let entry = extensions.lookup_or_wait(&ExtensionKey::of(id), caller, mode, false);
+    matches!(entry, Ok(Some(ExtensionEntry::Created(_))))
   }
 
   pub(super) fn coordinated_shutdown(&self) -> Option<Arc<CoordinatedShutdown>> {
