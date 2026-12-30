@@ -14,9 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What the ports of the Pekko specs leave out about `collect`, `drop`, `take`, `zip_with_index`, and
-//! `Sink::collection`: that a blueprint starts anew in each run, that `Flow` and the ports of a graph have the
-//! operators too, and `try_collect`.
+//! What the ports of the Pekko specs leave out about `collect`, `collect_first`, `collect_while`, `drop`, `take`,
+//! `zip_with_index`, and `Sink::collection`: that a blueprint starts anew in each run, that `Flow` and the ports of a
+//! graph have the operators too, and the forms whose function returns a `Result`.
 
 extern crate fraktor_actor;
 
@@ -26,8 +26,9 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::{Flow, RunnableGraph, Sink, Source},
   error::StreamError,
-  graph_ops::GraphDsl,
+  graph_ops::{GraphDsl, PortOps},
   operators::basic_sources_sinks::SinkValue,
+  shape::Inlet,
   supervision::SupervisionDecider,
   traversal::NotUsed,
 };
@@ -98,21 +99,71 @@ fn the_decider_resumes_behind_an_error_of_try_collect() {
   assert_eq!(await_result(&halves), [1, 2]);
 }
 
+/// What `try_collect_first` and `try_collect_while` make of `numbers` under `decider`, on a source and on a flow.
+fn halves(numbers: Vec<i32>, decider: SupervisionDecider) -> [SinkValue<Vec<i32>>; 4] {
+  let mat = StreamSystem::start();
+  let source = Source::from_vec(numbers);
+  let flow = || Flow::from_function(|x| x);
+  [
+    source.clone().try_collect_first(half),
+    source.clone().try_collect_while(half),
+    source.clone().via(flow().try_collect_first(half)),
+    source.via(flow().try_collect_while(half)),
+  ]
+  .map(|halves| {
+    let supervised = halves.with_attributes(Attributes::supervision_strategy(decider.clone()));
+    supervised.run_with(&Sink::seq(), &mat).expect("the stream runs")
+  })
+}
+
 #[test]
-fn the_ports_of_a_graph_have_the_operators() {
+fn the_error_of_try_collect_first_and_try_collect_while_goes_to_the_decider() {
+  for value in &halves(vec![3, 2, 4, 0, 6], SupervisionDecider::stopping()) {
+    assert_fails_with_odd(value, 3);
+  }
+  let resumed = halves(vec![3, 2, 4, 0, 6], SupervisionDecider::resuming());
+  assert_eq!(resumed.each_ref().map(await_result), [vec![1], vec![1, 2], vec![1], vec![1, 2]]);
+}
+
+/// Runs `Source(1 to 20)` behind the operators that `wire` puts between the two ports, in the graph language.
+fn wired(wire: impl FnOnce(PortOps<'_, i32>, Inlet<i32>)) -> Vec<i32> {
   let mut b = GraphDsl::new();
   let (outlet, value) = one_to(20).graph().add_to(&mut b).expect("the source joins the graph");
   b.discard(value).expect("the value belongs to the builder");
   let (inlet, result) = Sink::seq().graph().add_to(&mut b).expect("the sink joins the graph");
-  b.from(outlet)
-    .drop(1)
-    .and_then(|port| port.take(8))
-    .and_then(|port| port.collect(|x| (x % 2 == 0).then_some(x)))
-    .and_then(|port| port.try_collect(half))
-    .and_then(|port| port.to(inlet))
-    .expect("the ports are free");
+  wire(b.from(outlet), inlet);
   let graph = RunnableGraph::from_graph(b.build(result).expect("a closed graph"));
-  assert_eq!(await_result(&graph.run(&StreamSystem::start()).expect("the stream runs")), [1, 2, 3, 4]);
+  await_result(&graph.run(&StreamSystem::start()).expect("the stream runs"))
+}
+
+#[test]
+fn the_ports_of_a_graph_end_with_the_first_answer_or_without_one() {
+  let above_two = |x| (x > 2).then_some(x * 2);
+  let below_four = |x| (x < 4).then_some(x * 2);
+  assert_eq!(wired(|port, inlet| port.collect_first(above_two).unwrap().to(inlet).unwrap()), [6]);
+  assert_eq!(wired(|port, inlet| port.collect_while(below_four).unwrap().to(inlet).unwrap()), [2, 4, 6]);
+  assert_eq!(
+    wired(|port, inlet| port.try_collect_first(move |x| Ok::<_, Odd>(above_two(x))).unwrap().to(inlet).unwrap()),
+    [6]
+  );
+  assert_eq!(
+    wired(|port, inlet| port.try_collect_while(move |x| Ok::<_, Odd>(below_four(x))).unwrap().to(inlet).unwrap()),
+    [2, 4, 6]
+  );
+}
+
+#[test]
+fn the_ports_of_a_graph_have_the_operators() {
+  let halves = wired(|port, inlet| {
+    port
+      .drop(1)
+      .and_then(|port| port.take(8))
+      .and_then(|port| port.collect(|x| (x % 2 == 0).then_some(x)))
+      .and_then(|port| port.try_collect(half))
+      .and_then(|port| port.to(inlet))
+      .expect("the ports are free");
+  });
+  assert_eq!(halves, [1, 2, 3, 4]);
 }
 
 /// The builder is made with the logic of the stage, and it decides which elements stay (`Sinks.scala:243-252`).
