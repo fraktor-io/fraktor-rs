@@ -469,6 +469,25 @@ impl<'a, T: Send + 'static> PortOps<'a, T> {
     self.to(inlet)
   }
 
+  /// Emits the elements of `those`, one source after the other, once the outlet has completed, and
+  /// continues behind them (`FlowOps.concatAllLazy`, `Flow.scala:3718-3719`, through
+  /// `Graph.scala:1930-1960`). It does what [`Flow::concat_all_lazy`] does.
+  ///
+  /// # Errors
+  /// Returns a wiring error if the outlet is unknown or already connected, or the one with which a source
+  /// of `those` failed to build.
+  pub fn concat_all_lazy<Mat: Send + 'static>(
+    self,
+    those: impl IntoIterator<Item = Source<T, Mat>>,
+  ) -> Result<PortOps<'a, T>, GraphWiringError> {
+    let Some(concat) = Flow::followed_by(those) else {
+      return Ok(self);
+    };
+    let (flow, value) = concat.graph().add_to(self.builder)?;
+    self.builder.discard(value)?;
+    self.via(&flow)
+  }
+
   /// Adds `stage` to the graph and wires the outlet through it.
   fn append<S: TypedFlowStage<In = T, Mat = NotUsed>>(self, stage: S) -> Result<PortOps<'a, S::Out>, GraphWiringError>
   where

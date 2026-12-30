@@ -785,6 +785,18 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     SubFlow::new(self.via_stage(stage))
   }
 
+  /// Emits the elements of `those`, one source after the other, once this source has completed
+  /// (`Source.concatAllLazy`, `Flow.scala:3718-3719`).
+  ///
+  /// It does what [`Flow::concat_all_lazy`] does.
+  #[must_use]
+  pub fn concat_all_lazy<Mat2: Send + 'static>(self, those: impl IntoIterator<Item = Source<Out, Mat2>>) -> Self {
+    match Flow::followed_by(those) {
+      | Some(concat) => self.via(concat),
+      | None => self,
+    }
+  }
+
   /// Logs each element, completion, failure, and cancellation (`Source.log`).
   #[must_use]
   pub fn log(self, name: impl Into<String>) -> Self
