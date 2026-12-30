@@ -21,9 +21,9 @@ use core::error::Error;
 
 use fraktor_stream_domain::{buffering::FilterStep, supervision::SupervisionOutcome};
 
-use super::{FlowStage, TypedFlowStage};
 use crate::kernel::{
   error::StreamError,
+  operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,

@@ -32,8 +32,8 @@ use crate::kernel::{
   graph_ops::{junction::Concat, GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
   operators::{
-    basic_sources_sinks::SinkValue, flatten::MapConcatStage, windowing::LimitWeightedStage, FilterStage, LogStage,
-    LogWithMarkerStage, MapStage, TakeWhileStage, TypedFlowStage,
+    basic_sources_sinks::SinkValue, filter::FilterStage, flatten::MapConcatStage, windowing::LimitWeightedStage,
+    LogStage, LogWithMarkerStage, MapStage, TakeWhileStage, TypedFlowStage,
   },
   shape::{FlowShape, Inlet, Outlet},
   substream::{prefix_and_tail::FlatMapPrefixStage, sink::SubSink, source::SubSource},

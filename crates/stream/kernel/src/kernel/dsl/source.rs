@@ -36,10 +36,11 @@ use crate::kernel::{
   materializer::StreamMaterializer,
   operators::{
     basic_sources_sinks::{MaybePromise, MaybeSource, NeverSource, SinkValue},
+    filter::FilterStage,
     flatten::MapConcatStage,
     recover::RecoverSource,
     windowing::LimitWeightedStage,
-    FilterStage, LogStage, LogWithMarkerStage, SourceStage, TakeWhileStage, TypedFlowStage,
+    LogStage, LogWithMarkerStage, SourceStage, TakeWhileStage, TypedFlowStage,
   },
   shape::{FlowShape, Outlet},
   substream::{sink::SubSink, source::SubSource},
