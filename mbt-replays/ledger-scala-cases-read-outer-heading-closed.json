@@ -15,13 +15,11 @@
     "tools/xtask/xtask/src/ledger_scala_cases.rs"
   ],
   "role": "negative",
-  "mode": "fixture",
+  "mode": "quint-connect",
   "negative_controls": [],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "ledger_scala_cases_read_mbt",
   "test": "outer_heading_closed_diverges",
   "job": "check",
-  "step": "Workflow replays",
-  "fixture": "tools/xtask/xtask/tests/data/ledger_scala_cases_read.json",
-  "generator": "tools/xtask/examples/ledger_scala_cases_read_trace.rs"
+  "step": "Workflow replays"
 }

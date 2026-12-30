@@ -14,7 +14,7 @@
   "axioms_file": "tooling/LedgerScalaCases/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/ledger-scala-cases-domain",
-    "start_from": "crate::bound::within_bound,crate::decision::line_unread,crate::decision::file_outcome,crate::decision::Sites::of",
+    "start_from": "crate::bound::within_bound,crate::decision::line_unread,crate::decision::file_outcome,crate::decision::Sites::of,crate::decision::counted_wrapper",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "LedgerScalaCases.llbc",

@@ -20,7 +20,7 @@ theorem within_bound_spec (steps chars k : Std.Usize) (hk : 0 < k.val) :
     exact Nat.div_le_iff_le_mul_add_pred hk
   unfold bound.within_bound
   rw [hq]
-  simp only [bind_tc_ok, bind_ok]
+  simp only [bind_ok]
   exact congrArg ok (decide_eq_decide.mpr key)
 
 /-! ## The reader's line rule -/
@@ -78,6 +78,80 @@ theorem sites_of_several (n : Std.Usize) (h : 2 ≤ n.val) : decision.Sites.of n
   unfold decision.Sites.of
   rw [hk, Nat.add_comm]
   rfl
+
+/-! ## The wrapper of a case body -/
+
+/-- The bytes of the one method that may stand between `in` and the brace of a counted case: the
+`assertAllStagesStopped` of Pekko v2.0.0
+`stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/scaladsl/StreamTestKit.scala:56`,
+which takes one block and runs it once. Every other word is
+refused, as `new-setup`, `other-wrapper` and `pending` of `UNREAD_CASES` are in
+`tools/xtask/specs/ledger_scala_cases_read.qnt`. -/
+def wrapperName : List Nat := "assertAllStagesStopped".toList.map Char.toNat
+
+theorem counted_wrapper_loop_spec (word expected : Slice Std.U8) (i : Std.Usize)
+    (hlen : word.length = expected.length) (hi : i.val ≤ expected.length)
+    (hpre : ∀ k < i.val, word.val[k]? = expected.val[k]?) :
+    decision.counted_wrapper_loop word expected i ⦃ r => (r = true ↔ word.val = expected.val) ⦄ := by
+  unfold decision.counted_wrapper_loop
+  refine loop.spec_decr_nat
+    (fun j : Std.Usize => expected.length - j.val)
+    (fun j => j.val ≤ expected.length ∧ ∀ k < j.val, word.val[k]? = expected.val[k]?)
+    _ _ _ ?_ ⟨hi, hpre⟩
+  rintro j ⟨hj, hpre⟩
+  unfold decision.counted_wrapper_loop.body
+  dsimp only
+  split
+  · rename_i hlt
+    step as ⟨x, hx⟩
+    step as ⟨y, hy⟩
+    have hxw : word.val[j.val]? = some x := by
+      rw [List.getElem?_eq_getElem (by scalar_tac)]; simp [hx]
+    have hyn : expected.val[j.val]? = some y := by
+      rw [List.getElem?_eq_getElem (by scalar_tac)]; simp [hy]
+    split
+    · rename_i hne
+      simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+      intro h
+      rw [h, hyn] at hxw
+      simp at hxw
+      simp [hxw] at hne
+    · rename_i heq
+      step as ⟨j1, hj1⟩
+      refine ⟨by scalar_tac, fun k hk => ?_, by scalar_tac⟩
+      rcases Nat.lt_or_ge k j.val with hk' | hk'
+      · exact hpre k hk'
+      · have hkj : k = j.val := by scalar_tac
+        have hxy : x = y := UScalar.eq_of_val_eq (by simpa using heq)
+        rw [hkj, hxw, hyn, hxy]
+  · rename_i hge
+    simp only [WP.spec_ok, true_iff]
+    apply List.ext_getElem?
+    intro k
+    by_cases hk : k < expected.length
+    · exact hpre k (by scalar_tac)
+    · rw [List.getElem?_eq_none (by scalar_tac), List.getElem?_eq_none (by scalar_tac)]
+
+/-- For every byte string, the empty one, a prefix and an extension of the name included, the reader
+answers, and it counts the word exactly when the word is the name. So no other wrapper is counted. -/
+theorem counted_wrapper_iff (word : Slice Std.U8) :
+    decision.counted_wrapper word ⦃ r => (r = true ↔ word.val.map (fun b => b.val) = wrapperName) ⦄ := by
+  unfold decision.counted_wrapper
+  step as ⟨expected, hexpected⟩
+  have hbytes : expected.val.map (fun b => b.val) = wrapperName := by
+    simp [hexpected, Array.to_slice, Array.make, wrapperName]
+  have hinj : word.val.map (fun b => b.val) = wrapperName ↔ word.val = expected.val := by
+    rw [← hbytes]
+    exact List.map_inj_right (fun _ _ h => UScalar.eq_of_val_eq h)
+  rw [hinj]
+  split
+  · rename_i hlen
+    simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+    intro h
+    have : word.length = expected.length := by simp [Slice.length, h]
+    scalar_tac
+  · rename_i hlen
+    exact counted_wrapper_loop_spec word expected 0#usize (by scalar_tac) (by simp) (by intro k hk; simp at hk)
 
 /-! ## The outcome of a file -/
 

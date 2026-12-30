@@ -21,10 +21,15 @@ module ledger_scala_cases_read {
     "concat-free" -> "unresolved",
   )
   pure val HEADING_KINDS = Set("none", "must", "should", "concat-bound", "concat-free", "when")
-  // The case lines the reader reads, and the ones it does not: a body other than `in {` or
-  // `in within(...) {`, and an interpolated name, which may stand for several cases (#1846).
-  pure val READ_CASES = Set("plain", "tagged", "within")
-  pure val UNREAD_CASES = Set("pending", "interpolated")
+  // The case lines the reader reads, and the ones it does not. A body is `in {`, `in within(...) {`
+  // or `in assertAllStagesStopped {`, tagged or not. Pekko's `StreamTestKit.assertAllStagesStopped`
+  // (Pekko v2.0.0 stream-testkit/.../scaladsl/StreamTestKit.scala:56) takes one block and runs it
+  // once, so the line declares one case. Every other body is refused: `in pending`,
+  // `in new Setup {`, a wrapper of another name. So is an interpolated name, which may stand for
+  // several cases (#1846), whatever its body.
+  pure val READ_CASES = Set("plain", "tagged", "within", "stages-stopped", "tagged-stages-stopped")
+  pure val UNREAD_CASES =
+    Set("pending", "interpolated", "new-setup", "other-wrapper", "interpolated-stages-stopped")
 
   pure def reason(code: str): Verdict = { heading: "", name: "", unreadable: code }
   pure def found(heading: str): Verdict = { heading: heading, name: "x", unreadable: "" }
@@ -68,12 +73,17 @@ module ledger_scala_cases_read {
     file("must", "plain", false),
     file("should", "tagged", false),
     file("concat-bound", "within", false),
+    file("must", "stages-stopped", false),
+    file("should", "tagged-stages-stopped", true),
     file("concat-free", "plain", true),
     file("none", "plain", false),
     file("none", "plain", true),
     file("when", "plain", false),
     file("must", "pending", false),
     file("must", "interpolated", false),
+    file("must", "new-setup", false),
+    file("must", "other-wrapper", false),
+    file("must", "interpolated-stages-stopped", false),
     file("must", "twice", false),
     file("must", "none", false),
     scenario("nested-heading"),
@@ -108,7 +118,7 @@ module ledger_scala_cases_read {
   pure def realizable(f: File): bool = UNREAD_CASES.contains(f.case) implies f.heading != "none"
   val covered = and {
     HEADING_KINDS.forall(h => cases.indices().exists(i => cases[i].heading == h)),
-    Set("plain", "tagged", "within", "pending", "interpolated", "twice", "none")
+    READ_CASES.union(UNREAD_CASES).union(Set("twice", "none"))
       .forall(c => cases.indices().exists(i => cases[i].case == c)),
     cases.indices().exists(i => cases[i].requireHeading and cases[i].heading == "none"),
     SCENARIOS.keys().forall(n => cases.indices().exists(i => cases[i].scenario == n)),
@@ -129,4 +139,5 @@ module ledger_scala_cases_read {
     .then(all { assert(result == { heading: "A must", name: "x", unreadable: "" }), step })
     .then(all { assert(result == { heading: "A should", name: "x", unreadable: "" }), step })
     .then(all { assert(result == { heading: "A K must", name: "x", unreadable: "" }), step })
+    .then(all { assert(result == { heading: "A must", name: "x", unreadable: "" }), step })
 }

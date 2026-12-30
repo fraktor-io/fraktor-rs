@@ -72,6 +72,25 @@ pub(crate) fn line_unread(facts: LineFacts, carry: Carry) -> bool {
     || (facts.matched && any(facts.residual_declarations))
 }
 
+/// Whether `word`, written between `in` and the brace of a case body, is one the reader counts:
+/// exactly `assertAllStagesStopped`. Pekko's `StreamTestKit.assertAllStagesStopped` runs the block
+/// it is given once, so `"name" in assertAllStagesStopped {` declares the one case `name`. Every
+/// other word (`new`, `pending`, a helper that may declare cases) leaves the line unread.
+pub(crate) fn counted_wrapper(word: &[u8]) -> bool {
+  let wrapper: &[u8] = b"assertAllStagesStopped";
+  if word.len() != wrapper.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < wrapper.len() {
+    if word[i] != wrapper[i] {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
 /// What the cases of a file come to once every line is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FileOutcome {

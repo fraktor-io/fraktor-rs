@@ -7,6 +7,7 @@ use alloc::{string::String, vec::Vec};
 use crate::{
   bound::Budget,
   chars::{is_ident_start, is_space, is_word},
+  decision::counted_wrapper,
   keywords::HEADING_KEYWORDS,
 };
 
@@ -129,8 +130,8 @@ pub(crate) fn it_should_quote(b: &Budget, work: &[char]) -> bool {
   it_should(b, work, 0).is_some_and(|i| b.get(work, i) == Some(&'"'))
 }
 
-/// A `"name" [taggedAs ...] in [within(b, ...)] {` case line: the name and the index after the
-/// brace.
+/// A `"name" [taggedAs ...] in [within(b, ...) | assertAllStagesStopped] {` case line: the name and
+/// the index after the brace.
 pub(crate) fn case(b: &Budget, work: &[char]) -> Option<(String, usize)> {
   let open = skip_space(b, work, 0);
   let open = it_should(b, work, open).unwrap_or(open);
@@ -162,23 +163,36 @@ fn is_space_at(b: &Budget, s: &[char], i: usize) -> bool {
   b.get(s, i).is_some_and(|c| is_space(*c))
 }
 
-/// `\s+in(\s+within(b, ...))?\s*\{` at `i`: the index after the brace.
+/// `\s+in(\s+(within(b, ...)|assertAllStagesStopped))?\s*\{` at `i`: the index after the brace.
 fn case_body(b: &Budget, s: &[char], i: usize) -> Option<usize> {
   let kw = skip_space(b, s, i);
   if kw == i || !starts(b, s, kw, "in") {
     return None;
   }
-  let brace_at = |k: usize| {
-    let brace = skip_space(b, s, k);
-    (b.get(s, brace) == Some(&'{')).then_some(brace + 1)
-  };
-  within(b, s, kw + 2).and_then(brace_at).or_else(|| brace_at(kw + 2))
+  let after = skip_space(b, s, kw + 2);
+  if b.get(s, after) == Some(&'{') {
+    return Some(after + 1);
+  }
+  if after == kw + 2 {
+    return None;
+  }
+  let brace = skip_space(b, s, within(b, s, after).or_else(|| wrapper(b, s, after))?);
+  (b.get(s, brace) == Some(&'{')).then_some(brace + 1)
 }
 
-/// `\s+within\((?:[^(){}]|\([^(){}]*\))*\)` at `i`: the index after the closing parenthesis.
-fn within(b: &Budget, s: &[char], i: usize) -> Option<usize> {
-  let w = skip_space(b, s, i);
-  if w == i || !starts(b, s, w, "within(") {
+/// The word at `i`, when it is a wrapper the reader counts: the index after it.
+fn wrapper(b: &Budget, s: &[char], i: usize) -> Option<usize> {
+  let mut end = i;
+  while b.get(s, end).is_some_and(|c| is_word(*c)) {
+    end += 1;
+  }
+  let word = s[i..end].iter().map(|c| u8::try_from(*c)).collect::<Result<Vec<u8>, _>>().ok()?;
+  counted_wrapper(&word).then_some(end)
+}
+
+/// `within\((?:[^(){}]|\([^(){}]*\))*\)` at `w`: the index after the closing parenthesis.
+fn within(b: &Budget, s: &[char], w: usize) -> Option<usize> {
+  if !starts(b, s, w, "within(") {
     return None;
   }
   let plain = |c: &char| !matches!(c, '(' | ')' | '{' | '}');

@@ -100,7 +100,6 @@ fn each_construct_the_parser_does_not_count_is_unreadable() {
     ("a concatenated heading over three lines", "class S {\n  prefix +\n    middle +\n    name should {\n      \"x\" in {}\n    }\n}\n".into(), "line 4:"),
     ("a ++ concatenated heading over two lines", "class S {\n  \"prefix\" ++\n    \"suffix\" must {\n      \"x\" in {}\n    }\n}\n".into(), "line 3:"),
     ("a + continuation after a val binding", "class S {\n  val result = \"prefix\" +\n    name must {\n      \"x\" in {}\n    }\n}\n".into(), "line 3:"),
-    ("in assertAllStagesStopped", spec("    \"x\" in assertAllStagesStopped {\n    }\n"), "line 3:"),
     ("in new Setup", spec("    \"x\" in new Setup {\n    }\n"), "line 3:"),
     ("in pending", spec("    \"x\" in pending\n"), "line 3:"),
     ("a triple-quoted case name", spec("    \"\"\"x\"\"\" in {}\n"), "line 3:"),
@@ -135,6 +134,56 @@ fn each_construct_the_parser_does_not_count_is_unreadable() {
   for (label, source, reason) in table {
     let read = read(&source);
     assert!(matches!(&read, ScalaCases::Unreadable(r) if r.starts_with(reason)), "{label}: {read:?}");
+  }
+}
+
+/// Pekko's `StreamTestKit.assertAllStagesStopped` (v2.0.0
+/// stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/scaladsl/StreamTestKit.scala:56)
+/// runs its block once, so the line declares one case.
+#[test]
+fn a_case_in_assert_all_stages_stopped_is_read() {
+  for line in [
+    "\"x\" in assertAllStagesStopped {",
+    "\"x\"  in   assertAllStagesStopped  {",
+    "\"x\" in assertAllStagesStopped{",
+    "\"x\" taggedAs LongRunningTest in assertAllStagesStopped {",
+    "\"x\" in assertAllStagesStopped { // note",
+  ] {
+    let source = spec(&format!("    {line}\n      run()\n    }}\n    \"y\" in {{}}\n"));
+    assert_eq!(read_headed(&source), cases(&[(Some("A must"), "x"), (Some("A must"), "y")]), "{line}");
+  }
+}
+
+/// Only the exact word between `in` and a brace on the same line is read. Every line here is line 3
+/// and is refused there, or on line 4 where the declaration goes on.
+#[test]
+fn a_case_body_that_is_not_exactly_the_wrapper_is_unreadable() {
+  for (body, line) in [
+    ("\"x\" in assertAllStagesStoppedX {\n    }", 3),
+    ("\"x\" in assertAllStagesStoppe {\n    }", 3),
+    ("\"x\" in AssertAllStagesStopped {\n    }", 3),
+    ("\"x\" in assertAllStagesStoppe\u{434} {\n    }", 3),
+    ("\"x\" in assertAllStagesStopped(materializer) {\n    }", 3),
+    ("\"x\" in StreamTestKit.assertAllStagesStopped {\n    }", 3),
+    ("\"x\" in assertAllStagesStopped.apply {\n    }", 3),
+    ("\"x\" in assertAllStagesStopped new Setup {\n    }", 3),
+    ("\"x\" in assertAllStagesStopped assertAllStagesStopped {\n    }", 3),
+    ("\"x\" in within(1.second) assertAllStagesStopped {\n    }", 3),
+    ("\"x\" in assertAllStagesStopped", 3),
+    ("\"x\" in assertAllStagesStopped\n    {\n    }", 3),
+    ("\"x\"\n      in assertAllStagesStopped {\n    }", 4),
+    ("\"x\" in new Setup {\n    }", 3),
+    ("\"x\" in pending", 3),
+    ("\"x\" in withStages {\n    }", 3),
+    ("\"x\" ignore assertAllStagesStopped {\n    }", 3),
+    ("s\"x $i\" in assertAllStagesStopped {\n    }", 3),
+    ("\"\"\"x\"\"\" in assertAllStagesStopped {\n    }", 3),
+    ("\"x \" + name in assertAllStagesStopped {\n    }", 3),
+    ("\"x\" in assertAllStagesStopped { }; \"y\" in { }", 3),
+    ("\"x\" in assertAllStagesStopped { \"y\" in pending }", 3),
+  ] {
+    let reason = unreadable_reason(read(&spec(&format!("    {body}\n"))));
+    assert!(reason.starts_with(&format!("line {line}:")), "{body}: {reason}");
   }
 }
 
@@ -366,6 +415,22 @@ fn the_real_pekko_mailbox_config_spec_reads_11_cases_when_present() {
     ("A SingleConsumerOnlyMailbox should", "support pathological ping-ponging for the bounded case"),
   ];
   assert_eq!(count_and_has(&read, &expected), 11);
+}
+
+/// The specs whose ledger nodes are green because the wrapped cases are counted.
+#[test]
+fn the_real_pekko_stream_specs_with_wrapped_cases_are_read_when_present() {
+  for (spec, heading, name, count) in [
+    ("GraphConcatSpec", "Concat must", "correctly handle async errors in secondary upstream", 7),
+    ("GraphZipSpec", "Zip must", "work in the happy case", 10),
+    ("FlowZipAllSpec", "A zipAll for Flow must", "work for equal lengths", 3),
+  ] {
+    let path = format!("stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/{spec}.scala");
+    let Some(read) = read_pekko_spec(&path) else {
+      return;
+    };
+    assert_eq!(count_and_has(&read, &[(heading, name)]), count, "{spec}");
+  }
 }
 
 /// Bindings are looked up by name, so many headings over many bindings are read.

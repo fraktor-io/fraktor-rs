@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The reader reads every Scala original of the Pekko v2.0.0 checkout exactly as the Python
-//! scanner it replaced did (#1183): the same cases under the same headings, or the same reason.
+//! scanner it replaced did (#1183), and the cases in `assertAllStagesStopped` besides: the same
+//! cases under the same headings, or the same reason.
 
 use std::{
   fs,
@@ -39,8 +40,9 @@ fn outcome(read: &ScalaCases) -> String {
   }
 }
 
-/// The digest and the counts were taken from the Python scanner on the same checkout before it
-/// was deleted.
+/// The digest and the counts were first taken from the Python scanner on the same checkout before
+/// it was deleted. They then took in one more form, `in assertAllStagesStopped {`, which the
+/// scanner refused: only the 13 files where the reader used to stop at that line changed.
 #[test]
 #[ignore = "reads the Pekko v2.0.0 checkout under pekko/, which the ledger fast gate prepares"]
 fn the_pekko_originals_read_as_the_python_scanner_read_them() {
@@ -65,6 +67,6 @@ fn the_pekko_originals_read_as_the_python_scanner_read_them() {
   }
   assert_eq!(
     (relative.len(), readable, cases, format!("{:x}", digest.finalize())),
-    (2841, 1939, 11919, "4f091511c7973ca2b127d2ceeb06fe16bcf089b52a4aa250d32e66e7fa0f3121".to_owned())
+    (2841, 1964, 12106, "f99c6779ed7831133d78e4df5943bc88cf24fd9fba8fd9cd6db387004523d4d8".to_owned())
   );
 }
