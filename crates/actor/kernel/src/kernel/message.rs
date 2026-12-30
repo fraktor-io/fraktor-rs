@@ -20,6 +20,7 @@
 
 mod auto_received_kind;
 mod envelope;
+mod head_payload;
 mod message_cast;
 mod message_envelope;
 mod message_kind;
@@ -27,6 +28,7 @@ mod message_transport;
 
 pub(crate) use auto_received_kind::AutoReceivedKind;
 pub use envelope::Envelope;
+use head_payload::HeadPayload;
 pub use message_cast::MessageCast;
 pub use message_envelope::MessageEnvelope;
 pub(crate) use message_kind::MessageKind;
@@ -79,6 +81,10 @@ trait Payload: Any + Send + Sync {
   fn has_display(&self) -> bool;
   fn consistent_hash_key(&self) -> Option<ConsistentHashKey> {
     None
+  }
+  /// Returns whether a router gives the message to its head, whatever its type says.
+  fn is_for_routing_head(&self) -> bool {
+    false
   }
 }
 
@@ -424,6 +430,16 @@ impl Message {
   /// Returns the payload when no other handle shares it.
   fn payload_mut(&mut self) -> Option<&mut dyn Payload> {
     Arc::get_mut(&mut self.payload)
+  }
+
+  /// Returns this message as one that a router gives to its head.
+  pub(crate) fn for_routing_head(self) -> Self {
+    Self { payload: arc_dyn::<_, dyn Payload>(HeadPayload(self), |pointer| pointer) }
+  }
+
+  /// Returns whether it was made with [`for_routing_head`](Self::for_routing_head).
+  pub(crate) fn is_for_routing_head(&self) -> bool {
+    self.payload.is_for_routing_head()
   }
 
   /// Calls `inspect` with a borrow of the concrete payload as `dyn Any`.

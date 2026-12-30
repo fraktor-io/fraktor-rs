@@ -73,8 +73,11 @@ pub(crate) struct RoutedEndpoint {
 impl RoutedEndpoint {
   /// Returns whether routing delivers a message to the head
   /// (`RouterConfig.isManagementMessage` in Pekko).
+  ///
+  /// What the check of a management message read back stays one, whatever its type.
   pub(crate) fn is_management_message(message: &Message) -> bool {
-    message.is_auto_received()
+    message.is_for_routing_head()
+      || message.is_auto_received()
       || message.is::<ActorSelectionMessage>()
       || message.is::<GetRoutees>()
       || message.is::<AddRoutee>()
@@ -289,7 +292,8 @@ impl RoutedEndpoint {
     // only what it handles itself (`RoutedActorCell.scala:145-150`).
     let message = if Self::is_management_message(&message) {
       match recipient.verified(&self.head_mailbox, message) {
-        | Some(message) => message,
+        | Some(message) if Self::is_management_message(&message) => message,
+        | Some(message) => message.for_routing_head(),
         | None => return Ok(()),
       }
     } else {

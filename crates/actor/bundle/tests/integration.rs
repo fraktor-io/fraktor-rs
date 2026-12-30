@@ -346,6 +346,7 @@ mod serialization_contract_test;
 mod serialization_identifiers_test;
 mod serialization_ownership_test;
 mod serialization_setup_spec;
+mod serialize_management_messages_test;
 mod serialize_spec;
 #[cfg(unix)]
 mod settings_user_name_redaction_test;
