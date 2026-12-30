@@ -66,6 +66,8 @@ pub(crate) struct DeferredReply {
 /// The per-actor mutable state lent to [`ActorContext`] while a message or
 /// lifecycle hook runs.
 pub(crate) struct CellLocalState {
+  /// The recipe of the actor, with its deployment applied.
+  pub(crate) props: Props,
   pub(crate) death_watch: DeathWatch,
   pub(crate) stash: Vec<(u64, Envelope)>,
   pub(crate) capacities: (CapacityLimit, CapacityLimit),
@@ -74,9 +76,9 @@ pub(crate) struct CellLocalState {
 }
 
 impl CellLocalState {
-  pub(crate) fn new(capacities: (CapacityLimit, CapacityLimit), activity: Arc<CellActivity>) -> Self {
+  pub(crate) fn new(props: Props, capacities: (CapacityLimit, CapacityLimit), activity: Arc<CellActivity>) -> Self {
     let death_watch = DeathWatch::new(activity);
-    Self { death_watch, stash: Vec::new(), capacities, deferred_replies: Vec::new(), timers: None }
+    Self { props, death_watch, stash: Vec::new(), capacities, deferred_replies: Vec::new(), timers: None }
   }
 
   pub(crate) fn cancel_all_timers(&mut self) {
@@ -237,7 +239,6 @@ pub(crate) struct ActorCell {
   stack: BehaviorStack,
   self_ref: ActorRef,
   parent: Option<ActorRef>,
-  props: Props,
   /// The strategy the actor was started under, which a test actor attached
   /// to this actor before it has a child of its own is supervised by.
   #[cfg(feature = "test-support")]
@@ -247,7 +248,7 @@ pub(crate) struct ActorCell {
   failed_message: Option<FailedMessage>,
   /// What went wrong with the mailbox, which the first `Create` raises.
   creation_failure: Option<CreationFailure>,
-  /// Per-actor mutable state lent to `ActorContext` (DeathWatch, stash,
+  /// Per-actor state lent to `ActorContext` (the recipe, DeathWatch, stash,
   /// capacities, and deferred stop-and-reply messages).
   pub(crate) local: CellLocalState,
   /// How many messages were handed to this actor so far. Only the run that
@@ -286,14 +287,13 @@ impl ActorCell {
       stack: BehaviorStack::new(),
       self_ref,
       parent,
-      props,
       #[cfg(feature = "test-support")]
       strategy: SupervisorStrategy::default_strategy(),
       failed_start: false,
       failed_fatally: false,
       failed_message: None,
       creation_failure,
-      local: CellLocalState::new(setup.capacities, Arc::clone(&activity)),
+      local: CellLocalState::new(props, setup.capacities, Arc::clone(&activity)),
       deliveries: 0,
       system_stash: VecDeque::new(),
       perpetrator: None,
@@ -392,7 +392,7 @@ impl ActorCell {
   /// can lend it to `ActorContext`. The cell and the hook watch the same actors
   /// meanwhile.
   pub(crate) fn take_local_state(&mut self) -> CellLocalState {
-    let empty = CellLocalState::new(self.local.capacities, Arc::clone(&self.activity));
+    let empty = CellLocalState::new(self.local.props.clone(), self.local.capacities, Arc::clone(&self.activity));
     mem::replace(&mut self.local, empty)
   }
 
@@ -484,7 +484,7 @@ impl ActorCell {
   /// parent table entry made for this start (`entry_is_new`) already has the
   /// default strategy.
   pub(crate) fn create(&mut self, context: &mut ActorContext<'_>, entry_is_new: bool) -> Result<(), ActorError> {
-    let mut behavior = self.props.create_actor(context);
+    let mut behavior = self.local.props.create_actor(context);
     let strategy = behavior.supervisor_strategy();
     if !(entry_is_new && strategy.is_default()) {
       context.register_parent_strategy(strategy);
@@ -585,7 +585,7 @@ impl ActorCell {
   /// `supervisorStrategy` when it constructs the instance.
   pub(crate) fn restart(&mut self, context: &mut ActorContext<'_>, reason: &FailureCause) -> Result<(), ActorError> {
     context.ensure_parent_entry();
-    let mut behavior = self.props.create_actor(context);
+    let mut behavior = self.local.props.create_actor(context);
     behavior.initialize_before_install(context, BeforeInstallToken::new())?;
     context.register_parent_strategy(behavior.supervisor_strategy());
     self.behavior = Some(behavior);

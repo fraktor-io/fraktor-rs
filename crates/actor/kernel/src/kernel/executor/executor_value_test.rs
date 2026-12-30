@@ -149,7 +149,7 @@ impl Executor {
 
 impl CellLocalState {
   pub(crate) fn unlimited() -> Self {
-    Self::new((CapacityLimit::Unlimited, CapacityLimit::Unlimited), Arc::new(CellActivity::new()))
+    Self::new(Props::empty(), (CapacityLimit::Unlimited, CapacityLimit::Unlimited), Arc::new(CellActivity::new()))
   }
 }
 
