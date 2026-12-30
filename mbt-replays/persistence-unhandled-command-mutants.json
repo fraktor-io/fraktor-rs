@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/kernel/specs/interface/persistence_unhandled_command_contract.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/unhandled_command_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "unhandled_command_mbt_test::a_persistent_actor_rejects_each_broken_report"
+}

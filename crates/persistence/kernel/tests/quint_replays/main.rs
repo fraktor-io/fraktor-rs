@@ -54,3 +54,4 @@ mod port_route;
 mod recovery_limit_mbt_test;
 mod recovery_permitter_mbt_test;
 mod snapshot_store_mbt_test;
+mod unhandled_command_mbt_test;
