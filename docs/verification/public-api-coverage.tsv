@@ -8264,6 +8264,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::Flow::async_boundary(self) -> Self	ga
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::collect<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Flow<In, Next, Mat>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::collect_first<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Flow<In, Next, Mat>	stream-collect-first-while
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::collect_while<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Flow<In, Next, Mat>	stream-collect-first-while
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::concat_all_lazy<Mat2: Send + 'static>(self, those: impl IntoIterator<Item = Source<Out, Mat2>>) -> Self	stream-concat-all-lazy
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::drop(self, count: i64) -> Self	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::filter(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self	stream-filter
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::filter_not(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self	stream-filter
@@ -8359,6 +8360,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::async_boundary(self) -> Self	
 pub fn fraktor_stream_kernel::kernel::dsl::Source::collect<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Source<Next, Mat>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::Source::collect_first<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Source<Next, Mat>	stream-collect-first-while
 pub fn fraktor_stream_kernel::kernel::dsl::Source::collect_while<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Source<Next, Mat>	stream-collect-first-while
+pub fn fraktor_stream_kernel::kernel::dsl::Source::concat_all_lazy<Mat2: Send + 'static>(self, those: impl IntoIterator<Item = Source<Out, Mat2>>) -> Self	stream-concat-all-lazy
 pub fn fraktor_stream_kernel::kernel::dsl::Source::drop(self, count: i64) -> Self	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::Source::empty() -> Self	stream-switch-map
 pub fn fraktor_stream_kernel::kernel::dsl::Source::failed(error: StreamError) -> Self	gap-stream-dsl
@@ -8623,6 +8625,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::with_attributes(m
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::collect<Next: Send + 'static>(self, partial: impl Fn(T) -> Option<Next> + Send + Sync + 'static) -> Result<PortOps<'a, Next>, GraphWiringError>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::collect_first<Next: Send + 'static>(self, partial: impl Fn(T) -> Option<Next> + Send + Sync + 'static) -> Result<PortOps<'a, Next>, GraphWiringError>	stream-collect-first-while
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::collect_while<Next: Send + 'static>(self, partial: impl Fn(T) -> Option<Next> + Send + Sync + 'static) -> Result<PortOps<'a, Next>, GraphWiringError>	stream-collect-first-while
+pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::concat_all_lazy<Mat: Send + 'static>(self, those: impl IntoIterator<Item = Source<T, Mat>>) -> Result<PortOps<'a, T>, GraphWiringError>	stream-concat-all-lazy
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::drop(self, count: i64) -> Result<Self, GraphWiringError>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::flat_map_concat<O: Send + 'static, M: Send + 'static>(self, f: impl Fn(T) -> Source<O, M> + Send + Sync + 'static) -> Result<PortOps<'a, O>, GraphWiringError>	stream-flat-map-concat
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::flatten(self) -> Result<PortOps<'a, T>, GraphWiringError>	stream-flat-map-concat

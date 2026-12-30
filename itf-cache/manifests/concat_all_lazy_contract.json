@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "concat_all_lazy_contract/aFailureCancelsTheLaterSourcesTest": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/aFailureCancelsTheLaterSourcesTest.itf.json",
+      "kind": "test",
+      "test": "aFailureCancelsTheLaterSourcesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "6331eb6902060edbb5424558c091ba7cba3e997aa04ae5eaa0d083a0c9c3cd5a"
+    },
+    "concat_all_lazy_contract/aFinishedSourceIsSkippedTest": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/aFinishedSourceIsSkippedTest.itf.json",
+      "kind": "test",
+      "test": "aFinishedSourceIsSkippedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "d84854d6baa7a04216e3c66136c34316e9ad50c6d5c79b2b0541d4b1aef6b2bd"
+    },
+    "concat_all_lazy_contract/aLaterFailureEndsTheStreamAtOnceTest": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/aLaterFailureEndsTheStreamAtOnceTest.itf.json",
+      "kind": "test",
+      "test": "aLaterFailureEndsTheStreamAtOnceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "6eca28ff0a3cc391d736c6dff0ea5174b32e91ef715cdc2a270bf2497a2ec58a"
+    },
+    "concat_all_lazy_contract/aWaitingDemandGoesToTheNextTest": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/aWaitingDemandGoesToTheNextTest.itf.json",
+      "kind": "test",
+      "test": "aWaitingDemandGoesToTheNextTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "b7aef9ac9ae469ca594b301b66fe2ad1465931d8c4e999a54c916af23f9eacab"
+    },
+    "concat_all_lazy_contract/allSourcesInOrderTest": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/allSourcesInOrderTest.itf.json",
+      "kind": "test",
+      "test": "allSourcesInOrderTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "4c8564ad7e66328298d81cccfd58d538a190b57e192c9c5aeb2c5f50e951bc8b"
+    },
+    "concat_all_lazy_contract/anEmptyLaterSourceTest": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/anEmptyLaterSourceTest.itf.json",
+      "kind": "test",
+      "test": "anEmptyLaterSourceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "80b4e8b7a0b9d46f18aa365b7b4c3914980f455b14c1cabc8c069b347854c666"
+    },
+    "concat_all_lazy_contract/finishedLaterSourcesEndWithTheFirstTest": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/finishedLaterSourcesEndWithTheFirstTest.itf.json",
+      "kind": "test",
+      "test": "finishedLaterSourcesEndWithTheFirstTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "3760dc9d96768d6165fed14cd00fe5ee8bdfe793de7decff232a18794412e6d9"
+    },
+    "concat_all_lazy_contract/leavingCancelsTheLaterSourcesTest": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/leavingCancelsTheLaterSourcesTest.itf.json",
+      "kind": "test",
+      "test": "leavingCancelsTheLaterSourcesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "3ae0fdb1e64bc99f3310c7889a0c8f63e3e6cbcf3d7c19ab2ef7c1c8e40925d6"
+    },
+    "concat_all_lazy_contract/mutant/BugAFailureCompletesTheStream": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/mutant/BugAFailureCompletesTheStream.itf.json",
+      "kind": "test",
+      "test": "aFailureCancelsTheLaterSourcesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "53d46dd8af631132ab4bf7fe2a7be4e1cc5afbb1b79d0e407d5650ff5eb9d832"
+    },
+    "concat_all_lazy_contract/mutant/BugAFinishedSourceGetsATurn": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/mutant/BugAFinishedSourceGetsATurn.itf.json",
+      "kind": "test",
+      "test": "aFinishedSourceIsSkippedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "ea5460e6354d3647e4fe482935c70eab471b236785a8c1331603f6ac17fb302e"
+    },
+    "concat_all_lazy_contract/mutant/BugALaterFailureWaitsForItsTurn": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/mutant/BugALaterFailureWaitsForItsTurn.itf.json",
+      "kind": "test",
+      "test": "aLaterFailureEndsTheStreamAtOnceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "2f86a3dadca88b3150e751bdc9dc91314a8c6e8f19845835d5f3e7cc166f891b"
+    },
+    "concat_all_lazy_contract/mutant/BugAWaitingDemandIsLost": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/mutant/BugAWaitingDemandIsLost.itf.json",
+      "kind": "test",
+      "test": "aWaitingDemandGoesToTheNextTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "9217ff5112b24d94b27be691b4ff5e3818e26a77c514c2fc3e54870cf875c184"
+    },
+    "concat_all_lazy_contract/mutant/BugLaterSourcesAreAskedAtOnce": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/mutant/BugLaterSourcesAreAskedAtOnce.itf.json",
+      "kind": "test",
+      "test": "allSourcesInOrderTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "0bc7ef65f41aff2bab85e8a4efd5f92fbb5d33ceabd829b32517db0a0aa20637"
+    },
+    "concat_all_lazy_contract/mutant/BugLaterSourcesDoNotStart": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/mutant/BugLaterSourcesDoNotStart.itf.json",
+      "kind": "test",
+      "test": "leavingCancelsTheLaterSourcesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "6abaafe2f15fd3938ce3f14e2fb97bceb51f502feae976f06b9e193eac7e62e1"
+    },
+    "concat_all_lazy_contract/mutant/BugLeavingKeepsTheLaterSources": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/mutant/BugLeavingKeepsTheLaterSources.itf.json",
+      "kind": "test",
+      "test": "leavingCancelsTheLaterSourcesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "a3eb2c1038bd9dff2fc0b60042e16d302cdfef3a3f8fe2b12c45ade9864c188e"
+    },
+    "concat_all_lazy_contract/mutant/BugTheFirstCompletionEndsTheStream": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/mutant/BugTheFirstCompletionEndsTheStream.itf.json",
+      "kind": "test",
+      "test": "oneLaterSourceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "e2076691b0bf4913123874dc09f6688f6c4f8a9a867aec76aae421b4da21d120"
+    },
+    "concat_all_lazy_contract/mutant/BugTheTurnSkipsTheSecond": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/mutant/BugTheTurnSkipsTheSecond.itf.json",
+      "kind": "test",
+      "test": "aWaitingDemandGoesToTheNextTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "9a4a334e9d3645195c036da17dca1174915a44e1538d273737ab45071683eaba"
+    },
+    "concat_all_lazy_contract/noLaterSourceTest": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/noLaterSourceTest.itf.json",
+      "kind": "test",
+      "test": "noLaterSourceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "1f8d0d5a7944ed5fcc1e0adf3f3f941812f19b02f45379db7786f4d8dfc76484"
+    },
+    "concat_all_lazy_contract/oneLaterSourceTest": {
+      "spec": "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt",
+      "trace": "itf-cache/traces/concat_all_lazy_contract/oneLaterSourceTest.itf.json",
+      "kind": "test",
+      "test": "oneLaterSourceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b3ddc46a5d0910d0bd5b62f6d527788bd69fa7cdf9db3cdef003ce2238ca6410",
+      "itf_json_hash": "bafe48e965584c4f01ea2fe4a672fe5edfa66d30c3ab513feb4956b3a3047f4d"
+    }
+  }
+}

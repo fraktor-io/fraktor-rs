@@ -30,6 +30,7 @@ mod broadcast_hub_mbt_test;
 mod cloned_value_test;
 mod collect_first_while_mbt_test;
 mod compare_test;
+mod concat_all_lazy_mbt_test;
 mod connection_cell_mbt_test;
 mod curious_element;
 mod drive;
