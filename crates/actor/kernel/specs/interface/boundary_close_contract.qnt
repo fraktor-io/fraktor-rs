@@ -20,19 +20,13 @@
 // The payloads are "pre", sent to `/user` before the end, and "post", sent
 // after it. The mailbox of `/user` takes "pre", and it has closed before the
 // boundary does, so neither payload outlives the end, whatever `close` does.
-module boundary_close {
-  type Input =
-    | Ready
-    | Configure({ catches: bool, closeFails: bool })
-    | RegisterCallback
-    | SendBefore
-    | Terminate
-    | Drive
-    | SendAfter
-    | DropSystem
-    | Idle
-
-  type State = {
+//
+// `boundary_close_rules` says what a user sees and what the end promises them.
+// `boundary_close` is the model that keeps it. Whether a callback is registered,
+// and whether the system has ended or is dropped, is known to the model alone.
+module boundary_close_rules {
+  // What a user sees after a step: the system they made, and what its end did.
+  type Observation = {
     input: str,
     catches: bool,
     closeFails: bool,
@@ -45,13 +39,48 @@ module boundary_close {
     released: List[str],
   }
 
+  pure def has(l: List[str], x: str): bool = l.indices().exists(i => l[i] == x)
+
+  // The end closes the boundary. So the system has ended once `close` was tried.
+  pure def hasEnded(seen: Observation): bool = seen.closeAttempts == 1
+
+  pure def contractHolds(seen: Observation): bool = and {
+    // The boundary's close is tried once.
+    seen.closeAttempts <= 1,
+    // Termination always completes, whatever `close` does.
+    seen.completed iff hasEnded(seen),
+    // A catcher keeps the panic from its caller and logs it once.
+    seen.catches implies not(seen.callerUnwound),
+    seen.errors == (if (hasEnded(seen) and seen.closeFails and seen.catches) 1 else 0),
+    // No payload is kept once the system has ended, and none that is sent after that.
+    hasEnded(seen) implies seen.held == [],
+    not(has(seen.held, "post")),
+    // Each payload either waits or is released, once.
+    seen.held.indices().forall(i => not(has(seen.released, seen.held[i]))),
+    seen.held.concat(seen.released).length() <= 2,
+  }
+}
+
+module boundary_close {
+  import boundary_close_rules.*
+
+  type Input =
+    | Ready
+    | Configure({ catches: bool, closeFails: bool })
+    | RegisterCallback
+    | SendBefore
+    | Terminate
+    | Drive
+    | SendAfter
+    | DropSystem
+    | Idle
+
   var input: Input
-  var now: State
+  var now: Observation
   var hasCallback: bool
   var terminated: bool
   var dropped: bool
 
-  pure def has(l: List[str], x: str): bool = l.indices().exists(i => l[i] == x)
   val configured = now.input != "ready"
   val unwinds = now.closeFails and not(now.catches)
   val sent = now.held.concat(now.released)
@@ -258,22 +287,10 @@ module boundary_close {
   }
 
   val invariant = all {
-    // The boundary's close is tried once.
-    now.closeAttempts <= 1,
-    terminated iff now.closeAttempts == 1,
-    // A send after the end is never kept.
-    not(has(now.held, "post")),
-    // A catcher keeps the panic from its caller and logs it once.
-    now.catches implies not(now.callerUnwound),
-    now.errors == (if (terminated and now.closeFails and now.catches) 1 else 0),
-    // Termination always completes and runs registered callbacks once.
-    now.completed iff terminated,
+    contractHolds(now),
+    terminated iff hasEnded(now),
+    // The end runs a registered callback once.
     now.callbackRuns == (if (terminated and hasCallback) 1 else 0),
-    // No payload is kept once the system has ended.
-    terminated implies now.held == [],
-    // Each payload either waits or is released, once.
-    now.held.indices().forall(i => not(has(now.released, now.held[i]))),
-    sent.length() <= 2,
   }
 
   run closeReturnsTest = init

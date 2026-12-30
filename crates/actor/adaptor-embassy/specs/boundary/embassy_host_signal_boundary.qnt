@@ -12,7 +12,55 @@
 //   system.
 // - Monotonic `EmbassyClock` advancing in lockstep with `EmbassyHost::now`
 //   and `EmbassyBoundary::monotonic_time`.
+//
+// `embassy_host_signal_rules` says what the signal promises to those who wait on
+// it and to the host whose timers it arms. `embassy_host_signal` is the model of
+// the adaptor that keeps it.
+module embassy_host_signal_rules {
+  // A wait on the signal. `registered` says that a raise wakes it. `token` names the
+  // timer of a limited wait, and is negative while it has none.
+  type Wait = { waiting: bool, registered: bool, token: int, fired: bool }
+
+  // The signal, its two waits, and the timers that the host has armed for it.
+  // `notified` says that the last step raised the signal.
+  type Contract = { notified: bool, raised: bool, first: Wait, second: Wait, armed: Set[int] }
+
+  // The timer that a wait still needs.
+  pure def needed(wait: Wait): Set[int] =
+    if (wait.waiting and wait.token >= 0 and not(wait.fired)) Set(wait.token) else Set()
+
+  // The host has a timer for each limited wait that needs one, and no other: none
+  // outlives its wait.
+  pure def armsOnlyNeededTimers(c: Contract): bool = c.armed == needed(c.first).union(needed(c.second))
+
+  // Two waits never share a timer.
+  pure def separatesTheTimers(c: Contract): bool =
+    (c.first.token >= 0 and c.second.token >= 0) implies c.first.token != c.second.token
+
+  // A raise is kept until a wait takes it, also when nobody waits yet.
+  pure def keepsTheRaise(c: Contract): bool = c.notified implies c.raised
+
+  // A raise wakes everybody who waits. So it stays only while nobody is registered.
+  pure def raiseWakesAll(c: Contract): bool = not(c.raised and (c.first.registered or c.second.registered))
+
+  // Nobody is woken who does not wait any more.
+  pure def wakesOnlyWaits(c: Contract): bool = and {
+    c.first.registered implies c.first.waiting,
+    c.second.registered implies c.second.waiting,
+  }
+
+  pure def contractHolds(c: Contract): bool = and {
+    armsOnlyNeededTimers(c),
+    separatesTheTimers(c),
+    keepsTheRaise(c),
+    raiseWakesAll(c),
+    wakesOnlyWaits(c),
+  }
+}
+
 module embassy_host_signal {
+  import embassy_host_signal_rules.*
+
   pure val MaxTokens = 4
   pure val MaxClockTicks = 6
 
@@ -439,22 +487,21 @@ module embassy_host_signal {
     advanceClockStep,
   }
 
-  val activeTokens: Set[int] =
-    (if (waiting0 and token0 >= 0 and not(fired0)) Set(token0) else Set())
-      .union(if (waiting1 and token1 >= 0 and not(fired1)) Set(token1) else Set())
+  // The state of the adaptor, as those who wait and the host see it.
+  val seen: Contract = {
+    notified: Set("notifyStep", "boundaryCloseStep").contains(lastAction),
+    raised: raised,
+    first: { waiting: waiting0, registered: registered0, token: token0, fired: fired0 },
+    second: { waiting: waiting1, registered: registered1, token: token1, fired: fired1 },
+    armed: armed,
+  }
 
-  val armedMatchesActiveWaiters = armed == activeTokens
-  val distinctWaiterTokens = (token0 >= 0 and token1 >= 0) implies token0 != token1
-  val raiseWakesAll = not(raised and (registered0 or registered1))
-  val noWakerWithoutWait = (registered0 implies waiting0) and (registered1 implies waiting1)
   val clockMonotonic = 0 <= clockTicks and clockTicks <= MaxClockTicks
 
-  val invariant =
-    armedMatchesActiveWaiters
-      and distinctWaiterTokens
-      and raiseWakesAll
-      and noWakerWithoutWait
-      and clockMonotonic
+  val invariant = and {
+    contractHolds(seen),
+    clockMonotonic,
+  }
 
   run notifyBeforeWaitIsNotLostTest =
     init.then(notifyStep).then(beginWait0Limited).then(pollWait0)

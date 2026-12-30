@@ -72,7 +72,6 @@ crates/actor-typed/kernel/specs/interface/typed_stop_and_mdc_contract.qnt  # mov
 crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt  # moved from crates/actor/typed/specs/typed_supervision.qnt
 crates/actor-typed/kernel/specs/interface/typed_try_receive_result_contract.qnt  # moved from crates/actor/typed/specs/typed_try_receive_result.qnt
 crates/actor-typed/kernel/specs/interface/typed_watch_lifecycle_contract.qnt  # moved from crates/actor/typed/specs/typed_watch_lifecycle.qnt
-crates/actor/adaptor-embassy/specs/boundary/embassy_host_signal_boundary.qnt  # moved from crates/actor/adaptor-embassy/specs/embassy_host_signal.qnt
 crates/actor/adaptor-std/specs/boundary/std_shutdown_hooks_boundary.qnt  # moved from crates/actor/adaptor-std/specs/std_shutdown_hooks.qnt
 crates/actor/adaptor-std/specs/impl/shutdown_handler_setup_impl.qnt  # moved from crates/actor/adaptor-std/specs/shutdown_handler_setup.qnt
 crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt  # moved from crates/actor/adaptor-std/specs/std_fork_join_executor.qnt
@@ -165,7 +164,6 @@ crates/actor/kernel/specs/interface/ask_temp_path_contract.qnt  # moved from cra
 crates/actor/kernel/specs/interface/async_serializer_sync_call_contract.qnt  # moved from crates/actor/bundle/specs/interface/async_serializer_sync_call_contract.qnt
 crates/actor/kernel/specs/interface/auto_receive_contract.qnt  # moved from crates/actor/bundle/specs/interface/auto_receive_contract.qnt
 crates/actor/kernel/specs/interface/backoff_supervisor_contract.qnt  # moved from crates/actor/bundle/specs/interface/backoff_supervisor_contract.qnt
-crates/actor/kernel/specs/interface/boundary_close_contract.qnt  # moved from crates/actor/bundle/specs/interface/boundary_close_contract.qnt
 crates/actor/kernel/specs/interface/bounded_blocking_queue_contract.qnt  # moved from crates/actor/bundle/specs/interface/bounded_blocking_queue_contract.qnt
 crates/actor/kernel/specs/interface/bounded_blocking_queue_iterator_contract.qnt  # moved from crates/actor/bundle/specs/interface/bounded_blocking_queue_iterator_contract.qnt
 crates/actor/kernel/specs/interface/bounded_stash_contract.qnt  # moved from crates/actor/bundle/specs/interface/bounded_stash_contract.qnt
@@ -250,7 +248,6 @@ crates/actor/kernel/specs/interface/supervisor_hierarchy_stress_contract.qnt  # 
 crates/actor/kernel/specs/interface/supervisor_misc_lifecycle_contract.qnt  # moved from crates/actor/bundle/specs/interface/supervisor_misc_lifecycle_contract.qnt
 crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt  # moved from crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
 crates/actor/kernel/specs/interface/system_scheduler_drive_contract.qnt  # moved from crates/actor/bundle/specs/interface/system_scheduler_drive_contract.qnt
-crates/actor/kernel/specs/interface/system_termination_contract.qnt  # moved from crates/actor/bundle/specs/interface/system_termination_contract.qnt
 crates/actor/kernel/specs/interface/tail_chopping_router_contract.qnt  # moved from crates/actor/bundle/specs/interface/tail_chopping_router_contract.qnt
 crates/actor/kernel/specs/interface/temp_container_contract.qnt  # moved from crates/actor/bundle/specs/interface/temp_container_contract.qnt
 crates/actor/kernel/specs/interface/terminate_from_receive_contract.qnt  # moved from crates/actor/bundle/specs/interface/terminate_from_receive_contract.qnt
