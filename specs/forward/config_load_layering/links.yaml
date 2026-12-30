@@ -8,7 +8,7 @@ upstream:
 quint:
   specs:
     - spec: crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt
-      model_internal: [init, load, step, mutantResolveAfterMerge, mutantForceEnvAlways, mutantStepResolveAfterMerge, mutantStepForceEnvAlways]
+      model_internal: [init, load, loadStep, parseStep, step, mutantResolveAfterMerge, mutantForceEnvAlways, mutantIgnoreSyntax, mutantStepResolveAfterMerge, mutantStepForceEnvAlways, mutantStepIgnoreSyntax]
 scenarios:
   SCN-CLOD-001:
     quint_excluded_reason: pure function; covered by Lean target ConfigEnv and conformance tests
@@ -60,7 +60,15 @@ scenarios:
     rust_tests: [crates/config/bundle/tests/config_factory/main.rs::forced_variables_count_only_when_the_caller_opts_in, crates/config/bundle/tests/config_factory/main.rs::forced_names_override_the_references]
     lean_theorems: []
     upstream_sources: [PublicApiTest.scala::loadEnvironmentVariablesOverridesIfConfigured@v1.4.9, ConfigTest.scala::testLoadWithEnvSubstitutions@v1.4.9]
+  SCN-CLOD-009:
+    quint_runs: [syntaxOverrideTest]
+    quint_actions: [parseFile]
+    quint_invariants: [syntaxSelection]
+    mbt_replays: [mbt-replays/config-load-layering.json]
+    rust_tests: [crates/config/bundle/tests/config_factory/main.rs::a_basename_stands_for_every_format_and_a_full_name_for_one, crates/config/bundle/tests/config_factory/main.rs::a_load_can_be_limited_to_json, crates/config/bundle/tests/config_factory/main.rs::a_load_can_be_limited_to_hocon]
+    lean_theorems: [fraktor_config_domain.file_selection_spec]
+    upstream_sources: [PublicApiTest.scala::anySyntax@v1.4.9, PublicApiTest.scala::canLimitLoadToJson@v1.4.9, PublicApiTest.scala::canLimitLoadToConf@v1.4.9]
 negative_control_runs:
   - run: mutantsBreakTheInvariantTest
-    breaks: [referencesResolveAlone, forceEnvOnlyWhenEnabled]
-    ears: [EARS-CLOD-006, EARS-CLOD-009]
+    breaks: [referencesResolveAlone, forceEnvOnlyWhenEnabled, syntaxSelection]
+    ears: [EARS-CLOD-006, EARS-CLOD-009, EARS-CLOD-010]

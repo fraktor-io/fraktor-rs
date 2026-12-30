@@ -28,6 +28,27 @@ inductive include.url_verdict.UrlVerdict where
 | Refused : include.url_verdict.UrlVerdict
 | Accepted : include.url_verdict.UrlVerdict
 
+/-- [fraktor_config_domain::include::include_format::IncludeFormat]
+    Source: 'crates/config/domain/src/include/include_format.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive include.include_format.IncludeFormat where
+| Json : include.include_format.IncludeFormat
+| Conf : include.include_format.IncludeFormat
+
+/-- [fraktor_config_domain::include::file_selection::FileSelection]
+    Source: 'crates/config/domain/src/include/file_selection.rs', lines 9:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive include.file_selection.FileSelection where
+| Exact :
+  include.include_format.IncludeFormat →
+  include.file_selection.FileSelection
+| Append :
+  include.include_format.IncludeFormat →
+  include.file_selection.FileSelection
+| JsonThenConf : include.file_selection.FileSelection
+
 /-- [fraktor_config_domain::include::include_budget::IncludeBudget]
     Source: 'crates/config/domain/src/include/include_budget.rs', lines 12:0-17:1
     Visibility: public -/
@@ -54,14 +75,6 @@ inductive include.include_finding.IncludeFinding where
 | Documents : include.include_finding.IncludeFinding
 | EmptyObject : include.include_finding.IncludeFinding
 | Failure : include.include_finding.IncludeFinding
-
-/-- [fraktor_config_domain::include::include_format::IncludeFormat]
-    Source: 'crates/config/domain/src/include/include_format.rs', lines 7:0-12:1
-    Visibility: public -/
-@[discriminant isize]
-inductive include.include_format.IncludeFormat where
-| Json : include.include_format.IncludeFormat
-| Conf : include.include_format.IncludeFormat
 
 /-- [fraktor_config_domain::include::include_path_policy::IncludePathPolicy]
     Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 16:0-22:1

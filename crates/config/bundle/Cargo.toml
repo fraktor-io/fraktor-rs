@@ -15,16 +15,13 @@ exclude = ["**/*.qnt"]
 
 [features]
 default = ["std"]
-std = ["dep:fraktor-config-adaptor-std"]
+std = ["dep:fraktor-config-adaptor-std", "dep:fraktor-config-domain"]
 
 [dependencies]
 fraktor-config-adaptor-std = { workspace = true, optional = true }
+fraktor-config-domain = { workspace = true, optional = true }
 fraktor-config-kernel = { workspace = true }
 fraktor-config-port = { workspace = true }
-
-# A caller takes the path policy for included files from the domain.
-[dev-dependencies]
-fraktor-config-domain = { workspace = true }
 
 [lints]
 workspace = true

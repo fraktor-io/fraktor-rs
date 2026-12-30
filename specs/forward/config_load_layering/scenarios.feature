@@ -42,3 +42,8 @@ Feature: Layered loading of configurations
     Given a CONFIG_FORCE_ variable for a setting of the application
     When the application is loaded with and without the opt-in
     Then the variable wins with the opt-in, and is ignored without it
+  @SCN-CLOD-009 @EARS-CLOD-010 @status:forward-draft
+  Scenario: Override the syntax of a filename or basename
+    Given an exact file and an application with both JSON and HOCON files
+    When the caller specifies HOCON for the exact file and JSON for the application
+    Then the factory parses the exact path as HOCON and reads only the JSON application file

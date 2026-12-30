@@ -5,6 +5,11 @@ import ConfigInclude.PathPolicy
 JSON before HOCON. See `config_include_sandbox_contract.qnt:20-21,79-81` (FORMATS and asksFor).
 The case-sensitive suffix rule for other extensions follows the v1.4.9 observations in #1022.
 
+The factory's `parseFile` action and `syntaxSelection` invariant are in
+`crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt` (#1023).
+The suffix theorem partitions every byte string into the two recognized extensions and
+all other names. Only the latter can gain an extension, and only in an any-syntax call.
+
 The scan compares equally long tails. Each equal byte shortens both tails by one, and the first
 unequal byte rules out equality. At offset zero this is exactly the list suffix relation. The two
 suffixes have equal length and differ, so at most one can select an exact file. -/
@@ -12,7 +17,7 @@ suffixes have equal length and differ, so at most one can select an exact file. 
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
-open include.include_format
+open include.include_format include.file_selection
 
 private theorem suffix_iff_drop (xs ys : List Nat) :
     ys <:+ xs ↔ xs.drop (xs.length - ys.length) = ys := by
@@ -119,5 +124,26 @@ theorem include_formats_spec (target : Slice Std.U8) :
     · rename_i hf
       simp only [hn, mt hc.mpr hf]
       simp
+
+/-- An override selects a single parser on the original path or one extension of a basename.
+Without an override only a basename reads two files, with HOCON last. -/
+theorem file_selection_spec (target : Slice Std.U8) (anySyntax : Bool) (requested : Option IncludeFormat) :
+    FileSelection.decide target anySyntax requested ⦃ result =>
+      let json := ".json".toList.map Char.toNat <:+ bytesOf target
+      let conf := ".conf".toList.map Char.toNat <:+ bytesOf target
+      let basename := anySyntax = true ∧ ¬json ∧ ¬conf
+      (result = .JsonThenConf ↔ basename ∧ requested = none) ∧
+      (result = .Append .Json ↔ basename ∧ requested = some .Json) ∧
+      (result = .Append .Conf ↔ basename ∧ requested = some .Conf) ∧
+      (result = .Exact .Json ↔ ¬basename ∧ (requested = some .Json ∨ requested = none ∧ json)) ∧
+      (result = .Exact .Conf ↔ ¬basename ∧ (requested = some .Conf ∨ requested = none ∧ ¬json)) ⦄ := by
+  unfold FileSelection.decide
+  apply WP.spec_bind (include_formats_spec target)
+  rintro probes ⟨hj, hc, hb⟩
+  have casesOf : probes = (.Json, none) ∨ probes = (.Conf, none) ∨ probes = (.Json, some .Conf) := by
+    rw [hj, hc, hb]
+    tauto
+  simp only [← hj, ← hc]
+  rcases casesOf with rfl | rfl | rfl <;> cases anySyntax <;> cases requested <;> simp
 
 end fraktor_config_domain

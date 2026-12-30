@@ -39,6 +39,7 @@ fraktor-config-port     (no dependencies of any kind)
 fraktor-config-kernel --> fraktor-config-domain, fraktor-config-port
 fraktor-config-adaptor-std --> fraktor-config-port
 fraktor-config --> fraktor-config-kernel, fraktor-config-port,
+                   fraktor-config-domain (optional, feature "std"),
                    fraktor-config-adaptor-std (optional, feature "std")
 ```
 
@@ -140,6 +141,7 @@ crates/config/domain/src/
 | `IncludePathPolicy`, `PathVerdict` | `include file(...)` の対象についての字面の方針：呼び出し側が許さない限り、絶対パスと、`..` で基準の根より上に出るパスを拒む。判定はどのプラットフォームでも同じである。先頭のスラッシュ、バックスラッシュ、ドライブ（`C:`）は絶対パスとし、`..` は、バックスラッシュが名前を区切る場合も区切らない場合も、根より上に出てはならない。空のパスと NUL バイトを含むパスは、どの方針でも無効とする | `ConfigInclude` | 受け入れたパスは正規化しても根より上に出ない。既定では絶対パスを拒む。許可したときは、構文として正しいパスをすべて受け入れる。 |
 | `TargetBase` | `include` 文の名前がどこから始まるか。相対の名前は include した文書から、`file(...)` の名前は基準の根から始まり、無効な名前はどこにも至らない。絶対の名前はそのまま使う（`HOCON.md:1148-1182`） | `ConfigInclude` | include した文書によって対象が変わるのは、`file(...)` の外にある正しい相対の名前だけである。 |
 | `IncludeFormat` | include で読み込むファイルの形式を決める（`HOCON.md:1080-1101`） | `ConfigInclude` | 名前が小文字の `.json` か `.conf` で終わるときは、その形式だけを選ぶ。それ以外のときは JSON、HOCON の順に両方を選ぶ。 |
+| `FileSelection` | `ConfigFactory` が読むファイルとその構文を決める | `ConfigInclude` | 構文を指定すると、ファイル名はそのままで指定した構文で読み、ベース名ならその構文の拡張子を持つファイルだけを読む。指定のないベース名では JSON、HOCON の順に読む。 |
 | `IncludeFinding` | 対象を探した後で、文が何を表すか。文書、空のオブジェクト、誤りのどれかである（`HOCON.md:1051-1072`） | `ConfigInclude` | 読み込みが失敗するのは、必須の対象に文書が無いときだけである。見つけたものは何も落とさない。 |
 | `IncludeBudget` | include の深さと読み込んだバイト数の合計に上限を設ける | `ConfigInclude` | 深さとバイト数は上限を超えない。入って出ると深さは元に戻る。 |
 | `UrlRule`, `UrlVerdict` | `include url(...)` の文字列が `java.net.URL` にとって URL かどうかを判定する。知っているプロトコル、`jar:` のアーカイブ1つ、フラグメントを除くこと、ユーザー情報、ホストの文字、角括弧の中の IPv6 アドレスとゾーン、ポートの形、`mailto:` の後に空白以外の文字があることを見る | `ConfigInclude` | どのバイト列でも判定が終わる。判定はリスト上の仕様と等しい。 |

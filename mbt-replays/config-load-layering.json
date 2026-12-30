@@ -12,6 +12,7 @@
   "test": "config_load_layering_mbt_test::layers_match_quint_spec",
   "negative_controls": [
     "config-load-layering-forcing-without-the-opt-in",
+    "config-load-layering-ignoring-syntax",
     "config-load-layering-resolving-after-the-merge"
   ]
 }

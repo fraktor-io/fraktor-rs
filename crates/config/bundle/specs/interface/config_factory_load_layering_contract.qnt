@@ -4,6 +4,7 @@
 //
 // What a load gives for two settings: the forced variables over the application over two registered references. The
 // setting `base` is plain, and `copy` can be the substitution `${base}`. The variable `CONFIG_FORCE_base` is always set.
+// A separate step chooses the application files and their parsers with both supported formats present.
 //
 // Pekko hands its configuration files to config v1.4.9 (project/Dependencies.scala:63), so the rules are those of its
 // `README.md:273-285` (#974). Its `config/src/main` was not read. The published jar gives the same answers.
@@ -33,9 +34,21 @@ module config_factory_load_layering_contract {
   // fraktor-added: the layer whose text a setting has in the end, or none.
   type Value = NoValue | From(Layer)
 
-  // fraktor-added: `README.md:281-285` of config v1.4.9, the substitution without a value is one of a reference, or of
-  // the application.
+  // fraktor-added: config v1.4.9 HOCON.md:1080-1101, a name with or without a recognized suffix.
+  type FileName = JsonName | ConfName | OtherName
+
+  // fraktor-added: config v1.4.9 PublicApiTest.scala:59-68,81-90,528-545, the syntax option.
+  type Syntax = Automatic | Json | Conf
+
+  // fraktor-added: a parser for the named file, or the extensions to try in order for a basename.
+  type Selection = ExactJson | ExactConf | JsonOnly | ConfOnly | JsonThenConf
+
+  // fraktor-added: the requested file and the selection observed by parsing it.
+  type FileRead = { name: FileName, anySyntax: bool, syntax: Syntax, selection: Selection }
+
+  // fraktor-added: a file read or the result of resolving a load (config v1.4.9 README.md:281-285).
   type Outcome = NotLoaded | Loaded({ base: Value, copy: Value }) | ReferenceIncomplete | ApplicationIncomplete
+    | Parsed(FileRead)
 
   // fraktor-added: the inputs of the load that ran last, and what it gave.
   type State = { application: Document, first: Document, second: Document, optIn: bool, outcome: Outcome }
@@ -69,6 +82,14 @@ module config_factory_load_layering_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:280
   pure def loaded(s: State): Outcome = if (referencesResolve(s)) merged(s, s.optIn) else ReferenceIncomplete
 
+  // fraktor-added: config v1.4.9 PublicApiTest.scala:59-68,81-90,528-545 and HOCON.md:1085-1101.
+  // On the published jar a syntax override changes the parser of an exact name without changing the path.
+  pure def selectFile(name: FileName, anySyntax: bool, syntax: Syntax): Selection =
+    if (anySyntax and name == OtherName)
+      match syntax { | Automatic => JsonThenConf | Json => JsonOnly | Conf => ConfOnly }
+    else if (syntax == Json or (syntax == Automatic and name == JsonName)) ExactJson
+    else ExactConf
+
   // fraktor-added: nothing was loaded yet.
   action init: bool =
     state' = { application: NOTHING, first: NOTHING, second: NOTHING, optIn: false, outcome: NotLoaded }
@@ -79,8 +100,8 @@ module config_factory_load_layering_contract {
     state' = { ...asked, outcome: loaded(asked) }
   }
 
-  // fraktor-added: next-state relation of the model, a load of any documents.
-  action step: bool = {
+  // fraktor-added: a load of any documents.
+  action loadStep: bool = {
     nondet applicationBase = Set(true, false).oneOf()
     nondet applicationCopy = Set(NoCopy, OwnCopy, ReadsBase).oneOf()
     nondet firstBase = Set(true, false).oneOf()
@@ -91,6 +112,23 @@ module config_factory_load_layering_contract {
     load({ base: applicationBase, copy: applicationCopy }, { base: firstBase, copy: firstCopy },
       { base: secondBase, copy: secondCopy }, optIn)
   }
+
+  // fraktor-added: read an application through either file entry point.
+  action parseFile(name: FileName, anySyntax: bool, syntax: Syntax): bool = {
+    val read = { name: name, anySyntax: anySyntax, syntax: syntax, selection: selectFile(name, anySyntax, syntax) }
+    state' = { application: NOTHING, first: NOTHING, second: NOTHING, optIn: false, outcome: Parsed(read) }
+  }
+
+  // fraktor-added: vary the suffix, entry point and optional parser independently.
+  action parseStep: bool = {
+    nondet name = Set(JsonName, ConfName, OtherName).oneOf()
+    nondet anySyntax = Set(true, false).oneOf()
+    nondet syntax = Set(Automatic, Json, Conf).oneOf()
+    parseFile(name, anySyntax, syntax)
+  }
+
+  // fraktor-added: one call to the factory.
+  action step: bool = any { loadStep, parseStep }
 
   // fraktor-added: negative control, the references are not checked alone, so the application completes one.
   action mutantResolveAfterMerge: bool = {
@@ -111,6 +149,15 @@ module config_factory_load_layering_contract {
 
   // fraktor-added: walks with the negative control of the same name.
   action mutantStepForceEnvAlways: bool = any { step, mutantForceEnvAlways }
+
+  // fraktor-added: the caller asked for JSON, but the loader still merged the HOCON file over it.
+  action mutantIgnoreSyntax: bool = {
+    val read = { name: OtherName, anySyntax: true, syntax: Json, selection: JsonThenConf }
+    state' = { application: NOTHING, first: NOTHING, second: NOTHING, optIn: false, outcome: Parsed(read) }
+  }
+
+  // fraktor-added: walks that may ignore the syntax option.
+  action mutantStepIgnoreSyntax: bool = any { step, mutantIgnoreSyntax }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f docs/src/test/scala/docs/config/ConfigDocSpec.scala:61-69
   val precedenceOrder: bool = match state.outcome {
@@ -148,8 +195,25 @@ module config_factory_load_layering_contract {
     | _ => true
   }
 
+  // fraktor-added: config v1.4.9 HOCON.md:1085-1101 and PublicApiTest.scala:59-68,81-90,528-545.
+  val syntaxSelection: bool = match state.outcome {
+    | Parsed(r) => {
+      val basename = r.anySyntax and r.name == OtherName
+      and {
+        (r.selection == JsonThenConf) iff (basename and r.syntax == Automatic),
+        (r.selection == JsonOnly) iff (basename and r.syntax == Json),
+        (r.selection == ConfOnly) iff (basename and r.syntax == Conf),
+        (r.selection == ExactJson) iff (not(basename) and
+          (r.syntax == Json or (r.syntax == Automatic and r.name == JsonName))),
+        (r.selection == ExactConf) iff (not(basename) and
+          (r.syntax == Conf or (r.syntax == Automatic and r.name != JsonName))),
+      }
+    }
+    | _ => true
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:280
-  val invariant: bool = and { precedenceOrder, referencesResolveAlone, forceEnvOnlyWhenEnabled }
+  val invariant: bool = and { precedenceOrder, referencesResolveAlone, forceEnvOnlyWhenEnabled, syntaxSelection }
 
   // fraktor-added: `README.md:283-285` of config v1.4.9, a reference reads the value that the application overrides.
   run applicationReachesTheReferenceTest = init
@@ -172,8 +236,16 @@ module config_factory_load_layering_contract {
     .then(load({ base: false, copy: ReadsBase }, NOTHING, NOTHING, false))
     .expect(state.outcome == ApplicationIncomplete and invariant)
 
+  // fraktor-added: the syntax changes the parser of an exact name and limits the extensions of a basename.
+  run syntaxOverrideTest = init
+    .then(parseFile(JsonName, true, Conf))
+    .expect(state.outcome == Parsed({ name: JsonName, anySyntax: true, syntax: Conf, selection: ExactConf }) and invariant)
+    .then(parseFile(OtherName, true, Json))
+    .expect(state.outcome == Parsed({ name: OtherName, anySyntax: true, syntax: Json, selection: JsonOnly }) and invariant)
+
   // fraktor-added: each negative control breaks its invariant.
   run mutantsBreakTheInvariantTest = init
     .then(mutantResolveAfterMerge).expect(not(referencesResolveAlone) and precedenceOrder and forceEnvOnlyWhenEnabled)
     .then(mutantForceEnvAlways).expect(not(forceEnvOnlyWhenEnabled) and referencesResolveAlone)
+    .then(mutantIgnoreSyntax).expect(not(syntaxSelection) and precedenceOrder and referencesResolveAlone)
 }

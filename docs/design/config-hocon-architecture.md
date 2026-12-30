@@ -39,6 +39,7 @@ fraktor-config-port     (no dependencies of any kind)
 fraktor-config-kernel --> fraktor-config-domain, fraktor-config-port
 fraktor-config-adaptor-std --> fraktor-config-port
 fraktor-config --> fraktor-config-kernel, fraktor-config-port,
+                   fraktor-config-domain (optional, feature "std"),
                    fraktor-config-adaptor-std (optional, feature "std")
 ```
 
@@ -140,6 +141,7 @@ The largest directory holds 20 leaves (`resolve/`), and no prefix repeats more t
 | `IncludePathPolicy`, `PathVerdict` | Lexical policy for `include file(...)` targets: rejects absolute paths and paths whose `..` segments climb above the base root, unless the caller opts in. The verdict is the same on every platform: a leading slash, backslash, or drive (`C:`) makes a path absolute, and `..` may not climb above the root whether a backslash separates names or not. An empty path and a path with a NUL byte are invalid under every policy | `ConfigInclude` | An accepted path never normalizes above the root. Absolute paths are rejected by default. With the opt-in, every syntactically valid path is accepted. |
 | `TargetBase` | Where the name in an `include` statement starts: at the includer for a relative name, at the base root in `file(...)`, and nowhere for an invalid name. An absolute name is left as it is (`HOCON.md:1148-1182`) | `ConfigInclude` | Only a valid relative name outside `file(...)` has another target for another includer. |
 | `IncludeFormat` | Chooses formats for a file include (`HOCON.md:1080-1101`) | `ConfigInclude` | A lowercase `.json` or `.conf` suffix selects that format alone. Every other name selects JSON followed by HOCON. |
+| `FileSelection` | Selects files and parsers for `ConfigFactory` | `ConfigInclude` | An explicit syntax chooses the parser for an exact name and limits a basename to one extension. Without it, a basename loads JSON then HOCON. |
 | `IncludeFinding` | What a statement stands for once its target was looked for: the documents, an empty object, or an error (`HOCON.md:1051-1072`) | `ConfigInclude` | The load fails exactly when a required target has no document, and nothing that was found is left out. |
 | `IncludeBudget` | Bounds include depth and total included bytes | `ConfigInclude` | Depth and bytes never exceed their maxima. Entering then leaving restores depth. |
 | `UrlRule`, `UrlVerdict` | Decides whether the text of `include url(...)` is a URL to `java.net.URL`: known protocol, single archive of `jar:`, fragment left out, well-formed user information, host characters, IPv6 address with its zone between brackets, and port, and more than white space after `mailto:` | `ConfigInclude` | Total for every byte string. The verdict equals a specification on lists. |

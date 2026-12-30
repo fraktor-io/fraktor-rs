@@ -32,3 +32,9 @@ requirements:
     description: A load ignores the CONFIG_FORCE_ variables unless the caller opts in.
     status: forward-draft
     sources: [README.md#optional-system-or-env-variable-overrides@v1.4.9, PublicApiTest.scala::loadEnvironmentVariablesOverridesIfConfigured@v1.4.9]
+  - id: SRS-CLOD-006
+    parent: SRS-CLOD-000
+    title: File syntax
+    description: An explicit syntax selects the parser for an exact filename and restricts a basename to one extension. By default a basename loads JSON then HOCON.
+    status: forward-draft
+    sources: [PublicApiTest.scala::anySyntax@v1.4.9, PublicApiTest.scala::canLimitLoadToJson@v1.4.9, PublicApiTest.scala::canLimitLoadToConf@v1.4.9]

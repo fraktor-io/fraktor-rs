@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Decisions about `include` statements per `HOCON.md` "Include syntax": which texts `url()` takes, which paths
-//! `file()` may name, where a name starts, what a missing target stands for, and how deep and how much includes may read.
+//! File selection for the configuration factory and `include` statements. Includes also have a path policy,
+//! rules for URLs and missing targets, and limits on nesting and the number of bytes read.
 
 mod authority_rule;
 mod byte_scan;
 mod char_scan;
+mod file_selection;
 mod include_budget;
 mod include_error;
 mod include_finding;
@@ -17,6 +18,7 @@ mod target_base;
 mod url_rule;
 mod url_verdict;
 
+pub use file_selection::FileSelection;
 pub use include_budget::IncludeBudget;
 pub use include_error::IncludeError;
 pub use include_finding::IncludeFinding;
