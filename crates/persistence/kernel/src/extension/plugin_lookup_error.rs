@@ -22,14 +22,18 @@ use core::{error::Error, fmt};
 
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
 
-/// Why [`Persistence`](super::Persistence) cannot find or start a plugin.
+/// Why [`Persistence`](super::Persistence) or the
+/// [`DurableStateStoreRegistry`](super::DurableStateStoreRegistry) cannot find or start a plugin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PluginLookupError {
   /// The default journal was asked for, and none is configured (`Persistence.scala:196-199`).
   DefaultJournalNotConfigured,
+  /// The default durable state store was asked for, and none is configured
+  /// (`DurableStateStoreRegistry.scala:66`).
+  DefaultDurableStateStoreNotConfigured,
   /// The path of the plugin has no configuration (`Persistence.scala:186-190`).
   ConfigurationNotFound {
-    /// The kind of the plugin, `"Journal"` or `"Snapshot store"`.
+    /// The kind of the plugin, `"Journal"`, `"Snapshot store"` or `"DurableStateStore"`.
     plugin_type: &'static str,
     /// The path that was looked up.
     config_path: String,
@@ -48,6 +52,9 @@ impl fmt::Display for PluginLookupError {
     match self {
       | Self::DefaultJournalNotConfigured => {
         f.write_str("Default journal plugin is not configured, see 'reference.conf'")
+      },
+      | Self::DefaultDurableStateStoreNotConfigured => {
+        f.write_str("Default DurableStateStore plugin is not configured, see 'reference.conf'")
       },
       | Self::ConfigurationNotFound { plugin_type, config_path } => {
         write!(f, "{plugin_type} plugin [{config_path}] configuration doesn't exist.")

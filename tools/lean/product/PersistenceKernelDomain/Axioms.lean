@@ -111,3 +111,7 @@ import PersistenceKernelDomain
 #print axioms PersistenceKernelDomain.Proofs.budget_allows_as_many_turns_as_intervals
 #print axioms PersistenceKernelDomain.Proofs.budget_ends_after_the_intervals_of_the_limit
 #print axioms PersistenceKernelDomain.Proofs.budget_ends_after_ceil_turns
+#print axioms PersistenceKernelDomain.Proofs.plugin_default_not_defined_iff
+#print axioms PersistenceKernelDomain.Proofs.plugin_named_configured_iff
+#print axioms PersistenceKernelDomain.Proofs.plugin_default_configured_iff
+#print axioms PersistenceKernelDomain.Proofs.plugin_default_ignores_runtime

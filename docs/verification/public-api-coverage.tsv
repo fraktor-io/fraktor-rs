@@ -5,6 +5,9 @@ pub async fn fraktor_actor_kernel::kernel::pattern::after<F, W>(duration: Durati
 pub async fn fraktor_actor_kernel::kernel::pattern::retry<T, E, F>(attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize) -> Result<T, E> where F: Future<Output = Result<T, E>>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::retry_with<T, E, F, W>(mut attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize, mut should_retry: impl FnMut(&Result<T, E>) -> bool, mut wait_before_retry: impl FnMut(NonZeroUsize) -> W) -> Result<T, E> where F: Future<Output = Result<T, E>>, W: Future<Output = ()>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::timeout<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> Result<F::Output, TimeoutError> where F: Future, W: Future<Output = ()>	pattern-timeout
+pub async fn fraktor_persistence_kernel::durable_state::DurableStateStore::delete_object(&self, persistence_id: &str, revision: DurableStateRevision) -> Result<(), DurableStateObjectError>	persistence-durable-state-store-registry
+pub async fn fraktor_persistence_kernel::durable_state::DurableStateStore::get_object(&self, persistence_id: &str) -> Result<(Option<Message>, u64), DurableStateObjectError>	persistence-durable-state-store-registry
+pub async fn fraktor_persistence_kernel::durable_state::DurableStateStore::upsert_object(&self, persistence_id: String, revision: DurableStateRevision, value: Message, tag: String, timestamp_millis: u64) -> Result<(), DurableStateObjectError>	persistence-durable-state-store-registry
 pub async fn fraktor_persistence_kernel::replay::collect_replay(journal: &dyn ErasedJournal, persistence_id: &str, from_sequence_nr: u64, to_sequence_nr: u64, max: u64) -> ReplayResult	persistence-port-future
 pub async fn fraktor_persistence_kernel::replay::collect_replay_with_progress(journal: &dyn ErasedJournal, persistence_id: &str, from_sequence_nr: u64, to_sequence_nr: u64, max: u64, mut on_event: impl FnMut() + Send + 'static) -> ReplayResult	persistence-port-future
 pub async fn fraktor_remote::TokioRemoteBundle::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<TokioTcpListener, TokioTransportError>	remote-bundle
@@ -1068,6 +1071,7 @@ pub const fn fraktor_persistence_domain::OffsetSequence::reserve(self, count: u6
 pub const fn fraktor_persistence_domain::OffsetSequence::visible(self, lowest_open: Option<u64>) -> u64	persistence-global-offsets
 pub const fn fraktor_persistence_domain::PersistenceIdScan::after_page(rows: usize, fresh: usize, wrapped: bool, passed: bool) -> Self	persistence-query-cursor
 pub const fn fraktor_persistence_domain::PersistenceIdScan::keeps(rows: usize, limit: usize, delivered: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::PluginSelection::of(asks_default: bool, default_is_defined: bool, in_system_config: bool, in_lookup_config: bool) -> Self	persistence-durable-state-store-registry
 pub const fn fraktor_persistence_domain::QueryCursor::accepts(self, generation: u64) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::advances(initial: bool, positioned: bool, greater: bool, opaque_changed: bool, beyond: bool) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::after_row(row: u64, end: u64) -> (u64, bool)	persistence-query-cursor
@@ -1166,6 +1170,7 @@ pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator:
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::is_write_completion_pending(&self) -> bool	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::next_revision(&self) -> Option<u64>	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::revision(&self) -> u64	persistence-state-and-delivery
+pub const fn fraktor_persistence_kernel::durable_state::DurableStateObjectError::is_revision_conflict(&self) -> bool	persistence-durable-state-store-registry
 pub const fn fraktor_persistence_kernel::extension::Persistence::default_internal_stash_overflow_strategy(&self) -> &InternalStashOverflowStrategy	persistence-slice-and-runtime-config
 pub const fn fraktor_persistence_kernel::extension::Persistence::max_concurrent_recoveries(&self) -> usize	persistence-slice-and-runtime-config
 pub const fn fraktor_persistence_kernel::extension::Persistence::number_of_slices(&self) -> usize	persistence-slice-and-runtime-config
@@ -3266,6 +3271,7 @@ pub enum fraktor_edge_port::EdgeLinkError	edge-port-dto
 pub enum fraktor_edge_port::frame::EdgeFrameKind	edge-port-dto
 pub enum fraktor_persistence::config::PersistenceConfigError	persistence-hocon-config
 pub enum fraktor_persistence_domain::PersistenceIdScan	persistence-query-cursor
+pub enum fraktor_persistence_domain::PluginSelection	persistence-durable-state-store-registry
 pub enum fraktor_persistence_domain::QueryCursor	persistence-query-cursor
 pub enum fraktor_persistence_domain::effector::CommandDecision	data-value
 pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
@@ -3283,6 +3289,7 @@ pub enum fraktor_persistence_kernel::classic::InternalStashOverflowStrategy	data
 pub enum fraktor_persistence_kernel::classic::RecoveryEvent	data-value
 pub enum fraktor_persistence_kernel::classic::RecoveryTimedOutError	persistence-classic-failure-hooks
 pub enum fraktor_persistence_kernel::delivery::DeliveryError	data-value
+pub enum fraktor_persistence_kernel::durable_state::DurableStateObjectError	persistence-durable-state-store-registry
 pub enum fraktor_persistence_kernel::durable_state::DurableStateOutcome	data-value
 pub enum fraktor_persistence_kernel::extension::PluginLookupError	persistence-plugins
 pub enum fraktor_persistence_kernel::extension::SliceRangeError	persistence-slice-and-runtime-config
@@ -6401,6 +6408,7 @@ pub fn fraktor_persistence::config::PersistenceSetupOverrides::with_default_inte
 pub fn fraktor_persistence::config::PersistenceSetupOverrides::with_default_journal(mut self, config_path: &str) -> Self	persistence-hocon-config
 pub fn fraktor_persistence::config::PersistenceSetupOverrides::with_default_snapshot_store(mut self, config_path: &str) -> Self	persistence-hocon-config
 pub fn fraktor_persistence::config::PersistenceSetupOverrides::with_default_state_store(mut self, config_path: &str) -> Self	persistence-hocon-config
+pub fn fraktor_persistence::config::PersistenceSetupOverrides::with_durable_state_store(mut self, config_path: &str, settings: DurableStateStoreSettings) -> Self	persistence-hocon-config
 pub fn fraktor_persistence::config::PersistenceSetupOverrides::with_plugin(mut self, config_path: &str, settings: PluginSettings) -> Self	persistence-hocon-config
 pub fn fraktor_persistence::config::PluginConfigResolver::journal_plugin_settings<F>(system_config: &Config, plugin_path: &str, runtime_config: Option<&Config>, create: F) -> Result<PluginSettings, PersistenceConfigError> where F: Fn(&PluginSettings, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static	persistence-hocon-config
 pub fn fraktor_persistence::config::PluginConfigResolver::journal_settings_from_section(section: &Config) -> Result<(String, JournalSettings), PersistenceConfigError>	persistence-hocon-config
@@ -6540,6 +6548,11 @@ pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::on_wr
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::persistence_id(&self) -> &str	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::prepare_delete(&mut self, expected_revision: Option<u64>) -> Result<(u64, u64, Option<u64>), DurableStateError>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::prepare_upsert(&mut self, record: DurableStateRecord) -> Result<(u64, u64, DurableStateRecord), DurableStateError>	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::durable_state::DurableStateObjectError::into_actor_error(self) -> ActorError	persistence-durable-state-store-registry
+pub fn fraktor_persistence_kernel::extension::DurableStateStoreRegistry::durable_state_store_for(&self, plugin_id: &str) -> Result<Arc<DurableStateStore>, PluginLookupError>	persistence-durable-state-store-registry
+pub fn fraktor_persistence_kernel::extension::DurableStateStoreRegistry::durable_state_store_for_with_config(&self, plugin_id: &str, plugin_config: Option<&DurableStateStoreSettings>) -> Result<Arc<DurableStateStore>, PluginLookupError>	persistence-durable-state-store-registry
+pub fn fraktor_persistence_kernel::extension::DurableStateStoreRegistry::get(system: &WeakActorSystem) -> Result<Arc<Self>, ExtensionError>	persistence-durable-state-store-registry
+pub fn fraktor_persistence_kernel::extension::DurableStateStoreSettings::new<S, F>(create: F) -> Self where S: ErasedDurableStateStore, F: Fn(&WeakActorSystem, &str) -> Result<S, ExtensionError> + Send + Sync + 'static	persistence-durable-state-store-registry
 pub fn fraktor_persistence_kernel::extension::Persistence::adapters_for(&self, journal_plugin_id: &str) -> Result<Arc<EventAdapters>, PluginLookupError>	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::Persistence::adapters_for_with_config(&self, journal_plugin_id: &str, journal_plugin_config: Option<&PluginSettings>) -> Result<Arc<EventAdapters>, PluginLookupError>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::Persistence::get(system: &WeakActorSystem) -> Result<Arc<Self>, ExtensionError>	persistence-plugins
@@ -6562,6 +6575,7 @@ pub fn fraktor_persistence_kernel::extension::PersistenceSetup::auto_start_journ
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::auto_start_snapshot_stores(&self) -> &[String]	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::default_journal(&self) -> &str	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::default_snapshot_store(&self) -> &str	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::durable_state_store(&self, config_path: &str) -> Option<&DurableStateStoreSettings>	persistence-durable-state-store-registry
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::new() -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::plugin(&self, config_path: &str) -> Option<&PluginSettings>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_auto_start_journals<'a>(mut self, config_paths: impl IntoIterator<Item = &'a str>) -> Self	persistence-plugins
@@ -6570,6 +6584,7 @@ pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_default_int
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_default_journal(mut self, config_path: &str) -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_default_snapshot_store(mut self, config_path: &str) -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_default_state_store(mut self, config_path: &str) -> Self	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_durable_state_store(mut self, config_path: &str, settings: DurableStateStoreSettings) -> Self	persistence-durable-state-store-registry
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_plugin(mut self, config_path: &str, settings: PluginSettings) -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PluginSettings::dispatcher(&self) -> &str	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PluginSettings::new<F>(create: F) -> Self where F: Fn(&Self, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static	persistence-plugins
@@ -10969,6 +10984,9 @@ pub fraktor_persistence_domain::PersistenceIdScan::Drained	persistence-query-cur
 pub fraktor_persistence_domain::PersistenceIdScan::Emit	persistence-query-cursor
 pub fraktor_persistence_domain::PersistenceIdScan::Next	persistence-query-cursor
 pub fraktor_persistence_domain::PersistenceIdScan::Restart	persistence-query-cursor
+pub fraktor_persistence_domain::PluginSelection::Configured	persistence-durable-state-store-registry
+pub fraktor_persistence_domain::PluginSelection::DefaultNotDefined	persistence-durable-state-store-registry
+pub fraktor_persistence_domain::PluginSelection::NotConfigured	persistence-durable-state-store-registry
 pub fraktor_persistence_domain::QueryCursor::Cancelled	persistence-query-cursor
 pub fraktor_persistence_domain::QueryCursor::Completed	persistence-query-cursor
 pub fraktor_persistence_domain::QueryCursor::EmitBuffered	persistence-query-cursor
@@ -11064,6 +11082,8 @@ pub fraktor_persistence_kernel::durable_state::DurableStateChange::revision: u64
 pub fraktor_persistence_kernel::durable_state::DurableStateChange::serializer_id: i32	data-value
 pub fraktor_persistence_kernel::durable_state::DurableStateChange::tag: String	data-value
 pub fraktor_persistence_kernel::durable_state::DurableStateChange::timestamp_millis: u64	data-value
+pub fraktor_persistence_kernel::durable_state::DurableStateObjectError::Serialization(SerializationError)	persistence-durable-state-store-registry
+pub fraktor_persistence_kernel::durable_state::DurableStateObjectError::Store(DurableStateError)	persistence-durable-state-store-registry
 pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::Deleted { revision: u64, change: DurableStateChange }	data-value
 pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::Loaded { record: Option<DurableStateRecord>, revision: u64 }	data-value
 pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::RevisionConflict { expected: u64, actual: u64 }	data-value
@@ -11072,6 +11092,7 @@ pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::StoreFailed(
 pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::UncertainTimeout { incarnation: u64, request_id: u64 }	data-value
 pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::Upserted { revision: u64, change: DurableStateChange }	data-value
 pub fraktor_persistence_kernel::extension::PluginLookupError::ConfigurationNotFound { plugin_type: &'static str, config_path: String }	persistence-plugins
+pub fraktor_persistence_kernel::extension::PluginLookupError::DefaultDurableStateStoreNotConfigured	persistence-durable-state-store-registry
 pub fraktor_persistence_kernel::extension::PluginLookupError::DefaultJournalNotConfigured	persistence-plugins
 pub fraktor_persistence_kernel::extension::PluginLookupError::Extension(ExtensionError)	persistence-plugins
 pub fraktor_persistence_kernel::extension::PluginLookupError::UnknownPluginActor { actor: String }	persistence-plugins
@@ -14089,6 +14110,10 @@ pub struct fraktor_persistence_kernel::delivery::RedeliveryTick<D, M>	data-value
 pub struct fraktor_persistence_kernel::delivery::UnconfirmedDelivery<D, M>	data-value
 pub struct fraktor_persistence_kernel::durable_state::DurableStateChange	data-value
 pub struct fraktor_persistence_kernel::durable_state::DurableStateCoordinator	persistence-state-and-delivery
+pub struct fraktor_persistence_kernel::durable_state::DurableStateStore	persistence-durable-state-store-registry
+pub struct fraktor_persistence_kernel::extension::DurableStateStoreRegistry	persistence-durable-state-store-registry
+pub struct fraktor_persistence_kernel::extension::DurableStateStoreRegistryExtension	persistence-durable-state-store-registry
+pub struct fraktor_persistence_kernel::extension::DurableStateStoreSettings	persistence-durable-state-store-registry
 pub struct fraktor_persistence_kernel::extension::Persistence	persistence-plugins
 pub struct fraktor_persistence_kernel::extension::PersistenceDispatchers	persistence-plugins
 pub struct fraktor_persistence_kernel::extension::PersistenceExtension	persistence-plugins

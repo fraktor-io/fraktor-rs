@@ -18,7 +18,6 @@
 
 use alloc::{
   borrow::ToOwned,
-  format,
   string::{String, ToString},
   vec::Vec,
 };
@@ -29,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     actor_system::WeakActorSystem,
     extension::{Extension, ExtensionError},
-    logging::{LogClass, LogLevel, LogPublisher},
+    logging::{LogLevel, LogPublisher},
   },
   sync::{Arc, LendCell},
 };
@@ -39,6 +38,7 @@ use super::{
   lazy_value::LazyValue,
   plugin_holder::PluginHolder,
   plugin_holder_extension_id::PluginHolderExtensionId,
+  plugin_log::publisher,
   termination_drain::{CallDrainTracker, PluginRegistry, PluginStart},
   PersistenceExtension, PersistenceSettings, PersistenceSetup, PluginLookupError, PluginSettings, SliceRangeError,
 };
@@ -169,7 +169,7 @@ impl Persistence {
       drains: PluginRegistry::install(system)?,
       default_snapshot_store: LazyValue::new(),
       looked_up: LendCell::new(RefCell::new(Vec::new())),
-      log: publisher(system),
+      log: publisher(system, "Persistence"),
     };
     for id in &persistence.setup.auto_start_journals {
       persistence.log(LogLevel::Info, "Auto-starting journal plugin `{}`", &[id]);
@@ -498,11 +498,4 @@ impl Persistence {
       log.log(level, template, args);
     }
   }
-}
-
-fn publisher(system: &WeakActorSystem) -> Option<LogPublisher> {
-  let dead_letters = system.dead_letters();
-  let address = dead_letters.path().root().address().clone();
-  let source = format!("Persistence({}://{})", address.protocol(), address.system());
-  system.event_stream().map(|stream| LogPublisher::new(&stream, &source, LogClass::new(0)))
 }

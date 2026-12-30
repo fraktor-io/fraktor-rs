@@ -214,6 +214,15 @@ structure plugin_drain.plugin_drain_state.PluginDrainState where
   phase : plugin_drain.plugin_drain_phase.PluginDrainPhase
   in_flight : Std.U64
 
+/-- [fraktor_persistence_domain::plugin_selection::PluginSelection]
+    Source: 'crates/persistence/domain/src/plugin_selection.rs', lines 26:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive plugin_selection.PluginSelection where
+| Configured : plugin_selection.PluginSelection
+| DefaultNotDefined : plugin_selection.PluginSelection
+| NotConfigured : plugin_selection.PluginSelection
+
 /-- [fraktor_persistence_domain::query_cursor::QueryCursor]
     Source: 'crates/persistence/domain/src/query_cursor.rs', lines 21:0-36:1
     Visibility: public -/

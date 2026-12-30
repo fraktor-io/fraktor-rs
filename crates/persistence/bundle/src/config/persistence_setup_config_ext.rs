@@ -139,6 +139,9 @@ impl PersistenceSetupConfigExt for PersistenceSetup {
     for (path, settings) in &overrides.plugins {
       setup = setup.with_plugin(path, settings.clone());
     }
+    for (path, settings) in &overrides.durable_state_stores {
+      setup = setup.with_durable_state_store(path, settings.clone());
+    }
     Ok(setup)
   }
 }

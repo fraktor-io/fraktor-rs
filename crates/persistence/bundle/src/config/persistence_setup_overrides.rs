@@ -26,7 +26,7 @@ use core::time::Duration;
 
 use fraktor_persistence_kernel::{
   classic::{AtLeastOnceDeliveryConfig, InternalStashOverflowStrategy},
-  extension::PluginSettings,
+  extension::{DurableStateStoreSettings, PluginSettings},
 };
 
 /// Programmatic overrides applied on top of HOCON `fraktor.persistence.*` values so explicit
@@ -44,6 +44,7 @@ pub struct PersistenceSetupOverrides {
   pub(super) state_plugin: Option<String>,
   pub(super) state_recovery_timeout: Option<Duration>,
   pub(super) plugins: BTreeMap<String, PluginSettings>,
+  pub(super) durable_state_stores: BTreeMap<String, DurableStateStoreSettings>,
 }
 
 impl PersistenceSetupOverrides {
@@ -127,6 +128,13 @@ impl PersistenceSetupOverrides {
   #[must_use]
   pub fn with_plugin(mut self, config_path: &str, settings: PluginSettings) -> Self {
     self.plugins.insert(config_path.to_string(), settings);
+    self
+  }
+
+  /// Registers explicit [`DurableStateStoreSettings`] under `config_path`.
+  #[must_use]
+  pub fn with_durable_state_store(mut self, config_path: &str, settings: DurableStateStoreSettings) -> Self {
+    self.durable_state_stores.insert(config_path.to_string(), settings);
     self
   }
 }

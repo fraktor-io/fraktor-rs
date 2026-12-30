@@ -305,6 +305,15 @@ fn edited(spec: &str, source: &str, edits: &[(&str, &str)]) -> String {
   })
 }
 
+/// Replays the cached trace of `run` over `driver`, whatever `FRAKTOR_MBT_MODE` says.
+pub(crate) fn replay_cached<D>(spec: &str, run: &str, driver: D) -> Result<usize, String>
+where
+  D: ReplayDriver,
+  D::State: Serialize + DeserializeOwned,
+{
+  replay(run, Trace::Cached(cache_prefix_for(spec)), driver)
+}
+
 /// Asserts that the production code follows each run, given with its number of states,
 /// using `FRAKTOR_MBT_MODE` (`cache` or `live`).
 pub(crate) fn replay_mbt<D>(spec: &str, runs: &[(&str, usize)], driver: impl Fn() -> D)

@@ -25,6 +25,7 @@ mod batched_replay;
 mod classic_eventsourced_mbt_test;
 mod compare_test;
 mod discarded_save;
+mod durable_state_store_registry_mbt_test;
 mod event_adapters_mbt_test;
 mod full_mailbox;
 mod gated_store;

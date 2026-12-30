@@ -18,8 +18,12 @@
 
 mod durable_state_change;
 mod durable_state_coordinator;
+mod durable_state_object_error;
 mod durable_state_outcome;
+mod durable_state_store;
 
 pub use durable_state_change::DurableStateChange;
 pub use durable_state_coordinator::DurableStateCoordinator;
+pub use durable_state_object_error::DurableStateObjectError;
 pub use durable_state_outcome::DurableStateOutcome;
+pub use durable_state_store::DurableStateStore;
