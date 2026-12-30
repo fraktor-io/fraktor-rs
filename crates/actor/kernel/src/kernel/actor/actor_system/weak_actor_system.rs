@@ -35,6 +35,7 @@ use crate::kernel::actor::actor_system::{termination::TerminationFuture, ActorSy
 use crate::kernel::actor::dead_letter::DeadLetterSuppression;
 use crate::kernel::actor::error::{ActorCreationError, ConfigurationError};
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegistrationMode};
+use crate::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
 use crate::kernel::actor::scheduler::{Scheduler, SystemScheduler, TaskExecutor};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::{ActorError, SupervisorStrategy};
@@ -177,6 +178,19 @@ impl WeakActorSystem {
   /// Panics when the system is gone.
   pub fn register_dead_letter_suppression<T: Any + DeadLetterSuppression>(&self) {
     Executor::lend(&self.upgrade(), |executor| executor.register_dead_letter_suppression(any::TypeId::of::<T>()));
+  }
+
+  /// Registers `T` as a message type that does not influence the receive timeout, as
+  /// [`ActorSystem::register_not_influence_receive_timeout`](crate::kernel::actor::actor_system::ActorSystem::register_not_influence_receive_timeout)
+  /// does, from a handle an actor holds.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system is gone.
+  pub fn register_not_influence_receive_timeout<T: Any + NotInfluenceReceiveTimeout>(&self) {
+    Executor::lend(&self.upgrade(), |executor| {
+      executor.register_not_influence_receive_timeout(any::TypeId::of::<T>());
+    });
   }
 
   /// Returns the `pekko.actor.debug` settings of the system.

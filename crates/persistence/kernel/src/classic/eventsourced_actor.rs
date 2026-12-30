@@ -96,6 +96,9 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     // them.
     let delivery_defaults = persistence.settings().at_least_once_delivery();
     self.state.configure_delivery(self.behavior.at_least_once_delivery_config(delivery_defaults));
+    // The redelivery tick carries Pekko's markers (`AtLeastOnceDelivery.scala:87`), which Rust has to register.
+    system.register_not_influence_receive_timeout::<RedeliveryTickMessage>();
+    system.register_dead_letter_suppression::<RedeliveryTickMessage>();
     self.request_recovery_permit(context);
     Ok(())
   }
