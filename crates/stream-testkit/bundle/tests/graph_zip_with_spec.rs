@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use fraktor_stream_kernel::kernel::{
   dsl::Source,
-  graph_ops::{zip_unzip::ZipWith, GraphDsl},
+  graph_ops::{zip_unzip::tuple_junction::ZipWith, GraphDsl},
   operators::MapStage,
   shape::{Inlet, Outlet},
 };

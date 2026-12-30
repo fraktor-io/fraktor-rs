@@ -37,7 +37,7 @@ use fraktor_stream_kernel::kernel::{
   dsl::{Flow, RunnableGraph, Sink, Source},
   error::StreamError,
   flow_control::{monitor::WatchTerminationFlow, KillSwitch, KillSwitches, UniqueKillSwitch},
-  graph_ops::{zip_unzip::UnzipWith, GraphDsl, GraphFlow, TypedFlow},
+  graph_ops::{zip_unzip::tuple_junction::UnzipWith, GraphDsl, GraphFlow, TypedFlow},
   operators::{BufferStage, OverflowStrategy},
   shape::Outlet,
   traversal::{Keep, NotUsed},

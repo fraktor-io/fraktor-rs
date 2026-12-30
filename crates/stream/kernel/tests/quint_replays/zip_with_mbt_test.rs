@@ -22,7 +22,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::RunnableGraph,
   error::StreamError,
-  graph_ops::{zip_unzip::ZipWith, GraphDsl},
+  graph_ops::{zip_unzip::tuple_junction::ZipWith, GraphDsl},
   shape::{Inlet, Outlet},
   supervision::SupervisionDecider,
   traversal::NotUsed,

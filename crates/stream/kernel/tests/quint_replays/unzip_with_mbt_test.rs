@@ -22,7 +22,7 @@ use fraktor_stream_domain::graph_ops::GraphWiringError;
 use fraktor_stream_kernel::kernel::{
   dsl::RunnableGraph,
   error::StreamError,
-  graph_ops::{zip_unzip::UnzipWith, GraphDsl},
+  graph_ops::{zip_unzip::tuple_junction::UnzipWith, GraphDsl},
   shape::{Inlet, Outlet},
   traversal::NotUsed,
 };
