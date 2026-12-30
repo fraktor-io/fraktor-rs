@@ -10464,7 +10464,7 @@ pub fraktor_actor_kernel::kernel::actor::system_driver::DriveStep::Ready	system-
 pub fraktor_actor_kernel::kernel::actor::system_driver::DriverAttachError::AlreadyAttached	system-driver-lifetime
 pub fraktor_actor_kernel::kernel::actor::system_driver::DriverAttachError::ManualDriveInProgress	system-driver-lifetime
 pub fraktor_actor_kernel::kernel::actor::system_driver::DriverAttachError::RunsItself	system-driver-lifetime
-pub fraktor_actor_kernel::kernel::actor::system_driver::DriverAttachError::WrongRuntime(&'static str)	system-driver-lifetime
+pub fraktor_actor_kernel::kernel::actor::system_driver::DriverAttachError::WrongSetup(&'static str)	system-driver-lifetime
 pub fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind::SystemMessage	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind::WithSender	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind::WithoutSender	gap-actor-executor

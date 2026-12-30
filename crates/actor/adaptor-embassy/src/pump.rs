@@ -94,14 +94,14 @@ impl EmbassyPump {
   ///
   /// # Errors
   ///
-  /// Returns [`DriverAttachError::WrongRuntime`] if `system` was not created
+  /// Returns [`DriverAttachError::WrongSetup`] if `system` was not created
   /// with [`EmbassyRuntimeSetup`](crate::EmbassyRuntimeSetup), or another
   /// [`DriverAttachError`] variant if a driver is already attached or a manual
   /// turn is in progress.
   pub fn attach(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Self, DriverAttachError> {
     let classic = system.classic_system();
     let Some(pump_setup) = classic.setup().get::<EmbassyPumpSetup>() else {
-      return Err(DriverAttachError::WrongRuntime("EmbassyRuntimeSetup"));
+      return Err(DriverAttachError::WrongSetup("EmbassyRuntimeSetup"));
     };
     let driver = SystemDriver::attach(classic)?;
     let request = Arc::new(PumpRequest { host: pump_setup.host(), requested: AtomicBool::new(false) });

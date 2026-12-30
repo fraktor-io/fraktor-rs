@@ -6591,31 +6591,29 @@ impl Executor {
     this: &Arc<Executor>,
     extensions: Arc<dyn ExtensionRegistry>,
   ) -> Result<(), Arc<dyn ExtensionRegistry>> {
-    let (attached, to_drop) = this.inner.with(|s| {
+    let result = this.inner.with(|s| {
       if !s.driver_attached {
-        return (false, Some((None, extensions)));
+        return Err(extensions);
       }
       if s.keep_alive_closed {
-        return (true, Some((None, extensions)));
+        return Ok(Some((None, extensions)));
       }
       s.driver_owns_keep_alive = true;
       let old = s
         .self_keep_alive
         .replace((Arc::clone(this), extensions))
         .map(|(old_executor, old_extensions)| (Some(old_executor), old_extensions));
-      (true, old)
+      Ok(old)
     });
-    if attached {
-      if let Some((old_executor, old_extensions)) = to_drop {
-        drop(old_extensions);
-        drop(old_executor);
-      }
-      Ok(())
-    } else {
-      let Some((_, extensions)) = to_drop else {
-        unreachable!("unattached branch returns extensions");
-      };
-      Err(extensions)
+    match result {
+      | Ok(to_drop) => {
+        if let Some((old_executor, old_extensions)) = to_drop {
+          drop(old_extensions);
+          drop(old_executor);
+        }
+        Ok(())
+      },
+      | Err(extensions) => Err(extensions),
     }
   }
 

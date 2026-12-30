@@ -29,8 +29,8 @@ pub enum DriverAttachError {
   RunsItself,
   /// A manual drive call (`run_one` or `run_until_idle`) is currently running.
   ManualDriveInProgress,
-  /// The actor system was not created with the runtime setup this pump expects.
-  WrongRuntime(&'static str),
+  /// The actor system was not created with the setup this pump expects.
+  WrongSetup(&'static str),
 }
 
 impl fmt::Display for DriverAttachError {
@@ -41,7 +41,7 @@ impl fmt::Display for DriverAttachError {
       | Self::ManualDriveInProgress => {
         formatter.write_str("cannot attach a driver while a manual drive call is in progress")
       },
-      | Self::WrongRuntime(expected) => {
+      | Self::WrongSetup(expected) => {
         write!(formatter, "cannot attach pump: the actor system was not created with {expected}")
       },
     }

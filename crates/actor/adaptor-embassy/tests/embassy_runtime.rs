@@ -338,7 +338,7 @@ fn embassy_pump_attach_rejects_wrong_runtime_and_second_driver() {
   let manual_system = ActorSystem::new("embassy-wrong-runtime", Arc::new(EmbassyBoundary::new(host.clone(), signal)));
   assert_eq!(
     EmbassyPump::attach(&manual_system).expect_err("manual boundary has no EmbassyRuntimeSetup"),
-    DriverAttachError::WrongRuntime("EmbassyRuntimeSetup")
+    DriverAttachError::WrongSetup("EmbassyRuntimeSetup")
   );
 
   let system = ActorSystem::create_with_setup("embassy-attach-once", EmbassyRuntimeSetup::new(host))

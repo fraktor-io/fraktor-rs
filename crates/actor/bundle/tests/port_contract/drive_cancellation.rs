@@ -32,9 +32,9 @@ use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_port::thread::ThreadSpawner;
 use fraktor_actor_port::{AsyncWakeSignal, Transport, WakeSignal};
-use tokio::runtime::Builder;
+use tokio::runtime::{Builder, Runtime};
 use tokio::sync::{oneshot, Notify};
-use tokio::task::JoinHandle;
+use tokio::task::{yield_now, JoinHandle};
 use tokio::time::timeout;
 
 pub(super) const DRIVER_TIMEOUT: Duration = Duration::from_secs(10);
@@ -124,7 +124,7 @@ impl CallbackProbe {
 /// Spawns a Tokio task that owns `system` and drives it through `SystemDriver`
 /// until finished or aborted.
 pub(super) fn spawn_driven_system(
-  runtime: &tokio::runtime::Runtime,
+  runtime: &Runtime,
   system: ActorSystem,
   boundary: Arc<ObservedBoundary>,
 ) -> JoinHandle<()> {
@@ -134,7 +134,7 @@ pub(super) fn spawn_driven_system(
     loop {
       match driver.step() {
         | DriveStep::Finished(_) => return,
-        | DriveStep::Ready => tokio::task::yield_now().await,
+        | DriveStep::Ready => yield_now().await,
         | DriveStep::Idle(limit) => {
           let mut wait = pin!(boundary.wait_async(limit));
           poll_fn(|context| match driver.poll_end(context) {
