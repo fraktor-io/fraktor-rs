@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence-testkit/bundle/specs/interface/persisted_expectation_contract.qnt",
+  "source": "crates/persistence/adaptor-std/tests/quint_replays/persisted_expectation_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-testkit",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persisted-expectation-mutants"
+  ],
+  "package": "fraktor-persistence-adaptor-std",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence std driver MBT",
+  "test": "persisted_expectation_mbt_test::testkits_answer_an_expectation_like_the_contract"
+}

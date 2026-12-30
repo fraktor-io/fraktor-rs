@@ -19,6 +19,7 @@
 mod event_storage_tag_query_mbt_test;
 mod local_snapshot_store_load_mbt_test;
 mod mbt_support_test;
+mod persisted_expectation_mbt_test;
 mod persistence_file_plugin_release_mbt_test;
 mod persistence_file_store_parallel_mbt_test;
 mod persistence_file_store_refused_mbt_test;
