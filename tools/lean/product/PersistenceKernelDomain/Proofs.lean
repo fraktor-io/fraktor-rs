@@ -13,7 +13,7 @@ open effector.eventsourced_mode effector.stash_overflow_strategy
 open journal.replay_filter_bounds journal.replay_filter_config_error
 open journal.replay_session journal.response_order journal.stored_numbers
 open slice.persistence_id_hash slice.slice_ranges
-open offset_sequence
+open offset_sequence plugin_selection
 
 private theorem u64_saturating_sub_val (x y : U64) :
     (core.num.U64.saturating_sub x y).val = x.val - y.val := by
@@ -2070,5 +2070,36 @@ theorem budget_ends_after_ceil_turns (limit interval : U64) (times : List U64) :
   rw [hr, hleft, ← hinterval]
   rw [Nat.div_le_iff_le_mul_add_pred hpos, Nat.mul_comm]
   constructor <;> intro h <;> scalar_tac
+
+/- durable_state_store_registry_contract.qnt, selected and theDefaultComesFromTheSystem
+(`Persistence.scala:196-199`, `DurableStateStoreRegistry.scala:64-69`). Only a lookup of the default
+can miss it, whatever is configured. -/
+theorem plugin_default_not_defined_iff (asksDefault isDefined inSystem inRuntime : Bool) :
+    PluginSelection.of asksDefault isDefined inSystem inRuntime ⦃ r =>
+      r = .DefaultNotDefined ↔ asksDefault = true ∧ isDefined = false ⦄ := by
+  cases asksDefault <;> cases isDefined <;> cases inSystem <;> cases inRuntime <;>
+    simp [PluginSelection.of]
+
+/- durable_state_store_registry_contract.qnt, selected (`DurableStateStoreRegistry.scala:74-78`,
+`Persistence.scala:188-194`). A named plugin needs one of the two configurations, and no default. -/
+theorem plugin_named_configured_iff (isDefined inSystem inRuntime : Bool) :
+    PluginSelection.of false isDefined inSystem inRuntime ⦃ r =>
+      (r = .Configured ↔ inSystem = true ∨ inRuntime = true) ∧
+      (r = .NotConfigured ↔ inSystem = false ∧ inRuntime = false) ⦄ := by
+  cases isDefined <;> cases inSystem <;> cases inRuntime <;> simp [PluginSelection.of]
+
+/- durable_state_store_registry_contract.qnt, theDefaultComesFromTheSystem
+(`DurableStateStoreRegistry.scala:64-69`). The default plugin is found in the system only. -/
+theorem plugin_default_configured_iff (isDefined inSystem inRuntime : Bool) :
+    PluginSelection.of true isDefined inSystem inRuntime ⦃ r =>
+      (r = .Configured ↔ isDefined = true ∧ inSystem = true) ∧
+      (r = .NotConfigured ↔ isDefined = true ∧ inSystem = false) ⦄ := by
+  cases isDefined <;> cases inSystem <;> cases inRuntime <;> simp [PluginSelection.of]
+
+/- durable_state_store_registry_contract.qnt, missingDefaultTest. No configuration of a caller
+changes the answer about the default plugin. -/
+theorem plugin_default_ignores_runtime (isDefined inSystem r₁ r₂ : Bool) :
+    PluginSelection.of true isDefined inSystem r₁ = PluginSelection.of true isDefined inSystem r₂ := by
+  cases isDefined <;> cases inSystem <;> cases r₁ <;> cases r₂ <;> simp [PluginSelection.of]
 
 end PersistenceKernelDomain.Proofs

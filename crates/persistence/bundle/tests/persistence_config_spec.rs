@@ -41,7 +41,7 @@ use fraktor_persistence_kernel::{
     RecoveryEvent,
   },
   delivery::DeliveryError,
-  extension::{Persistence, PersistenceSetup},
+  extension::{DurableStateStoreRegistry, DurableStateStoreSettings, Persistence, PersistenceSetup},
   journal::{
     inmem::{InmemJournal, InmemJournalOperation},
     protocol::{AtomicWrite, PersistentEnvelope, ReplayMessages, ReplayResponse, WriteMessages, WriteResponse},
@@ -55,7 +55,7 @@ use fraktor_persistence_kernel::{
 use fraktor_persistence_port::snapshot::SnapshotSelection;
 use fraktor_persistence_testkit::{
   dilated,
-  memory::{InMemoryJournal, InMemorySnapshotStore},
+  memory::{InMemoryDurableStateStore, InMemoryJournal, InMemorySnapshotStore},
 };
 use fraktor_testkit::test_kit::TestProbe;
 
@@ -91,6 +91,23 @@ fn write_event(persistence_id: &str, payload: Message, probe: &TestProbe) -> Wri
     actor_instance_id: 1,
     bypass_circuit_breaker: false,
   }
+}
+
+/// `DurableStateStoreRegistry.scala:64-68`: an empty plugin id asks for the plugin that `state.plugin` names.
+#[test]
+fn a_registered_durable_state_store_is_the_default_that_hocon_names() {
+  let hocon = Config::parse_str(r#"fraktor.persistence.state.plugin = "hocon.state""#).expect("parse hocon");
+  let settings = DurableStateStoreSettings::new(|_, _| Ok(InMemoryDurableStateStore::new()));
+  let overrides = PersistenceSetupOverrides::new().with_durable_state_store("hocon.state", settings);
+  let setup = PersistenceSetup::from_config_with_overrides(&hocon, &overrides).expect("build setup");
+  let system = system_with_persistence("HoconState", setup);
+  let registry = DurableStateStoreRegistry::get(&system.downgrade()).expect("durable state registry");
+
+  let default = registry.durable_state_store_for("").expect("default store");
+  let named = registry.durable_state_store_for("hocon.state").expect("named store");
+
+  assert!(core::ptr::eq(&*default, &*named));
+  system.terminate();
 }
 
 #[test]

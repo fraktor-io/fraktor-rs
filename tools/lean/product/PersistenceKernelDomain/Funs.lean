@@ -1175,6 +1175,39 @@ def plugin_drain.plugin_drain_state.PluginDrainState.request_drain
   plugin_drain.plugin_drain_state.PluginDrainState.notify_if_idle
     { self with phase := pdp1 }
 
+/-- [fraktor_persistence_domain::plugin_selection::{fraktor_persistence_domain::plugin_selection::PluginSelection}::of]:
+    Source: 'crates/persistence/domain/src/plugin_selection.rs', lines 41:2-55:3
+    Visibility: public -/
+def plugin_selection.PluginSelection.of
+  (asks_default : Bool) (default_is_defined : Bool) (in_system_config : Bool)
+  (in_lookup_config : Bool) :
+  Result plugin_selection.PluginSelection
+  := do
+  if asks_default
+  then
+    if default_is_defined
+    then
+      if in_system_config
+      then ok plugin_selection.PluginSelection.Configured
+      else
+        if in_lookup_config
+        then
+          if asks_default
+          then ok plugin_selection.PluginSelection.NotConfigured
+          else ok plugin_selection.PluginSelection.Configured
+        else ok plugin_selection.PluginSelection.NotConfigured
+    else ok plugin_selection.PluginSelection.DefaultNotDefined
+  else
+    if in_system_config
+    then ok plugin_selection.PluginSelection.Configured
+    else
+      if in_lookup_config
+      then
+        if asks_default
+        then ok plugin_selection.PluginSelection.NotConfigured
+        else ok plugin_selection.PluginSelection.Configured
+      else ok plugin_selection.PluginSelection.NotConfigured
+
 /-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::on_pull]:
     Source: 'crates/persistence/domain/src/query_cursor.rs', lines 41:2-47:3
     Visibility: public -/

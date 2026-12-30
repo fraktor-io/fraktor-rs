@@ -25,7 +25,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::{actor::setup::Setup, dispatch::Dispatchers};
 
-use super::{PersistenceDispatchers, PersistenceSettings, PluginSettings};
+use super::{DurableStateStoreSettings, PersistenceDispatchers, PersistenceSettings, PluginSettings};
 use crate::{
   classic::{AtLeastOnceDeliveryConfig, InternalStashOverflowStrategy},
   journal::inmem::InmemJournal,
@@ -55,6 +55,7 @@ pub struct PersistenceSetup {
   pub(super) auto_start_snapshot_stores: Vec<String>,
   pub(super) settings: PersistenceSettings,
   pub(super) plugins: BTreeMap<String, PluginSettings>,
+  pub(super) durable_state_stores: BTreeMap<String, DurableStateStoreSettings>,
 }
 
 impl Default for PersistenceSetup {
@@ -74,6 +75,7 @@ impl Default for PersistenceSetup {
       auto_start_snapshot_stores: Vec::new(),
       settings: PersistenceSettings::new(),
       plugins,
+      durable_state_stores: BTreeMap::new(),
     }
   }
 }
@@ -107,6 +109,13 @@ impl PersistenceSetup {
   #[must_use]
   pub fn with_plugin(mut self, config_path: &str, settings: PluginSettings) -> Self {
     self.plugins.insert(config_path.to_string(), settings);
+    self
+  }
+
+  /// Stores the settings of a durable state store under `config_path`, in place of earlier ones.
+  #[must_use]
+  pub fn with_durable_state_store(mut self, config_path: &str, settings: DurableStateStoreSettings) -> Self {
+    self.durable_state_stores.insert(config_path.to_string(), settings);
     self
   }
 
@@ -221,6 +230,12 @@ impl PersistenceSetup {
   #[must_use]
   pub const fn settings(&self) -> &PersistenceSettings {
     &self.settings
+  }
+
+  /// Looks up the registered [`DurableStateStoreSettings`] for `config_path`.
+  #[must_use]
+  pub fn durable_state_store(&self, config_path: &str) -> Option<&DurableStateStoreSettings> {
+    self.durable_state_stores.get(config_path)
   }
 
   /// Looks up registered [`PluginSettings`] for `config_path`.

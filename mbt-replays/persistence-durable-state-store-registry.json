@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/kernel/specs/interface/durable_state_store_registry_contract.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/durable_state_store_registry_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-durable-state-store-registry-mutants"
+  ],
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "test": "durable_state_store_registry_mbt_test::durable_state_store_registry_replays_the_runs",
+  "job": "quint",
+  "step": "Persistence kernel MBT"
+}

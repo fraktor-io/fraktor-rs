@@ -2985,6 +2985,24 @@
     ],
     "scope": "Accept a durable-state write only when it names the stored revision plus one, and reject stale revisions, in the persistence domain value object and Lean 4."
   },
+  "persistence-durable-state-store-registry": {
+    "lean": [
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#plugin_default_not_defined_iff",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#plugin_named_configured_iff",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#plugin_default_configured_iff",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#plugin_default_ignores_runtime"
+    ],
+    "mbt": [
+      "persistence-durable-state-store-registry"
+    ],
+    "pbt": [
+      "crates/persistence/kernel/tests/durable_state_store_registry_spec.rs#a_refusal_of_the_store_keeps_its_type_and_its_text"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/durable_state_store_registry_contract.qnt#invariant"
+    ],
+    "scope": "Replay lookups of durable state stores by plugin id, with configurations of the system and of the caller, and the values they keep, against the registry of a real actor system. Prove for every combination of configurations which lookup finds a plugin. The tests cover values without a serializer, failures of the store and stores configured at runtime."
+  },
   "persistence-durable-state-store-query": {
     "lean": [
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_exclusive_resume",
