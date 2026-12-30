@@ -4,120 +4,200 @@ English | [日本語](guides.ja.md)
 
 These how-to guides show how to accomplish common application tasks in `fraktor-rs`. Every snippet matches the current workspace APIs and runnable examples under `examples/`.
 
-## Choose an execution adaptor (`std` vs `tokio`)
+## Choose an execution runtime
 
-The actor kernel runs on whichever adaptor your binary wires.
+Every execution adaptor starts an actor system through the same entry points: `ActorSystem::create` or `ActorSystem::create_with_setup`. This holds for both typed (`fraktor_actor_typed_kernel::actor_system::ActorSystem<T>`) and classic (`fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem`) systems.
 
-### Run on threads of the standard library
+An `ActorSystemSetup` holds at most one runtime setup. Adding a second runtime setup with `.and(...)` or `.with_setup(...)` replaces the earlier one, so a test can start from an application setup and append `ManualRuntimeSetup::new()`.
 
-`ActorSystem::create` starts a system that runs on threads of its own. You do not drive it, and `run_until_idle` and `run_one` panic on it.
+### Share one typed guardian across `std` and Tokio
+
+A typed guardian behavior does not depend on any runtime adaptor:
 
 ```rust
-use std::time::Duration;
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 
-use fraktor_actor_typed as _;
-use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behaviors};
-
-let guardian = Behaviors::receive_message(|name: String| {
-  println!("Hello, {name}!");
-  Behaviors::stopped()
-});
-let system = ActorSystem::create(guardian, "hello").expect("the system starts");
-system.tell(String::from("fraktor"));
-system.when_terminated().await_result(Duration::MAX);
+fn hello_world() -> Behavior<String> {
+  Behaviors::receive_message(|whom: String| {
+    println!("Hello, {whom}!");
+    Behaviors::stopped()
+  })
+}
 ```
 
-The `std` feature of `fraktor-actor`, which is on by default, registers this runtime when the crate is linked into the binary. A program that names only kernel types must link the bundle with one line. Without it the program does not link, because the execution host is missing.
+#### Run on `std` (default runtime and `StdRuntimeSetup`)
+
+`ActorSystem::create` starts a system on the default `std` runtime, whose default dispatcher runs on a fork-join thread pool. Nobody drives the system, so `run_until_idle` and `run_one` panic on it and point to `ManualRuntimeSetup`.
+
+```rust
+use std::{error::Error, time::Duration};
+
+use fraktor_actor_typed as _;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+fn main() -> Result<(), Box<dyn Error>> {
+  let system = ActorSystem::create(hello_world(), "hello")?;
+  system.tell(String::from("fraktor"));
+  system.when_terminated().try_await_result(Duration::from_secs(10))?;
+  Ok(())
+}
+```
+
+The `std` feature of `fraktor-actor` (enabled by default) registers `StdRuntimeSetup` in `DEFAULT_RUNTIMES` at link time. When a binary imports only kernel types, add one bundle link line so the linker includes the execution host and default runtime:
 
 | API | Import | Bundle link |
 | :--- | :--- | :--- |
 | Classic | `use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;` | `use fraktor_actor as _;` |
 | Typed | `use fraktor_actor_typed_kernel::actor_system::ActorSystem;` | `use fraktor_actor_typed as _;` |
 
-To choose another runtime, pass its setup to `ActorSystem::create_with_setup`. The `tokio` feature does not change the default.
-
-### Run synchronously with `fraktor-actor-adaptor-std`
-
-Use `ChannelBoundary` and `SystemClock` when your application drives the actor system from standard threads:
+To select the `std` runtime explicitly, or to override another runtime in an `ActorSystemSetup`, pass `StdRuntimeSetup` to `ActorSystem::create_with_setup`:
 
 ```rust
-use std::sync::Arc;
+use std::{error::Error, time::Duration};
 
-use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::SystemClock;
-use fraktor_actor_kernel::kernel::actor::{
-  actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup, LoggingSettings,
-};
+use fraktor_actor::adaptor::StdRuntimeSetup;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
 
-let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-let mut system = ActorSystem::with_setup("adaptor-std-hello", Arc::new(ChannelBoundary::new()), setup);
-system.set_clock(Arc::new(SystemClock::new()));
-system.attach_wait_driver();
-```
-
-Run the complete example with `cargo run -p fraktor-examples --example adaptor_std_hello`.
-
-### Run on Tokio with `fraktor-actor-adaptor-tokio`
-
-Enable the `tokio` feature on `fraktor-actor` and start the system with `ActorSystem::create_with_setup` and a `TokioRuntimeSetup`:
-
-```rust
-use std::time::Duration;
-
-use fraktor_actor::adaptor::TokioRuntimeSetup;
-use fraktor_actor_kernel::kernel::actor::{
-  actor_system::{configuration::LoggingSettings, ActorSystem}, logging::LogLevel, setup::ActorSystemSetup,
-};
-use fraktor_examples::adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply};
-use tokio::{runtime::Builder, time::timeout};
-
-fn main() -> std::io::Result<()> {
-  let limit = Duration::from_secs(5);
-  let executor = Builder::new_current_thread().enable_time().build()?;
-  let setup = ActorSystemSetup::empty()
-    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
-    .with_setup(TokioRuntimeSetup::new(executor.handle().clone()));
-  let mut system = ActorSystem::create_with_setup("adaptor-tokio-hello", setup).expect("the system starts");
-  let greeter = system.actor_of(AdaptorGreeterActor::props());
-
-  let (answer, termination) = executor.block_on(async {
-    greeter.tell(GreeterCommand::RecordHello("fraktor".into()), system.dead_letters());
-    let answer = timeout(limit, greeter.ask(GreeterCommand::AskGreeting("fraktor".into()))).await;
-    let termination = timeout(limit, system.terminate()).await;
-    (answer, termination)
-  });
-  executor.shutdown_timeout(limit);
-  termination.expect("termination timed out");
-  let message = answer.expect("ask timed out").expect("ask failed");
-  let reply = message.downcast_ref::<GreeterReply>().expect("unexpected reply");
-  println!("adaptor=tokio");
-  println!("tell={}", reply.last_hello);
-  println!("ask={}", reply.greeting);
+fn main() -> Result<(), Box<dyn Error>> {
+  let system = ActorSystem::create_with_setup(hello_world(), "hello", StdRuntimeSetup)?;
+  system.tell(String::from("fraktor"));
+  system.when_terminated().try_await_result(Duration::from_secs(10))?;
   Ok(())
 }
 ```
 
-Nobody has to drive the system. On a current-thread runtime, or one with a single worker, the default dispatcher runs its actors on threads of its own that have entered the runtime. On a multi-thread runtime with two or more workers, the actors run on those workers, several at a time. An actor can use Tokio, for example `tokio::spawn`, on both. Wait for the end of the system even if the request times out. Run the repository example with `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio`.
+Enabling the `tokio` feature does not change the default runtime. Run the repository examples with `cargo run -p fraktor-examples --example typed_adaptor_std_hello` (typed) or `cargo run -p fraktor-examples --example adaptor_std_hello` (classic).
 
-## Keep the process running until the system ends
+#### Run the same guardian on Tokio (`TokioRuntimeSetup`)
 
-A Rust process ends when `main` returns, even if an actor system still runs on its own threads. Decide in `main` how long the process lives.
-
-To run until the system ends by itself, for example because its guardian stops, wait at the end of `main`:
+Enable the `tokio` feature on `fraktor-actor` (or `fraktor-actor-typed`) and pass `TokioRuntimeSetup` to `ActorSystem::create_with_setup`. Use `TokioRuntimeSetup::try_current()`, `TokioRuntimeSetup::current()`, or `TokioRuntimeSetup::new(handle)`:
 
 ```rust
-use std::time::Duration;
+use std::error::Error;
 
-system.when_terminated().await_result(Duration::MAX);
+use fraktor_actor::adaptor::TokioRuntimeSetup;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn Error>> {
+  let system = ActorSystem::create_with_setup(hello_world(), "hello", TokioRuntimeSetup::try_current()?)?;
+  system.tell(String::from("fraktor"));
+  system.when_terminated().await;
+  Ok(())
+}
 ```
 
-The dispatchers need their own threads, such as those of a `ForkJoinExecutorFactory`, because this wait drives the system only after `attach_wait_driver`. On Tokio, use `executor.block_on(system.when_terminated())` instead.
+Nobody drives a Tokio actor system:
 
-A failure of the root guardian `/` itself, such as a `Kill` sent to it, stops every actor, but `when_terminated` never completes, as in Pekko. A failure of your own guardian or of any other actor does not have this effect.
+- On a `current_thread` runtime or a multi-thread runtime with one worker, the default dispatcher runs actors on dedicated threads that have entered the Tokio runtime. A blocking actor does not stall the Tokio worker, and multiple actors run concurrently.
+- On a multi-thread runtime with two or more workers, the default dispatcher runs actors directly on those Tokio workers.
+- Actors can call Tokio APIs such as `tokio::spawn` in both configurations.
+- If the Tokio runtime shuts down before the actor system finishes, a rescue thread finishes queued work instead of discarding it.
 
-To end the system when `main` returns, let `main` own the `ActorSystem`. Dropping the value terminates the system and waits for its end. On Tokio the drop does not wait, so wait for `terminate()` before `main` returns.
+Run the repository examples with `cargo run -p fraktor-examples --example typed_adaptor_tokio_hello --features tokio` (typed) or `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` (classic).
 
-Do not keep the only `ActorSystem` value in a `static`. Nothing drops it, so the process ends while the system still runs, and its actors do not receive `PostStop`.
+### Run cooperatively on Embassy (`EmbassyRuntimeSetup` and `EmbassyPump`)
+
+On single-executor Cortex-M targets, pass `EmbassyRuntimeSetup::new(host)` to `ActorSystem::create_with_setup` and attach an `EmbassyPump`. `EmbassyPump` wraps a weak-reference `SystemDriver`, so the application keeps ownership of `ActorSystem` without a reference cycle:
+
+```rust
+use core::task::Poll;
+
+use fraktor_actor_adaptor_embassy::{EmbassyPump, EmbassyRuntimeSetup};
+use fraktor_actor_kernel::kernel::actor::system_driver::DriveEnd;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+let system = ActorSystem::create_with_setup(hello_world(), "embassy", EmbassyRuntimeSetup::new(host))?;
+let mut pump = EmbassyPump::attach(&system)?;
+
+// In the host task loop:
+loop {
+  match pump.pump() {
+    Poll::Pending => pump_signal.wait().await,
+    Poll::Ready(DriveEnd::Terminated(_)) | Poll::Ready(DriveEnd::Released) => break,
+  }
+}
+```
+
+Use `EmbassyRuntimeSetup::with_profile` or `with_boundary_capacity` to apply bounded queue and scheduler defaults, and forward fired host timer tokens with `pump.on_timer(token)`. Each system accepts at most one attached driver; a second `attach` returns `DriverAttachError::AlreadyAttached`. Embassy registers no default runtime and disallows blocking waits.
+
+### Run cooperatively on WebAssembly (`WasmRuntimeSetup` and `WasmPump`)
+
+On a single-threaded browser or Node event loop, start the system with `WasmRuntimeSetup::new(host)` and drive it with `WasmPump`:
+
+```rust
+use core::task::Poll;
+
+use fraktor_actor_adaptor_wasm::{WasmPump, WasmRuntimeSetup};
+use fraktor_actor_kernel::kernel::actor::system_driver::DriveEnd;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+let system = ActorSystem::create_with_setup(hello_world(), "wasm", WasmRuntimeSetup::new(host))?;
+let mut pump = WasmPump::attach(&system)?;
+
+// Call from the exported host pump callback:
+match pump.pump() {
+  Poll::Pending => {}
+  Poll::Ready(DriveEnd::Terminated(_)) | Poll::Ready(DriveEnd::Released) => {}
+}
+```
+
+Forward host timer callbacks with `pump.on_timer(token)`. Never call blocking waits such as `await_result` on the thread that pumps `WasmPump`, because the reply and deadline require later event-loop turns. No default runtime is registered on `wasm32-unknown-unknown`.
+
+### Run deterministically in manual mode (`ManualRuntimeSetup`)
+
+Use `ManualRuntimeSetup` when tests or simulations drive actor execution explicitly on the calling thread:
+
+```rust
+use fraktor_actor::adaptor::ManualRuntimeSetup;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+let mut system = ActorSystem::create_with_setup(hello_world(), "manual", ManualRuntimeSetup::new())?;
+system.tell(String::from("fraktor"));
+system.run_until_idle();
+```
+
+- `ManualRuntimeSetup::new()` uses the system clock and runs the scheduler on its own thread while the caller drives messages with `run_until_idle()` or `run_one()`.
+- `ManualRuntimeSetup::with_clock(clock)` starts no scheduler thread, so due timers advance only during `run_until_idle()` or `run_one()`. Supplying a manual clock makes both delivery and time deterministic.
+
+Calling `run_until_idle()` or `run_one()` on a background-driven system (`StdRuntimeSetup` or `TokioRuntimeSetup`) or on a system with an attached `SystemDriver` panics with guidance to use `ManualRuntimeSetup`.
+
+### Supply a custom boundary (`BoundaryRuntimeSetup`)
+
+When your application brings its own `Arc<dyn ShardBoundary>` (for example on a custom `no_std` platform), pass `BoundaryRuntimeSetup::new(boundary)` from `fraktor_actor_kernel::kernel::runtime_setup` to `ActorSystem::create_with_setup`:
+
+```rust
+use fraktor_actor_kernel::kernel::runtime_setup::BoundaryRuntimeSetup;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+let system = ActorSystem::create_with_setup(hello_world(), "custom", BoundaryRuntimeSetup::new(boundary))?;
+```
+
+One `BoundaryRuntimeSetup` starts one system. Reusing the same value for a second system returns a `ConfigurationError`.
+
+The lower-level boundary constructors (`ActorSystem::new`, `ActorSystem::with_setup`) remain available for direct `ChannelBoundary::new()` wiring in tests. Passing a setup that also selects a runtime to those constructors fails with a `ConfigurationError`.
+
+## Termination and `Drop` behavior
+
+A Rust process exits when `main` returns, even if an actor system is still running on background threads. Control shutdown explicitly in `main`.
+
+### `terminate()`, `when_terminated()`, and `close()`
+
+- `system.terminate()` starts coordinated shutdown and returns a `TerminationFuture`. Subsequent calls return the same future. Calling `terminate()` right after `tell()` may stop the system before the user message is processed, because termination uses system messages that overtake user messages, matching Pekko.
+- `system.when_terminated()` returns a `TerminationFuture` that completes after the root guardian stops and termination callbacks finish. Wait synchronously on `std` with `await_result(timeout)` or `try_await_result(timeout)`, or await it asynchronously on Tokio with `system.when_terminated().await`.
+- `system.close()` calls `terminate()` and waits up to `close-actor-system-timeout` (60 seconds by default).
+- A failure of the root guardian `/` itself, such as sending `Kill` to `/`, stops every actor, while `when_terminated()` never completes, matching Pekko. Failures of your user guardian or child actors terminate the system normally.
+
+### How `Drop` ends a system
+
+Dropping the `ActorSystem` triggers termination. Whether `Drop` waits or returns immediately depends on who drives the system and whether the dropping thread is allowed to block:
+
+- **Auto-wait (`WaitForPool` / `DriveHere`)**: On a thread where the execution host confirms the caller may block, where the boundary permits blocking (`ShardBoundary::may_block_caller`), and outside the system's own actor work, dropping a pooled system waits up to `close-actor-system-timeout` (`WaitForPool`). Dropping a caller-driven system drives shutdown up to the limit (`DriveHere`).
+- **Hand-off (`HandOver`)**: Inside an async runtime (such as a Tokio task or `block_on`), inside an actor dropping its own system, on a thread whose host cannot confirm blocking is safe, or when a `SystemDriver` (`EmbassyPump` or `WasmPump`) is attached, `Drop` starts termination, retains the executor internally until shutdown finishes, and returns immediately without blocking a runtime worker.
+
+Because `HandOver` returns before `PostStop` handlers finish, a process can exit before cleanup runs if `main` returns right after dropping `system`. Always wait on `system.when_terminated()` (or call `system.close()` on a synchronous thread) before exiting `main`.
+
+Do not keep the only `ActorSystem` in a `static`. Nothing drops it, so the process exits while the system is still running and actors do not receive `PostStop`.
 
 ## Implement request-response messaging
 

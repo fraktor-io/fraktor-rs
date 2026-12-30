@@ -11,7 +11,7 @@ This tutorial walks you through creating a small typed actor application with `f
 
 ## Add dependencies
 
-The `fraktor-rs` crates are not published to crates.io yet (`publish = false`). Create a new binary crate and add `fraktor-actor` and `fraktor-actor-typed-kernel` from Git.
+The `fraktor-rs` crates are not published to crates.io yet (`publish = false`). Create a new binary crate and add `fraktor-actor-typed` and `fraktor-actor-typed-kernel` from Git.
 
 ```sh
 cargo new fraktor-hello
@@ -22,24 +22,24 @@ Replace the empty `[dependencies]` section in `Cargo.toml` with the following:
 
 ```toml
 [dependencies]
-fraktor-actor = { git = "https://github.com/fraktor-io/fraktor-rs" }
+fraktor-actor-typed = { git = "https://github.com/fraktor-io/fraktor-rs" }
 fraktor-actor-typed-kernel = { git = "https://github.com/fraktor-io/fraktor-rs" }
 ```
 
-`fraktor-actor` enables the `std` feature by default, which links `fraktor-actor-adaptor-std` and supplies the standard-library execution host and `ChannelBoundary`.
+`fraktor-actor-typed` enables the `std` feature by default, which links `fraktor-actor`, registers `StdRuntimeSetup` as the default runtime, and enables the standard-library execution host.
 
 ## Write a typed actor program
 
-Replace `src/main.rs` with the following program. It defines a `greeter` actor that replies to a typed `ActorRef<Greeted>`, spawns both `greeter` and `bot` inside the guardian behavior with `Behaviors::setup`, sends a greeting through `ActorSystem::tell`, and shuts the system down.
+Replace `src/main.rs` with the following program. It defines a `greeter` actor that replies to a typed `ActorRef<Greeted>`, spawns `greeter` and `bot` inside the guardian behavior with `Behaviors::setup`, watches `bot` so the guardian stops once the reply arrives, and starts the system with `ActorSystem::create`.
 
 ```rust
-use std::sync::Arc;
+use std::{error::Error, time::Duration};
 
-use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_typed as _;
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
-  behavior::{Behavior, Behaviors},
+  behavior::{Behavior, Behaviors, Signal},
 };
 
 struct Greet {
@@ -59,7 +59,7 @@ fn greeter() -> Behavior<Greet> {
   })
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn Error>> {
   let guardian = Behaviors::setup(|ctx| {
     let greeter = ctx.spawn(greeter(), "greeter");
     let bot = ctx.spawn(
@@ -69,18 +69,24 @@ fn main() {
       }),
       "bot",
     );
+    ctx.watch(&bot);
 
-    Behaviors::receive_message(move |whom: String| {
-      greeter.tell(Greet { whom, reply_to: bot.clone() });
-      Behaviors::same()
-    })
+    Behaviors::receive_with_signal(
+      move |_ctx, whom: String| {
+        greeter.tell(Greet { whom, reply_to: bot.clone() });
+        Behaviors::same()
+      },
+      |_ctx, signal| match signal {
+        Signal::Terminated(_) => Behaviors::stopped(),
+        _ => Behaviors::unhandled(),
+      },
+    )
   });
 
-  let mut system = ActorSystem::new(guardian, "hello", Arc::new(ChannelBoundary::new()));
+  let system = ActorSystem::create(guardian, "hello")?;
   system.tell(String::from("fraktor"));
-  system.run_until_idle();
-  let _ = system.terminate();
-  system.run_until_idle();
+  system.when_terminated().try_await_result(Duration::from_secs(5))?;
+  Ok(())
 }
 ```
 
@@ -92,21 +98,71 @@ Execute the binary with Cargo:
 cargo run
 ```
 
-The application itself writes these two lines to standard output.
+The application writes these two lines to standard output:
 
 ```text
 Hello, fraktor!
 Greeting confirmed for fraktor.
 ```
 
-You may also see one timestamped `CoordinatedShutdown` INFO line on standard output after these messages. When `system.terminate()` starts shutdown, the runtime logs `ActorSystemTerminateReason` as the reason.
+You may also see one timestamped `CoordinatedShutdown` INFO line on standard output after these messages when the guardian stops and triggers shutdown.
 
-Here is what each call in `main` does:
+Here is what each step in `main` does:
 
-1. `ActorSystem::new` starts the typed actor system with `guardian` on `ChannelBoundary`.
-2. `system.tell` delivers a `String` message to the guardian.
-3. `system.run_until_idle` drives pending deliveries on the calling thread until the mailbox queues are empty.
-4. `system.terminate` initiates shutdown, and the second `system.run_until_idle` drains termination signals.
+1. `use fraktor_actor_typed as _;` links the `fraktor-actor-typed` bundle so the default `std` runtime and execution host are present in the binary.
+2. `ActorSystem::create(guardian, "hello")?` starts the typed actor system on the default `std` thread pool. You do not drive it manually.
+3. `system.tell` delivers a `String` message to the guardian, which forwards a `Greet` message to `greeter`.
+4. When `bot` receives `Greeted` and returns `Behaviors::stopped()`, the guardian receives `Signal::Terminated(_)` and stops, which terminates the system.
+5. `system.when_terminated().try_await_result(...)` waits until shutdown finishes before `main` exits.
+
+To select a different runtime (such as `TokioRuntimeSetup` or `ManualRuntimeSetup`), pass it to `ActorSystem::create_with_setup`. See [Guides](guides.md) for all runtime setups.
+
+## Classic actor quickstart
+
+To use the classic actor API directly, depend on `fraktor-actor` and `fraktor-actor-kernel` and import types from their defining crate paths:
+
+```toml
+[dependencies]
+fraktor-actor = { git = "https://github.com/fraktor-io/fraktor-rs" }
+fraktor-actor-kernel = { git = "https://github.com/fraktor-io/fraktor-rs" }
+```
+
+```rust
+use std::{error::Error, time::Duration};
+
+use fraktor_actor as _;
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, Props},
+  message::Message,
+};
+
+struct Greeter;
+
+impl Actor for Greeter {
+  fn receive(&mut self, ctx: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(name) = message.downcast_ref::<String>() {
+      println!("Hello, {name}!");
+      ctx.sender().tell(format!("greeted:{name}"), ctx.self_ref());
+    }
+    Ok(())
+  }
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+  let mut system = ActorSystem::create("hello-classic")?;
+  let greeter = system.actor_of(Props::new(|| Greeter));
+  let reply = greeter
+    .ask(String::from("fraktor"))
+    .try_await_result(Duration::from_secs(5))?;
+  if let Some(text) = reply.downcast_ref::<String>() {
+    println!("{text}");
+  }
+  system.terminate().try_await_result(Duration::from_secs(5))?;
+  Ok(())
+}
+```
+
+Pass a setup (such as `TokioRuntimeSetup` or `ManualRuntimeSetup`) to `ActorSystem::create_with_setup("hello-classic", setup)` to run the same classic actors on another runtime.
 
 ## Run repository examples
 

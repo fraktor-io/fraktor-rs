@@ -46,7 +46,7 @@ crate は crates.io に公開していないため、`Cargo.toml` に Git 依存
 
 ```toml
 [dependencies]
-fraktor-actor = { git = "https://github.com/fraktor-io/fraktor-rs" }
+fraktor-actor-typed = { git = "https://github.com/fraktor-io/fraktor-rs" }
 fraktor-actor-typed-kernel = { git = "https://github.com/fraktor-io/fraktor-rs" }
 ```
 
@@ -65,20 +65,20 @@ Hello, fraktor!
 Greeting confirmed for fraktor.
 ```
 
-`system.terminate` が終了処理を始めると、ランタイムは時刻付きの `CoordinatedShutdown` の INFO ログも 1 行出力します。
+ガーディアンが停止して終了処理が始まると、ランタイムが時刻付きの `CoordinatedShutdown` の INFO ログも 1 行出力することがあります。
 
 ## 使い方
 
-型付きアクターは受け取るメッセージ型を `Behavior<T>` で宣言し、`ActorRef<T>` を通してメッセージを受け取ります。次の例では、型付きの返送先 `ActorRef<Greeted>` に応答する `greeter` アクターを定義します。`Behaviors::setup` の中で `greeter` と `bot` を起動し、`ActorSystem::tell` でメッセージを送ってからシステムを終了します。
+型付きアクターは受け取るメッセージ型を `Behavior<T>` で宣言し、`ActorRef<T>` を通してメッセージを受け取ります。次の例では、型付きの返送先 `ActorRef<Greeted>` に応答する `greeter` アクターを定義します。`Behaviors::setup` の中で `greeter` と `bot` を起動し、`bot` を監視して応答確認後にガーディアンを停止させ、`ActorSystem::create` でシステムを起動します。
 
 ```rust
-use std::sync::Arc;
+use std::{error::Error, time::Duration};
 
-use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_typed as _;
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
-  behavior::{Behavior, Behaviors},
+  behavior::{Behavior, Behaviors, Signal},
 };
 
 struct Greet {
@@ -98,7 +98,7 @@ fn greeter() -> Behavior<Greet> {
   })
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn Error>> {
   let guardian = Behaviors::setup(|ctx| {
     let greeter = ctx.spawn(greeter(), "greeter");
     let bot = ctx.spawn(
@@ -108,22 +108,28 @@ fn main() {
       }),
       "bot",
     );
+    ctx.watch(&bot);
 
-    Behaviors::receive_message(move |whom: String| {
-      greeter.tell(Greet { whom, reply_to: bot.clone() });
-      Behaviors::same()
-    })
+    Behaviors::receive_with_signal(
+      move |_ctx, whom: String| {
+        greeter.tell(Greet { whom, reply_to: bot.clone() });
+        Behaviors::same()
+      },
+      |_ctx, signal| match signal {
+        Signal::Terminated(_) => Behaviors::stopped(),
+        _ => Behaviors::unhandled(),
+      },
+    )
   });
 
-  let mut system = ActorSystem::new(guardian, "hello", Arc::new(ChannelBoundary::new()));
+  let system = ActorSystem::create(guardian, "hello")?;
   system.tell(String::from("fraktor"));
-  system.run_until_idle();
-  let _ = system.terminate();
-  system.run_until_idle();
+  system.when_terminated().try_await_result(Duration::from_secs(5))?;
+  Ok(())
 }
 ```
 
-`ActorSystem::new` は `ChannelBoundary` 上で guardian の振る舞いを持つアクターシステムを起動します。`system.tell` で guardian にメッセージを送り、`system.run_until_idle` で呼び出しスレッド上の未処理メッセージを処理しきってから、`system.terminate` で終了します。
+`use fraktor_actor_typed as _;` が既定の `std` ランタイムと実行ホストをリンクし、`ActorSystem::create` が手動駆動不要のバックグラウンドスレッドプール上でシステムを起動します。`system.tell` でガーディアンにメッセージを送り、`system.when_terminated().try_await_result(...)` で終了の完了を待ちます。同じガーディアンを別のランタイム（`TokioRuntimeSetup`、`ManualRuntimeSetup`、`EmbassyRuntimeSetup`、`WasmRuntimeSetup` など）で動かす場合は、その setup を `ActorSystem::create_with_setup` に渡します。詳細は[ガイド](website/docs/user/guides.ja.md)を参照してください。
 
 ## クレートグループ構成
 

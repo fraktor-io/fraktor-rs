@@ -33,13 +33,14 @@ By default, restarting a typed actor stops its children before recreating state.
 
 The actor and stream kernels (`fraktor-actor-kernel`, `fraktor-actor-typed-kernel`, `fraktor-stream-kernel`) are `#![no_std]` crates that use `alloc` and their corresponding port crates (`fraktor-actor-port`, `fraktor-stream-port`). They never import `std` or an async runtime directly.
 
-This separation keeps the same kernel code portable across standard-library servers, Tokio applications, and bare-metal embedded targets such as `thumbv7em-none-eabihf`. Concrete runtime capabilities live in adaptor crates:
+This separation keeps the same kernel code portable across standard-library servers, Tokio applications, WebAssembly, and bare-metal embedded targets such as `thumbv7em-none-eabihf`. Every environment starts through the unified `ActorSystem::create` or `ActorSystem::create_with_setup` API, selecting its runtime through a `Setup`:
 
 - `fraktor-actor-port` defines environment traits including `ExecutionHost`, `Clock`, `TaskSpawner`, `ThreadSpawner`, and `DispatcherExecutor`.
-- `fraktor-actor-adaptor-std` implements those traits on the Rust standard library (`StdExecutionHost`, `SystemClock`, `ChannelBoundary`).
-- `fraktor-actor-adaptor-tokio` integrates with Tokio (`TokioClock`, `TokioSpawner`, `TokioChannel`).
-- `fraktor-actor-adaptor-wasm` runs actors on a single-threaded browser or Node event loop.
-- `fraktor-actor-adaptor-embassy` runs actors on an Embassy executor for Cortex-M microcontrollers.
+- `fraktor-actor-adaptor-std` implements those traits on the Rust standard library (`StdExecutionHost`, `SystemClock`, `ChannelBoundary`). Linking `fraktor-actor` (or `fraktor-actor-typed`) with its default `std` feature registers `StdRuntimeSetup` in `DEFAULT_RUNTIMES` so `ActorSystem::create` runs on a fork-join pool without manual driving; `ManualRuntimeSetup` opts into deterministic caller-driven execution.
+- `fraktor-actor-adaptor-tokio` integrates with Tokio (`TokioClock`, `TokioSpawner`, `TokioChannel`) via `TokioRuntimeSetup`, running actors on Tokio workers (or entered dedicated threads on single-worker runtimes).
+- `fraktor-actor-adaptor-wasm` runs actors on a single-threaded browser or Node event loop via `WasmRuntimeSetup` and a weak-reference `WasmPump` backed by `SystemDriver`.
+- `fraktor-actor-adaptor-embassy` runs actors on an Embassy executor for Cortex-M microcontrollers via `EmbassyRuntimeSetup` and a weak-reference `EmbassyPump` backed by `SystemDriver`.
+- `BoundaryRuntimeSetup` (`fraktor_actor_kernel::kernel::runtime_setup`) plugs any custom `ShardBoundary` into the same `ActorSystem::create_with_setup` startup path.
 - `fraktor-actor` declares `links = "fraktor_actor_execution_host"`. Cargo rejects two packages with that same value in one dependency graph. It cannot detect a provider that omits the key. In this repository, `scripts/check_execution_host_definers.py` checks that packages defining host symbols outside tests declare the key.
 
 ## Reactive streams and backpressure

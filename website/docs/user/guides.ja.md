@@ -4,118 +4,198 @@
 
 このページでは、`fraktor-rs` でよくある実装タスクを手順ごとに説明します。コード例はいずれも現在のワークスペース API と `examples/` の実行可能サンプルに基づいています。
 
-## 実行アダプターを選ぶ（`std` と `tokio`）
+## 実行ランタイムを選ぶ
 
-アクターカーネルは、バイナリが接続したアダプター上で動作します。
+どの実行アダプターでも、アクターシステムは `ActorSystem::create` または `ActorSystem::create_with_setup` から起動します。型付き（`fraktor_actor_typed_kernel::actor_system::ActorSystem<T>`）でもクラシック（`fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem`）でも同じです。
 
-### 標準ライブラリのスレッドで動かす
+`ActorSystemSetup` が保持できるランタイム setup は最大 1 つです。`.and(...)` や `.with_setup(...)` で別のランタイム setup を追加すると先のものが置き換わるため、テストではアプリケーションの setup に `.and(ManualRuntimeSetup::new())` を足して切り替えられます。
 
-`ActorSystem::create` で起動したシステムは、自分のスレッドで動きます。呼び出し側が駆動する必要はなく、`run_until_idle` や `run_one` を呼ぶと panic します。
+### 同じ型付きガーディアンを `std` と Tokio で動かす
+
+型付きガーディアンのビヘイビアは、実行アダプターに依存しません。
 
 ```rust
-use std::time::Duration;
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 
-use fraktor_actor_typed as _;
-use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behaviors};
-
-let guardian = Behaviors::receive_message(|name: String| {
-  println!("Hello, {name}!");
-  Behaviors::stopped()
-});
-let system = ActorSystem::create(guardian, "hello").expect("the system starts");
-system.tell(String::from("fraktor"));
-system.when_terminated().await_result(Duration::MAX);
+fn hello_world() -> Behavior<String> {
+  Behaviors::receive_message(|whom: String| {
+    println!("Hello, {whom}!");
+    Behaviors::stopped()
+  })
+}
 ```
 
-このランタイムは、`fraktor-actor` をバイナリにリンクすると、既定で有効な `std` フィーチャが登録します。カーネルの型だけを使うプログラムでは、次の 1 行でバンドルをリンクしてください。この行がないと実行ホストが見つからず、プログラムをリンクできません。
+#### `std` で動かす（既定ランタイムと `StdRuntimeSetup`）
+
+`ActorSystem::create` は既定の `std` ランタイムでシステムを起動します。既定ディスパッチャーはフォークジョインのスレッドプールで動くため、呼び出し側が駆動する必要はありません。`run_until_idle` や `run_one` を呼ぶと panic し、`ManualRuntimeSetup` の利用を案内します。
+
+```rust
+use std::{error::Error, time::Duration};
+
+use fraktor_actor_typed as _;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+fn main() -> Result<(), Box<dyn Error>> {
+  let system = ActorSystem::create(hello_world(), "hello")?;
+  system.tell(String::from("fraktor"));
+  system.when_terminated().try_await_result(Duration::from_secs(10))?;
+  Ok(())
+}
+```
+
+`fraktor-actor` の `std` フィーチャ（既定で有効）は、リンク時に `StdRuntimeSetup` を `DEFAULT_RUNTIMES` へ登録します。カーネルの型だけをインポートするバイナリでは、実行ホストと既定ランタイムを含めるために次の 1 行を追加してください。
 
 | API | import | バンドルのリンク |
 | :--- | :--- | :--- |
 | Classic | `use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;` | `use fraktor_actor as _;` |
 | Typed | `use fraktor_actor_typed_kernel::actor_system::ActorSystem;` | `use fraktor_actor_typed as _;` |
 
-別のランタイムを使う場合は、その setup を `ActorSystem::create_with_setup` に渡します。`tokio` フィーチャを有効にしても、既定のランタイムは変わりません。
-
-### `fraktor-actor-adaptor-std` で同期実行する
-
-標準スレッドからアクターシステムを駆動する場合は、`ChannelBoundary` と `SystemClock` を組み合わせます。
+`std` ランタイムを明示して起動したい場合や、`ActorSystemSetup` 内の別のランタイム setup を上書きしたい場合は、`ActorSystem::create_with_setup` に `StdRuntimeSetup` を渡します。
 
 ```rust
-use std::sync::Arc;
+use std::{error::Error, time::Duration};
 
-use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::SystemClock;
-use fraktor_actor_kernel::kernel::actor::{
-  actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup, LoggingSettings,
-};
+use fraktor_actor::adaptor::StdRuntimeSetup;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
 
-let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-let mut system = ActorSystem::with_setup("adaptor-std-hello", Arc::new(ChannelBoundary::new()), setup);
-system.set_clock(Arc::new(SystemClock::new()));
-system.attach_wait_driver();
-```
-
-完全なサンプルは `cargo run -p fraktor-examples --example adaptor_std_hello` で実行できます。
-
-### `fraktor-actor-adaptor-tokio` で Tokio 上で動かす
-
-`fraktor-actor` の `tokio` フィーチャを有効にし、`ActorSystem::create_with_setup` に `TokioRuntimeSetup` を渡して起動します。
-
-```rust
-use std::time::Duration;
-
-use fraktor_actor::adaptor::TokioRuntimeSetup;
-use fraktor_actor_kernel::kernel::actor::{
-  actor_system::{configuration::LoggingSettings, ActorSystem}, logging::LogLevel, setup::ActorSystemSetup,
-};
-use fraktor_examples::adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply};
-use tokio::{runtime::Builder, time::timeout};
-
-fn main() -> std::io::Result<()> {
-  let limit = Duration::from_secs(5);
-  let executor = Builder::new_current_thread().enable_time().build()?;
-  let setup = ActorSystemSetup::empty()
-    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
-    .with_setup(TokioRuntimeSetup::new(executor.handle().clone()));
-  let mut system = ActorSystem::create_with_setup("adaptor-tokio-hello", setup).expect("the system starts");
-  let greeter = system.actor_of(AdaptorGreeterActor::props());
-
-  let (answer, termination) = executor.block_on(async {
-    greeter.tell(GreeterCommand::RecordHello("fraktor".into()), system.dead_letters());
-    let answer = timeout(limit, greeter.ask(GreeterCommand::AskGreeting("fraktor".into()))).await;
-    let termination = timeout(limit, system.terminate()).await;
-    (answer, termination)
-  });
-  executor.shutdown_timeout(limit);
-  termination.expect("termination timed out");
-  let message = answer.expect("ask timed out").expect("ask failed");
-  let reply = message.downcast_ref::<GreeterReply>().expect("unexpected reply");
-  println!("adaptor=tokio");
-  println!("tell={}", reply.last_hello);
-  println!("ask={}", reply.greeting);
+fn main() -> Result<(), Box<dyn Error>> {
+  let system = ActorSystem::create_with_setup(hello_world(), "hello", StdRuntimeSetup)?;
+  system.tell(String::from("fraktor"));
+  system.when_terminated().try_await_result(Duration::from_secs(10))?;
   Ok(())
 }
 ```
 
-システムを駆動するコードは要りません。単一スレッドのランタイムや、ワーカーが 1 本のランタイムでは、既定ディスパッチャが、ランタイムに入った自分のスレッドでアクターを動かします。ワーカーが 2 本以上あるマルチスレッドのランタイムでは、アクターがそれらのワーカーの上で同時に動きます。どちらでも、アクターから `tokio::spawn` などの Tokio の機能を使えます。リクエストがタイムアウトした場合も、システムが終わるまで待ちます。リポジトリのサンプルは `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` で実行できます。
+`tokio` フィーチャを有効にしても、既定ランタイムは変わりません。リポジトリのサンプルは `cargo run -p fraktor-examples --example typed_adaptor_std_hello`（型付き）または `cargo run -p fraktor-examples --example adaptor_std_hello`（クラシック）で実行できます。
 
-## システムが終わるまでプロセスを動かし続ける
+#### 同じガーディアンを Tokio で動かす（`TokioRuntimeSetup`）
 
-Rust のプロセスは、アクターシステムが自分のスレッドでまだ動いていても、`main` が戻ると終わります。プロセスをいつまで動かすかは、`main` で決めます。
-
-ガーディアンが停止するなど、システムが自分で終わるまで動かすには、`main` の末尾で待ちます。
+`fraktor-actor`（または `fraktor-actor-typed`）の `tokio` フィーチャを有効にし、`ActorSystem::create_with_setup` に `TokioRuntimeSetup` を渡します。コンストラクタは `TokioRuntimeSetup::try_current()`、`TokioRuntimeSetup::current()`、`TokioRuntimeSetup::new(handle)` の 3 つです。
 
 ```rust
-use std::time::Duration;
+use std::error::Error;
 
-system.when_terminated().await_result(Duration::MAX);
+use fraktor_actor::adaptor::TokioRuntimeSetup;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn Error>> {
+  let system = ActorSystem::create_with_setup(hello_world(), "hello", TokioRuntimeSetup::try_current()?)?;
+  system.tell(String::from("fraktor"));
+  system.when_terminated().await;
+  Ok(())
+}
 ```
 
-この待機がシステムを駆動するのは、`attach_wait_driver` を呼んだ場合だけです。それ以外では、`ForkJoinExecutorFactory` などで、ディスパッチャーに自分のスレッドを持たせておく必要があります。Tokio では、代わりに `executor.block_on(system.when_terminated())` を使います。
+Tokio 上のアクターシステムは呼び出し側で駆動する必要がありません。
 
-ルートガーディアン `/` 自身が失敗すると（`/` に `Kill` を送った場合など）、すべてのアクターが止まりますが、Pekko と同じく `when_terminated` は完了しません。自分で渡したガーディアンや、ほかのアクターの失敗では、こうなりません。
+- `current_thread` ランタイムやワーカーが 1 本のマルチスレッドランタイムでは、既定ディスパッチャーが Tokio ランタイムに入った専用スレッド上でアクターを実行します。アクターがブロッキング処理を行っても Tokio ワーカーが止まらず、複数のアクターが並行に動きます。
+- ワーカーが 2 本以上のマルチスレッドランタイムでは、既定ディスパッチャーが Tokio ワーカー上で直接アクターを実行します。
+- どちらの構成でも、アクター内から `tokio::spawn` などの Tokio API を使えます。
+- アクターシステムが終わる前に Tokio ランタイムが停止した場合、レスキュースレッドがキューに残った処理を完了させます。
 
-`main` が戻るときにシステムを終わらせるには、`main` に `ActorSystem` を所有させます。値を破棄すると、システムを停止し、終わるまで待ちます。Tokio では、破棄しても終わりを待ちません。`main` が戻る前に `terminate()` の完了を待ってください。
+リポジトリのサンプルは `cargo run -p fraktor-examples --example typed_adaptor_tokio_hello --features tokio`（型付き）または `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio`（クラシック）で実行できます。
+
+### Embassy で協調駆動する（`EmbassyRuntimeSetup` と `EmbassyPump`）
+
+単一エグゼキューターの Cortex-M ターゲットでは、`EmbassyRuntimeSetup::new(host)` を `ActorSystem::create_with_setup` に渡し、`EmbassyPump` を接続します。`EmbassyPump` は弱参照の `SystemDriver` を保持するため、参照循環を作らずにアプリケーションが `ActorSystem` の所有権を持ち続けられます。
+
+```rust
+use core::task::Poll;
+
+use fraktor_actor_adaptor_embassy::{EmbassyPump, EmbassyRuntimeSetup};
+use fraktor_actor_kernel::kernel::actor::system_driver::DriveEnd;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+let system = ActorSystem::create_with_setup(hello_world(), "embassy", EmbassyRuntimeSetup::new(host))?;
+let mut pump = EmbassyPump::attach(&system)?;
+
+// ホストタスクのループ内で駆動する
+loop {
+  match pump.pump() {
+    Poll::Pending => pump_signal.wait().await,
+    Poll::Ready(DriveEnd::Terminated(_)) | Poll::Ready(DriveEnd::Released) => break,
+  }
+}
+```
+
+キュー容量やスケジューラーの有界設定を適用するには `EmbassyRuntimeSetup::with_profile` または `with_boundary_capacity` を使い、ホストのタイマー発火時は `pump.on_timer(token)` へトークンを渡します。1 つのシステムに接続できるドライバーは最大 1 つで、2 回目の `attach` は `DriverAttachError::AlreadyAttached` を返します。Embassy は既定ランタイムを登録せず、ブロッキング待機を許可しません。
+
+### WebAssembly で協調駆動する（`WasmRuntimeSetup` と `WasmPump`）
+
+シングルスレッドのブラウザーや Node のイベントループでは、`WasmRuntimeSetup::new(host)` でシステムを起動し、`WasmPump` で駆動します。
+
+```rust
+use core::task::Poll;
+
+use fraktor_actor_adaptor_wasm::{WasmPump, WasmRuntimeSetup};
+use fraktor_actor_kernel::kernel::actor::system_driver::DriveEnd;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+let system = ActorSystem::create_with_setup(hello_world(), "wasm", WasmRuntimeSetup::new(host))?;
+let mut pump = WasmPump::attach(&system)?;
+
+// ホストから呼ばれるポンプコールバック内で 1 ターン進める
+match pump.pump() {
+  Poll::Pending => {}
+  Poll::Ready(DriveEnd::Terminated(_)) | Poll::Ready(DriveEnd::Released) => {}
+}
+```
+
+ホストのタイマー発火は `pump.on_timer(token)` へ渡します。`WasmPump` を回すスレッド上では `await_result` などのブロッキング待機を呼ばないでください。応答や期限の到来には後続のイベントループのターンが必要です。`wasm32-unknown-unknown` では既定ランタイムは登録されません。
+
+### 手動モードで決定論的に動かす（`ManualRuntimeSetup`）
+
+テストやシミュレーションで呼び出しスレッドからアクターを明示的に駆動したい場合は、`ManualRuntimeSetup` を使います。
+
+```rust
+use fraktor_actor::adaptor::ManualRuntimeSetup;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+let mut system = ActorSystem::create_with_setup(hello_world(), "manual", ManualRuntimeSetup::new())?;
+system.tell(String::from("fraktor"));
+system.run_until_idle();
+```
+
+- `ManualRuntimeSetup::new()` はシステム時計を使い、スケジューラーは専用スレッドで動かしつつ、メッセージ配送は呼び出し側が `run_until_idle()` や `run_one()` で進めます。
+- `ManualRuntimeSetup::with_clock(clock)` はスケジューラースレッドを起動せず、期限を迎えたタイマーも `run_until_idle()` や `run_one()` の呼び出し時だけ進みます。手動時計を渡すと配送と時間の両方が決定論的になります。
+
+バックグラウンド駆動のシステム（`StdRuntimeSetup`、`TokioRuntimeSetup`）や `SystemDriver` を接続したシステムで `run_until_idle()` や `run_one()` を呼ぶと panic し、`ManualRuntimeSetup` の利用を案内します。
+
+### 独自の境界を渡す（`BoundaryRuntimeSetup`）
+
+独自の `no_std` プラットフォームなどで `Arc<dyn ShardBoundary>` を用意する場合は、`fraktor_actor_kernel::kernel::runtime_setup::BoundaryRuntimeSetup::new(boundary)` を `ActorSystem::create_with_setup` に渡します。
+
+```rust
+use fraktor_actor_kernel::kernel::runtime_setup::BoundaryRuntimeSetup;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+let system = ActorSystem::create_with_setup(hello_world(), "custom", BoundaryRuntimeSetup::new(boundary))?;
+```
+
+1 つの `BoundaryRuntimeSetup` で起動できるシステムは 1 つだけです。同じ値を 2 つ目のシステムに再利用すると `ConfigurationError` が返ります。
+
+テストで `ChannelBoundary::new()` を直接渡すための低水準コンストラクタ（`ActorSystem::new`、`ActorSystem::with_setup`）も引き続き使えます。ただし、ランタイムを選択する setup を同時に渡すと `ConfigurationError` で拒否されます。
+
+## 終了と `Drop` の挙動
+
+Rust のプロセスは、バックグラウンドスレッドでアクターシステムが動いていても、`main` が戻ると終了します。終了のタイミングは `main` 側で明示的に制御してください。
+
+### `terminate()`、`when_terminated()`、`close()`
+
+- `system.terminate()` は協調シャットダウンを開始して `TerminationFuture` を返します。2 回目以降の呼び出しも同じ future を返します。終了はユーザーメッセージより先に処理されるシステムメッセージを使うため、`tell()` の直後に `terminate()` を呼ぶとユーザーメッセージが処理される前に終了することがあります。これは Pekko と同じ挙動です。
+- `system.when_terminated()` は、ルートガーディアンが停止して終了コールバックがすべて完了すると完了する `TerminationFuture` を返します。`std` では `await_result(timeout)` または `try_await_result(timeout)` で同期待機し、Tokio では `system.when_terminated().await` で非同期待機します。
+- `system.close()` は `terminate()` を呼び、`close-actor-system-timeout`（既定 60 秒）を上限に完了を待ちます。
+- ルートガーディアン `/` 自身が失敗した場合（`/` に `Kill` を送った場合など）は、すべてのアクターが止まる一方で `when_terminated()` は完了しません。これは Pekko と同じ挙動です。ユーザーガーディアンや子アクターの失敗ではシステムは通常どおり終了します。
+
+### `Drop` による終了処理
+
+`ActorSystem` を破棄すると終了処理が始まります。`Drop` がその場で完了を待つか、すぐ戻るかは、システムの駆動者と破棄するスレッドがブロック可能かによって決まります。
+
+- **自動待機（`WaitForPool` / `DriveHere`）**: 実行ホストがブロック可能と確認したスレッド上であり、境界もブロックを許可し（`ShardBoundary::may_block_caller`）、かつそのシステム自身のアクター処理の外側であれば、プール駆動システムでは `close-actor-system-timeout` まで完了を待ちます（`WaitForPool`）。呼び出し側駆動のシステムでは上限まで終了処理を駆動します（`DriveHere`）。
+- **引き渡し（`HandOver`）**: 非同期ランタイムの中（Tokio タスクや `block_on` 内）、アクターが自身のシステムを破棄した場合、ホストがブロック可否を確認できないスレッド上、または `SystemDriver`（`EmbassyPump` や `WasmPump`）が接続されている場合は、`Drop` が終了処理を開始して内部でエグゼキューターを終了完了まで生かし、ランタイムのワーカーをブロックせず即座に戻ります。
+
+`HandOver` は `PostStop` ハンドラの完了を待たずに戻るため、`system` を破棄した直後に `main` が終わると後処理が完了する前にプロセスが終了することがあります。`main` を抜ける前に必ず `system.when_terminated()` で完了を待つか、同期スレッドから `system.close()` を呼んでください。
 
 `ActorSystem` の値を `static` だけに置かないでください。破棄されないため、システムが動いたままプロセスが終わり、アクターは `PostStop` を受け取りません。
 

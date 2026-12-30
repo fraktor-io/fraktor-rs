@@ -33,13 +33,14 @@
 
 アクターとストリームのカーネル群（`fraktor-actor-kernel`、`fraktor-actor-typed-kernel`、`fraktor-stream-kernel`）は `#![no_std]` クレートであり、`alloc` と対応するポートクレート（`fraktor-actor-port`、`fraktor-stream-port`）を使います。`std` や非同期ランタイムを直接呼び出すことはありません。
 
-この分離により、標準ライブラリ環境、Tokio アプリケーション、`thumbv7em-none-eabihf` のようなベアメタル組み込みターゲットの間で同一のカーネルコードを共有できます。環境固有の実装はアダプタークレートが担います。
+この分離により、標準ライブラリ環境、Tokio アプリケーション、WebAssembly、`thumbv7em-none-eabihf` のようなベアメタル組み込みターゲットの間で同一のカーネルコードを共有できます。どの実行環境でも統一された `ActorSystem::create` または `ActorSystem::create_with_setup` API でシステムを起動し、`Setup` でランタイムを選択します。
 
 - `fraktor-actor-port` は `ExecutionHost`、`Clock`、`TaskSpawner`、`ThreadSpawner`、`DispatcherExecutor` などの環境トレイトを定義します。
-- `fraktor-actor-adaptor-std` は標準ライブラリ上の実装（`StdExecutionHost`、`SystemClock`、`ChannelBoundary`）を提供します。
-- `fraktor-actor-adaptor-tokio` は Tokio との統合（`TokioClock`, `TokioSpawner`, `TokioChannel`）を提供します。
-- `fraktor-actor-adaptor-wasm` は、ブラウザーや Node のシングルスレッドのイベントループでアクターを動かします。
-- `fraktor-actor-adaptor-embassy` は、Cortex-M マイコン向けの Embassy エグゼキューターでアクターを動かします。
+- `fraktor-actor-adaptor-std` は標準ライブラリ上の実装（`StdExecutionHost`、`SystemClock`、`ChannelBoundary`）を提供します。既定の `std` フィーチャ付きで `fraktor-actor`（または `fraktor-actor-typed`）をリンクすると `StdRuntimeSetup` が `DEFAULT_RUNTIMES` に登録され、`ActorSystem::create` が手動駆動不要のフォークジョインプールで動きます。決定論的な手動駆動には `ManualRuntimeSetup` を使います。
+- `fraktor-actor-adaptor-tokio` は `TokioRuntimeSetup` を通じて Tokio と統合し（`TokioClock`、`TokioSpawner`、`TokioChannel`）、Tokio ワーカー上（単一ワーカー構成ではランタイムに入った専用スレッド上）でアクターを実行します。
+- `fraktor-actor-adaptor-wasm` は `WasmRuntimeSetup` と、`SystemDriver` に基づく弱参照の `WasmPump` を使って、ブラウザーや Node のシングルスレッドのイベントループでアクターを動かします。
+- `fraktor-actor-adaptor-embassy` は `EmbassyRuntimeSetup` と、`SystemDriver` に基づく弱参照の `EmbassyPump` を使って、Cortex-M マイコン向けの Embassy エグゼキューターでアクターを動かします。
+- `BoundaryRuntimeSetup`（`fraktor_actor_kernel::kernel::runtime_setup`）を使うと、独自の `ShardBoundary` も同じ `ActorSystem::create_with_setup` の起動経路に組み込めます。
 - `fraktor-actor` は `links = "fraktor_actor_execution_host"` を宣言します。Cargo は同じ依存グラフ内で同じ値を宣言するパッケージの重複を拒否します。キーを省略した実装は検出できません。このリポジトリでは、テスト以外でホストのシンボルを定義するパッケージがこのキーを宣言しているかを `scripts/check_execution_host_definers.py` で検査します。
 
 ## リアクティブストリームとバックプレッシャ
