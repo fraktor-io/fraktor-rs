@@ -19,6 +19,7 @@
 mod accepted_work_test;
 mod all_routes;
 mod all_routes_test;
+mod at_least_once_delivery_destination_mbt_test;
 mod at_least_once_delivery_lifecycle_mbt_test;
 mod batched_replay;
 mod classic_eventsourced_mbt_test;
@@ -27,6 +28,7 @@ mod discarded_save;
 mod event_adapters_mbt_test;
 mod full_mailbox;
 mod gated_store;
+mod holding_mailbox;
 mod inmem_journal_mbt_test;
 mod journal_actor;
 mod manual_system;

@@ -24,8 +24,8 @@ use std::{
   mem,
   pin::Pin,
   sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
-    Arc, Mutex, OnceLock,
+    atomic::{AtomicU64, Ordering},
+    Arc, Mutex,
   },
   task::{Context, Poll, Waker},
   time::Duration,
@@ -36,19 +36,19 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_ref::ActorRef,
-    actor_system::{ActorSystem, WeakActorSystem},
+    actor_system::ActorSystem,
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
     error::IllegalStateError,
     setup::{ActorSystemSetup, ClockSetup},
     supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
   },
-  dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
+  dispatch::message_queue::MessageQueueFactory,
   executor::ShardBoundary,
   message::{Envelope, Message},
   sync::Arc as KernelArc,
 };
-use fraktor_actor_port::{supervision::FailureCatcher, sync::LockFactory, Clock};
+use fraktor_actor_port::{supervision::FailureCatcher, Clock};
 use fraktor_persistence_kernel::{
   classic::{
     AtLeastOnceDeliveryConfig, CommandContext, EventsourcedActor, PersistentActorBehavior, RecoveryContext,
@@ -65,7 +65,10 @@ use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
-use crate::mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant};
+use crate::{
+  holding_mailbox::HoldingMailbox,
+  mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant},
+};
 
 const SPEC: &str = "specs/interface/at_least_once_delivery_lifecycle_contract.qnt";
 const JOURNAL: &str = "controlled-replay-journal";
@@ -148,99 +151,6 @@ impl ShardBoundary for ManualBoundary {
 }
 
 const HOLDING_MAILBOX: &str = "holding-mailbox";
-
-/// The mailbox of the persistent actor. It keeps back what is sent between [`hold`](Self::hold) and
-/// [`stop_holding`](Self::stop_holding) until [`release`](Self::release).
-struct HoldingQueue {
-  arrived: UnboundedQueue,
-  holding: AtomicBool,
-  held: Mutex<Vec<ClassifiedEnvelope>>,
-}
-
-impl HoldingQueue {
-  fn hold(&self) {
-    self.held.lock().expect("held envelopes").clear();
-    self.holding.store(true, Ordering::SeqCst);
-  }
-
-  /// Returns how many envelopes are held.
-  fn stop_holding(&self) -> usize {
-    self.holding.store(false, Ordering::SeqCst);
-    self.held.lock().expect("held envelopes").len()
-  }
-
-  /// Queues the held envelopes and returns their number. It does not wake the actor.
-  fn release(&self) -> usize {
-    let held = mem::take(&mut *self.held.lock().expect("held envelopes"));
-    let count = held.len();
-    for envelope in held {
-      assert!(self.arrived.enqueue_classified(envelope).is_ok(), "the mailbox is open");
-    }
-    count
-  }
-}
-
-impl MessageQueue for HoldingQueue {
-  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
-    if self.holding.load(Ordering::SeqCst) {
-      self.held.lock().expect("held envelopes").push(envelope);
-      return Ok(());
-    }
-    self.arrived.enqueue_classified(envelope)
-  }
-
-  fn dequeue(&self) -> Option<Envelope> {
-    self.arrived.dequeue()
-  }
-
-  fn has_messages(&self) -> bool {
-    self.arrived.has_messages()
-  }
-
-  fn number_of_messages(&self) -> usize {
-    self.arrived.number_of_messages()
-  }
-
-  fn drain(&self) -> Vec<Envelope> {
-    self.arrived.drain()
-  }
-
-  fn closes_on_drain(&self) -> bool {
-    self.arrived.closes_on_drain()
-  }
-
-  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
-    self.arrived.enqueue_first(envelopes)
-  }
-}
-
-/// Makes the one [`HoldingQueue`] of a world.
-#[derive(Default)]
-struct HoldingMailbox(OnceLock<Arc<HoldingQueue>>);
-
-impl HoldingMailbox {
-  fn queue(&self) -> &HoldingQueue {
-    self.0.get().expect("the persistent actor has its mailbox")
-  }
-}
-
-impl MessageQueueFactory for HoldingMailbox {
-  fn create_queue(
-    &self,
-    _owner: Option<&ActorRef>,
-    _system: Option<&WeakActorSystem>,
-    locks: &dyn LockFactory,
-  ) -> Arc<dyn MessageQueue> {
-    let queue = self.0.get_or_init(|| {
-      Arc::new(HoldingQueue {
-        arrived: UnboundedQueue::new(locks),
-        holding: AtomicBool::new(false),
-        held: Mutex::new(Vec::new()),
-      })
-    });
-    Arc::clone(queue) as Arc<dyn MessageQueue>
-  }
-}
 
 #[derive(Clone)]
 enum OpenReplay {
