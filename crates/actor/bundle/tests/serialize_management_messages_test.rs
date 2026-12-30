@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! A router decides once where a message goes, by the message as it was sent (#3708).
+//!
+//! `RoutedActorCell.sendMessage` asks `isManagementMessage` of the envelope it is given, and the cell of
+//! the head verifies the message after that (`routing/RoutedActorCell.scala:145-150`,
+//! `actor/dungeon/Dispatch.scala:172-179`, commit `9fbd2283b1cf701c90a1223bf621942c191db61f`).
+
+use std::sync::{mpsc, Arc};
+
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_system::ActorSystem, dead_letter::DeadLetter, setup::ActorSystemSetup, supervision::ActorError, Actor,
+    ActorContext, PoisonPill, Props, UnhandledMessage,
+  },
+  event::EventClass,
+  message::Message,
+  routing::{
+    management::GetRoutees,
+    router_config::{PoolKind, RouterConfig},
+  },
+  serialization::{
+    setup::{SerializationSetup, SerializerDetails},
+    DeserializeContext, SerializableType, SerializationError, SerializationSettings, Serializer, SerializerId,
+  },
+};
+
+const DECODED: &str = "read back as text";
+
+/// Reads every message back as a text.
+struct Texts;
+
+impl Serializer for Texts {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(9002)
+  }
+
+  fn class_name(&self) -> &str {
+    "app.Texts"
+  }
+
+  fn include_manifest(&self) -> bool {
+    true
+  }
+
+  fn to_binary(&self, _message: &Message) -> Result<Vec<u8>, SerializationError> {
+    Ok(Vec::new())
+  }
+
+  fn deserialize_binary(
+    &self,
+    _bytes: &[u8],
+    _manifest: Option<&SerializableType>,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    Ok(Message::new(DECODED))
+  }
+}
+
+struct Worker(mpsc::Sender<Message>);
+
+impl Actor for Worker {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    self.0.send(message).expect("the test listens");
+    Ok(())
+  }
+}
+
+fn system() -> ActorSystem {
+  let serialization = SerializationSetup::new(|cx| {
+    let bound = vec![cx.types().register::<GetRoutees>("app.GetRoutees")];
+    vec![SerializerDetails::new("texts", Arc::new(Texts), bound)]
+  });
+  let settings = SerializationSettings::default().with_serialize_messages(true).with_no_verification_prefixes(&[]);
+  let setup = ActorSystemSetup::empty().with_setup(settings).with_setup(serialization);
+  ActorSystem::with_setup("ManagementMessages", Arc::new(ChannelBoundary::new()), setup)
+}
+
+/// A management message that is read back as a text stays with the head, which does not know it.
+#[test]
+fn a_management_message_goes_to_the_head_whatever_is_read_back() {
+  let mut system = system();
+  let (sender, routed) = mpsc::channel();
+  let router =
+    system.actor_of(Props::new(move || Worker(sender.clone())).with_router(RouterConfig::new(PoolKind::RoundRobin, 1)));
+  let (sender, unhandled) = mpsc::channel();
+  let listener = system.downgrade().function_ref("unhandled", move |_, message| drop(sender.send(message)));
+  system.event_stream().subscribe(Some(listener), EventClass::of::<UnhandledMessage>());
+  system.run_until_idle();
+
+  router.tell(GetRoutees, router.no_sender());
+  system.run_until_idle();
+
+  assert!(routed.try_iter().next().is_none(), "no routee gets a management message");
+  let unhandled: Vec<_> = unhandled.try_iter().collect();
+  let [event] = unhandled.as_slice() else { panic!("the head hands back one message: {}", unhandled.len()) };
+  let event = event.downcast_ref::<UnhandledMessage>().expect("an unhandled message");
+  assert_eq!(event.message().downcast_ref::<&str>(), Some(&DECODED));
+  assert_eq!(event.recipient(), &router);
+}
+
+/// What a stopped router turns away is the message that was read back, and nothing around it.
+#[test]
+fn a_management_message_to_a_stopped_router_is_a_dead_letter_as_it_was_read() {
+  let mut system = system();
+  let (sender, _routed) = mpsc::channel();
+  let router =
+    system.actor_of(Props::new(move || Worker(sender.clone())).with_router(RouterConfig::new(PoolKind::RoundRobin, 1)));
+  system.run_until_idle();
+  router.tell(PoisonPill, router.no_sender());
+  let (sender, letters) = mpsc::channel();
+  let listener = system.downgrade().function_ref("letters", move |_, message| drop(sender.send(message)));
+  system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
+
+  router.tell(GetRoutees, router.no_sender());
+  system.run_until_idle();
+
+  let letters: Vec<_> = letters.try_iter().collect();
+  let letters: Vec<_> = letters.iter().filter_map(|letter| letter.downcast_ref::<DeadLetter>()).collect();
+  let [letter] = letters.as_slice() else { panic!("one dead letter: {}", letters.len()) };
+  assert_eq!(letter.message().downcast_ref::<&str>(), Some(&DECODED));
+  assert_eq!(letter.message().payload_type_name(), core::any::type_name::<&str>());
+}
