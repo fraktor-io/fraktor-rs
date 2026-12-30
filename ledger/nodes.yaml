@@ -36524,10 +36524,10 @@ nodes:
     module: stream-tests
     class: GraphOpsIntegrationSpec
     test_cases_approx: 8
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "7 of 8 cases run on stream actors (GraphOpsIntegrationSpec.scala:58, 76, 96, 148, 167, 186, 246). :217 (be possible to use with generated components) needs the stage of Flow.filter (Flow.scala:1569), which fraktor-stream-kernel does not have yet (#3705). GraphDSL.create(sinks) (line 251) is a loop of add_to that combines the materialized values into a Vec, because GraphDsl has no such method. Sink.seq (line 249) is a takeLast sink without a limit, because there is no Sink.seq yet."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -36535,13 +36535,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/graph_ops_integration_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartialSpec.scala
   name: stream-tests:GraphPartialSpec
@@ -36550,10 +36550,11 @@ nodes:
     module: stream-tests
     class: GraphPartialSpec
     test_cases_approx: 4
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 4 upstream cases (GraphPartialSpec.scala:31, 54, 80, 115) on the actor system. fraktor has no ZipWith junction yet, so ZipWith(_ + _) inside the doubler (lines 34, 57, 86) is the production Zip followed by a map, as in GraphMatValueSpec. The cases check the reuse and the materialized values of partial graphs."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -36561,13 +36562,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/graph_partial_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
   name: stream-tests:GraphPartitionSpec
@@ -36703,10 +36704,10 @@ nodes:
     module: stream-tests
     class: GraphUnzipWithSpec
     test_cases_approx: 9
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "No case is ported. All 9 cases (GraphUnzipWithSpec.scala:93, 98, 103, 108, 113, 162, 210, 244, 282) run the UnzipWith junction (Graph.scala:1238, UnzipWithApply.scala.template:36-101), which has no production stage yet. Unzip takes no unzipper function and has two outputs only, while lines 244 and 282 need 3 and 22."
   needs:
     testkit: ['extends-stream-spec', 'expect-msg', 'expect-no-message', 'test-probe', 'event-filter', 'stream-testkit']
     premise_flags: []
@@ -36714,9 +36715,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 9
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
@@ -36783,10 +36784,10 @@ nodes:
     module: stream-tests
     class: GraphZipLatestWithSpec
     test_cases_approx: 10
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "No case is ported. All 10 declared cases (GraphZipLatestWithSpec.scala:52, 88, 121, 162, 189, 197, 207, 215, 223, 252) and the inherited commonTests (line 187) run ZipLatestWith, as a junction (Graph.scala:1187, ZipLatestWithApply.scala.template:20-136) or through Source.zipLatestWith (Flow.scala:3361-3372). Neither has a production stage yet. ZipLatest takes no zipper function and has two inputs only, while lines 223 and 252 need 3 and 22."
   needs:
     testkit: ['expect-no-message', 'event-filter', 'stream-testkit']
     premise_flags: []
@@ -36794,9 +36795,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 10
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
@@ -36909,10 +36910,10 @@ nodes:
     module: stream-tests
     class: GraphZipWithSpec
     test_cases_approx: 8
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "No case is ported. All 8 declared cases (GraphZipWithSpec.scala:36, 65, 97, 105, 113, 121, 129, 156) and the inherited commonTests (line 95) run the ZipWith junction (Graph.scala:1164, ZipWithApply.scala.template:23-109), which has no production stage yet. Zip takes no zipper function and has two inputs only, while lines 129 and 156 need 3 and 22."
   needs:
     testkit: ['expect-no-message', 'event-filter', 'stream-testkit']
     premise_flags: []
@@ -36920,9 +36921,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
