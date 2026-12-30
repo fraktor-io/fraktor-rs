@@ -48,6 +48,7 @@ use crate::{
       atomic_write_file, cleanup_temp_files, decode_single_frame, encode_entity_key, encode_frame, invalid, sync_dir,
       write_bytes, write_str, Cursor, RootLock,
     },
+    lent_store::LentStore,
     snapshot_load_failure::SnapshotLoadFailure,
   },
 };
@@ -150,7 +151,10 @@ impl LocalSnapshotStore {
   ///
   /// The store is opened once when the plugin is created—returning an [`ExtensionError`] if
   /// `root` cannot be opened or locked—and the opened handle is shared with the plugin actor
-  /// across starts and restarts without releasing the root lock or reopening.
+  /// across starts and restarts without releasing the root lock or reopening. The actor releases
+  /// the lock in its `post_stop`, so `root` can be opened again once its watchers know of its end or
+  /// [`when_terminated`](fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::when_terminated)
+  /// has completed. A call that is still running then holds the lock until it ends.
   ///
   /// The actor runs on [`PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID`] and the file work on
   /// [`PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID`] (`reference.conf:280-282`). The
@@ -176,13 +180,14 @@ impl LocalSnapshotStore {
       let on_load_failure = write_to_log(system, config_path);
       let store = Self::open_with(&root, stream_dispatcher, Self::DEFAULT_MAX_LOAD_ATTEMPTS, on_load_failure)
         .map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
-      Ok(SnapshotStore::props(move || store.share()))
+      let Self { core, stream_dispatcher } = store;
+      let store = LentStore::new(core);
+      Ok(SnapshotStore::props_with_storage(
+        move || store.lend(),
+        move |_, core| Ok(Self { core: core?, stream_dispatcher: Arc::clone(&stream_dispatcher) }),
+      ))
     })
     .with_dispatcher(PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID)
-  }
-
-  fn share(&self) -> Self {
-    Self { core: Arc::clone(&self.core), stream_dispatcher: Arc::clone(&self.stream_dispatcher) }
   }
 }
 

@@ -17,6 +17,7 @@
 //! The actor of a snapshot store plugin (`SnapshotStore.scala:29-190`).
 
 use alloc::boxed::Box;
+use core::mem;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -86,9 +87,21 @@ impl SnapshotStore {
   pub fn props_with_context<S: SnapshotStorePort>(
     create: impl Fn(&mut ActorContext<'_>) -> Result<S, ExtensionError> + Send + Sync + 'static,
   ) -> Props {
+    Self::props_with_storage(|| (), move |context, ()| create(context))
+  }
+
+  /// Returns the recipe of the actor for a snapshot store whose storage is open before the actor starts.
+  ///
+  /// Each start calls `take` first and hands the result to `create`. A start that is refused before it
+  /// makes the snapshot store drops the storage at once.
+  pub fn props_with_storage<S: SnapshotStorePort, T>(
+    take: impl Fn() -> T + Send + Sync + 'static,
+    create: impl Fn(&mut ActorContext<'_>, T) -> Result<S, ExtensionError> + Send + Sync + 'static,
+  ) -> Props {
     Props::with_context(move |context| {
+      let storage = take();
       let started = Self::start_with_context(context, |ctx| {
-        let store = Arc::new(create(ctx)?);
+        let store = Arc::new(create(ctx, storage)?);
         let receive: ReceivePluginInternal = Box::new(|_, message| Ok(Some(message)));
         Ok((store as Arc<dyn ErasedSnapshotStore>, receive))
       });
@@ -376,7 +389,7 @@ fn decode_snapshot(record: &SnapshotRecord, serialization: &Serialization) -> Re
   })
 }
 
-/// A snapshot store, or why it could not start.
+/// A snapshot store, or why it could not start. The end of the actor leaves neither.
 struct StartedSnapshotStore(Result<SnapshotStore, Option<ExtensionError>>);
 
 impl StartedSnapshotStore {
@@ -393,7 +406,8 @@ impl StartedSnapshotStore {
 
 impl Actor for StartedSnapshotStore {
   /// Does what the default does, without `post_stop`. That one gives up the failed saves,
-  /// which the next incarnation has to clean up and to report.
+  /// which the next incarnation has to clean up and to report, and the plugin, whose storage
+  /// the next incarnation may share.
   fn pre_restart(
     &mut self,
     context: &mut ActorContext<'_>,
@@ -408,17 +422,15 @@ impl Actor for StartedSnapshotStore {
     self.stop_listening(context)
   }
 
-  fn post_stop(&mut self) -> Result<(), ActorError> {
-    if let Ok(store) = &self.0 {
+  /// Drops the plugin, also when a step before that fails. The parent and the watchers learn of the end
+  /// after this hook, and the cell keeps the actor for longer (`FaultHandling.scala:254-266`).
+  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let mut ended = Self(mem::replace(&mut self.0, Err(None)));
+    context.unstash_all();
+    if let Ok(store) = &ended.0 {
       store.pending.stop();
     }
-    Ok(())
-  }
-
-  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.unstash_all();
-    self.post_stop()?;
-    self.stop_listening(context)
+    ended.stop_listening(context)
   }
 
   fn pre_start(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {

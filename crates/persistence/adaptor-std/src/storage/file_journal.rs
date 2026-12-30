@@ -42,6 +42,7 @@ use crate::{
       sync_dir, write_bytes, write_str, Cursor, RootLock,
     },
     event_index::EventIndex,
+    lent_store::LentStore,
   },
 };
 
@@ -241,7 +242,10 @@ impl FileJournal {
   ///
   /// The journal is opened once when the plugin is created—returning an [`ExtensionError`] if
   /// `root` cannot be opened or locked—and the opened handle is shared with the plugin actor
-  /// across starts and restarts without releasing the root lock or reopening.
+  /// across starts and restarts without releasing the root lock or reopening. The actor releases
+  /// the lock in its `post_stop`, so `root` can be opened again once its watchers know of its end or
+  /// [`when_terminated`](fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::when_terminated)
+  /// has completed. A call that is still running then holds the lock until it ends.
   ///
   /// The actor runs on [`PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID`], or on the
   /// dispatcher that [`PluginSettings::with_dispatcher`] names, and writes inside its turns. The replays run on
@@ -264,7 +268,12 @@ impl FileJournal {
       let replay_dispatcher = dispatcher_of(system, &replay_dispatcher)?;
       let journal =
         Self::open(&root, replay_dispatcher).map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
-      Ok(AsyncWriteJournal::props(move || journal.share()))
+      let Self { core, replay_dispatcher } = journal;
+      let store = LentStore::new(core);
+      Ok(AsyncWriteJournal::props_with_storage(
+        move || store.lend(),
+        move |_, core| Ok(Self { core: core?, replay_dispatcher: Arc::clone(&replay_dispatcher) }),
+      ))
     })
     .with_dispatcher(PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID)
   }
@@ -272,10 +281,6 @@ impl FileJournal {
   /// The storage and the replay dispatcher for a reader that takes no root lock.
   pub(crate) fn read_side(&self) -> (Arc<FileJournalCore>, Arc<dyn TaskExecutor>) {
     (Arc::clone(&self.core), Arc::clone(&self.replay_dispatcher))
-  }
-
-  fn share(&self) -> Self {
-    Self { core: Arc::clone(&self.core), replay_dispatcher: Arc::clone(&self.replay_dispatcher) }
   }
 }
 
