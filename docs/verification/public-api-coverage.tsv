@@ -471,6 +471,9 @@ pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::L
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::ShutdownHooksSettings::defaults() -> Self	coordinated-shutdown-hooks
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::ShutdownHooksSettings::jvm_shutdown_hooks(&self) -> bool	coordinated-shutdown-hooks
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::ShutdownHooksSettings::new(jvm_shutdown_hooks: bool) -> Self	coordinated-shutdown-hooks
+pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::UnstartedPushTimeout::defaults() -> Self	data-value
+pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::UnstartedPushTimeout::duration(self) -> Duration	stored-value
+pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::UnstartedPushTimeout::new(timeout: Duration) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase::depends_on(&self) -> &BTreeSet<String>	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase::enabled(&self) -> bool	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase::recover(&self) -> bool	gap-actor-executor
@@ -13473,6 +13476,7 @@ pub struct fraktor_actor_kernel::kernel::actor::actor_system::configuration::Log
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::configuration::Settings	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::configuration::ShutdownHooksSettings	coordinated-shutdown-hooks
+pub struct fraktor_actor_kernel::kernel::actor::actor_system::configuration::UnstartedPushTimeout	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ActorSystemTerminateReason	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ClusterDowningReason	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ClusterJoinUnsuccessfulReason	gap-actor-executor

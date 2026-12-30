@@ -29,6 +29,7 @@ use fraktor_actor_port::PanicPayload;
 use portable_atomic::{fence, AtomicBool, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::configuration::UnstartedPushTimeout;
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
 use crate::kernel::dispatch::message_queue::CustomQueue;
 use crate::kernel::dispatch::message_queue::CustomQueueUse;
@@ -42,12 +43,6 @@ use crate::kernel::sync::{Arc, LockCell, ReentrantCell, SetOnce, SpinLockFactory
 #[cfg(test)]
 #[path = "unstarted_queue_test.rs"]
 mod tests;
-
-/// Default timeout for waiting on an unstarted actor's re-entrant lock while
-/// its guardian moves kept messages (`pekko.actor.unstarted-push-timeout`,
-/// `actor/src/main/resources/reference.conf:145`,
-/// `RepointableActorRef.scala:222,268`).
-const DEFAULT_UNSTARTED_PUSH_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn host_can_block() -> bool {
   let host = execution_host();
@@ -124,8 +119,16 @@ impl UnstartedQueue {
       settled: AtomicBool::new(false),
       closed: AtomicBool::new(false),
       failed: AtomicBool::new(false),
-      push_timeout: DEFAULT_UNSTARTED_PUSH_TIMEOUT,
+      push_timeout: UnstartedPushTimeout::defaults().duration(),
     }
+  }
+
+  /// Sets how long a sender waits for the re-entrant lock while the guardian
+  /// moves the kept messages (`pekko.actor.unstarted-push-timeout`,
+  /// `RepointableActorRef.scala:222, 268`).
+  pub(crate) fn with_push_timeout(mut self, timeout: Duration) -> Self {
+    self.push_timeout = timeout;
+    self
   }
 
   /// Returns whether the real queue was built. An envelope classified

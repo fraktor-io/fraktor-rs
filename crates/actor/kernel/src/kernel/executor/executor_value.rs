@@ -86,6 +86,7 @@ use crate::kernel::actor::actor_system::blocking::WaitDrivers;
 use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
+use crate::kernel::actor::actor_system::configuration::UnstartedPushTimeout;
 use crate::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings;
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
 use crate::kernel::actor::actor_system::RejectedExecutionError;
@@ -620,6 +621,8 @@ pub(crate) struct SharedTables {
   jvm_shutdown_hooks: bool,
   /// The `pekko.actor.debug` settings.
   pub(super) debug: DebugSettings,
+  /// `pekko.actor.unstarted-push-timeout`.
+  pub(super) unstarted_push_timeout: Duration,
   /// The check of `pekko.actor.serialize-messages`, when that is on.
   pub(super) serialization_check: Option<SerializationCheck>,
   failure_descriptions: FailureDescriptions,
@@ -875,6 +878,7 @@ impl Executor {
         coordinated_shutdown_settings,
         jvm_shutdown_hooks,
         debug: setup.get::<DebugSettings>().copied().unwrap_or_else(DebugSettings::defaults),
+        unstarted_push_timeout: setup.get::<UnstartedPushTimeout>().copied().unwrap_or_default().duration(),
         serialization_check: SerializationCheck::from_settings(setup.get::<SerializationSettings>()),
         failure_descriptions: setup.get::<FailureDescriptions>().cloned().unwrap_or_default(),
         queued_notices: AtomicUsize::new(0),
