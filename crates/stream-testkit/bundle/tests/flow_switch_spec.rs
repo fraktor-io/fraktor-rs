@@ -34,7 +34,7 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::{PublisherEvent, TestPublisher, TestSink, TestSubscriber};
+use fraktor_stream_testkit::testkit::{PublisherEvent, StreamTestKit, TestPublisher, TestSink, TestSubscriber};
 
 use super::{
   from_materialization_spec::{await_some, await_value, head, sink_of},
@@ -142,7 +142,9 @@ pub(crate) fn expect_cancellation<T: Send + 'static>(publisher: &TestPublisher<T
 fn collected<T: Clone + Send + 'static>(source: &Source<T>) -> Vec<T> {
   let mat = StreamSystem::start();
   let seq = source.run_with(&sink_of(TakeLastSink::new(usize::MAX)), &mat).expect("the stream runs");
-  await_value(&seq).expect("a completed stream")
+  let elements = await_value(&seq).expect("a completed stream");
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
+  elements
 }
 
 /// `intercept[TestFailedException](source.runWith(Sink.head).futureValue).cause.get should ===(ex)`.
@@ -151,6 +153,7 @@ fn assert_fails_with(source: &Source<i32>, ex: &StreamError) {
   let first = source.run_with(&head(), &mat).expect("the stream runs");
   let error = await_value(&first).expect_err("a failed stream");
   assert!(error.same_instance(ex), "expected {ex}, got {error}");
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 fn buh() -> StreamError {
@@ -159,7 +162,7 @@ fn buh() -> StreamError {
 
 /// The main publisher and the downstream probe of `TestSource().switchMap(identity).toMat(TestSink())`.
 struct Probes<T> {
-  _mat: StreamSystem,
+  mat: StreamSystem,
   main: Arc<TestPublisher<Source<T>>>,
   probe: Arc<TestSubscriber<T>>,
 }
@@ -169,7 +172,7 @@ impl<T: Send + 'static> Probes<T> {
     let (mat, main) = (StreamSystem::start(), TestPublisher::probe());
     let switched = Source::from_publisher(main.clone()).via(switch());
     let probe = switched.run_with(&TestSink::probe(), &mat).expect("the stream runs");
-    Self { _mat: mat, main, probe }
+    Self { mat, main, probe }
   }
 
   fn next_substream(&self) -> Arc<TestPublisher<T>> {
@@ -232,6 +235,7 @@ fn complete_if_upstream_completes_after_last_substream() {
   probes.expect_no_message();
   probes.main.send_complete();
   probes.probe.expect_complete();
+  StreamTestKit::assert_all_stages_stopped(&probes.mat, || ());
 }
 
 /// `FlowSwitchSpec.scala:87-92`.
@@ -278,6 +282,7 @@ fn bubble_up_substream_materialization_exception() {
   let result = switched.run_with(&Sink::ignore(), &mat).expect("the stream runs");
   let error = await_some(|| result.value()).expect_err("a failed stream");
   assert!(error.same_instance(&mat_fail), "expected {mat_fail}, got {error}");
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// `FlowSwitchSpec.scala:140-152`.
@@ -290,6 +295,7 @@ fn cancel_substream_when_failing_from_main_stream() {
 
   probes.main.send_error(buh());
   expect_cancellation(&sub_pub);
+  StreamTestKit::assert_all_stages_stopped(&probes.mat, || ());
 }
 
 /// `FlowSwitchSpec.scala:154-167`.
@@ -307,6 +313,7 @@ fn cancel_previous_substream_when_failing_map_function() {
     .run_with(&sink_of(TakeLastSink::<i32>::new(usize::MAX)), &mat)
     .expect("the stream runs");
   expect_cancellation(&p);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// `FlowSwitchSpec.scala:170-179`. `Flow::prepend` joins the sources as `++` does.
@@ -319,6 +326,7 @@ fn cancel_substream_when_being_cancelled() {
   p.expect_request();
   sink.cancel();
   expect_cancellation(&p);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// `FlowSwitchSpec.scala:181-198`.
@@ -347,6 +355,7 @@ fn propagate_attributes_to_inner_streams() {
   let names = attributes.filtered::<NameAttribute>();
   let index_of = |wanted: &str| names.iter().position(|name| name.name() == wanted).expect("an inherited name");
   assert!(index_of("inner") < index_of("outer"));
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// `FlowSwitchSpec.scala:214-244`.

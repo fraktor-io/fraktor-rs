@@ -38,7 +38,7 @@ use fraktor_stream_kernel::kernel::{
   substream::{prefix_and_tail::PrefixAndTailStage, source::SubSource},
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::{TestPublisher, TestSubscriber};
+use fraktor_stream_testkit::testkit::{StreamTestKit, TestPublisher, TestSubscriber};
 
 use super::{
   flow_switch_spec::expect_cancellation,
@@ -118,6 +118,7 @@ fn assert_empty_tail(source: Source<i32>, n: usize, expected: &[i32]) {
   let subscriber = TestSubscriber::manual_probe();
   run_tail(tail, &subscriber, &mat);
   expect_subscription_and_complete(&subscriber);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// Splits `1 to 10` after `n` elements, and checks both parts. The tail is one group of `size` at most.
@@ -127,6 +128,7 @@ fn assert_split(n: usize, takes: &[i32], size: u64, rest: &[i32]) {
   assert_eq!(prefix, takes);
   let group = source_of(tail).via(grouped(size)).run_with(&head(), &mat).expect("the tail runs");
   assert_eq!(await_result(&group), rest);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// `FlowPrefixAndTailSpec.scala:37-45`.
@@ -179,6 +181,7 @@ fn throw_if_tail_is_attempted_to_be_materialized_twice() {
   );
 
   subscriber1.request(1).expect_next(3).expect_complete();
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// `FlowPrefixAndTailSpec.scala:124-144`.
@@ -197,6 +200,7 @@ fn signal_error_if_substream_has_been_not_subscribed_in_time() {
     expect_subscription_and_error(&subscriber).to_string(),
     "Substream Source(TailSource) has not been materialized in 300 milliseconds"
   );
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// `FlowPrefixAndTailSpec.scala:145-163`.
@@ -213,6 +217,7 @@ fn not_fail_the_stream_if_substream_has_not_been_subscribed_in_time_and_the_time
   run_tail(tail, &subscriber, &mat);
   subscriber.expect_subscription().request(2).expect("request");
   subscriber.expect_next(2).expect_complete();
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// `FlowPrefixAndTailSpec.scala:165-170`.
@@ -221,6 +226,7 @@ fn shut_down_main_stage_if_substream_is_empty_even_when_not_subscribed() {
   let mat = StreamSystem::with_attributes(small_buffers());
   let (takes, _) = await_result(&run_head(Source::single(1), 1, &mat));
   assert_eq!(takes, [1]);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// The manual probes around `prefixAndTail(n)`, after the first request and the first element.
@@ -266,6 +272,7 @@ fn handle_on_error_when_no_substream_open() {
   let error = StreamError::from_message("test");
   probes.upstream.send_error(error.clone());
   assert!(probes.subscriber.expect_error().same_instance(&error));
+  StreamTestKit::assert_all_stages_stopped(&probes.mat, || ());
 }
 
 /// `FlowPrefixAndTailSpec.scala:190-215`.
@@ -276,6 +283,7 @@ fn handle_on_error_when_substream_is_open() {
   let error = StreamError::from_message("test");
   probes.upstream.send_error(error.clone());
   assert!(substream_subscriber.expect_error().same_instance(&error));
+  StreamTestKit::assert_all_stages_stopped(&probes.mat, || ());
 }
 
 /// `FlowPrefixAndTailSpec.scala:217-233`.
@@ -284,6 +292,7 @@ fn handle_master_stream_cancellation() {
   let probes = Probes::after_first_element(3, 1);
   probes.downstream.cancel().expect("cancel");
   expect_cancellation(&probes.upstream);
+  StreamTestKit::assert_all_stages_stopped(&probes.mat, || ());
 }
 
 /// `FlowPrefixAndTailSpec.scala:235-259`.
@@ -293,6 +302,7 @@ fn handle_substream_cancellation() {
   let (_substream_subscriber, subscription) = probes.open_substream();
   subscription.cancel().expect("cancel");
   expect_cancellation(&probes.upstream);
+  StreamTestKit::assert_all_stages_stopped(&probes.mat, || ());
 }
 
 /// `FlowPrefixAndTailSpec.scala:274-289`.
@@ -312,4 +322,5 @@ fn work_even_if_tail_subscriber_arrives_after_substream_completion() {
 
   tail_publisher.subscribe(subscriber.clone()).expect("subscribe");
   expect_subscription_and_complete(&subscriber);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
