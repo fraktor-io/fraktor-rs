@@ -10,12 +10,12 @@
 
 ## クレートと公開 API
 
-以下の型とシグネチャは実装案。共通契約の型名は #1756 の確定形に合わせる。`fraktor-actor` で利用者が使う port 実装を組み合わせ、kernel の拡張に渡す。
+以下のうち port、設定、純粋判定は Wave 1 で入れた形。ほかの型とシグネチャは実装案。共通契約の型名は #1756 の確定形に合わせる。`fraktor-actor` で利用者が使う port 実装を組み合わせ、kernel の拡張に渡す。
 
 | クレート | 配置と責務 | 公開する型 |
 |---|---|---|
-| `fraktor-actor-port` | `src/io/udp.rs` と `src/io/udp/`。ソケット生成、接続、ノンブロッキング I/O、登録通知の契約。`no_std + alloc` | `udp::UdpTransport`、`udp::UdpSocketChannel`、`udp::UdpOpenRequest`、`udp::UdpSocketOption` |
-| `fraktor-actor-domain` | `src/io/udp/`。受信状態、送信スロット、バッチ上限、長さ判定、ライフサイクルの純粋な遷移。`no_std`、依存なし | kernel が `udp::UdpListenerState`、`udp::UdpSenderState`、`udp::UdpConnectionState`、`udp::UdpReadState`、`udp::UdpSendState`、`udp::ReceiveBudget`、`udp::DatagramSize` を参照 |
+| `fraktor-actor-port` | `src/io/udp.rs` と `src/io/udp/`。ソケット生成、接続、ノンブロッキング I/O、登録通知の契約。`no_std + alloc` | `udp::UdpTransport`、`udp::UdpSocketChannel`、`udp::UdpOpenRequest`、`udp::UdpSocketOption`、`udp::outcomes::UdpSendOutcome`、`udp::outcomes::UdpRecvOutcome` |
+| `fraktor-actor-domain` | `src/io/udp/`。受信状態、送信スロット、バッチ上限、長さ判定、ライフサイクルの純粋な遷移。`no_std`、依存なし | kernel が `udp::UdpListenerState`、`udp::UdpSenderState`、`udp::UdpConnectionState`、`udp::UdpReadState`、`udp::UdpSendState` を参照。Wave 1 は `udp::UdpLimits`、`udp::UdpLimitsConfig`、`udp::UdpSetting`、`udp::ReceiveBudget`、`udp::DatagramBuffer` |
 | `fraktor-actor-kernel` | `src/kernel/io/udp.rs` と `udp/`、`udp_connected.rs` と `udp_connected/`。設定、拡張、アクター、要求や通知の相関、バッファと応答の所有 | `udp::Udp`、`udp::UdpExt`、`udp::UdpCommand`、`udp::UdpEvent` と、`udp_connected::UdpConnected`、`udp_connected::UdpConnectedExt`、`udp_connected::UdpConnectedCommand`、`udp_connected::UdpConnectedEvent`。共用型は `udp::UdpSettings`、`udp::UdpAck`、`udp::UdpEndpoint` |
 | `fraktor-actor-adaptor-std` | `src/io/udp.rs` と `udp/`。非ブロッキング `std::net::UdpSocket`、#1756 の selector、OS オプション | `udp::StdUdpTransport` と `udp::StdUdpSocketFactory` |
 | `fraktor-actor-adaptor-tokio` | `src/io/udp.rs` と `udp/`。`tokio::net::UdpSocket` と reactor の readiness、キャンセル | `udp::TokioUdpTransport` |
@@ -30,25 +30,23 @@
 
 ```rust
 pub trait UdpTransport: Send + Sync {
-	fn open(&self, request: UdpOpenRequest) -> Result<Box<dyn UdpSocketChannel>, IoError>;
+	fn open_selector(&self, id: SelectorId, sink: Box<dyn IoEventSink>) -> Result<Box<dyn IoSelector>, IoError>;
+	fn open(
+		&self,
+		key: ChannelKey,
+		op: OperationId,
+		request: UdpOpenRequest,
+	) -> Result<Box<dyn UdpSocketChannel>, IoError>;
 }
 
-pub trait UdpSocketChannel: Send {
-	fn local_addr(&self) -> Result<SocketAddr, IoError>;
-	fn send_to(&mut self, data: &[u8], target: SocketAddr) -> Result<usize, IoError>;
-	fn send(&mut self, data: &[u8]) -> Result<usize, IoError>;
-	fn recv_from(&mut self, buf: &mut [u8]) -> Result<(usize, SocketAddr), IoError>;
-	fn recv(&mut self, buf: &mut [u8]) -> Result<usize, IoError>;
-	fn register(
-		&mut self,
-		request: IoRegistrationRequest,
-		sink: Box<dyn IoEventSink>,
-	) -> Result<Box<dyn ChannelRegistration>, IoError>;
-	fn apply_post_open_options(&mut self) -> Result<(), IoError>;
+pub trait UdpSocketChannel: Send + Sync {
+	fn try_send_to(&mut self, datagram: &[u8], target: SocketAddr) -> Result<UdpSendOutcome, IoError>;
+	fn try_send(&mut self, datagram: &[u8]) -> Result<UdpSendOutcome, IoError>;
+	fn try_recv(&mut self, buffer: &mut [u8]) -> Result<UdpRecvOutcome, IoError>;
 }
 ```
 
-各 I/O 呼び出しは一つのデータグラムを扱う。接続型は `send` / `recv`、非接続型は `send_to` / `recv_from` を使う。`local_addr` は bind 後または connect 後に実アドレスを返す。送信結果の `Ok(n)`、まだ進めない `WouldBlock`、失敗を区別する。空データグラムの受信 `Ok(0)` も `WouldBlock` と区別する。共通 `IoError` には `UnsupportedOption`、アドレス・サイズ・資源・登録の失敗を持たせ、接続型 UDP では OS のポート到達不能を `PeerUnreachable` に寄せる。port は OS のエラー型やファイル記述子を公開しない。
+各 I/O 呼び出しは一つのデータグラムを扱う。`try_send_to` は peer のないソケット、`try_send` は接続型、`try_recv` は両方で使い、送信元のアドレスも返す。interest、close、shutdown には TCP と共通の `IoSelector` を、通知には `IoEvent` を使う。`Bound` はリスナーと送信用ソケットの、`Connected` は接続型の実アドレスを運ぶ。結果の型は、`Sent` と `Received { len, peer }`（`len` は 0 もある）を `WouldBlock` と区別し、接続型の受信では OS のポート到達不能を `PeerUnreachable` に寄せる。ほかの失敗は `IoError` で、失敗した段階も示す。事後オプションは `open` の一部としてホストが適用し、その後に `Bound` か `Connected` を通知する。port は OS のエラー型やファイル記述子を公開しない。
 
 ### アクター API
 
@@ -82,7 +80,7 @@ UDP が共有 port に求める操作は `ChannelRegistration::arm(interest, tok
 
 ### ソケットオプションとホスト実装
 
-`UdpSocketOption` は `Inet(InetSocketOption)`、`Broadcast(bool)`、`Creator(DatagramChannelProfile)`。`InetSocketOption` の `ReceiveBufferSize`、`ReuseAddress`、`ReusePort` は UDP の事前処理で適用する。原典の `SendBufferSize` と `TrafficClass` は共通の値だが TCP の `afterConnect(Socket)` にだけ実装がある。UDP で指定した場合は原典どおりソケットを変更しない。各適用段階では指定順を保つ。`SO_REUSEPORT` を備えない環境ではその指定に対して明示エラーを返す。`SO_BROADCAST` は明示値を送信に先立って適用する。 [Inet.scala:37–106, 110–171](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/Inet.scala#L37-L171) · [Udp.scala:199–208](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/Udp.scala#L199-L208)
+`UdpSocketOption` は `Inet(InetSocketOption)` と `Broadcast(bool)`。利用者が特定の OS のソケット向けに書くフックは、そのホストの transport に置く（2026-12-30、#3745）。creator の選択（`Inet.scala:93–108`）はまだ port に無く、[エスカレーション論点](#オーナー判断が要る論点とエスカレーション論点)に残る。`InetSocketOption` の `ReceiveBufferSize`、`ReuseAddress`、`ReusePort` は UDP の事前処理で適用する。原典の `SendBufferSize` と `TrafficClass` は共通の値だが TCP の `afterConnect(Socket)` にだけ実装がある。UDP で指定した場合は原典どおりソケットを変更しない。各適用段階では指定順を保つ。`SO_REUSEPORT` を備えない環境ではその指定に対して明示エラーを返す。`SO_BROADCAST` は明示値を送信に先立って適用する。 [Inet.scala:37–106, 110–171](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/Inet.scala#L37-L171) · [Udp.scala:199–208](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/Udp.scala#L199-L208)
 
 | ソケット | 生成・事前オプション | 登録と事後オプション |
 |---|---|---|
@@ -90,19 +88,19 @@ UDP が共有 port に求める操作は `ChannelRegistration::arm(interest, tok
 | SimpleSender | 同じ creator 選択。事前オプションを適用し、送信時に使う一時ポートは OS に任せる | interest なしで登録。登録通知を受けて `afterConnect` 相当を適用してから `SimpleSenderReady`。読み取りを arm する経路はない。 [UdpSender.scala:43–81](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/UdpSender.scala#L43-L81) |
 | 接続型 | 既定の creator を使い、事前オプション、任意のローカル bind、ソケット connect の順で適用 | 登録通知を受けて `afterConnect` 相当を適用してから `Connected`。 [UdpConnection.scala:82–101](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/UdpConnection.scala#L82-L101) |
 
-creator は生成方式とアドレスファミリーを識別する値とし、指定した factory は adaptor 内で解決する。原典の `SocketOption` / `SocketOptionV2` は利用者が定義でき、`Bind` ごとに `beforeDatagramBind`・`afterBind`・`afterConnect` で任意の処理を行える（`Inet.scala:37–77`）。multicast の参加もこの口で行う（`ScalaUdpMulticast.scala:34–48` の `MulticastGroup` は `afterBind` で `join` する）。既定はこれに合わせ、`Bind`・`SimpleSender`・`Connect` の各要求で利用者の事前・事後の処理を渡せる経路を持ち、原典と同じ順序で実行する。listener は bind の前に `beforeDatagramBind`、登録の依頼の後に `afterBind`（`UdpListener.scala:58,64–69`）。SimpleSender は登録の前に `beforeDatagramBind`、登録の通知を受けてから `afterConnect`（`UdpSender.scala:54–55,75–78`）。接続型は任意のローカル bind と connect の前に `beforeDatagramBind`、登録の通知を受けてから `afterConnect`（`UdpConnection.scala:86–89,96–99`）。multicast では、IPv4 のグループとインターフェースアドレス、IPv6 のグループとインターフェース index を `Bind` の要求で渡し、`afterBind` 相当で join する。送信側のインターフェース選択は初回送信前に行う。Wave 2 では、この経路で join した listener が multicast を受信する試験を置く。利用者定義のオプションの表し方（値で表せる操作の一覧にするか、adaptor が解釈する任意の処理を渡すか）と互換の範囲は[オーナー判断が要る論点](#オーナー判断が要る論点とエスカレーション論点)に置き、この PR では決めない。multicast 用の別アクターやグループ管理コマンドは原典に無いので作らない。 [ScalaUdpMulticast.scala:27–48, 62–71](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/docs/src/test/scala/docs/io/ScalaUdpMulticast.scala#L27-L71)
+creator は生成方式とアドレスファミリーを識別する値とし、指定した factory は adaptor 内で解決する。原典の `SocketOption` / `SocketOptionV2` は利用者が定義でき、`Bind` ごとに `beforeDatagramBind`・`afterBind`・`afterConnect` で任意の処理を行える（`Inet.scala:37–77`）。multicast の参加もこの口で行う（`ScalaUdpMulticast.scala:34–48` の `MulticastGroup` は `afterBind` で `join` する）。既定はこれに合わせ、`Bind`・`SimpleSender`・`Connect` の各要求で利用者の事前・事後の処理を渡せる経路を持ち、原典と同じ順序で実行する。listener は bind の前に `beforeDatagramBind`、登録の依頼の後に `afterBind`（`UdpListener.scala:58,64–69`）。SimpleSender は登録の前に `beforeDatagramBind`、登録の通知を受けてから `afterConnect`（`UdpSender.scala:54–55,75–78`）。接続型は任意のローカル bind と connect の前に `beforeDatagramBind`、登録の通知を受けてから `afterConnect`（`UdpConnection.scala:86–89,96–99`）。multicast では、IPv4 のグループとインターフェースアドレス、IPv6 のグループとインターフェース index を `Bind` の要求で渡し、`afterBind` 相当で join する。送信側のインターフェース選択は初回送信前に行う。Wave 2 では、この経路で join した listener が multicast を受信する試験を置く。利用者のフックで生のソケットを扱うものは、ホストの transport を通す。コマンドは標準のオプションを運ぶ（2026-12-30、#3745）。multicast 用の別アクターやグループ管理コマンドは原典に無いので作らない。 [ScalaUdpMulticast.scala:27–48, 62–71](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/docs/src/test/scala/docs/io/ScalaUdpMulticast.scala#L27-L71)
 
 - **std**。`StdUdpSocketFactory::prepare(&self, request: &UdpOpenRequest) -> Result<std::net::UdpSocket, IoError>` が非ブロッキングのソケットを返す。`finish(&self, socket: &std::net::UdpSocket, request: &UdpOpenRequest) -> Result<(), IoError>` は事後オプションを適用する。事前の OS 操作は既存 `libc` / `windows-sys` を使う #1756 のホスト実装に置く。専用待機は selector 単位。停止・interest 更新で待機を起こし、ソケットごとのスレッドを作らない。SimpleSender は未 bind で準備する。OS や登録方式が先行 bind を要求する場合は、事前オプションの後に wildcard と port 0 で bind する案を対象 OS で検証し、creator から観測できる差をレビューに出す。 [adaptor-std/Cargo.toml:12–28](../../crates/actor/adaptor-std/Cargo.toml)
 - **Tokio**。`TokioUdpTransport::new(handle: &Handle, prepare: PrepareUdpSocket, finish: FinishUdpSocket) -> Self` に、上記と同じ入出力の `Send + Sync + 'static` なクロージャを合成側から渡す。各 adaptor は相手の crate を参照しない。選んだ runtime の I/O driver 上で `UdpSocket::from_std` し、`readable` / `writable` と `try_recv*` / `try_send*` を組み合わせる。事後処理が必要な場合だけ変換前にハンドルを複製し、処理直後かキャンセル時に閉じる。readiness 後の `WouldBlock` は通常の I/O 結果として扱い、arm していない方向は待たない。Tokio の `try_recv_from`・`try_recv`・`try_send_to`・`try_send` は、準備完了の記録が無いと syscall を呼ばずに `WouldBlock` を返す（tokio 1.54.1 `src/net/udp.rs:654–657,889–892,1272–1275,1442–1445`、`src/runtime/io/registration.rs:194–213`）。受信は `Readable` を受けてからだけ試すので（`UdpListener.scala:87`、`UdpConnection.scala:107`）、最初の `try_recv*` の時点では記録がある。実際の `WouldBlock` は `try_io` の中で記録を消す。上限でバッチを終えた場合と、接続型の空受信・`PeerUnreachable` で終えた場合は記録が残るので、次の arm の待機は新しい到着を待たずに通り、残ったデータグラムを取りこぼさない。受信には記録を通さない syscall を置かない。接続型の `send` も `Writable` を受けてから試すので記録がある（`UdpConnection.scala:124–128`）。一方、非接続型の送信は `Send` を受けたターンで一度試す（`WithUdpSend.scala:79–81,86–105`）。登録の直後など記録がまだ無いときの `try_send_to` は syscall を呼ばずに `WouldBlock` を返す。これを原典の 1 回目の失敗（0 バイト）と同じに数えると、送れるソケットで `Writable` を待つ間に後続の `Send` が `CommandFailed` になる（`WithUdpSend.scala:47–49`）。原典は 1 回目で送れるので、この失敗は起きない。既定は原典に合わせ、記録が無いときも 1 回目は実際に送る。その手段（同じソケットでの非ブロッキング syscall など）と、それが記録と待機に与える影響の根拠は Wave 4 で示し、この PR では手段を決めない。以上は tokio の実装を読んだ結果で、実機では確かめていない。runtime 終了時は待機タスクの破棄でも解放を進める。追加する Tokio feature は `net` のみとし、両 adaptor の依存方向と `parking_lot` が依存グラフに入らないことを検査する。 [adaptor-tokio/Cargo.toml:12–21](../../crates/actor/adaptor-tokio/Cargo.toml) · [Tokio 1.54.1 UdpSocket](https://docs.rs/tokio/1.54.1/tokio/net/struct.UdpSocket.html)
 
 ### 設定とデータグラム長
 
-`UdpSettings::try_from(UdpSettingsConfig) -> Result<UdpSettings, UdpSettingsError>` で型付き設定を検証する。`UdpSettingsConfig` は `pekko.io.udp` と `pekko.io.udp-connected` から別々に読み出す。共通設定は #1756 の値型を用い、UDP の `ReceiveBudget` と `DatagramSize` は設定境界で構築する。範囲外は起動時の構成エラーとして返す。
+`UdpSettings::try_from(UdpSettingsConfig) -> Result<UdpSettings, UdpSettingsError>` で型付き設定を検証する。`UdpSettingsConfig` は `pekko.io.udp` と `pekko.io.udp-connected` から別々に読み出す。共通設定は #1756 の値型を用い、数値の検証は domain の `UdpLimits` が行い、`ReceiveBudget` と `DatagramBuffer` もここから得る。範囲外は起動時の構成エラーとして返す。
 
 | 設定 | 既定値と検証 |
 |---|---|
 | `nr-of-selectors` / `max-channels` | `1` / `4096`。両方正数、`max-channels` のみ `unlimited` 可 |
-| `select-timeout` / `selector-association-retries` | `infinite` / `10`。待機時間は有限非負または `infinite`、再試行は非負。原典のレジストリは固定 10 秒で待機を一度解く。個別設定の適用と wakeup は #1756 の selector 契約に揃える |
+| `select-timeout` / `selector-association-retries` | `infinite` / `10`。再試行は非負。原典のコードは `select-timeout` を読まないので、設定の型に欄を置かない。原典のレジストリは固定 10 秒で待機を一度解く。個別設定の適用と wakeup は #1756 の selector 契約に揃える |
 | `receive-throughput` | `3`。受信バッチごとの上限（原典の `0` 受理と実コード差は[エスカレーション論点](#オーナー判断が要る論点とエスカレーション論点)で扱う） |
 | `direct-buffer-size` / `direct-buffer-pool-limit` | `128 KiB` / `1000`。バッファサイズは `i32::MAX` 未満。原典は上限だけを見て `0` も受け付ける（`Udp.scala:216,224–227`）ので、既定は `0` も受け付ける。`0` を起動時に拒む案は[エスカレーション論点](#オーナー判断が要る論点とエスカレーション論点)に置き、この PR では決めない。プール保持数は非負。`0` は保持なし |
 | `trace-logging` / dispatcher | `off`。`selector-dispatcher = "pekko.io.pinned-dispatcher"`、worker と management は `"pekko.actor.internal-dispatcher"`。#1511 の組み込み dispatcher と #1756 の selector 設定解決を利用する。Tokio の I/O 待機は選んだ runtime が担う |
@@ -170,7 +168,7 @@ Pekko の振る舞いは Rust の実装より先に、原典と Spec から `.qn
 
 | `.qnt` と正の再生 | モデルのアクションと本番経路 | 毎ステップの観測と負の対照 |
 |---|---|---|
-| `crates/actor/domain/specs/udp_limits.qnt` → `crates/actor/kernel/src/kernel/io/udp/settings_test.rs`（domain、Wave 1） | `startBatch / tryReceive` と `checkSendSize / checkReceivedSize` を `ReceiveBudget` / `DatagramSize` の本番判定で再生する | 残り回数、受信を試せるか、先頭部分の長さまたは拒否を照合。`tryReceive` で残り 0 を許す変異と `checkSendSize` で上限と等しい長さを拒む変異 |
+| `crates/actor/domain/specs/interface/udp_limits_contract.qnt` → `crates/actor/bundle/tests/udp_limits_mbt_test.rs`（Wave 1） | `configure`、`startListener` / `startConnection`、`readDatagram` / `readNothing`、`carry` を本番の `UdpSettings`、`ReceiveBudget`、`DatagramBuffer` で再生する | 拒否された設定、selector ごとの枠数、バッチを続けるか、運ぶ長さを照合。変異は、`Int.MaxValue` のバッファを受け付ける、枠を分けない、データグラム全体を運ぶ、リスナーが早く止まる、接続型が回数で止まる、の五つ。アドレスファミリーの上限は判定しない。[エスカレーション論点](#オーナー判断が要る論点とエスカレーション論点)に残る |
 | `crates/actor/bundle/specs/udp_unconnected.qnt` → `crates/actor/bundle/tests/udp_unconnected_mbt_test.rs`（runtime、Wave 2） | `bind / simpleSender / registered / suspend / resume / readable / send / writable / unbind / closeDone / handlerStopped` を `IO(Udp)` のマネージャ、公開コマンド、実際の子と mailbox、port の通知に対応させる | 応答先・元コマンド・呼び出し回数と順序・バッチ長・受信データ・解放を照合。例として `writable` で再試行後もスロットを残す変異と、`suspend` の後に処理した同じ世代の `readable` を捨てる変異（原典は受信して arm を戻す）、`unbind` の後の `readable` で packet を届ける変異 |
 | `crates/actor/bundle/specs/udp_connected.qnt` → `crates/actor/bundle/tests/udp_connected_mbt_test.rs`（runtime、Wave 3、Wave 5 で拡張） | `connect / registered / send / writable / readable / peerUnreachable / suspend / resume / disconnect / closeDone / handlerStopped` を `IO(UdpConnected)` のマネージャから駆動。Wave 5 で `dnsHit / dnsMiss / dnsResolved / dnsFailed / dnsCancelled` を Resolver 経路へ接続 | 書き込み前の ACK 不在、通知と一回の I/O、peer フィルタ、同じ接続での受信再開、終了を照合。`send` で即書く変異、`peerUnreachable` で停止する変異、`dnsResolved` で古い要求を復活させる変異 |
 | `crates/actor/adaptor-std/specs/std_udp_channel.qnt` → `crates/actor/adaptor-std/tests/std_udp_channel_mbt_test.rs`（io-adaptor、Wave 2、Wave 3 で拡張） | 実 `StdUdpTransport` と loopback peer を port API で駆動。`register / arm / readyTaken / disable / cancel / close / rebind` を #1756 の実 selector と UDP チャネルに対応させる | 通知の ID、interest の消費、受信元・データ、再 bind を照合。`readyTaken` で interest を残す変異、`close` で所有ソケットを保持する変異 |
@@ -225,7 +223,8 @@ runtime の再生は本番の拡張、アクター、送受信、停止操作を
 
 **オーナー判断が要る論点**
 
-- **利用者定義のソケットオプションの表し方と互換の範囲**：原典は利用者が `SocketOption` / `SocketOptionV2` を定義し、`Bind` ごとに JVM のソケットへ任意の処理を行える（multicast の join を含む）。Rust で値の一覧にするか、adaptor が解釈する任意の処理を渡すか、どこまでを互換の対象にするか（根拠：`Inet.scala:37–77`・`ScalaUdpMulticast.scala:34–48`・`UdpIntegrationSpec.scala:109–131,145–173`／推奨：multicast の join を含め、`Bind` ごとの事前・事後の処理を渡せる経路は既定で持つ。表し方だけを判断してもらう。docs の multicast の試験は台帳で `do_not_port`（論点 20、オーナー決定）だが、同じ経路の受信試験を Wave 2 に置く）。
+- **UDP ソケットの creator**：`Bind` と `SimpleSender` は、オプションの最初の `DatagramChannelCreator` を使い、利用者はその `create` を上書きできる（`Inet.scala:93–108`、`UdpListener.scala:47–52`、`UdpSender.scala:46–51`、`UdpIntegrationSpec.scala:125–131`）。要求が生成プロファイルを指定するか、ホストの transport が選ぶかを、Wave 2 の前に判断してもらう。Wave 1 の port にはこのオプションが無い。
+- **利用者定義のソケットオプションの表し方と互換の範囲**（2026-12-30 に決定、#3745。コマンドは標準のオプションを運び、生のソケットへのフックはそのホストの transport に置く）：原典は利用者が `SocketOption` / `SocketOptionV2` を定義し、`Bind` ごとに JVM のソケットへ任意の処理を行える（multicast の join を含む）。Rust で値の一覧にするか、adaptor が解釈する任意の処理を渡すか、どこまでを互換の対象にするか（根拠：`Inet.scala:37–77`・`ScalaUdpMulticast.scala:34–48`・`UdpIntegrationSpec.scala:109–131,145–173`／推奨：multicast の join を含め、`Bind` ごとの事前・事後の処理を渡せる経路は既定で持つ。表し方だけを判断してもらう。docs の multicast の試験は台帳で `do_not_port`（論点 20、オーナー決定）だが、同じ経路の受信試験を Wave 2 に置く）。
 - **OS 固有で再現できない原典ケースの除外・代替承認**：OS 差（WinSock の `WSAEMSGSIZE`・書き込み時 ICMP・`SO_REUSEPORT` 非対応 OS など）により実環境で再現できないケースが残った場合の扱い（根拠：`UdpIntegrationSpec.scala:54–178`・`UdpConnectedIntegrationSpec.scala:61–174`・`InetSocketOptionSpec.scala:59–81`／推奨案：13 件は原則すべて実ソケットと Port 契約試験で移植し、再現不能なケースのみ守る挙動・代替試験の `file:line`・未確認範囲を添えてケース単位の承認を求め、承認までは未完了として扱う）。
 
 **エスカレーション論点（Pekko 互換を保てない点が残る箇所）**
@@ -242,7 +241,7 @@ runtime の再生は本番の拡張、アクター、送受信、停止操作を
 
 | Wave | 前提と変更先 | 完了の証拠 |
 |---|---|---|
-| 1. UDP port と純粋判定 | `stream`・`remote`・`Serialization`（#1759）の後段、#1756 の共通型と #1511。`port/src/io/udp*`、`kernel-domain/src/io/udp*` の長さ・バッチ判定、kernel の設定、`udp_limits.qnt` の再生と Lean の対象登録 | 無効設定と境界値を RED から通す。`thumbv7em`、依存グラフ、長さとバッチの Quint、実判定の再生、Lean 公理検査 |
+| 1. UDP port と純粋判定 | `stream`・`remote`・`Serialization`（#1759）の後段、#1756 の共通型と #1511。`port/src/io/udp*`、`kernel-domain/src/io/udp*` の長さ・バッチ判定、kernel の設定、`udp_limits_contract.qnt` の再生と Lean の対象登録 | 無効設定と境界値を RED から通す。`thumbv7em`、依存グラフ、長さとバッチの Quint、実判定の再生、Lean 公理検査 |
 | 2. std の非接続型 | Wave 1。kernel の `udp/`、listener・sender と送受信の domain、std の `io/udp/`、bundle の合成、U1 / U3–U7。Quint、再生、対応する Lean の定理を追加 | 実 loopback で送信専用と listener の往復、ACK / 再試行、Suspend / Resume、Unbind 直後の再 bind。バースト時に別の mailbox ターンが進み、各受信ターンの syscall が上限以下（上限はオーナー論点の結論。決まるまでは原典の listener の初回に加えて `receive-throughput` 回）。suspend の前に発行した `Readable` を suspend の後に処理すると受信して arm を戻すこと（原典の順序）を試験 Port で確かめる。作成・登録・option 失敗で枠が戻る |
 | 3. std の接続型 | Wave 2。kernel の `udp_connected/`、接続と接続型の送受信の domain、std の connect 経路、C3–C6。Quint、再生、対応する Lean の定理を追加 | 実 loopback で指定・自動 bind、他 peer の拒否、接続先復帰後の受信と ACK。`Disconnect` 後に同じアドレスを再利用。受信 ICMP、書き込みエラー、起動中停止、handler 終了を検査 |
 | 4. Tokio port 実装 | Wave 3。`adaptor-tokio/src/io/udp*` と feature `net`、bundle の合成、adaptor の Quint と正負再生 | Wave 2 / 3 の数値アドレスの統合契約を両 adaptor で実行。実 reactor の停止と再入、通知の重複・リーク・busy loop の不在、Linux / macOS / Windows の対応 option を確認。登録直後の記録が無い状態で非接続型の `Send` を 2 件続けて送り、両方が ACK を受けて不要な `CommandFailed` が出ないこと。上限でバッチを終えた後、新しいデータグラムを送らずに残りが次の待機で届くこと。負の対照は上限で終えたときに記録を消す変異で、最初に食い違う段（上限の後の次の待機）が期限で落ち、残りが届かないことを照合する |
