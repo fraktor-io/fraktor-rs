@@ -82,3 +82,18 @@ fn actor_ref_resolver_resolves_a_uid_fragment_written_in_bmp_decimal_digits() {
   assert_eq!(resolved, reference);
   drop(system.terminate());
 }
+
+// ActorRefProvider.scala:650-663: a path whose actor is gone, or was never there, stands for itself.
+#[test]
+fn a_reference_with_the_uid_of_another_incarnation_keeps_its_path() {
+  let system = ActorSystem::new(Behaviors::empty::<String>(), "sys1", Arc::new(ChannelBoundary::new()));
+  let reference = system.system_actor_of(Behaviors::empty::<String>(), "ref1").expect("ref1 starts");
+  let resolver = ActorRefResolver::get(&system);
+  let stale = format!("fraktor://sys1/system/ref1#{}", reference.uid().wrapping_add(1).max(1));
+
+  let resolved = resolver.resolve_actor_ref::<String>(&stale);
+  assert_ne!(resolved, reference);
+  assert_eq!(resolver.to_serialization_format(&resolved), stale);
+
+  drop(system.terminate());
+}

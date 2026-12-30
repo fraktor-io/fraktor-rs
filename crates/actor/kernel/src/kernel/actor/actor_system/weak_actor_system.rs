@@ -423,6 +423,23 @@ impl WeakActorSystem {
     Executor::lend(&self.upgrade(), |executor| executor.resolve_actor_ref(path))
   }
 
+  /// Resolves the text `path` to a handle, as
+  /// [`ActorSystem::resolve_actor_ref_str`](crate::kernel::actor::actor_system::ActorSystem::resolve_actor_ref_str)
+  /// does, reached through a non-owning handle.
+  ///
+  /// Mirrors `ActorRefProvider.resolveActorRef(path: String)`.
+  pub fn resolve_actor_ref_str(&self, path: &str) -> ActorRef {
+    Executor::lend(&self.upgrade(), |executor| executor.resolve_actor_ref_str(path))
+  }
+
+  /// Returns the address other systems reach this system at, and the address
+  /// of its root path while its provider has none.
+  ///
+  /// Mirrors `ActorRefProvider.getDefaultAddress`.
+  pub fn default_address(&self) -> Address {
+    Executor::lend(&self.upgrade(), |executor| executor.default_address())
+  }
+
   /// Returns the default address of the system that owns `reference` when
   /// `reference` has an actor cell belonging to a different actor system.
   ///
@@ -438,7 +455,7 @@ impl WeakActorSystem {
     let this_executor = self.upgrade();
     match Executor::actor_owner(reference) {
       | Some(origin) if Arc::ptr_eq(&origin, &this_executor) => None,
-      | Some(origin) => Some(origin.root_address()),
+      | Some(origin) => Some(origin.default_address()),
       | None => Some(reference.path().root().address().clone()),
     }
   }

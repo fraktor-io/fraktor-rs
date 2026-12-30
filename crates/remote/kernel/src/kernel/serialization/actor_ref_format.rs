@@ -49,12 +49,7 @@ impl<'a> ActorRefFormat<'a> {
     if reference.is_no_sender() {
       return String::new();
     }
-    let address = self.address_of(reference);
-    let base = reference.path().to_string_with_address(&address);
-    match reference.uid() {
-      | 0 => base,
-      | uid => format!("{base}#{uid}"),
-    }
+    reference.path().with_uid(reference.uid()).to_serialization_format_with_address(&self.address_of(reference))
   }
 
   /// Returns the reference that `text` names, from the caches of the system if there are any
@@ -72,6 +67,9 @@ impl<'a> ActorRefFormat<'a> {
     let Some(path) = ActorPath::from_string(text) else {
       return self.system.dead_letters();
     };
+    if path == ActorRef::ignore().path() {
+      return ActorRef::ignore();
+    }
     let local_root_address = self.local_root_address();
     let path_address = path.root().address();
     if *path_address == local_root_address {

@@ -21,10 +21,7 @@
 #[path = "stream_ref_resolver_test.rs"]
 mod tests;
 
-use alloc::{
-  format,
-  string::{String, ToString},
-};
+use alloc::string::String;
 
 use fraktor_actor_kernel::kernel::actor::actor_path::{ActorPath, RootActorPath};
 
@@ -52,10 +49,7 @@ impl StreamRefResolver {
   /// Serializes `partner`, as `toSerializationFormatWithAddress` does.
   #[must_use]
   pub fn to_serialization_format(&self, partner: &ActorPath) -> String {
-    // `to_serialization_format` is the `Display` form plus `#<uid>` when the uid is defined.
-    let full = partner.to_serialization_format();
-    let uid_fragment = &full[partner.to_string().len()..];
-    format!("{}{uid_fragment}", partner.to_string_with_address(self.default_root.address()))
+    partner.to_serialization_format_with_address(self.default_root.address())
   }
 
   /// Parses a string from [`Self::to_serialization_format`] back to the

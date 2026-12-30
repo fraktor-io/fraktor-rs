@@ -251,6 +251,27 @@ fn create_correct_to_string_with_address() {
   assert_eq!(root_a.with_child("user").with_child("foo").to_string_with_address(&b), "pekko://mysys@aaa:7355/user/foo");
 }
 
+// ActorPath.scala:415-436, which ActorPathSpec does not cover.
+#[test]
+fn to_serialization_format_with_address_appends_the_uid_and_spares_the_ignore_path() {
+  let default = address_with("pekko", "mysys", "aaa", 7355);
+  let path = RootActorPath::new(address("pekko", "mysys")).with_child("user").with_child("foo");
+  assert_eq!(path.to_serialization_format_with_address(&default), "pekko://mysys@aaa:7355/user/foo");
+  let live = path.with_uid(-7);
+  assert_eq!(live.to_serialization_format_with_address(&default), "pekko://mysys@aaa:7355/user/foo#-7");
+  assert_eq!(live.with_uid(0).to_serialization_format(), "pekko://mysys/user/foo");
+
+  let hosted = RootActorPath::new(address_with("pekko", "other", "bb", 1)).with_child("a").with_uid(3);
+  assert_eq!(hosted.to_serialization_format_with_address(&default), "pekko://other@bb:1/a#3");
+
+  let ignore = RootActorPath::new(address("fraktor", "local")).with_child("ignore");
+  assert_eq!(ignore.to_serialization_format_with_address(&default), ignore.to_string());
+  assert_eq!(ignore.to_string_with_address(&default), ignore.to_string());
+
+  let root = ActorPath::from_root(RootActorPath::new(address("pekko", "mysys")));
+  assert_eq!(root.with_uid(5).to_serialization_format_with_address(&default), "pekko://mysys@aaa:7355/");
+}
+
 // "An ActorPath" must { "not allow path separators in RootActorPath's name" in { ... } }
 #[test]
 #[should_panic(expected = "is a path separator")]

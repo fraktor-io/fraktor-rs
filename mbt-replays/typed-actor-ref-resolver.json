@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/interface/typed_actor_ref_resolver_contract.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/typed_actor_ref_resolver_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "test": "typed_actor_ref_resolver_mbt_test::typed_actor_ref_resolver_matches_quint_spec",
+  "job": "quint",
+  "step": "Typed actor MBT",
+  "negative_controls": [
+    "typed-actor-ref-resolver-mutants"
+  ]
+}
