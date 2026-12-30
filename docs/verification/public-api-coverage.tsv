@@ -36,6 +36,7 @@ pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::rp2350() -> Self	emb
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::shutdown_timeout(&self) -> Duration	embassy-profile
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::tick_duration(&self) -> Duration	embassy-profile
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::ticks_per_wheel(&self) -> u32	embassy-profile
+pub const fn fraktor_actor_adaptor_embassy::EmbassyRuntimeSetup::with_profile(mut self, profile: EmbassyProfile) -> Self	system-driver-lifetime
 pub const fn fraktor_actor_adaptor_embassy::EmbassyTimeClock::new() -> Self	embassy-time-clock
 pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolConfig::fair_work_distribution_threshold(self) -> usize	std-affinity-pool
 pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolConfig::idle_cpu_level(self) -> u8	std-affinity-pool
@@ -3169,6 +3170,9 @@ pub enum fraktor_actor_kernel::kernel::actor::supervision::ActorKind	actor-adapt
 pub enum fraktor_actor_kernel::kernel::actor::supervision::Directive	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::supervision::FailureKind	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::supervision::RestartWindow	gap-actor-executor
+pub enum fraktor_actor_kernel::kernel::actor::system_driver::DriveEnd	system-driver-lifetime
+pub enum fraktor_actor_kernel::kernel::actor::system_driver::DriveStep	system-driver-lifetime
+pub enum fraktor_actor_kernel::kernel::actor::system_driver::DriverAttachError	system-driver-lifetime
 pub enum fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl<S, D>	data-value
 pub enum fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerKind	data-value
@@ -3702,8 +3706,6 @@ pub fn fraktor_actor::adaptor::attach_wait_driver(system: &ActorSystem)	gap-host
 pub fn fraktor_actor::adaptor::std_dispatcher_prerequisites() -> DispatcherPrerequisites	data-value
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::new(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>) -> Self	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyClock::new(host: Arc<dyn EmbassyHost>) -> Self	embassy-host-signal
-pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::pump(&mut self) -> Poll<Terminated>	embassy-driver
-pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::start(system: ActorSystem, control: Arc<DriveControl<EmbassyWakeSignal>>, host: Arc<dyn EmbassyHost>) -> Self	embassy-driver
 pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::install_embassy_time_clock()	embassy-time-clock
 pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::monotonic_now() -> Option<Duration>	embassy-execution-host
 pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::set_context_id_provider(provider: Option<fn () -> Option<usize>>)	embassy-execution-host
@@ -3716,6 +3718,11 @@ pub fn fraktor_actor_adaptor_embassy::EmbassyHost::set_timer(&self, token: u32, 
 pub fn fraktor_actor_adaptor_embassy::EmbassyProfile::actor_system_setup(&self) -> ActorSystemSetup	embassy-profile
 pub fn fraktor_actor_adaptor_embassy::EmbassyProfile::dispatch_settings(&self) -> DispatchSettings	embassy-profile
 pub fn fraktor_actor_adaptor_embassy::EmbassyProfile::scheduler_settings(&self) -> SchedulerSettings	embassy-profile
+pub fn fraktor_actor_adaptor_embassy::EmbassyPump::attach(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Self, DriverAttachError>	system-driver-lifetime
+pub fn fraktor_actor_adaptor_embassy::EmbassyPump::on_timer(&self, token: u32) -> bool	system-driver-lifetime
+pub fn fraktor_actor_adaptor_embassy::EmbassyPump::pump(&mut self) -> Poll<DriveEnd>	system-driver-lifetime
+pub fn fraktor_actor_adaptor_embassy::EmbassyPump::wake_signal(&self) -> &Arc<EmbassyWakeSignal>	system-driver-lifetime
+pub fn fraktor_actor_adaptor_embassy::EmbassyRuntimeSetup::new(host: Arc<dyn EmbassyHost>) -> Self	system-driver-lifetime
 pub fn fraktor_actor_adaptor_embassy::EmbassyWakeSignal::new(host: Arc<dyn EmbassyHost>) -> Self	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyWakeSignal::on_timer(&self, token: u32) -> bool	embassy-host-signal
 pub fn fraktor_actor_adaptor_std::ChannelBoundary::exit_on_fatal_error(&self) -> !	gap-host-sync
@@ -3771,8 +3778,6 @@ pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::close(&self)	tokio-tick-dri
 pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::start<S: SchedulerTick + 'static>(handle: &Handle, scheduler: Arc<S>) -> Self	tokio-tick-driver
 pub fn fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory::for_default_dispatcher(handle: &Handle) -> Self	default-dispatcher-choice
 pub fn fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory::new(handle: &Handle) -> Self	tokio-dispatcher
-pub fn fraktor_actor_adaptor_wasm::Driver::pump(&mut self) -> Poll<Terminated>	wasm-browser-host-adapter
-pub fn fraktor_actor_adaptor_wasm::Driver::start(system: ActorSystem, control: Arc<DriveControl<HostWakeSignal>>, host: Arc<dyn Host>) -> Self	wasm-browser-host-adapter
 pub fn fraktor_actor_adaptor_wasm::Host::clear_timer(&self, token: u32)	wasm-browser-host-signal
 pub fn fraktor_actor_adaptor_wasm::Host::now(&self) -> Duration	wasm-browser-host-signal
 pub fn fraktor_actor_adaptor_wasm::Host::request_pump(&self)	wasm-browser-host-signal
@@ -3780,6 +3785,11 @@ pub fn fraktor_actor_adaptor_wasm::Host::set_timer(&self, token: u32, after: Dur
 pub fn fraktor_actor_adaptor_wasm::HostBoundary::new(host: Arc<dyn Host>, signal: Arc<HostWakeSignal>) -> Self	wasm-browser-host-adapter
 pub fn fraktor_actor_adaptor_wasm::HostWakeSignal::new(host: Arc<dyn Host>) -> Self	wasm-browser-host-signal
 pub fn fraktor_actor_adaptor_wasm::HostWakeSignal::on_timer(&self, token: u32) -> bool	wasm-browser-host-signal
+pub fn fraktor_actor_adaptor_wasm::WasmPump::attach(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Self, DriverAttachError>	system-driver-lifetime
+pub fn fraktor_actor_adaptor_wasm::WasmPump::on_timer(&self, token: u32) -> bool	system-driver-lifetime
+pub fn fraktor_actor_adaptor_wasm::WasmPump::pump(&mut self) -> Poll<DriveEnd>	system-driver-lifetime
+pub fn fraktor_actor_adaptor_wasm::WasmPump::wake_signal(&self) -> &Arc<HostWakeSignal>	system-driver-lifetime
+pub fn fraktor_actor_adaptor_wasm::WasmRuntimeSetup::new(host: Arc<dyn Host>) -> Self	system-driver-lifetime
 pub fn fraktor_actor_domain::actor::ActorPathUid::parse(text: &str) -> Option<Self>	actor-address
 pub fn fraktor_actor_domain::actor::ActorPathUid::parse_bytes(bytes: &[u8]) -> Option<Self>	actor-address
 pub fn fraktor_actor_domain::actor::Address::check_host_characters(&self)	actor-address
@@ -4144,7 +4154,6 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::default_t
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::dispatcher(&self) -> MessageDispatcher	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::dispatcher_execution_context(&self, id: &str) -> Result<Arc<dyn TaskExecutor>, ConfigurationError>	dispatcher-lifecycle
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::downgrade(&self) -> WeakActorSystem	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::drive_async<S: AsyncWakeSignal, P: TaskSpawner>(self, control: Arc<DriveControl<S>>, tasks: P) -> impl Future<Output = Result<Terminated, P::Error>>	actor-drive-async
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::event_sink(&self) -> Option<Arc<dyn EventSink>>	event-sink-replacement
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::event_stream(&self) -> EventStream	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::execution_context(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
@@ -4174,7 +4183,9 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::resolve_actor_ref(&self, path: &ActorPath) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::resolve_actor_ref_str(&self, path: &str) -> ActorRef	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_one(&mut self) -> bool	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_one_checked(&mut self) -> Result<bool, ManualRuntimeRequired>	manual-runtime-setup
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_until_idle(&mut self)	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_until_idle_checked(&mut self) -> Result<(), ManualRuntimeRequired>	manual-runtime-setup
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::scheduler(&self) -> Arc<dyn Scheduler>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::set_dead_letter_trampoline(&self, trampoline: Arc<dyn DeadLetterTrampoline>)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::set_event_sink(&self, sink: Arc<dyn EventSink>)	event-sink-replacement
@@ -4205,8 +4216,6 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::with_guar
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::with_setup(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::with_setup_and_failure_catcher(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, catcher: Arc<dyn FailureCatcher>) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::without_failure_catcher(name: &str, boundary: Arc<dyn ShardBoundary>) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::DriveControl::new(work: Arc<S>) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::DriveControl::request_shutdown(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameError::name(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionError::actor_system_already_terminated() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionError::execution_rejected() -> Self	data-value
@@ -4249,6 +4258,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::resol
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::run_one(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::run_one_checked(&self) -> Result<bool, ManualRuntimeRequired>	manual-runtime-setup
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::run_until_idle(&self)	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::run_until_idle_checked(&self) -> Result<(), ManualRuntimeRequired>	manual-runtime-setup
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::scheduler(&self) -> Arc<dyn Scheduler>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::scheduler_tick_duration(&self) -> Duration	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::spawn_child(&self, parent: &ActorRef, props: Props, name: Option<&str>, strategy: SupervisorStrategy) -> ActorRef	gap-actor-executor
@@ -4724,6 +4734,10 @@ pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::wit
 pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::with_logging_enabled(mut self, logging_enabled: bool) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::Throwable::set_stack_trace(&mut self, stack_trace: Vec<StackTraceElement>)	remote-throwable
 pub fn fraktor_actor_kernel::kernel::actor::supervision::Throwable::stack_trace(&self) -> &[StackTraceElement]	remote-throwable
+pub fn fraktor_actor_kernel::kernel::actor::system_driver::SystemDriver::attach(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Self, DriverAttachError>	system-driver-lifetime
+pub fn fraktor_actor_kernel::kernel::actor::system_driver::SystemDriver::poll_end(&mut self, context: &mut Context<'_>) -> Poll<DriveEnd>	system-driver-lifetime
+pub fn fraktor_actor_kernel::kernel::actor::system_driver::SystemDriver::step(&mut self) -> DriveStep	system-driver-lifetime
+pub fn fraktor_actor_kernel::kernel::actor::system_driver::SystemDriver::when_terminated(&self) -> TerminationFuture	system-driver-lifetime
 pub fn fraktor_actor_kernel::kernel::actor::test_support::ActorHandle::dispatcher_kind(&self) -> Option<DispatcherKind>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::test_support::ActorHandle::generation(&self) -> u64	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::test_support::ActorHandle::has_snapshot(&self) -> bool	gap-actor-executor
@@ -5646,7 +5660,6 @@ pub fn fraktor_actor_port::Runnable::into_raw(self) -> (* const (), &'static Run
 pub fn fraktor_actor_port::Runnable::new<F: FnOnce() + Send + 'static>(task: F) -> Self	runnable
 pub fn fraktor_actor_port::Runnable::run(self)	runnable
 pub fn fraktor_actor_port::Runnable::vtable(&self) -> &'static RunnableVTable	runnable
-pub fn fraktor_actor_port::TaskSpawner::detached_dropper<T: Send + 'static>(&self) -> impl FnOnce(T) + Send + 'static + use<Self, T>	gap-ports
 pub fn fraktor_actor_port::TaskSpawner::spawn<T: Send + 'static>(&self, task: impl Future<Output = T> + Send + 'static) -> Self::Join<T>	gap-ports
 pub fn fraktor_actor_port::TaskSpawner::spawn_blocking<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Self::Join<T>	gap-ports
 pub fn fraktor_actor_port::Transport::close(&self)	gap-ports
@@ -10444,6 +10457,15 @@ pub fraktor_actor_kernel::kernel::actor::supervision::FailureKind::NonException	
 pub fraktor_actor_kernel::kernel::actor::supervision::FailureKind::PostRestart	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::supervision::RestartWindow::Unbounded	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::supervision::RestartWindow::Within(Duration)	gap-actor-executor
+pub fraktor_actor_kernel::kernel::actor::system_driver::DriveEnd::Released	system-driver-lifetime
+pub fraktor_actor_kernel::kernel::actor::system_driver::DriveEnd::Terminated(Terminated)	system-driver-lifetime
+pub fraktor_actor_kernel::kernel::actor::system_driver::DriveStep::Finished(DriveEnd)	system-driver-lifetime
+pub fraktor_actor_kernel::kernel::actor::system_driver::DriveStep::Idle(Option<Duration>)	system-driver-lifetime
+pub fraktor_actor_kernel::kernel::actor::system_driver::DriveStep::Ready	system-driver-lifetime
+pub fraktor_actor_kernel::kernel::actor::system_driver::DriverAttachError::AlreadyAttached	system-driver-lifetime
+pub fraktor_actor_kernel::kernel::actor::system_driver::DriverAttachError::ManualDriveInProgress	system-driver-lifetime
+pub fraktor_actor_kernel::kernel::actor::system_driver::DriverAttachError::RunsItself	system-driver-lifetime
+pub fraktor_actor_kernel::kernel::actor::system_driver::DriverAttachError::WrongRuntime(&'static str)	system-driver-lifetime
 pub fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind::SystemMessage	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind::WithSender	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind::WithoutSender	gap-actor-executor
@@ -13120,6 +13142,7 @@ pub mod fraktor_actor_kernel::kernel::actor::scheduler	namespace
 pub mod fraktor_actor_kernel::kernel::actor::scheduler::extension	namespace
 pub mod fraktor_actor_kernel::kernel::actor::setup	namespace
 pub mod fraktor_actor_kernel::kernel::actor::supervision	namespace
+pub mod fraktor_actor_kernel::kernel::actor::system_driver	system-driver-lifetime
 pub mod fraktor_actor_kernel::kernel::actor::system_guardian	namespace
 pub mod fraktor_actor_kernel::kernel::actor::test_support	namespace
 pub mod fraktor_actor_kernel::kernel::actor::test_support::fsm	namespace
@@ -13534,9 +13557,10 @@ pub struct fraktor_actor::adaptor::TokioRuntimeSetup	tokio-runtime-setup
 pub struct fraktor_actor::adaptor::TracingLogger	gap-host-sync
 pub struct fraktor_actor_adaptor_embassy::EmbassyBoundary	embassy-host-signal
 pub struct fraktor_actor_adaptor_embassy::EmbassyClock	embassy-host-signal
-pub struct fraktor_actor_adaptor_embassy::EmbassyDriver	embassy-driver
 pub struct fraktor_actor_adaptor_embassy::EmbassyExecutionHost	embassy-execution-host
 pub struct fraktor_actor_adaptor_embassy::EmbassyProfile	embassy-profile
+pub struct fraktor_actor_adaptor_embassy::EmbassyPump	system-driver-lifetime
+pub struct fraktor_actor_adaptor_embassy::EmbassyRuntimeSetup	system-driver-lifetime
 pub struct fraktor_actor_adaptor_embassy::EmbassyTaskSpawner	embassy-task-spawner
 pub struct fraktor_actor_adaptor_embassy::EmbassyTimeClock	embassy-time-clock
 pub struct fraktor_actor_adaptor_embassy::EmbassyWakeSignal	embassy-host-signal
@@ -13576,11 +13600,12 @@ pub struct fraktor_actor_adaptor_tokio::TokioSignal	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioSpawner	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioTickDriver	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory	tokio-dispatcher
-pub struct fraktor_actor_adaptor_wasm::Driver	wasm-browser-host-adapter
 pub struct fraktor_actor_adaptor_wasm::HostBoundary	wasm-browser-host-adapter
 pub struct fraktor_actor_adaptor_wasm::HostTaskSpawner	wasm-browser-host-adapter
 pub struct fraktor_actor_adaptor_wasm::HostWakeSignal	wasm-browser-host-signal
 pub struct fraktor_actor_adaptor_wasm::WasmExecutionHost	wasm-browser-host-adapter
+pub struct fraktor_actor_adaptor_wasm::WasmPump	system-driver-lifetime
+pub struct fraktor_actor_adaptor_wasm::WasmRuntimeSetup	system-driver-lifetime
 pub struct fraktor_actor_domain::actor::ActorPathUid	actor-address
 pub struct fraktor_actor_domain::actor::Address	actor-address
 pub struct fraktor_actor_domain::actor::CatchUpTickBudget	scheduler-catch-up-budget
@@ -13677,7 +13702,6 @@ pub struct fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelectionM
 pub struct fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneFuture	classic-actor-selection-ask
 pub struct fraktor_actor_kernel::kernel::actor::actor_selection::SelectChildPattern	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::actor_system::DriveControl<S>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem	gap-actor-executor
@@ -13789,6 +13813,7 @@ pub struct fraktor_actor_kernel::kernel::actor::supervision::RestartLimit	gap-ac
 pub struct fraktor_actor_kernel::kernel::actor::supervision::StackTraceElement	remote-throwable
 pub struct fraktor_actor_kernel::kernel::actor::supervision::SupervisionContext	actor-adapter-supervision
 pub struct fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::system_driver::SystemDriver	system-driver-lifetime
 pub struct fraktor_actor_kernel::kernel::actor::system_guardian::RegisterTerminationHook	data-value
 pub struct fraktor_actor_kernel::kernel::actor::system_guardian::TerminationHook	data-value
 pub struct fraktor_actor_kernel::kernel::actor::system_guardian::TerminationHookDone	data-value

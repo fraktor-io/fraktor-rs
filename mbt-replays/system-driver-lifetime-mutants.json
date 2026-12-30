@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
+  "source": "crates/actor/bundle/tests/system_driver_lifetime_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "system_driver_lifetime_mbt_test",
+  "test": "system_driver_lifetime_rejects_each_mutant",
+  "job": "quint",
+  "step": "System driver lifetime MBT"
+}

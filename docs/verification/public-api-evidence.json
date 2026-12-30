@@ -56,17 +56,6 @@
     ],
     "scope": "ActorContext::watch and watch_with inside receive: an equal registration is accepted again, a different one returns WatchMessageMismatchError and keeps the first, and unwatch allows another. The replay compares the watch, the number of failures and the notice received. A second replay shows that the type of the refusal reaches a decider on a host without a failure catcher (#3040)."
   },
-  "actor-drive-async": {
-    "mbt": [
-      "tokio-tick-shutdown",
-      "wasm-browser-instance-slot"
-    ],
-    "quint": [
-      "crates/actor/adaptor-tokio/specs/interface/tokio_tick_shutdown_contract.qnt#cancellationKeepsWorkerFree",
-      "tools/wasm-browser-prototype/specs/wasm_instance_slot.qnt#invariant"
-    ],
-    "scope": "ActorSystem::drive_async drives a system for a host that must not block, until the system has terminated. The replays drive real systems. One system ends on request, between the timers of its host. Another one ends on a thread of its own when the runtime cancels the idle drive."
-  },
   "actor-event-bus-notifications": {
     "lean": [
       "tools/lean/product/NotificationSequence/Proofs.lean#dissociation_refines",
@@ -1977,7 +1966,7 @@
       "crates/actor/adaptor-embassy/tests/embassy_runtime.rs#isr_to_task_handoff_posts_from_preempting_context_without_deadlock",
       "crates/actor/adaptor-embassy/tests/ping_pong.rs#embassy_walking_skeleton_completes_ping_pong_round_trip"
     ],
-    "scope": "Verify EmbassyDriver::start, EmbassyDriver::pump, and EmbassyHost::request_pump via cooperative single-turn ActorSystem execution, Ping-Pong round-trip, ISR-to-task handoff, and Result/ActorError supervision recovery tests."
+    "scope": "Verify EmbassyPump::attach, EmbassyPump::pump, and EmbassyHost::request_pump via cooperative single-turn ActorSystem execution, Ping-Pong round-trip, ISR-to-task handoff, and Result/ActorError supervision recovery tests."
   },
   "embassy-execution-host": {
     "pbt": [
@@ -9209,12 +9198,26 @@
     ],
     "scope": "A system on the runtime of a TokioRuntimeSetup does all its work without a caller that drives it (#3601). unattended_progress_mbt_test replays messages, new actors, receive timeouts, timeouts of asks, termination and its callbacks on real runtimes with one and four workers. The tests check that a caller cannot drive such a system, and that current and try_current take the runtime of the caller."
   },
+  "system-driver-lifetime": {
+    "mbt": [
+      "system-driver-lifetime"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt#noStrandedSystem",
+      "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt#ownerNeverWaitsOnSelf",
+      "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt#driverHoldsNoSystem",
+      "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt#rootFailureStaysOpen",
+      "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt#releaseWakesDriver",
+      "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt#invariant"
+    ],
+    "scope": "Weak-reference SystemDriver, EmbassyRuntimeSetup/EmbassyPump, and WasmRuntimeSetup/WasmPump lifetime boundary. Replays drive real EmbassyPump and WasmPump systems with test hosts across owner drop handoff, driver detach settlement, root guardian failure forced release waking the attached driver, and weak-reference non-ownership."
+  },
   "tokio-spawner": {
     "mbt": [
       "tokio-spawner"
     ],
     "quint": [
-      "crates/actor/adaptor-tokio/specs/interface/tokio_spawner_contract.qnt#invariant"
+      "crates/actor/adaptor-tokio/specs/boundary/tokio_spawner_boundary.qnt#invariant"
     ],
     "scope": "\u6307\u5b9a\u3055\u308c\u305f runtime handle \u3067\u751f\u6210\u3057\u305f\u30bf\u30b9\u30af\u306e\u5b8c\u4e86\u3001panic\u3001\u5f85\u3061\u624b\u306e\u30ad\u30e3\u30f3\u30bb\u30eb\u3092\u7167\u5408\u3059\u308b\u3002"
   },
@@ -9977,7 +9980,7 @@
       "crates/actor/adaptor-wasm/specs/boundary/wasm_host_signal_boundary.qnt#invariant",
       "tools/wasm-browser-prototype/specs/wasm_instance_slot.qnt#invariant"
     ],
-    "scope": "Drives a real ActorSystem on a single-threaded Wasm host via Driver, HostBoundary, HostTaskSpawner, HostTaskJoin, and WasmExecutionHost."
+    "scope": "Drives a real ActorSystem on a single-threaded Wasm host via WasmRuntimeSetup, WasmPump, HostBoundary, HostTaskSpawner, HostTaskJoin, and WasmExecutionHost."
   },
   "wasm-browser-host-signal": {
     "mbt": [
