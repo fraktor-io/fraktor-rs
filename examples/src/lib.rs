@@ -83,6 +83,8 @@ pub mod typed_actor_ask_with_status;
 #[cfg(feature = "std")]
 pub mod typed_adapted_response;
 #[cfg(feature = "std")]
+pub mod typed_adaptor_greeter;
+#[cfg(feature = "std")]
 pub mod typed_aggregator;
 #[cfg(feature = "std")]
 pub mod typed_consistent_hashing_router;
