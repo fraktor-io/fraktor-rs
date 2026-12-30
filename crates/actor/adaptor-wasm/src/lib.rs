@@ -16,12 +16,11 @@
 
 //! Single-threaded WebAssembly host adapter for `fraktor-actor-kernel` (#1712).
 //!
-//! Drives a classic `ActorSystem` with `ActorSystem::drive_async` on a
-//! single-threaded browser or Node event loop through the kernel's existing
-//! ports. The host owns every timer handle, keyed by a token this crate
-//! allocates, and calls back into the module through exported functions.
-//! [`HostWakeSignal`] waits on those timers, [`HostTaskSpawner`] runs each turn
-//! in place and yields to the host, [`Driver`] polls the system's driver
+//! Drives an `ActorSystem` cooperatively on a single-threaded browser or Node
+//! event loop through a weak-reference `SystemDriver`. The host owns every
+//! timer handle, keyed by a token this crate allocates, and calls back into
+//! the module through exported functions. [`HostWakeSignal`] waits on those
+//! timers, [`WasmRuntimeSetup`] prepares the system, [`WasmPump`] polls it
 //! whenever the host pumps it, and [`WasmExecutionHost`] provides the
 //! single-threaded execution host linked by `fraktor-actor`.
 //!
@@ -31,10 +30,10 @@
 //! `fraktor-actor-typed-kernel` turns on the standalone `AskPattern`, and with it
 //! waits such as `await_result` and `try_await_result` with a non-zero limit.
 //! **Never call a blocking wait on the browser main thread**, nor on any other
-//! thread that pumps the [`Driver`]. The reply and the ask's own deadline both
-//! need a later pump or timer callback of that same thread, so the wait can
-//! never see either. [`WasmExecutionHost`] has no wait clock, so a wait on a
-//! pending ask gives up at once: `try_await_result` returns
+//! thread that pumps the [`WasmPump`]. The reply and the ask's own deadline
+//! both need a later pump or timer callback of that same thread, so the wait
+//! can never see either. [`WasmExecutionHost`] has no wait clock, so a wait on
+//! a pending ask gives up at once: `try_await_result` returns
 //! `AskError::WaitTimedOut` whatever its limit, and `await_result` panics. An
 //! execution host with a wait clock would freeze the page until the limit.
 //!
@@ -46,15 +45,15 @@
 //! ```rust
 //! use core::{task::Poll, time::Duration};
 //!
-//! use fraktor_actor_adaptor_wasm::Driver;
+//! use fraktor_actor_adaptor_wasm::WasmPump;
 //! use fraktor_actor_kernel::kernel::{
 //!   message::Message,
 //!   pattern::{AskError, AskFuture},
 //! };
 //!
 //! /// Runs one pump the host was asked for, then looks at the ask.
-//! pub fn pump(driver: &mut Driver, ask: &AskFuture) -> Poll<Result<Message, AskError>> {
-//!   if driver.pump().is_pending() && !ask.is_completed() {
+//! pub fn pump(pump: &mut WasmPump, ask: &AskFuture) -> Poll<Result<Message, AskError>> {
+//!   if pump.pump().is_pending() && !ask.is_completed() {
 //!     return Poll::Pending;
 //!   }
 //!   // After a completed ask this returns its reply, `AskTimedOut` or `Failed`.
@@ -70,7 +69,6 @@
 
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
-mod driver;
 mod host;
 mod host_boundary;
 mod host_task_join;
@@ -78,14 +76,18 @@ mod host_task_spawner;
 mod host_wake_signal;
 mod lock;
 mod wasm_execution_host;
+mod wasm_pump;
+mod wasm_pump_setup;
+mod wasm_runtime_setup;
 
-pub use driver::Driver;
 pub use host::Host;
 pub use host_boundary::HostBoundary;
 pub use host_task_join::HostTaskJoin;
 pub use host_task_spawner::HostTaskSpawner;
 pub use host_wake_signal::HostWakeSignal;
 pub use wasm_execution_host::WasmExecutionHost;
+pub use wasm_pump::WasmPump;
+pub use wasm_runtime_setup::WasmRuntimeSetup;
 
 // Host callbacks, timer tokens and the pump assume the one thread a Wasm
 // instance has without shared memory. Refuse a build that could run them on

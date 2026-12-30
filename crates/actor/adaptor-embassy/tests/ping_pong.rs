@@ -18,13 +18,15 @@ use std::{
 };
 
 use fraktor_actor_adaptor_embassy::{
-  EmbassyBoundary, EmbassyDriver, EmbassyExecutionHost, EmbassyHost, EmbassyProfile, EmbassyWakeSignal,
+  EmbassyBoundary, EmbassyExecutionHost, EmbassyHost, EmbassyProfile, EmbassyPump, EmbassyRuntimeSetup,
+  EmbassyWakeSignal,
 };
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::{ActorSystem, DriveControl},
+    actor_system::ActorSystem,
     supervision::ActorError,
+    system_driver::DriveEnd,
     Actor, ActorContext, Props,
   },
   executor::ShardBoundary,
@@ -76,6 +78,10 @@ impl Drop for HookGuard {
 struct TestEmbassyExecutionHost;
 
 impl ExecutionHost for TestEmbassyExecutionHost {
+  fn caller_may_block(&self) -> Option<bool> {
+    EmbassyExecutionHost.caller_may_block()
+  }
+
   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
     EmbassyExecutionHost.catch(body)
   }
@@ -197,7 +203,6 @@ struct PingActor {
   peer: ActorRef,
   received_pongs: Arc<Mutex<Vec<u32>>>,
   target_rounds: u32,
-  control: Arc<DriveControl<EmbassyWakeSignal>>,
 }
 
 impl Actor for PingActor {
@@ -208,7 +213,7 @@ impl Actor for PingActor {
       let mut received = self.received_pongs.lock().expect("lock received pongs");
       received.push(*seq);
       if *seq >= self.target_rounds {
-        self.control.request_shutdown();
+        drop(context.system().terminate());
       } else {
         self.peer.tell(Ping(*seq + 1), context.self_ref());
       }
@@ -220,41 +225,37 @@ impl Actor for PingActor {
 struct CollectorActor {
   received: Arc<Mutex<Vec<u32>>>,
   stop_after: usize,
-  control: Arc<DriveControl<EmbassyWakeSignal>>,
 }
 
 impl Actor for CollectorActor {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(value) = message.downcast_ref::<u32>() {
       let mut received = self.received.lock().expect("lock received");
       received.push(*value);
       if received.len() >= self.stop_after {
-        self.control.request_shutdown();
+        drop(context.system().terminate());
       }
     }
     Ok(())
   }
 }
 
-fn drive_until_terminated(
-  host: &Arc<FakeEmbassyHost>,
-  signal: &Arc<EmbassyWakeSignal>,
-  driver: &mut EmbassyDriver,
-) -> usize {
+fn drive_until_terminated(host: &Arc<FakeEmbassyHost>, pump: &mut EmbassyPump) -> usize {
   let mut pumps = 0;
   for _ in 0..10_000 {
     if host.take_pump_request() {
       pumps += 1;
-      if driver.pump().is_ready() {
+      if let Poll::Ready(end) = pump.pump() {
+        assert!(matches!(end, DriveEnd::Terminated(_)), "expected normal termination, got {end:?}");
         assert_eq!(host.armed_count(), 0, "no host timers should outlive termination");
         return pumps;
       }
       continue;
     }
     let due = host.advance_to_next_timer();
-    assert!(!due.is_empty(), "driver stalled without pump request or pending timer");
+    assert!(!due.is_empty(), "pump stalled without pump request or pending timer");
     for token in due {
-      assert!(signal.on_timer(token), "timer token {token} had no pending wait");
+      assert!(pump.on_timer(token), "timer token {token} had no pending wait");
     }
   }
   panic!("embassy actor system did not terminate within pump budget");
@@ -268,28 +269,28 @@ fn embassy_walking_skeleton_completes_ping_pong_round_trip() {
   assert_eq!(profile.ticks_per_wheel(), 64);
 
   let host = Arc::new(FakeEmbassyHost::default());
-  let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
+  let boundary = EmbassyBoundary::new(host.clone(), Arc::new(EmbassyWakeSignal::new(host.clone())));
   assert_eq!(boundary.reentry_context_id(), None);
 
-  let mut system = ActorSystem::with_setup("embassy-ping-pong", boundary, profile.actor_system_setup());
-  let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
+  let mut system = ActorSystem::create_with_setup(
+    "embassy-ping-pong",
+    EmbassyRuntimeSetup::new(host.clone()).with_profile(profile),
+  )
+  .expect("embassy system starts");
 
   let received_pongs = Arc::new(Mutex::new(Vec::new()));
   let pong = system.actor_of(Props::new(|| PongActor));
   let ping_pongs = Arc::clone(&received_pongs);
-  let ping_control = Arc::clone(&control);
   let ping = system.actor_of(Props::new(move || PingActor {
     peer: pong.clone(),
     received_pongs: Arc::clone(&ping_pongs),
     target_rounds: 3,
-    control: Arc::clone(&ping_control),
   }));
 
   ping.tell(Ping(1), system.dead_letters());
 
-  let mut driver = EmbassyDriver::start(system, control, host.clone());
-  let pumps = drive_until_terminated(&host, &signal, &mut driver);
+  let mut pump = EmbassyPump::attach(&system).expect("attach embassy pump");
+  let pumps = drive_until_terminated(&host, &mut pump);
 
   assert!(pumps >= 6, "expected cooperative pumps for 3 ping-pong rounds, got {pumps}");
   assert_eq!(*received_pongs.lock().expect("lock received pongs"), vec![1, 2, 3]);
@@ -300,18 +301,17 @@ fn embassy_profile_bounds_actor_mailboxes_to_profile_capacity() {
   let _guard = HookGuard::acquire();
   let profile = EmbassyProfile::rp2040();
   let host = Arc::new(FakeEmbassyHost::default());
-  let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
-  let mut system = ActorSystem::with_setup("embassy-bounded", boundary, profile.actor_system_setup());
-  let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
+  let mut system = ActorSystem::create_with_setup(
+    "embassy-bounded",
+    EmbassyRuntimeSetup::new(host.clone()).with_profile(profile),
+  )
+  .expect("embassy system starts");
 
   let received = Arc::new(Mutex::new(Vec::new()));
   let actor_received = Arc::clone(&received);
-  let actor_control = Arc::clone(&control);
   let collector = system.actor_of(Props::new(move || CollectorActor {
     received: Arc::clone(&actor_received),
     stop_after: profile.mailbox_capacity(),
-    control: Arc::clone(&actor_control),
   }));
 
   let overflow = 5;
@@ -319,8 +319,8 @@ fn embassy_profile_bounds_actor_mailboxes_to_profile_capacity() {
     collector.tell(u32::try_from(seq).expect("seq fits u32"), system.dead_letters());
   }
 
-  let mut driver = EmbassyDriver::start(system, control, host.clone());
-  drive_until_terminated(&host, &signal, &mut driver);
+  let mut pump = EmbassyPump::attach(&system).expect("attach embassy pump");
+  drive_until_terminated(&host, &mut pump);
 
   let delivered = received.lock().expect("lock received");
   assert_eq!(delivered.len(), profile.mailbox_capacity());

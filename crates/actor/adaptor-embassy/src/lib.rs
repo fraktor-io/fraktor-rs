@@ -16,8 +16,8 @@
 //! - [`EmbassyClock`] (and `EmbassyTimeClock` under the optional
 //!   `embassy-time` feature) implements `fraktor_actor_port::Clock`.
 //! - [`EmbassyWakeSignal`], [`EmbassyTaskSpawner`], [`EmbassyTaskJoin`],
-//!   [`EmbassyBoundary`], and [`EmbassyDriver`] drive `ActorSystem::drive_async`
-//!   cooperatively.
+//!   [`EmbassyBoundary`], [`EmbassyRuntimeSetup`], and [`EmbassyPump`] drive
+//!   an `ActorSystem` cooperatively through a weak-reference `SystemDriver`.
 //! - [`EmbassyProfile`] supplies bounded configuration defaults and documents
 //!   the ISR handoff, `Result`/`ActorError` supervision, and `-Tlink.x -Tfraktor-ext.x`
 //!   linker contracts for RAM-constrained Cortex-M targets.
@@ -29,10 +29,12 @@ extern crate alloc;
 
 mod clock;
 mod embassy_boundary;
-mod embassy_driver;
 mod embassy_execution_host;
 mod embassy_host;
 mod embassy_profile;
+mod pump;
+mod pump_setup;
+mod runtime_setup;
 mod task_join;
 mod task_spawner;
 #[cfg(feature = "embassy-time")]
@@ -41,10 +43,11 @@ mod wake_signal;
 
 pub use clock::EmbassyClock;
 pub use embassy_boundary::EmbassyBoundary;
-pub use embassy_driver::EmbassyDriver;
 pub use embassy_execution_host::EmbassyExecutionHost;
 pub use embassy_host::EmbassyHost;
 pub use embassy_profile::EmbassyProfile;
+pub use pump::EmbassyPump;
+pub use runtime_setup::EmbassyRuntimeSetup;
 pub use task_join::EmbassyTaskJoin;
 pub use task_spawner::EmbassyTaskSpawner;
 #[cfg(feature = "embassy-time")]

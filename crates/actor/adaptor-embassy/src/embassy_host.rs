@@ -23,6 +23,6 @@ pub trait EmbassyHost: Send + Sync {
   fn clear_timer(&self, token: u32);
 
   /// Requests that the Embassy executor poll
-  /// [`EmbassyDriver::pump`](crate::EmbassyDriver::pump) on a subsequent turn.
+  /// [`EmbassyPump::pump`](crate::EmbassyPump::pump) on a subsequent turn.
   fn request_pump(&self);
 }

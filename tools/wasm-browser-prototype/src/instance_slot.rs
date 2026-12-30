@@ -9,9 +9,9 @@
 
 use std::sync::Arc;
 
-use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, DriveControl};
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 
-use crate::{Driver, Host, HostWakeSignal};
+use crate::{HostWakeSignal, WasmPump};
 
 /// Where the slot is in its life cycle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,9 +52,9 @@ pub enum Refused {
 struct Generation<P> {
   id:       u32,
   stopping: bool,
-  driver:   Driver,
-  signal:   Arc<HostWakeSignal>,
-  control:  Arc<DriveControl<HostWakeSignal>>,
+  // Declared before `system` so the pump detaches cleanly when a generation drops.
+  pump:     WasmPump,
+  system:   ActorSystem,
   payload:  P,
 }
 
@@ -83,28 +83,24 @@ impl<P> InstanceSlot<P> {
     self.stale
   }
 
-  /// Starts driving `system` as generation `id`, which must be newer than
-  /// every generation before it. `signal` must be the work signal of the
-  /// system's boundary.
-  pub fn create(
-    &mut self,
-    id: u32,
-    system: ActorSystem,
-    signal: Arc<HostWakeSignal>,
-    host: Arc<dyn Host>,
-    payload: P,
-  ) -> Result<(), Refused> {
+  /// Starts driving `system` (created with `WasmRuntimeSetup`) as generation
+  /// `id`, which must be newer than every generation before it.
+  pub fn create(&mut self, id: u32, system: ActorSystem, payload: P) -> Result<(), Refused> {
     if self.active.is_some() {
       return Err(Refused::Occupied);
     }
     if id <= self.newest {
       return Err(Refused::NotNewer);
     }
-    let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
-    let driver = Driver::start(system, Arc::clone(&control), host);
+    let pump = WasmPump::attach(&system).expect("generation system must be created with WasmRuntimeSetup");
     self.newest = id;
-    self.active = Some(Generation { id, stopping: false, driver, signal, control, payload });
+    self.active = Some(Generation { id, stopping: false, pump, system, payload });
     Ok(())
+  }
+
+  /// Returns the wake signal of generation `id` while it is active.
+  pub fn wake_signal(&self, id: u32) -> Option<Arc<HostWakeSignal>> {
+    self.active.as_ref().filter(|generation| generation.id == id).map(|g| Arc::clone(g.pump.wake_signal()))
   }
 
   /// The payload of generation `id` while it is active, for the host to read
@@ -118,12 +114,11 @@ impl<P> InstanceSlot<P> {
     self.accept(id).map_or(Entry::Stale, |generation| Entry::Accepted(f(&mut generation.payload)))
   }
 
-  /// Asks generation `id` to terminate; its driver starts termination on its
-  /// next turn. Repeating the request changes nothing.
+  /// Asks generation `id` to terminate. Repeating the request changes nothing.
   pub fn request_stop(&mut self, id: u32) -> Entry<()> {
     let Some(generation) = self.accept(id) else { return Entry::Stale };
     generation.stopping = true;
-    generation.control.request_shutdown();
+    drop(generation.system.terminate());
     Entry::Accepted(())
   }
 
@@ -133,7 +128,7 @@ impl<P> InstanceSlot<P> {
       return Entry::Stale;
     }
     let Some(mut generation) = self.active.take() else { return Entry::Stale };
-    if generation.driver.pump().is_pending() {
+    if generation.pump.pump().is_pending() {
       self.active = Some(generation);
       return Entry::Accepted(Pumped::Pending);
     }
@@ -144,7 +139,7 @@ impl<P> InstanceSlot<P> {
   /// whether a pending wait of that generation still owned the timer.
   pub fn on_timer(&mut self, id: u32, token: u32) -> Entry<bool> {
     let Some(generation) = self.accept(id) else { return Entry::Stale };
-    Entry::Accepted(generation.signal.on_timer(token))
+    Entry::Accepted(generation.pump.on_timer(token))
   }
 
   fn accept(&mut self, id: u32) -> Option<&mut Generation<P>> {

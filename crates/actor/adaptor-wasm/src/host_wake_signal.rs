@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The boundary's work signal, also awaited by `ActorSystem::drive_async`.
+//! The boundary's work signal, also awaited by [`WasmPump`](crate::WasmPump).
 
 use core::mem;
 use std::{
