@@ -28,6 +28,9 @@
 pub struct LogClass(i32);
 
 impl LogClass {
+  /// The numeric log class used for events originating from an actor.
+  pub const ACTOR: Self = Self(3);
+
   /// Creates a log class for `value`.
   ///
   /// Every `i32` is a valid log class, so this keeps `value` unchanged.

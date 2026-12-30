@@ -30,14 +30,17 @@
 // again, and the extra-argument warning follows the formatted text.
 
 use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter;
 use fraktor_actor_kernel::kernel::actor::logging::{
-  Debug, Error, LogClass, LogEvent, LogLevel, LogPublisher, Mdc, MdcValue, Warning,
+  ActorLogClass, Debug, Error, Info, LogClass, LogEvent, LogLevel, LogMarker, LogPublisher, Mdc, MdcValue, Warning,
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
@@ -184,5 +187,119 @@ fn a_warning_carries_the_metadata_of_its_cause() {
   assert_eq!(warning.cause_name(), Some("Error"));
   assert_eq!(warning.cause_message(), Some(fmt::Error.to_string().as_str()));
 
+  spec.terminate();
+}
+
+struct DummyActor;
+
+struct MarkerFilter {
+  allowed_marker: &'static str,
+  checks: AtomicUsize,
+}
+
+impl MarkerFilter {
+  fn new(allowed_marker: &'static str) -> Self {
+    Self { allowed_marker, checks: AtomicUsize::new(0) }
+  }
+}
+
+impl LoggingFilter for MarkerFilter {
+  fn is_error_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    self.checks.fetch_add(1, Ordering::Relaxed);
+    true
+  }
+
+  fn is_warning_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    self.checks.fetch_add(1, Ordering::Relaxed);
+    true
+  }
+
+  fn is_info_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    self.checks.fetch_add(1, Ordering::Relaxed);
+    true
+  }
+
+  fn is_debug_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    self.checks.fetch_add(1, Ordering::Relaxed);
+    true
+  }
+
+  fn is_info_enabled_with_marker(
+    &self,
+    _log_class: Option<ActorLogClass>,
+    _log_source: &str,
+    marker: &LogMarker,
+  ) -> bool {
+    self.checks.fetch_add(1, Ordering::Relaxed);
+    marker.name() == self.allowed_marker
+  }
+}
+
+#[test]
+fn publish_event_propagates_marker_logger_name_cause_actor_class_and_mdc() {
+  let mut spec = debug_spec("LogPublisherPublishEvent");
+  let mut probe = TestProbe::new(spec.system_mut());
+  let stream = spec.system().event_stream();
+  for class in [EventClass::of::<Error>(), EventClass::of::<Warning>(), EventClass::of::<Info>()] {
+    assert!(stream.subscribe(Some(probe.ref_handle()), class));
+  }
+
+  let filter = Arc::new(MarkerFilter::new("ALLOWED"));
+  let filter_dyn: Arc<dyn LoggingFilter> = filter.clone();
+  let mut log = LogPublisher::with_filter(&stream, SPEC_CLASS, LogClass::ACTOR, filter_dyn)
+    .with_actor_log_class(Some(ActorLogClass::of::<DummyActor>()))
+    .with_logger_name("custom.initial.logger");
+  let base_mdc = Mdc::from([("scope".to_owned(), MdcValue::from("base"))]);
+  log.set_mdc(Some(&base_mdc));
+
+  let err_cause = FailureCause::from(ActorError::custom("boom-error"));
+  log.publish_event(LogLevel::Error, "err-body", Some(&err_cause), Some(LogMarker::new("M_ERR")), || None);
+
+  log.set_logger_name("custom.updated.logger");
+  let override_mdc = Mdc::from([("scope".to_owned(), MdcValue::from("override"))]);
+  let warn_cause = FailureCause::from(ActorError::custom("boom-warn"));
+  log.publish_event(LogLevel::Warning, "warn-body", Some(&warn_cause), Some(LogMarker::new("M_WARN")), || {
+    Some(override_mdc.clone())
+  });
+
+  // Filtered marker skips the MDC closure and consults the filter once.
+  let mut mdc_called = false;
+  log.publish_event(LogLevel::Info, "blocked-info", None, Some(LogMarker::new("BLOCKED")), || {
+    mdc_called = true;
+    None
+  });
+  assert!(!mdc_called, "disabled marker must skip lazy MDC evaluation");
+
+  log.publish_event(LogLevel::Info, "allowed-info", None, Some(LogMarker::new("ALLOWED")), || None);
+  assert_eq!(filter.checks.load(Ordering::Relaxed), 4, "each publish_event consults the filter exactly once");
+
+  spec.system_mut().run_until_idle();
+
+  let error: Error = probe.expect_msg_type();
+  assert_eq!(error.message(), Some("err-body"));
+  assert_eq!(error.log_class(), 3);
+  assert_eq!(error.actor_log_class(), Some(ActorLogClass::of::<DummyActor>()));
+  assert_eq!(error.logger_name(), Some("custom.initial.logger"));
+  assert_eq!(error.marker().map(LogMarker::name), Some("M_ERR"));
+  assert_eq!(error.cause_message(), Some("boom-error"));
+  assert_eq!(error.mdc(), &base_mdc);
+
+  let warning: Warning = probe.expect_msg_type();
+  assert_eq!(warning.message(), Some("warn-body"));
+  assert_eq!(warning.log_class(), 3);
+  assert_eq!(warning.actor_log_class(), Some(ActorLogClass::of::<DummyActor>()));
+  assert_eq!(warning.logger_name(), Some("custom.updated.logger"));
+  assert_eq!(warning.marker().map(LogMarker::name), Some("M_WARN"));
+  assert_eq!(warning.cause_message(), Some("boom-warn"));
+  assert_eq!(warning.mdc(), &override_mdc);
+
+  let info: Info = probe.expect_msg_type();
+  assert_eq!(info.message(), Some("allowed-info"));
+  assert_eq!(info.log_class(), 3);
+  assert_eq!(info.logger_name(), Some("custom.updated.logger"));
+  assert_eq!(info.marker().map(LogMarker::name), Some("ALLOWED"));
+  assert_eq!(info.mdc(), &base_mdc);
+
+  probe.expect_no_message(Duration::ZERO);
   spec.terminate();
 }

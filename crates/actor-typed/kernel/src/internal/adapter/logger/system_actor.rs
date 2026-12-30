@@ -14,27 +14,19 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! System-level [`ActorLogger`] backed by the kernel [`EventStream`].
+//! Thin system-level [`ActorLogger`] delegating to Classic [`LogPublisher`].
 
-use alloc::{
-  borrow::ToOwned,
-  format,
-  string::{String, ToString},
-};
+use alloc::{borrow::ToOwned, format, string::ToString};
 
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_system::ActorSystem as ClassicActorSystem,
-    address::AddressDisplay,
-    logging::{Debug, Error, Info, LogMarker, Mdc, MdcValue, Warning},
-    supervision::FailureCause,
-  },
-  event::EventStream,
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::ActorSystem as ClassicActorSystem,
+  address::AddressDisplay,
+  logging::{LogClass, LogLevel as ClassicLogLevel, LogMarker, LogPublisher, Mdc, MdcValue},
+  supervision::FailureCause,
 };
 
 use crate::logging::{ActorLogger, LogLevel, TraceLogEvent};
 
-const SYSTEM_LOG_CLASS: i32 = 3;
 const PEKKO_SOURCE_KEY: &str = "pekkoSource";
 const SOURCE_ACTOR_SYSTEM_KEY: &str = "sourceActorSystem";
 const PEKKO_ADDRESS_KEY: &str = "pekkoAddress";
@@ -43,14 +35,11 @@ const DEFAULT_SYSTEM_LOGGER_NAME: &str = "org.apache.pekko.actor.typed.ActorSyst
 /// Thread-safe [`ActorLogger`] returned by
 /// [`ActorSystem::log`](crate::actor_system::ActorSystem::log).
 ///
-/// Mirrors `ActorSystemAdapter.log`: publishes log events to the system's
-/// kernel [`EventStream`] after consulting its `LoggingFilter`.
+/// Mirrors `ActorSystemAdapter.log`: attaches system-level `ActorMdc` fields
+/// and delegates classic 4-level log dispatch and filter checks directly to
+/// Classic [`LogPublisher`].
 pub(crate) struct SystemActorLogger {
-  event_stream: EventStream,
-  log_source: String,
-  system_name: String,
-  address: String,
-  logger_name: String,
+  publisher: LogPublisher,
 }
 
 impl SystemActorLogger {
@@ -61,103 +50,47 @@ impl SystemActorLogger {
     let address = AddressDisplay::new(path.root().address()).to_string();
     let system_name = classic.name().to_owned();
     let log_source = format!("ActorSystem({system_name})");
-    Self {
-      event_stream: classic.event_stream(),
-      log_source,
-      system_name,
-      address,
-      logger_name: DEFAULT_SYSTEM_LOGGER_NAME.to_owned(),
-    }
-  }
-
-  fn base_mdc(&self) -> Mdc {
+    let event_stream = classic.event_stream();
     let mut mdc = Mdc::new();
-    mdc.insert(PEKKO_SOURCE_KEY.to_owned(), MdcValue::from(self.log_source.clone()));
-    mdc.insert(SOURCE_ACTOR_SYSTEM_KEY.to_owned(), MdcValue::from(self.system_name.clone()));
-    mdc.insert(PEKKO_ADDRESS_KEY.to_owned(), MdcValue::from(self.address.clone()));
-    mdc
-  }
-
-  fn is_enabled_with_marker(&self, level: LogLevel, marker: Option<&LogMarker>) -> bool {
-    let filter = self.event_stream.logging_filter();
-    match (level, marker) {
-      | (LogLevel::Error, Some(m)) => filter.is_error_enabled_with_marker(None, &self.log_source, m),
-      | (LogLevel::Error, None) => filter.is_error_enabled(None, &self.log_source),
-      | (LogLevel::Warn, Some(m)) => filter.is_warning_enabled_with_marker(None, &self.log_source, m),
-      | (LogLevel::Warn, None) => filter.is_warning_enabled(None, &self.log_source),
-      | (LogLevel::Info, Some(m)) => filter.is_info_enabled_with_marker(None, &self.log_source, m),
-      | (LogLevel::Info, None) => filter.is_info_enabled(None, &self.log_source),
-      | (LogLevel::Debug | LogLevel::Trace, Some(m)) => filter.is_debug_enabled_with_marker(None, &self.log_source, m),
-      | (LogLevel::Debug | LogLevel::Trace, None) => filter.is_debug_enabled(None, &self.log_source),
-    }
+    mdc.insert(PEKKO_SOURCE_KEY.to_owned(), MdcValue::from(log_source.clone()));
+    mdc.insert(SOURCE_ACTOR_SYSTEM_KEY.to_owned(), MdcValue::from(system_name));
+    mdc.insert(PEKKO_ADDRESS_KEY.to_owned(), MdcValue::from(address));
+    let mut publisher =
+      LogPublisher::with_filter(&event_stream, &log_source, LogClass::ACTOR, event_stream.logging_filter())
+        .with_logger_name(DEFAULT_SYSTEM_LOGGER_NAME);
+    publisher.set_mdc(Some(&mdc));
+    Self { publisher }
   }
 }
 
 impl ActorLogger for SystemActorLogger {
   fn log(&self, level: LogLevel, message: &str, cause: Option<FailureCause>, marker: Option<&str>) {
     let log_marker = marker.map(LogMarker::new);
-    if !self.is_enabled_with_marker(level, log_marker.as_ref()) {
-      return;
-    }
-    match level {
-      | LogLevel::Error => {
+    match level.to_classic() {
+      | Some(classic_level) => {
+        self.publisher.publish_event(classic_level, message, cause.as_ref(), log_marker, || None);
+      },
+      | None => {
+        if !self.publisher.is_enabled_with_marker(ClassicLogLevel::Debug, log_marker.as_ref()) {
+          return;
+        }
         let mut event = match cause {
-          | Some(cause) => Error::with_failure_cause(&cause, self.log_source.clone(), SYSTEM_LOG_CLASS, message),
-          | None => Error::new(self.log_source.clone(), SYSTEM_LOG_CLASS, message),
+          | Some(cause) => TraceLogEvent::with_failure_cause(&cause, self.publisher.log_source().to_owned(), message),
+          | None => TraceLogEvent::new(self.publisher.log_source().to_owned(), message),
         }
-        .with_diagnostics(self.base_mdc(), None)
-        .with_logger_name(self.logger_name.clone());
-        if let Some(m) = log_marker {
-          event = event.with_marker(m);
+        .with_diagnostics(self.publisher.mdc().clone(), None);
+        if let Some(marker) = log_marker {
+          event = event.with_marker(marker);
         }
-        self.event_stream.publish(event);
-      },
-      | LogLevel::Warn => {
-        let mut event = match cause {
-          | Some(cause) => Warning::with_failure_cause(&cause, self.log_source.clone(), SYSTEM_LOG_CLASS, message),
-          | None => Warning::new(self.log_source.clone(), SYSTEM_LOG_CLASS, message),
+        if let Some(name) = self.publisher.logger_name() {
+          event = event.with_logger_name(name.to_owned());
         }
-        .with_diagnostics(self.base_mdc(), None)
-        .with_logger_name(self.logger_name.clone());
-        if let Some(m) = log_marker {
-          event = event.with_marker(m);
-        }
-        self.event_stream.publish(event);
-      },
-      | LogLevel::Info => {
-        let mut event = Info::new(self.log_source.clone(), SYSTEM_LOG_CLASS, message)
-          .with_diagnostics(self.base_mdc(), None)
-          .with_logger_name(self.logger_name.clone());
-        if let Some(m) = log_marker {
-          event = event.with_marker(m);
-        }
-        self.event_stream.publish(event);
-      },
-      | LogLevel::Debug => {
-        let mut event = Debug::new(self.log_source.clone(), SYSTEM_LOG_CLASS, message)
-          .with_diagnostics(self.base_mdc(), None)
-          .with_logger_name(self.logger_name.clone());
-        if let Some(m) = log_marker {
-          event = event.with_marker(m);
-        }
-        self.event_stream.publish(event);
-      },
-      | LogLevel::Trace => {
-        let mut event = match cause {
-          | Some(cause) => TraceLogEvent::with_failure_cause(&cause, self.log_source.clone(), message),
-          | None => TraceLogEvent::new(self.log_source.clone(), message),
-        }
-        .with_diagnostics(self.base_mdc(), None)
-        .with_logger_name(self.logger_name.clone());
-        if let Some(m) = log_marker {
-          event = event.with_marker(m);
-        }
-        self.event_stream.publish(event);
+        self.publisher.publish_custom(event);
       },
     }
   }
 
   fn is_enabled(&self, level: LogLevel) -> bool {
-    self.is_enabled_with_marker(level, None)
+    self.publisher.is_enabled(level.to_classic().unwrap_or(ClassicLogLevel::Debug))
   }
 }
