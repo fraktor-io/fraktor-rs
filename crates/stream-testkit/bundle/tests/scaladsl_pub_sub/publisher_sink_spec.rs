@@ -15,8 +15,6 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../scaladsl/PublisherSinkSpec.scala`.
-//!
-//! `work with SubscriberSource` (`:51-55`) is not here: it needs `Source.asSubscriber` (`Source.scala:712`).
 
 extern crate fraktor_actor;
 
@@ -27,7 +25,7 @@ use fraktor_stream_kernel::kernel::{
   traversal::Keep,
 };
 
-use super::{run_sum_in_materialized_value, sum};
+use super::{elements_through_subscriber_and_publisher, run_sum_in_materialized_value, sum};
 use crate::{stage_blueprint::await_result, stream_system::StreamSystem};
 
 /// `PublisherSinkSpec.scala:27-49`.
@@ -57,6 +55,13 @@ fn be_unique_when_created_twice() {
 
   assert_eq!(await_result(&f1), 30);
   assert_eq!(await_result(&f2), 15);
+}
+
+/// `PublisherSinkSpec.scala:51-55`.
+#[test]
+fn work_with_subscriber_source() {
+  let mat = StreamSystem::start();
+  assert_eq!(elements_through_subscriber_and_publisher(&mat), (1..=100).collect::<Vec<_>>());
 }
 
 /// `PublisherSinkSpec.scala:57-62`.

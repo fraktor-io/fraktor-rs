@@ -23,22 +23,29 @@ mod flow_publisher_sink_spec;
 mod publisher_sink_spec;
 mod source_from_publisher_spec;
 mod subscriber_sink_spec;
+mod subscriber_source_spec;
 
-use std::sync::Arc;
+use std::sync::{
+  atomic::{AtomicUsize, Ordering},
+  Arc,
+};
 
 use fraktor_stream_kernel::kernel::{
   boundary::VirtualPublisher,
   dsl::{Flow, Sink, Source},
   error::StreamError,
   materializer::StreamMaterializer,
-  operators::{basic_sources_sinks::SinkValue, AccumulateStage},
+  operators::{basic_sources_sinks::SinkValue, AccumulateStage, MapStage},
   traversal::Keep,
 };
 
-use super::{stage_blueprint::head, stream_system::StreamSystem};
+use super::{
+  stage_blueprint::{await_seq, head},
+  stream_system::StreamSystem,
+};
 
 /// `Sink.fold(0)(_ + _)`, put together from the same two stages as Pekko (`Sink.scala:437-438`).
-fn sum() -> Sink<i32, SinkValue<i32>> {
+pub(crate) fn sum() -> Sink<i32, SinkValue<i32>> {
   Flow::from_function(|element: i32| element)
     .via_stage(AccumulateStage::fold(0, |sum, element: i32| *sum += element))
     .to_mat(head(), Keep::right)
@@ -62,4 +69,25 @@ fn run_sum_in_materialized_value(system: &StreamSystem) -> SinkValue<i32> {
     .run_with(&sink, system)
     .expect("the outer stream runs")
     .expect("the stream of the publisher runs")
+}
+
+/// `limit(max)` for one materialization: the stream fails at the element behind `max`.
+fn limit(max: usize) -> MapStage<i32, i32> {
+  let seen = AtomicUsize::new(0);
+  MapStage::new(move |element| {
+    assert!(seen.fetch_add(1, Ordering::Relaxed) < max, "limit of {max} reached");
+    element
+  })
+}
+
+/// `Source.asSubscriber[Int].toMat(Sink.asPublisher(false))(Keep.both)`, with `Source(1 to 100)` into the
+/// subscriber and `limit(1000)` behind the publisher.
+fn elements_through_subscriber_and_publisher(system: &StreamSystem) -> Vec<i32> {
+  let (subscriber, publisher) =
+    Source::as_subscriber().to_mat(Sink::as_publisher(false), Keep::both).run(system).expect("the stream runs");
+  Source::from_vec((1..=100).collect())
+    .to(Sink::from_subscriber(subscriber))
+    .run(system)
+    .expect("the stream into the subscriber runs");
+  await_seq(&Source::from_publisher(publisher).via_stage(limit(1000)), system)
 }

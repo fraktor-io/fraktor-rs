@@ -17,15 +17,20 @@
 //! Port of `stream-tests/.../scaladsl/FlowPublisherSinkSpec.scala`.
 //!
 //! `JavaFlowSupport` only converts between `java.util.concurrent.Flow` and the interfaces of Reactive Streams, and
-//! then calls the factories of `Source` and `Sink` (`JavaFlowSupport.scala:50-52,126-133`). There is one pair
-//! of traits here, so the case calls these factories directly.
-//!
-//! `work with SubscriberSource` (`:26-32`) is not here: it needs `Source.asSubscriber` (`Source.scala:712`).
+//! then calls the factories of `Source` and `Sink` (`JavaFlowSupport.scala:50-52,62-64,126-133`). There is one pair
+//! of traits here, so the cases call these factories directly.
 
 extern crate fraktor_actor;
 
-use super::run_sum_in_materialized_value;
+use super::{elements_through_subscriber_and_publisher, run_sum_in_materialized_value};
 use crate::{stage_blueprint::await_result, stream_system::StreamSystem};
+
+/// `FlowPublisherSinkSpec.scala:26-32`.
+#[test]
+fn work_with_subscriber_source() {
+  let mat = StreamSystem::start();
+  assert_eq!(elements_through_subscriber_and_publisher(&mat), (1..=100).collect::<Vec<_>>());
+}
 
 /// `FlowPublisherSinkSpec.scala:34-41`.
 #[test]
