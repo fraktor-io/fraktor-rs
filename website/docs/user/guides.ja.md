@@ -8,6 +8,34 @@
 
 アクターカーネルは、バイナリが接続したアダプター上で動作します。
 
+### 標準ライブラリのスレッドで動かす
+
+`ActorSystem::create` で起動したシステムは、自分のスレッドで動きます。呼び出し側が駆動する必要はなく、`run_until_idle` や `run_one` を呼ぶと panic します。
+
+```rust
+use std::time::Duration;
+
+use fraktor_actor_typed as _;
+use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behaviors};
+
+let guardian = Behaviors::receive_message(|name: String| {
+  println!("Hello, {name}!");
+  Behaviors::stopped()
+});
+let system = ActorSystem::create(guardian, "hello").expect("the system starts");
+system.tell(String::from("fraktor"));
+system.when_terminated().await_result(Duration::MAX);
+```
+
+このランタイムは、`fraktor-actor` をバイナリにリンクすると、既定で有効な `std` フィーチャが登録します。カーネルの型だけを使うプログラムでは、次の 1 行でバンドルをリンクしてください。この行がないと実行ホストが見つからず、プログラムをリンクできません。
+
+| API | import | バンドルのリンク |
+| :--- | :--- | :--- |
+| Classic | `use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;` | `use fraktor_actor as _;` |
+| Typed | `use fraktor_actor_typed_kernel::actor_system::ActorSystem;` | `use fraktor_actor_typed as _;` |
+
+別のランタイムを使う場合は、その setup を `ActorSystem::create_with_setup` に渡します。`tokio` フィーチャを有効にしても、既定のランタイムは変わりません。
+
 ### `fraktor-actor-adaptor-std` で同期実行する
 
 標準スレッドからアクターシステムを駆動する場合は、`ChannelBoundary` と `SystemClock` を組み合わせます。

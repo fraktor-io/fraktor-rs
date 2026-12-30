@@ -26,7 +26,7 @@ workspace = true
 
 [features]
 default = ["std"]
-std = ["dep:fraktor-actor-adaptor-std", "fraktor-actor-kernel/blocking-api", "critical-section/std"]
+std = ["dep:fraktor-actor-adaptor-std", "dep:linkme", "fraktor-actor-kernel/blocking-api", "critical-section/std"]
 tokio = ["std", "dep:fraktor-actor-adaptor-tokio", "dep:tokio"]
 wasm = ["dep:fraktor-actor-adaptor-wasm"]
 embassy = ["dep:fraktor-actor-adaptor-embassy"]
@@ -42,6 +42,8 @@ fraktor-actor-adaptor-tokio = { workspace = true, optional = true }
 fraktor-actor-adaptor-wasm = { workspace = true, optional = true }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-port = { workspace = true }
+# Registers `StdRuntimeSetup`, as the kernel's `DEFAULT_RUNTIMES` documents it.
+linkme = { version = "=0.3.38", optional = true }
 tokio = { version = "1", default-features = false, features = ["rt"], optional = true }
 tracing-core = { version = "0.1.36", default-features = false, features = ["std"], optional = true }
 
@@ -92,6 +94,12 @@ required-features = ["tracing"]
 [[test]]
 name = "retry_jitter_seed_test"
 path = "tests/retry_jitter_seed_test.rs"
+required-features = ["std"]
+
+# Links the bundle by the one line that the guides show, and names nothing else of it.
+[[test]]
+name = "default_runtime_test"
+path = "tests/default_runtime_test.rs"
 required-features = ["std"]
 
 [[test]]

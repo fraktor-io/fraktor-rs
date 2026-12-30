@@ -83,7 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-2 つのプログラムで違うのは、setup と終了の待ち方だけである。PR-6b までは `StdRuntimeSetup` を明示する。PR-6b の後は、`std` のバンドルをリンクしたバイナリなら `ActorSystem::create(hello_world(), "main")?` で同じランタイムを選べる（4.1 節）。
+2 つのプログラムで違うのは、setup と終了の待ち方だけである。`std` のバンドルをリンクしたバイナリなら `ActorSystem::create(hello_world(), "main")?` で同じランタイムを選べる（4.1 節）。
 
 サンプルとガイドでは、必ず `when_terminated` を待つ。`tell` の直後にシステムを drop すると、メッセージが処理されないことがある。終了処理はシステムメッセージを使い、システムメッセージは通常のメッセージより先に処理されるためである。Pekko でも、`tell` の直後に `terminate()` を呼ぶと同じことが起きる。
 
@@ -202,7 +202,7 @@ Embassy や Wasm のようにカーネルの外で `SystemRuntime` を実装す�
 
 **`ActorSystemSetup` が持つランタイムは 1 つまでとする。** マップのキーは具象型なので（`crates/actor/kernel/src/kernel/actor/setup/actor_system_setup.rs:39-41`）、そのままでは `StdRuntimeSetup` と `TokioRuntimeSetup` を両方入れられてしまう。そこで `with_setup` は、ランタイムを選ぶ setup を受け取ると、先に入っていたランタイムを取り除いてから追加する。`from_setups` も同じ規則に従う。後から入れたランタイムが残るので、同じクラスの setup に対する Pekko の規則を、すべてのランタイムに広げた形になる。テストでは、本番用の setup に `.and(ManualRuntimeSetup::new())` を付ければランタイムを差し替えられる。
 
-**既定のランタイムはリンク時に登録する。** カーネルは `no_std` なので、`std` のランタイムを名前で参照できない。そこで、`LIBRARY_EXTENSIONS`（`crates/actor/kernel/src/kernel/actor/extension/library_extension.rs:43-49`）と同じ作りの `linkme::distributed_slice` を `DEFAULT_RUNTIMES` という名前で宣言する。PR-6b で `fraktor-actor` の `std` feature が登録するものが、唯一の要素になる。`tokio` feature を有効にしても既定は変わらない。依存先のどれかが feature を有効にしただけで、既存のプログラムの動作が変わってはいけないからである。`LIBRARY_EXTENSIONS` は `wasm32-unknown-unknown` には存在せず、`DEFAULT_RUNTIMES` もそれに合わせる。このターゲットには既定のランタイムがない。
+**既定のランタイムはリンク時に登録する。** カーネルは `no_std` なので、`std` のランタイムを名前で参照できない。そこで、`LIBRARY_EXTENSIONS`（`crates/actor/kernel/src/kernel/actor/extension/library_extension.rs:43-49`）と同じ作りの `linkme::distributed_slice` を `DEFAULT_RUNTIMES` という名前で宣言する。`fraktor-actor` の `std` feature が登録するものが、唯一の要素になる。`tokio` feature を有効にしても既定は変わらない。依存先のどれかが feature を有効にしただけで、既存のプログラムの動作が変わってはいけないからである。`LIBRARY_EXTENSIONS` は `wasm32-unknown-unknown` には存在せず、`DEFAULT_RUNTIMES` もそれに合わせる。このターゲットには既定のランタイムがない。
 
 カーネルの型しか使わないプログラムでは、バンドルを明示的にリンクする。対応する依存クレートの `std` を有効にし、`ActorSystem` は定義元から import する（D1）。
 
@@ -211,7 +211,7 @@ Embassy や Wasm のようにカーネルの外で `SystemRuntime` を実装す�
 | Classic | `use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;` | `use fraktor_actor as _;` |
 | Typed | `use fraktor_actor_typed_kernel::actor_system::ActorSystem;` | `use fraktor_actor_typed as _;` |
 
-Typed のバンドルは `fraktor-actor` をリンクする（`crates/actor-typed/bundle/src/lib.rs`）。PR-6b で `TypedActorBundle` を削除した後も、このリンクを残す。
+Typed のバンドルは `fraktor-actor` をリンクする（`crates/actor-typed/bundle/src/lib.rs`）。このリンクが、既定のランタイムをバイナリに入れる。
 
 どれを使うかは、`fraktor-actor-domain` の純粋関数 `RuntimeChoice` が決める。
 

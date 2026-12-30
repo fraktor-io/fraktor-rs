@@ -196,6 +196,19 @@ impl<T: Send + 'static> ActorSystem<T> {
       .map_err(Self::extension_failure)
   }
 
+  /// Creates a system named `name` without a setup, on the runtime linked into the
+  /// binary as its default, whose user guardian runs `guardian_behavior`.
+  ///
+  /// Mirrors `ActorSystem.create(guardianBehavior, name)`
+  /// (`ActorSystem.scala:265-266`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ExtensionError`] as [`create_with_setup`](Self::create_with_setup) does.
+  pub fn create(guardian_behavior: Behavior<T>, name: &str) -> Result<Self, ExtensionError> {
+    Self::create_with_setup(guardian_behavior, name, ActorSystemSetup::empty())
+  }
+
   /// Creates a system named `name` from `setup`, on the runtime that a setup in it
   /// brings, whose user guardian runs `guardian_behavior`.
   ///

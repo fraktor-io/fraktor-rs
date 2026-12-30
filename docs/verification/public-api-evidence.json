@@ -164,7 +164,7 @@
       "crates/actor/kernel/specs/interface/actor_system_creation_contract.qnt#boundaryStartsOneSystem",
       "crates/actor/kernel/specs/interface/actor_system_creation_contract.qnt#refusedRunsNowhere"
     ],
-    "scope": "How a classic or a typed system is created from a set of setups, and what it runs on. The replay creates real systems with create_with_setup and with a passed boundary, in binaries that link no, one and two default runtimes. It compares the setup that the system holds, the boundary that it runs on, and the refusal of a bad name, a stopped guardian, a missing or ambiguous runtime, a boundary next to a runtime, and a boundary that another system has."
+    "scope": "How a classic or a typed system is created from a set of setups, and what it runs on. The replay creates real systems with create_with_setup and with a passed boundary, in binaries that link no, one and two default runtimes. It compares the setup that the system holds, the boundary that it runs on, and the refusal of a bad name, a stopped guardian, a missing or ambiguous runtime, a boundary next to a runtime, and a boundary that another system has. The defaults of the replay are its own. default_runtime_test runs create in a classic and in a typed binary on the StdRuntimeSetup that the feature std of fraktor-actor registers."
   },
   "actor-system-name": {
     "lean": [

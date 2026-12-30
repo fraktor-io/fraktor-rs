@@ -352,6 +352,7 @@ dependencies = [
  "fraktor-testkit-pbt",
  "itf",
  "jiff 1.0.3",
+ "linkme",
  "miniz_oxide",
  "quint-connect",
  "serde",
