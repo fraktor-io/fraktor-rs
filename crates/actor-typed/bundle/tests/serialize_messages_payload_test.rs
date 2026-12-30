@@ -1,0 +1,347 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! What `serialize-messages` leaves of a typed message (#3708).
+//!
+//! In Pekko every reader holds a reference to the one message, so the check of one send takes nothing
+//! from the next reader (`actor/dungeon/Dispatch.scala:181-207`, commit
+//! `9fbd2283b1cf701c90a1223bf621942c191db61f`). A typed message of fraktor lies in an envelope that
+//! hands it out by value, and need not be `Clone`.
+
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
+
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef,
+    dead_letter::DeadLetter as ClassicDeadLetter,
+    logging::{Error, LogEvent},
+    setup::ActorSystemSetup,
+    NoSerializationVerificationNeeded, UnhandledMessage as ClassicUnhandledMessage,
+  },
+  event::EventClass,
+  message::Message,
+  serialization::{
+    setup::{SerializationSetup, SerializerDetails},
+    verification::SerializationCheckFailed,
+    DeserializeContext, SerializableType, SerializableTypes, SerializationError, SerializationErrorKind,
+    SerializationSettings, Serializer, SerializerId,
+  },
+};
+use fraktor_actor_typed_kernel::{
+  actor_ref::ActorRef,
+  actor_system::ActorSystem,
+  behavior::Behaviors,
+  eventstream::{DeadLetter, UnhandledMessage},
+};
+
+/// A message that nobody can copy.
+#[derive(Debug, PartialEq)]
+struct Request(u8);
+
+/// A message that can be copied.
+#[derive(Clone, Debug, PartialEq)]
+struct Copied(u8);
+
+const ORIGINAL: Request = Request(1);
+const DECODED: Request = Request(2);
+
+/// What the serializer makes of a message.
+enum Answer {
+  WriterFails,
+  WriterPanics,
+  ReaderFails,
+  Reads(fn() -> Message),
+  Keeps(Message),
+  /// Hands back the object that it was given, and forgets it.
+  HandsBack(Mutex<Option<Message>>),
+}
+
+struct Codec(Answer);
+
+impl Serializer for Codec {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(9001)
+  }
+
+  fn class_name(&self) -> &str {
+    "app.Codec"
+  }
+
+  fn include_manifest(&self) -> bool {
+    true
+  }
+
+  fn to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError> {
+    match self.0 {
+      | Answer::WriterFails => Err(SerializationError::new(SerializationErrorKind::IllegalState, "the writer fails")),
+      | Answer::WriterPanics => panic!("the writer panics"),
+      | Answer::HandsBack(ref given) => {
+        *given.lock().unwrap() = Some(message.clone());
+        Ok(Vec::new())
+      },
+      | _ => Ok(Vec::new()),
+    }
+  }
+
+  fn deserialize_binary(
+    &self,
+    _bytes: &[u8],
+    _manifest: Option<&SerializableType>,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    match &self.0 {
+      | Answer::Reads(read) => Ok(read()),
+      | Answer::Keeps(message) => Ok(message.clone()),
+      | Answer::HandsBack(given) => Ok(given.lock().unwrap().take().expect("the writer ran")),
+      | _ => Err(SerializationError::new(SerializationErrorKind::IllegalState, "the reader fails")),
+    }
+  }
+}
+
+type Register = fn(&mut SerializableTypes) -> SerializableType;
+
+fn verifying(answer: Answer, register: Register) -> ActorSystemSetup {
+  let codec = Arc::new(Codec(answer));
+  let serialization = SerializationSetup::new(move |cx| {
+    let bound = register(cx.types());
+    vec![SerializerDetails::new("app", Arc::clone(&codec) as Arc<dyn Serializer>, vec![bound])]
+  });
+  let settings = SerializationSettings::default().with_serialize_messages(true).with_no_verification_prefixes(&[]);
+  ActorSystemSetup::empty().with_setup(settings).with_setup(serialization)
+}
+
+fn of_requests(answer: Answer) -> ActorSystemSetup {
+  verifying(answer, |types| types.register::<Request>("app.Request"))
+}
+
+struct Fixture<T: 'static> {
+  system: ActorSystem<T>,
+  received: mpsc::Receiver<T>,
+  errors: mpsc::Receiver<Message>,
+}
+
+impl<T: Send + 'static> Fixture<T> {
+  fn new(setup: ActorSystemSetup) -> Self {
+    let (sender, received) = mpsc::channel();
+    let guardian = Behaviors::receive_message(move |message| {
+      sender.send(message).unwrap();
+      Behaviors::same()
+    });
+    let mut system = ActorSystem::with_setup(guardian, "Payloads", Arc::new(ChannelBoundary::new()), setup);
+    system.run_until_idle();
+    let (log, errors) = mpsc::channel();
+    let listener = system.classic().downgrade().function_ref("errors", move |_, message| drop(log.send(message)));
+    system.classic().event_stream().subscribe(Some(listener), EventClass::of::<Error>());
+    Self { system, received, errors }
+  }
+
+  fn received(&mut self) -> Vec<T> {
+    self.system.run_until_idle();
+    self.received.try_iter().collect()
+  }
+
+  /// The failures of the sends to `receiver`.
+  fn failures(&self, receiver: &ClassicActorRef) -> Vec<SerializationCheckFailed> {
+    let failure = |event: Message| {
+      let error = event.downcast_ref::<Error>().unwrap();
+      let cause = error.cause().filter(|_| error.log_source() == receiver.path().to_string())?;
+      (*cause).downcast_ref::<SerializationCheckFailed>().cloned()
+    };
+    self.errors.try_iter().filter_map(failure).collect()
+  }
+}
+
+fn read_request(letter: &Message) -> Option<u8> {
+  let letter = DeadLetter::from_classic(letter.downcast_ref::<ClassicDeadLetter>().unwrap().clone());
+  letter.with_message(|request: &Request| request.0)
+}
+
+/// What two actors and a function that subscribe to a dead letter read of it, and why nothing
+/// reached the first of them.
+fn read_by_subscribers(answer: Answer, boxed: bool) -> ([Vec<Option<u8>>; 3], Vec<SerializationCheckFailed>) {
+  let fixture = Fixture::<Request>::new(of_requests(answer));
+  let (mut system, errors) = (fixture.system, fixture.errors);
+  let subscriber = |system: &ActorSystem<Request>, name: &str| {
+    let (sender, received) = mpsc::channel();
+    let behavior = Behaviors::receive_message(move |letter: ClassicDeadLetter| {
+      sender.send(read_request(&Message::new(letter))).unwrap();
+      Behaviors::same()
+    });
+    (system.system_actor_of(behavior, name).unwrap().classic_ref().unwrap(), received)
+  };
+  let (first, first_read) = subscriber(&system, "first");
+  let (second, second_read) = subscriber(&system, "second");
+  let (sender, plain_read) = mpsc::channel();
+  let read = move |letter: Message| sender.send(read_request(&letter)).unwrap_or_default();
+  let plain = system.classic().downgrade().function_ref("plain", move |_, letter| read(letter));
+  let topic = EventClass::of::<ClassicDeadLetter>();
+  for listener in [first.clone(), second, plain] {
+    system.classic().event_stream().subscribe(Some(listener), topic);
+  }
+  system.run_until_idle();
+  if boxed {
+    system.dead_letters::<Request>().unsafe_upcast::<Request>().tell(ORIGINAL);
+  } else {
+    system.dead_letters().tell(ORIGINAL);
+  }
+  system.run_until_idle();
+  let read = [first_read, second_read, plain_read].map(|read| read.try_iter().collect());
+  let (_, received) = mpsc::channel();
+  (read, Fixture { system, received, errors }.failures(&first))
+}
+
+#[test]
+fn each_subscriber_reads_the_typed_message_of_a_dead_letter() {
+  for boxed in [false, true] {
+    let (read, failures) = read_by_subscribers(Answer::Reads(|| Message::new(DECODED)), boxed);
+    assert_eq!(read, [vec![Some(2)], vec![Some(2)], vec![Some(1)]], "boxed: {boxed}");
+    assert!(failures.is_empty(), "{failures:?}");
+  }
+}
+
+#[test]
+fn a_failed_check_leaves_the_typed_message_to_the_next_reader() {
+  for boxed in [false, true] {
+    for (answer, kind) in [
+      (Answer::WriterFails, SerializationErrorKind::IllegalState),
+      (Answer::ReaderFails, SerializationErrorKind::IllegalState),
+      (Answer::WriterPanics, SerializationErrorKind::Other),
+    ] {
+      let (read, failures) = read_by_subscribers(answer, boxed);
+      assert_eq!(read, [vec![], vec![], vec![Some(1)]], "boxed: {boxed}, {kind:?}");
+      let [failure] = failures.as_slice() else { panic!("one failure for one subscriber: {failures:?}") };
+      assert_eq!(failure.cause().kind(), kind);
+      assert_eq!(failure.message().downcast_ref::<Request>(), Some(&ORIGINAL));
+    }
+  }
+}
+
+#[test]
+fn a_kept_message_that_can_be_cloned_reaches_the_actor() {
+  let kept = Answer::Keeps(Message::new(Copied(2)));
+  let setup = verifying(kept, |types| types.register_cloneable::<Copied>("app.Copied"));
+  let mut fixture = Fixture::<Copied>::new(setup);
+  fixture.system.tell(Copied(1));
+  fixture.system.guardian().unsafe_upcast::<Copied>().tell(Copied(1));
+  assert_eq!(fixture.received(), [Copied(2), Copied(2)]);
+}
+
+#[test]
+fn an_object_that_a_serializer_hands_back_reaches_the_actor() {
+  let mut fixture = Fixture::<Request>::new(of_requests(Answer::HandsBack(Mutex::default())));
+  fixture.system.tell(ORIGINAL);
+  fixture.system.guardian().unsafe_upcast::<Request>().tell(ORIGINAL);
+  assert_eq!(fixture.received(), [ORIGINAL, ORIGINAL]);
+}
+
+/// The actor takes its message by value, and nobody can copy this one.
+#[test]
+fn a_kept_message_that_cannot_be_cloned_is_unhandled_and_can_be_read() {
+  let mut fixture = Fixture::<Request>::new(of_requests(Answer::Keeps(Message::new(DECODED))));
+  let (sender, unhandled) = mpsc::channel();
+  let read = move |event: Message| {
+    let event = UnhandledMessage::from_classic(event.downcast_ref::<ClassicUnhandledMessage>().unwrap().clone());
+    sender.send(event.with_message(|request: &Request| request.0)).unwrap_or_default();
+  };
+  let listener = fixture.system.classic().downgrade().function_ref("unhandled", move |_, event| read(event));
+  let topic = EventClass::of::<ClassicUnhandledMessage>();
+  fixture.system.classic().event_stream().subscribe(Some(listener), topic);
+  fixture.system.tell(ORIGINAL);
+  fixture.system.guardian().unsafe_upcast::<Request>().tell(ORIGINAL);
+  assert_eq!(fixture.received(), []);
+  assert_eq!(unhandled.try_iter().collect::<Vec<_>>(), [Some(2), Some(2)]);
+}
+
+#[test]
+fn a_dead_letter_with_a_kept_message_reaches_each_subscriber() {
+  let (read, failures) = read_by_subscribers(Answer::Keeps(Message::new(DECODED)), false);
+  assert_eq!(read, [vec![Some(2)], vec![Some(2)], vec![Some(1)]]);
+  assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+fn a_copy_of_another_type_leaves_the_original_in_the_failure() {
+  let (read, failures) = read_by_subscribers(Answer::Reads(|| Message::new("another type")), false);
+  assert_eq!(read, [vec![], vec![], vec![Some(1)]]);
+  let [failure] = failures.as_slice() else { panic!("one failure: {failures:?}") };
+  assert_eq!(failure.cause().kind(), SerializationErrorKind::ClassCast);
+  assert_eq!(failure.message().downcast_ref::<Request>(), Some(&ORIGINAL));
+
+  let mut fixture = Fixture::<Request>::new(of_requests(Answer::Reads(|| Message::new("another type"))));
+  fixture.system.tell(ORIGINAL);
+  assert_eq!(fixture.received(), []);
+  let failures = fixture.failures(&fixture.system.guardian().classic_ref().unwrap());
+  let [failure] = failures.as_slice() else { panic!("one failure: {failures:?}") };
+  assert_eq!(failure.cause().kind(), SerializationErrorKind::ClassCast);
+  assert_eq!(failure.message().downcast_ref::<Request>(), Some(&ORIGINAL));
+}
+
+#[test]
+fn a_protocol_of_kernel_messages_receives_its_copy() {
+  let register: Register = |types| {
+    types.register::<Message>("app.Message");
+    types.register::<Request>("app.Request")
+  };
+  let setup = verifying(Answer::Reads(|| Message::new(DECODED)), register);
+  let mut fixture = Fixture::<Message>::new(setup);
+  fixture.system.tell(Message::new(ORIGINAL));
+  fixture.system.guardian().unsafe_upcast::<Message>().tell(Message::new(ORIGINAL));
+  let received = fixture.received();
+  let failures = fixture.failures(&fixture.system.guardian().classic_ref().unwrap());
+  assert!(failures.is_empty(), "{failures:?}");
+  let received: Vec<_> = received.iter().map(|message| message.downcast_ref::<Request>()).collect();
+  assert_eq!(received, [Some(&DECODED), Some(&DECODED)]);
+}
+
+/// Asks for a `Request`. No serializer is asked about it.
+#[derive(Clone)]
+struct Ask(ActorRef<Request>);
+
+impl NoSerializationVerificationNeeded for Ask {}
+
+/// `FunctionRef` runs its function on the message as it was sent (`actor/ActorRef.scala:868-873`). An
+/// adapter and the reference of an ask therefore own their message, although the serializer would keep
+/// it and nobody can clone it.
+#[test]
+fn adapters_and_asks_receive_the_message_that_was_sent() {
+  let setup = verifying(Answer::Keeps(Message::new(DECODED)), |types| {
+    types.register_cloneable::<Copied>("app.Copied");
+    types.register_no_verification::<Ask>("app.Ask");
+    types.register::<Request>("app.Request")
+  });
+  let (sender, received) = mpsc::channel();
+  let guardian = Behaviors::setup(move |ctx| {
+    let replier = ctx.spawn_anonymous(Behaviors::receive_message(|Ask(reply_to): Ask| {
+      reply_to.tell(Request(3));
+      Behaviors::same()
+    }));
+    ctx.message_adapter(|request: Request| Copied(request.0)).tell(Request(4));
+    ctx.spawn_message_adapter(|request: Request| Copied(request.0)).tell(Request(5));
+    ctx.ask(&replier, Duration::from_secs(3), Ask, |reply| Copied(reply.map_or(0, |request: Request| request.0)));
+    let sender = sender.clone();
+    Behaviors::receive_message(move |Copied(number)| {
+      sender.send(number).unwrap();
+      Behaviors::same()
+    })
+  });
+  let mut system = ActorSystem::with_setup(guardian, "Adapters", Arc::new(ChannelBoundary::new()), setup);
+  system.run_until_idle();
+  let mut numbers: Vec<_> = received.try_iter().collect();
+  numbers.sort_unstable();
+  assert_eq!(numbers, [3, 4, 5]);
+}

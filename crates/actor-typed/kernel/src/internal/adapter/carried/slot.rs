@@ -16,6 +16,10 @@
 
 //! Where the message of a [`CarriedMessage`](super::CarriedMessage) is.
 
+use alloc::boxed::Box;
+
+use fraktor_actor_kernel::kernel::message::{Message, MessageCast};
+
 /// The state of an envelope's message.
 ///
 /// A reader takes the message out to read it with no lock held, so besides
@@ -23,9 +27,23 @@
 /// reader that finds it lent out waits for it to come back.
 pub(crate) enum CarriedSlot<T> {
   /// The message is in the envelope.
-  Inside(T),
+  Inside(Held<T>),
   /// A reader has the message and puts it back when it is done.
   Lent,
   /// The message was taken for good, or the envelope never had one.
   Empty,
+}
+
+/// How an envelope holds its message.
+pub(crate) enum Held<T> {
+  /// The envelope alone has the message.
+  Owned(T),
+  /// A serializer was shown the message, and it or a report of its failure may still hold it.
+  Shared(Box<SharedMessage>),
+}
+
+/// A message with the way to its value.
+pub(crate) struct SharedMessage {
+  pub(crate) message: Message,
+  pub(crate) cast: MessageCast,
 }

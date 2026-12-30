@@ -194,6 +194,14 @@ impl<T: Send + 'static> ActorAdapter<T> {
     }
   }
 
+  /// Reports `message` as unhandled when a serializer keeps what is in its envelope, which this actor
+  /// can then not take by value.
+  fn report_kept<U: 'static>(classic: &mut ClassicActorContext<'_>, carried: &CarriedMessage<U>, message: &Message) {
+    if carried.holds_message() {
+      classic.unhandled(message.clone());
+    }
+  }
+
   /// Handles the message in `slot`, which stays there until the behavior takes
   /// it.
   fn handle_message(&mut self, classic: &mut ClassicActorContext<'_>, slot: &mut Option<T>) -> Result<(), ActorError> {
@@ -276,6 +284,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
   fn adapt_and_handle(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(carried) = message.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>() {
       let Some(payload) = carried.take() else {
+        Self::report_kept(classic, carried, &message);
         return Ok(());
       };
       let message_type = (*payload).type_id();
@@ -564,6 +573,8 @@ impl<T: Send + 'static> ActorAdapter<T> {
         } else {
           self.handle_any_message(classic, payload)?;
         }
+      } else {
+        Self::report_kept(classic, carried, &message);
       }
     } else if let Some(watch_msg) = message.downcast_ref::<ErasedWatchMessage>() {
       // A `watchWith` message reaches `aroundReceive` raw, so a PoisonPill there is a signal.
@@ -631,7 +642,11 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
   /// the kinds are tried does not change which branch takes an input.
   fn receive(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(carried) = message.downcast_ref::<CarriedMessage<T>>() {
-      return self.handle_carried(classic, &mut carried.take());
+      let mut slot = carried.take();
+      if slot.is_none() {
+        Self::report_kept(classic, carried, &message);
+      }
+      return self.handle_carried(classic, &mut slot);
     }
     self.receive_other(classic, message)
   }

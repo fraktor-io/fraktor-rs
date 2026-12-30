@@ -24,7 +24,9 @@ use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use crate::kernel::{
   executor::SharedTables,
   message::Message,
-  serialization::{Serialization, SerializationError, SerializationErrorKind, SerializationSettings, Serializers},
+  serialization::{
+    SerializableType, Serialization, SerializationError, SerializationErrorKind, SerializationSettings, Serializers,
+  },
 };
 
 use super::{LibraryMessages, SerializationCheckFailed};
@@ -70,6 +72,7 @@ impl SerializationCheck {
   /// Returns the message to deliver for `payload`: itself when its type is
   /// exempt, or else what `serialization` reads back.
   ///
+  /// `payload` keeps its value, so a check for another receiver finds it, however this one ends.
   /// Without a `catcher` a serializer that panics unwinds to the sender.
   pub(crate) fn verify(
     &self,
@@ -77,52 +80,52 @@ impl SerializationCheck {
     payload: &Message,
     catcher: Option<&dyn FailureCatcher>,
   ) -> Result<Message, SerializationCheckFailed> {
+    let as_it_is = || payload.clone();
     let Some(transport) = payload.transport() else {
-      return self.verify_payload(serialization, payload, catcher);
+      return Ok(self.read_back(serialization, payload, catcher)?.unwrap_or_else(as_it_is));
     };
     let id = payload.marker_type_id();
     let types = serialization.types();
-    let name = Self::message_name(payload);
-    let failure = |cause| SerializationCheckFailed::new(payload.clone(), String::from(name), cause);
-    if types.by_type_id(id).is_some_and(|ty| types.needs_no_verification(ty)) {
-      return Ok(payload.clone());
+    let registered = types.by_type_id(id);
+    if registered.is_some_and(|ty| types.needs_no_verification(ty)) {
+      return Ok(as_it_is());
     }
+    let name = registered.map_or_else(|| Self::message_name(payload), SerializableType::name);
+    let failure = |message, cause| SerializationCheckFailed::new(message, String::from(name), cause);
     let Some(cast) = types.message_cast(id) else {
       if name.starts_with(SerializationSettings::LIBRARY_PREFIX) {
-        return Ok(payload.clone());
+        return Ok(as_it_is());
       }
-      return Err(failure(Serialization::unbound(name)));
+      return Err(failure(as_it_is(), Serialization::unbound(name)));
     };
-    let copy = {
-      let original = cast(transport).ok_or_else(|| failure(Serialization::unbound(name)))?;
-      if self.exempts(&original) {
-        original
-      } else {
-        self.verify_payload(serialization, &original, catcher)?
-      }
-    };
-    transport.rewrap(copy).ok_or_else(|| {
-      failure(SerializationError::new(SerializationErrorKind::ClassCast, "cannot deliver the decoded typed message"))
-    })
+    let original = transport.share(cast).ok_or_else(|| failure(as_it_is(), Serialization::unbound(name)))?;
+    if self.exempts(&original) {
+      return Ok(as_it_is());
+    }
+    match self.read_back(serialization, &original, catcher)? {
+      | Some(copy) => transport.rewrap(copy, cast).map_err(|cause| failure(original, cause)),
+      | None => Ok(as_it_is()),
+    }
   }
 
-  fn verify_payload(
+  /// Returns what `serialization` reads back for `payload`, or `None` when it arrives as it is.
+  fn read_back(
     &self,
     serialization: &Serialization,
     payload: &Message,
     catcher: Option<&dyn FailureCatcher>,
-  ) -> Result<Message, SerializationCheckFailed> {
+  ) -> Result<Option<Message>, SerializationCheckFailed> {
     let types = serialization.types();
     let registered = types.for_message(payload);
     if registered.is_some_and(|ty| self.passes(types.needs_no_verification(ty), ty.name())) {
-      return Ok(payload.clone());
+      return Ok(None);
     }
     let result = match catcher {
       | Some(catcher) => Self::caught(catcher, || Self::round_trip(serialization, payload)),
       | None => Self::round_trip(serialization, payload),
     };
     result.map_err(|cause| {
-      let name = registered.map_or_else(|| payload.payload_type_name(), |ty| ty.name());
+      let name = registered.map_or_else(|| payload.payload_type_name(), SerializableType::name);
       SerializationCheckFailed::new(payload.clone(), String::from(name), cause)
     })
   }
@@ -133,7 +136,7 @@ impl SerializationCheck {
     SerializationCheckFailed::new(payload.clone(), String::from(Self::message_name(payload)), cause)
   }
 
-  fn round_trip(serialization: &Serialization, payload: &Message) -> Result<Message, SerializationError> {
+  fn round_trip(serialization: &Serialization, payload: &Message) -> Result<Option<Message>, SerializationError> {
     let serializer = match serialization.find_serializer_for(payload) {
       | Ok(serializer) => serializer,
       // A type of the library without a name stands for a class of Pekko, which has the disabled
@@ -141,25 +144,25 @@ impl SerializationCheck {
       | Err(error) if !payload.payload_type_name().starts_with(SerializationSettings::LIBRARY_PREFIX) => {
         return Err(error)
       },
-      | Err(_) => return Ok(payload.clone()),
+      | Err(_) => return Ok(None),
     };
     let types = serialization.types();
     if types
       .for_message(payload)
       .is_some_and(|ty| serialization.lookup.verification(types, ty, &*serializer) == VerificationVerdict::AsItIs)
     {
-      return Ok(payload.clone());
+      return Ok(None);
     }
     let bytes = serializer.to_binary(payload)?;
     let manifest = Serializers::manifest_for(&*serializer, payload, types)?;
-    serialization.deserialize(&bytes, serializer.identifier(), &manifest)
+    serialization.deserialize(&bytes, serializer.identifier(), &manifest).map(Some)
   }
 
   // `NonFatal` of Pekko: a panic of a serializer fails the check too.
   fn caught(
     catcher: &dyn FailureCatcher,
-    round_trip: impl Fn() -> Result<Message, SerializationError>,
-  ) -> Result<Message, SerializationError> {
+    round_trip: impl Fn() -> Result<Option<Message>, SerializationError>,
+  ) -> Result<Option<Message>, SerializationError> {
     let mut result = None;
     let outcome = catcher.run(&mut || result = Some(round_trip()));
     match (outcome, result) {

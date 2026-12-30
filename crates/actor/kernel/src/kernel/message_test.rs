@@ -150,8 +150,8 @@ impl Payload for Questioned {
 
   fn take_into(&mut self, _slot: &mut dyn Any) {}
 
-  fn take_erased(&mut self) -> Box<dyn Any + Send> {
-    Box::new(())
+  fn take_erased(&mut self) -> Option<Box<dyn Any + Send>> {
+    None
   }
 
   fn fmt_display(&self, _formatter: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {

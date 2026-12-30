@@ -50,3 +50,8 @@ required-features = ["std"]
 name = "typed_actor_bundle_tokio_spec"
 path = "tests/typed_actor_bundle_tokio_spec.rs"
 required-features = ["tokio"]
+
+[[test]]
+name = "serialize_messages_payload_test"
+path = "tests/serialize_messages_payload_test.rs"
+required-features = ["std"]

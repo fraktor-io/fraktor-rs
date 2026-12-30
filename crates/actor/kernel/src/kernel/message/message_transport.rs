@@ -16,20 +16,24 @@
 
 //! Access to the application value of a transport envelope.
 
-use alloc::boxed::Box;
-use core::any::Any;
+use super::{Message, MessageCast};
+use crate::kernel::serialization::SerializationError;
 
-use super::Message;
-
-/// A transport that hands its message to the serializer by value.
+/// A transport that lets a serializer read its message and keeps it.
 ///
-/// Typed messages need only be `Send`. The registered type restores the
-/// `Sync` bound before the serializer can share the value as a `Message`.
+/// Every reader of a Pekko message holds a reference to one object, so checking the message for one
+/// receiver takes nothing from the next one. Typed messages need only be `Send`. The registered type
+/// restores the `Sync` bound before the serializer can share the value as a `Message`.
 #[doc(hidden)]
 pub trait MessageTransport {
-  /// Takes the application value once, removing any type-erasure box.
-  fn take_payload(&self) -> Option<Box<dyn Any + Send>>;
+  /// Returns a handle on the application value, which stays in the transport for its other readers.
+  /// `None` when the value is gone or is not of the type of `cast`.
+  fn share(&self, cast: MessageCast) -> Option<Message>;
 
-  /// Wraps the decoded value for the receiving actor, if it fits the protocol.
-  fn rewrap(&self, decoded: Message) -> Option<Message>;
+  /// Wraps the decoded value for the receiving actor, whoever else holds it.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when the protocol of the actor does not take the type of `decoded`.
+  fn rewrap(&self, decoded: Message, cast: MessageCast) -> Result<Message, SerializationError>;
 }
