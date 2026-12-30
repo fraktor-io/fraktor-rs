@@ -24824,10 +24824,10 @@ nodes:
     module: persistence-typed
     class: NullEmptyStateTest
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported the one upstream case. None of Option<String> stands for the null state."
   needs:
     testkit: ['test-probe', 'expect-terminated', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -24836,14 +24836,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_null_empty_state_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed/src/test/scala/org/apache/pekko/persistence/typed/PersistenceIdSpec.scala
   name: persistence-typed:PersistenceIdSpec
   kind: test
@@ -24983,10 +24984,10 @@ nodes:
     module: persistence-typed
     class: PrimitiveStateTest
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported the one upstream case with i32 for Integer."
   needs:
     testkit: ['test-probe', 'expect-terminated', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -24995,14 +24996,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_primitive_state_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed/src/test/scala/org/apache/pekko/persistence/typed/internal/RecoveryPermitterSpec.scala
   name: persistence-typed:RecoveryPermitterSpec
   kind: test
@@ -25119,10 +25121,10 @@ nodes:
     module: persistence-typed
     class: RetentionCriteriaSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 4 upstream cases. RetentionCriteria::snapshot_every takes u64 where Pekko takes Int, so the -1 arguments of cases 3 and 4 (:67-69, :77-79) do not compile as a call; the spec shows only that they have no u64. The 0 arguments of both cases run against the checks of snapshot_every, and removing either check fails its case. Pekko refuses both values (RetentionCriteriaImpl.scala:33-34)."
   needs:
     testkit: ['log-capturing']
     premise_flags: []
@@ -25130,14 +25132,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-domain
+    test_file: crates/persistence-typed/domain/tests/retention_criteria_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/SnapshotIsOptionalSpec.scala
   name: persistence-typed:SnapshotIsOptionalSpec
   kind: test
@@ -25145,10 +25148,10 @@ nodes:
     module: persistence-typed
     class: SnapshotIsOptionalSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported both upstream cases. The upstream uses the local snapshot store, which deserializes its files itself; here the SnapshotStore actor deserializes for every store, so the spec runs it over the in-memory store. A serializer that cannot read its own bytes stands for the constructor of State1 that throws (:40-46). The spec also waits for the log entry of the fallback (ReplayingSnapshot.scala:205-211), because the events alone give the same state as the snapshot."
   needs:
     testkit: ['actor-test-kit', 'expect-terminated', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -25156,14 +25159,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/snapshot_is_optional_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed/src/test/scala/org/apache/pekko/persistence/typed/internal/StashStateSpec.scala
   name: persistence-typed:StashStateSpec
   kind: test
@@ -25171,10 +25175,10 @@ nodes:
     module: persistence-typed
     class: StashStateSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported the one upstream case over SharedStash, which stands for StashState and is private to the crate. The spec also checks the size after PostStop, because each actor makes a new stash and the upstream checks pass without any clearing."
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-terminated', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -25182,14 +25186,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/src/internal/shared_stash_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed/src/test/scala/org/apache/pekko/persistence/typed/StashingWhenSnapshottingSpec.scala
   name: persistence-typed:StashingWhenSnapshottingSpec
   kind: test
@@ -25197,10 +25202,10 @@ nodes:
     module: persistence-typed
     class: StashingWhenSnapshottingSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported the one upstream case. WakeGate stands for the CyclicBarrier and the Promise of the controllable snapshot store (:48-65)."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'test-probe', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -25208,14 +25213,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/stashing_when_snapshotting_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed/src/test/scala/org/apache/pekko/persistence/typed/delivery/WorkPullingWithEventSourcedProducerQueueSpec.scala
   name: persistence-typed:WorkPullingWithEventSourcedProducerQueueSpec
   kind: test
