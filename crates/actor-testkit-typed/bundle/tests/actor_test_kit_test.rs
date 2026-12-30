@@ -26,6 +26,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor::adaptor::{ManualRuntimeSetup, StdRuntimeSetup};
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef as ClassicActorRef,
   actor::logging::{Error, LogEvent},
@@ -37,13 +38,17 @@ use fraktor_actor_kernel::kernel::{
 
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
+  actor_system::ActorSystem,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestError, TestKitSettings};
+use fraktor_testkit_typed::{
+  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, ManualTime, TestError, TestKitSettings,
+};
 
 use std::any;
 use std::mem;
+use std::thread;
 const SHORT: Duration = Duration::from_millis(50);
 
 fn panic_message(action: impl FnOnce()) -> String {
@@ -338,4 +343,71 @@ fn an_unlisted_failure_keeps_no_text() {
     failures,
     vec![LoggedFailure { message: None, cause_name: Some(type_name::<Box<dyn Any + Send>>().to_owned()) }]
   );
+}
+
+/// Answers with the name of the thread it runs on.
+fn thread_of(reply_to: ActorRef<String>) -> Behavior<()> {
+  Behaviors::receive_message(move |()| {
+    reply_to.tell(thread::current().name().unwrap_or_default().to_owned());
+    Behaviors::same()
+  })
+}
+
+/// Takes a kit through a spawn, an expectation, a named stop and the end, and returns the
+/// thread that ran its actor.
+fn use_kit<T: Send + 'static>(mut kit: ActorTestKit<T>) -> String {
+  let probe = kit.create_test_probe::<String>();
+  let actor = kit.spawn(thread_of(probe.actor_ref().clone()));
+  actor.tell(());
+  let thread = probe.receive_message();
+  probe.expect_no_message_within(SHORT);
+  kit.stop(&actor);
+  probe.expect_terminated(&actor);
+  kit.shutdown_test_kit();
+  assert!(kit.system().when_terminated().is_completed());
+  thread
+}
+
+#[test]
+fn a_kit_runs_its_system_on_the_runtime_of_its_setup() {
+  let own = thread::current().name().unwrap_or_default().to_owned();
+  assert_eq!(use_kit(ActorTestKit::new("KitDefault")), own, "the kit drives its system by default");
+  assert_eq!(use_kit(ActorTestKit::with_setup("KitManual", ManualRuntimeSetup::new())), own);
+  let last = ActorSystemSetup::from(StdRuntimeSetup).and(ManualRuntimeSetup::new());
+  assert_eq!(use_kit(ActorTestKit::with_setup("KitReplaced", last)), own);
+
+  let thread = use_kit(ActorTestKit::with_setup("KitStd", StdRuntimeSetup));
+  assert!(thread.starts_with("KitStd-pekko.actor.default-dispatcher-"), "the system runs itself: {thread}");
+}
+
+#[test]
+fn a_kit_takes_a_system_that_runs_itself() {
+  let system =
+    ActorSystem::create_with_setup(Behaviors::ignore::<u8>(), "KitFromStd", StdRuntimeSetup).expect("a system");
+  let thread = use_kit(ActorTestKit::from_system(system));
+  assert!(thread.starts_with("KitFromStd-pekko.actor.default-dispatcher-"), "{thread}");
+}
+
+#[test]
+fn the_other_kits_wait_for_a_system_that_runs_itself() {
+  let kit = ActorTestKit::with_setup("KitTimeStd", ManualTime::config().and(StdRuntimeSetup));
+  let probe = kit.create_test_probe::<&str>();
+  let reply_to = probe.actor_ref().clone();
+  let actor = kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<&str>| {
+    let itself = context.self_ref();
+    context.schedule_once(Duration::from_secs(60), &itself, "time");
+    let reply_to = reply_to.clone();
+    Behaviors::receive(move |context, message: &str| {
+      context.log().info(message);
+      reply_to.tell(message);
+      Behaviors::same()
+    })
+  }));
+  LoggingTestKit::info("message").expect(kit.system(), || actor.tell("message"));
+  probe.expect_message("message");
+
+  let time = ManualTime::from_system(kit.system());
+  time.expect_no_message_for(Duration::from_secs(59), &probe);
+  time.time_passes(Duration::from_secs(1));
+  probe.expect_message("time");
 }

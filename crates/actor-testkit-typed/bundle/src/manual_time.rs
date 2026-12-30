@@ -16,7 +16,7 @@
 
 //! Manual time control for asynchronous typed actor tests.
 
-use std::{any::Any, fmt::Debug, sync::Arc, time::Duration};
+use std::{any::Any, fmt::Debug, sync::Arc, thread, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::WeakActorSystem,
@@ -31,6 +31,10 @@ use crate::test_probe::TestProbe;
 #[cfg(test)]
 #[path = "manual_time_test.rs"]
 mod tests;
+
+/// How long the dispatchers of a system that runs itself get before the clock moves
+/// (`ExplicitlyTriggeredScheduler.scala:72`).
+const DISPATCHERS_CLEAR: Duration = Duration::from_millis(100);
 
 /// Controls the scheduler of a typed actor system manually in asynchronous tests.
 ///
@@ -80,11 +84,11 @@ impl ManualTime {
   ///
   /// Mirrors `ManualTime.timePasses`: no dilation factor is applied to `amount`.
   /// Pekko first sleeps so the dispatchers can clear
-  /// (`ExplicitlyTriggeredScheduler.scala:69-72`); a fraktor system is driven
-  /// by its caller, so this first drives up to 1024 messages to let actors
-  /// register timers during startup. A busy mailbox can still have work
-  /// pending when the clock moves. An actor may call this from its own
-  /// message handler.
+  /// (`ExplicitlyTriggeredScheduler.scala:69-72`), and so does this for a system
+  /// that runs itself. Another system is driven by its caller, so this first
+  /// drives up to 1024 messages to let actors register timers during startup. A
+  /// busy mailbox can still have work pending when the clock moves. An actor may
+  /// call this from its own message handler.
   ///
   /// # Panics
   ///
@@ -93,8 +97,13 @@ impl ManualTime {
   pub fn time_passes(&self, amount: Duration) {
     // A self-sending actor may need the timer itself to stop.
     for _ in 0..1024 {
-      if !self.system.run_one() {
-        break;
+      match self.system.run_one_checked() {
+        | Ok(true) => {},
+        | Ok(false) => break,
+        | Err(_) => {
+          thread::sleep(DISPATCHERS_CLEAR);
+          break;
+        },
       }
     }
     self.scheduler.time_passes(amount);
