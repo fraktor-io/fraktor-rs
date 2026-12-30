@@ -10494,6 +10494,7 @@
       "tools/lean/product/TcpConnection/Proofs.lean#advance_accept_refines",
       "tools/lean/product/TcpConnection/Proofs.lean#pull_uses_credit",
       "tools/lean/product/TcpConnection/Proofs.lean#resume_accept_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#push_zero_replace_defers_turn",
       "tools/lean/product/TcpConnection/Proofs.lean#turn_begins",
       "tools/lean/product/TcpConnection/Proofs.lean#retry_refines"
     ],

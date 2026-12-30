@@ -27,6 +27,7 @@ mod read_budget;
 mod read_gate;
 mod read_step;
 mod resume_verdict;
+mod turn_credit;
 mod write_progress;
 mod write_progress_error;
 mod write_state;

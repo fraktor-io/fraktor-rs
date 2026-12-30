@@ -12,7 +12,7 @@ namespace TcpConnection.Proofs
 open Aeneas Aeneas.Std Result fraktor_actor_domain TcpConnection.Spec
 open io.tcp.accept_credit io.tcp.accept_step io.tcp.accept_turn io.tcp.connect_retries io.tcp.connection_end
 open io.tcp.connection_phase io.tcp.end_verdict io.tcp.read_budget io.tcp.read_gate io.tcp.read_step
-open io.tcp.resume_verdict io.tcp.write_progress io.tcp.write_state io.tcp.write_verdict
+open io.tcp.resume_verdict io.tcp.turn_credit io.tcp.write_progress io.tcp.write_state io.tcp.write_verdict
 
 /-- The end of the contract that an end stands for. -/
 def endOf : ConnectionEnd → End
@@ -66,8 +66,13 @@ def turnOf : AcceptTurn → Turn
   | .Arrived => .arrived
   | .Taking => .taking
 
+/-- The turn credit of the contract that a `TurnCredit` stands for. -/
+def creditOf : TurnCredit → Credit
+  | .Remaining n => .remaining n.val
+  | .ReplacedZero => .replacedZero
+
 /-- The listener of the contract that a credit stands for. -/
-def acceptingOf (c : AcceptCredit) : Accepting := ⟨c.batch.map UScalar.val, c.left.val, turnOf c.turn⟩
+def acceptingOf (c : AcceptCredit) : Accepting := ⟨c.batch.map UScalar.val, creditOf c.credit, turnOf c.turn⟩
 
 /-- The answer that a step stands for. -/
 def acceptAnswerOf : AcceptStep → AcceptAnswer
@@ -304,46 +309,140 @@ theorem budget_refines (g : ReadGate) (buffer limit : U32) :
     ReadGate.budget g buffer limit ⦃ b => b.is_pull = g.is_pull ∧ b.buffer = buffer ∧ b.left = limit ⦄ := by
   simp [ReadGate.budget, ReadBudget.new, WP.spec_ok]
 
+/-- `0#32#uscalar` as a `U32` has numeric value 0. -/
+private theorem uscalar_zero_val : ((0#32#uscalar : U32)).val = 0 := rfl
+
+/-- A `U32` distinct from `0#32#uscalar` has positive numeric value. -/
+private theorem uscalar_pos_of_ne_zero {x : U32} (h : x = (0#32#uscalar : U32) → False) : 0 < x.val :=
+  Nat.pos_of_ne_zero fun hv => h (UScalar.eq_of_val_eq hv)
+
+/-- `default_batch` returns `max 1 limit` without panicking. -/
+private theorem default_batch_spec (limit : U32) :
+    AcceptCredit.default_batch limit ⦃ full => full.val = Nat.max 1 limit.val ∧ 0 < full.val ⦄ := by
+  unfold AcceptCredit.default_batch
+  split
+  · have hpos : 0 < limit.val := by scalar_tac
+    have hmax : limit.val = Nat.max 1 limit.val := (Nat.max_eq_right (by scalar_tac)).symm
+    simp only [WP.spec_ok]
+    exact ⟨hmax, hpos⟩
+  · have hmax : (1#u32).val = Nat.max 1 limit.val := (Nat.max_eq_left (by scalar_tac)).symm
+    simp only [WP.spec_ok]
+    exact ⟨hmax, by decide⟩
+
+/-- `available` in push mode with a positive `Remaining` count equals that count. -/
+private theorem available_push_pos (limit n : Nat) (h : 0 < n) :
+    available ⟨some limit, .remaining n, t⟩ = n := by
+  cases n with
+  | zero => exact absurd h (Nat.lt_irrefl 0)
+  | succ k => rfl
+
 /- Informal: `accepting`: what the listener does for each turn, with every credit and every
-`batch-accept-limit`, 0 among them. It never panics. -/
+`batch-accept-limit`, 0 and explicit zero-replacement among them. It never panics. -/
 theorem advance_accept_refines (c : AcceptCredit) :
     AcceptCredit.advance c ⦃ step after =>
       Advances (acceptingOf c) (step.map acceptAnswerOf) (acceptingOf after) ⦄ := by
-  obtain ⟨batch, left, turn⟩ := c
+  obtain ⟨batch, credit, turn⟩ := c
   unfold AcceptCredit.advance
-  by_cases hleft : left = 0#u32
-  · subst hleft
-    cases batch with
-    | none =>
-      cases turn <;>
-        simp [AcceptCredit.refill, WP.spec_ok, Advances, acceptingOf, turnOf, available, acceptAnswerOf]
-    | some limit =>
-      have hfull : ∃ full : U32, full.val = Nat.max 1 limit.val ∧ ∀ t,
-          AcceptCredit.refill ⟨some limit, 0#u32, t⟩ = ok (true, ⟨some limit, full, t⟩) := by
-        by_cases h : limit > 0#u32
-        · exact ⟨limit, (Nat.max_eq_right (by scalar_tac)).symm, fun t => by simp [AcceptCredit.refill, h]⟩
-        · exact ⟨1#u32, (Nat.max_eq_left (by scalar_tac)).symm, fun t => by simp [AcceptCredit.refill, h]⟩
-      obtain ⟨full, hval, hrefill⟩ := hfull
-      have hpos : 0 < full.val := by rw [hval]; exact Nat.lt_of_lt_of_le Nat.zero_lt_one (Nat.le_max_left _ _)
-      have hne : full.val ≠ 0 := Nat.ne_of_gt hpos
-      cases turn
-      case Arrived =>
-        simp [hrefill]
+  cases turn
+  case Cancelling =>
+    simp [WP.spec_ok, Advances, acceptingOf, turnOf]
+  case Asked =>
+    unfold AcceptCredit.advance_asked
+    cases batch <;> cases credit
+    · rename_i left
+      dsimp only
+      split
+      · simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, acceptAnswerOf, uscalar_zero_val]
+      · rename_i hne
+        have hval : left.val ≠ 0 := Nat.ne_of_gt (uscalar_pos_of_ne_zero hne)
+        simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, hval]
+    · simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, acceptAnswerOf]
+    · simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft]
+    · simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft]
+  case Arrived =>
+    unfold AcceptCredit.advance_arrived
+    cases credit
+    case Remaining left =>
+      dsimp only
+      split
+      · cases batch
+        · simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, available, uscalar_zero_val]
+        · rename_i limit
+          dsimp only
+          apply WP.spec_bind (default_batch_spec limit)
+          rintro full ⟨hval, _⟩
+          step as ⟨rest, hrest⟩
+          simp [Advances, acceptingOf, turnOf, creditOf, available, acceptAnswerOf, uscalar_zero_val, hrest, hval]
+      · rename_i hne
+        have hpos : 0 < left.val := uscalar_pos_of_ne_zero hne
         step as ⟨rest, hrest⟩
-        simp [Advances, acceptingOf, turnOf, available, acceptAnswerOf, ← hval, hpos, hne]
-        scalar_tac
-      all_goals
-        simp [hrefill, WP.spec_ok, Advances, acceptingOf, turnOf, available, acceptAnswerOf, ← hval, hpos, hne]
-  · have hpos : 0 < left.val := by scalar_tac
-    have hne : left.val ≠ 0 := Nat.ne_of_gt hpos
-    cases turn
-    case Arrived =>
-      simp only [hleft, ↓reduceIte]
-      step as ⟨rest, hrest⟩
-      cases batch <;> simp [Advances, acceptingOf, turnOf, available, acceptAnswerOf, hpos, hne] <;> scalar_tac
-    all_goals
-      cases batch <;>
-        simp [hleft, WP.spec_ok, Advances, acceptingOf, turnOf, available, acceptAnswerOf, hpos, hne]
+        cases batch
+        · simp [Advances, acceptingOf, turnOf, creditOf, creditLeft, available, acceptAnswerOf, hrest, Nat.ne_of_gt hpos]
+        · rename_i limit
+          have hav : available ⟨some limit.val, .remaining left.val, .arrived⟩ = left.val :=
+            available_push_pos limit.val left.val hpos
+          simp [Advances, acceptingOf, turnOf, creditOf, acceptAnswerOf, hav, hrest]
+    case ReplacedZero =>
+      cases batch
+      · simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, available]
+      · rename_i limit
+        dsimp only
+        apply WP.spec_bind (default_batch_spec limit)
+        rintro full ⟨hval, _⟩
+        simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, available, acceptAnswerOf, hval]
+  case Taking =>
+    unfold AcceptCredit.advance_taking
+    cases credit
+    case Remaining left =>
+      dsimp only
+      split
+      · cases batch
+        · simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, uscalar_zero_val]
+        · rename_i limit
+          dsimp only
+          apply WP.spec_bind (default_batch_spec limit)
+          rintro full ⟨hval, _⟩
+          simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, acceptAnswerOf, uscalar_zero_val, hval]
+      · rename_i hne
+        have hpos : 0 < left.val := uscalar_pos_of_ne_zero hne
+        have hval : left.val ≠ 0 := Nat.ne_of_gt hpos
+        cases batch <;>
+          simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, acceptAnswerOf, hpos, hval]
+    case ReplacedZero =>
+      cases batch
+      · simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft]
+      · rename_i limit
+        dsimp only
+        apply WP.spec_bind (default_batch_spec limit)
+        rintro full ⟨hval, _⟩
+        simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, acceptAnswerOf, hval]
+  case Idle =>
+    unfold AcceptCredit.advance_idle
+    cases credit
+    case Remaining left =>
+      dsimp only
+      split
+      · cases batch
+        · simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, uscalar_zero_val]
+        · rename_i limit
+          dsimp only
+          apply WP.spec_bind (default_batch_spec limit)
+          rintro full ⟨hval, _⟩
+          simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, available, acceptAnswerOf,
+            uscalar_zero_val, hval]
+      · rename_i hne
+        have hpos : 0 < left.val := uscalar_pos_of_ne_zero hne
+        have hval : left.val ≠ 0 := Nat.ne_of_gt hpos
+        cases batch
+        · simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, available, acceptAnswerOf, hpos, hval]
+        · rename_i limit
+          have hav : available ⟨some limit.val, .remaining left.val, .idle⟩ = left.val :=
+            available_push_pos limit.val left.val hpos
+          simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, acceptAnswerOf, hav]
+    case ReplacedZero =>
+      cases batch
+      · simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft]
+      · simp [WP.spec_ok, Advances, acceptingOf, turnOf, creditOf, creditLeft, acceptAnswerOf]
 
 /-- The connections that a step takes. -/
 def taken : Option AcceptStep → Nat
@@ -354,53 +453,134 @@ def taken : Option AcceptStep → Nat
 gives any. So a listener takes no more connections than it was asked for (`io/TcpListener.scala:109-111,150`). -/
 theorem pull_uses_credit (c : AcceptCredit) (h : c.batch = none) :
     AcceptCredit.advance c ⦃ step after =>
-      after.batch = none ∧ after.left.val + taken step = c.left.val ⦄ ∧
-    AcceptCredit.arrived c ⦃ after => after.batch = none ∧ after.left = c.left ⦄ ∧
-    AcceptCredit.ended c ⦃ after => after.batch = none ∧ after.left = c.left ⦄ := by
-  obtain ⟨batch, left, turn⟩ := c
+      after.batch = none ∧ creditLeft (creditOf after.credit) + taken step = creditLeft (creditOf c.credit) ⦄ ∧
+    AcceptCredit.arrived c ⦃ after => after.batch = none ∧ after.credit = c.credit ⦄ ∧
+    AcceptCredit.ended c ⦃ after => after.batch = none ∧ after.credit = c.credit ⦄ := by
+  obtain ⟨batch, credit, turn⟩ := c
   subst h
   refine ⟨?_, by simp [AcceptCredit.arrived, WP.spec_ok], by simp [AcceptCredit.ended, WP.spec_ok]⟩
   unfold AcceptCredit.advance
-  by_cases hleft : left = 0#u32
-  · subst hleft
-    cases turn <;> simp [AcceptCredit.refill, WP.spec_ok, taken]
-  · have hpos : 0 < left.val := by scalar_tac
-    cases turn
-    case Arrived =>
-      simp only [hleft, ↓reduceIte]
-      step as ⟨rest, hrest⟩
-      simp [taken]
-      scalar_tac
-    all_goals simp [hleft, hpos, WP.spec_ok, taken]
+  cases turn
+  case Cancelling =>
+    simp [WP.spec_ok, taken]
+  case Asked =>
+    unfold AcceptCredit.advance_asked
+    cases credit
+    · dsimp only
+      split <;> simp [WP.spec_ok, taken]
+    · simp [WP.spec_ok, taken]
+  case Arrived =>
+    unfold AcceptCredit.advance_arrived
+    cases credit
+    · rename_i left
+      dsimp only
+      split
+      · simp [WP.spec_ok, taken]
+      · rename_i hne
+        have hpos : 0 < left.val := uscalar_pos_of_ne_zero hne
+        step as ⟨rest, hrest⟩
+        simp only [creditOf, creditLeft, taken]
+        scalar_tac
+    · simp [WP.spec_ok, taken]
+  case Taking =>
+    unfold AcceptCredit.advance_taking
+    cases credit
+    · dsimp only
+      split <;> simp [WP.spec_ok, taken]
+    · simp [WP.spec_ok, taken]
+  case Idle =>
+    unfold AcceptCredit.advance_idle
+    cases credit
+    · dsimp only
+      split <;> simp [WP.spec_ok, taken]
+    · simp [WP.spec_ok, taken]
 
-/- Informal: `withCredit`: the number takes the place of what is left, and a number that is not positive
-leaves nothing (`io/TcpListener.scala:109-111,137`). -/
+/- Informal: `withCredit`: a positive `ResumeAccepting` replaces what is left, and a non-positive value
+marks an explicit zero-replacement in push mode and clears credit to zero in pull mode
+(`io/TcpListener.scala:109-111,137`). -/
 theorem resume_accept_refines (c : AcceptCredit) (batchSize : I32) :
     AcceptCredit.resume c batchSize ⦃ after =>
-      acceptingOf after = { acceptingOf c with left := batchSize.val.toNat } ⦄ := by
+      acceptingOf after = { acceptingOf c with
+        credit :=
+          if 0 < batchSize.val then .remaining batchSize.val.toNat
+          else match c.batch with
+            | some _ => .replacedZero
+            | none => .remaining 0 } ⦄ := by
   unfold AcceptCredit.resume
   split
-  · step as ⟨n, hn⟩
-    simp [acceptingOf, hn]
+  · rename_i hpos
+    step as ⟨n, hn⟩
+    have hgt : 0 < batchSize.val := by scalar_tac
     have hsmall : batchSize.val % 4294967296 = batchSize.val :=
       Int.emod_eq_of_lt (by scalar_tac) (by scalar_tac)
-    rw [hsmall]
-  · have : batchSize.val.toNat = 0 := by scalar_tac
-    simp [WP.spec_ok, acceptingOf, this]
+    simp [acceptingOf, creditOf, hn, hgt, hsmall]
+  · rename_i hle
+    have hnot : ¬ (0 < batchSize.val) := by scalar_tac
+    cases hb : c.batch <;> simp [WP.spec_ok, acceptingOf, creditOf, hnot, hb]
+
+/- Informal: in push mode, a non-positive `ResumeAccepting` while an accept is pending makes the next
+arrival accept nothing (neither `Take` nor `Try`), restores the default batch, and rearms `Wait` for
+the subsequent readiness turn (`io/TcpListener.scala:109-111,135-152`). -/
+theorem push_zero_replace_defers_turn (limit : U32) (credit : TurnCredit) (batchSize : I32)
+    (hle : batchSize.val ≤ 0) :
+    (do
+      let c1 ← AcceptCredit.resume ⟨some limit, credit, .Asked⟩ batchSize
+      let c2 ← AcceptCredit.arrived c1
+      AcceptCredit.advance c2) ⦃ step after =>
+      step = some .Wait ∧
+      acceptingOf after = ⟨some limit.val, .remaining (Nat.max 1 limit.val), .asked⟩ ⦄ := by
+  apply WP.spec_bind (resume_accept_refines ⟨some limit, credit, .Asked⟩ batchSize)
+  intro c1 hc1
+  have hnot : ¬ (0 < batchSize.val) := Int.not_lt.mpr hle
+  simp only [hnot, ↓reduceIte, acceptingOf, Option.map_some, turnOf] at hc1
+  have hbatch1 : c1.batch = some limit := by
+    cases hb : c1.batch with
+    | none => simp [hb] at hc1
+    | some l =>
+      have : l.val = limit.val := by simpa [hb] using congrArg Accepting.batch hc1
+      exact congrArg some (UScalar.eq_of_val_eq this)
+  have hcredit1 : c1.credit = .ReplacedZero := by
+    cases hcr : c1.credit with
+    | ReplacedZero => rfl
+    | Remaining _ =>
+      have := congrArg Accepting.credit hc1
+      simp [hcr, creditOf] at this
+  have hturn1 : c1.turn = .Asked := by
+    cases ht : c1.turn <;> first | rfl | (have := congrArg Accepting.turn hc1; simp [ht] at this)
+  have hc1_eq : c1 = ⟨some limit, .ReplacedZero, .Asked⟩ := by
+    cases c1; simp_all
+  rw [hc1_eq]
+  apply WP.spec_bind (show AcceptCredit.arrived ⟨some limit, .ReplacedZero, .Asked⟩ ⦃ c2 =>
+    c2 = ⟨some limit, .ReplacedZero, .Arrived⟩ ⦄ by simp [AcceptCredit.arrived, WP.spec_ok])
+  intro c2 hc2
+  rw [hc2]
+  refine WP.spec_mono (advance_accept_refines ⟨some limit, .ReplacedZero, .Arrived⟩) ?_
+  rintro ⟨step, after⟩ hadv
+  obtain ⟨_, _, _, _, _, _, hrep, _, _, _, _, _, _⟩ := hadv
+  obtain ⟨hstep, hafter⟩ := hrep rfl rfl limit.val rfl
+  cases step with
+  | none => simp at hstep
+  | some s =>
+    cases s <;> simp [acceptAnswerOf] at hstep
+    exact ⟨rfl, by simpa [acceptingOf, turnOf] using hafter⟩
 
 /- Informal: a listener begins with `acceptLimit`, and with none in pull mode (`io/TcpListener.scala:64`).
 An answer of the host without a connection ends the turn, and the next one has `batch-accept-limit` again
 (`io/TcpListener.scala:150-151`). -/
 theorem turn_begins (limit : U32) (c : AcceptCredit) :
-    AcceptCredit.push limit ⦃ n => acceptingOf n = ⟨some limit.val, limit.val, .idle⟩ ⦄ ∧
-    AcceptCredit.pull ⦃ n => acceptingOf n = ⟨none, 0, .idle⟩ ⦄ ∧
+    AcceptCredit.push limit ⦃ n => acceptingOf n = ⟨some limit.val, .remaining limit.val, .idle⟩ ⦄ ∧
+    AcceptCredit.pull ⦃ n => acceptingOf n = ⟨none, .remaining 0, .idle⟩ ⦄ ∧
     AcceptCredit.arrived c ⦃ n => acceptingOf n = { acceptingOf c with turn := .arrived } ⦄ ∧
     AcceptCredit.ended c ⦃ n =>
-      acceptingOf n = ⟨(acceptingOf c).batch, (acceptingOf c).batch.getD (acceptingOf c).left, .idle⟩ ⦄ := by
-  obtain ⟨batch, left, turn⟩ := c
+      acceptingOf n = ⟨(acceptingOf c).batch,
+        match (acceptingOf c).batch with
+        | some b => .remaining b
+        | none => (acceptingOf c).credit,
+        .idle⟩ ⦄ := by
+  obtain ⟨batch, credit, turn⟩ := c
   cases batch <;>
     simp [AcceptCredit.push, AcceptCredit.pull, AcceptCredit.arrived, AcceptCredit.ended, WP.spec_ok,
-      acceptingOf, turnOf]
+      acceptingOf, creditOf, turnOf]
 
 /- Informal: `connectPending`: `finish-connect-retries` further questions, and then a failure
 (`io/TcpOutgoingConnection.scala:129-137`). -/

@@ -28,6 +28,7 @@ use fraktor_actor_port::io::{IoEvent, IoSelector, TcpListenerChannel};
 
 use super::accepted_socket::AcceptedSocket;
 use super::failed_register_incoming::FailedRegisterIncoming;
+use super::next_accept_turn::NextAcceptTurn;
 use super::original_command::OriginalCommand;
 use super::register_incoming::RegisterIncoming;
 use super::shared::Shared;
@@ -127,7 +128,14 @@ impl TcpListener {
       match step {
         | AcceptStep::Take => self.start_connection(context),
         | AcceptStep::Try => self.accept(AcceptMode::Try)?,
-        | AcceptStep::Wait => self.accept(AcceptMode::Wait)?,
+        | AcceptStep::Wait => {
+          if self.arrived.is_some() {
+            let this = context.self_ref();
+            this.tell(NextAcceptTurn, this.no_sender());
+          } else {
+            self.accept(AcceptMode::Wait)?;
+          }
+        },
         | AcceptStep::Cancel => {
           if let (Some((_, channel)), Some(op)) = (&self.socket, self.asked.take()) {
             channel.cancel_accept(op);
@@ -178,15 +186,27 @@ impl TcpListener {
   }
 
   fn receive_bound(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<NextAcceptTurn>() {
+      if self.arrived.is_some() {
+        self.credit.arrived();
+        return self.go_on(context);
+      }
+      return Ok(());
+    }
     if let Some(event) = message.downcast_ref::<IoEvent>() {
       match event {
         | IoEvent::Accepted { accepted, .. } => {
+          self.asked = None;
           self.arrived = Some(*accepted);
           self.credit.arrived();
           return self.go_on(context);
         },
-        | IoEvent::AcceptWouldBlock { .. } | IoEvent::AcceptCancelled { .. } => return self.end_turn(context),
+        | IoEvent::AcceptWouldBlock { .. } | IoEvent::AcceptCancelled { .. } => {
+          self.asked = None;
+          return self.end_turn(context);
+        },
         | IoEvent::AcceptFailed { error, .. } => {
+          self.asked = None;
           context.publish_error(&format!("Accept error: could not accept new connection: {error}"));
           return self.end_turn(context);
         },
@@ -245,6 +265,7 @@ impl Actor for TcpListener {
         let this = context.self_ref();
         context.stop(&this);
       },
+      | Phase::Unbinding(_) if message.is::<NextAcceptTurn>() => {},
       | Phase::Unbinding(_) => context.unhandled(message),
     }
     Ok(())

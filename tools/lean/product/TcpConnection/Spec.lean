@@ -117,18 +117,33 @@ inductive Turn where
   | arrived
   | taking
 
+/-- Credit left for the current accept turn (`io/TcpListener.scala:64,109-111,135-152`).
+`replacedZero` distinguishes an explicit non-positive `ResumeAccepting` replacement in push mode
+from normal batch exhaustion (`remaining 0`). -/
+inductive Credit where
+  | remaining (left : Nat)
+  | replacedZero
+
+/-- Numeric credit remaining for the current turn. -/
+def creditLeft : Credit → Nat
+  | .remaining n => n
+  | .replacedZero => 0
+
 /-- `acceptLimit` (`io/TcpListener.scala:64`). `batch` has `batch-accept-limit` in push mode. -/
 structure Accepting where
   batch : Option Nat
-  left : Nat
+  credit : Credit
   turn : Turn
 
-/-- The connections that the listener may accept now. In push mode, a turn that has nothing left is followed
-by one that accepts at least one (`io/TcpListener.scala:135-152`). -/
+/-- The connections that the listener may accept on the current turn. In push mode, normal batch
+exhaustion refills to at least one, whereas an explicit non-positive `ResumeAccepting` replacement
+yields zero for the current turn (`io/TcpListener.scala:109-111,135-152`). -/
 def available (a : Accepting) : Nat :=
-  match a.batch with
-  | none => a.left
-  | some limit => if a.left = 0 then Nat.max 1 limit else a.left
+  match a.batch, a.credit with
+  | none, c => creditLeft c
+  | some _, .replacedZero => 0
+  | some limit, .remaining 0 => Nat.max 1 limit
+  | some _, .remaining n => n
 
 /-- What a listener does next. -/
 inductive AcceptAnswer where
@@ -137,21 +152,35 @@ inductive AcceptAnswer where
   | wait
   | cancel
 
-/-- `accepting`: a listener takes a connection, and asks for one, exactly when `available` has a place for it.
-It has one request at the host at most, and takes it back when no place is left
-(`io/TcpListener.scala:104-111,135-152`). -/
+/-- `accepting`: a listener takes a connection when `available` has a place for it. In pull mode,
+zero credit cancels a pending wait and holds any arrival until resumed. In push mode, an explicit
+non-positive replacement accepts nothing on the current turn, restores the default batch, and rearms
+readiness for the next turn (`io/TcpListener.scala:104-111,135-152`). -/
 def Advances (a : Accepting) (answer : Option AcceptAnswer) (after : Accepting) : Prop :=
   after.batch = a.batch ∧
   (a.turn = .cancelling → answer = none ∧ after = a) ∧
-  (a.turn = .asked → 0 < available a → answer = none ∧ after = a) ∧
-  (a.turn = .asked → available a = 0 → answer = some .cancel ∧ after = { a with turn := .cancelling }) ∧
+  (a.turn = .asked → a.batch = none ∧ creditLeft a.credit = 0 →
+    answer = some .cancel ∧ after = { a with turn := .cancelling }) ∧
+  (a.turn = .asked → ¬ (a.batch = none ∧ creditLeft a.credit = 0) →
+    answer = none ∧ after = a) ∧
   (a.turn = .arrived → 0 < available a →
-    answer = some .take ∧ after.turn = .taking ∧ after.left + 1 = available a) ∧
-  (a.turn = .arrived → available a = 0 → answer = none ∧ after = a) ∧
-  (a.turn = .taking → 0 < a.left → answer = some .try ∧ after = { a with turn := .asked }) ∧
-  (a.turn = .idle ∨ a.turn = .taking ∧ a.left = 0 → 0 < available a →
-    answer = some .wait ∧ after = { a with turn := .asked, left := available a }) ∧
-  (a.turn = .idle ∨ a.turn = .taking ∧ a.left = 0 → available a = 0 →
-    answer = none ∧ after = { a with turn := .idle })
+    answer = some .take ∧ after.turn = .taking ∧ after.credit = .remaining (available a - 1)) ∧
+  (a.turn = .arrived → available a = 0 → a.batch = none →
+    answer = none ∧ after = a) ∧
+  (a.turn = .arrived → a.credit = .replacedZero → ∀ limit, a.batch = some limit →
+    answer = some .wait ∧ after = { a with turn := .asked, credit := .remaining (Nat.max 1 limit) }) ∧
+  (a.turn = .taking → 0 < creditLeft a.credit →
+    answer = some .try ∧ after = { a with turn := .asked }) ∧
+  (a.turn = .taking → creditLeft a.credit = 0 → a.batch = none →
+    answer = none ∧ after = { a with turn := .idle }) ∧
+  (a.turn = .taking → creditLeft a.credit = 0 → ∀ limit, a.batch = some limit →
+    answer = some .wait ∧ after = { a with turn := .asked, credit := .remaining (Nat.max 1 limit) }) ∧
+  (a.turn = .idle → a.batch = none ∧ creditLeft a.credit = 0 →
+    answer = none ∧ after = a) ∧
+  (a.turn = .idle → a.credit = .replacedZero → ∀ limit, a.batch = some limit →
+    answer = some .wait ∧ after = { a with turn := .asked }) ∧
+  (a.turn = .idle → (a.batch = none ∧ 0 < creditLeft a.credit ∨
+    (∃ limit, a.batch = some limit) ∧ a.credit ≠ .replacedZero) →
+    answer = some .wait ∧ after = { a with turn := .asked, credit := .remaining (available a) })
 
 end TcpConnection.Spec
