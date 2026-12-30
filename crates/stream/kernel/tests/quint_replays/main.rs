@@ -77,6 +77,7 @@ mod materializer_shutdown_race_mbt_test;
 mod mbt_support_test;
 mod merge_hub_mbt_test;
 mod merge_preferred_mbt_test;
+mod nested_from_materializer_mbt_test;
 mod never_source_mbt_test;
 mod operator_bench;
 mod output_stream_source_mbt_test;

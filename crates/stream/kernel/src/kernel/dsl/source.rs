@@ -234,7 +234,7 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + Send + Sync + 'static,
   ) -> Source<Out, SinkValue<Mat>> {
     let stage = SetupStage::new(
-      (0, 1),
+      0,
       |stage| Outlet::new(stage, 0),
       "SetupSourceStage",
       move |materializer, attributes, _unused: SubSource<NotUsed>, elements: SubSink<Out>| {

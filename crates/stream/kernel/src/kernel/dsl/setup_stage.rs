@@ -50,7 +50,6 @@ type ConnectFn<In, Out, M> = dyn Fn(&StreamMaterializer, &Attributes, SubSource<
 /// the sink that feeds the outlet. The materialized value of the graph completes the one of this stage.
 pub(crate) struct SetupStage<S, In, Out, M> {
   inlets: usize,
-  outlets: usize,
   shape: fn(usize) -> S,
   /// Name of the ports towards the created graph.
   port_name: &'static str,
@@ -59,7 +58,7 @@ pub(crate) struct SetupStage<S, In, Out, M> {
 
 impl<S, In, Out, M> SetupStage<S, In, Out, M> {
   pub(crate) fn new(
-    (inlets, outlets): (usize, usize),
+    inlets: usize,
     shape: fn(usize) -> S,
     port_name: &'static str,
     connect: impl Fn(&StreamMaterializer, &Attributes, SubSource<In>, SubSink<Out>) -> Result<RunnableGraph<M>, StreamError>
@@ -68,7 +67,7 @@ impl<S, In, Out, M> SetupStage<S, In, Out, M> {
       + 'static,
   ) -> Self {
     let connect: Box<ConnectFn<In, Out, M>> = Box::new(connect);
-    Self { inlets, outlets, shape, port_name, connect: Arc::from(connect) }
+    Self { inlets, shape, port_name, connect: Arc::from(connect) }
   }
 }
 
@@ -186,7 +185,7 @@ where
   }
 
   fn outlet_count(&self) -> usize {
-    self.outlets
+    1
   }
 
   fn shape(&self, stage: usize) -> S {
@@ -205,9 +204,7 @@ where
     if self.inlets > 0 {
       logic.set_in_handler(0, Box::new(OuterIn(inner_in.clone())));
     }
-    if self.outlets > 0 {
-      logic.set_out_handler(0, Box::new(OuterOut(inner_out.clone())));
-    }
+    logic.set_out_handler(0, Box::new(OuterOut(inner_out.clone())));
     let promise = SinkValue::new();
     let (materialized, stopped) = (promise.clone(), promise.clone());
     let (connect, attributes, port_name) = (self.connect.clone(), cx.inherited().clone(), self.port_name);
