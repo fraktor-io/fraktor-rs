@@ -26372,6 +26372,7 @@ nodes:
       kind: auxiliary
       reason: 'Covers the failed lookup of the default store, which the original case does not have (#3754).'
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/docs/org/apache/pekko/persistence/typed/ReplicatedAuctionExampleSpec.scala
   name: persistence-typed-tests:ReplicatedAuctionExampleSpec
   kind: test
