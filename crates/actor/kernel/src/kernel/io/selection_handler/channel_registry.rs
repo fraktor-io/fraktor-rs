@@ -22,6 +22,7 @@ use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
 use fraktor_actor_port::io::ids::{AcceptedId, ChannelKey, OperationId, SelectorId};
 use fraktor_actor_port::io::options::SocketOptions;
 use fraktor_actor_port::io::requests::{ConnectRequest, ListenRequest};
+use fraktor_actor_port::io::udp::{UdpOpenRequest, UdpSocketChannel, UdpTransport};
 use fraktor_actor_port::io::{AcceptedTcpStream, IoSelector, TcpListenerChannel, TcpStreamChannel};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -95,6 +96,18 @@ impl ChannelRegistry {
     options: SocketOptions,
   ) -> Result<(ChannelRegistration, Box<dyn TcpStreamChannel>), IoError> {
     self.register(channel_actor, IoPhase::Register, |selector, key, op| selector.adopt(key, op, stream, options))
+  }
+
+  /// Opens a datagram socket of `transport`, whose selector this is, for `channel_actor`.
+  ///
+  /// Fails as [`bind`](Self::bind).
+  pub(in super::super) fn open_udp(
+    &self,
+    channel_actor: &ActorRef,
+    transport: &dyn UdpTransport,
+    request: UdpOpenRequest,
+  ) -> Result<(ChannelRegistration, Box<dyn UdpSocketChannel>), IoError> {
+    self.register(channel_actor, IoPhase::Register, |_, key, op| transport.open(key, op, request))
   }
 
   /// Takes a socket that a listener of this registry accepted. Only the first call for `id` gets it.

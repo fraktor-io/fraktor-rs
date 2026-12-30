@@ -16,12 +16,20 @@
 
 //! UDP for actors.
 //!
-//! Mirrors `org.apache.pekko.io.Udp`. [`UdpSettings`] checks the numbers of `pekko.io.udp`.
+//! Mirrors `org.apache.pekko.io.Udp`. [`UdpExtensionId`] with
+//! [`manager_ref`](super::manager_ref) gives the manager, which takes the commands of the [`protocol`]. The
+//! program names the transport of its host. [`UdpSettings`] checks the numbers of `pekko.io.udp`.
 
+mod actors;
+pub mod protocol;
+mod udp_ext;
+mod udp_extension_id;
 mod udp_settings;
 mod udp_settings_config;
 mod udp_settings_error;
 
+pub use udp_ext::UdpExt;
+pub use udp_extension_id::UdpExtensionId;
 pub use udp_settings::UdpSettings;
 pub use udp_settings_config::UdpSettingsConfig;
 pub use udp_settings_error::UdpSettingsError;
