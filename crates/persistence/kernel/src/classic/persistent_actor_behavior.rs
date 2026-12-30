@@ -138,6 +138,11 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
 
   /// Invoked when a journal rejects an event; the actor continues (`Eventsourced.scala:212-220`). The default
   /// logs an error, and an override replaces it.
+  ///
+  /// An event that an override persists is not written when this method returns. It waits for the next command,
+  /// which is handled first, and a stashing persist stashes only the commands after that one
+  /// (`Eventsourced.scala:865-867,893-900,954-959`). Another persist or defer handler that runs earlier also
+  /// submits the event (`Eventsourced.scala:855-857`).
   fn on_persist_rejected(
     &mut self,
     ctx: &mut CommandContext<'_, '_, Self>,
