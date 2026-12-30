@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt",
+  "main": "std_io_selector_boundary",
+  "invariant": "invariant",
+  "max_steps": 3,
+  "timeout_sec": 60,
+  "full_max_steps": 5,
+  "full_timeout_sec": 120
+}

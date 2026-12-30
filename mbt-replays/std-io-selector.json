@@ -1,0 +1,24 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt",
+  "source": "crates/actor/adaptor-std/tests/std_io/selector_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "target_files": [
+    "crates/actor/adaptor-std/src/io/selector/registration.rs",
+    "crates/actor/adaptor-std/src/io/selector/selector_core.rs",
+    "crates/actor/adaptor-std/src/io/selector/selector_loop.rs",
+    "crates/actor/adaptor-std/src/io/selector/socket_cell.rs",
+    "crates/actor/adaptor-std/src/io/selector/std_io_selector.rs",
+    "crates/actor/adaptor-std/src/io/udp/std_udp_transport.rs"
+  ],
+  "role": "positive",
+  "negative_controls": [
+    "std-io-selector-mutants"
+  ],
+  "mode": "quint-connect",
+  "package": "fraktor-actor-adaptor-std",
+  "target": "std_io_test",
+  "job": "quint",
+  "step": "Std adaptor MBT",
+  "test": "std_io::selector_mbt_test::std_io_selector_matches_quint_spec"
+}

@@ -10817,5 +10817,23 @@
   "io-udp-value": {
     "exclude": "pure-dto-accessor",
     "reason": "The commands and answers of UDP: builders that store one value each, and accessors. The replays of io-udp-transfer and io-udp-connected send the commands."
+  },
+  "std-io-selector": {
+    "mbt": [
+      "std-io-selector"
+    ],
+    "quint": [
+      "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt#invariant"
+    ],
+    "scope": "A selector on the sockets of the operating system. The std-io-selector MBT opens it with StdUdpTransport and plays one listener with its connection, one outgoing connection, and one datagram socket on the loopback. It compares every event that the selector tells and what the peer finds at the end of its connection, and refuses sockets at a selector that has ended. The integration tests cover the datagrams themselves, both address families, and the failures of an open."
+  },
+  "std-io-tcp": {
+    "pbt": [
+      "crates/actor/adaptor-std/tests/std_io/tcp_transport_test.rs#ends_a_connection_as_the_mode_says"
+    ],
+    "quint": [
+      "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt#invariant"
+    ],
+    "scope": "The TCP transport opens the selector that the std-io-selector MBT replays. The integration tests open it with StdTcpTransport, and carry bytes, end connections by a close and by an abort, and end the selector with sockets that are still open."
   }
 }
