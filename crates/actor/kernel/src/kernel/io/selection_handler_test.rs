@@ -14,10 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Checks how a registry works with a host that calls back at once and refuses requests, which the replay
-//! of `io_selection_contract.qnt` leaves out.
+//! Checks how a registry works with a host that calls back at once or refuses requests.
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::string::ToString;
 use alloc::sync::Arc as StdArc;
 use alloc::vec::Vec;
@@ -54,7 +54,7 @@ enum Asked {
 #[derive(Default)]
 struct HostState {
   asked: Vec<Asked>,
-  opened: Vec<ChannelKey>,
+  opened: BTreeSet<ChannelKey>,
   sink: Option<Arc<dyn IoEventSink>>,
   refuses: bool,
 }
@@ -110,7 +110,7 @@ impl IoSelector for PromptHost {
     self.state().asked.push(Asked::Connect(key.slot(), key.generation()));
     let channel: Box<dyn TcpStreamChannel> = Box::new(SilentStream);
     let answer = self.answer(IoPhase::Connect, channel)?;
-    self.state().opened.push(key);
+    self.state().opened.insert(key);
     Ok(answer)
   }
 
@@ -132,14 +132,18 @@ impl IoSelector for PromptHost {
     Err(IoError::new(IoErrorKind::Unsupported, IoPhase::Register))
   }
 
-  fn set_interest(&self, _key: ChannelKey, interest: Interest, op: Option<OperationId>) -> Result<(), IoError> {
+  fn set_interest(&self, key: ChannelKey, interest: Interest, op: Option<OperationId>) -> Result<(), IoError> {
     self.state().asked.push(Asked::Interest(interest, op.is_some()));
-    self.answer(IoPhase::Register, ())
+    self.answer(IoPhase::Register, ()).inspect_err(|_| {
+      self.state().opened.remove(&key);
+    })
   }
 
   fn cancel_and_close(&self, key: ChannelKey, mode: CloseMode) {
     self.state().asked.push(Asked::Close(mode));
-    self.post(IoEvent::Closed { key });
+    if self.state().opened.remove(&key) {
+      self.post(IoEvent::Closed { key });
+    }
   }
 
   fn shutdown(&self) {
@@ -231,20 +235,56 @@ fn a_channel_that_the_host_refuses_leaves_nothing() {
 }
 
 #[test]
-fn an_interest_that_the_host_refuses_can_be_asked_for_again() {
+fn enabling_an_interest_twice_asks_the_host_once() {
   let mut scene = Scene::new();
   let mut registration = scene.connect().expect("the host opens it");
   scene.asked();
-  scene.host.state().refuses = true;
 
-  let refused = registration.enable_interest(Interest::Read).expect_err("the host refuses");
-  assert_eq!(refused.phase(), IoPhase::Register);
-
-  scene.host.state().refuses = false;
   assert!(registration.enable_interest(Interest::Read).is_ok());
   assert!(registration.enable_interest(Interest::Read).is_ok(), "a second request changes nothing");
-  assert_eq!(scene.asked(), [Asked::Interest(Interest::Read, true); 2]);
+  assert_eq!(scene.asked(), [Asked::Interest(Interest::Read, true)]);
   assert!(scene.heard().is_empty());
+}
+
+#[test]
+fn refused_enable_vacates_the_channel() {
+  let scene = Scene::new();
+  let mut registration = scene.connect().expect("the host opens it");
+  registration.enable_interest(Interest::Read).expect("the host waits for reads");
+  scene.host.state().refuses = true;
+
+  let refused = registration.enable_interest(Interest::Write);
+  assert_eq!(refused, Err(IoError::new(IoErrorKind::Other, IoPhase::Register)));
+  check_vacated_registration(&scene, registration);
+}
+
+#[test]
+fn refused_disable_vacates_the_channel() {
+  let scene = Scene::new();
+  let mut registration = scene.connect().expect("the host opens it");
+  registration.enable_interest(Interest::Read).expect("the host waits for reads");
+  scene.host.state().refuses = true;
+
+  let refused = registration.disable_interest(Interest::Read);
+  assert_eq!(refused, Err(IoError::new(IoErrorKind::Other, IoPhase::Register)));
+  check_vacated_registration(&scene, registration);
+}
+
+fn check_vacated_registration(scene: &Scene, mut registration: ChannelRegistration) {
+  assert_eq!(scene.registry.registrations(), 0);
+  scene.asked();
+  scene.host.state().refuses = false;
+  let next = scene.connect().expect("the host reuses the slot");
+  assert_eq!(next.key().slot(), registration.key().slot());
+  assert_ne!(next.key().generation(), registration.key().generation());
+  let retry = registration.enable_interest(Interest::Read);
+  assert_eq!(retry, Err(IoError::new(IoErrorKind::Closed, IoPhase::Register)));
+  let ran = Arc::new(Mutex::new(false));
+  let of_thunk = Arc::clone(&ran);
+  registration.cancel_and_close(CloseMode::Graceful, move || *of_thunk.lock().expect("one thunk") = true);
+  assert!(*ran.lock().expect("one thunk"), "no Closed event is due");
+  assert_eq!(scene.asked(), [Asked::Connect(0, 2)], "the old registration makes no more requests");
+  assert_eq!(scene.registry.registrations(), 1);
 }
 
 #[test]

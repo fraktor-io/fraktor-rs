@@ -14,7 +14,6 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `io_buffer_pool_contract.qnt` on a real `BufferPool` and its leases.
 //! Replays `io_selection_contract.qnt` on a real `SelectionHandler` in an actor system that the test
 //! drives.
 //!
@@ -598,6 +597,14 @@ impl RealHandler {
     match action {
       | "enable" => scene.order(worker, Order::Enable(pick::<ModelInterest>(step, "interest")?.into())),
       | "disable" => scene.order(worker, Order::Disable(pick::<ModelInterest>(step, "interest")?.into())),
+      | "refuseEnable" | "refuseDisable" | "mutantWaitForClosed" => {
+        let interest = pick::<ModelInterest>(step, "interest")?.into();
+        let key = scene.key(worker);
+        // Losing the socket makes set_interest fail without posting Closed.
+        assert!(scene.host.state().channels.remove(&key).is_some(), "{action} needs an open channel");
+        let order = if action == "refuseDisable" { Order::Disable(interest) } else { Order::Enable(interest) };
+        scene.order(worker, order);
+      },
       | "ready" => scene.ready(worker, &[Interest::Write, Interest::Read], 1),
       | "mutantIgnoreDisable" => scene.ready(worker, &[Interest::Read], 1),
       | "mutantTellTwice" => scene.ready(worker, &[Interest::Read], 2),
@@ -681,6 +688,8 @@ fn assert_matches_the_model(mode: ReplayMode) {
     "retry",
     "enable",
     "disable",
+    "refuseEnable",
+    "refuseDisable",
     "ready",
     "lateReady",
     "staleReady",
@@ -722,6 +731,18 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
         ("workers", "{2}", "{}"),
         ("workers", "{3}", "{}"),
         ("workers", "{4}", "{}"),
+      ],
+    ),
+    (
+      "mutantStepWaitForClosed",
+      "mutantWaitForClosed",
+      &[
+        ("closing", "{1}", "{}"),
+        ("closing", "{2}", "{}"),
+        ("closing", "{3}", "{}"),
+        ("closing", "{4}", "{}"),
+        ("registrations", "1", "0"),
+        ("registrations", "2", "1"),
       ],
     ),
     (
