@@ -46,9 +46,11 @@ const POSITIVE_RUNS: &[(&str, usize)] = &[
   ("rescheduleReplacesFixedRateWithOnceTest", 7),
   ("staleInFlightFiringDroppedTest", 6),
   ("zeroRateRejectedTest", 7),
+  ("zeroDelayRejectedTest", 7),
 ];
 
 const MUTANT_RUNS: &[(&str, &str)] = &[
+  ("mutantClampZeroDelayTest", "step 1 BugClampZeroDelay.activeGen: expected 1, got 0"),
   ("mutantClampZeroRateTest", "step 1 BugClampZeroRate.activeGen: expected 1, got 0"),
   ("mutantRateTest", "step 3 BugFixedRateUsesNow.nextDeadline: expected 7, got 4"),
   ("mutantDelayTest", "step 3 BugFixedDelayUsesDeadline.nextDeadline: expected 4, got 7"),
@@ -131,7 +133,7 @@ impl TimerDriver {
     }
     match mode {
       | Registration::OnceMode => timers.schedule_once(KEY, PERIOD),
-      | Registration::FixedDelayMode => timers.schedule_with_fixed_delay(KEY, PERIOD, PERIOD),
+      | Registration::FixedDelayMode => timers.schedule_with_fixed_delay(KEY, PERIOD, PERIOD).expect("positive delay"),
       | Registration::FixedRateMode => timers.schedule_at_fixed_rate(KEY, PERIOD, PERIOD).expect("positive period"),
       | Registration::NoTimer => timers.cancel(KEY),
     }
@@ -167,6 +169,10 @@ impl ReplayDriver for TimerDriver {
       | "ScheduleOnce" | "Reschedule" | "BugRescheduleKeepsOldDeadline" => self.configure(Registration::OnceMode),
       | "ScheduleFixedDelay" => self.configure(Registration::FixedDelayMode),
       | "ScheduleFixedRate" => self.configure(Registration::FixedRateMode),
+      | "ScheduleZeroDelay" | "BugClampZeroDelay" => {
+        let result = self.registry.stage_timers(0).schedule_with_fixed_delay(KEY, PERIOD, Duration::ZERO);
+        self.state.invalid_period = matches!(result, Err(ScheduleError::InvalidPeriod(_)));
+      },
       | "ScheduleZeroRate" | "BugClampZeroRate" => {
         let result = self.registry.stage_timers(0).schedule_at_fixed_rate(KEY, PERIOD, Duration::ZERO);
         self.state.invalid_period = matches!(result, Err(ScheduleError::InvalidPeriod(_)));

@@ -9,7 +9,7 @@
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphStageTimersSpec.scala:51-242, actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:704-722
 // Differences: none.
 // The invalid-period case covers an unused key as in SchedulerSpec.scala:704-722.
-// GraphStage.scala:2062 cancels an existing key before the scheduler sees the period.
+// GraphStage.scala:2028,2062 cancels an existing key before the scheduler sees the period.
 // Preservation on a rejected Rust call is tested separately in graph_stage_timers_spec.rs.
 module stage_timer_cadence_contract {
   // fraktor-added: bounded virtual time in nanoseconds.
@@ -24,7 +24,7 @@ module stage_timer_cadence_contract {
 
   // fraktor-added: steps observed by the replay driver.
   type Action = Init | ScheduleOnce | ScheduleFixedDelay | ScheduleFixedRate
-    | ScheduleZeroRate | BugClampZeroRate
+    | ScheduleZeroDelay | ScheduleZeroRate | BugClampZeroDelay | BugClampZeroRate
     | AdvanceClock | FireDue | Cancel | Reschedule | ReplaceInFlight
     | BugFixedRateUsesNow | BugFixedDelayUsesDeadline
     | BugFixedRateDeactivatesOnFire | BugRescheduleKeepsOldDeadline
@@ -82,6 +82,8 @@ module stage_timer_cadence_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:2058-2070
   action rate = record(ScheduleFixedRate, scheduled(state, FixedRateMode))
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:242-246
+  action zeroDelay = all { state.activeGen == 0, record(ScheduleZeroDelay, { ...state, invalidPeriod: true }) }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:242-246
   action zeroRate = all { state.activeGen == 0, record(ScheduleZeroRate, { ...state, invalidPeriod: true }) }
   // fraktor-added: skip two deadlines to expose catch-up behavior.
   action advance = all {
@@ -102,7 +104,7 @@ module stage_timer_cadence_contract {
   }
 
   // fraktor-added: exercise the timer operations in arbitrary order.
-  action step: bool = any { once, delay, rate, zeroRate, advance, fire, cancel, replace, stale }
+  action step: bool = any { once, delay, rate, zeroDelay, zeroRate, advance, fire, cancel, replace, stale }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1965-1975
   val delivered = Set(FireDue, BugFixedRateUsesNow, BugFixedDelayUsesDeadline, BugFixedRateDeactivatesOnFire).contains(lastAction) and state.fires > state.previousFires
@@ -126,13 +128,18 @@ module stage_timer_cadence_contract {
     implies (state.mode == OnceMode and state.nextDeadline == state.clock + INITIAL and state.fires == 0)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:242-246
+  val zeroDelayRejected = (lastAction == ScheduleZeroDelay or lastAction == BugClampZeroDelay)
+    implies state.invalidPeriod
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:242-246
   val zeroRateRejected = (lastAction == ScheduleZeroRate or lastAction == BugClampZeroRate)
     implies state.invalidPeriod
 
   // fraktor-added: check the same properties for mutations of the delivery and replacement steps.
   val invariant: bool = and {
     onceDeactivatesAfterFire, fixedRatePhaseLocked, fixedDelayShiftsFromNow,
-    cancelledTimerNeverFires, repeatingStaysActive, replacementWins, zeroRateRejected,
+    cancelledTimerNeverFires, repeatingStaysActive, replacementWins,
+    zeroDelayRejected, zeroRateRejected,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1999-2006
@@ -163,6 +170,18 @@ module stage_timer_cadence_contract {
     .then(advance).then(fire).expect(state.fires == 0)
     .then(once).then(advance)
     .then(fire).expect(invariant and state.fires == 1 and state.mode == NoTimer)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:242-246
+  run zeroDelayRejectedTest = init.then(zeroDelay)
+    .expect(invariant and state.activeGen == 0 and state.generation == 0 and state.nextDeadline == 0)
+    .then(advance).then(fire).expect(state.fires == 0)
+    .then(delay).then(advance)
+    .then(fire).expect(invariant and state.fires == 1 and state.mode == FixedDelayMode)
+
+  // fraktor-added: incorrectly arm a one-nanosecond timer on a zero delay.
+  run mutantClampZeroDelayTest = init
+    .then(record(BugClampZeroDelay, { ...scheduled(state, FixedDelayMode), interval: 1 }))
+    .expect(not(zeroDelayRejected) and state.activeGen == 1)
 
   // fraktor-added: incorrectly arm a one-nanosecond timer on a zero interval.
   run mutantClampZeroRateTest = init

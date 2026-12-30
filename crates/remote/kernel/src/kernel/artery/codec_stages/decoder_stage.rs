@@ -263,12 +263,14 @@ impl FlowStage for DecoderStage {
     let scheduled = timers.clone();
     let advertised = self.compressions.as_ref().map(|compressions| *compressions.settings());
     stage.set_pre_start(move |_| {
-      scheduled.schedule_with_fixed_delay(SAMPLING, SAMPLING_INTERVAL, SAMPLING_INTERVAL);
+      scheduled
+        .schedule_with_fixed_delay(SAMPLING, SAMPLING_INTERVAL, SAMPLING_INTERVAL)
+        .map_err(StreamError::from_error)?;
       if let Some(CompressionValues { actor_refs, manifests, .. }) = advertised {
         for (key, table) in [(ADVERTISE_ACTOR_REFS, actor_refs), (ADVERTISE_MANIFESTS, manifests)] {
           let interval = table.advertisement_interval;
           if table.enabled() && !interval.is_zero() {
-            scheduled.schedule_with_fixed_delay(key, interval, interval);
+            scheduled.schedule_with_fixed_delay(key, interval, interval).map_err(StreamError::from_error)?;
           }
         }
       }

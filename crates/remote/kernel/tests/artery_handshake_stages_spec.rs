@@ -29,20 +29,23 @@ mod support {
 mod artery_handshake_stages {
   mod streams;
 
-  pub(super) use streams::{local, outbound, remote, Probe, Streams};
+  pub(super) use streams::{lane_with, local, outbound, remote, Probe, Streams, UNIT};
 }
 
-use artery_handshake_stages::{local, outbound, remote, Probe, Streams};
+use artery_handshake_stages::{lane_with, local, outbound, remote, Probe, Streams, UNIT};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_remote_kernel::kernel::{
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
-  handshake::AssociationState,
+  handshake::{AssociationState, HandshakeSettings},
   serialization::artery::{ActorSystemTerminating, Flush, Quarantined},
 };
 use fraktor_stream_kernel::kernel::{
-  async_time::StageTimerRegistry, materializer::StreamMaterializer, stage_actor::StreamSupervisor,
+  async_time::{ManualClock, SharedClock, StageTimerRegistry},
+  materializer::StreamMaterializer,
+  stage_actor::StreamSupervisor,
 };
 use std::{
+  sync::Arc,
   thread,
   time::{Duration, Instant},
 };
@@ -80,6 +83,28 @@ fn retry_precedes_timeout_without_pulling_upstream() {
   assert_eq!(lane.probe.seen().error.as_deref(), Some("Artery handshake timed out"));
   assert_eq!(lane.timers.queued(), 0);
   assert!(!lane.timers.has_handler(1));
+}
+
+/// The scheduler refuses the liveness probe in `preStart` and the retry in `onPull` (`Handshake.scala:98-104,153`).
+#[test]
+fn an_interval_of_zero_fails_the_lane() {
+  let settings = |retry_interval, liveness_probe_interval| HandshakeSettings {
+    timeout: UNIT * 5,
+    retry_interval,
+    inject_interval: UNIT * 2,
+    liveness_probe_interval,
+  };
+  for settings in [settings(UNIT, Some(Duration::ZERO)), settings(Duration::ZERO, None)] {
+    let (clock, probe) = (SharedClock::new(Arc::new(ManualClock::new(Duration::ZERO))), Probe::default());
+    let timers = StageTimerRegistry::new(clock.clone());
+    let mut lane = lane_with(&probe, probe.peer(AssociationState::new(), clock), &timers, settings);
+    lane.init();
+    lane.execute(100);
+    let seen = probe.seen();
+    assert_eq!((seen.requests, seen.error.as_deref()), (0, Some("Fixed delay must be positive")), "{settings:?}");
+    assert_eq!(timers.queued(), 0);
+    assert!(!timers.has_handler(1));
+  }
 }
 
 #[test]

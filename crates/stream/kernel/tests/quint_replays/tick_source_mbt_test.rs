@@ -19,7 +19,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
+use fraktor_actor_kernel::kernel::actor::scheduler::{Cancellable, ScheduleError};
 use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Sink, Source},
   graph_ops::GraphFragment,
@@ -49,8 +49,12 @@ const RUNS: &[(&str, usize)] = &[
   ("onlyTheFirstCancellationCountsTest", 3),
   ("cancellationRightAfterTheMaterializationTest", 2),
   ("aLeaverDoesNotCancelTest", 4),
+  ("aZeroIntervalFailsAtTheStartTest", 5),
+  ("aCancellationHidesAZeroIntervalTest", 2),
 ];
 
+/// A mutant with the action `step` fails in the first state. Quint gives that state the name `init` in its first
+/// sample only, and `step` in the later ones.
 const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "BugAMissedTickWaits",
@@ -82,11 +86,8 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "BugForgetsACancellationBeforeTheStart",
     run: "cancellationRightAfterTheMaterializationTest",
-    edits: &[(
-      "if (atOnce) cancelledByHolder(materialized) else",
-      "if (atOnce) { ...materialized, cancelled: true, accepted: 1 } else",
-    )],
-    violates: ("aCancelledStreamHasEnded", "init"),
+    edits: &[("if (atOnce) cancelledByHolder(s)", "if (atOnce) { ...s, cancelled: true, accepted: 1 }")],
+    violates: ("aCancelledStreamHasEnded", "step"),
     diverges: r#"cancellationRightAfterTheMaterializationTest step 0 Begin.receiver: expected {"tag":"Receiving"}, got {"tag":"GotCompletion"}"#,
   },
   Mutant {
@@ -96,6 +97,23 @@ const MUTANTS: &[Mutant<'_>] = &[
     violates: ("onlyTheHolderCancels", "receiverLeaves"),
     diverges: "aLeaverDoesNotCancelTest step 2 ReceiverLeaves.cancelled: expected true, got false",
   },
+  Mutant {
+    name: "BugAZeroIntervalRuns",
+    run: "aZeroIntervalFailsAtTheStartTest",
+    edits: &[("else if (zeroInterval) { ...s, receiver: GotFailure }", "")],
+    violates: ("aZeroIntervalNeverRuns", "step"),
+    diverges: r#"aZeroIntervalFailsAtTheStartTest step 0 Begin.receiver: expected {"tag":"Receiving"}, got {"tag":"GotFailure"}"#,
+  },
+  Mutant {
+    name: "BugChecksTheIntervalBeforeTheCancellation",
+    run: "aCancellationHidesAZeroIntervalTest",
+    edits: &[(
+      "if (atOnce) cancelledByHolder(s)",
+      "if (atOnce) cancelledByHolder(if (zeroInterval) { ...s, receiver: GotFailure } else s)",
+    )],
+    violates: ("aCancellationBeforeTheStartWins", "step"),
+    diverges: r#"aCancellationHidesAZeroIntervalTest step 0 Begin.receiver: expected {"tag":"GotFailure"}, got {"tag":"GotCompletion"}"#,
+  },
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -103,6 +121,7 @@ const MUTANTS: &[Mutant<'_>] = &[
 enum Receiver {
   Receiving,
   GotCompletion,
+  GotFailure,
   Left,
 }
 
@@ -110,6 +129,7 @@ enum Receiver {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct Seen {
+  zero_interval: bool,
   now: usize,
   wanted: bool,
   got_at: Vec<usize>,
@@ -121,6 +141,7 @@ struct Seen {
 
 struct Bench {
   system: RestingSystem,
+  zero_interval: bool,
   tick: Arc<()>,
   cancellable: Arc<dyn Cancellable>,
   receiver: PortUser,
@@ -132,19 +153,19 @@ struct Bench {
 }
 
 impl Bench {
-  fn start(system: RestingSystem, at_once: bool) -> Self {
+  fn start(mut system: RestingSystem, at_once: bool, zero_interval: bool) -> Self {
     let (receiver, tick) = (PortUser::default(), Arc::new(()));
     let sink =
       Sink::from_graph(GraphFragment::from_stage(receiver.clone().stage((1, 0), |stage| Inlet::<u32>::new(stage, 0))));
-    let ticks = Source::tick(INITIAL_DELAY, INTERVAL, tick.clone()).via(Flow::from_function(|_| 1));
-    let cancellable = ticks.to(sink).run(&system.materializer).expect("a running stream");
-    let mut bench =
-      Self { system, tick, cancellable, receiver, now: 0, asks: 0, got_at: Vec::new(), accepted: 0, refused: 0 };
-    if at_once {
-      bench.cancel();
-    }
-    bench.system.rest();
-    bench
+    let interval = if zero_interval { Duration::ZERO } else { INTERVAL };
+    // The function runs in the materialization, before the stream starts, also when the stream runs on threads.
+    let ticks = Source::tick(INITIAL_DELAY, interval, tick.clone())
+      .map_materialized_value(move |cancellable| (at_once && cancellable.cancel(), cancellable))
+      .via(Flow::from_function(|_| 1));
+    let (accepted, cancellable) = ticks.to(sink).run(&system.materializer).expect("a running stream");
+    let (accepted, refused) = (usize::from(accepted), usize::from(at_once && !accepted));
+    system.rest();
+    Self { system, zero_interval, tick, cancellable, receiver, now: 0, asks: 0, got_at: Vec::new(), accepted, refused }
   }
 
   fn cancel(&mut self) {
@@ -176,12 +197,18 @@ impl Bench {
   fn seen(&self) -> Seen {
     let receiver = self.receiver.sight();
     Seen {
+      zero_interval: self.zero_interval,
       now: self.now,
       wanted: receiver.input_end.is_none() && self.asks > receiver.got,
       got_at: self.got_at.clone(),
       receiver: match receiver.input_end {
         | None => Receiver::Receiving,
         | Some("completed") => Receiver::GotCompletion,
+        | Some("failed") => {
+          let failure = receiver.failure.as_ref().and_then(|error| error.downcast_ref());
+          assert!(matches!(failure, Some(ScheduleError::InvalidPeriod(_))), "{:?}", receiver.failure);
+          Receiver::GotFailure
+        },
         | Some("left") => Receiver::Left,
         | end => panic!("the spec has no such end: {end:?}"),
       },
@@ -217,7 +244,7 @@ impl ReplayDriver for Ticking {
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     if step.action_taken() == "Begin" {
       let system = if self.threads { RestingSystem::on_threads() } else { RestingSystem::on_this_thread() };
-      self.bench = Some(Bench::start(system, pick(step, "atOnce")));
+      self.bench = Some(Bench::start(system, pick(step, "atOnce"), pick(step, "zeroInterval")));
     } else {
       self.bench.as_mut().expect("a run starts with `Begin`").play(step);
     }

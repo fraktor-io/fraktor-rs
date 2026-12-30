@@ -200,7 +200,10 @@ fn drive_step_drops_a_repeat_scheduled_through_the_handle_of_a_detached_stage() 
   let mut shell = GraphInterpreterShell::with_interpreter(1, "detached", interpreter).with_timers(timers.clone());
   shell.init();
   assert!(!timers.has_handler(0), "the stopped stage detached its timer handler");
-  timers.stage_timers(0).schedule_with_fixed_delay(TimerKey::new(1), Duration::ZERO, Duration::from_nanos(1));
+  timers
+    .stage_timers(0)
+    .schedule_with_fixed_delay(TimerKey::new(1), Duration::ZERO, Duration::from_nanos(1))
+    .expect("positive delay");
   assert_eq!(shell.drive_step(BUDGET, true).0, 0, "an undeliverable timer runs no handler");
   assert_eq!(timers.queued(), 0, "the repeat of a detached stage must not stay queued");
 }

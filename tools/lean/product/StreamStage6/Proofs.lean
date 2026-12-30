@@ -15,8 +15,7 @@ stage 6A Quint specifications:
 | `cancelled_timer_never_fires` | `stream_timers_timeout.qnt` | `cancelTimer` / `deliverTimerMsg`, `staleOrCancelledGenNeverFires` |
 | `stale_generation_never_fires` | `stream_timers_timeout.qnt` | `deliverTimerMsg`, `staleOrCancelledGenNeverFires` |
 | `once_timer_fires_and_deactivates` | `stream_timers_timeout.qnt` | `deliverTimerMsg` |
-| `clamp_interval_positive` | `stage_timer_cadence_contract.qnt` | positive `INTERVAL` for a progressing clock |
-| `fixed_delay_period` | `stage_timer_cadence_contract.qnt` | `delay` |
+| `fixed_delay_period` | `stage_timer_cadence_contract.qnt` | `delay`, `zeroDelayRejected` |
 | `fixed_rate_period` | `stage_timer_cadence_contract.qnt` | `rate`, `zeroRateRejected` |
 | `once_never_reschedules` | `stage_timer_cadence_contract.qnt` | `onceDeactivatesAfterFire` |
 | `fixed_delay_advances_from_now` | `stage_timer_cadence_contract.qnt` | `fixedDelayShiftsFromNow` |
@@ -601,17 +600,13 @@ theorem asked_predicate_decides (how : WrappedStreamEnd) (finishing limit failur
 
 open async_time.timer_cadence
 
-/- Informal: the fixed-delay minimum is one clock unit. Larger delays stay unchanged. -/
-theorem clamp_interval_positive (n : I64) :
-    TimerCadence.clamp_interval n ⦃ r => 1 ≤ r.val ∧ (1 ≤ n.val → r = n) ∧ (n.val ≤ 0 → r.val = 1) ⦄ := by
-  unfold TimerCadence.clamp_interval
-  split <;> simp <;> scalar_tac
-
-/- Informal: only fixed-delay scheduling uses the minimum clock step
-(GraphStage.scala:2024-2036). -/
+/- Informal: GraphStage.scala:2024-2036 forwards the requested delay unchanged, and
+LightArrayRevolverScheduler.scala:127-128,242-246 rejects a nonpositive one before scheduling
+(zeroDelayRejected). -/
 theorem fixed_delay_period (n : I64) :
-    TimerCadence.fixed_delay n ⦃ c => ∃ p, c = .FixedDelay p ∧ p.val = max 1 n.val ⦄ := by
-  unfold TimerCadence.fixed_delay TimerCadence.clamp_interval
+    (TimerCadence.fixed_delay n = ok none ↔ n.val ≤ 0) ∧
+    (TimerCadence.fixed_delay n = ok (some (.FixedDelay n)) ↔ 1 ≤ n.val) := by
+  unfold TimerCadence.fixed_delay
   split <;> simp <;> scalar_tac
 
 /- Informal: SchedulerSpec.scala:704-722 requires rejection of nonpositive periods.

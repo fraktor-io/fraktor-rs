@@ -893,7 +893,7 @@ impl GraphStage for TimedClosed {
     let (t, m) = (reg.stage_timers(0), self.0.clone());
     logic.set_pre_start(move |cx| {
       cx.set_keep_going(true);
-      t.schedule_with_fixed_delay(TIMER_KEY, TIMER_DELAY, TIMER_DELAY);
+      t.schedule_with_fixed_delay(TIMER_KEY, TIMER_DELAY, TIMER_DELAY).expect("positive delay");
       Ok(())
     });
     count_stop(&mut logic, Some(&reg), m);
@@ -1702,7 +1702,10 @@ fn queued_async_callback_does_not_starve_under_repeating_timer_with_limit_one() 
   mailbox.await_run(&mut sys);
   drain(&mut sys);
 
-  timers.stage_timers(0).schedule_with_fixed_delay(TIMER_KEY, TIMER_DELAY, Duration::from_millis(1));
+  timers
+    .stage_timers(0)
+    .schedule_with_fixed_delay(TIMER_KEY, TIMER_DELAY, Duration::from_millis(1))
+    .expect("positive delay");
   drain(&mut sys);
 
   cb.invoke(());

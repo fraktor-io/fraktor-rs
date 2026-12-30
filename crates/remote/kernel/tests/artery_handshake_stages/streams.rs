@@ -202,6 +202,15 @@ fn lane(
 ) -> GraphInterpreter {
   let settings =
     HandshakeSettings { timeout: unit * 5, retry_interval: unit, inject_interval: unit * 2, liveness_probe_interval };
+  lane_with(probe, peer, timers, settings)
+}
+
+pub fn lane_with(
+  probe: &Probe,
+  peer: HandshakePeer,
+  timers: &StageTimerRegistry,
+  settings: HandshakeSettings,
+) -> GraphInterpreter {
   graph(probe, vec![stage(OutboundHandshakeStage::<u32>::new(peer, settings), 1, timers)], true)
 }
 

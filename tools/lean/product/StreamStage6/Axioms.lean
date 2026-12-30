@@ -36,7 +36,6 @@ import StreamStage6
 #print axioms StreamStage6.Proofs.predicate_is_asked_iff_pekko_calls_it
 #print axioms StreamStage6.Proofs.unasked_predicate_has_no_effect
 #print axioms StreamStage6.Proofs.asked_predicate_decides
-#print axioms StreamStage6.Proofs.clamp_interval_positive
 #print axioms StreamStage6.Proofs.fixed_delay_period
 #print axioms StreamStage6.Proofs.fixed_rate_period
 #print axioms StreamStage6.Proofs.once_never_reschedules

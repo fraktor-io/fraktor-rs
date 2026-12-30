@@ -187,8 +187,7 @@ fn graph_stage_timer_support_must_correctly_cancel_a_named_timer() {
 fn graph_stage_timer_support_must_receive_and_cancel_a_repeated_timer() {
   let (mut probe, log, timers) = setup_isolated_stage();
   probe.invoke(STAGE, |_| {
-    timers.schedule_with_fixed_delay(TEST_REPEATED_TIMER, ms(100), ms(100));
-    Ok(())
+    timers.schedule_with_fixed_delay(TEST_REPEATED_TIMER, ms(100), ms(100)).map_err(StreamError::from_error)
   });
   probe.advance(ms(2000));
   assert_eq!(ticks(&log).len(), 5, "{:?}", ticks(&log));
@@ -239,8 +238,7 @@ fn graph_stage_timer_support_must_produce_scheduled_ticks_as_expected() {
       let timers = registry.stage_timers(id);
       let start = timers.clone();
       logic.set_pre_start(move |_| {
-        start.schedule_with_fixed_delay(TICK, ms(100), ms(100));
-        Ok(())
+        start.schedule_with_fixed_delay(TICK, ms(100), ms(100)).map_err(StreamError::from_error)
       });
       logic.set_in_handler(0, Box::new(IgnoreIn));
       logic.set_out_handler(0, Box::new(IgnorePull));
@@ -372,7 +370,7 @@ fn graph_stage_timer_support_fixed_rate_interleaves_with_async_input_on_actor() 
 }
 
 #[test]
-fn graph_stage_timer_support_rejects_zero_rate_without_changing_the_key() {
+fn graph_stage_timer_support_rejects_a_zero_period_without_changing_the_key() {
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
   let registry = StageTimerRegistry::new(SharedClock::new(clock.clone()));
   let timers = registry.stage_timers(0);
@@ -384,12 +382,20 @@ fn graph_stage_timer_support_rejects_zero_rate_without_changing_the_key() {
     timers.schedule_at_fixed_rate(TICK, Duration::ZERO, Duration::ZERO),
     Err(ScheduleError::InvalidPeriod(_))
   ));
+  assert!(matches!(
+    timers.schedule_with_fixed_delay(TICK, Duration::ZERO, Duration::ZERO),
+    Err(ScheduleError::InvalidPeriod(_))
+  ));
   assert_eq!(registry.slot(0, TICK), None);
   assert_eq!(registry.queued(), 0);
 
   timers.schedule_once(TICK, ms(30));
   let slot = registry.slot(0, TICK);
   assert!(matches!(timers.schedule_at_fixed_rate(TICK, ms(5), Duration::ZERO), Err(ScheduleError::InvalidPeriod(_))));
+  assert!(matches!(
+    timers.schedule_with_fixed_delay(TICK, ms(5), Duration::ZERO),
+    Err(ScheduleError::InvalidPeriod(_))
+  ));
   assert_eq!(registry.slot(0, TICK), slot);
   assert_eq!(registry.next_deadline(), Some(30_000_000));
   assert_eq!(registry.queued(), 1);

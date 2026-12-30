@@ -98,13 +98,13 @@ impl<T: Clone + Send + 'static> TimerHandler for Ticker<T> {
   }
 }
 
-/// `preStart`.
+/// `preStart`. A source that its holder has cancelled completes, whatever its interval is.
 fn start(
   cx: &mut StageContext<'_>,
   shared: &LockCell<Shared>,
   timers: &StageTimers,
   (initial_delay, interval): (Duration, Duration),
-) {
+) -> Result<(), StreamError> {
   let complete = cx.async_callback(|cx, ()| {
     cx.complete_stage();
     Ok(())
@@ -115,8 +115,13 @@ fn start(
     start
   });
   match start {
-    | TickSourceStart::Run => timers.schedule_with_fixed_delay(TimerKey::STAGE, initial_delay, interval),
-    | TickSourceStart::Complete => cx.complete_stage(),
+    | TickSourceStart::Run => {
+      timers.schedule_with_fixed_delay(TimerKey::STAGE, initial_delay, interval).map_err(StreamError::from_error)
+    },
+    | TickSourceStart::Complete => {
+      cx.complete_stage();
+      Ok(())
+    },
   }
 }
 
@@ -140,10 +145,7 @@ impl<T: Clone + Send + Sync + 'static> SourceStage for TickSource<T> {
     let shared = Arc::new(LockCell::new(Shared { state: TickSourceState::new(), complete: None }));
     let (starting, timers, delays) =
       (shared.clone(), registry.stage_timers(stage_id), (self.initial_delay, self.interval));
-    logic.set_pre_start(move |cx| {
-      start(cx, &starting, &timers, delays);
-      Ok(())
-    });
+    logic.set_pre_start(move |cx| start(cx, &starting, &timers, delays));
     logic.set_out_handler(OUT.index(), Box::new(AwaitTick));
     registry.install(&mut logic, stage_id, Box::new(Ticker { shared: shared.clone(), tick: self.tick.clone() }));
     let cancellable: Box<dyn Cancellable> = Box::new(TickCancellable(shared));

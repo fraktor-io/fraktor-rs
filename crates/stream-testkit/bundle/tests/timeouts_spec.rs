@@ -27,6 +27,7 @@ extern crate fraktor_actor;
 
 use std::{sync::Arc, time::Duration};
 
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_stream_kernel::kernel::{
   async_time::{
     timers::{
@@ -458,4 +459,22 @@ fn timeout_check_interval_must_run_every_8th_of_the_value_for_timeouts_under_1s(
 #[test]
 fn timeout_check_interval_must_run_every_1s_for_timeouts_over_1s() {
   assert_eq!(IdleTimeoutStage::check_interval(ms(1001)), secs(1));
+}
+
+// Not in `TimeoutsSpec.scala`: half of a timeout of one nanosecond is a check interval of zero, which the scheduler
+// refuses in `preStart` (`Timers.scala:44-52,125,160`, `LightArrayRevolverScheduler.scala:127-128,242-246`).
+
+fn is_refused(error: &StreamError) -> bool {
+  matches!(error.downcast_ref(), Some(ScheduleError::InvalidPeriod(_)))
+}
+
+#[test]
+fn a_timeout_without_a_check_interval_fails_at_the_start() {
+  let timeout = Duration::from_nanos(1);
+  assert!(is_refused(&AsyncTimeProbe::<i32, i32>::manual(idle_timeout(timeout)).expect_error()));
+  assert!(is_refused(&AsyncTimeProbe::<i32, i32>::manual(backpressure_timeout(timeout)).expect_error()));
+
+  let probes = BidiProbes::run(timeout);
+  assert!(is_refused(&probes.up_read.expect_error()));
+  assert!(is_refused(&probes.down_read.expect_error()));
 }
