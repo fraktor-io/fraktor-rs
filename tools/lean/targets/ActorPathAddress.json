@@ -1,0 +1,16 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/actor/actor_path/actor_path_address_decision.rs",
+    "crates/actor/domain/src/actor/actor_path/actor_path_parts.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ActorPathAddress.lean",
+    "tools/lean/product/ActorPathAddress/*"
+  ],
+  "axioms_file": "product/ActorPathAddress/Axioms.lean",
+  "extract": null,
+  "depends_on": [
+    "RestartHistory"
+  ]
+}

@@ -21,6 +21,29 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_domain
 
+/-- [fraktor_actor_domain::actor::actor_path::actor_path_address_decision::ActorPathAddressDecision]
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_address_decision.rs', lines 21:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.actor_path.actor_path_address_decision.ActorPathAddressDecision
+  where
+| KeepOwnAddress :
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision
+| ReplaceAddress :
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision
+
+/-- [fraktor_actor_domain::actor::actor_path::actor_path_parts::ActorPathParts]
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_parts.rs', lines 30:0-45:1
+    Visibility: public -/
+structure actor.actor_path.actor_path_parts.ActorPathParts where
+  depth : Std.Usize
+  «name» : Str
+  root_name : Str
+  protocol : Str
+  system : Str
+  host : Option Str
+  port : Option Std.U16
+
 /-- [fraktor_actor_domain::actor::actor_path_uid::ActorPathUid]
     Source: 'crates/actor/domain/src/actor/actor_path_uid.rs', lines 113:0-115:1
     Visibility: public -/
