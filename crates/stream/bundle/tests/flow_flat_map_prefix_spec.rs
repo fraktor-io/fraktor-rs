@@ -192,7 +192,7 @@ fn fill() -> Flow<i32, i32, NotUsed> {
 fn concat(source: Source<i32, NotUsed>) -> Flow<i32, i32, NotUsed> {
   Flow::from_graph(GraphFlow::new(move |builder| {
     let (second, value) = source.graph().add_to(builder)?;
-    let concat = builder.add_with_detached_inputs::<i32, Concat<i32>>(Concat::new(2).expect("two inlets"))?;
+    let concat = builder.add_with_detached_inputs::<i32, i32, Concat<i32>>(Concat::new(2).expect("two inlets"))?;
     builder.connect(second, concat.inlets()[1])?;
     Ok((FlowShape::new(concat.inlets()[0], concat.outlet()), value))
   }))

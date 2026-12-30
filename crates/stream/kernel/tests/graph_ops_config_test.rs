@@ -174,6 +174,34 @@ fn the_arrows_reach_a_fan_in_that_changes_the_element_type() {
   assert!(matches!(error, GraphWiringError::NoFreeInlet(_)), "{error}");
 }
 
+/// A detacher in front of an inlet takes an element ahead of the row (`GraphStages.scala:538-548`).
+#[test]
+fn detached_inputs_reach_a_fan_in_that_changes_the_element_type() {
+  let received = Arc::new(Mutex::new(Vec::new()));
+  let mut b = GraphDsl::new();
+  let sources = [b.add(SourceStage), b.add(SourceStage)];
+  let rows = b.add_with_detached_inputs(ZipN::<i64>::new(2).unwrap()).unwrap();
+  let digits = ZipWithN::new(1, |row: Vec<Vec<i64>>| row[0][0] * 10 + row[0][1]).unwrap();
+  let numbers = b.add_with_detached_inputs(digits).unwrap();
+  let sink = b.add(SinkStage { received: received.clone() });
+  for source in sources {
+    b.connect_to_fan_in(source, &rows).unwrap();
+  }
+  b.connect_to_fan_in(rows.outlet(), &numbers).unwrap();
+  b.connect(numbers.outlet(), sink).unwrap();
+  let (mut interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  interpreter.init();
+  interpreter.execute(LIMIT);
+  for (input, value) in [(0, 1_i64), (0, 2), (1, 3), (1, 4)] {
+    interpreter
+      .with_stage_context(sources[input].stage(), |cx| cx.push(OutletId::new(0), value))
+      .expect("source running")
+      .expect("the detacher pulled the source");
+    interpreter.execute(LIMIT);
+  }
+  assert_eq!(*received.lock().unwrap(), vec![13, 24]);
+}
+
 #[test]
 fn partition_passes_a_partitioner_panic_to_the_supervision_decider() {
   let received = Arc::new(Mutex::new(Vec::new()));

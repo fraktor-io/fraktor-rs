@@ -117,7 +117,7 @@ pub(crate) fn concat<T: Send + 'static, Mat: Send + 'static>(source: Source<T, M
   Flow::from_graph(GraphFlow::new(move |builder| {
     let (second, value) = source.graph().add_to(builder)?;
     builder.discard(value)?;
-    let concat = builder.add_with_detached_inputs::<T, Concat<T>>(Concat::new(2).expect("two inlets"))?;
+    let concat = builder.add_with_detached_inputs::<T, T, Concat<T>>(Concat::new(2).expect("two inlets"))?;
     builder.connect(second, concat.inlets()[1])?;
     let unused = builder.not_used();
     Ok((FlowShape::new(concat.inlets()[0], concat.outlet()), unused))

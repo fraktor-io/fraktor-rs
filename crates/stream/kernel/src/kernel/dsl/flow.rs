@@ -485,7 +485,7 @@ impl<T: Send + 'static> Flow<T, T, NotUsed> {
       graph: GraphFragment::new(move |builder| {
         let (first, value) = source.add_to(builder)?;
         builder.discard(value)?;
-        let concat = builder.add_with_detached_inputs::<T, Concat<T>>(Concat::pair())?;
+        let concat = builder.add_with_detached_inputs::<T, T, Concat<T>>(Concat::pair())?;
         builder.connect(first, concat.inlets()[0])?;
         let unused = builder.not_used();
         Ok((FlowShape::new(concat.inlets()[1], concat.outlet()), unused))
