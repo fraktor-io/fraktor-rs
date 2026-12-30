@@ -18,6 +18,9 @@
 //! owners drop them on plain threads, in tasks of real Tokio runtimes, in a `receive`,
 //! while they unwind, and on the thread that Tokio's adaptor starts for a drop.
 //!
+//! The systems on `StdRuntimeSetup` are replayed with and without the feature `tokio`.
+//! Without it no host knows a thread of a runtime, or one that may wait.
+//!
 //! Every compared value is read from the system.
 
 mod support {
@@ -28,7 +31,7 @@ mod support {
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
   pub(super) use replay_walks::walks;
   use spawner_boundary::SpawnerBoundary;
-  pub(super) use system_drop::{DroppedSystem, Home, Limit, Runner, Scene, Stopped, Threads, Workers};
+  pub(super) use system_drop::{DroppedSystem, Home, Limit, Runner, Scene, Stopped, Subject, Threads, Workers};
 }
 
 use std::cell::RefCell;
@@ -44,8 +47,8 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 use support::{
-  differences_after, walks, Compared, Differences, DroppedSystem, Fields, Home, Limit, Runner, Scene, Stopped, Threads,
-  Trail, Workers,
+  differences_after, walks, Compared, Differences, DroppedSystem, Fields, Home, Limit, Runner, Scene, Stopped, Subject,
+  Threads, Trail, Workers,
 };
 
 const MODEL: (&str, &str, &str) =
@@ -77,6 +80,7 @@ impl Fields for Observed {
 type Scenes = BTreeSet<(Runner, Threads, Home, Workers)>;
 
 struct SystemDropDriver {
+  subject: Subject,
   system: Option<DroppedSystem>,
   trail: Rc<RefCell<Trail>>,
   dropped: Rc<RefCell<Scenes>>,
@@ -132,14 +136,16 @@ impl ReplayDriver for SystemDropDriver {
     }
     match action {
       | "init" => self.system = None,
-      | "start" => self.system = Some(DroppedSystem::start(Self::scene(step, pick(step, "limit")?)?)),
-      | "failStart" => {
+      | "start" | "startPooled" => {
+        self.system = Some(DroppedSystem::start(self.subject, Self::scene(step, pick(step, "limit")?)?));
+      },
+      | "failStart" | "failStartPooled" => {
         let scene = Self::scene(step, Limit::NeverPasses)?;
-        self.system = Some(DroppedSystem::fail_start(scene, pick(step, "stage")?));
+        self.system = Some(DroppedSystem::fail_start(self.subject, scene, pick(step, "stage")?));
       },
       | "mutantFailedStartKeepsSystem" => {
         let scene = Scene { runner: pick(step, "runner")?, ..IN_TASK };
-        self.system = Some(DroppedSystem::fail_start(scene, pick(step, "stage")?));
+        self.system = Some(DroppedSystem::fail_start(self.subject, scene, pick(step, "stage")?));
       },
       | "hold" => self.system().hold(),
       | "failRoot" => self.system().fail_root(),
@@ -189,9 +195,9 @@ impl State<SystemDropDriver> for Compared<Observed> {
 
 /// Replays walks that take the steps of the action `step`, and returns where they part
 /// from the systems, with the scenes in which a system was dropped.
-fn replay(mode: ReplayMode, step: &str, size: (usize, usize)) -> (Differences, Scenes) {
+fn replay(mode: ReplayMode, subject: Subject, step: &str, size: (usize, usize)) -> (Differences, Scenes) {
   let (trail, dropped) = (Rc::default(), Rc::default());
-  let driver = SystemDropDriver { system: None, trail: Rc::clone(&trail), dropped: Rc::clone(&dropped) };
+  let driver = SystemDropDriver { subject, system: None, trail: Rc::clone(&trail), dropped: Rc::clone(&dropped) };
   match mode {
     | ReplayMode::Cache => ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &walks(MODEL, step, size), driver),
     | ReplayMode::Live => run_test(driver, walks(MODEL, step, size)),
@@ -202,32 +208,48 @@ fn replay(mode: ReplayMode, step: &str, size: (usize, usize)) -> (Differences, S
   (differences, dropped)
 }
 
+/// The places of an owner that has no thread of its own for the drop.
+const HOMES: [Home; 6] =
+  [Home::PlainThread, Home::Unwinding, Home::InBlockOn, Home::InTask, Home::UnwindingTask, Home::InReceive];
+
+#[cfg(feature = "tokio")]
 fn matches_the_spec(mode: ReplayMode) {
-  let (differences, dropped) = replay(mode, "step", WALKS);
-  assert_eq!(differences, Differences::new(), "the systems follow the model");
-  for runner in [Runner::Pool, Runner::Caller] {
-    for home in [
-      Home::PlainThread,
-      Home::Unwinding,
-      Home::InBlockOn,
-      Home::InTask,
-      Home::UnwindingTask,
-      Home::InReceive,
-      Home::OwnThread,
-    ] {
-      for threads in [Threads::Starting, Threads::Refusing] {
-        let of_scene = |workers| dropped.contains(&(runner, threads, home, workers));
-        assert!(
-          of_scene(Workers::OneWorker) || of_scene(Workers::TwoWorkers),
-          "no walk drops a system of {runner:?} at {home:?} with threads that are {threads:?}"
-        );
+  for subject in [Subject::Boundary, Subject::StdRuntime] {
+    let (differences, dropped) = replay(mode, subject, "step", WALKS);
+    assert_eq!(differences, Differences::new(), "the systems of {subject:?} follow the model");
+    for runner in [Runner::Pool, Runner::Caller] {
+      for home in HOMES.into_iter().chain([Home::OwnThread]) {
+        for threads in [Threads::Starting, Threads::Refusing] {
+          let of_scene = |workers| dropped.contains(&(runner, threads, home, workers));
+          assert!(
+            of_scene(Workers::OneWorker) || of_scene(Workers::TwoWorkers),
+            "no walk drops a system of {runner:?} at {home:?} with threads that are {threads:?}"
+          );
+        }
+        let on_runtime = |workers| dropped.iter().any(|scene| (scene.0, scene.2, scene.3) == (runner, home, workers));
+        assert!(on_runtime(Workers::OneWorker) && on_runtime(Workers::TwoWorkers), "{runner:?} at {home:?}");
       }
-      let on_runtime = |workers| dropped.iter().any(|scene| (scene.0, scene.2, scene.3) == (runner, home, workers));
-      assert!(on_runtime(Workers::OneWorker) && on_runtime(Workers::TwoWorkers), "{runner:?} at {home:?}");
     }
   }
 }
 
+fn std_runtime_matches_the_spec(mode: ReplayMode) {
+  let (differences, dropped) = replay(mode, Subject::StdRuntime, "stepPooled", WALKS);
+  assert_eq!(differences, Differences::new(), "the systems follow the model");
+  for home in HOMES {
+    for workers in [Workers::OneWorker, Workers::TwoWorkers] {
+      let scene = (Runner::Pool, Threads::Starting, home, workers);
+      assert!(dropped.contains(&scene), "no walk drops a system at {home:?} with {workers:?}");
+    }
+  }
+}
+
+fn rejects(mode: ReplayMode, subject: Subject, step: &str, mutant: &str, found: (&'static str, &str, &str)) {
+  let (differences, _) = replay(mode, subject, &format!("{step}{mutant}"), MUTANT_WALKS);
+  assert_eq!(differences, differences_after(&format!("mutant{mutant}"), &[found]), "walks with mutant{mutant}");
+}
+
+#[cfg(feature = "tokio")]
 fn rejects_each_mutant(mode: ReplayMode) {
   let mutants = [
     ("WaitInRuntime", ("returned", "false", "true")),
@@ -237,8 +259,15 @@ fn rejects_each_mutant(mode: ReplayMode) {
     ("FailedStartKeepsSystem", ("kept", "true", "false")),
   ];
   for (mutant, found) in mutants {
-    let (differences, _) = replay(mode, &format!("mutantStep{mutant}"), MUTANT_WALKS);
-    assert_eq!(differences, differences_after(&format!("mutant{mutant}"), &[found]), "walks with mutant{mutant}");
+    rejects(mode, Subject::Boundary, "mutantStep", mutant, found);
+  }
+}
+
+fn std_runtime_rejects_each_mutant(mode: ReplayMode) {
+  let mutants =
+    [("WaitInRuntime", ("returned", "false", "true")), ("RootFailureCompletes", ("completed", "true", "false"))];
+  for (mutant, found) in mutants {
+    rejects(mode, Subject::StdRuntime, "mutantStepPooled", mutant, found);
   }
 }
 
@@ -246,24 +275,50 @@ fn mode() -> ReplayMode {
   ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE")
 }
 
+#[cfg(feature = "tokio")]
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn system_drop_matches_quint_spec() {
   matches_the_spec(mode());
 }
 
+#[cfg(feature = "tokio")]
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn system_drop_rejects_each_mutant() {
   rejects_each_mutant(mode());
 }
 
+#[cfg(feature = "tokio")]
 #[test]
 fn system_drop_matches_the_cached_walks() {
   matches_the_spec(ReplayMode::Cache);
 }
 
+#[cfg(feature = "tokio")]
 #[test]
 fn system_drop_rejects_the_cached_mutants() {
   rejects_each_mutant(ReplayMode::Cache);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn drop_on_the_std_runtime_matches_quint_spec() {
+  std_runtime_matches_the_spec(mode());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn drop_on_the_std_runtime_rejects_each_mutant() {
+  std_runtime_rejects_each_mutant(mode());
+}
+
+#[test]
+fn drop_on_the_std_runtime_matches_the_cached_walks() {
+  std_runtime_matches_the_spec(ReplayMode::Cache);
+}
+
+#[test]
+fn drop_on_the_std_runtime_rejects_the_cached_mutants() {
+  std_runtime_rejects_each_mutant(ReplayMode::Cache);
 }

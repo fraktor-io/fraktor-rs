@@ -598,6 +598,13 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(2),
     group:  Group::Actor,
+    step:   "System drop MBT on the standard library",
+    args:   &["-p", "fraktor-actor", "--test", "system_drop_mbt_test"],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(2),
+    group:  Group::Actor,
     step:   "Unattended progress MBT",
     args:   &["-p", "fraktor-actor", "--features", "tokio", "--test", "unattended_progress_mbt_test"],
     filter: None,

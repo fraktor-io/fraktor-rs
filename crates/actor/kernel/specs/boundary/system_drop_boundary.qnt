@@ -243,8 +243,31 @@ module system_drop_boundary {
     failStartIn({ runner: runner, threads: threads, home: home, workers: workers, limit: NeverPasses }, stage)
   }
 
+  // fraktor-added: a system on threads of its own, and an owner whose thread no host knows as one that may wait.
+  action startPooled: bool = {
+    nondet runner = Set(Pool).oneOf()
+    nondet threads = Set(Starting).oneOf()
+    nondet home = Set(PlainThread, Unwinding, InBlockOn, InTask, UnwindingTask, InReceive).oneOf()
+    nondet workers = Set(OneWorker, TwoWorkers).oneOf()
+    nondet limit = Set(NeverPasses, PassesFirst).oneOf()
+    startIn({ runner: runner, threads: threads, home: home, workers: workers, limit: limit })
+  }
+
+  // fraktor-added: the failed start of such a system.
+  action failStartPooled: bool = {
+    nondet runner = Set(Pool).oneOf()
+    nondet threads = Set(Starting).oneOf()
+    nondet home = Set(PlainThread, Unwinding, InBlockOn, InTask, UnwindingTask).oneOf()
+    nondet workers = Set(OneWorker, TwoWorkers).oneOf()
+    nondet stage = Set(ProviderStage, LoggerStage, ExtensionStage).oneOf()
+    failStartIn({ runner: runner, threads: threads, home: home, workers: workers, limit: NeverPasses }, stage)
+  }
+
   // fraktor-added: next-state relation of the model.
   action step: bool = any { start, failStart, hold, failRoot, dropSystem, letGo, rest }
+
+  // fraktor-added: the walks of a system on threads of its own, for a host that cannot tell a plain thread from a task.
+  action stepPooled: bool = any { startPooled, failStartPooled, hold, failRoot, dropSystem, letGo, rest }
 
   // fraktor-added: negative control, a worker waits for a `postStop` that only its own runtime can let go.
   action mutantWaitInRuntime: bool = all {
@@ -307,6 +330,12 @@ module system_drop_boundary {
   // fraktor-added: walks that may take the mutant.
   action mutantStepFailedStartKeepsSystem: bool = any { step, mutantFailedStartKeepsSystem }
 
+  // fraktor-added: walks of a system on threads of its own that may take the mutant.
+  action mutantStepPooledWaitInRuntime: bool = any { stepPooled, mutantWaitInRuntime }
+
+  // fraktor-added: walks of a system on threads of its own that may take the mutant.
+  action mutantStepPooledRootFailureCompletes: bool = any { stepPooled, mutantRootFailureCompletes }
+
   // fraktor-added: the contract of the system and its owner.
   val contractKept: bool = contractHolds(view(state))
 
@@ -365,6 +394,10 @@ module system_drop_boundary {
   run failedStartTest = init
     .then(failStartIn({ ...PLAIN, runner: Pool, home: InTask }, LoggerStage))
     .expect(state.returned and not(state.kept) and invariant)
+
+  // fraktor-added: the walks of a system on threads of its own keep the invariant and end.
+  run pooledWalkTest = init.then(startPooled).then(dropSystem)
+    .expect(state.returned and state.completed and not(state.kept) and invariant)
 
   // fraktor-added: the negative control breaks the invariant.
   run mutantWaitInRuntimeTest = init
