@@ -1,0 +1,14 @@
+category: Temporary (to be brought back to upstream)
+topic: FlattenStage materializes value-presented inner sources instead of reading them directly
+pekko_source: '`stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:127-154`, `stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala`'
+current_behavior: >-
+  `FlattenInput` for `Source` drops bare `Source::empty` without running it, but materializes all other
+  value-presented inner sources (such as `Source::single`, `Source::from_vec`, ranges, `repeat`, futures,
+  and failed or attribute-wrapped empty sources) as ordinary inner substreams
+  (`crates/stream/kernel/src/kernel/operators/flatten/flatten_input.rs:47-58`).
+issue: '#3809'
+resolution_plan: >-
+  #3809 adds direct value extraction for value-presented inner sources in `FlattenStage` and `FlattenInput`,
+  matching Apache Pekko v2.0.0 `FlattenMerge` (`StreamOfStreams.scala:127-154`) and porting the
+  corresponding `FlowFlattenMergeSpec` cases.
+status: open
