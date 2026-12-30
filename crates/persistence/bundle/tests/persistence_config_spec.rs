@@ -18,13 +18,18 @@
 //! covering plugin fallback resolution, `explicitSetupWins`, and `RuntimePluginConfig` (#1029,
 //! #2800).
 
-use std::{num::NonZeroUsize, sync::Arc, time::Duration};
+use std::{
+  num::NonZeroUsize,
+  sync::Arc,
+  time::{Duration, Instant},
+};
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError},
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  event::EventClass,
   message::Message,
 };
 use fraktor_config_kernel::Config;
@@ -38,6 +43,7 @@ use fraktor_persistence_kernel::{
   delivery::DeliveryError,
   extension::{Persistence, PersistenceSetup},
   journal::{
+    inmem::{InmemJournal, InmemJournalOperation},
     protocol::{AtomicWrite, PersistentEnvelope, ReplayMessages, ReplayResponse, WriteMessages, WriteResponse},
     AsyncWriteJournal,
   },
@@ -47,7 +53,10 @@ use fraktor_persistence_kernel::{
   },
 };
 use fraktor_persistence_port::snapshot::SnapshotSelection;
-use fraktor_persistence_testkit::memory::{InMemoryJournal, InMemorySnapshotStore};
+use fraktor_persistence_testkit::{
+  dilated,
+  memory::{InMemoryJournal, InMemorySnapshotStore},
+};
 use fraktor_testkit::test_kit::TestProbe;
 
 fn system_with_persistence(name: &str, persistence: PersistenceSetup) -> ActorSystem {
@@ -57,6 +66,31 @@ fn system_with_persistence(name: &str, persistence: PersistenceSetup) -> ActorSy
     .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
     .with_setup(persistence);
   ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
+}
+
+fn write_event_1(persistence_id: &str, probe: &TestProbe) -> WriteMessages {
+  write_event(persistence_id, Message::new("event-1".to_string()), probe)
+}
+
+fn write_event(persistence_id: &str, payload: Message, probe: &TestProbe) -> WriteMessages {
+  let repr = PersistentRepr {
+    persistence_id: persistence_id.into(),
+    sequence_nr: 1,
+    writer_uuid: "w1".into(),
+    timestamp_millis: 0,
+    manifest: Default::default(),
+    tags: Vec::new(),
+    deleted: false,
+    payload,
+    sender: None,
+  };
+  let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("atomic write");
+  WriteMessages {
+    messages: vec![PersistentEnvelope::Atomic(batch)],
+    persistent_actor: probe.ref_handle(),
+    actor_instance_id: 1,
+    bypass_circuit_breaker: false,
+  }
 }
 
 #[test]
@@ -115,27 +149,7 @@ fn hocon_configured_plugins_wire_into_actor_system_and_preserve_explicit_setup_p
   let snapshot_store = persistence.snapshot_store_for("").expect("default snapshot actor");
   let mut probe = TestProbe::new(&mut system);
 
-  let repr = PersistentRepr {
-    persistence_id: "hocon-entity-1".into(),
-    sequence_nr: 1,
-    writer_uuid: "w1".into(),
-    timestamp_millis: 0,
-    manifest: Default::default(),
-    tags: Vec::new(),
-    deleted: false,
-    payload: Message::new("event-1".to_string()),
-    sender: None,
-  };
-  let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("atomic write");
-  journal.tell(
-    WriteMessages {
-      messages: vec![PersistentEnvelope::Atomic(batch)],
-      persistent_actor: probe.ref_handle(),
-      actor_instance_id: 1,
-      bypass_circuit_breaker: false,
-    },
-    probe.ref_handle(),
-  );
+  journal.tell(write_event_1("hocon-entity-1", &probe), probe.ref_handle());
   assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessagesSuccessful));
   assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessageSuccess { .. }));
 
@@ -202,6 +216,63 @@ fn runtime_hocon_config_overrides_system_plugin_section() {
       persistence.journal_settings_for_with_config("rt.journal", Some(&runtime_settings)).expect("resolved");
     assert_eq!(resolved.replay_batch_size(), 500);
     assert_eq!(resolved.recovery_event_timeout(), Duration::from_secs(expected));
+    system.terminate();
+  }
+}
+
+/// An event without a serializer.
+struct Unregistered;
+
+/// `reference.conf:268-269`: nothing serializes an event unless the section asks for it.
+#[test]
+fn hocon_can_turn_on_the_test_of_the_serialization() {
+  for (section, fails) in [("", false), ("test-serialization = off", false), ("test-serialization = on", true)] {
+    let hocon = format!(
+      r#"fraktor.persistence.journal {{ plugin = "fraktor.persistence.journal.inmem", inmem {{ {section} }} }}"#
+    );
+    let setup =
+      PersistenceSetup::from_config(&Config::parse_str(&hocon).expect("parse hocon")).expect("build the setup");
+    let mut system = system_with_persistence("HoconInmemSerialization", setup);
+    let mut probe = TestProbe::new(&mut system);
+    let journal = Persistence::get(&system.downgrade()).expect("persistence").journal_for("").expect("the journal");
+    journal.tell(write_event("p", Message::new(Unregistered), &probe), probe.ref_handle());
+    let response = probe.expect_msg_type::<WriteResponse>();
+    assert_eq!(matches!(response, WriteResponse::WriteMessagesFailed { .. }), fails, "{section}");
+    assert_eq!(matches!(response, WriteResponse::WriteMessagesSuccessful), !fails, "{section}");
+    system.terminate();
+  }
+}
+
+/// `reference.conf:271-272`: the section of the in-memory journal can delay its writes.
+#[test]
+fn hocon_can_choose_the_in_memory_journal_and_delay_its_writes() {
+  let delay = dilated(Duration::from_millis(300));
+  let section = "fraktor.persistence.journal.inmem";
+  for (plugin, delay_writes) in [(section, Duration::ZERO), (section, delay), (InmemJournal::PLUGIN_ID, delay)] {
+    let hocon = Config::parse_str(&format!(
+      r#"
+      fraktor.persistence.journal {{
+        plugin = "{plugin}"
+        inmem {{ delay-writes = {}ms, replay-batch-size = 7 }}
+      }}
+      "#,
+      delay_writes.as_millis()
+    ))
+    .expect("parse hocon");
+    let setup = PersistenceSetup::from_config(&hocon).expect("build setup");
+    let mut system = system_with_persistence("HoconInmemJournal", setup);
+    let persistence = Persistence::get(&system.downgrade()).expect("persistence");
+    assert_eq!(persistence.journal_settings_for("").expect("journal settings").replay_batch_size(), 7);
+
+    let mut probe = TestProbe::new(&mut system);
+    assert!(system.event_stream().subscribe(Some(probe.ref_handle()), EventClass::of::<InmemJournalOperation>()));
+    let journal = persistence.journal_for("").expect("in-memory journal");
+    let sent = Instant::now();
+    journal.tell(write_event_1("hocon-inmem", &probe), probe.ref_handle());
+    let operation = probe.expect_msg_type::<InmemJournalOperation>();
+    assert!(matches!(operation, InmemJournalOperation::Write { sequence_nr: 1, .. }), "{operation:?}");
+    assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessagesSuccessful));
+    assert!(sent.elapsed() >= delay_writes, "the answer waits for delay-writes");
     system.terminate();
   }
 }
