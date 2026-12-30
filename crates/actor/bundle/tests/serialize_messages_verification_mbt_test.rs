@@ -16,7 +16,8 @@
 
 //! Replays `serialize_messages_verification_contract.qnt` on real actors (#67): what an actor gets,
 //! what a serializer writes and what is logged for each message to a system that verifies its
-//! messages, and to one that does not.
+//! messages, and to one that does not. A message goes to one actor, to the two subscribers of the
+//! event stream, or to a router (#3708).
 //!
 //! Each `start` starts a system of its own with the settings of the model.
 
@@ -25,6 +26,7 @@ mod support {
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
 }
 
+use std::array;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::io;
@@ -34,14 +36,18 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
-use fraktor_actor_kernel::kernel::actor::logging::Error;
+use fraktor_actor_kernel::kernel::actor::actor_system::{configuration::LoggingSettings, ActorSystem};
+use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings};
+use fraktor_actor_kernel::kernel::actor::logging::{Error, LogLevel, LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, NoSerializationVerificationNeeded, Props};
+use fraktor_actor_kernel::kernel::actor::{
+  Actor, ActorContext, NoSerializationVerificationNeeded, Props, UnhandledMessage,
+};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::management::{GetRoutees, Routees};
+use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
 use fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup;
 use fraktor_actor_kernel::kernel::serialization::{
   verification::SerializationCheckFailed, DeserializeContext, SerializableType, SerializationError,
@@ -58,10 +64,13 @@ use support::{differences_after, Compared, Differences, Fields, Trail};
 
 const SPEC: &str = "../kernel/specs/interface/serialize_messages_verification_contract.qnt";
 const MODEL: &str = "serialize_messages_verification_contract";
-/// The number of walks, and the steps of each.
+/// The number of walks of a broken model, and the steps of each.
 const WALKS: (usize, usize) = (100, 11);
-/// The combinations of three settings, eight payloads and the letter around each.
-const CASES: usize = 2 * 2 * 2 * 8 * 2;
+/// The number of walks that meet every case.
+const ALL_WALKS: usize = 400;
+/// The combinations of three settings with eight payloads, sent alone, sent in a letter and published
+/// in one, and with a management message.
+const CASES: usize = 2 * 2 * 2 * (8 * 3 + 1);
 
 const CODEC: &str = "replay.Codec";
 const WRITABLE: &str = "replay.Writable";
@@ -69,6 +78,9 @@ const WRITER_THROWS: &str = "replay.WriterThrows";
 const READER_THROWS: &str = "replay.ReaderThrows";
 const PEKKO_SERIALIZABLE: &str = "org.apache.pekko.PekkoSerializable";
 const JAVA_SERIALIZABLE: &str = "replay.JavaSerializable";
+const GET_ROUTEES: &str = "org.apache.pekko.routing.GetRoutees";
+/// What the reader makes of a management message.
+const TEXT: &str = "read back as text";
 
 /// A message of its own type for each payload of the model. It knows whether a serializer read it.
 struct Writable(bool);
@@ -153,8 +165,11 @@ impl Serializer for Codec {
     manifest: Option<&SerializableType>,
     _cx: &mut DeserializeContext<'_>,
   ) -> Result<Message, SerializationError> {
-    assert_eq!(manifest.map(SerializableType::name), Some(WRITABLE), "the reader panics");
-    Ok(Message::new(Writable(true)))
+    match manifest.map(SerializableType::name) {
+      | Some(WRITABLE) => Ok(Message::new(Writable(true))),
+      | Some(GET_ROUTEES) => Ok(Message::new(TEXT)),
+      | _ => panic!("the reader panics"),
+    }
   }
 }
 
@@ -169,11 +184,33 @@ enum Arrival {
   },
 }
 
+/// The message that the logged errors have.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag", content = "value")]
+enum Report {
+  Silent,
+  TheSent,
+  NothingOfIt,
+}
+
+/// What became of a management message.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag", content = "value")]
+enum Handled {
+  NotManaged,
+  Answered,
+  Refused,
+  TakenByARoutee,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize)]
 struct Observed {
   written: usize,
   arrived: Arrival,
+  second: Arrival,
   errors: usize,
+  reported: Report,
+  handled: Handled,
 }
 
 impl Fields for Observed {
@@ -181,7 +218,10 @@ impl Fields for Observed {
     vec![
       ("written", self.written.to_string()),
       ("arrived", format!("{:?}", self.arrived)),
+      ("second", format!("{:?}", self.second)),
       ("errors", self.errors.to_string()),
+      ("reported", format!("{:?}", self.reported)),
+      ("handled", format!("{:?}", self.handled)),
     ]
   }
 }
@@ -203,15 +243,37 @@ impl Actor for Keeper {
   }
 }
 
+/// How a message leaves.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Way {
+  Alone(Payload),
+  InALetter(Payload),
+  Published(Payload),
+  Managed,
+}
+
+/// The messages that somebody got.
+type Kept = Arc<Mutex<Vec<Message>>>;
+
+fn take(kept: &Kept) -> Vec<Message> {
+  kept.lock().expect("the messages").drain(..).collect()
+}
+
 /// Whether the system verifies its messages, exempts those of Pekko, and warns of the Java serializer.
 type Rules = (bool, bool, bool);
 
 struct World {
   system: ActorSystem,
   rules: Rules,
-  receiver: ActorRef,
-  received: Arc<Mutex<Vec<Message>>>,
-  logged: Arc<Mutex<Vec<Message>>>,
+  receivers: [ActorRef; 2],
+  received: [Kept; 2],
+  logged: Kept,
+  router: ActorRef,
+  /// Hears the answer to a management message.
+  asker: ActorRef,
+  routed: Kept,
+  answers: Kept,
+  unhandled: Kept,
   written: Arc<AtomicUsize>,
 }
 
@@ -228,13 +290,14 @@ impl World {
       cx.types().register::<PekkoNamed>("org.apache.pekko.PekkoNamed");
       cx.types().register::<PekkoSerializable>(PEKKO_SERIALIZABLE);
       cx.types().register::<JavaSerializable>(JAVA_SERIALIZABLE);
+      cx.types().register::<GetRoutees>(GET_ROUTEES);
       for name in [PEKKO_SERIALIZABLE, JAVA_SERIALIZABLE] {
         cx.types().declare_subclass(name, "java.io.Serializable");
       }
       Vec::new()
     })
     .with_named_factory(CODEC, move |_| Arc::new(Codec(Arc::clone(&counted))));
-    let settings = [WRITABLE, WRITER_THROWS, READER_THROWS]
+    let settings = [WRITABLE, WRITER_THROWS, READER_THROWS, GET_ROUTEES]
       .into_iter()
       .fold(SerializationSettings::default().with_serializer("codec", CODEC), |settings, name| {
         settings.with_binding(name, "codec")
@@ -242,74 +305,137 @@ impl World {
       .with_serialize_messages(verifies)
       .with_warn_about_java_serializer_usage(warns_of_java);
     let settings = if exempts_pekko { settings } else { settings.with_no_verification_prefixes(&[]) };
-    let setup = ActorSystemSetup::empty().with_setup(settings).with_setup(types);
+    let setup = ActorSystemSetup::empty()
+      .with_setup(settings)
+      .with_setup(types)
+      .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
+      .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
+      .with_setup(LoggingSettings::defaults().with_stdout_log_level(LogLevel::Off));
     let mut system = ActorSystem::with_setup("SerializeMessages", Arc::new(ChannelBoundary::new()), setup);
-    let (received, logged) = (Arc::<Mutex<Vec<_>>>::default(), Arc::<Mutex<Vec<_>>>::default());
-    let mut keeper = |kept: &Arc<Mutex<Vec<Message>>>| {
+    let [first, second, logged, routed, answers, unhandled] = array::from_fn(|_| Kept::default());
+    let mut keeper = |kept: &Kept, router: Option<RouterConfig>| {
       let kept = Arc::clone(kept);
-      system.actor_of(Props::new(move || Keeper(Arc::clone(&kept))))
+      let props = Props::new(move || Keeper(Arc::clone(&kept)));
+      system.actor_of(router.into_iter().fold(props, Props::with_router))
     };
-    let (receiver, listener) = (keeper(&received), keeper(&logged));
+    let receivers = [keeper(&first, None), keeper(&second, None)];
+    let listener = keeper(&logged, None);
+    let router = keeper(&routed, Some(RouterConfig::new(PoolKind::RoundRobin, 1)));
+    let [asker, refusals] = [("asker", &answers), ("refusals", &unhandled)].map(|(name, kept)| {
+      let kept = Arc::clone(kept);
+      system.downgrade().function_ref(name, move |_, message| kept.lock().expect("the messages").push(message))
+    });
     system.event_stream().subscribe(Some(listener), EventClass::of::<Error>());
+    system.event_stream().subscribe(Some(refusals), EventClass::of::<UnhandledMessage>());
+    for receiver in &receivers {
+      system.event_stream().subscribe(Some(receiver.clone()), EventClass::of::<DeadLetter>());
+    }
     system.run_until_idle();
-    Self { system, rules, receiver, received, logged, written }
+    let received = [first, second];
+    Self { system, rules, receivers, received, logged, router, asker, routed, answers, unhandled, written }
   }
 
-  fn send(&mut self, letter: Letter) -> Observed {
+  fn send(&mut self, way: Way) -> Observed {
     self.written.store(0, Ordering::SeqCst);
-    let nobody = self.receiver.no_sender();
-    let message = letter.payload.message();
-    if letter.in_dead_letter {
-      let closed = DeadLetter::from_message(message, nobody.clone(), self.receiver.clone());
-      self.receiver.tell(closed, nobody);
-    } else {
-      match letter.payload {
-        | Payload::Writable => self.receiver.tell(Writable(false), nobody),
-        | Payload::Unbound => self.receiver.tell(Unbound(false), nobody),
-        | Payload::WriterThrows => self.receiver.tell(WriterThrows(false), nobody),
-        | Payload::ReaderThrows => self.receiver.tell(ReaderThrows(false), nobody),
-        | Payload::Marked => self.receiver.tell(Marked(false), nobody),
-        | Payload::PekkoNamed => self.receiver.tell(PekkoNamed(false), nobody),
-        | Payload::PekkoSerializable => self.receiver.tell(PekkoSerializable(false), nobody),
-        | Payload::JavaSerializable => self.receiver.tell(JavaSerializable(false), nobody),
-      }
+    let receiver = &self.receivers[0];
+    let nobody = receiver.no_sender();
+    let letter = |payload: Payload| DeadLetter::from_message(payload.message(), nobody.clone(), receiver.clone());
+    match way {
+      | Way::Alone(payload) => Self::send_alone(receiver, payload),
+      | Way::InALetter(payload) => receiver.tell(letter(payload), nobody),
+      | Way::Published(payload) => self.system.event_stream().publish(letter(payload)),
+      | Way::Managed => self.router.tell(GetRoutees, self.asker.clone()),
     }
     self.system.run_until_idle();
-    let received: Vec<_> = self.received.lock().expect("the messages").drain(..).collect();
-    let logged: Vec<_> = self.logged.lock().expect("the errors").drain(..).collect();
-    logged.iter().for_each(|error| Self::assert_names_the_failure(error, letter.payload));
-    let arrived = match received.as_slice() {
-      | [] => Arrival::Nothing,
-      | [message] => Self::arrival(message, letter.payload),
-      | more => panic!("one message arrived {} times", more.len()),
-    };
-    Observed { written: self.written.load(Ordering::SeqCst), arrived, errors: logged.len() }
+    let logged = take(&self.logged);
+    let [arrived, second] = [0, 1].map(|index| Self::arrival(&take(&self.received[index]), way));
+    Observed {
+      written: self.written.load(Ordering::SeqCst),
+      arrived,
+      second,
+      errors: logged.len(),
+      reported: Self::reported(&logged, way),
+      handled: self.handled(way),
+    }
   }
 
-  fn arrival(message: &Message, sent: Payload) -> Arrival {
+  fn send_alone(receiver: &ActorRef, payload: Payload) {
+    let nobody = receiver.no_sender();
+    match payload {
+      | Payload::Writable => receiver.tell(Writable(false), nobody),
+      | Payload::Unbound => receiver.tell(Unbound(false), nobody),
+      | Payload::WriterThrows => receiver.tell(WriterThrows(false), nobody),
+      | Payload::ReaderThrows => receiver.tell(ReaderThrows(false), nobody),
+      | Payload::Marked => receiver.tell(Marked(false), nobody),
+      | Payload::PekkoNamed => receiver.tell(PekkoNamed(false), nobody),
+      | Payload::PekkoSerializable => receiver.tell(PekkoSerializable(false), nobody),
+      | Payload::JavaSerializable => receiver.tell(JavaSerializable(false), nobody),
+    }
+  }
+
+  fn handled(&self, way: Way) -> Handled {
+    let [routed, answers, unhandled] = [&self.routed, &self.answers, &self.unhandled].map(take);
+    match (way, routed.as_slice(), answers.as_slice(), unhandled.as_slice()) {
+      | (Way::Managed, [_], [], []) => Handled::TakenByARoutee,
+      | (Way::Managed, [], [answer], []) if answer.is::<Routees>() => Handled::Answered,
+      | (Way::Managed, [], [], [event]) => {
+        let event = event.downcast_ref::<UnhandledMessage>().expect("an unhandled message");
+        assert_eq!(event.message().downcast_ref::<&str>(), Some(&TEXT), "the head has what was read");
+        assert_eq!(event.recipient(), &self.router);
+        Handled::Refused
+      },
+      | (Way::Managed, ..) => panic!("one place for a management message: {routed:?}, {answers:?}, {unhandled:?}"),
+      | (_, [], [], []) => Handled::NotManaged,
+      | _ => panic!("the router got a message that nobody sent to it"),
+    }
+  }
+
+  fn arrival(received: &[Message], way: Way) -> Arrival {
+    let message = match received {
+      | [] => return Arrival::Nothing,
+      | [message] => message,
+      | more => panic!("one message arrived {} times", more.len()),
+    };
     let letter = message.downcast_ref::<DeadLetter>();
     let (payload, copied) = Payload::of(letter.map_or(message, DeadLetter::message)).expect("a message of the model");
-    assert_eq!(payload, sent, "the type of the message stays");
+    assert_eq!(Some(payload), way.payload(), "the type of the message stays");
     Arrival::Arrived { copied, in_dead_letter: letter.is_some() }
   }
 
-  /// The logged cause has the message that failed, without a letter around it, and the reason.
-  fn assert_names_the_failure(event: &Message, sent: Payload) {
-    let cause = event.downcast_ref::<Error>().and_then(Error::cause).expect("an error with a cause");
-    let failure = (*cause).downcast_ref::<SerializationCheckFailed>().expect("the failure of the check");
-    assert_eq!(Payload::of(failure.message()), Some((sent, false)), "the message as it was sent");
-    let reason = match sent {
-      | Payload::WriterThrows => SerializationErrorKind::IllegalState,
-      | Payload::ReaderThrows => SerializationErrorKind::Other,
-      | Payload::JavaSerializable => SerializationErrorKind::JavaSerializationDisabled,
-      | _ => SerializationErrorKind::NotSerializable,
-    };
-    assert_eq!(failure.cause().kind(), reason, "{sent:?}");
+  /// Each logged cause has the message that failed, without a letter around it, and the reason.
+  fn reported(logged: &[Message], way: Way) -> Report {
+    let failures = logged.iter().map(|event| {
+      let cause = event.downcast_ref::<Error>().and_then(Error::cause).expect("an error with a cause");
+      let failure = (*cause).downcast_ref::<SerializationCheckFailed>().expect("the failure of the check");
+      let sent = way.payload().expect("a management message does not fail");
+      let reason = match sent {
+        | Payload::WriterThrows => SerializationErrorKind::IllegalState,
+        | Payload::ReaderThrows => SerializationErrorKind::Other,
+        | Payload::JavaSerializable => SerializationErrorKind::JavaSerializationDisabled,
+        | _ => SerializationErrorKind::NotSerializable,
+      };
+      assert_eq!(failure.cause().kind(), reason, "{sent:?}");
+      Payload::of(failure.message()) == Some((sent, false))
+    });
+    match failures.collect::<Vec<_>>().as_slice() {
+      | [] => Report::Silent,
+      | failures if failures.iter().all(|names_the_sent| *names_the_sent) => Report::TheSent,
+      | _ => Report::NothingOfIt,
+    }
   }
 }
 
-/// The settings and the letters that a replay compared.
-type Compares = BTreeSet<(Rules, Payload, bool)>;
+impl Way {
+  fn payload(self) -> Option<Payload> {
+    match self {
+      | Self::Alone(payload) | Self::InALetter(payload) | Self::Published(payload) => Some(payload),
+      | Self::Managed => None,
+    }
+  }
+}
+
+/// The settings and the messages that a replay compared.
+type Compares = BTreeSet<(Rules, Way)>;
 
 struct Verification {
   trail: Rc<RefCell<Trail>>,
@@ -318,7 +444,22 @@ struct Verification {
   last: Observed,
 }
 
-const NOTHING_SENT: Observed = Observed { written: 0, arrived: Arrival::Nothing, errors: 0 };
+const NOTHING_SENT: Observed = Observed {
+  written: 0,
+  arrived: Arrival::Nothing,
+  second: Arrival::Nothing,
+  errors: 0,
+  reported: Report::Silent,
+  handled: Handled::NotManaged,
+};
+
+impl Verification {
+  fn send(&mut self, way: Way) {
+    let world = self.world.as_mut().expect("a started system");
+    self.last = world.send(way);
+    self.compares.borrow_mut().insert((world.rules, way));
+  }
+}
 
 fn picked<T: for<'de> Deserialize<'de>>(step: &dyn StepView, name: &str) -> ReplayResult<T> {
   let value = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("the step picks no `{name}`")))?;
@@ -344,11 +485,11 @@ impl ReplayDriver for Verification {
         self.world = Some(World::start(rules));
       },
       | "rest" => {},
+      | "manage" | "mutantManagedReachesARoutee" => self.send(Way::Managed),
+      | "publish" | "mutantLaterReaderFindsNothing" => self.send(Way::Published(picked(step, "payload")?)),
       | send if send == "send" || send.starts_with("mutant") => {
-        let letter: Letter = picked(step, "letter")?;
-        let world = self.world.as_mut().expect("a started system");
-        self.last = world.send(letter);
-        self.compares.borrow_mut().insert((world.rules, letter.payload, letter.in_dead_letter));
+        let Letter { payload, in_dead_letter } = picked(step, "letter")?;
+        self.send(if in_dead_letter { Way::InALetter(payload) } else { Way::Alone(payload) });
       },
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
@@ -378,8 +519,8 @@ impl Driver for Verification {
   }
 }
 
-/// Replays the walks of `step`. Returns what was compared, and where the system leaves the model.
-fn replay(step: &str, mode: ReplayMode) -> (Compares, Differences) {
+/// Replays `walks` walks of `step`. Returns what was compared, and where the system leaves the model.
+fn replay(step: &str, walks: usize, mode: ReplayMode) -> (Compares, Differences) {
   let trail = Rc::<RefCell<Trail>>::default();
   let compares = Rc::<RefCell<Compares>>::default();
   let driver =
@@ -391,7 +532,7 @@ fn replay(step: &str, mode: ReplayMode) -> (Compares, Differences) {
       main: Some(MODEL.to_string()),
       init: None,
       step: Some(step.to_string()),
-      max_samples: Some(WALKS.0),
+      max_samples: Some(walks),
       max_steps: Some(WALKS.1),
       seed: "0x67".to_string(),
     },
@@ -403,14 +544,14 @@ fn replay(step: &str, mode: ReplayMode) -> (Compares, Differences) {
   }
   .unwrap_or_else(|error| panic!("{step} stopped the replay: {error:#}"));
   let (steps, differences) = trail.borrow().outcome();
-  assert_eq!(steps, WALKS.0 * (WALKS.1 + 1), "{step}: every step of every walk is replayed");
+  assert_eq!(steps, walks * (WALKS.1 + 1), "{step}: every step of every walk is replayed");
   (compares.take(), differences)
 }
 
 fn assert_matches_the_model(mode: ReplayMode) {
-  let (compares, differences) = replay("step", mode);
+  let (compares, differences) = replay("step", ALL_WALKS, mode);
   assert!(differences.is_empty(), "the system left the model: {differences:#?}");
-  assert_eq!(compares.len(), CASES, "each message, alone and in a letter, under each setting: {compares:?}");
+  assert_eq!(compares.len(), CASES, "each message, in each way, under each setting: {compares:?}");
 }
 
 /// The system leaves each broken model at the broken action.
@@ -418,8 +559,15 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
   let arrived = |copied, in_dead_letter| format!("{:?}", Arrival::Arrived { copied, in_dead_letter });
   let [sent, sent_in_letter] = [false, true].map(|in_letter| arrived(false, in_letter));
   let [copy, copy_in_letter] = [false, true].map(|in_letter| arrived(true, in_letter));
-  let refused = [("arrived", "Nothing", &*sent), ("arrived", "Nothing", &*sent_in_letter), ("errors", "1", "0")];
-  let expected: [(&str, &[_]); 9] = [
+  let silent = ("errors", "0", "1");
+  let unnamed = ("reported", "Silent", "TheSent");
+  let refused = [
+    ("arrived", "Nothing", &*sent),
+    ("arrived", "Nothing", &*sent_in_letter),
+    ("errors", "1", "0"),
+    ("reported", "TheSent", "Silent"),
+  ];
+  let expected: [(&str, &[_]); 12] = [
     (
       "SettingIsIgnored",
       &[("written", "1", "0"), ("arrived", &*copy, &*sent), ("arrived", &*copy_in_letter, &*sent_in_letter)],
@@ -428,16 +576,19 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
     ("PrefixIsIgnored", &refused),
     ("TheSentArrives", &[("arrived", &*sent, &*copy), ("arrived", &*sent_in_letter, &*copy_in_letter)]),
     ("TheFailedArrives", &[("arrived", &*sent, "Nothing"), ("arrived", &*sent_in_letter, "Nothing")]),
-    ("FailureIsNotLogged", &[("errors", "0", "1")]),
-    ("DeadLetterStaysClosed", &[("arrived", &*sent_in_letter, "Nothing"), ("errors", "0", "1")]),
+    ("FailureIsNotLogged", &[silent, unnamed]),
+    ("DeadLetterStaysClosed", &[("arrived", &*sent_in_letter, "Nothing"), silent, unnamed]),
     ("JavaIsNotSkipped", &refused),
     (
       "JavaIsAlwaysSkipped",
-      &[("arrived", &*sent, "Nothing"), ("arrived", &*sent_in_letter, "Nothing"), ("errors", "0", "1")],
+      &[("arrived", &*sent, "Nothing"), ("arrived", &*sent_in_letter, "Nothing"), silent, unnamed],
     ),
+    ("LaterReaderFindsNothing", &[("written", "1", "2"), ("second", "Nothing", &*copy_in_letter)]),
+    ("FailureLosesTheMessage", &[("reported", "NothingOfIt", "TheSent")]),
+    ("ManagedReachesARoutee", &[("handled", "TakenByARoutee", "Refused")]),
   ];
   for (mutant, fields) in expected {
-    let differences = replay(&format!("mutantStep{mutant}"), mode).1;
+    let differences = replay(&format!("mutantStep{mutant}"), WALKS.0, mode).1;
     let expected = differences_after(&format!("mutant{mutant}"), fields);
     assert_eq!(differences, expected, "{mutant}: the action and the fields in which the system differs");
   }

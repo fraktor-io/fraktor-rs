@@ -1,0 +1,18 @@
+{
+  "issue": 3708,
+  "behavior": "Each subscriber of a typed dead letter gets its own check of the one message, and a failed check names the message as it was sent (Dispatch.scala:172-207, EventStream.scala:51-54)",
+  "spec": "crates/actor/kernel/specs/interface/serialize_messages_verification_contract.qnt",
+  "module": "serialize_messages_verification_contract",
+  "run": "everySubscriberGetsACopyTest",
+  "replay": "typed-message-verification",
+  "evidence": {
+    "operation": "Send a typed message to an actor, to one subscriber of the dead letters, and to two, by its type and through unsafe_upcast, with a serializer that forgets and one that keeps what it reads, and with writers and readers that fail",
+    "observation": "Both subscribers read the same copy, or both sends log a failure whose message is the one that was sent",
+    "pending": {
+      "quint": "Locally, quint test passes 20 runs, and twelve broken actions break the invariant; no CI run is recorded yet",
+      "reach": "Locally, typed_message_verification_matches_cached_walks passes on 400 cached walks for each of four variants; no CI run is recorded yet",
+      "rust": "Locally, typed_message_verification_rejects_each_cached_mutant names the step and the fields of seven mutants for each variant; no CI run is recorded yet",
+      "before_fix": "Locally, with the kernels before the fix, both cached tests fail in an assertion of the driver, because a failure has the cause NotSerializable instead of the one of the reader; no CI run is recorded"
+    }
+  }
+}

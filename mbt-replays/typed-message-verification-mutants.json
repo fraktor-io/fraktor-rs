@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/serialize_messages_verification_contract.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/typed_message_verification_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "test": "typed_message_verification_mbt_test::typed_message_verification_rejects_each_mutant",
+  "job": "quint",
+  "step": "Typed actor MBT"
+}

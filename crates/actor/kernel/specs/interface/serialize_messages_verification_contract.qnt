@@ -13,14 +13,20 @@
 // - If that fails, for want of a serializer, in the writer, or in the reader, nothing arrives and
 //   the cell of the receiver logs one error. The sender hears nothing of it.
 // - The rules look at the message inside a `DeadLetter`, and the letter around it stays.
+// - The error has the message as it was sent.
+// - A letter that is published goes to every subscriber by a send of its own. Each send checks the one
+//   message that was published, and no check takes anything from the next one.
+// - A router looks at a message as it was sent, and its head checks the message after that. What a
+//   management message is read back as goes to the head, and never to a routee.
 //
 // The error reaches the loggers of the system by a send of its own. That send carries the marker,
 // so it is not verified again, whatever serializer is bound to a log event.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:34-39, actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-149, actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:172-222, actor/src/main/scala/org/apache/pekko/actor/Actor.scala:42-45, actor/src/main/resources/reference.conf:126-140, actor/src/main/resources/reference.conf:834-844, actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:587-600, actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:428-431, actor/src/main/scala/org/apache/pekko/event/Logging.scala:736
+// impl: actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:34-39, actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-149, actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:172-222, actor/src/main/scala/org/apache/pekko/actor/Actor.scala:42-45, actor/src/main/resources/reference.conf:126-140, actor/src/main/resources/reference.conf:834-844, actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:587-600, actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:428-431, actor/src/main/scala/org/apache/pekko/event/Logging.scala:736, actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54, actor/src/main/scala/org/apache/pekko/event/EventBus.scala:174-187, actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:145-150, actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:168-181, actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:80-83
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/dungeon/DispatchSpec.scala:29-42, actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:333-388, actor-tests/src/test/scala/org/apache/pekko/event/LoggerSpec.scala:348-357, actor-tests/src/test/scala/org/apache/pekko/serialization/DisabledJavaSerializerWarningSpec.scala:28-57
-// Differences: library types without a Pekko name, the setting `serialize-creators`, and the transport information.
+// Differences: library types without a Pekko name, the setting `serialize-creators`, a kept message without `Clone`,
+// an unregistered type in a plain box, and the transport information.
 //
 // CAUTION (2026-12-30, #67): Pekko exempts `org.apache.pekko.` alone and verifies its other classes. Most messages
 // of the fraktor kernel have no Pekko name, so `fraktor_` is a default prefix too, and a `fraktor_` type without
@@ -31,6 +37,18 @@
 // closure in fraktor, so the setting can be read and nothing is verified. This model has no creators.
 // Recorded in docs/pekko-differences/67-serialize-creators-without-check.yaml.
 //
+// CAUTION (2026-12-30, #3708): Pekko delivers what the serializer read, also when the serializer keeps a reference to
+// it. A typed actor of fraktor takes its message by value. If the serializer still holds the message, the actor gets a
+// clone when the type is registered with `register_cloneable`, and otherwise the message is published as unhandled,
+// where it can be read. This model has no message that is kept and cannot be cloned.
+// Recorded in docs/pekko-differences/3708-kept-message-without-clone.yaml.
+//
+// CAUTION (2026-12-30, #3708): Pekko compares the class name of any object with the exempt prefixes. A plain
+// `Box<dyn Any + Send>` shows no type name, so a value of an unregistered type in a box that was made elsewhere fails
+// the check under the name of the box. Registered types, `unsafe_upcast`, and `tell_erased` match by the real name.
+// This model has no such box.
+// Recorded in docs/pekko-differences/3708-unregistered-plain-box.yaml.
+//
 // Temporary, approved (2026-12-30, #3675): Pekko sets `Serialization.currentTransportInformation` around the round
 // trip (`Dispatch.scala:215-222`). fraktor has no such value yet, and #3675 adds it with the remote references (#446).
 // Recorded in docs/pekko-differences/3675-current-transport-information.yaml.
@@ -38,12 +56,13 @@ module serialize_messages_verification_contract {
   // fraktor-added: a bound on the steps of one walk.
   pure val MOST: int = 10
 
+  // fraktor-added: every message.
+  pure val PAYLOADS: Set[Payload] =
+    Set(Writable, Unbound, WriterThrows, ReaderThrows, Marked, PekkoNamed, PekkoSerializable, JavaSerializable)
+
   // fraktor-added: every message, by itself and inside a `DeadLetter`.
   pure val LETTERS: Set[Letter] =
-    tuples(
-      Set(Writable, Unbound, WriterThrows, ReaderThrows, Marked, PekkoNamed, PekkoSerializable, JavaSerializable),
-      Set(true, false),
-    )
+    tuples(PAYLOADS, Set(true, false))
       .map(((payload, inDeadLetter)) => { payload: payload, inDeadLetter: inDeadLetter })
 
   // The defaults of the settings, with the warning of `reference.conf:838`.
@@ -72,24 +91,52 @@ module serialize_messages_verification_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:183-187
   type Letter = { payload: Payload, inDeadLetter: bool }
 
-  // fraktor-added: what the last step sent.
-  type Sent = NothingSent | LastSent(Letter)
+  // `Managed` is `GetRoutees` to a router, with a serializer that reads a text for it.
+  // fraktor-added: what the last step sent, to one actor, to two subscribers, or to a router.
+  type Sent = NothingSent | LastSent(Letter) | Published(Payload) | Managed
+
+  // The message that the error has.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:194-200
+  type Report = Silent | TheSent | NothingOfIt
+
+  // `Answered` is the reply to `GetRoutees`, and `Refused` is a text that the head does not know.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:168-181
+  type Handled = NotManaged | Answered | Refused | TakenByARoutee
 
   // `copied` says whether it is what the serializer read.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:202-205
   type Arrival = Nothing | Arrived({ copied: bool, inDeadLetter: bool })
 
   // `written` counts the calls of a writer, of which the disabled Java serializer has none, and
-  // `errors` what the loggers heard.
+  // `errors` what the loggers heard. `second` is what the second subscriber got.
   // fraktor-added: one record for the system and its last send.
-  type State = { system: System, sent: Sent, written: int, arrived: Arrival, errors: int, steps: int }
+  type State = {
+    system: System,
+    sent: Sent,
+    written: int,
+    arrived: Arrival,
+    second: Arrival,
+    errors: int,
+    reported: Report,
+    handled: Handled,
+    steps: int,
+  }
 
   // fraktor-added: the one state variable.
   var state: State
 
   // fraktor-added: the system does not exist yet.
-  pure val initial: State =
-    { system: Unborn, sent: NothingSent, written: 0, arrived: Nothing, errors: 0, steps: 0 }
+  pure val initial: State = {
+    system: Unborn,
+    sent: NothingSent,
+    written: 0,
+    arrived: Nothing,
+    second: Nothing,
+    errors: 0,
+    reported: Silent,
+    handled: NotManaged,
+    steps: 0,
+  }
 
   // fraktor-added: the settings of a system. Before it starts they are the defaults.
   pure def rulesOf(s: State): Rules = match s.system {
@@ -115,9 +162,20 @@ module serialize_messages_verification_contract {
   pure def staysLocal(rules: Rules, payload: Payload): bool =
     payload == PekkoSerializable or (payload == JavaSerializable and not(rules.warnsOfJava))
 
-  // fraktor-added: what a send leaves behind.
-  pure def leaves(s: State, letter: Letter, written: int, arrived: Arrival, errors: int): State =
-    { ...s, sent: LastSent(letter), written: written, arrived: arrived, errors: errors, steps: s.steps + 1 }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:194-200
+  pure def reportOf(errors: int): Report = if (errors == 0) Silent else TheSent
+
+  // fraktor-added: what a send to one actor leaves behind.
+  pure def leaves(s: State, letter: Letter, written: int, arrived: Arrival, errors: int): State = {
+    ...initial,
+    system: s.system,
+    sent: LastSent(letter),
+    written: written,
+    arrived: arrived,
+    errors: errors,
+    reported: reportOf(errors),
+    steps: s.steps + 1,
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:176-178
   pure def passed(s: State, letter: Letter): State =
@@ -137,10 +195,41 @@ module serialize_messages_verification_contract {
       verified(s, letter)
     else passed(s, letter)
 
+  // Every subscriber gets a send of its own of the one letter.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
+  pure def publishedTo(s: State, payload: Payload): State = {
+    pure val one = sentTo(s, { payload: payload, inDeadLetter: true })
+    { ...one, sent: Published(payload), written: 2 * one.written, second: one.arrived, errors: 2 * one.errors }
+  }
+
+  // `GetRoutees` is a class of Pekko. The head has the message before the check, and gets what was read.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:145-150
+  pure def managed(s: State): State = {
+    pure val checked = isVerified(rulesOf(s), PekkoNamed)
+    {
+      ...initial,
+      system: s.system,
+      sent: Managed,
+      written: if (checked) 1 else 0,
+      handled: if (checked) Refused else Answered,
+      steps: s.steps + 1,
+    }
+  }
+
   // fraktor-added: whether `rule` holds of the last letter, if there is one.
   pure def ofTheLast(sent: Sent, rule: Letter => bool): bool = match sent {
     | NothingSent => true
     | LastSent(letter) => rule(letter)
+    | Published(payload) => rule({ payload: payload, inDeadLetter: true })
+    | Managed => true
+  }
+
+  // fraktor-added: the actors that the last letter was sent to.
+  pure def receiversOf(sent: Sent): int = match sent {
+    | NothingSent => 0
+    | LastSent(_) => 1
+    | Published(_) => 2
+    | Managed => 0
   }
 
   // fraktor-added: the system does not exist yet.
@@ -173,11 +262,20 @@ module serialize_messages_verification_contract {
     take(sentTo(state, letter))
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:174-187
+  action publish: bool = {
+    nondet payload = PAYLOADS.oneOf()
+    take(publishedTo(state, payload))
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:145-150
+  action manage: bool = take(managed(state))
+
   // fraktor-added: nothing is left to do, and nothing changes.
   action rest: bool = all { state.steps >= MOST, state' = state }
 
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { start, send, rest }
+  action step: bool = any { start, send, publish, manage, rest }
 
   // fraktor-added: negative control, a message is verified although the setting is off.
   action mutantSettingIsIgnored: bool = {
@@ -206,13 +304,13 @@ module serialize_messages_verification_contract {
   // fraktor-added: negative control, a message that failed the check arrives all the same.
   action mutantTheFailedArrives: bool = {
     nondet letter = LETTERS.filter(letter => letter.payload == Unbound).oneOf()
-    all { rulesOf(state).verifies, take({ ...passed(state, letter), errors: 1 }) }
+    all { rulesOf(state).verifies, take({ ...passed(state, letter), errors: 1, reported: TheSent }) }
   }
 
   // fraktor-added: negative control, nobody logs that a message failed the check.
   action mutantFailureIsNotLogged: bool = {
     nondet letter = LETTERS.filter(letter => Set(Unbound, WriterThrows, ReaderThrows).contains(letter.payload)).oneOf()
-    all { rulesOf(state).verifies, take({ ...verified(state, letter), errors: 0 }) }
+    all { rulesOf(state).verifies, take({ ...verified(state, letter), errors: 0, reported: Silent }) }
   }
 
   // fraktor-added: negative control, the check does not look inside a `DeadLetter`.
@@ -231,6 +329,25 @@ module serialize_messages_verification_contract {
   action mutantJavaIsAlwaysSkipped: bool = {
     nondet letter = LETTERS.filter(letter => letter.payload == JavaSerializable).oneOf()
     all { rulesOf(state).verifies, rulesOf(state).warnsOfJava, take(passed(state, letter)) }
+  }
+
+  // fraktor-added: negative control, the check for the first subscriber takes the message from the second.
+  action mutantLaterReaderFindsNothing: bool = {
+    nondet payload = Set(Writable).oneOf()
+    all { rulesOf(state).verifies, take({ ...publishedTo(state, payload), written: 1, second: Nothing }) }
+  }
+
+  // fraktor-added: negative control, the error has lost the message.
+  action mutantFailureLosesTheMessage: bool = {
+    nondet letter = LETTERS.filter(letter => letter.payload == ReaderThrows).oneOf()
+    all { rulesOf(state).verifies, take({ ...verified(state, letter), reported: NothingOfIt }) }
+  }
+
+  // fraktor-added: negative control, the router looks at the message again after the check.
+  action mutantManagedReachesARoutee: bool = all {
+    rulesOf(state).verifies,
+    not(rulesOf(state).exemptsPekko),
+    take({ ...managed(state), handled: TakenByARoutee }),
   }
 
   // fraktor-added: the walks that `mutantSettingIsIgnored` is in.
@@ -260,6 +377,15 @@ module serialize_messages_verification_contract {
   // fraktor-added: the walks that `mutantJavaIsAlwaysSkipped` is in.
   action mutantStepJavaIsAlwaysSkipped: bool = any { step, mutantJavaIsAlwaysSkipped }
 
+  // fraktor-added: the walks that `mutantLaterReaderFindsNothing` is in.
+  action mutantStepLaterReaderFindsNothing: bool = any { step, mutantLaterReaderFindsNothing }
+
+  // fraktor-added: the walks that `mutantFailureLosesTheMessage` is in.
+  action mutantStepFailureLosesTheMessage: bool = any { step, mutantFailureLosesTheMessage }
+
+  // fraktor-added: the walks that `mutantManagedReachesARoutee` is in.
+  action mutantStepManagedReachesARoutee: bool = any { step, mutantManagedReachesARoutee }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:174-178
   val withoutTheSettingNothingIsWritten: bool = ofTheLast(state.sent, letter =>
     not(rulesOf(state).verifies) implies
@@ -280,7 +406,7 @@ module serialize_messages_verification_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:202-205
   val whatWasReadArrives: bool = ofTheLast(state.sent, letter =>
     (rulesOf(state).verifies and letter.payload == Writable) implies
-      (state.written == 1 and state.arrived == Arrived({ copied: true, inDeadLetter: letter.inDeadLetter })))
+      (state.written == receiversOf(state.sent) and state.arrived == Arrived({ copied: true, inDeadLetter: letter.inDeadLetter })))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:194-200
   val whatFailsDoesNotArrive: bool = ofTheLast(state.sent, letter =>
@@ -292,7 +418,22 @@ module serialize_messages_verification_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-149
   val whatDoesNotArriveIsLoggedOnce: bool = ofTheLast(state.sent, _ =>
-    state.errors == (if (state.arrived == Nothing) 1 else 0))
+    state.errors == (if (state.arrived == Nothing) receiversOf(state.sent) else 0))
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:194-200
+  val theErrorHasTheSentMessage: bool = state.reported == reportOf(state.errors)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
+  val eachSubscriberGetsTheSame: bool = match state.sent {
+    | Published(_) => state.second == state.arrived
+    | _ => state.second == Nothing
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:145-150
+  val aManagementMessageStaysWithTheHead: bool = match state.sent {
+    | Managed => Set(Answered, Refused).contains(state.handled) and state.arrived == Nothing and state.errors == 0
+    | _ => state.handled == NotManaged
+  }
 
   // fraktor-added: every rule of the contract.
   val invariant: bool = and {
@@ -302,6 +443,9 @@ module serialize_messages_verification_contract {
     whatWasReadArrives,
     whatFailsDoesNotArrive,
     whatDoesNotArriveIsLoggedOnce,
+    theErrorHasTheSentMessage,
+    eachSubscriberGetsTheSame,
+    aManagementMessageStaysWithTheHead,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/resources/reference.conf:131
@@ -344,6 +488,20 @@ module serialize_messages_verification_contract {
     .then(take(sentTo(state, { payload: Writable, inDeadLetter: true })))
     .expect(state.arrived == Arrived({ copied: true, inDeadLetter: true }) and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
+  run everySubscriberGetsACopyTest = init
+    .then(startWith(STRICT))
+    .then(take(publishedTo(state, Writable)))
+    .expect(state.arrived == Arrived({ copied: true, inDeadLetter: true }) and state.second == state.arrived)
+    .then(take(publishedTo(state, ReaderThrows)))
+    .expect(state.errors == 2 and state.reported == TheSent and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:145-150
+  run aManagementMessageStaysWithTheHeadTest = init
+    .then(startWith(STRICT))
+    .then(manage)
+    .expect(state.handled == Refused and state.written == 1 and invariant)
+
   // fraktor-added: `mutantSettingIsIgnored` breaks the contract.
   run mutantSettingIsIgnoredTest = init.then(startWith(DEFAULTS))
     .then(mutantSettingIsIgnored).expect(not(withoutTheSettingNothingIsWritten) and not(invariant))
@@ -379,4 +537,16 @@ module serialize_messages_verification_contract {
   // fraktor-added: `mutantJavaIsAlwaysSkipped` breaks the contract.
   run mutantJavaIsAlwaysSkippedTest = init.then(startWith(STRICT))
     .then(mutantJavaIsAlwaysSkipped).expect(not(whatFailsDoesNotArrive) and not(invariant))
+
+  // fraktor-added: `mutantLaterReaderFindsNothing` breaks the contract.
+  run mutantLaterReaderFindsNothingTest = init.then(startWith(STRICT))
+    .then(mutantLaterReaderFindsNothing).expect(not(eachSubscriberGetsTheSame) and not(invariant))
+
+  // fraktor-added: `mutantFailureLosesTheMessage` breaks the contract.
+  run mutantFailureLosesTheMessageTest = init.then(startWith(STRICT))
+    .then(mutantFailureLosesTheMessage).expect(not(theErrorHasTheSentMessage) and not(invariant))
+
+  // fraktor-added: `mutantManagedReachesARoutee` breaks the contract.
+  run mutantManagedReachesARouteeTest = init.then(startWith(STRICT))
+    .then(mutantManagedReachesARoutee).expect(not(aManagementMessageStaysWithTheHead) and not(invariant))
 }

@@ -37,6 +37,7 @@ mod supervisor_signal_order_mbt_test;
 mod timer_start_refusal_mbt_test;
 mod typed_actor_adapter_receive_mbt_test;
 mod typed_behavior_misuse_mbt_test;
+mod typed_message_verification_mbt_test;
 mod typed_parent_classic_child_failure_test;
 mod typed_pipe_to_self_contract_mbt_test;
 mod typed_pipe_to_self_tasks_mbt_test;

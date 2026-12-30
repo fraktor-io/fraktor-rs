@@ -1,0 +1,17 @@
+category: Language difference (`core::any::Any` has no type name at run time; owner approval 2026-12-30)
+topic: The exempt prefixes of `serialize-messages` for an unregistered type in a plain `Box<dyn Any + Send>`
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:189-193`
+current_behavior: >-
+  Pekko compares `getClass.getName` of any object with the prefixes. In Rust a `Box<dyn Any + Send>` shows the
+  `TypeId` of its value and no name. The name is known for a registered type, which is found by its `TypeId`, and
+  for a value that is sent through `unsafe_upcast` or `ActorRef::<Box<dyn Any + Send>>::tell_erased`, which take the
+  name while the type is still known. These match the prefixes by their real names. A value of an unregistered type
+  in a box that was made elsewhere and is given to `tell` has only the name of the box. No prefix for the real type
+  matches it, so it fails the check, and the failure names the box.
+issue: '#3708'
+resolution_plan: >-
+  Approved by the owner (2026-12-30, #3708). The reason ends when `core::any::Any` gives the type name of its value
+  at run time. Then compare that name with the prefixes, and remove this file and the `CAUTION` of
+  `serialize_messages_verification_contract.qnt`.
+status: —
