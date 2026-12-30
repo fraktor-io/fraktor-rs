@@ -312,7 +312,7 @@ The MBT gate has rules of its own for the replay of the parent. No command check
 `docs/verification/spec-separation.lock` names the specs of `crates/` that are not separated yet, one in each line and sorted by path:
 
 ```
-crates/actor/kernel/specs/impl/boundary_turn_impl.qnt
+crates/actor/bundle/specs/old_model.qnt
 crates/actor/bundle/specs/new_model.qnt  # <the reason>
 ```
 

@@ -132,7 +132,6 @@ fence を抜いた版が落ちるのは、次の順序である。送信者は�
 | 筋書き | スレッド | 今の実装 | loom の実行の回数 |
 |---|---|---|---|
 | `the_last_work_ends`（最後の仕事が終わる） | 2 | 全通り通る | 96 |
-| `a_post_reaches_the_boundary`（境界に封筒が届く） | 2 | 全通り通る | 230 |
 | `a_call_ends_beside_the_last_work`（最後の仕事の横で、別の呼び出しが終わる） | 3 | 切り替え 4 回までの全通りで通る | 18,448 |
 | `the_end_completes_beside_the_last_work`（最後の仕事の横で、終わりが完了する） | 3 | 切り替え 4 回までの全通りで通る | 12,700 |
 | `a_run_ends_beside_a_drive`（番が数の席を返す横で、終わりが始まる） | 2 | 全通り通る | 15 |
