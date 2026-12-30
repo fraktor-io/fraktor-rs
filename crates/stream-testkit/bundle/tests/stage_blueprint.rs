@@ -17,11 +17,13 @@
 //! Stages that a spec defines in place, as `new GraphStageWithMaterializedValue { ... }` does.
 
 use std::{
+  marker::PhantomData,
   thread::sleep,
   time::{Duration, Instant},
 };
 
 use fraktor_stream_kernel::kernel::{
+  async_time::timers::InitialDelayStage,
   attributes::Attributes,
   dsl::{Flow, Sink, Source},
   error::StreamError,
@@ -29,7 +31,7 @@ use fraktor_stream_kernel::kernel::{
   materializer::StreamMaterializer,
   operators::{
     basic_sources_sinks::{HeadSink, SinkValue},
-    SinkStage,
+    FlowStage, SinkStage, TypedFlowStage,
   },
   shape::{FlowShape, Inlet},
   stage::{CreateContext, StageLogic},
@@ -122,6 +124,36 @@ pub(crate) fn concat<T: Send + 'static, Mat: Send + 'static>(source: Source<T, M
     let unused = builder.not_used();
     Ok((FlowShape::new(concat.inlets()[0], concat.outlet()), unused))
   }))
+}
+
+/// `initialDelay(delay)`, with the timers of the running stream.
+pub(crate) struct InitialDelay<T>(Duration, PhantomData<fn() -> T>);
+
+impl<T> InitialDelay<T> {
+  pub(crate) const fn new(delay: Duration) -> Self {
+    Self(delay, PhantomData)
+  }
+}
+
+impl<T: Send + 'static> FlowStage for InitialDelay<T> {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let (registry, id) = cx.env().timers().zip(cx.stage_id()).expect("the timers of a running stream");
+    let mut logic = InitialDelayStage::new(self.0).build_stage_logic(id, in_conn, out_conn, registry);
+    logic.set_attributes(cx.inherited());
+    Ok((logic, NotUsed))
+  }
+}
+
+impl<T: Send + 'static> TypedFlowStage for InitialDelay<T> {
+  type In = T;
+  type Out = T;
 }
 
 /// `Await.result(future, 3.seconds)`.

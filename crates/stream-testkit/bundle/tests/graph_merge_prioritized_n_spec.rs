@@ -22,48 +22,23 @@
 
 extern crate fraktor_actor;
 
-use std::{any::Any, iter, marker::PhantomData, sync::Arc, time::Duration};
+use std::{any::Any, iter, sync::Arc, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
-  async_time::timers::InitialDelayStage,
   attributes::{Attribute, Attributes},
   boundary::Subscription,
   dsl::{RunnableGraph, Sink, Source},
-  error::StreamError,
   graph_ops::{junction::MergePrioritized, GraphFragment},
-  operators::{FlowStage, TypedFlowStage},
-  stage::{CreateContext, StageLogic},
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::TestSubscriber;
 
-use super::{junction_streams::connect_source, stream_system::StreamSystem, stream_test_kit_spec::dilated};
+use super::{
+  junction_streams::connect_source, stage_blueprint::InitialDelay, stream_system::StreamSystem,
+  stream_test_kit_spec::dilated,
+};
 
 const ELEMENT_COUNT: usize = 20_000;
-
-/// `initialDelay(delay)`.
-struct InitialDelay<T>(Duration, PhantomData<fn() -> T>);
-
-impl<T: Send + 'static> FlowStage for InitialDelay<T> {
-  type Mat = NotUsed;
-
-  fn create_logic_and_materialized_value(
-    &self,
-    in_conn: usize,
-    out_conn: usize,
-    cx: &CreateContext<'_>,
-  ) -> Result<(StageLogic, NotUsed), StreamError> {
-    let (registry, id) = cx.env().timers().zip(cx.stage_id()).expect("the timers of a running stream");
-    let mut logic = InitialDelayStage::new(self.0).build_stage_logic(id, in_conn, out_conn, registry);
-    logic.set_attributes(cx.inherited());
-    Ok((logic, NotUsed))
-  }
-}
-
-impl<T: Send + 'static> TypedFlowStage for InitialDelay<T> {
-  type In = T;
-  type Out = T;
-}
 
 type Prioritized = (Source<i32>, u64);
 
@@ -85,7 +60,7 @@ fn three_source_merge(
   probe: &Arc<TestSubscriber<i32>>,
 ) -> RunnableGraph<NotUsed> {
   merge_prioritized_n(sources_and_priorities)
-    .via_stage(InitialDelay(dilated(Duration::from_millis(50)), PhantomData))
+    .via_stage(InitialDelay::new(dilated(Duration::from_millis(50))))
     .to(Sink::from_subscriber(probe.clone()))
 }
 
