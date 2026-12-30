@@ -17,6 +17,7 @@
 //! The supervised operator `collect` (`Ops.scala:231-274`).
 
 use alloc::{boxed::Box, vec};
+use core::any::Any;
 
 use fraktor_stream_domain::supervision::SupervisionOutcome;
 
@@ -46,6 +47,30 @@ impl<In: Send + 'static, Out: Send + 'static> CollectStage<In, Out> {
     let boxed: Box<dyn Fn(In) -> Result<Option<Out>, StreamError> + Send + Sync> = Box::new(partial);
     Self { partial: Arc::from(boxed) }
   }
+}
+
+impl<In: Into<Box<dyn Any + Send>> + Send + 'static, Out: Send + 'static> CollectStage<In, Out> {
+  /// The partial function of `collectType`, `{ case tag(c) => c }` (`Flow.scala:1822-1823`).
+  pub(crate) fn of_type() -> Self {
+    Self::new(|element| Ok(instance_of(element)))
+  }
+}
+
+/// Answers `element` as a `T` if it is one: as it is, as an `Any`, or as the value that the `Any` holds.
+///
+/// The first two are the supertypes of the value, which `ClassTag.unapply` accepts too.
+fn instance_of<E: Into<Box<dyn Any + Send>> + 'static, T: 'static>(element: E) -> Option<T> {
+  let mut element = Some(element);
+  take_as(&mut element).or_else(|| {
+    let mut erased = Some(element.take()?.into());
+    take_as(&mut erased).or_else(|| erased.take()?.downcast().ok().map(|value| *value))
+  })
+}
+
+/// Takes the value out of `slot` if `T` is its static type.
+fn take_as<V: 'static, T: 'static>(slot: &mut Option<V>) -> Option<T> {
+  let slot: &mut dyn Any = slot;
+  slot.downcast_mut::<Option<T>>()?.take()
 }
 
 struct CollectHandler<In, Out> {
