@@ -91,6 +91,7 @@ mod flow_with_context_supervision_test;
 mod flow_zip_with_index_spec;
 mod from_materialization_spec;
 mod fusing_spec;
+mod graph_backed_flow_spec;
 mod graph_balance_spec;
 mod graph_broadcast_spec;
 mod graph_concat_spec;
