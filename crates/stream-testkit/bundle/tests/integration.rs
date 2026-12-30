@@ -88,6 +88,7 @@ mod flow_with_context_demand_test;
 mod flow_with_context_log_spec;
 mod flow_with_context_spec;
 mod flow_with_context_supervision_test;
+mod flow_with_context_throttle_spec;
 mod flow_zip_with_index_spec;
 mod from_materialization_spec;
 mod fusing_spec;
