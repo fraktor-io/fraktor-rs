@@ -43,6 +43,7 @@ THEOREM_RE = re.compile(
 AXIOM_SIGNATURE_RE = re.compile(rf"\s+{NAME}\s*(?=[:(\[{{⦃]|\.\{{)")
 INTERPOLATED_PREFIXES = {"s!", "m!", "f!", "println!", "dbg_trace", "throwError"}
 AMBIGUOUS_INTERPOLATION = "ambiguous string interpolation"
+BLOCK_MARKER_RE = re.compile(r"/-|-/")
 POSSIBLE_PROOF_RE = re.compile(rf"(?<![{CONTINUATION}])(?:sorryAx|sorry|admit|axiom)(?![{CONTINUATION}])")
 
 
@@ -58,17 +59,11 @@ def _blank(code: list[str], start: int, end: int) -> None:
 
 def _block_end(text: str, start: int) -> int:
     depth = 1
-    index = start
-    while index < len(text) and depth:
-        if text.startswith("/-", index):
-            depth += 1
-            index += 2
-        elif text.startswith("-/", index):
-            depth -= 1
-            index += 2
-        else:
-            index += 1
-    return index
+    for marker in BLOCK_MARKER_RE.finditer(text, start):
+        depth += 1 if marker[0] == "/-" else -1
+        if depth == 0:
+            return marker.end()
+    return len(text)
 
 
 def _mask_string(text: str, code: list[str], markers: set[str], start: int, interpolated: bool) -> int:
