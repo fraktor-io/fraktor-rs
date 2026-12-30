@@ -236,7 +236,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "fraktor-actor"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "critical-section",
  "fraktor-actor-adaptor-std",
@@ -246,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-adaptor-std"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fraktor-actor-domain",
  "fraktor-actor-port",
@@ -259,11 +259,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-domain"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "fraktor-actor-kernel"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "critical-section",
  "fraktor-actor-domain",
@@ -276,15 +276,15 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-port"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "fraktor-actor-typed-domain"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "fraktor-actor-typed-kernel"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fraktor-actor-domain",
  "fraktor-actor-kernel",
@@ -311,11 +311,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-config-domain"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "fraktor-config-kernel"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fraktor-config-domain",
  "fraktor-config-port",
@@ -323,15 +323,15 @@ dependencies = [
 
 [[package]]
 name = "fraktor-config-port"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "fraktor-remote-domain"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "fraktor-remote-kernel"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fraktor-actor-domain",
  "fraktor-actor-kernel",
@@ -346,15 +346,15 @@ dependencies = [
 
 [[package]]
 name = "fraktor-remote-port"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "fraktor-stream-domain"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "fraktor-stream-kernel"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
@@ -367,7 +367,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-stream-port"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "getrandom"

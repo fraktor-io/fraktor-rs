@@ -213,7 +213,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "fraktor-actor"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "critical-section",
  "fraktor-actor-adaptor-std",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-adaptor-std"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fraktor-actor-domain",
  "fraktor-actor-port",
@@ -236,7 +236,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-adaptor-tokio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fraktor-actor-domain",
  "fraktor-actor-port",
@@ -245,11 +245,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-domain"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "fraktor-actor-kernel"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "critical-section",
  "fraktor-actor-domain",
@@ -262,7 +262,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-port"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "fraktor-stream-compare"
@@ -284,11 +284,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-stream-domain"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "fraktor-stream-kernel"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
@@ -301,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-stream-port"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "futures-core"
