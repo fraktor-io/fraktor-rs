@@ -8,7 +8,8 @@ current_behavior: >-
   (`crates/stream/kernel/src/kernel/operators/flatten/flatten_input.rs:47-58`).
 issue: '#3809'
 resolution_plan: >-
-  #3809 adds direct value extraction for value-presented inner sources in `FlattenStage` and `FlattenInput`,
-  matching Apache Pekko v2.0.0 `FlattenMerge` (`StreamOfStreams.scala:127-154`) and porting the
-  corresponding `FlowFlattenMergeSpec` cases.
+  Temporarily deferred with explicit owner approval (2026-12-31, #3809). Follow-up issue #3809 implements
+  direct value extraction for value-presented inner sources in `FlattenStage` and `FlattenInput`, matching
+  Apache Pekko v2.0.0 `FlattenMerge` (`StreamOfStreams.scala:127-154`) and porting the corresponding
+  `FlowFlattenMergeSpec` cases; delete this record once #3809 restores upstream parity.
 status: open
