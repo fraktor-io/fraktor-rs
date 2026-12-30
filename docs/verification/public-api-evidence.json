@@ -10071,15 +10071,30 @@
       "tools/lean/product/DnsResolution/Proofs.lean#empty_answer_advances_only_candidate",
       "tools/lean/product/DnsResolution/Proofs.lean#failed_attempt_advances_server",
       "tools/lean/product/DnsResolution/Proofs.lean#resolution_terminal_is_final",
-      "tools/lean/product/DnsResolution/Proofs.lean#verdict_refines"
+      "tools/lean/product/DnsResolution/Proofs.lean#verdict_refines",
+      "tools/lean/product/DnsResolution/Proofs.lean#address_questions",
+      "tools/lean/product/DnsResolution/Proofs.lean#cache_selection",
+      "tools/lean/product/DnsResolution/LiteralProofs.lean#decimal_field",
+      "tools/lean/product/DnsResolution/LiteralProofs.lean#ipv4_refines",
+      "tools/lean/product/DnsResolution/LiteralProofs.lean#zone_refines",
+      "tools/lean/product/DnsResolution/LiteralProofs.lean#ipv6_refines",
+      "tools/lean/product/DnsResolution/LiteralProofs.lean#line_end_refines",
+      "tools/lean/product/DnsResolution/LiteralProofs.lean#white_space_refines",
+      "tools/lean/product/DnsResolution/LiteralProofs.lean#suffix_refines"
     ],
     "mbt": [
       "actor-async-dns-resolver"
     ],
     "quint": [
-      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#invariant",
+      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#asking",
+      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#keeps",
+      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#v4Field",
+      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#v4Literal",
+      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#scopedLiteral",
+      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#repliedAtOnce"
     ],
-    "scope": "The candidates of a name, the server that is asked next, the end of a resolution, and the resolver actor that uses them. The proofs hold for every dot count, ndots value, number of search domains and number of servers. The MBT drives the real AsyncDnsResolver with its mailbox, its timers and the real SimpleDnsCache, answers, fails or leaves open its questions, and compares the question sent and the reply of every asker after every step. It rejects an empty answer that moves to the next server, a failure that keeps its key in flight, a second asker that sends questions of its own, and the other broken versions of the specification."
+    "scope": "Lean proves candidate order, server failover and resolution outcomes for every dot count, ndots value, number of search domains and number of servers. It also proves how NumericName classifies decoded IPv4 and IPv6 literals and zones, how QuestionKind selects address families and when AnswerCache selects a positive write, a negative write or no write. The MBT drives AsyncDnsResolver with its mailbox, timers and SimpleDnsCache. It compares address and SRV questions, cached answers and each asker's reply after every step. Negative controls detect incorrect retries, duplicate questions, unwanted cache writes and wrong replies for named zones and malformed literals."
   },
   "dns-request-ids": {
     "lean": [
