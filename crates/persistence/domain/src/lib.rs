@@ -28,6 +28,7 @@ mod clear_generation;
 mod durable_state_revision;
 pub mod effector;
 pub mod event_sourcing;
+mod expectation_budget;
 pub mod journal;
 mod offset_sequence;
 mod persistence_id_name;
@@ -39,6 +40,7 @@ mod time_uuid;
 
 pub use clear_generation::ClearGeneration;
 pub use durable_state_revision::DurableStateRevision;
+pub use expectation_budget::ExpectationBudget;
 pub use offset_sequence::OffsetSequence;
 pub use persistence_id_name::is_persistence_id;
 pub use persistence_id_scan::PersistenceIdScan;

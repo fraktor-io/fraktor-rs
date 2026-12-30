@@ -17,6 +17,7 @@
 //! Replays of the persistence specs on the standard-library driver and journals through `quint-connect`.
 
 mod event_storage_tag_query_mbt_test;
+mod expectation_budget_mbt_test;
 mod local_snapshot_store_load_mbt_test;
 mod mbt_support_test;
 mod persisted_expectation_mbt_test;

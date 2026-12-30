@@ -3067,6 +3067,32 @@
     ],
     "scope": "The pure decisions of the classic persistent actor: when it recovers or may persist, when it stashes commands, which deletions are in range, and when the internal stash is full."
   },
+  "persistence-expectation-budget": {
+    "lean": [
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#budget_new_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#budget_used_up_iff",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#budget_next_wait_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#budget_waits_iff_time_is_left",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#budget_after_turn_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#budget_turn_at_its_bounds",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#budget_after_turn_monotone",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#budget_is_used_up_iff_the_costs_cover_the_limit",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#budget_is_not_used_up_before_the_limit",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#budget_allows_as_many_turns_as_intervals",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#budget_ends_after_the_intervals_of_the_limit",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#budget_ends_after_ceil_turns"
+    ],
+    "mbt": [
+      "expectation-budget"
+    ],
+    "pbt": [
+      "crates/persistence/domain/src/expectation_budget_test.rs#turns_that_wait_as_told_end_after_the_intervals_of_the_limit"
+    ],
+    "quint": [
+      "crates/persistence/domain/specs/boundary/expectation_budget_boundary.qnt#invariant"
+    ],
+    "scope": "What a turn of an expectation costs, how long it waits, and when its time is up, for every 64-bit limit, interval and time of a turn. The time is not up before the limit, nor before as many turns as the limit has intervals, and turns that wait as told use it up in just that many."
+  },
   "persistence-failure-backoff": {
     "lean": [
       "tools/lean/product/JournalFailureRestart/Proofs.lean#new_accepts_only_ordered_positive_delays",
