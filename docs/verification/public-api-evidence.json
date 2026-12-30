@@ -2852,6 +2852,16 @@
     "priority": 1,
     "reason": "\u5404\u6f14\u7b97\u5b50\u306e demand\u3001cancel\u3001\u5b8c\u4e86\u3001\u30a8\u30e9\u30fc\u304c\u516c\u958b\u30b0\u30e9\u30d5\u3092\u901a\u3063\u3066\u4f1d\u308f\u308b\u304b\u3092\u8ffd\u3046\u3002"
   },
+  "manual-runtime-setup": {
+    "pbt": [
+      "crates/actor/bundle/tests/manual_runtime_setup_test.rs#a_test_replaces_the_runtime_of_the_application",
+      "crates/actor/bundle/tests/manual_runtime_setup_test.rs#one_setup_starts_several_systems",
+      "crates/actor/bundle/tests/manual_runtime_setup_test.rs#the_scheduler_has_a_thread_in_real_time",
+      "crates/actor/bundle/tests/manual_runtime_setup_test.rs#time_moves_only_with_the_clock_and_in_the_calls_of_the_caller",
+      "crates/actor/bundle/tests/std_runtime_setup_test.rs#a_caller_cannot_drive_the_system"
+    ],
+    "scope": "A system on a ManualRuntimeSetup runs its default dispatcher only in the calls of its caller (#3601). The tests check the thread of each message, the place of the setup of an application, and that a system with a clock of the caller runs no timer behind the caller, also with thread signals of the application and for the scheduler of an extension. run_one_checked refuses a system that runs itself."
+  },
   "ring-buffer-readers": {
     "mbt": [
       "stream-fanout-ring-buffer",
@@ -6460,6 +6470,20 @@
     ],
     "scope": "1\u30012\u30013 \u306e\u9806\u306b\u683c\u7d0d\u3059\u308b\u3068 for_each \u306e\u30b3\u30fc\u30eb\u30d0\u30c3\u30af\u306f [1, 2, 3] \u306e\u9806\u306b\u547c\u3070\u308c\u308b\u3002unstash \u3067 1 \u4ef6\u3092\u8981\u6c42\u3059\u308b\u3068 Behavior \u304c 1 \u3092\u53d7\u3051\u53d6\u308a\u3001for_each \u3067\u89b3\u6e2c\u3059\u308b\u6b8b\u308a\u306f [2, 3] \u306b\u306a\u308b\u3002unstash_all \u3067 Behavior \u304c 2\u30013 \u306e\u9806\u306b\u53d7\u3051\u53d6\u308a\u3001\u30d0\u30c3\u30d5\u30a1\u306f\u7a7a\u306b\u306a\u308b\u3002\u5b9f ActorSystem \u3067 stash_buffer_replays_fifo \u304c\u7167\u5408\u3059\u308b\u3002\u5185\u90e8\u306e pop_front() \u3092 remove(0) \u306b\u66ff\u3048\u305f\u5bfe\u7167\u3067\u3082\u540c\u3058\u516c\u958b\u89b3\u6e2c\u3092\u5f97\u305f\uff08docs/design/srs-ears-gherkin-pilot.md \u306e\u300cStashBuffer \u306e\u516c\u958b\u89b3\u6e2c\u3068\u5bfe\u7167\u300d\uff09\u3002"
   },
+  "std-runtime-setup": {
+    "mbt": [
+      "unattended-progress"
+    ],
+    "pbt": [
+      "crates/actor/bundle/tests/std_runtime_setup_test.rs#a_caller_cannot_drive_the_system",
+      "crates/actor/bundle/tests/std_runtime_setup_test.rs#the_prerequisites_of_the_application_go_ahead"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/boundary/system_drop_boundary.qnt#invariant",
+      "crates/actor/kernel/specs/boundary/unattended_progress_boundary.qnt#invariant"
+    ],
+    "scope": "A system on a StdRuntimeSetup does all its work on threads of its own (#3601). unattended_progress_mbt_test replays messages, new actors, receive timeouts, timeouts of asks, termination and its callbacks without a caller that drives the system. system_drop_mbt_test replays the drop of such a system on plain threads, in tasks of real runtimes, in a receive, while its owner unwinds, and after a failed start, with and without the feature tokio."
+  },
   "system-drop-decision": {
     "lean": [
       "tools/lean/product/SystemDropDecision/Proofs.lean#classify_host",
@@ -8892,6 +8916,12 @@
   "test-fsm-ref-constructor-test-harness": {
     "exclude": "test-harness",
     "reason": "TestFsmRef is a testkit helper, and its callers are test code. These constructors differ from TestFsmRef::new only in the name, the supervisor, or the dispatcher of the actor. test_fsm_ref_spec.rs and test_fsm_ref_test.rs start machines with each of them."
+  },
+  "test-kit-runtime": {
+    "pbt": [
+      "crates/actor-testkit-typed/bundle/tests/actor_test_kit_test.rs#a_kit_waits_for_a_system_that_runs_on_tokio"
+    ],
+    "scope": "ActorTestKit runs its system on the runtime that its setup brings, and drives the system itself only when the setup brings none or a ManualRuntimeSetup (#3601). The tests use the kit, its probes, LoggingTestKit and ManualTime on systems that the kit drives and on systems that run themselves."
   },
   "testkit-default-timeout-test-harness": {
     "exclude": "test-harness",
