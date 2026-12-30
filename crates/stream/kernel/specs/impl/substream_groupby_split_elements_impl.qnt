@@ -3,7 +3,7 @@
 // spec-version: 0.2.0
 //
 // The elements that `in` gives: one part of the proof by induction for
-// `substream_groupby_split_impl`, whose header names both parts. The model, its actions and its rules
+// `substream_groupby_split_impl`, whose header names the parts. The model, its actions and its rules
 // stand there. `init` is any sound running stage, and one step from it keeps the invariant.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f

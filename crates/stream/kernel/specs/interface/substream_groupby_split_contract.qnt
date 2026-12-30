@@ -65,10 +65,6 @@ module substream_groupby_split_rules {
   // fraktor-added: whether the stream goes on, for all its neighbours together.
   type Stream = Running | Completed | Failed
 
-  // What an element is for. A split has one place, and `NewKey` is the first element of a substream.
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:468-495
-  type Element = NewKey | KeyOf(int) | UsedKey | BadKey | Splits
-
   // `usedUp`: keys whose elements are dropped. `abandoned`: a consumer cancelled a delayed substream.
   // fraktor-added: one record for what the neighbours can expect.
   type Contract = {
@@ -84,6 +80,9 @@ module substream_groupby_split_rules {
     receiverOver: bool,
     stream: Stream,
   }
+
+  // Apalache copies an argument to every place that uses it. A definition that uses a contract state more
+  // than once therefore binds it to a name first, which keeps the check fast.
 
   // fraktor-added: a place without a substream.
   pure val VACANT: Place = { life: Vacant, late: false, backlog: false, delayed: false }
@@ -101,8 +100,11 @@ module substream_groupby_split_rules {
   pure def at(c: Contract, place: int): Place = if (place == 0) c.first else c.second
 
   // fraktor-added: replaces the substream at one place.
-  pure def placed(c: Contract, place: int, sub: Place): Contract =
-    if (place == 0) { ...c, first: sub } else { ...c, second: sub }
+  pure def placed(raw: Contract, place: int, sub: Place): Contract = {
+    val c = raw
+    val present = sub
+    if (place == 0) { ...c, first: present } else { ...c, second: present }
+  }
 
   // fraktor-added: the limits without the one of `place`.
   pure def without(limits: Limits, place: int): Limits = match limits {
@@ -153,18 +155,23 @@ module substream_groupby_split_rules {
 
   // The sender has completed. The stream follows when no element is left that somebody may still take.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:423-428
-  pure def triedToComplete(c: Contract): Contract =
+  pure def triedToComplete(raw: Contract): Contract = {
+    val c = raw
     if (countedPlaces(c) == 0 or not(isOneHeld(c) or isUntouched(c.first) or isUntouched(c.second))) ended(c, Completed)
     else c
+  }
 
   // The receiver is gone. The stream follows unless a consumer has a substream.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:430-436
-  pure def triedToCancel(c: Contract): Contract =
+  pure def triedToCancel(raw: Contract): Contract = {
+    val c = raw
     if (countedPlaces(c) == 0 or (countedPlaces(c) == 1 and isOneWaiting(c))) ended(c, Completed) else c
+  }
 
   // A substream is over. Without recreation its key is used up. With it, the limit of the key runs on.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:529-535
-  pure def vacated(c: Contract, place: int): Contract = {
+  pure def vacated(raw: Contract, place: int): Contract = {
+    val c = raw
     val rest = placed(c, place, VACANT)
     if (c.operator == GroupByRecreating) rest
     else {
@@ -176,14 +183,17 @@ module substream_groupby_split_rules {
 
   // `needToPull`: the sender is asked unless an element or a substream waits for somebody.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:443-444
-  pure def senderAsked(c: Contract): Contract =
+  pure def senderAsked(raw: Contract): Contract = {
+    val c = raw
     if (c.senderOver or isOneHeld(c) or isOneWaiting(c)) c else { ...c, asked: true }
+  }
 
   // The receiver asks for a substream. An element that waits for a late substream fails the stream here,
   // because the stage looks for its substream.
   // Also `StreamOfStreams.scala:629-635`.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:445-460
-  pure def afterReceiverAsks(c: Contract): Contract = {
+  pure def afterReceiverAsks(raw: Contract): Contract = {
+    val c = raw
     val asking = { ...c, outAsked: true }
     if (isOneWaiting(c)) {
       val place = if (c.first.life == Waiting) 0 else 1
@@ -197,7 +207,8 @@ module substream_groupby_split_rules {
   // The receiver gets a new substream, or it waits for the receiver.
   // Also `StreamOfStreams.scala:662-681`.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:496-509
-  pure def opened(c: Contract): Contract = {
+  pure def opened(raw: Contract): Contract = {
+    val c = raw
     val place = if (c.first.life == Vacant) 0 else 1
     if (not(isGroupBy(c.operator)) and c.receiverOver) ended(c, Completed)
     else if (c.outAsked) {
@@ -206,26 +217,40 @@ module substream_groupby_split_rules {
     else placed(c, place, { ...VACANT, life: Waiting, delayed: isGroupBy(c.operator) })
   }
 
-  // The sender gives an element. `resumes` is the answer of the strategy to a key that fails, and to one
-  // key too many. A dropped element is followed by demand for the next one.
-  // Also `StreamOfStreams.scala:729-755`.
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:468-495
-  pure def afterSenderGives(c: Contract, element: Element, resumes: bool): Contract = {
+  // The sender gives an element of a new key, or the first element of a split. `resumes` is the answer of
+  // the strategy to one key too many. A dropped element is followed by demand for the next one.
+  // Also `StreamOfStreams.scala:642-655`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:481-503
+  pure def afterNewKey(raw: Contract, resumes: bool): Contract = {
+    val c = raw
+    if (isGroupBy(c.operator) and countedPlaces(c) + c.usedUp >= BUDGET) (if (resumes) c else ended(c, Failed))
+    else opened({ ...c, asked: false })
+  }
+
+  // The sender gives an element of the key at `place`. A late substream does not get it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:472-480
+  pure def afterKnownKey(raw: Contract, place: int): Contract = {
+    val c = raw
+    val sub = at(c, place)
     val taken = { ...c, asked: false }
-    match element {
-      | NewKey =>
-          if (isGroupBy(c.operator) and countedPlaces(c) + c.usedUp >= BUDGET) (if (resumes) c else ended(c, Failed))
-          else opened(taken)
-      | KeyOf(place) => {
-          val sub = at(c, place)
-          if (sub.late) c
-          else if (sub.life == Asking) placed(taken, place, { ...sub, life: Fed })
-          else placed(taken, place, { ...sub, backlog: true })
-        }
-      | UsedKey => c
-      | BadKey => if (resumes) c else ended(c, Failed)
-      | Splits => if (c.operator == SplitWhen) opened(vacated(taken, 0)) else vacated(c, 0)
-    }
+    if (sub.late) c
+    else if (sub.life == Asking) placed(taken, place, { ...sub, life: Fed })
+    else placed(taken, place, { ...sub, backlog: true })
+  }
+
+  // The key function or the predicate fails. `resumes` is the answer of the strategy.
+  // Also `StreamOfStreams.scala:746-755`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:487-494
+  pure def afterKeyFailure(raw: Contract, resumes: bool): Contract = {
+    val c = raw
+    if (resumes) c else ended(c, Failed)
+  }
+
+  // The element splits: `splitWhen` opens the next substream with it, and `splitAfter` asks for its first one.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:729-745
+  pure def afterSplit(raw: Contract): Contract = {
+    val c = raw
+    if (c.operator == SplitWhen) opened(vacated({ ...c, asked: false }, 0)) else vacated(c, 0)
   }
 
   // A consumer asks: it gets the first element, or the one that waits for it, or the sender is asked.
@@ -233,7 +258,8 @@ module substream_groupby_split_rules {
   // too, the first element ends the stream, unless some substream had to wait for the receiver.
   // Also `StreamOfStreams.scala:706-717`.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:537-558
-  pure def afterConsumerAsks(c: Contract, place: int): Contract = {
+  pure def afterConsumerAsks(raw: Contract, place: int): Contract = {
+    val c = raw
     val sub = at(c, place)
     val timely = { ...c, limits: without(c.limits, place) }
     val isFirst = sub.life == Unused
@@ -251,7 +277,8 @@ module substream_groupby_split_rules {
   // A consumer cancels. What waited for it is dropped.
   // Also `StreamOfStreams.scala:719-727`.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:560-566
-  pure def afterConsumerCancels(c: Contract, place: int): Contract = {
+  pure def afterConsumerCancels(raw: Contract, place: int): Contract = {
+    val c = raw
     val left = { ...vacated(c, place), abandoned: c.abandoned or at(c, place).delayed }
     if (not(isGroupBy(c.operator))) ended(c, Completed)
     else {
@@ -265,7 +292,8 @@ module substream_groupby_split_rules {
   // The earliest limit runs out. The sender is not asked.
   // Also `StreamOfStreams.scala:683`.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:511-520
-  pure def afterTheLimit(c: Contract): Contract = {
+  pure def afterTheLimit(raw: Contract): Contract = {
+    val c = raw
     val place = earliest(c.limits)
     val sub = at(c, place)
     val rest = { ...c, limits: without(c.limits, place) }
@@ -430,11 +458,13 @@ module substream_groupby_split_contract {
     if (sub.fate != Consuming) sub
     else { ...sub, due: [], fate: end, consumer: if (sub.consumer == Consuming) end else sub.consumer }
 
-  // What the neighbours see when the promises change to `coming`. If the stream ends there, the receiver
+  // What the neighbours see when the promises change to `after`. If the stream ends there, the receiver
   // sees `how` and every consumer `end`, also the one of a late substream.
   // Also `GraphStage.scala:957-1000`.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:438-441
-  pure def shows(s: State, coming: Contract, how: Receiver, end: Consumer): State = {
+  pure def shows(before: State, after: Contract, how: Receiver, end: Consumer): State = {
+    val s = before
+    val coming = after
     val stops = coming.stream != Running
     {
       ...s,
@@ -463,14 +493,16 @@ module substream_groupby_split_contract {
   }
 
   // fraktor-added: changes the substream with one number.
-  pure def changed(s: State, index: int, change: Substream => Substream): State =
+  pure def changed(before: State, index: int, change: Substream => Substream): State = {
+    val s = before
     { ...s, substreams: s.substreams.replaceAt(index, change(s.substreams[index])) }
+  }
 
   // An element opens a substream, which the receiver gets if it has asked. One key too many ends the
   // stream unless the strategy resumes.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:481-503
   pure def openedBy(s: State): State = {
-    val coming = afterSenderGives(s.stage, NewKey, s.strategy == Resume)
+    val coming = afterNewKey(s.stage, s.strategy == Resume)
     val shown = shows(s, coming, GotTooMany, SawTooMany)
     val place = if (s.stage.first.life == Vacant) 0 else 1
     if (s.stage.outAsked and not(coming.outAsked) and coming.stream == Running) handedOver(shown, place) else shown
@@ -480,10 +512,10 @@ module substream_groupby_split_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:472-480
   pure def givenTo(s: State, index: int): State = {
     val sub = s.substreams[index]
-    if (sub.fate != Consuming) { ...s, stage: afterSenderGives(s.stage, UsedKey, false) }
+    if (sub.fate != Consuming) s
     else {
       val place = at(s.stage, sub.place)
-      val told = { ...s, stage: afterSenderGives(s.stage, KeyOf(sub.place), false) }
+      val told = { ...s, stage: afterKnownKey(s.stage, sub.place) }
       if (place.late) told
       else if (place.life == Asking) changed(told, index, old => { ...old, got: old.got.append(s.given) })
       else changed(told, index, old => { ...old, due: old.due.append(s.given) })
@@ -494,7 +526,7 @@ module substream_groupby_split_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:729-755
   pure def separated(s: State): State = {
     val last = s.substreams.length() - 1
-    val coming = afterSenderGives(s.stage, Splits, false)
+    val coming = afterSplit(s.stage)
     val present = changed(s, last, sub => finished(
       if (s.stage.operator == SplitAfter) { ...sub, got: sub.got.append(s.given) } else sub, SawCompletion))
     val shown = { ...present, stage: coming }
@@ -566,7 +598,7 @@ module substream_groupby_split_contract {
         | Opens => openedBy(taken)
         | For(sub) => givenTo(taken, sub.index)
         | Fails =>
-            shows(taken, afterSenderGives(state.stage, BadKey, state.strategy == Resume), GotKeyFailure, SawKeyFailure)
+            shows(taken, afterKeyFailure(state.stage, state.strategy == Resume), GotKeyFailure, SawKeyFailure)
         | Separates => separated(taken)
       }
     },

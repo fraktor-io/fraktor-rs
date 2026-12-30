@@ -2,7 +2,7 @@
   "spec": "crates/stream/kernel/specs/impl/substream_groupby_split_impl.qnt",
   "main": "substream_groupby_split_impl",
   "invariant": "invariant",
-  "max_steps": 2,
+  "max_steps": 1,
   "timeout_sec": 60,
   "full_max_steps": 3,
   "full_timeout_sec": 120
