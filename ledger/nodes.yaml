@@ -3006,10 +3006,10 @@ nodes:
     module: actor-tests
     class: ConfigSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'ConfigSpec.scala:34-204 has three cases. The typed setups stand for reference.conf, and the test reads each default from the setup that holds it. The owner approved on 2026-12-30 that the first case counts as ported without three assertions that have no counterpart: pekko.version and ConfigVersion (lines 42-43, the class path check of the JVM), pekko.daemonic and Daemonicity (lines 45 and 57-58, #2399), and pekko.fail-mixed-versions (lines 64-65, jars of several versions on the class path). The class names of the original are compared by the type or the variant that stands for the class, and the prefix list of no-serialization-verification-needed-class-prefix has fraktor_ beside org.apache.pekko. (#67).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -3017,14 +3017,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
+    total: 3
+    ported: 2
+    passing: 2
+    excluded:
+    - name: "not be amended when pekko-slf4j is not in classpath"
+      reason: 'ConfigSpec.scala:196-204. A system whose configuration names the SLF4J logger fails to start with a ConfigurationException when pekko-slf4j is not on the class path. In Rust, a setup names a logger by its type, so a logger that is missing is an error of the compiler. TracingLogger exists only with the Cargo feature `tracing`.'
+      alternative: 'crates/actor/bundle/tests/config_spec.rs::a_system_without_a_logging_setup_has_the_default_logger_and_filter_only covers the case before it (lines 188-194), which holds the same defaults.'
+      approved_by: j5ik2o
+      approved_at: '2026-12-30'
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/config_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala
   name: actor-tests:ConfiguredLocalRoutingSpec
   kind: test
