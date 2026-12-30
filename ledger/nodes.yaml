@@ -8329,10 +8329,10 @@ nodes:
     module: actor-tests
     class: WireConfigSpec
     test_cases_approx: 7
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'All seven cases of WireConfigSpec.scala:27-85 are ported. The test sits in fraktor-remote-kernel, which holds the reader of the configuration that a peer sends. The last case (lines 79-85) shows that the default parser treats the directives as real ones: Config::parse_str of fraktor-config-kernel refuses file(), url() and classpath(), because it has no includer. The owner approved on 2026-12-31 that the test resolves none of the three: the reader of files is in fraktor-config, which the crate boundary keeps out of fraktor-remote-kernel (#3101), nothing fetches from a URL, and a Rust program has no class path.'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -8340,14 +8340,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/wire_config_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/serialization/WireManifestClassLoadingSpec.scala
   name: actor-tests:WireManifestClassLoadingSpec
   # v2.0.0 追加（#556）。
