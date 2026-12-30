@@ -1035,7 +1035,7 @@ fn no_sender_stand_in_encodes_as_empty_representation_and_decodes_to_dead_letter
       String::new(),
       String::new(),
       String::new(),
-      String::from("pekko://artery-serializer-spec@127.0.0.1:25520/ignore"),
+      String::from("fraktor://local/ignore"),
     ]
   );
 

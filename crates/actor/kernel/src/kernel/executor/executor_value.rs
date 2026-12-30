@@ -1844,6 +1844,12 @@ impl SharedTables {
     self.root.root().address().clone()
   }
 
+  /// Returns the address at which the provider makes this system reachable, and the address of the
+  /// root path while the provider has none (`ActorRefProvider.addressString`).
+  pub(crate) fn default_address(&self) -> Address {
+    self.provider.default_address().cloned().unwrap_or_else(|| self.root_address())
+  }
+
   /// Asks the provider of the system for the reference of `path`.
   pub(crate) fn resolve_actor_ref(&self, path: &ActorPath) -> ActorRef {
     self.provider.resolve_actor_ref(path)

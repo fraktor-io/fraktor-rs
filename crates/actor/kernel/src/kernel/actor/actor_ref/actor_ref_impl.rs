@@ -186,8 +186,8 @@ impl ActorRef {
   pub fn ignore() -> Self {
     IGNORE_REF
       .call_once(|| {
-        let path = RootActorPath::new(Address::new("fraktor", "local")).with_child("ignore");
-        next_actor_ref(path, Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>)).minimal()
+        next_actor_ref(ActorPath::of_ignore_ref(), Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>))
+          .minimal()
       })
       .clone()
   }

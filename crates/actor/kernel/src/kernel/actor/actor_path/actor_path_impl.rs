@@ -40,6 +40,8 @@ mod tests;
 /// The special symbols that may appear inside an actor path element.
 const VALID_SYMBOLS: &str = "-_.*$+:@&=,!~';";
 
+const IGNORE_NAME: &str = "ignore";
+
 pub(super) enum PathNode {
   Root(RootActorPath),
   Child { parent: ActorPath, name: String, uid: i32, depth: usize },
@@ -342,10 +344,50 @@ impl ActorPath {
     }
   }
 
+  /// Returns the path of the reference that ignores its messages.
+  ///
+  /// Mirrors `IgnoreActorRef.path` (`ActorRef.scala:513-518`).
+  pub(crate) fn of_ignore_ref() -> Self {
+    Self::from_root(RootActorPath::new(Address::new("fraktor", "local"))).child(IGNORE_NAME.to_string())
+  }
+
+  /// Mirrors `IgnoreActorRef.isIgnoreRefPath` (`ActorRef.scala:531-532`).
+  fn is_ignore_path(&self) -> bool {
+    self.depth() == 1 && self.name() == IGNORE_NAME && *self == Self::of_ignore_ref()
+  }
+
+  /// Returns this path with `uid` at its last element. A root path has no
+  /// uid and stays as it is.
+  ///
+  /// Mirrors `ActorPath.withUid`.
+  #[must_use]
+  pub fn with_uid(&self, uid: i32) -> Self {
+    match self.parent_and_name() {
+      | Some((parent, name)) if uid != self.uid() => parent.child_with_uid(name.to_string(), uid),
+      | _ => self.clone(),
+    }
+  }
+
+  /// Returns the full string representation including `#<uid>` when the UID is
+  /// defined (non-zero), with `address` in place of an address without a host.
+  ///
+  /// Mirrors `org.apache.pekko.actor.ActorPath.toSerializationFormatWithAddress`
+  /// (`ActorPath.scala:285, 333, 426-436`). The path of the reference that
+  /// ignores its messages keeps its address.
+  #[must_use]
+  pub fn to_serialization_format_with_address(&self, address: &Address) -> String {
+    let base = self.to_string_with_address(address);
+    match self.uid() {
+      | uid if uid == ActorPathUid::UNDEFINED.get() => base,
+      | uid => format!("{base}#{uid}"),
+    }
+  }
+
   /// Returns this path, replacing the address with `address` unless the
-  /// path already carries a host.
+  /// path already carries a host or is the one of the reference that ignores
+  /// its messages (`ActorPath.scala:415-424`).
   pub fn to_string_with_address(&self, address: &Address) -> String {
-    if self.root().address().host().is_some() {
+    if self.root().address().host().is_some() || self.is_ignore_path() {
       self.to_string()
     } else {
       format!("{}{}{}", AddressDisplay::new(address), self.root().name(), self.element_names().join("/"))

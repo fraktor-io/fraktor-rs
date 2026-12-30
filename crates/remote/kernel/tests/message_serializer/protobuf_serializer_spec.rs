@@ -470,6 +470,8 @@ fn an_actor_ref_round_trips_as_actor_ref_data() {
     (&dead_letters, format!("{base}/deadLetters"), &dead_letters),
     (&remote, remote_path.to_owned(), &remote),
     (&actor.no_sender(), String::new(), &dead_letters),
+    // RemoteActorRefProvider.scala:590, ActorPath.scala:427-429.
+    (&ActorRef::ignore(), "fraktor://local/ignore".to_owned(), &ActorRef::ignore()),
   ] {
     let bytes = ProtobufSerializer::serialize_actor_ref(&fixture.system.downgrade(), Some(&address()), sent);
     assert_eq!(bytes, actor_ref_data(&path), "{path}");

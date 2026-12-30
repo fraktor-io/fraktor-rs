@@ -16,12 +16,11 @@
 
 //! Serialization and deserialization of typed [`ActorRef`] handles.
 
-use alloc::{format, string::String, sync::Arc};
+use alloc::{string::String, sync::Arc};
 
-use fraktor_actor_domain::actor::{ActorPathUid, Address};
 use fraktor_actor_kernel::kernel::actor::{
-  actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef, actor_system::WeakActorSystem,
-  address::AddressDisplay, extension::Extension, logging::Debug, ClassicActorSystemProvider,
+  actor_ref::ActorRef as ClassicActorRef, actor_system::WeakActorSystem, address::AddressDisplay, extension::Extension,
+  ClassicActorSystemProvider,
 };
 
 use crate::{
@@ -29,15 +28,12 @@ use crate::{
   internal::adapter::classic::ClassicRef,
 };
 
-const DESER_LOGGER: &str = "org.apache.pekko.actor.LocalActorRefProvider.Deserialization";
-
 /// System extension for serializing and deserializing typed [`ActorRef`] values.
 ///
 /// Mirrors `org.apache.pekko.actor.typed.ActorRefResolver`
 /// (`ActorRefResolver.scala:20-93`).
 pub struct ActorRefResolver {
   system: WeakActorSystem,
-  address: Address,
 }
 
 impl Extension for ActorRefResolver {}
@@ -61,16 +57,15 @@ impl ActorRefResolver {
   }
 
   pub(super) fn create(system: &WeakActorSystem) -> Self {
-    let address = system.dead_letters().path().root().address().clone();
-    Self { system: system.clone(), address }
+    Self { system: system.clone() }
   }
 
   /// Produces the full serialization string for `reference`, including its uid
-  /// fragment when non-zero, replacing the root address with this system's
-  /// address unless the path already carries a host.
+  /// fragment when non-zero, replacing the root address with the default address
+  /// of this system's provider unless the path already carries a host.
   ///
   /// Mirrors `ActorRefResolver.toSerializationFormat`
-  /// (`ActorRefResolver.scala:61-85`).
+  /// (`ActorRefResolver.scala:61-84`).
   ///
   /// # Panics
   ///
@@ -78,22 +73,16 @@ impl ActorRefResolver {
   /// different actor system, matching Pekko's `IllegalArgumentException`.
   #[must_use]
   pub fn to_serialization_format<T>(&self, reference: &ActorRef<T>) -> String {
-    if let Some(classic) = reference.classic_ref() {
-      if let Some(origin_address) = self.system.foreign_cell_origin_address(&classic) {
-        panic!(
-          "ActorRefResolver for ActorSystem [{}] shouldn't be used for serialization of ActorRef that originates from another ActorSystem [{}]. Use the ActorRefResolver for that system instead.",
-          AddressDisplay::new(&self.address),
-          AddressDisplay::new(&origin_address),
-        );
-      }
+    let address = self.system.default_address();
+    let origin = reference.classic_ref().and_then(|classic| self.system.foreign_cell_origin_address(&classic));
+    if let Some(origin) = origin {
+      panic!(
+        "ActorRefResolver for ActorSystem [{}] shouldn't be used for serialization of ActorRef that originates from another ActorSystem [{}]. Use the ActorRefResolver for that system instead.",
+        AddressDisplay::new(&address),
+        AddressDisplay::new(&origin),
+      );
     }
-    let base = reference.path().to_string_with_address(&self.address);
-    let uid = reference.uid();
-    if uid == 0 {
-      base
-    } else {
-      format!("{base}#{uid}")
-    }
+    reference.path().with_uid(reference.uid()).to_serialization_format_with_address(&address)
   }
 
   /// Resolves a serialized actor reference string produced by
@@ -101,52 +90,16 @@ impl ActorRefResolver {
   /// [`ActorRef`].
   ///
   /// Mirrors `ActorRefResolver.resolveActorRef`
-  /// (`ActorRefResolver.scala:87-93`). Unknown, malformed, foreign, or
-  /// uid-mismatched paths resolve to this system's dead letters.
+  /// (`ActorRefResolver.scala:86-92`): the
+  /// [`ActorRefProvider`](fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider)
+  /// of this system resolves the text, and its ignore reference becomes
+  /// [`ActorRef::ignore`].
   #[must_use]
   pub fn resolve_actor_ref<T: Send + 'static>(&self, serialized_actor_ref: &str) -> ActorRef<T> {
-    let resolved = self.resolve_classic(serialized_actor_ref);
+    let resolved = self.system.resolve_actor_ref_str(serialized_actor_ref);
+    if resolved == ClassicActorRef::ignore() {
+      return ActorRef::ignore();
+    }
     ActorRef::new(Arc::new(ClassicRef::new(resolved)))
-  }
-
-  fn log_invalid_path(&self, serialized_actor_ref: &str) {
-    let Some(stream) = self.system.event_stream() else {
-      return;
-    };
-    if !stream.logging_filter().is_debug_enabled(None, DESER_LOGGER) {
-      return;
-    }
-    let message =
-      format!("Resolve (deserialization) of unknown (invalid) path [{serialized_actor_ref}], using deadLetters.");
-    let event = Debug::new(String::from(DESER_LOGGER), 0, &message).with_logger_name(String::from(DESER_LOGGER));
-    stream.publish(event);
-  }
-
-  fn resolve_classic(&self, serialized_actor_ref: &str) -> ClassicActorRef {
-    let (path_part, expected_uid) = match serialized_actor_ref.split_once('#') {
-      | Some((path, fragment)) => match ActorPathUid::parse(fragment) {
-        | Some(uid) => (path, Some(uid.get())),
-        | None => {
-          self.log_invalid_path(serialized_actor_ref);
-          return self.system.dead_letters();
-        },
-      },
-      | None => (serialized_actor_ref, None),
-    };
-    let Some(path) = ActorPath::from_string(path_part) else {
-      self.log_invalid_path(serialized_actor_ref);
-      return self.system.dead_letters();
-    };
-    if *path.root().address() != self.address {
-      self.log_invalid_path(serialized_actor_ref);
-      return self.system.dead_letters();
-    }
-    let resolved = self.system.resolve_actor_ref(&path);
-    if let Some(uid) = expected_uid {
-      if uid != 0 && resolved.uid() != uid {
-        return self.system.dead_letters();
-      }
-    }
-    resolved
   }
 }
