@@ -33524,7 +33524,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "4 of 6 cases run on stream actors (FlowFilterSpec.scala:35-72, 102-109). :74-95 (filter out elements without demand) and :96-98 (complete without demand if remaining elements are filtered out) need a production fix: Filter pulls in preStart and holds one element until it is asked for (Ops.scala:105-139), but FlowWithContext::filter pulls only on demand."
+    reason: "4 of 6 cases run on stream actors (FlowFilterSpec.scala:35-72, 102-109). :74-95 (filter out elements without demand) and :96-98 (complete without demand if remaining elements are filtered out) need the stage of Flow.filter (Flow.scala:1569), which fraktor-stream-kernel does not have: it pulls in preStart and holds one element until it is asked for (Ops.scala:105-139). The ported cases run FlowWithContext::filter, which pulls only on demand, as in Pekko, where it is a collect (FlowWithContextOps.scala:215-216)."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
