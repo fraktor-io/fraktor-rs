@@ -305,18 +305,26 @@ where
 {
   assert!(!runs.is_empty(), "no run to replay");
   match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
-    | ReplayMode::Cache => {
-      let prefix = cache_prefix_for(spec);
-      for (run, states) in runs {
-        assert_eq!(replay(run, Trace::Cached(prefix), driver()), Ok(*states), "{run}");
-      }
-    },
+    | ReplayMode::Cache => replay_cached_runs(spec, runs, driver),
     | ReplayMode::Live => {
       let traces = fetch_batched_traces(spec, &live_spec(spec).runs, runs.iter().map(|(run, _)| *run));
       for (run, states) in runs {
         assert_eq!(replay(run, Trace::Live(&traces[*run]), driver()), Ok(*states), "{run}");
       }
     },
+  }
+}
+
+/// Asserts that the production code follows the cached trace of each run. It needs no Quint, so a plain
+/// `cargo test` can call it.
+pub(crate) fn replay_cached_runs<D>(spec: &str, runs: &[(&str, usize)], driver: impl Fn() -> D)
+where
+  D: ReplayDriver,
+  D::State: Serialize + DeserializeOwned,
+{
+  assert!(!runs.is_empty(), "no run to replay");
+  for (run, states) in runs {
+    assert_eq!(replay(run, Trace::Cached(cache_prefix_for(spec)), driver()), Ok(*states), "{run}");
   }
 }
 
@@ -350,15 +358,7 @@ where
   assert!(!mutants.is_empty(), "no mutant to reject");
   let source = fs::read_to_string(spec).expect("read the spec");
   if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-    let prefix = cache_prefix_for(spec);
-    for Mutant { name, run, edits, diverges, .. } in mutants {
-      drop(edited(spec, &source, edits));
-      let entry_suffix = format!("mutant/{name}");
-      let actual = replay(&entry_suffix, Trace::Cached(prefix), driver()).map_err(|err| {
-        err.strip_prefix(&format!("{entry_suffix} ")).map_or(err.clone(), |rest| format!("{run} {rest}"))
-      });
-      assert_eq!(actual, Err((*diverges).into()), "{name}");
-    }
+    assert_rejects_cached_mutants(spec, mutants, driver);
     return;
   }
   let live = live_spec(spec);
@@ -385,6 +385,24 @@ where
       generate_test_traces(replayed.path(), &[run]).read(&format!("{run}.itf.json"))
     });
     assert_eq!(replay(run, Trace::Live(&trace), driver()), Err((*diverges).into()), "{name}");
+  }
+}
+
+/// Asserts that the production code leaves the cached trace of each mutant where it says. It needs no Quint,
+/// so a plain `cargo test` can call it.
+pub(crate) fn assert_rejects_cached_mutants<D>(spec: &str, mutants: &[Mutant<'_>], driver: impl Fn() -> D)
+where
+  D: ReplayDriver,
+  D::State: Serialize + DeserializeOwned,
+{
+  assert!(!mutants.is_empty(), "no mutant to reject");
+  let source = fs::read_to_string(spec).expect("read the spec");
+  for Mutant { name, run, edits, diverges, .. } in mutants {
+    drop(edited(spec, &source, edits));
+    let entry_suffix = format!("mutant/{name}");
+    let actual = replay(&entry_suffix, Trace::Cached(cache_prefix_for(spec)), driver())
+      .map_err(|err| err.strip_prefix(&format!("{entry_suffix} ")).map_or(err.clone(), |rest| format!("{run} {rest}")));
+    assert_eq!(actual, Err((*diverges).into()), "{name}");
   }
 }
 

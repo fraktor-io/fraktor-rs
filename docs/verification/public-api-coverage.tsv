@@ -1204,6 +1204,12 @@ pub const fn fraktor_persistence_domain::journal::ReplaySession::remaining(self)
 pub const fn fraktor_persistence_domain::journal::ResponseOrder::awaited(self) -> Option<u64>	persistence-journal-domain
 pub const fn fraktor_persistence_domain::journal::ResponseOrder::deliver(self, number: u64) -> Option<Self>	persistence-journal-domain
 pub const fn fraktor_persistence_domain::journal::ResponseOrder::new() -> Self	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::StoredNumbers::deletes(self, requested: u64, number: u64) -> bool	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::StoredNumbers::deletion_end(self, requested: u64) -> u64	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::StoredNumbers::highest(self) -> u64	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::StoredNumbers::replay_limit(max: u64) -> u64	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::StoredNumbers::shows(self, from: u64, to: u64, number: u64) -> bool	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::StoredNumbers::store(self, number: u64) -> Self	persistence-journal-domain
 pub const fn fraktor_persistence_domain::plugin_drain::PluginDrainState::new() -> Self	persistence-plugin-termination
 pub const fn fraktor_persistence_domain::slice::PersistenceIdHash::slice(self) -> usize	persistence-slice-domain
 pub const fn fraktor_persistence_domain::slice::PersistenceIdHash::with_unit(self, unit: u16) -> Self	persistence-slice-domain
@@ -1276,6 +1282,11 @@ pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::with_deb
 pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::with_max_old_writers(mut self, max_old_writers: usize) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::with_mode(mut self, mode: ReplayFilterMode) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::with_window_size(mut self, window_size: usize) -> Self	persistence-journal-actor
+pub const fn fraktor_persistence_kernel::journal::inmem::InmemJournalSettings::delay_writes(&self) -> Duration	persistence-inmem-journal
+pub const fn fraktor_persistence_kernel::journal::inmem::InmemJournalSettings::new() -> Self	persistence-inmem-journal
+pub const fn fraktor_persistence_kernel::journal::inmem::InmemJournalSettings::test_serialization(&self) -> bool	persistence-inmem-journal
+pub const fn fraktor_persistence_kernel::journal::inmem::InmemJournalSettings::with_delay_writes(mut self, delay_writes: Duration) -> Self	persistence-inmem-journal
+pub const fn fraktor_persistence_kernel::journal::inmem::InmemJournalSettings::with_test_serialization(mut self, test_serialization: bool) -> Self	persistence-inmem-journal
 pub const fn fraktor_persistence_kernel::journal::protocol::WriteMessages::new(messages: Vec<PersistentEnvelope>, persistent_actor: ActorRef, actor_instance_id: i32) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::protocol::WriteMessages::with_bypass_circuit_breaker(mut self, bypass: bool) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::replay::ReplayFilter::from_non_zero(mode: ReplayFilterMode, window_size: NonZeroUsize, max_old_writers: NonZeroUsize) -> Self	persistence-replay-filter
@@ -2812,12 +2823,14 @@ pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	dat
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::NONE: Self	persistence-snapshot-selection
 pub const fraktor_persistence_domain::journal::ReplayFilterBounds::DEFAULT: Self	data-value
+pub const fraktor_persistence_domain::journal::StoredNumbers::NONE: Self	persistence-journal-domain
 pub const fraktor_persistence_domain::slice::NUMBER_OF_SLICES: usize	persistence-slice-domain
 pub const fraktor_persistence_domain::slice::PersistenceIdHash::EMPTY: Self	persistence-slice-domain
 pub const fraktor_persistence_kernel::extension::Persistence::NUMBER_OF_SLICES: usize	persistence-slice-and-runtime-config
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID: &'static str	persistence-plugins
+pub const fraktor_persistence_kernel::journal::inmem::InmemJournal::PLUGIN_ID: &str	persistence-inmem-journal
 pub const fraktor_persistence_testkit::kit::PersistenceTestKitPlugin::PLUGIN_ID: &str	persistence-actor-testkit
 pub const fraktor_persistence_testkit::kit::SnapshotTestKitPlugin::PLUGIN_ID: &str	persistence-actor-testkit
 pub const fraktor_persistence_testkit::state_kit::SerializationSettings::DISABLED: Self	persistence-durable-state-behavior-test-kit
@@ -3347,6 +3360,7 @@ pub enum fraktor_persistence_kernel::extension::PluginLookupError	persistence-pl
 pub enum fraktor_persistence_kernel::extension::SliceRangeError	persistence-slice-and-runtime-config
 pub enum fraktor_persistence_kernel::journal::AsyncWriteJournalError	persistence-journal-actor
 pub enum fraktor_persistence_kernel::journal::ReplayFilterError	persistence-replay-filter
+pub enum fraktor_persistence_kernel::journal::inmem::InmemJournalOperation	persistence-inmem-journal
 pub enum fraktor_persistence_kernel::journal::protocol::PersistentEnvelope	persistence-journal-actor
 pub enum fraktor_persistence_kernel::journal::protocol::ReplayControl	persistence-journal-actor
 pub enum fraktor_persistence_kernel::journal::protocol::ReplayResponse	persistence-journal-actor
@@ -6852,9 +6866,16 @@ pub fn fraktor_persistence_kernel::extension::PluginSettings::with_event_adapter
 pub fn fraktor_persistence_kernel::extension::RuntimePluginConfig::with_journal_plugin_config(mut self, settings: PluginSettings) -> Self	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::RuntimePluginConfig::with_snapshot_plugin_config(mut self, settings: PluginSettings) -> Self	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::journal::AsyncWriteJournal::props<J: JournalPort>(create: impl Fn() -> J + Send + Sync + 'static) -> Props	persistence-journal-actor
+pub fn fraktor_persistence_kernel::journal::AsyncWriteJournal::props_for_events<J: EventJournal>(create: impl Fn(&mut ActorContext<'_>) -> Result<J, ExtensionError> + Send + Sync + 'static, receive: impl Fn(&J, &mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send + Sync + 'static) -> Props	persistence-inmem-journal
 pub fn fraktor_persistence_kernel::journal::AsyncWriteJournal::props_with_context<J: JournalPort>(create: impl Fn(&mut ActorContext<'_>) -> Result<J, ExtensionError> + Send + Sync + 'static) -> Props	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::journal::AsyncWriteJournal::props_with_plugin_internal<J: JournalPort>(create: impl Fn() -> J + Send + Sync + 'static, receive: impl Fn(&J, &mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send + Sync + 'static) -> Props	persistence-journal-actor
 pub fn fraktor_persistence_kernel::journal::AsyncWriteJournal::props_with_storage<J: JournalPort, T>(take: impl Fn() -> T + Send + Sync + 'static, create: impl Fn(&mut ActorContext<'_>, T) -> Result<J, ExtensionError> + Send + Sync + 'static) -> Props	persistence-adaptor-std-storage
+pub fn fraktor_persistence_kernel::journal::EventJournal::delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> EventJournalFuture<'a, ()>	persistence-inmem-journal
+pub fn fraktor_persistence_kernel::journal::EventJournal::read_highest_sequence_nr<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64) -> EventJournalFuture<'a, u64>	persistence-inmem-journal
+pub fn fraktor_persistence_kernel::journal::EventJournal::replay_messages<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64, to_sequence_nr: u64, max: u64, recovery_callback: EventRecoveryCallback) -> EventJournalFuture<'a, ()>	persistence-inmem-journal
+pub fn fraktor_persistence_kernel::journal::EventJournal::write_messages(&self, writes: Vec<AtomicWrite>) -> EventJournalFuture<'_, Vec<Result<(), ActorError>>>	persistence-inmem-journal
+pub fn fraktor_persistence_kernel::journal::inmem::InmemJournal::plugin_settings() -> PluginSettings	persistence-inmem-journal
+pub fn fraktor_persistence_kernel::journal::inmem::InmemJournal::props(settings: InmemJournalSettings) -> Props	persistence-inmem-journal
 pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::highest_sequence_nr(&self) -> u64	persistence-journal-actor
 pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::lowest_sequence_nr(&self) -> u64	persistence-journal-actor
 pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::new(payload: Vec<Arc<PersistentRepr>>) -> Result<Self, JournalError>	persistence-journal-actor
@@ -11423,6 +11444,15 @@ pub fraktor_persistence_kernel::journal::AsyncWriteJournalError::InvalidNumberOf
 pub fraktor_persistence_kernel::journal::AsyncWriteJournalError::ZeroReplayBatchSize	persistence-journal-actor
 pub fraktor_persistence_kernel::journal::ReplayFilterError::InvalidEvent { issue: String }	persistence-replay-filter
 pub fraktor_persistence_kernel::journal::ReplayFilterError::ModeDisabled	persistence-replay-filter
+pub fraktor_persistence_kernel::journal::inmem::InmemJournalOperation::Delete { persistence_id: Arc<str>, to_sequence_nr: u64 }	persistence-inmem-journal
+pub fraktor_persistence_kernel::journal::inmem::InmemJournalOperation::Write { event: Message, tags: Vec<String>, persistence_id: Arc<str>, sequence_nr: u64 }	persistence-inmem-journal
+pub fraktor_persistence_kernel::journal::inmem::protocol::MessageWithMeta::meta: Option<Message>	persistence-inmem-journal
+pub fraktor_persistence_kernel::journal::inmem::protocol::MessageWithMeta::persistent: PersistentRepr	persistence-inmem-journal
+pub fraktor_persistence_kernel::journal::inmem::protocol::ReplayWithMeta::from_sequence_nr: u64	persistence-inmem-journal
+pub fraktor_persistence_kernel::journal::inmem::protocol::ReplayWithMeta::max: u64	persistence-inmem-journal
+pub fraktor_persistence_kernel::journal::inmem::protocol::ReplayWithMeta::persistence_id: String	persistence-inmem-journal
+pub fraktor_persistence_kernel::journal::inmem::protocol::ReplayWithMeta::reply_to: ActorRef	persistence-inmem-journal
+pub fraktor_persistence_kernel::journal::inmem::protocol::ReplayWithMeta::to_sequence_nr: u64	persistence-inmem-journal
 pub fraktor_persistence_kernel::journal::protocol::DeleteMessagesFailure::cause: ActorError	persistence-journal-actor
 pub fraktor_persistence_kernel::journal::protocol::DeleteMessagesFailure::to_sequence_nr: u64	persistence-journal-actor
 pub fraktor_persistence_kernel::journal::protocol::DeleteMessagesSuccess::to_sequence_nr: u64	persistence-journal-actor
@@ -13444,6 +13474,8 @@ pub mod fraktor_persistence_kernel::delivery	namespace
 pub mod fraktor_persistence_kernel::durable_state	namespace
 pub mod fraktor_persistence_kernel::extension	persistence-plugins
 pub mod fraktor_persistence_kernel::journal	persistence-journal-actor
+pub mod fraktor_persistence_kernel::journal::inmem	persistence-inmem-journal
+pub mod fraktor_persistence_kernel::journal::inmem::protocol	persistence-inmem-journal
 pub mod fraktor_persistence_kernel::journal::protocol	persistence-journal-actor
 pub mod fraktor_persistence_kernel::lifecycle	namespace
 pub mod fraktor_persistence_kernel::permitter	persistence-recovery-permitter
@@ -14395,6 +14427,7 @@ pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria
 pub struct fraktor_persistence_domain::journal::ReplayFilterBounds	persistence-replay-filter
 pub struct fraktor_persistence_domain::journal::ReplaySession	persistence-journal-domain
 pub struct fraktor_persistence_domain::journal::ResponseOrder	persistence-journal-domain
+pub struct fraktor_persistence_domain::journal::StoredNumbers	persistence-journal-domain
 pub struct fraktor_persistence_domain::plugin_drain::PluginDrainState	persistence-plugin-termination
 pub struct fraktor_persistence_domain::slice::PersistenceIdHash	persistence-slice-domain
 pub struct fraktor_persistence_domain::slice::SliceRanges	persistence-slice-domain
@@ -14424,6 +14457,10 @@ pub struct fraktor_persistence_kernel::extension::RuntimePluginConfig	persistenc
 pub struct fraktor_persistence_kernel::journal::AsyncWriteJournal	persistence-journal-actor
 pub struct fraktor_persistence_kernel::journal::JournalSettings	persistence-journal-actor
 pub struct fraktor_persistence_kernel::journal::ReplayFilterSettings	persistence-journal-actor
+pub struct fraktor_persistence_kernel::journal::inmem::InmemJournal	persistence-inmem-journal
+pub struct fraktor_persistence_kernel::journal::inmem::InmemJournalSettings	persistence-inmem-journal
+pub struct fraktor_persistence_kernel::journal::inmem::protocol::MessageWithMeta	persistence-inmem-journal
+pub struct fraktor_persistence_kernel::journal::inmem::protocol::ReplayWithMeta	persistence-inmem-journal
 pub struct fraktor_persistence_kernel::journal::protocol::AtomicWrite	persistence-journal-actor
 pub struct fraktor_persistence_kernel::journal::protocol::DeleteMessagesFailure	persistence-journal-actor
 pub struct fraktor_persistence_kernel::journal::protocol::DeleteMessagesSuccess	persistence-journal-actor
@@ -15429,6 +15466,7 @@ pub trait fraktor_persistence::config::PersistenceSetupConfigExt: Sized	persiste
 pub trait fraktor_persistence_kernel::adapter::ReadEventAdapter: Send + Sync + 'static	persistence-event-adapters
 pub trait fraktor_persistence_kernel::adapter::WriteEventAdapter: Send + Sync + 'static	persistence-event-adapters
 pub trait fraktor_persistence_kernel::classic::PersistentActorBehavior: Send + 'static + Sized	persistence-classic-eventsourced
+pub trait fraktor_persistence_kernel::journal::EventJournal: Send + Sync + 'static	persistence-inmem-journal
 pub trait fraktor_persistence_port::PersistencePluginRegistry: Send + Sync + 'static	persistence-plugin-registry
 pub trait fraktor_persistence_port::PortFuture: Future	persistence-port-future
 pub trait fraktor_persistence_port::PortFuture: Future + Send	persistence-port-future
@@ -15545,6 +15583,8 @@ pub type fraktor_actor_typed_kernel::internal::context::erased::RewrapBehaviorFn
 pub type fraktor_coordination::lease::LeaseFuture = Pin<Box<dyn Future<Output = Result<bool, LeaseError>> + Send>>	data-value
 pub type fraktor_coordination::lease::LeaseLostCallback = Arc<dyn Fn(Option<LeaseError>) + Send + Sync>	data-value
 pub type fraktor_distributed_data_domain::pruning_state::AddressedNode::Address	data-value
+pub type fraktor_persistence_kernel::journal::EventJournalFuture<'a, T> = Pin<Box<dyn PortFuture<Output = Result<T, ActorError>> + 'a>>	persistence-inmem-journal
+pub type fraktor_persistence_kernel::journal::EventRecoveryCallback = Box<dyn FnMut(PersistentRepr) -> Result<(), ActorError> + Send>	persistence-inmem-journal
 pub type fraktor_persistence_kernel::replay::ReplayResult = Result<Vec<JournalRecord>, ReplayFailure>	persistence-port-future
 pub type fraktor_persistence_port::durable_state::DurableStateStorePort::DeleteFuture<'a>	persistence-durable-state-port
 pub type fraktor_persistence_port::durable_state::DurableStateStorePort::GetFuture<'a>	persistence-durable-state-port

@@ -3624,6 +3624,15 @@
     ],
     "scope": "Projections read what real effectors store in memory, with checkpoints, tag filters, deletions, later writes and limited demand. Quint replays cover the order of the writes, refused and failed writes, deletions, a reader that resumes after its last offset, and the state change queries. The bounds and errors of a page have example tests."
   },
+  "persistence-inmem-journal": {
+    "mbt": [
+      "persistence-inmem-journal"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt#invariant"
+    ],
+    "scope": "The in-memory journal keeps each event as the object that was persisted, with or without a serializer, and publishes an operation for each event that it stores and for each deletion, which stops at the highest sequence number. Only with test-serialization does a write fail at the first event that cannot be serialized and read back, and the events before it stay. A replay shows the stored events within its bounds and limit. An EventJournal is the contract that such a journal keeps toward the journal actor."
+  },
   "persistence-journal-actor": {
     "mbt": [
       "persistence-journal-writes",
@@ -3649,13 +3658,20 @@
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#replay_batch_end_spec",
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#replay_complete_batch_spec",
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#replay_acknowledge_spec",
-      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#replay_acknowledged_once"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#replay_acknowledged_once",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stored_numbers_none",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stored_numbers_store_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stored_numbers_deletion_end_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stored_numbers_deletes_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stored_numbers_shows_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stored_numbers_replay_limit_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stored_numbers_later_event_survives"
     ],
     "pbt": [
       "crates/persistence/domain/src/journal_test.rs#batches_of_any_size_read_what_one_replay_reads",
       "crates/persistence/domain/src/journal_test.rs#responses_are_delivered_by_their_numbers_whatever_comes_first"
     ],
-    "scope": "ResponseOrder delivers each response once and after all earlier ones. ReplaySession splits a replay into batches within its bounds and limit, and goes on only after the awaited acknowledgement."
+    "scope": "ResponseOrder delivers each response once and after all earlier ones. ReplaySession splits a replay into batches within its bounds and limit, and goes on only after the awaited acknowledgement. StoredNumbers keeps the highest number of a persistence id, ends a deletion there, shows a replay only what lies within its bounds, and limits it to the size of a Pekko collection."
   },
   "persistence-journal-port": {
     "mbt": [
