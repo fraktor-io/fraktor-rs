@@ -8024,7 +8024,6 @@ pub fn fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdDecompresso
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::async_boundary(self) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::collect<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Flow<In, Next, Mat>	stream-element-selection
-pub fn fraktor_stream_kernel::kernel::dsl::Flow::collect_type<Next: Send + 'static>(self) -> Flow<In, Next, Mat> where Out: Into<Box<dyn Any + Send>>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::drop(self, count: i64) -> Self	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::filter(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self	stream-filter
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::filter_not(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self	stream-filter
@@ -8094,7 +8093,6 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::add_attributes(self, attribut
 pub fn fraktor_stream_kernel::kernel::dsl::Source::as_subscriber() -> Self	stream-source-as-subscriber
 pub fn fraktor_stream_kernel::kernel::dsl::Source::async_boundary(self) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Source::collect<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Source<Next, Mat>	stream-element-selection
-pub fn fraktor_stream_kernel::kernel::dsl::Source::collect_type<Next: Send + 'static>(self) -> Source<Next, Mat> where Out: Into<Box<dyn Any + Send>>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::Source::drop(self, count: i64) -> Self	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::Source::empty() -> Self	stream-switch-map
 pub fn fraktor_stream_kernel::kernel::dsl::Source::failed(error: StreamError) -> Self	gap-stream-dsl
@@ -8321,7 +8319,6 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::outlet_count(&sel
 pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::stage_count(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::with_attributes(mut self, attributes: Attributes) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::collect<Next: Send + 'static>(self, partial: impl Fn(T) -> Option<Next> + Send + Sync + 'static) -> Result<PortOps<'a, Next>, GraphWiringError>	stream-element-selection
-pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::collect_type<Next: Send + 'static>(self) -> Result<PortOps<'a, Next>, GraphWiringError> where T: Into<Box<dyn Any + Send>>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::drop(self, count: i64) -> Result<Self, GraphWiringError>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::limit(self, max: i64) -> Result<Self, GraphWiringError>	stream-limit-weighted
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::limit_weighted(self, max: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static) -> Result<Self, GraphWiringError>	stream-limit-weighted

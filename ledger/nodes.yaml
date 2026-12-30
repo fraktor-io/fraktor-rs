@@ -33139,10 +33139,10 @@ nodes:
     module: stream-tests
     class: FlowCollectTypeSpec
     test_cases_approx: 2
-  status: green
+  status: red
   triage:
-    kind: ported
-    reason: "Both cases (FlowCollectTypeSpec.scala:29-38, 40-49) run on stream actors, with Flow.collectType (Flow.scala:1822-1823), which is the supervised stage Collect (Ops.scala:231-274) with a type test of fraktor-stream-kernel. The common supertypes Fruit and Any are the trait objects Box<dyn Fruit> and Box<dyn Any + Send>."
+    kind: pending
+    reason: "0 of 2 cases ported. FlowCollectTypeSpec.scala:29-38 and :40-49 need Flow.collectType, which is Flow.collect with a type test (Flow.scala:1822-1823) and runs the supervised stage Collect (Ops.scala:231). fraktor-stream-kernel has none of them. FlowWithContext::collect (FlowWithContextOps.scala:203) takes a plain function, so the type test, which is what the spec checks, would be code of the test itself."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -33151,14 +33151,13 @@ nodes:
     coverage: approx
   cases:
     total: 2
-    ported: 2
-    passing: 2
+    ported: 0
+    passing: 0
     excluded: []
   rust:
-    crate: fraktor-stream-testkit
-    test_file: crates/stream-testkit/bundle/tests/flow_collect_type_spec.rs
+    crate: null
+    test_file: null
   goal: null
-  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectWhileSpec.scala
   name: stream-tests:FlowCollectWhileSpec
   kind: test
