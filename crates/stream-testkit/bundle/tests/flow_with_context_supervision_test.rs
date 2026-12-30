@@ -48,7 +48,7 @@ fn failing_on_two() -> [(&'static str, Pairs); 9] {
     ("takeWhile", flow().take_while(|x| boom(*x) > 0, false)),
     ("takeUntil", flow().take_until(|x| boom(*x) < 0)),
     ("dropRepeated", flow().drop_repeated_with(|_, x| boom(*x) < 0)),
-    ("limitWeighted", flow().limit_weighted(10, |x| u64::from(boom(*x) > 0))),
+    ("limitWeighted", flow().limit_weighted(10, |x| i64::from(boom(*x) > 0))),
     ("mapConcat", flow().map_concat(|x| [boom(x)])),
   ]
 }
@@ -121,7 +121,7 @@ fn drop_while_goes_on_dropping_after_a_failure() {
 
 #[test]
 fn limit_weighted_forgets_the_spent_budget_only_on_restart() {
-  let flow = || Pairs::identity().limit_weighted(1, |x| u64::from(boom(*x) > 0));
+  let flow = || Pairs::identity().limit_weighted(1, |x| i64::from(boom(*x) > 0));
   let mut resumed = supervised(flow(), SupervisionDecider::resuming(), &[1, 2, 3]);
   assert_eq!(resumed.expect_next((1, "one")).expect_error().to_string(), "limit of 1 reached");
   supervised(flow(), SupervisionDecider::restarting(), &[1, 2, 3])

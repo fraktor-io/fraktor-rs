@@ -16,8 +16,6 @@
 
 //! What a context operator does with the element it was given.
 
-use crate::kernel::error::StreamError;
-
 /// The answer of a [`ContextOperator`](super::ContextOperator) to one element.
 pub(crate) enum ContextStep<T> {
   /// Emit this value.
@@ -28,6 +26,4 @@ pub(crate) enum ContextStep<T> {
   EmitAndFinish(T),
   /// Complete the stage without emitting.
   Finish,
-  /// Fail the stage, whatever the supervision strategy is.
-  Fail(StreamError),
 }

@@ -36,7 +36,9 @@ use crate::kernel::{
   materializer::StreamMaterializer,
   operators::{
     basic_sources_sinks::{MaybePromise, MaybeSource, SinkValue},
+    flatten::MapConcatStage,
     recover::RecoverSource,
+    windowing::LimitWeightedStage,
     LogStage, LogWithMarkerStage, SourceStage, TakeWhileStage, TypedFlowStage,
   },
   shape::{FlowShape, Outlet},
@@ -355,6 +357,67 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
   #[must_use]
   pub fn take_until(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self {
     self.take_while(move |element| !p(element), true)
+  }
+
+  /// Emits every element of the collection that `f` makes of an element, one per demand (`Source.mapConcat`,
+  /// `Flow.scala:1159`).
+  ///
+  /// A panic of `f` or of its iterator goes to the supervision strategy.
+  #[must_use]
+  pub fn map_concat<T: Send + 'static, It>(self, f: impl Fn(Out) -> It + Send + Sync + 'static) -> Source<T, Mat>
+  where
+    It: IntoIterator<Item = T> + 'static,
+    It::IntoIter: Send + 'static,
+  {
+    self.via_stage(MapConcatStage::new(f))
+  }
+
+  /// Like [`map_concat`](Self::map_concat); an `Err` of `f` or of its iterator goes to the supervision
+  /// strategy as a thrown exception does.
+  #[must_use]
+  pub fn try_map_concat<T: Send + 'static, It, E>(
+    self,
+    f: impl Fn(Out) -> Result<It, E> + Send + Sync + 'static,
+  ) -> Source<T, Mat>
+  where
+    It: IntoIterator<Item = Result<T, E>> + 'static,
+    It::IntoIter: Send + 'static,
+    E: Error + Send + Sync + 'static,
+  {
+    self.via_stage(MapConcatStage::try_new(f))
+  }
+
+  /// Fails with [`StreamLimitReachedError`](crate::kernel::error::StreamLimitReachedError) when more than
+  /// `max` elements arrive (`Source.limit`, `Flow.scala:1927`).
+  ///
+  /// The elements within the limit are emitted first. With a negative `max` the first element fails the
+  /// stream.
+  #[must_use]
+  pub fn limit(self, max: i64) -> Source<Out, Mat> {
+    self.limit_weighted(max, |_| 1)
+  }
+
+  /// Fails with [`StreamLimitReachedError`](crate::kernel::error::StreamLimitReachedError) when the costs
+  /// `cost(element)` add up to more than `max` (`Source.limitWeighted`, `Flow.scala:1953`).
+  ///
+  /// A panic of `cost` goes to the supervision strategy, which has no say in the limit.
+  #[must_use]
+  pub fn limit_weighted(self, max: i64, cost: impl Fn(&Out) -> i64 + Send + Sync + 'static) -> Source<Out, Mat> {
+    self.via_stage(LimitWeightedStage::new(max, cost))
+  }
+
+  /// Like [`limit_weighted`](Self::limit_weighted); an `Err` of `cost` goes to the supervision strategy as
+  /// a thrown exception does.
+  #[must_use]
+  pub fn try_limit_weighted<E>(
+    self,
+    max: i64,
+    cost: impl Fn(&Out) -> Result<i64, E> + Send + Sync + 'static,
+  ) -> Source<Out, Mat>
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    self.via_stage(LimitWeightedStage::try_new(max, cost))
   }
 
   /// Logs each element, completion, failure, and cancellation (`Source.log`).

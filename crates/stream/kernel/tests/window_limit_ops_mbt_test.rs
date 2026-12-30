@@ -205,7 +205,7 @@ impl Config {
       | 0 => stage_logic(&GroupedWeightedStage::<i64>::new(n as u64, |_| 1)),
       | 1 => stage_logic(&GroupedAdjacentByWeightedStage::new(|e: &i64| e / KEY_SPAN, n as u64, |_| 1)),
       | 2 => stage_logic(&SlidingStage::<i64>::new(n, self.param_step)),
-      | 3 => return Operator::Flow(Box::new(flow.limit_weighted(budget as u64, |cost| *cost as u64).as_flow())),
+      | 3 => return Operator::Flow(Box::new(flow.limit_weighted(self.budget, |cost| *cost).as_flow())),
       | 4 => return Operator::Flow(Box::new(flow.take(budget).as_flow())),
       | 5 => return Operator::Flow(Box::new(flow.drop(budget).as_flow())),
       | 6 => stage_logic(&IntersperseStage::new(Some(START), INJECT, Some(END))),

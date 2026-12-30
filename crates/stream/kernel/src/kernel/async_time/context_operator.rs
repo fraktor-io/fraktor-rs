@@ -22,9 +22,9 @@ use crate::kernel::error::StreamError;
 /// One operator of a [`FlowWithContext`](super::FlowWithContext), run by a
 /// [`ContextStage`](super::ContextStage).
 ///
-/// The stage asks for the next element only when downstream has a demand and the operator holds
-/// nothing. An `Err` is the failure of a callback of the user; the supervision strategy decides about
-/// it, and the operator has to be ready for the next element.
+/// The stage asks for the next element only when downstream has a demand. An `Err` is the failure of a
+/// callback of the user; the supervision strategy decides about it, and the operator has to be ready for
+/// the next element.
 pub(crate) trait ContextOperator<I, T>: Send {
   /// Handles one element of upstream.
   ///
@@ -35,8 +35,6 @@ pub(crate) trait ContextOperator<I, T>: Send {
 
   /// Lets a panic of [`push`](Self::push) unwind instead of turning it into an `Err`, and returns
   /// whether the operator can do so. The stage asks for it when every failure stops the stream.
-  ///
-  /// An operator that keeps a failure for a later demand always catches it itself.
   fn let_panics_unwind(&mut self) -> bool {
     false
   }
@@ -47,20 +45,6 @@ pub(crate) trait ContextOperator<I, T>: Send {
   /// Returns whether another element can lead to an output; the stage completes on demand otherwise.
   fn wants_input(&self) -> bool {
     true
-  }
-
-  /// Takes the next value the operator holds, for one downstream demand.
-  ///
-  /// # Errors
-  ///
-  /// Fails when a callback of the user panicked while it made the value.
-  fn next(&mut self) -> Result<Option<T>, StreamError> {
-    Ok(None)
-  }
-
-  /// Returns whether [`next`](Self::next) has a value or a failure.
-  fn has_next(&mut self) -> bool {
-    false
   }
 
   /// Takes what the operator emits when upstream has completed.

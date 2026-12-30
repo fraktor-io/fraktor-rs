@@ -14,8 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! `FlattenMerge` and `FlattenConcat` (`StreamOfStreams.scala`, `FlattenConcat.scala`).
+//! `FlattenMerge`, `FlattenConcat` and `MapConcat` (`StreamOfStreams.scala`, `FlattenConcat.scala`,
+//! `MapConcat.scala`).
 
 mod flatten_stage;
+mod map_concat_stage;
 
 pub use flatten_stage::{FlattenStage, FlattenSubSource};
+pub use map_concat_stage::MapConcatStage;

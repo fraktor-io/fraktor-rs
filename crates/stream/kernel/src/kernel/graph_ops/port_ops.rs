@@ -16,12 +16,14 @@
 
 //! Chained port operations of `~>` (`Graph.scala:1930-1960`).
 
+use core::error::Error;
+
 use fraktor_stream_domain::graph_ops::GraphWiringError;
 
 use super::{GraphDsl, TypedFlow};
 use crate::kernel::{
   attributes::Attributes,
-  operators::TakeWhileStage,
+  operators::{flatten::MapConcatStage, windowing::LimitWeightedStage, TakeWhileStage, TypedFlowStage},
   shape::{FlowShape, Inlet, Outlet, UniformFanInShape},
 };
 
@@ -93,5 +95,79 @@ impl<'a, T: Send + 'static> PortOps<'a, T> {
   /// Returns a wiring error if the outlet is unknown or already connected.
   pub fn take_until(self, p: impl Fn(&T) -> bool + Send + Sync + 'static) -> Result<PortOps<'a, T>, GraphWiringError> {
     self.take_while(move |element| !p(element), true)
+  }
+
+  /// Emits every element of the collection that `f` makes of an element (`mapConcat`, `Flow.scala:1159`).
+  ///
+  /// # Errors
+  /// Returns a wiring error if the outlet is unknown or already connected.
+  pub fn map_concat<O: Send + 'static, It>(
+    self,
+    f: impl Fn(T) -> It + Send + Sync + 'static,
+  ) -> Result<PortOps<'a, O>, GraphWiringError>
+  where
+    It: IntoIterator<Item = O> + 'static,
+    It::IntoIter: Send + 'static,
+  {
+    self.through(MapConcatStage::new(f))
+  }
+
+  /// Like [`map_concat`](Self::map_concat); an `Err` of `f` or of its iterator goes to the supervision
+  /// strategy as a thrown exception does.
+  ///
+  /// # Errors
+  /// Returns a wiring error if the outlet is unknown or already connected.
+  pub fn try_map_concat<O: Send + 'static, It, E>(
+    self,
+    f: impl Fn(T) -> Result<It, E> + Send + Sync + 'static,
+  ) -> Result<PortOps<'a, O>, GraphWiringError>
+  where
+    It: IntoIterator<Item = Result<O, E>> + 'static,
+    It::IntoIter: Send + 'static,
+    E: Error + Send + Sync + 'static,
+  {
+    self.through(MapConcatStage::try_new(f))
+  }
+
+  /// Fails the stream when more than `max` elements arrive (`limit`, `Flow.scala:1927`).
+  ///
+  /// # Errors
+  /// Returns a wiring error if the outlet is unknown or already connected.
+  pub fn limit(self, max: i64) -> Result<Self, GraphWiringError> {
+    self.limit_weighted(max, |_| 1)
+  }
+
+  /// Fails the stream when the costs `cost(element)` add up to more than `max` (`limitWeighted`,
+  /// `Flow.scala:1953`).
+  ///
+  /// # Errors
+  /// Returns a wiring error if the outlet is unknown or already connected.
+  pub fn limit_weighted(
+    self,
+    max: i64,
+    cost: impl Fn(&T) -> i64 + Send + Sync + 'static,
+  ) -> Result<Self, GraphWiringError> {
+    self.through(LimitWeightedStage::new(max, cost))
+  }
+
+  /// Like [`limit_weighted`](Self::limit_weighted); an `Err` of `cost` goes to the supervision strategy as
+  /// a thrown exception does.
+  ///
+  /// # Errors
+  /// Returns a wiring error if the outlet is unknown or already connected.
+  pub fn try_limit_weighted<E>(
+    self,
+    max: i64,
+    cost: impl Fn(&T) -> Result<i64, E> + Send + Sync + 'static,
+  ) -> Result<Self, GraphWiringError>
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    self.through(LimitWeightedStage::try_new(max, cost))
+  }
+
+  fn through<S: TypedFlowStage<In = T>>(self, stage: S) -> Result<PortOps<'a, S::Out>, GraphWiringError> {
+    let flow = self.builder.add(TypedFlow::new(stage));
+    self.via(&flow)
   }
 }

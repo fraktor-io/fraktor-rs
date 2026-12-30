@@ -49,7 +49,7 @@ fn stream_system() -> StreamSystem {
 }
 
 /// `limitWeighted(n)(costFn)`.
-fn limit_weighted<T: Send + 'static>(n: u64, cost: impl Fn(&T) -> u64 + Send + Sync + 'static) -> Flow<T, T, NotUsed> {
+fn limit_weighted<T: Send + 'static>(n: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static) -> Flow<T, T, NotUsed> {
   let flow = FlowWithContext::as_source_with_context(|_: &T| ()).limit_weighted(n, cost);
   flow.as_flow().via(Flow::from_function(|(element, ())| element))
 }
@@ -99,13 +99,13 @@ fn always_exhaust_a_source_regardless_of_n_if_cost_is_0() {
 #[test]
 fn exhaust_source_if_n_equals_to_input_length_and_cost_is_1() {
   let input: Vec<i32> = (1..=16).collect();
-  assert_eq!(limited(input.clone(), limit_weighted(input.len() as u64, |_| 1)), input);
+  assert_eq!(limited(input.clone(), limit_weighted(input.len() as i64, |_| 1)), input);
 }
 
 /// Limit must: exhaust a source if n >= accumulated cost (`FlowLimitWeightedSpec.scala:55-62`).
 #[test]
 fn exhaust_a_source_if_n_is_at_least_the_accumulated_cost() {
   let input = vec!["this", "is", "some", "string"];
-  let n = input.concat().len() as u64;
-  assert_eq!(limited(input.clone(), limit_weighted(n, |e: &&str| e.len() as u64)), input);
+  let n = input.concat().len() as i64;
+  assert_eq!(limited(input.clone(), limit_weighted(n, |e: &&str| e.len() as i64)), input);
 }

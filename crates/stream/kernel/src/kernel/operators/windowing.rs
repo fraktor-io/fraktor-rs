@@ -14,15 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Operators that cut the element sequence into groups or windows, or interleave separators
+//! Operators that cut the element sequence into groups or windows, limit it, or interleave separators
 //! (`Ops.scala:757-946`, `GroupedAdjacentByWeighted.scala:35-191`).
 
 mod grouped_adjacent_by_weighted_stage;
 mod grouped_weighted_stage;
 mod intersperse_stage;
+mod limit_weighted_stage;
 mod sliding_stage;
 
 pub use grouped_adjacent_by_weighted_stage::GroupedAdjacentByWeightedStage;
 pub use grouped_weighted_stage::GroupedWeightedStage;
 pub use intersperse_stage::IntersperseStage;
+pub use limit_weighted_stage::LimitWeightedStage;
 pub use sliding_stage::SlidingStage;

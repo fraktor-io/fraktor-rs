@@ -29,7 +29,7 @@ use crate::{
 
 const SPEC: &str = "specs/interface/flow_with_context_supervision_contract.qnt";
 
-const LIMIT: u64 = 1;
+const LIMIT: i64 = 1;
 const BAD: u32 = 2;
 const BROKEN: u32 = 3;
 
@@ -158,7 +158,7 @@ impl Operator {
   /// Appends the operator to `numbers`.
   fn append_to(self, numbers: Numbers) -> Numbers {
     match self {
-      | Operator::LimitWeighted => numbers.limit_weighted(LIMIT, |element| u64::from(called_with(*element) > 0)),
+      | Operator::LimitWeighted => numbers.limit_weighted(LIMIT, |element| i64::from(called_with(*element) > 0)),
       | Operator::DropRepeated => numbers.drop_repeated_with(|last, element| *last == called_with(*element)),
       | Operator::MapConcat => numbers.map_concat(|element| {
         expansion_of(called_with(element)).into_iter().map(|answer| answer.expect("the callback failed"))

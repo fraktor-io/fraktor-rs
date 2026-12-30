@@ -34,7 +34,10 @@ use crate::kernel::{
     junction::{Broadcast, WireTap},
     GraphFragment, GraphStage,
   },
-  operators::{LogStage, MapErrorStage, MapStage, TakeWhileStage, TypedFlowStage},
+  operators::{
+    flatten::MapConcatStage, windowing::LimitWeightedStage, LogStage, MapErrorStage, MapStage, TakeWhileStage,
+    TypedFlowStage,
+  },
   shape::{FlowShape, UniformFanOutShape},
   sync::Arc,
   traversal::{Keep, NotUsed},
@@ -43,23 +46,16 @@ use crate::kernel::{
 type SameKeyFn<O> = Arc<dyn Fn(&O, &O) -> bool + Send + Sync>;
 type BoxedSameKeyFn<O> = Box<dyn Fn(&O, &O) -> bool + Send + Sync>;
 
-/// An operator that decides about each pair with a step function, which `make` creates.
-struct EachPair<G, F> {
-  make: Arc<G>,
+/// An operator that decides about each pair with a step function.
+///
+/// A step function keeps nothing that `Supervision.Restart` resets.
+struct EachPair<F> {
   step: F,
   catches_panics: bool,
 }
 
-impl<G: Fn() -> F, F> EachPair<G, F> {
-  fn new(make: Arc<G>) -> Self {
-    let step = make();
-    Self { make, step, catches_panics: true }
-  }
-}
-
-impl<O, C, T, G, F> ContextOperator<(O, C), T> for EachPair<G, F>
+impl<O, C, T, F> ContextOperator<(O, C), T> for EachPair<F>
 where
-  G: Fn() -> F + Send + Sync,
   F: FnMut(O, C) -> ContextStep<T> + Send,
 {
   fn push(&mut self, (element, context): (O, C)) -> Result<ContextStep<T>, StreamError> {
@@ -73,12 +69,6 @@ where
   fn let_panics_unwind(&mut self) -> bool {
     self.catches_panics = false;
     true
-  }
-
-  // `LimitWeighted` starts its budget again (`Ops.scala:874-876`). No other step function has a state
-  // that differs from a new one when its callback fails.
-  fn restart(&mut self) {
-    self.step = (self.make)();
   }
 }
 
@@ -107,60 +97,6 @@ impl<O: Clone + Send, C> ContextOperator<(O, C), (O, C)> for DropRepeated<O> {
 
   fn restart(&mut self) {
     self.previous.forget();
-  }
-}
-
-/// `mapConcat`: the iterator being expanded and the context it copies.
-struct MapConcat<C, It: Iterator, F> {
-  f: F,
-  current: Option<(It, C)>,
-  /// What the iterator has answered ahead of the demand.
-  ready: Option<Result<It::Item, StreamError>>,
-}
-
-impl<O, C, It, F, T> ContextOperator<(O, C), (It::Item, C)> for MapConcat<C, It, F>
-where
-  C: Clone + Send,
-  It: Iterator + Send,
-  It::Item: Send,
-  T: IntoIterator<Item = It::Item, IntoIter = It>,
-  F: FnMut(O) -> T + Send,
-{
-  fn push(&mut self, (element, context): (O, C)) -> Result<ContextStep<(It::Item, C)>, StreamError> {
-    let iterator = StreamError::catching(|| (self.f)(element).into_iter())?;
-    self.current = Some((iterator, context));
-    self.ready = None;
-    Ok(self.take_next()?.map_or(ContextStep::Skip, ContextStep::Emit))
-  }
-
-  fn next(&mut self) -> Result<Option<(It::Item, C)>, StreamError> {
-    self.take_next()
-  }
-
-  // A failure waits for the next demand, as in Pekko, where `hasNext` does not make the element.
-  fn has_next(&mut self) -> bool {
-    self.look_ahead();
-    self.ready.is_some()
-  }
-}
-
-impl<C: Clone, It: Iterator, F> MapConcat<C, It, F> {
-  fn look_ahead(&mut self) {
-    if self.ready.is_some() {
-      return;
-    }
-    if let Some((iterator, _)) = self.current.as_mut() {
-      self.ready = StreamError::catching(|| iterator.next()).transpose();
-      if self.ready.is_none() {
-        self.current = None;
-      }
-    }
-  }
-
-  fn take_next(&mut self) -> Result<Option<(It::Item, C)>, StreamError> {
-    self.look_ahead();
-    let element = self.ready.take().transpose()?;
-    Ok(element.zip(self.current.as_ref().map(|(_, context)| context.clone())))
   }
 }
 
@@ -365,10 +301,8 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
     It::IntoIter: Send + 'static,
     C: Clone,
   {
-    let f: Arc<dyn Fn(O) -> It + Send + Sync> = Arc::from(Box::new(f) as Box<dyn Fn(O) -> It + Send + Sync>);
-    self.append(ContextStage::new("mapConcat", move || {
-      let f = f.clone();
-      MapConcat { f: move |element| f(element), current: None, ready: None }
+    self.append(MapConcatStage::new(move |(element, context): (O, C)| {
+      f(element).into_iter().map(move |element| (element, context.clone()))
     }))
   }
 
@@ -488,29 +422,19 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
     self.drop_repeated_with(|previous, element| previous == element)
   }
 
-  /// Fails the stream with a limit error when more than `max` pairs arrive (`limit`).
+  /// Fails the stream with [`StreamLimitReachedError`](crate::kernel::error::StreamLimitReachedError) when
+  /// more than `max` pairs arrive (`limit`).
   #[must_use]
-  pub fn limit(self, max: u64) -> Self {
+  pub fn limit(self, max: i64) -> Self {
     self.limit_weighted(max, |_| 1)
   }
 
-  /// Fails the stream when the weights `cost(element)` add up to more than `max`; the pairs
-  /// within the budget are emitted first (`limitWeighted`).
+  /// Fails the stream with [`StreamLimitReachedError`](crate::kernel::error::StreamLimitReachedError) when
+  /// the costs `cost(element)` add up to more than `max`; the pairs within the limit are emitted first
+  /// (`limitWeighted`).
   #[must_use]
-  pub fn limit_weighted(self, max: u64, cost: impl Fn(&O) -> u64 + Send + Sync + 'static) -> Self {
-    let cost: Arc<dyn Fn(&O) -> u64 + Send + Sync> = Arc::from(Box::new(cost) as Box<dyn Fn(&O) -> u64 + Send + Sync>);
-    self.then_factory("limitWeighted", move || {
-      let cost = cost.clone();
-      let mut left = max;
-      move |element, context| {
-        let weight = cost(&element);
-        if weight > left {
-          return ContextStep::Fail(StreamError::from_message(format!("limit of {max} reached")));
-        }
-        left -= weight;
-        ContextStep::Emit((element, context))
-      }
-    })
+  pub fn limit_weighted(self, max: i64, cost: impl Fn(&O) -> i64 + Send + Sync + 'static) -> Self {
+    self.append(LimitWeightedStage::new(max, move |(element, _): &(O, C)| cost(element)))
   }
 
   /// Maps every failure that reaches this point, from upstream or an earlier operator
@@ -722,8 +646,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
   where
     F: FnMut(O, C) -> ContextStep<(O2, C2)> + Send + 'static,
   {
-    let make_step = Arc::new(make_step);
-    self.append(ContextStage::new(name, move || EachPair::new(make_step.clone())))
+    self.append(ContextStage::new(name, move || EachPair { step: make_step(), catches_panics: true }))
   }
 
   fn then<O2: Send + 'static, C2: Send + 'static>(
