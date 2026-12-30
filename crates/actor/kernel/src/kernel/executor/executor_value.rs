@@ -1532,21 +1532,21 @@ impl SharedTables {
     self.root_children = Arc::clone(&root_hub);
     self.root_guardian = root_ref.clone();
 
-    let user_name = self.reserve_guardian(&root_hub, "user");
+    let reserved_user = self.reserve_guardian(&root_hub, "user");
     let (user_ref, user_node) = match guardian {
       | Some(props) => self.install_provided_user_guardian(props, &root_ref, &root_strategy),
       | None => self.install_builtin_user_guardian(&root_ref, &root_strategy),
     };
-    Self::enter_root(user_name, &user_ref, &user_node);
+    Self::enter_root(reserved_user, &user_ref, &user_node);
     self.user_children = Arc::clone(user_node.children());
     self.user_guardian = user_ref.clone();
 
     // `/system` (`SystemGuardian`, `ActorRefProvider.scala:593-606`).
-    let system_name = self.reserve_guardian(&root_hub, "system");
+    let reserved_system = self.reserve_guardian(&root_hub, "system");
     let system_props = Props::new(move || SystemGuardianActor::new(user_ref.clone()));
     let (system_ref, system_node) = self.install_builtin_guardian("system", system_props, &root_ref, &root_strategy);
     system_node.children().replace_strategy(SupervisorStrategy::default_strategy());
-    Self::enter_root(system_name, &system_ref, &system_node);
+    Self::enter_root(reserved_system, &system_ref, &system_node);
     self.system_children = Arc::clone(system_node.children());
     self.system_guardian = system_ref;
   }
