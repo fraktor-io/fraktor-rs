@@ -5,7 +5,7 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
 use check_domain::merge_group_split::{
-  inventory_facts, inventory_verdict, InventoryVerdict, Shard, ShardInventory as Comparison,
+  inventory_facts, inventory_verdict, InventoryVerdict, ShardCount, ShardInventory as Comparison,
 };
 use serde::{Deserialize, Serialize};
 
@@ -29,25 +29,18 @@ pub(super) struct ShardInventory {
   pub(super) binaries: Vec<Binary>,
 }
 
-pub(super) fn number(shard: Shard) -> u32 {
-  match shard {
-    | Shard::First => 1,
-    | Shard::Second => 2,
-  }
-}
-
 pub(super) fn suites(binaries: &[Binary]) -> BTreeSet<Suite> {
   binaries.iter().map(|binary| suite(&binary.package, &binary.kinds[0], &binary.target)).collect()
 }
 
 /// The inventory of `shard`, or nothing when it left none.
-fn read(path: &Path, shard: Shard, revision: &str) -> Result<Option<Vec<Binary>>> {
+fn read(path: &Path, shard: u32, revision: &str) -> Result<Option<Vec<Binary>>> {
   if !path.exists() {
     return Ok(None);
   }
   let inventory: ShardInventory = serde_json::from_value(unique::parse(&fs::read_to_string(path)?)?)?;
   validate_revision(&inventory.revision, revision, "shard inventory")?;
-  if inventory.shard != number(shard) {
+  if inventory.shard != shard {
     return Err(format!("{} is the inventory of shard {}", path.display(), inventory.shard).into());
   }
   // Rejects an executable that is listed twice before the comparison by name hides it.
@@ -90,8 +83,10 @@ pub(in crate::check) fn merge_inventories(dest: &Path, first: &Path, second: &Pa
     return Err("evidence path already exists".into());
   }
   let revision = current_head_revision()?;
-  let inventories = [read(first, Shard::First, &revision)?, read(second, Shard::Second, &revision)?];
-  let record = join(plans()?.map(|plan| plan.suites.into_iter().collect()), inventories)?;
+  let inventories = [read(first, 1, &revision)?, read(second, 2, &revision)?];
+  let planned = plans(ShardCount::Two)?.into_iter().map(|plan| plan.suites.into_iter().collect()).collect::<Vec<_>>();
+  let planned = planned.try_into().map_err(|_| "the split does not have two shards")?;
+  let record = join(planned, inventories)?;
   println!("shard inventories: Complete: {} test executables", record.binaries.len());
   write_inventory_artifact(dest, &InventoryArtifact { revision, record })
 }

@@ -10,34 +10,36 @@ use super::*;
 mod workspace;
 
 struct Fixture {
-  root:  TempDir,
-  today: Graph,
+  root:      TempDir,
+  workspace: Workspace,
 }
 
 impl Fixture {
   fn new(root: TempDir) -> Self {
-    let today = read(root.path(), &owned(TODAY));
-    Self { root, today }
+    let [today, every_lib, examples] = [TODAY, EVERY_LIB, EXAMPLES].map(|args| read(root.path(), &owned(args)));
+    Self { root, workspace: Workspace { today, every_lib, examples } }
   }
 
-  fn graph(&self, args: &[String]) -> Graph {
-    read(self.root.path(), args)
+  fn selections(&self, count: ShardCount) -> Selections {
+    select(&self.workspace.today, &self.workspace.every_lib, count)
   }
 
-  fn selections(&self) -> Selections {
-    select(&self.today, &self.graph(&owned(EVERY_LIB)))
+  fn halves(&self) -> Vec<Selection> {
+    self.selections(ShardCount::Two).shards
   }
 
-  fn parts(&self, selections: &Selections) -> Parts {
-    Parts {
-      first:    self.graph(&shard_args(&selections.first)),
-      second:   self.graph(&shard_args(&selections.second)),
-      examples: self.graph(&owned(EXAMPLES)),
-    }
+  fn judge(&self, shards: &[Selection]) -> Result<String> {
+    judge(&self.workspace, &self.graphs(shards), &[])
   }
 
-  fn judge(&self, parts: &Parts) -> Result<String> {
-    judge(&self.today, parts, &[])
+  fn graphs(&self, shards: &[Selection]) -> Vec<Graph> {
+    shards
+      .iter()
+      .map(|selection| match shard_args(selection) {
+        | args if args.is_empty() => Graph::default(),
+        | args => read(self.root.path(), &args),
+      })
+      .collect()
   }
 }
 
@@ -63,13 +65,79 @@ fn rejected(result: Result<String>) -> (String, Vec<String>) {
 #[test]
 fn both_shards_build_what_the_workspace_builds() {
   let fixture = Fixture::new(workspace::workspace());
-  let selections = fixture.selections();
-  assert_eq!(selections.first, words("--workspace --exclude held --lib --test c_first"));
-  assert_eq!(selections.second, words("--workspace --test a_only --test b_first --test integration"));
-  assert_eq!(selections.unsupported, [""; 0]);
-  let line = fixture.judge(&fixture.parts(&selections)).unwrap();
-  assert!(line.starts_with("merge-group-split: Complete: "), "{line}");
-  assert!(line.contains("7 test executables (3 and 4), 0 missing, 0 extra, 0 built twice, 0 unsupported"), "{line}");
+  let Selections { shards, unsupported } = fixture.selections(ShardCount::Two);
+  assert_eq!(shards, [
+    words("--workspace --exclude held --lib --test c_first"),
+    words("--workspace --test a_only --test b_first --test integration"),
+  ]);
+  assert!(unsupported.is_empty());
+  let line = fixture.judge(&shards).unwrap();
+  assert!(line.starts_with("merge-group-split: Complete: 2 shards, "), "{line}");
+  assert!(line.contains("7 test executables (3 + 4), 0 missing, 0 extra, 0 built twice, 0 unsupported"), "{line}");
+}
+
+/// `integration` of `held` and of `plain` go to two shards, and each leaves the other package out.
+/// The names of the small workspace do not fill all shards.
+#[test]
+fn more_shards_build_what_the_workspace_builds() {
+  let fixture = Fixture::new(workspace::workspace());
+  let (held, plain) =
+    (words("--workspace --exclude plain --test integration"), words("--workspace --exclude held --test integration"));
+  let libs = || words("--workspace --exclude held --lib");
+  let nothing = Selection::new;
+  for (count, expected, suites) in [
+    (
+      ShardCount::Four,
+      vec![libs(), words("--workspace --test a_only --test b_first --test c_first"), held.clone(), plain.clone()],
+      "2 + 3 + 1 + 1",
+    ),
+    (
+      ShardCount::Eight,
+      vec![
+        libs(),
+        words("--workspace --test a_only --test b_first"),
+        nothing(),
+        words("--workspace --test c_first"),
+        nothing(),
+        plain,
+        held,
+        nothing(),
+      ],
+      "2 + 2 + 0 + 1 + 0 + 1 + 1 + 0",
+    ),
+  ] {
+    let selections = fixture.selections(count);
+    assert_eq!(selections.shards, expected, "{count:?}");
+    let line = fixture.judge(&selections.shards).unwrap();
+    assert!(line.contains(&format!("7 test executables ({suites}), 0 missing, 0 extra, 0 built twice")), "{line}");
+  }
+}
+
+#[test]
+fn a_dropped_shard_is_missing() {
+  let fixture = Fixture::new(workspace::workspace());
+  for (dropped, missing) in [(2, "held"), (3, "plain")] {
+    let mut shards = fixture.selections(ShardCount::Four).shards;
+    shards[dropped].clear();
+    let (verdict, lines) = rejected(fixture.judge(&shards));
+    assert_eq!((verdict.as_str(), lines), ("Missing", vec![format!("missing: {missing} integration (test, test)")]));
+  }
+}
+
+#[test]
+fn a_package_that_an_integration_shard_does_not_leave_out_is_built_twice() {
+  let fixture = Fixture::new(workspace::workspace());
+  let mut shards = fixture.selections(ShardCount::Four).shards;
+  assert_eq!(shards[3].drain(1..3).collect::<Vec<_>>(), ["--exclude", "held"]);
+  let (verdict, lines) = rejected(fixture.judge(&shards));
+  assert_eq!((verdict.as_str(), lines), ("BuiltTwice", vec!["built twice: held integration (test, test)".to_owned()]));
+}
+
+/// `cargo nextest run` without a selection runs the whole workspace.
+#[test]
+fn a_shard_without_a_target_has_no_call() {
+  assert_eq!(shard_args(&Selection::new()), [""; 0]);
+  assert!(graphs(&[Vec::new()]).unwrap()[0].units.is_empty());
 }
 
 /// As in a new crate. `cargo test` also builds such a library without its unit tests, for doctests.
@@ -83,53 +151,53 @@ fn a_library_that_only_its_unit_tests_use_is_built() {
   workspace::write(root.path(), "fresh/src/lib.rs", "#[test]\nfn unit() {}\n");
   workspace::lock(root.path());
   let fixture = Fixture::new(root);
-  let line = fixture.judge(&fixture.parts(&fixture.selections())).unwrap();
-  assert!(line.starts_with("merge-group-split: Complete: "), "{line}");
-  assert!(line.contains("8 test executables (4 and 4), 0 missing, 0 extra, "), "{line}");
+  for (count, suites) in [(ShardCount::Two, "4 + 4"), (ShardCount::Four, "3 + 3 + 1 + 1")] {
+    let line = fixture.judge(&fixture.selections(count).shards).unwrap();
+    assert!(line.starts_with("merge-group-split: Complete: "), "{line}");
+    assert!(line.contains(&format!("8 test executables ({suites}), 0 missing, 0 extra, ")), "{line}");
+  }
 }
 
 #[test]
 fn a_dropped_name_is_missing() {
   let fixture = Fixture::new(workspace::workspace());
-  let mut selections = fixture.selections();
-  assert_eq!(selections.first.split_off(selections.first.len() - 2), ["--test", "c_first"]);
-  let (verdict, lines) = rejected(fixture.judge(&fixture.parts(&selections)));
+  let mut shards = fixture.halves();
+  assert_eq!(shards[0].split_off(4), ["--test", "c_first"]);
+  let (verdict, lines) = rejected(fixture.judge(&shards));
   assert_eq!((verdict.as_str(), lines), ("Missing", vec!["missing: wide c_first (test, test)".to_owned()]));
 }
 
 #[test]
 fn a_name_in_both_shards_is_built_twice() {
   let fixture = Fixture::new(workspace::workspace());
-  let mut selections = fixture.selections();
-  selections.first.extend(words("--test b_first"));
-  let (verdict, lines) = rejected(fixture.judge(&fixture.parts(&selections)));
+  let mut shards = fixture.halves();
+  shards[0].extend(words("--test b_first"));
+  let (verdict, lines) = rejected(fixture.judge(&shards));
   assert_eq!((verdict.as_str(), lines), ("BuiltTwice", vec!["built twice: plain b_first (test, test)".to_owned()]));
 }
 
 #[test]
 fn forgotten_examples_are_missing() {
-  let fixture = Fixture::new(workspace::workspace());
-  let mut parts = fixture.parts(&fixture.selections());
-  parts.examples = Graph::parse(r#"{"version": 1, "units": []}"#).unwrap();
-  let (verdict, lines) = rejected(fixture.judge(&parts));
+  let mut fixture = Fixture::new(workspace::workspace());
+  fixture.workspace.examples = Graph::default();
+  let (verdict, lines) = rejected(fixture.judge(&fixture.halves()));
   assert_eq!((verdict.as_str(), lines), ("Missing", vec!["missing: wide demo (example, build)".to_owned()]));
 }
 
 #[test]
 fn a_library_without_unit_tests_is_extra_when_not_excluded() {
   let fixture = Fixture::new(workspace::workspace());
-  let mut selections = fixture.selections();
-  assert_eq!(selections.first.drain(1..3).collect::<Vec<_>>(), ["--exclude", "held"]);
-  let (verdict, lines) = rejected(fixture.judge(&fixture.parts(&selections)));
+  let mut shards = fixture.halves();
+  assert_eq!(shards[0].drain(1..3).collect::<Vec<_>>(), ["--exclude", "held"]);
+  let (verdict, lines) = rejected(fixture.judge(&shards));
   assert_eq!((verdict.as_str(), lines), ("Extra", vec!["extra: held held (lib, test)".to_owned()]));
 }
 
 #[test]
 fn examples_built_as_tests_are_extra_and_missing() {
-  let fixture = Fixture::new(workspace::workspace());
-  let mut parts = fixture.parts(&fixture.selections());
-  parts.examples = fixture.graph(&words("test --workspace --examples --no-run"));
-  let (verdict, lines) = rejected(fixture.judge(&parts));
+  let mut fixture = Fixture::new(workspace::workspace());
+  fixture.workspace.examples = read(fixture.root.path(), &words("test --workspace --examples --no-run"));
+  let (verdict, lines) = rejected(fixture.judge(&fixture.halves()));
   assert_eq!(verdict, "Extra");
   assert_eq!(lines, ["missing: wide demo (example, build)", "extra: wide demo (example, test)"]);
 }
@@ -137,10 +205,10 @@ fn examples_built_as_tests_are_extra_and_missing() {
 #[test]
 fn a_package_selection_builds_other_features() {
   let fixture = Fixture::new(workspace::workspace());
-  let mut selections = fixture.selections();
+  let mut shards = fixture.halves();
   // Without `wide` in the selection nothing turns on `held/extra`.
-  selections.second = words("-p held -p plain --test a_only --test b_first --test integration");
-  let error = fixture.judge(&fixture.parts(&selections)).unwrap_err();
+  shards[1] = words("-p held -p plain --test a_only --test b_first --test integration");
+  let error = fixture.judge(&shards).unwrap_err();
   assert!(error.starts_with("merge-group-split: Extra: "), "{error}");
   assert!(!error.contains("missing: held held "), "shard 1 still builds it with the feature: {error}");
   assert!(error.contains("\n  extra: held held (lib, build) features []"), "{error}");
@@ -153,8 +221,8 @@ fn a_package_selection_builds_other_features() {
 #[test]
 fn an_empty_graph_is_not_accepted() {
   let empty = || Graph::parse(r#"{"version": 1, "units": [], "roots": []}"#).unwrap();
-  let parts = Parts { first: empty(), second: empty(), examples: empty() };
-  let (verdict, lines) = rejected(judge(&empty(), &parts, &[]));
+  let workspace = Workspace { today: empty(), every_lib: empty(), examples: empty() };
+  let (verdict, lines) = rejected(judge(&workspace, &[empty(), empty()], &[]));
   assert_eq!((verdict.as_str(), lines), ("Empty", vec![]));
 }
 
@@ -163,10 +231,10 @@ fn the_tests_of_a_binary_are_unsupported() {
   let root = workspace::workspace();
   workspace::write(root.path(), "wide/src/bin/tool.rs", "fn main() {}\n#[test]\nfn t() {}\n");
   let fixture = Fixture::new(root);
-  let selections = fixture.selections();
-  let (verdict, lines) = rejected(judge(&fixture.today, &fixture.parts(&selections), &selections.unsupported));
+  let Selections { shards, unsupported } = fixture.selections(ShardCount::Two);
+  let (verdict, lines) = rejected(judge(&fixture.workspace, &fixture.graphs(&shards), &unsupported));
   assert_eq!(verdict, "Unsupported");
-  assert!(lines.contains(&"unsupported: wide tool (bin, test)".to_owned()), "{lines:?}");
+  assert!(lines.contains(&"unsupported: wide tool (other)".to_owned()), "{lines:?}");
   assert!(lines.contains(&"missing: wide tool (bin, test)".to_owned()), "{lines:?}");
 }
 
@@ -204,11 +272,13 @@ fn the_scope_narrows_the_run_and_not_the_build() {
 
 #[test]
 fn feature_tests_run_only_on_shard_one_when_full_or_fraktor_actor_affected() {
-  assert!(needs_feature_tests(Shard::First, "full", ""));
-  assert!(needs_feature_tests(Shard::First, "selected", "fraktor-actor-kernel,fraktor-actor"));
-  assert!(!needs_feature_tests(Shard::First, "selected", "fraktor-remote-domain"));
-  assert!(!needs_feature_tests(Shard::Second, "full", ""));
-  assert!(!needs_feature_tests(Shard::Second, "selected", "fraktor-actor"));
+  assert!(needs_feature_tests(Shard::FIRST, "full", ""));
+  assert!(needs_feature_tests(Shard::FIRST, "selected", "fraktor-actor-kernel,fraktor-actor"));
+  assert!(!needs_feature_tests(Shard::FIRST, "selected", "fraktor-remote-domain"));
+  for shard in shards(ShardCount::Sixteen).skip(1) {
+    assert!(!needs_feature_tests(shard, "full", ""));
+    assert!(!needs_feature_tests(shard, "selected", "fraktor-actor"));
+  }
 }
 
 #[test]
@@ -230,12 +300,27 @@ fn listed_executables_are_compared_by_name() {
 }
 
 #[test]
-fn a_shard_is_one_of_two() {
-  assert_eq!(parse_shard("1/2"), Ok(Shard::First));
-  assert_eq!(parse_shard("2/2"), Ok(Shard::Second));
-  for part in ["0/2", "3/2", "1/3", "1/1", "1", ""] {
-    assert_eq!(parse_shard(part), Err(format!("shard {part:?} is neither 1/2 nor 2/2")));
+fn a_shard_is_one_of_an_accepted_number() {
+  for count in ShardCount::ALL {
+    for shard in shards(count) {
+      assert_eq!(parse_shard(&format!("{}/{}", shard.number(), count.number())), Ok((shard, count)));
+    }
   }
+  for part in [
+    "0/2", "3/2", "5/4", "17/16", "1/0", "1/1", "1/3", "1/6", "1/32", "01/4", "1/04", "+1/4", "1", "/4", "1/", "1/4/4",
+    " 1/4", "",
+  ] {
+    let error = format!("shard {part:?} is not K/N with N one of 2, 4, 8, 16 and K from 1 to N");
+    assert_eq!(parse_shard(part), Err(error));
+  }
+}
+
+/// `fraktor-examples` and `fraktor-stream` build other units apart from each other.
+#[test]
+fn a_package_without_a_row_has_a_slot() {
+  assert_eq!(integration_slot("fraktor-examples"), integration_slot("fraktor-stream"));
+  assert_eq!(integration_slot("fraktor-stream-testkit"), 3);
+  assert_eq!(integration_slot("held"), first_byte("held"));
 }
 
 #[test]

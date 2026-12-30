@@ -1,46 +1,134 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Decisions of the split build of `merge-group-tests` and `check-tests-workspace`: the shard that
-//! builds and runs each test executable, whether both shards together build what `cargo test
-//! --workspace` builds (#2177), and whether the inventories of both shards list exactly that.
+//! Decisions of the split build of `merge-group-tests` and `check-tests-workspace`: how many shards
+//! there may be, the shard that builds and runs each test executable, whether all shards together
+//! build what `cargo test --workspace` builds (#2177), and whether the inventories of the two
+//! shards of `check-tests-workspace` list exactly that.
 
-/// What Cargo builds a test executable from.
+/// The number of shards. `check-tests-workspace` has two; `MERGE_GROUP_TEST_SHARDS` gives the
+/// number of `merge-group-tests`. A power of two, so that a step to the next number doubles the
+/// shards.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SuiteKind {
-  /// The unit tests of a library. Cargo's `--lib` selects all of them or none.
+pub enum ShardCount {
+  Two,
+  Four,
+  Eight,
+  Sixteen,
+}
+
+impl ShardCount {
+  pub const ALL: [Self; 4] = [Self::Two, Self::Four, Self::Eight, Self::Sixteen];
+
+  pub fn of(number: u32) -> Option<Self> {
+    match number {
+      | 2 => Some(Self::Two),
+      | 4 => Some(Self::Four),
+      | 8 => Some(Self::Eight),
+      | 16 => Some(Self::Sixteen),
+      | _ => None,
+    }
+  }
+
+  pub fn number(self) -> u32 {
+    match self {
+      | Self::Two => 2,
+      | Self::Four => 4,
+      | Self::Eight => 8,
+      | Self::Sixteen => 16,
+    }
+  }
+}
+
+/// One shard, counted from 1.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct Shard {
+  number: u32,
+}
+
+impl Shard {
+  /// Builds the unit tests of the libraries, and what no shard runs: the examples and the libraries
+  /// without their unit tests.
+  pub const FIRST: Self = Self { number: 1 };
+
+  pub fn of(number: u32, count: ShardCount) -> Option<Self> {
+    if number >= 1 && number <= count.number() {
+      Some(Self { number })
+    } else {
+      None
+    }
+  }
+
+  pub fn number(self) -> u32 {
+    self.number
+  }
+}
+
+/// A test executable, with what decides its shard.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Suite {
+  /// The unit tests of a library. Cargo's `--lib` selects those of every package.
   Lib,
-  /// A `[[test]]` target. Cargo's `--test` selects every target of the workspace with the name.
-  Test,
+  /// A `[[test]]` target whose name a package that shard 1 leaves out has too.
+  Held,
+  /// The `[[test]]` target `integration`, with the slot of its package. Several packages have it
+  /// and its tests take most of the time, so from four shards on a shard takes it from some
+  /// packages and leaves the others out.
+  Integration { slot: u8 },
+  /// Any other `[[test]]` target, with the first byte of the hash of its name. Cargo's `--test`
+  /// selects a name in every package, so targets with one name share a shard.
+  Named { bucket: u8 },
   /// Tests inside a binary, a benchmark or an example.
   Other,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Shard {
-  First,
-  Second,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Placement {
   Run(Shard),
-  /// Neither shard can select the suite.
+  /// No shard can select the suite.
   Unsupported,
 }
 
-/// Decides the shard of one suite. Both facts come from the name of the target, so suites with one
-/// name share a shard. `pinned_second`: the name is `integration`, or a package left out of shard 1
-/// has a test with the name. `low_bucket`: the hash of the name falls into the part of shard 1.
-pub fn place(kind: SuiteKind, pinned_second: bool, low_bucket: bool) -> Placement {
-  match kind {
-    | SuiteKind::Lib => Placement::Run(Shard::First),
-    | SuiteKind::Test => {
-      if !pinned_second && low_bucket {
-        Placement::Run(Shard::First)
+/// How the shards divide the suites. The first `named` shards take the libraries and the names, and
+/// the `integration` shards after them take nothing but `integration`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Layout {
+  named:         u32,
+  /// 0: shard 2 takes `integration` of every package beside its names.
+  integration:   u32,
+  /// Shard 1 takes the buckets below this. It has the libraries and the examples too.
+  first_buckets: u8,
+}
+
+/// Balances time only; every layout is complete. Measured over 20 merge groups on 2026-12-30.
+fn layout(count: ShardCount) -> Layout {
+  match count {
+    | ShardCount::Two => Layout { named: 2, integration: 0, first_buckets: 192 },
+    | ShardCount::Four => Layout { named: 2, integration: 2, first_buckets: 96 },
+    | ShardCount::Eight => Layout { named: 4, integration: 4, first_buckets: 16 },
+    | ShardCount::Sixteen => Layout { named: 12, integration: 4, first_buckets: 16 },
+  }
+}
+
+/// Decides the shard of one suite.
+pub fn place(suite: Suite, count: ShardCount) -> Placement {
+  let Layout { named, integration, first_buckets } = layout(count);
+  match suite {
+    | Suite::Lib => Placement::Run(Shard { number: 1 }),
+    | Suite::Held => Placement::Run(Shard { number: 2 }),
+    | Suite::Integration { slot } => {
+      if integration == 0 {
+        Placement::Run(Shard { number: 2 })
       } else {
-        Placement::Run(Shard::Second)
+        Placement::Run(Shard { number: named + 1 + slot as u32 % integration })
       }
     },
-    | SuiteKind::Other => Placement::Unsupported,
+    | Suite::Named { bucket } => {
+      if bucket < first_buckets {
+        Placement::Run(Shard { number: 1 })
+      } else {
+        Placement::Run(Shard { number: 2 + bucket as u32 % (named - 1) })
+      }
+    },
+    | Suite::Other => Placement::Unsupported,
   }
 }
 
@@ -53,7 +141,7 @@ pub struct SplitFacts {
   pub missing:     u32,
   /// Units of a part that today's build does not have.
   pub extra:       u32,
-  /// Test executables that both shards build.
+  /// Test executables that more than one shard builds.
   pub built_twice: u32,
   pub unsupported: u32,
 }
@@ -95,36 +183,46 @@ pub struct Build<'a, K> {
   pub suites: &'a [K],
 }
 
-/// Today's build and the three builds that replace it. Each slice names a unit once.
+/// Today's build and the builds that replace it. Each slice names a unit once.
 #[derive(Debug)]
 pub struct SplitBuild<'a, K> {
   pub today:    Build<'a, K>,
-  pub first:    Build<'a, K>,
-  pub second:   Build<'a, K>,
+  pub shards:   &'a [Build<'a, K>],
   /// The examples and the plain libraries, which shard 1 builds and does not run.
   pub examples: &'a [K],
 }
 
 impl<'a, K: PartialEq> SplitBuild<'a, K> {
+  /// The units of each shard, and last those of the examples.
+  fn parts(&self) -> impl Iterator<Item = &'a [K]> + Clone {
+    self.shards.iter().map(|shard| shard.units).chain([self.examples])
+  }
+
   pub fn missing(&self) -> impl Iterator<Item = &'a K> {
-    let planned = [self.first.units, self.second.units, self.examples];
-    self.today.units.iter().filter(move |key| !planned.iter().any(|part| part.contains(key)))
+    let parts = self.parts();
+    self.today.units.iter().filter(move |key| !parts.clone().any(|part| part.contains(key)))
   }
 
   /// Each unit once, also when several parts build it.
   pub fn extra(&self) -> impl Iterator<Item = &'a K> {
-    let (today, first, second) = (self.today.units, self.first.units, self.second.units);
-    let second_only = second.iter().filter(move |key| !first.contains(key));
-    let examples_only = self.examples.iter().filter(move |key| !first.contains(key) && !second.contains(key));
-    first.iter().chain(second_only).chain(examples_only).filter(move |key| !today.contains(key))
+    let (today, parts) = (self.today.units, self.parts());
+    parts.clone().enumerate().flat_map(move |(at, part)| {
+      let earlier = parts.clone().take(at);
+      part.iter().filter(move |key| !today.contains(key) && !earlier.clone().any(|part| part.contains(key)))
+    })
   }
 
+  /// Each test executable once, also when more than two shards build it.
   pub fn built_twice(&self) -> impl Iterator<Item = &'a K> {
-    let second = self.second.suites;
-    self.first.suites.iter().filter(move |key| second.contains(key))
+    let shards = self.shards;
+    shards.iter().enumerate().flat_map(move |(at, shard)| {
+      let (earlier, later) = (&shards[..at], &shards[at + 1..]);
+      let built = |shards: &[Build<'a, K>], key: &K| shards.iter().any(|shard| shard.suites.contains(key));
+      shard.suites.iter().filter(move |key| built(later, key) && !built(earlier, key))
+    })
   }
 
-  /// `unsupported` is the number of today's suites that `place` gives to neither shard.
+  /// `unsupported` is the number of today's suites that `place` gives to no shard.
   pub fn facts(&self, unsupported: u32) -> SplitFacts {
     SplitFacts {
       suites: self.today.suites.len() as u32,
@@ -136,7 +234,8 @@ impl<'a, K: PartialEq> SplitBuild<'a, K> {
   }
 }
 
-/// Counts of the comparison between the plans of both shards and the inventories they wrote.
+/// Counts of the comparison between the plans of both shards of `check-tests-workspace` and the
+/// inventories they wrote.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct InventoryFacts {
   /// Shards without an inventory.

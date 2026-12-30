@@ -3,7 +3,7 @@
   "main": "merge_group_split",
   "invariant": "safe",
   "max_steps": 5,
-  "timeout_sec": 60,
+  "timeout_sec": 180,
   "full_max_steps": 6,
-  "full_timeout_sec": 180
+  "full_timeout_sec": 600
 }

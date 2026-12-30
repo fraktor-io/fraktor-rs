@@ -6,7 +6,7 @@
   "mode": "quint-connect",
   "manifest": "tools/xtask/Cargo.toml",
   "target": "merge_group_split_mbt",
-  "test": "replays_every_split_under_every_schedule",
+  "test": "replays_every_split_with_every_number_of_jobs_under_every_schedule",
   "job": "check",
   "step": "Workflow replays",
   "role": "positive",
@@ -16,6 +16,8 @@
   "negative_controls": [
     "merge-group-split-one-job-falls-back",
     "merge-group-split-empty-graph-accepted",
-    "merge-group-split-unsupported-skipped"
+    "merge-group-split-unsupported-skipped",
+    "merge-group-split-later-shards-skipped",
+    "merge-group-split-count-ignored"
   ]
 }

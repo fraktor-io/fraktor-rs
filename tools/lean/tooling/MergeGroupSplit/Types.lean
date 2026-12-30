@@ -20,33 +20,50 @@ set_option maxRecDepth 2048
 
 namespace check_domain
 
-/-- [check_domain::merge_group_split::SuiteKind]
-    Source: 'check-domain/src/merge_group_split.rs', lines 8:0-15:1
+/-- [check_domain::merge_group_split::ShardCount]
+    Source: 'check-domain/src/merge_group_split.rs', lines 11:0-16:1
     Visibility: public -/
 @[discriminant isize]
-inductive merge_group_split.SuiteKind where
-| Lib : merge_group_split.SuiteKind
-| Test : merge_group_split.SuiteKind
-| Other : merge_group_split.SuiteKind
+inductive merge_group_split.ShardCount where
+| Two : merge_group_split.ShardCount
+| Four : merge_group_split.ShardCount
+| Eight : merge_group_split.ShardCount
+| Sixteen : merge_group_split.ShardCount
 
 /-- [check_domain::merge_group_split::Shard]
-    Source: 'check-domain/src/merge_group_split.rs', lines 18:0-21:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 43:0-45:1
+    Visibility: public -/
+structure merge_group_split.Shard where
+  number : Std.U32
+
+/-- [check_domain::merge_group_split::Suite]
+    Source: 'check-domain/src/merge_group_split.rs', lines 67:0-81:1
     Visibility: public -/
 @[discriminant isize]
-inductive merge_group_split.Shard where
-| First : merge_group_split.Shard
-| Second : merge_group_split.Shard
+inductive merge_group_split.Suite where
+| Lib : merge_group_split.Suite
+| Held : merge_group_split.Suite
+| Integration : Std.U8 → merge_group_split.Suite
+| Named : Std.U8 → merge_group_split.Suite
+| Other : merge_group_split.Suite
 
 /-- [check_domain::merge_group_split::Placement]
-    Source: 'check-domain/src/merge_group_split.rs', lines 24:0-28:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 84:0-88:1
     Visibility: public -/
 @[discriminant isize]
 inductive merge_group_split.Placement where
 | Run : merge_group_split.Shard → merge_group_split.Placement
 | Unsupported : merge_group_split.Placement
 
+/-- [check_domain::merge_group_split::Layout]
+    Source: 'check-domain/src/merge_group_split.rs', lines 93:0-99:1 -/
+structure merge_group_split.Layout where
+  named : Std.U32
+  integration : Std.U32
+  first_buckets : Std.U8
+
 /-- [check_domain::merge_group_split::SplitFacts]
-    Source: 'check-domain/src/merge_group_split.rs', lines 49:0-59:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 137:0-147:1
     Visibility: public -/
 structure merge_group_split.SplitFacts where
   suites : Std.U32
@@ -56,7 +73,7 @@ structure merge_group_split.SplitFacts where
   unsupported : Std.U32
 
 /-- [check_domain::merge_group_split::SplitVerdict]
-    Source: 'check-domain/src/merge_group_split.rs', lines 62:0-70:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 150:0-158:1
     Visibility: public -/
 @[discriminant isize]
 inductive merge_group_split.SplitVerdict where
@@ -68,7 +85,7 @@ inductive merge_group_split.SplitVerdict where
 | Unsupported : merge_group_split.SplitVerdict
 
 /-- [check_domain::merge_group_split::InventoryFacts]
-    Source: 'check-domain/src/merge_group_split.rs', lines 141:0-148:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 240:0-247:1
     Visibility: public -/
 structure merge_group_split.InventoryFacts where
   absent : Std.U32
@@ -76,7 +93,7 @@ structure merge_group_split.InventoryFacts where
   missing : Std.U32
 
 /-- [check_domain::merge_group_split::InventoryVerdict]
-    Source: 'check-domain/src/merge_group_split.rs', lines 151:0-156:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 250:0-255:1
     Visibility: public -/
 @[discriminant isize]
 inductive merge_group_split.InventoryVerdict where

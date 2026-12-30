@@ -433,9 +433,12 @@ pub(super) fn run_shard(part: &str, report_path: &Path, inventory_path: &Path) -
   if report_path.exists() || inventory_path.exists() {
     return Err("shard evidence path already exists".into());
   }
-  let shard = merge_group_split::parse_shard(part)?;
+  let (shard, count) = merge_group_split::parse_shard(part)?;
+  if count.number() != SHARDS {
+    return Err(format!("shard {part:?}: check-tests-workspace has {SHARDS} shards").into());
+  }
   let revision = current_head_revision()?;
-  let ShardPlan { selection, suites } = merge_group_split::prepare(shard)?;
+  let ShardPlan { selection, suites } = merge_group_split::prepare(shard, count)?;
   // This call builds, because nextest shows compiler errors. `collect` then finds a fresh build.
   let list = unique::parse(&output(Command::new("cargo").args(merge_group_split::nextest_list_args(&selection)))?)?;
   let binaries = collect(&selection)?;
@@ -446,7 +449,7 @@ pub(super) fn run_shard(part: &str, report_path: &Path, inventory_path: &Path) -
   let text = output(
     Command::new("cargo").env("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1").args(pr_shard_nextest_args(&selection)),
   )?;
-  let number = merged::number(shard);
+  let number = shard.number();
   let report = verify_shard_output(revision.clone(), number, expected, &ignored_listed, &text)?;
   write_json_new(inventory_path, &merged::ShardInventory { revision, shard: number, binaries })?;
   write_json_new(report_path, &report)
