@@ -22,7 +22,7 @@ use std::collections::HashSet;
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  boundary::{Publisher, Subscriber},
+  boundary::Subscriber,
   dsl::{Flow, RunnableGraph, Sink, Source},
   graph_ops::{junction::Merge, GraphDsl, GraphFlow, GraphFragment},
   shape::{FlowShape, Shape},
