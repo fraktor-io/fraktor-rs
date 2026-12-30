@@ -426,8 +426,7 @@ impl NonActorSupervisorDriver {
     self.owner = None;
     self.grandchild_slot.lock().expect("slot").take();
     self.grandchild_parent_seen.lock().expect("parent_seen").take();
-    system.terminate();
-    system.run_until_idle();
+    system.close()?;
     drop(system);
     let child_leaked = self.weak_child.as_ref().is_some_and(|w| w.upgrade().is_some());
     let grandchild_leaked = self.weak_grandchild.as_ref().is_some_and(|w| w.upgrade().is_some());

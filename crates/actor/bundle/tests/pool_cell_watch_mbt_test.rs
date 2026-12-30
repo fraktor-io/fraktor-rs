@@ -34,7 +34,7 @@ use std::{
   rc::Rc,
   sync::{mpsc, Arc, Mutex},
   thread,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -65,7 +65,7 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
+use fraktor_testkit::{test_actor_ref::CALLING_THREAD_DISPATCHER_ID, test_kit_extension::TestTimeFactor};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -389,12 +389,13 @@ fn new_system(name: &str, hold: &NextHold) -> ActorSystem {
     .set_mailbox_kind(WATCHER_MAILBOX, mailbox);
   let calling_thread =
     DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread };
+  let limit = TestTimeFactor::from_env().dilated(Duration::from_millis(1));
   let setup = ActorSystemSetup::empty()
     .and(DebugSettings::defaults().with_lifecycle(true))
     .with_setup(settings)
     .with_setup(Dispatchers::with_defaults().with_config_if_absent(calling_thread))
     // A system that cannot end, because a pool starts in it, is ended by force after this time.
-    .with_setup(CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(Duration::from_millis(1)));
+    .with_setup(CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(limit));
   let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
   system.event_stream().set_log_level(LogLevel::Debug);
   system
@@ -551,6 +552,14 @@ impl Scene {
   /// Ends the system of the pool by force while the pool starts.
   fn refuse_filing(&mut self) {
     drop(self.pools.take().expect("the system of the pool runs"));
+    // Hold the resize until the parent can no longer file the pool.
+    // Waiting for `when_terminated` here would wait for the resize itself.
+    let factor = TestTimeFactor::from_env();
+    let deadline = Instant::now() + factor.dilated(Duration::from_secs(3));
+    while !self.parent.is_mailbox_closed() {
+      assert!(Instant::now() < deadline, "forced release did not close the parent mailbox");
+      thread::sleep(factor.dilated(Duration::from_millis(1)));
+    }
     self.end_start(true);
     assert!(self.routees.iter().all(ActorRef::is_mailbox_closed), "nobody else stops the routees");
   }

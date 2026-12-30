@@ -211,6 +211,15 @@ impl Kept {
     system.close().map_err(|error| io::Error::other(format!("{error:?}")).into())
   }
 
+  /// The model closes the scheduler in the same step that drops the system.
+  fn drop_system(&mut self) -> Result {
+    let system = self.system.take().ok_or_else(|| io::Error::other("the system is gone"))?;
+    let ended = system.when_terminated();
+    drop(system);
+    ended.try_await_result(TestTimeFactor::from_env().dilated(HUNG))?;
+    Ok(())
+  }
+
   fn observe(&self) -> Observed {
     let work = self.shared.work.lock().unwrap();
     Observed {
@@ -343,7 +352,7 @@ impl ReplayDriver for KeptDriver {
       | "submit" => kept.submit()?,
       | "leave" => kept.leave()?,
       | "terminateSystem" => kept.terminate()?,
-      | "dropSystem" => drop(kept.system.take()),
+      | "dropSystem" => kept.drop_system()?,
       | "dropContext" => drop(kept.context.take()),
       | "rests" => {},
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
