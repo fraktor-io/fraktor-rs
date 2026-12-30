@@ -334,17 +334,17 @@ mod tests {
   fn plans_single_target_dag_in_dependency_order() {
     let root = repo_root();
     let all = load_targets(&root).unwrap();
-    let req = resolve_requested(&all, &["ConfigPath".to_string()]).unwrap();
+    let req = resolve_requested(&all, &["BidiAtopIdentity".to_string()]).unwrap();
     let dag = plan_target_dag(&root, &all, &req).unwrap();
     let names: Vec<&str> = dag.iter().map(|m| m.module.as_str()).collect();
     let pos = |m: &str| names.iter().position(|&x| x == m).unwrap_or_else(|| panic!("missing {m} in {names:?}"));
-    assert!(pos("ConfigPath.Types") < pos("ConfigPath.Funs"));
-    assert!(pos("ConfigPath.Funs") < pos("ConfigPath.Proofs"));
-    assert!(pos("ConfigPath.Proofs") < pos("ConfigPath"));
-    assert!(pos("ConfigPath.Proofs") < pos("ConfigPath.Axioms"));
-    assert!(dag.iter().find(|m| m.module == "ConfigPath.Axioms").unwrap().is_axioms);
-    assert!(dag.iter().find(|m| m.module == "ConfigPath.Types").unwrap().generated);
-    assert!(!dag.iter().find(|m| m.module == "ConfigPath.Proofs").unwrap().generated);
+    assert!(pos("BidiAtopIdentity.Types") < pos("BidiAtopIdentity.Funs"));
+    assert!(pos("BidiAtopIdentity.Funs") < pos("BidiAtopIdentity.Proofs"));
+    assert!(pos("BidiAtopIdentity.Proofs") < pos("BidiAtopIdentity"));
+    assert!(pos("BidiAtopIdentity.Proofs") < pos("BidiAtopIdentity.Axioms"));
+    assert!(dag.iter().find(|m| m.module == "BidiAtopIdentity.Axioms").unwrap().is_axioms);
+    assert!(dag.iter().find(|m| m.module == "BidiAtopIdentity.Types").unwrap().generated);
+    assert!(!dag.iter().find(|m| m.module == "BidiAtopIdentity.Proofs").unwrap().generated);
   }
 
   #[test]
