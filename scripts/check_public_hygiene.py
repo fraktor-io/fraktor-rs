@@ -58,6 +58,16 @@ RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
 )
 
 RULE_HINTS = {name: hint for name, _, hint in RULES}
+
+# Lower-case literals of which every match of the rule contains one. str.find skips almost every file at a
+# fraction of the regex cost. "-mar" and "eutenant" hold no letter with an extra IGNORECASE fold (i, k, s).
+RULE_LITERALS: dict[str, tuple[str, ...]] = {
+    "local-user-home-path": ("/" + "users/", "/" + "home/", "\\" + "users\\"),
+    "internal-bot-path": (".orca" + "/bots",),
+    "local-scratch-report-path": ("work" + "/reports/",),
+    "internal-dev-role": (*_JP_ROLES.split("|"), "-mar", "eutenant"),
+    "internal-orca-id": ("dispatch:" + "ctx_", "item:", "msg_"),
+}
 SKIP_PREFIXES = ("node_modules/", "pekko/", "target/")
 
 
@@ -81,10 +91,21 @@ def load_baseline(path: Path) -> dict[str, dict[str, int]]:
     return result
 
 
+def rules_to_scan(text: str) -> list[tuple[str, re.Pattern[str]]]:
+    """The rules that match somewhere in `text`; no rule can match across a line break."""
+    lowered = text.lower()
+    return [
+        (name, pattern)
+        for name, pattern, _ in RULES
+        if any(literal in lowered for literal in RULE_LITERALS[name]) and pattern.search(text)
+    ]
+
+
 def check_text(display_path: str, text: str, baseline: dict[str, dict[str, int]] | None = None) -> list[Violation]:
     hits_by_rule: dict[str, list[tuple[int, str]]] = {name: [] for name, _, _ in RULES}
-    for line_no, line in enumerate(text.splitlines(), start=1):
-        for name, pattern, _ in RULES:
+    rules = rules_to_scan(text)
+    for line_no, line in enumerate(text.splitlines() if rules else (), start=1):
+        for name, pattern in rules:
             for _ in pattern.finditer(line):
                 hits_by_rule[name].append((line_no, line.strip()))
 
