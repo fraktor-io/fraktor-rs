@@ -6978,6 +6978,23 @@
     ],
     "scope": "zstd \u306e level\u30fbwindowLog\u30fb\u4f38\u9577\u306e windowLogMax \u3068\u30c1\u30e3\u30f3\u30af\u306e\u4e0a\u9650\u3092\u7bc4\u56f2\u3067\u5224\u5b9a\u3059\u308b\u3002windowLog 0 \u306f\u65e2\u5b9a\u5024\u3068\u3057\u3066\u53d7\u3051\u5165\u308c\u3001\u30c1\u30e3\u30f3\u30af\u306e\u4e0a\u9650\u306f\u6b63\u3067\u306a\u3051\u308c\u3070\u306a\u3089\u306a\u3044\u3002"
   },
+  "stream-concat-all-lazy": {
+    "mbt": [
+      "stream-concat-all-lazy",
+      "stream-concat-all-lazy-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt#onlyTheActiveIsAsked",
+      "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt#aDemandReachesTheActive",
+      "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt#theOrderIsKept",
+      "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt#theActiveStillSends",
+      "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt#completesWithTheLast",
+      "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt#aFailureEndsTheStream",
+      "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt#anEndedStreamHasNoSender",
+      "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt#everySourceRunsFromTheStart"
+    ],
+    "scope": "concat_all_lazy of a source, of a flow and of an outlet emits the elements of up to two later sources, one source after the other, and passes over one that has finished before its turn. The later sources start with the stream and are asked only when their turn comes. The stream completes with its last source, a failure of any source ends it at once, and leaving cancels every source."
+  },
   "stream-concat-interleave-runtime": {
     "mbt": [
       "stream-concat-interleave-orelse"
