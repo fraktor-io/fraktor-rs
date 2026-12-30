@@ -5,7 +5,9 @@ English | [日本語](issue-2446-guardians-as-actors.ja.md)
 Status: design for
 [#2446](https://github.com/fraktor-io/fraktor-rs/issues/2446). The owner has decided
 the six points of section 1, and when #2480 is done (section 4.9). No question is open.
-Nothing is implemented yet.
+The steps of section 8.2 are implemented. Its follow-up, which takes the transport of messages
+out of the trait of the shard boundary, is open. The text below describes the state before
+step 1.
 
 In Pekko the guardians `/`, `/user` and `/system` and the unsubscriber of an event
 stream are ordinary actors. Each one has a mailbox. They supervise, stop and end
