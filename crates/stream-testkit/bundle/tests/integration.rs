@@ -156,6 +156,7 @@ mod seq_sink_spec;
 mod side_sink;
 mod sink_fold_spec;
 mod sink_foreach_async_spec;
+mod sink_spec;
 mod source_as_subscriber_test;
 mod source_spec;
 mod source_with_context_spec;
