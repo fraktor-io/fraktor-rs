@@ -14562,7 +14562,7 @@ impl_def executor.pool_drain_decision.PoolDrainDecision.Insts.CoreCmpEq :
 }
 
 /-- [fraktor_actor_domain::executor::pool_drain_decision::{fraktor_actor_domain::executor::pool_drain_decision::PoolDrainDecision}::decide]:
-    Source: 'crates/actor/domain/src/executor/pool_drain_decision.rs', lines 51:2-65:3
+    Source: 'crates/actor/domain/src/executor/pool_drain_decision.rs', lines 50:2-62:3
     Visibility: public -/
 def executor.pool_drain_decision.PoolDrainDecision.decide
   (input : executor.pool_drain_input.PoolDrainInput) :
@@ -14571,34 +14571,25 @@ def executor.pool_drain_decision.PoolDrainDecision.decide
   if input.work_waits
   then ok executor.pool_drain_decision.PoolDrainDecision.DrainQueued
   else
-    if input.end_left
-    then ok executor.pool_drain_decision.PoolDrainDecision.Redrive
+    if input.inside_own_work
+    then ok executor.pool_drain_decision.PoolDrainDecision.Idle
     else
-      if input.inside_own_work
-      then ok executor.pool_drain_decision.PoolDrainDecision.Idle
+      if input.live_work > 0#usize
+      then ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
       else
-        if input.live_work > 0#usize
+        if input.in_flight_workers > 0#usize
         then ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
         else
-          if input.in_flight_workers > 0#usize
+          if input.deferred_completions > 0#usize
           then ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
           else
-            if input.deferred_completions > 0#usize
+            if input.end_held
             then
               ok executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
             else
-              if input.end_held
-              then
-                ok
-                  executor.pool_drain_decision.PoolDrainDecision.WaitForWorkers
-              else
-                if input.end_due
-                then ok executor.pool_drain_decision.PoolDrainDecision.Redrive
-                else
-                  if input.completed_since_drive
-                  then
-                    ok executor.pool_drain_decision.PoolDrainDecision.Redrive
-                  else ok executor.pool_drain_decision.PoolDrainDecision.Idle
+              if input.completed_since_drive
+              then ok executor.pool_drain_decision.PoolDrainDecision.Redrive
+              else ok executor.pool_drain_decision.PoolDrainDecision.Idle
 
 /-- [fraktor_actor_domain::executor::pool_drain_input::{impl core::clone::Clone for fraktor_actor_domain::executor::pool_drain_input::PoolDrainInput}::clone]:
     Source: 'crates/actor/domain/src/executor/pool_drain_input.rs', lines 22:9-22:14
@@ -14640,19 +14631,12 @@ def
     then
       if self.end_held = other.end_held
       then
-        if self.end_left = other.end_left
+        if self.completed_since_drive = other.completed_since_drive
         then
-          if self.end_due = other.end_due
+          if self.live_work = other.live_work
           then
-            if self.completed_since_drive = other.completed_since_drive
-            then
-              if self.live_work = other.live_work
-              then
-                if self.in_flight_workers = other.in_flight_workers
-                then
-                  ok (self.deferred_completions = other.deferred_completions)
-                else ok false
-              else ok false
+            if self.in_flight_workers = other.in_flight_workers
+            then ok (self.deferred_completions = other.deferred_completions)
             else ok false
           else ok false
         else ok false

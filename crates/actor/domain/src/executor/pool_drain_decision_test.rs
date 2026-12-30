@@ -24,8 +24,6 @@ const NOTHING: PoolDrainInput = PoolDrainInput {
   in_flight_workers: 0,
   deferred_completions: 0,
   end_held: false,
-  end_left: false,
-  end_due: false,
   completed_since_drive: false,
 };
 
@@ -42,7 +40,7 @@ fn work_the_caller_runs_by_itself_comes_first() {
   for held in HELD {
     let look = PoolDrainInput { work_waits: true, ..held };
     assert_eq!(PoolDrainDecision::decide(look), PoolDrainDecision::DrainQueued);
-    let look = PoolDrainInput { inside_own_work: true, end_left: true, ..look };
+    let look = PoolDrainInput { inside_own_work: true, ..look };
     assert_eq!(PoolDrainDecision::decide(look), PoolDrainDecision::DrainQueued);
   }
 }
@@ -51,7 +49,7 @@ fn work_the_caller_runs_by_itself_comes_first() {
 fn what_only_other_contexts_can_end_is_waited_for() {
   for held in HELD {
     assert_eq!(PoolDrainDecision::decide(held), PoolDrainDecision::WaitForWorkers);
-    let look = PoolDrainInput { end_due: true, completed_since_drive: true, ..held };
+    let look = PoolDrainInput { completed_since_drive: true, ..held };
     assert_eq!(PoolDrainDecision::decide(look), PoolDrainDecision::WaitForWorkers, "a drive would find it held");
   }
 }
@@ -59,25 +57,13 @@ fn what_only_other_contexts_can_end_is_waited_for() {
 #[test]
 fn a_caller_inside_its_own_work_never_waits() {
   for held in HELD {
-    let look = PoolDrainInput { inside_own_work: true, end_due: true, ..held };
+    let look = PoolDrainInput { inside_own_work: true, completed_since_drive: true, ..held };
     assert_eq!(PoolDrainDecision::decide(look), PoolDrainDecision::Idle);
   }
 }
 
 #[test]
-fn what_an_unwound_call_left_is_driven_whatever_else_holds() {
-  for held in HELD {
-    let look = PoolDrainInput { end_left: true, ..held };
-    assert_eq!(PoolDrainDecision::decide(look), PoolDrainDecision::Redrive);
-    let look = PoolDrainInput { inside_own_work: true, ..look };
-    assert_eq!(PoolDrainDecision::decide(look), PoolDrainDecision::Redrive);
-  }
-}
-
-#[test]
 fn something_that_ended_since_the_last_drive_is_driven_once_nothing_holds_the_end() {
-  let due = PoolDrainInput { end_due: true, ..NOTHING };
-  assert_eq!(PoolDrainDecision::decide(due), PoolDrainDecision::Redrive);
   let completed = PoolDrainInput { completed_since_drive: true, ..NOTHING };
   assert_eq!(PoolDrainDecision::decide(completed), PoolDrainDecision::Redrive);
 }

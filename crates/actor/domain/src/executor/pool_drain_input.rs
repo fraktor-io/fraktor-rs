@@ -22,7 +22,7 @@
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PoolDrainInput {
   /// Whether work waits that the caller runs by itself: a task of the system's
-  /// list, an envelope at its boundary, an internal task, or a publication.
+  /// list, an internal task, or a publication.
   pub work_waits: bool,
   /// Whether the caller is inside work of the system that goes on only after
   /// the caller returns, such as a run of an actor.
@@ -36,14 +36,8 @@ pub struct PoolDrainInput {
   /// the completion, or the publication of an event outside the system.
   pub deferred_completions: usize,
   /// Whether some context holds the end: it is inside a run, drives the end or
-  /// its callbacks, moves an envelope, or closes the system.
+  /// its callbacks, or closes the system.
   pub end_held: bool,
-  /// Whether a call that unwound left a part of the end to the next call into
-  /// the system.
-  pub end_left: bool,
-  /// Whether something has happened since the last drive of the end that may
-  /// let the next one move it on.
-  pub end_due: bool,
   /// Whether an internal task or a deferred completion of any context has
   /// ended since the caller's last drive.
   pub completed_since_drive: bool,
