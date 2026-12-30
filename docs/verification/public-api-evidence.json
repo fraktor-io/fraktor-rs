@@ -7013,6 +7013,24 @@
     ],
     "scope": "\u30d5\u30a1\u30a4\u30eb source \u306f\u8aad\u307f\u53d6\u308a\u7528\u306b\u958b\u304d\u3001\u5148\u8aad\u307f\u3057\u305f\u30c7\u30fc\u30bf\u3092\u4e0b\u6d41\u3078\u6e21\u3057\u3001\u5b8c\u4e86\u30fb\u5931\u6557\u30fb\u30ad\u30e3\u30f3\u30bb\u30eb\u5f8c\u306b\u4e00\u5ea6\u3060\u3051\u9589\u3058\u308b\u3002"
   },
+  "stream-filter": {
+    "lean": [
+      "tools/lean/product/StreamDomain/FilterStep.lean#push_drops_emits_or_holds",
+      "tools/lean/product/StreamDomain/FilterStep.lean#only_a_held_element_stops_the_asking",
+      "tools/lean/product/StreamDomain/FilterStep.lean#demand_takes_the_held_element",
+      "tools/lean/product/StreamDomain/FilterStep.lean#completion_waits_only_for_the_held_element",
+      "tools/lean/product/StreamDomain/FilterStep.lean#an_event_keeps_every_passing_element",
+      "tools/lean/product/StreamDomain/FilterStep.lean#the_receiver_gets_every_passing_element"
+    ],
+    "mbt": [
+      "stream-filter",
+      "stream-filter-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/filter_contract.qnt#invariant"
+    ],
+    "scope": "filter and filter_not ask for an element from the start, drop the ones that do not pass without a demand, hold the first one that does until the receiver asks, and complete behind it. A failed predicate fails the stream under Stop and drops the element under Resume and Restart. The replay runs both operators and their try_ forms on Source and on Flow."
+  },
   "stream-flat-map-prefix-cancel": {
     "lean": [
       "tools/lean/product/FlatMapPrefixCancel/Proofs.lean#always_answers",
@@ -7520,6 +7538,16 @@
       "crates/stream/kernel/specs/interface/monitor_watch_termination_contract.qnt#invariant"
     ],
     "scope": "Flow.monitor and Flow.watchTermination: received elements, upstream finish and failure, normal and failing downstream cancellation causes, abrupt stop, postStop leaving results unchanged, and wakes only after the termination result is stored."
+  },
+  "stream-never-source": {
+    "mbt": [
+      "stream-never-source",
+      "stream-never-source-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/never_source_contract.qnt#invariant"
+    ],
+    "scope": "Source::never gives no element, no completion and no failure, with or without a demand, and its stream stops when the receiver cancels."
   },
   "stream-numeric-ack": {
     "lean": [

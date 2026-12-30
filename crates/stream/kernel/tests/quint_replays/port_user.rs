@@ -37,6 +37,8 @@ pub(crate) enum Act {
   Cancel(StreamError),
   CancelWithoutCause,
   Give(u32),
+  /// Completes together with the element.
+  GiveTheLast(u32),
   Complete,
   Fail(StreamError),
   /// Says whether the stage goes on when all its ports are closed.
@@ -95,6 +97,10 @@ impl PortUser {
       | Act::Give(element) => {
         self.sight().asked = false;
         cx.push(OUT, element).map_err(StreamError::from_protocol)?;
+      },
+      | Act::GiveTheLast(element) => {
+        self.perform(cx, Act::Give(element))?;
+        self.perform(cx, Act::Complete)?;
       },
       | Act::Complete => {
         self.sight().output_end = Some("ended");

@@ -32,7 +32,7 @@ use crate::kernel::{
   graph_ops::{junction::Concat, GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
   operators::{
-    basic_sources_sinks::SinkValue, flatten::MapConcatStage, windowing::LimitWeightedStage, LogStage,
+    basic_sources_sinks::SinkValue, flatten::MapConcatStage, windowing::LimitWeightedStage, FilterStage, LogStage,
     LogWithMarkerStage, MapStage, TakeWhileStage, TypedFlowStage,
   },
   shape::{FlowShape, Inlet, Outlet},
@@ -256,6 +256,39 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
     self.via_stage(LimitWeightedStage::try_new(max, cost))
   }
 
+  /// Passes on the elements that satisfy `p` (`filter`, `Flow.scala:1569`).
+  ///
+  /// It drops elements also without a demand of the downstream, and holds the first one that satisfies `p`
+  /// until the downstream asks for it. A panic of `p` goes through the supervision strategy.
+  #[must_use]
+  pub fn filter(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self {
+    self.via(Flow::filtering(FilterStage::new(p)))
+  }
+
+  /// Passes on the elements that do not satisfy `p` (`filterNot`, `Flow.scala:1594-1595`).
+  #[must_use]
+  pub fn filter_not(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self {
+    self.via(Flow::filtering_not(FilterStage::new(move |element| !p(element))))
+  }
+
+  /// Like [`filter`](Self::filter), and supervises an `Err` of `p` like a thrown exception.
+  #[must_use]
+  pub fn try_filter<E>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static) -> Self
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    self.via(Flow::filtering(FilterStage::try_new(p)))
+  }
+
+  /// Like [`filter_not`](Self::filter_not), and supervises an `Err` of `p` like a thrown exception.
+  #[must_use]
+  pub fn try_filter_not<E>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static) -> Self
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    self.via(Flow::filtering_not(FilterStage::try_new(move |element| p(element).map(|passes| !passes))))
+  }
+
   /// Transforms the materialized value of this flow (`Flow.mapMaterializedValue`).
   #[must_use]
   pub fn map_materialized_value<Mat2: Send + 'static>(
@@ -308,6 +341,17 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
 }
 
 impl<T: Send + 'static> Flow<T, T, NotUsed> {
+  /// The operator of `filter` with its name (`Stages.scala:37`).
+  pub(crate) fn filtering(stage: FilterStage<T>) -> Self {
+    Self::from_graph(GraphFlow::from_flow_stage(stage)).named("filter")
+  }
+
+  /// The operator of `filterNot`, a flow with a name of its own around `filter` (`Flow.scala:1594-1595`).
+  pub(crate) fn filtering_not(stage: FilterStage<T>) -> Self {
+    let filter = Self::filtering(stage);
+    Self::from_graph(GraphFragment::new(move |builder| filter.graph.add_to(builder))).named("filterNot")
+  }
+
   /// Emits the elements of `source` before the ones of the upstream (`Flow.prepend`, `Flow.scala:3803`).
   ///
   /// The upstream gets one element of demand while `source` still runs, because `Concat` detaches its inputs.
