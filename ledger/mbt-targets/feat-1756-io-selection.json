@@ -1,0 +1,19 @@
+{
+  "issue": 1756,
+  "tracking_issue": 1756,
+  "behavior": "A selection handler starts a worker for a command while it has a free place, gives the command back to its parent while retries are left, and then refuses it. A worker is told once for each time that it enabled an interest. A channel is closed when its worker ends, and every channel when the handler stops",
+  "spec": "crates/actor/kernel/specs/interface/io_selection_contract.qnt",
+  "module": "io_selection_contract",
+  "run": "readinessIsToldOnceTest",
+  "replay": "actor-io-selection",
+  "evidence": {
+    "operation": "Run a `SelectionHandler` with real workers in an actor system that the test drives, on a transport that opens a channel, finds it ready and closes it only when the walk says so",
+    "observation": "After each step, the workers that are alive, the commands that wait and that were refused, the notices, the registrations of the registry, and the channels and requests of the host equal the model. At the end of each walk nobody but the test holds the transport",
+    "pending": {
+      "quint": "Locally, quint test passes the 12 runs, and the invariant holds in 2,000 random walks of 20 steps; no CI run is recorded yet",
+      "reach": "Locally, io_selection_matches_cached_walks passes on 80 cached walks that take each action, and passed 20 times in a row; no CI run is recorded yet",
+      "rust": "Locally, io_selection_rejects_each_cached_mutant stops at each of the four mutants, on `told`, `told`, `workers`, and the channels and registrations; no CI run is recorded yet",
+      "before_fix": "The selection handler is new, so there is no earlier behavior to compare with"
+    }
+  }
+}

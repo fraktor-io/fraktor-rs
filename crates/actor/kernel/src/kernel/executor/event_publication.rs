@@ -228,7 +228,7 @@ impl SharedTables {
   /// the failure unwinds as any actor's does. A log event Pekko publishes
   /// straight to `system.eventStream` goes through
   /// [`Self::publish_failure_event`] instead, which drops nothing.
-  pub(super) fn publish_as_cell<E: LogEvent + Clone + Send + Sync + 'static>(&self, event: E) {
+  pub(crate) fn publish_as_cell<E: LogEvent + Clone + Send + Sync + 'static>(&self, event: E) {
     let stream = self.inner.with(|s| s.event_stream.clone());
     let catcher = self.failure_catcher();
     if let Some(stream) = stream {

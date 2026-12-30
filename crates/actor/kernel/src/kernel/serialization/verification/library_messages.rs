@@ -22,6 +22,7 @@ use crate::kernel::actor::logging::{Debug, Error, Info, InitializeLogger, Warnin
 use crate::kernel::actor::timer::{InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg};
 use crate::kernel::actor::{NoSerializationVerificationNeeded, Terminated, UnhandledMessage};
 use crate::kernel::io::dns::dns_protocol::Resolved;
+use crate::kernel::io::selection_handler::{ChannelRegistration, Retry, WorkerForCommand};
 use crate::kernel::message::Message;
 
 /// Recognizes the messages of the kernel that need no verification.
@@ -51,6 +52,10 @@ impl LibraryMessages {
       || Self::is_marked::<NotInfluenceReceiveTimeoutTimerMsg>(id)
       // `io/dns/DnsProtocol.scala:88-89`
       || Self::is_marked::<Resolved>(id)
+      // `io/SelectionHandler.scala:73,96-102`
+      || Self::is_marked::<ChannelRegistration>(id)
+      || Self::is_marked::<WorkerForCommand>(id)
+      || Self::is_marked::<Retry>(id)
   }
 
   // A type that loses its marker no longer compiles here.
@@ -69,3 +74,6 @@ impl NoSerializationVerificationNeeded for UnhandledMessage {}
 impl NoSerializationVerificationNeeded for InfluenceReceiveTimeoutTimerMsg {}
 impl NoSerializationVerificationNeeded for NotInfluenceReceiveTimeoutTimerMsg {}
 impl NoSerializationVerificationNeeded for Resolved {}
+impl NoSerializationVerificationNeeded for ChannelRegistration {}
+impl NoSerializationVerificationNeeded for WorkerForCommand {}
+impl NoSerializationVerificationNeeded for Retry {}

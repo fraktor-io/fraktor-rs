@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The registration of a channel at its selector.
+
+use alloc::boxed::Box;
+
+use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
+use fraktor_actor_port::io::ids::ChannelKey;
+use fraktor_actor_port::io::requests::{CloseMode, Interest};
+
+use super::channel_registry::Registry;
+use super::registration_table::AndThen;
+use crate::kernel::sync::Arc;
+
+/// The registration of a channel at its selector, which the channel's actor has.
+///
+/// Mirrors `ChannelRegistration`. A registration that is dropped closes its channel at once, as
+/// `TcpConnection.postStop` aborts a channel that is still open.
+pub struct ChannelRegistration {
+  key: ChannelKey,
+  registry: Arc<Registry>,
+}
+
+impl ChannelRegistration {
+  pub(super) const fn new(key: ChannelKey, registry: Arc<Registry>) -> Self {
+    Self { key, registry }
+  }
+
+  /// The name of the channel at the host.
+  #[must_use]
+  pub const fn key(&self) -> ChannelKey {
+    self.key
+  }
+
+  /// Asks for one notice when the channel is ready for `interest`. Does nothing when a notice is still to
+  /// come.
+  ///
+  /// # Errors
+  ///
+  /// Returns why the host did not take the request, and [`Closed`](IoErrorKind::Closed) when the channel
+  /// is closed. No notice comes then.
+  pub fn enable_interest(&mut self, interest: Interest) -> Result<(), IoError> {
+    let table = &self.registry.table;
+    let Ok(request) = table.enable(self.key, interest) else {
+      return Err(IoError::new(IoErrorKind::Closed, IoPhase::Register));
+    };
+    let Some(op) = request else {
+      return Ok(());
+    };
+    let asked = self.registry.selector.set_interest(self.key, interest, Some(op));
+    if asked.is_err() {
+      table.disable(self.key, interest);
+    }
+    asked
+  }
+
+  /// Asks for no notice about `interest`. One that the host has sent already still comes, as in Pekko.
+  ///
+  /// # Errors
+  ///
+  /// Returns why the host did not take the request.
+  pub fn disable_interest(&mut self, interest: Interest) -> Result<(), IoError> {
+    if self.registry.table.disable(self.key, interest) {
+      self.registry.selector.set_interest(self.key, interest, None)
+    } else {
+      Ok(())
+    }
+  }
+
+  /// Closes the channel, and runs `and_then` once it is closed.
+  ///
+  /// `and_then` may run on another thread, and runs at once when the channel is closed already.
+  pub fn cancel_and_close(self, mode: CloseMode, and_then: impl FnOnce() + Send + 'static) {
+    if let Some(and_then) = self.close(mode, Some(Box::new(and_then))) {
+      and_then();
+    }
+  }
+
+  /// Asks the host to close an open channel. Gives `and_then` back when there is nothing to ask for.
+  fn close(&self, mode: CloseMode, mut and_then: Option<AndThen>) -> Option<AndThen> {
+    if self.registry.table.begin_close(self.key, &mut and_then) {
+      self.registry.selector.cancel_and_close(self.key, mode);
+    }
+    and_then
+  }
+}
+
+impl Drop for ChannelRegistration {
+  fn drop(&mut self) {
+    drop(self.close(CloseMode::Abort, None));
+  }
+}
