@@ -21,6 +21,7 @@ mod accumulate_stage;
 pub mod basic_sources_sinks;
 mod batch_stage;
 mod buffer_stage;
+pub(crate) mod collect;
 mod do_on_cancel_stage;
 mod do_on_first_stage;
 pub mod expand;
