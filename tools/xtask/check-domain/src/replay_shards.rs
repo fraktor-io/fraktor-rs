@@ -24,7 +24,6 @@ pub enum Group {
   /// The crates `crates/actor/adaptor-*`.
   ActorAdaptor,
   ActorTyped,
-  Config,
   Coordination,
   Edge,
   /// `tools/kernel-source-tests`, which compiles the sources of the actor kernel.
@@ -45,7 +44,7 @@ impl Group {
       | Self::ActorAdaptor | Self::Edge | Self::Remote => 1,
       | Self::Actor | Self::Coordination | Self::Stream => 2,
       | Self::ActorTyped | Self::Persistence => 3,
-      | Self::Config | Self::KernelSource | Self::Tools => 4,
+      | Self::KernelSource | Self::Tools => 4,
     }
   }
 }
