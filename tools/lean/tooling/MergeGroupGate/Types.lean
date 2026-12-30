@@ -99,7 +99,7 @@ structure merge_group_gate.LeanVerifyGateInput where
   verify_result : merge_group_gate.JobOutcome
 
 /-- [check_domain::merge_group_gate::IssueAction]
-    Source: 'check-domain/src/merge_group_gate.rs', lines 256:0-260:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 257:0-261:1
     Visibility: public -/
 @[discriminant isize]
 inductive merge_group_gate.IssueAction where
@@ -108,7 +108,7 @@ inductive merge_group_gate.IssueAction where
 | Open : merge_group_gate.IssueAction
 
 /-- [check_domain::merge_group_gate::RunOrder]
-    Source: 'check-domain/src/merge_group_gate.rs', lines 296:0-303:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 297:0-304:1
     Visibility: public -/
 structure merge_group_gate.RunOrder where
   created : Std.U64
@@ -117,7 +117,7 @@ structure merge_group_gate.RunOrder where
   attempt : Std.U32
 
 /-- [check_domain::merge_group_gate::JobPart]
-    Source: 'check-domain/src/merge_group_gate.rs', lines 335:0-338:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 336:0-339:1
     Visibility: public -/
 structure merge_group_gate.JobPart where
   same_cause : Bool

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The join of two inventories. `tools/xtask/tests/workspace_shard_cli.rs` runs the command.
+//! The join of the inventories of all shards. `tools/xtask/tests/workspace_shard_cli.rs` runs the
+//! command.
 use serde_json::json;
 use tempfile::tempdir;
 
@@ -21,8 +22,13 @@ fn binary(package: &str, kind: &str, target: &str) -> Binary {
   }
 }
 
-fn planned() -> [Vec<Suite>; 2] {
-  [vec![suite("a", "lib", "a"), suite("a", "test", "early")], vec![suite("a", "test", "integration")]]
+fn planned() -> Vec<Vec<Suite>> {
+  vec![vec![suite("a", "lib", "a"), suite("a", "test", "early")], vec![suite("a", "test", "integration")]]
+}
+
+fn parts<const SHARDS: usize>(planned: Vec<Vec<Suite>>, inventories: [Option<Vec<Binary>>; SHARDS]) -> Vec<Part> {
+  assert_eq!(planned.len(), SHARDS);
+  planned.into_iter().zip(inventories).map(|(planned, inventory)| Part { planned, inventory }).collect()
 }
 
 fn first() -> Vec<Binary> {
@@ -35,7 +41,7 @@ fn second() -> Vec<Binary> {
 
 #[test]
 fn whole_halves_become_the_record_of_the_workspace() {
-  let record = join(planned(), [Some(first()), Some(second())]).unwrap();
+  let record = join(parts(planned(), [Some(first()), Some(second())])).unwrap();
   assert_eq!((record.job.as_str(), record.step.as_str()), ("check", "cargo test"));
   assert_eq!(record.command, ["cargo", "test", "--locked", "--workspace"]);
   let targets: Vec<_> = record.binaries.iter().map(|binary| binary.target.as_str()).collect();
@@ -72,8 +78,25 @@ fn every_difference_is_named_with_its_shard() {
        shard 1: a a (lib)",
     ),
   ] {
-    assert_eq!(join(planned(), inventories).err().unwrap().to_string(), expected);
+    assert_eq!(join(parts(planned(), inventories)).err().unwrap().to_string(), expected);
   }
+}
+
+#[test]
+fn any_number_of_shards_joins_also_with_an_empty_part() {
+  let whole = first().into_iter().chain(second()).collect();
+  let one = join(parts(vec![planned().concat()], [Some(whole)])).unwrap();
+  let mut four = planned();
+  four.extend([vec![], vec![]]);
+  let joined = join(parts(four.clone(), [Some(first()), Some(second()), Some(vec![]), Some(vec![])])).unwrap();
+  for record in [one, joined] {
+    assert_eq!(record.binaries.len(), 3);
+  }
+  let error = join(parts(four, [Some(first()), Some(second()), Some(vec![]), None])).err().unwrap().to_string();
+  assert_eq!(
+    error, "shard inventories: Absent: 1 absent, 0 unplanned, 0 missing\n  absent: the inventory of shard 4",
+    "a shard with nothing to do reports too"
+  );
 }
 
 #[test]

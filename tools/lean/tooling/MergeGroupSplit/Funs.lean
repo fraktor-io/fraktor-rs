@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::merge_group_split::{check_domain::merge_group_split::ShardCount}::of]:
-    Source: 'check-domain/src/merge_group_split.rs', lines 21:2-29:3
+    Source: 'check-domain/src/merge_group_split.rs', lines 22:2-30:3
     Visibility: public -/
 def merge_group_split.ShardCount.of
   (number : Std.U32) : Result (Option merge_group_split.ShardCount) := do
@@ -34,7 +34,7 @@ def merge_group_split.ShardCount.of
   | _ => ok none
 
 /-- [check_domain::merge_group_split::{check_domain::merge_group_split::ShardCount}::number]:
-    Source: 'check-domain/src/merge_group_split.rs', lines 31:2-38:3
+    Source: 'check-domain/src/merge_group_split.rs', lines 32:2-39:3
     Visibility: public -/
 def merge_group_split.ShardCount.number
   (self : merge_group_split.ShardCount) : Result Std.U32 := do
@@ -45,7 +45,7 @@ def merge_group_split.ShardCount.number
   | merge_group_split.ShardCount.Sixteen => ok 16#u32
 
 /-- [check_domain::merge_group_split::{check_domain::merge_group_split::Shard}::of]:
-    Source: 'check-domain/src/merge_group_split.rs', lines 52:2-58:3
+    Source: 'check-domain/src/merge_group_split.rs', lines 53:2-59:3
     Visibility: public -/
 def merge_group_split.Shard.of
   (number : Std.U32) (count : merge_group_split.ShardCount) :
@@ -60,7 +60,7 @@ def merge_group_split.Shard.of
   else ok none
 
 /-- [check_domain::merge_group_split::layout]:
-    Source: 'check-domain/src/merge_group_split.rs', lines 102:0-109:1 -/
+    Source: 'check-domain/src/merge_group_split.rs', lines 103:0-110:1 -/
 def merge_group_split.layout
   (count : merge_group_split.ShardCount) :
   Result merge_group_split.Layout
@@ -76,7 +76,7 @@ def merge_group_split.layout
     ok { named := 12#u32, integration := 4#u32, first_buckets := 16#u8 }
 
 /-- [check_domain::merge_group_split::place]:
-    Source: 'check-domain/src/merge_group_split.rs', lines 112:0-133:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 113:0-134:1
     Visibility: public -/
 def merge_group_split.place
   (suite : merge_group_split.Suite) (count : merge_group_split.ShardCount) :
@@ -109,7 +109,7 @@ def merge_group_split.place
   | merge_group_split.Suite.Other => ok merge_group_split.Placement.Unsupported
 
 /-- [check_domain::merge_group_split::split_verdict]:
-    Source: 'check-domain/src/merge_group_split.rs', lines 163:0-177:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 164:0-178:1
     Visibility: public -/
 def merge_group_split.split_verdict
   (facts : merge_group_split.SplitFacts) :
@@ -132,7 +132,7 @@ def merge_group_split.split_verdict
           else ok merge_group_split.SplitVerdict.Complete
 
 /-- [check_domain::merge_group_split::inventory_verdict]:
-    Source: 'check-domain/src/merge_group_split.rs', lines 259:0-269:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 260:0-270:1
     Visibility: public -/
 def merge_group_split.inventory_verdict
   (facts : merge_group_split.InventoryFacts) :

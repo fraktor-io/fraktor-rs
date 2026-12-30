@@ -1,8 +1,8 @@
 {
   "spec": "tools/xtask/specs/boundary/shard_inventory_boundary.qnt",
   "source": "tools/xtask/tests/shard_inventory_mbt.rs",
-  "layer": "runtime",
-  "target_crate": "workflow-verify",
+  "layer": "domain",
+  "target_crate": "check-domain",
   "target_files": [
     "tools/xtask/check-domain/src/merge_group_split.rs",
     "tools/xtask/xtask/src/check/inventory/merged.rs"
@@ -16,6 +16,7 @@
   "role": "positive",
   "negative_controls": [
     "shard-inventory-accept-absent-negative",
+    "shard-inventory-accept-another-number-negative",
     "shard-inventory-accept-lost-target-negative",
     "shard-inventory-accept-target-of-the-other-shard-negative"
   ]

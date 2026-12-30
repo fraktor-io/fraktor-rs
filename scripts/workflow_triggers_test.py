@@ -1618,6 +1618,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             "needs": {
                 "pr-ci-jobs": {"outputs": {"docs-only": "", "execution-host-link-check": ""}},
                 "schedule-gate": {"result": "skipped", "outputs": {"defer": ""}},
+                "matrix-plan": {"result": "success"},
             },
         }
         for job_id in ("windows", "id-allocator", "execution-host-link-check", "check-tests-workspace", "check-loom"):
@@ -1629,6 +1630,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             "needs": {
                 "pr-ci-jobs": {"outputs": {"docs-only": "", "run-check-tools": "", "execution-host-link-check": ""}},
                 "schedule-gate": {"result": "failure", "outputs": {"defer": ""}},
+                "matrix-plan": {"result": "success"},
             },
         }
         for job_id in (
@@ -1822,7 +1824,8 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                     },
                     "no-std-reentry": {"result": "success"},
                     "schedule-gate": {"result": "success", "outputs": {"defer": "false"}},
-                    "check-tests-workspace": {"result": "success"},
+                    "matrix-plan": {"result": "success"},
+                    "check-tests-workspace-gate": {"result": "success"},
                     "check-loom": {"result": "success"},
                 },
                 "vars": {} if mode is None else {"PR_CI_HOSTED_PLATFORM_CHECKS_MODE": mode},

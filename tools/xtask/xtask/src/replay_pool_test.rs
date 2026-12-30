@@ -222,6 +222,6 @@ fn only_a_shard_of_the_matrix_is_accepted() {
   }
   for label in ["", "1", "0/4", "5/4", "01/4", "1/3", "1/6", "17/16", "1/32", "1/4 "] {
     let error = cached_shard(label, root).err().unwrap().message;
-    assert_eq!(error, format!("--shard must name a shard of 1, 2, 4, 8 or 16 as K/N (got '{label}')"));
+    assert_eq!(error, format!("shard {label:?} is not K/N with N one of 1, 2, 4, 8, 16 and K from 1 to N"));
   }
 }

@@ -57,15 +57,20 @@ theorem merge_group_skipped_tests_fail_gate
     fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, imr, qpn, qpr, pre, .Skipped⟩ = ok .Fail := by
   cases ci <;> cases fg <;> cases pre <;> simp [fraktor_ci_gate]
 
-theorem nextest_shards_complete_iff (s1 s2 : JobOutcome) (all_ok : Bool) :
-    nextest_shards_complete s1 s2 all_ok = ok true ↔
-      s1 = .Success ∧ s2 = .Success ∧ all_ok = true := by
-  cases s1 <;> cases s2 <;> cases all_ok <;> simp [nextest_shards_complete]
+theorem nextest_shards_complete_iff (succeeded shards : Std.U32) (all_ok : Bool) :
+    nextest_shards_complete succeeded shards all_ok = ok true ↔
+      0 < shards.val ∧ succeeded.val = shards.val ∧ all_ok = true := by
+  unfold nextest_shards_complete
+  by_cases positive : 0 < shards.val <;> by_cases same : succeeded = shards <;> cases all_ok <;>
+    simp_all [UScalar.eq_equiv]
 
-theorem nextest_skipped_shard_rejected (s1 s2 : JobOutcome) (all_ok : Bool) :
-    nextest_shards_complete .Skipped s2 all_ok = ok false ∧
-    nextest_shards_complete s1 .Skipped all_ok = ok false := by
-  cases s1 <;> cases s2 <;> cases all_ok <;> simp [nextest_shards_complete]
+/-- One shard that did not succeed is enough, whatever the number of shards is. -/
+theorem nextest_skipped_shard_rejected (succeeded shards : Std.U32) (all_ok : Bool)
+    (h : succeeded.val < shards.val) :
+    nextest_shards_complete succeeded shards all_ok = ok false := by
+  have different : succeeded ≠ shards := by rintro rfl; exact Nat.lt_irrefl _ h
+  unfold nextest_shards_complete
+  by_cases positive : shards > 0#u32 <;> simp [positive, different]
 
 theorem merge_group_quint_verify_gate_requires_changes_and_skip
     (draft : Bool) (ch : JobOutcome) (sr fn : Bool) (pr full : JobOutcome)

@@ -129,8 +129,10 @@ pub fn execute(args: &[String]) -> Result<(), String> {
       downstream_workflow_run_triggered(parse_downstream(wf)?, parse_event(e)?).to_string()
     },
     | ["merge-group-gate", "tests-run", e, d] => merge_group_tests_run(parse_event(e)?, parse_bool(d)?).to_string(),
-    | ["merge-group-gate", "shards-complete", s1, s2, all_ok] => {
-      nextest_shards_complete(parse_outcome(s1)?, parse_outcome(s2)?, parse_bool(all_ok)?).to_string()
+    | ["merge-group-gate", "shards-complete", shards @ .., all_ok] => {
+      let outcomes = shards.iter().map(|shard| parse_outcome(shard)).collect::<Result<Vec<_>, _>>()?;
+      let succeeded = outcomes.iter().filter(|outcome| **outcome == JobOutcome::Success).count();
+      nextest_shards_complete(succeeded as u32, outcomes.len() as u32, parse_bool(all_ok)?).to_string()
     },
     | ["merge-group-gate", "fraktor-gate", e, d, dr, ci, chk, fg, dc, fc, imr, qpn, qpr, mgp, mgt] => {
       verdict_str(fraktor_ci_gate(FraktorGateInput {

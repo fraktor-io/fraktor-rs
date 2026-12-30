@@ -212,7 +212,7 @@ const PORT_TEST: &str =
    --locked -p fraktor-actor --features tokio --test port_contract\n";
 
 /// Shared steps have the same digest after removing the split job's `id` and shard condition.
-/// Dropping any one trigger rule of `check-tests-workspace` starts both shards where they must not
+/// Dropping any one trigger rule of `check-tests-workspace` starts its shards where they must not
 /// run, or hides them where they must, so each one is refused.
 #[test]
 fn every_trigger_rule_of_the_workspace_shards_is_required() {
@@ -221,7 +221,7 @@ fn every_trigger_rule_of_the_workspace_shards_is_required() {
   let path = root.path().join(".github/workflows/ci.yml");
   let original = fs::read_to_string(&path).unwrap();
   let start = original.find("\n  check-tests-workspace:\n").unwrap();
-  let end = start + original[start..].find("draft) }}\n").unwrap();
+  let end = start + original[start..].find("draft) && needs.matrix-plan.result").unwrap();
   let condition = &original[start..end];
   for (rule, from, to) in [
     ("merge_group", " && github.event_name != 'merge_group'", ""),
@@ -950,6 +950,8 @@ const ITF_MBT_CADENCE: &str = "ci.yml: itf-mbt must run cached ITF MBT replay on
                                verification (ITF_MBT_IF, itf_mbt_job_structural)";
 const ITF_MBT_MATRIX: &str = "ci.yml: itf-mbt must take its matrix from matrix-plan, and itf-mbt-gate must require every \
                               shard of it";
+const WORKSPACE_MATRIX: &str = "ci.yml: check-tests-workspace must take its matrix from matrix-plan, and \
+                                check-tests-workspace-gate must require every shard of it";
 const MATRIX_PLAN: &str = "ci.yml: matrix-plan must run `xtask matrix-plan` once with the repository variable of each \
                            planned matrix, under the condition of the full check, and give its outputs";
 const ITF_CACHE_CADENCE: &str = "ci.yml: itf-cache-verify must run the full 1:1 itf-cache verify whenever itf-mbt \
@@ -1372,9 +1374,9 @@ fn workflow_and_local_drift_are_rejected() {
       "missing local script scripts/check_workflows.py",
     ),
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
-    // Each shard builds its half and leaves the evidence of it; check-tests joins both halves.
+    // Each shard builds its part and leaves the evidence of it; check-tests joins all parts.
     (ci, " --shard-inventory \"$RUNNER_TEMP/cargo-inventory-${{ matrix.shard }}.json\"", "", "layout=false"),
-    (ci, "check-run --workspace-shard \"${{ matrix.shard }}/2\"", "check-run --workspace-shard \"1/2\"", "layout=false"),
+    (ci, "check-run --workspace-shard \"${{ matrix.shard }}/", "check-run --workspace-shard \"1/", "layout=false"),
     (ci, "            ${{ runner.temp }}/cargo-inventory-${{ matrix.shard }}.json\n", "", "layout=false"),
     (
       ci,
@@ -1396,16 +1398,30 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "      fail-fast: false\n      matrix:\n        shard: [1, 2]\n    # Rendered",
-      "      fail-fast: false\n      matrix:\n        shard: [1]\n    # Rendered",
+      "        shard: ${{ fromJSON(needs.matrix-plan.outputs.check-tests-workspace-shards-json) }}\n",
+      "        shard: [1]\n",
+      WORKSPACE_MATRIX,
+    ),
+    (
+      ci,
+      "          TESTS_RESULT: ${{ needs.check-tests-workspace.result }}\n",
+      "          TESTS_RESULT: success\n",
+      WORKSPACE_MATRIX,
+    ),
+    // The joins get the number of the plan, never one of their own.
+    (
+      ci,
+      "\"$RUNNER_TEMP/cargo-inventory.json\" \"$RUNNER_TEMP/check-tests-shards\" \"${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}\"",
+      "\"$RUNNER_TEMP/cargo-inventory.json\" \"$RUNNER_TEMP/check-tests-shards\" \"1\"",
       "layout=false",
     ),
     (
       ci,
-      " \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/cargo-inventory-2.json\"",
-      " \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory-1.json\"",
+      "\"$RUNNER_TEMP/mbt-test-lists/workspace.json\" \"$RUNNER_TEMP/check-tests-shards\" \"${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}\"",
+      "\"$RUNNER_TEMP/mbt-test-lists/workspace.json\" \"$RUNNER_TEMP/check-tests-shards\" \"1\"",
       "layout=false",
     ),
+    (ci, "needs.check-tests-workspace-gate.result == 'success' && ", "", "layout=false"),
     (
       ci,
       "check-run --merge-shards --inventory \"$RUNNER_TEMP/cargo-inventory.json\"",
@@ -1419,8 +1435,8 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "needs.check-loom.result == 'success'", "needs.check-loom.result != 'failure'", "layout=false"),
     (
       ci,
-      "needs: [pr-ci-jobs, check-tests-workspace, check-loom]",
-      "needs: [pr-ci-jobs, check-tests-workspace]",
+      "needs: [pr-ci-jobs, matrix-plan, check-tests-workspace-gate, check-loom]",
+      "needs: [pr-ci-jobs, matrix-plan, check-tests-workspace-gate]",
       "layout=false",
     ),
     (ci, KERNEL_LOOM, "", "expected reviewed step: kernel loom tests (#1915)"),
