@@ -57,6 +57,8 @@ const RUNS: &[(&str, usize)] = &[
   ("lastElementsAreAskedForAgainTest", 6),
   ("lastElementsFailAgainTest", 5),
   ("lastElementsFailAStopTest", 5),
+  ("waitingLastElementFailsAResumeTest", 7),
+  ("waitingLastElementFailsARestartTest", 4),
   ("resumeKeepsTheIteratorTest", 5),
   ("nextElementReplacesTheIteratorTest", 5),
   ("restartForgetsTheIteratorTest", 6),
@@ -85,8 +87,8 @@ const MUTANTS: &[Mutant<'_>] = &[
     name: "BugTurnsTheLastElementsAround",
     run: "lastElementsTest",
     edits: &[(
-      "[FIRST_OF_THE_LAST + s.count, SECOND_OF_THE_LAST + s.count]",
-      "[SECOND_OF_THE_LAST + s.count, FIRST_OF_THE_LAST + s.count]",
+      "| TwoLast => [FIRST_OF_THE_LAST + s.count, SECOND_OF_THE_LAST + s.count]",
+      "| TwoLast => [SECOND_OF_THE_LAST + s.count, FIRST_OF_THE_LAST + s.count]",
     )],
     violates: ("theLastElementsComeBeforeTheCompletion", "receiverAsks"),
     diverges: "lastElementsTest step 3 SenderCompletes.got: expected [21], got [11]",
@@ -97,6 +99,37 @@ const MUTANTS: &[Mutant<'_>] = &[
     edits: &[("if (hasNext(state)) closed else finishedOutsideTheCatch(closed)", "finishedOutsideTheCatch(closed)")],
     violates: ("nothingIsLeftAtTheCompletion", "senderCompletes"),
     diverges: r#"completionLeavesTheIteratorTest step 3 SenderCompletes.receiver: expected {"tag":"GotCompletion"}, got {"tag":"Receiving"}"#,
+  },
+  Mutant {
+    name: "BugResumeDoesNotAskTheSender",
+    run: "resumeKeepsTheIteratorTest",
+    edits: &[("| Resume => { ...s, asked: true }", "| Resume => s")],
+    violates: ("aDemandReachesTheSender", "receiverAsks"),
+    diverges: "resumeKeepsTheIteratorTest step 2 SenderGives.asked: expected false, got true",
+  },
+  Mutant {
+    name: "BugStopGoesOn",
+    run: "stopTest",
+    edits: &[("| Stop => ended(s, GotCallbackFailure)", "| Stop => { ...s, asked: true }")],
+    violates: ("aStopFails", "senderGives"),
+    diverges: "stopTest step 2 SenderGives.asked: expected true, got false",
+  },
+  Mutant {
+    name: "BugCompletesOnAFailureOfTheLastElements",
+    run: "lastElementsFailAgainTest",
+    edits: &[("if (lastFails(s)) ended(s, GotCallbackFailure)", "if (lastFails(s)) ended(s, GotCompletion)")],
+    violates: ("aCompletionFollowsTheSender", "senderCompletes"),
+    diverges: r#"lastElementsFailAgainTest step 4 ReceiverAsks.receiver: expected {"tag":"GotCompletion"}, got {"tag":"GotCallbackFailure"}"#,
+  },
+  Mutant {
+    name: "BugSupervisesAWaitingLastElement",
+    run: "waitingLastElementFailsAResumeTest",
+    edits: &[(
+      "if (waitingBreaks(s)) ended(wanting, GotCallbackFailure)",
+      "if (waitingBreaks(s)) supervisedBehindTheEnd(wanting)",
+    )],
+    violates: ("aWaitingFailureIsNotSupervised", "receiverAsks"),
+    diverges: "waitingLastElementFailsAResumeTest step 6 ReceiverAsks.got: expected [1,1,11,11], got [1,1,11]",
   },
 ];
 
@@ -130,6 +163,7 @@ enum Tail {
   TwoLast,
   LastThrows,
   LastThrowsOnce,
+  LastBreaks,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -192,6 +226,7 @@ impl StatefulMapConcatAccumulator<u32, u32> for Counter {
     let elements = match self.last {
       | Tail::NoLast => vec![],
       | Tail::TwoLast => vec![Ok(first), Ok(SECOND_OF_THE_LAST + self.count)],
+      | Tail::LastBreaks => vec![Ok(first), Err(failure()), Ok(SECOND_OF_THE_LAST + self.count)],
       | Tail::LastThrowsOnce if self.last_calls > 1 => vec![Ok(first)],
       | Tail::LastThrows | Tail::LastThrowsOnce => return Err(failure()),
     };

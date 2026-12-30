@@ -12,11 +12,15 @@
 // (`onUpstreamFinish` with `hasNext`). A failure behind the end of the upstream asks for the last elements at once,
 // and drops what the iterator still has.
 //
+// The last elements can fail as well. `LastThrows` and `LastThrowsOnce` fail the call that asks for them, `LastBreaks`
+// fails their iterator behind the first one. That first one is out by then, so the failure waits for a demand that
+// `EmittingIterator` serves outside the supervision.
+//
 // Apalache copies an argument to every place that uses it. So the rules bind a state to a name before they use it
 // twice, and a step before the end of the upstream has rules of its own, which never ask for the last elements.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2541-2625, stream/src/main/scala/org/apache/pekko/stream/scaladsl/StatefulMapConcatAccumulator.scala:30-52, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1192-1204
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2541-2625, stream/src/main/scala/org/apache/pekko/stream/scaladsl/StatefulMapConcatAccumulator.scala:30-52, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1192-1204, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1354-1363
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapConcatSpec.scala:34-131
 // Differences: none.
 module stateful_map_concat_contract {
@@ -36,7 +40,7 @@ module stateful_map_concat_contract {
   type Output = Nothing | One | Two | BreaksThenOne | OneBreaksOne | Throws
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/StatefulMapConcatAccumulator.scala:32-35
-  type Last = NoLast | TwoLast | LastThrows | LastThrowsOnce
+  type Last = NoLast | TwoLast | LastThrows | LastThrowsOnce | LastBreaks
 
   // fraktor-added: what one step of an iterator does.
   type Piece = Element(int) | Break
@@ -103,10 +107,15 @@ module stateful_map_concat_contract {
     | TwoLast => [FIRST_OF_THE_LAST + s.count, SECOND_OF_THE_LAST + s.count]
     | LastThrows => []
     | LastThrowsOnce => [FIRST_OF_THE_LAST + s.count]
+    | LastBreaks => [FIRST_OF_THE_LAST + s.count, SECOND_OF_THE_LAST + s.count]
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2581
   pure def lastFails(s: State): bool = s.last == LastThrows or (s.last == LastThrowsOnce and s.lastCalls == 0)
+
+  // The iterator of `LastBreaks` fails in place of its second element.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1354-1363
+  pure def waitingBreaks(s: State): bool = s.last == LastBreaks and s.emitting.length() == 1
 
   // Gives the first element to a demand, keeps the others, and completes behind the last one.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1192-1204
@@ -183,10 +192,11 @@ module stateful_map_concat_contract {
     if (output == Throws) supervised(called) else pushPull(iterating)
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1366-1375
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1354-1363
   pure def asks(s: State): State = {
     val wanting = { ...s, wants: true, emitting: [] }
-    if (s.emitting.length() > 0) emitted(wanting, s.emitting)
+    if (waitingBreaks(s)) ended(wanting, GotCallbackFailure)
+    else if (s.emitting.length() > 0) emitted(wanting, s.emitting)
     else if (s.sender == Completed) pushPullBehindTheEnd(wanting)
     else pushPull(wanting)
   }
@@ -199,7 +209,7 @@ module stateful_map_concat_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2560
   action init: bool = {
     nondet strategy = Set(Stop, Resume, Restart).oneOf()
-    nondet last = Set(NoLast, TwoLast, LastThrows, LastThrowsOnce).oneOf()
+    nondet last = Set(NoLast, TwoLast, LastThrows, LastThrowsOnce, LastBreaks).oneOf()
     start(strategy, last)
   }
 
@@ -284,6 +294,11 @@ module stateful_map_concat_contract {
   val aCompletionFollowsTheSender: bool =
     state.receiver == GotCompletion implies (state.sender == Completed and state.last != LastThrows)
 
+  // The last elements are asked for once, whatever the strategy is, and what waits among them fails the stage.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1354-1363
+  val aWaitingFailureIsNotSupervised: bool =
+    state.last == LastBreaks implies (state.lastCalls <= 1 and state.receiver != GotCompletion)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2541-2625
   val invariant: bool = and {
     aDemandReachesTheSender,
@@ -293,6 +308,7 @@ module stateful_map_concat_contract {
     nothingIsLeftAtTheCompletion,
     theLastElementsComeBeforeTheCompletion,
     aCompletionFollowsTheSender,
+    aWaitingFailureIsNotSupervised,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapConcatSpec.scala:34-49
@@ -364,6 +380,17 @@ module stateful_map_concat_contract {
   run lastElementsFailAStopTest = start(Stop, LastThrowsOnce)
     .then(receiverAsks).then(senderGives(Two)).then(senderCompletes).then(receiverAsks)
     .expect(state.receiver == GotCallbackFailure and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1354-1363
+  run waitingLastElementFailsAResumeTest = start(Resume, LastBreaks)
+    .then(receiverAsks).then(senderGives(Two)).then(senderCompletes).then(receiverAsks).then(receiverAsks)
+    .expect(state.got == [1, 1, 11] and state.receiver == Receiving and invariant)
+    .then(receiverAsks).expect(state.got == [1, 1, 11] and state.receiver == GotCallbackFailure and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1192-1204
+  run waitingLastElementFailsARestartTest = start(Restart, LastBreaks)
+    .then(senderCompletes).then(receiverAsks).expect(state.got == [10] and state.receiver == Receiving and invariant)
+    .then(receiverAsks).expect(state.got == [10] and state.receiver == GotCallbackFailure and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2606-2608
   run resumeKeepsTheIteratorTest = start(Resume, NoLast)

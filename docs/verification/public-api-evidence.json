@@ -8123,7 +8123,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/stateful_map_concat_contract.qnt#invariant"
     ],
-    "scope": "Each materialization has a function or accumulator of its own. It turns an element into any number of elements, one for each demand, and an accumulator may emit more once the upstream has completed. The supervision strategy decides about an error: Resume keeps the state, Restart makes a new one, and Stop fails the stage."
+    "scope": "Each materialization has a function or accumulator of its own. It turns an element into any number of elements, one for each demand, and an accumulator may emit more once the upstream has completed. While the upstream is open, the supervision strategy decides about an error of the mapping: Resume keeps the state, Restart makes a new one, and Stop fails the stage. Once the upstream has completed, Resume and Restart both keep the accumulator and ask it for its last elements. An error among last elements that wait for demand bypasses the strategy and always fails the stage."
   },
   "stream-std-blocking-byte-sink": {
     "mbt": [
