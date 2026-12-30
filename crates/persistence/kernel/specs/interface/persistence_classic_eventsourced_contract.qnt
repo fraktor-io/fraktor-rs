@@ -53,7 +53,7 @@
 // PersistFail restarts the actor. AsyncPanic and DeferPanic resume the same instance,
 // so a panic has to complete its invocation before the next callback runs.
 module persistence_classic_eventsourced_contract {
-  // The stash capacity of the mailbox, which bounds the user stash and the internal stash.
+  // The stash capacity that the mailbox has in every run.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Stash.scala:150-151
   pure val CAP = 3
   // fraktor-added: bound on the number of commands, messages or events in a scenario.
@@ -107,15 +107,14 @@ module persistence_classic_eventsourced_contract {
 
   // fraktor-added: record observable effects and the history used to check them.
   type Actor = {
+    // The stash capacity of the mailbox (Stash.scala:150-151). It bounds the user stash and the internal stash.
+    capacity: int,
     mode: Mode,
-    // Append-only, even across restart. Every queued copy of a command keeps its
-    // original id, so all queues can share one immutable command kind per input.
-    inputs: List[CommandKind],
     mailbox: List[Message],
     // The messages handled since the last input.
     turns: int,
-    internalStash: List[Item],
-    userStash: List[Item],
+    internalStash: List[Message],
+    userStash: List[Message],
     pending: List[PendingEntry],
     pendingStashing: int,
     journalBatch: List[Item],
@@ -171,8 +170,10 @@ module persistence_classic_eventsourced_contract {
     | StartAnswer({ accept: bool })
     | Handle
 
+  // The kinds of the commands sent so far are append-only, even across a restart. Every queued copy
+  // of a command keeps its original id, so all queues share one immutable kind per input.
   // fraktor-added: one state record for the model and its replay.
-  type State = { actor: Actor, nextId: int, obs: Obs }
+  type State = { actor: Actor, inputs: List[CommandKind], nextId: int, obs: Obs }
 
   // fraktor-added: one state record for the model and its replay.
   var state: State
@@ -189,8 +190,8 @@ module persistence_classic_eventsourced_contract {
 
   // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
   pure def startActor: Actor = {
+    capacity: CAP,
     mode: ProcessingCommands,
-    inputs: [],
     mailbox: [],
     turns: 0,
     internalStash: [],
@@ -228,10 +229,10 @@ module persistence_classic_eventsourced_contract {
     { id: id, stashing: false, durable: false, seq: 0, batchIndex: 0, refused: false }
 
   // fraktor-added: only the journal replies use id zero. Nested writes have their own id range.
-  pure def kindOf(a: Actor, entry: Item): CommandKind =
+  pure def kindOf(inputs: List[CommandKind], entry: Item): CommandKind =
     if (entry.id == 0) (if (entry.refused) RefusedReply else DeletedReply)
     else if (entry.id > NESTED) Persist
-    else a.inputs[entry.id - 1]
+    else inputs[entry.id - 1]
 
   // fraktor-added: the write acknowledgement precedes the per-event results.
   pure def started: Message = { envelope: WriteStarted, item: command(0) }
@@ -239,9 +240,8 @@ module persistence_classic_eventsourced_contract {
   // fraktor-added: a mailbox command or an event completion.
   pure def envelope(tag: EnvelopeKind, entry: Item): Message = { envelope: tag, item: entry }
 
-  // fraktor-added: encode the command and its journal responses for the model.
-  pure def commandsOf(items: List[Item]): List[Message] =
-    items.foldl([], (acc, entry) => acc.append(envelope(Command, entry)))
+  // fraktor-added: a command as it waits in the mailbox or in a stash.
+  pure def request(id: int): Message = envelope(Command, command(id))
 
   // fraktor-added: record observable effects and the history used to check them.
   pure def note(a: Actor, value: int): Actor = { ...a, log: a.log.append(value) }
@@ -259,10 +259,6 @@ module persistence_classic_eventsourced_contract {
   pure def batchItem(entry: Item, stashing: bool, seq: int, index: int): Item =
     { ...entry, stashing: stashing, durable: true, seq: seq, batchIndex: index }
 
-  // fraktor-added: journal replies for an accepted write, avoiding `Rejected` variants.
-  pure def acceptedReplies(items: List[Item]): List[Message] =
-    items.foldl([started], (acc, entry) => acc.append(envelope(Handled, entry)))
-
   // 362-367. The journal answers at once when it has nothing to store.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:362-367
   pure def flush(a: Actor): Actor =
@@ -275,11 +271,11 @@ module persistence_classic_eventsourced_contract {
         writes: a.writes.append({ stale: false, items: a.journalBatch }),
         stored: a.sequenceNr,
       }
-    else { ...a, writing: true, journalBatch: [], mailbox: a.mailbox.concat(acceptedReplies(a.journalBatch)) }
+    else { ...a, writing: true, journalBatch: [], mailbox: a.mailbox.concat(replies(a.journalBatch, true)) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:423-488
-  pure def enqueueBatch(a: Actor, entry: Item): Actor = {
-    val stashing = kindOf(a, entry) != PersistAllAsync
+  pure def enqueueBatch(a: Actor, entry: Item, kind: CommandKind): Actor = {
+    val stashing = kind != PersistAllAsync
     val items = a.journalBatch.concat([
       batchItem(entry, stashing, a.sequenceNr + 1, 1),
       batchItem(entry, stashing, a.sequenceNr + 2, 2),
@@ -319,17 +315,17 @@ module persistence_classic_eventsourced_contract {
     val count = if (everything or a.internalStash.length() == 0) a.internalStash.length() else 1
     {
       ...a,
-      mailbox: commandsOf(a.internalStash.slice(0, count)).concat(a.mailbox),
+      mailbox: a.internalStash.slice(0, count).concat(a.mailbox),
       internalStash: a.internalStash.slice(count, a.internalStash.length()),
     }
   }
 
   // 222-235 with ReplyToStrategy
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:222-235
-  pure def stashInternally(a: Actor, entry: Item): Actor =
-    if (a.internalStash.length() < CAP) { ...a, internalStash: a.internalStash.append(entry) }
+  pure def stashInternally(a: Actor, message: Message): Actor =
+    if (a.internalStash.length() < a.capacity) { ...a, internalStash: a.internalStash.append(message) }
     // The journal, not a client, gets the answer for a deletion reply.
-    else if (isReply(entry)) a
+    else if (isReply(message.item)) a
     else { ...a, overflowed: a.overflowed + 1 }
 
   // The commands a run must not overtake: those that unstashAll() returned.
@@ -389,64 +385,56 @@ module persistence_classic_eventsourced_contract {
   // fraktor-added: encode the command and its journal responses for the model.
   pure def isReply(entry: Item): bool = entry.id == 0
 
-  // A defer that runs inline can fail the command before it logs its continuation.
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:510-521
-  pure def panicsAtOnce(a: Actor, entry: Item): bool = kindOf(a, entry) == DeferPanic and a.pending.length() == 0
-
-  // The user stash throws when it holds CAP commands.
+  // The user stash throws when it holds as many commands as the mailbox allows.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Stash.scala:181-188
-  pure def overflowsUserStash(a: Actor, entry: Item): bool = and {
-    kindOf(a, entry) == Stash,
-    not(a.released.contains(entry.id)),
-    a.userStash.length() >= CAP,
-  }
-
-  // fraktor-added: post-command mode switch or single internal unstash (no `flush` needed when `journalBatch` did not grow).
-  pure def finishCommand(flushed: Actor, failed: bool): Actor =
-    if (flushed.pendingStashing > 0) { ...flushed, mode: PersistingEvents } else unstash(flushed, failed)
+  pure def overflowsUserStash(a: Actor, entry: Item): bool =
+    not(a.released.contains(entry.id)) and a.userStash.length() >= a.capacity
 
   // fraktor-added: record an empty batch command without touching the journal.
   pure def receiveEmptyBatch(a: Actor, entry: Item): Actor =
     { ...a, emptyBatchIds: a.emptyBatchIds.union(Set(entry.id)) }
 
-  // fraktor-added: handle a single-event persist command.
-  pure def receivePersistSingle(a: Actor, entry: Item): Actor = {
-    val stashing = Set(Persist, PersistFail, PersistStash).contains(kindOf(a, entry))
-    enqueue(a, { ...entry, stashing: stashing, durable: true })
-  }
+  // The handler of a persistAsync or a deferAsync lets later commands run.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:423-521
+  pure def callbackStashes(kind: CommandKind): bool =
+    not(Set(DeferAsync, PersistAsync, AsyncPersist, AsyncPanic).contains(kind))
 
-  // fraktor-added: handle a defer or deferAsync command.
-  pure def receiveDefer(a: Actor, entry: Item): Actor = {
-    val invocation = { ...entry, stashing: kindOf(a, entry) != DeferAsync, durable: false }
-    val called = deferred(a, invocation)
-    note(called, AFTER_DEFER + entry.id)
+  // fraktor-added: handle a single-event persist command, or one of the defer commands.
+  pure def receiveSingle(a: Actor, entry: Item, kind: CommandKind): Actor = {
+    val defers = Set(Defer, DeferAsync, DeferPanic).contains(kind)
+    val invocation = { ...entry, stashing: callbackStashes(kind), durable: not(defers) }
+    val called = if (defers) deferred(a, invocation) else enqueue(a, invocation)
+    if (defers) note(called, AFTER_DEFER + entry.id) else called
   }
 
   // fraktor-added: handle a user stash or unstashAll command.
-  pure def receiveStash(a: Actor, entry: Item): Actor =
-    if (kindOf(a, entry) == Stash)
-      if (a.released.contains(entry.id)) note(a, entry.id)
-      else if (overflowsUserStash(a, entry)) a
-      else { ...a, userStash: a.userStash.append(entry), released: a.released.union(Set(entry.id)) }
-    else
+  pure def receiveStash(a: Actor, message: Message, kind: CommandKind): Actor = {
+    val id = message.item.id
+    if (kind == UnstashAll)
       // 590-595
       {
-        ...note(a, entry.id),
+        ...note(a, id),
         internalStash: a.userStash.concat(a.internalStash),
         userStash: [],
-        due: a.userStash.foldl([], (acc, stashed) => acc.append(stashed.id)).concat(a.due),
+        due: a.userStash.foldl([], (acc, stashed) => acc.append(stashed.item.id)).concat(a.due),
       }
+    else if (a.released.contains(id)) note(a, id)
+    else if (overflowsUserStash(a, message.item)) a
+    else { ...a, userStash: a.userStash.append(message), released: a.released.union(Set(id)) }
+  }
 
   // fraktor-added: handle a delete command.
-  pure def receiveDelete(a: Actor, entry: Item): Actor =
-    if (kindOf(a, entry) == DeleteLast) delete(a, a.lastSequenceNr)
-    else if (kindOf(a, entry) == DeleteBeyond) delete(a, a.lastSequenceNr + 1)
-    else delete(a, DELETE_ALL)
+  pure def receiveDelete(a: Actor, kind: CommandKind): Actor = {
+    val upTo = if (kind == DeleteAll) DELETE_ALL
+      else if (kind == DeleteBeyond) a.lastSequenceNr + 1
+      else a.lastSequenceNr
+    delete(a, upTo)
+  }
 
   // fraktor-added: handle an at-least-once delivery command.
-  pure def receiveDelivery(a: Actor, entry: Item): Actor =
-    if (kindOf(a, entry) == Deliver) deliver(a)
-    else if (kindOf(a, entry) == Confirm) confirm(a)
+  pure def receiveDelivery(a: Actor, kind: CommandKind): Actor =
+    if (kind == Deliver) deliver(a)
+    else if (kind == Confirm) confirm(a)
     else restore(a)
 
   // fraktor-added: handle a journal deletion reply.
@@ -454,80 +442,80 @@ module persistence_classic_eventsourced_contract {
     if (not(entry.refused)) { ...a, deleted: a.deleted.append(entry.seq) }
     else { ...a, refused: a.refused.append(entry.seq) }
 
-  // fraktor-added: partition incoming and unstashed commands by operation. Only
-  // persist and defer can grow the journal batch. Any earlier batch is either
-  // empty or already waiting for a write in progress.
-  pure def receiveCommand(a: Actor, entry: Item): Actor = {
-    val kind = kindOf(a, entry)
+  // fraktor-added: partition incoming and unstashed commands by operation. A command whose inline
+  // defer panics ends before it logs its continuation.
+  pure def receiveCommand(a: Actor, message: Message, kind: CommandKind, panics: bool): Actor = {
+    val entry = message.item
     if (isReply(entry)) receiveReply(a, entry)
-    else if (Set(DeleteLast, DeleteBeyond, DeleteAll).contains(kind)) receiveDelete(a, entry)
-    else if (Set(Deliver, Confirm, Restore).contains(kind)) receiveDelivery(a, entry)
+    else if (Set(DeleteLast, DeleteBeyond, DeleteAll).contains(kind)) receiveDelete(a, kind)
+    else if (Set(Deliver, Confirm, Restore).contains(kind)) receiveDelivery(a, kind)
     else if (Set(PersistAllEmpty, PersistAllAsyncEmpty).contains(kind)) receiveEmptyBatch(a, entry)
-    else if (panicsAtOnce(a, entry)) note(a, entry.id)
-    else if (Set(Stash, UnstashAll).contains(kind)) receiveStash(a, entry)
-    else {
-      val queued = if (Set(PersistAll, PersistAllAsync, PersistAllNested).contains(kind)) enqueueBatch(a, entry)
-        else if (Set(Defer, DeferAsync, DeferPanic).contains(kind)) receiveDefer(a, entry)
-        else receivePersistSingle(a, entry)
-      flush(queued)
-    }
+    else if (Set(Stash, UnstashAll).contains(kind)) receiveStash(a, message, kind)
+    else if (Set(PersistAll, PersistAllAsync, PersistAllNested).contains(kind)) enqueueBatch(a, entry, kind)
+    else if (panics) note(a, entry.id)
+    else receiveSingle(a, entry, kind)
   }
 
   // 941-959
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:941-959
-  pure def runCommand(a: Actor, entry: Item): Actor = {
-    val recorded = if (isReply(entry)) a else recordRun(a, entry)
-    val received = receiveCommand(recorded, entry)
-    finishCommand(received, panicsAtOnce(recorded, entry) or overflowsUserStash(recorded, entry))
+  pure def runCommand(a: Actor, message: Message, kind: CommandKind, panics: bool): Actor = {
+    val recorded = if (isReply(message.item)) a else recordRun(a, message.item)
+    val received = receiveCommand(recorded, message, kind, panics)
+    { ...received, mode: if (received.pendingStashing > 0) PersistingEvents else ProcessingCommands }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:855-857
-  pure def runHandler(a: Actor, entry: Item): Actor =
-    if (entry.batchIndex > 0) {
-      val count = a.pending[0].invocations
-      val noted = {
-        ...note(a, entry.id * 100 + entry.batchIndex * 10 + count),
-        batchCountBroken: a.batchCountBroken or count != entry.batchIndex,
-      }
-      if (kindOf(a, entry) == PersistAllNested and entry.batchIndex == 1)
-        enqueue(noted, { ...command(NESTED + entry.id), stashing: true, durable: true })
-      else noted
-    }
-    else if (kindOf(a, entry) == PersistStash)
+  pure def runHandler(a: Actor, entry: Item, kind: CommandKind): Actor = {
+    val position = entry.batchIndex
+    val calls = a.pending[0].invocations
+    val noted =
       // 582-588: stash() fails, and the handler logs that.
-      note(a, -entry.id)
-    else if (kindOf(a, entry) == AsyncPersist) {
-      val noted = note(a, entry.id)
+      if (kind == PersistStash) note(a, -entry.id)
+      else {
+        ...note(a, if (position > 0) entry.id * 100 + position * 10 + calls else entry.id),
+        batchCountBroken: a.batchCountBroken or (position > 0 and calls != position),
+      }
+    if (kind == AsyncPersist or (kind == PersistAllNested and position == 1))
       enqueue(noted, { ...command(NESTED + entry.id), stashing: true, durable: true })
-    }
-    else note(a, entry.id)
+    else noted
+  }
 
-  // 961-964 and 979-993
+  // 961-964 and 979-993. Only an actor that persists counts the event down.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:961-993
-  pure def complete(a: Actor, failed: bool): Actor = {
+  pure def complete(a: Actor): Actor = {
     val front = a.pending[0]
-    val rest = if (front.remaining == 1) a.pending.tail()
-      else a.pending.replaceAt(0, { ...front, remaining: front.remaining - 1 })
-    val popped = { ...a, pending: rest }
-    if (a.mode == ProcessingCommands) unstash(popped, failed)
-    else {
-      val left = if (a.pending[0].stashing) a.pendingStashing - 1 else a.pendingStashing
-      val counted = { ...popped, pendingStashing: left }
-      val resumed = { ...counted, mode: ProcessingCommands }
-      if (left > 0) counted else unstash(resumed, failed)
+    val left = if (a.mode == PersistingEvents and front.stashing) a.pendingStashing - 1 else a.pendingStashing
+    {
+      ...a,
+      pending: if (front.remaining == 1) a.pending.tail()
+        else a.pending.replaceAt(0, { ...front, remaining: front.remaining - 1 }),
+      pendingStashing: left,
+      mode: if (left > 0) a.mode else ProcessingCommands,
     }
   }
+
+  // What a restarted actor receives again: the user stash, the internal stash, and the queued commands.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:280-311
+  pure def returned(userStash: List[Message], internalStash: List[Message], mailbox: List[Message]): List[Message] = {
+    val queued = mailbox.foldl([], (acc, message) => if (message.envelope == Command) acc.append(message) else acc)
+    userStash.concat(internalStash).concat(queued)
+  }
+
+  // The commands among `messages` from `kept` on, which find the internal stash full. A deletion reply
+  // is not counted, because the journal gets its answer.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:222-235
+  pure def refusedBehind(messages: List[Message], kept: int): int =
+    messages.slice(kept, messages.length()).foldl(0, (n, message) => if (isReply(message.item)) n else n + 1)
 
   // 280-311 and 834-841
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:280-311
   pure def restart(a: Actor): Actor = {
-    val queued = a.mailbox.foldl([], (acc, message) => if (message.envelope == Command) acc.append(message.item) else acc)
-    val waiting = a.userStash.concat(a.internalStash).concat(queued)
-    val kept = if (waiting.length() > CAP) CAP else waiting.length()
+    val waiting = returned(a.userStash, a.internalStash, a.mailbox)
+    val kept = if (waiting.length() > a.capacity) a.capacity else waiting.length()
     {
       ...a,
       mode: ProcessingCommands,
-      mailbox: commandsOf(waiting.slice(0, kept)),
+      mailbox: waiting.slice(0, kept),
       internalStash: [],
       userStash: [],
       pending: [],
@@ -542,8 +530,7 @@ module persistence_classic_eventsourced_contract {
       unconfirmed: [],
       redelivering: false,
       confirmed: Set(),
-      overflowed: a.overflowed + waiting.slice(kept, waiting.length()).foldl(0, (n, entry) =>
-        if (isReply(entry)) n else n + 1),
+      overflowed: a.overflowed + refusedBehind(waiting, kept),
       restarts: a.restarts + 1,
       due: [],
     }
@@ -554,73 +541,78 @@ module persistence_classic_eventsourced_contract {
   pure def seen(a: Actor, entry: Item): Actor =
     if (entry.durable and entry.seq > a.lastSequenceNr) { ...a, lastSequenceNr: entry.seq } else a
 
-  // 941-959 and 972-977
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:941-993
-  pure def handleCommand(a: Actor, entry: Item): Actor =
-    if (a.mode == PersistingEvents) stashInternally(a, entry) else runCommand(a, entry)
-
-  // 915-922
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:920-922
-  pure def handleWriteStarted(a: Actor): Actor = {
-    val idle = { ...a, writing: false }
-    flush(idle)
-  }
-
-  // 881-892 and 909-918
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:881-892
-  pure def handleEvent(a: Actor, entry: Item, failed: bool): Actor = {
+  // 881-904 and 909-918. The journal answers for one event: its handler runs, or the event is rejected.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:881-918
+  pure def handleAnswer(a: Actor, entry: Item, kind: CommandKind, accepted: bool): Actor = {
     val numbered = seen(a, entry)
     val front = a.pending[0]
     val count = front.invocations + 1
     val called = { ...numbered, pending: a.pending.replaceAt(0, { ...front, invocations: count }) }
-    val handled = runHandler(called, entry)
-    val flushed = flush(handled)
-    complete(flushed, failed)
-  }
-
-  // 895-904
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:893-900
-  pure def handleRejected(a: Actor, entry: Item): Actor = {
-    val numbered = seen(a, entry)
-    val done = complete(numbered, false)
-    { ...done, rejected: done.rejected.append(if (entry.batchIndex > 0) entry.id * 10 + entry.batchIndex else entry.id) }
+    val refusal = if (entry.batchIndex > 0) entry.id * 10 + entry.batchIndex else entry.id
+    val answered = if (accepted) runHandler(called, entry, kind)
+      else { ...numbered, rejected: numbered.rejected.append(refusal) }
+    complete(answered)
   }
 
   // fraktor-added: drive the user behavior for each command.
-  pure def fails(a: Actor, entry: Item): bool = kindOf(a, entry) == PersistFail
+  pure def fails(inputs: List[CommandKind], entry: Item): bool = kindOf(inputs, entry) == PersistFail
 
-  // The supervisor resumes after these panics, keeping the same pending queue.
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:881-918
-  pure def panics(a: Actor, entry: Item): bool = Set(AsyncPanic, DeferPanic).contains(kindOf(a, entry))
-
-  // The supervisor restarts the actor after a failing handler, and after a stash() that throws.
+  // Every message takes the same way: its own part, one flush of the journal batch, and one unstash.
+  // The flush does nothing unless this message ended a write or filled the batch of an idle journal,
+  // because a batch waits only behind a write.
+  // The supervisor restarts the actor after a failing handler, and after a stash() that throws. It
+  // resumes the actor after a panic, with the same pending queue.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:280-311
-  pure def restarts(a: Actor, message: Message): bool = match message.envelope {
-    | Command => a.mode == ProcessingCommands and overflowsUserStash(a, message.item)
-    | Handled => fails(a, message.item)
-    | _ => false
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:941-993
-  pure def handle(a: Actor, message: Message): Actor = {
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:881-993
+  pure def handle(a: Actor, message: Message, kind: CommandKind): Actor = {
     val entry = message.item
+    val runs = message.envelope == Command and a.mode == ProcessingCommands
+    // 510-521: with nothing pending, the handler of a defer runs inside the command.
+    val panicsAtOnce = runs and kind == DeferPanic and a.pending.length() == 0
+    val overflows = runs and kind == Stash and overflowsUserStash(a, entry)
+    val called = message.envelope == Handled
     val handled = match message.envelope {
-      | Command => handleCommand(a, entry)
-      | WriteStarted => handleWriteStarted(a)
-      | Handled => handleEvent(a, entry, fails(a, entry) or panics(a, entry))
-      | Rejected => handleRejected(a, entry)
+      | Command => if (runs) runCommand(a, message, kind, panicsAtOnce) else stashInternally(a, message)
+      | WriteStarted => { ...a, writing: false }
+      | _ => handleAnswer(a, entry, kind, called)
     }
-    if (restarts(a, message)) restart(handled) else handled
+    val flushed = flush(handled)
+    // A restart returns both stashes itself.
+    if (overflows or (called and kind == PersistFail)) restart(flushed)
+    else if (message.envelope == WriteStarted or flushed.mode == PersistingEvents) flushed
+    else unstash(flushed, panicsAtOnce or (called and Set(AsyncPanic, DeferPanic).contains(kind)))
   }
 
   // The actor with the first message taken out of its mailbox.
   // fraktor-added: advance the mailbox by one message for verification.
   pure def taken(a: Actor): Actor = { ...a, mailbox: a.mailbox.tail(), turns: a.turns + 1 }
 
+  // The actor when it handles the message of an input. An arrival, and the acknowledgement of a write,
+  // are handled at once, as if they had been the head of the mailbox.
+  // fraktor-added: advance the mailbox by one message for verification.
+  pure def reached(a: Actor, input: Stimulus, accept: bool): Actor = match input {
+    | Timer => a
+    | Arrival => { ...a, turns: 1 }
+    | Response => {
+        val write = a.writes[0]
+        val rest = { ...a, writes: a.writes.tail(), turns: 0 }
+        if (write.stale) rest else { ...rest, mailbox: replies(write.items, accept).tail(), turns: 1 }
+      }
+    | Dispatch => taken(a)
+  }
+
+  // fraktor-added: the message that an input makes the actor handle.
+  pure def messageOf(mailbox: List[Message], input: Stimulus, id: int): Message = match input {
+    | Arrival => request(id)
+    | Response => started
+    | _ => mailbox[0]
+  }
+
   // fraktor-added: drain the mailbox for one replay input.
-  pure def settle(a: Actor): Actor =
+  pure def settle(a: Actor, inputs: List[CommandKind]): Actor =
     range(0, TURNS).foldl({ ...a, turns: 0 }, (acc, _turn) =>
-      if (acc.mailbox.length() == 0) acc else handle(taken(acc), acc.mailbox[0]))
+      if (acc.mailbox.length() == 0) acc
+      else handle(taken(acc), acc.mailbox[0], kindOf(inputs, acc.mailbox[0].item)))
 
   // fraktor-added: record observable effects and the history used to check them.
   pure def observe(a: Actor): Obs =
@@ -640,7 +632,20 @@ module persistence_classic_eventsourced_contract {
     values.indices().forall(i => i == 0 or values[i - 1] < values[i])
 
   // fraktor-added: distinguish unreleased commands from journal replies.
-  pure def isHeld(a: Actor, entry: Item): bool = not(isReply(entry)) and not(a.released.contains(entry.id))
+  pure def isHeld(released: Set[int], entry: Item): bool = not(isReply(entry)) and not(released.contains(entry.id))
+
+  // Every held command comes behind the commands that have run, and behind the held ones in front of it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:941-993
+  pure def heldInOrder(stash: List[Message], released: Set[int], firstRuns: List[int]): bool =
+    stash.indices().forall(j => isHeld(released, stash[j].item) implies and {
+      firstRuns.indices().forall(i => firstRuns[i] < stash[j].item.id),
+      stash.indices().forall(i => (i < j and isHeld(released, stash[i].item)) implies stash[i].item.id < stash[j].item.id),
+    })
+
+  // The events of every pending call that stashes are counted.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:941-993
+  pure def countsEach(pending: List[PendingEntry], pendingStashing: int): bool =
+    pending.indices().forall(i => pending[i].stashing implies pendingStashing >= pending[i].remaining)
 
   // fraktor-added: encode the command and its journal responses for the model.
   pure def waiting(id: int, stashing: bool, durable: bool, seq: int): Item =
@@ -650,11 +655,10 @@ module persistence_classic_eventsourced_contract {
   // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
   pure def bothStashes: Actor = {
     ...startActor,
-    inputs: [Stash, Persist, UnstashAll, DeferAsync],
-    mailbox: [envelope(Command, command(3))],
+    mailbox: [request(3)],
     turns: 2,
-    internalStash: [command(4)],
-    userStash: [command(1)],
+    internalStash: [request(4)],
+    userStash: [request(1)],
     sequenceNr: 1,
     lastSequenceNr: 1,
     stored: 1,
@@ -667,7 +671,6 @@ module persistence_classic_eventsourced_contract {
   // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
   pure def deferBehindWrite: Actor = {
     ...startActor,
-    inputs: [AsyncPanic, DeferAsync],
     mailbox: [
       envelope(Handled, waiting(1, false, true, 1)),
       started,
@@ -686,7 +689,6 @@ module persistence_classic_eventsourced_contract {
   // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
   pure def writeBehindFailure: Actor = {
     ...startActor,
-    inputs: [AsyncPersist, PersistFail],
     mode: PersistingEvents,
     mailbox: [envelope(Handled, waiting(2, true, true, 2))],
     turns: 1,
@@ -705,10 +707,9 @@ module persistence_classic_eventsourced_contract {
   // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
   pure def fullStash: Actor = {
     ...startActor,
-    inputs: [PersistStash, DeferAsync, DeferAsync, DeferAsync],
     mode: PersistingEvents,
     turns: 1,
-    internalStash: [command(2), command(3), command(4)],
+    internalStash: [request(2), request(3), request(4)],
     pending: [pendingEntry(1, true, 1)],
     pendingStashing: 1,
     writing: true,
@@ -724,7 +725,6 @@ module persistence_classic_eventsourced_contract {
     val base = command(1)
     {
       ...startActor,
-      inputs: [PersistAll, Defer],
       mode: PersistingEvents,
       mailbox: [
         envelope(Handled, batchItem(base, true, 1, 1)),
@@ -732,7 +732,7 @@ module persistence_classic_eventsourced_contract {
         envelope(Handled, batchItem(base, true, 3, 3)),
       ],
       turns: 1,
-      internalStash: [command(2)],
+      internalStash: [request(2)],
       pending: [pendingEntry(1, true, BATCH_SIZE)],
       pendingStashing: BATCH_SIZE,
       sequenceNr: BATCH_SIZE,
@@ -741,49 +741,53 @@ module persistence_classic_eventsourced_contract {
     }
   }
 
+  // An actor whose mailbox allows one stashed command. A start with more commands in the user stash
+  // would make every list that the user stash flows into longer for the solver.
+  // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
+  pure def oneSlotActor: Actor = { ...startActor, capacity: 1 }
+
   // The next command that calls stash() finds the user stash full.
   // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
   pure def fullUserStash: Actor = {
-    ...startActor,
-    inputs: [Stash, Stash, Stash],
+    ...oneSlotActor,
     turns: 1,
-    userStash: [command(1), command(2), command(3)],
-    released: Set(1, 2, 3),
-    firstRuns: [1, 2, 3],
+    userStash: [request(1)],
+    released: Set(1),
+    firstRuns: [1],
   }
 
   // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
-  action startAt(start: Actor, id: int): bool = all {
+  action startAt(start: Actor, inputs: List[CommandKind]): bool = all {
     lastAction' = Init,
-    state' = { actor: start, nextId: id, obs: observe(start) },
+    state' = { actor: start, inputs: inputs, nextId: inputs.length() + 1, obs: observe(start) },
   }
 
   // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
-  action initEmpty: bool = startAt(startActor, 1)
+  action initEmpty: bool = startAt(startActor, [])
 
   // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
   action init: bool = any {
     initEmpty,
-    startAt(bothStashes, 5),
-    startAt(deferBehindWrite, 3),
-    startAt(writeBehindFailure, 3),
-    startAt(fullStash, 5),
-    startAt(batchPending, 3),
-    startAt(fullUserStash, 4),
+    startAt(bothStashes, [Stash, Persist, UnstashAll, DeferAsync]),
+    startAt(deferBehindWrite, [AsyncPanic, DeferAsync]),
+    startAt(writeBehindFailure, [AsyncPersist, PersistFail]),
+    startAt(fullStash, [PersistStash, DeferAsync, DeferAsync, DeferAsync]),
+    startAt(batchPending, [PersistAll, Defer]),
+    startAt(fullUserStash, [Stash]),
   }
 
   // fraktor-added: drain the mailbox for one replay input.
   action send(kind: CommandKind): bool = {
+    val inputs = state.inputs.append(kind)
     val sent = {
       ...state.actor,
-      inputs: state.actor.inputs.append(kind),
-      mailbox: state.actor.mailbox.append(envelope(Command, command(state.nextId))),
+      mailbox: state.actor.mailbox.append(request(state.nextId)),
     }
-    val after = settle(sent)
+    val after = settle(sent, inputs)
     all {
       state.nextId <= MAX_COMMANDS,
       lastAction' = Send({ id: state.nextId, kind: kind }),
-      state' = { actor: after, nextId: state.nextId + 1, obs: observe(after) },
+      state' = { actor: after, inputs: inputs, nextId: state.nextId + 1, obs: observe(after) },
     }
   }
 
@@ -792,10 +796,10 @@ module persistence_classic_eventsourced_contract {
     state.actor.writes.length() > 0,
     val write = state.actor.writes[0]
     val answered = { ...state.actor, writes: state.actor.writes.tail() }
-    val after = if (write.stale) answered else settle({ ...answered, mailbox: replies(write.items, accept) })
+    val after = if (write.stale) answered else settle({ ...answered, mailbox: replies(write.items, accept) }, state.inputs)
     all {
       lastAction' = AnswerWrite({ accept: accept }),
-      state' = { actor: after, nextId: state.nextId, obs: observe(after) },
+      state' = { ...state, actor: after, obs: observe(after) },
     }
   }
 
@@ -805,7 +809,7 @@ module persistence_classic_eventsourced_contract {
     val after = redeliver(state.actor)
     all {
       lastAction' = Tick,
-      state' = { actor: after, nextId: state.nextId, obs: observe(after) },
+      state' = { ...state, actor: after, obs: observe(after) },
     }
   }
 
@@ -828,14 +832,14 @@ module persistence_classic_eventsourced_contract {
   action nextEvent(input: Stimulus): bool = and {
     input == Dispatch,
     state.actor.mailbox[0].envelope == Handled,
-    not(fails(state.actor, state.actor.mailbox[0].item)),
+    not(fails(state.inputs, state.actor.mailbox[0].item)),
   }
 
   // fraktor-added: select a failing callback.
   action nextFailure(input: Stimulus): bool = and {
     input == Dispatch,
     state.actor.mailbox[0].envelope == Handled,
-    fails(state.actor, state.actor.mailbox[0].item),
+    fails(state.inputs, state.actor.mailbox[0].item),
   }
 
   // fraktor-added: select a rejected event.
@@ -848,37 +852,24 @@ module persistence_classic_eventsourced_contract {
   // Only arrivals use kind and only responses use accept. Verification reads the actor
   // directly, so the replay observation stays unchanged between replay inputs.
   action advance(input: Stimulus, kind: CommandKind, accept: bool): bool = {
-    val after = match input {
-      | Timer => redeliver(state.actor)
-      | Response => {
-          val write = state.actor.writes[0]
-          val rest = state.actor.writes.tail()
-          if (write.stale) { ...state.actor, writes: rest, turns: 0 }
-          else {
-            val answer = if (accept) acceptedReplies(write.items) else replies(write.items, false)
-            val answered = { ...state.actor, writes: rest, mailbox: answer.tail(), turns: 1 }
-            handleWriteStarted(answered)
-          }
-        }
-      // An arrival is handled at once, as if it had been the head of the mailbox.
-      | _ => {
-          val arrives = input == Arrival
-          val before = if (arrives) { ...state.actor, turns: 1, inputs: state.actor.inputs.append(kind) }
-            else taken(state.actor)
-          val message = if (arrives) envelope(Command, command(state.nextId)) else state.actor.mailbox[0]
-          handle(before, message)
-        }
-    }
+    val actor = state.actor
+    val id = state.nextId
+    val stale = input == Response and actor.writes[0].stale
+    val message = messageOf(actor.mailbox, input, id)
+    val handledKind = if (input == Arrival) kind else kindOf(state.inputs, message.item)
+    val before = reached(actor, input, accept)
+    val after = if (input == Timer) redeliver(before) else if (stale) before else handle(before, message, handledKind)
     all {
       lastAction' = match input {
         | Timer => Tick
-        | Arrival => Receive({ id: state.nextId, kind: kind })
-        | Response => StartAnswer({ accept: state.actor.writes[0].stale or accept })
+        | Arrival => Receive({ id: id, kind: kind })
+        | Response => StartAnswer({ accept: stale or accept })
         | Dispatch => Handle
       },
       state' = {
         actor: after,
-        nextId: if (input == Arrival) state.nextId + 1 else state.nextId,
+        inputs: if (input == Arrival) state.inputs.append(kind) else state.inputs,
+        nextId: if (input == Arrival) id + 1 else id,
         obs: if (input == Timer) observe(after) else state.obs,
       },
     }
@@ -903,7 +894,7 @@ module persistence_classic_eventsourced_contract {
   action completeEvent(failed: bool): bool = all {
     state.actor.mailbox.length() > 0,
     state.actor.mailbox[0].envelope == Handled,
-    fails(state.actor, state.actor.mailbox[0].item) == failed,
+    fails(state.inputs, state.actor.mailbox[0].item) == failed,
     advance(Dispatch, Persist, true),
   }
 
@@ -939,13 +930,8 @@ module persistence_classic_eventsourced_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:941-993
   val commandsRunInArrivalOrder = and {
     increasing(state.actor.firstRuns),
-    state.actor.pending.indices().forall(i =>
-      state.actor.pending[i].stashing implies state.actor.pendingStashing >= state.actor.pending[i].remaining),
-    state.actor.internalStash.indices().forall(j => isHeld(state.actor, state.actor.internalStash[j]) implies and {
-      state.actor.firstRuns.indices().forall(i => state.actor.firstRuns[i] < state.actor.internalStash[j].id),
-      state.actor.internalStash.indices().forall(i =>
-        (i < j and isHeld(state.actor, state.actor.internalStash[i])) implies state.actor.internalStash[i].id < state.actor.internalStash[j].id),
-    }),
+    countsEach(state.actor.pending, state.actor.pendingStashing),
+    heldInOrder(state.actor.internalStash, state.actor.released, state.actor.firstRuns),
   }
 
   // What unstashAll() returns runs before every command that the internal stash holds.
@@ -959,7 +945,7 @@ module persistence_classic_eventsourced_contract {
 
   // The user stash holds commands only, never a journal response.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:582-595
-  val onlyCommandsAreStashed = state.actor.userStash.indices().forall(i => kindOf(state.actor, state.actor.userStash[i]) == Stash)
+  val onlyCommandsAreStashed = state.actor.userStash.indices().forall(i => kindOf(state.inputs, state.actor.userStash[i].item) == Stash)
 
   // Only batch rejections encode the command and position without the call count.
   // Single events, including nested persists, log their id (negated when stash failed).
@@ -988,11 +974,11 @@ module persistence_classic_eventsourced_contract {
   // While unstashAll() is drained, the user stash in front may exceed the capacity: prepend does not
   // check it (590-595).
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:222-235
-  val internalStashIsBounded = atRest implies state.actor.internalStash.length() <= CAP
+  val internalStashIsBounded = atRest implies state.actor.internalStash.length() <= state.actor.capacity
 
   // Unlike the internal stash, the user stash never receives more than its capacity.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Stash.scala:181-188
-  val userStashIsBounded = state.actor.userStash.length() <= CAP
+  val userStashIsBounded = state.actor.userStash.length() <= state.actor.capacity
 
   // Completing a command also releases the stash when its inline handler panics.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:941-964
@@ -1281,10 +1267,12 @@ module persistence_classic_eventsourced_contract {
   // Message by message the actor ends where `send` and `answerWrite` bring it.
   // fraktor-added: compare individual steps with the mailbox replay.
   run oneMessageAtATimeTest = {
-    val sent = settle({ ...startActor, inputs: [PersistAsync], mailbox: [envelope(Command, command(1))] })
-    val both = settle({ ...sent, inputs: [PersistAsync, PersistFail], mailbox: [envelope(Command, command(2))] })
-    val first = settle({ ...both, writes: both.writes.tail(), mailbox: replies(both.writes[0].items, true) })
-    val last = settle({ ...first, writes: first.writes.tail(), mailbox: replies(first.writes[0].items, true) })
+    val one = [PersistAsync]
+    val two = [PersistAsync, PersistFail]
+    val sent = settle({ ...startActor, mailbox: [request(1)] }, one)
+    val both = settle({ ...sent, mailbox: [request(2)] }, two)
+    val first = settle({ ...both, writes: both.writes.tail(), mailbox: replies(both.writes[0].items, true) }, two)
+    val last = settle({ ...first, writes: first.writes.tail(), mailbox: replies(first.writes[0].items, true) }, two)
     initEmpty
       .then(issue(PersistAsync))
       .expect(state.actor == sent)
@@ -1307,7 +1295,7 @@ module persistence_classic_eventsourced_contract {
       .then(issue(DeferAsync))
       .then(acknowledge(true))
       .then(completeEvent(false))
-      .expect(state.actor == bothStashes and state.nextId == 5)
+      .expect(state.actor == bothStashes and state.inputs == [Stash, Persist, UnstashAll, DeferAsync])
 
   // fraktor-added: witness that the verification start state is reachable from an empty actor.
   run deferBehindWriteIsReachedTest =
@@ -1315,7 +1303,7 @@ module persistence_classic_eventsourced_contract {
       .then(issue(AsyncPanic))
       .then(issue(DeferAsync))
       .then(acknowledge(true))
-      .expect(state.actor == deferBehindWrite and state.nextId == 3)
+      .expect(state.actor == deferBehindWrite and state.inputs == [AsyncPanic, DeferAsync])
 
   // fraktor-added: witness that the verification start state is reachable from an empty actor.
   run writeBehindFailureIsReachedTest =
@@ -1325,7 +1313,7 @@ module persistence_classic_eventsourced_contract {
       .then(acknowledge(true))
       .then(completeEvent(false))
       .then(acknowledge(true))
-      .expect(state.actor == writeBehindFailure and state.nextId == 3)
+      .expect(state.actor == writeBehindFailure and state.inputs == [AsyncPersist, PersistFail])
 
   // fraktor-added: witness that the verification start state is reachable from an empty actor.
   run fullStashIsReachedTest =
@@ -1334,15 +1322,13 @@ module persistence_classic_eventsourced_contract {
       .then(issue(DeferAsync))
       .then(issue(DeferAsync))
       .then(issue(DeferAsync))
-      .expect(state.actor == fullStash and state.nextId == 5)
+      .expect(state.actor == fullStash and state.inputs == [PersistStash, DeferAsync, DeferAsync, DeferAsync])
 
   // fraktor-added: witness that the verification start state is reachable from an empty actor.
   run fullUserStashIsReachedTest =
-    initEmpty
+    startAt(oneSlotActor, [])
       .then(issue(Stash))
-      .then(issue(Stash))
-      .then(issue(Stash))
-      .expect(state.actor == fullUserStash and state.nextId == 4)
+      .expect(state.actor == fullUserStash and state.inputs == [Stash])
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorJournalProtocolSpec.scala:73-86
   run persistAllSharedHandlerOrderAndStashingTest =
@@ -1384,5 +1370,5 @@ module persistence_classic_eventsourced_contract {
   // fraktor-added: witness that the verification start state is reachable from an empty actor.
   run batchPendingIsReachedTest =
     initEmpty.then(issue(PersistAll)).then(issue(Defer)).then(acknowledge(true))
-      .expect(state.actor == batchPending and state.nextId == 3)
+      .expect(state.actor == batchPending and state.inputs == [PersistAll, Defer])
 }
