@@ -23,6 +23,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "check-loom", Job::Heavy),
   ("ci.yml", "merge-group-preflight", Job::Heavy),
   ("ci.yml", "merge-group-tests", Job::Heavy),
+  ("ci.yml", "merge-group-tests-gate", Job::Gate),
   ("ci.yml", "check-lints", Job::Heavy),
   ("ci.yml", "check-tools", Job::Heavy),
   ("ci.yml", "check", Job::Gate),
@@ -141,6 +142,7 @@ pub const CI_ONLY: &[&str] = &[
   "check-tests-workspace",
   "merge-group-preflight",
   "merge-group-tests",
+  "merge-group-tests-gate",
   "wasm-browser-runtime",
 ];
 /// The manual cargo-mutants workflow, pinned as one reviewed document.

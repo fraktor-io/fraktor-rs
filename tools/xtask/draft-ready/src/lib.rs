@@ -97,6 +97,7 @@ fn main_ci_optional_skip(name: &str) -> bool {
     "Run CI / check-tools"
       | "Run CI / merge-group-preflight"
       | "Run CI / merge-group-tests"
+      | "Run CI / merge-group-tests-gate"
       | "Run CI / no-std-reentry"
       | "Run CI / wasm-browser-runtime"
       | "Run CI / execution-host-link-check"

@@ -2496,17 +2496,45 @@ fn workflow_and_local_drift_are_rejected() {
       "      - *verify_group\n      - name: Ignored tests name no issue this PR closes (#1557)\n        continue-on-error: true\n",
       "layout=false",
     ),
-    // One output that both shards set keeps the value of the last one to end, so it hides a failed shard.
+    // The matrix, the arguments of each shard, and the gate read one number of shards.
     (
       ci,
-      "      shard-1-result: ${{ matrix.shard == 1 && steps.run.outcome || '' }}\n      shard-2-result: ${{ matrix.shard == 2 && steps.run.outcome || '' }}\n",
-      "      shard-1-result: ${{ steps.run.outcome }}\n      shard-2-result: ${{ steps.run.outcome }}\n",
+      "        shard: ${{ fromJSON(needs.pr-ci-jobs.outputs.merge-group-shards-json) }}\n",
+      "        shard: [1, 2, 3, 4]\n",
       "layout=false",
     ),
     (
       ci,
-      "        value: ${{ jobs.merge-group-tests.outputs.shard-1-result != jobs.merge-group-tests.outputs.shard-2-result && format('shard 1 {0}, shard 2 {1}', jobs.merge-group-tests.outputs.shard-1-result, jobs.merge-group-tests.outputs.shard-2-result) || jobs.merge-group-tests.outputs.shard-1-result }}\n",
-      "        value: ${{ jobs.merge-group-tests.outputs.shard-1-result }}\n",
+      "--merge-group-shard \"${{ matrix.shard }}/${{ needs.pr-ci-jobs.outputs.merge-group-shard-count }}\"",
+      "--merge-group-shard \"${{ matrix.shard }}/2\"",
+      "layout=false",
+    ),
+    // A number of shards that is not allowed must fail pr-ci-jobs and start no matrix.
+    (ci, "        id: shards\n", "        id: shards\n        continue-on-error: true\n", "layout=false"),
+    (
+      ci,
+      "          MERGE_GROUP_TEST_SHARDS: ${{ vars.MERGE_GROUP_TEST_SHARDS }}\n",
+      "          MERGE_GROUP_TEST_SHARDS: '4'\n",
+      "layout=false",
+    ),
+    (ci, " && needs.pr-ci-jobs.result == 'success' }}\n", " }}\n", "layout=false"),
+    // One failed, cancelled or skipped shard must keep the gate job from its verdict.
+    (
+      ci,
+      "    needs: [pr-ci-jobs, merge-group-tests]\n    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.merge-group-tests.result == 'success' }}\n",
+      "    needs: [pr-ci-jobs, merge-group-tests]\n    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' }}\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "          TESTS_RESULT: ${{ needs.merge-group-tests.result }}\n",
+      "          TESTS_RESULT: success\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "        value: ${{ jobs.merge-group-tests-gate.outputs.result }}\n",
+      "        value: success\n",
       "layout=false",
     ),
     // Without the base commit the scope step cannot read the diff and always answers `full`.

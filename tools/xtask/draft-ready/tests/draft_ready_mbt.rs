@@ -105,6 +105,7 @@ fn snapshot(v: &Value) -> Snapshot {
         "Run CI / itf-cache-verify",
         "Run CI / merge-group-preflight",
         "Run CI / merge-group-tests",
+        "Run CI / merge-group-tests-gate",
       ] {
         let mut c = job(name, "Main PR CI");
         c["conclusion"] = json!("SKIPPED");
@@ -1030,6 +1031,7 @@ fn pr_2114_exact_rollup_and_veil_spec_checks_skip_rules() {
       ("check-tools", "Run CI / check-tools", "Main PR CI"),
       ("mg-pre", "Run CI / merge-group-preflight", "Main PR CI"),
       ("mg-tests", "Run CI / merge-group-tests", "Main PR CI"),
+      ("mg-tests-gate", "Run CI / merge-group-tests-gate", "Main PR CI"),
       ("quint-parts", "Run CI / quint-parts", "Main PR CI"),
       ("quint", "Run CI / quint (${{ matrix.label }})", "Main PR CI"),
       ("docs-check", "Run CI / docs-check", "Main PR CI"),
@@ -1252,7 +1254,7 @@ fn main_ci_conditional_jobs_are_recognized_by_draft_ready() {
     }
   }
   assert!(unrecognized.is_empty(), "draft-ready misclassifies skipped ci.yml jobs: {unrecognized:?}");
-  for id in ["merge-group-tests", "quint-parts", "quint", "schedule-gate", "bug-pr-mbt"] {
+  for id in ["merge-group-tests", "merge-group-tests-gate", "quint-parts", "quint", "schedule-gate", "bug-pr-mbt"] {
     assert!(skipped_on_ready.iter().any(|job| job == id), "{id} must be read as skipped on Ready PRs");
   }
 

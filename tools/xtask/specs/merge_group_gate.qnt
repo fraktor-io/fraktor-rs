@@ -126,10 +126,12 @@ module merge_group_gate {
   pure def mergeGroupTestsRun(event: str, docsOnly: bool): bool =
     event == "merge_group" and not(docsOnly)
 
-  // The value ci.yml hands to the gate for the two shards. Each shard has its own output, because an
-  // output that both set keeps only the value of the last shard to end.
-  pure def mergeGroupTestsResult(shard1: str, shard2: str): str =
-    if (shard1 != shard2) "mixed" else shard1
+  // The value ci.yml hands to the gate: the output of merge-group-tests-gate. That job runs only
+  // when every shard succeeded, so the output is empty in every other case. `shards` are the ways in
+  // which the shards ended, whatever their number is; `boundary/merge_group_shards_boundary.qnt` has
+  // the number and each shard.
+  pure def mergeGroupTestsResult(shards: Set[str]): str =
+    if (shards == Set("success")) "success" else ""
 
   pure def nextestShardsComplete(s1: str, s2: str, allAccounted: bool): bool =
     s1 == "success" and s2 == "success" and allAccounted
@@ -432,13 +434,13 @@ module merge_group_gate {
       .expect(lastEvent == "merge_group" and lastTestsRun and lastShardsComplete and lastFraktorGate == "fail")
 
   // Whatever the three parallel jobs end as, and even if the workflow result misses it, the gate
-  // passes only when all of them succeeded, the tests with both of their shards.
+  // passes only when all of them succeeded, the tests with every shard.
   run mergeGroupGateRequiresEveryParallelJobTest =
     init.then(apply(scenarios[0], true, "quint", "success"))
       .expect(lastFraktorGate == "pass"
-        and outcomeSet.forall(preflight => outcomeSet.forall(fast => outcomeSet.forall(one => outcomeSet.forall(two =>
-          fraktorCiGate({ ...scenario0, mgPreflight: preflight, fastGates: fast, mgTests: mergeGroupTestsResult(one, two) })
-            == (if (Set(preflight, fast, one, two) == Set("success")) "pass" else "fail"))))))
+        and outcomeSet.forall(preflight => outcomeSet.forall(fast => outcomeSet.powerset().forall(shards =>
+          fraktorCiGate({ ...scenario0, mgPreflight: preflight, fastGates: fast, mgTests: mergeGroupTestsResult(shards) })
+            == (if (preflight == "success" and fast == "success" and shards == Set("success")) "pass" else "fail")))))
 
   // The tests start beside fast-gates, while a fast-gates failure still fails Fraktor CI Gate
   // closed (#2151).

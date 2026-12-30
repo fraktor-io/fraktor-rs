@@ -870,6 +870,7 @@ DOCS_SKIPPED_JOBS = (
     "fast-gates",
     "merge-group-preflight",
     "merge-group-tests",
+    "merge-group-tests-gate",
     "itf-cache-verify",
     "itf-mbt",
     "quint-pr-checks",
@@ -932,6 +933,10 @@ class CiWorkflowWiringTests(unittest.TestCase):
             {
                 job: f"${{{{ steps.select.outputs.{job} }}}}"
                 for job in (*mod.HEAVY_JOBS, mod.DOCS_ONLY, mod.RUN_CHECK_TOOLS, mod.QUINT_PR_CHECKS)
+            }
+            | {
+                name: f"${{{{ steps.shards.outputs.{name} }}}}"
+                for name in ("merge-group-shard-count", "merge-group-shards-json")
             },
         )
         step = next(step for step in selector["steps"] if step.get("id") == "select")

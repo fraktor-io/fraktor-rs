@@ -59,8 +59,8 @@ on:
         description: Outcome of the merge-group-preflight job's last step (empty when skipped)
         value: ${{ jobs.merge-group-preflight.outputs.last-step-result }}
       merge-group-tests-result:
-        description: Outcome of the last step of both merge-group-tests shards (each shard by name when they differ, empty when skipped)
-        value: ${{ jobs.merge-group-tests.outputs.shard-1-result != jobs.merge-group-tests.outputs.shard-2-result && format('shard 1 {0}, shard 2 {1}', jobs.merge-group-tests.outputs.shard-1-result, jobs.merge-group-tests.outputs.shard-2-result) || jobs.merge-group-tests.outputs.shard-1-result }}
+        description: success when every merge-group-tests shard passed, and empty otherwise
+        value: ${{ jobs.merge-group-tests-gate.outputs.result }}
   # Runs the jobs on a branch without a PR, e.g. to see a test fail before
   # its fix: `gh workflow run ci.yml --ref <branch> -f jobs=check`. Such a
   # run reports no required check. Usage: docs/design/ci-branch-run.md.
@@ -872,7 +872,7 @@ jobs:
   # Runs beside fast-gates and merge-group-tests on merge_group (non-docs-only, #2070, #2151):
   # verifies merge_group parents, checks ignored-test issue closures, runs syn-check, and runs
   # xtask workflow replays. Workspace test compilation is owned by merge-group-tests (each shard
-  # builds its own half, #2177) rather than running a throwaway `--no-run` build here.
+  # builds its own part, #2177) rather than running a throwaway `--no-run` build here.
   merge-group-preflight:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
@@ -938,20 +938,22 @@ jobs:
 
   # Starts beside merge-group-preflight and fast-gates and waits for neither; Fraktor CI Gate
   # requires all three to succeed (#2070, #2151). A failed preflight does not stop these jobs:
-  # cancelling them would need a token that may write actions. Each shard builds its own half of
-  # the test executables with the features of the whole workspace (`--workspace`), and shard 1
-  # also builds the libraries without their unit tests and the examples. A shard first asks Cargo
-  # whether both halves together are what `cargo test --workspace` builds, and fails without a
-  # fallback if not (#2177). It runs its half with --fail-fast and strategy.fail-fast: true over
-  # affected crates + transitive reverse dependents (or all of its half when fail-closed). Each
-  # shard computes that scope from the same base and head.
+  # cancelling them would need a token that may write actions. pr-ci-jobs gives the number of
+  # shards. Each shard builds its own part of the test executables with the features of the whole
+  # workspace (`--workspace`), and shard 1 also builds the libraries without their unit tests and
+  # the examples. A shard first asks Cargo whether all parts together are what
+  # `cargo test --workspace` builds, and fails without a fallback if not (#2177). It runs its part
+  # with --fail-fast and strategy.fail-fast: true over affected crates + transitive reverse
+  # dependents (or all of its part when fail-closed). Each shard computes that scope from the same
+  # base and head.
   merge-group-tests:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
+    # Without a number of shards there is no matrix: pr-ci-jobs has failed, and so has the run.
+    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.result == 'success' }}
     strategy:
       fail-fast: true
       matrix:
-        shard: [1, 2]
+        shard: ${{ fromJSON(needs.pr-ci-jobs.outputs.merge-group-shards-json) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -969,10 +971,6 @@ jobs:
     env:
       NEXTEST_TEST_THREADS: "8"
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
-    # One name per shard: the last shard to end would overwrite an output that both set.
-    outputs:
-      shard-1-result: ${{ matrix.shard == 1 && steps.run.outcome || '' }}
-      shard-2-result: ${{ matrix.shard == 2 && steps.run.outcome || '' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
@@ -1004,7 +1002,40 @@ jobs:
         env:
           SCOPE_MODE: ${{ steps.scope.outputs.scope-mode }}
           SCOPE_PACKAGES: ${{ steps.scope.outputs.scope-packages }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-group-shard "${{ matrix.shard }}/2" --scope-mode "$SCOPE_MODE" --packages "$SCOPE_PACKAGES"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-group-shard "${{ matrix.shard }}/${{ needs.pr-ci-jobs.outputs.merge-group-shard-count }}" --scope-mode "$SCOPE_MODE" --packages "$SCOPE_PACKAGES"
+
+  # The one result of all shards for Fraktor CI Gate. One shard that fails, is cancelled or is
+  # skipped keeps the result of merge-group-tests from being success; this job is then skipped, its
+  # output stays empty, and Fraktor CI Gate fails. A matrix that lost a shard would end well, so the
+  # step also compares the matrix with the number of shards.
+  merge-group-tests-gate:
+    needs: [pr-ci-jobs, merge-group-tests]
+    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.merge-group-tests.result == 'success' }}
+    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
+    runs-on: ubuntu-latest
+    # The step takes no time; 5 minutes is a floor.
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      result: ${{ steps.verdict.outputs.result }}
+    steps:
+      - name: Require every merge group test shard
+        id: verdict
+        shell: bash
+        env:
+          TESTS_RESULT: ${{ needs.merge-group-tests.result }}
+          SHARD_COUNT: ${{ needs.pr-ci-jobs.outputs.merge-group-shard-count }}
+          SHARDS_JSON: ${{ needs.pr-ci-jobs.outputs.merge-group-shards-json }}
+        run: |
+          case "$SHARD_COUNT" in
+            2|4|8|16) shards="[$(seq "$SHARD_COUNT" | paste -sd, -)]" ;;
+            *) shards='' ;;
+          esac
+          if [[ -z "$shards" || "$SHARDS_JSON" != "$shards" || "$TESTS_RESULT" != success ]]; then
+            printf '::error::merge-group-tests returned %q for the shards %q of %q.\n' "$TESTS_RESULT" "$SHARDS_JSON" "$SHARD_COUNT"
+            exit 1
+          fi
+          echo "result=success" >> "$GITHUB_OUTPUT"
 
   # The fast gates run beside the Rust steps of check (#2704). In one job
   # they ran first and held cargo test back for 500 to 540 s (runs
@@ -1518,6 +1549,8 @@ jobs:
       docs-only: ${{ steps.select.outputs.docs-only }}
       run-check-tools: ${{ steps.select.outputs.run-check-tools }}
       quint-pr-checks: ${{ steps.select.outputs.quint-pr-checks }}
+      merge-group-shard-count: ${{ steps.shards.outputs.merge-group-shard-count }}
+      merge-group-shards-json: ${{ steps.shards.outputs.merge-group-shards-json }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -1551,6 +1584,29 @@ jobs:
             fi
           fi
           python3 scripts/select_pr_ci_jobs.py --event "$EVENT" --base-ref "$base_ref" --base "$base" --head "$head"
+      # The number of merge-group-tests shards: 4, or the repository variable, which takes effect
+      # without a pull request. Any other value than these four fails the job. The numbers are those
+      # of check_domain::merge_group_split::ShardCount; this job has no Rust toolchain on a merge
+      # group, and merge_group_shards_mbt runs this step beside that type.
+      - name: Plan the merge group test shards
+        id: shards
+        if: github.event_name == 'merge_group'
+        shell: bash
+        env:
+          MERGE_GROUP_TEST_SHARDS: ${{ vars.MERGE_GROUP_TEST_SHARDS }}
+        run: |
+          count="${MERGE_GROUP_TEST_SHARDS:-4}"
+          case "$count" in
+            2|4|8|16) ;;
+            *)
+              printf '::error::The repository variable MERGE_GROUP_TEST_SHARDS is %q, but only 2, 4, 8 and 16 are allowed.\n' "$count"
+              exit 1
+              ;;
+          esac
+          {
+            echo "merge-group-shard-count=$count"
+            echo "merge-group-shards-json=[$(seq "$count" | paste -sd, -)]"
+          } >> "$GITHUB_OUTPUT"
       # Run the readiness suite before promotion without allocating a separate Draft job.
       - uses: ./.github/actions/workspace-rust
         if: github.event_name == 'pull_request' && github.event.pull_request.draft
