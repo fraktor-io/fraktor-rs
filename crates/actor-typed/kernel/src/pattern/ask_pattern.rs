@@ -25,12 +25,16 @@ use core::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{actor::scheduler::ScheduleError, pattern::AskError, timing::timeout::Timeout};
+use fraktor_actor_kernel::kernel::{
+  actor::scheduler::ScheduleError,
+  pattern::{AskError, StatusReply},
+  timing::timeout::Timeout,
+};
 
 use crate::{
   actor_ref::ActorRef,
   internal::adapter::classic::ClassicRef,
-  pattern::{StatusReply, TypedAskFuture, TypedStatusAskFuture},
+  pattern::{TypedAskFuture, TypedStatusAskFuture},
   scheduler::Scheduler,
 };
 

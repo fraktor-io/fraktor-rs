@@ -18,6 +18,6 @@
 //! [`AskPattern::ask_with_status`](fraktor_actor_typed_kernel::pattern::AskPattern::ask_with_status).
 
 /// Granted cookie count wrapped inside a successful
-/// [`StatusReply`](fraktor_actor_typed_kernel::pattern::StatusReply).
+/// [`StatusReply`](fraktor_actor_kernel::kernel::pattern::StatusReply).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cookies(pub i32);

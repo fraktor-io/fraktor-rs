@@ -22,8 +22,9 @@ extern crate fraktor_actor;
 
 use std::{fmt::Display, time::Duration};
 
+use fraktor_actor_kernel::kernel::pattern::StatusReply;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
-use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors, pattern::StatusReply};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors};
 use fraktor_stream_kernel::kernel::{
   dsl::{Flow, RunnableGraph, Sink, Source},
   graph_ops::GraphFlow,

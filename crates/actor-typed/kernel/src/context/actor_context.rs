@@ -33,6 +33,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::pattern::StatusReply;
 use fraktor_actor_port::execution_host;
 
 use crate::{
@@ -47,7 +48,6 @@ use crate::{
     supervision::SupervisorSignal,
   },
   logging::ActorLogger,
-  pattern::StatusReply,
   props::Props,
   timer::TimerScheduler,
 };

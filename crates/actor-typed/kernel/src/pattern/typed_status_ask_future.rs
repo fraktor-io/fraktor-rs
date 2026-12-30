@@ -24,9 +24,9 @@ use core::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::pattern::StatusAskError;
+use fraktor_actor_kernel::kernel::pattern::{StatusAskError, StatusReply};
 
-use crate::pattern::{StatusReply, TypedAskFuture};
+use crate::pattern::TypedAskFuture;
 
 /// The typed outcome of a standalone [`AskPattern::ask_with_status`](super::AskPattern::ask_with_status).
 ///

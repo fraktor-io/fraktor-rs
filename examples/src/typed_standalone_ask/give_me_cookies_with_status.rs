@@ -17,7 +17,8 @@
 //! Request message for standalone
 //! [`AskPattern::ask_with_status`](fraktor_actor_typed_kernel::pattern::AskPattern::ask_with_status).
 
-use fraktor_actor_typed_kernel::{actor_ref::ActorRef, pattern::StatusReply};
+use fraktor_actor_kernel::kernel::pattern::StatusReply;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 use super::Cookies;
 

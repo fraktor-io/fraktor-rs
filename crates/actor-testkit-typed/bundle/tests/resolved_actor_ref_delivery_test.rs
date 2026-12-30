@@ -32,12 +32,12 @@ use fraktor_actor_kernel::kernel::{
   },
   event::EventClass,
   message::Message,
+  pattern::StatusReply,
 };
 use fraktor_actor_typed_kernel::{
   actor_ref::{ActorRef, ActorRefResolver},
   adapter::classic::ClassicActorRefOps,
   behavior::{Behaviors, Signal},
-  pattern::StatusReply,
 };
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 

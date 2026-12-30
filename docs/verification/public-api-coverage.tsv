@@ -6067,17 +6067,6 @@ pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::with_logger_name(mut 
 pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::with_marker(mut self, marker: LogMarker) -> Self	gap-actor-event
 pub fn fraktor_actor_typed_kernel::pattern::AskPattern::ask<Req: 'static, Res: Clone + Send + 'static>(target: &ActorRef<Req>, timeout: Duration, _scheduler: &dyn Scheduler, create_request: impl FnOnce(ActorRef<Res>) -> Req) -> TypedAskFuture<Res>	typed-ask-pattern
 pub fn fraktor_actor_typed_kernel::pattern::AskPattern::ask_with_status<Req: 'static, Res: Clone + Send + 'static>(target: &ActorRef<Req>, timeout: Duration, scheduler: &dyn Scheduler, create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req) -> TypedStatusAskFuture<Res>	typed-ask-pattern
-pub fn fraktor_actor_typed_kernel::pattern::StatusReply::ack() -> Self	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::pattern::StatusReply::error<E: Error + Send + Sync + 'static>(error: E) -> Self	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::pattern::StatusReply::error_message(message: impl Into<String>) -> Self	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::pattern::StatusReply::from_result<E: Error>(result: Result<T, E>) -> Self	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::pattern::StatusReply::from_result_keep_error<E: Error + Send + Sync + 'static>(result: Result<T, E>) -> Self	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::pattern::StatusReply::get_error(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::pattern::StatusReply::get_value(&self) -> Result<&T, &(dyn Error + Send + Sync + 'static)>	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::pattern::StatusReply::into_result(self) -> Result<T, Arc<dyn Error + Send + Sync>>	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::pattern::StatusReply::is_error(&self) -> bool	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::pattern::StatusReply::is_success(&self) -> bool	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::pattern::StatusReply::success(value: T) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::pattern::TypedAskFuture::await_result(&self, max: Duration) -> Res	typed-ask-pattern
 pub fn fraktor_actor_typed_kernel::pattern::TypedAskFuture::is_completed(&self) -> bool	typed-ask-pattern
 pub fn fraktor_actor_typed_kernel::pattern::TypedAskFuture::try_await_result(&self, max: Duration) -> Result<Res, AskError>	typed-ask-pattern
@@ -13890,7 +13879,6 @@ pub struct fraktor_actor_typed_kernel::internal::routing::RoundRobinLogic<T>	typ
 pub struct fraktor_actor_typed_kernel::logging::LogOptions	data-value
 pub struct fraktor_actor_typed_kernel::logging::TraceLogEvent	gap-actor-event
 pub struct fraktor_actor_typed_kernel::pattern::AskPattern	typed-ask-pattern
-pub struct fraktor_actor_typed_kernel::pattern::StatusReply<T>	gap-typed-runtime
 pub struct fraktor_actor_typed_kernel::pattern::TypedAskFuture<Res>	typed-ask-pattern
 pub struct fraktor_actor_typed_kernel::pattern::TypedStatusAskFuture<Res>	typed-ask-pattern
 pub struct fraktor_actor_typed_kernel::props::ActorTags	data-value

@@ -27,11 +27,12 @@
 use std::{any, error::Error, fmt, sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
-  actor::Status, message::Message, pattern::NonPositiveAskTimeoutError, routing::TimeoutError,
+  actor::Status,
+  message::Message,
+  pattern::{NonPositiveAskTimeoutError, StatusReply},
+  routing::TimeoutError,
 };
-use fraktor_actor_typed_kernel::{
-  actor_ref::ActorRef, behavior::Behaviors, context::ActorContext, pattern::StatusReply,
-};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 use crate::support::SchedulerClock;

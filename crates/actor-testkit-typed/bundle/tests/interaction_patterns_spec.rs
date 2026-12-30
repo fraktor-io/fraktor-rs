@@ -32,13 +32,13 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::pattern::ErrorMessage;
+use fraktor_actor_kernel::kernel::pattern::{ErrorMessage, StatusReply};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors},
   context::ActorContext,
-  pattern::{AskPattern, StatusReply},
+  pattern::AskPattern,
   timer::TimerScheduler,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, TestKitSettings};

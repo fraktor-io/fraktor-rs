@@ -16,8 +16,9 @@
 
 use std::{sync::Arc, time::Duration};
 
+use fraktor_actor_kernel::kernel::pattern::StatusReply;
 use fraktor_actor_typed_kernel::{
-  actor_ref::ActorRef, actor_system::ActorSystem, behavior::Behaviors, context::ActorContext, pattern::StatusReply,
+  actor_ref::ActorRef, actor_system::ActorSystem, behavior::Behaviors, context::ActorContext,
 };
 use no_std_reentry_verify::LocalBoundary;
 use spin::Mutex;
