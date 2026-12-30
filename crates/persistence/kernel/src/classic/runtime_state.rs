@@ -90,7 +90,7 @@ pub(super) struct RuntimeState<B: PersistentActorBehavior> {
   pub(super) recovery_permitter: Option<ActorRef>,
   pub(super) recovery_event_timeout: Duration,
   pub(super) snapshot_is_optional: bool,
-  /// What the behavior asked for when this incarnation requested its permit (`Eventsourced.scala:593-596`).
+  /// What the behavior asked for when this incarnation requested its permit (`Eventsourced.scala:274-277`).
   pub(super) recovery: Recovery,
   pub(super) mode: EventsourcedMode,
   pub(super) sequence_nr: u64,

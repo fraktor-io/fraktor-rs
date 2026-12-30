@@ -136,13 +136,15 @@ impl Listener {
       return format!("info: {}", info.message().unwrap_or_default());
     }
     let unhandled = message.downcast_ref::<UnhandledMessage>().expect("an event of the listener").message();
-    if let Some(RecoveryEvent::SnapshotOffer(SelectedSnapshot { metadata, .. })) =
+    if let Some(RecoveryEvent::SnapshotOffer(SelectedSnapshot { metadata, snapshot })) =
       unhandled.downcast_ref::<RecoveryEvent>()
     {
-      return format!("unhandled: offer {}", metadata.sequence_nr);
+      let state = snapshot.downcast_ref::<String>().expect("a state");
+      return format!("unhandled: offer {} of {state}", metadata.sequence_nr);
     }
     let repr = unhandled.downcast_ref::<KernelArc<PersistentRepr>>().expect("a replayed event");
-    format!("unhandled: event {}", repr.sequence_nr)
+    let event = repr.payload.downcast_ref::<String>().expect("an event");
+    format!("unhandled: {} of {} at {}", event, repr.persistence_id, repr.sequence_nr)
   }
 }
 
@@ -276,7 +278,9 @@ impl Scene {
 }
 
 /// `Eventsourced.scala:693-711`: an offer that is not handled leaves the last sequence number alone, so the replay
-/// starts from the first event. `RecoveryCompleted` is not published (`Eventsourced.scala:317`).
+/// starts from the first event. The event stream gets the offer, and each event as its `PersistentRepr`
+/// (`Eventsourced.scala:688,777`, `Actor.scala:547-552,658-662`), but not `RecoveryCompleted`
+/// (`Eventsourced.scala:317`).
 #[test]
 fn a_recovery_event_that_is_not_handled_is_published_and_skips_no_event() {
   let mut scene = Scene::new(true, false);
@@ -287,7 +291,15 @@ fn a_recovery_event_that_is_not_handled_is_published_and_skips_no_event() {
   let mut seen = scene.taken();
   let called: Vec<_> = seen.extract_if(.., |line| !line.starts_with("unhandled")).collect();
   assert_eq!(called, ["offer@2", "event@1", "event@2", "event@3", "completed@3"]);
-  assert_eq!(seen, ["unhandled: offer 2", "unhandled: event 1", "unhandled: event 2", "unhandled: event 3"]);
+  assert_eq!(
+    seen,
+    [
+      "unhandled: offer 2 of state",
+      "unhandled: a of plain at 1",
+      "unhandled: b of plain at 2",
+      "unhandled: c of plain at 3"
+    ]
+  );
 }
 
 /// `Eventsourced.scala:161-179`

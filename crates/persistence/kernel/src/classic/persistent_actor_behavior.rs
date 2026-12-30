@@ -54,6 +54,10 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
   }
 
   /// Snapshot selection and event replay bounds for recovery.
+  ///
+  /// Each incarnation reads them once, when it requests its recovery permit. That is before [`Self::pre_start`]
+  /// and [`Self::post_restart`], so bounds that these hooks change come too late
+  /// (`Eventsourced.scala:263-277,303-306`).
   fn recovery(&self) -> Recovery {
     Recovery::Default
   }

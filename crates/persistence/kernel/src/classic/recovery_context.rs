@@ -62,7 +62,8 @@ impl<'a, 'ctx, B: PersistentActorBehavior> RecoveryContext<'a, 'ctx, B> {
   /// [`last_sequence_nr`](Self::last_sequence_nr) goes back to its value before the offer. An offer or an event
   /// that is not handled goes to the event stream as an
   /// [`UnhandledMessage`](fraktor_actor_kernel::kernel::actor::UnhandledMessage), and `RecoveryCompleted` does not
-  /// (`Eventsourced.scala:315-317`).
+  /// (`Eventsourced.scala:315-317`). The message is the [`RecoveryEvent::SnapshotOffer`](super::RecoveryEvent) or
+  /// the `Arc<PersistentRepr>` of the event, not the payload alone (`Eventsourced.scala:688,777`).
   pub const fn unhandled(&mut self) {
     self.handled = false;
   }
