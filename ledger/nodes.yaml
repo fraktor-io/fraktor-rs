@@ -22463,7 +22463,7 @@ nodes:
     module: persistence
     class: AsyncWriteJournalResponseOrderSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -22474,14 +22474,19 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/tests/async_write_journal/response_order_spec.rs
+    tests_not_counted:
+    - test: write_responses_come_in_request_order_whichever_write_ends_first
+      kind: auxiliary
+      reason: 'The global response order for other orders of completion, which no case of this Pekko spec shows (#2587, AsyncWriteJournal.scala:576-600).'
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/AtLeastOnceDeliveryCrashSpec.scala
   name: persistence:AtLeastOnceDeliveryCrashSpec
   kind: test
@@ -22567,7 +22572,7 @@ nodes:
     module: persistence
     class: AtomicWriteSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -22578,14 +22583,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/tests/atomic_write_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/journal/leveldb/CompactionSegmentManagementSpec.scala
   name: persistence:CompactionSegmentManagementSpec
   kind: test
@@ -23227,7 +23233,7 @@ nodes:
     module: persistence
     class: ReplayFilterSpec
     test_cases_approx: 11
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -23238,14 +23244,25 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 12
+    ported: 12
+    passing: 12
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/src/journal/replay_filter_test.rs
+    tests_not_counted:
+    - test: a_full_window_lets_the_oldest_event_go_when_the_next_one_arrives
+      kind: auxiliary
+      reason: 'The size of the window (ReplayFilter.scala:85-89), which no case of this Pekko spec shows (#2587).'
+    - test: a_number_that_goes_back_within_one_writer_is_invalid
+      kind: auxiliary
+      reason: 'A sequence number that goes back within one writer (ReplayFilter.scala:92-103), which no case of this Pekko spec shows (#2587).'
+    - test: a_filter_without_a_window_or_old_writers_or_a_mode_cannot_start
+      kind: auxiliary
+      reason: 'The refused settings (ReplayFilter.scala:40-42), which no case of this Pekko spec shows (#2587).'
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/SliceRangesSpec.scala
   name: persistence:SliceRangesSpec
   kind: test
@@ -23253,7 +23270,7 @@ nodes:
     module: persistence
     class: SliceRangesSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -23264,14 +23281,19 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/tests/slice_ranges_spec.rs
+    tests_not_counted:
+    - test: persistence_slices_reject_invalid_number_of_ranges
+      kind: auxiliary
+      reason: 'The refused numbers of ranges (Persistence.scala:479-482), which no case of this Pekko spec shows (#2800).'
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/SnapshotDecodeFailureSpec.scala
   name: persistence:SnapshotDecodeFailureSpec
   kind: test
