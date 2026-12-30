@@ -14,12 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What the ports of the Pekko specs leave out about `collect`, `drop`, `take` and `zip_with_index`: that a
-//! blueprint counts anew in each run, that `Flow` and the ports of a graph have them too, and `try_collect`.
+//! What the ports of the Pekko specs leave out about `collect`, `collect_type`, `drop`, `take`, `zip_with_index` and
+//! `Sink::collection`: that a blueprint starts anew in each run, that `Flow` and the ports of a graph have the
+//! operators too, and `try_collect`.
 
 extern crate fraktor_actor;
 
-use std::{error::Error, fmt};
+use std::{any::Any, collections::HashSet, error::Error, fmt};
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -32,6 +33,7 @@ use fraktor_stream_kernel::kernel::{
 };
 
 use super::{
+  flow_collect_type_spec::{fruit, seq_of, Apple, Fruit, Orange},
   stage_blueprint::{await_result, await_some},
   stream_system::StreamSystem,
 };
@@ -112,4 +114,37 @@ fn the_ports_of_a_graph_have_the_operators() {
     .expect("the ports are free");
   let graph = RunnableGraph::from_graph(b.build(result).expect("a closed graph"));
   assert_eq!(await_result(&graph.run(&StreamSystem::start()).expect("the stream runs")), [1, 2, 3, 4]);
+}
+
+/// The builder is made with the logic of the stage, and it decides which elements stay (`Sinks.scala:243-252`).
+#[test]
+fn each_run_of_a_collection_sink_builds_its_own() {
+  let mat = StreamSystem::start();
+  let sink = Sink::<i32, SinkValue<HashSet<i32>>>::collection();
+  for (elements, kept) in [(vec![1, 2, 1], HashSet::from([1, 2])), (vec![3, 3], HashSet::from([3]))] {
+    let set = Source::from_vec(elements).run_with(&sink, &mat).expect("the stream runs");
+    assert_eq!(await_result(&set), kept);
+  }
+}
+
+/// `Any` is a supertype of every type, also of one that is a supertype itself.
+#[test]
+fn collect_type_of_any_takes_every_element() {
+  let all = seq_of(fruit().collect_type::<Box<dyn Any + Send>>());
+  let oranges: Vec<_> = all.iter().map(|element| element.is::<Orange>()).collect();
+  assert_eq!(oranges, [true, false, false, true]);
+}
+
+#[test]
+fn flows_and_the_ports_of_a_graph_collect_a_type() {
+  let flow = Flow::from_function(|fruit: Box<dyn Fruit>| fruit).collect_type::<Apple>();
+  assert_eq!(seq_of(fruit().via(flow)), [Apple, Apple]);
+
+  let mut b = GraphDsl::new();
+  let (outlet, value) = fruit().graph().add_to(&mut b).expect("the source joins the graph");
+  b.discard(value).expect("the value belongs to the builder");
+  let (inlet, result) = Sink::seq().graph().add_to(&mut b).expect("the sink joins the graph");
+  b.from(outlet).collect_type::<Orange>().and_then(|port| port.to(inlet)).expect("the ports are free");
+  let graph = RunnableGraph::from_graph(b.build(result).expect("a closed graph"));
+  assert_eq!(await_result(&graph.run(&StreamSystem::start()).expect("the stream runs")), [Orange, Orange]);
 }

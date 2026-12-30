@@ -32489,10 +32489,10 @@ nodes:
     module: stream-tests
     class: CollectionSinkSpec
     test_cases_approx: 5
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "None of the 5 cases (CollectionSinkSpec.scala:32-37, 39-44, 46-52, 55-60, 62-68) is ported. Each one tests Sink.collection (Sink.scala:292-294), which runs SeqStage (impl/Sinks.scala:230-274). fraktor-stream-kernel has neither of them. GraphSeqSink of the testkit is only a helper of the tests, and it does not fail its result when the stream stops abruptly (impl/Sinks.scala:265-267), as recorded for SeqSinkSpec."
+    kind: ported
+    reason: "All 5 cases (CollectionSinkSpec.scala:32-37, 39-44, 46-52, 55-60, 62-68) run on stream actors, with Sink.collection (Sink.scala:292-294) and its stage, which it shares with Sink.seq (impl/Sinks.scala:230-274). The collection is a Vec for Seq and a VecDeque for Vector. The third case shuts the materializer down and expects the AbruptTerminationException of upstream."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -32501,13 +32501,14 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 0
-    passing: 0
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/collection_sink_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CompressionSpec.scala
   name: stream-tests:CompressionSpec
   kind: test
@@ -33138,10 +33139,10 @@ nodes:
     module: stream-tests
     class: FlowCollectTypeSpec
     test_cases_approx: 2
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "0 of 2 cases ported. FlowCollectTypeSpec.scala:29-38 and :40-49 need Flow.collectType, which is Flow.collect with a type test (Flow.scala:1822-1823) and runs the supervised stage Collect (Ops.scala:231). fraktor-stream-kernel has none of them. FlowWithContext::collect (FlowWithContextOps.scala:203) takes a plain function, so the type test, which is what the spec checks, would be code of the test itself."
+    kind: ported
+    reason: "Both cases (FlowCollectTypeSpec.scala:29-38, 40-49) run on stream actors, with Flow.collectType (Flow.scala:1822-1823), which is the supervised stage Collect (Ops.scala:231-274) with a type test of fraktor-stream-kernel. The common supertypes Fruit and Any are the trait objects Box<dyn Fruit> and Box<dyn Any + Send>."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -33150,13 +33151,14 @@ nodes:
     coverage: approx
   cases:
     total: 2
-    ported: 0
-    passing: 0
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_collect_type_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectWhileSpec.scala
   name: stream-tests:FlowCollectWhileSpec
   kind: test
@@ -36679,10 +36681,10 @@ nodes:
     module: stream-tests
     class: GraphOpsIntegrationSpec
     test_cases_approx: 8
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "7 of 8 cases run on stream actors (GraphOpsIntegrationSpec.scala:58, 76, 96, 148, 167, 186, 246). :217 (be possible to use with generated components) needs the stage of Flow.filter (Flow.scala:1569), which fraktor-stream-kernel does not have yet (#3705). GraphDSL.create(sinks) (line 251) is a loop of add_to that combines the materialized values into a Vec, because GraphDsl has no such method. Sink.seq (line 249) is a takeLast sink without a limit, because there is no Sink.seq yet."
+    kind: ported
+    reason: "All 8 cases run on stream actors (GraphOpsIntegrationSpec.scala:58, 76, 96, 148, 167, 186, 217, 246), with Flow.filter (Flow.scala:1569) and Sink.seq (Sink.scala:259) where upstream has them. GraphDSL.create(sinks) (lines 224 and 251) is a loop of add_to that combines the materialized values into a Vec, because GraphDsl has no such method."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -36691,13 +36693,14 @@ nodes:
     coverage: approx
   cases:
     total: 8
-    ported: 7
-    passing: 7
+    ported: 8
+    passing: 8
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/graph_ops_integration_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartialSpec.scala
   name: stream-tests:GraphPartialSpec
   kind: test
