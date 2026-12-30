@@ -26,7 +26,6 @@ use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::event::EventStreamBus;
 use crate::kernel::executor::ShardBoundary;
-use crate::kernel::runtime_setup::ManualRuntimeRequired;
 use crate::kernel::sync::{Arc, Weak};
 use fraktor_actor_domain::actor_system::{SchedulerThreadDecision, SchedulerThreadInput};
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
@@ -111,31 +110,6 @@ impl SystemPlatform {
   /// Returns whether the runtime of the system leaves nothing for a caller to drive.
   pub(crate) fn runs_itself(&self) -> bool {
     self.runs_itself
-  }
-
-  /// Refuses a caller that drives a system whose threads run it.
-  ///
-  /// # Errors
-  ///
-  /// Returns [`ManualRuntimeRequired`] when the system runs itself.
-  pub(crate) fn require_caller_drives(&self) -> Result<(), ManualRuntimeRequired> {
-    if self.runs_itself {
-      return Err(ManualRuntimeRequired::new(self.system_name.clone()));
-    }
-    Ok(())
-  }
-
-  /// Refuses as [`require_caller_drives`](Self::require_caller_drives) does. A silent
-  /// return would let a test go on before the work has run.
-  ///
-  /// # Panics
-  ///
-  /// Panics when the system runs itself.
-  #[track_caller]
-  pub(crate) fn assert_caller_drives(&self) {
-    if let Err(refusal) = self.require_caller_drives() {
-      panic!("{refusal}");
-    }
   }
 
   /// Attaches the system's uncaught failure handler to the platform's thread

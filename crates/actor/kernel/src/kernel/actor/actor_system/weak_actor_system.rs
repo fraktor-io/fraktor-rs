@@ -206,6 +206,10 @@ impl WeakActorSystem {
     self.executor.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name))
   }
 
+  pub(crate) fn upgrade_optional(&self) -> Option<Arc<Executor>> {
+    self.executor.upgrade()
+  }
+
   /// Runs `work` with this handle unless the system is gone, for a caller that
   /// may outlive it. The system stays while `work` runs.
   pub(crate) fn if_present(&self, work: impl FnOnce(&Self)) {
@@ -870,14 +874,36 @@ impl WeakActorSystem {
   /// # Panics
   ///
   /// Panics on a system whose runtime
-  /// [runs it](crate::kernel::runtime_setup::PreparedBoundary::running_itself).
+  /// [runs it](crate::kernel::runtime_setup::PreparedBoundary::running_itself)
+  /// or that has an attached
+  /// [`SystemDriver`](crate::kernel::actor::system_driver::SystemDriver).
   #[track_caller]
   pub fn run_until_idle(&self) {
+    if let Err(refusal) = self.run_until_idle_checked() {
+      panic!("{refusal}");
+    }
+  }
+
+  /// Runs every ready mailbox and boundary message until nothing is left,
+  /// returning an error instead of panicking when the system is not
+  /// caller-driven.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ManualRuntimeRequired`] without running any work when the
+  /// system runs on its own threads or has an attached
+  /// [`SystemDriver`](crate::kernel::actor::system_driver::SystemDriver).
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system has been dropped.
+  pub fn run_until_idle_checked(&self) -> Result<(), ManualRuntimeRequired> {
     let executor = self.upgrade();
-    executor.platform().assert_caller_drives();
+    let _manual = executor.enter_manual_drive()?;
     executor.fire_due_tasks_around(|| {
       Executor::drain(&executor, |executor| executor.run_until_idle());
     });
+    Ok(())
   }
 
   /// Delivers at most one message of the manually driven dispatcher and
@@ -929,12 +955,10 @@ impl WeakActorSystem {
   /// Panics as [`run_until_idle`](Self::run_until_idle) does.
   #[track_caller]
   pub fn run_one(&self) -> bool {
-    // The upgraded executor is held for the whole call, as in
-    // `run_until_idle`: the publication of a held debug event can
-    // outlive the strong system handle.
-    let executor = self.upgrade();
-    executor.platform().assert_caller_drives();
-    Self::take_turn(&executor)
+    match self.run_one_checked() {
+      | Ok(delivered) => delivered,
+      | Err(refusal) => panic!("{refusal}"),
+    }
   }
 
   /// Takes the step of [`run_one`](Self::run_one) for a caller that does not know
@@ -943,26 +967,31 @@ impl WeakActorSystem {
   /// # Errors
   ///
   /// Returns [`ManualRuntimeRequired`], and does nothing, on a system whose runtime
-  /// [runs it](crate::kernel::runtime_setup::PreparedBoundary::running_itself).
+  /// [runs it](crate::kernel::runtime_setup::PreparedBoundary::running_itself)
+  /// or that has an attached
+  /// [`SystemDriver`](crate::kernel::actor::system_driver::SystemDriver).
   ///
   /// # Panics
   ///
   /// Panics when the system has been dropped.
   pub fn run_one_checked(&self) -> Result<bool, ManualRuntimeRequired> {
+    // The upgraded executor is held for the whole call, as in
+    // `run_until_idle`: the publication of a held debug event can
+    // outlive the strong system handle.
     let executor = self.upgrade();
-    executor.platform().require_caller_drives()?;
+    let _manual = executor.enter_manual_drive()?;
     Ok(Self::take_turn(&executor))
   }
 
   /// Takes the step of [`run_one`](Self::run_one) for a caller that waits for the
-  /// system. Returns false at once where the system runs itself, so the caller only
-  /// waits.
+  /// system. Returns false at once where the system runs itself or has an
+  /// attached driver, so the caller only waits.
   pub(crate) fn step_while_waiting(&self) -> bool {
     let executor = self.upgrade();
-    !executor.platform().runs_itself() && Self::take_turn(&executor)
+    !executor.platform().runs_itself() && !executor.is_driver_attached() && Self::take_turn(&executor)
   }
 
-  pub(super) fn take_turn(executor: &Arc<Executor>) -> bool {
+  pub(crate) fn take_turn(executor: &Arc<Executor>) -> bool {
     executor.fire_due_tasks_in_turn();
     executor.drain_internal_tasks();
     Self::drive_one(executor)
