@@ -127,7 +127,7 @@ inductive dns.resolution.numeric_name.NumericName where
 | Malformed : dns.resolution.numeric_name.NumericName
 
 /-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::ipv4]:
-    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 58:2-73:3 -/
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 77:2-92:3 -/
 def dns.resolution.numeric_name.NumericName.ipv4
   (fields : ((Option Std.U16) × (Option Std.U16) × (Option Std.U16) ×
   (Option Std.U16))) (extra : Bool) (whole : Bool) :
@@ -185,7 +185,7 @@ inductive dns.resolution.zone.Zone where
 | Number : Std.U32 → dns.resolution.zone.Zone
 
 /-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::ipv6]:
-    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 98:2-118:3 -/
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 117:2-137:3 -/
 def dns.resolution.numeric_name.NumericName.ipv6
   (address : Option (Array Std.U8 16#usize))
   (mapped : Option (Array Std.U8 4#usize)) (zone : dns.resolution.zone.Zone)
@@ -235,7 +235,7 @@ def dns.resolution.numeric_name.NumericName.ipv6
       else ok none
 
 /-- [fraktor_actor_domain::dns::resolution::numeric_name::field]:
-    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 121:0-127:1 -/
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 140:0-146:1 -/
 def dns.resolution.numeric_name.field
   (len : Std.Usize) (decimal : Bool) (value : Option Std.U16) :
   Result (Option Std.U16)
@@ -250,7 +250,7 @@ def dns.resolution.numeric_name.field
   else ok none
 
 /-- [fraktor_actor_domain::dns::resolution::numeric_name::valid_suffix]:
-    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 130:0-132:1 -/
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 149:0-151:1 -/
 def dns.resolution.numeric_name.valid_suffix
   (first : Option Std.U32) (more : Bool) : Result Bool := do
   if more
@@ -266,7 +266,7 @@ def dns.resolution.numeric_name.valid_suffix
       | _ => ok false
 
 /-- [fraktor_actor_domain::dns::resolution::numeric_name::is_line_end]:
-    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 135:0-137:1 -/
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 154:0-156:1 -/
 def dns.resolution.numeric_name.is_line_end (c : Std.U32) : Result Bool := do
   match c with
   | 10#uscalar => ok true
@@ -277,7 +277,7 @@ def dns.resolution.numeric_name.is_line_end (c : Std.U32) : Result Bool := do
   | _ => ok false
 
 /-- [fraktor_actor_domain::dns::resolution::numeric_name::is_white_space]:
-    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 140:0-142:1 -/
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 159:0-161:1 -/
 def dns.resolution.numeric_name.is_white_space
   (c : Std.U32) : Result Bool := do
   if 9#u32 <= c

@@ -43,7 +43,7 @@ fn an_ipv4_address_is_read_in_decimal() {
 
 #[test]
 fn a_name_like_an_ipv4_address_is_malformed() {
-  for name in ["256.1.1.1", "999.999.999.999", "1.2.3.4\n", "1.2.3.4\r\n", "1.2.3.4\u{85}"] {
+  for name in ["256.1.1.1", "999.999.999.999", "1.2.3.4\r", "1.2.3.4\n", "1.2.3.4\r\n", "1.2.3.4\u{85}"] {
     assert_eq!(NumericName::parse(name), MALFORMED, "{name:?}");
   }
 }
@@ -88,6 +88,9 @@ fn any_other_zone_is_a_name() {
   }
   assert_eq!(NumericName::parse("fe80::1%1\n"), MALFORMED);
   assert_eq!(NumericName::parse("fe80::1%lo0\n"), MALFORMED);
+  assert_eq!(NumericName::parse("fe80::1%Å"), NAMED_ZONE);
+  assert_eq!(NumericName::parse("fe80::1%Å\u{85}"), MALFORMED);
+  assert_eq!(NumericName::parse("fe80::1%Å\u{2028}1"), None);
 }
 
 #[test]
@@ -117,7 +120,7 @@ fn other_names_with_colons_are_looked_up() {
 
 #[test]
 fn the_entire_pattern_must_match_before_address_validation() {
-  for name in ["256.0.0.1x", "256.0.0.1.2", "256.0.0.0000", "+1.0.0.1", "fe80::1%\n", "fe80::1%1\n2"] {
+  for name in ["256.0.0.1x", "256.0.0.1.2", "256.0.0.0000", "+1.0.0.1", "1.2.3.4\n\r", "fe80::1%\n", "fe80::1%1\n2"] {
     assert_eq!(NumericName::parse(name), None, "{name:?}");
   }
   for name in ["0.0.0.0\u{2028}", "255.255.255.255\u{2029}", "fe80::1%lo0\r\n", "::ffff:192.0.2.1%lo0"] {

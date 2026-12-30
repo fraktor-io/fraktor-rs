@@ -21,6 +21,22 @@ set_option maxHeartbeats 1000000
 set_option maxRecDepth 2048
 open fraktor_actor_domain
 
+/-- [core::char::convert::{impl core::convert::From<char> for u32}::from]:
+    Source: '/rustc/library/core/src/char/convert.rs', lines 52:4-52:28
+    Name pattern: [core::char::convert::{core::convert::From<u32, char>}::from]
+    Visibility: public -/
+@[rust_fun "core::char::convert::{core::convert::From<u32, char>}::from"]
+axiom U32.Insts.CoreConvertFromChar.from : Char → Result Std.U32
+
+/-- [core::char::convert::{impl core::convert::From<char> for u32}::{impl core::ops::function::FnOnce<(char,), u32> for core::char::convert::{impl core::convert::From<char> for u32}::from}::call_once]:
+    Source: '/rustc/library/core/src/char/convert.rs', lines 52:4-52:28
+    Name pattern: [core::char::convert::{core::convert::From<u32, char>}::{core::ops::function::FnOnce<@, (char), u32>}::call_once]
+    Visibility: public -/
+@[rust_fun
+  "core::char::convert::{core::convert::From<u32, char>}::{core::ops::function::FnOnce<@, (char), u32>}::call_once"]
+axiom P.Insts.CoreOpsFunctionFnOnceTupleCharU32.call_once
+  : Char → Result Std.U32 → Char → Result Std.U32
+
 /-- [core::cmp::impls::{impl core::cmp::PartialEq<bool> for bool}::ne]:
     Source: '/rustc/library/core/src/cmp.rs', lines 2166:16-2166:50; this code is generated from a macro invocation at: '/rustc/library/core/src/cmp.rs', lines 2171:4-2173:5
     Name pattern: [core::cmp::impls::{core::cmp::PartialEq<bool, bool>}::ne]
@@ -72,12 +88,81 @@ axiom Isize.Insts.CoreHashHash.hash
 axiom U16.Insts.CoreHashHash.hash
   {H : Type _} (HasherInst : core.hash.Hasher H) : Std.U16 → H → Result H
 
+/-- [core::net::ip_addr::{core::net::ip_addr::Ipv4Addr}::octets]:
+    Source: '/rustc/library/core/src/net/ip_addr.rs', lines 698:4-698:41
+    Name pattern: [core::net::ip_addr::{core::net::ip_addr::Ipv4Addr}::octets]
+    Visibility: public -/
+@[rust_fun "core::net::ip_addr::{core::net::ip_addr::Ipv4Addr}::octets"]
+axiom core.net.ip_addr.Ipv4Addr.octets
+  : core.net.ip_addr.Ipv4Addr → Result (Array Std.U8 4#usize)
+
+/-- [core::net::ip_addr::{core::net::ip_addr::Ipv6Addr}::to_ipv4_mapped]:
+    Source: '/rustc/library/core/src/net/ip_addr.rs', lines 2033:4-2033:58
+    Name pattern: [core::net::ip_addr::{core::net::ip_addr::Ipv6Addr}::to_ipv4_mapped]
+    Visibility: public -/
+@[rust_fun
+  "core::net::ip_addr::{core::net::ip_addr::Ipv6Addr}::to_ipv4_mapped"]
+axiom core.net.ip_addr.Ipv6Addr.to_ipv4_mapped
+  : core.net.ip_addr.Ipv6Addr → Result (Option core.net.ip_addr.Ipv4Addr)
+
+/-- [core::net::ip_addr::{core::net::ip_addr::Ipv6Addr}::octets]:
+    Source: '/rustc/library/core/src/net/ip_addr.rs', lines 2120:4-2120:42
+    Name pattern: [core::net::ip_addr::{core::net::ip_addr::Ipv6Addr}::octets]
+    Visibility: public -/
+@[rust_fun "core::net::ip_addr::{core::net::ip_addr::Ipv6Addr}::octets"]
+axiom core.net.ip_addr.Ipv6Addr.octets
+  : core.net.ip_addr.Ipv6Addr → Result (Array Std.U8 16#usize)
+
+/-- [core::net::parser::{impl core::str::traits::FromStr<core::net::parser::AddrParseError> for core::net::ip_addr::Ipv6Addr}::from_str]:
+    Source: '/rustc/library/core/src/net/parser.rs', lines 366:4-366:60
+    Name pattern: [core::net::parser::{core::str::traits::FromStr<core::net::ip_addr::Ipv6Addr, core::net::parser::AddrParseError>}::from_str]
+    Visibility: public -/
+@[rust_fun
+  "core::net::parser::{core::str::traits::FromStr<core::net::ip_addr::Ipv6Addr, core::net::parser::AddrParseError>}::from_str"]
+axiom
+  core.net.ip_addr.Ipv6Addr.Insts.CoreStrTraitsFromStrAddrParseError.from_str
+  :
+  Str → Result (core.result.Result core.net.ip_addr.Ipv6Addr
+    core.net.parser.AddrParseError)
+
 /-- [core::num::{i64}::unsigned_abs]:
     Source: '/rustc/library/core/src/num/int_macros.rs', lines 2625:8-2625:53; this code is generated from a macro invocation at: '/rustc/library/core/src/num/mod.rs', lines 462:4-481:5
     Name pattern: [core::num::{i64}::unsigned_abs]
     Visibility: public -/
 @[rust_fun "core::num::{i64}::unsigned_abs"]
 axiom core.num.I64.unsigned_abs : Std.I64 → Result Std.U64
+
+/-- [core::num::{u8}::is_ascii_digit]:
+    Source: '/rustc/library/core/src/num/mod.rs', lines 971:4-971:46
+    Name pattern: [core::num::{u8}::is_ascii_digit]
+    Visibility: public -/
+@[rust_fun "core::num::{u8}::is_ascii_digit"]
+axiom core.num.U8.is_ascii_digit : Std.U8 → Result Bool
+
+/-- [core::num::{u8}::is_ascii_hexdigit]:
+    Source: '/rustc/library/core/src/num/mod.rs', lines 1039:4-1039:49
+    Name pattern: [core::num::{u8}::is_ascii_hexdigit]
+    Visibility: public -/
+@[rust_fun "core::num::{u8}::is_ascii_hexdigit"]
+axiom core.num.U8.is_ascii_hexdigit : Std.U8 → Result Bool
+
+/-- [core::num::{impl core::str::traits::FromStr<core::num::error::ParseIntError> for u16}::from_str]:
+    Source: '/rustc/library/core/src/num/mod.rs', lines 1649:12-1649:68; this code is generated from a macro invocation at: '/rustc/library/core/src/num/mod.rs', lines 1881:0-1881:57
+    Name pattern: [core::num::{core::str::traits::FromStr<u16, core::num::error::ParseIntError>}::from_str]
+    Visibility: public -/
+@[rust_fun
+  "core::num::{core::str::traits::FromStr<u16, core::num::error::ParseIntError>}::from_str"]
+axiom U16.Insts.CoreStrTraitsFromStrParseIntError.from_str
+  : Str → Result (core.result.Result Std.U16 core.num.error.ParseIntError)
+
+/-- [core::num::{impl core::str::traits::FromStr<core::num::error::ParseIntError> for u32}::from_str]:
+    Source: '/rustc/library/core/src/num/mod.rs', lines 1649:12-1649:68; this code is generated from a macro invocation at: '/rustc/library/core/src/num/mod.rs', lines 1881:0-1881:57
+    Name pattern: [core::num::{core::str::traits::FromStr<u32, core::num::error::ParseIntError>}::from_str]
+    Visibility: public -/
+@[rust_fun
+  "core::num::{core::str::traits::FromStr<u32, core::num::error::ParseIntError>}::from_str"]
+axiom U32.Insts.CoreStrTraitsFromStrParseIntError.from_str
+  : Str → Result (core.result.Result Std.U32 core.num.error.ParseIntError)
 
 /-- [core::option::{impl core::fmt::Debug for core::option::Option<T>}::fmt]:
     Source: '/rustc/library/core/src/option.rs', lines 592:15-592:20
@@ -148,6 +233,14 @@ axiom core.option.Option.Insts.CoreCmpOrd.cmp
   {T : Type _} (cmpOrdInst : core.cmp.Ord T) :
   Option T → Option T → Result Ordering
 
+/-- [core::result::{core::result::Result<T, E>}::ok]:
+    Source: '/rustc/library/core/src/result.rs', lines 709:4-712:28
+    Name pattern: [core::result::{core::result::Result<@T, @E>}::ok]
+    Visibility: public -/
+@[rust_fun "core::result::{core::result::Result<@T, @E>}::ok"]
+axiom core.result.Result.ok
+  {T : Type _} {E : Type _} : core.result.Result T E → Result (Option T)
+
 /-- [core::str::iter::{impl core::iter::traits::iterator::Iterator<u16> for core::str::iter::EncodeUtf16<'a>}::next]:
     Source: '/rustc/library/core/src/str/iter.rs', lines 1513:4-1513:37
     Name pattern: [core::str::iter::{core::iter::traits::iterator::Iterator<core::str::iter::EncodeUtf16<'a>, u16>}::next]
@@ -159,6 +252,27 @@ axiom core.str.iter.EncodeUtf16.Insts.CoreIterTraitsIteratorIteratorU16.next
   core.str.iter.EncodeUtf16 → Result ((Option Std.U16) ×
     core.str.iter.EncodeUtf16)
 
+/-- [core::str::{str}::len]:
+    Source: '/rustc/library/core/src/str/mod.rs', lines 155:4-155:36
+    Name pattern: [core::str::{str}::len]
+    Visibility: public -/
+@[rust_fun "core::str::{str}::len"]
+axiom core.str.Str.len : Str → Result Std.Usize
+
+/-- [core::str::{str}::is_empty]:
+    Source: '/rustc/library/core/src/str/mod.rs', lines 175:4-175:40
+    Name pattern: [core::str::{str}::is_empty]
+    Visibility: public -/
+@[rust_fun "core::str::{str}::is_empty"]
+axiom core.str.Str.is_empty : Str → Result Bool
+
+/-- [core::str::{str}::is_char_boundary]:
+    Source: '/rustc/library/core/src/str/mod.rs', lines 377:4-377:62
+    Name pattern: [core::str::{str}::is_char_boundary]
+    Visibility: public -/
+@[rust_fun "core::str::{str}::is_char_boundary"]
+axiom core.str.Str.is_char_boundary : Str → Std.Usize → Result Bool
+
 /-- [core::str::{str}::as_bytes]:
     Source: '/rustc/library/core/src/str/mod.rs', lines 515:4-515:41
     Name pattern: [core::str::{str}::as_bytes]
@@ -166,12 +280,26 @@ axiom core.str.iter.EncodeUtf16.Insts.CoreIterTraitsIteratorIteratorU16.next
 @[rust_fun "core::str::{str}::as_bytes"]
 axiom core.str.Str.as_bytes : Str → Result (Slice Std.U8)
 
+/-- [core::str::{str}::split_at]:
+    Source: '/rustc/library/core/src/str/mod.rs', lines 861:4-861:60
+    Name pattern: [core::str::{str}::split_at]
+    Visibility: public -/
+@[rust_fun "core::str::{str}::split_at"]
+axiom core.str.Str.split_at : Str → Std.Usize → Result (Str × Str)
+
 /-- [core::str::{str}::encode_utf16]:
     Source: '/rustc/library/core/src/str/mod.rs', lines 1377:4-1377:49
     Name pattern: [core::str::{str}::encode_utf16]
     Visibility: public -/
 @[rust_fun "core::str::{str}::encode_utf16"]
 axiom core.str.Str.encode_utf16 : Str → Result core.str.iter.EncodeUtf16
+
+/-- [core::str::traits::{impl core::cmp::PartialEq<str> for str}::eq]:
+    Source: '/rustc/library/core/src/str/traits.rs', lines 30:4-30:37
+    Name pattern: [core::str::traits::{core::cmp::PartialEq<str, str>}::eq]
+    Visibility: public -/
+@[rust_fun "core::str::traits::{core::cmp::PartialEq<str, str>}::eq"]
+axiom Str.Insts.CoreCmpPartialEqStr.eq : Str → Str → Result Bool
 
 /-- [core::time::{impl core::cmp::PartialEq<core::time::Duration> for core::time::Duration}::eq]:
     Source: '/rustc/library/core/src/time.rs', lines 81:22-81:31
