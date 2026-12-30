@@ -289,23 +289,29 @@ fn correctly_complete_the_stage_after_close() {
 }
 
 #[test]
-fn write_range_validates_bounds_and_ignores_empty_writes() {
+fn write_range_emits_the_part_of_the_range_that_is_in_the_array() {
   let (mut probe, mut stream) = materialize(
     &StreamConverters::as_output_stream_with(TestTime::dilated(Duration::from_secs(5))),
     &Attributes::none(),
   );
 
-  let err = stream.write_range(&[1, 2, 3], 2, 2).unwrap_err();
-  assert_eq!(err.kind(), ErrorKind::InvalidInput);
-  stream.write_range(&[1, 2, 3], 1, 0).unwrap();
+  stream.write_range(&[], 0, 1).unwrap();
   assert_eq!(stream.write(&[]).unwrap(), 0);
   probe.expect_no_message();
 
-  let rx = in_background(stream, |out| out.write_range(&[10, 20, 30, 40], 1, 2));
+  let rx = in_background(stream, |out| {
+    out.write_range(&[10, 20, 30, 40], 1, 2)?;
+    out.write_range(&[1, 2, 3], 1, 0)?;
+    out.write_range(&[1, 2, 3], 2, 2)
+  });
   let (res, stream) = pump_until(&mut probe, &rx, WAIT_TIMEOUT);
   res.unwrap();
-  probe.request(1);
-  probe.expect_next(ByteString::from_array(&[20, 30], 0, 2));
+  probe.request(3);
+  probe.expect_next_n([
+    ByteString::from_array(&[20, 30], 0, 2),
+    ByteString::empty(),
+    ByteString::from_array(&[3], 0, 1),
+  ]);
 
   let (closed, _stream) = drive_close(&mut probe, stream);
   closed.unwrap();
