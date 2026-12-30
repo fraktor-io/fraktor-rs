@@ -14,14 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure judgments of the operators that hold elements back (`OverflowStrategy.scala:34-98`,
-//! `Ops.scala:93-141`, `Ops.scala:951-1217`).
+//! Pure judgments of the operators that hold elements back or weigh them
+//! (`OverflowStrategy.scala:34-98`, `Ops.scala:93-141`, `Ops.scala:798-850`,
+//! `Ops.scala:951-1217`).
 
 mod batch_budget;
 mod batch_step;
 mod buffer_overflow_action;
 mod buffer_overflow_policy;
 mod filter_step;
+mod group_step;
+mod group_weight;
 mod held_batch;
 mod overflow_strategy_kind;
 
@@ -34,5 +37,7 @@ pub use batch_step::BatchStep;
 pub use buffer_overflow_action::BufferOverflowAction;
 pub use buffer_overflow_policy::BufferOverflowPolicy;
 pub use filter_step::FilterStep;
+pub use group_step::GroupStep;
+pub use group_weight::GroupWeight;
 pub use held_batch::HeldBatch;
 pub use overflow_strategy_kind::OverflowStrategyKind;

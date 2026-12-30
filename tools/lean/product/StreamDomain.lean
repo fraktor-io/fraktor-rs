@@ -3,6 +3,7 @@ import StreamDomain.Funs
 import StreamDomain.Proofs
 import StreamDomain.BoundarySubscriber
 import StreamDomain.FilterStep
+import StreamDomain.GroupWeight
 import StreamDomain.HeldBatch
 import StreamDomain.LimitBudget
 import StreamDomain.MapConcatStep

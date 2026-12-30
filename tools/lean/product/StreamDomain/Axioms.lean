@@ -241,3 +241,8 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.an_element_gets_the_index_and_the_next_one_follows
 #print axioms StreamDomain.Proofs.indexing_many
 #print axioms StreamDomain.Proofs.the_indices_count_the_elements
+#print axioms StreamDomain.Proofs.GroupWeight.a_group_starts_iff_the_minimum_is_positive
+#print axioms StreamDomain.Proofs.GroupWeight.a_weight_is_refused_iff_negative
+#print axioms StreamDomain.Proofs.GroupWeight.an_element_is_answered_by_the_gathered_weight
+#print axioms StreamDomain.Proofs.GroupWeight.walk_follows_the_gathered_weight
+#print axioms StreamDomain.Proofs.GroupWeight.the_elements_are_grouped_as_specified

@@ -1159,6 +1159,34 @@ def buffering.filter_step.FilterStep.on_upstream_finish
   then ok buffering.filter_step.FilterStep.Wait
   else ok buffering.filter_step.FilterStep.Complete
 
+/-- [fraktor_stream_domain::buffering::group_weight::{fraktor_stream_domain::buffering::group_weight::GroupWeight}::new]:
+    Source: 'crates/stream/domain/src/buffering/group_weight.rs', lines 34:2-40:3
+    Visibility: public -/
+def buffering.group_weight.GroupWeight.new
+  (minimum : Std.I64) :
+  Result (Option buffering.group_weight.GroupWeight)
+  := do
+  if minimum > 0#i64
+  then ok (some { minimum, left := minimum })
+  else ok none
+
+/-- [fraktor_stream_domain::buffering::group_weight::{fraktor_stream_domain::buffering::group_weight::GroupWeight}::add]:
+    Source: 'crates/stream/domain/src/buffering/group_weight.rs', lines 45:2-55:3
+    Visibility: public -/
+def buffering.group_weight.GroupWeight.add
+  (self : buffering.group_weight.GroupWeight) (weight : Std.I64) :
+  Result (buffering.group_weight.GroupWeight × buffering.group_step.GroupStep)
+  := do
+  if weight < 0#i64
+  then ok (self, buffering.group_step.GroupStep.Refuse)
+  else
+    let left ← lift (core.num.I64.wrapping_sub self.left weight)
+    if left <= 0#i64
+    then
+      ok ({ self with left := self.minimum },
+        buffering.group_step.GroupStep.Emit)
+    else ok ({ self with left }, buffering.group_step.GroupStep.Keep)
+
 /-- [fraktor_stream_domain::buffering::held_batch::{fraktor_stream_domain::buffering::held_batch::HeldBatch}::new]:
     Source: 'crates/stream/domain/src/buffering/held_batch.rs', lines 36:2-38:3
     Visibility: public -/
