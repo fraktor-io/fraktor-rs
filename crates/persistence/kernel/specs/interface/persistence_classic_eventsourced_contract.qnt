@@ -21,14 +21,17 @@
 // deliveries go out.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:222-238, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:280-311, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:362-367, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:403-521, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:536-544, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:582-595, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:834-993, persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:249-410
-// spec: persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorSpec.scala:366-380, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorSpec.scala:1322-1333, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorJournalProtocolSpec.scala:73-86, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorJournalProtocolSpec.scala:226-247, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorStashingSpec.scala:1-323, persistence/src/test/scala/org/apache/pekko/persistence/AtLeastOnceDeliverySpec.scala:1-458
+// impl: persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:222-238, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:280-311, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:362-367, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:403-521, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:536-544, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:582-595, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:834-993, persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:249-410, actor/src/main/scala/org/apache/pekko/actor/Stash.scala:150-151, actor/src/main/scala/org/apache/pekko/actor/Stash.scala:181-188
+// spec: persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorSpec.scala:366-380, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorSpec.scala:1322-1333, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorJournalProtocolSpec.scala:73-86, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorJournalProtocolSpec.scala:226-247, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorStashingSpec.scala:1-323, persistence/src/test/scala/org/apache/pekko/persistence/AtLeastOnceDeliverySpec.scala:1-458, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorBoundedStashingSpec.scala:73-194
 // Differences: none.
 //
 // A command is sent, or the journal answers its oldest write, when the mailbox is empty. The mailbox
 // then runs until it is empty again, so a write stays pending over the inputs between. A restart
 // recovers within the message that caused it, so the messages that recovery stashes are only counted
 // against CAP.
+//
+// The mailbox sets one capacity, and both stashes take it (Stash.scala:150-151). Only the internal stash
+// has an overflow strategy. stash() throws, so the command fails and the actor restarts without it.
 //
 // The same handlers of one message are used in two ways. `step`, which is verified, handles one
 // message per action, so the invariant holds between two messages as well. The runs, which are
@@ -50,7 +53,8 @@
 // PersistFail restarts the actor. AsyncPanic and DeferPanic resume the same instance,
 // so a panic has to complete its invocation before the next callback runs.
 module persistence_classic_eventsourced_contract {
-  // fraktor-added: bound on the number of commands, messages or events in a scenario.
+  // The stash capacity of the mailbox, which bounds the user stash and the internal stash.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Stash.scala:150-151
   pure val CAP = 3
   // fraktor-added: bound on the number of commands, messages or events in a scenario.
   pure val MAX_COMMANDS = 6
@@ -389,6 +393,14 @@ module persistence_classic_eventsourced_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:510-521
   pure def panicsAtOnce(a: Actor, entry: Item): bool = kindOf(a, entry) == DeferPanic and a.pending.length() == 0
 
+  // The user stash throws when it holds CAP commands.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Stash.scala:181-188
+  pure def overflowsUserStash(a: Actor, entry: Item): bool = and {
+    kindOf(a, entry) == Stash,
+    not(a.released.contains(entry.id)),
+    a.userStash.length() >= CAP,
+  }
+
   // fraktor-added: post-command mode switch or single internal unstash (no `flush` needed when `journalBatch` did not grow).
   pure def finishCommand(flushed: Actor, failed: bool): Actor =
     if (flushed.pendingStashing > 0) { ...flushed, mode: PersistingEvents } else unstash(flushed, failed)
@@ -414,6 +426,7 @@ module persistence_classic_eventsourced_contract {
   pure def receiveStash(a: Actor, entry: Item): Actor =
     if (kindOf(a, entry) == Stash)
       if (a.released.contains(entry.id)) note(a, entry.id)
+      else if (overflowsUserStash(a, entry)) a
       else { ...a, userStash: a.userStash.append(entry), released: a.released.union(Set(entry.id)) }
     else
       // 590-595
@@ -465,7 +478,7 @@ module persistence_classic_eventsourced_contract {
   pure def runCommand(a: Actor, entry: Item): Actor = {
     val recorded = if (isReply(entry)) a else recordRun(a, entry)
     val received = receiveCommand(recorded, entry)
-    finishCommand(received, panicsAtOnce(recorded, entry))
+    finishCommand(received, panicsAtOnce(recorded, entry) or overflowsUserStash(recorded, entry))
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:855-857
@@ -565,12 +578,6 @@ module persistence_classic_eventsourced_contract {
     complete(flushed, failed)
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:881-892
-  pure def handleFailure(a: Actor, entry: Item): Actor = {
-    val done = handleEvent(a, entry, true)
-    restart(done)
-  }
-
   // 895-904
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:893-900
   pure def handleRejected(a: Actor, entry: Item): Actor = {
@@ -586,15 +593,24 @@ module persistence_classic_eventsourced_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:881-918
   pure def panics(a: Actor, entry: Item): bool = Set(AsyncPanic, DeferPanic).contains(kindOf(a, entry))
 
+  // The supervisor restarts the actor after a failing handler, and after a stash() that throws.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:280-311
+  pure def restarts(a: Actor, message: Message): bool = match message.envelope {
+    | Command => a.mode == ProcessingCommands and overflowsUserStash(a, message.item)
+    | Handled => fails(a, message.item)
+    | _ => false
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:941-993
   pure def handle(a: Actor, message: Message): Actor = {
     val entry = message.item
-    match message.envelope {
+    val handled = match message.envelope {
       | Command => handleCommand(a, entry)
       | WriteStarted => handleWriteStarted(a)
-      | Handled => if (fails(a, entry)) handleFailure(a, entry) else handleEvent(a, entry, panics(a, entry))
+      | Handled => handleEvent(a, entry, fails(a, entry) or panics(a, entry))
       | Rejected => handleRejected(a, entry)
     }
+    if (restarts(a, message)) restart(handled) else handled
   }
 
   // The actor with the first message taken out of its mailbox.
@@ -725,6 +741,17 @@ module persistence_classic_eventsourced_contract {
     }
   }
 
+  // The next command that calls stash() finds the user stash full.
+  // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
+  pure def fullUserStash: Actor = {
+    ...startActor,
+    inputs: [Stash, Stash, Stash],
+    turns: 1,
+    userStash: [command(1), command(2), command(3)],
+    released: Set(1, 2, 3),
+    firstRuns: [1, 2, 3],
+  }
+
   // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
   action startAt(start: Actor, id: int): bool = all {
     lastAction' = Init,
@@ -742,6 +769,7 @@ module persistence_classic_eventsourced_contract {
     startAt(writeBehindFailure, 3),
     startAt(fullStash, 5),
     startAt(batchPending, 3),
+    startAt(fullUserStash, 4),
   }
 
   // fraktor-added: drain the mailbox for one replay input.
@@ -822,11 +850,6 @@ module persistence_classic_eventsourced_contract {
   action advance(input: Stimulus, kind: CommandKind, accept: bool): bool = {
     val after = match input {
       | Timer => redeliver(state.actor)
-      | Arrival => {
-          val counted = { ...state.actor, turns: 1, inputs: state.actor.inputs.append(kind) }
-          val entry = command(state.nextId)
-          handleCommand(counted, entry)
-        }
       | Response => {
           val write = state.actor.writes[0]
           val rest = state.actor.writes.tail()
@@ -837,9 +860,13 @@ module persistence_classic_eventsourced_contract {
             handleWriteStarted(answered)
           }
         }
-      | Dispatch => {
-          val popped = taken(state.actor)
-          handle(popped, state.actor.mailbox[0])
+      // An arrival is handled at once, as if it had been the head of the mailbox.
+      | _ => {
+          val arrives = input == Arrival
+          val before = if (arrives) { ...state.actor, turns: 1, inputs: state.actor.inputs.append(kind) }
+            else taken(state.actor)
+          val message = if (arrives) envelope(Command, command(state.nextId)) else state.actor.mailbox[0]
+          handle(before, message)
         }
     }
     all {
@@ -963,6 +990,10 @@ module persistence_classic_eventsourced_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:222-235
   val internalStashIsBounded = atRest implies state.actor.internalStash.length() <= CAP
 
+  // Unlike the internal stash, the user stash never receives more than its capacity.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Stash.scala:181-188
+  val userStashIsBounded = state.actor.userStash.length() <= CAP
+
   // Completing a command also releases the stash when its inline handler panics.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:941-964
   val stashedCommandsRun: bool =
@@ -1023,6 +1054,7 @@ module persistence_classic_eventsourced_contract {
     rejectedHandlersNeverRun,
     handledInvocationsAreGone,
     internalStashIsBounded,
+    userStashIsBounded,
     stashedCommandsRun,
     deletionsStayInRange,
     deletingAllIsNeverRefused,
@@ -1142,6 +1174,19 @@ module persistence_classic_eventsourced_contract {
       .expect(state.obs.overflowed == 1)
       .then(answerWrite(true))
       .expect(state.obs.log == [1, 2, 102, 3, 103, 4, 104])
+
+  // Command 4 finds the user stash full and is lost. The restart returns the three others.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Stash.scala:181-188
+  run userStashOverflowRestartsTest =
+    initEmpty
+      .then(send(Stash))
+      .then(send(Stash))
+      .then(send(Stash))
+      .expect(state.obs == observe(startActor))
+      .then(send(Stash))
+      .expect(state.obs == { ...observe(startActor), log: [1, 2, 3], restarts: 1 })
+      .then(send(Defer))
+      .expect(state.obs.log == [1, 2, 3, 5, 105])
 
   // 961-964 pops the nested persist without counting it down, so command 2 is the last to run.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:941-993
@@ -1290,6 +1335,14 @@ module persistence_classic_eventsourced_contract {
       .then(issue(DeferAsync))
       .then(issue(DeferAsync))
       .expect(state.actor == fullStash and state.nextId == 5)
+
+  // fraktor-added: witness that the verification start state is reachable from an empty actor.
+  run fullUserStashIsReachedTest =
+    initEmpty
+      .then(issue(Stash))
+      .then(issue(Stash))
+      .then(issue(Stash))
+      .expect(state.actor == fullUserStash and state.nextId == 4)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorJournalProtocolSpec.scala:73-86
   run persistAllSharedHandlerOrderAndStashingTest =

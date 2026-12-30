@@ -17,6 +17,8 @@
 //! The configured default of the internal stash overflow strategy reaches a persistent actor
 //! that does not choose one (`Persistence.scala:124-125,255-261`, `Eventsourced.scala:222-235`).
 
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::{CapacityLimit, DispatchSettings, MailboxDefinition};
+
 use super::*;
 
 struct DefaultOverflowActor;
@@ -24,10 +26,6 @@ struct DefaultOverflowActor;
 impl PersistentActorBehavior for DefaultOverflowActor {
   fn persistence_id(&self) -> &str {
     "default-overflow"
-  }
-
-  fn internal_stash_capacity(&self) -> Option<usize> {
-    Some(1)
   }
 
   fn receive_recover(&mut self, _: &mut RecoveryContext<'_, '_, Self>, _: RecoveryEvent) -> Result<(), ActorError> {
@@ -54,7 +52,11 @@ fn configured_default_answers_a_stash_overflow() {
     .with_default_internal_stash_overflow_strategy(InternalStashOverflowStrategy::ReplyTo(Message::new(
       "busy".to_string(),
     )));
+  let mut mailboxes = DispatchSettings::new();
+  mailboxes
+    .define_mailbox("pekko.actor.default-mailbox", MailboxDefinition::new(None, Some(CapacityLimit::from_count(1))));
   let setup = ActorSystemSetup::empty()
+    .with_setup(mailboxes)
     .with_setup(persistence_setup)
     .with_setup(ClockSetup::new(KernelArc::new(HandClock::default())));
   let mut system =

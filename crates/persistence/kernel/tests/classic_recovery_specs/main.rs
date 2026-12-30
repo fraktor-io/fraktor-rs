@@ -17,6 +17,7 @@
 //! Recovery, stashing and timers of classic persistent actors, ported from the specs of
 //! `persistence/src/test/scala/org/apache/pekko/persistence/`.
 
+mod bounded_stashing_test;
 mod fixture;
 mod many_recoveries_test;
 mod optimized_recovery_test;

@@ -40,6 +40,7 @@ use fraktor_actor_kernel::kernel::{
     actor_path::ActorPath,
     actor_ref::ActorRef,
     actor_system::ActorSystem,
+    dispatch_settings::{CapacityLimit, DispatchSettings, MailboxDefinition},
     error::IllegalStateError,
     setup::{ActorSystemSetup, ClockSetup},
     supervision::{ActorError, Directive, FailureCause, SupervisorStrategy},
@@ -432,10 +433,6 @@ impl PersistentActorBehavior for ContractBehavior {
     "classic-contract"
   }
 
-  fn internal_stash_capacity(&self) -> Option<usize> {
-    Some(CAP)
-  }
-
   fn internal_stash_overflow_strategy(&self) -> Option<InternalStashOverflowStrategy> {
     Some(InternalStashOverflowStrategy::ReplyTo(self.overflowed.clone()))
   }
@@ -493,10 +490,12 @@ impl PersistentActorBehavior for ContractBehavior {
         Ok(())
       },
       | CommandKind::Stash => {
-        if self.released.lock().expect("released").insert(id) {
-          return ctx.stash();
+        if self.released.lock().expect("released").contains(&id) {
+          self.log(id);
+          return Ok(());
         }
-        self.log(id);
+        ctx.stash()?;
+        self.released.lock().expect("released").insert(id);
         Ok(())
       },
       | CommandKind::UnstashAll => {
@@ -582,8 +581,15 @@ impl ContractWorld {
       )
       .with_default_journal(JOURNAL);
     let clock = HandClock::default();
-    let setup =
-      ActorSystemSetup::empty().with_setup(persistence).with_setup(ClockSetup::new(KernelArc::new(clock.clone())));
+    let mut mailboxes = DispatchSettings::new();
+    mailboxes.define_mailbox(
+      "pekko.actor.default-mailbox",
+      MailboxDefinition::new(None, Some(CapacityLimit::from_count(CAP))),
+    );
+    let setup = ActorSystemSetup::empty()
+      .with_setup(persistence)
+      .with_setup(mailboxes)
+      .with_setup(ClockSetup::new(KernelArc::new(clock.clone())));
     let boundary = Arc::new(ManualBoundary(ChannelBoundary::new()));
     let mut system = ActorSystem::with_setup("ClassicContract", boundary, setup);
     let obs = Arc::new(Mutex::new(Obs::default()));
@@ -795,6 +801,18 @@ fn a_full_internal_stash_answers_with_the_overflow_reply() {
   assert_eq!(world.observed().log, [1, 2, 102, 3, 103, 4, 104]);
 }
 
+/// The user stash takes its bound from the mailbox as well (`Stash.scala:150-151,181-188`). The
+/// command that finds it full is lost with the incarnation, and the restart returns the others.
+#[test]
+fn a_full_user_stash_fails_the_command_and_restarts_the_actor() {
+  let mut world = world_after(&[CommandKind::Stash; CAP]);
+  assert_eq!(world.observed(), Obs::default());
+  world.send(4, CommandKind::Stash);
+  assert_eq!(world.observed(), Obs { log: vec![1, 2, 3], restarts: 1, ..Obs::default() });
+  world.send(5, CommandKind::Defer);
+  assert_eq!(world.observed().log, [1, 2, 3, 5, 105]);
+}
+
 /// `Eventsourced.scala:961-964` pops the nested persist without counting it down.
 #[test]
 fn a_persist_nested_in_a_persist_async_handler_keeps_the_actor_stashing() {
@@ -842,6 +860,7 @@ fn classic_eventsourced_follows_the_model() {
     ("stashInHandlerIsRefusedTest", 4),
     ("rejectedWriteTest", 5),
     ("overflowTest", 7),
+    ("userStashOverflowRestartsTest", 6),
     ("nestedPersistKeepsStashingTest", 6),
     ("deleteMessagesTest", 7),
     ("deleteWaitsForPersistTest", 4),
@@ -869,7 +888,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
       name: "BugPersistAllCountsOneStashing",
       run: "persistAllSharedHandlerOrderAndStashingTest",
       edits: &[("a.pendingStashing + BATCH_SIZE", "a.pendingStashing + 1")],
-      violates: ("commandsRunInArrivalOrder", "receive"),
+      violates: ("commandsRunInArrivalOrder", "nextCommand"),
       diverges: "persistAllSharedHandlerOrderAndStashingTest step 3 AnswerWrite.log: expected [111,102,122,133,2], got [111,122,133,2,102]",
     },
     Mutant {
@@ -899,7 +918,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
         "val resumed = { ...counted, mode: ProcessingCommands }",
         "val resumed = { ...counted, mode: ProcessingCommands, internalStash: counted.internalStash.foldl([], (acc, entry) => [entry].concat(acc)) }",
       )],
-      violates: ("commandsRunInArrivalOrder", "nextRejected"),
+      violates: ("commandsRunInArrivalOrder", "nextEvent"),
       diverges: "internalStashKeepsOrderTest step 4 AnswerWrite.log: expected [1,3,103], got [1]",
     },
     Mutant {
@@ -961,6 +980,13 @@ fn classic_eventsourced_rejects_each_broken_model() {
       )],
       violates: ("internalStashIsBounded", "receive"),
       diverges: "overflowTest step 5 Send.overflowed: expected 0, got 1",
+    },
+    Mutant {
+      name: "BugUserStashIgnoresItsCapacity",
+      run: "userStashOverflowRestartsTest",
+      edits: &[("a.userStash.length() >= CAP,", "a.userStash.length() > CAP,")],
+      violates: ("userStashIsBounded", "nextCommand"),
+      diverges: "userStashOverflowRestartsTest step 4 Send.log: expected [], got [1,2,3]",
     },
     Mutant {
       name: "BugDeletesBeyondTheLastNumber",
