@@ -1,0 +1,17 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/unattended_progress_boundary.qnt",
+  "source": "crates/actor/bundle/tests/unattended_progress_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "unattended-progress-mutants",
+    "unattended-progress-waiting-dispatcher"
+  ],
+  "package": "fraktor-actor",
+  "target": "unattended_progress_mbt_test",
+  "test": "unattended_progress_matches_quint_spec",
+  "job": "quint",
+  "step": "Unattended progress MBT"
+}
