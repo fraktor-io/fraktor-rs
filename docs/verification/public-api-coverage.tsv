@@ -5707,11 +5707,11 @@ pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::classic_re
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::spawned_classic_child(&self) -> Option<ClassicActorRef>	stored-value
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell(&self, message: T)	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_any(&self, _message: ErasedMessage)	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_boxed(&self, message: ErasedMessage) where T: From<Box<dyn Any + Send>>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_any(&self, _message: ErasedMessage)	serialize-messages-verification
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_boxed(&self, message: ErasedMessage) where T: From<Box<dyn Any + Send>>	serialize-messages-verification
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::uid(&self) -> i32	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::into_box(self) -> Box<dyn Any + Send>	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::new<T: Send + 'static>(message: T) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::into_box(self) -> Box<dyn Any + Send>	serialize-messages-verification
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::new<T: Send + 'static>(message: T) -> Self	serialize-messages-verification
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::cancel_all_timers(&mut self)	erased-actor-context-replayed
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::cancel_receive_timeout(&mut self)	typed-receive-timeout
@@ -13596,7 +13596,7 @@ pub struct fraktor_actor_typed_kernel::eventstream::UnhandledMessage	gap-actor-e
 pub struct fraktor_actor_typed_kernel::extension::ExtensionKey	typed-extensions
 pub struct fraktor_actor_typed_kernel::extension::ExtensionSetup<E: ExtensionId>	typed-extensions
 pub struct fraktor_actor_typed_kernel::extension::TypedExtensionsSetup	typed-extensions
-pub struct fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage	serialize-messages-verification
 pub struct fraktor_actor_typed_kernel::internal::receptionist::LocalReceptionist	data-value
 pub struct fraktor_actor_typed_kernel::internal::routing::ConsistentHashingLogic<T>	typed-consistent-hashing-routing
 pub struct fraktor_actor_typed_kernel::internal::routing::RandomLogic<T>	typed-random-routing
