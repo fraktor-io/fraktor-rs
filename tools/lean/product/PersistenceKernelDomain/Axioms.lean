@@ -90,3 +90,10 @@ import PersistenceKernelDomain
 #print axioms PersistenceKernelDomain.Proofs.offset_visible_grows_when_writes_end
 #print axioms PersistenceKernelDomain.Proofs.offset_visible_keeps_when_a_write_begins
 #print axioms PersistenceKernelDomain.Proofs.offset_visible_without_open_writes
+#print axioms PersistenceKernelDomain.Proofs.stored_numbers_none
+#print axioms PersistenceKernelDomain.Proofs.stored_numbers_store_spec
+#print axioms PersistenceKernelDomain.Proofs.stored_numbers_deletion_end_spec
+#print axioms PersistenceKernelDomain.Proofs.stored_numbers_deletes_spec
+#print axioms PersistenceKernelDomain.Proofs.stored_numbers_replay_limit_spec
+#print axioms PersistenceKernelDomain.Proofs.stored_numbers_shows_spec
+#print axioms PersistenceKernelDomain.Proofs.stored_numbers_later_event_survives

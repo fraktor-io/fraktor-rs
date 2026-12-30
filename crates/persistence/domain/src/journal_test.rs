@@ -20,7 +20,7 @@ extern crate std;
 
 use std::vec::Vec;
 
-use super::{ReplayFilterBounds, ReplayFilterConfigError, ReplaySession, ResponseOrder};
+use super::{ReplayFilterBounds, ReplayFilterConfigError, ReplaySession, ResponseOrder, StoredNumbers};
 
 #[test]
 fn a_response_waits_for_all_earlier_ones_and_comes_once() {
@@ -30,6 +30,29 @@ fn a_response_waits_for_all_earlier_ones_and_comes_once() {
   let order = order.deliver(1).expect("the first response");
   assert_eq!(order.deliver(1), None);
   assert_eq!(order.awaited(), Some(2));
+}
+
+#[test]
+fn a_deletion_ends_at_the_highest_number_and_does_not_lower_it() {
+  let numbers = StoredNumbers::NONE.store(1).store(3).store(2);
+  assert_eq!(numbers.highest(), 3);
+  assert_eq!([0, 2, 3, u64::MAX].map(|to| numbers.deletion_end(to)), [0, 2, 3, 3]);
+  assert_eq!([0, 1, 2, 3].map(|number| numbers.deletes(2, number)), [false, true, true, false]);
+  assert_eq!(StoredNumbers::NONE.deletion_end(u64::MAX), 0);
+}
+
+#[test]
+fn a_replay_shows_the_numbers_between_its_bounds() {
+  let numbers = StoredNumbers::NONE.store(3);
+  assert_eq!([1, 2, 3, 4].map(|number| numbers.shows(2, u64::MAX, number)), [false, true, true, false]);
+  assert_eq!([1, 2, 3].map(|number| numbers.shows(1, 2, number)), [true, true, false]);
+  assert!(!StoredNumbers::NONE.shows(0, u64::MAX, 0));
+}
+
+#[test]
+fn a_replay_hands_over_no_more_events_than_a_collection_takes() {
+  let limits = [0, 1, 2_147_483_647, 2_147_483_648, u64::MAX].map(StoredNumbers::replay_limit);
+  assert_eq!(limits, [0, 1, 2_147_483_647, 2_147_483_647, 2_147_483_647]);
 }
 
 #[test]

@@ -11,7 +11,7 @@ open at_least_once_delivery.delivery_window at_least_once_delivery.redelivery_po
 open effector.effector_phase effector.effector_event effector.command_decision
 open effector.eventsourced_mode effector.stash_overflow_strategy
 open journal.replay_filter_bounds journal.replay_filter_config_error
-open journal.replay_session journal.response_order
+open journal.replay_session journal.response_order journal.stored_numbers
 open slice.persistence_id_hash slice.slice_ranges
 open offset_sequence
 
@@ -1717,5 +1717,76 @@ theorem offset_visible_without_open_writes (s : OffsetSequence) :
     OffsetSequence.visible s none = ok s.last ∧
     OffsetSequence.visible OffsetSequence.START none = ok 0#u64 := by
   constructor <;> simp [OffsetSequence.visible, OffsetSequence.START]
+
+/- The numbers of a persistence id in the in-memory journal. These theorems translate the actions
+`added`, `deleted` and `replayed` and the invariants `everyStoredEventIsPublished`,
+`deletionsStopAtTheHighest`, `deletedEventsAreGone` and `replaysKeepTheirBounds` of
+`crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt`. -/
+
+/- A persistence id starts without events (`initial`). -/
+theorem stored_numbers_none : StoredNumbers.impl.highest StoredNumbers.NONE = ok 0#u64 := by
+  simp [StoredNumbers.impl.highest, StoredNumbers.NONE]
+
+/- Storing a number makes the highest one the maximum, for every number, 0 too. So it never falls
+(`added`). -/
+theorem stored_numbers_store_spec (s : StoredNumbers) (n : U64) :
+    StoredNumbers.store s n ⦃ s' => s'.highest.val = max s.highest.val n.val ⦄ := by
+  unfold StoredNumbers.store
+  split <;> simp only [WP.spec_ok] <;> scalar_tac
+
+/- A deletion ends at the requested number or at the highest one, whichever is smaller
+(`deletionsStopAtTheHighest`). -/
+theorem stored_numbers_deletion_end_spec (s : StoredNumbers) (requested : U64) :
+    StoredNumbers.deletion_end s requested ⦃ last => last.val = min requested.val s.highest.val ⦄ := by
+  unfold StoredNumbers.deletion_end
+  split <;> simp only [WP.spec_ok] <;> scalar_tac
+
+/- A deletion takes exactly the numbers from 1 to its end (`deleted`). -/
+theorem stored_numbers_deletes_spec (s : StoredNumbers) (requested n : U64) :
+    StoredNumbers.deletes s requested n ⦃ b =>
+      b = true ↔ 1 ≤ n.val ∧ n.val ≤ min requested.val s.highest.val ⦄ := by
+  unfold StoredNumbers.deletes
+  split
+  · apply WP.spec_bind (stored_numbers_deletion_end_spec s requested)
+    intro last hlast
+    simp only [WP.spec_ok, decide_eq_true_eq]
+    scalar_tac
+  · simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+    scalar_tac
+
+/- A replay hands over as many events as it asks for, but no more than `Int.MaxValue`, for every request
+(`safeLongToInt`, `persistence/src/main/scala/org/apache/pekko/persistence/journal/inmem/InmemJournal.scala:194,202-203`). -/
+theorem stored_numbers_replay_limit_spec (max : U64) :
+    StoredNumbers.replay_limit max ⦃ limit => limit.val = min max.val (2 ^ 31 - 1) ⦄ := by
+  unfold StoredNumbers.replay_limit
+  split <;> simp only [WP.spec_ok] <;> simp_all [MOST_EVENTS]
+  scalar_tac
+
+/- A replay shows exactly the numbers between its bounds that are not above the highest one, and none
+when no event was ever stored (`replayed`). -/
+theorem stored_numbers_shows_spec (s : StoredNumbers) (first last n : U64) :
+    StoredNumbers.shows s first last n ⦃ b =>
+      b = true ↔ 0 < s.highest.val ∧ first.val ≤ n.val ∧ n.val ≤ min last.val s.highest.val ⦄ := by
+  unfold StoredNumbers.shows
+  split
+  · split
+    · split
+      · simp only [WP.spec_ok, decide_eq_true_eq]
+        scalar_tac
+      · simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+        scalar_tac
+    · simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+      scalar_tac
+  · simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+    scalar_tac
+
+/- An event that is stored behind a deletion survives it, because its number is above the highest one
+at that time (`deletedEventsAreGone`). -/
+theorem stored_numbers_later_event_survives (s : StoredNumbers) (requested n : U64)
+    (h : s.highest.val < n.val) : StoredNumbers.deletes s requested n ⦃ b => b = false ⦄ := by
+  apply WP.spec_mono (stored_numbers_deletes_spec s requested n)
+  intro b hb
+  rw [← Bool.not_eq_true, hb]
+  scalar_tac
 
 end PersistenceKernelDomain.Proofs
