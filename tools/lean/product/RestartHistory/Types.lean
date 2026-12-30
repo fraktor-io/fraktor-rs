@@ -1276,6 +1276,113 @@ inductive io.socket_option_kind.SocketOptionKind where
 | OobInline : io.socket_option_kind.SocketOptionKind
 | TcpNoDelay : io.socket_option_kind.SocketOptionKind
 
+/-- [fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch]
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 30:0-33:1
+    Visibility: public -/
+structure io.tcp.accept_batch.AcceptBatch where
+  limit : Std.U32
+  left : Std.U32
+
+/-- [fraktor_actor_domain::io::tcp::accept_step::AcceptStep]
+    Source: 'crates/actor/domain/src/io/tcp/accept_step.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.tcp.accept_step.AcceptStep where
+| Try : io.tcp.accept_step.AcceptStep
+| Wait : io.tcp.accept_step.AcceptStep
+
+/-- [fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries]
+    Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 27:0-27:31
+    Visibility: public -/
+@[reducible]
+def io.tcp.connect_retries.ConnectRetries := Std.U32
+
+/-- [fraktor_actor_domain::io::tcp::connection_end::ConnectionEnd]
+    Source: 'crates/actor/domain/src/io/tcp/connection_end.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.tcp.connection_end.ConnectionEnd where
+| Close : io.tcp.connection_end.ConnectionEnd
+| Abort : io.tcp.connection_end.ConnectionEnd
+| Peer : io.tcp.connection_end.ConnectionEnd
+
+/-- [fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase]
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 30:0-41:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.tcp.connection_phase.ConnectionPhase where
+| Connecting : io.tcp.connection_phase.ConnectionPhase
+| AwaitingRegister : io.tcp.connection_phase.ConnectionPhase
+| Open : io.tcp.connection_phase.ConnectionPhase
+| Draining :
+  io.tcp.connection_end.ConnectionEnd →
+  io.tcp.connection_phase.ConnectionPhase
+| Closing : io.tcp.connection_phase.ConnectionPhase
+
+/-- [fraktor_actor_domain::io::tcp::end_verdict::EndVerdict]
+    Source: 'crates/actor/domain/src/io/tcp/end_verdict.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.tcp.end_verdict.EndVerdict where
+| Ignore : io.tcp.end_verdict.EndVerdict
+| Drain : io.tcp.end_verdict.EndVerdict
+| CloseNow : io.tcp.end_verdict.EndVerdict
+
+/-- [fraktor_actor_domain::io::tcp::read_budget::ReadBudget]
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 29:0-32:1
+    Visibility: public -/
+structure io.tcp.read_budget.ReadBudget where
+  buffer : Std.U32
+  left : Std.U32
+
+/-- [fraktor_actor_domain::io::tcp::read_step::ReadStep]
+    Source: 'crates/actor/domain/src/io/tcp/read_step.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.tcp.read_step.ReadStep where
+| Again : io.tcp.read_step.ReadStep
+| Wait : io.tcp.read_step.ReadStep
+
+/-- [fraktor_actor_domain::io::tcp::resume_verdict::ResumeVerdict]
+    Source: 'crates/actor/domain/src/io/tcp/resume_verdict.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.tcp.resume_verdict.ResumeVerdict where
+| Resumed : io.tcp.resume_verdict.ResumeVerdict
+| Later : io.tcp.resume_verdict.ResumeVerdict
+| Refuse : io.tcp.resume_verdict.ResumeVerdict
+
+/-- [fraktor_actor_domain::io::tcp::write_progress::WriteProgress]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.tcp.write_progress.WriteProgress where
+| Unfinished : io.tcp.write_progress.WriteProgress
+| Finished : io.tcp.write_progress.WriteProgress
+
+/-- [fraktor_actor_domain::io::tcp::write_progress_error::WriteProgressError]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress_error.rs', lines 21:0-21:30
+    Visibility: public -/
+@[reducible]
+def io.tcp.write_progress_error.WriteProgressError := Unit
+
+/-- [fraktor_actor_domain::io::tcp::write_state::WriteState]
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 30:0-34:1
+    Visibility: public -/
+structure io.tcp.write_state.WriteState where
+  left : Std.U64
+  is_suspended : Bool
+  has_waiter : Bool
+
+/-- [fraktor_actor_domain::io::tcp::write_verdict::WriteVerdict]
+    Source: 'crates/actor/domain/src/io/tcp/write_verdict.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.tcp.write_verdict.WriteVerdict where
+| Accept : io.tcp.write_verdict.WriteVerdict
+| RefuseFull : io.tcp.write_verdict.WriteVerdict
+| RefuseSuspended : io.tcp.write_verdict.WriteVerdict
+
 /-- [fraktor_actor_domain::pattern::ask_awaiter::AskAwaiter]
     Source: 'crates/actor/domain/src/pattern/ask_awaiter.rs', lines 33:0-41:1
     Visibility: public -/
