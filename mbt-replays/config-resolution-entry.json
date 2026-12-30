@@ -12,6 +12,7 @@
   "test": "config_resolution_mbt_test::config_resolution_matches_entries_of_referenced_objects",
   "negative_controls": [
     "config-resolution-entry-appends-twice",
+    "config-resolution-entry-drops-required",
     "config-resolution-entry-loses-below"
   ]
 }
