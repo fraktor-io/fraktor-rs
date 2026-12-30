@@ -96,8 +96,8 @@ fn run_probed(
 }
 
 /// `GroupedWeighted(size, ConstantFun.oneLong)`.
-fn grouped(size: u64) -> Flow<i32, Vec<i32>, NotUsed> {
-  typed(GroupedWeightedStage::new(size, |_: &i32| 1))
+fn grouped(size: i64) -> Flow<i32, Vec<i32>, NotUsed> {
+  typed(GroupedWeightedStage::try_new(size, |_: &i32| 1).expect("a positive size"))
 }
 
 /// No stage is left over after the end of the stream.
@@ -305,7 +305,7 @@ fn only_flag_elements_as_enqueued_that_will_also_be_passed_to_downstream() {
 fn deliver_bursts_of_messages() {
   const BURST_SIZE: i32 = 100;
   let mat = StreamSystem::start();
-  let source = queue(128).via(grouped(BURST_SIZE as u64)).async_boundary();
+  let source = queue(128).via(grouped(BURST_SIZE as i64)).async_boundary();
   let (send_queue, downstream) = source.to_mat(TestSink::probe(), Keep::both).run(&mat).expect("the stream runs");
   downstream.request(10);
 

@@ -24,7 +24,7 @@ mod flow_split_after_spec;
 mod flow_split_when_spec;
 mod split_after_first_element_test;
 
-use std::{sync::Arc, thread::sleep, time::Duration};
+use std::{fmt::Debug, sync::Arc, thread::sleep, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
   async_map::map_async::MapAsyncStage,
@@ -32,9 +32,9 @@ use fraktor_stream_kernel::kernel::{
   boundary::{Publisher, Subscription},
   dsl::{Flow, Sink, Source},
   error::StreamError,
-  graph_ops::GraphFragment,
+  graph_ops::{GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
-  operators::{basic_sources_sinks::SinkValue, windowing::GroupedWeightedStage, FlowStage},
+  operators::{basic_sources_sinks::SinkValue, windowing::GroupedWeightedStage},
   shape::{FlowShape, Inlet, Outlet},
   substream::{prefix_and_tail::PrefixAndTailStage, source::SubSource, SplitStage},
   supervision::SupervisionDecider,
@@ -92,14 +92,9 @@ fn one_to(end: i32) -> Source<i32> {
 }
 
 /// `grouped(n)`, which is `GroupedWeighted` with the cost 1 (`Flow.scala:1839-1840`).
-fn grouped<T: Send + 'static>(n: u64) -> Flow<T, Vec<T>, NotUsed> {
-  Flow::from_graph(GraphFragment::from_stage(StageBlueprint::new(
-    (1, 1),
-    |stage| FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0)),
-    move |ins, outs, cx| {
-      GroupedWeightedStage::<T>::new(n, |_| 1).create_logic_and_materialized_value(ins[0], outs[0], cx)
-    },
-  )))
+fn grouped<T: Debug + Send + 'static>(n: i64) -> Flow<T, Vec<T>, NotUsed> {
+  let stage = GroupedWeightedStage::try_with_describe(n, |_| 1, |element| format!("{element:?}"));
+  Flow::from_graph(GraphFlow::from_flow_stage(stage.expect("a positive size")))
 }
 
 /// `mapAsync(1)(_.runWith(sink))`.

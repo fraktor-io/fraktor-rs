@@ -14,20 +14,23 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Reusable `Sink.head` (`Sinks.scala:189-229`).
+//! Reusable `Sink.head` (`Sink.scala:195-200`, `Sinks.scala:189-222`).
 
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::marker::PhantomData;
 
 use super::SinkValue;
 use crate::kernel::{
-  error::StreamError,
+  error::{NoSuchElementError, StreamError},
   operators::SinkStage,
   shape::InletId,
   stage::{CreateContext, InHandler, StageContext, StageLogic},
 };
 
-/// Materializes the first element of the stream and cancels upstream, failing on an empty stream.
+/// Materializes the first element of the stream and cancels upstream.
+///
+/// The value fails with a [`NoSuchElementError`] if the stream completes without an element, and with the error
+/// of the stream if it fails.
 pub struct HeadSink<T> {
   _element: PhantomData<fn(T)>,
 }
@@ -65,9 +68,8 @@ impl<T: Send + 'static> InHandler for HeadInHandler<T> {
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let error = StreamError::from_message("head of empty stream");
-    self.result.complete(Err(error.clone()));
-    cx.fail_stage(error);
+    self.result.complete(Err(StreamError::from_error(NoSuchElementError::new("head of empty stream"))));
+    cx.complete_stage();
     Ok(())
   }
 

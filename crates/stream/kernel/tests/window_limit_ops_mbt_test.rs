@@ -19,7 +19,7 @@
 //!
 //! | `opMode` | Rust operator |
 //! |---|---|
-//! | 0 | `GroupedWeightedStage::new(paramN, cost 1)` |
+//! | 0 | `GroupedWeightedStage::try_new(paramN, cost 1)` |
 //! | 1 | `GroupedAdjacentByWeightedStage::new(key, paramN, cost 1)`, key = element / 100 |
 //! | 2 | `SlidingStage::new(paramN, paramStep)` |
 //! | 3 | `FlowWithContext::limit_weighted(max, cost = element)` |
@@ -202,7 +202,7 @@ impl Config {
     let budget = usize::try_from(self.budget).expect("a non-negative count");
     let flow = FlowWithContext::<i64, i64, ()>::as_source_with_context(|_| ());
     let logic = match self.op_mode {
-      | 0 => stage_logic(&GroupedWeightedStage::<i64>::new(n as u64, |_| 1)),
+      | 0 => stage_logic(&GroupedWeightedStage::<i64>::try_new(n as i64, |_| 1).expect("a positive minimum")),
       | 1 => stage_logic(&GroupedAdjacentByWeightedStage::new(|e: &i64| e / KEY_SPAN, n as u64, |_| 1)),
       | 2 => stage_logic(&SlidingStage::<i64>::new(n, self.param_step)),
       | 3 => return Operator::Flow(Box::new(flow.limit_weighted(self.budget, |cost| *cost).as_flow())),
@@ -214,11 +214,11 @@ impl Config {
     logic.into()
   }
 
-  /// Builds the mode's operator with `paramN = 0`; the operator rejects it by panicking.
+  /// Builds the mode's operator with `paramN = 0`; the operator rejects it with an error or a panic.
   fn accepts_zero(&self) -> bool {
     let step = self.param_step;
     let build: fn(usize) = match self.op_mode {
-      | 0 => |_| drop(GroupedWeightedStage::<i64>::new(0, |_| 1)),
+      | 0 => return GroupedWeightedStage::<i64>::try_new(0, |_| 1).is_ok(),
       | 1 => |_| drop(GroupedAdjacentByWeightedStage::new(|e: &i64| *e, 0, |_| 1)),
       | 2 => |step| drop(SlidingStage::<i64>::new(0, step)),
       | mode => panic!("opMode {mode} has no window size"),

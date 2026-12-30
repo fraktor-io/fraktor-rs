@@ -46,6 +46,7 @@ mod gated_executor_test;
 mod graph_interpreter_abort_mbt_test;
 mod graph_interpreter_hoisted_catch_mbt_test;
 mod graph_mat_value_mbt_test;
+mod grouped_weighted_mbt_test;
 mod held_threads;
 mod hosted_boundary;
 mod hosted_island;

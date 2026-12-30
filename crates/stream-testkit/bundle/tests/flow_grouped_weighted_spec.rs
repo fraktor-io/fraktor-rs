@@ -15,30 +15,22 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../scaladsl/FlowGroupedWeightedSpec.scala`.
-//!
-//! Three cases are open. `GroupedWeightedStage` takes `u64` weights, so the negative minimum of `:86-92` and the
-//! negative cost of `:102-112` cannot be written. The case at `:94-100` expects the message
-//! `requirement failed: minWeight must be greater than 0`, and the stage panics without the prefix.
 
 extern crate fraktor_actor;
 
-use std::time::Duration;
+use std::{fmt::Display, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::{Flow, Sink, Source},
   graph_ops::GraphFlow,
-  operators::{windowing::GroupedWeightedStage, FlowStage},
-  shape::{FlowShape, Inlet, Outlet},
+  io::IllegalArgumentError,
+  operators::windowing::GroupedWeightedStage,
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::{TestPublisher, TestSubscriber};
+use fraktor_stream_testkit::testkit::{StreamTestKit, TestPublisher, TestSubscriber};
 
-use super::{
-  scaladsl_window::expect_no_message_for,
-  stage_blueprint::{await_seq, StageBlueprint},
-  stream_system::StreamSystem,
-};
+use super::{scaladsl_window::expect_no_message_for, stage_blueprint::await_seq, stream_system::StreamSystem};
 
 const SHORT: Duration = Duration::from_millis(50);
 
@@ -47,25 +39,22 @@ fn stream_system() -> StreamSystem {
 }
 
 /// `groupedWeighted(minWeight)(costFn)`.
-pub(crate) fn grouped_weighted<T: Send + 'static>(
-  min_weight: u64,
-  cost: impl Fn(&T) -> u64 + Send + Sync + 'static,
-) -> Flow<T, Vec<T>, NotUsed> {
-  let stage = GroupedWeightedStage::new(min_weight, cost);
-  Flow::from_graph(GraphFlow::from_stage(StageBlueprint::new(
-    (1, 1),
-    |stage| FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0)),
-    move |ins, outs, cx| stage.create_logic_and_materialized_value(ins[0], outs[0], cx),
-  )))
+pub(crate) fn grouped_weighted<T: Display + Send + 'static>(
+  min_weight: i64,
+  cost: impl Fn(&T) -> i64 + Send + Sync + 'static,
+) -> Result<Flow<T, Vec<T>, NotUsed>, IllegalArgumentError> {
+  Ok(Flow::from_graph(GraphFlow::from_flow_stage(GroupedWeightedStage::try_new(min_weight, cost)?)))
 }
 
 /// `Await.result(Source(input).groupedWeighted(minWeight)(costFn).runWith(Sink.seq), remainingOrDefault)`.
-fn groups<T: Clone + Send + Sync + 'static>(
+fn groups<T: Clone + Display + Send + Sync + 'static>(
   input: Vec<T>,
-  min_weight: u64,
-  cost: impl Fn(&T) -> u64 + Send + Sync + 'static,
+  min_weight: i64,
+  cost: impl Fn(&T) -> i64 + Send + Sync + 'static,
 ) -> Vec<Vec<T>> {
-  await_seq(&Source::from_vec(input).via(grouped_weighted(min_weight, cost)), &stream_system())
+  let grouping = grouped_weighted(min_weight, cost).expect("a positive minimum");
+  let mat = stream_system();
+  StreamTestKit::assert_all_stages_stopped(&mat, || await_seq(&Source::from_vec(input).via(grouping), &mat))
 }
 
 /// `FlowGroupedWeightedSpec.scala:29-35`.
@@ -85,20 +74,20 @@ fn always_exhaust_a_source_into_a_single_group_if_cost_is_0() {
 #[test]
 fn exhaust_source_into_one_group_if_min_weight_equals_the_accumulated_cost_of_the_source() {
   let input: Vec<i32> = (1..=16).collect();
-  assert_eq!(groups(input.clone(), input.len() as u64, |_| 1), [input]);
+  assert_eq!(groups(input.clone(), input.len() as i64, |_| 1), [input]);
 }
 
 /// `FlowGroupedWeightedSpec.scala:55-62`.
 #[test]
 fn exhaust_a_source_into_one_group_if_min_weight_is_greater_than_the_accumulated_cost_of_source() {
   let input = vec!["this", "is", "some", "string"];
-  assert_eq!(groups(input.clone(), i64::MAX as u64, |e| e.len() as u64), [input]);
+  assert_eq!(groups(input.clone(), i64::MAX, |e| e.len() as i64), [input]);
 }
 
 /// `FlowGroupedWeightedSpec.scala:64-71`.
 #[test]
 fn emit_a_group_each_time_the_grouped_weight_is_greater_than_min_weight() {
-  assert_eq!(groups(vec![1_u64, 2, 1, 2], 2, |e| *e), [[1, 2], [1, 2]]);
+  assert_eq!(groups(vec![1_i64, 2, 1, 2], 2, |e| *e), [[1, 2], [1, 2]]);
 }
 
 /// `FlowGroupedWeightedSpec.scala:73-84`.
@@ -108,7 +97,7 @@ fn not_emit_group_when_grouped_weight_is_less_than_min_weight_and_upstream_has_n
   let (p, c) = (TestPublisher::<i32>::probe(), TestSubscriber::<Vec<i32>>::probe());
   // The cost 0 lets the stream accumulate elements until it completes.
   Source::from_publisher(p.clone())
-    .via(grouped_weighted(10, |_| 0))
+    .via(grouped_weighted(10, |_| 0).expect("a positive minimum"))
     .to(Sink::from_subscriber(c.clone()))
     .run(&mat)
     .expect("the stream runs");
@@ -119,4 +108,42 @@ fn not_emit_group_when_grouped_weight_is_less_than_min_weight_and_upstream_has_n
   let group = c.expect_next_with_timeout_pf(SHORT, |group| Some(group.clone()));
   assert_eq!(group, [1]);
   c.expect_complete();
+}
+
+/// `Source(1 to 5).groupedWeighted(minWeight)(_ => 1L)` throws, before there is a stream to run.
+fn fail_during_stream_initialization(min_weight: i64) {
+  let ex = grouped_weighted::<i32>(min_weight, |_| 1).err().expect("an IllegalArgumentError was expected");
+  assert_eq!(ex.to_string(), "requirement failed: minWeight must be greater than 0");
+}
+
+/// `FlowGroupedWeightedSpec.scala:86-92`.
+#[test]
+fn fail_during_stream_initialization_when_min_weight_is_negative() {
+  fail_during_stream_initialization(-1);
+}
+
+/// `FlowGroupedWeightedSpec.scala:94-100`.
+#[test]
+fn fail_during_stream_initialization_when_min_weight_is_0() {
+  fail_during_stream_initialization(0);
+}
+
+/// `FlowGroupedWeightedSpec.scala:102-112`.
+#[test]
+fn fail_the_stage_when_cost_fn_has_a_negative_result() {
+  let mat = stream_system();
+  StreamTestKit::assert_all_stages_stopped(&mat, || {
+    let (p, c) = (TestPublisher::<i32>::probe(), TestSubscriber::<Vec<i32>>::probe());
+    Source::from_publisher(p.clone())
+      .via(grouped_weighted(1, |_| -1).expect("a positive minimum"))
+      .to(Sink::from_subscriber(c.clone()))
+      .run(&mat)
+      .expect("the stream runs");
+    c.expect_subscription().request(1).expect("request");
+    expect_no_message_for(&c, SHORT);
+    p.send_next(1);
+    let error = c.expect_error();
+    let expected = IllegalArgumentError::new("Negative weight [-1] for element [1] is not allowed");
+    assert_eq!(error.downcast_ref::<IllegalArgumentError>(), Some(&expected), "{error}");
+  });
 }
