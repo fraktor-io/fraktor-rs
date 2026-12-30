@@ -1,0 +1,35 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/io/buffer_pool_state.rs",
+    "crates/actor/domain/src/io/buffer_return.rs",
+    "crates/actor/domain/src/io/buffer_source.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/IoBufferPool.lean",
+    "tools/lean/product/IoBufferPool/*"
+  ],
+  "axioms_file": "product/IoBufferPool/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::io::buffer_pool_state::BufferPoolState::new,crate::io::buffer_pool_state::BufferPoolState::acquire,crate::io::buffer_pool_state::BufferPoolState::allocation_failed,crate::io::buffer_pool_state::BufferPoolState::release,crate::io::buffer_pool_state::BufferPoolState::shutdown,crate::io::buffer_pool_state::BufferPoolState::idle,crate::io::buffer_pool_state::BufferPoolState::checked_out",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "IoBufferPool.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/IoBufferPool/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/IoBufferPool/Funs.lean"
+      }
+    ]
+  }
+}

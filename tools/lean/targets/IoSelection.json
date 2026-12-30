@@ -1,0 +1,38 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/io/capacity_verdict.rs",
+    "crates/actor/domain/src/io/channel_interest.rs",
+    "crates/actor/domain/src/io/channel_phase.rs",
+    "crates/actor/domain/src/io/channel_slot.rs",
+    "crates/actor/domain/src/io/interest_wait.rs",
+    "crates/actor/domain/src/io/selector_capacity.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/IoSelection.lean",
+    "tools/lean/product/IoSelection/*"
+  ],
+  "axioms_file": "product/IoSelection/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::io::selector_capacity::SelectorCapacity::new,crate::io::selector_capacity::SelectorCapacity::admit,crate::io::selector_capacity::SelectorCapacity::release,crate::io::selector_capacity::SelectorCapacity::is_limited,crate::io::interest_wait::InterestWait::is_enabled,crate::io::interest_wait::InterestWait::enable,crate::io::interest_wait::InterestWait::disable,crate::io::interest_wait::InterestWait::ready,crate::io::channel_slot::ChannelSlot::NEW,crate::io::channel_slot::ChannelSlot::open,crate::io::channel_slot::ChannelSlot::request,crate::io::channel_slot::ChannelSlot::enable,crate::io::channel_slot::ChannelSlot::disable,crate::io::channel_slot::ChannelSlot::ready,crate::io::channel_slot::ChannelSlot::begin_close,crate::io::channel_slot::ChannelSlot::vacate,crate::io::channel_slot::ChannelSlot::is_open",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "IoSelection.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/IoSelection/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/IoSelection/Funs.lean"
+      }
+    ]
+  }
+}
