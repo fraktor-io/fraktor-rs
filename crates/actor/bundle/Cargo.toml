@@ -697,3 +697,13 @@ required-features = ["tokio"]
 name = "unattended_progress_mbt_test"
 path = "tests/unattended_progress_mbt_test.rs"
 required-features = ["tokio"]
+
+[[test]]
+name = "std_runtime_setup_test"
+path = "tests/std_runtime_setup_test.rs"
+required-features = ["std"]
+
+[[test]]
+name = "manual_runtime_setup_test"
+path = "tests/manual_runtime_setup_test.rs"
+required-features = ["std"]

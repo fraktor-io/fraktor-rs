@@ -21,9 +21,11 @@
 //! the kernel's types (#931 S6b, #946).
 
 mod channel_boundary;
+mod manual_runtime_setup;
 #[cfg(feature = "tokio")]
 mod spawned_actor_system;
 mod std_dispatcher_prerequisites;
+mod std_runtime_setup;
 #[cfg(feature = "tokio")]
 mod tokio_boundary;
 #[cfg(feature = "tokio")]
@@ -35,9 +37,11 @@ mod tracing_logger;
 mod wait_driver;
 
 pub use channel_boundary::ChannelBoundary;
+pub use manual_runtime_setup::ManualRuntimeSetup;
 #[cfg(feature = "tokio")]
 pub use spawned_actor_system::{spawn_system, SpawnedActorSystem};
 pub use std_dispatcher_prerequisites::std_dispatcher_prerequisites;
+pub use std_runtime_setup::StdRuntimeSetup;
 #[cfg(feature = "tokio")]
 pub(crate) use tokio_execution_host::TokioExecutionHost;
 #[cfg(feature = "tokio")]
