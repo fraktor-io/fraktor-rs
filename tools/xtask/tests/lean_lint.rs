@@ -604,7 +604,7 @@ fn real_repo_targets_pass_static_lint_via_build_sh() {
   let tmp = TempDir::new().unwrap();
   let out = Command::new("bash")
     .arg(real.join("tools/lean/scripts/build.sh"))
-    .args(["lint", "--no-layer1", "ConfigPath", "ForwardTrace", "LeanLayer1", "BoundedPushWait"])
+    .args(["lint", "--no-layer1", "BidiAtopIdentity", "ForwardTrace", "LeanLayer1", "BoundedPushWait"])
     .env_remove("GITHUB_ACTIONS")
     .env_remove("FRAKTOR_LEAN_LOCK_HELD")
     .env("FRAKTOR_LEAN_LOCK_FILE", tmp.path().join("lean.lock"))
