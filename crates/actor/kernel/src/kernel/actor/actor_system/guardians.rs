@@ -54,9 +54,9 @@ impl ActorSystem {
   /// of `setup` is not used: the guardian supervises its children itself.
   ///
   /// The guardian starts before the loggers and the extensions
-  /// (`ActorRefProvider.scala:620-627`). On a dispatcher with threads it can
-  /// run before this returns, and the start can fail if it stops at once. On a
-  /// system that its callers drive, it first runs after this has returned.
+  /// (`ActorRefProvider.scala:620-627`). So it can run before this returns, and the
+  /// start can fail if it stops at once. On a system that its callers drive, the
+  /// caller of this function runs it.
   ///
   /// # Panics
   ///
@@ -86,11 +86,9 @@ impl ActorSystem {
     guardian: Props,
     after_library_extensions: impl FnOnce(&mut Self) -> Result<(), ExtensionError>,
   ) -> Result<Self, ExtensionError> {
-    let system = Self::try_start(name, boundary, setup, Some(guardian))
+    Self::try_start(name, boundary, setup, Some(guardian))
       .map_err(|error| ExtensionError::system_not_started(&error))?
-      .try_with_library_extensions(after_library_extensions)?;
-    Executor::lend(&system.executor, |executor| executor.offer_user_guardian());
-    Ok(system)
+      .try_with_library_extensions(after_library_extensions)
   }
 
   /// Returns the handle of the `/user` guardian, which supervises the

@@ -83,14 +83,14 @@ mod tests;
 /// The default protocol of the address a local actor system answers on.
 const DEFAULT_LOCAL_PROTOCOL: ActorProtocol = ActorProtocol::Fraktor;
 
-/// How many runs with system messages the start of a hand-driven system makes
-/// for its extensions at most (#2875).
+/// How many runs the start of a hand-driven system makes at most, once for the actors
+/// it starts itself and once, with system messages only, for its extensions (#2875).
 ///
-/// The start ends when no such run is left. Only system work that never ends,
-/// such as a `pre_start` that starts an actor like itself, reaches this limit.
+/// The start ends when no such run is left. Only work that never ends, such as a
+/// guardian that keeps telling itself something, reaches this limit.
 /// Pekko needs none, because its dispatchers run that work on other threads
 /// while `_start` returns (`ActorSystem.scala:1090-1112`).
-const MAX_EXTENSION_STARTUP_RUNS: usize = 16_384;
+const MAX_STARTUP_RUNS: usize = 16_384;
 
 impl ActorSystem {
   /// Creates a running actor system with the given name, whose actors share
@@ -440,14 +440,11 @@ impl ActorSystem {
       system.start_dead_letter_listener(settings);
     }
     system.event_stream.start_unsubscriber();
-    // Both the dead letter listener and the event stream unsubscriber are
-    // real actors whose initial `Create` and `Register` messages wait on
-    // the manual dispatcher when no pool backs their dispatchers. Consume
-    // them before the system is published so a manually driven system
-    // leaves no ready work behind (#256, #2446). The pools of a system that runs
-    // itself take them, as in Pekko.
+    // The pools of a system that runs itself take what the start has sent its actors,
+    // as in Pekko. A caller that drives its system gets one that has no work left
+    // (#256), unless its own guardian always has some.
     if !runs_itself {
-      system.drive_until_idle();
+      Executor::lend(&system.executor, |executor| executor.drive_at_most(MAX_STARTUP_RUNS));
     }
     Ok(system)
   }
@@ -559,7 +556,7 @@ impl ActorSystem {
       }
       // A hand-driven system has nobody else to start the actors of its extensions,
       // such as `SystemMaterializer`'s `/system/Materializers` guardian.
-      Executor::lend(&self.executor, |executor| executor.drain_manual_system_work(MAX_EXTENSION_STARTUP_RUNS));
+      Executor::lend(&self.executor, |executor| executor.drain_manual_system_work(MAX_STARTUP_RUNS));
     }
     self.executor.mark_initialized();
     Ok(self)
