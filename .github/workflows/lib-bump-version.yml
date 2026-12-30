@@ -186,27 +186,36 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATE_SHA: ${{ github.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          work=$(mktemp -d)
-          trap 'rm -rf "$work"' EXIT
+          scan=$(mktemp -d)
+          trap 'rm -rf "$scan"' EXIT
 
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          git rev-list --parents -n 1 "$CANDIDATE_SHA" | awk '{ print NF - 1 }' > "$work/parents.txt"
-          git show "${CANDIDATE_SHA}^1:Cargo.toml" > "$work/parent-Cargo.toml" 2>/dev/null || rm -f "$work/parent-Cargo.toml"
-          git show "${CANDIDATE_SHA}:Cargo.toml" > "$work/current-Cargo.toml" 2>/dev/null || rm -f "$work/current-Cargo.toml"
-          git show "${CANDIDATE_SHA}^1:Cargo.lock" > "$work/parent-Cargo.lock" 2>/dev/null || rm -f "$work/parent-Cargo.lock"
-          git show "${CANDIDATE_SHA}:Cargo.lock" > "$work/current-Cargo.lock" 2>/dev/null || rm -f "$work/current-Cargo.lock"
-          git diff-tree --no-commit-id --name-only -r "${CANDIDATE_SHA}^1" "$CANDIDATE_SHA" > "$work/changed-files.txt"
-          git ls-remote --tags origin > "$work/remote-tags.txt"
+          git ls-remote --tags origin > "$scan/remote-tags.txt"
 
-          on_main="false"
-          if git merge-base --is-ancestor "$CANDIDATE_SHA" origin/main; then
-            on_main="true"
-          fi
+          # A merge-queue push can hold several commits, and the release need not be the last one.
+          candidates=$(python3 .github/release-gate.py tag-candidates --before="$PUSH_BEFORE" --sha="$PUSH_SHA")
+          release_tag=""
+          release_sha=""
+          for CANDIDATE_SHA in $candidates; do
+            work="$scan/$CANDIDATE_SHA"
+            mkdir "$work"
+            git rev-list --parents -n 1 "$CANDIDATE_SHA" | awk '{ print NF - 1 }' > "$work/parents.txt"
+            git show "${CANDIDATE_SHA}^1:Cargo.toml" > "$work/parent-Cargo.toml" 2>/dev/null || rm -f "$work/parent-Cargo.toml"
+            git show "${CANDIDATE_SHA}:Cargo.toml" > "$work/current-Cargo.toml" 2>/dev/null || rm -f "$work/current-Cargo.toml"
+            git show "${CANDIDATE_SHA}^1:Cargo.lock" > "$work/parent-Cargo.lock" 2>/dev/null || rm -f "$work/parent-Cargo.lock"
+            git show "${CANDIDATE_SHA}:Cargo.lock" > "$work/current-Cargo.lock" 2>/dev/null || rm -f "$work/current-Cargo.lock"
+            git diff-tree --no-commit-id --name-only -r "${CANDIDATE_SHA}^1" "$CANDIDATE_SHA" > "$work/changed-files.txt"
 
-          python3 - "$GITHUB_REPOSITORY" "$CANDIDATE_SHA" "$work/pulls.json" <<'PY'
+            on_main="false"
+            if git merge-base --is-ancestor "$CANDIDATE_SHA" origin/main; then
+              on_main="true"
+            fi
+
+            python3 - "$GITHUB_REPOSITORY" "$CANDIDATE_SHA" "$work/pulls.json" <<'PY'
           import json
           import subprocess
           import sys
@@ -265,22 +274,36 @@ jobs:
               json.dump(pulls, handle)
           PY
 
-          tag=$(python3 .github/release-gate.py check \
-            --mode tag \
-            --repository "$GITHUB_REPOSITORY" \
-            --sha "$CANDIDATE_SHA" \
-            --parents "$work/parents.txt" \
-            --parent-version "$work/parent-Cargo.toml" \
-            --version-file "$work/current-Cargo.toml" \
-            --changed-files "$work/changed-files.txt" \
-            --pulls "$work/pulls.json" \
-            --remote-tags "$work/remote-tags.txt" \
-            --on-main "$on_main" \
-            --allow-cargo-lock \
-            --parent-lock "$work/parent-Cargo.lock" \
-            --lock-file "$work/current-Cargo.lock")
+            tag=$(python3 .github/release-gate.py check \
+              --mode tag \
+              --repository "$GITHUB_REPOSITORY" \
+              --sha "$CANDIDATE_SHA" \
+              --parents "$work/parents.txt" \
+              --parent-version "$work/parent-Cargo.toml" \
+              --version-file "$work/current-Cargo.toml" \
+              --changed-files "$work/changed-files.txt" \
+              --pulls "$work/pulls.json" \
+              --remote-tags "$scan/remote-tags.txt" \
+              --on-main "$on_main" \
+              --allow-cargo-lock \
+              --parent-lock "$work/parent-Cargo.lock" \
+              --lock-file "$work/current-Cargo.lock")
 
-          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+            if [ -z "$tag" ]; then
+              continue
+            fi
+            if [ -n "$release_tag" ]; then
+              echo "::error::more than one release in a push: ${release_tag} at ${release_sha}, ${tag} at ${CANDIDATE_SHA}" >&2
+              exit 1
+            fi
+            release_tag="$tag"
+            release_sha="$CANDIDATE_SHA"
+          done
+
+          {
+            echo "tag=${release_tag}"
+            echo "candidate_sha=${release_sha}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub App token for release tag
         id: app
@@ -296,12 +319,20 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          CANDIDATE_SHA: ${{ github.sha }}
+          CANDIDATE_SHA: ${{ steps.verify.outputs.candidate_sha }}
           TAG: ${{ steps.verify.outputs.tag }}
         run: |
           set -euo pipefail
           if [ "${PUSH_RELEASE_TAG:-false}" != "true" ]; then
             echo "::error::Refusing to push release tag while PUSH_RELEASE_TAG is not 'true'" >&2
+            exit 1
+          fi
+          if [ -z "$TAG" ] || ! [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Refusing to push release tag '${TAG}' at '${CANDIDATE_SHA}': no verified release" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$CANDIDATE_SHA" origin/main; then
+            echo "::error::Refusing to push release tag ${TAG}: ${CANDIDATE_SHA} is not on main" >&2
             exit 1
           fi
 

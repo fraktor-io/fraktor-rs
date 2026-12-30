@@ -10,12 +10,11 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
-from release_workspace import library_packages
+from release_workspace import VERSION_FILE, GateError, Revision, library_packages
 
 NUMERIC = r"0|[1-9][0-9]*"
 IDENT = r"0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*"
 VERSION = re.compile(rf"({NUMERIC})\.({NUMERIC})\.({NUMERIC})(?:-((?:{IDENT})(?:\.(?:{IDENT}))*))?")
-VERSION_FILE = "Cargo.toml"
 LOCK_FILE = "Cargo.lock"
 WORKSPACE_PACKAGE_HEADER = "[workspace.package]"
 WORKSPACE_DEPS_HEADER = "[workspace.dependencies]"
@@ -26,10 +25,6 @@ Stubs = frozenset[tuple[str, str]]
 VERSION_LINE = re.compile(r'version = "([^"\\]*)"')
 VERSION_KEY = re.compile(r'[ \t]*(?:version(?=[ \t=.])|"version"|\'version\')')
 INLINE_VER = re.compile(r'(\bversion[ \t]*=[ \t]*"=?)([^"\\]+)(")')
-
-
-class GateError(Exception):
-    """Fail-closed release gate error."""
 
 
 class MissingVersionError(GateError):
@@ -324,6 +319,12 @@ def standalone_locks(paths: Iterable[str], before: Reader, after: Reader, librar
         if any(_is_lockstep(p, libraries, stubs) for p in pkgs):
             found.append(StandaloneLock(path, stubs, text, after(path)))
     return found
+
+
+def committed_standalone_locks(sha: str, libraries: set[str], root: str | None = None) -> list[StandaloneLock]:
+    """Read both sides from the commit, in the repository that `--metadata` names or in the current one."""
+    parent = Revision(f"{sha}^1", GateError, root)
+    return standalone_locks(parent.files, parent.read, Revision(sha, GateError, root).read, libraries)
 
 
 @contextmanager

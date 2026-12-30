@@ -4,12 +4,17 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+import test_release_standalone_locks as lockstep
+from release_switch_support import TAG_PUSH_STEP, evaluate, field, step_text
 from release_test_support import (
     ALL_CRATES,
     GITHUB,
@@ -25,6 +30,19 @@ from release_test_support import (
 
 gate = load_gate()
 SHA = "a" * 40
+ZERO_SHA = "0" * 40
+VERIFY_STEP = "Verify squash-merged release candidate via release-gate.py"
+GH_STUB = """#!/bin/sh
+case "$*" in
+  *"/files "*) number=${3%/files}; cat "$PULLS/${number##*/}.files" ;;
+  "api repos/"*"/pulls") sha=${2%/pulls}; cat "$PULLS/${sha##*/}.json" 2>/dev/null || echo "[]" ;;
+  *) echo "unexpected gh call: $*" >&2; exit 9 ;;
+esac
+"""
+GIT_STUB = """#!/bin/sh
+case " $* " in *" push "*) printf '%s\\n' "$*" >> "$PULLS/pushed"; exit 0 ;; esac
+exec "$REAL_GIT" "$@"
+"""
 
 
 def make_candidate(
@@ -489,6 +507,204 @@ class CommandLineTest(unittest.TestCase):
             read_res = self.run_gate("read-version", "--file", str(path))
             self.assertEqual((read_res.returncode, read_res.stdout), (0, "0.2.0\n"))
             self.assertEqual(path.read_text(encoding="utf-8"), workspace_cargo_toml("0.2.0"))
+
+
+class TagReleasePushTest(lockstep.BumpCase):
+    """Run the real steps of the tag-release job on a real repository, with only `gh` and `git push` stubbed."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.tools = Path(directory.name)
+        for name, body in (("gh", GH_STUB), ("git", GIT_STUB)):
+            (self.tools / name).write_text(body, encoding="utf-8")
+            (self.tools / name).chmod(0o755)
+        (self.repo / ".git" / "info" / "exclude").write_text(".github/\n", encoding="utf-8")
+        (self.repo / ".github").mkdir()
+        for module in ("release-gate.py", "release_gate_manifest.py", "release_workspace.py"):
+            shutil.copy(GITHUB / module, self.repo / ".github" / module)
+        self.git("remote", "add", "origin", ".")
+        self.before = self.git("rev-parse", "HEAD")
+        self.workflow = (GITHUB / "workflows" / "lib-bump-version.yml").read_text(encoding="utf-8")
+
+    def release(self, version: str, ref: str | None = None) -> str:
+        """Squash-merge a version bump whose pull request comes from `ref`, or from its release branch."""
+        previous = gate.locate_version(self.read(VERSION_FILE)).version
+        self.passes("set-version", version)
+        self.passes("update-lockfiles", "--version", version)
+        sha = self.commit()
+        number = version.replace(".", "")
+        row = {**pull(sha, version, previous, ref=ref, whole_diff=None), "number": int(number)}
+        (self.tools / f"{sha}.json").write_text(json.dumps([row]), encoding="utf-8")
+        changed = self.git("diff-tree", "--no-commit-id", "--name-only", "-r", f"{sha}^1", sha)
+        (self.tools / f"{int(number)}.files").write_text(changed + "\n", encoding="utf-8")
+        return sha
+
+    def merge_source(self) -> str:
+        self.write(lockstep.LIBRARY_SOURCE, self.read(lockstep.LIBRARY_SOURCE) + "// more\n")
+        return self.commit()
+
+    def merge_manifest_edit(self) -> str:
+        self.write(VERSION_FILE, self.read(VERSION_FILE) + "# A dependency change without a version bump.\n")
+        return self.commit()
+
+    def run_step(self, name: str, github: dict, outputs: dict[str, str]) -> tuple[int, dict[str, str], str]:
+        """Run a step with the `env` that its own expressions give it."""
+        text = step_text(self.workflow, name)
+        context = {
+            "github": {"token": "read-token", **github},
+            "steps": {"verify": {"outputs": outputs}, "app": {"outputs": {"token": "app-token"}}},
+        }
+        declared = re.findall(r"^          (\w+): (\$\{\{.*\}\})$", text.split("        run: |\n")[0], re.MULTILINE)
+        output = self.tools / "output"
+        output.write_text("", encoding="utf-8")
+        env = {
+            **os.environ,
+            **lockstep.GIT_ENV,
+            "PATH": f"{self.tools}{os.pathsep}{os.environ['PATH']}",
+            "REAL_GIT": shutil.which("git") or "",
+            "PULLS": str(self.tools),
+            "PUSH_RELEASE_TAG": "true",
+            "GITHUB_REPOSITORY": REPOSITORY,
+            "GITHUB_SHA": github["sha"],
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_STEP_SUMMARY": str(self.tools / "summary"),
+            **{key: str(evaluate(value, context) or "") for key, value in declared},
+        }
+        result = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", field(text, "run", 8) or "exit 9"],
+            cwd=self.repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        written = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+        return result.returncode, written, result.stderr
+
+    def verify_push(self, before: str | None = None) -> tuple[int, dict[str, str], str]:
+        sha = self.git("rev-parse", "main")
+        event = {"before": self.before if before is None else before}
+        return self.run_step(VERIFY_STEP, {"sha": sha, "event": event}, {})
+
+    def push_tag(self, outputs: dict[str, str]) -> tuple[int, str]:
+        github = {"sha": self.git("rev-parse", "main"), "event": {"before": self.before}}
+        code, _written, errors = self.run_step(TAG_PUSH_STEP, github, outputs)
+        return code, errors
+
+    def assert_tags(self, sha: str, version: str, before: str | None = None) -> None:
+        code, outputs, errors = self.verify_push(before)
+        self.assertEqual((code, outputs), (0, {"tag": f"v{version}", "candidate_sha": sha}), errors)
+        code, errors = self.push_tag(outputs)
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(self.git("rev-parse", f"refs/tags/v{version}"), sha)
+        self.assertIn(f"refs/tags/v{version}", (self.tools / "pushed").read_text(encoding="utf-8"))
+
+    def assert_no_release(self, before: str | None = None) -> None:
+        code, outputs, errors = self.verify_push(before)
+        self.assertEqual((code, outputs), (0, {"tag": "", "candidate_sha": ""}), errors)
+
+    def assert_refused(self, *messages: str, before: str | None = None) -> None:
+        code, outputs, errors = self.verify_push(before)
+        self.assertNotEqual(code, 0, errors)
+        self.assertEqual(outputs, {})
+        for message in messages:
+            self.assertIn(message, errors)
+
+    def test_a_release_pushed_alone_is_tagged(self) -> None:
+        self.assert_tags(self.release("0.1.0"), "0.1.0")
+
+    def test_a_release_below_other_pull_requests_is_tagged_on_its_own_commit(self) -> None:
+        self.merge_manifest_edit()
+        release = self.release("0.1.0")
+        self.merge_source()
+        self.merge_manifest_edit()
+        self.assertNotEqual(self.merge_source(), release)
+        self.assert_tags(release, "0.1.0")
+        # A rerun finds its own tag in place.
+        self.assert_no_release()
+
+    def test_a_push_without_a_version_change_requests_no_tag(self) -> None:
+        self.merge_source()
+        self.assert_no_release()
+        self.merge_manifest_edit()
+        self.merge_source()
+        self.assert_no_release()
+
+    def test_an_illegal_version_change_below_a_clean_commit_is_refused(self) -> None:
+        bad = self.release("0.1.0", ref="feature/bump")
+        self.merge_source()
+        self.assert_refused(f"{bad} is not a squash merge of release/v0.1.0 into main")
+        # A valid release above it does not hide it.
+        self.release("0.2.0")
+        self.assert_refused(f"{bad} is not a squash merge of release/v0.1.0 into main")
+
+    def test_an_illegal_version_change_above_a_release_is_refused(self) -> None:
+        self.release("0.1.0")
+        bad = self.release("0.2.0", ref="feature/bump")
+        self.assert_refused(f"{bad} is not a squash merge of release/v0.2.0 into main")
+
+    def test_two_releases_in_one_push_are_refused(self) -> None:
+        first, second = self.release("0.1.0"), self.release("0.2.0")
+        self.merge_source()
+        self.assert_refused("more than one release", first, second)
+        # An operator recovers by tagging the older release by hand and rerunning the job.
+        self.git("tag", "v0.1.0", first)
+        self.assert_tags(second, "0.2.0")
+
+    def test_a_push_without_a_before_commit_inspects_the_pushed_commit_alone(self) -> None:
+        release = self.release("0.1.0")
+        for before in (ZERO_SHA, ""):
+            with self.subTest(before=before):
+                code, outputs, errors = self.verify_push(before)
+                self.assertEqual((code, outputs), (0, {"tag": "v0.1.0", "candidate_sha": release}), errors)
+        self.merge_source()
+        for before in (ZERO_SHA, ""):
+            with self.subTest(before=before, top="source"):
+                self.assert_no_release(before)
+
+    def test_a_range_that_is_not_the_first_parent_history_is_refused(self) -> None:
+        self.git("checkout", "-q", "-b", "side")
+        side = self.merge_source()
+        self.git("checkout", "-q", "main")
+        self.release("0.1.0")
+        outside = "is not on the first-parent history of"
+        top = self.git("rev-parse", "main")
+        cases = {"unknown": ("f" * 40, "::error::"), "not an ancestor": (side, outside), "no commit": (top, outside)}
+        cases |= {"option": ("--all", "::error::"), "short": (self.before[:12], "::error::")}
+        for label, (before, message) in cases.items():
+            with self.subTest(label):
+                self.assert_refused(message, before=before)
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "side")
+        with self.subTest("ancestor through the second parent"):
+            self.assert_refused(outside, before=side)
+
+    def test_the_push_step_tags_only_a_commit_that_the_verify_step_named(self) -> None:
+        push = step_text(self.workflow, TAG_PUSH_STEP)
+        self.assertEqual(field(push, "CANDIDATE_SHA", 10), "${{ steps.verify.outputs.candidate_sha }}")
+        self.assertNotIn("github.sha", push)
+
+        self.git("checkout", "-q", "-b", "side")
+        side = self.merge_source()
+        self.git("checkout", "-q", "main")
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        good = {"tag": "v0.1.0", "candidate_sha": self.before}
+        for label, change in {
+            "no tag": {"tag": ""},
+            "no commit": {"candidate_sha": ""},
+            "a branch": {"candidate_sha": "main"},
+            "a short commit": {"candidate_sha": self.before[:12]},
+            "a commit outside main": {"candidate_sha": side},
+            "an unknown commit": {"candidate_sha": "f" * 40},
+        }.items():
+            with self.subTest(label):
+                code, errors = self.push_tag({**good, **change})
+                self.assertEqual(code, 1, errors)
+                self.assertIn("::error::Refusing to push release tag", errors)
+        self.assertFalse((self.tools / "pushed").exists())
+        self.assertEqual(self.git("tag", "--list"), "")
+        self.assertEqual(self.push_tag(good)[0], 0)
 
 
 if __name__ == "__main__":

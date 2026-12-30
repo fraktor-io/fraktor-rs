@@ -7,9 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
 import sys
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +22,7 @@ from release_gate_manifest import (
     allowed_bump_files,
     bump_lockfile,
     bump_standalone_lock,
+    committed_standalone_locks,
     locate_version,
     parse,
     require_bump_files,
@@ -34,7 +33,16 @@ from release_gate_manifest import (
     verify_standalone_lock,
     verify_workspace_metadata,
 )
-from release_workspace import Revision, worktree_changes, worktree_file
+from release_workspace import (
+    Revision,
+    load_cargo_metadata,
+    load_verified_checkout_metadata,
+    pushed_commits_changing,
+    read_file,
+    replace_file,
+    worktree_changes,
+    worktree_file,
+)
 
 __all__ = [
     "LOCK_FILE",
@@ -230,35 +238,6 @@ def check_next(text: str, version: str) -> str:
     return version
 
 
-def read_file(path: str) -> str:
-    try:
-        with open(path, "rb") as handle:
-            return handle.read().decode("utf-8")
-    except (OSError, UnicodeDecodeError) as err:
-        raise GateError(f"could not read {path}: {err}") from err
-
-
-def load_cargo_metadata(metadata_path: str | None, manifest_path: str = VERSION_FILE) -> dict:
-    if metadata_path is not None:
-        raw = read_file(metadata_path)
-    else:
-        cmd = ["cargo", "metadata", "--no-deps", "--format-version", "1", "--manifest-path", manifest_path]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if proc.returncode != 0:
-            raise GateError(f"cargo metadata failed: {proc.stderr.strip()}")
-        raw = proc.stdout
-    try:
-        return json.loads(raw)
-    except ValueError as err:
-        raise GateError(f"cargo metadata is not valid JSON: {err}") from err
-
-
-def committed_standalone_locks(sha: str, libraries: set[str], root: str | None = None) -> list[StandaloneLock]:
-    """Read both sides from the commit, in the repository that `--metadata` names or in the current one."""
-    parent = Revision(f"{sha}^1", GateError, root)
-    return standalone_locks(parent.files, parent.read, Revision(sha, GateError, root).read, libraries)
-
-
 def _worktree_bump(head: Revision, version: str) -> tuple[str, set[str], list[StandaloneLock]]:
     """Compare the bump in the worktree with HEAD: the version before, the libraries, and the standalone locks."""
     libraries = set(verify_workspace_metadata(load_cargo_metadata(None), version))
@@ -272,7 +251,7 @@ def _cmd_update_lockfiles(args: argparse.Namespace) -> None:
     updated = {LOCK_FILE: bump_lockfile(head.require(LOCK_FILE), before, args.version, libraries)}
     updated |= {lock.path: bump_standalone_lock(lock, before, args.version, libraries) for lock in standalone}
     for path, text in updated.items():
-        _replace_file(Path(path), text)
+        replace_file(Path(path), text)
         print(path)
 
 
@@ -293,55 +272,12 @@ def _cmd_verify_bump(args: argparse.Namespace) -> None:
 
 
 def _cmd_set_version(args: argparse.Namespace) -> None:
-    _replace_file(Path(args.file), set_version(read_file(args.file), args.version))
+    replace_file(Path(args.file), set_version(read_file(args.file), args.version))
 
 
-def _replace_file(target: Path, text: str) -> None:
-    fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".cargo-")
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(text.encode("utf-8"))
-        os.replace(tmp, target)
-    except Exception:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
-
-
-def load_verified_checkout_metadata(expected_sha: str, manifest_path: str = VERSION_FILE) -> dict:
-    if not expected_sha or expected_sha.startswith("-"):
-        raise GateError(f"invalid candidate commit SHA: {expected_sha!r}")
-    rel_manifest = Path(manifest_path)
-    if rel_manifest.is_absolute() or ".." in rel_manifest.parts:
-        raise GateError(f"manifest path must stay within checkout: {manifest_path!r}")
-    verify = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", f"{expected_sha}^{{commit}}"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if verify.returncode != 0 or verify.stdout.strip() != expected_sha:
-        raise GateError(f"candidate --sha {expected_sha} is not a local commit; pass --metadata from candidate commit")
-    with tempfile.TemporaryDirectory(prefix="fraktor-meta-") as tmp_dir:
-        tmp = Path(tmp_dir)
-        checkout = tmp / "checkout"
-        checkout.mkdir()
-        env = {**os.environ, "GIT_INDEX_FILE": str(tmp / "index")}
-        read_tree = subprocess.run(
-            ["git", "read-tree", f"{expected_sha}^{{tree}}"], capture_output=True, text=True, check=False, env=env
-        )
-        if read_tree.returncode != 0:
-            raise GateError(f"git read-tree failed for {expected_sha}: {read_tree.stderr.strip()}")
-        checkout_idx = subprocess.run(
-            ["git", "checkout-index", "-a", f"--prefix={checkout}{os.sep}"],
-            capture_output=True,
-            text=True,
-            check=False,
-            env=env,
-        )
-        if checkout_idx.returncode != 0:
-            raise GateError(f"git checkout-index failed for {expected_sha}: {checkout_idx.stderr.strip()}")
-        return load_cargo_metadata(None, str(checkout / rel_manifest))
+def _cmd_tag_candidates(args: argparse.Namespace) -> None:
+    for commit in pushed_commits_changing(VERSION_FILE, args.before, args.sha, GateError):
+        print(commit)
 
 
 def _cmd_check(args: argparse.Namespace) -> None:
@@ -383,6 +319,7 @@ COMMANDS = {
     ),
     "update-lockfiles": _cmd_update_lockfiles,
     "verify-bump": _cmd_verify_bump,
+    "tag-candidates": _cmd_tag_candidates,
     "check": _cmd_check,
 }
 
@@ -402,6 +339,9 @@ def build_parser() -> argparse.ArgumentParser:
     vw.add_argument("--manifest-path", default=VERSION_FILE)
     for name in ("update-lockfiles", "verify-bump"):
         sub.add_parser(name).add_argument("--version", required=True)
+    push = sub.add_parser("tag-candidates")
+    push.add_argument("--before", required=True)
+    push.add_argument("--sha", required=True)
     gate = sub.add_parser("check")
     gate.add_argument("--mode", choices=("tag", "release", "publish"), required=True)
     gate.add_argument("--tag")
