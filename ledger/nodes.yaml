@@ -32389,10 +32389,10 @@ nodes:
     module: stream-tests
     class: CollectionSinkSpec
     test_cases_approx: 5
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "None of the 5 cases (CollectionSinkSpec.scala:32-37, 39-44, 46-52, 55-60, 62-68) is ported. Each one tests Sink.collection (Sink.scala:292-294), which runs SeqStage (impl/Sinks.scala:230-274). fraktor-stream-kernel has neither of them. GraphSeqSink of the testkit is only a helper of the tests, and it does not fail its result when the stream stops abruptly (impl/Sinks.scala:265-267), as recorded for SeqSinkSpec."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -32400,9 +32400,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
@@ -33659,9 +33659,9 @@ nodes:
     module: stream-tests
     class: FlowFoldSpec
     test_cases_approx: 10
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec']
@@ -33670,14 +33670,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 10
+    ported: 10
+    passing: 10
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_fold_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldWhileSpec.scala
   name: stream-tests:FlowFoldWhileSpec
   kind: test
@@ -34183,10 +34184,10 @@ nodes:
     module: stream-tests
     class: FlowLimitSpec
     test_cases_approx: 5
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "3 of 5 cases run on stream actors (FlowLimitSpec.scala:28-50), through FlowWithContext::limit with an empty context, because fraktor-stream-kernel has no Flow.limit (Flow.scala:1927). :52-62 (n < input.size) and :64-72 (n < 0) expect a StreamLimitReachedException (StreamLimitReachedException.scala:16, Ops.scala:869). FlowWithContext::limit fails with an error that has only a message, and fraktor-stream-kernel has no such error type. :64-72 also needs a negative limit, and limit takes a u64 where Pekko takes a Long (Flow.scala:1927)."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -34194,13 +34195,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_limit_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitWeightedSpec.scala
   name: stream-tests:FlowLimitWeightedSpec
@@ -34209,10 +34210,10 @@ nodes:
     module: stream-tests
     class: FlowLimitWeightedSpec
     test_cases_approx: 5
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "4 of 5 cases run on stream actors (FlowLimitWeightedSpec.scala:28-62), through FlowWithContext::limit_weighted with an empty context, because fraktor-stream-kernel has neither Flow.limitWeighted (Flow.scala:1953) nor its stage LimitWeighted (Ops.scala:855-886). :64-73 (n < accumulated cost) expects a StreamLimitReachedException (StreamLimitReachedException.scala:16, Ops.scala:869). FlowWithContext::limit_weighted fails with an error that has only a message, and fraktor-stream-kernel has no such error type."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -34220,13 +34221,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_limit_weighted_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
   name: stream-tests:FlowLogSpec
@@ -34422,10 +34423,10 @@ nodes:
     module: stream-tests
     class: FlowMapConcatSpec
     test_cases_approx: 5
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "All 5 cases (FlowMapConcatSpec.scala:30-84) run on stream actors, but only through FlowWithContext::map_concat with an empty context, so the node stays red. They need Flow.mapConcat (Flow.scala:1159), which runs the stage MapConcat (impl/fusing/MapConcat.scala:36-88). fraktor-stream-kernel has neither of them. In Pekko the operator of FlowWithContext is built on Flow.mapConcat (FlowWithContextOps.scala:437-440)."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -34433,13 +34434,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_map_concat_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapErrorSpec.scala
   name: stream-tests:FlowMapErrorSpec
