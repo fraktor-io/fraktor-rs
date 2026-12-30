@@ -9195,12 +9195,18 @@
   },
   "typed-actor-ref-resolver": {
     "mbt": [
+      "typed-actor-ref-resolver",
       "typed-context-delegate-resolver"
     ],
     "quint": [
+      "crates/actor-typed/kernel/specs/interface/typed_actor_ref_resolver_contract.qnt#ignoreStaysItself",
+      "crates/actor-typed/kernel/specs/interface/typed_actor_ref_resolver_contract.qnt#writtenBySystemOfActor",
+      "crates/actor-typed/kernel/specs/interface/typed_actor_ref_resolver_contract.qnt#ownPathStandsForItself",
+      "crates/actor-typed/kernel/specs/interface/typed_actor_ref_resolver_contract.qnt#anotherHostIsRemote",
+      "crates/actor-typed/kernel/specs/interface/typed_actor_ref_resolver_contract.qnt#deadLettersAreLogged",
       "crates/actor-typed/kernel/specs/interface/typed_context_delegate_resolver_contract.qnt#foreignCellSerializationRejected"
     ],
-    "scope": "Serialize and resolve typed ActorRef values, rejecting foreign-system actor cells while permitting cell-less MinimalActorRef values."
+    "scope": "Write typed ActorRef values with the default address and the uid, rejecting foreign-system actor cells while permitting cell-less MinimalActorRef values, and resolve the text through the provider of the system. The ignore reference and a path with a host keep their address."
   },
   "typed-actor-timers": {
     "mbt": [
