@@ -7169,7 +7169,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/element_selection_contract.qnt#invariant"
     ],
-    "scope": "collect emits what the partial function is defined for and follows the supervision decision when it fails, drop skips and take emits the first elements of a signed count, take completes with its last element, and zipWithIndex pairs each element with its position. The replay runs the methods of Flow, and the runs of collect a second time on try_collect, whose function returns an error instead of a panic. The methods of Source and PortOps attach the same stages, and fraktor-stream-testkit runs them on stream actors (flow_ops_test.rs and the ported specs)."
+    "scope": "collect emits what the partial function is defined for and follows the supervision decision when it fails, drop skips and take emits the first elements of a signed count, take completes with its last element, and zipWithIndex pairs each element with its position. The replay runs the methods of Flow, and the runs of collect a second time on try_collect, whose function returns an error instead of a panic. The methods of Source and PortOps attach the same stages, and fraktor-stream-testkit runs them on stream actors (flow_ops_test.rs and the ported specs). collect_type is the stage of collect with a type test as its partial function. No replay runs the type test; flow_collect_type_spec.rs and flow_ops_test.rs do."
   },
   "stream-elements-left": {
     "lean": [

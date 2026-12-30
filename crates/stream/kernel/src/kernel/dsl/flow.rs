@@ -17,8 +17,8 @@
 //! Reusable stream `Flow` blueprint supporting `from_materializer`, attributes, and async
 //! boundaries (`Flow.scala:529`).
 
-use alloc::{string::String, vec::Vec};
-use core::{error::Error, fmt};
+use alloc::{boxed::Box, string::String, vec::Vec};
+use core::{any::Any, error::Error, fmt};
 
 use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher};
 
@@ -305,6 +305,38 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
     partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static,
   ) -> Flow<In, Next, Mat> {
     self.via_stage(CollectStage::new(move |element| Ok(partial(element))))
+  }
+
+  /// Emits the elements that are a `Next`, and skips the other ones (`collectType`, `Flow.scala:1822-1823`).
+  ///
+  /// `Next` is the type of the elements itself, `Box<dyn Any + Send>`, or the type of the value that an element
+  /// turned into a `Box<dyn Any + Send>` holds. An element type of your own, such as a trait object or an enum,
+  /// implements `From<Element> for Box<dyn Any + Send>` for it. A trait object of another trait matches no
+  /// element: use [`collect`](Self::collect) for it.
+  ///
+  /// ```
+  /// # extern crate fraktor_actor;
+  /// use std::any::Any;
+  ///
+  /// use fraktor_stream_kernel::kernel::dsl::Flow;
+  ///
+  /// trait Fruit: Any + Send {}
+  /// struct Apple;
+  /// impl Fruit for Apple {}
+  /// impl From<Box<dyn Fruit>> for Box<dyn Any + Send> {
+  ///   fn from(fruit: Box<dyn Fruit>) -> Self {
+  ///     fruit
+  ///   }
+  /// }
+  ///
+  /// let apples = Flow::from_function(|fruit: Box<dyn Fruit>| fruit).collect_type::<Apple>();
+  /// ```
+  #[must_use]
+  pub fn collect_type<Next: Send + 'static>(self) -> Flow<In, Next, Mat>
+  where
+    Out: Into<Box<dyn Any + Send>>,
+  {
+    self.via_stage(CollectStage::of_type())
   }
 
   /// Like [`collect`](Self::collect), with a function that may fail. The supervision strategy decides about
