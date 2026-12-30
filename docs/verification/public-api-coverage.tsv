@@ -8030,6 +8030,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::Flow::filter_not(self, p: impl Fn(&Ou
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_function(f: impl Fn(In) -> Out + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_materializer(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + Send + Sync + 'static) -> Flow<In, Out, SinkValue<Mat>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_sink_and_source_mat<Mat1: Send + 'static, Mat2: Send + 'static>(sink: Sink<In, Mat1>, source: Source<Out, Mat2>, combine: impl Fn(Mat1, Mat2) -> Mat + Send + Sync + 'static) -> Self	stream-graph-mat-value
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::interleave_all<Mat2: Send + 'static>(self, those: Vec<Source<Out, Mat2>>, segment_size: usize, eager_close: bool) -> Result<Self, JunctionConfigError>	stream-interleave-all
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::lazy_flow(create: impl Fn() -> Self + Send + Sync + 'static) -> Flow<In, Out, SinkValue<Mat>> where In: Clone + Sync	remote-outbound-streams
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::limit(self, max: i64) -> Flow<In, Out, Mat>	stream-limit-weighted
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::limit_weighted(self, max: i64, cost: impl Fn(&Out) -> i64 + Send + Sync + 'static) -> Flow<In, Out, Mat>	stream-limit-weighted
@@ -8100,6 +8101,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::from_materializer(factory: im
 pub fn fraktor_stream_kernel::kernel::dsl::Source::from_publisher(publisher: Arc<dyn Publisher<Out>>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Source::from_vec(elements: Vec<Out>) -> Self where Out: Clone + Sync	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Source::from_vec_then_fail(elements: Vec<Out>, error: StreamError) -> Self where Out: Clone + Sync	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Source::interleave_all<Mat2: Send + 'static>(self, those: Vec<Source<Out, Mat2>>, segment_size: usize, eager_close: bool) -> Result<Self, JunctionConfigError>	stream-interleave-all
 pub fn fraktor_stream_kernel::kernel::dsl::Source::limit(self, max: i64) -> Source<Out, Mat>	stream-limit-weighted
 pub fn fraktor_stream_kernel::kernel::dsl::Source::limit_weighted(self, max: i64, cost: impl Fn(&Out) -> i64 + Send + Sync + 'static) -> Source<Out, Mat>	stream-limit-weighted
 pub fn fraktor_stream_kernel::kernel::dsl::Source::log(self, name: impl Into<String>) -> Self where Out: fmt::Display	stream-log
