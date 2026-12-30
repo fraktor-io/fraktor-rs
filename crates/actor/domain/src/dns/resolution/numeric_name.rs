@@ -16,7 +16,7 @@
 
 //! Names that are written as addresses.
 
-use core::net::Ipv6Addr;
+use core::{net::Ipv6Addr, str::FromStr};
 
 use super::zone::Zone;
 
@@ -45,13 +45,32 @@ impl NumericName {
   /// Reads a literal in network byte order. Returns `None` for a name that needs a DNS lookup.
   #[must_use]
   pub fn parse(name: &str) -> Option<Self> {
-    let numbers = name.strip_suffix("\r\n").or_else(|| name.strip_suffix(|c| is_line_end(c as u32))).unwrap_or(name);
-    let mut parts = numbers.split('.').map(|part| {
-      let decimal = part.bytes().all(|digit| digit.is_ascii_digit());
-      field(part.len(), decimal, part.parse().ok())
-    });
-    let fields = (parts.next().flatten(), parts.next().flatten(), parts.next().flatten(), parts.next().flatten());
-    Self::ipv4(fields, parts.next().is_some(), numbers.len() == name.len()).or_else(|| Self::parse_v6(name))
+    match Self::parse_v4(name) {
+      | Some(address) => Some(address),
+      | None => Self::parse_v6(name),
+    }
+  }
+
+  fn parse_v4(name: &str) -> Option<Self> {
+    let mut rest = name;
+    let mut fields = [None; 4];
+    let mut index = 0;
+    while index < fields.len() {
+      let bytes = rest.as_bytes();
+      let mut end = 0;
+      while end < bytes.len() && bytes[end].is_ascii_digit() {
+        end += 1;
+      }
+      let (part, tail) = rest.split_at(end);
+      fields[index] = field(end, end != 0, u16::from_str(part).ok());
+      index += 1;
+      rest = tail;
+      if index == fields.len() || end == bytes.len() || bytes[end] != b'.' {
+        break;
+      }
+      rest = tail.split_at(1).1;
+    }
+    Self::ipv4((fields[0], fields[1], fields[2], fields[3]), extra_after_ipv4(rest), rest.is_empty())
   }
 
   /// Test the complete pattern before checking the octet range. For example, `256.0.0.1.test` needs DNS.
@@ -73,24 +92,24 @@ impl NumericName {
   }
 
   fn parse_v6(name: &str) -> Option<Self> {
-    let text = name.trim_start_matches(|c| is_white_space(c as u32));
-    let end = text.find(|c: char| !c.is_ascii_hexdigit() && c != ':' && c != '.').unwrap_or(text.len());
-    let (address, rest) = text.split_at(end);
-    let address = address.parse::<Ipv6Addr>().ok();
-    let (zone, rest) = match rest.strip_prefix('%') {
-      | Some(rest) => {
-        let (zone, tail) = rest.split_at(rest.find(|c| is_line_end(c as u32)).unwrap_or(rest.len()));
-        let decimal = zone.bytes().all(|digit| digit.is_ascii_digit());
-        (Zone::after_percent(zone.len(), decimal, zone.parse().ok()), tail)
-      },
-      | None => (Zone::Absent, rest),
+    let text = skip_white_space(name);
+    let bytes = text.as_bytes();
+    let mut end = 0;
+    while end < bytes.len() && (bytes[end].is_ascii_hexdigit() || matches!(bytes[end], b':' | b'.')) {
+      end += 1;
+    }
+    let (address, tail) = text.split_at(end);
+    let Ok(address) = Ipv6Addr::from_str(address) else {
+      return None;
     };
-    let mut suffix = rest.trim_start_matches(|c| is_white_space(c as u32)).chars();
+    let (zone, rest) = parse_zone(tail);
+    let mut suffix = skip_white_space(rest).chars();
+    let first = suffix.next().map(u32::from);
     Self::ipv6(
-      address.map(|ip| ip.octets()),
-      address.and_then(|ip| ip.to_ipv4_mapped()).map(|ip| ip.octets()),
+      Some(address.octets()),
+      address.to_ipv4_mapped().map(|ip| ip.octets()),
       zone,
-      valid_suffix(suffix.next().map(u32::from), suffix.next().is_some()),
+      valid_suffix(first, suffix.next().is_some()),
       text.len() == name.len() && rest.is_empty(),
     )
   }
@@ -139,4 +158,56 @@ const fn is_line_end(c: u32) -> bool {
 /// The characters that `\s` of a pattern matches.
 const fn is_white_space(c: u32) -> bool {
   matches!(c, 9..=13 | 32)
+}
+
+fn skip_white_space(text: &str) -> &str {
+  let bytes = text.as_bytes();
+  let mut index = 0;
+  while index < bytes.len() && is_white_space(bytes[index] as u32) {
+    index += 1;
+  }
+  text.split_at(index).1
+}
+
+fn parse_zone(text: &str) -> (Zone, &str) {
+  let bytes = text.as_bytes();
+  if bytes.is_empty() || bytes[0] != b'%' {
+    return (Zone::Absent, text);
+  }
+  let mut end = 1;
+  while end < bytes.len() && !line_end_at(text, end) {
+    end += 1;
+  }
+  let (head, tail) = text.split_at(end);
+  let zone = head.split_at(1).1;
+  (Zone::after_percent(end - 1, decimal(zone.as_bytes()), u32::from_str(zone).ok()), tail)
+}
+
+fn line_end_at(text: &str, index: usize) -> bool {
+  if !text.is_char_boundary(index) {
+    return false;
+  }
+  match text.split_at(index).1.chars().next() {
+    | Some(c) => is_line_end(u32::from(c)),
+    | None => false,
+  }
+}
+
+fn decimal(bytes: &[u8]) -> bool {
+  let mut index = 0;
+  while index < bytes.len() {
+    if !bytes[index].is_ascii_digit() {
+      return false;
+    }
+    index += 1;
+  }
+  true
+}
+
+fn extra_after_ipv4(text: &str) -> bool {
+  let mut chars = text.chars();
+  let Some(first) = chars.next() else {
+    return false;
+  };
+  !is_line_end(u32::from(first)) || (chars.next().is_some() && text != "\r\n")
 }

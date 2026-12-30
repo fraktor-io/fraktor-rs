@@ -749,6 +749,15 @@ inductive dns.request_ids.question_step.QuestionStep where
 structure dns.request_ids.reserved_ids.ReservedIds where
   words : alloc.vec.Vec Std.U32
 
+/-- [fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache]
+    Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.resolution.answer_cache.AnswerCache where
+| Positive : dns.resolution.answer_cache.AnswerCache
+| Negative : dns.resolution.answer_cache.AnswerCache
+| Skip : dns.resolution.answer_cache.AnswerCache
+
 /-- [fraktor_actor_domain::dns::resolution::question_reply::QuestionReply]
     Source: 'crates/actor/domain/src/dns/resolution/question_reply.rs', lines 21:0-30:1
     Visibility: public -/
@@ -775,6 +784,42 @@ inductive dns.resolution.attempt_verdict.AttemptVerdict where
 | Answered : dns.resolution.attempt_verdict.AttemptVerdict
 | FirstFailed : dns.resolution.attempt_verdict.AttemptVerdict
 | SecondFailed : dns.resolution.attempt_verdict.AttemptVerdict
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::NumericName]
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 32:0-42:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.resolution.numeric_name.NumericName where
+| V4 : Array Std.U8 4#usize → dns.resolution.numeric_name.NumericName
+| V6 :
+  Array Std.U8 16#usize →
+  Option Std.U32 →
+  dns.resolution.numeric_name.NumericName
+| NamedZone : dns.resolution.numeric_name.NumericName
+| Malformed : dns.resolution.numeric_name.NumericName
+
+/-- [fraktor_actor_domain::dns::resolution::zone::Zone]
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 21:0-26:1 -/
+@[discriminant isize]
+inductive dns.resolution.zone.Zone where
+| Absent : dns.resolution.zone.Zone
+| Empty : dns.resolution.zone.Zone
+| Named : dns.resolution.zone.Zone
+| Number : Std.U32 → dns.resolution.zone.Zone
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse_v6::{closure}]
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 110:35-110:51 -/
+@[reducible]
+def dns.resolution.numeric_name.NumericName.parse_v6.closure := Unit
+
+/-- [fraktor_actor_domain::dns::resolution::question_kind::QuestionKind]
+    Source: 'crates/actor/domain/src/dns/resolution/question_kind.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.resolution.question_kind.QuestionKind where
+| Ipv4 : dns.resolution.question_kind.QuestionKind
+| Ipv6 : dns.resolution.question_kind.QuestionKind
+| Srv : dns.resolution.question_kind.QuestionKind
 
 /-- [fraktor_actor_domain::dns::resolution::search_plan::SearchPlan]
     Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 30:0-33:1

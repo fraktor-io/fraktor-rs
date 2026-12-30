@@ -19,6 +19,34 @@ set_option maxHeartbeats 1000000
 /- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
 set_option maxRecDepth 2048
 
+/-- [core::net::ip_addr::Ipv4Addr]
+    Source: '/rustc/library/core/src/net/ip_addr.rs', lines 74:0-74:19
+    Name pattern: [core::net::ip_addr::Ipv4Addr]
+    Visibility: public -/
+@[rust_type "core::net::ip_addr::Ipv4Addr"]
+axiom core.net.ip_addr.Ipv4Addr : Type
+
+/-- [core::net::ip_addr::Ipv6Addr]
+    Source: '/rustc/library/core/src/net/ip_addr.rs', lines 168:0-168:19
+    Name pattern: [core::net::ip_addr::Ipv6Addr]
+    Visibility: public -/
+@[rust_type "core::net::ip_addr::Ipv6Addr"]
+axiom core.net.ip_addr.Ipv6Addr : Type
+
+/-- [core::net::parser::AddrParseError]
+    Source: '/rustc/library/core/src/net/parser.rs', lines 487:0-487:25
+    Name pattern: [core::net::parser::AddrParseError]
+    Visibility: public -/
+@[rust_type "core::net::parser::AddrParseError"]
+axiom core.net.parser.AddrParseError : Type
+
+/-- [core::num::error::ParseIntError]
+    Source: '/rustc/library/core/src/num/error.rs', lines 69:0-69:24
+    Name pattern: [core::num::error::ParseIntError]
+    Visibility: public -/
+@[rust_type "core::num::error::ParseIntError"]
+axiom core.num.error.ParseIntError : Type
+
 /-- [core::str::iter::EncodeUtf16]
     Source: '/rustc/library/core/src/str/iter.rs', lines 1496:0-1496:26
     Name pattern: [core::str::iter::EncodeUtf16]

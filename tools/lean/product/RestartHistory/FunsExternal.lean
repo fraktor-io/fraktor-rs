@@ -1,5 +1,6 @@
 module
 public import Aeneas
+public import Std.Net.Addr
 public import RestartHistory.Types
 @[expose] public section
 open Aeneas Aeneas.Std Result
@@ -116,3 +117,79 @@ opaque core.option.Option.Insts.CoreHashHash.hash {T H : Type _} (_ : core.hash.
     (_ : core.hash.Hasher H) (_ : Option T) (_ : H) : Result H
 opaque alloc.string.String.Insts.CoreHashHash.hash {H : Type _} (_ : core.hash.Hasher H)
     (_ : String) (_ : H) : Result H
+
+/- The numeric DNS parser scans UTF-8 bytes and splits the input only at scalar boundaries. -/
+def core.str.Str.len (text : Str) : Result Usize := ok text.len
+
+def core.str.Str.is_empty (text : Str) : Result Bool := core.slice.Slice.is_empty text
+
+def core.str.Str.is_char_boundary (text : Str) (index : Usize) : Result Bool :=
+  match text.val[index.val]? with
+  | some byte => ok (byte.val < 128 || byte.val ≥ 192)
+  | none => ok (index.val == text.val.length)
+
+def core.str.Str.split_at (text : Str) (index : Usize) : Result (Str × Str) := do
+  let boundary ← core.str.Str.is_char_boundary text index
+  if boundary then core.slice.Slice.split_at text index else fail .panic
+
+def Str.Insts.CoreCmpPartialEqStr.eq (a b : Str) : Result Bool := ok (a.val == b.val)
+
+def U32.Insts.CoreConvertFromChar.from (c : Char) : Result U32 :=
+  ok (UScalar.ofNatCore c.val.toNat c.val.toNat_lt)
+
+def P.Insts.CoreOpsFunctionFnOnceTupleCharU32.call_once (f : Char → Result U32) (c : Char) :
+    Result U32 := f c
+
+def core.num.U8.is_ascii_digit (b : U8) : Result Bool := ok (48 ≤ b.val && b.val ≤ 57)
+
+def core.num.U8.is_ascii_hexdigit (b : U8) : Result Bool := do
+  let digit ← core.num.U8.is_ascii_digit b
+  ok (digit || (65 ≤ b.val && b.val ≤ 70) || (97 ≤ b.val && b.val ≤ 102))
+
+def core.result.Result.ok {T E : Type _} : core.result.Result T E → Result (Option T)
+  | .Ok value => Aeneas.Std.Result.ok (some value)
+  | .Err _ => Aeneas.Std.Result.ok none
+
+def core.num.unsignedDecimal (text : Str) : Result (Option Nat) := do
+  let s ← alloc.string.String.Insts.CoreConvertFromShared0Str.from text
+  ok (s.dropPrefix "+").toNat?
+
+def U16.Insts.CoreStrTraitsFromStrParseIntError.from_str (text : Str) :
+    Result (core.result.Result U16 core.num.error.ParseIntError) := do
+  let value ← core.num.unsignedDecimal text
+  match value with
+  | some n => if h : n < 2^16 then ok (.Ok (UScalar.ofNatCore n h)) else ok (.Err ())
+  | none => ok (.Err ())
+
+def U32.Insts.CoreStrTraitsFromStrParseIntError.from_str (text : Str) :
+    Result (core.result.Result U32 core.num.error.ParseIntError) := do
+  let value ← core.num.unsignedDecimal text
+  match value with
+  | some n => if h : n < 2^32 then ok (.Ok (UScalar.ofNatCore n h)) else ok (.Err ())
+  | none => ok (.Err ())
+
+def core.net.networkBytes (word : UInt16) : List U8 :=
+  let high := (word >>> 8).toUInt8
+  let low := word.toUInt8
+  [UScalar.ofNatCore high.toNat high.toNat_lt, UScalar.ofNatCore low.toNat low.toNat_lt]
+
+def core.net.ip_addr.Ipv6Addr.Insts.CoreStrTraitsFromStrAddrParseError.from_str (text : Str) :
+    Result (core.result.Result core.net.ip_addr.Ipv6Addr core.net.parser.AddrParseError) := do
+  let s ← alloc.string.String.Insts.CoreConvertFromShared0Str.from text
+  match Std.Net.IPv6Addr.ofString s with
+  | none => ok (.Err ())
+  | some addr =>
+    let bytes := addr.segments.toList.flatMap core.net.networkBytes
+    ok (.Ok (Array.make 16#usize bytes (by simp [bytes, core.net.networkBytes, List.length_flatMap])))
+
+def core.net.ip_addr.Ipv6Addr.octets (addr : core.net.ip_addr.Ipv6Addr) :
+    Result (Array U8 16#usize) := ok addr
+
+def core.net.ip_addr.Ipv4Addr.octets (addr : core.net.ip_addr.Ipv4Addr) :
+    Result (Array U8 4#usize) := ok addr
+
+def core.net.ip_addr.Ipv6Addr.to_ipv4_mapped (addr : core.net.ip_addr.Ipv6Addr) :
+    Result (Option core.net.ip_addr.Ipv4Addr) :=
+  if addr.val.take 12 == List.replicate 10 0#u8 ++ [255#u8, 255#u8] then
+    ok (some (Array.make 4#usize (addr.val.drop 12) (by simp)))
+  else ok none

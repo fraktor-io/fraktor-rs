@@ -25,6 +25,26 @@ noncomputable section
 
 namespace fraktor_actor_domain
 
+/-- Trait implementation: [core::array::equality::{impl core::cmp::PartialEq<[U; N]> for [T; N]}]
+    Source: '/rustc/library/core/src/array/equality.rs', lines 5:0-7:28
+    Name pattern: [core::cmp::PartialEq<[@T; @N], [@U; @N]>] -/
+@[reducible, rust_trait_impl "core::cmp::PartialEq<[@T; @N], [@U; @N]>"]
+def Array.Insts.CoreCmpPartialEqArray {T : Type _} {U : Type _} (N : Std.Usize)
+  (cmpPartialEqInst : core.cmp.PartialEq T U) : core.cmp.PartialEq (Array T N)
+  (Array U N) := {
+  eq := core.array.equality.PartialEqArray.eq cmpPartialEqInst
+  ne := core.array.equality.PartialEqArray.ne cmpPartialEqInst
+}
+
+/-- Trait implementation: [core::char::convert::{impl core::convert::From<char> for u32}::{impl core::ops::function::FnOnce<(char,), u32> for core::char::convert::{impl core::convert::From<char> for u32}::from}]
+    Source: '/rustc/library/core/src/char/convert.rs', lines 52:4-52:28
+    Name pattern: [core::ops::function::FnOnce<@, (char), u32>] -/
+@[reducible, rust_trait_impl "core::ops::function::FnOnce<@, (char), u32>"]
+def P.Insts.CoreOpsFunctionFnOnceTupleCharU32 : core.ops.function.FnOnce (Char
+  → Result Std.U32) Char Std.U32 := {
+  call_once := P.Insts.CoreOpsFunctionFnOnceTupleCharU32.call_once
+}
+
 /-- Trait implementation: [core::fmt::{impl core::fmt::Display for &'_0 T}]
     Source: '/rustc/library/core/src/fmt/mod.rs', lines 2872:8-2872:46; this code is generated from a macro invocation at: '/rustc/library/core/src/fmt/mod.rs', lines 2883:0-2883:83
     Name pattern: [core::fmt::Display<&'0 @T>] -/
@@ -60,6 +80,15 @@ def core.option.Option.Insts.CoreFmtDebug {T : Type _} (fmtDebugInst :
   fmt := core.option.Option.Insts.CoreFmtDebug.fmt fmtDebugInst
 }
 
+/-- Trait implementation: [core::option::{impl core::clone::Clone for core::option::Option<T>}]
+    Source: '/rustc/library/core/src/option.rs', lines 2271:0-2275:40
+    Name pattern: [core::clone::Clone<core::option::Option<@T>>] -/
+@[reducible, rust_trait_impl "core::clone::Clone<core::option::Option<@T>>"]
+def core.option.Option.Insts.CoreCloneClone {T : Type _} (cloneCloneInst :
+  core.clone.Clone T) : core.clone.Clone (Option T) := {
+  clone := core.option.Option.Insts.CoreCloneClone.clone cloneCloneInst
+}
+
 /-- Trait implementation: [core::option::{impl core::cmp::PartialEq<core::option::Option<T>> for core::option::Option<T>}]
     Source: '/rustc/library/core/src/option.rs', lines 2439:0-2439:56
     Name pattern: [core::cmp::PartialEq<core::option::Option<@T>, core::option::Option<@T>>] -/
@@ -71,6 +100,15 @@ impl_def core.option.Option.Insts.CoreCmpPartialEqOption {T : Type _}
   eq := core.option.Option.Insts.CoreCmpPartialEqOption.eq cmpPartialEqInst
   ne := core.cmp.PartialEq.ne.trait_default
     (core.option.Option.Insts.CoreCmpPartialEqOption cmpPartialEqInst)
+}
+
+/-- Trait implementation: [core::str::traits::{impl core::cmp::PartialEq<str> for str}]
+    Source: '/rustc/library/core/src/str/traits.rs', lines 28:0-28:28
+    Name pattern: [core::cmp::PartialEq<str, str>] -/
+@[reducible, rust_trait_impl "core::cmp::PartialEq<str, str>"]
+impl_def Str.Insts.CoreCmpPartialEqStr : core.cmp.PartialEq Str Str := {
+  eq := Str.Insts.CoreCmpPartialEqStr.eq
+  ne := core.cmp.PartialEq.ne.trait_default Str.Insts.CoreCmpPartialEqStr
 }
 
 /-- Trait implementation: [core::time::{impl core::cmp::PartialEq<core::time::Duration> for core::time::Duration}]
@@ -10413,6 +10451,113 @@ def dns.request_ids.reserved_ids.ReservedIds.Insts.CoreDefaultDefault :
     dns.request_ids.reserved_ids.ReservedIds.Insts.CoreDefaultDefault.default
 }
 
+/-- [fraktor_actor_domain::dns::resolution::answer_cache::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache}::clone]:
+    Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 20:9-20:14
+    Visibility: public -/
+def dns.resolution.answer_cache.AnswerCache.Insts.CoreCloneClone.clone
+  (self : dns.resolution.answer_cache.AnswerCache) :
+  Result dns.resolution.answer_cache.AnswerCache
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::answer_cache::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache}]
+    Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 20:9-20:14 -/
+@[reducible]
+def dns.resolution.answer_cache.AnswerCache.Insts.CoreCloneClone :
+  core.clone.Clone dns.resolution.answer_cache.AnswerCache := {
+  clone := dns.resolution.answer_cache.AnswerCache.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::answer_cache::{impl core::marker::Copy for fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache}]
+    Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 20:16-20:20 -/
+@[reducible]
+def dns.resolution.answer_cache.AnswerCache.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.resolution.answer_cache.AnswerCache := {
+  cloneInst := dns.resolution.answer_cache.AnswerCache.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::resolution::answer_cache::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache}::fmt]:
+    Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 20:22-20:27
+    Visibility: public -/
+def dns.resolution.answer_cache.AnswerCache.Insts.CoreFmtDebug.fmt
+  (self : dns.resolution.answer_cache.AnswerCache) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | dns.resolution.answer_cache.AnswerCache.Positive =>
+    core.fmt.Formatter.write_str f (toStr "Positive")
+  | dns.resolution.answer_cache.AnswerCache.Negative =>
+    core.fmt.Formatter.write_str f (toStr "Negative")
+  | dns.resolution.answer_cache.AnswerCache.Skip =>
+    core.fmt.Formatter.write_str f (toStr "Skip")
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::answer_cache::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache}]
+    Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 20:22-20:27 -/
+@[reducible]
+def dns.resolution.answer_cache.AnswerCache.Insts.CoreFmtDebug : core.fmt.Debug
+  dns.resolution.answer_cache.AnswerCache := {
+  fmt := dns.resolution.answer_cache.AnswerCache.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::resolution::answer_cache::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache> for fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache}::eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 20:29-20:38
+    Visibility: public -/
+def
+  dns.resolution.answer_cache.AnswerCache.Insts.CoreCmpPartialEqAnswerCache.eq
+  (self : dns.resolution.answer_cache.AnswerCache)
+  (other : dns.resolution.answer_cache.AnswerCache) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::answer_cache::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache> for fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache}]
+    Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def
+  dns.resolution.answer_cache.AnswerCache.Insts.CoreCmpPartialEqAnswerCache :
+  core.cmp.PartialEq dns.resolution.answer_cache.AnswerCache
+  dns.resolution.answer_cache.AnswerCache := {
+  eq :=
+    dns.resolution.answer_cache.AnswerCache.Insts.CoreCmpPartialEqAnswerCache.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.resolution.answer_cache.AnswerCache.Insts.CoreCmpPartialEqAnswerCache
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::answer_cache::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache}]
+    Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 20:29-20:38 -/
+@[reducible]
+def dns.resolution.answer_cache.AnswerCache.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq dns.resolution.answer_cache.AnswerCache
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::answer_cache::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache}]
+    Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def dns.resolution.answer_cache.AnswerCache.Insts.CoreCmpEq : core.cmp.Eq
+  dns.resolution.answer_cache.AnswerCache := {
+  partialEqInst :=
+    dns.resolution.answer_cache.AnswerCache.Insts.CoreCmpPartialEqAnswerCache
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dns.resolution.answer_cache.AnswerCache.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::dns::resolution::answer_cache::{fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache}::for_answer]:
+    Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 33:2-41:3
+    Visibility: public -/
+def dns.resolution.answer_cache.AnswerCache.for_answer
+  (empty : Bool) (negative_never : Bool) :
+  Result dns.resolution.answer_cache.AnswerCache
+  := do
+  if empty
+  then
+    if negative_never
+    then ok dns.resolution.answer_cache.AnswerCache.Skip
+    else ok dns.resolution.answer_cache.AnswerCache.Negative
+  else ok dns.resolution.answer_cache.AnswerCache.Positive
+
 /-- [fraktor_actor_domain::dns::resolution::attempt_replies::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies}::clone]:
     Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 29:9-29:14
     Visibility: public -/
@@ -10705,6 +10850,805 @@ impl_def dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreCmpEq :
   assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
     dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreCmpEq
 }
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::clone]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 31:9-31:14
+    Visibility: public -/
+def dns.resolution.numeric_name.NumericName.Insts.CoreCloneClone.clone
+  (self : dns.resolution.numeric_name.NumericName) :
+  Result dns.resolution.numeric_name.NumericName
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::numeric_name::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::numeric_name::NumericName}]
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 31:9-31:14 -/
+@[reducible]
+def dns.resolution.numeric_name.NumericName.Insts.CoreCloneClone :
+  core.clone.Clone dns.resolution.numeric_name.NumericName := {
+  clone := dns.resolution.numeric_name.NumericName.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::numeric_name::{impl core::marker::Copy for fraktor_actor_domain::dns::resolution::numeric_name::NumericName}]
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 31:16-31:20 -/
+@[reducible]
+def dns.resolution.numeric_name.NumericName.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.resolution.numeric_name.NumericName := {
+  cloneInst := dns.resolution.numeric_name.NumericName.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::fmt]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 31:22-31:27
+    Visibility: public -/
+def dns.resolution.numeric_name.NumericName.Insts.CoreFmtDebug.fmt
+  (self : dns.resolution.numeric_name.NumericName) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | dns.resolution.numeric_name.NumericName.V4 __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared (Array.Insts.CoreFmtDebug 4#usize
+        core.fmt.DebugU8)) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "V4") __self_01
+  | dns.resolution.numeric_name.NumericName.V6 __self_0 __self_1 =>
+    let __self_01 :=
+      Dyn.mk _ (Array.Insts.CoreFmtDebug 16#usize core.fmt.DebugU8) __self_0
+    let __self_11 :=
+      Dyn.mk _ (core.fmt.DebugShared (core.option.Option.Insts.CoreFmtDebug
+        core.fmt.DebugU32)) __self_1
+    core.fmt.Formatter.debug_struct_field2_finish f (toStr "V6") __self_01
+      __self_11
+  | dns.resolution.numeric_name.NumericName.NamedZone =>
+    core.fmt.Formatter.write_str f (toStr "NamedZone")
+  | dns.resolution.numeric_name.NumericName.Malformed =>
+    core.fmt.Formatter.write_str f (toStr "Malformed")
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::numeric_name::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::numeric_name::NumericName}]
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 31:22-31:27 -/
+@[reducible]
+def dns.resolution.numeric_name.NumericName.Insts.CoreFmtDebug : core.fmt.Debug
+  dns.resolution.numeric_name.NumericName := {
+  fmt := dns.resolution.numeric_name.NumericName.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::numeric_name::NumericName> for fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 31:29-31:38
+    Visibility: public -/
+def
+  dns.resolution.numeric_name.NumericName.Insts.CoreCmpPartialEqNumericName.eq
+  (self : dns.resolution.numeric_name.NumericName)
+  (other : dns.resolution.numeric_name.NumericName) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | dns.resolution.numeric_name.NumericName.V4 __self_0 =>
+      match other with
+      | dns.resolution.numeric_name.NumericName.V4 __arg1_0 =>
+        core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 __self_0
+          __arg1_0
+      | dns.resolution.numeric_name.NumericName.V6 _ _ => ok true
+      | dns.resolution.numeric_name.NumericName.NamedZone => ok true
+      | dns.resolution.numeric_name.NumericName.Malformed => ok true
+    | dns.resolution.numeric_name.NumericName.V6 __self_0 __self_1 =>
+      match other with
+      | dns.resolution.numeric_name.NumericName.V4 _ => ok true
+      | dns.resolution.numeric_name.NumericName.V6 __arg1_0 __arg1_1 =>
+        let b ←
+          core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 __self_0
+            __arg1_0
+        if b
+        then
+          core.option.Option.Insts.CoreCmpPartialEqOption.eq
+            core.cmp.PartialEqU32 __self_1 __arg1_1
+        else ok false
+      | dns.resolution.numeric_name.NumericName.NamedZone => ok true
+      | dns.resolution.numeric_name.NumericName.Malformed => ok true
+    | dns.resolution.numeric_name.NumericName.NamedZone => ok true
+    | dns.resolution.numeric_name.NumericName.Malformed => ok true
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::numeric_name::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::numeric_name::NumericName> for fraktor_actor_domain::dns::resolution::numeric_name::NumericName}]
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 31:29-31:38 -/
+@[reducible]
+impl_def
+  dns.resolution.numeric_name.NumericName.Insts.CoreCmpPartialEqNumericName :
+  core.cmp.PartialEq dns.resolution.numeric_name.NumericName
+  dns.resolution.numeric_name.NumericName := {
+  eq :=
+    dns.resolution.numeric_name.NumericName.Insts.CoreCmpPartialEqNumericName.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.resolution.numeric_name.NumericName.Insts.CoreCmpPartialEqNumericName
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::numeric_name::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::resolution::numeric_name::NumericName}]
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 31:29-31:38 -/
+@[reducible]
+def dns.resolution.numeric_name.NumericName.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq dns.resolution.numeric_name.NumericName
+  := {
+}
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 31:40-31:42
+    Visibility: public -/
+def
+  dns.resolution.numeric_name.NumericName.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.resolution.numeric_name.NumericName) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::numeric_name::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::numeric_name::NumericName}]
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 31:40-31:42 -/
+@[reducible]
+def dns.resolution.numeric_name.NumericName.Insts.CoreCmpEq : core.cmp.Eq
+  dns.resolution.numeric_name.NumericName := {
+  partialEqInst :=
+    dns.resolution.numeric_name.NumericName.Insts.CoreCmpPartialEqNumericName
+  assert_fields_are_eq :=
+    dns.resolution.numeric_name.NumericName.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dns::resolution::zone::{fraktor_actor_domain::dns::resolution::zone::Zone}::after_percent]:
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 29:2-37:3 -/
+def dns.resolution.zone.Zone.after_percent
+  (len : Std.Usize) (decimal : Bool) (value : Option Std.U32) :
+  Result dns.resolution.zone.Zone
+  := do
+  if len = 0#usize
+  then ok dns.resolution.zone.Zone.Empty
+  else
+    match value with
+    | none => ok dns.resolution.zone.Zone.Named
+    | some number =>
+      if decimal
+      then
+        if number <= 2147483647#u32
+        then ok (dns.resolution.zone.Zone.Number number)
+        else ok dns.resolution.zone.Zone.Named
+      else ok dns.resolution.zone.Zone.Named
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::decimal]: loop body 0:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 198:2-205:1 -/
+@[rust_loop_body]
+def dns.resolution.numeric_name.decimal_loop.body
+  (bytes : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len bytes
+  if index < i
+  then
+    let i1 ← Slice.index_usize bytes index
+    let b ← core.num.U8.is_ascii_digit i1
+    if b
+    then let index1 ← index + 1#usize
+         ok (cont index1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::decimal]: loop 0:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 198:2-205:1 -/
+@[rust_loop]
+def dns.resolution.numeric_name.decimal_loop
+  (bytes : Slice Std.U8) (index : Std.Usize) : Result Bool := do
+  loop
+    (fun index1 => dns.resolution.numeric_name.decimal_loop.body bytes index1)
+    index
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::decimal]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 196:0-205:1 -/
+@[reducible]
+def dns.resolution.numeric_name.decimal
+  (bytes : Slice Std.U8) : Result Bool := do
+  dns.resolution.numeric_name.decimal_loop bytes 0#usize
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::is_line_end]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 154:0-156:1 -/
+def dns.resolution.numeric_name.is_line_end (c : Std.U32) : Result Bool := do
+  match c with
+  | 10#uscalar => ok true
+  | 13#uscalar => ok true
+  | 133#uscalar => ok true
+  | 8232#uscalar => ok true
+  | 8233#uscalar => ok true
+  | _ => ok false
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::line_end_at]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 186:0-194:1 -/
+def dns.resolution.numeric_name.line_end_at
+  (text : Str) (index : Std.Usize) : Result Bool := do
+  let b ← core.str.Str.is_char_boundary text index
+  if b
+  then
+    let (_, s) ← core.str.Str.split_at text index
+    let c ← core.str.Str.chars s
+    let (o, _) ← core.str.iter.IteratorChars.next c
+    match o with
+    | none => ok false
+    | some c1 =>
+      let i ← U32.Insts.CoreConvertFromChar.from c1
+      dns.resolution.numeric_name.is_line_end i
+  else ok false
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::parse_zone]: loop body 0:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 178:2-180:3 -/
+@[rust_loop_body]
+def dns.resolution.numeric_name.parse_zone_loop.body
+  (text : Str) (bytes : Slice Std.U8) («end» : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len bytes
+  if «end» < i
+  then
+    let b ← dns.resolution.numeric_name.line_end_at text «end»
+    if b
+    then ok (done «end»)
+    else let end1 ← «end» + 1#usize
+         ok (cont end1)
+  else ok (done «end»)
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::parse_zone]: loop 0:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 178:2-180:3 -/
+@[rust_loop]
+def dns.resolution.numeric_name.parse_zone_loop
+  (text : Str) (bytes : Slice Std.U8) («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun end1 => dns.resolution.numeric_name.parse_zone_loop.body text bytes
+      end1)
+    «end»
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::parse_zone]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 172:0-184:1 -/
+def dns.resolution.numeric_name.parse_zone
+  (text : Str) : Result (dns.resolution.zone.Zone × Str) := do
+  let bytes ← core.str.Str.as_bytes text
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then ok (dns.resolution.zone.Zone.Absent, text)
+  else
+    let i ← Slice.index_usize bytes 0#usize
+    if i != 37#u8
+    then ok (dns.resolution.zone.Zone.Absent, text)
+    else
+      let «end» ←
+        dns.resolution.numeric_name.parse_zone_loop text bytes 1#usize
+      let (head, tail) ← core.str.Str.split_at text «end»
+      let (_, zone) ← core.str.Str.split_at head 1#usize
+      let i1 ← «end» - 1#usize
+      let s ← core.str.Str.as_bytes zone
+      let b1 ← dns.resolution.numeric_name.decimal s
+      let r ← U32.Insts.CoreStrTraitsFromStrParseIntError.from_str zone
+      let o ← core.result.Result.ok r
+      let z ← dns.resolution.zone.Zone.after_percent i1 b1 o
+      ok (z, tail)
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::is_white_space]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 159:0-161:1 -/
+def dns.resolution.numeric_name.is_white_space
+  (c : Std.U32) : Result Bool := do
+  if 9#u32 <= c
+  then
+    if c <= 13#u32
+    then ok true
+    else match c with
+         | 32#uscalar => ok true
+         | _ => ok false
+  else match c with
+       | 32#uscalar => ok true
+       | _ => ok false
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::skip_white_space]: loop body 0:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 166:2-168:3 -/
+@[rust_loop_body]
+def dns.resolution.numeric_name.skip_white_space_loop.body
+  (bytes : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len bytes
+  if index < i
+  then
+    let i1 ← Slice.index_usize bytes index
+    let i2 ← lift (UScalar.cast .U32 i1)
+    let b ← dns.resolution.numeric_name.is_white_space i2
+    if b
+    then let index1 ← index + 1#usize
+         ok (cont index1)
+    else ok (done index)
+  else ok (done index)
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::skip_white_space]: loop 0:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 166:2-168:3 -/
+@[rust_loop]
+def dns.resolution.numeric_name.skip_white_space_loop
+  (bytes : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun index1 => dns.resolution.numeric_name.skip_white_space_loop.body bytes
+      index1)
+    index
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::skip_white_space]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 163:0-170:1 -/
+def dns.resolution.numeric_name.skip_white_space
+  (text : Str) : Result Str := do
+  let bytes ← core.str.Str.as_bytes text
+  let index ← dns.resolution.numeric_name.skip_white_space_loop bytes 0#usize
+  let (_, s) ← core.str.Str.split_at text index
+  ok s
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::valid_suffix]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 149:0-151:1 -/
+def dns.resolution.numeric_name.valid_suffix
+  (first : Option Std.U32) (more : Bool) : Result Bool := do
+  if more
+  then ok false
+  else
+    match first with
+    | none => ok true
+    | some i =>
+      match i with
+      | 133#uscalar => ok true
+      | 8232#uscalar => ok true
+      | 8233#uscalar => ok true
+      | _ => ok false
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::ipv6]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 117:2-137:3 -/
+def dns.resolution.numeric_name.NumericName.ipv6
+  (address : Option (Array Std.U8 16#usize))
+  (mapped : Option (Array Std.U8 4#usize)) (zone : dns.resolution.zone.Zone)
+  (suffix_matches : Bool) (whole : Bool) :
+  Result (Option dns.resolution.numeric_name.NumericName)
+  := do
+  match address with
+  | none => ok none
+  | some ip =>
+    match zone with
+    | dns.resolution.zone.Zone.Absent =>
+      if suffix_matches
+      then
+        if whole
+        then
+          match mapped with
+          | none =>
+            ok (some (dns.resolution.numeric_name.NumericName.V6 ip none))
+          | some v4 =>
+            ok (some (dns.resolution.numeric_name.NumericName.V4 v4))
+        else ok (some dns.resolution.numeric_name.NumericName.Malformed)
+      else ok none
+    | dns.resolution.zone.Zone.Empty => ok none
+    | dns.resolution.zone.Zone.Named =>
+      if suffix_matches
+      then
+        if whole
+        then
+          match mapped with
+          | none => ok (some dns.resolution.numeric_name.NumericName.NamedZone)
+          | some _ =>
+            ok (some dns.resolution.numeric_name.NumericName.Malformed)
+        else ok (some dns.resolution.numeric_name.NumericName.Malformed)
+      else ok none
+    | dns.resolution.zone.Zone.Number number =>
+      if suffix_matches
+      then
+        if whole
+        then
+          match mapped with
+          | none =>
+            ok (some (dns.resolution.numeric_name.NumericName.V6 ip (some
+              number)))
+          | some _ =>
+            ok (some dns.resolution.numeric_name.NumericName.Malformed)
+        else ok (some dns.resolution.numeric_name.NumericName.Malformed)
+      else ok none
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse_v6::{impl core::ops::function::FnOnce<(core::net::ip_addr::Ipv4Addr,), [u8; 4usize]> for fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse_v6::{closure}<'_0>}::call_once]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 110:35-110:51 -/
+def
+  dns.resolution.numeric_name.NumericName.parse_v6.closure.Insts.CoreOpsFunctionFnOnceTupleIpv4AddrArrayU84.call_once
+  (c : dns.resolution.numeric_name.NumericName.parse_v6.closure)
+  (tupled_args : core.net.ip_addr.Ipv4Addr) :
+  Result (Array Std.U8 4#usize)
+  := do
+  core.net.ip_addr.Ipv4Addr.octets tupled_args
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse_v6::{impl core::ops::function::FnOnce<(core::net::ip_addr::Ipv4Addr,), [u8; 4usize]> for fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse_v6::{closure}<'_0>}]
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 110:35-110:51 -/
+@[reducible]
+def
+  dns.resolution.numeric_name.NumericName.parse_v6.closure.Insts.CoreOpsFunctionFnOnceTupleIpv4AddrArrayU84
+  : core.ops.function.FnOnce
+  dns.resolution.numeric_name.NumericName.parse_v6.closure
+  core.net.ip_addr.Ipv4Addr (Array Std.U8 4#usize) := {
+  call_once :=
+    dns.resolution.numeric_name.NumericName.parse_v6.closure.Insts.CoreOpsFunctionFnOnceTupleIpv4AddrArrayU84.call_once
+}
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse_v6]: loop body 0:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 98:4-100:5 -/
+@[rust_loop_body]
+def dns.resolution.numeric_name.NumericName.parse_v6_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len bytes
+  if «end» < i
+  then
+    let i1 ← Slice.index_usize bytes «end»
+    let b ← core.num.U8.is_ascii_hexdigit i1
+    if b
+    then let end1 ← «end» + 1#usize
+         ok (cont end1)
+    else
+      let b1 ←
+        match i1 with
+        | 58#uscalar => ok true
+        | 46#uscalar => ok true
+        | _ => ok false
+      if b1
+      then let end1 ← «end» + 1#usize
+           ok (cont end1)
+      else ok (done «end»)
+  else ok (done «end»)
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse_v6]: loop 0:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 98:4-100:5 -/
+@[rust_loop]
+def dns.resolution.numeric_name.NumericName.parse_v6_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun end1 => dns.resolution.numeric_name.NumericName.parse_v6_loop.body
+      bytes end1)
+    «end»
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse_v6]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 94:2-115:3 -/
+def dns.resolution.numeric_name.NumericName.parse_v6
+  («name» : Str) :
+  Result (Option dns.resolution.numeric_name.NumericName)
+  := do
+  let text ← dns.resolution.numeric_name.skip_white_space «name»
+  let bytes ← core.str.Str.as_bytes text
+  let «end» ←
+    dns.resolution.numeric_name.NumericName.parse_v6_loop bytes 0#usize
+  let (address, tail) ← core.str.Str.split_at text «end»
+  let r ←
+    core.net.ip_addr.Ipv6Addr.Insts.CoreStrTraitsFromStrAddrParseError.from_str
+      address
+  match r with
+  | core.result.Result.Ok address1 =>
+    let (zone, rest) ← dns.resolution.numeric_name.parse_zone tail
+    let s ← dns.resolution.numeric_name.skip_white_space rest
+    let suffix ← core.str.Str.chars s
+    let (o, suffix1) ← core.str.iter.IteratorChars.next suffix
+    let first ←
+      core.option.Option.map P.Insts.CoreOpsFunctionFnOnceTupleCharU32 o
+        (U32.Insts.CoreConvertFromChar.from)
+    let a ← core.net.ip_addr.Ipv6Addr.octets address1
+    let o1 ← core.net.ip_addr.Ipv6Addr.to_ipv4_mapped address1
+    let o2 ←
+      core.option.Option.map
+        dns.resolution.numeric_name.NumericName.parse_v6.closure.Insts.CoreOpsFunctionFnOnceTupleIpv4AddrArrayU84
+        o1 ()
+    let (o3, _) ← core.str.iter.IteratorChars.next suffix1
+    let b := core.option.Option.is_some o3
+    let b1 ← dns.resolution.numeric_name.valid_suffix first b
+    let i ← core.str.Str.len text
+    let i1 ← core.str.Str.len «name»
+    let b2 ← if i = i1
+               then core.str.Str.is_empty rest
+               else ok false
+    dns.resolution.numeric_name.NumericName.ipv6 (some a) o2 zone b1 b2
+  | core.result.Result.Err _ => ok none
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::extra_after_ipv4]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 207:0-213:1 -/
+def dns.resolution.numeric_name.extra_after_ipv4
+  (text : Str) : Result Bool := do
+  let chars ← core.str.Str.chars text
+  let (o, chars1) ← core.str.iter.IteratorChars.next chars
+  match o with
+  | none => ok false
+  | some first =>
+    let i ← U32.Insts.CoreConvertFromChar.from first
+    let b ← dns.resolution.numeric_name.is_line_end i
+    if b
+    then
+      let (o1, _) ← core.str.iter.IteratorChars.next chars1
+      let b1 := core.option.Option.is_some o1
+      if b1
+      then
+        core.cmp.impls.PartialEqShared.ne Str.Insts.CoreCmpPartialEqStr text
+          (toStr "\r\n")
+      else ok false
+    else ok true
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::field]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 140:0-146:1 -/
+def dns.resolution.numeric_name.field
+  (len : Std.Usize) (decimal : Bool) (value : Option Std.U16) :
+  Result (Option Std.U16)
+  := do
+  if decimal
+  then
+    if len > 0#usize
+    then if len <= 3#usize
+         then ok value
+         else ok none
+    else ok none
+  else ok none
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::ipv4]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 77:2-92:3 -/
+def dns.resolution.numeric_name.NumericName.ipv4
+  (fields : ((Option Std.U16) × (Option Std.U16) × (Option Std.U16) ×
+  (Option Std.U16))) (extra : Bool) (whole : Bool) :
+  Result (Option dns.resolution.numeric_name.NumericName)
+  := do
+  let (o, o1, o2, o3) := fields
+  match o with
+  | none => ok none
+  | some a =>
+    match o1 with
+    | none => ok none
+    | some b =>
+      match o2 with
+      | none => ok none
+      | some c =>
+        match o3 with
+        | none => ok none
+        | some d =>
+          if extra
+          then ok none
+          else
+            if whole
+            then
+              if a > 255#u16
+              then ok (some dns.resolution.numeric_name.NumericName.Malformed)
+              else
+                if b > 255#u16
+                then
+                  ok (some dns.resolution.numeric_name.NumericName.Malformed)
+                else
+                  if c > 255#u16
+                  then
+                    ok (some dns.resolution.numeric_name.NumericName.Malformed)
+                  else
+                    if d > 255#u16
+                    then
+                      ok (some
+                        dns.resolution.numeric_name.NumericName.Malformed)
+                    else
+                      let i ← lift (UScalar.cast .U8 a)
+                      let i1 ← lift (UScalar.cast .U8 b)
+                      let i2 ← lift (UScalar.cast .U8 c)
+                      let i3 ← lift (UScalar.cast .U8 d)
+                      ok (some (dns.resolution.numeric_name.NumericName.V4
+                        (Array.make 4#usize [ i, i1, i2, i3 ])))
+            else ok (some dns.resolution.numeric_name.NumericName.Malformed)
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse_v4]: loop body 1:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 61:6-63:7 -/
+@[rust_loop_body]
+def dns.resolution.numeric_name.NumericName.parse_v4_loop0_loop0.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len bytes
+  if «end» < i
+  then
+    let i1 ← Slice.index_usize bytes «end»
+    let b ← core.num.U8.is_ascii_digit i1
+    if b
+    then let end1 ← «end» + 1#usize
+         ok (cont end1)
+    else ok (done «end»)
+  else ok (done «end»)
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse_v4]: loop 1:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 61:6-63:7 -/
+@[rust_loop]
+def dns.resolution.numeric_name.NumericName.parse_v4_loop0_loop0
+  (bytes : Slice Std.U8) («end» : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun end1 =>
+      dns.resolution.numeric_name.NumericName.parse_v4_loop0_loop0.body bytes
+      end1)
+    «end»
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse_v4]: loop body 0:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 58:4-72:5 -/
+@[rust_loop_body]
+def dns.resolution.numeric_name.NumericName.parse_v4_loop0.body
+  (rest : Str) (fields : Array (Option Std.U16) 4#usize) (index : Std.Usize) :
+  Result (ControlFlow (Str × (Array (Option Std.U16) 4#usize) × Std.Usize)
+    (Str × (Array (Option Std.U16) 4#usize)))
+  := do
+  let s ← lift (Array.to_slice fields)
+  let i := Slice.len s
+  if index < i
+  then
+    let bytes ← core.str.Str.as_bytes rest
+    let «end» ←
+      dns.resolution.numeric_name.NumericName.parse_v4_loop0_loop0 bytes
+        0#usize
+    let (part, tail) ← core.str.Str.split_at rest «end»
+    let r ← U16.Insts.CoreStrTraitsFromStrParseIntError.from_str part
+    let o ← core.result.Result.ok r
+    let o1 ← dns.resolution.numeric_name.field «end» («end» != 0#usize) o
+    let fields1 ← Array.update fields index o1
+    let index1 ← index + 1#usize
+    let s1 ← lift (Array.to_slice fields1)
+    let i1 := Slice.len s1
+    if index1 = i1
+    then ok (done (tail, fields1))
+    else
+      let i2 := Slice.len bytes
+      if «end» = i2
+      then ok (done (tail, fields1))
+      else
+        let i3 ← Slice.index_usize bytes «end»
+        if i3 != 46#u8
+        then ok (done (tail, fields1))
+        else
+          let (_, rest1) ← core.str.Str.split_at tail 1#usize
+          ok (cont (rest1, fields1, index1))
+  else ok (done (rest, fields))
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse_v4]: loop 0:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 58:4-72:5 -/
+@[rust_loop]
+def dns.resolution.numeric_name.NumericName.parse_v4_loop0
+  (rest : Str) (fields : Array (Option Std.U16) 4#usize) (index : Std.Usize) :
+  Result (Str × (Array (Option Std.U16) 4#usize))
+  := do
+  loop
+    (fun (rest1, fields1, index1) =>
+      dns.resolution.numeric_name.NumericName.parse_v4_loop0.body rest1 fields1
+      index1)
+    (rest, fields, index)
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse_v4]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 54:2-74:3 -/
+def dns.resolution.numeric_name.NumericName.parse_v4
+  («name» : Str) :
+  Result (Option dns.resolution.numeric_name.NumericName)
+  := do
+  let fields := Array.repeat 4#usize none
+  let (rest, fields1) ←
+    dns.resolution.numeric_name.NumericName.parse_v4_loop0 «name» fields
+      0#usize
+  let o ← Array.index_usize fields1 0#usize
+  let o1 ← Array.index_usize fields1 1#usize
+  let o2 ← Array.index_usize fields1 2#usize
+  let o3 ← Array.index_usize fields1 3#usize
+  let b ← dns.resolution.numeric_name.extra_after_ipv4 rest
+  let b1 ← core.str.Str.is_empty rest
+  dns.resolution.numeric_name.NumericName.ipv4 (o, o1, o2, o3) b b1
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::parse]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 47:2-52:3
+    Visibility: public -/
+def dns.resolution.numeric_name.NumericName.parse
+  («name» : Str) :
+  Result (Option dns.resolution.numeric_name.NumericName)
+  := do
+  let o ← dns.resolution.numeric_name.NumericName.parse_v4 «name»
+  match o with
+  | none => dns.resolution.numeric_name.NumericName.parse_v6 «name»
+  | some _ => ok o
+
+/-- [fraktor_actor_domain::dns::resolution::question_kind::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::question_kind::QuestionKind}::clone]:
+    Source: 'crates/actor/domain/src/dns/resolution/question_kind.rs', lines 20:9-20:14
+    Visibility: public -/
+def dns.resolution.question_kind.QuestionKind.Insts.CoreCloneClone.clone
+  (self : dns.resolution.question_kind.QuestionKind) :
+  Result dns.resolution.question_kind.QuestionKind
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::question_kind::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::question_kind::QuestionKind}]
+    Source: 'crates/actor/domain/src/dns/resolution/question_kind.rs', lines 20:9-20:14 -/
+@[reducible]
+def dns.resolution.question_kind.QuestionKind.Insts.CoreCloneClone :
+  core.clone.Clone dns.resolution.question_kind.QuestionKind := {
+  clone := dns.resolution.question_kind.QuestionKind.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::question_kind::{impl core::marker::Copy for fraktor_actor_domain::dns::resolution::question_kind::QuestionKind}]
+    Source: 'crates/actor/domain/src/dns/resolution/question_kind.rs', lines 20:16-20:20 -/
+@[reducible]
+def dns.resolution.question_kind.QuestionKind.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.resolution.question_kind.QuestionKind := {
+  cloneInst := dns.resolution.question_kind.QuestionKind.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::resolution::question_kind::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::question_kind::QuestionKind}::fmt]:
+    Source: 'crates/actor/domain/src/dns/resolution/question_kind.rs', lines 20:22-20:27
+    Visibility: public -/
+def dns.resolution.question_kind.QuestionKind.Insts.CoreFmtDebug.fmt
+  (self : dns.resolution.question_kind.QuestionKind) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | dns.resolution.question_kind.QuestionKind.Ipv4 =>
+    core.fmt.Formatter.write_str f (toStr "Ipv4")
+  | dns.resolution.question_kind.QuestionKind.Ipv6 =>
+    core.fmt.Formatter.write_str f (toStr "Ipv6")
+  | dns.resolution.question_kind.QuestionKind.Srv =>
+    core.fmt.Formatter.write_str f (toStr "Srv")
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::question_kind::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::question_kind::QuestionKind}]
+    Source: 'crates/actor/domain/src/dns/resolution/question_kind.rs', lines 20:22-20:27 -/
+@[reducible]
+def dns.resolution.question_kind.QuestionKind.Insts.CoreFmtDebug :
+  core.fmt.Debug dns.resolution.question_kind.QuestionKind := {
+  fmt := dns.resolution.question_kind.QuestionKind.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::resolution::question_kind::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::question_kind::QuestionKind> for fraktor_actor_domain::dns::resolution::question_kind::QuestionKind}::eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/question_kind.rs', lines 20:29-20:38
+    Visibility: public -/
+def
+  dns.resolution.question_kind.QuestionKind.Insts.CoreCmpPartialEqQuestionKind.eq
+  (self : dns.resolution.question_kind.QuestionKind)
+  (other : dns.resolution.question_kind.QuestionKind) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::question_kind::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::question_kind::QuestionKind> for fraktor_actor_domain::dns::resolution::question_kind::QuestionKind}]
+    Source: 'crates/actor/domain/src/dns/resolution/question_kind.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def
+  dns.resolution.question_kind.QuestionKind.Insts.CoreCmpPartialEqQuestionKind
+  : core.cmp.PartialEq dns.resolution.question_kind.QuestionKind
+  dns.resolution.question_kind.QuestionKind := {
+  eq :=
+    dns.resolution.question_kind.QuestionKind.Insts.CoreCmpPartialEqQuestionKind.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.resolution.question_kind.QuestionKind.Insts.CoreCmpPartialEqQuestionKind
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::question_kind::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::resolution::question_kind::QuestionKind}]
+    Source: 'crates/actor/domain/src/dns/resolution/question_kind.rs', lines 20:29-20:38 -/
+@[reducible]
+def
+  dns.resolution.question_kind.QuestionKind.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq dns.resolution.question_kind.QuestionKind
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::question_kind::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::question_kind::QuestionKind}]
+    Source: 'crates/actor/domain/src/dns/resolution/question_kind.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def dns.resolution.question_kind.QuestionKind.Insts.CoreCmpEq :
+  core.cmp.Eq dns.resolution.question_kind.QuestionKind := {
+  partialEqInst :=
+    dns.resolution.question_kind.QuestionKind.Insts.CoreCmpPartialEqQuestionKind
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dns.resolution.question_kind.QuestionKind.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::dns::resolution::question_kind::{fraktor_actor_domain::dns::resolution::question_kind::QuestionKind}::addresses]:
+    Source: 'crates/actor/domain/src/dns/resolution/question_kind.rs', lines 33:2-35:3
+    Visibility: public -/
+def dns.resolution.question_kind.QuestionKind.addresses
+  (ipv4 : Bool) (ipv6 : Bool) :
+  Result ((Option dns.resolution.question_kind.QuestionKind) × (Option
+    dns.resolution.question_kind.QuestionKind))
+  := do
+  let o ←
+    if ipv4
+    then ok (some dns.resolution.question_kind.QuestionKind.Ipv4)
+    else ok none
+  if ipv6
+  then ok (o, some dns.resolution.question_kind.QuestionKind.Ipv6)
+  else ok (o, none)
 
 /-- [fraktor_actor_domain::dns::resolution::question_reply::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::question_reply::QuestionReply}::clone]:
     Source: 'crates/actor/domain/src/dns/resolution/question_reply.rs', lines 20:9-20:14
@@ -11372,6 +12316,113 @@ def dns.resolution.search_plan.SearchPlan.new
   else
     let i ← lift (IScalar.hcast .Usize ndots)
     ok { search_domains, given_first := (dots >= i) }
+
+/-- [fraktor_actor_domain::dns::resolution::zone::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::zone::Zone}::clone]:
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 20:9-20:14
+    Visibility: public -/
+def dns.resolution.zone.Zone.Insts.CoreCloneClone.clone
+  (self : dns.resolution.zone.Zone) : Result dns.resolution.zone.Zone := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::zone::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::zone::Zone}]
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 20:9-20:14 -/
+@[reducible]
+def dns.resolution.zone.Zone.Insts.CoreCloneClone : core.clone.Clone
+  dns.resolution.zone.Zone := {
+  clone := dns.resolution.zone.Zone.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::zone::{impl core::marker::Copy for fraktor_actor_domain::dns::resolution::zone::Zone}]
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 20:16-20:20 -/
+@[reducible]
+def dns.resolution.zone.Zone.Insts.CoreMarkerCopy : core.marker.Copy
+  dns.resolution.zone.Zone := {
+  cloneInst := dns.resolution.zone.Zone.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::resolution::zone::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::zone::Zone}::fmt]:
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 20:22-20:27
+    Visibility: public -/
+def dns.resolution.zone.Zone.Insts.CoreFmtDebug.fmt
+  (self : dns.resolution.zone.Zone) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | dns.resolution.zone.Zone.Absent =>
+    core.fmt.Formatter.write_str f (toStr "Absent")
+  | dns.resolution.zone.Zone.Empty =>
+    core.fmt.Formatter.write_str f (toStr "Empty")
+  | dns.resolution.zone.Zone.Named =>
+    core.fmt.Formatter.write_str f (toStr "Named")
+  | dns.resolution.zone.Zone.Number __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Number") __self_01
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::zone::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::zone::Zone}]
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 20:22-20:27 -/
+@[reducible]
+def dns.resolution.zone.Zone.Insts.CoreFmtDebug : core.fmt.Debug
+  dns.resolution.zone.Zone := {
+  fmt := dns.resolution.zone.Zone.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::resolution::zone::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::zone::Zone> for fraktor_actor_domain::dns::resolution::zone::Zone}::eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 20:29-20:38
+    Visibility: public -/
+def dns.resolution.zone.Zone.Insts.CoreCmpPartialEqZone.eq
+  (self : dns.resolution.zone.Zone) (other : dns.resolution.zone.Zone) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | dns.resolution.zone.Zone.Absent => ok true
+    | dns.resolution.zone.Zone.Empty => ok true
+    | dns.resolution.zone.Zone.Named => ok true
+    | dns.resolution.zone.Zone.Number __self_0 =>
+      match other with
+      | dns.resolution.zone.Zone.Absent => ok true
+      | dns.resolution.zone.Zone.Empty => ok true
+      | dns.resolution.zone.Zone.Named => ok true
+      | dns.resolution.zone.Zone.Number __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU32.eq __self_0 __arg1_0)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::zone::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::zone::Zone> for fraktor_actor_domain::dns::resolution::zone::Zone}]
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def dns.resolution.zone.Zone.Insts.CoreCmpPartialEqZone :
+  core.cmp.PartialEq dns.resolution.zone.Zone dns.resolution.zone.Zone := {
+  eq := dns.resolution.zone.Zone.Insts.CoreCmpPartialEqZone.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.resolution.zone.Zone.Insts.CoreCmpPartialEqZone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::zone::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::resolution::zone::Zone}]
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 20:29-20:38 -/
+@[reducible]
+def dns.resolution.zone.Zone.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq dns.resolution.zone.Zone := {
+}
+
+/-- [fraktor_actor_domain::dns::resolution::zone::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::zone::Zone}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 20:40-20:42
+    Visibility: public -/
+def dns.resolution.zone.Zone.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.resolution.zone.Zone) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::zone::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::zone::Zone}]
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 20:40-20:42 -/
+@[reducible]
+def dns.resolution.zone.Zone.Insts.CoreCmpEq : core.cmp.Eq
+  dns.resolution.zone.Zone := {
+  partialEqInst := dns.resolution.zone.Zone.Insts.CoreCmpPartialEqZone
+  assert_fields_are_eq :=
+    dns.resolution.zone.Zone.Insts.CoreCmpEq.assert_fields_are_eq
+}
 
 /-- [fraktor_actor_domain::event::cause_class::{impl core::clone::Clone for fraktor_actor_domain::event::cause_class::CauseClass}::clone]:
     Source: 'crates/actor/domain/src/event/cause_class.rs', lines 27:9-27:14
