@@ -22,7 +22,7 @@ use std::{
   sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::{channel, Receiver, Sender},
-    Arc,
+    Arc, Mutex,
   },
   thread,
   time::Duration,
@@ -31,7 +31,7 @@ use std::{
 use fraktor_remote_port::tcp::{ConnectionCloseCommand, ConnectionEvent, RemoteTcpConnectionPort, RemoteTcpObserver};
 use socket2::SockRef;
 
-use super::EventQueue;
+use super::{event_queue::Events, EventQueue};
 
 #[cfg(test)]
 #[path = "std_stream_connection_test.rs"]
@@ -44,6 +44,8 @@ const READ_SIZE: usize = 128 * 1024;
 const ABORT_NOTICE: Duration = Duration::from_millis(50);
 
 struct Shared {
+  /// Drop the socket before the queue notifies the observer of an abort
+  /// (`TcpConnection.scala:388-400,421-433`).
   stream: TcpStream,
   events: EventQueue,
   /// This side has ended its output, so the end of the peer confirms the close.
@@ -120,7 +122,8 @@ enum Command {
 
 /// The connection as its stream sees it. Its socket closes when both threads have ended.
 pub(super) struct StdStreamConnection {
-  shared: Arc<Shared>,
+  shared: Option<Arc<Shared>>,
+  events: Arc<Mutex<Events>>,
   commands: Option<Sender<Command>>,
   reads: Option<Sender<()>>,
 }
@@ -147,7 +150,8 @@ impl StdStreamConnection {
     // From here on the connection decides how it ends.
     SockRef::from(&shared.stream).set_linger(None)?;
     let reader = Reader { shared: Arc::clone(&shared), reads: asked };
-    Ok((Self { shared, commands: Some(commands), reads: Some(reads) }, reader))
+    let events = shared.events.receiver();
+    Ok((Self { shared: Some(shared), events, commands: Some(commands), reads: Some(reads) }, reader))
   }
 
   fn send(&self, command: Command) {
@@ -159,15 +163,14 @@ impl StdStreamConnection {
 
   /// Resets the connection (`TcpConnection.scala:313-327`).
   fn abort(&mut self) {
-    // The writer takes nothing more from its queue. The socket stays open until this connection is gone, too.
-    self.shared.aborted.store(true, Ordering::SeqCst);
-    reset_on_close(&self.shared.stream);
+    let Some(shared) = self.shared.take() else { return };
+    shared.aborted.store(true, Ordering::SeqCst);
+    reset_on_close(&shared.stream);
     // An end of the output here can reach the peer before the reset, and look like an ordinary close. Windows has no
     // other way out of a write that waits for the peer: a socket is of no use after a write that has timed out. The
     // end then waits behind the bytes that the peer does not take, and the reset discards both.
-    let stopped =
-      if cfg!(windows) && self.shared.writing.load(Ordering::SeqCst) { Shutdown::Both } else { Shutdown::Read };
-    drop(self.shared.stream.shutdown(stopped));
+    let stopped = if cfg!(windows) && shared.writing.load(Ordering::SeqCst) { Shutdown::Both } else { Shutdown::Read };
+    drop(shared.stream.shutdown(stopped));
     (self.commands, self.reads) = (None, None);
   }
 }
@@ -189,20 +192,22 @@ impl RemoteTcpConnectionPort for StdStreamConnection {
       | ConnectionCloseCommand::Close => self.send(Command::Close),
       | ConnectionCloseCommand::ConfirmedClose => self.send(Command::ConfirmedClose),
       | ConnectionCloseCommand::Abort => {
-        self.shared.events.report(ConnectionEvent::Aborted);
+        if let Some(shared) = &self.shared {
+          shared.events.report(ConnectionEvent::Aborted);
+        }
         self.abort();
       },
     }
   }
 
   fn poll_event(&mut self) -> Option<ConnectionEvent> {
-    self.shared.events.poll()
+    EventQueue::poll(&self.events)
   }
 }
 
 impl Drop for StdStreamConnection {
   fn drop(&mut self) {
-    if !self.shared.events.has_ended() {
+    if self.shared.as_ref().is_some_and(|shared| !shared.events.has_ended()) {
       self.abort();
     }
   }

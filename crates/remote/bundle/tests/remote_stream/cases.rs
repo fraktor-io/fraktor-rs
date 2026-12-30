@@ -20,7 +20,7 @@
 use std::{
   io::{copy, sink, ErrorKind, Read},
   sync::{mpsc, Arc, Mutex},
-  thread::{self, ThreadId},
+  thread,
   time::Duration,
 };
 
@@ -70,12 +70,12 @@ fn payload(length: usize) -> Vec<u8> {
   (0..length).map(|index| u8::try_from(index % 251).expect("a byte")).collect()
 }
 
-struct WriteObserver {
+struct Observer<F> {
   connected: mpsc::Sender<Box<dyn RemoteTcpConnectionPort>>,
-  ready: mpsc::Sender<ThreadId>,
+  ready: F,
 }
 
-impl RemoteTcpObserver for WriteObserver {
+impl<F: Fn() + Send + Sync> RemoteTcpObserver for Observer<F> {
   fn connected(&self, connection: Box<dyn RemoteTcpConnectionPort>) {
     self.connected.send(connection).expect("connection listener");
   }
@@ -85,7 +85,7 @@ impl RemoteTcpObserver for WriteObserver {
   }
 
   fn events_ready(&self) {
-    self.ready.send(thread::current().id()).expect("event listener");
+    (self.ready)();
   }
 }
 
@@ -97,7 +97,8 @@ fn both_transports_acknowledge_empty_writes_off_the_callers_thread() {
     let (incoming, mut peer) = node.accept_incoming();
     let (connected, connection) = mpsc::channel();
     let (ready, notifications) = mpsc::channel();
-    incoming.register(Box::new(WriteObserver { connected, ready }));
+    let ready = move || ready.send(thread::current().id()).expect("event listener");
+    incoming.register(Box::new(Observer { connected, ready }));
     let mut port = connection.recv_timeout(dilated(Duration::from_secs(5))).expect("connection");
     for bytes in [Vec::new(), Vec::new(), b"payload".to_vec()] {
       port.write(bytes);
@@ -113,6 +114,29 @@ fn both_transports_acknowledge_empty_writes_off_the_callers_thread() {
     let mut received = Vec::new();
     peer.read_to_end(&mut received).unwrap();
     assert_eq!(received, b"payload");
+  }
+}
+
+/// `TcpConnection.scala:388-400,421-433`: the peer can see the reset while the observer
+/// is still handling the abort notification.
+#[test]
+fn the_peer_sees_the_reset_before_the_abort_notification_returns() {
+  for adaptor in ADAPTORS {
+    let node = Node::start(adaptor);
+    let (incoming, peer) = node.accept_incoming();
+    peer.set_read_timeout(Some(dilated(Duration::from_secs(2)))).expect("timeout");
+    let (connected, connection) = mpsc::channel();
+    let (observed, reads) = mpsc::channel();
+    let ready = move || {
+      let read = (&peer).read(&mut [0]).map_err(|error| error.kind());
+      observed.send(read).expect("event listener");
+    };
+    incoming.register(Box::new(Observer { connected, ready }));
+    let mut port = connection.recv_timeout(patience()).expect("connection");
+    port.close(ConnectionCloseCommand::Abort);
+    let read = reads.recv_timeout(patience()).expect("abort notification");
+    assert_eq!(port.poll_event(), Some(ConnectionEvent::Aborted), "{adaptor:?}");
+    assert_eq!(read, Err(ErrorKind::ConnectionReset), "{adaptor:?}");
   }
 }
 

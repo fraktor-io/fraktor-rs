@@ -24,15 +24,16 @@ use std::{
 use fraktor_remote_port::tcp::{ConnectionEvent, RemoteTcpObserver};
 
 #[derive(Default)]
-struct Events {
+pub(super) struct Events {
   queue: VecDeque<ConnectionEvent>,
-  /// The last event is in the queue, or was.
+  /// No further event from a reader or writer can enter the queue.
   ended: bool,
+  abort_pending: bool,
 }
 
 /// Events in the order in which they happened. Nothing follows the last event of a connection.
 pub(super) struct EventQueue {
-  events: Mutex<Events>,
+  events: Arc<Mutex<Events>>,
   observer: Arc<dyn RemoteTcpObserver>,
 }
 
@@ -48,10 +49,11 @@ const fn is_last(event: &ConnectionEvent) -> bool {
 
 impl EventQueue {
   pub(super) fn new(observer: Arc<dyn RemoteTcpObserver>) -> Self {
-    Self { events: Mutex::default(), observer }
+    Self { events: Arc::default(), observer }
   }
 
-  /// Adds `event` and tells the observer, unless the connection has ended.
+  /// Reserves an abort before the reader and writer wake up. The observer gets
+  /// it once both have let go of the socket. Every other event goes out here.
   pub(super) fn report(&self, event: ConnectionEvent) {
     {
       let mut events = self.events.lock().unwrap_or_else(PoisonError::into_inner);
@@ -59,16 +61,37 @@ impl EventQueue {
         return;
       }
       events.ended = is_last(&event);
+      if matches!(event, ConnectionEvent::Aborted) {
+        events.abort_pending = true;
+        return;
+      }
       events.queue.push_back(event);
     }
     self.observer.events_ready();
   }
 
-  pub(super) fn poll(&self) -> Option<ConnectionEvent> {
-    self.events.lock().unwrap_or_else(PoisonError::into_inner).queue.pop_front()
+  pub(super) fn receiver(&self) -> Arc<Mutex<Events>> {
+    Arc::clone(&self.events)
+  }
+
+  pub(super) fn poll(receiver: &Mutex<Events>) -> Option<ConnectionEvent> {
+    receiver.lock().unwrap_or_else(PoisonError::into_inner).queue.pop_front()
   }
 
   pub(super) fn has_ended(&self) -> bool {
     self.events.lock().unwrap_or_else(PoisonError::into_inner).ended
+  }
+}
+
+impl Drop for EventQueue {
+  fn drop(&mut self) {
+    {
+      let mut events = self.events.lock().unwrap_or_else(PoisonError::into_inner);
+      if !events.abort_pending {
+        return;
+      }
+      events.queue.push_back(ConnectionEvent::Aborted);
+    }
+    self.observer.events_ready();
   }
 }
