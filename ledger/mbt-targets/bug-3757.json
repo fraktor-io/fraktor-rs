@@ -1,0 +1,18 @@
+{
+  "issue": 3757,
+  "behavior": "The typed ActorRefResolver asks the classic provider: a reference to another host is resolved by the provider, the ignore reference keeps its path, and only what the provider cannot resolve becomes dead letters (ActorRefResolver.scala:57-92, RemoteActorRefProvider.scala:588-615, ActorRefProvider.scala:629-664)",
+  "spec": "crates/actor-typed/kernel/specs/interface/typed_actor_ref_resolver_contract.qnt",
+  "module": "typed_actor_ref_resolver_contract",
+  "run": "ignoreGoesBetweenSystemsTest",
+  "replay": "typed-actor-ref-resolver",
+  "evidence": {
+    "operation": "On real actor systems, one with the local provider and one whose provider has a host, write references of the own system, of another system and the ignore reference as text, and resolve the ignore path, a path of another host, an invalid path and the paths of a running and a former actor",
+    "observation": "Each text, each resolved reference and each dead-letter log entry equals the one of the model. A reference to another host and the ignore reference are no longer dead letters",
+    "pending": {
+      "quint": "Locally, quint test passes and each of the seven mutant runs breaks the invariant; no CI run is recorded yet",
+      "reach": "Locally, typed_actor_ref_resolver_matches_quint_spec passes; no CI run is recorded yet",
+      "rust": "Locally, typed_actor_ref_resolver_rejects_each_mutant names the action and the field for the seven mutants; no CI run is recorded yet",
+      "before_fix": "Locally, the replay on the resolver before the fix diverges in resolve.answer, resolve.logged and write.answer; no CI run is recorded"
+    }
+  }
+}
