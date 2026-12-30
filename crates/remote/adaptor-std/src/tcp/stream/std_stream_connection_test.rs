@@ -60,7 +60,12 @@ fn abort_before_the_writer_runs(queued: Vec<Command>, abort: impl FnOnce(StdStre
   let (stream, peer) = sockets();
   let shared = Arc::new(Shared::new(stream, &(Arc::new(Unobserved) as Arc<dyn RemoteTcpObserver>)));
   let ((commands, written), (reads, _asked)) = (channel(), channel());
-  let connection = StdStreamConnection { shared: Arc::clone(&shared), commands: Some(commands), reads: Some(reads) };
+  let connection = StdStreamConnection {
+    shared: Some(Arc::clone(&shared)),
+    events: shared.events.receiver(),
+    commands: Some(commands),
+    reads: Some(reads),
+  };
   for command in queued {
     connection.send(command);
   }
@@ -95,7 +100,7 @@ fn an_abort_after_a_finished_write_resets_the_connection() {
   peer.read_exact(&mut bytes).expect("the bytes of the write");
   assert_eq!(&bytes, b"done");
   let started = Instant::now();
-  while connection.shared.writing.load(Ordering::SeqCst) {
+  while reader.shared.writing.load(Ordering::SeqCst) {
     assert!(started.elapsed() < patience(), "the write does not end");
     thread::yield_now();
   }
@@ -111,6 +116,6 @@ fn an_open_connection_closes_in_the_ordinary_way() {
   reset_on_close(&stream);
   assert_eq!(SockRef::from(&stream).linger().expect("option"), Some(Duration::ZERO));
   let observer: Arc<dyn RemoteTcpObserver> = Arc::new(Unobserved);
-  let (connection, _reader) = StdStreamConnection::open(stream, &observer).expect("open");
-  assert_eq!(SockRef::from(&connection.shared.stream).linger().expect("option"), None);
+  let (_connection, reader) = StdStreamConnection::open(stream, &observer).expect("open");
+  assert_eq!(SockRef::from(&reader.shared.stream).linger().expect("option"), None);
 }

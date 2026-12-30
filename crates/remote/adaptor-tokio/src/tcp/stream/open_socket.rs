@@ -21,38 +21,38 @@ use tokio::net::TcpStream;
 /// Owns the socket from the moment the connection exists, also while no task has polled it yet. A drop before
 /// [`Self::finish`] resets the connection, as `postStop` does for an open channel (`TcpConnection.scala:404-418`).
 #[derive(Debug)]
-pub(super) struct OpenSocket {
-  pub(super) stream: TcpStream,
-  is_finished: bool,
-}
+pub(super) struct OpenSocket(Option<TcpStream>);
 
 impl OpenSocket {
   pub(super) const fn new(stream: TcpStream) -> Self {
-    Self { stream, is_finished: false }
+    Self(Some(stream))
   }
 
-  /// Whether the way in which the drop closes the socket is decided.
+  /// The connection task stops polling before it closes the socket.
+  pub(super) fn stream(&mut self) -> &mut TcpStream {
+    self.0.as_mut().expect("the connection is still open")
+  }
+
   pub(super) const fn is_finished(&self) -> bool {
-    self.is_finished
+    self.0.is_none()
   }
 
-  /// Lets the drop close the socket in the ordinary way, or reset it after [`Self::reset`].
-  pub(super) const fn finish(&mut self) {
-    self.is_finished = true;
+  /// Closes the socket before the observer gets the last event (`TcpConnection.scala:388-400,421-433`).
+  pub(super) fn finish(&mut self) {
+    self.0 = None;
   }
 
-  /// Makes the drop reset the connection (`TcpConnection.scala:372-379`).
+  /// Zero linger makes the close send a reset (`TcpConnection.scala:372-379`).
   pub(super) fn reset(&mut self) {
-    self.finish();
-    // A socket that refuses the option has failed already.
-    drop(self.stream.set_zero_linger());
+    if let Some(stream) = self.0.take() {
+      // A socket that refuses the option has failed already.
+      drop(stream.set_zero_linger());
+    }
   }
 }
 
 impl Drop for OpenSocket {
   fn drop(&mut self) {
-    if !self.is_finished {
-      self.reset();
-    }
+    self.reset();
   }
 }

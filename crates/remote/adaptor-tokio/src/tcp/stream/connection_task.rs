@@ -57,8 +57,9 @@ pub(super) struct ConnectionTask {
 
 impl ConnectionTask {
   /// Hands the connection over `socket` to `observer`, and serves it until it ends.
-  pub(super) async fn run(socket: OpenSocket, observer: PendingObserver) {
-    if let Err(error) = socket.stream.set_nodelay(true) {
+  pub(super) async fn run(mut socket: OpenSocket, observer: PendingObserver) {
+    if let Err(error) = socket.stream().set_nodelay(true) {
+      socket.reset();
       return observer.failed(error.to_string());
     }
     let ((requests, commands), (events, reported)) = (unbounded_channel(), mpsc::channel());
@@ -103,10 +104,10 @@ impl ConnectionTask {
       if let Poll::Ready(command) = self.commands.poll_recv(cx) {
         return Poll::Ready(Wake::Command(command));
       }
-      if self.outbound.is_some() && self.socket.stream.poll_write_ready(cx).is_ready() {
+      if self.outbound.is_some() && self.socket.stream().poll_write_ready(cx).is_ready() {
         return Poll::Ready(Wake::Writable);
       }
-      if self.read_requested && self.socket.stream.poll_read_ready(cx).is_ready() {
+      if self.read_requested && self.socket.stream().poll_read_ready(cx).is_ready() {
         return Poll::Ready(Wake::Readable);
       }
       Poll::Pending
@@ -132,7 +133,7 @@ impl ConnectionTask {
 
   fn write(&mut self) -> Option<ConnectionEvent> {
     let (bytes, written) = self.outbound.as_mut()?;
-    match retry(self.socket.stream.try_write(&bytes[*written..])) {
+    match retry(self.socket.stream().try_write(&bytes[*written..])) {
       | Ok(count) => *written += count.unwrap_or_default(),
       | Err(reason) => return Some(ConnectionEvent::ErrorClosed(reason)),
     }
@@ -144,7 +145,7 @@ impl ConnectionTask {
   }
 
   fn read(&mut self, buffer: &mut [u8]) -> Option<ConnectionEvent> {
-    let count = match retry(self.socket.stream.try_read(buffer)) {
+    let count = match retry(self.socket.stream().try_read(buffer)) {
       | Ok(None) => return None,
       | Ok(Some(count)) => count,
       | Err(reason) => return Some(ConnectionEvent::ErrorClosed(reason)),
@@ -170,7 +171,7 @@ impl ConnectionTask {
     match self.closing.take()? {
       | ConnectionCloseCommand::ConfirmedClose => {
         self.output_ended = true;
-        let is_shut_down = self.socket.stream.shutdown().await.is_ok();
+        let is_shut_down = self.socket.stream().shutdown().await.is_ok();
         (self.peer_ended || !is_shut_down).then_some(ConnectionEvent::ConfirmedClosed)
       },
       | ConnectionCloseCommand::Close | ConnectionCloseCommand::Abort => Some(ConnectionEvent::Closed),
