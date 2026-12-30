@@ -22,7 +22,7 @@
 //! hands it out by value, and need not be `Clone`.
 
 use std::any::{type_name, Any};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -44,9 +44,12 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 use fraktor_actor_typed_kernel::{
-  actor_ref::ActorRef,
+  actor_ref::{ActorRef, ActorRefResolver},
   actor_system::ActorSystem,
-  behavior::Behaviors,
+  behavior::{
+    poison_pill::{PoisonPill, PoisonPillInterceptor},
+    Behaviors,
+  },
   eventstream::{DeadLetter, UnhandledMessage},
 };
 
@@ -68,6 +71,7 @@ enum Answer {
   ReaderFails,
   Reads(fn() -> Message),
   Keeps(Message),
+  Borrows(Weak<Message>),
   /// Hands back the object that it was given, and forgets it.
   HandsBack(Mutex<Option<Message>>),
 }
@@ -108,6 +112,7 @@ impl Serializer for Codec {
     match &self.0 {
       | Answer::Reads(read) => Ok(read()),
       | Answer::Keeps(message) => Ok(message.clone()),
+      | Answer::Borrows(message) => Ok((*message.upgrade().expect("the sender still holds the copy")).clone()),
       | Answer::HandsBack(given) => Ok(given.lock().unwrap().take().expect("the writer ran")),
       | _ => Err(SerializationError::new(SerializationErrorKind::IllegalState, "the reader fails")),
     }
@@ -243,6 +248,45 @@ fn a_kept_message_that_can_be_cloned_reaches_the_actor() {
 }
 
 #[test]
+fn an_erased_send_clones_the_kept_decoded_type() {
+  let setup = verifying(Answer::Keeps(Message::new(Copied(2))), |types| {
+    types.register_cloneable::<Copied>("app.Copied");
+    types.register::<Request>("app.Request")
+  });
+  let mut fixture = Fixture::<Copied>::new(setup);
+  fixture.system.guardian().unsafe_upcast::<Request>().tell(ORIGINAL);
+  assert_eq!(fixture.received(), [Copied(2)]);
+}
+
+#[test]
+fn an_erased_send_recovers_the_decoded_value_after_release() {
+  let decoded = Arc::new(Message::new(DECODED));
+  let setup = verifying(Answer::Borrows(Arc::downgrade(&decoded)), |types| types.register::<Copied>("app.Copied"));
+  let mut fixture = Fixture::<Request>::new(setup);
+  fixture.system.guardian().unsafe_upcast::<Copied>().tell(Copied(1));
+  drop(decoded);
+  assert_eq!(fixture.received(), [DECODED]);
+}
+
+#[test]
+fn a_kept_poison_pill_reaches_the_signal_interceptor() {
+  let setup = verifying(Answer::Keeps(Message::new(PoisonPill)), |types| types.register::<PoisonPill>("app.Pill"));
+  let mut fixture = Fixture::<Request>::new(setup);
+  let behavior = Behaviors::intercept(
+    PoisonPillInterceptor::<Request>::new,
+    Behaviors::receive_message(|_: Request| Behaviors::same()),
+  );
+  let target = fixture.system.system_actor_of(behavior, "target").unwrap();
+  fixture.system.run_until_idle();
+  let resolver = ActorRefResolver::get(&fixture.system);
+  let pill = resolver.resolve_actor_ref::<PoisonPill>(&resolver.to_serialization_format(&target));
+  assert_eq!(pill, target);
+  pill.tell(PoisonPill);
+  fixture.system.run_until_idle();
+  assert!(target.classic_ref().unwrap().is_terminated(), "the interceptor must stop the actor");
+}
+
+#[test]
 fn an_object_that_a_serializer_hands_back_reaches_the_actor() {
   let mut fixture = Fixture::<Request>::new(of_requests(Answer::HandsBack(Mutex::default())));
   fixture.system.tell(ORIGINAL);
@@ -280,6 +324,14 @@ fn a_boxed_message_keeps_the_name_that_exempts_it() {
   let mut fixture = Fixture::<Request>::new(exempting_this_crate());
   let boxed = fixture.system.guardian().unsafe_upcast::<Box<dyn Any + Send>>();
   boxed.tell_erased(ORIGINAL);
+  assert_eq!(fixture.received(), [ORIGINAL]);
+}
+
+#[test]
+fn a_narrowed_ref_keeps_the_erased_name_that_exempts_the_message() {
+  let mut fixture = Fixture::<Request>::new(exempting_this_crate());
+  let boxed = fixture.system.guardian().unsafe_upcast::<Box<dyn Any + Send>>();
+  boxed.narrow::<Box<dyn Any + Send>>().tell_erased(ORIGINAL);
   assert_eq!(fixture.received(), [ORIGINAL]);
 }
 
