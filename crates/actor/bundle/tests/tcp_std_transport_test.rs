@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The TCP extension on `StdTcpTransport`, in an actor system with threads and on the loopback of the host.
+
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use fraktor_actor_adaptor_std::io::tcp::StdTcpTransport;
+use fraktor_actor_kernel::kernel::{
+  actor::actor_ref::ActorRef,
+  bytes::byte_string::ByteString,
+  io::{
+    manager_ref,
+    tcp::protocol::{
+      Bind, CloseCommand, Connect, ConnectionClosed, Register, TcpCommand, TcpEvent, Write, WriteAck, WriteCommand,
+    },
+    tcp::{TcpExtensionId, TcpSettings},
+  },
+  message::Message,
+};
+use fraktor_actor_port::io::errors::IoErrorKind;
+use fraktor_testkit::fraktorspec::FraktorSpec;
+use fraktor_testkit::test_kit::TestProbe;
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
+
+/// More than the buffers of the host take at once, so the writer has to wait for room.
+const LARGE: usize = 4 * 1024 * 1024;
+
+/// What a writer hears of its write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Written;
+
+fn wait() -> Duration {
+  TestTimeFactor::from_env().dilated(Duration::from_secs(20))
+}
+
+/// An actor of a connection, and the handler that is registered at it.
+type Side = (ActorRef, TestProbe);
+
+struct Setup {
+  spec: FraktorSpec,
+  io: ActorRef,
+  listener: ActorRef,
+  endpoint: SocketAddr,
+  bind_handler: TestProbe,
+}
+
+impl Setup {
+  /// Listens on a free port of the loopback.
+  fn new(name: &str) -> Self {
+    let mut spec = FraktorSpec::new(name);
+    let id = TcpExtensionId::new(TcpSettings::new(), Box::new(StdTcpTransport::new()));
+    let io = manager_ref(&id, spec.system_mut()).expect("the extension starts");
+    let mut commander = TestProbe::new(spec.system_mut());
+    let bind_handler = TestProbe::new(spec.system_mut());
+    let bind = Bind::new(bind_handler.ref_handle(), (Ipv4Addr::LOCALHOST, 0).into());
+    commander.send(&io, TcpCommand::Bind(bind));
+    let answer = commander.receive_one(wait()).expect("a bind is answered");
+    let endpoint = match answer.message().downcast_ref::<TcpEvent>() {
+      | Some(TcpEvent::Bound(endpoint)) => *endpoint,
+      | other => panic!("{other:?} is no bound listener"),
+    };
+    assert_ne!(endpoint.port(), 0, "the host chose a port");
+    Self { spec, io, listener: answer.sender().clone(), endpoint, bind_handler }
+  }
+
+  fn probe(&mut self) -> TestProbe {
+    TestProbe::new(self.spec.system_mut())
+  }
+
+  /// Registers a handler at the connection that `probe` hears of.
+  fn register(&mut self, connected: (SocketAddr, SocketAddr, ActorRef)) -> Side {
+    let handler = self.probe();
+    connected.2.tell(TcpCommand::Register(Register::new(handler.ref_handle())), connected.2.no_sender());
+    (connected.2, handler)
+  }
+
+  /// The client side and the server side of a new connection.
+  fn establish(&mut self) -> (Side, Side) {
+    let mut commander = self.probe();
+    commander.send(&self.io, TcpCommand::Connect(Connect::new(self.endpoint)));
+    let client = expect_connected(&mut commander);
+    let server = expect_connected(&mut self.bind_handler);
+    assert_eq!((client.0, client.1), (self.endpoint, server.0), "both sides see the same addresses");
+    assert_eq!(server.1, self.endpoint);
+    (self.register(client), self.register(server))
+  }
+
+  /// Waits until `actors` have ended.
+  fn expect_end_of(&mut self, actors: &[&ActorRef]) {
+    let mut watcher = self.probe();
+    for actor in actors {
+      watcher.watch(actor);
+      watcher.expect_terminated(actor, wait());
+    }
+  }
+}
+
+/// The remote and the local address of a new connection, and its actor.
+fn expect_connected(probe: &mut TestProbe) -> (SocketAddr, SocketAddr, ActorRef) {
+  let answer = probe.receive_one(wait()).expect("a connect is answered");
+  match answer.message().downcast_ref::<TcpEvent>() {
+    | Some(TcpEvent::Connected { remote, local }) => (*remote, *local, answer.sender().clone()),
+    | other => panic!("{other:?} is no connection"),
+  }
+}
+
+/// Writes `bytes` from one side, and waits until the other one has them.
+fn carry(bytes: &[u8], (from, writer): &mut Side, reader: &mut TestProbe) {
+  let write = Write::new(ByteString::from_array(bytes, 0, bytes.len())).with_ack(WriteAck::Ack(Message::new(Written)));
+  writer.send(from, TcpCommand::Write(WriteCommand::from(write)));
+  let mut received = Vec::new();
+  while received.len() < bytes.len() {
+    match reader.expect_msg_type_within::<TcpEvent>(wait()) {
+      | TcpEvent::Received(part) => received.extend(part.to_vec()),
+      | other => panic!("{other:?} has no bytes"),
+    }
+  }
+  assert!(received == bytes, "the bytes come in their order");
+  assert_eq!(writer.expect_msg_type_within::<Written>(wait()), Written);
+}
+
+fn expect_end(probe: &mut TestProbe) -> ConnectionClosed {
+  probe.expect_msg_type_within::<ConnectionClosed>(wait())
+}
+
+// Ported from: actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala
+// - "The TCP transport implementation should allow connecting to and disconnecting from the test server"
+// - "... properly complete one client/server request/response cycle"
+#[test]
+fn carries_bytes_between_actors_over_real_sockets() {
+  let mut setup = Setup::new("TcpStdChat");
+  let (mut client, mut server) = setup.establish();
+  carry(b"Captain on the bridge!", &mut client, &mut server.1);
+  carry(b"For the king!", &mut server, &mut client.1);
+  let large: Vec<u8> = (0..LARGE).map(|at| (at % 251) as u8).collect();
+  carry(&large, &mut client, &mut server.1);
+
+  server.1.send(&server.0, CloseCommand::Close);
+
+  assert_eq!(expect_end(&mut server.1), ConnectionClosed::Closed);
+  assert_eq!(expect_end(&mut client.1), ConnectionClosed::PeerClosed);
+  setup.expect_end_of(&[&client.0, &server.0]);
+  setup.spec.terminate();
+}
+
+// Ported from: actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala
+// - "... properly handle connection abort from client side after chit-chat"
+#[test]
+fn resets_the_other_side_of_an_aborted_connection() {
+  let mut setup = Setup::new("TcpStdAbort");
+  let (mut client, mut server) = setup.establish();
+  carry(b"ping", &mut client, &mut server.1);
+
+  client.1.send(&client.0, CloseCommand::Abort);
+
+  assert_eq!(expect_end(&mut client.1), ConnectionClosed::Aborted);
+  let end = expect_end(&mut server.1);
+  assert_eq!(end.error_cause().map(|cause| cause.kind()), Some(IoErrorKind::ConnectionReset), "{end:?}");
+  setup.expect_end_of(&[&client.0, &server.0]);
+  setup.spec.terminate();
+}
+
+#[test]
+fn frees_the_address_when_the_system_ends() {
+  let mut setup = Setup::new("TcpStdEnd");
+  let (_client, _server) = setup.establish();
+  let (listener, endpoint) = (setup.listener.clone(), setup.endpoint);
+  let deadline = Instant::now() + wait();
+  setup.spec.terminate();
+  assert!(listener.is_terminated(), "the listener has ended");
+  // The selector closes its sockets on its own thread.
+  while TcpStream::connect(endpoint).is_ok() {
+    assert!(Instant::now() < deadline, "nobody listens any more");
+    thread::yield_now();
+  }
+}
