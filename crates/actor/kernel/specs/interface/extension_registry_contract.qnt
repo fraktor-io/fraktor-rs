@@ -7,7 +7,10 @@
 // re-entry check follows crates/actor/domain/src/extension/extension_caller.rs:28-39.
 // Typed loads the receptionist eagerly as a library extension (actor-typed
 // reference.conf:20-21, ActorSystemAdapter.scala:173-185); #2598 prepares it
-// only for systems whose typed use is fixed at creation.
+// only for systems whose typed use is fixed at creation. The behavior of the user
+// guardian of such a system begins when the system has started (typed
+// ActorSystem.scala:313-323, GuardianStartupBehavior.scala:37-54,
+// GuardianStartupSpec.scala:53-71).
 module extension_registry {
   type Entry = Empty | Creating(str) | Ready(int) | Failed(int)
   type Caller = KnownClassic(int) | AnonymousClassic | KnownWeak(int) | AnonymousWeak
@@ -356,12 +359,15 @@ module extension_registry {
   action bootLinked = boot([1, 1], [])
 
   // Events of the startup callbacks: 1 the prepared extension's factory,
-  // 2 logging filter, 3 library extension, 4 user guardian, 5 configured
-  // logger, 6 a run of the prepared extension's preparation, 7 a run of a
-  // second extension's preparation. A system whose
+  // 2 logging filter, 3 library extension, 4 the behavior of the user
+  // guardian, 5 configured logger, 6 a run of the prepared extension's
+  // preparation, 7 a run of a second extension's preparation. A system whose
   // typed use is fixed at creation prepares on every host, waitable or not,
-  // after the filter, which cannot reach the system, and before the first
-  // user actor. `outcome` is what the factory does and `reported` what the
+  // after the filter, which cannot reach the system, and before the configured
+  // loggers and the behavior of the user guardian. The cell of that guardian
+  // starts before the loggers (ActorRefProvider.scala:620-628) and only waits,
+  // so 4 is no event of it; `system_start_contract.qnt` has the start of the
+  // cell. `outcome` is what the factory does and `reported` what the
   // creator of the system observes: a returned error fails the creation, a
   // panic unwinds out of it, and either ends the half-started system.
   action bootPrepared(outcome: str, waitable: bool): bool = all {
