@@ -156,6 +156,7 @@ mod stream_system;
 mod stream_test_kit_all_stages_stopped_test;
 mod stream_test_kit_spec;
 mod sub_inlet_outlet_spec;
+mod substream_subscription_timeout_spec;
 mod supervision_recovery_regression_test;
 mod system_materializer_spec;
 mod take_last_sink_spec;

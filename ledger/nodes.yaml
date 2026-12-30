@@ -39560,9 +39560,9 @@ nodes:
     module: stream-tests
     class: SubstreamSubscriptionTimeoutSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
@@ -39571,14 +39571,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/substream_subscription_timeout_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/SystemMaterializerSpec.scala
   name: stream-tests:SystemMaterializerSpec
   kind: test
