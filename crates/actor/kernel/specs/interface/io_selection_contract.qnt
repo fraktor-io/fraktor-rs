@@ -9,8 +9,8 @@
 // back to its parent, and refuses it when no retry is left. The worker gives its place back when it ends.
 //
 // Pekko lets an operating system thread and the garbage collector end channels. Here the host is a port,
-// so the contract also has what the host does: it refuses a channel, it tells that a channel is closed,
-// and it tells a readiness late. A worker that ends without closing its channel closes it, as
+// so the contract also covers refused channels and interest changes, closure and late readiness.
+// A worker that ends without closing its channel closes it, as
 // `TcpConnection.postStop` does. A place at the selector is used again, so `places` says how many exist.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -207,6 +207,13 @@ module io_selection_contract {
     channels: replacing(s, worker, cancelled(channelOf(s, worker), NoThunk)),
   }
 
+  // fraktor-added: the host discarded the channel without posting Closed. The worker fails on the error.
+  pure def withRefusedInterest(s: State, worker: int): State = {
+    ...s,
+    workers: s.workers.exclude(Set(worker)),
+    channels: replacing(s, worker, closedChannel(channelOf(s, worker))),
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:225-239
   pure def withStopped(s: State): State = {
     ...s,
@@ -281,6 +288,26 @@ module io_selection_contract {
     state' = quiet(withChange(state, worker, interest, disabledWait))
   }
 
+  // fraktor-added: only a new request to enable an interest reaches the host.
+  action refuseEnable: bool = {
+    nondet worker = openWorkers(state).oneOf()
+    nondet interest = Set(Read, Write).oneOf()
+    all {
+      not(waitOf(channelOf(state, worker), interest).enabled),
+      state' = quiet(withRefusedInterest(state, worker)),
+    }
+  }
+
+  // fraktor-added: only an outstanding request can be withdrawn at the host.
+  action refuseDisable: bool = {
+    nondet worker = openWorkers(state).oneOf()
+    nondet interest = Set(Read, Write).oneOf()
+    all {
+      waitOf(channelOf(state, worker), interest).enabled,
+      state' = quiet(withRefusedInterest(state, worker)),
+    }
+  }
+
   // The host finds everything ready that is enabled, perhaps nothing.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:165-179
   action ready: bool = {
@@ -350,6 +377,8 @@ module io_selection_contract {
     retry,
     enable,
     disable,
+    refuseEnable,
+    refuseDisable,
     ready,
     lateReady,
     staleReady,
@@ -417,6 +446,16 @@ module io_selection_contract {
     state' = { ...withEnded(quiet(state), worker), workers: state.workers }
   }
 
+  // fraktor-added: negative control, a refused interest leaves the slot waiting for Closed.
+  action mutantWaitForClosed: bool = {
+    nondet worker = openWorkers(state).oneOf()
+    nondet interest = Set(Read, Write).oneOf()
+    all {
+      not(waitOf(channelOf(state, worker), interest).enabled),
+      state' = quiet(withEnded(state, worker)),
+    }
+  }
+
   // fraktor-added: negative control, a stop leaves an open channel at the host.
   action mutantStopLeavesChannel: bool = all {
     not(state.isStopped),
@@ -432,6 +471,9 @@ module io_selection_contract {
 
   // fraktor-added: the walks that a negative control is in.
   action mutantStepKeepPlace: bool = any { busyStep, mutantKeepPlace }
+
+  // fraktor-added: the walks that refuse an interest but keep the registration.
+  action mutantStepWaitForClosed: bool = any { interestStep, retry, mutantWaitForClosed }
 
   // fraktor-added: the walks that a negative control is in.
   action mutantStepStopLeavesChannel: bool = any { busyStep, mutantStopLeavesChannel }
@@ -502,6 +544,17 @@ module io_selection_contract {
     .then(state' = withChange(state, 1, Read, disabledWait)).then(ready)
     .expect(state.told == [] and invariant)
 
+  // fraktor-added: a refusal releases the slot before the next worker starts.
+  run refusedEnableReleasesSlotTest = (state' = opened(1))
+    .then(refuseEnable).expect(registrations(state) == 0 and invariant)
+    .then(state' = withStarted(state, true)).expect(state.places == 1 and invariant)
+
+  // fraktor-added: losing one interest closes the channel and cancels the other interest too.
+  run refusedDisableClosesChannelTest = (state' = withChange(opened(1), 1, Read, enabledWait))
+    .then(state' = withChange(state, 1, Write, enabledWait))
+    .then(refuseDisable).expect(registrations(state) == 0 and invariant)
+    .then(staleReady).expect(state.told == [] and invariant)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:255-278
   run closedChannelRunsThunkOnceTest = (state' = opened(1))
     .then(cancel).expect(channelOf(state, 1).andThen == Waiting and invariant)
@@ -530,6 +583,10 @@ module io_selection_contract {
   // fraktor-added: the negative control breaks the capacity as soon as the ended worker counts no more.
   run mutantKeepPlaceTest = (state' = withStarted(created(Limited(1), 0), true))
     .then(mutantKeepPlace).then(command).expect(state.refusals == 1)
+
+  // fraktor-added: the replay detects the slot that remains occupied after the failure.
+  run mutantWaitForClosedTest = (state' = opened(1))
+    .then(mutantWaitForClosed).expect(registrations(state) == 1 and state.workers == Set())
 
   // fraktor-added: the negative control breaks the invariant.
   run mutantStopLeavesChannelTest = (state' = opened(1))
