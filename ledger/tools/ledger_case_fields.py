@@ -6,6 +6,7 @@ rust.tests_not_counted entries, including the existence checks for the
 docs/ paths and the open difference issues their reasons cite.
 """
 
+import functools
 import re
 from pathlib import Path
 
@@ -85,6 +86,26 @@ def green_count_problems(cases, carried_count, prefix=""):
     return errors
 
 
+@functools.lru_cache(maxsize=None)
+def _open_difference_issue(text):
+    """The issue number of one difference entry when it is temporary and open, else None."""
+    import yaml
+
+    try:
+        doc = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return None
+    if not isinstance(doc, dict):
+        return None
+    category, status, issue = doc.get("category"), doc.get("status"), doc.get("issue")
+    if not (isinstance(category, str) and isinstance(status, str) and isinstance(issue, str)):
+        return None
+    if not is_temporary_category(category) or not status.strip().startswith("open"):
+        return None
+    match = ISSUE_CELL.fullmatch(issue.strip())
+    return int(match.group(1)) if match else None
+
+
 def _open_difference_issues(repo_root):
     """Issue numbers of the open temporary differences in docs/pekko-differences/*.yaml.
 
@@ -97,29 +118,13 @@ def _open_difference_issues(repo_root):
     directory = Path(repo_root) / "docs" / "pekko-differences"
     if not directory.is_dir():
         return set()
-    import yaml
-
     issues = set()
     for path in sorted(directory.glob("*.yaml")):
         try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+            issues.add(_open_difference_issue(path.read_text(encoding="utf-8")))
+        except (OSError, UnicodeDecodeError):
             continue
-        if not isinstance(doc, dict):
-            continue
-        category = doc.get("category")
-        status = doc.get("status")
-        issue = doc.get("issue")
-        if not (isinstance(category, str) and isinstance(status, str) and isinstance(issue, str)):
-            continue
-        if not is_temporary_category(category):
-            continue
-        if not status.strip().startswith("open"):
-            continue
-        match = ISSUE_CELL.fullmatch(issue.strip())
-        if match:
-            issues.add(int(match.group(1)))
-    return issues
+    return issues - {None}
 
 
 def _docs_paths(reason, repo_root, prefix, errors):

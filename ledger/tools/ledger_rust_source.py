@@ -13,6 +13,8 @@ from ledger_case_names import section_heading
 
 _CHAR = re.compile(r"'(?:\\.|[^\\'])'")
 _RAW_STRING = re.compile(r'r(#*)"')
+# Where the code of a line can end in a comment or start a literal.
+_LEX_START = re.compile(r"""//|/\*|["']""")
 _MOD = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*(;|\{)")
 _FN = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)\s*\(")
 _PATH_ATTRIBUTE = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]*)"\s*\]')
@@ -80,6 +82,8 @@ def _opens_attribute(text):
 
 def _blank_rust_strings(text):
     """Replace string and char literal contents with spaces, keeping the length."""
+    if '"' not in text and "'" not in text:
+        return text
     out = []
     i = 0
     while i < len(text):
@@ -124,6 +128,13 @@ def _strip_rust_line(line, block_depth=0):
     be read from it; ``blanked`` replaces their contents with spaces for the
     structural tests. Block comments nest and may span lines.
     """
+    if not block_depth:
+        start = _LEX_START.search(line)
+        if start is None:
+            return line, line, None, 0
+        if start[0] == "//":
+            code_text = line[: start.start()]
+            return code_text, code_text, line[start.end() :], 0
     code = []
     i = 0
     comment = None
