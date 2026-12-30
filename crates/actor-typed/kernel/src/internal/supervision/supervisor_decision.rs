@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure restart-limit, backoff-delay, and log-level decisions for typed
-//! supervision (`Supervision.scala:298-445`).
+//! Pure restart-limit and log-level decisions for typed supervision
+//! (`Supervision.scala:298-445`).
 
 /// Pure decision produced by typed supervision on a start or runtime failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,26 +116,6 @@ impl SupervisorDecision {
     } else {
       1
     }
-  }
-
-  /// Computes the deterministic base exponential backoff delay in nanoseconds,
-  /// clamped to `[min_nanos, max_nanos]` without overflow (`Supervision.scala:435-445`).
-  pub(crate) fn capped_exponential_backoff_nanos(restart_count: u32, min_nanos: u64, max_nanos: u64) -> u64 {
-    if min_nanos >= max_nanos {
-      return min_nanos;
-    }
-    let mut delay = min_nanos;
-    let steps = if restart_count > 63 { 63 } else { restart_count };
-    let mut i: u32 = 0;
-    while i < steps {
-      let doubled = delay.saturating_add(delay);
-      if doubled >= max_nanos {
-        return max_nanos;
-      }
-      delay = doubled;
-      i += 1;
-    }
-    delay
   }
 
   /// Selects the backoff log level (`Supervision.scala:111-116`): returns

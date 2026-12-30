@@ -1,0 +1,15 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/actor/domain/src/pattern/capped_exponential_backoff_nanos.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/CappedExponentialBackoff.lean",
+    "tools/lean/product/CappedExponentialBackoff/*"
+  ],
+  "axioms_file": "product/CappedExponentialBackoff/Axioms.lean",
+  "extract": null
+}

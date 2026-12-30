@@ -25,7 +25,10 @@ use core::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
+use fraktor_actor_kernel::kernel::{
+  actor::supervision::{ActorError, FailureCause},
+  pattern::calculate_delay,
+};
 use spin::Mutex;
 
 use crate::{
@@ -115,17 +118,11 @@ struct RestartState<T: 'static> {
   restart_count: u32,
   deadline: Option<Duration>,
   in_progress: Option<RestartInProgress<T>>,
-  jitter_state: u64,
 }
 
 impl<T: 'static> RestartState<T> {
-  fn new(seed: u64) -> Self {
-    Self {
-      restart_count: 0,
-      deadline: None,
-      in_progress: None,
-      jitter_state: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1),
-    }
+  fn new() -> Self {
+    Self { restart_count: 0, deadline: None, in_progress: None }
   }
 
   fn deadline_has_time_left(&self, now: Duration, is_backoff: bool) -> bool {
@@ -139,17 +136,6 @@ impl<T: 'static> RestartState<T> {
         | None => true,
       }
     }
-  }
-
-  fn next_unit_f64(&mut self) -> f64 {
-    // SplitMix64 step for deterministic no_std jitter in [0.0, 1.0).
-    self.jitter_state = self.jitter_state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = self.jitter_state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^= z >> 31;
-    let mantissa = z >> 11;
-    (mantissa as f64) * (1.0 / ((1_u64 << 53) as f64))
   }
 }
 
@@ -173,7 +159,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       matcher,
       config: RestartConfig::from_restart(strategy),
       owner_id,
-      state: Mutex::new(RestartState::new(owner_id)),
+      state: Mutex::new(RestartState::new()),
     }
   }
 
@@ -184,7 +170,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       matcher,
       config: RestartConfig::from_backoff(strategy),
       owner_id,
-      state: Mutex::new(RestartState::new(owner_id)),
+      state: Mutex::new(RestartState::new()),
     }
   }
 
@@ -243,20 +229,6 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     if let Some(dropped) = dropped_input {
       ctx.publish_dropped(dropped.into_dropped_message(), "Stash is full in [RestartSupervisor]");
     }
-  }
-
-  fn calculate_backoff_delay(&self, restart_count: u32, jitter_unit: f64) -> Duration {
-    let min_nanos = u64::try_from(self.config.min_backoff.as_nanos()).unwrap_or(u64::MAX);
-    let max_nanos = u64::try_from(self.config.max_backoff.as_nanos()).unwrap_or(u64::MAX);
-    let base_nanos = SupervisorDecision::capped_exponential_backoff_nanos(restart_count, min_nanos, max_nanos);
-    if self.config.random_factor <= 0.0 {
-      return Duration::from_nanos(base_nanos);
-    }
-    let factor = 1.0 + jitter_unit * self.config.random_factor;
-    let scaled = (base_nanos as f64) * factor;
-    let nanos =
-      if scaled.is_finite() && scaled >= 0.0 && scaled <= (u64::MAX as f64) { scaled as u64 } else { max_nanos };
-    Duration::from_nanos(nanos)
   }
 
   /// Turns a restart that an effector refuses into the failure itself.
@@ -318,8 +290,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       });
 
       if self.config.is_backoff {
-        let jitter = guard.next_unit_f64();
-        Some(self.calculate_backoff_delay(delay_count, jitter))
+        Some(calculate_delay(delay_count, self.config.min_backoff, self.config.max_backoff, self.config.random_factor))
       } else {
         None
       }
