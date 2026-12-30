@@ -2223,6 +2223,10 @@ pub const fn fraktor_stream_domain::graph_ops::PriorityDraw::add_available(total
 pub const fn fraktor_stream_domain::graph_ops::PriorityDraw::offer(self, available: bool, priority: u64) -> PriorityPick	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::PriorityDraw::start(random: u64, total: u64) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::WireTapBranch::controls_upstream(self) -> bool	stream-wire-tap-branch-decision
+pub const fn fraktor_stream_domain::graph_ops::latest_with::LatestInputs::new(input_ports: u8) -> Self	stream-zip-latest-with
+pub const fn fraktor_stream_domain::graph_ops::latest_with::LatestInputs::on_pull(self) -> (Self, LatestRow)	stream-zip-latest-with
+pub const fn fraktor_stream_domain::graph_ops::latest_with::LatestInputs::on_push(self, is_first: bool) -> (Self, LatestRow)	stream-zip-latest-with
+pub const fn fraktor_stream_domain::graph_ops::latest_with::LatestInputs::on_upstream_finish(self, has_value: bool, eager_complete: bool) -> Option<Self>	stream-zip-latest-with
 pub const fn fraktor_stream_domain::graph_ops::merge_preferred::PreferredEmissions::blocks_secondary(self) -> bool	stream-merge-preferred-decision
 pub const fn fraktor_stream_domain::graph_ops::merge_preferred::PreferredEmissions::new() -> Self	stream-merge-preferred-decision
 pub const fn fraktor_stream_domain::graph_ops::merge_preferred::PreferredEmissions::on_emitted(self, preferred_available: bool) -> (Self, AfterPreferred)	stream-merge-preferred-decision
@@ -2507,6 +2511,9 @@ pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutShape2::
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Unzip::new() -> Self	stream-zip-unzip-alignment
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Zip::new() -> Self	stream-zip-unzip-alignment
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipLatest::new(eager_complete: bool) -> Self	stream-zip-unzip-alignment
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWithShape::inlets(&self) -> I::Inlets	stream-zip-latest-with
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWithShape::new(inlets: I::Inlets, out: Outlet<O>) -> Self	stream-zip-latest-with
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWithShape::out(&self) -> Outlet<O>	stream-zip-latest-with
 pub const fn fraktor_stream_kernel::kernel::hub::merge::MergeHub::with_draining(self) -> DrainingMergeHub<T>	stream-merge-hub
 pub const fn fraktor_stream_kernel::kernel::hub::merge::ProducerFailed::cause(&self) -> &StreamError	stream-merge-hub
 pub const fn fraktor_stream_kernel::kernel::hub::partition::ConsumerInfo::size(&self) -> usize	stream-partition-hub
@@ -2950,6 +2957,8 @@ pub const fraktor_stream_kernel::kernel::attributes::SyncProcessingLimitAttribut
 pub const fraktor_stream_kernel::kernel::compression::BEST_COMPRESSION: i32	data-value
 pub const fraktor_stream_kernel::kernel::compression::BEST_SPEED: i32	data-value
 pub const fraktor_stream_kernel::kernel::compression::GZIP_HEADER: [u8; 10]	data-value
+pub const fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::PORTS: u8	stream-zip-latest-with
+pub const fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::STAGE_NAME: &'static str	stream-zip-latest-with
 pub const fraktor_stream_kernel::kernel::hub::partition::PartitionHub::DEFAULT_BUFFER_SIZE: usize	stream-partition-hub
 pub const fraktor_stream_kernel::kernel::materializer::MaterializerSettings::CREATION_TIMEOUT_PATH: &str	stream-system-materializer-guardian
 pub const fraktor_stream_kernel::kernel::materializer::MaterializerSettings::STAGE_ERRORS_DEFAULT_LOG_LEVEL_PATH: &str	stream-stage-error-log
@@ -3558,6 +3567,7 @@ pub enum fraktor_stream_domain::graph_ops::OrElseInput	stream-or-else-input-deci
 pub enum fraktor_stream_domain::graph_ops::PartitionTarget	gap-stream-domain
 pub enum fraktor_stream_domain::graph_ops::PriorityPick	gap-stream-domain
 pub enum fraktor_stream_domain::graph_ops::WireTapBranch	stream-wire-tap-branch-decision
+pub enum fraktor_stream_domain::graph_ops::latest_with::LatestRow	stream-zip-latest-with
 pub enum fraktor_stream_domain::graph_ops::merge_preferred::AfterPreferred	stream-merge-preferred-decision
 pub enum fraktor_stream_domain::graph_ops::zip_with_n::ZipFollowUp	stream-zip-n
 pub enum fraktor_stream_domain::interpreter::StagePanicMoment	stream-stage-panic-decision
@@ -8116,10 +8126,13 @@ pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_limit_weighted<E>(self, max
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_map_concat<T: Send + 'static, It, E>(self, f: impl Fn(Out) -> Result<It, E> + Send + Sync + 'static) -> Flow<In, T, Mat> where It: IntoIterator<Item = Result<T, E>> + 'static, It::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-map-concat
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_stateful_map_concat<Next, F, I, E>(self, create: impl Fn() -> F + Send + Sync + 'static) -> Flow<In, Next, Mat> where Next: Send + 'static, F: FnMut(Out) -> Result<I, E> + Send + 'static, I: IntoIterator<Item = Result<Next, E>>, I::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-stateful-map-concat
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_take_while<E: Error + Send + Sync + 'static>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static, inclusive: bool) -> Self	stream-take-while
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_zip_latest_with<Out2, Out3, Mat2, E>(self, that: Source<Out2, Mat2>, eager_complete: bool, combine: impl Fn(Out, Out2) -> Result<Out3, E> + Send + Sync + 'static) -> Flow<In, Out3, Mat> where Out: Clone, Out2: Clone + Send + 'static, Out3: Send + 'static, Mat2: Send + 'static, E: Error + Send + Sync + 'static	stream-zip-latest-with
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::via<Next: Send + 'static, Mat2: Send + 'static>(self, next: Flow<Out, Next, Mat2>) -> Flow<In, Next, Mat>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::via_mat<Next: Send + 'static, Mat2: Send + 'static, Mat3: Send + 'static>(self, next: Flow<Out, Next, Mat2>, combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static) -> Flow<In, Next, Mat3>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::via_stage<S: TypedFlowStage<In = Out>>(self, stage: S) -> Flow<In, S::Out, Mat> where S::Out: Send + 'static	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::with_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::zip_latest_with<Out2, Out3, Mat2>(self, that: Source<Out2, Mat2>, eager_complete: bool, combine: impl Fn(Out, Out2) -> Out3 + Send + Sync + 'static) -> Flow<In, Out3, Mat> where Out: Clone, Out2: Clone + Send + 'static, Out3: Send + 'static, Mat2: Send + 'static	stream-zip-latest-with
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::zip_latest_with_mat<Out2, Out3, Mat2, Mat3>(self, that: Source<Out2, Mat2>, eager_complete: bool, combine: impl Fn(Out, Out2) -> Out3 + Send + Sync + 'static, mat: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static) -> Flow<In, Out3, Mat3> where Out: Clone, Out2: Clone + Send + 'static, Out3: Send + 'static, Mat2: Send + 'static, Mat3: Send + 'static	stream-zip-latest-with
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::zip_with_index(self) -> Flow<In, (Out, i64), Mat>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::add_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::async_boundary(self) -> Self	gap-stream-dsl
@@ -8200,10 +8213,13 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::try_limit_weighted<E>(self, m
 pub fn fraktor_stream_kernel::kernel::dsl::Source::try_map_concat<T: Send + 'static, It, E>(self, f: impl Fn(Out) -> Result<It, E> + Send + Sync + 'static) -> Source<T, Mat> where It: IntoIterator<Item = Result<T, E>> + 'static, It::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-map-concat
 pub fn fraktor_stream_kernel::kernel::dsl::Source::try_stateful_map_concat<Next, F, I, E>(self, create: impl Fn() -> F + Send + Sync + 'static) -> Source<Next, Mat> where Next: Send + 'static, F: FnMut(Out) -> Result<I, E> + Send + 'static, I: IntoIterator<Item = Result<Next, E>>, I::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-stateful-map-concat
 pub fn fraktor_stream_kernel::kernel::dsl::Source::try_take_while<E: Error + Send + Sync + 'static>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static, inclusive: bool) -> Self	stream-take-while
+pub fn fraktor_stream_kernel::kernel::dsl::Source::try_zip_latest_with<Out2, Out3, Mat2, E>(self, that: Source<Out2, Mat2>, eager_complete: bool, combine: impl Fn(Out, Out2) -> Result<Out3, E> + Send + Sync + 'static) -> Source<Out3, Mat> where Out: Clone, Out2: Clone + Send + 'static, Out3: Send + 'static, Mat2: Send + 'static, E: Error + Send + Sync + 'static	stream-zip-latest-with
 pub fn fraktor_stream_kernel::kernel::dsl::Source::via<Next: Send + 'static, Mat2: Send + 'static>(self, flow: Flow<Out, Next, Mat2>) -> Source<Next, Mat>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::via_mat<Next: Send + 'static, Mat2: Send + 'static, Mat3: Send + 'static>(self, flow: Flow<Out, Next, Mat2>, combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static) -> Source<Next, Mat3>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::via_stage<S: TypedFlowStage<In = Out>>(self, stage: S) -> Source<S::Out, Mat> where S::Out: Send + 'static	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Source::with_attributes(self, attributes: Attributes) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::zip_latest_with<Out2, Out3, Mat2>(self, that: Source<Out2, Mat2>, eager_complete: bool, combine: impl Fn(Out, Out2) -> Out3 + Send + Sync + 'static) -> Source<Out3, Mat> where Out: Clone, Out2: Clone + Send + 'static, Out3: Send + 'static, Mat2: Send + 'static	stream-zip-latest-with
+pub fn fraktor_stream_kernel::kernel::dsl::Source::zip_latest_with_mat<Out2, Out3, Mat2, Mat3>(self, that: Source<Out2, Mat2>, eager_complete: bool, combine: impl Fn(Out, Out2) -> Out3 + Send + Sync + 'static, mat: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static) -> Source<Out3, Mat3> where Out: Clone, Out2: Clone + Send + 'static, Out3: Send + 'static, Mat2: Send + 'static, Mat3: Send + 'static	stream-zip-latest-with
 pub fn fraktor_stream_kernel::kernel::dsl::Source::zip_with_index(self) -> Source<(Out, i64), Mat>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::error::AbruptStageTerminationError::new(stage: impl Into<String>) -> Self	stream-actor-ref-sink
 pub fn fraktor_stream_kernel::kernel::error::AbruptTerminationError::message(&self) -> &str	gap-stream-runtime
@@ -8403,8 +8419,10 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::try_collect_while<Next
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::try_flat_map_concat<O: Send + 'static, M: Send + 'static, E>(self, f: impl Fn(T) -> Result<Source<O, M>, E> + Send + Sync + 'static) -> Result<PortOps<'a, O>, GraphWiringError> where E: Error + Send + Sync + 'static	stream-flat-map-concat
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::try_limit_weighted<E>(self, max: i64, cost: impl Fn(&T) -> Result<i64, E> + Send + Sync + 'static) -> Result<Self, GraphWiringError> where E: Error + Send + Sync + 'static	stream-limit-weighted
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::try_map_concat<O: Send + 'static, It, E>(self, f: impl Fn(T) -> Result<It, E> + Send + Sync + 'static) -> Result<PortOps<'a, O>, GraphWiringError> where It: IntoIterator<Item = Result<O, E>> + 'static, It::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-map-concat
+pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::try_zip_latest_with<T2, O, M, E>(self, that: Source<T2, M>, eager_complete: bool, combine: impl Fn(T, T2) -> Result<O, E> + Send + Sync + 'static) -> Result<PortOps<'a, O>, GraphWiringError> where T: Clone + Send + 'static, T2: Clone + Send + 'static, O: Send + 'static, M: Send + 'static, E: Error + Send + Sync + 'static	stream-zip-latest-with
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::via<O>(self, flow: &FlowShape<T, O>) -> Result<PortOps<'a, O>, GraphWiringError>	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::with_attributes(self, _attributes: Attributes) -> Result<Self, GraphWiringError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::zip_latest_with<T2, O, M>(self, that: Source<T2, M>, eager_complete: bool, combine: impl Fn(T, T2) -> O + Send + Sync + 'static) -> Result<PortOps<'a, O>, GraphWiringError> where T: Clone + Send + 'static, T2: Clone + Send + 'static, O: Send + 'static, M: Send + 'static	stream-zip-latest-with
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::zip_with_index(self) -> Result<PortOps<'a, (T, i64)>, GraphWiringError>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::graph_ops::ReversePortOps::from(self, outlet: Outlet<T>) -> Result<(), GraphWiringError>	stream-graph-dsl-topology
 pub fn fraktor_stream_kernel::kernel::graph_ops::ReversePortOps::from_fan_in<I>(self, fan_in: &UniformFanInShape<I, T>) -> Result<ReversePortOps<'a, I>, GraphWiringError>	stream-graph-dsl-topology
@@ -8432,6 +8450,12 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipAll::new(this_ele
 pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipN::new(input_ports: usize) -> Result<Self, JunctionConfigError>	stream-zip-n
 pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipWithN::new(input_ports: usize, zipper: impl Fn(Vec<T>) -> O + Send + Sync + 'static) -> Result<Self, JunctionConfigError>	stream-zip-n
 pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipWithN::try_new<E: Error + Send + Sync + 'static>(input_ports: usize, zipper: impl Fn(Vec<T>) -> Result<O, E> + Send + Sync + 'static) -> Result<Self, JunctionConfigError>	stream-zip-n
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::grab(latest: &mut Self::Latest, cx: &mut StageContext<'_>, inlet: InletId) -> Result<(), StreamError>	stream-zip-latest-with
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::inlets(stage: usize) -> Self::Inlets	stream-zip-latest-with
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::none() -> Self::Latest	stream-zip-latest-with
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::row(latest: &Self::Latest) -> Option<Self>	stream-zip-latest-with
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWith::new(zipper: impl Fn(I) -> O + Send + Sync + 'static, eager_complete: bool) -> Self	stream-zip-latest-with
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWith::try_new<E: Error + Send + Sync + 'static>(zipper: impl Fn(I) -> Result<O, E> + Send + Sync + 'static, eager_complete: bool) -> Self	stream-zip-latest-with
 pub fn fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub::new(buffer_size: usize) -> Result<Self, StreamError>	stream-broadcast-hub
 pub fn fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub::sink(self) -> Sink<T, Source<T, NotUsed>>	stream-broadcast-hub
 pub fn fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub::starting_after(consumers: usize, buffer_size: usize) -> Result<Self, StreamError>	stream-broadcast-hub
@@ -12494,6 +12518,9 @@ pub fraktor_stream_domain::graph_ops::PriorityPick::Selected	gap-stream-domain
 pub fraktor_stream_domain::graph_ops::PriorityPick::Skip(PriorityDraw)	gap-stream-domain
 pub fraktor_stream_domain::graph_ops::WireTapBranch::Main	stream-wire-tap-branch-decision
 pub fraktor_stream_domain::graph_ops::WireTapBranch::Tap	stream-wire-tap-branch-decision
+pub fraktor_stream_domain::graph_ops::latest_with::LatestRow::Leaves	stream-zip-latest-with
+pub fraktor_stream_domain::graph_ops::latest_with::LatestRow::LeavesLast	stream-zip-latest-with
+pub fraktor_stream_domain::graph_ops::latest_with::LatestRow::Waits	stream-zip-latest-with
 pub fraktor_stream_domain::graph_ops::merge_preferred::AfterPreferred::EmitPreferred	stream-merge-preferred-decision
 pub fraktor_stream_domain::graph_ops::merge_preferred::AfterPreferred::EmitSecondary	stream-merge-preferred-decision
 pub fraktor_stream_domain::graph_ops::merge_preferred::AfterPreferred::Wait	stream-merge-preferred-decision
@@ -13305,6 +13332,7 @@ pub mod fraktor_stream_domain::fanout_publisher	stream-fanout-publisher-decision
 pub mod fraktor_stream_domain::file_io	namespace
 pub mod fraktor_stream_domain::framing	namespace
 pub mod fraktor_stream_domain::graph_ops	namespace
+pub mod fraktor_stream_domain::graph_ops::latest_with	stream-zip-latest-with
 pub mod fraktor_stream_domain::graph_ops::merge_preferred	stream-merge-preferred-decision
 pub mod fraktor_stream_domain::graph_ops::zip_with_n	stream-zip-n
 pub mod fraktor_stream_domain::hub	namespace
@@ -13347,6 +13375,7 @@ pub mod fraktor_stream_kernel::kernel::fusing	namespace
 pub mod fraktor_stream_kernel::kernel::graph_ops	namespace
 pub mod fraktor_stream_kernel::kernel::graph_ops::junction	namespace
 pub mod fraktor_stream_kernel::kernel::graph_ops::zip_unzip	namespace
+pub mod fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with	stream-zip-latest-with
 pub mod fraktor_stream_kernel::kernel::hub	namespace
 pub mod fraktor_stream_kernel::kernel::hub::broadcast	namespace
 pub mod fraktor_stream_kernel::kernel::hub::merge	namespace
@@ -14610,6 +14639,7 @@ pub struct fraktor_stream_domain::graph_ops::PortBounds	stream-actor-ref-backpre
 pub struct fraktor_stream_domain::graph_ops::PortName	stream-graph-port-wiring
 pub struct fraktor_stream_domain::graph_ops::PortSlot	gap-stream-domain
 pub struct fraktor_stream_domain::graph_ops::PriorityDraw	gap-stream-domain
+pub struct fraktor_stream_domain::graph_ops::latest_with::LatestInputs	stream-zip-latest-with
 pub struct fraktor_stream_domain::graph_ops::merge_preferred::PreferredEmissions	stream-merge-preferred-decision
 pub struct fraktor_stream_domain::graph_ops::zip_with_n::ZipDemand	stream-zip-n
 pub struct fraktor_stream_domain::hub::DemandSignal	stream-merge-hub
@@ -14802,6 +14832,8 @@ pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipAll<A, B>	str
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipLatest<A, B>	stream-zip-unzip-alignment
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipN<T>	stream-zip-n
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipWithN<T, O>	stream-zip-n
+pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWith<I, O>	stream-zip-latest-with
+pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWithShape<I: LatestElements, O>	stream-zip-latest-with
 pub struct fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub<T>	stream-broadcast-hub
 pub struct fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHubSource<T>	stream-broadcast-hub
 pub struct fraktor_stream_kernel::kernel::hub::merge::DrainingControl	stream-merge-hub
@@ -15215,6 +15247,7 @@ pub trait fraktor_stream_kernel::kernel::buffer::StreamBuffer<T>: Send	gap-strea
 pub trait fraktor_stream_kernel::kernel::compression::Compressor: Send	stream-compression-stage
 pub trait fraktor_stream_kernel::kernel::flow_control::KillSwitch	stream-kill-switch
 pub trait fraktor_stream_kernel::kernel::graph_ops::GraphStage: Send + Sync + 'static	stream-blueprint-reuse
+pub trait fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements: Sized + Send + 'static	stream-zip-latest-with
 pub trait fraktor_stream_kernel::kernel::io::ParseStep<T>: Send	stream-parser-recursion
 pub trait fraktor_stream_kernel::kernel::operators::FlowStage: Send + Sync + 'static	stream-blueprint-reuse
 pub trait fraktor_stream_kernel::kernel::operators::SinkStage: Send + Sync + 'static	stream-blueprint-reuse
@@ -15304,6 +15337,8 @@ pub type fraktor_stream_kernel::kernel::graph_ops::BidiFlow<I1, O1, I2, O2, M> =
 pub type fraktor_stream_kernel::kernel::graph_ops::GraphFlow<I, O, M> = GraphFragment<FlowShape<I, O>, M>	stream-bidi-identity
 pub type fraktor_stream_kernel::kernel::graph_ops::GraphStage::Mat	stream-map-async
 pub type fraktor_stream_kernel::kernel::graph_ops::GraphStage::Shape	gap-stream-runtime
+pub type fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::Inlets	stream-zip-latest-with
+pub type fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::Latest	stream-zip-latest-with
 pub type fraktor_stream_kernel::kernel::operators::FlowStage::Mat	stream-map-async
 pub type fraktor_stream_kernel::kernel::operators::SinkStage::Mat	stream-map-async
 pub type fraktor_stream_kernel::kernel::operators::SourceStage::Mat	stream-map-async

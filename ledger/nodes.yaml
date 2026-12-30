@@ -36955,10 +36955,10 @@ nodes:
     module: stream-tests
     class: GraphZipLatestWithSpec
     test_cases_approx: 10
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "No case is ported. All 10 declared cases (GraphZipLatestWithSpec.scala:52, 88, 121, 162, 189, 197, 207, 215, 223, 252) and the inherited commonTests (line 187) run ZipLatestWith, as a junction (Graph.scala:1187, ZipLatestWithApply.scala.template:20-136) or through Source.zipLatestWith (Flow.scala:3361-3372). Neither has a production stage yet. ZipLatest takes no zipper function and has two inputs only, while lines 223 and 252 need 3 and 22."
+    kind: ported
+    reason: "All 10 declared cases run on the actor system. Lines 189 to 221 go through Source.zipLatestWith, as setup does (GraphZipLatestWithSpec.scala:36-47). The zipper of the sad case (line 88) returns the ArithmeticException as an error instead of throwing it."
   needs:
     testkit: ['expect-no-message', 'event-filter', 'stream-testkit']
     premise_flags: []
@@ -36967,13 +36967,39 @@ nodes:
     coverage: approx
   cases:
     total: 10
-    ported: 0
-    passing: 0
+    ported: 10
+    passing: 10
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/graph_zip_latest_with_spec.rs
+    tests_not_counted:
+    - test: work_with_two_immediately_completed_publishers
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipLatestWithSpec.scala:187 calls. GraphZipLatestWithSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphMergePrioritizedSpec."
+    - test: work_with_two_delayed_completed_publishers
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipLatestWithSpec.scala:187 calls. GraphZipLatestWithSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphMergePrioritizedSpec."
+    - test: work_with_one_immediately_completed_and_one_delayed_completed_publisher
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipLatestWithSpec.scala:187 calls. GraphZipLatestWithSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphMergePrioritizedSpec."
+    - test: work_with_two_immediately_failed_publishers
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipLatestWithSpec.scala:187 calls. GraphZipLatestWithSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphMergePrioritizedSpec."
+    - test: work_with_two_delayed_failed_publishers
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipLatestWithSpec.scala:187 calls. GraphZipLatestWithSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphMergePrioritizedSpec."
+    - test: work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_1
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipLatestWithSpec.scala:187 calls. GraphZipLatestWithSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphMergePrioritizedSpec."
+    - test: work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_2
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipLatestWithSpec.scala:187 calls. GraphZipLatestWithSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphMergePrioritizedSpec."
+    - test: combine_the_materialized_values_with_zip_latest_with_mat
+      kind: auxiliary
+      reason: "Not a case of Pekko: it covers zipLatestWithMat (Flow.scala:4239-4254), which GraphZipLatestWithSpec.scala does not run, so it is auxiliary (docs/decisions/ledger-schema-draft.md)."
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala
   name: stream-tests:GraphZipNSpec
   kind: test
