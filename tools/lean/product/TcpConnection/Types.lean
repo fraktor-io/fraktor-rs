@@ -20,20 +20,33 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_domain
 
-/-- [fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch]
-    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 30:0-33:1
+/-- [fraktor_actor_domain::io::tcp::accept_turn::AcceptTurn]
+    Source: 'crates/actor/domain/src/io/tcp/accept_turn.rs', lines 22:0-33:1 -/
+@[discriminant isize]
+inductive io.tcp.accept_turn.AcceptTurn where
+| Idle : io.tcp.accept_turn.AcceptTurn
+| Asked : io.tcp.accept_turn.AcceptTurn
+| Cancelling : io.tcp.accept_turn.AcceptTurn
+| Arrived : io.tcp.accept_turn.AcceptTurn
+| Taking : io.tcp.accept_turn.AcceptTurn
+
+/-- [fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit]
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 35:0-39:1
     Visibility: public -/
-structure io.tcp.accept_batch.AcceptBatch where
-  limit : Std.U32
+structure io.tcp.accept_credit.AcceptCredit where
+  batch : Option Std.U32
   left : Std.U32
+  turn : io.tcp.accept_turn.AcceptTurn
 
 /-- [fraktor_actor_domain::io::tcp::accept_step::AcceptStep]
-    Source: 'crates/actor/domain/src/io/tcp/accept_step.rs', lines 21:0-26:1
+    Source: 'crates/actor/domain/src/io/tcp/accept_step.rs', lines 21:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive io.tcp.accept_step.AcceptStep where
+| Take : io.tcp.accept_step.AcceptStep
 | Try : io.tcp.accept_step.AcceptStep
 | Wait : io.tcp.accept_step.AcceptStep
+| Cancel : io.tcp.accept_step.AcceptStep
 
 /-- [fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries]
     Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 27:0-27:31
@@ -73,19 +86,28 @@ inductive io.tcp.end_verdict.EndVerdict where
 | CloseNow : io.tcp.end_verdict.EndVerdict
 
 /-- [fraktor_actor_domain::io::tcp::read_budget::ReadBudget]
-    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 29:0-32:1
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 29:0-33:1
     Visibility: public -/
 structure io.tcp.read_budget.ReadBudget where
+  is_pull : Bool
   buffer : Std.U32
   left : Std.U32
 
 /-- [fraktor_actor_domain::io::tcp::read_step::ReadStep]
-    Source: 'crates/actor/domain/src/io/tcp/read_step.rs', lines 21:0-26:1
+    Source: 'crates/actor/domain/src/io/tcp/read_step.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive io.tcp.read_step.ReadStep where
 | Again : io.tcp.read_step.ReadStep
 | Wait : io.tcp.read_step.ReadStep
+| Stop : io.tcp.read_step.ReadStep
+
+/-- [fraktor_actor_domain::io::tcp::read_gate::ReadGate]
+    Source: 'crates/actor/domain/src/io/tcp/read_gate.rs', lines 27:0-30:1
+    Visibility: public -/
+structure io.tcp.read_gate.ReadGate where
+  is_pull : Bool
+  is_suspended : Bool
 
 /-- [fraktor_actor_domain::io::tcp::resume_verdict::ResumeVerdict]
     Source: 'crates/actor/domain/src/io/tcp/resume_verdict.rs', lines 21:0-28:1

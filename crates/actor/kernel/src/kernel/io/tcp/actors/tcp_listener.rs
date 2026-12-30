@@ -20,11 +20,11 @@ use alloc::boxed::Box;
 use alloc::format;
 use core::net::SocketAddr;
 
-use fraktor_actor_domain::io::tcp::{AcceptBatch, AcceptStep};
+use fraktor_actor_domain::io::tcp::{AcceptCredit, AcceptStep};
 use fraktor_actor_port::io::errors::{IoError, IoPhase};
-use fraktor_actor_port::io::ids::AcceptedId;
+use fraktor_actor_port::io::ids::{AcceptedId, OperationId};
 use fraktor_actor_port::io::requests::{AcceptMode, CloseMode, ListenRequest};
-use fraktor_actor_port::io::{IoEvent, TcpListenerChannel};
+use fraktor_actor_port::io::{IoEvent, IoSelector, TcpListenerChannel};
 
 use super::accepted_socket::AcceptedSocket;
 use super::failed_register_incoming::FailedRegisterIncoming;
@@ -59,7 +59,8 @@ enum Phase {
 
 /// The actor of a listening socket, which has a connection started for each socket that it accepts.
 ///
-/// Mirrors `TcpListener`. The host accepts, so a turn is one request after the other here.
+/// Mirrors `TcpListener`. The host accepts, so a turn is one request after the other here, and
+/// [`AcceptCredit`] says which one comes next.
 pub(super) struct TcpListener {
   shared: Arc<Shared>,
   selectors: ActorRef,
@@ -67,7 +68,11 @@ pub(super) struct TcpListener {
   commander: ActorRef,
   command: OriginalCommand,
   bind: Bind,
-  batch: AcceptBatch,
+  credit: AcceptCredit,
+  /// The request that the host has.
+  asked: Option<OperationId>,
+  /// The connection that the host has accepted and nobody has taken. The host closes it with the listener.
+  arrived: Option<AcceptedId>,
   phase: Phase,
   socket: Option<(ChannelRegistration, Box<dyn TcpListenerChannel>)>,
 }
@@ -84,7 +89,13 @@ impl TcpListener {
     let (shared, selectors, registry) = (Arc::clone(shared), selectors.clone(), registry.clone());
     let (commander, bind) = (commander.clone(), bind.clone());
     Props::new(move || Self {
-      batch: AcceptBatch::new(shared.settings.batch_accept_limit.get()),
+      credit: if bind.pull_mode() {
+        AcceptCredit::pull()
+      } else {
+        AcceptCredit::push(shared.settings.batch_accept_limit.get())
+      },
+      asked: None,
+      arrived: None,
       shared: Arc::clone(&shared),
       selectors: selectors.clone(),
       registry: registry.clone(),
@@ -107,18 +118,40 @@ impl TcpListener {
     context.log_debug(&format!("Successfully bound to {local}"));
     self.phase = Phase::Bound;
     context.tell(&self.commander, TcpEvent::Bound(local));
-    self.accept(AcceptMode::Wait)
+    self.go_on(context)
   }
 
-  fn accept(&self, mode: AcceptMode) -> Result<(), ActorError> {
+  /// Does what is to be done until the listener waits for the host or for a credit.
+  fn go_on(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    while let Some(step) = self.credit.advance() {
+      match step {
+        | AcceptStep::Take => self.start_connection(context),
+        | AcceptStep::Try => self.accept(AcceptMode::Try)?,
+        | AcceptStep::Wait => self.accept(AcceptMode::Wait)?,
+        | AcceptStep::Cancel => {
+          if let (Some((_, channel)), Some(op)) = (&self.socket, self.asked.take()) {
+            channel.cancel_accept(op);
+          }
+        },
+      }
+    }
+    Ok(())
+  }
+
+  fn accept(&mut self, mode: AcceptMode) -> Result<(), ActorError> {
     let Some((registration, channel)) = &self.socket else {
       return Ok(());
     };
-    registration.request(IoPhase::Accept, |_, op| channel.accept(op, mode)).map_err(ActorError::from)
+    let asked = &mut self.asked;
+    let accept = |_: &dyn IoSelector, op| {
+      *asked = Some(op);
+      channel.accept(op, mode)
+    };
+    registration.request(IoPhase::Accept, accept).map_err(ActorError::from)
   }
 
-  fn accepted(&mut self, context: &mut ActorContext<'_>, id: AcceptedId) -> Result<(), ActorError> {
-    if let Some(stream) = self.registry.take_accepted(id) {
+  fn start_connection(&mut self, context: &mut ActorContext<'_>) {
+    if let Some(stream) = self.arrived.take().and_then(|id| self.registry.take_accepted(id)) {
       context.log_debug("New connection accepted");
       let socket = AcceptedSocket::new(stream, &*self.shared.locks);
       let command = RegisterIncoming(socket.clone());
@@ -128,16 +161,11 @@ impl TcpListener {
       });
       context.tell(&self.selectors, worker);
     }
-    let mode = match self.batch.accepted() {
-      | AcceptStep::Try => AcceptMode::Try,
-      | AcceptStep::Wait => AcceptMode::Wait,
-    };
-    self.accept(mode)
   }
 
-  fn end_turn(&mut self) -> Result<(), ActorError> {
-    self.batch.end_turn();
-    self.accept(AcceptMode::Wait)
+  fn end_turn(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.credit.ended();
+    self.go_on(context)
   }
 
   fn unbind(&mut self, context: &mut ActorContext<'_>) {
@@ -152,11 +180,15 @@ impl TcpListener {
   fn receive_bound(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(event) = message.downcast_ref::<IoEvent>() {
       match event {
-        | IoEvent::Accepted { accepted, .. } => return self.accepted(context, *accepted),
-        | IoEvent::AcceptWouldBlock { .. } => return self.end_turn(),
+        | IoEvent::Accepted { accepted, .. } => {
+          self.arrived = Some(*accepted);
+          self.credit.arrived();
+          return self.go_on(context);
+        },
+        | IoEvent::AcceptWouldBlock { .. } | IoEvent::AcceptCancelled { .. } => return self.end_turn(context),
         | IoEvent::AcceptFailed { error, .. } => {
           context.publish_error(&format!("Accept error: could not accept new connection: {error}"));
-          return self.end_turn();
+          return self.end_turn(context);
         },
         | _ => {},
       }
@@ -166,9 +198,17 @@ impl TcpListener {
       );
       drop(socket.take());
       return Ok(());
-    } else if matches!(message.downcast_ref::<TcpCommand>(), Some(TcpCommand::Unbind)) {
-      self.unbind(context);
-      return Ok(());
+    }
+    match message.downcast_ref::<TcpCommand>() {
+      | Some(TcpCommand::ResumeAccepting(batch_size)) => {
+        self.credit.resume(*batch_size);
+        return self.go_on(context);
+      },
+      | Some(TcpCommand::Unbind) => {
+        self.unbind(context);
+        return Ok(());
+      },
+      | _ => {},
     }
     context.unhandled(message);
     Ok(())

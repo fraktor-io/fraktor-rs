@@ -66,7 +66,7 @@ impl TcpOutgoingConnection {
     let (shared, registry) = (Arc::clone(shared), registry.clone());
     let (commander, connect) = (commander.clone(), connect.clone());
     Props::new(move || Self {
-      connection: TcpConnection::new(Arc::clone(&shared), commander.clone()),
+      connection: TcpConnection::new(Arc::clone(&shared), commander.clone(), connect.pull_mode()),
       registry: registry.clone(),
       command: command.clone(),
       connect: connect.clone(),

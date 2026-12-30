@@ -16,6 +16,11 @@ import TcpConnection
 #print axioms TcpConnection.Proofs.wake_waiter_refines
 #print axioms TcpConnection.Proofs.space_refines
 #print axioms TcpConnection.Proofs.read_refines
-#print axioms TcpConnection.Proofs.accepted_refines
+#print axioms TcpConnection.Proofs.pull_never_reads_on
+#print axioms TcpConnection.Proofs.gate_refines
+#print axioms TcpConnection.Proofs.budget_refines
+#print axioms TcpConnection.Proofs.advance_accept_refines
+#print axioms TcpConnection.Proofs.pull_uses_credit
+#print axioms TcpConnection.Proofs.resume_accept_refines
 #print axioms TcpConnection.Proofs.turn_begins
 #print axioms TcpConnection.Proofs.retry_refines

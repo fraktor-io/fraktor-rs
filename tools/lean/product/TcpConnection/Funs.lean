@@ -21,35 +21,145 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_domain
 
-/-- [fraktor_actor_domain::io::tcp::accept_batch::{fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}::new]:
-    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 38:2-40:3
+/-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::push]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 44:2-46:3
     Visibility: public -/
-def io.tcp.accept_batch.AcceptBatch.new
-  (limit : Std.U32) : Result io.tcp.accept_batch.AcceptBatch := do
-  ok { limit, left := limit }
+def io.tcp.accept_credit.AcceptCredit.push
+  (limit : Std.U32) : Result io.tcp.accept_credit.AcceptCredit := do
+  ok
+    {
+      batch := (some limit),
+      left := limit,
+      turn := io.tcp.accept_turn.AcceptTurn.Idle
+    }
 
-/-- [fraktor_actor_domain::io::tcp::accept_batch::{fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}::accepted]:
-    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 43:2-51:3
+/-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::pull]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 50:2-52:3
     Visibility: public -/
-def io.tcp.accept_batch.AcceptBatch.accepted
-  (self : io.tcp.accept_batch.AcceptBatch) :
-  Result (io.tcp.accept_step.AcceptStep × io.tcp.accept_batch.AcceptBatch)
+def io.tcp.accept_credit.AcceptCredit.pull
+  : Result io.tcp.accept_credit.AcceptCredit := do
+  ok
+    { batch := none, left := 0#u32, turn := io.tcp.accept_turn.AcceptTurn.Idle
+    }
+
+/-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::resume]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 55:2-57:3
+    Visibility: public -/
+def io.tcp.accept_credit.AcceptCredit.resume
+  (self : io.tcp.accept_credit.AcceptCredit) (batch_size : Std.I32) :
+  Result io.tcp.accept_credit.AcceptCredit
   := do
-  if self.left > 1#u32
+  if batch_size > 0#i32
   then
-    let i ← self.left - 1#u32
-    ok (io.tcp.accept_step.AcceptStep.Try, { self with left := i })
-  else
-    ok (io.tcp.accept_step.AcceptStep.Wait, { self with left := self.limit })
+    let i ← lift (IScalar.hcast .U32 batch_size)
+    ok { self with left := i }
+  else ok { self with left := 0#u32 }
 
-/-- [fraktor_actor_domain::io::tcp::accept_batch::{fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}::end_turn]:
-    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 54:2-56:3
+/-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::arrived]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 60:2-62:3
     Visibility: public -/
-def io.tcp.accept_batch.AcceptBatch.end_turn
-  (self : io.tcp.accept_batch.AcceptBatch) :
-  Result io.tcp.accept_batch.AcceptBatch
+def io.tcp.accept_credit.AcceptCredit.arrived
+  (self : io.tcp.accept_credit.AcceptCredit) :
+  Result io.tcp.accept_credit.AcceptCredit
   := do
-  ok { self with left := self.limit }
+  ok { self with turn := io.tcp.accept_turn.AcceptTurn.Arrived }
+
+/-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::ended]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 65:2-70:3
+    Visibility: public -/
+def io.tcp.accept_credit.AcceptCredit.ended
+  (self : io.tcp.accept_credit.AcceptCredit) :
+  Result io.tcp.accept_credit.AcceptCredit
+  := do
+  match self.batch with
+  | none => ok { self with turn := io.tcp.accept_turn.AcceptTurn.Idle }
+  | some limit =>
+    ok
+      {
+        batch := self.batch,
+        left := limit,
+        turn := io.tcp.accept_turn.AcceptTurn.Idle
+      }
+
+/-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::refill]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 108:2-116:3 -/
+def io.tcp.accept_credit.AcceptCredit.refill
+  (self : io.tcp.accept_credit.AcceptCredit) :
+  Result (Bool × io.tcp.accept_credit.AcceptCredit)
+  := do
+  match self.batch with
+  | none => ok (false, self)
+  | some limit =>
+    if limit > 0#u32
+    then ok (true, { self with left := limit })
+    else ok (true, { self with left := 1#u32 })
+
+/-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::advance]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 73:2-105:3
+    Visibility: public -/
+def io.tcp.accept_credit.AcceptCredit.advance
+  (self : io.tcp.accept_credit.AcceptCredit) :
+  Result ((Option io.tcp.accept_step.AcceptStep) ×
+    io.tcp.accept_credit.AcceptCredit)
+  := do
+  match self.turn with
+  | io.tcp.accept_turn.AcceptTurn.Idle =>
+    if self.left = 0#u32
+    then
+      let (b, self1) ← io.tcp.accept_credit.AcceptCredit.refill self
+      if b
+      then
+        ok (some io.tcp.accept_step.AcceptStep.Wait,
+          { self1 with turn := io.tcp.accept_turn.AcceptTurn.Asked })
+      else ok (none, self1)
+    else
+      ok (some io.tcp.accept_step.AcceptStep.Wait,
+        { self with turn := io.tcp.accept_turn.AcceptTurn.Asked })
+  | io.tcp.accept_turn.AcceptTurn.Asked =>
+    if self.left = 0#u32
+    then
+      let b := core.option.Option.is_none self.batch
+      if b
+      then
+        ok (some io.tcp.accept_step.AcceptStep.Cancel,
+          { self with turn := io.tcp.accept_turn.AcceptTurn.Cancelling })
+      else ok (none, self)
+    else ok (none, self)
+  | io.tcp.accept_turn.AcceptTurn.Cancelling => ok (none, self)
+  | io.tcp.accept_turn.AcceptTurn.Arrived =>
+    if self.left = 0#u32
+    then
+      let (b, self1) ← io.tcp.accept_credit.AcceptCredit.refill self
+      if b
+      then
+        let i ← self1.left - 1#u32
+        ok (some io.tcp.accept_step.AcceptStep.Take,
+          { self1 with left := i, turn := io.tcp.accept_turn.AcceptTurn.Taking
+          })
+      else ok (none, self1)
+    else
+      let i ← self.left - 1#u32
+      ok (some io.tcp.accept_step.AcceptStep.Take,
+        { self with left := i, turn := io.tcp.accept_turn.AcceptTurn.Taking })
+  | io.tcp.accept_turn.AcceptTurn.Taking =>
+    if self.left > 0#u32
+    then
+      ok (some io.tcp.accept_step.AcceptStep.Try,
+        { self with turn := io.tcp.accept_turn.AcceptTurn.Asked })
+    else
+      if self.left = 0#u32
+      then
+        let (b, self1) ←
+          io.tcp.accept_credit.AcceptCredit.refill
+            { self with turn := io.tcp.accept_turn.AcceptTurn.Idle }
+        if b
+        then
+          ok (some io.tcp.accept_step.AcceptStep.Wait,
+            { self1 with turn := io.tcp.accept_turn.AcceptTurn.Asked })
+        else ok (none, self1)
+      else
+        ok (some io.tcp.accept_step.AcceptStep.Wait,
+          { self with turn := io.tcp.accept_turn.AcceptTurn.Asked })
 
 /-- [fraktor_actor_domain::io::tcp::connect_retries::{fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries}::new]:
     Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 32:2-34:3
@@ -214,16 +324,16 @@ def io.tcp.connection_phase.ConnectionPhase.takes_writes
   | io.tcp.connection_phase.ConnectionPhase.Closing => ok false
 
 /-- [fraktor_actor_domain::io::tcp::read_budget::{fraktor_actor_domain::io::tcp::read_budget::ReadBudget}::new]:
-    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 37:2-39:3
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 38:2-40:3
     Visibility: public -/
 def io.tcp.read_budget.ReadBudget.new
-  (buffer : Std.U32) (limit : Std.U32) :
+  (is_pull : Bool) (buffer : Std.U32) (limit : Std.U32) :
   Result io.tcp.read_budget.ReadBudget
   := do
-  ok { buffer, left := limit }
+  ok { is_pull, buffer, left := limit }
 
 /-- [fraktor_actor_domain::io::tcp::read_budget::{fraktor_actor_domain::io::tcp::read_budget::ReadBudget}::space]:
-    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 43:2-51:3
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 44:2-52:3
     Visibility: public -/
 def io.tcp.read_budget.ReadBudget.space
   (self : io.tcp.read_budget.ReadBudget) : Result (Option Std.U32) := do
@@ -235,7 +345,7 @@ def io.tcp.read_budget.ReadBudget.space
     else ok (some self.left)
 
 /-- [fraktor_actor_domain::io::tcp::read_budget::{fraktor_actor_domain::io::tcp::read_budget::ReadBudget}::read]:
-    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 54:2-62:3
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 55:2-68:3
     Visibility: public -/
 def io.tcp.read_budget.ReadBudget.read
   (self : io.tcp.read_budget.ReadBudget) (bytes : Std.U32) :
@@ -243,13 +353,83 @@ def io.tcp.read_budget.ReadBudget.read
   := do
   let o ← io.tcp.read_budget.ReadBudget.space self
   match o with
-  | none => ok (io.tcp.read_step.ReadStep.Wait, self)
+  | none =>
+    if self.is_pull
+    then
+      if bytes > 0#u32
+      then ok (io.tcp.read_step.ReadStep.Stop, self)
+      else ok (io.tcp.read_step.ReadStep.Wait, self)
+    else ok (io.tcp.read_step.ReadStep.Wait, self)
   | some space =>
     if bytes = space
     then
       let i ← self.left - space
-      ok (io.tcp.read_step.ReadStep.Again, { self with left := i })
-    else ok (io.tcp.read_step.ReadStep.Wait, self)
+      if self.is_pull
+      then ok (io.tcp.read_step.ReadStep.Stop, { self with left := i })
+      else ok (io.tcp.read_step.ReadStep.Again, { self with left := i })
+    else
+      if self.is_pull
+      then
+        if bytes > 0#u32
+        then ok (io.tcp.read_step.ReadStep.Stop, self)
+        else ok (io.tcp.read_step.ReadStep.Wait, self)
+      else ok (io.tcp.read_step.ReadStep.Wait, self)
+
+/-- [fraktor_actor_domain::io::tcp::read_gate::{fraktor_actor_domain::io::tcp::read_gate::ReadGate}::new]:
+    Source: 'crates/actor/domain/src/io/tcp/read_gate.rs', lines 35:2-37:3
+    Visibility: public -/
+def io.tcp.read_gate.ReadGate.new
+  (is_pull : Bool) : Result io.tcp.read_gate.ReadGate := do
+  ok { is_pull, is_suspended := is_pull }
+
+/-- [fraktor_actor_domain::io::tcp::read_gate::{fraktor_actor_domain::io::tcp::read_gate::ReadGate}::suspend]:
+    Source: 'crates/actor/domain/src/io/tcp/read_gate.rs', lines 40:2-42:3
+    Visibility: public -/
+def io.tcp.read_gate.ReadGate.suspend
+  (self : io.tcp.read_gate.ReadGate) : Result io.tcp.read_gate.ReadGate := do
+  ok { self with is_suspended := true }
+
+/-- [fraktor_actor_domain::io::tcp::read_gate::{fraktor_actor_domain::io::tcp::read_gate::ReadGate}::resume]:
+    Source: 'crates/actor/domain/src/io/tcp/read_gate.rs', lines 45:2-47:3
+    Visibility: public -/
+def io.tcp.read_gate.ReadGate.resume
+  (self : io.tcp.read_gate.ReadGate) : Result io.tcp.read_gate.ReadGate := do
+  ok { self with is_suspended := false }
+
+/-- [fraktor_actor_domain::io::tcp::read_gate::{fraktor_actor_domain::io::tcp::read_gate::ReadGate}::register]:
+    Source: 'crates/actor/domain/src/io/tcp/read_gate.rs', lines 50:2-55:3
+    Visibility: public -/
+def io.tcp.read_gate.ReadGate.register
+  (self : io.tcp.read_gate.ReadGate) :
+  Result (Bool × io.tcp.read_gate.ReadGate)
+  := do
+  let b ← if self.is_pull
+            then ok self.is_suspended
+            else ok false
+  ok (¬ b, { self with is_suspended := b })
+
+/-- [fraktor_actor_domain::io::tcp::read_gate::{fraktor_actor_domain::io::tcp::read_gate::ReadGate}::is_open]:
+    Source: 'crates/actor/domain/src/io/tcp/read_gate.rs', lines 59:2-61:3
+    Visibility: public -/
+def io.tcp.read_gate.ReadGate.is_open
+  (self : io.tcp.read_gate.ReadGate) : Result Bool := do
+  ok (¬ self.is_suspended)
+
+/-- [fraktor_actor_domain::io::tcp::read_gate::{fraktor_actor_domain::io::tcp::read_gate::ReadGate}::reads_on]:
+    Source: 'crates/actor/domain/src/io/tcp/read_gate.rs', lines 65:2-67:3
+    Visibility: public -/
+def io.tcp.read_gate.ReadGate.reads_on
+  (self : io.tcp.read_gate.ReadGate) : Result Bool := do
+  ok (¬ self.is_pull)
+
+/-- [fraktor_actor_domain::io::tcp::read_gate::{fraktor_actor_domain::io::tcp::read_gate::ReadGate}::budget]:
+    Source: 'crates/actor/domain/src/io/tcp/read_gate.rs', lines 71:2-73:3
+    Visibility: public -/
+def io.tcp.read_gate.ReadGate.budget
+  (self : io.tcp.read_gate.ReadGate) (buffer : Std.U32) (limit : Std.U32) :
+  Result io.tcp.read_budget.ReadBudget
+  := do
+  io.tcp.read_budget.ReadBudget.new self.is_pull buffer limit
 
 /-- [fraktor_actor_domain::io::tcp::write_state::{fraktor_actor_domain::io::tcp::write_state::WriteState}::NEW]
     Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 38:2-38:81

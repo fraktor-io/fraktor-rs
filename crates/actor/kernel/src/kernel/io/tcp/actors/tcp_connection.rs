@@ -18,12 +18,13 @@
 
 use alloc::boxed::Box;
 use alloc::format;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::net::SocketAddr;
 
 use fraktor_actor_domain::io::tcp::{
-  ConnectionEnd, ConnectionPhase, EndVerdict, ReadBudget, ReadStep, ResumeVerdict, WriteProgress, WriteProgressError,
+  ConnectionEnd, ConnectionPhase, EndVerdict, ReadGate, ReadStep, ResumeVerdict, WriteProgress, WriteProgressError,
   WriteState, WriteVerdict,
 };
 use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
@@ -45,6 +46,7 @@ use crate::kernel::{
   io::{
     selection_handler::{ChannelReadable, ChannelRegistration, ChannelWritable},
     tcp::protocol::{CloseCommand, ConnectionClosed, Register, TcpCommand, TcpEvent, WriteCommand},
+    tcp::TcpSettings,
   },
   message::Message,
   sync::Arc,
@@ -61,13 +63,14 @@ struct Ending {
 
 /// What the actors of incoming and outgoing connections have in common. Mirrors `TcpConnection`.
 ///
-/// [`ConnectionPhase`], [`WriteState`] and [`ReadBudget`] decide, and this has the bytes, the socket and the
+/// [`ConnectionPhase`], [`WriteState`] and [`ReadGate`] decide, and this has the bytes, the socket and the
 /// addresses of the parties.
 pub(super) struct TcpConnection {
   shared: Arc<Shared>,
   commander: ActorRef,
   phase: ConnectionPhase,
   writing: WriteState,
+  reading: ReadGate,
   socket: Option<Socket>,
   /// Mirrors `info.handler`. Until somebody registers, the commander takes this part.
   handler: ActorRef,
@@ -82,13 +85,14 @@ pub(super) struct TcpConnection {
 }
 
 impl TcpConnection {
-  pub(super) fn new(shared: Arc<Shared>, commander: ActorRef) -> Self {
+  pub(super) fn new(shared: Arc<Shared>, commander: ActorRef, pull_mode: bool) -> Self {
     Self {
       shared,
       handler: commander.clone(),
       commander,
       phase: ConnectionPhase::Connecting,
       writing: WriteState::NEW,
+      reading: ReadGate::new(pull_mode),
       socket: None,
       uses_resume_writing: false,
       pending: None,
@@ -169,8 +173,17 @@ impl TcpConnection {
 
   /// Mirrors `waitingForRegistration`.
   fn receive_unregistered(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if let Some(TcpCommand::Register(register)) = message.downcast_ref::<TcpCommand>() {
-      return self.register(context, register);
+    match message.downcast_ref::<TcpCommand>() {
+      | Some(TcpCommand::Register(register)) => return self.register(context, register),
+      | Some(TcpCommand::ResumeReading) => {
+        self.reading.resume();
+        return Ok(());
+      },
+      | Some(TcpCommand::SuspendReading) => {
+        self.reading.suspend();
+        return Ok(());
+      },
+      | _ => {},
     }
     if let Some(command) = message.downcast_ref::<CloseCommand>() {
       self.close(context, *command, &message);
@@ -193,7 +206,9 @@ impl TcpConnection {
       self.handler = register.handler().clone();
       self.uses_resume_writing = register.uses_resume_writing();
       context.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
-      return self.read(context);
+      if self.reading.register() {
+        return self.read(context);
+      }
     }
     Ok(())
   }
@@ -210,6 +225,17 @@ impl TcpConnection {
       self.close(context, *command, &message);
       return Ok(());
     }
+    match message.downcast_ref::<TcpCommand>() {
+      | Some(TcpCommand::ResumeReading) => {
+        self.reading.resume();
+        return self.read(context);
+      },
+      | Some(TcpCommand::SuspendReading) => {
+        self.suspend_reading(context);
+        return Ok(());
+      },
+      | _ => {},
+    }
     if self.phase.takes_writes() {
       match message.downcast_ref::<TcpCommand>() {
         | Some(TcpCommand::Write(write)) => return self.write(context, write, &message),
@@ -224,18 +250,30 @@ impl TcpConnection {
     Ok(())
   }
 
-  /// Mirrors `doRead` in push mode.
+  /// Mirrors `suspendReading`.
+  fn suspend_reading(&mut self, context: &mut ActorContext<'_>) {
+    self.reading.suspend();
+    if let Some((registration, _)) = &mut self.socket {
+      if let Err(error) = registration.disable_interest(Interest::Read) {
+        self.broken(context, error);
+      }
+    }
+  }
+
+  /// Mirrors `doRead`.
   fn read(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    if !self.reading.is_open() {
+      return Ok(());
+    }
     let Some((registration, stream)) = &mut self.socket else {
       return Ok(());
     };
     let settings = &self.shared.settings;
     let mut buffer = self.shared.buffers.acquire().map_err(ActorError::from)?;
-    let mut budget = ReadBudget::new(settings.direct_buffer_size, settings.max_received_message_size);
+    let mut budget = self.reading.budget(settings.direct_buffer_size, settings.max_received_message_size);
     let failure = loop {
       let Some(space) = budget.space() else {
-        let this = context.self_ref();
-        this.tell(ChannelReadable, this.no_sender());
+        self.read_later(context);
         return Ok(());
       };
       let part = &mut buffer[..usize::try_from(space).map_err(ActorError::from)?];
@@ -249,22 +287,30 @@ impl TcpConnection {
         },
         | Err(error) => break error,
       };
-      if settings.trace_logging {
-        context.log_debug(&format!("Read [{read}] bytes."));
-      }
+      trace(context, settings, || format!("Read [{read}] bytes."));
       if read > 0 {
         context.tell(&self.handler, TcpEvent::Received(ByteString::from_array(&buffer, 0, read)));
       }
-      if budget.read(u32::try_from(read).map_err(ActorError::from)?) == ReadStep::Wait {
-        match registration.enable_interest(Interest::Read) {
+      match budget.read(u32::try_from(read).map_err(ActorError::from)?) {
+        | ReadStep::Again => {},
+        | ReadStep::Stop => return Ok(()),
+        | ReadStep::Wait => match registration.enable_interest(Interest::Read) {
           | Ok(()) => return Ok(()),
           | Err(error) => break error,
-        }
+        },
       }
     };
     drop(buffer);
     self.broken(context, failure);
     Ok(())
+  }
+
+  /// A turn has used its limit. Push mode begins the next one.
+  fn read_later(&self, context: &mut ActorContext<'_>) {
+    if self.reading.reads_on() {
+      let this = context.self_ref();
+      this.tell(ChannelReadable, this.no_sender());
+    }
   }
 
   /// Mirrors the case of a `WriteCommand` in `handleWriteMessages`.
@@ -322,9 +368,7 @@ impl TcpConnection {
           return Ok(());
         },
       };
-      if self.shared.settings.trace_logging {
-        context.log_debug(&format!("Wrote [{taken}] bytes to channel"));
-      }
+      trace(context, &self.shared.settings, || format!("Wrote [{taken}] bytes to channel"));
       let progress = self.writing.advance(u64::try_from(taken).map_err(ActorError::from)?).map_err(miscounted)?;
       if !pending.advance(taken) {
         break progress;
@@ -451,6 +495,13 @@ impl TcpConnection {
         drop(socket);
       },
     }
+  }
+}
+
+/// Logs what a socket did, with `trace-logging` only.
+fn trace(context: &mut ActorContext<'_>, settings: &TcpSettings, event: impl FnOnce() -> String) {
+  if settings.trace_logging {
+    context.log_debug(&event());
   }
 }
 

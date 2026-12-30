@@ -32,13 +32,14 @@ pub struct Connect {
   local: Option<SocketAddr>,
   options: SocketOptions,
   timeout: Option<Duration>,
+  pull_mode: bool,
 }
 
 impl Connect {
   /// Connects to `remote`.
   #[must_use]
   pub fn new(remote: SocketAddr) -> Self {
-    Self { remote, local: None, options: SocketOptions::default(), timeout: None }
+    Self { remote, local: None, options: SocketOptions::default(), timeout: None, pull_mode: false }
   }
 
   /// Sets the address to connect from. Without one, the host chooses.
@@ -59,6 +60,14 @@ impl Connect {
   #[must_use]
   pub const fn with_timeout(mut self, timeout: Duration) -> Self {
     self.timeout = Some(timeout);
+    self
+  }
+
+  /// Sets whether the connection reads only after [`ResumeReading`](super::TcpCommand::ResumeReading). The
+  /// default is `false`.
+  #[must_use]
+  pub const fn with_pull_mode(mut self, enabled: bool) -> Self {
+    self.pull_mode = enabled;
     self
   }
 
@@ -84,5 +93,11 @@ impl Connect {
   #[must_use]
   pub const fn timeout(&self) -> Option<Duration> {
     self.timeout
+  }
+
+  /// Whether the connection waits until somebody asks for bytes.
+  #[must_use]
+  pub const fn pull_mode(&self) -> bool {
+    self.pull_mode
   }
 }

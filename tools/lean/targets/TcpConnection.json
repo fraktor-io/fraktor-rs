@@ -1,12 +1,14 @@
 {
   "rust_paths": [
-    "crates/actor/domain/src/io/tcp/accept_batch.rs",
+    "crates/actor/domain/src/io/tcp/accept_credit.rs",
     "crates/actor/domain/src/io/tcp/accept_step.rs",
+    "crates/actor/domain/src/io/tcp/accept_turn.rs",
     "crates/actor/domain/src/io/tcp/connect_retries.rs",
     "crates/actor/domain/src/io/tcp/connection_end.rs",
     "crates/actor/domain/src/io/tcp/connection_phase.rs",
     "crates/actor/domain/src/io/tcp/end_verdict.rs",
     "crates/actor/domain/src/io/tcp/read_budget.rs",
+    "crates/actor/domain/src/io/tcp/read_gate.rs",
     "crates/actor/domain/src/io/tcp/read_step.rs",
     "crates/actor/domain/src/io/tcp/resume_verdict.rs",
     "crates/actor/domain/src/io/tcp/write_progress.rs",
@@ -22,7 +24,7 @@
   "axioms_file": "product/TcpConnection/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/domain",
-    "start_from": "crate::io::tcp::accept_batch::AcceptBatch::new,crate::io::tcp::accept_batch::AcceptBatch::accepted,crate::io::tcp::accept_batch::AcceptBatch::end_turn,crate::io::tcp::connect_retries::ConnectRetries::new,crate::io::tcp::connect_retries::ConnectRetries::retry,crate::io::tcp::connection_phase::ConnectionPhase::establish,crate::io::tcp::connection_phase::ConnectionPhase::register,crate::io::tcp::connection_phase::ConnectionPhase::end,crate::io::tcp::connection_phase::ConnectionPhase::drained,crate::io::tcp::connection_phase::ConnectionPhase::fail,crate::io::tcp::connection_phase::ConnectionPhase::takes_writes,crate::io::tcp::read_budget::ReadBudget::new,crate::io::tcp::read_budget::ReadBudget::space,crate::io::tcp::read_budget::ReadBudget::read,crate::io::tcp::write_state::WriteState::NEW,crate::io::tcp::write_state::WriteState::offer,crate::io::tcp::write_state::WriteState::begin,crate::io::tcp::write_state::WriteState::advance,crate::io::tcp::write_state::WriteState::resume,crate::io::tcp::write_state::WriteState::wake_waiter,crate::io::tcp::write_state::WriteState::is_pending",
+    "start_from": "crate::io::tcp::accept_credit::AcceptCredit::push,crate::io::tcp::accept_credit::AcceptCredit::pull,crate::io::tcp::accept_credit::AcceptCredit::resume,crate::io::tcp::accept_credit::AcceptCredit::arrived,crate::io::tcp::accept_credit::AcceptCredit::ended,crate::io::tcp::accept_credit::AcceptCredit::advance,crate::io::tcp::connect_retries::ConnectRetries::new,crate::io::tcp::connect_retries::ConnectRetries::retry,crate::io::tcp::connection_phase::ConnectionPhase::establish,crate::io::tcp::connection_phase::ConnectionPhase::register,crate::io::tcp::connection_phase::ConnectionPhase::end,crate::io::tcp::connection_phase::ConnectionPhase::drained,crate::io::tcp::connection_phase::ConnectionPhase::fail,crate::io::tcp::connection_phase::ConnectionPhase::takes_writes,crate::io::tcp::read_budget::ReadBudget::new,crate::io::tcp::read_budget::ReadBudget::space,crate::io::tcp::read_budget::ReadBudget::read,crate::io::tcp::read_gate::ReadGate::new,crate::io::tcp::read_gate::ReadGate::suspend,crate::io::tcp::read_gate::ReadGate::resume,crate::io::tcp::read_gate::ReadGate::register,crate::io::tcp::read_gate::ReadGate::is_open,crate::io::tcp::read_gate::ReadGate::reads_on,crate::io::tcp::read_gate::ReadGate::budget,crate::io::tcp::write_state::WriteState::NEW,crate::io::tcp::write_state::WriteState::offer,crate::io::tcp::write_state::WriteState::begin,crate::io::tcp::write_state::WriteState::advance,crate::io::tcp::write_state::WriteState::resume,crate::io::tcp::write_state::WriteState::wake_waiter,crate::io::tcp::write_state::WriteState::is_pending",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"
