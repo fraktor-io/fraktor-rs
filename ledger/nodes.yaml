@@ -4917,10 +4917,10 @@ nodes:
     module: actor-tests
     class: InetSocketOptionSpec
     test_cases_approx: 4
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'InetSocketOptionSpec.scala:72-75, the case of the TCP and UDP option APIs, is ported and passes. The other three (lines 33, 46 and 59) read SO_REUSEPORT back from a real socket. They are ported with the transport of the standard library adaptor that opens sockets of the operating system.'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -4928,13 +4928,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/inet_socket_option_spec.rs
   goal: null
 - id: actor-tests/src/test/scala/org/apache/pekko/dispatch/InstrumentationPointsSpec.scala
   name: actor-tests:InstrumentationPointsSpec

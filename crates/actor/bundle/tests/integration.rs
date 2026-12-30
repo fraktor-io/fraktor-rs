@@ -243,6 +243,7 @@ mod identify_auto_receive_test;
 mod independent_watch_compatibility;
 mod index_model_test;
 mod index_spec;
+mod inet_socket_option_spec;
 mod java_api_exclusion_equivalents_test;
 mod java_api_test;
 mod java_api_test_base;
