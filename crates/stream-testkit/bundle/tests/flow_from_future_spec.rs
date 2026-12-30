@@ -21,7 +21,6 @@ extern crate fraktor_actor;
 use std::{future::ready, sync::Arc, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
   boundary::Publisher,
   dsl::{Sink, Source},
   error::StreamError,
@@ -31,7 +30,7 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, StageLogic},
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::{LinearStreamProbe, TestPromise, TestSubscriber};
+use fraktor_stream_testkit::testkit::{TestPromise, TestSink, TestSubscriber};
 
 use super::stream_system::StreamSystem;
 
@@ -67,18 +66,23 @@ impl GraphStage for FutureStage {
   }
 }
 
-fn subscribe(promise: &TestPromise<i32>) -> LinearStreamProbe<(), i32> {
+fn subscribe(promise: &TestPromise<i32>, mat: &StreamSystem) -> Arc<TestSubscriber<i32>> {
   let sender = promise.clone();
-  let source = FutureSource::new(move || sender.future());
-  LinearStreamProbe::from_source_stage(&source, vec![], &Attributes::none()).0
+  let stage = FutureStage(FutureSource::new(move || sender.future()));
+  let source = Source::from_graph(GraphFragment::from_stage(stage));
+  let probe = source.run_with(&TestSink::probe(), mat).expect("the stream runs");
+  probe.expect_subscription();
+  probe
 }
 
 /// A Flow based on a Future must: produce one element from already successful Future (`FlowFromFutureSpec.scala:30-38`).
 #[test]
 fn already_successful_future_waits_for_demand() {
-  let promise = TestPromise::new();
+  let (promise, mat) = (TestPromise::new(), StreamSystem::start());
   promise.success(1);
-  subscribe(&promise).expect_no_message().request_next(1).expect_complete();
+  let probe = subscribe(&promise, &mat);
+  assert!(probe.receive_within(Duration::from_millis(200)).is_empty());
+  probe.request(1).expect_next(1).expect_complete();
 }
 
 /// A Flow based on a Future must: produce error from already failed Future (`FlowFromFutureSpec.scala:40-45`).
@@ -102,30 +106,34 @@ fn already_failed_future_fails_the_subscriber_of_its_publisher() {
 /// (`FlowFromFutureSpec.scala:47-52`).
 #[test]
 fn already_failed_future_preserves_the_failure() {
-  let promise = TestPromise::new();
+  let (promise, mat) = (TestPromise::new(), StreamSystem::start());
   let error = StreamError::from_message("failed");
   promise.failure(error.clone());
-  assert!(subscribe(&promise).expect_error().same_instance(&error));
+  let probe = subscribe(&promise, &mat);
+  assert!(probe.expect_error().same_instance(&error));
 }
 
 /// A Flow based on a Future must: produce one element when Future is completed (`FlowFromFutureSpec.scala:54-65`).
 #[test]
 fn requested_element_arrives_only_when_the_future_completes() {
-  let promise = TestPromise::new();
-  let mut probe = subscribe(&promise);
-  probe.request(1).expect_no_message();
+  let (promise, mat) = (TestPromise::new(), StreamSystem::start());
+  let probe = subscribe(&promise, &mat);
+  probe.request(1);
+  assert!(probe.receive_within(Duration::from_millis(200)).is_empty());
   promise.success(1);
-  probe.expect_next(1).expect_complete().expect_no_message();
+  probe.expect_next(1).expect_complete();
+  assert!(probe.receive_within(Duration::from_millis(200)).is_empty());
 }
 
 /// A Flow based on a Future must: produce one element when Future is completed but not before request
 /// (`FlowFromFutureSpec.scala:67-77`).
 #[test]
 fn resolved_element_waits_for_the_first_request() {
-  let promise = TestPromise::new();
-  let mut probe = subscribe(&promise);
+  let (promise, mat) = (TestPromise::new(), StreamSystem::start());
+  let probe = subscribe(&promise, &mat);
   promise.success(1);
-  probe.expect_no_message().request_next(1).expect_complete();
+  assert!(probe.receive_within(Duration::from_millis(200)).is_empty());
+  probe.request(1).expect_next(1).expect_complete();
 }
 
 fn published(promise: &TestPromise<i32>, mat: &StreamSystem) -> Arc<dyn Publisher<i32>> {
@@ -171,8 +179,8 @@ fn a_subscriber_can_cancel_before_the_element() {
 
 #[test]
 fn failure_after_materialization_needs_no_request() {
-  let promise = TestPromise::new();
-  let mut probe = subscribe(&promise);
+  let (promise, mat) = (TestPromise::new(), StreamSystem::start());
+  let probe = subscribe(&promise, &mat);
   let error = StreamError::from_message("late");
   promise.failure(error.clone());
   assert!(probe.expect_error().same_instance(&error));
@@ -180,9 +188,9 @@ fn failure_after_materialization_needs_no_request() {
 
 #[test]
 fn cancellation_discards_late_success() {
-  let promise = TestPromise::new();
-  let mut probe = subscribe(&promise);
-  probe.request(1).cancel(None);
+  let (promise, mat) = (TestPromise::new(), StreamSystem::start());
+  let probe = subscribe(&promise, &mat);
+  probe.request(1).cancel();
   promise.success(1);
-  probe.expect_no_message();
+  assert!(probe.receive_within(Duration::from_millis(200)).is_empty());
 }
