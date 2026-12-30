@@ -37072,7 +37072,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "7 of 9 cases ported. HeadSinkSpec.scala:52-64 needs Source.asSubscriber (Source.scala:712), which fraktor-stream-kernel does not have. HeadSinkSpec.scala:73-77 expects a NoSuchElementException (Sink.scala:195-200), but HeadSink fails with a plain message error, so only the message is checked."
+    reason: "8 of 9 cases ported. HeadSinkSpec.scala:73-77 expects a NoSuchElementException (Sink.scala:195-200), but HeadSink fails with a plain message error, so only the message is checked."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -37081,8 +37081,8 @@ nodes:
     coverage: approx
   cases:
     total: 9
-    ported: 7
-    passing: 7
+    ported: 8
+    passing: 8
     excluded: []
   rust:
     crate: fraktor-stream-testkit
