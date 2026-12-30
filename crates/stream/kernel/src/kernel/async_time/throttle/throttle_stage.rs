@@ -17,7 +17,7 @@
 //! Throttle operator (`Throttle.scala:39-115`).
 
 use alloc::{boxed::Box, vec};
-use core::time::Duration;
+use core::{error::Error, time::Duration};
 
 use fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket;
 use fraktor_stream_domain::{
@@ -29,10 +29,12 @@ use super::{RateExceededError, ThrottleMode};
 use crate::kernel::{
   async_time::{protocol_failure, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   error::StreamError,
+  operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
 type BoxedCostFn<T> = Box<dyn Fn(&T) -> Result<i32, StreamError> + Send + Sync>;
@@ -50,6 +52,8 @@ struct ThrottleInHandler<T> {
   rate: ThrottleRate,
   cost_calculation: CostFn<T>,
   decider: SupervisionDecider,
+  /// False when the decider always stops: then a panic goes to the interpreter, which fails the stage.
+  catches_panics: bool,
   shared: Arc<LockCell<ThrottleShared<T>>>,
   timers: StageTimers,
 }
@@ -57,7 +61,12 @@ struct ThrottleInHandler<T> {
 impl<T: Send + 'static> InHandler for ThrottleInHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let element = cx.grab_boxed::<T>(IN)?;
-    let cost = match (self.cost_calculation)(&element) {
+    let calculated = if self.catches_panics {
+      StreamError::catching(|| (self.cost_calculation)(&element)).unwrap_or_else(Err)
+    } else {
+      (self.cost_calculation)(&element)
+    };
+    let cost = match calculated {
       | Ok(cost) => cost,
       | Err(error) => {
         // Throttle keeps no per-element state, so Restart behaves like Resume and the
@@ -135,7 +144,8 @@ impl<T: Send + 'static> TimerHandler for ThrottleTimerHandler<T> {
 pub struct ThrottleStage<T> {
   rate: ThrottleRate,
   cost_calculation: CostFn<T>,
-  decider: SupervisionDecider,
+  /// Overrides the supervision strategy of the attributes that the stage inherits.
+  decider: Option<SupervisionDecider>,
 }
 
 impl<T> Clone for ThrottleStage<T> {
@@ -160,7 +170,7 @@ impl<T: Send + 'static> ThrottleStage<T> {
   ) -> Result<Self, ThrottleRateError> {
     let rate = ThrottleRate::validate(cost, SharedClock::nanos_of(per), maximum_burst, mode.to_domain())?;
     let boxed: BoxedCostFn<T> = Box::new(cost_calculation);
-    Ok(Self { rate, cost_calculation: Arc::from(boxed), decider: SupervisionDecider::stopping() })
+    Ok(Self { rate, cost_calculation: Arc::from(boxed), decider: None })
   }
 
   /// Creates a throttle of `elements` elements per `per`, each costing one token
@@ -178,11 +188,28 @@ impl<T: Send + 'static> ThrottleStage<T> {
     Self::new(elements, per, maximum_burst, |_| Ok(1), mode)
   }
 
-  /// Sets the supervision decider applied to failures of the cost calculation
-  /// (`SupervisionStrategy` attribute).
+  /// Like [`new`](Self::new) for a cost calculation with an error type of its own. The supervision
+  /// strategy decides about its `Err`, as about an exception thrown from `costCalculation`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ThrottleRateError`] of the original's `require` checks.
+  pub fn try_new<E: Error + Send + Sync + 'static>(
+    cost: i32,
+    per: Duration,
+    maximum_burst: i32,
+    cost_calculation: impl Fn(&T) -> Result<i32, E> + Send + Sync + 'static,
+    mode: ThrottleMode,
+  ) -> Result<Self, ThrottleRateError> {
+    let cost_calculation = move |element: &T| cost_calculation(element).map_err(StreamError::from_error);
+    Self::new(cost, per, maximum_burst, cost_calculation, mode)
+  }
+
+  /// Sets the supervision decider applied to failures of the cost calculation, in place of the
+  /// `SupervisionStrategy` attribute.
   #[must_use]
   pub fn with_supervision_decider(mut self, decider: SupervisionDecider) -> Self {
-    self.decider = decider;
+    self.decider = Some(decider);
     self
   }
 
@@ -193,7 +220,8 @@ impl<T: Send + 'static> ThrottleStage<T> {
   }
 
   /// Builds the stage at `stage_id` of the interpreter, wired to `in_conn` and `out_conn`,
-  /// with its timers in `registry` (`createLogic`).
+  /// with its timers in `registry` (`createLogic`). Without a decider of its own the stage stops at a
+  /// failure of the cost calculation.
   ///
   /// # Errors
   ///
@@ -206,12 +234,25 @@ impl<T: Send + 'static> ThrottleStage<T> {
     out_conn: usize,
     registry: &StageTimerRegistry,
   ) -> Result<StageLogic, StreamError> {
+    let decider = self.decider.clone().unwrap_or_else(SupervisionDecider::stopping);
+    self.build_supervised(stage_id, (in_conn, out_conn), registry, decider)
+  }
+
+  fn build_supervised(
+    &self,
+    stage_id: usize,
+    (in_conn, out_conn): (usize, usize),
+    registry: &StageTimerRegistry,
+    decider: SupervisionDecider,
+  ) -> Result<StageLogic, StreamError> {
     let capacity = self.rate.effective_maximum_burst();
     let bucket = TokenBucket::new(capacity, self.rate.nanos_between_tokens(), registry.clock().clone())
       .map_err(StreamError::from_error)?;
     let shared = Arc::new(LockCell::new(ThrottleShared { bucket, delayed: None }));
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("Throttle");
+    let catches_panics = !decider.is_stopping();
+    logic.set_silent_stop_on_push(!catches_panics);
     let init_shared = shared.clone();
     logic.set_pre_start(move |_cx| {
       init_shared.with(|shared| shared.bucket.init());
@@ -222,7 +263,8 @@ impl<T: Send + 'static> ThrottleStage<T> {
       Box::new(ThrottleInHandler {
         rate: self.rate,
         cost_calculation: self.cost_calculation.clone(),
-        decider: self.decider.clone(),
+        decider,
+        catches_panics,
         shared: shared.clone(),
         timers: registry.stage_timers(stage_id),
       }),
@@ -230,5 +272,30 @@ impl<T: Send + 'static> ThrottleStage<T> {
     logic.set_out_handler(OUT.index(), Box::new(ThrottleOutHandler));
     registry.install(&mut logic, stage_id, Box::new(ThrottleTimerHandler { shared }));
     Ok(logic)
+  }
+}
+
+impl<T: Send + 'static> TypedFlowStage for ThrottleStage<T> {
+  type In = T;
+  type Out = T;
+}
+
+impl<T: Send + 'static> FlowStage for ThrottleStage<T> {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let (Some(registry), Some(stage_id)) = (cx.env().timers(), cx.stage_id()) else {
+      return Err(StreamError::from_message("throttle needs the stage timers of a running stream"));
+    };
+    let decider = self.decider.clone().unwrap_or_else(|| cx.inherited().supervision_decider());
+    let mut logic = self.build_supervised(stage_id, (in_conn, out_conn), registry, decider.clone())?;
+    logic.set_supervision_decider(decider);
+    logic.set_attributes(cx.inherited());
+    Ok((logic, NotUsed))
   }
 }

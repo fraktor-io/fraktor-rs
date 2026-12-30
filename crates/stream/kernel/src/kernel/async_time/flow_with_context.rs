@@ -20,9 +20,13 @@ use alloc::{boxed::Box, format, string::String, vec::Vec};
 use core::{convert::identity, error::Error, fmt, mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
-use fraktor_stream_domain::supervision::PreviousElement;
+use fraktor_stream_domain::{
+  async_time::{ThrottleRate, ThrottleRateError},
+  supervision::PreviousElement,
+};
 
 use super::{
+  throttle::{ThrottleMode, ThrottleStage},
   timers::{DropWithinStage, TakeWithinStage},
   ContextOperator, ContextStage, ContextStep,
 };
@@ -435,6 +439,95 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
   #[must_use]
   pub fn limit_weighted(self, max: i64, cost: impl Fn(&O) -> i64 + Send + Sync + 'static) -> Self {
     self.append(LimitWeightedStage::new(max, move |(element, _): &(O, C)| cost(element)))
+  }
+
+  /// Limits the rate to `elements` pairs in the time `per`, and holds a pair back until its turn has come
+  /// (`throttle(elements, per)`, `FlowWithContextOps.scala:478-479`).
+  ///
+  /// The tokens of 100 milliseconds, but at least one, may be saved up and spent at once.
+  ///
+  /// # Errors
+  ///
+  /// Returns a [`ThrottleRateError`] unless both arguments are positive and the rate is at most one
+  /// pair in a nanosecond (`Throttle.scala:46-48`).
+  pub fn throttle(self, elements: i32, per: Duration) -> Result<Self, ThrottleRateError> {
+    self.throttle_with_burst(elements, per, ThrottleRate::AUTOMATIC_MAXIMUM_BURST, ThrottleMode::Shaping)
+  }
+
+  /// Limits the rate as [`throttle`](Self::throttle) does, with up to `maximum_burst` pairs saved up, or
+  /// the automatic burst of `throttle` if it is -1 (`FlowWithContextOps.scala:486-487`).
+  ///
+  /// With [`ThrottleMode::Enforcing`] a pair above the rate fails the stream with a
+  /// [`RateExceededError`](super::throttle::RateExceededError), whatever the supervision strategy is.
+  ///
+  /// # Errors
+  ///
+  /// Fails as `throttle` does, and for a burst below -1 with `Enforcing`. With `Shaping` such a burst
+  /// fails the start of the stream (`Throttle.scala:59-63`).
+  pub fn throttle_with_burst(
+    self,
+    elements: i32,
+    per: Duration,
+    maximum_burst: i32,
+    mode: ThrottleMode,
+  ) -> Result<Self, ThrottleRateError> {
+    self.throttle_weighted_with_burst(elements, per, maximum_burst, |_| 1, mode)
+  }
+
+  /// Limits the costs `cost_calculation(element)` to `cost` in the time `per`, as
+  /// [`throttle`](Self::throttle) limits the pairs (`FlowWithContextOps.scala:494-495`).
+  ///
+  /// # Errors
+  ///
+  /// Fails as `throttle` does.
+  pub fn throttle_weighted(
+    self,
+    cost: i32,
+    per: Duration,
+    cost_calculation: impl Fn(&O) -> i32 + Send + Sync + 'static,
+  ) -> Result<Self, ThrottleRateError> {
+    let burst = ThrottleRate::AUTOMATIC_MAXIMUM_BURST;
+    self.throttle_weighted_with_burst(cost, per, burst, cost_calculation, ThrottleMode::Shaping)
+  }
+
+  /// Limits the costs as [`throttle_weighted`](Self::throttle_weighted) does, with the burst and the mode
+  /// of [`throttle_with_burst`](Self::throttle_with_burst) (`FlowWithContextOps.scala:502-508`).
+  ///
+  /// The supervision strategy decides about a panic of `cost_calculation`, but a negative cost always
+  /// fails the stream.
+  ///
+  /// # Errors
+  ///
+  /// Fails as `throttle_with_burst` does.
+  pub fn throttle_weighted_with_burst(
+    self,
+    cost: i32,
+    per: Duration,
+    maximum_burst: i32,
+    cost_calculation: impl Fn(&O) -> i32 + Send + Sync + 'static,
+    mode: ThrottleMode,
+  ) -> Result<Self, ThrottleRateError> {
+    let cost_of_pair = move |(element, _): &(O, C)| Ok(cost_calculation(element));
+    Ok(self.append(ThrottleStage::new(cost, per, maximum_burst, cost_of_pair, mode)?))
+  }
+
+  /// Does what [`throttle_weighted_with_burst`](Self::throttle_weighted_with_burst) does with a cost
+  /// calculation that may fail. The supervision strategy decides about its `Err`, as about an exception
+  /// thrown from `costCalculation`.
+  ///
+  /// # Errors
+  ///
+  /// Fails as `throttle_with_burst` does.
+  pub fn try_throttle_weighted_with_burst<E: Error + Send + Sync + 'static>(
+    self,
+    cost: i32,
+    per: Duration,
+    maximum_burst: i32,
+    cost_calculation: impl Fn(&O) -> Result<i32, E> + Send + Sync + 'static,
+    mode: ThrottleMode,
+  ) -> Result<Self, ThrottleRateError> {
+    let cost_of_pair = move |(element, _): &(O, C)| cost_calculation(element);
+    Ok(self.append(ThrottleStage::try_new(cost, per, maximum_burst, cost_of_pair, mode)?))
   }
 
   /// Maps every failure that reaches this point, from upstream or an earlier operator
