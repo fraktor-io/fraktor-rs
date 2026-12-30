@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/domain/specs/interface/udp_limits_contract.qnt",
+  "source": "crates/actor/bundle/tests/udp_limits_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "udp_limits_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "actor-udp-limits-mutants"
+  ],
+  "test": "udp_limits_match_quint_spec"
+}
