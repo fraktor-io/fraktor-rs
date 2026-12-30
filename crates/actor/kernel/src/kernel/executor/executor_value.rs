@@ -464,8 +464,8 @@ pub(super) struct ExecutorState {
   /// Waker registered by `SystemDriver::poll_end` for forced-release notifications
   /// when `when_terminated` intentionally stays open (such as after a `/` failure).
   driver_end_waker: Option<Waker>,
-  /// Active public manual drive turns (`run_one` / `run_until_idle`), excluding
-  /// concurrent driver attachment.
+  /// Active turns that a caller takes (`enter_caller_turn`), excluding concurrent
+  /// driver attachment.
   manual_drive_depth: usize,
   boundary_close_attempted: bool,
   scheduler_stopped: bool,
@@ -2173,7 +2173,7 @@ impl SharedTables {
   }
 
   /// Attaches a `SystemDriver` under `self.inner`, refusing a second driver,
-  /// a self-running system, or an active manual drive turn.
+  /// a self-running system, or an active turn of a caller.
   pub(crate) fn attach_driver(&self) -> Result<(), DriverAttachError> {
     self.inner.with(|s| {
       if self.platform.runs_itself() {
@@ -2209,22 +2209,27 @@ impl SharedTables {
     kept
   }
 
-  /// Returns whether a `SystemDriver` is currently attached.
-  pub(crate) fn is_driver_attached(&self) -> bool {
-    self.inner.with(|s| s.driver_attached)
-  }
-
-  /// Enters a public manual drive turn (`run_one` / `run_until_idle`),
-  /// refusing systems that run themselves or have an attached `SystemDriver`,
-  /// and excluding concurrent driver attachment until the guard drops.
-  pub(crate) fn enter_manual_drive(&self) -> Result<ManualDriveGuard<'_>, ManualRuntimeRequired> {
+  /// Enters a turn in which the caller runs the work of the system, and keeps a
+  /// `SystemDriver` from attaching until the guard drops. Returns `None` while a
+  /// driver is attached, whose work it is then.
+  ///
+  /// The check and the entry are one critical section of `self.inner`, as in
+  /// [`attach_driver`](Self::attach_driver), so exactly one of the two wins.
+  pub(crate) fn enter_caller_turn(&self) -> Option<ManualDriveGuard<'_>> {
     self.inner.with(|s| {
-      if self.platform.runs_itself() || s.driver_attached {
-        return Err(ManualRuntimeRequired::new(String::from(self.platform.system_name())));
+      if s.driver_attached {
+        return None;
       }
       s.manual_drive_depth += 1;
-      Ok(ManualDriveGuard { shared: self })
+      Some(ManualDriveGuard { shared: self })
     })
+  }
+
+  /// Enters a public manual drive turn (`run_one` / `run_until_idle`), which
+  /// also refuses a system that runs itself.
+  pub(crate) fn enter_manual_drive(&self) -> Result<ManualDriveGuard<'_>, ManualRuntimeRequired> {
+    let turn = if self.platform.runs_itself() { None } else { self.enter_caller_turn() };
+    turn.ok_or_else(|| ManualRuntimeRequired::new(String::from(self.platform.system_name())))
   }
 
   /// Returns whether all three guardians and the default dispatcher run on
@@ -6954,8 +6959,8 @@ impl Drop for ForceReleaseOnDrop<'_> {
   }
 }
 
-/// Guard tracking an active public manual drive turn so a `SystemDriver`
-/// cannot attach concurrently with `run_one` or `run_until_idle`.
+/// Guard tracking a turn that a caller takes, such as `run_one` or a step of a
+/// blocking wait, so a `SystemDriver` cannot attach during it.
 pub(crate) struct ManualDriveGuard<'a> {
   shared: &'a SharedTables,
 }

@@ -339,6 +339,8 @@ D5 では、`run_until_idle()` と `run_one()` は呼び出し側がシステム
 
 設定に応じてランタイムを選ぶ場合は、`run_until_idle_checked() -> Result<(), ManualRuntimeRequired>` か `run_one_checked() -> Result<bool, ManualRuntimeRequired>` を使える。バックグラウンドで動くシステムでは、処理を始める前に `Err(ManualRuntimeRequired)` を返す。エラーは `ManualRuntimeSetup` を案内する。どちらの形式でも同じ判定を使い、手動で処理している間はドライバを接続できないようにする。
 
+呼び出し側がシステムを進めるほかの処理も、同じように排他する。対象は、ブロッキングの待機（`AskFuture::await_result`、`TerminationFuture::await_result`、`close()`）の 1 ステップ、`terminate_and_run()`、テストキットの `try_run_one()` である。その間の `attach` は `DriverAttachError::ManualDriveInProgress` を返す。ドライバが付いている間、ブロッキングの待機は待つだけになり、`terminate_and_run()` は終了を始めて残りをドライバに任せ、`try_run_one()` は `None` を返す。
+
 起動処理（3.4 節）、`SystemDriver`、`close()`、ドライバを接続した待機処理、`Drop` は、公開の手動実行メソッドを呼ばない。担当する処理だけを非公開のメソッドで進める。`crates/actor/kernel/src/kernel/actor/actor_system/blocking/waits.rs:67-68` の `self.run_one()` の呼び出しを置き換え、プールで動くシステムの `close()` は終了を待つだけにする。
 
 `ActorTestKit` は、渡された setup のランタイムを使う。setup がランタイムを選んでいなければ `ManualRuntimeSetup` を使うので、既存のテストは決定的なままである。
@@ -375,6 +377,7 @@ Plan B を採るのは、前提の確認に失敗したとき、つまり、す�
 - `driverHoldsNoSystem`：ドライバだけではシステムは残らない。
 - `rootFailureStaysOpen`：`/` が失敗した後、`when_terminated` は完了しない。
 - `releaseWakesDriver`：強制解放は、付いているドライバを起こす。
+- `turnsHaveOneOwner`：ブロッキングの待機がシステムを進めている間はドライバが付かず、ドライバが付いている間はブロッキングの待機が何も進めない。
 
 ### 9.2 モデルベーステスト
 
@@ -384,7 +387,7 @@ Plan B を採るのは、前提の確認に失敗したとき、つまり、す�
 |---|---|---|
 | `unattended_progress_mbt_test` | 1 ワーカーと 4 ワーカーの Tokio、および `std`。テストはシステムを一度も動かさない。PR-4a の最初に、dispatcher をプールで動かすシステムで実行し、PR-6a で `StdRuntimeSetup` の場合を追加する。 | `runs_default_dispatcher()` が `false` を返す：メッセージが 1 つも処理されない |
 | `actor_system_creation_mbt_test` | Classic と Typed の起動、不正な入力、すべてのランタイム選択を試す。手動モードで起動時の処理が完了すること、プールでの起動と `close()` が公開の手動実行メソッドを呼ばないことを確かめる。Rust の境界で D5 の panic とエラーを返す形式を別々に試す。 | 先に入れたランタイムが残る、guardian が 2 回起動する、起動失敗で panic する、または起動中や `close()` 中に公開メソッドが手動実行を拒否する |
-| `system_driver_lifetime_mbt_test` | テスト用のホストで動かす `EmbassyPump` と `WasmPump` | いなくなるドライバが強参照を捨てる、または強制解放がドライバを起こさない |
+| `system_driver_lifetime_mbt_test` | テスト用のホストで動かす `EmbassyPump` と `WasmPump`、別スレッドのブロッキングの ask | いなくなるドライバが強参照を捨てる、強制解放がドライバを起こさない、ブロッキングの待機がシステムを進めている間にドライバが付く、またはドライバが付いているのにブロッキングの待機がシステムを進める |
 | `system_drop_mbt_test` | ランタイム外、`receive` 内、Tokio の `block_on` とタスク内で drop する。Tokio は 1 ワーカーと複数ワーカーを試す。PR-6a ではバンドルの `tokio` feature の有無にかかわらず `StdRuntimeSetup` でも試す。5.4 節の経路も含める。 | 同じランタイムでしか再開できない `post_stop` をワーカーが待つ、または引き渡しを拒否されても強参照が残る |
 | `tokio_dispatcher_boundary.qnt` の既存のリプレイ | `RunOnWorkers` と `RunOnEnteredThreads` の両方で先に Tokio を終了し、キューに残っていた停止メッセージと後続の停止メッセージを各 1 回処理することを確かめる。executor を先に終了する場合も試す。 | ガードが専用スレッドのワーカーを起こさない、最後のワーカーが停止メッセージを捨てる、または通常の終了時に救済スレッドを起動する |
 

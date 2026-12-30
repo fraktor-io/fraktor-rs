@@ -985,10 +985,17 @@ impl WeakActorSystem {
 
   /// Takes the step of [`run_one`](Self::run_one) for a caller that waits for the
   /// system. Returns false at once where the system runs itself or has an
-  /// attached driver, so the caller only waits.
+  /// attached driver, so the caller only waits. No driver can attach during the
+  /// step.
   pub(crate) fn step_while_waiting(&self) -> bool {
     let executor = self.upgrade();
-    !executor.platform().runs_itself() && !executor.is_driver_attached() && Self::take_turn(&executor)
+    if executor.platform().runs_itself() {
+      return false;
+    }
+    let Some(_turn) = executor.enter_caller_turn() else {
+      return false;
+    };
+    Self::take_turn(&executor)
   }
 
   pub(crate) fn take_turn(executor: &Arc<Executor>) -> bool {
@@ -999,10 +1006,13 @@ impl WeakActorSystem {
 
   /// Like [`Self::run_one`], without firing due scheduler tasks on the
   /// caller's thread. On a system without pools, a receive timeout that is
-  /// due waits as long as such a task does.
+  /// due waits as long as such a task does. Returns `None`, and does nothing,
+  /// while a [`SystemDriver`](crate::kernel::actor::system_driver::SystemDriver)
+  /// is attached.
   #[cfg(feature = "test-support")]
   pub fn try_run_one(&self) -> Option<bool> {
     let executor = self.upgrade();
+    let _turn = executor.enter_caller_turn()?;
     Some(Self::drive_one(&executor))
   }
 

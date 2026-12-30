@@ -27,7 +27,9 @@ pub enum DriverAttachError {
   AlreadyAttached,
   /// The actor system runs itself on its own threads and accepts no driver.
   RunsItself,
-  /// A manual drive call (`run_one` or `run_until_idle`) is currently running.
+  /// A caller is running the work of the system right now: in a manual drive
+  /// call (`run_one` or `run_until_idle`), in a step of a blocking wait such as
+  /// `AskFuture::await_result` or `close`, or in `terminate_and_run`.
   ManualDriveInProgress,
   /// The actor system was not created with the setup this pump expects.
   WrongSetup(&'static str),
@@ -39,7 +41,7 @@ impl fmt::Display for DriverAttachError {
       | Self::AlreadyAttached => formatter.write_str("a driver is already attached to this actor system"),
       | Self::RunsItself => formatter.write_str("this actor system runs on its own threads and accepts no driver"),
       | Self::ManualDriveInProgress => {
-        formatter.write_str("cannot attach a driver while a manual drive call is in progress")
+        formatter.write_str("cannot attach a driver while a caller is driving the actor system")
       },
       | Self::WrongSetup(expected) => {
         write!(formatter, "cannot attach pump: the actor system was not created with {expected}")

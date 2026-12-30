@@ -16,6 +16,8 @@
 
 //! Weak-reference driver for actor systems on single-threaded hosts.
 
+#[cfg(test)]
+mod caller_turn_test;
 mod drive_end;
 mod drive_step;
 mod driver_attach_error;

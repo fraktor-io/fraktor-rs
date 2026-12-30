@@ -659,9 +659,12 @@ impl ActorSystem {
   /// Like [`Self::run_one`], except it does not fire due scheduler tasks on
   /// the caller's thread. On a system without pools, a receive timeout that is
   /// due waits as long as such a task does. Executes `drive_one` synchronously
-  /// and always returns `Some(delivered)`.
+  /// and returns `Some(delivered)`, or does nothing and returns `None` while a
+  /// [`SystemDriver`](crate::kernel::actor::system_driver::SystemDriver) is
+  /// attached.
   #[cfg(feature = "test-support")]
   pub fn try_run_one(&mut self) -> Option<bool> {
+    let _turn = self.executor.enter_caller_turn()?;
     Some(WeakActorSystem::drive_one(&self.executor))
   }
 

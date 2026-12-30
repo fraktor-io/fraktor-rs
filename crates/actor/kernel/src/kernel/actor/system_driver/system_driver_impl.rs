@@ -35,7 +35,8 @@ use crate::kernel::executor::Executor;
 /// reference cycle with the system.
 ///
 /// A system accepts at most one driver at a time. While attached, manual drive
-/// calls (`run_one`, `run_until_idle`) are refused. When the owner drops its
+/// calls (`run_one`, `run_until_idle`) are refused, and blocking waits and
+/// `terminate_and_run` leave the work to the driver. When the owner drops its
 /// `ActorSystem` while a driver is attached, the system transfers its
 /// self-keep-alive reference under `Executor::inner` so the driver can finish
 /// termination. Dropping the driver detaches and settles any stored reference
@@ -54,8 +55,9 @@ impl SystemDriver {
   /// # Errors
   ///
   /// Returns [`DriverAttachError`] when another driver is already attached,
-  /// when the system runs on its own threads, or when a manual drive turn is
-  /// currently in progress.
+  /// when the system runs on its own threads, or while a caller runs the work
+  /// of the system: in a manual drive call, in a step of a blocking wait, or in
+  /// `terminate_and_run`.
   pub fn attach(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Self, DriverAttachError> {
     let classic = system.classic_system();
     classic.attach_driver()?;
