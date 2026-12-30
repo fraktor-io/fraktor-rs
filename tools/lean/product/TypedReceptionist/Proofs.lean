@@ -34,9 +34,9 @@ theorem deregister_refines_registry {Key : Type} [DecidableEq Key]
       else ⟨entries lookup, false⟩)) := by
   funext lookup
   by_cases selected : lookup = key
-  · simpa only [if_pos selected] using
+  · simpa only [ite_eq_left selected] using
       deregister_preserves_subscription_and_requires_known_service (entries key) knownService
-  · simp only [if_neg selected]
+  · simp only [ite_eq_right selected]
 
 theorem subscribe_preserves_the_service_set (member : membership.Membership) :
     member.apply .Subscribe = ok (Spec.subscribe member.registered) := by
