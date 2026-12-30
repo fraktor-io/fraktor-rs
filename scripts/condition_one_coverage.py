@@ -74,13 +74,13 @@ SITES = [
         "boundary_endpoints",
         KERNEL / "actor/actor_ref/endpoint.rs",
         "impl Clone for Endpoint",
-        "Self::Boundary(Arc::clone(boundary))",
+        "Self::Boundary(Arc::clone(function))",
     ),
     Site(
         "boundary_endpoints",
         KERNEL / "actor/actor_ref/endpoint.rs",
         "impl Clone for Endpoint",
-        "Self::GatedBoundary(Arc::clone(gated))",
+        "Self::GatedBoundary(Arc::clone(gate))",
     ),
     Site(
         "boundary_endpoints",
