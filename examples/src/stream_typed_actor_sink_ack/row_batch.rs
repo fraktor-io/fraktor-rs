@@ -16,28 +16,31 @@
 
 //! State of the row writer.
 
-use std::mem;
-
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
+use fraktor_stream_domain::buffering::HeldBatch;
 
 use super::Accepted;
 
 /// The rows that wait for the disk, and the acknowledgement that the writer holds back meanwhile.
-#[derive(Default)]
+///
+/// [`HeldBatch`] decides when the acknowledgement is held back and when the writer may finish.
 pub(super) struct RowBatch {
-  rows: usize,
-  stored: usize,
+  rows: HeldBatch,
   held_back: Option<ActorRef<Accepted>>,
-  completed: bool,
 }
 
 impl RowBatch {
-  /// Adds a row and answers whether the batch now has `size` rows and must go to the disk.
+  /// Creates an empty batch that is full with `size` rows.
+  pub(super) const fn new(size: usize) -> Self {
+    Self { rows: HeldBatch::new(size), held_back: None }
+  }
+
+  /// Adds a row and answers whether the batch is now full and must go to the disk.
   ///
   /// A row that leaves room is acknowledged at once. The one that fills the batch is not.
-  pub(super) fn add(&mut self, ack_to: ActorRef<Accepted>, size: usize) -> bool {
-    self.rows += 1;
-    let full = self.rows >= size;
+  pub(super) fn add(&mut self, ack_to: ActorRef<Accepted>) -> bool {
+    self.rows = self.rows.add();
+    let full = self.rows.is_held();
     if full {
       self.held_back = Some(ack_to);
     } else {
@@ -48,25 +51,25 @@ impl RowBatch {
 
   /// Counts the rows of the batch as stored and sends the acknowledgement that was held back.
   pub(super) fn store(&mut self) -> usize {
-    self.stored += mem::take(&mut self.rows);
+    self.rows = self.rows.store();
     if let Some(ack_to) = self.held_back.take() {
       ack_to.tell(Accepted);
     }
-    self.stored
+    self.rows.stored()
   }
 
   /// Remembers that no more rows arrive.
-  pub(super) fn complete(&mut self) {
-    self.completed = true;
+  pub(super) const fn complete(&mut self) {
+    self.rows = self.rows.complete();
   }
 
   /// Answers whether the stream completed and the disk has no full batch to store.
   pub(super) const fn is_finished(&self) -> bool {
-    self.completed && self.held_back.is_none()
+    self.rows.is_finished()
   }
 
   /// Returns how many rows are stored and how many wait.
   pub(super) const fn counts(&self) -> (usize, usize) {
-    (self.stored, self.rows)
+    (self.rows.stored(), self.rows.waiting())
   }
 }

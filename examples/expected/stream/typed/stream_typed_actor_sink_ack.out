@@ -1,8 +1,8 @@
-[actor-ref] entry 1: login
-[actor-ref] entry 2: logout
-[actor-ref] completed after entry 2
-[actor-ref] entry 1: login
-[actor-ref] failed after entry 1: connection lost
+[actor-ref] entry: login
+[actor-ref] entry: logout
+[actor-ref] completed
+[actor-ref] entry: login
+[actor-ref] failed: connection lost
 [with-backpressure] opened
 [with-backpressure] row row-1
 [with-backpressure] row row-2

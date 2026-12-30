@@ -16,7 +16,7 @@
 
 //! Checks the actors and flows of the `stream_typed_actor_flow_ask` example.
 
-use std::{collections::BTreeMap, time::Duration};
+use std::{collections::BTreeSet, time::Duration};
 
 use fraktor_actor_kernel::kernel::pattern::ErrorMessage;
 use fraktor_actor_typed_kernel::behavior::Behaviors;
@@ -33,8 +33,8 @@ use fraktor_stream_kernel::kernel::{
 
 use crate::typed_stream_kit::{dilated, drain, failure_of, settle, texts, with_streams, LIMIT};
 
-fn stock() -> BTreeMap<String, u32> {
-  BTreeMap::from([("ink".to_owned(), 1), ("pen".to_owned(), 2)])
+fn stock() -> BTreeSet<String> {
+  BTreeSet::from(["ink".to_owned(), "pen".to_owned()])
 }
 
 fn numbered(names: &[&str]) -> Vec<(String, u32)> {
@@ -104,15 +104,15 @@ fn a_refusal_fails_the_stream_with_the_error_of_the_status_reply() {
     let keeper = kit.spawn(stock_keeper(stock()));
     let reservations = reserve_flow(1, &keeper, dilated(kit, LIMIT)).expect("the flow is built");
     let confirmations = CollectingSubscriber::new();
-    let source = Source::from_vec(texts(&["ink", "ink", "pen"])).via(reservations);
+    let source = Source::from_vec(texts(&["ink", "ruler", "pen"])).via(reservations);
     source.run_with(&confirmations.sink(), materializer.stream_materializer()).expect("the stream runs");
 
     drain(materializer, &confirmations);
 
-    assert_eq!(confirmations.items(), texts(&["ink reserved, 0 left"]));
+    assert_eq!(confirmations.items(), texts(&["ink is reserved"]));
     let error = failure_of(&confirmations);
     assert!(error.downcast_ref::<ErrorMessage>().is_some(), "{error:?}");
-    assert_eq!(error.to_string(), "ink is sold out");
+    assert_eq!(error.to_string(), "ruler is sold out");
   });
 }
 
@@ -124,7 +124,7 @@ fn a_resuming_strategy_drops_only_the_refused_orders() {
       .expect("the flow is built")
       .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
     let confirmations = CollectingSubscriber::new();
-    let source = Source::from_vec(numbered(&["pen", "ink", "ink", "ruler", "pen"])).via(reservations);
+    let source = Source::from_vec(numbered(&["pen", "ink", "eraser", "ruler", "pen"])).via(reservations);
     source.run_with(&confirmations.sink(), materializer.stream_materializer()).expect("the stream runs");
 
     drain(materializer, &confirmations);

@@ -171,6 +171,16 @@ inductive buffering.overflow_strategy_kind.OverflowStrategyKind where
 | Backpressure : buffering.overflow_strategy_kind.OverflowStrategyKind
 | Fail : buffering.overflow_strategy_kind.OverflowStrategyKind
 
+/-- [fraktor_stream_domain::buffering::held_batch::HeldBatch]
+    Source: 'crates/stream/domain/src/buffering/held_batch.rs', lines 25:0-31:1
+    Visibility: public -/
+structure buffering.held_batch.HeldBatch where
+  size : Std.Usize
+  waiting : Std.Usize
+  stored : Std.Usize
+  held : Bool
+  completed : Bool
+
 /-- [fraktor_stream_domain::byte_string_parser::parse_recursion_budget::ParseRecursionBudget]
     Source: 'crates/stream/domain/src/byte_string_parser/parse_recursion_budget.rs', lines 21:0-24:1
     Visibility: public -/

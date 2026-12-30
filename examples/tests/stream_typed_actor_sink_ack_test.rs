@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Checks the sinks and the stateful actors of the `stream_typed_actor_sink_ack` example.
+//! Checks the sinks and the actors of the `stream_typed_actor_sink_ack` example.
 
 use fraktor_examples::{
   stream_typed_actor_sink_ack::{audit_sink, auditor, row_sink, row_writer, Accepted, AuditEvent, RowEvent},
@@ -35,7 +35,7 @@ fn the_auditor_receives_the_entries_and_the_completion() {
     let entries = Source::from_vec(texts(&["login", "logout"]));
     entries.run_with(&audit_sink(target.clone()), materializer.stream_materializer()).expect("the stream runs");
 
-    let lines = texts(&["entry 1: login", "entry 2: logout", "completed after entry 2"]);
+    let lines = texts(&["entry: login", "entry: logout", "completed"]);
     assert_eq!(output.receive_messages_within(3, LIMIT), lines);
     output.expect_terminated_within(&target, LIMIT);
   });
@@ -49,7 +49,7 @@ fn the_auditor_receives_the_failure() {
     let entries = Source::from_vec_then_fail(texts(&["login"]), StreamError::from_message("connection lost"));
     entries.run_with(&audit_sink(target), materializer.stream_materializer()).expect("the stream runs");
 
-    let lines = texts(&["entry 1: login", "failed after entry 1: connection lost"]);
+    let lines = texts(&["entry: login", "failed: connection lost"]);
     assert_eq!(output.receive_messages_within(2, LIMIT), lines);
   });
 }

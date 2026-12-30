@@ -2,6 +2,7 @@ import StreamDomain.Types
 import StreamDomain.Funs
 import StreamDomain.Proofs
 import StreamDomain.BoundarySubscriber
+import StreamDomain.HeldBatch
 import StreamDomain.OverflowStrategy
 import StreamDomain.PreviousElement
 import StreamDomain.RingBufferReaders
