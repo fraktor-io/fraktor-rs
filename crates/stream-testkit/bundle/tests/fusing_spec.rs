@@ -279,30 +279,9 @@ impl Snitches {
   }
 }
 
-/// Gives the ports of [`GroupedWeightedStage`] their element types.
-struct Grouped(GroupedWeightedStage<i32>);
-
-impl TypedFlowStage for Grouped {
-  type In = i32;
-  type Out = Vec<i32>;
-}
-
-impl FlowStage for Grouped {
-  type Mat = NotUsed;
-
-  fn create_logic_and_materialized_value(
-    &self,
-    in_conn: usize,
-    out_conn: usize,
-    cx: &CreateContext<'_>,
-  ) -> Result<(StageLogic, NotUsed), StreamError> {
-    self.0.create_logic_and_materialized_value(in_conn, out_conn, cx)
-  }
-}
-
 /// `grouped(n)`.
-pub(crate) fn grouped(n: u64) -> Flow<i32, Vec<i32>, NotUsed> {
-  Flow::from_graph(GraphFlow::from_flow_stage(Grouped(GroupedWeightedStage::new(n, |_| 1))))
+pub(crate) fn grouped(n: i64) -> Flow<i32, Vec<i32>, NotUsed> {
+  Flow::from_graph(GraphFlow::from_flow_stage(GroupedWeightedStage::try_new(n, |_| 1).expect("a positive size")))
 }
 
 /// `grouped(1000).runWith(Sink.head).futureValue.sorted`.

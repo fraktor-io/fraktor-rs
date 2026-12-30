@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/last_reduce_sink_contract.qnt` on `Sink::last`, `Sink::last_option` and
-//! `Sink::try_reduce` behind an upstream that does only what the spec says.
+//! Replays `specs/interface/last_reduce_sink_contract.qnt` on `HeadSink`, `Sink::last`,
+//! `Sink::last_option` and `Sink::try_reduce` behind an upstream that does only what the spec says.
 
 use std::{error::Error, fmt};
 
@@ -23,9 +23,13 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::{Sink, Source},
   error::{AbruptStageTerminationError, NoSuchElementError, StreamError},
-  graph_ops::GraphFragment,
-  operators::basic_sources_sinks::SinkValue,
-  shape::Outlet,
+  graph_ops::{GraphFragment, GraphStage},
+  operators::{
+    basic_sources_sinks::{HeadSink, SinkValue},
+    SinkStage,
+  },
+  shape::{Inlet, Outlet},
+  stage::{CreateContext, StageLogic},
   supervision::SupervisionDecider,
   traversal::Keep,
 };
@@ -43,6 +47,9 @@ const SPEC: &str = "specs/interface/last_reduce_sink_contract.qnt";
 const POISON: u32 = 50;
 
 const RUNS: &[(&str, usize)] = &[
+  ("headTest", 2),
+  ("headOfABrokenStreamTest", 2),
+  ("headOfAnEmptyStreamTest", 2),
   ("lastTest", 5),
   ("lastOfABrokenStreamTest", 2),
   ("lastOfAStreamThatBreaksLateTest", 3),
@@ -60,10 +67,26 @@ const RUNS: &[(&str, usize)] = &[
   ("reduceOfAnEmptyStreamTest", 2),
   ("stopLeavesLastOpenTest", 4),
   ("stopLeavesLastOptionOpenTest", 2),
+  ("stopFailsHeadTest", 2),
   ("stopFailsReduceTest", 3),
 ];
 
 const MUTANTS: &[Mutant<'_>] = &[
+  Mutant {
+    name: "BugHeadWaitsForTheEnd",
+    run: "headTest",
+    edits: &[("{ ...taken, upstream: Cancelled, value: Gave(element) }", "{ ...taken, value: Gave(element) }")],
+    violates: ("headGivesTheFirstElementAndCancels", "give"),
+    diverges: r#"headTest step 1 Give.upstream: expected {"tag":"Asked"}, got {"tag":"Cancelled"}"#,
+  },
+  // `HeadSink` before this contract covered it: the failure of an empty stream had no type of its own.
+  Mutant {
+    name: "BugHeadFailsWithoutAType",
+    run: "headOfAnEmptyStreamTest",
+    edits: &[("| Head => NoSuchElement(HEAD_OF_EMPTY_STREAM)", "| Head => FailedWithTheUpstream")],
+    violates: ("headOfAnEmptyStreamNamesItself", "upstreamCompletes"),
+    diverges: r#"headOfAnEmptyStreamTest step 1 UpstreamCompletes.value: expected {"tag":"FailedWithTheUpstream"}, got {"tag":"NoSuchElement","value":"head of empty stream"}"#,
+  },
   Mutant {
     name: "BugLastGivesTheFirstElement",
     run: "lastOptionTest",
@@ -117,8 +140,8 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "BugLastHearsTheStop",
     run: "stopLeavesLastOpenTest",
-    edits: &[("if (s.operator == Reduce) Abrupt else Pending", "Abrupt")],
-    violates: ("onlyReduceHearsTheStop", "materializerStops"),
+    edits: &[("if (hearsTheStop(s.operator)) Abrupt else Pending", "Abrupt")],
+    violates: ("onlyHeadAndReduceHearTheStop", "materializerStops"),
     diverges: r#"stopLeavesLastOpenTest step 2 MaterializerStops.value: expected {"tag":"Abrupt"}, got {"tag":"Pending"}"#,
   },
 ];
@@ -126,6 +149,7 @@ const MUTANTS: &[Mutant<'_>] = &[
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "tag")]
 enum Operator {
+  Head,
   Last,
   LastOption,
   Reduce,
@@ -200,6 +224,35 @@ fn add(sum: &mut u32, element: u32) -> Result<(), Poisoned> {
   Ok(())
 }
 
+/// `Sink.head`: [`HeadSink`] with its inlet.
+struct Head;
+
+impl GraphStage for Head {
+  type Mat = SinkValue<u32>;
+  type Shape = Inlet<u32>;
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Inlet<u32> {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    inlets: Vec<usize>,
+    _outlets: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, SinkValue<u32>), StreamError> {
+    HeadSink::new().create_logic_and_materialized_value(inlets[0], cx)
+  }
+}
+
 enum Answer {
   Element(SinkValue<u32>),
   Option(SinkValue<Option<u32>>),
@@ -236,6 +289,7 @@ impl Bench {
       source.clone().to_mat(sink, Keep::right).run(&system.materializer).expect("a running stream")
     };
     let answer = match operator {
+      | Operator::Head => Answer::Element(run(Sink::from_graph(GraphFragment::from_stage(Head)))),
       | Operator::Last => Answer::Element(run(Sink::last())),
       | Operator::Reduce => Answer::Element(run(Sink::try_reduce(add))),
       | Operator::LastOption => {

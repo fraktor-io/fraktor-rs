@@ -55,12 +55,12 @@ fn head_option<T: Send + 'static>() -> Sink<T, SinkValue<Option<T>>> {
 
 /// `limit.grouped(Integer.MAX_VALUE)`, where `grouped(n)` is `GroupedWeighted(n, oneLong)`
 /// (`Flow.scala:1839-1840`).
-fn grouped<T: Clone + Send + Sync + 'static>(limit: Source<T>) -> Source<Vec<T>> {
-  limit.via(grouped_weighted(u64::from(i32::MAX.unsigned_abs()), |_| 1))
+fn grouped<T: Clone + fmt::Display + Send + Sync + 'static>(limit: Source<T>) -> Source<Vec<T>> {
+  limit.via(grouped_weighted(i64::from(i32::MAX), |_| 1).expect("a positive size"))
 }
 
 /// `Await.result(limit.grouped(Integer.MAX_VALUE).runWith(Sink.head), remainingOrDefault)`.
-pub(crate) fn limited<T: Clone + Send + Sync + 'static>(limit: Source<T>) -> Vec<T> {
+pub(crate) fn limited<T: Clone + fmt::Display + Send + Sync + 'static>(limit: Source<T>) -> Vec<T> {
   let mat = stream_system();
   StreamTestKit::assert_all_stages_stopped(&mat, || {
     await_result(&grouped(limit).run_with(&head(), &mat).expect("the stream runs"))
@@ -76,7 +76,10 @@ pub(crate) fn limited_empty(limit: Source<i32>) -> Option<Vec<i32>> {
 }
 
 /// `a[StreamLimitReachedException] shouldBe thrownBy` the `Await.result` of [`limited`]; the exception names `n`.
-pub(crate) fn assert_limit_reached<T: Clone + fmt::Debug + Send + Sync + 'static>(limit: Source<T>, n: i64) {
+pub(crate) fn assert_limit_reached<T: Clone + fmt::Debug + fmt::Display + Send + Sync + 'static>(
+  limit: Source<T>,
+  n: i64,
+) {
   let mat = stream_system();
   StreamTestKit::assert_all_stages_stopped(&mat, || {
     let value = grouped(limit).run_with(&head(), &mat).expect("the stream runs");

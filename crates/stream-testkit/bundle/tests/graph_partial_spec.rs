@@ -57,7 +57,7 @@ pub(crate) fn add<S: Shape, M: Send + 'static>(b: &mut GraphDsl, graph: &GraphFr
 }
 
 /// `outlet.grouped(size) ~> inlet`.
-pub(crate) fn connect_grouped(b: &mut GraphDsl, outlet: Outlet<i32>, size: u64, inlet: Inlet<Vec<i32>>) {
+pub(crate) fn connect_grouped(b: &mut GraphDsl, outlet: Outlet<i32>, size: i64, inlet: Inlet<Vec<i32>>) {
   let groups = add(b, grouped(size).graph());
   b.from(outlet).via(&groups).expect("the flow is free").to(inlet).expect("the inlet is free");
 }

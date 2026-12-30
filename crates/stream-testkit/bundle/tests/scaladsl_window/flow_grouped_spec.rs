@@ -41,7 +41,7 @@ fn random_test(n: usize) -> Phase {
 }
 
 fn grouped(n: usize) -> Vec<Arc<dyn FlowStage<Mat = NotUsed>>> {
-  vec![Arc::new(GroupedWeightedStage::<i32>::new(n as u64, |_| 1))]
+  vec![Arc::new(GroupedWeightedStage::<i32>::try_new(n as i64, |_| 1).expect("a positive size"))]
 }
 
 /// `FlowGroupedSpec.scala:31-38`.

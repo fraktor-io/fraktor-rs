@@ -233,8 +233,8 @@ where
 }
 
 /// `GroupedWeighted(size, ConstantFun.oneLong)`.
-pub(super) fn grouped(size: u64) -> Flow<i32, Vec<i32>, NotUsed> {
-  typed(GroupedWeightedStage::new(size, |_: &i32| 1))
+pub(super) fn grouped(size: i64) -> Flow<i32, Vec<i32>, NotUsed> {
+  typed(GroupedWeightedStage::try_new(size, |_: &i32| 1).expect("a positive size"))
 }
 
 pub(super) fn expand(stage: ExpandStage<i32, i32>) -> Flow<i32, i32, NotUsed> {

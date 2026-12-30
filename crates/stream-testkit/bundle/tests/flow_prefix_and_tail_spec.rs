@@ -122,7 +122,7 @@ fn assert_empty_tail(source: Source<i32>, n: usize, expected: &[i32]) {
 }
 
 /// Splits `1 to 10` after `n` elements, and checks both parts. The tail is one group of `size` at most.
-fn assert_split(n: usize, takes: &[i32], size: u64, rest: &[i32]) {
+fn assert_split(n: usize, takes: &[i32], size: i64, rest: &[i32]) {
   let mat = StreamSystem::with_attributes(small_buffers());
   let (prefix, tail) = await_result(&run_head(range(1, 10), n, &mat));
   assert_eq!(prefix, takes);
