@@ -48,4 +48,18 @@ impl CacheLifetime {
       | Self::Millis(millis) => CacheDeadline::at(now_millis.saturating_add(millis)),
     }
   }
+
+  /// Returns whether this lifetime is shorter than `other`.
+  ///
+  /// Mirrors `CachePolicyIsOrdered`: `Never` is the shortest, `Forever` the longest, and the others are
+  /// ordered by their milliseconds.
+  #[must_use]
+  pub const fn is_shorter_than(self, other: Self) -> bool {
+    match (self, other) {
+      | (Self::Never, Self::Never) | (Self::Forever, _) => false,
+      | (Self::Never, _) | (Self::Millis(_), Self::Forever) => true,
+      | (Self::Millis(_), Self::Never) => false,
+      | (Self::Millis(millis), Self::Millis(other)) => millis < other,
+    }
+  }
 }

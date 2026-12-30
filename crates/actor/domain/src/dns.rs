@@ -14,10 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The judgments on the entries of the DNS cache.
+//! The judgments of DNS lookups: when a cached answer ends, which question comes next, and which request
+//! ids are free.
 
 mod cache_deadline;
 mod cache_lifetime;
+mod enhanced_double_hash;
+pub mod request_ids;
+pub mod resolution;
 
 pub use cache_deadline::CacheDeadline;
 pub use cache_lifetime::CacheLifetime;
+pub use enhanced_double_hash::EnhancedDoubleHash;

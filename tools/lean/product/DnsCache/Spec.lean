@@ -32,4 +32,13 @@ def isValid (until' now : Int) : Prop := now < until'
 /-- The nearest `Long`. -/
 def nearestTime (time : Int) : Int := max leastTime (min foreverUntil time)
 
+/-- `CachePolicyIsOrdered`: `Never` is the shortest and `Forever` the longest policy, and the others are
+ordered by their time (`io/dns/internal/package.scala:36-45`). -/
+def isShorter : Policy → Policy → Prop
+  | .never, other => other ≠ .never
+  | .ttl _, .never => False
+  | .ttl millis, .ttl other => millis < other
+  | .ttl _, .forever => True
+  | .forever, _ => False
+
 end DnsCache.Spec

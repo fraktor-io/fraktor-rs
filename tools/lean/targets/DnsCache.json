@@ -11,7 +11,7 @@
   "axioms_file": "product/DnsCache/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/domain",
-    "start_from": "crate::dns::cache_lifetime::CacheLifetime::deadline,crate::dns::cache_deadline::CacheDeadline::is_live_at",
+    "start_from": "crate::dns::cache_lifetime::CacheLifetime::deadline,crate::dns::cache_lifetime::CacheLifetime::is_shorter_than,crate::dns::cache_deadline::CacheDeadline::is_live_at",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

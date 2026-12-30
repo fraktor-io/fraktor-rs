@@ -100,4 +100,79 @@ theorem forever_is_answered (put now : I64) :
   unfold policyOf deadline isValid foreverUntil
   scalar_tac
 
+/-- `CachePolicyIsOrdered`: the order of the lifetimes is the one of the policies. -/
+theorem cache_policy_order (lifetime other : CacheLifetime) :
+    CacheLifetime.is_shorter_than lifetime other
+      ⦃ shorter => shorter = true ↔ isShorter (policyOf lifetime) (policyOf other) ⦄ := by
+  cases lifetime <;> cases other <;>
+    simp [CacheLifetime.is_shorter_than, WP.spec_ok, isShorter, policyOf]
+
+/-- The shorter of two lifetimes, the first one when neither is shorter. -/
+def shorterOf (first second : CacheLifetime) : Result CacheLifetime := do
+  let isShorterOne ← CacheLifetime.is_shorter_than second first
+  if isShorterOne then ok second else ok first
+
+/-- The shortest of the positive policy and the lifetimes of the records (`AsyncDnsResolver.scala:140`). -/
+def minimum (positive : CacheLifetime) : List CacheLifetime → Result CacheLifetime
+  | [] => ok positive
+  | lifetime :: rest => do
+    let shorter ← shorterOf positive lifetime
+    minimum shorter rest
+
+/-- `min`: the answer is kept for one of the given lifetimes, and none of them is shorter. -/
+theorem positive_ttl_is_minimum (positive : CacheLifetime) (lifetimes : List CacheLifetime) :
+    minimum positive lifetimes
+      ⦃ least => least ∈ positive :: lifetimes ∧
+        ∀ lifetime ∈ positive :: lifetimes, ¬isShorter (policyOf lifetime) (policyOf least) ⦄ := by
+  induction lifetimes generalizing positive with
+  | nil =>
+    simp only [minimum, WP.spec_ok, List.mem_singleton, forall_eq, true_and]
+    cases positive <;> simp [isShorter, policyOf]
+  | cons lifetime rest ih =>
+    unfold minimum shorterOf
+    simp only [Std.bind_assoc]
+    apply WP.spec_bind (cache_policy_order lifetime positive)
+    intro isLess hLess
+    have hTrans : ∀ x y z : CacheLifetime, isShorter (policyOf x) (policyOf y) →
+        ¬isShorter (policyOf z) (policyOf y) → isShorter (policyOf x) (policyOf z) := by
+      intro x y z
+      cases x <;> cases y <;> cases z <;> simp [isShorter, policyOf]
+      exact fun h hNot => Int.lt_of_lt_of_le h hNot
+    have hNeg : ∀ x y z : CacheLifetime, ¬isShorter (policyOf x) (policyOf y) →
+        ¬isShorter (policyOf y) (policyOf z) → ¬isShorter (policyOf x) (policyOf z) := by
+      intro x y z hxy hyz hxz
+      exact hxy (hTrans x z y hxz hyz)
+    have hAsym : ∀ x y : CacheLifetime, isShorter (policyOf x) (policyOf y) →
+        ¬isShorter (policyOf y) (policyOf x) := by
+      intro x y
+      cases x <;> cases y <;> simp [isShorter, policyOf]
+      exact fun h => Int.le_of_lt h
+    cases isLess
+    · have hNot : ¬isShorter (policyOf lifetime) (policyOf positive) :=
+        fun h => Bool.false_ne_true (hLess.mpr h)
+      simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
+      apply WP.spec_mono (ih positive)
+      rintro least ⟨hMem, hLeast⟩
+      have hPositive := hLeast positive (List.mem_cons_self ..)
+      refine ⟨?_, ?_⟩
+      · rcases List.mem_cons.mp hMem with h | h
+        · exact h ▸ List.mem_cons_self ..
+        · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h)
+      · intro candidate hCandidate
+        rcases List.mem_cons.mp hCandidate with h | h
+        · exact h ▸ hPositive
+        · rcases List.mem_cons.mp h with h | h
+          · exact h ▸ hNeg _ _ _ hNot hPositive
+          · exact hLeast candidate (List.mem_cons_of_mem _ h)
+    · have hYes : isShorter (policyOf lifetime) (policyOf positive) := hLess.mp rfl
+      simp only [↓reduceIte, bind_ok]
+      apply WP.spec_mono (ih lifetime)
+      rintro least ⟨hMem, hLeast⟩
+      have hLifetime := hLeast lifetime (List.mem_cons_self ..)
+      refine ⟨List.mem_cons_of_mem _ hMem, ?_⟩
+      intro candidate hCandidate
+      rcases List.mem_cons.mp hCandidate with h | h
+      · exact h ▸ hNeg _ _ _ (hAsym _ _ hYes) hLifetime
+      · exact hLeast candidate h
+
 end DnsCache.Proofs

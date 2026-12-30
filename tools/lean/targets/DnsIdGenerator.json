@@ -1,0 +1,27 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/dns/enhanced_double_hash.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/DnsIdGenerator.lean",
+    "tools/lean/product/DnsIdGenerator/*"
+  ],
+  "axioms_file": "product/DnsIdGenerator/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::dns::enhanced_double_hash::EnhancedDoubleHash::new,crate::dns::enhanced_double_hash::EnhancedDoubleHash::id,crate::dns::enhanced_double_hash::EnhancedDoubleHash::next",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "DnsIdGenerator.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "DnsIdGenerator.lean",
+        "committed": "tools/lean/product/DnsIdGenerator/Generated.lean"
+      }
+    ]
+  }
+}

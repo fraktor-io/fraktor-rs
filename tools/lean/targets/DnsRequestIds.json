@@ -1,0 +1,31 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/dns/request_ids.rs",
+    "crates/actor/domain/src/dns/request_ids/id_draws.rs",
+    "crates/actor/domain/src/dns/request_ids/question_outcome.rs",
+    "crates/actor/domain/src/dns/request_ids/question_step.rs",
+    "crates/actor/domain/src/dns/request_ids/reserved_ids.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/DnsRequestIds.lean",
+    "tools/lean/product/DnsRequestIds/*"
+  ],
+  "axioms_file": "product/DnsRequestIds/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::dns::request_ids::id_draws::IdDraws::for_one_question,crate::dns::request_ids::id_draws::IdDraws::take,crate::dns::request_ids::question_step::QuestionStep::after,crate::dns::request_ids::reserved_ids::ReservedIds::new,crate::dns::request_ids::reserved_ids::ReservedIds::contains,crate::dns::request_ids::reserved_ids::ReservedIds::reserve,crate::dns::request_ids::reserved_ids::ReservedIds::release",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "DnsRequestIds.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "DnsRequestIds.lean",
+        "committed": "tools/lean/product/DnsRequestIds/Generated.lean"
+      }
+    ]
+  }
+}
