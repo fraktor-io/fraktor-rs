@@ -1246,6 +1246,7 @@ fn rejects_increased_cargo_parallelism() {
     "merge-group-preflight",
     "merge-group-tests",
     "fast-gates",
+    "fast-gates-aislop",
     "quint",
     "no-std-reentry",
     "kernel-no-std",
@@ -1256,16 +1257,16 @@ fn rejects_increased_cargo_parallelism() {
     steps.retain(|s| s["uses"] != "./.github/actions/cargo-build-jobs");
     assert_eq!(steps.len() + 1, before_len, "{job_name} must wire ./.github/actions/cargo-build-jobs");
     fs::write(root.path().join(".github/workflows/ci.yml"), mutated.to_string()).unwrap();
-    if job_name == "fast-gates" {
+    if matches!(job_name, "fast-gates" | "fast-gates-aislop") {
       let mut smoke_doc: Value = pr_signal_yaml::parse(SMOKE.as_bytes()).unwrap();
-      smoke_doc["jobs"]["fast-gates"]["steps"]
+      smoke_doc["jobs"][job_name]["steps"]
         .as_array_mut()
         .unwrap()
         .retain(|s| s["uses"] != "./.github/actions/cargo-build-jobs");
       fs::write(root.path().join(".github/workflows/main-smoke.yml"), smoke_doc.to_string()).unwrap();
     }
     let output = cli(root.path()).output().unwrap();
-    if job_name == "fast-gates" {
+    if matches!(job_name, "fast-gates" | "fast-gates-aislop") {
       fs::write(root.path().join(".github/workflows/main-smoke.yml"), SMOKE).unwrap();
     }
     let stderr = String::from_utf8_lossy(&output.stderr);

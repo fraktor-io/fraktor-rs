@@ -39,11 +39,14 @@ jobs:
       - name: cargo test --no-run
         run: cargo test --locked --workspace --no-run
 
-  # The steps are ci.yml's fast-gates steps; check-workflows keeps them equal.
+  # The env and the steps of both jobs are ci.yml's; check-workflows keeps them equal.
   fast-gates:
     runs-on: [self-hosted, linux, fraktor, fraktor-pr]
     timeout-minutes: 30
     env:
+      # The gates build xtask and start cargo from python tests. Nobody debugs
+      # these binaries, and line tables take a quarter less processor time.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -69,13 +72,40 @@ jobs:
             git fetch --no-tags --depth=1 origin "$MBT_BASE_SHA"
           fi
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
       # check runs cargo fmt; a Draft PR, which skips check, runs it here (#640).
       - name: cargo fmt
         if: github.event_name == 'pull_request' && github.event.pull_request.draft
         run: cargo fmt --check
+      # verify_green_test_aislop.py starts node, which the runner's tool cache holds.
+      # Only the test named in fast-gates-aislop reads node_modules, and that job runs
+      # it, so this one skips `npm ci` and its 100 MB cache.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Pekko source
+        env:
+          PEKKO_SOURCE_SKIP_NPM: "1"
+        run: bash tools/pekko-source/prepare_pekko_source.sh
+      # Runs python tests, Pekko baseline/differences, license headers, and src hygiene
+      # via the same script contributors run locally (`check:aislop` has its own job).
+      - uses: ./.github/actions/cargo-make
+      # Keep this step last and without an `if`: it runs only when every step
+      # before it passed, and Fraktor CI Gate requires its outcome.
+      - name: Fast gates (python, ledger, license, hygiene)
+        id: gates
+        run: bash scripts/check_fast_gates.sh --skip-aislop
+
+  fast-gates-aislop:
+    runs-on: [self-hosted, linux, fraktor, fraktor-pr]
+    timeout-minutes: 30
+    env:
+      # check:aislop runs cargo clippy, with the test profile of check.
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-build-jobs
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
@@ -83,14 +113,6 @@ jobs:
       - uses: j5ik2o/ci/actions/aislop-bootstrap-verify@f7401a3e56130fb5881711a1bd820474a0af7dc2 # aislop-check-v13
       - name: npm ci
         run: npm ci
-      - name: Pekko source
-        run: bash tools/pekko-source/prepare_pekko_source.sh
-      # Runs python tests, Pekko baseline/differences, license headers, and src hygiene
-      # via the same script contributors run locally (`check:aislop` stays its own step
-      # so prepare_pekko_source_test.py verifies its placement after `npm ci`).
-      - uses: ./.github/actions/cargo-make
-      - name: Fast gates (python, ledger, license, hygiene)
-        run: bash scripts/check_fast_gates.sh --skip-aislop
       - name: Install pinned cargo-deny (#2675)
         shell: bash
         run: |
@@ -121,6 +143,15 @@ jobs:
         run: |
           python3 scripts/check_cargo_deny_licenses_test.py
           python3 scripts/check_cargo_deny_licenses.py
+      # fast-gates runs this file without the Quint CLI, where unittest skips this
+      # one test. The first line fails when `npm ci` left no CLI, so it cannot be
+      # skipped here as well.
+      - name: Release order in Quint
+        shell: bash
+        run: |
+          test -x node_modules/.bin/quint
+          uv run --with pyyaml python3 .github/tests/test_release_workflow_shape.py \
+            WorkspaceDagAndQuintParityTests.test_quint_release_with_workspace_dependencies
       # Keep this step last and without an `if`: it runs only when every step
       # before it passed, and Fraktor CI Gate requires its outcome.
       - name: check:aislop

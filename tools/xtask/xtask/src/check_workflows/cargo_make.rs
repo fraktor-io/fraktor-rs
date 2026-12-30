@@ -148,7 +148,7 @@ pub(super) fn validate(ci: &Json) -> Check {
   if digest(&installer) != INSTALLER_DIGEST {
     return Err(format!("{INSTALLER}: expected the reviewed makers installer").into());
   }
-  for name in ["check-tests", "check", "fast-gates", "docs-check"] {
+  for name in ["check-tests", "check", "fast-gates", "fast-gates-aislop", "docs-check"] {
     let job = &ci["jobs"][name];
     if !ci["defaults"]["run"].is_null() || !job["defaults"]["run"].is_null() {
       return Err(format!("ci.yml: {name} must run makers from the repository root with the default shell").into());

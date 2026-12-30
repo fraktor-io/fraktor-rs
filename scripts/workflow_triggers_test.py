@@ -1494,10 +1494,10 @@ class FraktorCiGateRequiresTheFastGatesJob(unittest.TestCase):
         self.assertEqual(subprocess.run(["bash", "-c", self.script], env=env, capture_output=True).returncode, 0)
 
 
-CORE_CI_JOBS = ("check", "fast-gates", "quint-parts", "quint")
+CORE_CI_JOBS = ("check", "fast-gates", "fast-gates-aislop", "quint-parts", "quint")
 PR_AND_PUSH_ONLY_CI_JOBS = ("no-std-reentry", "kernel-no-std", "id-allocator", "execution-host-link-check", "windows")
 HEAVY_SELECTED_CI_JOBS = ("no-std-reentry", "kernel-no-std", "execution-host-link-check")
-SELF_HOSTED_PR_JOBS = ("fast-gates", "quint", "no-std-reentry", "kernel-no-std")
+SELF_HOSTED_PR_JOBS = ("fast-gates", "fast-gates-aislop", "quint", "no-std-reentry", "kernel-no-std")
 
 
 def ci_job_runs(jobs: dict, name: str, event_name: str, base_ref: str = "", jobs_input: str = "all") -> bool:
@@ -1575,20 +1575,18 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         # Negative control (#2477, #249): without `!cancelled()` the job is skipped
         # whenever pr-ci-jobs is skipped (workflow_dispatch and non-main push).
         jobs = self.ci["jobs"]
-        stripped = {
-            **jobs,
-            "fast-gates": {**jobs["fast-gates"], "if": jobs["fast-gates"]["if"].replace("!cancelled() && ", "")},
-        }
-        self.assertNotEqual(stripped["fast-gates"]["if"], jobs["fast-gates"]["if"])
-        for event_name, base_ref in (
-            ("workflow_dispatch", ""),
-            ("push", ""),
-            ("pull_request", "main"),
-            ("merge_group", ""),
-        ):
-            with self.subTest(event=event_name):
-                self.assertTrue(ci_job_runs(jobs, "fast-gates", event_name, base_ref))
-                self.assertFalse(ci_job_runs(stripped, "fast-gates", event_name, base_ref))
+        for name in ("fast-gates", "fast-gates-aislop"):
+            stripped = {**jobs, name: {**jobs[name], "if": jobs[name]["if"].replace("!cancelled() && ", "")}}
+            self.assertNotEqual(stripped[name]["if"], jobs[name]["if"])
+            for event_name, base_ref in (
+                ("workflow_dispatch", ""),
+                ("push", ""),
+                ("pull_request", "main"),
+                ("merge_group", ""),
+            ):
+                with self.subTest(job=name, event=event_name):
+                    self.assertTrue(ci_job_runs(jobs, name, event_name, base_ref))
+                    self.assertFalse(ci_job_runs(stripped, name, event_name, base_ref))
 
     def test_schedule_gate_runs_only_on_schedule_and_on_ubuntu_latest(self):
         for wf_name, job_id in (("ci.yml", "schedule-gate"), ("quint-verify.yml", "schedule-gate")):
@@ -1642,6 +1640,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             "check-lints",
             "check-tools",
             "fast-gates",
+            "fast-gates-aislop",
             "quint-parts",
         ):
             self.assertFalse(eval_if(self.ci["jobs"][job_id]["if"], failed_ci_ctx), job_id)
@@ -1684,16 +1683,33 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         self.assertEqual(defer_step["if"], "github.event_name == 'schedule'")
 
     def test_the_fast_gates_result_is_the_last_step_wired_to_the_gate(self):
-        job = self.ci["jobs"]["fast-gates"]
-        last = job["steps"][-1]
-        self.assertEqual(last.get("id"), "aislop")
-        self.assertNotIn("if", last)
-        self.assertNotIn("continue-on-error", last)
-        self.assertEqual(job["outputs"]["last-step-result"], "${{ steps.aislop.outcome }}")
-        outputs = self.ci["on"]["workflow_call"]["outputs"]
-        self.assertEqual(outputs["fast-gates-result"]["value"], "${{ jobs.fast-gates.outputs.last-step-result }}")
+        for name, step in (("fast-gates", "gates"), ("fast-gates-aislop", "aislop")):
+            with self.subTest(job=name):
+                job = self.ci["jobs"][name]
+                last = job["steps"][-1]
+                self.assertEqual(last.get("id"), step)
+                self.assertNotIn("if", last)
+                self.assertNotIn("continue-on-error", last)
+                self.assertEqual(job["outputs"]["last-step-result"], f"${{{{ steps.{step}.outcome }}}}")
         env = self.main_pr_ci["jobs"]["gate"]["steps"][0]["env"]
         self.assertEqual(env["FAST_GATES_RESULT"], "${{ needs.ci.outputs.fast-gates-result }}")
+
+    def test_the_gate_needs_both_halves_of_the_fast_gates(self):
+        # The output is empty when a job was skipped, and ci.result counts that as a pass.
+        value = self.ci["on"]["workflow_call"]["outputs"]["fast-gates-result"]["value"]
+        script = gate_script(self.main_pr_ci)
+        for gates in ("success", "failure", "cancelled", "skipped", ""):
+            for aislop in ("success", "failure", "cancelled", "skipped", ""):
+                jobs = {
+                    "fast-gates": {"outputs": {"last-step-result": gates}},
+                    "fast-gates-aislop": {"outputs": {"last-step-result": aislop}},
+                }
+                result = evaluate(value, {"jobs": jobs})
+                with self.subTest(gates=gates, aislop=aislop, result=result):
+                    passed = gates == aislop == "success"
+                    self.assertEqual(result == "success", passed)
+                    for event, specs in (("pull_request", "false"), ("merge_group", "true")):
+                        self.assertEqual(gate_passes(script, event, specs, fast_gates=result), passed)
 
     def test_full_check_output_is_wired_to_the_gate(self):
         outputs = self.ci["on"]["workflow_call"]["outputs"]
@@ -1779,6 +1795,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             "check-loom",
             "check-lints",
             "fast-gates",
+            "fast-gates-aislop",
             "kernel-no-std",
             "no-std-reentry",
         )
@@ -2263,7 +2280,11 @@ QUINT = "quint on node; its evaluator is pinned per architecture"
 SELF_HOSTED_RUNNERS = {
     ("ci.yml", "fast-gates", ""): (
         INDEPENDENT,
-        "python tests, pinned cargo-deny, and check:aislop support ARM64 and X64 (#845)",
+        "the python tests support ARM64 and X64 (#845)",
+    ),
+    ("ci.yml", "fast-gates-aislop", ""): (
+        INDEPENDENT,
+        "pinned cargo-deny, quint, and check:aislop support ARM64 and X64 (#845)",
     ),
     ("ci.yml", "quint", "specs"): (INDEPENDENT, QUINT),
     ("ci.yml", "quint", "fixtures"): (INDEPENDENT, QUINT),
@@ -2287,6 +2308,10 @@ SELF_HOSTED_RUNNERS = {
     ("main-smoke.yml", "fast-gates", ""): (
         INDEPENDENT,
         "the fast-gates steps of ci.yml, which run on both pools (#845, #1217)",
+    ),
+    ("main-smoke.yml", "fast-gates-aislop", ""): (
+        INDEPENDENT,
+        "the fast-gates-aislop steps of ci.yml, which run on both pools (#845, #1217)",
     ),
     ("lean-verify.yml", "verify", ""): (
         INDEPENDENT,
@@ -3719,6 +3744,7 @@ LEAN_LABELS = ["self-hosted", "linux", "fraktor-lean"]
 DRAFT_RUNNERS = {
     "ci.yml": {
         "fast-gates": ["ubuntu-latest"],
+        "fast-gates-aislop": ["ubuntu-latest"],
         "pr-ci-jobs": ["ubuntu-latest"],
         "id-allocator": ["ubuntu-latest"],
         "windows": ["windows-latest"],

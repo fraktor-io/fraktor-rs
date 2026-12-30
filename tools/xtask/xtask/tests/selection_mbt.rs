@@ -264,6 +264,7 @@ fn build_group_jobs(case: &CaseInput, head: &str, run: u64, attempt: u32, mutant
   if case.route == "docs" {
     jobs.push(job("Run CI / docs-check", head, run, attempt, fg_conclusion, json!([])));
     jobs.push(job("Run CI / fast-gates", head, run, attempt, "skipped", json!([])));
+    jobs.push(job("Run CI / fast-gates-aislop", head, run, attempt, "skipped", json!([])));
     jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "skipped", json!([])));
     jobs.push(job("Run CI / merge-group-tests", head, run, attempt, "skipped", json!([])));
     jobs.push(job("Run CI / merge-group-tests-gate", head, run, attempt, "skipped", json!([])));
@@ -272,6 +273,7 @@ fn build_group_jobs(case: &CaseInput, head: &str, run: u64, attempt: u32, mutant
   }
 
   jobs.push(job("Run CI / fast-gates", head, run, attempt, fg_conclusion, json!([])));
+  jobs.push(job("Run CI / fast-gates-aislop", head, run, attempt, "success", json!([])));
   if case.route == "tools" || case.route == "both" {
     push_tools_jobs(&mut jobs, head, run, attempt);
   }
@@ -315,12 +317,14 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
   if case.route == "docs" {
     jobs.push(job("Run CI / docs-check", head, run, attempt, fg_conclusion, json!([])));
     jobs.push(job("Run CI / fast-gates", head, run, attempt, "skipped", json!([])));
+    jobs.push(job("Run CI / fast-gates-aislop", head, run, attempt, "skipped", json!([])));
     jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "skipped", json!([])));
     jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "skipped", json!([])));
     return jobs;
   }
 
   jobs.push(job("Run CI / fast-gates", head, run, attempt, fg_conclusion, json!([])));
+  jobs.push(job("Run CI / fast-gates-aislop", head, run, attempt, "success", json!([])));
   if case.stage == "draft" {
     jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "skipped", json!([])));
     jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "skipped", json!([])));

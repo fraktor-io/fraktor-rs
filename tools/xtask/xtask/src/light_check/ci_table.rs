@@ -29,6 +29,7 @@ const fn queued(id: &'static str) -> Job {
 }
 
 pub(super) const FAST_GATES: Job = Job { draft_pr: true, merge_group: true, ..ready("fast-gates") };
+const FAST_GATES_AISLOP: Job = Job { draft_pr: true, merge_group: true, ..ready("fast-gates-aislop") };
 const CHECK_TESTS: Job = ready("check-tests");
 const CHECK_TESTS_WORKSPACE: Job = ready("check-tests-workspace");
 const CHECK_LOOM: Job = ready("check-loom");
@@ -230,8 +231,8 @@ pub(super) const HEAVY_CHECKS: &[HeavyCheck] = &[
     Inputs::Code,
     &[(ID_ALLOCATOR, "cargo test (host)"), (ID_ALLOCATOR, "cargo test (armv5te under qemu-user)")],
   ),
-  left("dependency licenses", Inputs::Code, &[(FAST_GATES, "Dependency licenses (#2675)")]),
-  left("check:aislop", Inputs::Code, &[(FAST_GATES, "check:aislop")]),
+  left("dependency licenses", Inputs::Code, &[(FAST_GATES_AISLOP, "Dependency licenses (#2675)")]),
+  left("check:aislop", Inputs::Code, &[(FAST_GATES_AISLOP, "check:aislop")]),
   left(
     "Lean proofs (lake build and axioms)",
     Inputs::Code,

@@ -39,6 +39,7 @@ mod check_tools;
 mod ci_success;
 mod claude_review;
 mod draft_ready;
+mod fast_gates_job;
 mod heavy_dispatch;
 mod parity;
 mod publisher_queue;
@@ -276,7 +277,8 @@ fn layout(ci: &Value, kind: Layout) -> bool {
   };
   shape
     && jobs.as_object().is_some_and(|m| m.keys().map(String::as_str).collect::<BTreeSet<_>>() == expected)
-    && cargo_jobs::fast_gates_structural(&jobs["fast-gates"])
+    && fast_gates_job::gates_structural(&jobs["fast-gates"])
+    && fast_gates_job::aislop_structural(&jobs["fast-gates"], &jobs["fast-gates-aislop"])
     && cargo_jobs::guarded_cargo_jobs_ok(jobs)
     && structural::kernel_no_std_structural(&jobs["kernel-no-std"])
     && steps_match(&jobs["docs-check"], DOCS_CHECK)
@@ -285,7 +287,7 @@ fn layout(ci: &Value, kind: Layout) -> bool {
     && dispatch["options"].as_array().is_some_and(|choices| choices.contains(&json!("check")))
     && outputs["check-result"]["value"] == "${{ jobs.check.outputs.last-step-result }}"
     && outputs["full-check"]["value"] == "${{ jobs.check.outputs.full-check }}"
-    && outputs["fast-gates-result"]["value"] == "${{ jobs.fast-gates.outputs.last-step-result }}"
+    && outputs["fast-gates-result"]["value"] == fast_gates_job::FAST_GATES_RESULT
     && outputs["merge-group-preflight-result"]["value"] == "${{ jobs.merge-group-preflight.outputs.last-step-result }}"
     && outputs["merge-group-tests-result"]["value"] == structural::MERGE_GROUP_TESTS_RESULT
     && outputs["itf-mbt-ran"]["value"] == quint_job::ITF_MBT_RAN
@@ -545,7 +547,6 @@ fn main_cadence(ci: &Value) -> Check {
         keys.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))
       })
   };
-  let gates = &ci["jobs"]["fast-gates"];
   let smoke_shape = smoke["on"] == json!({ "push": { "branches": ["main"] } })
     && smoke.get("defaults").is_none()
     && jobs
@@ -553,8 +554,10 @@ fn main_cadence(ci: &Value) -> Check {
       .is_some_and(|names| names.len() == SMOKE_JOBS.len() && SMOKE_JOBS.iter().all(|name| names.contains_key(*name)))
     && SMOKE_JOBS.iter().all(|name| pooled(&jobs[*name]))
     && steps_match(&jobs["build"], SMOKE_BUILD)
-    && jobs["fast-gates"]["steps"] == gates["steps"]
-    && jobs["fast-gates"]["env"] == gates["env"];
+    && ["fast-gates", "fast-gates-aislop"].iter().all(|name| {
+      let gates = &ci["jobs"][*name];
+      jobs[*name]["steps"] == gates["steps"] && jobs[*name]["env"] == gates["env"]
+    });
   let fault = main_cadence_fault(&MainCadence {
     heavy_on_push: ci["on"].get("push").is_some(),
     heavy_hourly: ci["on"]["schedule"] == json!([{ "cron": HEAVY_SCHEDULE }, { "cron": PLATFORM_SCHEDULE }]),

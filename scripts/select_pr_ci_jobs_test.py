@@ -868,6 +868,7 @@ DOCS_SKIPPED_JOBS = (
     "check-lints",
     "check-tools",
     "fast-gates",
+    "fast-gates-aislop",
     "merge-group-preflight",
     "merge-group-tests",
     "merge-group-tests-gate",
@@ -1144,11 +1145,13 @@ class CiWorkflowWiringTests(unittest.TestCase):
         self.assertFalse(self._runs("docs-check", _context("push", None, docs_only="true", ref="refs/heads/main")))
         self.assertTrue(self._runs("check", _context("push", None)))
         self.assertTrue(self._runs("fast-gates", _context("push", None)))
+        self.assertTrue(self._runs("fast-gates-aislop", _context("push", None)))
         self.assertTrue(self._runs("quint-parts", _context("push", None)))
         self.assertTrue(self._runs("docs-check", _context("workflow_dispatch", None, "docs-check")))
         self.assertFalse(self._runs("docs-check", _context("workflow_dispatch", None, "all")))
         self.assertFalse(self._runs("check", _context("workflow_dispatch", None, "docs-check")))
         self.assertFalse(self._runs("fast-gates", _context("workflow_dispatch", None, "docs-check")))
+        self.assertFalse(self._runs("fast-gates-aislop", _context("workflow_dispatch", None, "docs-check")))
 
     def test_workflow_call_exports_docs_only_and_the_docs_check_result(self) -> None:
         outputs = _load("ci.yml")[True]["workflow_call"]["outputs"]

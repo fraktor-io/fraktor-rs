@@ -775,6 +775,7 @@ fn docs_and_expected_skips_still_require_successful_statuses() {
   for k in ["fast", "windows", "id"] {
     s.checks.get_mut(k).unwrap()["conclusion"] = json!("SKIPPED");
   }
+  insert_check(&mut s, "Run CI / fast-gates-aislop", "SKIPPED");
   assert!(!s.eligible());
   s.checks.insert("docs-check".into(), job("Run CI / docs-check", "Main PR CI"));
   for (name, result) in [("Lean proofs", "SKIPPED"), ("CodeQL", "NEUTRAL")] {
@@ -1238,7 +1239,8 @@ fn main_ci_conditional_jobs_are_recognized_by_draft_ready() {
   let mut unrecognized = Vec::new();
   for (id, name, condition) in parse_workflow_jobs(&yaml) {
     // These jobs run on every Draft code PR, so their skip must keep blocking the promotion.
-    let runs_on_draft = ["pr-ci-jobs", "fast-gates", "windows", "id-allocator"].contains(&id.as_str());
+    let runs_on_draft =
+      ["pr-ci-jobs", "fast-gates", "fast-gates-aislop", "windows", "id-allocator"].contains(&id.as_str());
     let check = format!("Run CI / {name}");
     let mut draft = clean();
     draft.checks.retain(|_, c| c["name"] != check);
@@ -1351,6 +1353,7 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
       "Run CI / check-loom",
       "Run CI / check-lints",
       "Run CI / check-tools",
+      "Run CI / fast-gates-aislop",
       ITF,
       CACHE,
       QUINT,

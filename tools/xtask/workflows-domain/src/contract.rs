@@ -18,6 +18,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "pr-ci-jobs", Job::Light),
   ("ci.yml", "schedule-gate", Job::Entry),
   ("ci.yml", "fast-gates", Job::FastGates),
+  ("ci.yml", "fast-gates-aislop", Job::FastGates),
   ("ci.yml", "check-tests-workspace", Job::Heavy),
   ("ci.yml", "check-tests", Job::Heavy),
   ("ci.yml", "check-loom", Job::Heavy),
@@ -127,7 +128,7 @@ pub const ISSUE_READERS: &[&str] = &["check-lints", "merge-group-preflight"];
 pub const SELECTED: &[&str] = &["kernel-no-std", "id-allocator", "execution-host-link-check"];
 pub const LOCAL_SELECTED: &[&str] =
   &["kernel-no-std", "id-allocator", "execution-host-link-check", "embedded-link-check", "condition-one-coverage"];
-pub const LOCAL: &[&str] = &["check", "fast-gates", "docs-check", "no-std-reentry"];
+pub const LOCAL: &[&str] = &["check", "fast-gates", "fast-gates-aislop", "docs-check", "no-std-reentry"];
 pub const CI_ONLY: &[&str] = &[
   "pr-ci-jobs",
   "schedule-gate",
@@ -360,12 +361,12 @@ pub const HEAVY_SCHEDULE: &str = "17 0,6,9,12,15,18,21 * * *";
 /// The daily cron of ci.yml whose run also runs the jobs on GitHub's Windows and macOS runners and
 /// the armv5te test under qemu-user; the hourly runs skip them (#1217).
 pub const PLATFORM_SCHEDULE: &str = "17 3 * * *";
-/// The runner of both main-smoke.yml jobs: the self-hosted fraktor-pr pool, never GitHub's runners
+/// The runner of every main-smoke.yml job: the self-hosted fraktor-pr pool, never GitHub's runners
 /// (#1217).
 pub const SMOKE_RUNNER: &[&str] = &["self-hosted", "linux", "fraktor", "fraktor-pr"];
-/// The only jobs of main-smoke.yml, the light test of each push to main. `fast-gates` repeats
-/// ci.yml's fast-gates steps; `build` runs the steps below.
-pub const SMOKE_JOBS: &[&str] = &["build", "fast-gates"];
+/// The only jobs of main-smoke.yml, the light test of each push to main. `fast-gates` and
+/// `fast-gates-aislop` repeat the steps of ci.yml's jobs; `build` runs the steps below.
+pub const SMOKE_JOBS: &[&str] = &["build", "fast-gates", "fast-gates-aislop"];
 pub const SMOKE_BUILD: &[(&str, &str)] = &[
   ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),
   ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
