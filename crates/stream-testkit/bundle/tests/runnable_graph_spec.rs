@@ -16,7 +16,8 @@
 
 //! Port of `stream-tests/.../scaladsl/RunnableGraphSpec.scala` (#1888).
 //!
-//! The conversions between the Scala and the Java DSL (`:37-45`) are not ported: Rust has one DSL.
+//! The conversions between the Scala and the Java DSL (`:37-45`) are excluded, because Rust has one DSL.
+//! [`an_empty_source_into_an_ignoring_sink_materializes_not_used`] stands in for them.
 
 extern crate fraktor_actor;
 
@@ -26,7 +27,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::{AsyncBoundaryAttribute, Attributes, NameAttribute},
   boundary::CancellingSubscriber,
   dsl::{RunnableGraph, Sink, Source},
-  traversal::Keep,
+  traversal::{Keep, NotUsed},
 };
 
 use super::stream_system::StreamSystem;
@@ -58,4 +59,13 @@ fn runnable_graph_attribute_operations_preserve_type_and_mat_value() {
   assert_eq!(graph.attributes().name_lifted().as_deref(), Some("g1-g2-g3"));
   assert!(graph.attributes().is_async());
   assert_eq!(graph.run(&mat).expect("the stream runs"), 30);
+}
+
+/// Substitute for "allow conversion from scala to java" and "allow conversion from java to scala"
+/// (`RunnableGraphSpec.scala:37-45`): the graph that both cases run materializes `NotUsed`.
+#[test]
+fn an_empty_source_into_an_ignoring_sink_materializes_not_used() {
+  let mat = StreamSystem::start();
+  let runnable: RunnableGraph<NotUsed> = Source::<i32>::empty().to(Sink::ignore());
+  assert_eq!(runnable.run(&mat).expect("the stream runs"), NotUsed);
 }
