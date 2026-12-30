@@ -32,6 +32,8 @@ impl ActorSystem {
   /// for its end - steps the system one
   /// message at a time until it completes or its limit passes. A context that
   /// did not attach only waits, so another context has to drive the system.
+  /// While a [`SystemDriver`](crate::kernel::actor::system_driver::SystemDriver)
+  /// is attached, every wait only waits, and no driver can attach during a step.
   /// Attaching again from the same context changes nothing.
   pub fn attach_wait_driver(&self) {
     self.when_terminated().wait_drivers().attach(&self.downgrade());

@@ -13,6 +13,10 @@
 // it settles any stored reference outside the lock. If `/` failed, `when_terminated`
 // stays open and forced release wakes any attached driver.
 //
+// A turn of the system belongs to one party. A caller that waits, such as
+// `AskFuture::await_result`, takes turns only while no driver is attached, and no
+// driver can attach during such a turn (`Executor::enter_caller_turn`).
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1093-1141, actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:455-491
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:339-351
@@ -39,6 +43,8 @@ module system_driver_lifetime_rules {
     released: bool,
     driverWoken: bool,
     driverEnd: DriverEnd,
+    waiterInTurn: bool,
+    waiterStepped: bool,
   }
 
   // fraktor-added: a retained system without an owner has a pool, an attached driver, or an accepted host job to finish termination.
@@ -61,13 +67,18 @@ module system_driver_lifetime_rules {
   pure def releaseWakesDriver(c: Contract): bool =
     (c.released and c.driverAttached and c.driverEnd != DriveReleased) implies c.driverWoken
 
-  // fraktor-added: all five lifetime invariants combined.
+  // fraktor-added: a waiting caller and an attached driver never run the system at the same time.
+  pure def turnsHaveOneOwner(c: Contract): bool =
+    not(c.driverAttached and c.waiterInTurn) and not(c.waiterStepped)
+
+  // fraktor-added: all six lifetime invariants combined.
   pure def contractHolds(c: Contract): bool = and {
     noStrandedSystem(c),
     ownerNeverWaitsOnSelf(c),
     driverHoldsNoSystem(c),
     rootFailureStaysOpen(c),
     releaseWakesDriver(c),
+    turnsHaveOneOwner(c),
   }
 }
 
@@ -86,7 +97,10 @@ module system_driver_lifetime_boundary {
   // fraktor-added: lifecycle stage of the driven actor system.
   type SystemLifecycle = Idle | Active | Terminating | Completed | RootFailed | RootReleased
 
-  // fraktor-added: single state record of the owner, driver, and system.
+  // fraktor-added: whether a waiting caller is in the middle of a turn that it takes itself.
+  type TurnState = NoTurn | WaitTurn
+
+  // fraktor-added: single state record of the owner, driver, waiting caller, and system.
   type State = {
     pump: PumpKind,
     owner: OwnerState,
@@ -98,6 +112,9 @@ module system_driver_lifetime_boundary {
     released: bool,
     driverWoken: bool,
     driverEnd: DriverEnd,
+    turn: TurnState,
+    attachRefused: bool,
+    waiterStepped: bool,
   }
 
   // fraktor-added: the single state variable.
@@ -115,6 +132,9 @@ module system_driver_lifetime_boundary {
     released: false,
     driverWoken: false,
     driverEnd: DrivePending,
+    turn: NoTurn,
+    attachRefused: false,
+    waiterStepped: false,
   }
 
   // fraktor-added: project the model state into the boundary contract.
@@ -132,6 +152,8 @@ module system_driver_lifetime_boundary {
     released: s.released,
     driverWoken: s.driverWoken,
     driverEnd: s.driverEnd,
+    waiterInTurn: s.turn == WaitTurn,
+    waiterStepped: s.waiterStepped,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1141
@@ -222,13 +244,44 @@ module system_driver_lifetime_boundary {
     state.owner == OwnerPresent,
     state.driver == DriverDetached,
     state.lifecycle != Idle,
+    state.turn == NoTurn,
     state' = { ...state, driver: DriverAttached, driverWoken: true, driverEnd: DrivePending },
+  }
+
+  // fraktor-added: a blocking wait takes a turn, which stands still inside an actor's `receive`.
+  action beginWaitTurn: bool = all {
+    state.owner == OwnerPresent,
+    state.driver == DriverDetached,
+    state.lifecycle == Active,
+    state.turn == NoTurn,
+    state' = { ...state, turn: WaitTurn },
+  }
+
+  // fraktor-added: attaching during the turn is refused with `DriverAttachError::ManualDriveInProgress`.
+  action attachInWaitTurn: bool = all {
+    state.turn == WaitTurn,
+    state' = { ...state, attachRefused: true },
+  }
+
+  // fraktor-added: the turn ends, and a driver can attach again.
+  action endWaitTurn: bool = all {
+    state.turn == WaitTurn,
+    state' = { ...state, turn: NoTurn, attachRefused: false },
+  }
+
+  // fraktor-added: a blocking wait beside an attached driver leaves its message to the driver.
+  action waitBesideDriver: bool = all {
+    state.owner == OwnerPresent,
+    state.driver == DriverAttached,
+    state.lifecycle == Active,
+    state' = { ...state, driverWoken: true },
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1120-1126
   action requestTerminate: bool = all {
     state.owner == OwnerPresent,
     state.lifecycle == Active,
+    state.turn == NoTurn,
     state' = {
       ...state,
       lifecycle: Terminating,
@@ -240,6 +293,7 @@ module system_driver_lifetime_boundary {
   action failRoot: bool = all {
     state.owner == OwnerPresent,
     state.lifecycle == Active,
+    state.turn == NoTurn,
     state' = { ...state, lifecycle: RootFailed, driverWoken: false },
   }
 
@@ -253,6 +307,7 @@ module system_driver_lifetime_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:345-351
   action dropOwner: bool = all {
     state.owner == OwnerPresent,
+    state.turn == NoTurn,
     state' = ownerDropped(state),
   }
 
@@ -273,6 +328,10 @@ module system_driver_lifetime_boundary {
   action step: bool = any {
     start,
     attachDriver,
+    beginWaitTurn,
+    attachInWaitTurn,
+    endWaitTurn,
+    waitBesideDriver,
     requestTerminate,
     failRoot,
     pumpToIdle,
@@ -329,6 +388,21 @@ module system_driver_lifetime_boundary {
     state' = { ...ownerDropped(state), returned: false },
   }
 
+  // fraktor-added: negative control, a driver attaches while a blocking wait is in a turn.
+  action mutantAttachInWaitTurn: bool = all {
+    state.turn == WaitTurn,
+    not(state.attachRefused),
+    state' = { ...state, driver: DriverAttached, driverWoken: true, driverEnd: DrivePending },
+  }
+
+  // fraktor-added: negative control, a blocking wait runs work beside an attached driver.
+  action mutantWaitStepsBesideDriver: bool = all {
+    state.owner == OwnerPresent,
+    state.driver == DriverAttached,
+    state.lifecycle == Active,
+    state' = { ...state, driverWoken: true, waiterStepped: true },
+  }
+
   // fraktor-added: walks that may take `mutantLeavingDriverDiscardsRef`.
   action mutantStepLeavingDriverDiscardsRef: bool = any { step, mutantLeavingDriverDiscardsRef }
 
@@ -344,7 +418,13 @@ module system_driver_lifetime_boundary {
   // fraktor-added: walks that may take `mutantOwnerWaitsOnSelf`.
   action mutantStepOwnerWaitsOnSelf: bool = any { step, mutantOwnerWaitsOnSelf }
 
-  // fraktor-added: all five contract invariants hold in every reachable state.
+  // fraktor-added: walks that may take `mutantAttachInWaitTurn`.
+  action mutantStepAttachInWaitTurn: bool = any { step, mutantAttachInWaitTurn }
+
+  // fraktor-added: walks that may take `mutantWaitStepsBesideDriver`.
+  action mutantStepWaitStepsBesideDriver: bool = any { step, mutantWaitStepsBesideDriver }
+
+  // fraktor-added: all six contract invariants hold in every reachable state.
   val contractKept: bool = contractHolds(view(state))
 
   // fraktor-added: invariant checked by `quint verify`.
@@ -391,6 +471,38 @@ module system_driver_lifetime_boundary {
     .then(dropDriver)
     .then(dropOwner)
     .expect(state.returned and state.completed and not(state.kept) and invariant)
+
+  // fraktor-added: a driver attaches after the turn of a blocking wait, not during it.
+  run driverAttachesAfterWaitTurnTest = init
+    .then(startWith(Embassy))
+    .then(beginWaitTurn)
+    .then(attachInWaitTurn)
+    .expect(state.attachRefused and state.driver == DriverDetached and invariant)
+    .then(endWaitTurn)
+    .then(attachDriver)
+    .expect(state.driver == DriverAttached and invariant)
+
+  // fraktor-added: a blocking wait beside a driver wakes the driver and runs nothing itself.
+  run waitLeavesWorkToDriverTest = init
+    .then(startWith(Wasm))
+    .then(attachDriver)
+    .then(pumpToIdle)
+    .then(waitBesideDriver)
+    .expect(state.driverWoken and not(state.waiterStepped) and invariant)
+
+  // fraktor-added: negative control breaks `turnsHaveOneOwner` by attaching during a turn.
+  run mutantAttachInWaitTurnTest = init
+    .then(startWith(Embassy))
+    .then(beginWaitTurn)
+    .then(mutantAttachInWaitTurn)
+    .expect(not(turnsHaveOneOwner(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `turnsHaveOneOwner` by a wait that steps beside a driver.
+  run mutantWaitStepsBesideDriverTest = init
+    .then(startWith(Wasm))
+    .then(attachDriver)
+    .then(mutantWaitStepsBesideDriver)
+    .expect(not(turnsHaveOneOwner(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `noStrandedSystem`.
   run mutantLeavingDriverDiscardsRefTest = init

@@ -53,8 +53,8 @@ impl StartWaitStep {
     }
   }
 
-  /// Recheck immediately after delivery. Pause for an idle step or a missing
-  /// outcome. Both system handles currently return `Some(delivered)`.
+  /// Recheck immediately after delivery. Pause for an idle step, or for the
+  /// missing outcome of a system that an attached driver runs.
   pub(crate) const fn should_sleep(try_run_outcome: Option<bool>) -> bool {
     !matches!(try_run_outcome, Some(true))
   }

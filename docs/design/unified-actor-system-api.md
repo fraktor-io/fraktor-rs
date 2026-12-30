@@ -339,6 +339,8 @@ D5 reserves `run_until_idle()` and `run_one()` for caller-driven systems. On a s
 
 Callers that choose a runtime from configuration can use `run_until_idle_checked() -> Result<(), ManualRuntimeRequired>` or `run_one_checked() -> Result<bool, ManualRuntimeRequired>`. On a background system these return `Err(ManualRuntimeRequired)` before doing any work. The error names `ManualRuntimeSetup`. Both forms share one check that excludes concurrent driver attachment during a manual turn.
 
+The same exclusion covers every other turn that a caller takes: a step of a blocking wait (`AskFuture::await_result`, `TerminationFuture::await_result`, `close()`), `terminate_and_run()`, and `try_run_one()` of the test kit. During such a turn `attach` returns `DriverAttachError::ManualDriveInProgress`. While a driver is attached, a blocking wait only waits, `terminate_and_run()` starts the end and leaves the rest to the driver, and `try_run_one()` returns `None`.
+
 Startup (section 3.4), `SystemDriver`, `close()`, attached waits, and `Drop` never call the public drive methods. They use private steps only for work they own. Replace the `self.run_one()` call in `crates/actor/kernel/src/kernel/actor/actor_system/blocking/waits.rs:67-68` so that `close()` on a pooled system only waits for termination.
 
 `ActorTestKit` uses the runtime of the setup it receives and falls back to `ManualRuntimeSetup`, so existing tests stay deterministic.
@@ -375,6 +377,7 @@ New specs, and existing ones that change, use `// spec-version: 0.2.0`.
 - `driverHoldsNoSystem`: a driver alone does not keep a system alive.
 - `rootFailureStaysOpen`: after a failure of `/`, `when_terminated` does not complete.
 - `releaseWakesDriver`: a forced release wakes an attached driver.
+- `turnsHaveOneOwner`: no driver attaches during the turn of a blocking wait, and a blocking wait runs nothing while a driver is attached.
 
 ### 9.2 Model-based tests
 
@@ -384,7 +387,7 @@ All replays use `"mode": "quint-connect"` and the real code path. Each negative 
 |---|---|---|
 | `unattended_progress_mbt_test` | Tokio with 1 and 4 workers, and `std`. The test never drives the system. PR-4a starts with this replay on pooled systems, and PR-6a adds the `StdRuntimeSetup` case. | `runs_default_dispatcher()` returns `false`: no message is handled |
 | `actor_system_creation_mbt_test` | Classic and typed startup, invalid inputs, and every runtime choice. Check that manual startup drains pending work. Exercise pooled startup and `close()` without public drive calls. Test the D5 panic and the checked error separately at the Rust boundary. | The first runtime wins, the guardian starts twice, a startup failure panics, or a public drive guard fires during startup or `close()` |
-| `system_driver_lifetime_mbt_test` | `EmbassyPump` and `WasmPump` with a test host | A leaving driver discards the stored reference, or a forced release does not wake the driver |
+| `system_driver_lifetime_mbt_test` | `EmbassyPump` and `WasmPump` with a test host, and a blocking ask on another thread | A leaving driver discards the stored reference, a forced release does not wake the driver, a driver attaches during the turn of a blocking wait, or a blocking wait steps beside a driver |
 | `system_drop_mbt_test` | Drop outside a runtime, in `receive`, and in both `block_on` and spawned tasks on single- and multi-worker Tokio. Include `StdRuntimeSetup` with and without the bundle's `tokio` feature in PR-6a, plus section 5.4. | A worker waits for `post_stop` that only the same runtime can unblock, or a rejected handoff retains the system |
 | The existing replay of `tokio_dispatcher_boundary.qnt` | Shut down Tokio first with `RunOnWorkers` and `RunOnEnteredThreads`. Check that queued and later stop messages run exactly once. Also shut down the executor first. | The guard fails to wake the entered workers, the last worker loses a stop message, or normal shutdown starts a rescue thread |
 

@@ -9195,9 +9195,10 @@
       "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt#driverHoldsNoSystem",
       "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt#rootFailureStaysOpen",
       "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt#releaseWakesDriver",
+      "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt#turnsHaveOneOwner",
       "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt#invariant"
     ],
-    "scope": "Weak-reference SystemDriver, EmbassyRuntimeSetup/EmbassyPump, and WasmRuntimeSetup/WasmPump lifetime boundary. Replays drive real EmbassyPump and WasmPump systems with test hosts across owner drop handoff, driver detach settlement, root guardian failure forced release waking the attached driver, and weak-reference non-ownership."
+    "scope": "Weak-reference SystemDriver, EmbassyRuntimeSetup/EmbassyPump, and WasmRuntimeSetup/WasmPump lifetime boundary. Replays drive real EmbassyPump and WasmPump systems with test hosts across owner drop handoff, driver detach settlement, root guardian failure forced release waking the attached driver, weak-reference non-ownership, and the exclusion between an attached driver and the turns of a blocking wait."
   },
   "tokio-spawner": {
     "mbt": [

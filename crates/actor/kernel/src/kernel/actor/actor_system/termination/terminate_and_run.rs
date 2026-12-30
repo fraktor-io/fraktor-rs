@@ -35,9 +35,15 @@ impl ActorSystem {
   /// while something waits for an answer that has not arrived: a termination
   /// hook, or a task of an earlier phase of the coordinated shutdown. A
   /// caller that does not use it sees no change.
+  ///
+  /// While a [`SystemDriver`](crate::kernel::actor::system_driver::SystemDriver)
+  /// is attached, the call only starts the end, and the driver finishes it. No
+  /// driver can attach while the call drives.
   pub fn terminate_and_run(&mut self) -> TerminationFuture {
     let end = self.terminate();
-    self.executor.fire_due_tasks_around(|| self.wait_for_the_end(|| false));
+    if let Some(_turn) = self.executor.enter_caller_turn() {
+      self.executor.fire_due_tasks_around(|| self.wait_for_the_end(|| false));
+    }
     end
   }
 

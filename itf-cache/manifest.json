@@ -68662,8 +68662,34 @@
       "max_samples": 250,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "4d3c4ed2c1bf6a7f2b22c85b4cfef42bd3a9af24eb52cf1d156a09f4baa4b2c8",
-      "itf_json_hash": "8f2c7b6f9f719e8be6bceb63b722bf0e4eebbdf0b14667156ec35e212dd3b6f8"
+      "qnt_closure_hash": "93bd8745cd75190fb470233b4a6b12a30e6fd8ef861930360e26630000618eaa",
+      "itf_json_hash": "08f5980f496c7e627850abeb4c501d707ed071d6dadd22fe139b45f75c5abe67"
+    },
+    "system_driver_lifetime_boundary/mutantStepAttachInWaitTurn": {
+      "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
+      "trace": "itf-cache/traces/system_driver_lifetime_boundary/mutantStepAttachInWaitTurn.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepAttachInWaitTurn",
+      "seed": "0x3605",
+      "max_samples": 120,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "93bd8745cd75190fb470233b4a6b12a30e6fd8ef861930360e26630000618eaa",
+      "itf_json_hash": "1290876386f64af6633e8feadca02a7cceb5297db7a7b3ed724c08c81d255e14"
+    },
+    "system_driver_lifetime_boundary/mutantStepWaitStepsBesideDriver": {
+      "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
+      "trace": "itf-cache/traces/system_driver_lifetime_boundary/mutantStepWaitStepsBesideDriver.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepWaitStepsBesideDriver",
+      "seed": "0x3605",
+      "max_samples": 120,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "93bd8745cd75190fb470233b4a6b12a30e6fd8ef861930360e26630000618eaa",
+      "itf_json_hash": "1c98870baf9936ebf852d3b55ffc3a9e71ab592d3642ccf5853bef75e5f35148"
     },
     "system_driver_lifetime_boundary/mutantStepDriverKeepsSystemAlive": {
       "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
@@ -68675,8 +68701,8 @@
       "max_samples": 120,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "4d3c4ed2c1bf6a7f2b22c85b4cfef42bd3a9af24eb52cf1d156a09f4baa4b2c8",
-      "itf_json_hash": "2ae22a2da34fdb90bea28165c9eef29af7b6b3843f371785c5ecf39ea7a7b5b5"
+      "qnt_closure_hash": "93bd8745cd75190fb470233b4a6b12a30e6fd8ef861930360e26630000618eaa",
+      "itf_json_hash": "fc082054bb5a3c5fba36a2e31ecdace47ca07d39787b49514923a0074d8cc539"
     },
     "system_driver_lifetime_boundary/mutantStepLeavingDriverDiscardsRef": {
       "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
@@ -68688,8 +68714,8 @@
       "max_samples": 120,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "4d3c4ed2c1bf6a7f2b22c85b4cfef42bd3a9af24eb52cf1d156a09f4baa4b2c8",
-      "itf_json_hash": "bf3e2fb51fc3c1d46af565c4990774776bbd039d69b4b7a4552ce895ee9d17ba"
+      "qnt_closure_hash": "93bd8745cd75190fb470233b4a6b12a30e6fd8ef861930360e26630000618eaa",
+      "itf_json_hash": "c6c4afccb156675ce2c622396f56fe71f770b5738b8d4b90049839cd4f2d27e8"
     },
     "system_driver_lifetime_boundary/mutantStepOwnerWaitsOnSelf": {
       "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
@@ -68701,8 +68727,8 @@
       "max_samples": 120,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "4d3c4ed2c1bf6a7f2b22c85b4cfef42bd3a9af24eb52cf1d156a09f4baa4b2c8",
-      "itf_json_hash": "17b5d5c180f0b3da41e5f9f97ffa1bdab2568cc522717e2d28cb61955f27000d"
+      "qnt_closure_hash": "93bd8745cd75190fb470233b4a6b12a30e6fd8ef861930360e26630000618eaa",
+      "itf_json_hash": "8fc6a11602bc3c90b941a157570b5bd98f7bd1c7a9a35f6837806f0065f0717a"
     },
     "system_driver_lifetime_boundary/mutantStepReleaseDoesNotWakeDriver": {
       "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
@@ -68714,8 +68740,8 @@
       "max_samples": 120,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "4d3c4ed2c1bf6a7f2b22c85b4cfef42bd3a9af24eb52cf1d156a09f4baa4b2c8",
-      "itf_json_hash": "799b413fe84233bb828f5c3ca2db456bd2fd2b2c9207b714cd52d34b0b131ddd"
+      "qnt_closure_hash": "93bd8745cd75190fb470233b4a6b12a30e6fd8ef861930360e26630000618eaa",
+      "itf_json_hash": "6adfcb32e7dac4d7e106fc636aa7c06fb39b068a63b213098c7cad2be16ede70"
     },
     "system_driver_lifetime_boundary/mutantStepRootFailureCompletes": {
       "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
@@ -68727,8 +68753,8 @@
       "max_samples": 120,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "4d3c4ed2c1bf6a7f2b22c85b4cfef42bd3a9af24eb52cf1d156a09f4baa4b2c8",
-      "itf_json_hash": "03a166b8866b25150bf57a684d9eba3af6505304de90c84d14a68f0bb50554ac"
+      "qnt_closure_hash": "93bd8745cd75190fb470233b4a6b12a30e6fd8ef861930360e26630000618eaa",
+      "itf_json_hash": "09484f91a49273b5b451678ccbddb9e8b55c804da8b1329836bb4068a1408601"
     }
   }
 }
