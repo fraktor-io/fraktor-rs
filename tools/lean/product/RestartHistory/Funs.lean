@@ -20866,6 +20866,27 @@ def pattern.backoff_reset_policy.BackoffResetPolicy.resolve
         ok (core.result.Result.Err
           pattern.backoff_options_rejection.BackoffOptionsRejection.RandomFactorOutOfRange)
 
+/-- [fraktor_actor_domain::pattern::capped_exponential_backoff_nanos::capped_exponential_backoff_nanos]:
+    Source: 'crates/actor/domain/src/pattern/capped_exponential_backoff_nanos.rs', lines 31:0-48:1
+    Visibility: public -/
+def pattern.capped_exponential_backoff_nanos.capped_exponential_backoff_nanos
+  (restart_count : Std.U32) (min_nanos : Std.U128) (max_nanos : Std.U128) :
+  Result Std.U128
+  := do
+  if min_nanos = 0#u128
+  then ok 0#u128
+  else
+    if restart_count >= 128#u32
+    then ok max_nanos
+    else
+      let i ← 1#u128 <<< restart_count
+      let o ← lift (U128.checked_mul min_nanos i)
+      match o with
+      | none => ok max_nanos
+      | some scaled => if scaled < max_nanos
+                       then ok scaled
+                       else ok max_nanos
+
 /-- [fraktor_actor_domain::pattern::circuit_breaker_duration_millis::circuit_breaker_duration_millis]:
     Source: 'crates/actor/domain/src/pattern/circuit_breaker_duration_millis.rs', lines 21:0-28:1
     Visibility: public -/

@@ -21,8 +21,6 @@ import TypedSupervise
 #print axioms TypedSupervise.Proofs.update_restart_count_backoff_increments
 #print axioms TypedSupervise.Proofs.update_restart_count_active_window_increments
 #print axioms TypedSupervise.Proofs.update_restart_count_expired_window_resets
-#print axioms TypedSupervise.Proofs.capped_exponential_backoff_nanos_degenerate
-#print axioms TypedSupervise.Proofs.capped_exponential_backoff_nanos_in_bounds
 #print axioms TypedSupervise.Proofs.select_backoff_log_level_critical
 #print axioms TypedSupervise.Proofs.select_backoff_log_level_normal
 #print axioms TypedSupervise.Proofs.unlimited_start_restart_cannot_prepare_restart

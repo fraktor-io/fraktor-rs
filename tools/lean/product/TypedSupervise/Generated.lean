@@ -160,56 +160,8 @@ def
     then ok (core.num.U32.saturating_add count 1#u32)
     else ok 1#u32
 
-/-- [fraktor_actor_typed_kernel::internal::supervision::supervisor_decision::{fraktor_actor_typed_kernel::internal::supervision::supervisor_decision::SupervisorDecision}::capped_exponential_backoff_nanos]: loop body 0:
-    Source: 'crates/actor-typed/kernel/src/internal/supervision/supervisor_decision.rs', lines 130:4-139:3 -/
-@[rust_loop_body]
-def
-  internal.supervision.supervisor_decision.SupervisorDecision.capped_exponential_backoff_nanos_loop.body
-  (max_nanos : Std.U64) (steps : Std.U32) (delay : Std.U64) (i : Std.U32) :
-  Result (ControlFlow (Std.U64 × Std.U32) Std.U64)
-  := do
-  if i < steps
-  then
-    let doubled ← lift (core.num.U64.saturating_add delay delay)
-    if doubled >= max_nanos
-    then ok (done max_nanos)
-    else let i1 ← i + 1#u32
-         ok (cont (doubled, i1))
-  else ok (done delay)
-
-/-- [fraktor_actor_typed_kernel::internal::supervision::supervisor_decision::{fraktor_actor_typed_kernel::internal::supervision::supervisor_decision::SupervisorDecision}::capped_exponential_backoff_nanos]: loop 0:
-    Source: 'crates/actor-typed/kernel/src/internal/supervision/supervisor_decision.rs', lines 130:4-139:3 -/
-@[rust_loop]
-def
-  internal.supervision.supervisor_decision.SupervisorDecision.capped_exponential_backoff_nanos_loop
-  (max_nanos : Std.U64) (delay : Std.U64) (steps : Std.U32) (i : Std.U32) :
-  Result Std.U64
-  := do
-  loop
-    (fun (delay1, i1) =>
-      internal.supervision.supervisor_decision.SupervisorDecision.capped_exponential_backoff_nanos_loop.body
-      max_nanos steps delay1 i1)
-    (delay, i)
-
-/-- [fraktor_actor_typed_kernel::internal::supervision::supervisor_decision::{fraktor_actor_typed_kernel::internal::supervision::supervisor_decision::SupervisorDecision}::capped_exponential_backoff_nanos]:
-    Source: 'crates/actor-typed/kernel/src/internal/supervision/supervisor_decision.rs', lines 123:2-139:3 -/
-def
-  internal.supervision.supervisor_decision.SupervisorDecision.capped_exponential_backoff_nanos
-  (restart_count : Std.U32) (min_nanos : Std.U64) (max_nanos : Std.U64) :
-  Result Std.U64
-  := do
-  if min_nanos >= max_nanos
-  then ok min_nanos
-  else
-    let steps ←
-      if restart_count > 63#u32
-      then ok 63#u32
-      else ok restart_count
-    internal.supervision.supervisor_decision.SupervisorDecision.capped_exponential_backoff_nanos_loop
-      max_nanos min_nanos steps 0#u32
-
 /-- [fraktor_actor_typed_kernel::internal::supervision::supervisor_decision::{fraktor_actor_typed_kernel::internal::supervision::supervisor_decision::SupervisorDecision}::select_backoff_log_level]:
-    Source: 'crates/actor-typed/kernel/src/internal/supervision/supervisor_decision.rs', lines 143:2-149:3 -/
+    Source: 'crates/actor-typed/kernel/src/internal/supervision/supervisor_decision.rs', lines 123:2-129:3 -/
 def
   internal.supervision.supervisor_decision.SupervisorDecision.select_backoff_log_level
   (error_count : Std.U32) (critical_after : Std.U32) (normal : Std.U8)

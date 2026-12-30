@@ -24,11 +24,11 @@ Source of specification (Pekko v2.0.0 `Supervision.scala` and
 * `update_restart_count`:
   - `Backoff` or active window increments saturatingly (`count.saturating_add(1)`).
   - `Restart` with expired window resets the count to `1`.
-* `capped_exponential_backoff_nanos`:
-  - When `min_nanos <= max_nanos`, terminates without overflow and returns a
-    delay in `[min_nanos, max_nanos]`.
 * `select_backoff_log_level`:
   - Returns `critical` iff `error_count > critical_after`, else `normal`.
+  (Base exponential backoff delay calculation lives in Classic
+  `fraktor_actor_domain::pattern::capped_exponential_backoff_nanos` and is proved
+  in `tools/lean/product/CappedExponentialBackoff/Proofs.lean`.)
 * `ChildFailureDecision.decide` (`child_failure_decision.rs`), the decision of
   `ActorAdapter.supervisorStrategy` (`ActorAdapter.scala:236-270`) and
   `actor_adapter_supervision_contract.qnt` (`failWith`): see section 7. -/
@@ -186,114 +186,7 @@ theorem update_restart_count_expired_window_resets
     SupervisorDecision.update_restart_count false count false = ok 1#u32 := by
   simp [SupervisorDecision.update_restart_count]
 
-/-! ### 4. `capped_exponential_backoff_nanos` -/
-
-theorem capped_exponential_backoff_nanos_degenerate
-    (restart_count : Std.U32) (min_nanos max_nanos : Std.U64)
-    (hGe : min_nanos >= max_nanos) :
-    SupervisorDecision.capped_exponential_backoff_nanos restart_count min_nanos max_nanos =
-      ok min_nanos := by
-  simp [SupervisorDecision.capped_exponential_backoff_nanos, hGe]
-
-private theorem saturating_add_self_ge (x : Std.U64) :
-    x.val ≤ (core.num.U64.saturating_add x x).val := by
-  have hx : x.val ≤ UScalar.max .U64 := by scalar_tac
-  have hMaxLt : UScalar.max .U64 < 2 ^ 64 := by scalar_tac
-  have hMinLt : min (UScalar.max .U64) (x.val + x.val) < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (Nat.min_le_left _ _) hMaxLt
-  change x.val ≤ (BitVec.ofNat 64 (min (UScalar.max .U64) (x.val + x.val))).toNat
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hMinLt]
-  exact Nat.le_min.mpr ⟨hx, Nat.le_add_right x.val x.val⟩
-
-private theorem backoff_loop_bounded
-    (max_nanos min_nanos : Std.U64) (steps : Std.U32)
-    (hSteps : steps.val ≤ 63) :
-    ∀ (rem : Nat) (delay : Std.U64) (i : Std.U32),
-      rem = steps.val - i.val →
-      min_nanos.val ≤ delay.val →
-      delay.val ≤ max_nanos.val →
-      ∃ out,
-        SupervisorDecision.capped_exponential_backoff_nanos_loop max_nanos delay steps i = ok out ∧
-        min_nanos.val ≤ out.val ∧
-        out.val ≤ max_nanos.val := by
-  intro rem
-  induction rem with
-  | zero =>
-    intro delay i hRem hMin hMax
-    have hNotLt : ¬ (i < steps) := by
-      intro hLt
-      have h1 : i.val < steps.val := hLt
-      have h2 : steps.val - i.val ≠ 0 := Nat.sub_ne_zero_of_lt h1
-      exact h2 hRem.symm
-    refine ⟨delay, ?_, hMin, hMax⟩
-    unfold SupervisorDecision.capped_exponential_backoff_nanos_loop
-    rw [loop]
-    simp [SupervisorDecision.capped_exponential_backoff_nanos_loop.body, hNotLt]
-  | succ rem' ih =>
-    intro delay i hRem hMin hMax
-    have hLtNat : i.val < steps.val := by
-      have hPos : 0 < steps.val - i.val := by
-        rw [← hRem]
-        exact Nat.zero_lt_succ rem'
-      exact Nat.lt_of_sub_pos hPos
-    have hLt : i < steps := hLtNat
-    have hBoundI : i.val + 1 < 2 ^ UScalarTy.U32.numBits := by
-      have h1 : i.val + 1 ≤ steps.val := Nat.succ_le_of_lt hLtNat
-      have h2 : steps.val ≤ 63 := hSteps
-      have h3 : 63 < 2 ^ UScalarTy.U32.numBits := by decide
-      exact Nat.lt_of_le_of_lt (Nat.le_trans h1 h2) h3
-    by_cases hCap : (core.num.U64.saturating_add delay delay) >= max_nanos
-    · refine ⟨max_nanos, ?_, Nat.le_trans hMin hMax, Nat.le_refl _⟩
-      unfold SupervisorDecision.capped_exponential_backoff_nanos_loop
-      rw [loop]
-      have hCapVal : max_nanos.val ≤ (core.num.U64.saturating_add delay delay).val := hCap
-      simp [SupervisorDecision.capped_exponential_backoff_nanos_loop.body, hLt, hCapVal, lift]
-    · have hDoubledLt : (core.num.U64.saturating_add delay delay).val < max_nanos.val :=
-        Nat.lt_of_not_ge hCap
-      have hNotCapVal : ¬ (max_nanos.val ≤ (core.num.U64.saturating_add delay delay).val) :=
-        Nat.not_le.mpr hDoubledLt
-      have hDoubledMin : min_nanos.val ≤ (core.num.U64.saturating_add delay delay).val :=
-        Nat.le_trans hMin (saturating_add_self_ge delay)
-      have hAdd : ∃ i1 : Std.U32, i + 1#u32 = ok i1 ∧ i1.val = i.val + 1 := by
-        refine ⟨UScalar.ofNatCore (i.val + 1) hBoundI, ?_, by simp⟩
-        have hLtNum : i.val + 1 < 4294967296 := hBoundI
-        simp [HAdd.hAdd, UScalar.add, UScalar.tryMk, UScalar.tryMkOpt, hLtNum]
-      rcases hAdd with ⟨i1, hI1Eq, hI1Val⟩
-      have hNextRem : rem' = steps.val - i1.val := by
-        rw [hI1Val, Nat.sub_add_eq, ← hRem, Nat.add_sub_cancel]
-      rcases ih (core.num.U64.saturating_add delay delay) i1 hNextRem hDoubledMin
-          (Nat.le_of_lt hDoubledLt) with ⟨out, hLoop, hOutMin, hOutMax⟩
-      refine ⟨out, ?_, hOutMin, hOutMax⟩
-      unfold SupervisorDecision.capped_exponential_backoff_nanos_loop
-      rw [loop]
-      dsimp only
-      rw [SupervisorDecision.capped_exponential_backoff_nanos_loop.body]
-      simp only [hLt, ↓reduceIte, lift, hCap, hI1Eq, bind_ok]
-      exact hLoop
-
-theorem capped_exponential_backoff_nanos_in_bounds
-    (restart_count : Std.U32) (min_nanos max_nanos : Std.U64)
-    (hLe : min_nanos.val ≤ max_nanos.val) :
-    ∃ out,
-      SupervisorDecision.capped_exponential_backoff_nanos restart_count min_nanos max_nanos = ok out ∧
-      min_nanos.val ≤ out.val ∧
-      out.val ≤ max_nanos.val := by
-  unfold SupervisorDecision.capped_exponential_backoff_nanos
-  by_cases hGe : min_nanos >= max_nanos
-  · refine ⟨min_nanos, ?_, Nat.le_refl _, hLe⟩
-    simp [hGe]
-  · by_cases hGt : restart_count > 63#u32
-    · rcases backoff_loop_bounded max_nanos min_nanos 63#u32 (Nat.le_refl 63)
-        (63 - 0) min_nanos 0#u32 rfl (Nat.le_refl _) hLe with ⟨out, hLoop, hOutMin, hOutMax⟩
-      refine ⟨out, ?_, hOutMin, hOutMax⟩
-      simp [hGe, hGt, hLoop]
-    · have hSteps : restart_count.val ≤ 63 := Nat.le_of_not_gt hGt
-      rcases backoff_loop_bounded max_nanos min_nanos restart_count hSteps
-        (restart_count.val - 0) min_nanos 0#u32 rfl (Nat.le_refl _) hLe with ⟨out, hLoop, hOutMin, hOutMax⟩
-      refine ⟨out, ?_, hOutMin, hOutMax⟩
-      simp [hGe, hGt, hLoop]
-
-/-! ### 5. `select_backoff_log_level` -/
+/-! ### 4. `select_backoff_log_level` -/
 
 theorem select_backoff_log_level_critical
     (error_count critical_after : Std.U32) (normal critical : Std.U8)

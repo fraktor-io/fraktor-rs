@@ -20,6 +20,7 @@ use core::future::{ready, Future};
 use core::num::NonZeroUsize;
 use core::time::Duration;
 
+use fraktor_actor_domain::pattern::capped_exponential_backoff_nanos;
 use portable_atomic::{AtomicU32, Ordering};
 
 use crate::kernel::draw_count::DrawCount;
@@ -63,10 +64,33 @@ fn duration_from_nanos_u128(nanos: u128) -> Option<Duration> {
   Some(Duration::new(secs, subsec))
 }
 
+fn calculate_delay_with_jitter(
+  restart_count: u32,
+  min_backoff: Duration,
+  max_backoff: Duration,
+  random_factor: f64,
+  jitter_unit: f64,
+) -> Duration {
+  let capped_ns = capped_exponential_backoff_nanos(restart_count, min_backoff.as_nanos(), max_backoff.as_nanos());
+
+  if random_factor == 0.0 {
+    return duration_from_nanos_u128(capped_ns).unwrap_or(max_backoff);
+  }
+
+  let rnd = 1.0 + jitter_unit * random_factor;
+  let scaled = (capped_ns as f64) * rnd;
+  if !scaled.is_finite() || scaled < 0.0 || scaled > (u128::MAX as f64) {
+    return max_backoff;
+  }
+  duration_from_nanos_u128(scaled as u128).unwrap_or(max_backoff)
+}
+
 /// Calculates an exponential back-off delay capped at `max_backoff`, with an
 /// optional random jitter factor in `[0.0, 1.0]`.
 ///
-/// Mirrors `org.apache.pekko.pattern.RetrySupport.calculateDelay`:
+/// Mirrors `org.apache.pekko.pattern.RetrySupport.calculateDelay`
+/// (`RetrySupport.scala:404-415`) and `RestartSupervisor.calculateDelay`
+/// (`Supervision.scala:189-200`):
 /// `min(max_backoff, min_backoff * 2^restart_count) * (1.0 + random * random_factor)`.
 /// Overflow or non-finite intermediate values fall back to `max_backoff`.
 pub fn calculate_delay(
@@ -75,26 +99,11 @@ pub fn calculate_delay(
   max_backoff: Duration,
   random_factor: f64,
 ) -> Duration {
-  let min_ns = min_backoff.as_nanos();
-  let max_ns = max_backoff.as_nanos();
-  let capped_ns = if min_ns == 0 {
-    0
-  } else if restart_count >= 128 {
-    max_ns
-  } else {
-    min_ns.checked_mul(1u128 << restart_count).map_or(max_ns, |v| v.min(max_ns))
-  };
-
   if random_factor == 0.0 {
+    let capped_ns = capped_exponential_backoff_nanos(restart_count, min_backoff.as_nanos(), max_backoff.as_nanos());
     return duration_from_nanos_u128(capped_ns).unwrap_or(max_backoff);
   }
-
-  let rnd = 1.0 + next_unit_f64() * random_factor;
-  let scaled = (capped_ns as f64) * rnd;
-  if !scaled.is_finite() || scaled < 0.0 || scaled > (u128::MAX as f64) {
-    return max_backoff;
-  }
-  duration_from_nanos_u128(scaled as u128).unwrap_or(max_backoff)
+  calculate_delay_with_jitter(restart_count, min_backoff, max_backoff, random_factor, next_unit_f64())
 }
 
 /// Runs an attempt and retries failures immediately up to `additional_attempts` times.
