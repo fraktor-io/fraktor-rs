@@ -9,7 +9,7 @@ mod support {
   pub(super) use replay_log::{differences_after, Compared, Differences, Fields, SharedLog};
 }
 
-use std::{collections::BTreeSet, fmt, io, path::Path, result::Result as StdResult, sync::Arc, thread};
+use std::{collections::BTreeSet, fmt, io, path::Path, result::Result as StdResult, thread};
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::configuration::LoggingSettings, logging::LogLevel, setup::ActorSystemSetup,
@@ -19,10 +19,10 @@ use fraktor_examples::{
   persistence_durable_state_typed::{stock_entry, StockCommand, StockReport},
   persistence_event_sourced_typed::{shopping_cart, Cart, CartCommand, CartNotice, CartReply},
 };
-use fraktor_persistence_port::durable_state::DurableStateError;
+use fraktor_persistence_port::{durable_state::DurableStateError, PersistencePluginId};
 use fraktor_persistence_testkit::{
   fault::DurableStateFault,
-  kit::{PersistenceTestKit, PersistenceTestKitPlugin, SnapshotTestKit},
+  kit::{DurableStateTestKitPlugin, PersistenceTestKit, PersistenceTestKitPlugin, SnapshotTestKit},
   memory::InMemoryDurableStateStore,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
@@ -298,9 +298,14 @@ impl Scene for CartScene {
   }
 }
 
+/// The ID under which the actor system finds the store.
+fn store_id() -> PersistencePluginId {
+  PersistencePluginId::new(DurableStateTestKitPlugin::PLUGIN_ID).expect("a valid plugin ID")
+}
+
 struct StockScene {
   kit: ActorTestKit,
-  store: Arc<InMemoryDurableStateStore>,
+  store: InMemoryDurableStateStore,
   reports: TestProbe<StockReport>,
   stock: ActorRef<StockCommand>,
   answer: &'static str,
@@ -330,7 +335,7 @@ impl StockScene {
   /// Waits for the end of the stock entry, and starts a new one that has to tell what it recovers.
   fn recover_stock(&mut self) -> Result {
     self.reports.expect_terminated(&self.stock);
-    self.stock = self.kit.spawn(stock_entry(STOCK_ID, self.store.clone(), self.reports.actor_ref().clone()));
+    self.stock = self.kit.spawn(stock_entry(STOCK_ID, store_id(), self.reports.actor_ref().clone()));
     let recovered = self.reports.receive_message();
     self.answer = "Recovered";
     if recovered != self.read_stock() {
@@ -351,10 +356,11 @@ impl Scene for StockScene {
   const MODEL: &'static str = "persistence_stock_example_impl";
 
   fn new() -> Result<Self> {
-    let kit = ActorTestKit::with_setup("PersistenceStockReplay", quiet());
+    let store = InMemoryDurableStateStore::new();
+    let setup = quiet().and(DurableStateTestKitPlugin::persistence_setup(&store));
+    let kit = ActorTestKit::with_setup("PersistenceStockReplay", setup);
     let reports = kit.create_test_probe();
-    let store: Arc<InMemoryDurableStateStore> = Arc::default();
-    let stock = kit.spawn(stock_entry(STOCK_ID, store.clone(), reports.actor_ref().clone()));
+    let stock = kit.spawn(stock_entry(STOCK_ID, store_id(), reports.actor_ref().clone()));
     reports.receive_message();
     Ok(Self { kit, store, reports, stock, answer: "NotAsked" })
   }

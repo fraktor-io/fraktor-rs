@@ -2,36 +2,44 @@
 
 //! Integration tests for the typed durable state stock example.
 
-use std::sync::Arc;
-
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_examples::persistence_durable_state_typed::{stock_entry, Stock, StockCommand, StockReport};
-use fraktor_persistence_port::durable_state::DurableStateError;
-use fraktor_persistence_testkit::{fault::DurableStateFault, memory::InMemoryDurableStateStore};
+use fraktor_persistence_port::{durable_state::DurableStateError, PersistencePluginId};
+use fraktor_persistence_testkit::{
+  fault::DurableStateFault, kit::DurableStateTestKitPlugin, memory::InMemoryDurableStateStore,
+};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 
 const STOCK_ID: &str = "stock-test";
 
+/// The ID under which the actor system finds the store.
+fn store_id() -> PersistencePluginId {
+  PersistencePluginId::new(DurableStateTestKitPlugin::PLUGIN_ID).expect("a valid plugin ID")
+}
+
 struct Fixture {
   kit: ActorTestKit,
-  store: Arc<InMemoryDurableStateStore>,
+  store: InMemoryDurableStateStore,
   reports: TestProbe<StockReport>,
 }
 
 impl Fixture {
   fn new() -> Self {
-    let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+    let store = InMemoryDurableStateStore::new();
+    let setup = ActorSystemSetup::empty()
+      .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+      .and(DurableStateTestKitPlugin::persistence_setup(&store));
     let kit = ActorTestKit::with_setup("DurableStock", setup);
     let reports = kit.create_test_probe();
-    Self { kit, store: Arc::default(), reports }
+    Self { kit, store, reports }
   }
 
   /// Starts the entry, and expects it to recover `expected`.
   fn start(&self, expected: StockReport) -> ActorRef<StockCommand> {
-    let entry = self.kit.spawn(stock_entry(STOCK_ID, self.store.clone(), self.reports.actor_ref().clone()));
+    let entry = self.kit.spawn(stock_entry(STOCK_ID, store_id(), self.reports.actor_ref().clone()));
     self.reports.expect_message(expected);
     entry
   }

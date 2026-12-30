@@ -6,10 +6,8 @@ mod stock;
 mod stock_command;
 mod stock_report;
 
-use std::sync::Arc;
-
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behavior};
-use fraktor_persistence_port::registry::ErasedDurableStateStore;
+use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed_kernel::{
   durable_state::{DurableStateBehavior, Effect},
   state::{DurableStateSignal, StateEffectorSignal, StateSourcedEffector, StateSourcedEffectorConfig},
@@ -44,18 +42,19 @@ fn handle_command(stock: &Stock, command: &StockCommand, effector: &StockEffecto
   }
 }
 
-/// Returns the stock entry that `store` keeps under `persistence_id`. It replies once a write is
-/// confirmed, and tells `recoveries` the state and the revision that each recovery found.
+/// Returns the stock entry that the store plugin `store` keeps under `persistence_id`. It replies once a
+/// write is confirmed, and tells `recoveries` the state and the revision that each recovery found.
 ///
 /// # Panics
 ///
 /// Panics when `persistence_id` is blank.
 pub fn stock_entry(
   persistence_id: &str,
-  store: Arc<dyn ErasedDurableStateStore>,
+  store: PersistencePluginId,
   recoveries: ActorRef<StockReport>,
 ) -> Behavior<StockCommand> {
-  let config = StateSourcedEffectorConfig::new(persistence_id, Stock::default, store, JsonAdapter);
+  let config = StateSourcedEffectorConfig::new(persistence_id, Stock::default, JsonAdapter)
+    .with_durable_state_store_plugin_id(store);
   DurableStateBehavior::from_config(config, handle_command)
     .receive_signal(move |stock, signal, revision| {
       let is_completed = matches!(signal, StateEffectorSignal::DurableState(DurableStateSignal::RecoveryCompleted));

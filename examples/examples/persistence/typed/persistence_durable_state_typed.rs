@@ -9,7 +9,8 @@
 //! - Recovering the state, or the empty one after a deletion, in a new actor with the same persistence ID
 //!
 //! The entity lives in `fraktor_examples::persistence_durable_state_typed`, so this example and its tests run the same
-//! code. The store is the in-memory one of `fraktor-persistence-testkit`.
+//! code. The store is the in-memory one of `fraktor-persistence-testkit`. The setup of the actor system registers it
+//! under a plugin ID, and the entity names that ID (`withDurableStateStorePluginId`).
 //!
 //! Pekko v2.0.0:
 //! - `persistence-typed/src/test/scala/docs/org/apache/pekko/persistence/typed/DurableStatePersistentBehaviorCompileOnly.scala`
@@ -18,10 +19,7 @@
 //! Run:
 //! `cargo run -p fraktor-examples --example persistence_durable_state_typed`
 
-use std::{
-  io::{self, Write},
-  sync::Arc,
-};
+use std::io::{self, Write};
 
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
@@ -31,14 +29,19 @@ use fraktor_examples::{
   persistence_durable_state_typed::{stock_entry, StockCommand, StockReport},
   run_example,
 };
-use fraktor_persistence_testkit::memory::InMemoryDurableStateStore;
+use fraktor_persistence_port::PersistencePluginId;
+use fraktor_persistence_testkit::{kit::DurableStateTestKitPlugin, memory::InMemoryDurableStateStore};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 
 const STOCK_ID: &str = "stock-1";
 
+/// The ID under which the actor system finds the store.
+fn store_id() -> PersistencePluginId {
+  PersistencePluginId::new(DurableStateTestKitPlugin::PLUGIN_ID).expect("a valid plugin ID")
+}
+
 struct Warehouse<'a> {
   kit: ActorTestKit,
-  store: Arc<InMemoryDurableStateStore>,
   reports: TestProbe<StockReport>,
   out: &'a mut dyn Write,
 }
@@ -46,7 +49,7 @@ struct Warehouse<'a> {
 impl Warehouse<'_> {
   fn start(&mut self) -> io::Result<ActorRef<StockCommand>> {
     let recoveries = self.reports.actor_ref().clone();
-    let entry = self.kit.spawn(stock_entry(STOCK_ID, self.store.clone(), recoveries));
+    let entry = self.kit.spawn(stock_entry(STOCK_ID, store_id(), recoveries));
     self.print_report("recovered")?;
     Ok(entry)
   }
@@ -79,10 +82,13 @@ impl Warehouse<'_> {
 }
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let store = InMemoryDurableStateStore::new();
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .and(DurableStateTestKitPlugin::persistence_setup(&store));
   let kit = ActorTestKit::with_setup("persistence-durable-state-typed", setup);
   let reports = kit.create_test_probe();
-  let mut warehouse = Warehouse { kit, store: Arc::default(), reports, out };
+  let mut warehouse = Warehouse { kit, reports, out };
 
   let entry = warehouse.start()?;
   warehouse.put(&entry, "A1", 10)?;
