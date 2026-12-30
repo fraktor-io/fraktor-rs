@@ -24,7 +24,10 @@ use std::sync::{mpsc, Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::deploy::Deploy;
+use fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter;
 use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
 use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
 use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
@@ -34,11 +37,13 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::logging::{LogEvent, Warning};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize;
 use fraktor_actor_kernel::kernel::routing::management::GetRoutees;
@@ -367,4 +372,36 @@ fn a_consistent_hashing_section_takes_from_config_and_the_same_router() {
     let created = system.try_actor_of(props, Some(name));
     assert!(created.is_ok(), "the creation of {name} was refused: {created:?}");
   }
+}
+
+/// `pekko.actor.debug.router-misconfiguration` (`ActorRefProvider.scala:677-685`).
+#[test]
+fn a_router_that_the_code_does_not_name_is_warned_of() {
+  let deploy = Deploy {
+    path: "/plain".to_string(),
+    router: DeployedRouter::PoolConfig(RouterConfig::new(PoolKind::RoundRobin, 2)),
+    ..Deploy::default()
+  };
+  let mut deployer = Deployer::default();
+  deployer.deploy(deploy).expect("the deployment is valid");
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DebugSettings::defaults().with_router_misconfiguration(true))
+    .with_setup(deployer);
+  let mut system = ActorSystem::with_setup("DeploymentWiring", Arc::new(ChannelBoundary::new()), setup);
+  let (warn, warnings) = mpsc::channel();
+  let listener = system.function_ref("warnings", move |_sender, message| {
+    let warning = message.downcast_ref::<Warning>().expect("a warning");
+    warn.send((warning.log_source().to_string(), warning.message().map(ToString::to_string))).ok();
+  });
+  system.event_stream().subscribe(Some(listener), EventClass::of::<Warning>());
+
+  let (props, received) = recorder();
+  let actor = system.actor_of_named(props, "plain").expect("the actor is created all the same");
+  let text = format!(
+    "Configuration says that [{}] should be a router, but code disagrees. Remove the config or add a routerConfig to \
+     its Props.",
+    actor.path()
+  );
+  assert_eq!(warnings.try_iter().collect::<Vec<_>>(), [("LocalActorRefProvider".to_string(), Some(text))]);
+  assert_eq!(burst(&mut system, &actor, &received), BURST);
 }

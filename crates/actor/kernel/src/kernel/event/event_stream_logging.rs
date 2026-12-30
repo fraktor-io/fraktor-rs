@@ -175,9 +175,11 @@ impl EventStream {
   }
 
   /// Saves `loggers` and `level` under the logging guard, unsubscribes any
-  /// previously active loggers omitted from `loggers`, publishes the
+  /// previously active loggers omitted from `loggers`, starts the forwarder of
+  /// unhandled messages when `pekko.actor.debug.unhandled` is on, publishes the
   /// `"Default Loggers started"` debug record, and unsubscribes
-  /// `StandardOutLogger` unless `keeps_stdout` is set.
+  /// `StandardOutLogger` unless `keeps_stdout` is set
+  /// (`event/Logging.scala:157-181`).
   fn finish_start_default_loggers(&self, loggers: &[ActorRef], level: LogLevel, keeps_stdout: bool) {
     let stdout = StandardOutLogger::actor_ref();
     let (reconciled_added, reconciled_removed, debug_notes, replaced) = {
@@ -205,6 +207,9 @@ impl EventStream {
     }
     for note in debug_notes {
       self.publish(Debug::new(String::from(LOG_SOURCE), DEBUG_LOG_CLASS, &note));
+    }
+    if self.system().debug_settings().unhandled() {
+      self.start_unhandled_message_forwarder();
     }
     self.publish(Debug::new(self.log_name(), DEBUG_LOG_CLASS, "Default Loggers started"));
     if !keeps_stdout {

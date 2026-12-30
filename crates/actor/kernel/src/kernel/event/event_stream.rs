@@ -420,7 +420,10 @@ impl EventStream {
   /// Starts the handle that turns unhandled messages into debug events.
   ///
   /// Mirrors the `UnhandledMessageForwarder` that
-  /// `LoggingBus.startDefaultLoggers` installs: it subscribes to
+  /// `LoggingBus.startDefaultLoggers` installs when
+  /// `pekko.actor.debug.unhandled` is on
+  /// ([`DebugSettings::with_unhandled`](crate::kernel::actor::actor_system::configuration::DebugSettings::with_unhandled)),
+  /// where the start of the loggers calls this: it subscribes to
   /// [`UnhandledMessage`](crate::kernel::actor::UnhandledMessage) and publishes
   /// a `Debug` that names the sender, the message, and the recipient.
   ///

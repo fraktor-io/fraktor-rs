@@ -33,11 +33,27 @@ use super::super::{
 };
 use crate::kernel::{
   actor::{
-    actor_ref::ActorRef, actor_selection::ActorSelectionMessage, actor_system::configuration::DebugSettings,
-    address::AddressDisplay, death_watch::AddressTerminated, logging::Debug, Identify, Kill, PoisonPill, Terminated,
+    actor_path::ActorPath,
+    actor_ref::ActorRef,
+    actor_selection::ActorSelectionMessage,
+    actor_system::configuration::DebugSettings,
+    address::AddressDisplay,
+    death_watch::AddressTerminated,
+    deploy::Deploy,
+    logging::{Debug, LogClass, LogLevel, LogPublisher},
+    Identify, Kill, PoisonPill, Props, Terminated,
   },
   message::Message,
 };
+
+/// The source of the events that the provider logs
+/// (`ActorRefProvider.scala:411-412`).
+const PROVIDER_LOG_SOURCE: &str = "LocalActorRefProvider";
+
+/// The template of `ActorRefProvider.scala:681-683`.
+const IGNORED_ROUTER: &str =
+  "Configuration says that [{}] should be a router, but code disagrees. Remove the config or \
+                              add a routerConfig to its Props.";
 
 impl SharedTables {
   /// Publishes a deserialization debug event on the dedicated
@@ -55,6 +71,22 @@ impl SharedTables {
     let event =
       Debug::new(String::from(DESER_LOGGER), ACTOR_LOG_CLASS, &message).with_logger_name(String::from(DESER_LOGGER));
     stream.publish(event);
+  }
+
+  /// Warns that the actor at `path` is no router although its deployment
+  /// names one, when `pekko.actor.debug.router-misconfiguration` is on
+  /// (`ActorRefProvider.scala:677-685`). The log of the provider asks the level
+  /// of the event stream, not the logging filter of the system (`:411-412`).
+  pub(in super::super) fn warn_of_ignored_router(&self, props: &Props, deploy: Option<&Deploy>, path: &ActorPath) {
+    let is_checked = self.debug_settings().router_misconfiguration() && !props.has_router();
+    if !(is_checked && deploy.is_some_and(Deploy::has_router)) {
+      return;
+    }
+    let Some(stream) = self.event_stream() else {
+      return;
+    };
+    let log = LogPublisher::new(&stream, PROVIDER_LOG_SOURCE, LogClass::new(ACTOR_LOG_CLASS));
+    log.log(LogLevel::Warning, IGNORED_ROUTER, &[path]);
   }
 
   /// Returns the `pekko.actor.debug` settings of the system.

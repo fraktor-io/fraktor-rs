@@ -392,10 +392,11 @@ fn panic_text<R>(body: impl FnOnce() -> R) -> String {
 #[test]
 fn an_event_stream_must_be_able_to_log_unhandled_messages() {
   let mut spec = FraktorSpec::new("EventStreamSpec");
-  let mut other = FraktorSpec::new("EventStreamSpecUnhandled");
+  // `configUnhandled` of the original.
+  let setup = ActorSystemSetup::empty().with_setup(DebugSettings::defaults().with_unhandled(true));
+  let mut other = FraktorSpec::with_setup("EventStreamSpecUnhandled", setup);
   other.system_mut().start_dead_letter_listener(DeadLetterSettings::new(DeadLetterLogLimit::Off, None));
   let stream = other.system().event_stream();
-  stream.start_unhandled_message_forwarder();
   let dead_letters = other.system().dead_letters();
   let subscriber = spec.test_actor();
   stream.subscribe(Some(subscriber.clone()), EventClass::any());

@@ -569,6 +569,11 @@ name = "supervisor_strategy_mbt_test"
 path = "tests/supervisor_strategy_mbt_test.rs"
 
 [[test]]
+name = "actor_debug_settings_mbt_test"
+path = "tests/actor_debug_settings_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "system_start_mbt_test"
 path = "tests/system_start_mbt_test.rs"
 required-features = ["std"]
