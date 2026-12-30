@@ -22,8 +22,10 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_persistence_testkit::{
-  dilated, fault::WakeGate, memory::InMemoryDurableStateStore, state_kit::DurableStateBehaviorTestKit,
+  dilated, fault::WakeGate, kit::DurableStateTestKitPlugin, memory::InMemoryDurableStateStore,
+  state_kit::DurableStateBehaviorTestKit,
 };
 use fraktor_persistence_typed_kernel::durable_state::{DurableStateBehavior, Effect};
 use fraktor_testkit_typed::{
@@ -33,16 +35,15 @@ use fraktor_testkit_typed::{
 
 type Kit<'a> = DurableStateBehaviorTestKit<'a, i32, i32, TestKitCommand>;
 
-fn actors() -> ActorTestKit {
+fn actors(store: &InMemoryDurableStateStore) -> ActorTestKit {
   let settings = TestKitSettings::new().with_single_expect_default_timeout(dilated(Duration::from_millis(500)));
-  ActorTestKit::with_settings("LateStateReplySpec", settings)
+  let setup = ActorSystemSetup::empty().with_setup(DurableStateTestKitPlugin::persistence_setup(store));
+  ActorTestKit::with_setup_and_settings("LateStateReplySpec", setup, settings)
 }
 
 /// A test kit whose command `1` timed out, and whose actor answered that query afterwards.
-fn kit_with_a_late_reply(actors: &ActorTestKit) -> Kit<'_> {
-  let store = Arc::new(InMemoryDurableStateStore::new());
-  let counter =
-    DurableStateBehavior::new("counter", 0, store.clone(), |total, amount: &i32| Effect::persist(total + amount));
+fn kit_with_a_late_reply<'a>(actors: &'a ActorTestKit, store: &Arc<InMemoryDurableStateStore>) -> Kit<'a> {
+  let counter = DurableStateBehavior::new("counter", 0, |total, amount: &i32| Effect::persist(total + amount));
   let mut kit = Kit::new(actors, store.clone(), counter.into_behavior());
   let gate = WakeGate::new();
   store.arm_gate(gate.clone());
@@ -57,8 +58,9 @@ fn kit_with_a_late_reply(actors: &ActorTestKit) -> Kit<'_> {
 
 #[test]
 fn a_late_reply_does_not_reach_the_queries_after_a_clear() {
-  let actors = actors();
-  let mut kit = kit_with_a_late_reply(&actors);
+  let store = Arc::new(InMemoryDurableStateStore::new());
+  let actors = actors(&store);
+  let mut kit = kit_with_a_late_reply(&actors, &store);
   kit.clear();
   assert_eq!(kit.run_command(10).state(), &10);
   assert_eq!(kit.run_command(10).state(), &20);
@@ -67,8 +69,9 @@ fn a_late_reply_does_not_reach_the_queries_after_a_clear() {
 
 #[test]
 fn a_late_reply_does_not_reach_the_queries_after_a_restart() {
-  let actors = actors();
-  let mut kit = kit_with_a_late_reply(&actors);
+  let store = Arc::new(InMemoryDurableStateStore::new());
+  let actors = actors(&store);
+  let mut kit = kit_with_a_late_reply(&actors, &store);
   assert_eq!(kit.restart().state(), &1);
   assert_eq!(kit.run_command(10).state(), &11);
   assert_eq!(kit.run_command(10).state(), &21);
@@ -77,8 +80,9 @@ fn a_late_reply_does_not_reach_the_queries_after_a_restart() {
 
 #[test]
 fn a_late_reply_does_not_reach_the_next_command_of_the_same_actor() {
-  let actors = actors();
-  let mut kit = kit_with_a_late_reply(&actors);
+  let store = Arc::new(InMemoryDurableStateStore::new());
+  let actors = actors(&store);
+  let mut kit = kit_with_a_late_reply(&actors, &store);
   assert_eq!(kit.run_command(10).state(), &11);
   assert_eq!(kit.run_command(10).state(), &21);
   assert_eq!(kit.state(), 21);

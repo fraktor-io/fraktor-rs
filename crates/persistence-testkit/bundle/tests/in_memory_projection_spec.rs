@@ -36,10 +36,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
-use fraktor_persistence_kernel::{
-  extension::{PersistenceSetup, PluginSettings},
-  journal::AsyncWriteJournal,
-};
+use fraktor_persistence_kernel::{extension::PluginSettings, journal::AsyncWriteJournal};
 use fraktor_persistence_query::{
   CurrentEventsByPersistenceIdQuery, CurrentEventsByTagQuery, CurrentPersistenceIdsQuery, DurableStateChange,
   DurableStateStoreQuery, EventEnvelope, EventsByPersistenceIdQuery, EventsByTagQuery, Offset, PersistenceId,
@@ -47,6 +44,7 @@ use fraktor_persistence_query::{
 };
 use fraktor_persistence_testkit::{
   dilated,
+  kit::DurableStateTestKitPlugin,
   memory::{InMemoryDurableStateStore, InMemoryJournal, InMemoryReadJournal},
 };
 use fraktor_persistence_typed_kernel::{
@@ -100,7 +98,6 @@ struct Store(Option<String>, ActorRef<u64>);
 struct App {
   kit: ActorTestKit,
   materializer: StreamMaterializer,
-  states: InMemoryDurableStateStore,
   queries: PortReadJournal<InMemoryReadJournal>,
   stored: TestProbe<usize>,
   revisions: TestProbe<u64>,
@@ -118,17 +115,18 @@ impl App {
     let dispatchers = Dispatchers::with_defaults()
       .with_executor(DEFAULT_DISPATCHER_ID, threads.clone(), Throughput::new(5))
       .with_executor(INTERNAL_DISPATCHER_ID, threads, Throughput::new(5));
+    let persistence =
+      DurableStateTestKitPlugin::persistence_setup(&states).with_plugin(JOURNAL, plugin).with_default_journal(JOURNAL);
     let setup = ActorSystemSetup::empty()
       .with_setup(std_dispatcher_prerequisites())
       .with_setup(dispatchers)
-      .with_setup(PersistenceSetup::new().with_plugin(JOURNAL, plugin).with_default_journal(JOURNAL));
+      .with_setup(persistence);
     let kit = ActorTestKit::with_setup(name, setup);
     let supervisor = StreamSupervisor::start(kit.system().classic_system()).expect("supervisor");
     let settings =
       ReadJournalSettings { page_size: NonZeroUsize::new(2).expect("two"), refresh_interval: Duration::from_millis(5) };
     Self {
       materializer: StreamMaterializer::defaults().with_supervisor(&supervisor),
-      states,
       queries: PortReadJournal::new(Arc::new(read_side), settings),
       stored: kit.create_test_probe(),
       revisions: kit.create_test_probe(),
@@ -163,8 +161,7 @@ impl App {
 
   /// Starts a state-sourced aggregate, whose state has `tag`.
   fn state(&self, id: &str, tag: &str) -> ActorRef<Store> {
-    let store = Arc::new(self.states.clone());
-    let config = StateSourcedEffectorConfig::new(id, String::new, store, AsText).with_tag(tag);
+    let config = StateSourcedEffectorConfig::new(id, String::new, AsText).with_tag(tag);
     self.kit.spawn(StateSourcedEffector::behavior(config, |_, _, effector| {
       Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Store>, Store(state, reply_to)| {
         let handle = effector.clone();

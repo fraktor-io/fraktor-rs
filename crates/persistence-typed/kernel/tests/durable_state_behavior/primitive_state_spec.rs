@@ -17,29 +17,31 @@
 //! Port of Pekko v2.0.0 `PrimitiveStateSpec`
 //! (`persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/`).
 
-use std::sync::Arc;
-
 use fraktor_actor_typed_kernel::{adapter::typed::TypedActorRefOps, behavior::Behavior};
 use fraktor_persistence_testkit::memory::InMemoryDurableStateStore;
 use fraktor_persistence_typed_kernel::durable_state::{DurableStateBehavior, Effect};
 
-use crate::{effector::run_until_idle, state_sourced_effector::Fixture};
+use crate::{
+  effector::run_until_idle,
+  state_sourced_effector::{Fixture, InStore},
+};
 
-fn primitive_state(fixture: &Fixture, store: &Arc<InMemoryDurableStateStore>) -> Behavior<i32> {
+fn primitive_state(fixture: &Fixture, store: &InMemoryDurableStateStore) -> Behavior<i32> {
   let log = fixture.log.clone();
-  DurableStateBehavior::new("a", 0, store.clone(), move |state: &i32, command: &i32| -> Effect<i32> {
+  DurableStateBehavior::new("a", 0, move |state: &i32, command: &i32| -> Effect<i32> {
     if *command < 0 {
       return Effect::stop().into();
     }
     let log = log.clone();
     Effect::persist(state + command).then_run(move |state: &i32| log.note(state.to_string())).into()
   })
+  .in_store("test.state", store)
   .into_behavior()
 }
 
 #[test]
 fn persist_primitive_state_and_update() {
-  let (fixture, store) = (Fixture::new(), Arc::default());
+  let (fixture, store) = (Fixture::new(), InMemoryDurableStateStore::new());
   let first = fixture.kit.spawn(primitive_state(&fixture, &store));
   first.tell(1);
   first.tell(2);

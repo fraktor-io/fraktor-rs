@@ -29,9 +29,7 @@ pub mod effector;
 pub mod event_sourcing;
 pub mod identity;
 pub mod journal_failure;
-mod persistence_mode;
 pub mod state_effector;
 mod state_revision;
 
-pub use persistence_mode::PersistenceMode;
 pub use state_revision::StateRevision;

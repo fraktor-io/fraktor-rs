@@ -26346,10 +26346,10 @@ nodes:
     module: persistence-typed-tests
     class: RuntimeDurableStateStoreSpec
     test_cases_approx: 1
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: 'DurableStateBehavior has no counterpart of withDurableStateStorePluginId and withDurableStateStorePluginConfig yet: it gets its store as a value. The case selects each store by a plugin id and a configuration given at runtime, and reads it back through DurableStateStoreRegistry, so it is not ported.'
+    kind: ported
+    reason: null
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -26358,16 +26358,19 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 0
-    passing: 0
+    ported: 1
+    passing: 1
     excluded: []
   rust:
     crate: fraktor-persistence-typed-kernel
     test_file: crates/persistence-typed/kernel/tests/durable_state_behavior/runtime_store_spec.rs
     tests_not_counted:
-    - test: keep_the_same_persistence_id_apart_in_two_stores
+    - test: an_aggregate_without_a_plugin_id_uses_the_default_store
       kind: auxiliary
-      reason: 'Covers only the isolation of two stores that are passed as values, without the runtime selection of the original case (#950).'
+      reason: 'Selects the default store of the actor system, which the original case does not do (#3754).'
+    - test: an_aggregate_without_any_store_fails_when_it_starts
+      kind: auxiliary
+      reason: 'Covers the failed lookup of the default store, which the original case does not have (#3754).'
   goal: null
 - id: persistence-typed-tests/src/test/scala/docs/org/apache/pekko/persistence/typed/ReplicatedAuctionExampleSpec.scala
   name: persistence-typed-tests:ReplicatedAuctionExampleSpec

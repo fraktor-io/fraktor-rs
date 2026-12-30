@@ -17,7 +17,7 @@
 //! What a state-sourced aggregate sends to its store, to the recovery permitter and to the scheduler
 //! (`DurableStateStoreInteractions.scala`, `BehaviorSetup.scala:74-93`).
 
-use alloc::boxed::Box;
+use alloc::{boxed::Box, string::String};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -34,7 +34,10 @@ use fraktor_actor_typed_kernel::{
   context::ActorContext,
 };
 use fraktor_persistence_domain::DurableStateRevision;
-use fraktor_persistence_kernel::permitter::{RequestRecoveryPermit, ReturnRecoveryPermit};
+use fraktor_persistence_kernel::{
+  durable_state::DurableStateObjectError,
+  permitter::{RequestRecoveryPermit, ReturnRecoveryPermit},
+};
 use fraktor_persistence_port::PortFuture;
 use fraktor_persistence_typed_domain::state_effector::{StateEffectorEvent, StateEffectorStep};
 
@@ -79,8 +82,11 @@ pub(super) fn start_recovery_timer<S, M: 'static>(
 
 /// Asks the store for the state (`DurableStateStoreInteractions.scala:41-47`).
 pub(super) fn load<S, M: 'static>(ctx: &mut dyn ActorContext<M>, cell: &StateCell<S, M>) -> Result<(), ActorError> {
-  let call = cell.store().get(cell.persistence_id().into());
-  pipe_to_self(ctx, cell, call, |outcome| StateReply::Loaded(outcome.and_then(|loaded| loaded)))
+  let (store, persistence_id) = (cell.store(), String::from(cell.persistence_id()));
+  let call = async move { store.get_object(&persistence_id).await };
+  pipe_to_self(ctx, cell, call, |outcome| {
+    StateReply::Loaded(outcome.and_then(|loaded| loaded.map_err(DurableStateObjectError::into_actor_error)))
+  })
 }
 
 /// Hands `value` to the store at the next revision, or deletes the state when there is none
@@ -100,17 +106,24 @@ pub(crate) fn begin_write<S, M: 'static>(
   let revision = DurableStateRevision::new(proposed.value());
   cell.hold_write(write);
   let store = cell.store();
-  let persistence_id = cell.persistence_id().into();
-  let written = |outcome: Result<Result<(), _>, ActorError>| {
-    StateReply::Written(outcome.unwrap_or_else(|crashed| Err(crashed.into())))
+  let persistence_id = String::from(cell.persistence_id());
+  let written = |outcome: Result<Result<(), DurableStateObjectError>, ActorError>| {
+    StateReply::Written(match outcome {
+      | Ok(written) => written.map_err(Into::into),
+      | Err(crashed) => Err(crashed.into()),
+    })
   };
   match value {
     | Some(value) => {
       let config = cell.config();
-      let call = store.upsert(persistence_id, revision, value, config.tag.clone(), (config.clock)());
+      let (tag, timestamp_millis) = (config.tag.clone(), (config.clock)());
+      let call = async move { store.upsert_object(persistence_id, revision, value, tag, timestamp_millis).await };
       pipe_to_self(ctx, cell, call, written)?;
     },
-    | None => pipe_to_self(ctx, cell, store.delete(persistence_id, revision), written)?,
+    | None => {
+      let call = async move { store.delete_object(&persistence_id, revision).await };
+      pipe_to_self(ctx, cell, call, written)?;
+    },
   }
   Ok(Behaviors::same())
 }

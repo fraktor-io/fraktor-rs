@@ -18,6 +18,7 @@
 //! `persistence-testkit` (`PersistenceTestKit.scala`, `SnapshotTestKit.scala`,
 //! `PersistenceTestKitPlugin.scala`, `ProcessingPolicy.scala`).
 
+mod durable_state_test_kit_plugin;
 mod event_storage;
 mod expectation_wait;
 mod journal_operation;
@@ -34,6 +35,7 @@ mod snapshot_test_kit_plugin;
 mod store_emulator;
 mod test_kit_error;
 
+pub use durable_state_test_kit_plugin::DurableStateTestKitPlugin;
 pub use journal_operation::JournalOperation;
 pub use persistence_test_kit::PersistenceTestKit;
 pub use persistence_test_kit_plugin::PersistenceTestKitPlugin;

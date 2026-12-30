@@ -36,7 +36,7 @@ use effector as threadless_boundary;
 mod state_sourced_effector {
   mod held_store;
 
-  pub(crate) use held_store::{now, value_of, AsText, HeldStore, Request, Total};
+  pub(crate) use held_store::{now, value_of, AsText, HeldStore, InStore, Request, Total};
 }
 
 mod durable_state_behavior {

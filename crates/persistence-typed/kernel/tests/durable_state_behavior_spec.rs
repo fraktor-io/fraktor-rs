@@ -32,7 +32,7 @@ mod state_sourced_effector {
   mod held_store;
 
   pub(crate) use account::{Fixture, Log, BACKOFF};
-  pub(crate) use held_store::{value_of, AsText, HeldStore, Request, Total};
+  pub(crate) use held_store::{settings_of, value_of, AsText, InStore, Request, Total};
 }
 
 mod durable_state_behavior {

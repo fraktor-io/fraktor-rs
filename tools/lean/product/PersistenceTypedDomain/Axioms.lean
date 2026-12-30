@@ -7,7 +7,6 @@ import PersistenceTypedDomain
 #print axioms PersistenceTypedDomain.Proofs.events_deleted_only_on_request
 #print axioms PersistenceTypedDomain.Proofs.snapshots_after_save_spec
 #print axioms PersistenceTypedDomain.Proofs.snapshots_after_events_spec
-#print axioms PersistenceTypedDomain.Proofs.persistence_mode_write_spec
 #print axioms PersistenceTypedDomain.Proofs.general_strategy_stops_only_on_fail
 #print axioms PersistenceTypedDomain.Proofs.drop_strategy_never_fails_actor
 #print axioms PersistenceTypedDomain.Proofs.fail_strategy_always_fails_actor

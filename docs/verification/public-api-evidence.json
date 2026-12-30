@@ -3281,18 +3281,6 @@
     ],
     "scope": "The contract covers what a journal answers to writes, deletions, replays and reads of the highest sequence number. Its replay calls both bundled journals through the registry view, with answers in the same step as their calls. Overlapping calls and failures of the store are model-checked only; the TCK covers a replay that fails after some events."
   },
-  "persistence-mode": {
-    "lean": [
-      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#persistence_mode_write_spec"
-    ],
-    "mbt": [
-      "persistence-typed-domain-judgments"
-    ],
-    "quint": [
-      "crates/persistence-typed/domain/specs/interface/persistence_typed_domain_judgments_contract.qnt#invariant"
-    ],
-    "scope": "Decide whether the persisted, ephemeral and deferred modes write the journal and retain writes, in the persistence domain value object and Lean 4."
-  },
   "persistence-operation-timeouts": {
     "pbt": [
       "crates/persistence/kernel/tests/persistence_kernel_test.rs#operation_timeouts_limit_each_operation"

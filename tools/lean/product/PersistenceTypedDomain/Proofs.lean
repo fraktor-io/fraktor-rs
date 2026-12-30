@@ -5,7 +5,7 @@ import PersistenceTypedDomain.Funs
 namespace PersistenceTypedDomain.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_persistence_typed_domain
-open event_sourcing.retention_criteria persistence_mode
+open event_sourcing.retention_criteria
 open effector.effector_lifecycle effector.effector_sequence_numbers effector.stash_overflow_strategy
 open effector.typed_stash_overflow_strategy effector.typed_stash_overflow_outcome
 
@@ -141,13 +141,6 @@ theorem snapshots_after_events_spec (r : RetentionCriteria) (t : U64) (only_one 
         step as ⟨i, hi⟩
         simp; scalar_tac
     · simp
-
-/- Only `Persisted` writes the journal, every journal write is retained, and `Deferred` retains nothing. -/
-theorem persistence_mode_write_spec (m : PersistenceMode) :
-    (PersistenceMode.writes_journal m = ok true ↔ m = PersistenceMode.Persisted) ∧
-    (PersistenceMode.retains_writes m = ok false ↔ m = PersistenceMode.Deferred) ∧
-    (PersistenceMode.writes_journal m = ok true → PersistenceMode.retains_writes m = ok true) := by
-  cases m <;> simp [PersistenceMode.writes_journal, PersistenceMode.retains_writes]
 
 /- The general policy of this crate stops the actor only for `Fail`. `Discard` and `Reply` keep it alive, as
 `StashOverflowStrategy.Drop` does (`StashManagement.scala:60-70`). -/

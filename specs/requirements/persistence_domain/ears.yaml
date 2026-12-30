@@ -58,12 +58,6 @@ requirements:
   status: reverse-draft
   sources:
   - persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:357-360
-- id: EARS-PDM-009
-  parent: SRS-PDM-005
-  pattern: ubiquitous
-  text: The persistence mode shall append writes to the journal only in the persisted mode and shall retain no write in the deferred mode.
-  status: reverse-draft
-  sources: []
 - id: EARS-PDM-010
   parent: SRS-PDM-006
   pattern: unwanted

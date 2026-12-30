@@ -20,10 +20,7 @@
 //! The effects that must not compile are `compile_fail` examples of `Effect::stash` and `ReplyEffect`.
 //! The two tests about them here run what is left: an aggregate that goes on.
 
-use std::sync::{
-  atomic::{AtomicBool, Ordering},
-  Arc,
-};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
@@ -32,7 +29,10 @@ use fraktor_actor_typed_kernel::{
 };
 use fraktor_persistence_typed_kernel::durable_state::{DurableStateBehavior, Effect, ReplyEffect, ReplyEffectWithStop};
 
-use crate::{effector::run_until_idle, state_sourced_effector::Fixture};
+use crate::{
+  effector::run_until_idle,
+  state_sourced_effector::{Fixture, InStore},
+};
 
 /// The probe of a test. It notes the replies in the log of `fixture`.
 fn probe(fixture: &Fixture) -> ActorRef<i32> {
@@ -51,9 +51,12 @@ fn assert_replies_and_stops(
   writes: bool,
 ) {
   let fixture = Fixture::new();
-  let store = Arc::new(fixture.store.clone());
   let handler = move |_: &i32, to: &ActorRef<i32>| effect(to.clone()).then_stop();
-  let actor = fixture.kit.spawn(DurableStateBehavior::with_enforced_replies("c1", 0, store, handler).into_behavior());
+  let actor = fixture.kit.spawn(
+    DurableStateBehavior::with_enforced_replies("c1", 0, handler)
+      .in_store("test.state", &fixture.store)
+      .into_behavior(),
+  );
   actor.tell(probe(&fixture));
   run_until_idle(&fixture.kit);
   fixture.answer();
@@ -91,9 +94,12 @@ fn retain_the_stop_capability_through_a_generic_unstash_helper() {
 /// Sends two commands to an aggregate that stores nothing.
 fn assert_goes_on(effect: impl Fn(ActorRef<i32>) -> ReplyEffect<i32> + Send + Sync + 'static, replies: &[&str]) {
   let fixture = Fixture::new();
-  let store = Arc::new(fixture.store.clone());
   let handler = move |_: &i32, to: &ActorRef<i32>| effect(to.clone());
-  let actor = fixture.kit.spawn(DurableStateBehavior::with_enforced_replies("c1", 0, store, handler).into_behavior());
+  let actor = fixture.kit.spawn(
+    DurableStateBehavior::with_enforced_replies("c1", 0, handler)
+      .in_store("test.state", &fixture.store)
+      .into_behavior(),
+  );
   let probe = probe(&fixture);
   actor.tell(probe.clone());
   actor.tell(probe);
@@ -141,7 +147,7 @@ enum Command {
 }
 
 fn counter(fixture: &Fixture) -> Behavior<Command> {
-  let store = Arc::new(fixture.store.clone());
+  let store = fixture.store.clone();
   Behaviors::setup(move |ctx| {
     let me = ctx.self_ref();
     let handler = move |state: &i32, command: &Command| -> ReplyEffect<i32> {
@@ -156,7 +162,7 @@ fn counter(fixture: &Fixture) -> Behavior<Command> {
         | Command::DeleteWithConfirmation(to) => Effect::delete().then_reply(to, |_| DONE).into(),
       }
     };
-    DurableStateBehavior::with_enforced_replies("c1", 0, store.clone(), handler).into_behavior()
+    DurableStateBehavior::with_enforced_replies("c1", 0, handler).in_store("test.state", &store).into_behavior()
   })
 }
 

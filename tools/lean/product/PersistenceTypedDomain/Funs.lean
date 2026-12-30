@@ -647,24 +647,4 @@ def identity.written_replication.WrittenReplication.of
       then ok none
       else ok (some { first, second, «end» })
 
-/-- [fraktor_persistence_typed_domain::persistence_mode::{fraktor_persistence_typed_domain::persistence_mode::PersistenceMode}::writes_journal]:
-    Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 30:2-32:3
-    Visibility: public -/
-def persistence_mode.PersistenceMode.writes_journal
-  (self : persistence_mode.PersistenceMode) : Result Bool := do
-  match self with
-  | persistence_mode.PersistenceMode.Persisted => ok true
-  | persistence_mode.PersistenceMode.Ephemeral => ok false
-  | persistence_mode.PersistenceMode.Deferred => ok false
-
-/-- [fraktor_persistence_typed_domain::persistence_mode::{fraktor_persistence_typed_domain::persistence_mode::PersistenceMode}::retains_writes]:
-    Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 37:2-39:3
-    Visibility: public -/
-def persistence_mode.PersistenceMode.retains_writes
-  (self : persistence_mode.PersistenceMode) : Result Bool := do
-  match self with
-  | persistence_mode.PersistenceMode.Persisted => ok true
-  | persistence_mode.PersistenceMode.Ephemeral => ok true
-  | persistence_mode.PersistenceMode.Deferred => ok false
-
 end fraktor_persistence_typed_domain

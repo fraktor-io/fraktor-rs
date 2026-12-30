@@ -181,20 +181,6 @@ scenarios:
     - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:357-360
-  SCN-PDM-007:
-    # Lean 4: tools/lean/product/PersistenceTypedDomain/Proofs.lean persistence_mode_write_spec.
-    quint_runs:
-    - persistence_typed_domain_judgments_contract::persistenceModesTest
-    quint_invariants:
-    - persistence_typed_domain_judgments_contract::modeDecidesWhatIsKept
-    quint_actions:
-    - persistence_typed_domain_judgments_contract::stepMode
-    mbt_replays:
-    - mbt-replays/persistence-typed-domain-judgments.json
-    rust_tests:
-    - crates/persistence-typed/domain/src/persistence_mode_test.rs::only_persisted_mode_writes_the_journal
-    - crates/persistence-typed/domain/src/persistence_mode_test.rs::deferred_mode_retains_no_write
-    - crates/persistence-typed/kernel/tests/effector/persistence_typed_domain_judgments_mbt_test.rs::typed_domain_judgments_replays_all_runs
   SCN-PDM-008:
     # Lean 4: tools/lean/product/PersistenceKernelDomain/Proofs.lean deliver_spec, confirm_spec, confirm_is_idempotent, deliver_preserves_invariant, confirm_preserves_invariant.
     quint_runs:
@@ -335,20 +321,6 @@ negative_control_runs:
     - mbt-replays/persistence-typed-domain-judgments-mutants.json
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:936-943
-  persistence_typed_domain_judgments_contract::mutantEphemeralWritesJournalTest:
-    ears_ids:
-    - EARS-PDM-009
-    breaks:
-    - persistence_typed_domain_judgments_contract::modeDecidesWhatIsKept
-    mbt_replays:
-    - mbt-replays/persistence-typed-domain-judgments-mutants.json
-  persistence_typed_domain_judgments_contract::mutantDeferredRetainsTest:
-    ears_ids:
-    - EARS-PDM-009
-    breaks:
-    - persistence_typed_domain_judgments_contract::modeDecidesWhatIsKept
-    mbt_replays:
-    - mbt-replays/persistence-typed-domain-judgments-mutants.json
   persistence_domain_judgments_contract::mutantRevisionAcceptsStaleTest:
     ears_ids:
     - EARS-PDM-007

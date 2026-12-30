@@ -38,12 +38,6 @@ Feature: Pure persistence domain values
     When their successors are computed
     Then zero advances to one and the maximum has no successor
 
-  @SCN-PDM-007 @EARS-PDM-009 @status:reverse-draft
-  Scenario: Only the persisted mode writes the journal
-    Given the persisted, ephemeral and deferred modes
-    When their journal writes and retained writes are checked
-    Then only the persisted mode writes the journal and the deferred mode retains nothing
-
   @SCN-PDM-008 @EARS-PDM-010 @EARS-PDM-011 @EARS-PDM-012 @status:reverse-draft
   Scenario: The delivery window issues consecutive ids under the cap
     Given a delivery window with a cap of 2

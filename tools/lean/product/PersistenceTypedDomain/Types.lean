@@ -103,13 +103,4 @@ structure identity.written_replication.WrittenReplication where
   second : Std.Usize
   «end» : Std.Usize
 
-/-- [fraktor_persistence_typed_domain::persistence_mode::PersistenceMode]
-    Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 18:0-25:1
-    Visibility: public -/
-@[discriminant isize]
-inductive persistence_mode.PersistenceMode where
-| Persisted : persistence_mode.PersistenceMode
-| Ephemeral : persistence_mode.PersistenceMode
-| Deferred : persistence_mode.PersistenceMode
-
 end fraktor_persistence_typed_domain

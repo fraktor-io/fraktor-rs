@@ -39,12 +39,6 @@ requirements:
   status: reverse-draft
   sources:
   - persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:357-360
-- id: SRS-PDM-005
-  parent: SRS-PDM-000
-  title: Persistence modes
-  description: An effector runs the same handlers against the journal, an in-process store, or no store; only the journal mode writes the journal and the no-store mode retains nothing.
-  status: reverse-draft
-  sources: []
 - id: SRS-PDM-006
   parent: SRS-PDM-000
   title: At-least-once delivery accounting

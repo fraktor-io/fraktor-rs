@@ -42,7 +42,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::{
   effector::{Host, PATIENCE},
   mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant, ReplayDriver},
-  state_sourced_effector::{value_of, AsText, HeldStore, Request, Total},
+  state_sourced_effector::{value_of, AsText, HeldStore, InStore, Request, Total},
 };
 
 const SPEC: &str = "specs/interface/durable_state_behavior_contract.qnt";
@@ -285,7 +285,7 @@ fn on_command(
 
 fn aggregate(store: HeldStore, log: Log) -> Behavior<Command> {
   let signals = log.clone();
-  let config = StateSourcedEffectorConfig::new(ID, || Total::new(0), Arc::new(store), AsText);
+  let config = StateSourcedEffectorConfig::new(ID, || Total::new(0), AsText).in_store("test.state", &store);
   DurableStateBehavior::from_config(config, move |total: &Total, command, effector| {
     on_command(&log, total, command, effector)
   })

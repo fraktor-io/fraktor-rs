@@ -33,7 +33,7 @@ use fraktor_persistence_typed_kernel::{
 
 use crate::{
   effector::{lost_messages, run_until_idle},
-  state_sourced_effector::{Fixture, Log, BACKOFF},
+  state_sourced_effector::{Fixture, InStore, Log, BACKOFF},
 };
 
 #[derive(Clone, Copy)]
@@ -61,7 +61,8 @@ fn gate(fixture: &Fixture) -> DurableStateBehavior<Command, i32> {
       | Command::Write(number) => Effect::persist(state + 1).then_run(note(number)).into(),
     }
   };
-  DurableStateBehavior::new("gate", 0, Arc::new(fixture.store.clone()), handler)
+  DurableStateBehavior::new("gate", 0, handler)
+    .in_store("test.state", &fixture.store)
     .on_persist_failure(SupervisorStrategy::restart_with_backoff(BACKOFF, BACKOFF, 0.0))
 }
 
@@ -121,8 +122,8 @@ fn a_poison_pill_during_the_recovery_waits_for_the_released_commands() {
 #[test]
 fn a_failure_of_the_store_stops_an_aggregate_without_a_strategy() {
   let fixture = Fixture::new();
-  let store = Arc::new(fixture.store.clone());
-  let actor = spawn(&fixture, DurableStateBehavior::new("plain", 0, store, |state, _: &()| Effect::persist(state + 1)));
+  let plain = DurableStateBehavior::new("plain", 0, |state, _: &()| Effect::persist(state + 1));
+  let actor = spawn(&fixture, plain.in_store("test.state", &fixture.store));
   send(&fixture, &actor, [()]);
   fixture.fail();
   assert!(has_stopped(&fixture, &actor));
@@ -150,7 +151,7 @@ fn an_unhandled_command_is_published_and_its_callbacks_run_in_order() {
     let (first, second) = (log.clone(), log.clone());
     Effect::unhandled().then_run(move |_| first.note("first")).then_run(move |_| second.note("second"))
   };
-  let actor = spawn(&fixture, DurableStateBehavior::new("picky", 0, Arc::new(fixture.store.clone()), handler));
+  let actor = spawn(&fixture, DurableStateBehavior::new("picky", 0, handler).in_store("test.state", &fixture.store));
   send(&fixture, &actor, [1]);
   assert_eq!(fixture.log.take(), ["first", "second"]);
   assert_eq!(*lost.lock().expect("lost"), ["unhandled"]);
@@ -165,7 +166,7 @@ fn stop_with_stash(fixture: &Fixture, unstashes: bool) -> DurableStateBehavior<O
       | None => Effect::stop().into(),
     }
   };
-  DurableStateBehavior::new("stopping", 0, Arc::new(fixture.store.clone()), handler)
+  DurableStateBehavior::new("stopping", 0, handler).in_store("test.state", &fixture.store)
 }
 
 /// `StashManagement.scala:77-90`: the stopped behavior gets the oldest stashed command.
@@ -211,7 +212,8 @@ fn a_stop_after_a_write_sends_one_command_to_the_dead_letters() {
         | Leave::Quit(false) => Effect::persist(state + 1).then_stop().into(),
       }
     };
-    let actor = spawn(&fixture, DurableStateBehavior::new("leaving", 0, Arc::new(fixture.store.clone()), handler));
+    let actor =
+      spawn(&fixture, DurableStateBehavior::new("leaving", 0, handler).in_store("test.state", &fixture.store));
     if stashed {
       send(&fixture, &actor, [Leave::Stash(1), Leave::Stash(2)]);
     }
@@ -262,8 +264,8 @@ impl SnapshotAdapter<i32> for WithUnit {
 fn the_store_gets_the_tag_and_the_adapted_state() {
   let fixture = Fixture::new();
   let describe = || {
-    let store = Arc::new(fixture.store.clone());
-    DurableStateBehavior::new("price", 0, store, |state, amount: &i32| Effect::persist(state + amount))
+    DurableStateBehavior::new("price", 0, |state, amount: &i32| Effect::persist(state + amount))
+      .in_store("test.state", &fixture.store)
       .with_tag("prices")
       .snapshot_adapter(WithUnit(fixture.log.clone()))
   };
