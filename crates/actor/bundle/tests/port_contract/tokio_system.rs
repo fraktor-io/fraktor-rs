@@ -21,6 +21,7 @@ use std::env;
 use std::future::pending;
 use std::io::{self, Write};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -44,7 +45,7 @@ use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::pattern::calculate_delay;
 use fraktor_actor_port::sync::LockFactory;
 use tokio::runtime::{Builder, Runtime};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use tokio::task::yield_now;
@@ -195,6 +196,81 @@ fn termination_waits_for_a_hook_that_answers_from_another_task() {
     answer.await.expect("the hook answered");
     assert!(system.when_terminated().is_completed());
   });
+}
+
+#[test]
+fn terminate_completes_every_observer_and_runs_every_callback() {
+  let runtime = Builder::new_current_thread().enable_time().build().expect("build Tokio runtime");
+  let system = start(&runtime, "TokioObservers", ActorSystemSetup::empty());
+  let observers = [system.when_terminated(), system.when_terminated()];
+  let callbacks = [(); 2].map(|()| {
+    let (called, call) = oneshot::channel();
+    system
+      .register_on_termination(move || called.send(()).expect("the test waits for the callback"))
+      .expect("a live system accepts a termination callback");
+    call
+  });
+
+  runtime.block_on(async {
+    end(&system).await;
+    for observer in observers {
+      timeout(upper_bound(SHUTDOWN_LIMIT), observer).await.expect("the observer completes");
+    }
+    for callback in callbacks {
+      callback.await.expect("the callback runs");
+    }
+  });
+}
+
+struct CountsItsStop {
+  started: mpsc::UnboundedSender<()>,
+  stopped: Arc<AtomicUsize>,
+}
+
+impl Actor for CountsItsStop {
+  fn pre_start(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.started.send(()).expect("the test waits for the start");
+    Ok(())
+  }
+
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    self.stopped.fetch_add(1, Ordering::AcqRel);
+    Ok(())
+  }
+}
+
+#[test]
+fn terminate_answers_with_the_end_of_the_root_guardian_once_every_actor_has_stopped() {
+  for (actors, asked_before) in [(0, false), (1, false), (4, false), (4, true)] {
+    let case = format!("{actors} actors, termination asked for before: {asked_before}");
+    let runtime = Builder::new_current_thread().enable_time().build().expect("build Tokio runtime");
+    let mut system = start(&runtime, "TokioEnd", ActorSystemSetup::empty());
+    let (started, mut start) = mpsc::unbounded_channel();
+    let stopped = Arc::new(AtomicUsize::new(0));
+    for _ in 0..actors {
+      let (started, stopped) = (started.clone(), Arc::clone(&stopped));
+      let props = Props::new(move || CountsItsStop { started: started.clone(), stopped: Arc::clone(&stopped) });
+      system.actor_of(props);
+    }
+
+    let end = runtime.block_on(async {
+      for _ in 0..actors {
+        timeout(upper_bound(SHUTDOWN_LIMIT), start.recv()).await.expect("the actor starts");
+      }
+      if asked_before {
+        system.terminate();
+      }
+      timeout(upper_bound(SHUTDOWN_LIMIT), system.terminate()).await.expect("the system ends within the limit")
+    });
+
+    assert_eq!(end.target().path().to_string(), "fraktor://TokioEnd/", "{case}");
+    assert_eq!(system.when_terminated().result(), Some(end), "{case}");
+    assert_eq!(stopped.load(Ordering::Acquire), actors, "{case}");
+  }
 }
 
 const GATE_LIMIT: Duration = Duration::from_secs(5);
