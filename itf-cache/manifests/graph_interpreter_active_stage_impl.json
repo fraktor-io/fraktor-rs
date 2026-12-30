@@ -1,0 +1,177 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "graph_interpreter_active_stage_impl/aCallbackNamesItsStageTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/aCallbackNamesItsStageTest.itf.json",
+      "kind": "test",
+      "test": "aCallbackNamesItsStageTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "006fc715d8abafb99c3b7c277c4df79fd9f916293ac2f8c8bbca503ceeb63aa4"
+    },
+    "graph_interpreter_active_stage_impl/aCancellationReleasesTheSourceTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/aCancellationReleasesTheSourceTest.itf.json",
+      "kind": "test",
+      "test": "aCancellationReleasesTheSourceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "190da40b559c6d52e4f2d1d1a97cdff34b92e0cbcbf9b96c76575b2ab3bf48ae"
+    },
+    "graph_interpreter_active_stage_impl/aChasedPushNamesTheSinkTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/aChasedPushNamesTheSinkTest.itf.json",
+      "kind": "test",
+      "test": "aChasedPushNamesTheSinkTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "85d397a62378f55326d6b66481e81fd956a5ccd831a82e036d096d76ebab24f2"
+    },
+    "graph_interpreter_active_stage_impl/aFailedStageLosesItsNameTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/aFailedStageLosesItsNameTest.itf.json",
+      "kind": "test",
+      "test": "aFailedStageLosesItsNameTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "43e38d28bd37a134a42e82f79e2aef6a0afac2e6122bdc39595bc7fc2dfc9409"
+    },
+    "graph_interpreter_active_stage_impl/aPanicOutsideAHandlerReachesTheCallerTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/aPanicOutsideAHandlerReachesTheCallerTest.itf.json",
+      "kind": "test",
+      "test": "aPanicOutsideAHandlerReachesTheCallerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "a0943c978bdf9dc3e364919bbbece17bd5e8c038beb2de434056135c8deb483f"
+    },
+    "graph_interpreter_active_stage_impl/aPanickingStageLosesItsNameTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/aPanickingStageLosesItsNameTest.itf.json",
+      "kind": "test",
+      "test": "aPanickingStageLosesItsNameTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "2661aa2412c6580c11612315af1f0b16b8f50b6ac9e6b481b4103b78392cef95"
+    },
+    "graph_interpreter_active_stage_impl/aReleasedStageLosesItsNameTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/aReleasedStageLosesItsNameTest.itf.json",
+      "kind": "test",
+      "test": "aReleasedStageLosesItsNameTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "1c2e1124e527c0a8923248a9c66363836cc6739cb212cc631d975635551a8e3f"
+    },
+    "graph_interpreter_active_stage_impl/aSuspendedInterpreterNamesTheLastStageTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/aSuspendedInterpreterNamesTheLastStageTest.itf.json",
+      "kind": "test",
+      "test": "aSuspendedInterpreterNamesTheLastStageTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "55351334c03b27b1f03fd675c1538fb377f3b261b368b67b36eaf8309cd84168"
+    },
+    "graph_interpreter_active_stage_impl/anEventLimitStopsBetweenTheStagesTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/anEventLimitStopsBetweenTheStagesTest.itf.json",
+      "kind": "test",
+      "test": "anEventLimitStopsBetweenTheStagesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "21937bbebd67f8eadfa3465a2b05779f0f0ff8353a3b85f2ea5a79441ac9f528"
+    },
+    "graph_interpreter_active_stage_impl/init": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "45976440ca7bee15712fd74dfc0cf99447156238715f34e6433988c7f15f23ff"
+    },
+    "graph_interpreter_active_stage_impl/mutantBlamesTheNamedStageTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/mutantBlamesTheNamedStageTest.itf.json",
+      "kind": "test",
+      "test": "mutantBlamesTheNamedStageTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "ad90efbc5e2f1d36311704b582bedfbd78290e25bf5bdb68ac1f78976771d09d"
+    },
+    "graph_interpreter_active_stage_impl/mutantFinishKeepsTheNameTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/mutantFinishKeepsTheNameTest.itf.json",
+      "kind": "test",
+      "test": "mutantFinishKeepsTheNameTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "c1c80a65dcc1428a79d32d36bdf66589ab2b292d60c3c7acfb5564758f9c4a32"
+    },
+    "graph_interpreter_active_stage_impl/mutantForgetsAfterTheCallbackTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/mutantForgetsAfterTheCallbackTest.itf.json",
+      "kind": "test",
+      "test": "mutantForgetsAfterTheCallbackTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "ac18b7bed1e9f6c3c9659876cbe29f022cc5082e6e4a2a7ca95dd7507b7d5cc5"
+    },
+    "graph_interpreter_active_stage_impl/mutantForgetsAfterTheEventTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/mutantForgetsAfterTheEventTest.itf.json",
+      "kind": "test",
+      "test": "mutantForgetsAfterTheEventTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "f04b0d0ba08cbc8ba75693a2e43316d1512abc83ff94e905453936767f7aa084"
+    },
+    "graph_interpreter_active_stage_impl/mutantReleaseKeepsTheNameTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/mutantReleaseKeepsTheNameTest.itf.json",
+      "kind": "test",
+      "test": "mutantReleaseKeepsTheNameTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "ebff04e7cd2e253f866a8084079447aafdefcbb4c032827fa94686f660bfd666"
+    },
+    "graph_interpreter_active_stage_impl/mutantReleaseTakesAnotherNameTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/mutantReleaseTakesAnotherNameTest.itf.json",
+      "kind": "test",
+      "test": "mutantReleaseTakesAnotherNameTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "551693f7ee8381d85ad0eb783f07666e2944029b56f51b9ebbdd1f4800dc7f2a"
+    },
+    "graph_interpreter_active_stage_impl/theReleaseOfAnotherStageLeavesTheNameTest": {
+      "spec": "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt",
+      "trace": "itf-cache/traces/graph_interpreter_active_stage_impl/theReleaseOfAnotherStageLeavesTheNameTest.itf.json",
+      "kind": "test",
+      "test": "theReleaseOfAnotherStageLeavesTheNameTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1ec8e7c5ce98725de40860cc442b9488a33ff092488016b44a7c9e26ebe85a26",
+      "itf_json_hash": "0b9ce8aca97e75ea6363e54f66f56c3fb505a8d73d9b93b53a1ee38fd9ebf4e9"
+    }
+  }
+}
