@@ -169,23 +169,24 @@ writes one word and then reads the word of the other.
 | Context | makes the change | reads the flag |
 
 One of them has to see the other, or the caller sleeps on a signal that nobody
-raises. A change is therefore one of three kinds.
+raises. A change is therefore one of two kinds.
 
 | The change | Why the look finds it |
 | --- | --- |
 | is made under a lock that the look takes too | the lock orders the two |
 | is a `SeqCst` access: the count, and the right to poll | the one order of all `SeqCst` accesses and fences |
-| is a post at the boundary, which the platform makes with an order of its own | the context puts a `SeqCst` fence between the post and its read of the flag |
 
 A call that finds work live raises no signal, and the last piece of that work does.
 The caller which that piece wakes must also see what the call has done. So the read
 of the count (`ReservationTracker::live`) is `SeqCst` as well.
 
-A drive of the end meets the context whose work it finds in the same way. The drive
-raises the flag of the end, and then reads the count. The context gives its place in
-the count back, and then reads the flag (`SettleAttention::is_end_raised`,
-`ReservationTracker::end_is_left_alone`). All of these are `SeqCst` accesses. So the
-drive does not find the context, or the context finds the end.
+Whoever asks for the end meets a context that has work in the same way. The request
+raises the flag of the end (`SettleAttention::raise_end`), and then reads the count.
+The context gives its place in the count back, and then reads the flag
+(`SettleAttention::is_end_raised`). All of these are `SeqCst` accesses. So the request
+does not find the context, or the context finds the end. The guardians end the system
+since #2446, and the kernel leaves no work of the end to such a context any more. The
+four accesses keep this order all the same.
 
 ## What a user can notice
 
@@ -302,26 +303,24 @@ the real code instead:
 
 [`end_waits_loom.rs`](../../tools/kernel-loom-tests/tests/end_waits_loom.rs) runs
 the kernel's own count, flags, and list of sleepers under loom, with a caller that
-goes to sleep, and with a drive of the end beside a context whose work it finds.
+goes to sleep, and with a request to end beside a context that has work.
 
 | Model | Threads | Orders that loom tries |
 | --- | --- | --- |
 | `the_last_work_ends` | 2 | 96 |
 | `a_call_ends_beside_the_last_work` | 3 | 18,448, with at most four switches |
-| `the_end_completes_beside_the_last_work` | 3 | 12,700, with at most four switches |
-| `a_run_ends_beside_a_drive` | 2 | 15 |
-| `a_sender_gives_its_place_back_beside_a_drive` | 2 | 22 |
+| `the_end_completes_beside_the_last_work` | 3 | 19,996, with at most four switches |
+| `the_end_closes_without_a_completion_beside_the_last_work` | 3 | 33,069, with at most four switches |
+| `a_run_ends_beside_the_request_to_end` | 2 | 15 |
+| `a_sender_gives_its_place_back_beside_the_request_to_end` | 2 | 22 |
 
 loom takes a `SeqCst` access for a weaker one. So the atomics that the crate gives to
 the kernel ([`atomics.rs`](../../tools/kernel-loom-tests/src/atomics.rs)) keep the
 one order of all `SeqCst` accesses themselves, and a read finds the newest value
 where that order asks for it. When a model leaves the order out, loom finds the
-caller that nobody wakes, and the end that a drive and a context leave to each other.
-When a model leaves the kernel's fences out, loom finds that caller as well.
-
-loom also finds each of these alone when it is made weaker in the kernel: the four
-accesses of a drive and a context (`release`, `live`, `raise_end`, `needs_settle`),
-the read of the flag of the sleepers, and the two fences.
+caller that nobody wakes, and the context that misses the end that has counted it.
+When a model leaves the kernel's fence behind the flag of the sleepers out
+(`SettleAttention::set_sleepers`), loom finds that caller as well.
 
 ### The decision
 
