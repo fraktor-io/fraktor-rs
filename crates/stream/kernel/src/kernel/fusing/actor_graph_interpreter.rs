@@ -26,18 +26,18 @@ use alloc::{
   vec,
   vec::Vec,
 };
-use core::{fmt, mem, time::Duration};
+use core::{fmt, mem};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, scheduler::Cancellable, supervision::ActorError, Actor, ActorContext},
+  actor::{actor_ref::ActorRef, supervision::ActorError, Actor, ActorContext},
   message::Message,
 };
 use fraktor_actor_port::execution_context_id;
 use fraktor_stream_domain::interpreter::{DriverResumeDecision, ShellEventBudget};
-use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
+use portable_atomic::{AtomicUsize, Ordering};
 
 use super::{
-  ActorGraphInterpreterCommand, BoundaryEnvelope, GraphInterpreterShell, ShortCircuitEvent, SnapshotRequest,
+  ActorGraphInterpreterCommand, BoundaryEnvelope, GraphInterpreterShell, ShortCircuitEvent, SnapshotRequest, TimerTasks,
 };
 use crate::kernel::{
   boundary::SendBox,
@@ -173,15 +173,9 @@ pub struct ActorGraphInterpreter {
   shared: Arc<ActorShared>,
   sub_fusing_materializer: Option<SubFusingActorMaterializer>,
   resume_pending: bool,
-  resume_fire_timers: bool,
   actor_stopped: bool,
   abrupt_stop: bool,
   aborted_shells: usize,
-  scheduled_timer: Option<(i64, Arc<dyn Cancellable>)>,
-  /// Whether a `RescheduleTimers` is on its way. Allocated by the first shell with timers.
-  timer_wake_scheduled: Option<Arc<AtomicBool>>,
-  /// Whether a `TimerTick` for a deadline that has passed is on its way.
-  timer_tick_sent: bool,
   on_stop_cleanup: Option<StopCleanup>,
 }
 
@@ -252,13 +246,9 @@ impl ActorGraphInterpreter {
       shared,
       sub_fusing_materializer,
       resume_pending: false,
-      resume_fire_timers: true,
       actor_stopped: false,
       abrupt_stop: false,
       aborted_shells: 0,
-      scheduled_timer: None,
-      timer_wake_scheduled: None,
-      timer_tick_sent: false,
       on_stop_cleanup: None,
     }
   }
@@ -361,7 +351,7 @@ impl ActorGraphInterpreter {
       return false;
     };
     let mut shell = self.active_shells.remove(pos);
-    shell.clear_wakers();
+    shell.clear_async_host();
     shell.complete();
     self.absorb_shared_new_shells();
     if self.active_shells.is_empty() && self.new_shells.is_empty() {
@@ -384,7 +374,6 @@ impl ActorGraphInterpreter {
   /// shell that never started is started first, the newest one first, and is aborted only if it is
   /// still running then.
   pub fn post_stop(&mut self) -> Vec<GraphInterpreterShell> {
-    self.cancel_scheduled_timer();
     self.absorb_shared_new_shells();
     let materializer = self.sub_fusing_materializer.take();
     let remaining = self.active_shells.len() + self.new_shells.len();
@@ -397,7 +386,7 @@ impl ActorGraphInterpreter {
       ));
       for mut shell in self.active_shells.drain(..) {
         shell.init();
-        shell.clear_wakers();
+        shell.clear_async_host();
         shell.try_abort(err.clone());
         aborted.push(shell);
       }
@@ -408,9 +397,9 @@ impl ActorGraphInterpreter {
           shell.set_sub_fusing_materializer(materializer.clone());
         }
         shell.init();
-        let (spent, _) = shell.drive_step(self.current_limit as usize, false);
+        let (spent, _) = shell.drive_step(self.current_limit as usize);
         self.current_limit = self.current_limit.saturating_sub(u32::try_from(spent).unwrap_or(u32::MAX));
-        shell.clear_wakers();
+        shell.clear_async_host();
         if shell.is_interpreter_done() {
           shell.complete();
         } else {
@@ -423,7 +412,6 @@ impl ActorGraphInterpreter {
     // What a shell registered while it was started here never starts.
     self.shared.clear();
     self.resume_pending = false;
-    self.resume_fire_timers = true;
     aborted
   }
 
@@ -432,7 +420,7 @@ impl ActorGraphInterpreter {
   pub(crate) fn tear_down(&mut self) {
     self.absorb_shared_new_shells();
     for shell in self.active_shells.iter().chain(&self.new_shells) {
-      shell.clear_wakers();
+      shell.clear_async_host();
     }
     let aborted = ActorGraphInterpreter::post_stop(self);
     drop(aborted);
@@ -473,20 +461,7 @@ impl ActorGraphInterpreter {
       }
     }) as Box<dyn Fn(AsyncInput) + Send + Sync>);
 
-    let timer_waker = shell.has_timers().then(|| self.timer_waker(context));
-    shell.bind_wakers(&host, timer_waker);
-  }
-
-  /// Creates the waker of a shell with timers. All of them share one flag, so that one
-  /// `RescheduleTimers` at a time is on its way.
-  fn timer_waker(&mut self, context: &ActorContext<'_>) -> Arc<dyn Fn() + Send + Sync> {
-    let to_actor = context.self_ref();
-    let scheduled = self.timer_wake_scheduled.get_or_insert_with(|| Arc::new(AtomicBool::new(false))).clone();
-    Arc::from(Box::new(move || {
-      if !scheduled.swap(true, Ordering::AcqRel) {
-        to_actor.tell(ActorGraphInterpreterCommand::RescheduleTimers, to_actor.no_sender());
-      }
-    }) as Box<dyn Fn() + Send + Sync>)
+    shell.bind(&host, TimerTasks::new(context, shell_id));
   }
 
   fn finish_shell_registration_in_actor(&mut self, context: &ActorContext<'_>) {
@@ -499,11 +474,11 @@ impl ActorGraphInterpreter {
       self.bind_shell(&mut shell, context);
       shell.init();
       let shell_id = shell.id();
-      let (spent, needs_resume) = shell.drive_step(self.current_limit as usize, false);
+      let (spent, needs_resume) = shell.drive_step(self.current_limit as usize);
       let spent_u32 = u32::try_from(spent).unwrap_or(u32::MAX);
       self.current_limit = self.current_limit.saturating_sub(spent_u32);
       if !shell.has_interpreter() || shell.is_interpreter_done() {
-        shell.clear_wakers();
+        shell.clear_async_host();
         shell.complete();
         // The shell may have registered shells of its own before it ended: with no other shell
         // active, start those instead of stopping (`ActorGraphInterpreter.scala:990-1001`).
@@ -580,13 +555,7 @@ impl ActorGraphInterpreter {
 
   /// Runs an active shell. `popped_own_resume` says that its `ResumeShell` was just taken out of the
   /// short-circuit buffer, so that no other one waits there.
-  fn drive_single_shell(
-    &mut self,
-    shell_id: u64,
-    fire_timers: bool,
-    popped_own_resume: bool,
-    context: &ActorContext<'_>,
-  ) {
+  fn drive_single_shell(&mut self, shell_id: u64, popped_own_resume: bool, context: &ActorContext<'_>) {
     if self.actor_stopped {
       return;
     }
@@ -594,7 +563,7 @@ impl ActorGraphInterpreter {
       return;
     };
     self.take_queued_resume(pos, popped_own_resume);
-    let (spent, needs_resume) = self.active_shells[pos].drive_step(self.current_limit as usize, fire_timers);
+    let (spent, needs_resume) = self.active_shells[pos].drive_step(self.current_limit as usize);
     let spent_u32 = u32::try_from(spent).unwrap_or(u32::MAX);
     self.current_limit = self.current_limit.saturating_sub(spent_u32);
     if self.active_shells[pos].is_interpreter_done() {
@@ -612,21 +581,9 @@ impl ActorGraphInterpreter {
       };
       match event {
         | ShortCircuitEvent::Resume => self.finish_shell_registration_in_actor(context),
-        | ShortCircuitEvent::ResumeShell(shell_id) => self.drive_single_shell(shell_id, false, true, context),
+        | ShortCircuitEvent::ResumeShell(shell_id) => self.drive_single_shell(shell_id, true, context),
         | ShortCircuitEvent::Boundary(envelope) => self.process_boundary_envelope(envelope, context),
       }
-    }
-    self.update_resume_pending();
-  }
-
-  /// Runs the shells that a timer is due for. A timer is an async input of its own shell
-  /// (`GraphStage.scala:1959-1981`), so it runs no other one: a suspended shell goes on in its own
-  /// `ResumeShell` (`ActorGraphInterpreter.scala:804-808,860`).
-  fn fire_due_timers(&mut self, context: &ActorContext<'_>) {
-    let due = self.active_shells.iter().filter(|shell| shell.has_due_timer());
-    let shell_ids: Vec<u64> = due.map(GraphInterpreterShell::id).collect();
-    for shell_id in shell_ids {
-      self.drive_single_shell(shell_id, true, false, context);
     }
     self.update_resume_pending();
   }
@@ -640,61 +597,15 @@ impl ActorGraphInterpreter {
         .is_resume_pending();
   }
 
-  fn finalize_turn(&mut self, context: &mut ActorContext<'_>, was_resume_pending: bool) {
+  /// Ends a turn: stops the actor, or sends the `Resume` for the events that the turn left behind. Every
+  /// such turn sends one, also while another `Resume` waits (`shortCircuitBatch`,
+  /// `ActorGraphInterpreter.scala:1012-1015`).
+  fn finalize_turn(&mut self, context: &mut ActorContext<'_>) {
+    let self_ref = context.self_ref();
     if self.actor_stopped {
-      self.cancel_scheduled_timer();
-      context.stop(&context.self_ref());
-      return;
-    }
-    if self.resume_pending && !was_resume_pending {
-      let self_ref = context.self_ref();
+      context.stop(&self_ref);
+    } else if self.resume_pending {
       self_ref.tell(ActorGraphInterpreterCommand::Resume, self_ref.no_sender());
-    }
-    self.sync_timers(context);
-  }
-
-  fn sync_timers(&mut self, context: &ActorContext<'_>) {
-    let Some((now, deadline)) = self
-      .active_shells
-      .iter()
-      .filter_map(GraphInterpreterShell::next_timer_deadline)
-      .min_by_key(|(now, d)| d.wrapping_sub(*now))
-    else {
-      self.cancel_scheduled_timer();
-      return;
-    };
-    let rem = deadline.wrapping_sub(now);
-    if rem <= 0 {
-      self.cancel_scheduled_timer();
-      if !self.resume_pending && !mem::replace(&mut self.timer_tick_sent, true) {
-        let self_ref = context.self_ref();
-        self_ref.tell(ActorGraphInterpreterCommand::TimerTick, self_ref.no_sender());
-      }
-      return;
-    }
-    if self.scheduled_timer.as_ref().is_some_and(|(armed, _)| *armed == deadline) {
-      return;
-    }
-    self.cancel_scheduled_timer();
-    let (system, self_ref) = (context.system(), context.self_ref());
-    let (scheduler, executor) = (system.scheduler(), system.default_task_executor());
-    let armed = GraphInterpreterShell::arm_wake(Duration::from_nanos(rem as u64), |delay| {
-      scheduler.schedule_once_message(
-        delay,
-        self_ref.clone(),
-        Message::new(ActorGraphInterpreterCommand::TimerTick),
-        self_ref.no_sender(),
-        executor.clone(),
-      )
-    });
-    if let Some(c) = armed {
-      self.scheduled_timer = Some((deadline, c));
-    }
-  }
-
-  fn cancel_scheduled_timer(&mut self) {
-    if let Some((_, cancellable)) = self.scheduled_timer.take() {
-      cancellable.cancel();
     }
   }
 }
@@ -714,7 +625,7 @@ impl Actor for ActorGraphInterpreter {
     self.active_shells = initial;
     self.current_limit = self.sync_processing_limit;
     for shell_id in shell_ids {
-      self.drive_single_shell(shell_id, true, false, context);
+      self.drive_single_shell(shell_id, false, context);
     }
     self.update_resume_pending();
     if self.active_shells.is_empty() {
@@ -725,11 +636,7 @@ impl Actor for ActorGraphInterpreter {
     } else if !self.resume_pending {
       self.short_circuit_batch(context);
     }
-    if self.resume_pending {
-      self.resume_fire_timers = false;
-    }
-    // No `Resume` is in flight before the first turn, so a backlog queued before start needs one.
-    self.finalize_turn(context, false);
+    self.finalize_turn(context);
     Ok(())
   }
 
@@ -746,65 +653,29 @@ impl Actor for ActorGraphInterpreter {
       return Ok(());
     };
     let _guard = ActiveTurnGuard::enter(&self.shared);
-    let was_resume_pending = self.resume_pending;
+    // Every message gets the full limit (`ActorGraphInterpreter.scala:1047-1054`).
+    self.current_limit = self.sync_processing_limit;
     match command {
-      | ActorGraphInterpreterCommand::TimerTick => {
-        self.cancel_scheduled_timer();
-        self.timer_tick_sent = false;
-        if !self.resume_pending {
-          self.current_limit = self.sync_processing_limit;
-        }
-        self.fire_due_timers(context);
-        self.short_circuit_batch(context);
-        if self.resume_pending && !was_resume_pending {
-          self.resume_fire_timers = false;
-        }
-        self.finalize_turn(context, was_resume_pending);
-      },
       | ActorGraphInterpreterCommand::BoundaryEvent(boxed) => {
-        // Every message gets the full limit, also while a `Resume` is in flight
-        // (`ActorGraphInterpreter.scala:1047-1050`).
-        self.current_limit = self.sync_processing_limit;
         if let Some(envelope) = boxed.take() {
           self.process_boundary_envelope(envelope, context);
-          self.short_circuit_batch(context);
         }
-        self.finalize_turn(context, was_resume_pending);
       },
-      | ActorGraphInterpreterCommand::ResumeShell(shell_id) => {
-        self.current_limit = self.sync_processing_limit;
-        self.drive_single_shell(*shell_id, false, false, context);
-        self.short_circuit_batch(context);
-        self.finalize_turn(context, was_resume_pending);
-      },
+      | ActorGraphInterpreterCommand::ResumeShell(shell_id) => self.drive_single_shell(*shell_id, false, context),
       | ActorGraphInterpreterCommand::RegisterShell(boxed) => {
-        self.current_limit = self.sync_processing_limit;
         if let Some(shell) = boxed.take() {
           self.register_shell(*shell);
-          self.short_circuit_batch(context);
         }
-        self.finalize_turn(context, was_resume_pending);
       },
-      | ActorGraphInterpreterCommand::RescheduleTimers => {
-        if let Some(scheduled) = &self.timer_wake_scheduled {
-          scheduled.store(false, Ordering::Release);
-        }
-        self.sync_timers(context);
+      | ActorGraphInterpreterCommand::Resume => {},
+      | ActorGraphInterpreterCommand::Shutdown => {
+        context.stop(&context.self_ref());
+        return Ok(());
       },
-      | ActorGraphInterpreterCommand::Resume => {
-        let fire_timers = self.resume_fire_timers;
-        self.resume_pending = false;
-        self.current_limit = self.sync_processing_limit;
-        if fire_timers {
-          // Due timers poll before the short-circuit backlog can spend the whole budget.
-          self.fire_due_timers(context);
-        }
-        self.short_circuit_batch(context);
-        self.resume_fire_timers = if self.resume_pending { !fire_timers } else { true };
-        self.finalize_turn(context, false);
-      },
-      | ActorGraphInterpreterCommand::Shutdown => context.stop(&context.self_ref()),
     }
+    self.resume_pending = false;
+    self.short_circuit_batch(context);
+    self.finalize_turn(context);
     Ok(())
   }
 

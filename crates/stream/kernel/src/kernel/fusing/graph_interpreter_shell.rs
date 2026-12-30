@@ -18,19 +18,18 @@
 //! (`ActorGraphInterpreter.scala:681-943`).
 
 use alloc::{borrow::Cow, string::String, vec::Vec};
-use core::{fmt, mem, time::Duration};
+use core::{fmt, mem};
 
-use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
-use fraktor_stream_domain::interpreter::ShellEventBudget;
+use fraktor_stream_domain::{async_time::TimerCadence, interpreter::ShellEventBudget};
 
+use super::{TimerTask, TimerTasks};
 use crate::kernel::{
-  async_time::{SharedClock, StageTimerRegistry},
+  async_time::StageTimerRegistry,
   error::StreamError,
   interpreter::GraphInterpreter,
   materializer::{InterpreterSnapshot, LogicSnapshot, SubFusingActorMaterializer},
   shape::InletId,
-  stage::{AsyncInput, AsyncInputHost},
-  sync::Arc,
+  stage::{AsyncInput, AsyncInputHost, StageContext},
 };
 
 #[cfg(test)]
@@ -52,8 +51,10 @@ pub struct GraphInterpreterShell {
   resume_scheduled: bool,
   interpreter: Option<GraphInterpreter>,
   timers: Option<StageTimerRegistry>,
-  clock: Option<SharedClock>,
-  cancel_deadlines: Vec<(usize, InletId, i64)>,
+  /// The scheduler, once an actor hosts this shell.
+  tasks: Option<TimerTasks>,
+  /// The tasks of the `AfterDelay` cancellations that wait for their delay.
+  cancellations: Vec<(usize, InletId, TimerTask)>,
 }
 
 impl fmt::Debug for GraphInterpreterShell {
@@ -86,8 +87,8 @@ impl GraphInterpreterShell {
       resume_scheduled: false,
       interpreter: None,
       timers: None,
-      clock: None,
-      cancel_deadlines: Vec::new(),
+      tasks: None,
+      cancellations: Vec::new(),
     }
   }
 
@@ -110,18 +111,11 @@ impl GraphInterpreterShell {
     self
   }
 
-  /// Attaches a [`StageTimerRegistry`] to this shell so due stage timers are driven automatically.
+  /// Attaches the [`StageTimerRegistry`] of the stages. The actor that hosts this shell binds it to the
+  /// scheduler of its system.
   #[must_use]
   pub fn with_timers(mut self, timers: StageTimerRegistry) -> Self {
-    self.clock = Some(timers.clock().clone());
     self.timers = Some(timers);
-    self
-  }
-
-  /// Sets the clock that times the shell's `AfterDelay` cancellations when it has no timers.
-  #[must_use]
-  pub(crate) fn with_clock(mut self, clock: SharedClock) -> Self {
-    self.clock.get_or_insert(clock);
     self
   }
 
@@ -147,11 +141,6 @@ impl GraphInterpreterShell {
   #[must_use]
   pub const fn has_interpreter(&self) -> bool {
     self.interpreter.is_some()
-  }
-
-  /// Returns whether this shell has a [`StageTimerRegistry`], which needs a timer waker.
-  pub(crate) const fn has_timers(&self) -> bool {
-    self.timers.is_some()
   }
 
   /// Returns whether this shell has completed `init`.
@@ -209,9 +198,7 @@ impl GraphInterpreterShell {
       interpreter.flush_outputs();
       interpreter.finish();
     }
-    if let Some(timers) = self.timers.as_ref() {
-      timers.clear_all();
-    }
+    self.cancel_tasks();
   }
 
   /// Aborts this shell with `error`, invoking `post_stop` even if it was still uninitialized
@@ -225,29 +212,33 @@ impl GraphInterpreterShell {
       if let Some(interpreter) = self.interpreter.as_mut() {
         interpreter.try_abort(error);
       }
-      if let Some(timers) = self.timers.as_ref() {
-        timers.clear_all();
-      }
+      self.cancel_tasks();
     }
   }
 
-  /// Binds the async inputs to `host` and, when this shell [has timers](Self::has_timers), its timers
-  /// to `timer_waker`.
-  pub(crate) fn bind_wakers(&self, host: &AsyncInputHost, timer_waker: Option<Arc<dyn Fn() + Send + Sync>>) {
+  /// Cancels every timer and every delayed cancellation, once all stages have stopped.
+  fn cancel_tasks(&mut self) {
+    self.cancellations.clear();
+    self.tasks = None;
+    if let Some(timers) = self.timers.as_ref() {
+      timers.clear_all();
+    }
+  }
+
+  /// Binds the async inputs to `host`, and the timers and the delayed cancellations to `tasks`.
+  pub(crate) fn bind(&mut self, host: &AsyncInputHost, tasks: TimerTasks) {
     if let Some(interpreter) = self.interpreter.as_ref() {
       interpreter.bind_async_host(host);
     }
-    if let (Some(timers), Some(timer_waker)) = (self.timers.as_ref(), timer_waker) {
-      timers.set_waker(timer_waker);
+    if let Some(timers) = self.timers.as_ref() {
+      timers.bind(tasks.clone());
     }
+    self.tasks = Some(tasks);
   }
 
-  pub(crate) fn clear_wakers(&self) {
+  pub(crate) fn clear_async_host(&self) {
     if let Some(interpreter) = self.interpreter.as_ref() {
       interpreter.clear_async_host();
-    }
-    if let Some(timers) = self.timers.as_ref() {
-      timers.clear_waker();
     }
   }
 
@@ -272,7 +263,7 @@ impl GraphInterpreterShell {
     interp.execute(budget.saturating_sub(spent));
     interp.flush_outputs();
     let spent = further + interp.executed_events().wrapping_sub(start);
-    self.track_cancellation_deadlines();
+    self.schedule_cancellations();
     let needs_resume = self.finish_batch_resume();
     ((started + own + spent).min(actor_limit), needs_resume)
   }
@@ -292,11 +283,11 @@ impl GraphInterpreterShell {
     ShellEventBudget::interpreter_limit(actor_limit, self.shell_event_limit) as usize
   }
 
-  /// Runs due timers and pending events within the two-tier `min(actor_limit, shell_event_limit)`
-  /// budget, behind the start batch.
+  /// Runs pending events within the two-tier `min(actor_limit, shell_event_limit)` budget, behind the
+  /// start batch (`runBatch`, `ActorGraphInterpreter.scala:834-845`).
   ///
   /// Returns `(spent, needs_resume)`.
-  pub(crate) fn drive_step(&mut self, actor_limit: usize, fire_timers: bool) -> (usize, bool) {
+  pub(crate) fn drive_step(&mut self, actor_limit: usize) -> (usize, bool) {
     if actor_limit == 0 {
       return (0, self.finish_batch_resume());
     }
@@ -308,46 +299,14 @@ impl GraphInterpreterShell {
     if budget == 0 {
       return (0, false);
     }
+    self.start_batch_pending = false;
     let start = interp.executed_events();
-    if mem::take(&mut self.start_batch_pending) {
-      interp.execute(budget);
-    }
-    let mut handlers = 0;
-    let spent = |interp: &GraphInterpreter, handlers: usize| handlers + interp.executed_events().wrapping_sub(start);
-    if let Some(timers) = self.timers.as_ref().filter(|_| fire_timers) {
-      let mut dequeued = 0;
-      while dequeued < budget && spent(interp, handlers) < budget {
-        let Some(firing) = timers.take_next_due() else {
-          break;
-        };
-        dequeued += 1;
-        let rem = budget - spent(interp, handlers);
-        handlers += usize::from(timers.deliver(firing, interp, rem - 1));
-      }
-    }
-    if let Some(now) = self.clock.as_ref().filter(|_| fire_timers).map(SharedClock::now_nanos) {
-      while spent(interp, handlers) < budget {
-        let Some(due) = self.cancel_deadlines.iter().position(|(_, _, deadline)| deadline.wrapping_sub(now) <= 0)
-        else {
-          break;
-        };
-        let (stage, inlet, _) = self.cancel_deadlines.remove(due);
-        let rem = budget - spent(interp, handlers);
-        if interp.fire_cancellation_timer(stage, inlet) {
-          handlers += 1;
-          interp.execute(rem - 1);
-        }
-      }
-    }
-    let rem = budget.saturating_sub(spent(interp, handlers));
-    if rem > 0 {
-      interp.execute(rem);
-    }
+    interp.execute(budget);
     interp.flush_outputs();
-    let total_spent = spent(interp, handlers).min(actor_limit);
-    self.track_cancellation_deadlines();
+    let spent = interp.executed_events().wrapping_sub(start).min(actor_limit);
+    self.schedule_cancellations();
     let needs_resume = self.finish_batch_resume();
-    (total_spent, needs_resume)
+    (spent, needs_resume)
   }
 
   /// Returns whether the caller must queue a `ResumeShell` for this shell: it has work left and
@@ -360,19 +319,27 @@ impl GraphInterpreterShell {
     true
   }
 
-  /// Gives every new `AfterDelay` cancellation its own deadline and forgets the ones whose inlet
-  /// fired or terminated (`GraphStage.scala:775-789`). Without a clock they never fire.
-  fn track_cancellation_deadlines(&mut self) {
-    let (Some(interp), Some(clock)) = (self.interpreter.as_ref(), self.clock.as_ref()) else {
+  /// Registers a task of its own for every new `AfterDelay` cancellation, whose run is an async callback of
+  /// the stage (`GraphStage.scala:775-789`), and drops the ones whose inlet was cancelled or terminated.
+  /// Without an actor the owner of the interpreter fires them.
+  fn schedule_cancellations(&mut self) {
+    let (Some(interp), Some(tasks)) = (self.interpreter.as_mut(), self.tasks.as_ref()) else {
       return;
     };
     let pending = interp.pending_cancellation_timers();
-    self.cancel_deadlines.retain(|(stage, inlet, _)| pending.contains(&(*stage, *inlet)));
-    let now = clock.now_nanos();
+    self.cancellations.retain(|(stage, inlet, _)| pending.contains(&(*stage, *inlet)));
     for (stage, inlet) in pending {
-      let tracked = self.cancel_deadlines.iter().any(|(s, i, _)| (*s, *i) == (stage, inlet));
-      if let Some(delay) = interp.cancellation_delay(stage).filter(|_| !tracked) {
-        self.cancel_deadlines.push((stage, inlet, now.wrapping_add(SharedClock::nanos_of(delay))));
+      let scheduled = self.cancellations.iter().any(|(s, i, _)| (*s, *i) == (stage, inlet));
+      let Some(delay) = interp.cancellation_delay(stage).filter(|_| !scheduled) else {
+        continue;
+      };
+      let cancel = move |cx: &mut StageContext<'_>| {
+        cx.fire_deferred_cancellation(inlet);
+        Ok(())
+      };
+      match tasks.schedule(stage, delay, TimerCadence::Once, cancel) {
+        | Ok(task) => self.cancellations.push((stage, inlet, task)),
+        | Err(error) => interp.invoke_stage_callback(stage, |_| Err(StreamError::from_error(error))),
       }
     }
   }
@@ -409,34 +376,5 @@ impl GraphInterpreterShell {
 
   pub(crate) fn has_pending_work(&self) -> bool {
     self.interpreter.as_ref().is_some_and(GraphInterpreter::is_suspended)
-  }
-
-  /// Arms the wake for the next deadline `delay` away through `schedule`, returning its handle.
-  /// A delay beyond the scheduler's limit is armed at the longest delay it accepts (halving),
-  /// so the wake fires early, finds nothing due and arms again until the deadline arrives.
-  pub(crate) fn arm_wake<T>(
-    delay: Duration,
-    mut schedule: impl FnMut(Duration) -> Result<T, ScheduleError>,
-  ) -> Option<T> {
-    let mut delay = delay;
-    loop {
-      match schedule(delay) {
-        | Ok(armed) => return Some(armed),
-        | Err(ScheduleError::DelayTooLong(_)) if delay > Duration::from_nanos(1) => delay /= 2,
-        | Err(_) => return None,
-      }
-    }
-  }
-
-  /// Returns whether a stage timer or a cancellation deadline of this shell has passed.
-  pub(crate) fn has_due_timer(&self) -> bool {
-    self.next_timer_deadline().is_some_and(|(now, deadline)| deadline.wrapping_sub(now) <= 0)
-  }
-
-  pub(crate) fn next_timer_deadline(&self) -> Option<(i64, i64)> {
-    let now = self.clock.as_ref()?.now_nanos();
-    let timer = self.timers.as_ref().and_then(StageTimerRegistry::next_deadline);
-    let cancellations = self.cancel_deadlines.iter().map(|(_, _, deadline)| *deadline);
-    timer.into_iter().chain(cancellations).min_by_key(|deadline| deadline.wrapping_sub(now)).map(|d| (now, d))
   }
 }

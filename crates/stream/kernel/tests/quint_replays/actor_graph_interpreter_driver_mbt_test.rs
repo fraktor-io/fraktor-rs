@@ -67,16 +67,20 @@ use quint_connect::{Config, Driver, Result as QuintResult, State as ReplayedStat
 use serde::{Deserialize, Serialize};
 
 use crate::{
-  idle_scheduler::IdleScheduler,
+  drive::drive_until,
+  held_scheduler::HeldScheduler,
   mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant},
   test_time::TestTime,
 };
 
 const TIMER_KEY: TimerKey = TimerKey::new(1);
 const TIMER_DELAY: Duration = Duration::from_millis(20);
-/// A timer of the replay: far enough that the real scheduler does not tick between two turns.
-const REPLAY_TIMER_DELAY: Duration = Duration::from_millis(200);
-/// A timer scheduled before the driver starts: far enough that the real scheduler never ticks it.
+/// The two timers of the replay. Their delays tell their tasks apart at the held scheduler.
+const REPLAY_TIMERS: [(TimerKey, Duration); 2] =
+  [(TIMER_KEY, Duration::from_millis(200)), (TimerKey::new(2), Duration::from_millis(300))];
+/// Later than every deadline of the replay.
+const PAST_DEADLINES: Duration = Duration::from_secs(10);
+/// Far enough that the real scheduler never ticks it.
 const SEEDED_TIMER_DELAY: Duration = Duration::from_secs(3600);
 const WAIT: Duration = Duration::from_secs(3);
 const IN0: InletId = InletId::new(0);
@@ -85,12 +89,12 @@ const OUT0: OutletId = OutletId::new(0);
 const SPEC: &str = "specs/interface/actor_graph_interpreter_driver_contract.qnt";
 
 const RUNS: &[(&str, usize)] = &[
-  ("afterDelayTest", 3),
-  ("missingClockTest", 2),
+  ("afterDelayTest", 4),
   ("ownershipRefusedTest", 2),
   ("asyncInputPostedTest", 3),
   ("asyncCallbackAutoProgressTest", 6),
   ("stageTimerAutoFireTest", 6),
+  ("timerPostedTest", 4),
   ("cancelPostedTest", 3),
   ("boundaryDemandAndCancelTest", 5),
   ("eachInputHasTheFullLimitTest", 8),
@@ -98,35 +102,35 @@ const RUNS: &[(&str, usize)] = &[
   ("cancelQueuedPullTest", 9),
   ("cancelAsyncPullTest", 9),
   ("cancelBehindSourceTest", 11),
+  ("twoTimersFireAloneTest", 12),
+  ("timersKeepTheirOrderTest", 8),
+  ("cancelledDeliveryTest", 9),
+  ("replacedDeliveryTest", 8),
+  ("cancelledTaskNeverRunsTest", 6),
+  ("timerBehindInputsTest", 11),
   ("cancelBehindSourceWithTimerTest", 13),
-  ("dueTimerTicksTest", 6),
-  ("timerDueBehindInputsTest", 11),
-  ("dueTimerBeforeBacklogTest", 11),
-  ("shortCircuitTimerOnResumeTest", 13),
-  ("abruptShutdownAbortsLiveGraphTest", 4),
+  ("timerSharesItsTurnTest", 11),
+  ("timerWithBacklogTest", 14),
+  ("abruptShutdownAbortsLiveGraphTest", 5),
 ];
 
 const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "UnownedAdmissionMutant",
     run: "ownershipRefusedTest",
-    edits: &[("val hosted = hasClock and ownsIsland", "val hosted = hasClock")],
+    edits: &[(
+      "driverState: if (ownsIsland) \"PendingCancel\" else \"Refused\"",
+      "driverState: \"PendingCancel\"",
+    )],
     violates: ("admissionFailed", "ownershipRefused"),
     diverges: "ownershipRefusedTest step 1 OwnershipRefused.driverState: expected \"PendingCancel\", got \"Refused\"",
-  },
-  Mutant {
-    name: "ClocklessAdmissionMutant",
-    run: "missingClockTest",
-    edits: &[("val hosted = hasClock and ownsIsland", "val hosted = ownsIsland")],
-    violates: ("admissionFailed", "missingClock"),
-    diverges: "missingClockTest step 1 MissingClock.driverState: expected \"PendingCancel\", got \"Refused\"",
   },
   Mutant {
     name: "EarlyCancelMutant",
     run: "afterDelayTest",
     edits: &[(
       "\"PendingCancel\" else \"Refused\" }",
-      "\"PendingCancel\" else \"Refused\", boundaryCancelled: hosted }",
+      "\"PendingCancel\" else \"Refused\", boundaryCancelled: ownsIsland }",
     )],
     violates: ("delayPending", "startAfterDelay"),
     diverges: "afterDelayTest step 1 StartAfterDelay.boundaryCancelled: expected true, got false",
@@ -134,9 +138,9 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "LeakedTimerMutant",
     run: "abruptShutdownAbortsLiveGraphTest",
-    edits: &[("aborted: true }", "aborted: true, timerArmed: state.timerArmed }")],
-    violates: ("stoppedClearsDriverState", "abortDriver"),
-    diverges: "abruptShutdownAbortsLiveGraphTest step 3 AbortDriver.timerArmed: expected true, got false",
+    edits: &[("aborted: true }", "aborted: true, second: state.second }")],
+    violates: ("stoppedLeavesNoTimer", "abortDriver"),
+    diverges: "abruptShutdownAbortsLiveGraphTest step 4 AbortDriver.second: expected {\"active\":true,\"fires\":0,\"id\":1,\"revoked\":0,\"runs\":0,\"task\":true}, got {\"active\":false,\"fires\":0,\"id\":1,\"revoked\":1,\"runs\":0,\"task\":false}",
   },
   Mutant {
     name: "LiveCompletionMutant",
@@ -163,8 +167,8 @@ const MUTANTS: &[Mutant<'_>] = &[
     name: "LostTimerCancelWakeMutant",
     run: "cancelQueuedPullTest",
     edits: &[(
-      "| TimerTick => fireDueTimer(fresh)",
-      "| TimerTick => fireDueTimer({ ...fresh, mailbox: fresh.mailbox.select(m => m != Cancel) })",
+      "| Scheduled(timer) => runTimer(fresh, timer.key, timer.id)",
+      "| Scheduled(timer) => runTimer({ ...fresh, mailbox: fresh.mailbox.select(m => m != Cancel) }, timer.key, timer.id)",
     )],
     violates: ("cancelKeepsItsTurn", "takeTurn"),
     diverges: "cancelQueuedPullTest step 8 TakeTurn.currentLimit: expected 1, got 0",
@@ -177,31 +181,95 @@ const MUTANTS: &[Mutant<'_>] = &[
     diverges: "cancelQueuedPullTest step 8 TakeTurn.pendingEvents: expected 1, got 0",
   },
   Mutant {
-    name: "StarvedTimerOnResumeMutant",
-    run: "dueTimerTicksTest",
-    edits: &[("val ticks = s.timerDue and not(waits(s, TimerTick))", "val ticks = false")],
-    violates: ("dueTimerHasATurn", "takeTurn"),
-    diverges: "dueTimerTicksTest step 5 TakeTurn.wakeScheduled: expected false, got true",
+    name: "SharedWakeMutant",
+    run: "twoTimersFireAloneTest",
+    edits: &[(
+      "    runEvents(called)
+  }
+
+  // afterPostStop",
+      "    val rang = { ...called, second: if (called.second.active) { ...called.second, fires: called.second.runs + 1 } else called.second }
+    runEvents(rang)
+  }
+
+  // afterPostStop",
+    )],
+    violates: ("timersFireAlone", "takeTurn"),
+    diverges: "twoTimersFireAloneTest step 8 TakeTurn.second: expected {\"active\":true,\"fires\":1,\"id\":1,\"revoked\":0,\"runs\":0,\"task\":true}, got {\"active\":true,\"fires\":0,\"id\":1,\"revoked\":0,\"runs\":0,\"task\":true}",
   },
   Mutant {
-    name: "StarvedTimerBehindShortCircuitMutant",
-    run: "dueTimerBeforeBacklogTest",
+    name: "LatenessFiresMutant",
+    run: "twoTimersFireAloneTest",
     edits: &[(
-      "val timersFirst = s.resumeFireTimers and s.timerDue",
-      "val timersFirst = s.resumeFireTimers and s.timerDue and s.shortCircuit < 2",
+      "    state' = state,
+    lastAction' = DeadlinesPass,",
+      "    state' = { ...state, first: { ...state.first, fires: state.first.runs + 1 } },
+    lastAction' = DeadlinesPass,",
     )],
-    violates: ("noStarvedTimerOnResume", "takeTurn"),
-    diverges: "dueTimerBeforeBacklogTest step 10 TakeTurn.shortCircuit: expected 1, got 2",
+    violates: ("timersFireAlone", "deadlinesPass"),
+    diverges: "twoTimersFireAloneTest step 4 DeadlinesPass.first: expected {\"active\":true,\"fires\":1,\"id\":1,\"revoked\":0,\"runs\":0,\"task\":true}, got {\"active\":true,\"fires\":0,\"id\":1,\"revoked\":0,\"runs\":0,\"task\":true}",
+  },
+  Mutant {
+    name: "StaleDeliveryFiresMutant",
+    run: "replacedDeliveryTest",
+    edits: &[(
+      "val fires = timer.active and timer.id == id",
+      "val fires = timer.active",
+    )],
+    violates: ("activeTimersAreOnTheirWay", "takeTurn"),
+    diverges: "replacedDeliveryTest step 5 TakeTurn.dropped: expected 0, got 1",
+  },
+  Mutant {
+    name: "CancelledDeliveryFiresMutant",
+    run: "cancelledDeliveryTest",
+    edits: &[(
+      "val fires = timer.active and timer.id == id",
+      "val fires = timer.id == id",
+    )],
+    violates: ("everyIdEndsOnce", "takeTurn"),
+    diverges: "cancelledDeliveryTest step 6 TakeTurn.dropped: expected 0, got 1",
+  },
+  Mutant {
+    name: "CancelledTaskSurvivesMutant",
+    run: "cancelledTaskNeverRunsTest",
+    edits: &[(
+      "state' = withTimer(state, key, revoke(timerOf(state, key)))",
+      "state' = withTimer(state, key, { ...revoke(timerOf(state, key)), task: true })",
+    )],
+    violates: ("activeTimersAreOnTheirWay", "cancelFirst"),
+    diverges: "cancelledTaskNeverRunsTest step 4 CancelSecond.second: expected {\"active\":false,\"fires\":0,\"id\":1,\"revoked\":1,\"runs\":0,\"task\":true}, got {\"active\":false,\"fires\":0,\"id\":1,\"revoked\":1,\"runs\":0,\"task\":false}",
+  },
+  Mutant {
+    name: "LostTimerMessageMutant",
+    run: "timerPostedTest",
+    edits: &[(
+      "val sent = state.mailbox.append(Scheduled({ key: key, id: timer.id }))",
+      "val sent = state.mailbox",
+    )],
+    violates: ("activeTimersAreOnTheirWay", "firstTaskRuns"),
+    diverges: "timerPostedTest step 3 FirstTaskRuns.wakeScheduled: expected false, got true",
+  },
+  Mutant {
+    name: "FreeStaleDeliveryMutant",
+    run: "cancelledDeliveryTest",
+    edits: &[(
+      "val stale = { ...s, currentLimit: leftByTimer, dropped: 1 }",
+      "val stale = { ...s, dropped: 1 }",
+    )],
+    violates: ("turnChargesAll", "takeTurn"),
+    diverges: "cancelledDeliveryTest step 6 TakeTurn.currentLimit: expected 2, got 1",
   },
   Mutant {
     name: "SkippedBacklogAfterTimerMutant",
-    run: "dueTimerBeforeBacklogTest",
+    run: "timerSharesItsTurnTest",
     edits: &[(
-      "val drained = least(fired.currentLimit, s.shortCircuit)",
-      "val drained = if (timersFirst) 0 else least(fired.currentLimit, s.shortCircuit)",
+      "    val drained = runBacklog(worked)
+",
+      "    val drained = if (worked.first.fires > s.first.fires) worked else runBacklog(worked)
+",
     )],
     violates: ("waitingWorkSpendsTheLimit", "takeTurn"),
-    diverges: "dueTimerBeforeBacklogTest step 10 TakeTurn.currentLimit: expected 1, got 0",
+    diverges: "timerSharesItsTurnTest step 10 TakeTurn.currentLimit: expected 1, got 0",
   },
   Mutant {
     name: "UnderchargedAsyncBudgetMutant",
@@ -226,11 +294,15 @@ enum Action {
   StartDriver,
   StartAfterDelay,
   DelayElapsed,
-  MissingClock,
   OwnershipRefused,
   EnqueueAsyncInput,
-  ScheduleStageTimer,
-  ClockAdvanceDue,
+  ScheduleFirst,
+  ScheduleSecond,
+  CancelFirst,
+  CancelSecond,
+  DeadlinesPass,
+  FirstTaskRuns,
+  SecondTaskRuns,
   BoundaryRequest,
   BoundaryCancel,
   TakeTurn,
@@ -238,21 +310,45 @@ enum Action {
   AbortDriver,
 }
 
+/// What waits on the connection between the source and the boundary stage.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "tag")]
+enum Port {
+  #[default]
+  Idle,
+  PullQueued,
+  Ready,
+  PushQueued,
+}
+
+/// One timer: its slot in the registry, its task at the scheduler, and what the stage saw of it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+struct Timer {
+  id: u64,
+  active: bool,
+  task: bool,
+  runs: usize,
+  fires: usize,
+  revoked: usize,
+}
+
 /// What the replay sees of the actor, its mailbox and the graph.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct State {
   driver_state: String,
+  port: Port,
   async_pending: usize,
   wake_scheduled: bool,
-  timer_armed: bool,
-  timer_due: bool,
+  first: Timer,
+  second: Timer,
   boundary_demand: usize,
   boundary_cancelled: bool,
   current_limit: u32,
+  ran: usize,
+  dropped: usize,
   pending_events: usize,
   delivered_count: usize,
-  timer_fires: usize,
   aborted: bool,
   post_stop_count: usize,
   short_circuit: usize,
@@ -263,6 +359,11 @@ struct Metrics {
   delivered: AtomicUsize,
   pulls: AtomicUsize,
   timer_fires: AtomicUsize,
+  /// The firings of each of [`REPLAY_TIMERS`].
+  fires: [AtomicUsize; 2],
+  /// The events of the shells in the seeded backlog.
+  backlog_events: AtomicUsize,
+  port: Mutex<Port>,
   async_ran: AtomicUsize,
   boundary_signals: AtomicUsize,
   queued_events: AtomicUsize,
@@ -276,6 +377,11 @@ struct Metrics {
   cancel_requested: AtomicBool,
   clock_nanos: AtomicU64,
 }
+impl Metrics {
+  fn port_becomes(&self, port: Port) {
+    *self.port.lock().unwrap() = port;
+  }
+}
 impl Clock for Metrics {
   fn monotonic(&self) -> Duration {
     Duration::from_nanos(self.clock_nanos.load(SeqCst))
@@ -287,8 +393,10 @@ impl OutHandler for TestOut {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     self.1.ran_events.fetch_add(1, SeqCst);
     self.1.pulls.fetch_add(1, SeqCst);
+    self.1.port_becomes(Port::Ready);
     if let Some(n) = &mut self.0 {
       self.1.queued_events.fetch_add(1, SeqCst);
+      self.1.port_becomes(Port::PushQueued);
       cx.push(OUT0, *n).map_err(StreamError::from_protocol)?;
       *n += 1;
     }
@@ -306,9 +414,11 @@ impl InHandler for BoundaryIn {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     self.1.ran_events.fetch_add(1, SeqCst);
     self.1.pushes.fetch_add(1, SeqCst);
+    self.1.port_becomes(Port::Idle);
     self.0.offer_upstream(cx.grab::<i32>(IN0)?);
     if self.0.remaining_demand() > 0 && !cx.has_been_pulled(IN0) && !cx.is_closed_in(IN0) {
       self.1.queued_events.fetch_add(1, SeqCst);
+      self.1.port_becomes(Port::PullQueued);
       cx.pull(IN0).map_err(StreamError::from_protocol)?;
     }
     Ok(())
@@ -336,9 +446,12 @@ impl TimerHandler for TestTimer {
 
 struct PushTimer(Arc<Metrics>);
 impl TimerHandler for PushTimer {
-  fn on_timer(&mut self, cx: &mut StageContext<'_>, _: TimerKey) -> Result<(), StreamError> {
+  fn on_timer(&mut self, cx: &mut StageContext<'_>, key: TimerKey) -> Result<(), StreamError> {
     self.0.timer_fires.fetch_add(1, SeqCst);
+    let timer = REPLAY_TIMERS.iter().position(|(own, _)| *own == key).expect("a timer of the replay");
+    self.0.fires[timer].fetch_add(1, SeqCst);
     if cx.is_available_out(OUT0) {
+      self.0.port_becomes(Port::PushQueued);
       self.0.queued_events.fetch_add(1, SeqCst);
       cx.push(OUT0, 99).map_err(StreamError::from_protocol)?;
     }
@@ -370,7 +483,7 @@ impl Subscriber<i32> for ProbeSub {
 type Sub = Arc<dyn Subscription>;
 type Cb = AsyncCallback<Option<i32>>;
 type Wired = (GraphInterpreter, Cb, Sub, mpsc::Receiver<Result<i32, StreamError>>);
-type Live = (ActorSystem, StreamMaterializer, ActorRef, StageTimerRegistry, Cb, Sub);
+type Live = (ActorSystem, ActorRef, StageTimerRegistry, Cb, Sub);
 
 // StageLogic has a single post-stop slot. Pair attach with the same release as install.
 fn count_stop(logic: &mut StageLogic, reg: Option<&StageTimerRegistry>, m: Arc<Metrics>) {
@@ -380,6 +493,7 @@ fn count_stop(logic: &mut StageLogic, reg: Option<&StageTimerRegistry>, m: Arc<M
       t.release();
     }
     m.post_stop.fetch_add(1, SeqCst);
+    m.port_becomes(Port::Idle);
   });
 }
 
@@ -402,6 +516,7 @@ fn wire_graph(
         m_cb.async_ran.fetch_add(1, SeqCst);
         if cx.is_available_out(OUT0) {
           m_cb.queued_events.fetch_add(1, SeqCst);
+          m_cb.port_becomes(Port::PushQueued);
           cx.push(OUT0, v).map_err(StreamError::from_protocol)?;
         }
       },
@@ -420,6 +535,7 @@ fn wire_graph(
       cx.cancel(IN0, None);
     } else if !cx.has_been_pulled(IN0) && !cx.is_closed_in(IN0) {
       m_sig.queued_events.fetch_add(1, SeqCst);
+      m_sig.port_becomes(Port::PullQueued);
       cx.pull(IN0).map_err(StreamError::from_protocol)?;
     }
     Ok(())
@@ -440,10 +556,10 @@ fn wire_graph(
   (gi, cb, srx.recv().expect("subscribed"), rx)
 }
 
-/// The seeded interpreter's short-circuit backlog, budget and `resume_pending` after its last turn.
+/// The short-circuit backlog, budget and `resume_pending` of the interpreter after its last turn.
 type Backlog = Arc<Mutex<(usize, u32, bool)>>;
 
-/// Hosts the seeded interpreter and records its backlog through the public accessors after every
+/// Hosts the interpreter and records its backlog through the public accessors after every
 /// turn, so the replay compares the production queue rather than a count it derives itself.
 struct Observed(ActorGraphInterpreter, Backlog);
 impl Observed {
@@ -516,17 +632,22 @@ const STEPPED: &str = "stream-test.stepped-dispatcher";
 
 const SYNC_LIMIT: u32 = 2;
 
+/// Runs the interpreter actor turn by turn, on a scheduler that runs a task
+/// only when the replay says so.
 struct Harness {
   live: Option<Live>,
   mailbox: StepExecutor,
+  tasks: HeldScheduler,
   bnd: Arc<ActorOutputBoundary<i32>>,
   m: Arc<Metrics>,
   enqueued_async: usize,
+  timers: [Timer; 2],
   current_limit: u32,
+  ran: usize,
+  dropped: usize,
   delayed: Option<(ActorSystem, StreamMaterializer, ActorRef)>,
   short_circuit: usize,
   backlog: Backlog,
-  seeded_timer: bool,
 }
 
 impl Harness {
@@ -535,14 +656,17 @@ impl Harness {
     Self {
       live: None,
       mailbox,
+      tasks: HeldScheduler::default(),
       bnd: ActorOutputBoundary::new(),
       m: Arc::default(),
       enqueued_async: 0,
+      timers: Default::default(),
       current_limit: SYNC_LIMIT,
+      ran: 0,
+      dropped: 0,
       delayed: None,
       short_circuit: 0,
       backlog: Backlog::default(),
-      seeded_timer: false,
     }
   }
 
@@ -551,6 +675,7 @@ impl Harness {
       + self.m.boundary_signals.load(SeqCst)
       + self.m.timer_fires.load(SeqCst)
       + self.m.ran_events.load(SeqCst)
+      + self.m.backlog_events.load(SeqCst)
   }
 
   fn run(&mut self) {
@@ -562,139 +687,146 @@ impl Harness {
     }
   }
 
-  /// Takes one interpreter turn and charges what it observably ran: callbacks, timer handlers and
-  /// stage events (`GraphInterpreterShell::drive_step`).
+  /// Takes one turn, and reads from the interpreter what it left of the limit. What the turn paid for but
+  /// no handler saw is the delivery of a timer that was no longer active.
   fn observed_turn(&mut self) {
     let before = self.observed_work();
     assert!(self.mailbox.step(), "a message waits for the actor");
-    self.current_limit = SYNC_LIMIT - (self.observed_work() - before) as u32;
+    self.observe_backlog();
+    self.ran = self.observed_work() - before;
+    self.dropped = (SYNC_LIMIT - self.current_limit) as usize - self.ran;
   }
 
   fn start_after_delay(&mut self) {
-    let mut sys = ActorSystem::new("DriverDelayed", Arc::new(ChannelBoundary::new()));
+    let mut sys = ActorSystem::with_setup("DriverDelayed", Arc::new(ChannelBoundary::new()), self.tasks.setup());
     let sup = StreamSupervisor::start(&sys).expect("supervisor");
     let mat = StreamMaterializer::defaults().with_supervisor(&sup).with_clock(SharedClock::new(self.m.clone()));
     let actor = mat.materialize_interpreter(after_delay_graph(&self.m), None).expect("host delay");
-    sys.run_until_idle();
+    assert!(drive_until(&mut sys, |_| self.tasks.live(TIMER_DELAY) == 1), "the cancellation has a task of its own");
     assert!(self.m.cancel_requested.load(SeqCst), "the hosted sink requested cancellation");
     self.delayed = Some((sys, mat, actor));
   }
 
   fn elapse_delay(&mut self) {
     let (sys, _, actor) = self.delayed.as_mut().expect("hosted delay");
-    let deadline = Instant::now() + TestTime::dilated(WAIT);
-    while !actor.is_terminated() && Instant::now() < deadline {
-      // The sink cancels during shell init, but the actor reads the clock for the deadline only
-      // on its first turn, so keep advancing until any deadline it recorded is due.
-      self.m.clock_nanos.fetch_add(TIMER_DELAY.as_nanos() as u64, SeqCst);
-      sys.run_until_idle();
-      thread::sleep(TestTime::dilated(Duration::from_millis(2)));
-    }
+    self.tasks.run(TIMER_DELAY);
+    drive_until(sys, |_| actor.is_terminated());
   }
 
-  fn clockless_refused(&self) -> bool {
-    let sys =
-      ActorSystem::with_setup("DriverNoClock", Arc::new(Clockless(ChannelBoundary::new())), IdleScheduler::setup());
-    let sup = StreamSupervisor::start(&sys).expect("supervisor");
-    let mat = StreamMaterializer::defaults().with_supervisor(&sup);
-    let refused = mat.materialize_interpreter(after_delay_graph(&self.m), None).is_err();
-    assert_eq!(mat.retained_count(), 0);
-    refused
+  fn start_driver(&mut self) {
+    let disp = Dispatchers::with_defaults().with_executor(STEPPED, Arc::new(self.mailbox.clone()), Throughput::new(1));
+    let setup = self.tasks.setup().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
+    let mut sys = ActorSystem::with_setup("DriverMbt", Arc::new(ChannelBoundary::new()), setup);
+    let timers = StageTimerRegistry::new(SharedClock::new(self.m.clone()));
+    let (gi, cb, sub, _) = wire_graph(&self.bnd, None, Some(&timers), &self.m);
+    let aref = self.spawn(&mut sys, gi.with_chase_limit(0), &timers);
+    // The run that starts an actor takes the first message as well (`Mailbox.scala:262-272`). This one makes
+    // the `Resume` of a backlog wait for the next run.
+    aref.tell((), aref.no_sender());
+    self.mailbox.await_run(&mut sys);
+    assert!(self.mailbox.step(), "the actor starts");
+    sys.run_until_idle();
+    self.live = Some((sys, aref, timers, cb, sub));
+    self.observe_backlog();
+  }
+
+  fn on_timer_action(&mut self, action: Action) {
+    let (_, _, registry, ..) = self.live.as_ref().expect("a running driver");
+    let index = usize::from(matches!(action, Action::ScheduleSecond | Action::CancelSecond | Action::SecondTaskRuns));
+    let (key, delay) = REPLAY_TIMERS[index];
+    match action {
+      | Action::ScheduleFirst | Action::ScheduleSecond => {
+        registry.stage_timers(0).schedule_once(key, delay).expect("the timer is scheduled");
+      },
+      | Action::CancelFirst | Action::CancelSecond => registry.stage_timers(0).cancel(key),
+      | _ => {
+        self.tasks.run(delay);
+        self.timers[index].runs += 1;
+      },
+    }
   }
 
   fn apply(&mut self, action: Action) -> State {
     let mut refused = false;
     match action {
-      | Action::MissingClock => refused = self.clockless_refused(),
       | Action::OwnershipRefused => refused = stopping_supervisor_refuses_spawn(),
       | Action::StartAfterDelay => self.start_after_delay(),
       | Action::DelayElapsed => self.elapse_delay(),
       | Action::Init => *self = Self::new(),
-      | Action::StartDriver => {
-        let disp =
-          Dispatchers::with_defaults().with_executor(STEPPED, Arc::new(self.mailbox.clone()), Throughput::new(1));
-        let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
-        let mut sys = ActorSystem::with_setup("DriverMbt", Arc::new(ChannelBoundary::new()), setup);
-        let sup = StreamSupervisor::start(&sys).expect("supervisor");
-        let clk = SharedClock::new(self.m.clone());
-        let timers = StageTimerRegistry::new(clk.clone());
-        let attrs = Attributes::from_attribute(SyncProcessingLimitAttribute::new(SYNC_LIMIT))
-          .and(&Attributes::from_attribute(DispatcherAttribute::new(STEPPED)));
-        let mat = StreamMaterializer::from_attributes(attrs).with_supervisor(&sup).with_clock(clk);
-        let (gi, cb, sub, _) = wire_graph(&self.bnd, None, Some(&timers), &self.m);
-        if self.seeded_timer {
-          timers.stage_timers(0).schedule_once(TIMER_KEY, SEEDED_TIMER_DELAY);
-        }
-        if self.short_circuit == 0 {
-          let aref = mat.materialize_interpreter(gi.with_chase_limit(0), Some(timers.clone())).expect("materialize");
-          self.mailbox.await_run(&mut sys);
-          self.live = Some((sys, mat, aref, timers, cb, sub));
-          self.run();
-        } else {
-          let aref = self.spawn_seeded(&mut sys, gi, &timers);
-          self.mailbox.await_run(&mut sys);
-          self.live = Some((sys, mat, aref, timers, cb, sub));
-          self.step_seeded();
-          self.observe_backlog();
-        }
-      },
+      | Action::StartDriver => self.start_driver(),
       | Action::EnqueueShortCircuit => self.short_circuit += 1,
       | Action::BoundaryRequest | Action::BoundaryCancel => {
         if let Some(l) = &mut self.live {
           if action == Action::BoundaryRequest {
-            l.5.request(1).expect("request");
+            l.4.request(1).expect("request");
             self.run();
           } else {
-            l.5.cancel().expect("cancel");
+            l.4.cancel().expect("cancel");
           }
         }
       },
-      | Action::EnqueueAsyncInput | Action::ScheduleStageTimer => {
-        if let Some(l) = &mut self.live {
-          if action == Action::EnqueueAsyncInput {
-            l.4.invoke(Some(42));
-            self.enqueued_async += 1;
-          } else {
-            l.3.stage_timers(0).schedule_once(TIMER_KEY, REPLAY_TIMER_DELAY);
-            self.run();
-          }
-        } else {
-          self.seeded_timer = action == Action::ScheduleStageTimer;
-        }
+      | Action::EnqueueAsyncInput => {
+        self.live.as_ref().expect("a running driver").3.invoke(Some(42));
+        self.enqueued_async += 1;
       },
-      | Action::TakeTurn if self.short_circuit > 0 => {
-        self.step_seeded();
-        self.observe_backlog();
-      },
+      | Action::ScheduleFirst
+      | Action::ScheduleSecond
+      | Action::CancelFirst
+      | Action::CancelSecond
+      | Action::FirstTaskRuns
+      | Action::SecondTaskRuns => self.on_timer_action(action),
       | Action::TakeTurn => self.observed_turn(),
-      | Action::ClockAdvanceDue => {
-        let now = self.m.clock_nanos.load(SeqCst) as i64;
-        let deadline = self.live.as_ref().and_then(|l| l.3.next_deadline()).expect("an armed timer");
-        self.m.clock_nanos.fetch_add(deadline.wrapping_sub(now) as u64, SeqCst);
-        // Only the scheduler wakes an actor at rest. A turn before it sends the tick itself.
-        if let Some(l) = self.live.as_mut().filter(|_| !self.mailbox.pending()) {
-          self.mailbox.await_run(&mut l.0);
+      | Action::DeadlinesPass => {
+        self.m.clock_nanos.fetch_add(PAST_DEADLINES.as_nanos() as u64, SeqCst);
+        if let Some((sys, ..)) = &mut self.delayed {
+          sys.run_until_idle();
         }
       },
       | Action::CompleteGraph | Action::AbortDriver => {
-        if let Some(l) = &mut self.live {
-          if action == Action::CompleteGraph {
-            l.4.invoke(None);
-          } else {
-            l.1.shutdown();
-            if !l.2.is_terminated() {
-              self.mailbox.await_run(&mut l.0);
-            }
-          }
+        let l = self.live.as_mut().expect("a running driver");
+        if action == Action::CompleteGraph {
+          l.3.invoke(None);
+        } else {
+          l.0.stop(&l.1);
         }
-        self.run();
+        let (mailbox, actor) = (&self.mailbox, l.1.clone());
+        let ended = drive_until(&mut l.0, |_| {
+          while mailbox.step() {}
+          actor.is_terminated()
+        });
+        assert!(ended, "the interpreter stops");
         self.short_circuit = 0;
       },
     }
+    self.observe_timers();
+    self.observe(action, refused)
+  }
+
+  /// Reads both timers. A timer that lost its id without a firing was cancelled or replaced.
+  fn observe_timers(&mut self) {
+    let Some((_, _, registry, ..)) = &self.live else { return };
+    for (index, (key, delay)) in REPLAY_TIMERS.into_iter().enumerate() {
+      let (slot, before) = (registry.slot(0, key), self.timers[index]);
+      let id = slot.map_or(before.id, |slot| slot.generation());
+      let active = slot.is_some_and(|slot| slot.is_active());
+      let fires = self.m.fires[index].load(SeqCst);
+      let revoked = before.active && (id != before.id || !active) && fires == before.fires;
+      self.timers[index] = Timer {
+        id,
+        active,
+        task: self.tasks.live(delay) > 0,
+        fires,
+        revoked: before.revoked + usize::from(revoked),
+        ..before
+      };
+    }
+  }
+
+  fn observe(&self, action: Action, refused: bool) -> State {
     let driver_state = match (&self.live, &self.delayed) {
       | (_, Some((_, _, actor))) if actor.is_terminated() => "Stopped",
       | (_, Some(_)) => "PendingCancel",
-      | (Some(l), _) if l.2.is_terminated() => "Stopped",
+      | (Some(l), _) if l.1.is_terminated() => "Stopped",
       | (Some(_), _) => "Running",
       | _ if refused => "Refused",
       | _ => "Created",
@@ -710,25 +842,22 @@ impl Harness {
       if shut_down { 0 } else { self.m.queued_events.load(SeqCst).saturating_sub(self.m.ran_events.load(SeqCst)) };
     State {
       driver_state: String::from(driver_state),
+      port: *self.m.port.lock().unwrap(),
       async_pending,
       wake_scheduled: self.mailbox.pending(),
-      timer_armed: self.live.as_ref().map_or(self.seeded_timer, |l| l.3.queued() > 0),
-      timer_due: self.timer_due(),
+      first: self.timers[0],
+      second: self.timers[1],
       boundary_demand: demand as usize,
       boundary_cancelled: cancelled,
       current_limit: self.current_limit,
+      ran: self.ran,
+      dropped: self.dropped,
       pending_events,
       delivered_count: self.m.delivered.load(SeqCst),
-      timer_fires: self.m.timer_fires.load(SeqCst),
       aborted,
       post_stop_count: self.m.post_stop.load(SeqCst),
       short_circuit: self.short_circuit,
     }
-  }
-
-  fn timer_due(&self) -> bool {
-    let now = self.m.clock_nanos.load(SeqCst) as i64;
-    self.live.as_ref().and_then(|l| l.3.next_deadline()).is_some_and(|d| d.wrapping_sub(now) <= 0)
   }
 
   fn observe_backlog(&mut self) {
@@ -737,23 +866,14 @@ impl Harness {
     assert_eq!(resume_pending, self.short_circuit > 0, "a Resume is on its way exactly while a backlog waits");
   }
 
-  /// Takes exactly one interpreter turn, so a self-sent `Resume` stays queued for the next one.
-  fn step_seeded(&mut self) {
-    if let Some(l) = self.live.as_mut() {
-      l.0.run_until_idle();
-      self.mailbox.step();
-      l.0.run_until_idle();
-    }
-  }
-
-  /// Hosts an interpreter whose short-circuit queue already holds `short_circuit` events beyond
-  /// the two its budget drains on enqueue, the backlog a `Resume` turn drains.
-  fn spawn_seeded(&self, sys: &mut ActorSystem, gi: GraphInterpreter, timers: &StageTimerRegistry) -> ActorRef {
-    let shell = GraphInterpreterShell::with_interpreter(0, "seeded", gi).with_timers(timers.clone());
-    let mut actor = ActorGraphInterpreter::new(STEPPED, 2, shell);
+  /// Hosts an interpreter whose short-circuit queue already holds `short_circuit` events, the backlog that
+  /// a `Resume` turn drains.
+  fn spawn(&self, sys: &mut ActorSystem, gi: GraphInterpreter, timers: &StageTimerRegistry) -> ActorRef {
+    let shell = GraphInterpreterShell::with_interpreter(0, "driver", gi).with_timers(timers.clone());
+    let mut actor = ActorGraphInterpreter::new(STEPPED, SYNC_LIMIT, shell);
     for idx in 0..self.short_circuit {
       let id = (idx + 10) as u64;
-      actor.register_shell(GraphInterpreterShell::with_interpreter(id, "seeded-subfused", one_event()));
+      actor.register_shell(GraphInterpreterShell::with_interpreter(id, "seeded-subfused", one_event(&self.m)));
     }
     let slot = Mutex::new(Some(Observed(actor, self.backlog.clone())));
     let props = Props::new(move || slot.lock().unwrap().take().expect("spawned once")).with_dispatcher(STEPPED);
@@ -833,15 +953,21 @@ fn actor_graph_interpreter_driver_rejects_mutants() {
 
 /// A shell that costs exactly one interpreter event: the sink cancels when it starts, and the
 /// source ends as it handles the cancel.
-fn one_event() -> GraphInterpreter {
-  struct Ends;
+fn one_event(m: &Arc<Metrics>) -> GraphInterpreter {
+  struct Ends(Arc<Metrics>);
   impl OutHandler for Ends {
     fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
       Ok(())
     }
+
+    fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, _: Option<StreamError>) -> Result<(), StreamError> {
+      self.0.backlog_events.fetch_add(1, SeqCst);
+      cx.complete_stage();
+      Ok(())
+    }
   }
   let mut src = StageLogic::new(vec![], vec![0]);
-  src.set_out_handler(0, Box::new(Ends));
+  src.set_out_handler(0, Box::new(Ends(m.clone())));
   let mut sink = StageLogic::new(vec![0], vec![]);
   sink.set_in_handler(0, Box::new(Discard));
   sink.set_pre_start(|cx| {
@@ -924,7 +1050,7 @@ fn cancellation_waits_for_earlier_source_work() {
       sys.run_until_idle();
     }
     if due {
-      timers.stage_timers(0).schedule_once(TIMER_KEY, SEEDED_TIMER_DELAY);
+      timers.stage_timers(0).schedule_once(TIMER_KEY, SEEDED_TIMER_DELAY).expect("the timer is scheduled");
       while mailbox.step() {
         sys.run_until_idle();
       }
@@ -959,7 +1085,7 @@ fn cancellation_waits_for_earlier_source_work() {
     let left = if earlier == 1 { SYNC_LIMIT } else { SYNC_LIMIT - 1 };
     assert_eq!(step(), (1 + earlier, 0, left, false, (0, 0), 0), "ResumeShell comes before the cancellation");
     assert_eq!(step(), (1 + earlier, 0, 0, false, (1, 1), 1), "cancel callback and event");
-    assert_eq!(m.timer_fires.load(SeqCst), 0, "a due timer ticks behind the cancellation");
+    assert_eq!(m.timer_fires.load(SeqCst), 0, "a timer whose task has not run fires nothing");
     assert_eq!(m.pushes.load(SeqCst), 1);
     assert_eq!(m.delivered.load(SeqCst), 1);
     assert!(driver.is_terminated());
@@ -1247,7 +1373,7 @@ fn deferred_after_delay_cancellation_reaches_upstream_under_the_driver() {
   wait_until(|| aref.is_terminated(), "the stream completes after the deferred cancellation");
 }
 
-/// A transport that reports no platform time. With an [`IdleScheduler`] neither the system nor the
+/// A transport that reports no platform time. With a [`HeldScheduler`] neither the system nor the
 /// supervisor has a clock.
 struct Clockless(ChannelBoundary);
 impl ShardBoundary for Clockless {
@@ -1265,22 +1391,21 @@ fn keep_going() -> StageLogic {
   stage
 }
 
+/// `AfterDelay` waits for the scheduler of the system alone (`GraphStage.scala:775-789`).
 #[test]
-fn clockless_hosting_rejects_an_after_delay_cancellation_it_cannot_time() {
-  let mut sys =
-    ActorSystem::with_setup("DriverClockless", Arc::new(Clockless(ChannelBoundary::new())), IdleScheduler::setup());
+fn a_host_without_a_clock_runs_an_after_delay_cancellation() {
+  let tasks = HeldScheduler::default();
+  let mut sys = ActorSystem::with_setup("DriverClockless", Arc::new(Clockless(ChannelBoundary::new())), tasks.setup());
   let sup = StreamSupervisor::start(&sys).expect("supervisor");
   assert!(sup.clock().is_none(), "the boundary supplies no clock");
   let mat = StreamMaterializer::defaults().with_supervisor(&sup);
   let m = Arc::new(Metrics::default());
-  assert!(mat.materialize_interpreter(after_delay_graph(&m), None).is_err(), "no clock can fire the delay");
-  assert_eq!(mat.retained_count(), 0, "the rejected graph is not retained");
-  let timeless = mat.materialize_interpreter(GraphInterpreter::new(vec![keep_going()], vec![]), None);
-  assert!(timeless.is_ok(), "a graph that needs no time still runs without a clock");
-  let clocked = mat.with_attributes(Attributes::none()).with_clock(SharedClock::new(m.clone()));
-  assert!(clocked.materialize_interpreter(after_delay_graph(&m), None).is_ok(), "an installed clock times it");
-  mat.shutdown();
-  sys.run_until_idle();
+  let actor = mat.materialize_interpreter(after_delay_graph(&m), None).expect("host the graph");
+  assert!(drive_until(&mut sys, |_| tasks.live(TIMER_DELAY) == 1), "the cancellation waits for its task");
+  assert_eq!(m.cancel_events.load(SeqCst), 0);
+  tasks.run(TIMER_DELAY);
+  assert!(drive_until(&mut sys, |_| actor.is_terminated()), "the stream completes after the cancellation");
+  assert_eq!(m.cancel_events.load(SeqCst), 1);
 }
 
 struct Done;
@@ -1427,53 +1552,24 @@ fn hosted_graph_snapshot_reports_the_interpreter_topology() {
   assert_eq!(hosted_connections(&mat).iter().map(Vec::len).collect::<Vec<_>>(), [1], "one edge, one connection");
 }
 
-fn delayed_with_post_stop(stopped: &Arc<AtomicBool>) -> GraphInterpreter {
-  let flag = stopped.clone();
-  let mut src = StageLogic::new(vec![], vec![0]);
-  src.set_out_handler(0, Box::new(TestOut(None, Arc::new(Metrics::default()))));
-  let mut sink = StageLogic::new(vec![0], vec![]);
-  sink.set_in_handler(0, Box::new(Discard));
-  sink.set_attributes(&Attributes::cancellation_strategy(CancellationStrategy::after_delay(
-    TIMER_DELAY,
-    CancellationStrategy::CompleteStage,
-  )));
-  sink.set_pre_start(|cx| {
-    cx.set_keep_going(true);
-    Ok(())
-  });
-  sink.set_post_stop(move || flag.store(true, SeqCst));
-  GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))])
-}
-
 #[test]
 fn refused_initialized_interpreter_runs_post_stop() {
-  let mut sys = ActorSystem::with_setup(
-    "DriverRefusedTeardown",
-    Arc::new(Clockless(ChannelBoundary::new())),
-    IdleScheduler::setup(),
-  );
+  let mut sys = ActorSystem::new("DriverRefusedTeardown", Arc::new(ChannelBoundary::new()));
   let sup = StreamSupervisor::start(&sys).expect("supervisor");
   let mat = StreamMaterializer::defaults().with_supervisor(&sup);
-
-  let delay_stopped = Arc::new(AtomicBool::new(false));
-  let mut gi = delayed_with_post_stop(&delay_stopped);
-  gi.init();
-  assert!(mat.materialize_interpreter(gi, None).is_err(), "clockless AfterDelay must be refused");
-  assert!(delay_stopped.load(SeqCst), "refused initialized interpreter must run post_stop");
-
-  let uninit_stopped = Arc::new(AtomicBool::new(false));
-  assert!(mat.materialize_interpreter(delayed_with_post_stop(&uninit_stopped), None).is_err());
-  assert!(!uninit_stopped.load(SeqCst), "uninitialized refused interpreter must not run post_stop");
-
   mat.shutdown();
-  let shutdown_stopped = Arc::new(AtomicBool::new(false));
-  let flag = shutdown_stopped.clone();
-  let mut live = keep_going();
-  live.set_post_stop(move || flag.store(true, SeqCst));
-  let mut gi_shutdown = GraphInterpreter::new(vec![live], vec![]);
-  gi_shutdown.init();
-  assert!(mat.materialize_interpreter(gi_shutdown, None).is_err(), "shut-down materializer must refuse hosting");
-  assert!(shutdown_stopped.load(SeqCst), "interpreter refused after shutdown must run post_stop");
+  for initialized in [false, true] {
+    let stopped = Arc::new(AtomicBool::new(false));
+    let flag = stopped.clone();
+    let mut stage = keep_going();
+    stage.set_post_stop(move || flag.store(true, SeqCst));
+    let mut gi = GraphInterpreter::new(vec![stage], vec![]);
+    if initialized {
+      gi.init();
+    }
+    assert!(mat.materialize_interpreter(gi, None).is_err(), "shut-down materializer must refuse hosting");
+    assert_eq!(stopped.load(SeqCst), initialized, "only a started stage receives postStop");
+  }
   sys.run_until_idle();
 }
 
@@ -1582,7 +1678,8 @@ fn single_stage_and_nested_inner_dispatchers_override_the_graph_dispatcher() {
 fn due_timer_does_not_starve_while_callbacks_are_queued() {
   let mailbox = StepExecutor::default();
   let disp = Dispatchers::with_defaults().with_executor(STEPPED, Arc::new(mailbox.clone()), Throughput::new(1));
-  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
+  let tasks = HeldScheduler::default();
+  let setup = tasks.setup().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
   let mut sys = ActorSystem::with_setup("DriverTimerFairness", Arc::new(ChannelBoundary::new()), setup);
   let sup = StreamSupervisor::start(&sys).expect("supervisor");
   let m = Arc::new(Metrics::default());
@@ -1615,7 +1712,7 @@ fn due_timer_does_not_starve_while_callbacks_are_queued() {
   mailbox.await_run(&mut sys);
   drain(&mut sys);
 
-  timers.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
+  timers.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY).expect("the timer is scheduled");
   drain(&mut sys);
 
   for _ in 0..3 {
@@ -1626,7 +1723,7 @@ fn due_timer_does_not_starve_while_callbacks_are_queued() {
   sys.run_until_idle();
   assert_eq!(async_runs.load(SeqCst), 1, "each callback takes a turn of its own");
 
-  m.clock_nanos.fetch_add(TIMER_DELAY.as_nanos() as u64, SeqCst);
+  tasks.run(TIMER_DELAY);
 
   for _ in 0..20 {
     if m.timer_fires.load(SeqCst) > 0 {
@@ -1643,17 +1740,15 @@ fn due_timer_does_not_starve_while_callbacks_are_queued() {
   mat.shutdown();
   mailbox.await_run(&mut sys);
   drain(&mut sys);
-  assert_eq!(
-    fired, 1,
-    "due stage timer starved while callbacks were continuously queued (async_runs={ran}, timer_fires={fired})"
-  );
+  assert_eq!((fired, ran), (1, 3), "the timer fires behind the callbacks that were ahead of its task");
 }
 
 #[test]
 fn queued_async_callback_does_not_starve_under_repeating_timer_with_limit_one() {
   let mailbox = StepExecutor::default();
   let disp = Dispatchers::with_defaults().with_executor(STEPPED, Arc::new(mailbox.clone()), Throughput::new(1));
-  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
+  let tasks = HeldScheduler::default();
+  let setup = tasks.setup().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
   let mut sys = ActorSystem::with_setup("DriverAsyncFairness", Arc::new(ChannelBoundary::new()), setup);
   let sup = StreamSupervisor::start(&sys).expect("supervisor");
   let m = Arc::new(Metrics::default());
@@ -1699,13 +1794,13 @@ fn queued_async_callback_does_not_starve_under_repeating_timer_with_limit_one() 
   sys.run_until_idle();
   assert_eq!(async_runs.load(SeqCst), 1, "the second callback waits for a turn of its own");
 
-  m.clock_nanos.fetch_add(TIMER_DELAY.as_nanos() as u64, SeqCst);
+  tasks.run(TIMER_DELAY);
 
   for _ in 0..10 {
     if async_runs.load(SeqCst) >= 2 && m.timer_fires.load(SeqCst) >= 1 {
       break;
     }
-    m.clock_nanos.fetch_add(Duration::from_millis(1).as_nanos() as u64, SeqCst);
+    tasks.run(TIMER_DELAY);
     sys.run_until_idle();
     assert!(mailbox.step(), "driver must remain active");
     sys.run_until_idle();
@@ -1727,7 +1822,7 @@ fn stopping_wired_stage_releases_timer_before_registry_shutdown() {
   let reg = StageTimerRegistry::new(SharedClock::new(m.clone()));
   let (mut gi, ..) = wire_graph(&ActorOutputBoundary::new(), None, Some(&reg), &m);
   gi.init();
-  reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
+  reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY).expect("the timer is scheduled");
   assert!(reg.has_handler(0) && reg.queued() == 1);
   gi.finish();
   assert_eq!(m.post_stop.load(SeqCst), 1);

@@ -599,11 +599,6 @@ impl GraphInterpreter {
     self.stages[stage_id].cancellation_strategy().delay()
   }
 
-  /// Returns whether a stage defers its cancellations by `AfterDelay`, which only a clock can fire.
-  pub(crate) fn defers_cancellation(&self) -> bool {
-    self.stages.iter().any(|stage| stage.cancellation_strategy().delay().is_some())
-  }
-
   /// Returns `(stage_id, inlet)` for every `AfterDelay` cancellation waiting for its timer.
   #[must_use]
   pub fn pending_cancellation_timers(&self) -> Vec<(usize, InletId)> {

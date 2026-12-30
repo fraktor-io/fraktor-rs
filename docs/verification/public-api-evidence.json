@@ -6378,7 +6378,7 @@
       "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt#invariant",
       "crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt#invariant"
     ],
-    "scope": "ActorGraphInterpreter runtime driver hosting GraphInterpreter shells via StreamMaterializer, automatically driving AsyncCallback inputs, StageTimerRegistry fire_due timers, ActorOutputBoundary demand/cancel hooks, SyncProcessingLimit Resume turns, and abrupt shutdown aborts."
+    "scope": "ActorGraphInterpreter runtime driver hosting GraphInterpreter shells via StreamMaterializer, automatically driving AsyncCallback inputs, StageTimerRegistry timers as one scheduler task each, ActorOutputBoundary demand/cancel hooks, SyncProcessingLimit Resume turns, and abrupt shutdown aborts."
   },
   "stream-actor-ref-backpressure-source": {
     "lean": [

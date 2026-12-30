@@ -153,7 +153,7 @@ impl Probe {
       | Usage::ScheduledTimer => {
         let registry = registry();
         registry.attach(0, Box::new(CountCalls(self.calls.clone())));
-        registry.stage_timers(0).schedule_once(TimerKey::STAGE, DELAY);
+        registry.stage_timers(0).schedule_once(TimerKey::STAGE, DELAY).expect("the timer is scheduled");
         None
       },
     };
@@ -164,10 +164,10 @@ impl Probe {
   fn pre_start(&self) {
     match &*self.handle.lock().unwrap() {
       | None => {},
-      | Some(Handle::Timers(timers)) => timers.schedule_once(TimerKey::STAGE, DELAY),
+      | Some(Handle::Timers(timers)) => timers.schedule_once(TimerKey::STAGE, DELAY).expect("the timer is scheduled"),
       | Some(Handle::Registry(registry)) => {
         registry.attach(0, Box::new(CountCalls(self.calls.clone())));
-        registry.stage_timers(0).schedule_once(TimerKey::STAGE, DELAY);
+        registry.stage_timers(0).schedule_once(TimerKey::STAGE, DELAY).expect("the timer is scheduled");
       },
     }
     self.started.store(true, Ordering::SeqCst);

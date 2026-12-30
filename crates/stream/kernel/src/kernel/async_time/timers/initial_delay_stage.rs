@@ -95,7 +95,7 @@ impl InitialDelayStage {
       if delay.is_zero() {
         start_open.with(|open| *open = true);
       } else {
-        timers.schedule_once(TimerKey::STAGE, delay);
+        timers.schedule_once(TimerKey::STAGE, delay).map_err(StreamError::from_error)?;
       }
       Ok(())
     });

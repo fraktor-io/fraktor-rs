@@ -82,8 +82,7 @@ impl<T: Send + 'static> OutHandler for Handler<T> {
   ) -> Result<(), StreamError> {
     self.core.run(|core| {
       core.cancelled = Some(cause);
-      core.timers.schedule_once(TimerKey::STAGE, core.delay);
-      Ok(())
+      core.timers.schedule_once(TimerKey::STAGE, core.delay).map_err(StreamError::from_error)
     })
   }
 }

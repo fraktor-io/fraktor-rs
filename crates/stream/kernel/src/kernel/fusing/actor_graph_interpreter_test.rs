@@ -117,19 +117,19 @@ fn a_snapshot_does_not_change_the_order_in_which_shells_start() {
   assert_eq!(start_order(true), (vec!["second", "first"], vec![1]));
 }
 
-/// Takes a `TimerTick` right after the start, before the `ResumeShell` of its suspended shell.
-struct TickFirst {
+/// Takes a `Resume` right after the start, before the `ResumeShell` of its suspended shell.
+struct ResumeFirst {
   island: ActorGraphInterpreter,
   ran: Arc<Mutex<usize>>,
-  around_tick: Arc<Mutex<Vec<usize>>>,
+  around_resume: Arc<Mutex<Vec<usize>>>,
 }
 
-impl Actor for TickFirst {
+impl Actor for ResumeFirst {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     self.island.pre_start(context)?;
-    self.around_tick.lock().unwrap().push(*self.ran.lock().unwrap());
-    self.island.receive(context, Message::new(ActorGraphInterpreterCommand::TimerTick))?;
-    self.around_tick.lock().unwrap().push(*self.ran.lock().unwrap());
+    self.around_resume.lock().unwrap().push(*self.ran.lock().unwrap());
+    self.island.receive(context, Message::new(ActorGraphInterpreterCommand::Resume))?;
+    self.around_resume.lock().unwrap().push(*self.ran.lock().unwrap());
     Ok(())
   }
 
@@ -142,12 +142,12 @@ impl Actor for TickFirst {
   }
 }
 
-/// A timer is an async input of its own stage (`GraphStage.scala:1959-1981,2002`), so it runs no
-/// shell without a due timer.
+/// A `Resume` only goes on with the events of the short circuit
+/// (`ActorGraphInterpreter.scala:1012-1025,1051-1054`), so it runs no shell that waits for its `ResumeShell`.
 #[test]
-fn a_timer_tick_does_not_run_a_suspended_shell_without_a_due_timer() {
-  let mut system = ActorSystem::new("TickFirst", Arc::new(QueueBoundary::new()));
-  let (ran, around_tick) = (Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Vec::new())));
+fn a_resume_does_not_run_a_suspended_shell() {
+  let mut system = ActorSystem::new("ResumeFirst", Arc::new(QueueBoundary::new()));
+  let (ran, around_resume) = (Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Vec::new())));
   let mut stages = Vec::new();
   let mut connections = Vec::new();
   for pair in 0..3 {
@@ -160,9 +160,9 @@ fn a_timer_tick_does_not_run_a_suspended_shell_without_a_due_timer() {
   }
   let shell = GraphInterpreterShell::with_interpreter(1, "suspended", GraphInterpreter::new(stages, connections));
   let island = ActorGraphInterpreter::new("", 1, shell);
-  let slot = Mutex::new(Some(TickFirst { island, ran: ran.clone(), around_tick: around_tick.clone() }));
+  let slot = Mutex::new(Some(ResumeFirst { island, ran: ran.clone(), around_resume: around_resume.clone() }));
   let _island = system.actor_of(Props::new(move || slot.lock().unwrap().take().expect("spawned once")));
   system.run_until_idle();
-  assert_eq!(*around_tick.lock().unwrap(), [1, 1], "the tick runs no event of the shell");
+  assert_eq!(*around_resume.lock().unwrap(), [1, 1], "the resume runs no event of the shell");
   assert_eq!(*ran.lock().unwrap(), 3, "the shell goes on in messages of its own");
 }

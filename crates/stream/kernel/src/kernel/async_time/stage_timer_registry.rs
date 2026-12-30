@@ -17,11 +17,13 @@
 //! Timers of the timed stages of one interpreter (`TimerGraphStageLogic` + materializer scheduler).
 
 use alloc::{boxed::Box, vec::Vec};
+use core::time::Duration;
 
 use fraktor_stream_domain::async_time::TimerSlot;
 
 use super::{SharedClock, StageTimers, TimerFiring, TimerHandler, TimerKey, TimerRegistryState};
 use crate::kernel::{
+  fusing::TimerTasks,
   interpreter::GraphInterpreter,
   stage::StageLogic,
   sync::{Arc, LockCell},
@@ -31,7 +33,11 @@ use crate::kernel::{
 ///
 /// Pekko's `TimerGraphStageLogic` asks the materializer's scheduler to send it a
 /// `Scheduled(key, id)` message through an async callback, and runs `onTimer` only when the
-/// key still maps to `id`. Here a stage schedules through its [`StageTimers`]; the owner of
+/// key still maps to `id`. So does a stage that schedules through its [`StageTimers`] while an actor hosts
+/// the interpreter: every timer is a task of its own on the scheduler of the system, and no other
+/// event of the actor fires it.
+///
+/// An interpreter without an actor has no scheduler. There the timers wait in a queue, and the owner of
 /// the interpreter calls [`fire_due`](Self::fire_due) when the clock has advanced. The
 /// firings due at that moment are taken out together, like messages already sent, and
 /// each runs only if its generation is still active when its turn comes, so a timer
@@ -55,27 +61,26 @@ impl StageTimerRegistry {
     &self.clock
   }
 
-  /// Registers a waker invoked whenever a stage schedules a timer.
-  pub(crate) fn set_waker(&self, waker: Arc<dyn Fn() + Send + Sync>) {
-    let trigger = waker.clone();
-    let (previous, has_queued) = self.state.with(|state| (state.waker.replace(waker), state.queued() > 0));
+  /// Hands the timers over to the scheduler of `host`: those that wait already, with what is left of their
+  /// delay, and from now on every timer when it is scheduled.
+  pub(crate) fn bind(&self, host: TimerTasks) {
+    let now = self.clock.now_nanos();
+    let (waiting, previous) = self.state.with(|state| state.bind(host.clone()));
     drop(previous);
-    if has_queued {
-      trigger();
+    for timer in waiting {
+      let left = Duration::from_nanos(u64::try_from(timer.deadline.wrapping_sub(now)).unwrap_or(0));
+      if let Err(error) = TimerRegistryState::arm(&self.state, &host, timer, left) {
+        host.fail_stage(timer.stage_id, error);
+      }
     }
   }
 
-  /// Clears the registered timer waker, dropping it outside internal locks.
-  pub(crate) fn clear_waker(&self) {
-    let previous = self.state.with(TimerRegistryState::clear_waker);
-    drop(previous);
-  }
-
-  /// Cancels all queued timers and drops the waker and all handlers outside internal locks.
+  /// Cancels every timer and drops their tasks, the handlers and the host outside internal locks.
   pub(crate) fn clear_all(&self) {
-    let (waker, handlers) = self.state.with(TimerRegistryState::clear_all);
-    drop(waker);
+    let (tasks, handlers, host) = self.state.with(TimerRegistryState::clear_all);
+    drop(tasks);
     drop(handlers);
+    drop(host);
   }
 
   /// Returns whether this is the last handle of a registry that no stage uses: nothing is registered
@@ -108,7 +113,8 @@ impl StageTimerRegistry {
 
   /// Removes every timer and the handler of the stage at `stage_id` (`afterPostStop`).
   pub fn detach(&self, stage_id: usize) {
-    let handler = self.state.with(|state| state.detach(stage_id));
+    let (tasks, handler) = self.state.with(|state| state.detach(stage_id));
+    drop(tasks);
     drop(handler);
   }
 
@@ -128,12 +134,6 @@ impl StageTimerRegistry {
   pub fn take_due(&self) -> Vec<TimerFiring> {
     let now = self.clock.now_nanos();
     self.state.with(|state| state.drain_due(now, usize::MAX)).into_iter().map(TimerFiring::new).collect()
-  }
-
-  /// Takes the first timer due now out of the queue, leaving the others due for a later turn.
-  pub(crate) fn take_next_due(&self) -> Option<TimerFiring> {
-    let now = self.clock.now_nanos();
-    self.state.with(|state| state.drain_due(now, 1)).pop().map(TimerFiring::new)
   }
 
   /// Delivers `firing` to its stage on `interpreter` and runs up to `event_limit` events;
@@ -156,14 +156,15 @@ impl StageTimerRegistry {
     self.state.with(|state| state.slot(stage_id, key))
   }
 
-  /// Returns the earliest deadline among the queued timers, if any.
+  /// Returns the earliest deadline among the timers that wait in the queue, if any. The deadline of a
+  /// timer that an actor hosts is known to the scheduler alone.
   #[must_use]
   pub fn next_deadline(&self) -> Option<i64> {
     let now = self.clock.now_nanos();
     self.state.with(|state| state.next_deadline(now))
   }
 
-  /// Returns the number of queued timer firings.
+  /// Returns the number of timers that wait to fire, in the queue or as tasks of the scheduler.
   #[must_use]
   pub fn queued(&self) -> usize {
     self.state.with(|state| state.queued())

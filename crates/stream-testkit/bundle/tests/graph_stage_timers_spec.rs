@@ -25,27 +25,21 @@ extern crate fraktor_actor;
 use std::{
   fmt::Debug,
   sync::{mpsc, Arc, Mutex},
-  thread,
-  time::{Duration, Instant},
+  time::Duration,
 };
 
-use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
-use fraktor_actor_kernel::kernel::actor::{
-  actor_system::ActorSystem, scheduler::ScheduleError, setup::ActorSystemSetup,
-};
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   attributes::{Attributes, SyncProcessingLimitAttribute},
   error::StreamError,
   interpreter::GraphInterpreter,
-  materializer::StreamMaterializer,
   shape::{InletId, OutletId},
   stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
-  stage_actor::StreamSupervisor,
 };
 use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe};
 
-use crate::stream_test_kit_spec::dilated;
+use crate::virtual_time_system::VirtualTimeSystem;
 
 const TEST_SINGLE_TIMER: TimerKey = TimerKey::new(1);
 const TEST_SINGLE_TIMER_RESUBMIT: TimerKey = TimerKey::new(2);
@@ -94,7 +88,7 @@ impl TimerHandler for TestStageTimer {
     let at = Duration::from_nanos((self.timers.now_nanos() - 1_000_000_000).unsigned_abs());
     self.log.lock().expect("log").push((at, format!("Tick({})", self.tick_count)));
     if key == TEST_SINGLE_TIMER_RESUBMIT && self.tick_count == 1 {
-      self.timers.schedule_once(TEST_SINGLE_TIMER_RESUBMIT, ms(500));
+      self.timers.schedule_once(TEST_SINGLE_TIMER_RESUBMIT, ms(500)).map_err(StreamError::from_error)?;
     } else if key == TEST_REPEATED_TIMER && self.tick_count == 5 {
       self.timers.cancel(TEST_REPEATED_TIMER);
     }
@@ -133,10 +127,7 @@ fn ticks(log: &Log) -> Vec<(Duration, String)> {
 #[test]
 fn graph_stage_timer_support_must_receive_single_shot_timer() {
   let (mut probe, log, timers) = setup_isolated_stage();
-  probe.invoke(STAGE, |_| {
-    timers.schedule_once(TEST_SINGLE_TIMER, ms(500));
-    Ok(())
-  });
+  probe.invoke(STAGE, |_| timers.schedule_once(TEST_SINGLE_TIMER, ms(500)).map_err(StreamError::from_error));
   probe.advance(ms(1000));
   let seen = ticks(&log);
   assert_eq!(seen.len(), 1, "{seen:?}");
@@ -149,10 +140,7 @@ fn graph_stage_timer_support_must_receive_single_shot_timer() {
 #[test]
 fn graph_stage_timer_support_must_resubmit_single_shot_timer() {
   let (mut probe, log, timers) = setup_isolated_stage();
-  probe.invoke(STAGE, |_| {
-    timers.schedule_once(TEST_SINGLE_TIMER_RESUBMIT, ms(500));
-    Ok(())
-  });
+  probe.invoke(STAGE, |_| timers.schedule_once(TEST_SINGLE_TIMER_RESUBMIT, ms(500)).map_err(StreamError::from_error));
   probe.advance(ms(1000));
   let seen = ticks(&log);
   assert_eq!(seen.len(), 2, "{seen:?}");
@@ -168,11 +156,10 @@ fn graph_stage_timer_support_must_correctly_cancel_a_named_timer() {
   let acked = Arc::new(Mutex::new(false));
   let ack = acked.clone();
   probe.invoke(STAGE, |_| {
-    timers.schedule_once(TEST_CANCEL_TIMER, ms(1));
+    timers.schedule_once(TEST_CANCEL_TIMER, ms(1)).map_err(StreamError::from_error)?;
     timers.cancel(TEST_CANCEL_TIMER);
     *ack.lock().expect("ack") = true;
-    timers.schedule_once(TEST_CANCEL_TIMER, ms(500));
-    Ok(())
+    timers.schedule_once(TEST_CANCEL_TIMER, ms(500)).map_err(StreamError::from_error)
   });
   assert!(*acked.lock().expect("ack"), "TestCancelTimerAck");
   probe.advance(ms(1000));
@@ -266,10 +253,7 @@ fn graph_stage_timer_support_must_propagate_error_if_on_timer_throws_an_exceptio
     chain.via(|id, i, o, registry: &StageTimerRegistry| {
       let mut logic = StageLogic::new(vec![i], vec![o]);
       let timers = registry.stage_timers(id);
-      logic.set_pre_start(move |_| {
-        timers.schedule_once(TICK, ms(100));
-        Ok(())
-      });
+      logic.set_pre_start(move |_| timers.schedule_once(TICK, ms(100)).map_err(StreamError::from_error));
       logic.set_in_handler(0, Box::new(IgnoreIn));
       logic.set_out_handler(0, Box::new(PullIn));
       registry.install(&mut logic, id, Box::new(ThrowingTimer));
@@ -332,14 +316,10 @@ impl TimerHandler for InterleavingTimer {
 
 #[test]
 fn graph_stage_timer_support_fixed_rate_interleaves_with_async_input_on_actor() {
-  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites());
-  let mut system = ActorSystem::with_setup("FixedRateStage", Arc::new(ChannelBoundary::new()), setup);
-  let supervisor = StreamSupervisor::start(&system).expect("supervisor");
-  let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  let shared = SharedClock::new(clock.clone());
-  let registry = StageTimerRegistry::new(shared.clone());
-  let attrs = Attributes::from_attribute(SyncProcessingLimitAttribute::new(1));
-  let materializer = StreamMaterializer::from_attributes(attrs).with_supervisor(&supervisor).with_clock(shared);
+  let mut system = VirtualTimeSystem::start();
+  let registry = StageTimerRegistry::new(SharedClock::new(Arc::new(ManualClock::new(Duration::ZERO))));
+  let limited = Attributes::from_attribute(SyncProcessingLimitAttribute::new(1));
+  let materializer = system.materializer.with_attributes(limited);
   let (events, received) = mpsc::channel();
   let mut stage = StageLogic::new(vec![], vec![]);
   let side = events.clone();
@@ -350,23 +330,22 @@ fn graph_stage_timer_support_fixed_rate_interleaves_with_async_input_on_actor() 
   let timers = registry.stage_timers(0);
   stage.set_pre_start(move |cx| {
     cx.set_keep_going(true);
-    timers.schedule_at_fixed_rate(TICK, ms(10), ms(10)).map_err(protocol)?;
-    clock.advance(ms(35));
-    Ok(())
+    timers.schedule_at_fixed_rate(TICK, ms(10), ms(10)).map_err(protocol)
   });
   registry.install(&mut stage, 0, Box::new(InterleavingTimer { events, callback, ticks: 0 }));
   materializer
     .materialize_interpreter(GraphInterpreter::new(vec![stage], vec![]), Some(registry.clone()))
     .expect("stage");
-  let deadline = Instant::now() + dilated(Duration::from_secs(3));
-  while registry.has_handler(0) && Instant::now() < deadline {
-    system.run_until_idle();
-    thread::yield_now();
-  }
-  materializer.shutdown();
-  system.run_until_idle();
-  assert_eq!(received.try_iter().collect::<Vec<_>>(), ["tick", "async", "tick", "tick"]);
-  assert_eq!(registry.queued(), 0);
+  system.rest();
+  let mut seen = || {
+    system.advance(ms(10));
+    received.try_iter().collect::<Vec<_>>()
+  };
+  // The scheduler counts from its next tick, so the first run may take one tick more.
+  let first = seen();
+  let first = if first.is_empty() { seen() } else { first };
+  assert_eq!([first, seen(), seen()], [vec!["tick", "async"], vec!["tick"], vec!["tick"]]);
+  assert_eq!((registry.has_handler(0), registry.queued()), (false, 0));
 }
 
 #[test]
@@ -389,7 +368,7 @@ fn graph_stage_timer_support_rejects_a_zero_period_without_changing_the_key() {
   assert_eq!(registry.slot(0, TICK), None);
   assert_eq!(registry.queued(), 0);
 
-  timers.schedule_once(TICK, ms(30));
+  timers.schedule_once(TICK, ms(30)).expect("the timer is scheduled");
   let slot = registry.slot(0, TICK);
   assert!(matches!(timers.schedule_at_fixed_rate(TICK, ms(5), Duration::ZERO), Err(ScheduleError::InvalidPeriod(_))));
   assert!(matches!(

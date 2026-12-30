@@ -89,8 +89,10 @@ impl<T: Send + 'static> InHandler for ThrottleInHandler<T> {
         let previous = self.shared.with(|shared| pending.take().and_then(|element| shared.delayed.replace(element)));
         drop(previous);
         // A delay that wrapped negative is due at once, as Pekko's scheduler runs a negative delay.
-        self.timers.schedule_once(TimerKey::STAGE, Duration::from_nanos(u64::try_from(nanos).unwrap_or(0)));
-        Ok(())
+        self
+          .timers
+          .schedule_once(TimerKey::STAGE, Duration::from_nanos(u64::try_from(nanos).unwrap_or(0)))
+          .map_err(StreamError::from_error)
       },
     }
   }

@@ -72,19 +72,23 @@ struct Core<T> {
 }
 
 impl<T: Send + 'static> Core<T> {
-  fn open_substream(&mut self, cx: &mut StageContext<'_>, shared: &SharedCore<Self>) -> SubSource<T> {
+  fn open_substream(
+    &mut self,
+    cx: &mut StageContext<'_>,
+    shared: &SharedCore<Self>,
+  ) -> Result<SubSource<T>, StreamError> {
     let tail = SubSourceOutlet::new(cx, TAIL_SOURCE, TailDemand { shared: shared.clone(), subscribed: false });
     cx.set_keep_going(true);
-    self.timers.schedule_once(SUBSCRIPTION_TIMER, self.timeout);
+    self.timers.schedule_once(SUBSCRIPTION_TIMER, self.timeout).map_err(StreamError::from_error)?;
     self.prefix = None;
     let source = tail.source();
     self.tail = Some(tail);
-    source
+    Ok(source)
   }
 
   fn emit_prefix(&mut self, cx: &mut StageContext<'_>, shared: &SharedCore<Self>) -> Result<(), StreamError> {
     let prefix = self.prefix.take().unwrap_or_default();
-    let source = self.open_substream(cx, shared);
+    let source = self.open_substream(cx, shared)?;
     cx.push(OUT, (prefix, source)).map_err(StreamError::from_protocol)?;
     cx.complete(OUT);
     Ok(())

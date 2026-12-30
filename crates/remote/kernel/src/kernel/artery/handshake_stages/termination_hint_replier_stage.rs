@@ -102,7 +102,7 @@ impl InHandler for Hints {
         // ArteryTransport.scala:926 schedules on the system. Propagate port
         // closure immediately while the outstanding deadlines keep running.
         cx.set_keep_going(true);
-        self.timers.schedule_once(key, self.stage.timeout);
+        self.timers.schedule_once(key, self.stage.timeout).map_err(StreamError::from_error)?;
       }
     } else {
       self.stage.peer.events.missing_sender(&env);

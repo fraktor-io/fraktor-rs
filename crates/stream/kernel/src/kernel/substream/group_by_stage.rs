@@ -105,11 +105,11 @@ struct Core<T, K> {
 }
 impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
   /// `scheduleOnce(key, timeout)`: replaces a timer that the key still has.
-  fn book_timeout(&mut self, key: K) {
+  fn book_timeout(&mut self, key: K) -> Result<(), StreamError> {
     let current = self.booked.get(&key).map(|timer| timer.id());
-    let Some(timer) = self.timer_numbers.book(current).map(TimerKey::new) else { return };
+    let Some(timer) = self.timer_numbers.book(current).map(TimerKey::new) else { return Ok(()) };
     self.booked.insert(key, timer);
-    self.timers.schedule_once(timer, self.subscription_timeout);
+    self.timers.schedule_once(timer, self.subscription_timeout).map_err(StreamError::from_error)
   }
   /// Takes the timer of `key` off the map and gives its number back.
   fn unbook(&mut self, key: &K) -> Option<TimerKey> {
@@ -126,7 +126,7 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
   /// (`push(out, ...); scheduleOnce(key, timeout)`, `StreamOfStreams.scala:447-449` and `:500-502`).
   fn hand_over(&mut self, cx: &mut StageContext<'_>, key: K, source: SubSource<T>) -> Result<(), StreamError> {
     cx.push(OUT, source).map_err(StreamError::from_protocol)?;
-    self.book_timeout(key);
+    self.book_timeout(key)?;
     Ok(())
   }
   fn try_complete_all(&mut self, cx: &mut StageContext<'_>) -> bool {

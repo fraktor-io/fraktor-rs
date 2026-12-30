@@ -123,10 +123,11 @@ struct Core<T> {
 }
 
 impl<T: Send + 'static> Core<T> {
-  fn book_timeout(&self) {
+  fn book_timeout(&self) -> Result<(), StreamError> {
     if let Some(timers) = &self.timers {
-      timers.schedule_once(SUBSCRIPTION_TIMER, self.subscription_timeout);
+      timers.schedule_once(SUBSCRIPTION_TIMER, self.subscription_timeout).map_err(StreamError::from_error)?;
     }
+    Ok(())
   }
 
   fn cancel_timeout(&self) {
@@ -155,7 +156,7 @@ impl<T: Send + 'static> Core<T> {
     if let Some(cur) = self.current.as_mut() {
       cx.push(OUT, cur.outlet.source()).map_err(StreamError::from_protocol)?;
       cur.waiting = false;
-      self.book_timeout();
+      self.book_timeout()?;
     }
     Ok(())
   }

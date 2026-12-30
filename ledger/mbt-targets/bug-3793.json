@@ -1,0 +1,18 @@
+{
+  "issue": 3793,
+  "behavior": "Every timer of a stage is a task of its own on the scheduler of the system. A turn of the island fires the timer whose message it takes, if that generation is still active, and no other, however late the other timers are",
+  "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
+  "module": "actor_graph_interpreter_driver",
+  "run": "twoTimersFireAloneTest",
+  "replay": "stream-actor-graph-interpreter-driver",
+  "evidence": {
+    "operation": "Host an island with two timed stages on the real actor. Let the deadlines of both timers pass, run one scheduler task at a time, and give the actor its turns one by one",
+    "observation": "Which timers are active, which tasks the scheduler still holds, how often each timer fired, and what is left of the event limit are the same as in the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 23 runs, and the invariant holds in 10,000 random walks of 25 steps; no CI run is recorded yet",
+      "reach": "Locally, the replay of the 23 runs passes from the cache and live, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, the replay stops at each of the 18 mutants on the step and the field that it names, SharedWakeMutant among them; no CI run is recorded yet",
+      "before_fix": "Locally, the tests of stage_timer_tasks_test.rs for the shared wake failed on the code before the fix; no CI run is recorded"
+    }
+  }
+}

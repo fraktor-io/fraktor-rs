@@ -435,7 +435,7 @@ impl StreamMaterializer {
     attributes: &Attributes,
     register_shell: &RegisterShellFn,
   ) -> Result<ActorRef, StreamError> {
-    let (supervisor, effective_clock) = self.validate_interpreter_host(&mut interpreter, timers.as_ref())?;
+    let supervisor = self.validate_interpreter_host(&mut interpreter, timers.as_ref())?;
     let lifted_name = attributes.name_lifted();
     let input_buffer_max = attributes.get::<InputBufferAttribute>().map_or(16, InputBufferAttribute::max);
     interpreter = interpreter.with_input_buffer_max(input_buffer_max);
@@ -451,9 +451,6 @@ impl StreamMaterializer {
     if let Some(timers) = timers {
       shell = shell.with_timers(timers);
     }
-    if let Some(clock) = effective_clock {
-      shell = shell.with_clock(clock);
-    }
     Ok(register_shell(shell))
   }
 
@@ -462,9 +459,8 @@ impl StreamMaterializer {
   ///
   /// # Errors
   ///
-  /// Fails when the materializer has shut down or its supervisor stopped, when the island actor
-  /// cannot be spawned, or when a stage defers cancellation by `AfterDelay` while neither `timers`
-  /// nor the materializer supply a clock to time it.
+  /// Fails when the materializer has shut down or its supervisor stopped, or when the island actor
+  /// cannot be spawned.
   pub fn materialize_interpreter(
     &self,
     interpreter: GraphInterpreter,
@@ -496,7 +492,7 @@ impl StreamMaterializer {
     flow_prefix: &str,
     island_idx: usize,
   ) -> Result<ActorRef, StreamError> {
-    let (supervisor, effective_clock) = self.validate_interpreter_host(&mut interpreter, timers.as_ref())?;
+    let supervisor = self.validate_interpreter_host(&mut interpreter, timers.as_ref())?;
     let lifted_name = attributes.name_lifted();
     let sync_limit = attributes
       .get::<SyncProcessingLimitAttribute>()
@@ -516,9 +512,6 @@ impl StreamMaterializer {
     let rollback_timers = timers.clone();
     if let Some(timers) = timers {
       shell = shell.with_timers(timers);
-    }
-    if let Some(clock) = effective_clock {
-      shell = shell.with_clock(clock);
     }
     let stop_releases = Arc::new(LockCell::new(SupervisorAborts::new()));
     let on_stop = stop_releases.clone();
@@ -562,24 +555,13 @@ impl StreamMaterializer {
     &self,
     interpreter: &mut GraphInterpreter,
     timers: Option<&StageTimerRegistry>,
-  ) -> Result<(&StreamSupervisor, Option<SharedClock>), StreamError> {
-    let supervisor = match self.active_supervisor() {
-      | Ok(supervisor) => supervisor,
-      | Err(err) => {
-        if let Some(timers) = timers {
-          timers.clear_all();
-        }
-        interpreter.try_abort(err.clone());
-        return Err(err);
-      },
-    };
-    let effective_clock = self.effective_clock(supervisor);
-    if timers.is_none() && effective_clock.is_none() && interpreter.defers_cancellation() {
-      let err = StreamError::from_error(MaterializerError::NoClock);
+  ) -> Result<&StreamSupervisor, StreamError> {
+    self.active_supervisor().inspect_err(|err| {
+      if let Some(timers) = timers {
+        timers.clear_all();
+      }
       interpreter.try_abort(err.clone());
-      return Err(err);
-    }
-    Ok((supervisor, effective_clock))
+    })
   }
 
   fn active_supervisor(&self) -> Result<&StreamSupervisor, StreamError> {

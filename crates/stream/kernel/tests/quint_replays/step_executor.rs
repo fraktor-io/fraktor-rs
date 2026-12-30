@@ -38,10 +38,15 @@ pub(crate) struct StepExecutor(Arc<Mutex<VecDeque<Runnable>>>);
 impl StepExecutor {
   /// Starts a system whose dispatcher `id` is `executor`, for every pair.
   pub(crate) fn system(name: &str, executors: &[(&'static str, &Self)]) -> ActorSystem {
+    Self::system_with(name, executors, ActorSystemSetup::empty())
+  }
+
+  /// Does the same as [`system`](Self::system) for a system that takes the rest of its parts from `setup`.
+  pub(crate) fn system_with(name: &str, executors: &[(&'static str, &Self)], setup: ActorSystemSetup) -> ActorSystem {
     let dispatchers = executors.iter().fold(Dispatchers::with_defaults(), |all, (id, executor)| {
       all.with_executor(id, Arc::new((*executor).clone()), Throughput::new(1))
     });
-    let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+    let setup = setup.with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
     ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
   }
 
