@@ -93,7 +93,7 @@ Pekko の `getIntBytes` は `direct-buffer-size`・`max-received-message-size`�
 | listener の bind 後 | `SocketOptionV2.afterBind` に相当する段階を確保する。表の標準 TCP 設定値に bind 後の処理はない |
 | outgoing 確立後と incoming の adopt 時 | 既定の `TcpNoDelay(true)` を試し、明示された `SendBufferSize`、`TrafficClass`、`KeepAlive`、`OOBInline`、`TcpNoDelay` を適用する。既定の `TcpNoDelay` の設定エラーは原典と同様に記録して続行する。accept 済みソケットに bind 前の設定を繰り返さない |
 
-Pekko は JVM の生ソケットを受け取る利用者定義のフックも通す。Rust 案では phase と値を公開し、フックの失敗・回収は同じ段階で失敗させる試験アダプターで検証する。**オーナー判断が要る論点（利用者定義ソケットオプションの互換範囲）**：JVM 生ソケットを直接触る任意フックを Port 拡張点に限定する範囲は未確定（根拠：`Inet.scala:37–81,110–169`・`TcpListener.scala:64–93`・`TcpConnection.scala:220–246`・`TcpIntegrationSpec.scala:188–207`／推奨案：標準オプションの値列と適用段階を公開契約とし、任意フックはホスト側 Port 拡張点に留める範囲で承認を求める）。[`TcpListener.scala:64–93`][listener-bind]、[`TcpConnection.scala:220–246`][complete-connect]、[`TcpIntegrationSpec.scala:188–207`][integration-spec]
+Pekko は JVM の生ソケットを受け取る利用者定義のフックも通す。Rust 案では phase と値を公開し、フックの失敗・回収は同じ段階で失敗させる試験アダプターで検証する。**決定（#3745、2026-12-30）**：`Bind` と `Connect` は標準オプションの値列だけを受け取り、段階ごとに適用する。生ソケットを触るフックは、各ホストの拡張点に置く。[`TcpListener.scala:64–93`][listener-bind]、[`TcpConnection.scala:220–246`][complete-connect]、[`TcpIntegrationSpec.scala:188–207`][integration-spec]
 
 ## 準備完了の待機とソケットの所有権
 
@@ -325,7 +325,6 @@ done
 
 **オーナー判断が要る論点**
 
-- **利用者定義ソケットオプションの互換範囲**：JVM の生ソケットを受け取る任意フックをどこまで互換対象とするか（根拠：`Inet.scala:37–81,110–169`・`TcpListener.scala:64–93`・`TcpConnection.scala:220–246`・`TcpIntegrationSpec.scala:188–207`／推奨案：標準オプションの値列と適用段階を公開契約とし、任意フックはホスト側 Port 拡張点に留める範囲で承認を求める）。
 - **`ByteBufferCleanerSpec` の `do_not_port` 判定**：JVM リフレクション（`invokeCleaner`）で direct buffer を解放する試験の扱い（根拠：`ByteBufferCleanerSpec.scala:28–32`・`ByteBufferCleaner.java:48–67`／推奨案：JVM 固有のため `do_not_port` とし、メモリ回収の目的は W1 の `BufferPool`・`BufferLease` の RAII 破棄試験で担保する）。
 - **完全対応できない原典ケースの `excluded` 確定**：Java ファクトリー、OS ごとの `pending`、`SO_SNDBUF` の実効値、Windows の JDK 固有検知設定など、契約試験でも完全一致しないケースの計上方法（根拠：`InetSocketOptionSpec.scala:33–81`・`TcpConnectionSpec.scala:110,313,523,890`・`Tcp.scala:640–644`／推奨案：契約試験で確認できたケースのみ計上し、再現不能なケースは代替試験の `file:line` を添えてケース単位の承認を求める）。
 - **W6 `WritePath` の範囲・パス表現・プラットフォーム差・除外候補**：UTF-8 パス表現、範囲境界、プラットフォーム差と除外候補の確定（根拠：`Tcp.scala:374–387`・`TcpConnection.scala:201–206,506–547`・`TcpConnectionSpec.scala:254`／推奨案：W6 着手前に上記論点の承認を得て、対応が成立したケースだけを台帳へ計上する）。
@@ -350,7 +349,8 @@ done
 
 - [ ] W1 の後。対象は kernel の manager・listener・incoming・outgoing・共通 connection、TCP の公開コマンド、確立と書き込みの判定、対応する Spec と MBT。起動は明示注入した transport を使う。
 - [ ] `IO(Tcp)` 相当から bind、connect、accept、register し、双方向の Write と ACK、close、abort、unbind を試験 Port の実アクターで通す。4 枠目まで成功し、次の bind と connect が元のコマンドを返すことを確認する。混雑時に同時に保持する write は 1 件まで。出力は byte 単位で照合する。
-- [ ] `cargo test -p fraktor-actor --test tcp_connection_spec --test tcp_listener_spec --test capacity_limit_spec --test tcp_connection_mbt_test`、`bash tools/lean/scripts/build.sh lake build TcpConnection`。
+- [ ] `cargo test -p fraktor-actor --test capacity_limit_spec --test tcp_push_mode_test --test tcp_connection_mbt_test`、`bash tools/lean/scripts/build.sh check TcpConnection`。
+- 実装結果：`CapacityLimitSpec` は `green`。`TcpListenerSpec` と `TcpConnectionSpec` は pull と半閉鎖も扱うため、W3 まで `unported` のまま。`Connect` が受け取るのは数値の `SocketAddr` だけで、ホスト名は DNS の名前解決と一緒に入れる。accept したソケットは 1 回だけ取り出せるハンドルで connection アクターへ渡し、使われなかったハンドルはソケットを閉じる。
 
 ### W3 Pull Mode と半閉鎖
 
