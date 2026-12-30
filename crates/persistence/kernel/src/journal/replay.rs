@@ -173,16 +173,21 @@ impl Replays {
     let highest =
       protected(Arc::clone(&guard), &self.breaker, Arc::clone(&dispatcher), self.reader.highest_sequence_nr(request));
     let (reader, range) = (self.reader.clone(), EventRange::of(request));
+    // The reader holds the plugin. It goes before the admission does, because the journal may stop then.
+    let admitted = (reader, guard);
     let (receiver, on) = (reply_to.clone(), Arc::clone(&dispatcher));
     let call = async move {
       let highest = highest.await?;
       // Pekko goes on in a task of the dispatcher, also when the number is there at once.
       next_turn().await;
       let to = range.to.min(highest);
-      if to > 0 && range.from <= to {
-        let no_sender = receiver.no_sender();
+      let (reader, guard) = admitted;
+      let no_sender = receiver.no_sender();
+      let events = (to > 0 && range.from <= to).then(|| reader.replay(EventRange { to, ..range }, receiver, no_sender));
+      drop(reader);
+      if let Some(events) = events {
         // The circuit breaker cannot protect a replay, which takes as long as it has events.
-        start(guard, reader.replay(EventRange { to, ..range }, receiver, no_sender), on).await?;
+        start(guard, events, on).await?;
       }
       Ok(highest)
     };
