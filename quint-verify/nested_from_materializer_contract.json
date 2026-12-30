@@ -1,0 +1,9 @@
+{
+  "spec": "crates/stream/kernel/specs/interface/nested_from_materializer_contract.qnt",
+  "main": "nested_from_materializer_contract",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 48,
+  "full_max_steps": 4,
+  "full_timeout_sec": 48
+}
