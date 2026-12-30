@@ -320,9 +320,12 @@ pub const fn fraktor_actor_domain::io::SelectorCapacity::release(&mut self)	io-s
 pub const fn fraktor_actor_domain::io::SelectorCapacity::taken(&self) -> u32	io-selector-capacity
 pub const fn fraktor_actor_domain::io::SocketOptionKind::phase(self) -> SocketOptionPhase	io-socket-option
 pub const fn fraktor_actor_domain::io::socket_buffer_size(bytes: i32) -> Option<i32>	io-socket-buffer-size
-pub const fn fraktor_actor_domain::io::tcp::AcceptBatch::accepted(&mut self) -> AcceptStep	io-tcp-decision
-pub const fn fraktor_actor_domain::io::tcp::AcceptBatch::end_turn(&mut self)	io-tcp-decision
-pub const fn fraktor_actor_domain::io::tcp::AcceptBatch::new(limit: u32) -> Self	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::AcceptCredit::advance(&mut self) -> Option<AcceptStep>	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::AcceptCredit::arrived(&mut self)	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::AcceptCredit::ended(&mut self)	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::AcceptCredit::pull() -> Self	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::AcceptCredit::push(limit: u32) -> Self	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::AcceptCredit::resume(&mut self, batch_size: i32)	io-tcp-decision
 pub const fn fraktor_actor_domain::io::tcp::ConnectRetries::new(retries: u32) -> Self	io-tcp-decision
 pub const fn fraktor_actor_domain::io::tcp::ConnectRetries::retry(&mut self) -> bool	io-tcp-decision
 pub const fn fraktor_actor_domain::io::tcp::ConnectionPhase::drained(&mut self) -> Option<ConnectionEnd>	io-tcp-decision
@@ -331,9 +334,16 @@ pub const fn fraktor_actor_domain::io::tcp::ConnectionPhase::establish(&mut self
 pub const fn fraktor_actor_domain::io::tcp::ConnectionPhase::fail(&mut self) -> bool	io-tcp-decision
 pub const fn fraktor_actor_domain::io::tcp::ConnectionPhase::register(&mut self) -> bool	io-tcp-decision
 pub const fn fraktor_actor_domain::io::tcp::ConnectionPhase::takes_writes(self) -> bool	io-tcp-decision
-pub const fn fraktor_actor_domain::io::tcp::ReadBudget::new(buffer: u32, limit: u32) -> Self	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::ReadBudget::new(is_pull: bool, buffer: u32, limit: u32) -> Self	io-tcp-decision
 pub const fn fraktor_actor_domain::io::tcp::ReadBudget::read(&mut self, bytes: u32) -> ReadStep	io-tcp-decision
 pub const fn fraktor_actor_domain::io::tcp::ReadBudget::space(&self) -> Option<u32>	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::ReadGate::budget(&self, buffer: u32, limit: u32) -> ReadBudget	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::ReadGate::is_open(&self) -> bool	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::ReadGate::new(is_pull: bool) -> Self	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::ReadGate::reads_on(&self) -> bool	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::ReadGate::register(&mut self) -> bool	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::ReadGate::resume(&mut self)	io-tcp-decision
+pub const fn fraktor_actor_domain::io::tcp::ReadGate::suspend(&mut self)	io-tcp-decision
 pub const fn fraktor_actor_domain::io::tcp::WriteState::advance(&mut self, taken: u64) -> Result<WriteProgress, WriteProgressError>	io-tcp-decision
 pub const fn fraktor_actor_domain::io::tcp::WriteState::begin(&mut self, length: u64) -> Result<(), WriteProgressError>	io-tcp-decision
 pub const fn fraktor_actor_domain::io::tcp::WriteState::is_pending(&self) -> bool	io-tcp-decision
@@ -613,14 +623,18 @@ pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Bind::backlog(&sel
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Bind::handler(&self) -> &ActorRef	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Bind::local(&self) -> SocketAddr	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Bind::options(&self) -> &SocketOptions	io-tcp-value
+pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Bind::pull_mode(&self) -> bool	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Bind::with_backlog(mut self, backlog: i32) -> Self	io-tcp-value
+pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Bind::with_pull_mode(mut self, enabled: bool) -> Self	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::CommandFailed::cause(&self) -> Option<&IoError>	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::CommandFailed::command(&self) -> &Message	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Connect::local(&self) -> Option<SocketAddr>	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Connect::options(&self) -> &SocketOptions	io-tcp-value
+pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Connect::pull_mode(&self) -> bool	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Connect::remote(&self) -> SocketAddr	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Connect::timeout(&self) -> Option<Duration>	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Connect::with_local(mut self, local: SocketAddr) -> Self	io-tcp-value
+pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Connect::with_pull_mode(mut self, enabled: bool) -> Self	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Connect::with_timeout(mut self, timeout: Duration) -> Self	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::ConnectionClosed::error_cause(&self) -> Option<&IoError>	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Register::handler(&self) -> &ActorRef	io-tcp-value
@@ -10041,6 +10055,8 @@ pub fraktor_actor_domain::io::SocketOptionKind::OobInline	io-socket-option
 pub fraktor_actor_domain::io::SocketOptionKind::TcpNoDelay	io-socket-option
 pub fraktor_actor_domain::io::SocketOptionPhase::AfterConnect	io-socket-option
 pub fraktor_actor_domain::io::SocketOptionPhase::BeforeBind	io-socket-option
+pub fraktor_actor_domain::io::tcp::AcceptStep::Cancel	io-tcp-decision
+pub fraktor_actor_domain::io::tcp::AcceptStep::Take	io-tcp-decision
 pub fraktor_actor_domain::io::tcp::AcceptStep::Try	io-tcp-decision
 pub fraktor_actor_domain::io::tcp::AcceptStep::Wait	io-tcp-decision
 pub fraktor_actor_domain::io::tcp::ConnectionEnd::Abort	io-tcp-decision
@@ -10055,6 +10071,7 @@ pub fraktor_actor_domain::io::tcp::EndVerdict::CloseNow	io-tcp-decision
 pub fraktor_actor_domain::io::tcp::EndVerdict::Drain	io-tcp-decision
 pub fraktor_actor_domain::io::tcp::EndVerdict::Ignore	io-tcp-decision
 pub fraktor_actor_domain::io::tcp::ReadStep::Again	io-tcp-decision
+pub fraktor_actor_domain::io::tcp::ReadStep::Stop	io-tcp-decision
 pub fraktor_actor_domain::io::tcp::ReadStep::Wait	io-tcp-decision
 pub fraktor_actor_domain::io::tcp::ResumeVerdict::Later	io-tcp-decision
 pub fraktor_actor_domain::io::tcp::ResumeVerdict::Refuse	io-tcp-decision
@@ -10575,7 +10592,10 @@ pub fraktor_actor_kernel::kernel::io::tcp::protocol::ConnectionClosed::PeerClose
 pub fraktor_actor_kernel::kernel::io::tcp::protocol::TcpCommand::Bind(Bind)	io-tcp-connection
 pub fraktor_actor_kernel::kernel::io::tcp::protocol::TcpCommand::Connect(Connect)	io-tcp-connection
 pub fraktor_actor_kernel::kernel::io::tcp::protocol::TcpCommand::Register(Register)	io-tcp-connection
+pub fraktor_actor_kernel::kernel::io::tcp::protocol::TcpCommand::ResumeAccepting(i32)	io-tcp-pull-mode
+pub fraktor_actor_kernel::kernel::io::tcp::protocol::TcpCommand::ResumeReading	io-tcp-pull-mode
 pub fraktor_actor_kernel::kernel::io::tcp::protocol::TcpCommand::ResumeWriting	io-tcp-connection
+pub fraktor_actor_kernel::kernel::io::tcp::protocol::TcpCommand::SuspendReading	io-tcp-pull-mode
 pub fraktor_actor_kernel::kernel::io::tcp::protocol::TcpCommand::Unbind	io-tcp-connection
 pub fraktor_actor_kernel::kernel::io::tcp::protocol::TcpCommand::Write(WriteCommand)	io-tcp-connection
 pub fraktor_actor_kernel::kernel::io::tcp::protocol::TcpEvent::Bound(SocketAddr)	io-tcp-connection
@@ -13649,9 +13669,10 @@ pub struct fraktor_actor_domain::io::BufferPoolState	io-buffer-pool-state
 pub struct fraktor_actor_domain::io::ChannelSlot	io-channel-slot
 pub struct fraktor_actor_domain::io::InterestWait	io-interest-wait
 pub struct fraktor_actor_domain::io::SelectorCapacity	io-selector-capacity
-pub struct fraktor_actor_domain::io::tcp::AcceptBatch	io-tcp-decision
+pub struct fraktor_actor_domain::io::tcp::AcceptCredit	io-tcp-decision
 pub struct fraktor_actor_domain::io::tcp::ConnectRetries	io-tcp-decision
 pub struct fraktor_actor_domain::io::tcp::ReadBudget	io-tcp-decision
+pub struct fraktor_actor_domain::io::tcp::ReadGate	io-tcp-decision
 pub struct fraktor_actor_domain::io::tcp::WriteProgressError	io-tcp-decision
 pub struct fraktor_actor_domain::io::tcp::WriteState	io-tcp-decision
 pub struct fraktor_actor_domain::io::udp::DatagramBuffer	io-udp-limits
