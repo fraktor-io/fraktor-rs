@@ -18,7 +18,7 @@
 
 extern crate std;
 
-use alloc::{boxed::Box, sync::Arc, task::Wake, vec, vec::Vec};
+use alloc::{boxed::Box, string::String, sync::Arc, task::Wake, vec, vec::Vec};
 use core::{
   future::Future,
   pin::Pin,
@@ -34,11 +34,13 @@ use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use super::{super::OutputStreamSourceStage, OutputStreamAdapter};
 use crate::kernel::{
   attributes::Attributes,
+  dsl::{Sink, Source},
   error::{AbruptTerminationError, StreamDetachedError, StreamError},
   interpreter::{Connection, GraphInterpreter},
   operators::SourceStage,
   shape::InletId,
   stage::{CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
+  traversal::Keep,
 };
 
 struct CountWaker(AtomicUsize);
@@ -155,4 +157,20 @@ fn abrupt_stop_wakes_blocked_writer_with_detached_error() {
     panic!("expected detached error after abort");
   };
   assert!(err.downcast_ref::<StreamDetachedError>().is_some());
+}
+
+/// The name under which a failure of the stage of `source` is logged, once `source` is materialized.
+fn log_name_of(source: Source<ByteString, OutputStreamAdapter>) -> String {
+  let graph = source.to_mat(Sink::ignore(), Keep::left).closed().expect("a closed graph");
+  let (interpreter, _adapter) = graph.materialize(&MaterializationEnv::empty()).expect("the graph materializes");
+  interpreter.stage(0).log_name()
+}
+
+// The stage takes the attributes it inherits as they are (`OutputStreamSourceStage.scala:40-44`). Its initial
+// ones are already among them (`GraphStage.scala:78-86`), beneath those of the caller.
+#[test]
+fn a_name_of_the_caller_replaces_the_default_name_of_the_stage() {
+  let source = || Source::from_stage("outputStreamSource", OutputStreamSourceStage::new());
+  assert_eq!(log_name_of(source()), "outputStreamSource-outputStreamSource");
+  assert_eq!(log_name_of(source().named("custom")), "outputStreamSource-custom");
 }

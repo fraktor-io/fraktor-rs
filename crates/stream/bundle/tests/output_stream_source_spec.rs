@@ -277,10 +277,9 @@ fn throw_io_error_when_writing_to_the_stream_after_the_subscriber_has_cancelled_
   });
 }
 
-// OutputStreamSource must: fail to materialize with zero sized input buffer
-//
-// The whole expression fails, as in the original. `Attributes::input_buffer` refuses the size already, so
-// the stage does not get to see it.
+// Not a port of "fail to materialize with zero sized input buffer" (`OutputStreamSourceSpec.scala:161-171`),
+// where the stage itself refuses the size (`OutputStreamSourceStage.scala:46`). `Attributes::input_buffer`
+// returns an error for it here, so `run_with` is not reached.
 #[test]
 fn fail_to_materialize_with_zero_sized_input_buffer() {
   with_system(|_, materializer| {
@@ -362,6 +361,8 @@ fn second_materializer(system: &ActorSystem) -> StreamMaterializer {
 fn the_source_has_the_name_of_the_stage() {
   let source = StreamConverters::as_output_stream().into_source();
   assert_eq!(source.attributes().get::<NameAttribute>().map(NameAttribute::name), Some("outputStreamSource"));
+  let named = source.named("custom");
+  assert_eq!(named.attributes().get::<NameAttribute>().map(NameAttribute::name), Some("custom"));
 }
 
 // `write(b, off, len)` looks at the array only, and `ByteString.fromArray` takes the part of the range that
