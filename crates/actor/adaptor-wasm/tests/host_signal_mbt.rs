@@ -78,9 +78,14 @@ fn replay(states: &[Value]) -> Result<(), Divergence> {
   let waker = Waker::from(Arc::clone(&counter));
   let mut wait: Option<Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
   let (mut completed, mut ignored) = (0, 0);
+  // Map each real host token allocated in this trace to its 0-based model token index.
+  let mut seen_tokens: Vec<u32> = Vec::new();
   for (step, model) in states.iter().enumerate() {
     let action = model["action"].as_str().unwrap();
-    let token = || u32::try_from(model["token"].as_i64().unwrap()).unwrap();
+    let resolve_token = |tokens: &[u32]| {
+      let model_token = usize::try_from(model["token"].as_i64().unwrap()).unwrap();
+      tokens.get(model_token).copied().unwrap_or(u32::MAX)
+    };
     match action {
       | "init" => {},
       | "notify" => signal.notify(),
@@ -95,14 +100,31 @@ fn replay(states: &[Value]) -> Result<(), Divergence> {
       },
       | "dropWait" => wait = None,
       | "hostFires" => {
-        assert!(host.fire(token()), "step {step}: the host had no timer {} to fire", token());
-        ignored += usize::from(!signal.on_timer(token()));
+        let real_token = resolve_token(&seen_tokens);
+        assert!(host.fire(real_token), "step {step}: the host had no timer {real_token} to fire");
+        ignored += usize::from(!signal.on_timer(real_token));
       },
-      | "lateCallback" => ignored += usize::from(!signal.on_timer(token())),
+      | "lateCallback" => {
+        let real_token = resolve_token(&seen_tokens);
+        ignored += usize::from(!signal.on_timer(real_token));
+      },
       | other => panic!("step {step}: unknown action {other}"),
     }
+    let raw_armed = host.armed();
+    for &real_token in &raw_armed {
+      if !seen_tokens.contains(&real_token) {
+        seen_tokens.push(real_token);
+      }
+    }
+    let mut relative_armed: Vec<u32> = raw_armed
+      .iter()
+      .map(|real_token| {
+        u32::try_from(seen_tokens.iter().position(|seen| seen == real_token).expect("armed token recorded")).unwrap()
+      })
+      .collect();
+    relative_armed.sort_unstable();
     let observed = json!({
-      "armed": host.armed(),
+      "armed": relative_armed,
       "completed": completed,
       "wakes": counter.0.load(Ordering::Acquire),
       "ignored": ignored,

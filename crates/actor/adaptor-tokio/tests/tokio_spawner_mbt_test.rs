@@ -181,6 +181,7 @@ enum AsyncCommand {
 struct SpawnerDriver {
   runtime: Runtime,
   spawner: TokioSpawner,
+  worker_tid: thread::ThreadId,
   async_cmd_tx: Option<oneshot::Sender<AsyncCommand>>,
   async_handle: Option<JoinHandle<usize>>,
   blocking_release_tx: Option<mpsc::Sender<()>>,
@@ -192,11 +193,15 @@ struct SpawnerDriver {
 impl SpawnerDriver {
   fn new(trail: Rc<RefCell<Trail>>) -> Self {
     let runtime =
-      Builder::new_multi_thread().worker_threads(2).enable_time().build().expect("multi-thread runtime builds");
+      Builder::new_multi_thread().worker_threads(1).enable_time().build().expect("multi-thread runtime builds");
+    let worker_tid = runtime
+      .block_on(async { runtime.spawn(async { thread::current().id() }).await })
+      .expect("single worker thread id captured");
     let spawner = TokioSpawner::new(runtime.handle());
     Self {
       runtime,
       spawner,
+      worker_tid,
       async_cmd_tx: None,
       async_handle: None,
       blocking_release_tx: None,
@@ -312,29 +317,30 @@ impl ItfReplayDriver for SpawnerDriver {
         let spawner = self.spawner.clone();
         let (entered_tx, entered_rx) = oneshot::channel();
         let (release_tx, release_rx) = mpsc::channel();
-        let (worker_tid, blocking_tid, may_block, handle) = self.runtime.block_on(async {
+        let (blocking_tid, may_block, handle) = self.runtime.block_on(async {
           let spawner_inner = spawner.clone();
-          let (worker_tid, handle) = spawner
+          let (spawner_tid, handle) = spawner
             .spawn(async move {
-              let worker_tid = thread::current().id();
+              let spawner_tid = thread::current().id();
               let handle = spawner_inner.spawn_blocking(move || {
                 let blocking_tid = thread::current().id();
                 let may_block = CallerBlock::from(TokioSpawner::caller_may_block());
                 let _ = entered_tx.send((blocking_tid, may_block));
                 let _ = release_rx.recv_timeout(dilated(STEP_TIMEOUT));
               });
-              (worker_tid, handle)
+              (spawner_tid, handle)
             })
             .await
             .expect("worker spawns blocking task");
+          assert_eq!(spawner_tid, self.worker_tid, "single-worker runtime runs async tasks on its worker");
           let (blocking_tid, may_block) =
             timeout(dilated(STEP_TIMEOUT), entered_rx).await.expect("blocking task starts").expect("blocking channel");
-          (worker_tid, blocking_tid, may_block, handle)
+          (blocking_tid, may_block, handle)
         });
         self.blocking_release_tx = Some(release_tx);
         self.blocking_handle = Some(handle);
         self.snapshot.blocking_task = BlockingTask::BlockingInFlight;
-        self.snapshot.blocking_on_worker = blocking_tid == worker_tid;
+        self.snapshot.blocking_on_worker = blocking_tid == self.worker_tid;
         self.snapshot.blocking_may_block = may_block;
       },
       | "completeBlocking" => {
