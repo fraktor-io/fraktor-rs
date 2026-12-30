@@ -35262,10 +35262,10 @@ nodes:
     module: stream-tests
     class: FlowTakeWhileSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 5 upstream cases (FlowTakeWhileSpec.scala:28-61) on Source::take_while and Source::take_until, which append TakeWhileStage (Ops.scala:148-182)."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -35273,14 +35273,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_window/flow_take_while_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWithinSpec.scala
   name: stream-tests:FlowTakeWithinSpec
   kind: test
@@ -35547,10 +35548,10 @@ nodes:
     module: stream-tests
     class: FlowWithContextLogSpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 6 upstream cases (FlowWithContextLogSpec.scala:42-116) on the log operators of FlowWithContext and SourceWithContext."
   needs:
     testkit: ['extends-stream-spec', 'expect-msg', 'test-probe']
     premise_flags: []
@@ -35558,14 +35559,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_with_context_log_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala
   name: stream-tests:FlowWithContextSpec
   kind: test

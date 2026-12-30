@@ -21,7 +21,9 @@ mod flow_drop_while_spec;
 mod flow_drop_within_spec;
 mod flow_grouped_spec;
 mod flow_sliding_spec;
+mod flow_take_while_spec;
 mod flow_take_within_spec;
+mod take_while_test;
 
 use std::{
   collections::hash_map::RandomState,
