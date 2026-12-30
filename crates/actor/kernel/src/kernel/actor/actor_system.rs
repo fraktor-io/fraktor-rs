@@ -64,6 +64,7 @@ use core::{
 use fraktor_actor_domain::actor::Address;
 #[cfg(feature = "test-support")]
 use fraktor_actor_port::scheduler::TickOutcome;
+use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{Clock, DeadLetterTrampoline};
 
 use crate::kernel::actor::actor_path::ActorPath;
@@ -417,6 +418,11 @@ impl ActorSystem {
   /// Mirrors `ActorSystem.scheduler`.
   pub fn scheduler(&self) -> Arc<dyn Scheduler> {
     self.scheduler.as_scheduler_arc()
+  }
+
+  /// What makes the locks of the system.
+  pub(crate) fn locks(&self) -> Arc<dyn LockFactory> {
+    Arc::clone(&self.executor.locks)
   }
 
   pub(crate) fn scheduler_clock(&self) -> Option<Arc<dyn Clock>> {
