@@ -5,7 +5,7 @@
 //! No Pekko upstream equivalent (fraktor extension).
 //!
 //! Teaches:
-//! - Starting a classic `ActorSystem` on a Tokio runtime with `create_with_setup` and `TokioRuntimeSetup`
+//! - Starting a classic `ActorSystem` on a Tokio runtime with `ActorSystem::create_with_setup` and `TokioRuntimeSetup::new(Handle::current())`
 //! - Reusing `AdaptorGreeterActor` identically across `std` and `tokio` adaptors
 //! - Calling `tell` and awaiting an `ask` reply inside an `async fn` with `.await`, bounded by `tokio::time::timeout`
 //!
@@ -18,15 +18,20 @@ use std::{
 };
 
 use fraktor_actor::adaptor::TokioRuntimeSetup;
-use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::{configuration::LoggingSettings, ActorSystem};
-use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::{
+  actor_ref::ActorRef,
+  actor_system::{configuration::LoggingSettings, ActorSystem},
+  logging::LogLevel,
+  setup::ActorSystemSetup,
+};
 use fraktor_examples::{
   adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply},
   run_example,
 };
-use tokio::{runtime::Builder, time::timeout};
+use tokio::{
+  runtime::{Builder, Handle},
+  time::timeout,
+};
 
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -44,14 +49,14 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
     .build()
     .map_err(|err| io::Error::other(format!("failed to build tokio runtime: {err}")))?;
 
-  let setup = ActorSystemSetup::empty()
-    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
-    .with_setup(TokioRuntimeSetup::new(executor.handle().clone()));
-  let mut system = ActorSystem::create_with_setup("adaptor-tokio-hello", setup)
-    .map_err(|err| io::Error::other(format!("failed to start the actor system: {err}")))?;
-  let greeter = system.actor_of(AdaptorGreeterActor::props());
-
   let outcome = executor.block_on(async {
+    let setup = ActorSystemSetup::empty()
+      .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+      .and(TokioRuntimeSetup::new(Handle::current()));
+    let mut system = ActorSystem::create_with_setup("adaptor-tokio-hello", setup)
+      .map_err(|err| io::Error::other(format!("failed to start the actor system: {err}")))?;
+    let greeter = system.actor_of(AdaptorGreeterActor::props());
+
     greeter.tell(GreeterCommand::RecordHello("fraktor".to_string()), system.dead_letters());
     let ask_result = ask_greeting(greeter, "fraktor".to_string()).await;
     let termination = timeout(OPERATION_TIMEOUT, system.terminate())

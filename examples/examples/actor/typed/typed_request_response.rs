@@ -3,6 +3,7 @@
 //! Typed interaction patterns: fire-and-forget and `reply_to` request-response.
 //!
 //! Teaches:
+//! - Starting typed `ActorSystem`s on the default `std` runtime with `ActorSystem::create_with_setup` (no explicit runtime setup)
 //! - Fire-and-forget messaging where the `ActorSystem` acts as the top-level `ActorRef`
 //! - Request-response messaging carrying a typed `reply_to: ActorRef<Response>`
 //! - Handling the reply in a requester actor and terminating cleanly
@@ -17,23 +18,21 @@
 
 use std::{
   io::{self, Write},
-  sync::{Arc, Mutex},
+  sync::mpsc,
   time::Duration,
 };
 
-use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
-use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::{actor_system::configuration::LoggingSettings, logging::LogLevel};
+use fraktor_actor_typed as _;
 use fraktor_actor_typed_kernel::actor_system::ActorSystem;
-
 use fraktor_examples::run_example;
-type Transcript = Arc<Mutex<Vec<String>>>;
+
+const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
+
+type Transcript = mpsc::Sender<String>;
 
 fn record(transcript: &Transcript, line: String) {
-  if let Ok(mut lines) = transcript.lock() {
-    lines.push(line);
-  }
+  let _sent = transcript.send(line);
 }
 
 mod printer {
@@ -105,43 +104,49 @@ mod requester {
   }
 }
 
-fn terminate_system<T: Send + 'static>(system: &mut ActorSystem<T>) {
-  let terminated = system.terminate();
-  system.classic().downgrade().run_until_idle();
-  terminated.await_result(Duration::from_secs(5));
+fn recv_lines(rx: &mpsc::Receiver<String>, count: usize, out: &mut dyn Write) -> io::Result<()> {
+  for _ in 0..count {
+    let line = rx
+      .recv_timeout(OPERATION_TIMEOUT)
+      .map_err(|err| io::Error::other(format!("timed out waiting for transcript line: {err}")))?;
+    writeln!(out, "{line}")?;
+  }
+  Ok(())
+}
+
+fn terminate_system<T: Send + 'static>(system: &ActorSystem<T>) -> io::Result<()> {
+  system
+    .terminate()
+    .try_await_result(OPERATION_TIMEOUT)
+    .map_err(|err| io::Error::other(format!("typed actor system termination failed: {err}")))?;
+  Ok(())
 }
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
-  let transcript: Transcript = Arc::new(Mutex::new(Vec::new()));
+  let (tx, rx) = mpsc::channel();
 
-  let fire_and_forget_setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-  let mut fire_and_forget = ActorSystem::with_setup(
-    printer::behavior(Arc::clone(&transcript)),
+  let fire_and_forget = ActorSystem::create_with_setup(
+    printer::behavior(tx.clone()),
     "fire-and-forget-sample",
-    Arc::new(ChannelBoundary::new()),
-    fire_and_forget_setup,
-  );
+    LoggingSettings::defaults().with_log_level(LogLevel::Off),
+  )
+  .map_err(|err| io::Error::other(format!("failed to start fire-and-forget system: {err}")))?;
   let printer_ref = fire_and_forget.guardian().clone();
   printer_ref.tell(printer::PrintMe { message: "message 1".to_string() });
   printer_ref.tell(printer::PrintMe { message: "not message 2".to_string() });
-  fire_and_forget.classic().downgrade().run_until_idle();
-  terminate_system(&mut fire_and_forget);
+  recv_lines(&rx, 2, out)?;
+  terminate_system(&fire_and_forget)?;
 
-  let request_response_setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-  let mut request_response = ActorSystem::with_setup(
-    requester::behavior(Arc::clone(&transcript)),
+  let request_response = ActorSystem::create_with_setup(
+    requester::behavior(tx),
     "request-response-sample",
-    Arc::new(ChannelBoundary::new()),
-    request_response_setup,
-  );
+    LoggingSettings::defaults().with_log_level(LogLevel::Off),
+  )
+  .map_err(|err| io::Error::other(format!("failed to start request-response system: {err}")))?;
   request_response.tell(requester::Command::AskCookies("give me cookies".to_string()));
-  request_response.classic().downgrade().run_until_idle();
-  terminate_system(&mut request_response);
+  recv_lines(&rx, 1, out)?;
+  terminate_system(&request_response)?;
 
-  let lines = transcript.lock().map_err(|_| io::Error::other("transcript lock poisoned"))?;
-  for line in lines.iter() {
-    writeln!(out, "{line}")?;
-  }
   Ok(())
 }
 

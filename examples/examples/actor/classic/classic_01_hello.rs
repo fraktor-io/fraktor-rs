@@ -3,6 +3,7 @@
 //! Classic actor basics: defining actors, `Props` factories, `actor_of`, and `tell`.
 //!
 //! Teaches:
+//! - Starting a classic `ActorSystem` on the default `std` runtime with `ActorSystem::create_with_setup` (no explicit runtime setup)
 //! - Defining a classic `Actor` and matching incoming `Message` payloads
 //! - Building `Props` directly (`Props::new`) and via a factory method (`DemoActor::props`)
 //! - Spawning top-level actors with `ActorSystem::actor_of_named` and child actors with `ActorContext::actor_of`
@@ -20,19 +21,19 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::Actor;
-use fraktor_actor_kernel::kernel::actor::ActorContext;
-use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor as _;
+use fraktor_actor_kernel::kernel::actor::{
+  actor_ref::ActorRef,
+  actor_system::{configuration::LoggingSettings, ActorSystem},
+  logging::LogLevel,
+  supervision::ActorError,
+  Actor, ActorContext, Props,
+};
 use fraktor_actor_kernel::kernel::message::Message;
-
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_examples::run_example;
+
+const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
+
 struct MyActor {
   events: Arc<Mutex<mpsc::Sender<String>>>,
 }
@@ -126,8 +127,11 @@ impl Actor for FirstActor {
   }
 }
 
-fn drain_events(rx: &mpsc::Receiver<String>, out: &mut dyn Write) -> io::Result<()> {
-  while let Ok(line) = rx.try_recv() {
+fn recv_events(rx: &mpsc::Receiver<String>, count: usize, out: &mut dyn Write) -> io::Result<()> {
+  for _ in 0..count {
+    let line = rx
+      .recv_timeout(OPERATION_TIMEOUT)
+      .map_err(|err| io::Error::other(format!("timed out waiting for actor event: {err}")))?;
     writeln!(out, "{line}")?;
   }
   Ok(())
@@ -137,8 +141,9 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let (tx, rx) = mpsc::channel();
   let events = Arc::new(Mutex::new(tx));
 
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-  let mut system = ActorSystem::with_setup("mySystem", Arc::new(ChannelBoundary::new()), setup);
+  let logging = LoggingSettings::defaults().with_log_level(LogLevel::Off);
+  let mut system = ActorSystem::create_with_setup("mySystem", logging)
+    .map_err(|err| io::Error::other(format!("failed to start the actor system: {err}")))?;
 
   let my_actor_events = Arc::clone(&events);
   let props1 = Props::new(move || MyActor { events: Arc::clone(&my_actor_events) });
@@ -148,25 +153,22 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
 
   my_actor.tell("test".to_string(), system.dead_letters());
   my_actor.tell(123_i32, system.dead_letters());
-  system.run_until_idle();
-  drain_events(&rx, out)?;
+  recv_events(&rx, 2, out)?;
 
   let first = system
     .actor_of_named(FirstActor::props(Arc::clone(&events)), "first")
     .map_err(|err| io::Error::other(format!("failed to spawn first: {err}")))?;
-  system.run_until_idle();
 
   first.tell("test".to_string(), system.dead_letters());
-  system.run_until_idle();
-  drain_events(&rx, out)?;
+  recv_events(&rx, 1, out)?;
 
   first.tell(10_i32, system.dead_letters());
-  system.run_until_idle();
-  drain_events(&rx, out)?;
+  recv_events(&rx, 1, out)?;
 
-  let terminated = system.terminate();
-  system.run_until_idle();
-  terminated.await_result(Duration::from_secs(5));
+  system
+    .terminate()
+    .try_await_result(OPERATION_TIMEOUT)
+    .map_err(|err| io::Error::other(format!("actor system termination failed: {err}")))?;
   Ok(())
 }
 

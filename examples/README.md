@@ -54,6 +54,8 @@ Comparing `std` and `tokio` adaptors:
 ```sh
 cargo run -p fraktor-examples --example adaptor_std_hello
 cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio
+cargo run -p fraktor-examples --example typed_adaptor_std_hello
+cargo run -p fraktor-examples --example typed_adaptor_tokio_hello --features tokio
 ```
 
 Custom `fraktor-actor-port` implementation:
@@ -306,8 +308,8 @@ These have no one-to-one Classic counterpart. `persistence/classic/` has no exam
 | 24 | `classic_custom_routing_logic` | Custom `RoutingLogic` (`RedundancyRoutingLogic`) and `CustomRoutee` test | Advanced | classic | `docs/src/test/scala/docs/routing/CustomRouterDocSpec.scala` |
 | 25 | `classic_worker_pool` | Worker pool (`Master` with embedded `Router` and automatic replacement on `Terminated`) | Intermediate | classic | `docs/src/test/scala/docs/routing/RouterDocSpec.scala` (`#router-in-actor`) |
 | 26 | `classic_mini_rate_limiter` | Mini app: rate limiter (`Limiter` actor with token replenishment, waiting, rejection) | Applied | classic | `docs/src/test/scala/docs/stream/cookbook/RecipeGlobalRateLimit.scala` (`#global-limiter-actor`) |
-| 27 | `adaptor_std_hello` | Synchronous entry point via `fraktor-actor-adaptor-std` (hello + `ask`) | Intro | classic | None (fraktor extension) |
-| 28 | `adaptor_tokio_hello` | Tokio entry point via `fraktor-actor-adaptor-tokio` (hello + `.await` on `ask` inside `async fn`, `--features tokio`) | Intro | classic | None (fraktor extension) |
+| 27 | `adaptor_std_hello` | Classic `ActorSystem` on the default `std` runtime with no explicit runtime setup (hello + `ask`) | Intro | classic | None (fraktor extension) |
+| 28 | `adaptor_tokio_hello` | Classic `ActorSystem::create_with_setup` with `TokioRuntimeSetup` (hello + `.await` on `ask` inside `async fn`, `--features tokio`) | Intro | classic | None (fraktor extension) |
 | 29 | `typed_fsm_buncher` | Behavior-switching FSM (`Buncher`, explicit `Flush`) | Intermediate | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/FSMDocSpec.scala` (`#simple-events`, `#simple-state`, `#storing-state`) |
 | 30 | `typed_stash_buffer` | `Behaviors::with_stash`, `StashBuffer::stash` / `unstash_all` (`DataAccess`) | Intermediate | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/StashDocSpec.scala` (`#stashing`) |
 | 31 | `typed_lifecycle_watch` | Lifecycle (`Behaviors::stopped`, `stop`, `watch`, `watch_with`, `Terminated` / `PostStop`) | Intermediate | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/GracefulStopDocSpec.scala` (`#master-actor`, `#worker-actor`, `#master-actor-watch`, `#master-actor-watchWith`) |
@@ -379,6 +381,8 @@ These have no one-to-one Classic counterpart. `persistence/classic/` has no exam
 | 97 | `stream_typed_actor_source_backpressure` | `ActorSource::actor_ref` with completion, failure, and two overflow strategies, and `ActorSource::actor_ref_with_backpressure` with a feeder that sends as fast as the consumer asks and notices a cancellation | Intermediate | stream | `stream-typed/src/test/scala/docs/org/apache/pekko/stream/typed/ActorSourceSinkExample.scala` (`#actor-source-ref`, `#actor-source-with-backpressure`) |
 | 98 | `stream_typed_actor_sink_ack` | `ActorSink::actor_ref`, and `ActorSink::actor_ref_with_backpressure` with a stateful writer that holds an acknowledgement back until its batch is stored | Intermediate | stream | `stream-typed/src/test/scala/docs/org/apache/pekko/stream/typed/ActorSourceSinkExample.scala` (`#actor-sink-ref`, `#actor-sink-ref-with-backpressure`) |
 | 99 | `stream_typed_pubsub_materializer` | `PubSub::source` and `PubSub::sink` over a typed `Topic`, on the system and the actor materializer of `StreamTypedBundle`, and what happens to the streams when each one ends | Intermediate | stream | `stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala`, `stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala` |
+| 100 | `typed_adaptor_std_hello` | Typed `ActorSystem` on the default `std` runtime with `typed_adaptor_greeter` and no explicit runtime setup (hello + `AskPattern::ask` + `when_terminated`) | Intro | typed | None (fraktor extension) |
+| 101 | `typed_adaptor_tokio_hello` | Typed `ActorSystem::create_with_setup` with `TokioRuntimeSetup` running the same `typed_adaptor_greeter` guardian (hello + `.await` on `AskPattern::ask` and `when_terminated`, `--features tokio`) | Intro | typed | None (fraktor extension) |
 
 ### Test Examples (`examples/tests/`)
 
