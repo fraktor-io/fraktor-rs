@@ -2,11 +2,44 @@
   "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
   "files": {
     "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipAllSpec.scala": {
-      "cases": [],
+      "cases": [
+        {
+          "line": 32,
+          "name": "work for shorter left side"
+        },
+        {
+          "line": 56,
+          "name": "work for shorter right side"
+        },
+        {
+          "line": 84,
+          "name": "work for equal lengths"
+        }
+      ],
       "lines": 109
     },
     "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipSpec.scala": {
       "cases": [
+        {
+          "line": 42,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 60,
+          "name": "work with one immediately completed and one nonempty publisher"
+        },
+        {
+          "line": 68,
+          "name": "work with one delayed completed and one nonempty publisher"
+        },
+        {
+          "line": 76,
+          "name": "work with one immediately failed and one nonempty publisher"
+        },
+        {
+          "line": 84,
+          "name": "work with one delayed failed and one nonempty publisher"
+        },
         {
           "line": 92,
           "name": "work in fruits example"
@@ -263,6 +296,10 @@
     "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala": {
       "cases": [
         {
+          "line": 38,
+          "name": "work in the happy case"
+        },
+        {
           "line": 68,
           "name": "complete if one side is available but other already completed"
         },
@@ -281,12 +318,32 @@
         {
           "line": 178,
           "name": "complete if one side complete before requested with elements pending 2"
+        },
+        {
+          "line": 209,
+          "name": "work with one immediately completed and one nonempty publisher"
+        },
+        {
+          "line": 217,
+          "name": "work with one delayed completed and one nonempty publisher"
+        },
+        {
+          "line": 225,
+          "name": "work with one immediately failed and one nonempty publisher"
+        },
+        {
+          "line": 233,
+          "name": "work with one delayed failed and one nonempty publisher"
         }
       ],
       "lines": 243
     },
     "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala": {
       "cases": [
+        {
+          "line": 39,
+          "name": "work in the happy case"
+        },
         {
           "line": 69,
           "name": "complete if one side is available but other already completed"
@@ -306,6 +363,22 @@
         {
           "line": 178,
           "name": "complete if one side complete before requested with elements pending 2"
+        },
+        {
+          "line": 209,
+          "name": "work with one immediately completed and one nonempty publisher"
+        },
+        {
+          "line": 217,
+          "name": "work with one delayed completed and one nonempty publisher"
+        },
+        {
+          "line": 225,
+          "name": "work with one immediately failed and one nonempty publisher"
+        },
+        {
+          "line": 233,
+          "name": "work with one delayed failed and one nonempty publisher"
         }
       ],
       "lines": 243

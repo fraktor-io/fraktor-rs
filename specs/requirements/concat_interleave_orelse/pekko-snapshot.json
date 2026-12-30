@@ -16,6 +16,34 @@
           "name": "be able to prepend a Source to a Flow"
         },
         {
+          "line": 96,
+          "name": "work with one immediately completed and one nonempty publisher"
+        },
+        {
+          "line": 110,
+          "name": "work with one delayed completed and one nonempty publisher"
+        },
+        {
+          "line": 124,
+          "name": "work with one immediately failed and one nonempty publisher"
+        },
+        {
+          "line": 129,
+          "name": "work with one nonempty and one immediately failed publisher"
+        },
+        {
+          "line": 138,
+          "name": "work with one delayed failed and one nonempty publisher"
+        },
+        {
+          "line": 143,
+          "name": "work with one nonempty and one delayed failed publisher"
+        },
+        {
+          "line": 152,
+          "name": "correctly handle async errors in secondary upstream"
+        },
+        {
           "line": 167,
           "name": "work with Source DSL"
         },
@@ -141,12 +169,28 @@
     "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveAllSpec.scala": {
       "cases": [
         {
+          "line": 30,
+          "name": "work in the happy case"
+        },
+        {
           "line": 38,
           "name": "work with none other sources"
         },
         {
           "line": 44,
           "name": "work with empty other source"
+        },
+        {
+          "line": 51,
+          "name": "eagerClose = true, first stream closed"
+        },
+        {
+          "line": 59,
+          "name": "eagerClose = true, other stream closed"
+        },
+        {
+          "line": 96,
+          "name": "pass along early cancellation"
         },
         {
           "line": 112,
@@ -158,12 +202,56 @@
     "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala": {
       "cases": [
         {
+          "line": 34,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 50,
+          "name": "work when segmentSize is not equal elements in stream"
+        },
+        {
+          "line": 59,
+          "name": "eagerClose = true, first stream closed"
+        },
+        {
+          "line": 93,
+          "name": "eagerClose = true, non-current-upstream closed"
+        },
+        {
+          "line": 124,
+          "name": "eagerClose = true, other stream closed"
+        },
+        {
+          "line": 156,
+          "name": "work with segmentSize = 1"
+        },
+        {
+          "line": 165,
+          "name": "not work with segmentSize = 0"
+        },
+        {
+          "line": 169,
+          "name": "not work when segmentSize > than stream elements"
+        },
+        {
+          "line": 187,
+          "name": "work with one immediately completed and one nonempty publisher"
+        },
+        {
+          "line": 201,
+          "name": "work with one delayed completed and one nonempty publisher"
+        },
+        {
           "line": 215,
           "name": "work with one immediately failed and one nonempty publisher"
         },
         {
           "line": 228,
           "name": "work with one delayed failed and one nonempty publisher"
+        },
+        {
+          "line": 233,
+          "name": "pass along early cancellation"
         },
         {
           "line": 252,
@@ -239,7 +327,36 @@
       "lines": 50
     },
     "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphConcatSpec.scala": {
-      "cases": [],
+      "cases": [
+        {
+          "line": 39,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 70,
+          "name": "work with one immediately completed and one nonempty publisher"
+        },
+        {
+          "line": 90,
+          "name": "work with one delayed completed and one nonempty publisher"
+        },
+        {
+          "line": 110,
+          "name": "work with one immediately failed and one nonempty publisher"
+        },
+        {
+          "line": 125,
+          "name": "work with one nonempty and one delayed failed publisher"
+        },
+        {
+          "line": 137,
+          "name": "work with one delayed failed and one nonempty publisher"
+        },
+        {
+          "line": 142,
+          "name": "correctly handle async errors in secondary upstream"
+        }
+      ],
       "lines": 165
     },
     "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala": {
