@@ -1042,8 +1042,7 @@ theorem veil_spec_skip_allows_lean_only (lean : U32) (hl : lean > 0#u32) :
 theorem veil_spec_skip_rejects_empty (readiness other : U32) :
     skip_policy.allow_veil_spec_skip
       { lean_verify := 0#u32, pr_readiness_tests := readiness, other := other } = ok false := by
-  have h0 : ¬ (0#u32 > 0#u32) := by decide
-  simp [skip_policy.allow_veil_spec_skip, h0]
+  simp [skip_policy.allow_veil_spec_skip]
 
 theorem veil_spec_skip_rejects_readiness (lean readiness other : U32) (hr : readiness ≠ 0#u32) :
     skip_policy.allow_veil_spec_skip
@@ -1070,11 +1069,10 @@ theorem ci_tag_skip_rejects_empty
     (kind : skip_policy.ci_success_tag_kind.CiSuccessTagKind) (ready : Bool) :
     skip_policy.allow_ci_success_tag_skip kind ready
       { lean_verify := 0#u32, pr_readiness_tests := 0#u32, other := 0#u32 } = ok false := by
-  have h0 : ¬ (0#u32 > 0#u32) := by decide
   have h0le : 0#u32 ≤ 1#u32 := by decide
   cases kind with
-  | Unexpanded => simp [skip_policy.allow_ci_success_tag_skip, h0, h0le]
-  | Expanded => cases ready <;> simp [skip_policy.allow_ci_success_tag_skip, h0]
+  | Unexpanded => simp [skip_policy.allow_ci_success_tag_skip, h0le]
+  | Expanded => cases ready <;> simp [skip_policy.allow_ci_success_tag_skip]
 
 theorem unexpanded_ci_tag_skip_iff (ready : Bool)
     (counts : skip_policy.workflow_origin_counts.WorkflowOriginCounts) :
@@ -1104,11 +1102,9 @@ theorem unexpanded_ci_tag_allows_single_and_paired (ready : Bool) :
     skip_policy.allow_ci_success_tag_skip
       skip_policy.ci_success_tag_kind.CiSuccessTagKind.Unexpanded ready
       { lean_verify := 1#u32, pr_readiness_tests := 1#u32, other := 0#u32 } = ok true := by
-  have h0 : ¬ (0#u32 > 0#u32) := by decide
   have h1 : 1#u32 > 0#u32 := by decide
   have h0le : 0#u32 ≤ 1#u32 := by decide
-  have h1le : 1#u32 ≤ 1#u32 := by decide
-  simp [skip_policy.allow_ci_success_tag_skip, h0, h1, h0le, h1le]
+  simp [skip_policy.allow_ci_success_tag_skip, h1, h0le]
 
 theorem unexpanded_ci_tag_rejects_duplicate_lean (ready : Bool) (lean readiness other : U32)
     (hl : lean > 1#u32) :
@@ -1149,8 +1145,7 @@ theorem expanded_ci_tag_skip_iff (ready : Bool)
           exact (by decide : ¬ (0#u32 > 0#u32)) hl
         simp [ho, hl, hl_ne]
       · have hl_eq : counts.lean_verify = 0#u32 := UScalar.eq_of_val_eq (by scalar_tac)
-        have h0 : ¬ (0#u32 > 0#u32) := by decide
-        simp [ho, hl_eq, h0]
+        simp [ho, hl_eq]
   · simp [ho]
 
 theorem expanded_ci_tag_rejects_ready
@@ -1167,8 +1162,7 @@ theorem expanded_ci_tag_allows_homogeneous_draft (n : U32) (hn : n > 0#u32) :
     skip_policy.allow_ci_success_tag_skip
       skip_policy.ci_success_tag_kind.CiSuccessTagKind.Expanded false
       { lean_verify := 0#u32, pr_readiness_tests := n, other := 0#u32 } = ok true := by
-  have h0 : ¬ (0#u32 > 0#u32) := by decide
-  simp [skip_policy.allow_ci_success_tag_skip, hn, h0]
+  simp [skip_policy.allow_ci_success_tag_skip, hn]
 
 theorem expanded_ci_tag_rejects_mixed_provenance (ready : Bool) (lean readiness other : U32)
     (hl : lean > 0#u32) (hr : readiness > 0#u32) :
@@ -1183,6 +1177,44 @@ theorem expanded_ci_tag_rejects_mixed_provenance (ready : Bool) (lean readiness 
   by_cases ho : other = 0#u32
   · cases ready <;> simp [ho, hl, hr_ne]
   · simp [ho]
+
+/-! ### Checks of one route
+
+`allowRouteSkip` of `tools/xtask/specs/draft_ready.qnt:42` lets a check of the code route be skipped
+only when documentation passed, and the docs check only when code passed. The theorems range over every
+kind of check and all four pairs of route results. -/
+
+/-- The route that runs a check of `kind` on its own: code for `true`, documentation for `false`. -/
+def RunsForCode : skip_policy.route_job_kind.RouteJobKind → Prop
+  | .CodeJob => True
+  | .FastGatesAislop => True
+  | .DocsCheck => False
+
+/-- `allow_route_skip` gives a verdict on every input. -/
+theorem route_skip_total (kind : skip_policy.route_job_kind.RouteJobKind) (docs code : Bool) :
+    ∃ b : Bool, skip_policy.allow_route_skip kind docs code = ok b := by
+  cases kind <;> exact ⟨_, rfl⟩
+
+/-- A skipped check is allowed iff the route that does not run it passed. -/
+theorem route_skip_iff (kind : skip_policy.route_job_kind.RouteJobKind) (docs code : Bool) :
+    skip_policy.allow_route_skip kind docs code = ok true ↔
+      (RunsForCode kind ∧ docs = true) ∨ (¬ RunsForCode kind ∧ code = true) := by
+  cases kind <;> cases docs <;> cases code <;>
+    simp [skip_policy.allow_route_skip, RunsForCode]
+
+/-- A skipped `fast-gates-aislop` is allowed iff documentation passed, whatever the code jobs say. -/
+theorem fast_gates_aislop_skip_iff_docs (docs code : Bool) :
+    skip_policy.allow_route_skip .FastGatesAislop docs code = ok true ↔ docs = true := by
+  cases docs <;> simp [skip_policy.allow_route_skip]
+
+/-- Passed code jobs never excuse a skipped half of the fast gates. -/
+theorem fast_gates_aislop_skip_rejected_for_code (code : Bool) :
+    skip_policy.allow_route_skip .FastGatesAislop false code = ok false := rfl
+
+/-- A head that passed neither route may skip no check of either. -/
+theorem route_skip_rejects_without_passed_route (kind : skip_policy.route_job_kind.RouteJobKind) :
+    skip_policy.allow_route_skip kind false false = ok false := by
+  cases kind <;> rfl
 
 theorem reviewer_check_terminal_ok_cases :
     review_gate.reviewer_check_is_terminal_ok
@@ -1279,6 +1311,6 @@ theorem review_gate_allows_promotion_iff
               exact Nat.not_le.mpr ((UScalar.lt_equiv _ _).mp hwait) ((UScalar.le_equiv _ _).mp hle)
             simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth, hunres, hblk, hwait, hnotle]
           · have hle : input.required_reviewers ≤ input.completed_reviewers := u32_le_of_not_lt hwait
-            simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth, hunres, hblk, hwait, hunres0, hblk0, hle]
+            simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth, hwait, hunres0, hblk0, hle]
 
 end DraftReady

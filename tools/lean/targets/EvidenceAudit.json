@@ -5,6 +5,7 @@
     "tools/xtask/xtask-domain/src/selection.rs",
     "tools/xtask/xtask-domain/src/audit.rs",
     "tools/xtask/specs/selection.qnt",
+    "tools/xtask/specs/boundary/fast_gates_halves_boundary.qnt",
     "tools/xtask/specs/boundary/merge_group_shards_boundary.qnt"
   ],
   "src_dir": "tooling",

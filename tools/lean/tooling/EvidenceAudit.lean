@@ -128,8 +128,8 @@ theorem check_execution_host_ok_iff (has_unknown has_linux has_macos : Bool) :
 
 /-! ### The shards of `merge-group-tests`
 
-`isValid` of `tools/xtask/specs/selection.qnt:323` requires `mergeGroupTestsOk`, and `verdict` rejects
-a run without it as `"missing-merge-group-tests"` (`:93`). What makes the tests whole is
+`isValid` of `tools/xtask/specs/selection.qnt:247` requires `mergeGroupTestsOk`, and `verdict` rejects
+a run without it as `"missing-merge-group-tests"` (`:66`). What makes the tests whole is
 `invariant` of `tools/xtask/specs/boundary/merge_group_shards_boundary.qnt`: the shards are `1..N` for
 one of the four numbers that `COUNTS` names, all of them passed, and the gate job behind them agreed.
 Here the shards that passed are a set of numbers, and Rust gets its size and its highest member. -/
@@ -270,8 +270,8 @@ theorem check_merge_group_tests_missing_gate_iff (unknown gate : Bool) (shards :
 
 /-! ### The shards of `itf-mbt`
 
-`isValid` of `tools/xtask/specs/selection.qnt:316` requires `"success"` of each of the four shards
-(`:329-332`), and `verdict` rejects a run that skipped any of them as `"missing-itf-mbt"` (`:95`). The
+`isValid` of `tools/xtask/specs/selection.qnt:240` requires `"success"` of each of the four shards
+(`:253-256`), and `verdict` rejects a run that skipped any of them as `"missing-itf-mbt"` (`:68`). The
 spec has that one verdict for every incomplete matrix, and it has no shard outside the matrix. So the
 split of the rejection has its own rules here, stated over the shard numbers `1..=4` and not over the
 order of the branches in Rust: a run that names an unknown shard is malformed whatever else passed, a
@@ -279,7 +279,7 @@ run without any passed shard lacks the whole job, and every other rejection name
 did not pass. The least one exists and is unique, so the same evidence always gives the same report. -/
 
 /-- The run is accepted iff it names no unknown shard and each of the four shards passed: the rule of
-`isValid` in `tools/xtask/specs/selection.qnt:329-332`. -/
+`isValid` in `tools/xtask/specs/selection.qnt:253-256`. -/
 theorem check_itf_mbt_ok_iff (has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 : Bool) :
     evidence_policy.check_itf_mbt has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 = ok .Ok ↔
       has_unknown = false ∧ has_shard_1 = true ∧ has_shard_2 = true ∧ has_shard_3 = true ∧
@@ -296,7 +296,7 @@ theorem check_itf_mbt_malformed_iff
     cases has_shard_4 <;> simp [evidence_policy.check_itf_mbt]
 
 /-- The whole job is missing iff the run names no unknown shard and none of the four passed (cases 21
-and 23 of `tools/xtask/specs/selection.qnt:225-230`). -/
+and 23 of `tools/xtask/specs/selection.qnt:183-188`). -/
 theorem check_itf_mbt_missing_all_iff
     (has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 : Bool) :
     evidence_policy.check_itf_mbt has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 =
@@ -308,7 +308,7 @@ theorem check_itf_mbt_missing_all_iff
 
 /-- Shard `k` is reported missing iff the run names no unknown shard, some shard passed, and `k` is the
 least shard of the matrix that did not pass (cases 31, 32, 34 and 35 of
-`tools/xtask/specs/selection.qnt:245-254`, each with one missing shard). -/
+`tools/xtask/specs/selection.qnt:203-212`, each with one missing shard). -/
 theorem check_itf_mbt_missing_shard_iff (has_unknown : Bool) (shardPassed : Nat → Bool) (k : Std.U8) :
     evidence_policy.check_itf_mbt has_unknown (shardPassed 1) (shardPassed 2) (shardPassed 3)
         (shardPassed 4) = ok (.MissingShard k) ↔
@@ -574,9 +574,9 @@ theorem adds_merge_group_pipeline_iff
 
 /-! ### The two halves of the fast gates
 
-`hasFastGatesCompanion` of `tools/xtask/specs/selection.qnt:78` counts `fast-gates` only beside a
-successful `fast-gates-aislop` of the same head, run and attempt, and `isValid` (`:345-351`) requires it
-of every route that runs the fast gates. Either half can come from a job, which always states its run
+`contractHolds` of `tools/xtask/specs/boundary/fast_gates_halves_boundary.qnt:47` counts
+`fast-gates` only beside a report of `fast-gates-aislop` without a defect (`:38`): a successful one of
+the same head, run and attempt. Either half can come from a job, which always states its run
 and attempt, or from a check run, which can lack them. Here a job and a check run are what GitHub
 reports, with the missing numbers as `none`, and the rule is stated over these reports. Rust gets the
 facts that `audit.rs` reads from them. -/

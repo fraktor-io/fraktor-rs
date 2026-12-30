@@ -14508,6 +14508,17 @@
       "qnt_closure_hash": "d18c372b4a9381bc37aacf3a2b16a71c4844532003406b8bd933c9a08fbc7943",
       "itf_json_hash": "38cff94bc83cc62d1150355b0f0865e0a0b8e1ce19e941429ba5cda6fbd7a35f"
     },
+    "fast_gates_halves_boundary/everyCaptureTest": {
+      "spec": "tools/xtask/specs/boundary/fast_gates_halves_boundary.qnt",
+      "trace": "itf-cache/traces/fast_gates_halves_boundary/everyCaptureTest.itf.json",
+      "kind": "test",
+      "main": "fast_gates_halves_boundary",
+      "test": "everyCaptureTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "7df01fe6c3ea4280cd7cb17671b215bf7b832bd21b680dc30f869f62fb0b0bbc",
+      "itf_json_hash": "5fd387c7a1aa8dbeff96194339080de7665af37ab2913770772f80a0c4a206c9"
+    },
     "fatal_run_end_impl/init": {
       "spec": "crates/actor/kernel/specs/impl/fatal_run_end_impl.qnt",
       "trace": "itf-cache/traces/fatal_run_end_impl/init.itf.json",
@@ -40421,8 +40432,8 @@
       "test": "verdictsTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "7ab2c9cbbdc5afb3ce7c0e9899e747ac64668e95615a311389c8678e4d55bc99",
-      "itf_json_hash": "18c315c3789b54fb6148fd67b3dd828839a72c74c077bcc3b5e3d5f28a67d1a3"
+      "qnt_closure_hash": "69ac778a73c782f7f587099b8add8414ca28dfd2730a15d37a3aa42ca45fb72c",
+      "itf_json_hash": "d8d456ae02e4c06d9fde5ce3a85ec8176f2713684f079510a2c2fa35bf3367dc"
     },
     "selection_anchor_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/selection_anchor_contract.qnt",

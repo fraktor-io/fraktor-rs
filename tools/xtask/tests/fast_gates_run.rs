@@ -2,6 +2,7 @@
 //! End-to-end CLI tests and negative controls for `xtask fast-gates-run` (#2155).
 
 use std::{
+  fs,
   io::{ErrorKind, Write},
   process::{Output, Stdio},
 };
@@ -66,24 +67,32 @@ fn negative_control_rejects_invalid_jobs_and_malformed_manifest_and_extra_args()
   assert!(stderr.contains("usage: xtask fast-gates-run"), "{stderr}");
 }
 
+/// Holds the marker directory for a moment. `mkdir` takes it or fails in one step, and only the
+/// probe that took it gives it back.
+const PROBE: &str = r#"import pathlib
+import sys
+import time
+
+active = pathlib.Path(sys.argv[1])
+overlap = pathlib.Path(sys.argv[2])
+try:
+    active.mkdir()
+except FileExistsError:
+    overlap.write_text("overlap", encoding="utf-8")
+else:
+    try:
+        time.sleep(0.05)
+    finally:
+        active.rmdir()
+"#;
+
 /// Runs `labels` with four slots and fails when two of them are active at the same time.
 fn assert_never_overlap(labels: &[&str]) {
   let tmp = tempdir().unwrap();
-  let active = tmp.path().join("active");
-  let overlap = tmp.path().join("overlap");
-  let probe = concat!(
-    "import pathlib, sys, time; ",
-    "active = pathlib.Path(sys.argv[1]); ",
-    "overlap = pathlib.Path(sys.argv[2]); ",
-    "overlap.write_text('overlap', encoding='utf-8') if active.exists() else None; ",
-    "active.write_text('1', encoding='utf-8'); ",
-    "time.sleep(0.05); ",
-    "active.unlink(missing_ok=True)"
-  );
-  let manifest: String = labels
-    .iter()
-    .map(|label| format!("cargo-test\t{label}\tpython3\t-c\t{probe}\t{}\t{}\n", active.display(), overlap.display()))
-    .collect();
+  let [probe, active, overlap] = ["probe.py", "active", "overlap"].map(|name| tmp.path().join(name));
+  fs::write(&probe, PROBE).unwrap();
+  let paths = [&probe, &active, &overlap].map(|path| path.display().to_string()).join("\t");
+  let manifest: String = labels.iter().map(|label| format!("cargo-test\t{label}\tpython3\t{paths}\n")).collect();
 
   let out = run_cli(&manifest, Some("4"), &[]);
   let stderr = String::from_utf8_lossy(&out.stderr);

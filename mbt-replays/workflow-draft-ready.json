@@ -25,6 +25,7 @@
     "tools/xtask/draft-ready-domain/src/admission/runner_headroom_limit.rs",
     "tools/xtask/draft-ready-domain/src/skip_policy.rs",
     "tools/xtask/draft-ready-domain/src/skip_policy/ci_success_tag_kind.rs",
+    "tools/xtask/draft-ready-domain/src/skip_policy/route_job_kind.rs",
     "tools/xtask/draft-ready-domain/src/skip_policy/workflow_origin_counts.rs",
     "tools/xtask/draft-ready/src/changed_files.rs",
     "tools/xtask/draft-ready/src/lib.rs",

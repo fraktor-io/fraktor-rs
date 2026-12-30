@@ -1,0 +1,23 @@
+{
+  "spec": "tools/xtask/specs/boundary/fast_gates_halves_boundary.qnt",
+  "source": "tools/xtask/xtask/tests/selection_mbt.rs",
+  "layer": "domain",
+  "target_crate": "xtask-domain",
+  "target_files": [
+    "tools/xtask/xtask-domain/src/audit.rs",
+    "tools/xtask/xtask-domain/src/evidence.rs",
+    "tools/xtask/xtask-domain/src/evidence_policy.rs",
+    "tools/xtask/xtask/src/evidence_audit.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "fast-gates-halves-missing-aislop-negative",
+    "fast-gates-halves-unverified-aislop-negative"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "selection_mbt",
+  "test": "replays_fast_gates_halves",
+  "job": "quint",
+  "step": "Evidence audit MBT"
+}

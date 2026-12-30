@@ -139,6 +139,15 @@ inductive skip_policy.ci_success_tag_kind.CiSuccessTagKind where
 | Unexpanded : skip_policy.ci_success_tag_kind.CiSuccessTagKind
 | Expanded : skip_policy.ci_success_tag_kind.CiSuccessTagKind
 
+/-- [draft_ready_domain::skip_policy::route_job_kind::RouteJobKind]
+    Source: 'src/skip_policy/route_job_kind.rs', lines 5:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive skip_policy.route_job_kind.RouteJobKind where
+| CodeJob : skip_policy.route_job_kind.RouteJobKind
+| FastGatesAislop : skip_policy.route_job_kind.RouteJobKind
+| DocsCheck : skip_policy.route_job_kind.RouteJobKind
+
 /-- [draft_ready_domain::skip_policy::workflow_origin_counts::WorkflowOriginCounts]
     Source: 'src/skip_policy/workflow_origin_counts.rs', lines 5:0-12:1
     Visibility: public -/

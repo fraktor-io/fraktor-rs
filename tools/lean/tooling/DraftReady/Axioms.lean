@@ -97,6 +97,11 @@ import DraftReady.QueuedRuns
 #print axioms DraftReady.expanded_ci_tag_rejects_ready
 #print axioms DraftReady.expanded_ci_tag_allows_homogeneous_draft
 #print axioms DraftReady.expanded_ci_tag_rejects_mixed_provenance
+#print axioms DraftReady.route_skip_total
+#print axioms DraftReady.route_skip_iff
+#print axioms DraftReady.fast_gates_aislop_skip_iff_docs
+#print axioms DraftReady.fast_gates_aislop_skip_rejected_for_code
+#print axioms DraftReady.route_skip_rejects_without_passed_route
 #print axioms DraftReady.reviewer_check_terminal_ok_cases
 #print axioms DraftReady.review_gate_invalid_config_fail_closed
 #print axioms DraftReady.review_gate_incomplete_threads_fail_closed

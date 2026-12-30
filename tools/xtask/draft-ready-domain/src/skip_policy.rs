@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Pure skipped-check workflow-origin and cardinality rules for Draft Ready.
+//! Pure skipped-check workflow-origin, cardinality, and route rules for Draft Ready.
 
 mod ci_success_tag_kind;
+mod route_job_kind;
 mod workflow_origin_counts;
 
 pub use ci_success_tag_kind::CiSuccessTagKind;
+pub use route_job_kind::RouteJobKind;
 pub use workflow_origin_counts::WorkflowOriginCounts;
 
 /// Whether a skipped `Veil spec checks` check-run group is allowed.
@@ -44,5 +46,16 @@ pub fn allow_ci_success_tag_skip(kind: CiSuccessTagKind, ready: bool, counts: Wo
     }
   } else {
     false
+  }
+}
+
+/// Whether a skipped check that runs on one route alone is allowed.
+///
+/// A check of the code route is allowed only when documentation passed, and the check of the
+/// documentation route only when code passed. A head that passed neither never skips one of them.
+pub fn allow_route_skip(kind: RouteJobKind, docs_passed: bool, code_passed: bool) -> bool {
+  match kind {
+    | RouteJobKind::CodeJob | RouteJobKind::FastGatesAislop => docs_passed,
+    | RouteJobKind::DocsCheck => code_passed,
   }
 }

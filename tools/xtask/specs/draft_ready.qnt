@@ -37,6 +37,13 @@ module draft_ready {
       )
     else false
 
+  // A code job (`CODE_JOB`), the aislop half of the fast gates (`FAST_GATES_AISLOP`) and the docs check
+  // (`DOCS_CHECK`) run on one route alone. Each may be skipped only when the other route passed.
+  pure def allowRouteSkip(kind: str, docsPassed: bool, codePassed: bool): bool =
+    if (kind == "CODE_JOB" or kind == "FAST_GATES_AISLOP") docsPassed
+    else if (kind == "DOCS_CHECK") codePassed
+    else false
+
   pure def veilOk(v: View): bool =
     if (v.veil == "ABSENT" or v.veil == "SUCCESS" or v.veil == "NEUTRAL") true
     else if (v.veil == "SKIPPED") allowVeilSpecSkip(v.veilLean, v.veilOther)
@@ -570,6 +577,19 @@ module draft_ready {
     .then(checkWrite(40, true))
     .then(checkWrite(41, false))
     .then(checkWrite(42, false))
+  run routeSkipTest = all {
+    assert(Set("CODE_JOB", "FAST_GATES_AISLOP").forall(kind => and {
+      not(allowRouteSkip(kind, false, false)),
+      not(allowRouteSkip(kind, false, true)),
+      allowRouteSkip(kind, true, false),
+      allowRouteSkip(kind, true, true),
+    })),
+    assert(not(allowRouteSkip("DOCS_CHECK", false, false))),
+    assert(allowRouteSkip("DOCS_CHECK", false, true)),
+    assert(not(allowRouteSkip("DOCS_CHECK", true, false))),
+    assert(allowRouteSkip("DOCS_CHECK", true, true)),
+    init,
+  }
   run veilSkipTest = init
     .then(checkWrite(43, true))
     .then(checkWrite(44, false))
