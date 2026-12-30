@@ -82,3 +82,30 @@ fn a_credit_that_comes_while_a_request_is_taken_back_asks_again() {
   credit.ended();
   assert_eq!(steps(&mut credit), [Some(AcceptStep::Wait), None, None]);
 }
+
+#[test]
+fn push_mode_honors_zero_credit_replacement_for_the_current_turn() {
+  for batch_size in [0, -1, i32::MIN] {
+    let mut credit = AcceptCredit::push(2);
+    assert_eq!(steps(&mut credit), [Some(AcceptStep::Wait), None, None]);
+    credit.resume(batch_size);
+    assert_eq!(steps(&mut credit), [None, None, None]);
+    credit.arrived();
+    assert_eq!(steps(&mut credit), [Some(AcceptStep::Wait), None, None]);
+    credit.arrived();
+    assert_eq!(steps(&mut credit), [Some(AcceptStep::Take), Some(AcceptStep::Try), None]);
+    credit.arrived();
+    assert_eq!(steps(&mut credit), [Some(AcceptStep::Take), Some(AcceptStep::Wait), None]);
+  }
+}
+
+#[test]
+fn push_mode_zero_credit_before_first_wait_defers_first_turn() {
+  let mut credit = AcceptCredit::push(2);
+  credit.resume(0);
+  assert_eq!(steps(&mut credit), [Some(AcceptStep::Wait), None, None]);
+  credit.arrived();
+  assert_eq!(steps(&mut credit), [Some(AcceptStep::Wait), None, None]);
+  credit.arrived();
+  assert_eq!(steps(&mut credit), [Some(AcceptStep::Take), Some(AcceptStep::Try), None]);
+}

@@ -1292,6 +1292,13 @@ inductive io.socket_option_kind.SocketOptionKind where
 | OobInline : io.socket_option_kind.SocketOptionKind
 | TcpNoDelay : io.socket_option_kind.SocketOptionKind
 
+/-- [fraktor_actor_domain::io::tcp::turn_credit::TurnCredit]
+    Source: 'crates/actor/domain/src/io/tcp/turn_credit.rs', lines 25:0-30:1 -/
+@[discriminant isize]
+inductive io.tcp.turn_credit.TurnCredit where
+| Remaining : Std.U32 → io.tcp.turn_credit.TurnCredit
+| ReplacedZero : io.tcp.turn_credit.TurnCredit
+
 /-- [fraktor_actor_domain::io::tcp::accept_turn::AcceptTurn]
     Source: 'crates/actor/domain/src/io/tcp/accept_turn.rs', lines 22:0-33:1 -/
 @[discriminant isize]
@@ -1303,11 +1310,11 @@ inductive io.tcp.accept_turn.AcceptTurn where
 | Taking : io.tcp.accept_turn.AcceptTurn
 
 /-- [fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit]
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 35:0-39:1
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 37:0-41:1
     Visibility: public -/
 structure io.tcp.accept_credit.AcceptCredit where
   batch : Option Std.U32
-  left : Std.U32
+  credit : io.tcp.turn_credit.TurnCredit
   turn : io.tcp.accept_turn.AcceptTurn
 
 /-- [fraktor_actor_domain::io::tcp::accept_step::AcceptStep]

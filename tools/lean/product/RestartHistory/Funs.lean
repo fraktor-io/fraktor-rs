@@ -17645,7 +17645,7 @@ impl_def io.socket_option_phase.SocketOptionPhase.Insts.CoreCmpEq : core.cmp.Eq
 }
 
 /-- [fraktor_actor_domain::io::tcp::accept_credit::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::clone]:
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 33:9-33:14
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 35:9-35:14
     Visibility: public -/
 def io.tcp.accept_credit.AcceptCredit.Insts.CoreCloneClone.clone
   (self : io.tcp.accept_credit.AcceptCredit) :
@@ -17654,7 +17654,7 @@ def io.tcp.accept_credit.AcceptCredit.Insts.CoreCloneClone.clone
   ok self
 
 /-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_credit::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}]
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 33:9-33:14 -/
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 35:9-35:14 -/
 @[reducible]
 def io.tcp.accept_credit.AcceptCredit.Insts.CoreCloneClone : core.clone.Clone
   io.tcp.accept_credit.AcceptCredit := {
@@ -17662,12 +17662,33 @@ def io.tcp.accept_credit.AcceptCredit.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_credit::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}]
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 33:16-33:20 -/
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 35:16-35:20 -/
 @[reducible]
 def io.tcp.accept_credit.AcceptCredit.Insts.CoreMarkerCopy : core.marker.Copy
   io.tcp.accept_credit.AcceptCredit := {
   cloneInst := io.tcp.accept_credit.AcceptCredit.Insts.CoreCloneClone
 }
+
+/-- [fraktor_actor_domain::io::tcp::turn_credit::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::turn_credit::TurnCredit> for fraktor_actor_domain::io::tcp::turn_credit::TurnCredit}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/turn_credit.rs', lines 23:22-23:31
+    Visibility: public -/
+def io.tcp.turn_credit.TurnCredit.Insts.CoreCmpPartialEqTurnCredit.eq
+  (self : io.tcp.turn_credit.TurnCredit)
+  (other : io.tcp.turn_credit.TurnCredit) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | io.tcp.turn_credit.TurnCredit.Remaining __self_0 =>
+      match other with
+      | io.tcp.turn_credit.TurnCredit.Remaining __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU32.eq __self_0 __arg1_0)
+      | io.tcp.turn_credit.TurnCredit.ReplacedZero => ok true
+    | io.tcp.turn_credit.TurnCredit.ReplacedZero => ok true
+  else ok false
 
 /-- [fraktor_actor_domain::io::tcp::accept_turn::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::accept_turn::AcceptTurn> for fraktor_actor_domain::io::tcp::accept_turn::AcceptTurn}::eq]:
     Source: 'crates/actor/domain/src/io/tcp/accept_turn.rs', lines 20:22-20:31
@@ -17682,19 +17703,22 @@ def io.tcp.accept_turn.AcceptTurn.Insts.CoreCmpPartialEqAcceptTurn.eq
   ok (self1 = other1)
 
 /-- [fraktor_actor_domain::io::tcp::accept_credit::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit> for fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::eq]:
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 33:22-33:31
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 35:22-35:31
     Visibility: public -/
 def io.tcp.accept_credit.AcceptCredit.Insts.CoreCmpPartialEqAcceptCredit.eq
   (self : io.tcp.accept_credit.AcceptCredit)
   (other : io.tcp.accept_credit.AcceptCredit) :
   Result Bool
   := do
-  if self.left = other.left
+  let b ←
+    core.option.Option.Insts.CoreCmpPartialEqOption.eq core.cmp.PartialEqU32
+      self.batch other.batch
+  if b
   then
-    let b ←
-      core.option.Option.Insts.CoreCmpPartialEqOption.eq core.cmp.PartialEqU32
-        self.batch other.batch
-    if b
+    let b1 ←
+      io.tcp.turn_credit.TurnCredit.Insts.CoreCmpPartialEqTurnCredit.eq
+        self.credit other.credit
+    if b1
     then
       io.tcp.accept_turn.AcceptTurn.Insts.CoreCmpPartialEqAcceptTurn.eq
         self.turn other.turn
@@ -17702,7 +17726,7 @@ def io.tcp.accept_credit.AcceptCredit.Insts.CoreCmpPartialEqAcceptCredit.eq
   else ok false
 
 /-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_credit::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit> for fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}]
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 33:22-33:31 -/
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 35:22-35:31 -/
 @[reducible]
 impl_def io.tcp.accept_credit.AcceptCredit.Insts.CoreCmpPartialEqAcceptCredit :
   core.cmp.PartialEq io.tcp.accept_credit.AcceptCredit
@@ -17713,21 +17737,21 @@ impl_def io.tcp.accept_credit.AcceptCredit.Insts.CoreCmpPartialEqAcceptCredit :
 }
 
 /-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_credit::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}]
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 33:22-33:31 -/
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 35:22-35:31 -/
 @[reducible]
 def io.tcp.accept_credit.AcceptCredit.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq io.tcp.accept_credit.AcceptCredit := {
 }
 
 /-- [fraktor_actor_domain::io::tcp::accept_credit::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::assert_fields_are_eq]:
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 33:33-33:35
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 35:33-35:35
     Visibility: public -/
 def io.tcp.accept_credit.AcceptCredit.Insts.CoreCmpEq.assert_fields_are_eq
   (self : io.tcp.accept_credit.AcceptCredit) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_credit::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}]
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 33:33-33:35 -/
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 35:33-35:35 -/
 @[reducible]
 def io.tcp.accept_credit.AcceptCredit.Insts.CoreCmpEq : core.cmp.Eq
   io.tcp.accept_credit.AcceptCredit := {
@@ -17738,28 +17762,31 @@ def io.tcp.accept_credit.AcceptCredit.Insts.CoreCmpEq : core.cmp.Eq
 }
 
 /-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::push]:
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 44:2-46:3
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 46:2-48:3
     Visibility: public -/
 def io.tcp.accept_credit.AcceptCredit.push
   (limit : Std.U32) : Result io.tcp.accept_credit.AcceptCredit := do
   ok
     {
       batch := (some limit),
-      left := limit,
+      credit := (io.tcp.turn_credit.TurnCredit.Remaining limit),
       turn := io.tcp.accept_turn.AcceptTurn.Idle
     }
 
 /-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::pull]:
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 50:2-52:3
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 52:2-54:3
     Visibility: public -/
 def io.tcp.accept_credit.AcceptCredit.pull
   : Result io.tcp.accept_credit.AcceptCredit := do
   ok
-    { batch := none, left := 0#u32, turn := io.tcp.accept_turn.AcceptTurn.Idle
+    {
+      batch := none,
+      credit := (io.tcp.turn_credit.TurnCredit.Remaining 0#u32),
+      turn := io.tcp.accept_turn.AcceptTurn.Idle
     }
 
 /-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::resume]:
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 55:2-57:3
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 57:2-66:3
     Visibility: public -/
 def io.tcp.accept_credit.AcceptCredit.resume
   (self : io.tcp.accept_credit.AcceptCredit) (batch_size : Std.I32) :
@@ -17768,11 +17795,17 @@ def io.tcp.accept_credit.AcceptCredit.resume
   if batch_size > 0#i32
   then
     let i ← lift (IScalar.hcast .U32 batch_size)
-    ok { self with left := i }
-  else ok { self with left := 0#u32 }
+    ok { self with credit := (io.tcp.turn_credit.TurnCredit.Remaining i) }
+  else
+    match self.batch with
+    | none =>
+      ok
+        { self with credit := (io.tcp.turn_credit.TurnCredit.Remaining 0#u32) }
+    | some _ =>
+      ok { self with credit := io.tcp.turn_credit.TurnCredit.ReplacedZero }
 
 /-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::arrived]:
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 60:2-62:3
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 69:2-71:3
     Visibility: public -/
 def io.tcp.accept_credit.AcceptCredit.arrived
   (self : io.tcp.accept_credit.AcceptCredit) :
@@ -17781,7 +17814,7 @@ def io.tcp.accept_credit.AcceptCredit.arrived
   ok { self with turn := io.tcp.accept_turn.AcceptTurn.Arrived }
 
 /-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::ended]:
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 65:2-70:3
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 74:2-79:3
     Visibility: public -/
 def io.tcp.accept_credit.AcceptCredit.ended
   (self : io.tcp.accept_credit.AcceptCredit) :
@@ -17793,25 +17826,167 @@ def io.tcp.accept_credit.AcceptCredit.ended
     ok
       {
         batch := self.batch,
-        left := limit,
+        credit := (io.tcp.turn_credit.TurnCredit.Remaining limit),
         turn := io.tcp.accept_turn.AcceptTurn.Idle
       }
 
-/-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::refill]:
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 108:2-116:3 -/
-def io.tcp.accept_credit.AcceptCredit.refill
+/-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::default_batch]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 173:2-179:3 -/
+def io.tcp.accept_credit.AcceptCredit.default_batch
+  (limit : Std.U32) : Result Std.U32 := do
+  if limit > 0#u32
+  then ok limit
+  else ok 1#u32
+
+/-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::advance_idle]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 148:2-170:3 -/
+def io.tcp.accept_credit.AcceptCredit.advance_idle
   (self : io.tcp.accept_credit.AcceptCredit) :
-  Result (Bool × io.tcp.accept_credit.AcceptCredit)
+  Result ((Option io.tcp.accept_step.AcceptStep) ×
+    io.tcp.accept_credit.AcceptCredit)
+  := do
+  match self.credit with
+  | io.tcp.turn_credit.TurnCredit.Remaining i =>
+    match i with
+    | 0#uscalar =>
+      match self.batch with
+      | none => ok (none, self)
+      | some limit =>
+        let i1 ← io.tcp.accept_credit.AcceptCredit.default_batch limit
+        ok (some io.tcp.accept_step.AcceptStep.Wait,
+          {
+            batch := self.batch,
+            credit := (io.tcp.turn_credit.TurnCredit.Remaining i1),
+            turn := io.tcp.accept_turn.AcceptTurn.Asked
+          })
+    | _ =>
+      ok (some io.tcp.accept_step.AcceptStep.Wait,
+        { self with turn := io.tcp.accept_turn.AcceptTurn.Asked })
+  | io.tcp.turn_credit.TurnCredit.ReplacedZero =>
+    match self.batch with
+    | none => ok (none, self)
+    | some _ =>
+      ok (some io.tcp.accept_step.AcceptStep.Wait,
+        {
+          batch := self.batch,
+          credit := io.tcp.turn_credit.TurnCredit.ReplacedZero,
+          turn := io.tcp.accept_turn.AcceptTurn.Asked
+        })
+
+/-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::advance_taking]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 128:2-146:3 -/
+def io.tcp.accept_credit.AcceptCredit.advance_taking
+  (self : io.tcp.accept_credit.AcceptCredit) :
+  Result ((Option io.tcp.accept_step.AcceptStep) ×
+    io.tcp.accept_credit.AcceptCredit)
+  := do
+  match self.credit with
+  | io.tcp.turn_credit.TurnCredit.Remaining i =>
+    match i with
+    | 0#uscalar =>
+      match self.batch with
+      | none =>
+        ok (none,
+          {
+            batch := none,
+            credit := self.credit,
+            turn := io.tcp.accept_turn.AcceptTurn.Idle
+          })
+      | some limit =>
+        let i1 ← io.tcp.accept_credit.AcceptCredit.default_batch limit
+        ok (some io.tcp.accept_step.AcceptStep.Wait,
+          {
+            batch := self.batch,
+            credit := (io.tcp.turn_credit.TurnCredit.Remaining i1),
+            turn := io.tcp.accept_turn.AcceptTurn.Asked
+          })
+    | _ =>
+      ok (some io.tcp.accept_step.AcceptStep.Try,
+        { self with turn := io.tcp.accept_turn.AcceptTurn.Asked })
+  | io.tcp.turn_credit.TurnCredit.ReplacedZero =>
+    match self.batch with
+    | none =>
+      ok (none,
+        {
+          batch := none,
+          credit := io.tcp.turn_credit.TurnCredit.ReplacedZero,
+          turn := io.tcp.accept_turn.AcceptTurn.Idle
+        })
+    | some limit =>
+      let i ← io.tcp.accept_credit.AcceptCredit.default_batch limit
+      ok (some io.tcp.accept_step.AcceptStep.Wait,
+        {
+          batch := self.batch,
+          credit := (io.tcp.turn_credit.TurnCredit.Remaining i),
+          turn := io.tcp.accept_turn.AcceptTurn.Asked
+        })
+
+/-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::advance_arrived]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 102:2-126:3 -/
+def io.tcp.accept_credit.AcceptCredit.advance_arrived
+  (self : io.tcp.accept_credit.AcceptCredit) :
+  Result ((Option io.tcp.accept_step.AcceptStep) ×
+    io.tcp.accept_credit.AcceptCredit)
+  := do
+  match self.credit with
+  | io.tcp.turn_credit.TurnCredit.Remaining left =>
+    match left with
+    | 0#uscalar =>
+      match self.batch with
+      | none => ok (none, self)
+      | some limit =>
+        let i ← io.tcp.accept_credit.AcceptCredit.default_batch limit
+        let i1 ← i - 1#u32
+        ok (some io.tcp.accept_step.AcceptStep.Take,
+          {
+            batch := self.batch,
+            credit := (io.tcp.turn_credit.TurnCredit.Remaining i1),
+            turn := io.tcp.accept_turn.AcceptTurn.Taking
+          })
+    | _ =>
+      let i ← left - 1#u32
+      ok (some io.tcp.accept_step.AcceptStep.Take,
+        {
+          self
+            with
+            credit := (io.tcp.turn_credit.TurnCredit.Remaining i),
+            turn := io.tcp.accept_turn.AcceptTurn.Taking
+        })
+  | io.tcp.turn_credit.TurnCredit.ReplacedZero =>
+    match self.batch with
+    | none => ok (none, self)
+    | some limit =>
+      let i ← io.tcp.accept_credit.AcceptCredit.default_batch limit
+      ok (some io.tcp.accept_step.AcceptStep.Wait,
+        {
+          batch := self.batch,
+          credit := (io.tcp.turn_credit.TurnCredit.Remaining i),
+          turn := io.tcp.accept_turn.AcceptTurn.Asked
+        })
+
+/-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::advance_asked]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 92:2-100:3 -/
+def io.tcp.accept_credit.AcceptCredit.advance_asked
+  (self : io.tcp.accept_credit.AcceptCredit) :
+  Result ((Option io.tcp.accept_step.AcceptStep) ×
+    io.tcp.accept_credit.AcceptCredit)
   := do
   match self.batch with
-  | none => ok (false, self)
-  | some limit =>
-    if limit > 0#u32
-    then ok (true, { self with left := limit })
-    else ok (true, { self with left := 1#u32 })
+  | none =>
+    match self.credit with
+    | io.tcp.turn_credit.TurnCredit.Remaining i =>
+      match i with
+      | 0#uscalar =>
+        ok (some io.tcp.accept_step.AcceptStep.Cancel,
+          { self with turn := io.tcp.accept_turn.AcceptTurn.Cancelling })
+      | _ => ok (none, self)
+    | io.tcp.turn_credit.TurnCredit.ReplacedZero =>
+      ok (some io.tcp.accept_step.AcceptStep.Cancel,
+        { self with turn := io.tcp.accept_turn.AcceptTurn.Cancelling })
+  | some _ => ok (none, self)
 
 /-- [fraktor_actor_domain::io::tcp::accept_credit::{fraktor_actor_domain::io::tcp::accept_credit::AcceptCredit}::advance]:
-    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 73:2-105:3
+    Source: 'crates/actor/domain/src/io/tcp/accept_credit.rs', lines 82:2-90:3
     Visibility: public -/
 def io.tcp.accept_credit.AcceptCredit.advance
   (self : io.tcp.accept_credit.AcceptCredit) :
@@ -17820,62 +17995,14 @@ def io.tcp.accept_credit.AcceptCredit.advance
   := do
   match self.turn with
   | io.tcp.accept_turn.AcceptTurn.Idle =>
-    if self.left = 0#u32
-    then
-      let (b, self1) ← io.tcp.accept_credit.AcceptCredit.refill self
-      if b
-      then
-        ok (some io.tcp.accept_step.AcceptStep.Wait,
-          { self1 with turn := io.tcp.accept_turn.AcceptTurn.Asked })
-      else ok (none, self1)
-    else
-      ok (some io.tcp.accept_step.AcceptStep.Wait,
-        { self with turn := io.tcp.accept_turn.AcceptTurn.Asked })
+    io.tcp.accept_credit.AcceptCredit.advance_idle self
   | io.tcp.accept_turn.AcceptTurn.Asked =>
-    if self.left = 0#u32
-    then
-      let b := core.option.Option.is_none self.batch
-      if b
-      then
-        ok (some io.tcp.accept_step.AcceptStep.Cancel,
-          { self with turn := io.tcp.accept_turn.AcceptTurn.Cancelling })
-      else ok (none, self)
-    else ok (none, self)
+    io.tcp.accept_credit.AcceptCredit.advance_asked self
   | io.tcp.accept_turn.AcceptTurn.Cancelling => ok (none, self)
   | io.tcp.accept_turn.AcceptTurn.Arrived =>
-    if self.left = 0#u32
-    then
-      let (b, self1) ← io.tcp.accept_credit.AcceptCredit.refill self
-      if b
-      then
-        let i ← self1.left - 1#u32
-        ok (some io.tcp.accept_step.AcceptStep.Take,
-          { self1 with left := i, turn := io.tcp.accept_turn.AcceptTurn.Taking
-          })
-      else ok (none, self1)
-    else
-      let i ← self.left - 1#u32
-      ok (some io.tcp.accept_step.AcceptStep.Take,
-        { self with left := i, turn := io.tcp.accept_turn.AcceptTurn.Taking })
+    io.tcp.accept_credit.AcceptCredit.advance_arrived self
   | io.tcp.accept_turn.AcceptTurn.Taking =>
-    if self.left > 0#u32
-    then
-      ok (some io.tcp.accept_step.AcceptStep.Try,
-        { self with turn := io.tcp.accept_turn.AcceptTurn.Asked })
-    else
-      if self.left = 0#u32
-      then
-        let (b, self1) ←
-          io.tcp.accept_credit.AcceptCredit.refill
-            { self with turn := io.tcp.accept_turn.AcceptTurn.Idle }
-        if b
-        then
-          ok (some io.tcp.accept_step.AcceptStep.Wait,
-            { self1 with turn := io.tcp.accept_turn.AcceptTurn.Asked })
-        else ok (none, self1)
-      else
-        ok (some io.tcp.accept_step.AcceptStep.Wait,
-          { self with turn := io.tcp.accept_turn.AcceptTurn.Asked })
+    io.tcp.accept_credit.AcceptCredit.advance_taking self
 
 /-- [fraktor_actor_domain::io::tcp::accept_step::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::accept_step::AcceptStep}::clone]:
     Source: 'crates/actor/domain/src/io/tcp/accept_step.rs', lines 20:9-20:14
@@ -19048,6 +19175,67 @@ impl_def io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCmpEq : core.cmp.Eq
     io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCmpPartialEqResumeVerdict
   assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
     io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::tcp::turn_credit::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::turn_credit::TurnCredit}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/turn_credit.rs', lines 23:9-23:14
+    Visibility: public -/
+def io.tcp.turn_credit.TurnCredit.Insts.CoreCloneClone.clone
+  (self : io.tcp.turn_credit.TurnCredit) :
+  Result io.tcp.turn_credit.TurnCredit
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::turn_credit::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::turn_credit::TurnCredit}]
+    Source: 'crates/actor/domain/src/io/tcp/turn_credit.rs', lines 23:9-23:14 -/
+@[reducible]
+def io.tcp.turn_credit.TurnCredit.Insts.CoreCloneClone : core.clone.Clone
+  io.tcp.turn_credit.TurnCredit := {
+  clone := io.tcp.turn_credit.TurnCredit.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::turn_credit::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::turn_credit::TurnCredit}]
+    Source: 'crates/actor/domain/src/io/tcp/turn_credit.rs', lines 23:16-23:20 -/
+@[reducible]
+def io.tcp.turn_credit.TurnCredit.Insts.CoreMarkerCopy : core.marker.Copy
+  io.tcp.turn_credit.TurnCredit := {
+  cloneInst := io.tcp.turn_credit.TurnCredit.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::turn_credit::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::turn_credit::TurnCredit> for fraktor_actor_domain::io::tcp::turn_credit::TurnCredit}]
+    Source: 'crates/actor/domain/src/io/tcp/turn_credit.rs', lines 23:22-23:31 -/
+@[reducible]
+impl_def io.tcp.turn_credit.TurnCredit.Insts.CoreCmpPartialEqTurnCredit :
+  core.cmp.PartialEq io.tcp.turn_credit.TurnCredit
+  io.tcp.turn_credit.TurnCredit := {
+  eq := io.tcp.turn_credit.TurnCredit.Insts.CoreCmpPartialEqTurnCredit.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.turn_credit.TurnCredit.Insts.CoreCmpPartialEqTurnCredit
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::turn_credit::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::turn_credit::TurnCredit}]
+    Source: 'crates/actor/domain/src/io/tcp/turn_credit.rs', lines 23:22-23:31 -/
+@[reducible]
+def io.tcp.turn_credit.TurnCredit.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.tcp.turn_credit.TurnCredit := {
+}
+
+/-- [fraktor_actor_domain::io::tcp::turn_credit::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::turn_credit::TurnCredit}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/tcp/turn_credit.rs', lines 23:33-23:35
+    Visibility: public -/
+def io.tcp.turn_credit.TurnCredit.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.tcp.turn_credit.TurnCredit) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::turn_credit::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::turn_credit::TurnCredit}]
+    Source: 'crates/actor/domain/src/io/tcp/turn_credit.rs', lines 23:33-23:35 -/
+@[reducible]
+def io.tcp.turn_credit.TurnCredit.Insts.CoreCmpEq : core.cmp.Eq
+  io.tcp.turn_credit.TurnCredit := {
+  partialEqInst :=
+    io.tcp.turn_credit.TurnCredit.Insts.CoreCmpPartialEqTurnCredit
+  assert_fields_are_eq :=
+    io.tcp.turn_credit.TurnCredit.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
 /-- [fraktor_actor_domain::io::tcp::write_progress::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::write_progress::WriteProgress}::clone]:

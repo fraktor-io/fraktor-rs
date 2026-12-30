@@ -23,24 +23,35 @@ mod support {
   mod tcp_net;
   mod tcp_setup;
   mod tcp_talk;
-  use tcp_net::TcpNet;
+  pub(super) use tcp_net::TcpNet;
   pub(super) use tcp_setup::{address, bind, expect_connected, wait, TcpSetup};
   pub(super) use tcp_talk::{expect_ack, expect_bytes, expect_end, expect_termination, is_reset, write, Ack};
 }
 
+use std::num::NonZeroU32;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
-  actor::actor_ref::ActorRef,
-  io::tcp::protocol::{Bind, CloseCommand, Connect, ConnectionClosed, Register, TcpCommand},
-  io::tcp::TcpSettings,
+  actor::{
+    actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor,
+    ActorContext, Props,
+  },
+  io::{
+    manager_ref,
+    tcp::protocol::{Bind, CloseCommand, Connect, ConnectionClosed, Register, TcpCommand, TcpEvent},
+    tcp::{TcpExtensionId, TcpSettings},
+  },
+  message::Message,
 };
+use fraktor_actor_port::io::requests::AcceptMode;
 use fraktor_testkit::test_kit::TestProbe;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use support::{
   address, bind, expect_ack, expect_bytes, expect_connected, expect_end, expect_termination, is_reset, wait, write,
-  Ack, TcpSetup,
+  Ack, TcpNet, TcpSetup,
 };
 
 /// How long nothing may happen.
@@ -166,4 +177,127 @@ fn a_listener_that_ends_with_its_handler_leaves_nobody_waiting() {
   let end = expect_end(&mut commander);
   assert!(end == ConnectionClosed::PeerClosed || is_reset(&end), "{end:?} does not come from the peer");
   setup.spec.terminate();
+}
+
+type Notices = Arc<Mutex<Vec<(ActorRef, &'static str)>>>;
+
+/// Records `Bound`, `Unbound`, and `Connected` notices on a stepped system.
+struct NoticeCollector {
+  events: Notices,
+}
+
+impl Actor for NoticeCollector {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let label = match message.downcast_ref::<TcpEvent>() {
+      | Some(TcpEvent::Bound(_)) => "Bound",
+      | Some(TcpEvent::Unbound) => "Unbound",
+      | Some(TcpEvent::Connected { .. }) => "Connected",
+      | _ => return Ok(()),
+    };
+    self.events.lock().expect("no test panics with events").push((context.sender(), label));
+    Ok(())
+  }
+}
+
+fn stepped_push_listener(name: &str, batch_limit: u32) -> (ActorSystem, TcpNet, ActorRef, ActorRef, Notices) {
+  let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty());
+  let settings = TcpSettings::new().with_batch_accept_limit(NonZeroU32::new(batch_limit).expect("positive batch"));
+  let net = TcpNet::default();
+  {
+    let mut state = net.state();
+    state.is_running = true;
+    state.is_polled = true;
+  }
+  let io = manager_ref(&TcpExtensionId::new(settings, Box::new(net.clone())), &mut system).expect("tcp starts");
+  let events = Arc::new(Mutex::new(Vec::new()));
+  let collector = Arc::clone(&events);
+  let party = system.actor_of(Props::new(move || NoticeCollector { events: Arc::clone(&collector) }));
+  io.tell(TcpCommand::Bind(Bind::new(party.clone(), address(4713))), party.clone());
+  system.run_until_idle();
+  let listener = {
+    let mut guard = events.lock().expect("events lock");
+    assert_eq!(guard.len(), 1);
+    assert_eq!(guard[0].1, "Bound");
+    let sender = guard[0].0.clone();
+    guard.clear();
+    sender
+  };
+  (system, net, listener, party, events)
+}
+
+// Mirrors `TcpListener.scala:109-111,135-152`: in push mode, a non-positive `ResumeAccepting`
+// accepts nothing on the current readiness turn before restoring the default batch.
+#[test]
+fn push_mode_honors_zero_credit_replacement_before_unbind() {
+  for batch_size in [0, -1, i32::MIN] {
+    let (mut system, net, listener, party, events) = stepped_push_listener("TcpPushZeroUnbind", 2);
+    let key = net.state().sockets[0].key;
+    assert_eq!(net.state().sockets[0].accepts, vec![AcceptMode::Wait]);
+    let first = net.state().wire();
+    let second = net.state().wire();
+    net.arrive(key, first, address(5001));
+    net.arrive(key, second, address(5002));
+
+    listener.tell(TcpCommand::ResumeAccepting(batch_size), party.clone());
+    system.run_until_idle();
+
+    // Turn 1 delivers an arrival while `Unbind` is already queued behind it.
+    net.poll(key);
+    listener.tell(TcpCommand::Unbind, party);
+    system.run_until_idle();
+
+    let labels: Vec<&'static str> = events.lock().expect("events lock").iter().map(|(_, label)| *label).collect();
+    assert_eq!(labels, vec!["Unbound"], "batch_size={batch_size}: zero-credit turn must not spawn a worker");
+    assert_eq!(net.state().sockets[0].accepts, vec![AcceptMode::Wait], "batch_size={batch_size}: no Try on zero turn");
+    assert!(net.state().endpoints[first ^ 1].is_ended);
+    assert!(net.state().endpoints[second ^ 1].is_ended);
+
+    drop(system.terminate());
+    system.run_until_idle();
+  }
+}
+
+// Mirrors `TcpListener.scala:109-111,135-152`: after honoring a non-positive replacement for the
+// current push turn, the next readiness turn uses the restored default batch (or any replacement
+// received before that turn).
+#[test]
+fn push_mode_restores_default_batch_on_next_turn_after_zero_credit_replacement() {
+  for batch_size in [0, -1] {
+    let (mut system, net, listener, party, events) = stepped_push_listener("TcpPushZeroRestore", 2);
+    let key = net.state().sockets[0].key;
+    for port in [5011, 5012, 5013] {
+      let endpoint = net.state().wire();
+      net.arrive(key, endpoint, address(port));
+    }
+
+    listener.tell(TcpCommand::ResumeAccepting(batch_size), party.clone());
+    system.run_until_idle();
+
+    // Turn 1 defers arrival 1 without taking it, so `ResumeAccepting(1)` queued behind it governs Turn 2.
+    net.poll(key);
+    listener.tell(TcpCommand::ResumeAccepting(1), party.clone());
+    system.run_until_idle();
+
+    let connected_after_override =
+      events.lock().expect("events lock").iter().filter(|(_, label)| *label == "Connected").count();
+    assert_eq!(connected_after_override, 1, "batch_size={batch_size}: ResumeAccepting(1) should cap Turn 2 to 1");
+    assert_eq!(net.state().sockets[0].accepts, vec![AcceptMode::Wait, AcceptMode::Wait]);
+    assert_eq!(net.state().sockets[0].backlog.len(), 2);
+
+    // A second zero-credit replacement with no intervening override restores the default batch of 2 on Turn 2.
+    listener.tell(TcpCommand::ResumeAccepting(batch_size), party);
+    system.run_until_idle();
+    net.poll(key);
+    system.run_until_idle();
+
+    let total_connected = events.lock().expect("events lock").iter().filter(|(_, label)| *label == "Connected").count();
+    assert_eq!(total_connected, 3, "batch_size={batch_size}: restored default batch of 2 accepts remaining 2");
+    assert_eq!(
+      net.state().sockets[0].accepts,
+      vec![AcceptMode::Wait, AcceptMode::Wait, AcceptMode::Try, AcceptMode::Wait]
+    );
+
+    drop(system.terminate());
+    system.run_until_idle();
+  }
 }

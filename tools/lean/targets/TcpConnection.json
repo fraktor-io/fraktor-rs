@@ -11,6 +11,7 @@
     "crates/actor/domain/src/io/tcp/read_gate.rs",
     "crates/actor/domain/src/io/tcp/read_step.rs",
     "crates/actor/domain/src/io/tcp/resume_verdict.rs",
+    "crates/actor/domain/src/io/tcp/turn_credit.rs",
     "crates/actor/domain/src/io/tcp/write_progress.rs",
     "crates/actor/domain/src/io/tcp/write_progress_error.rs",
     "crates/actor/domain/src/io/tcp/write_state.rs",
