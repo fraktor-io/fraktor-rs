@@ -22,11 +22,12 @@ use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
 use fraktor_actor_port::io::ids::{AcceptedId, ChannelKey, OperationId, SelectorId};
 use fraktor_actor_port::io::options::SocketOptions;
 use fraktor_actor_port::io::requests::{ConnectRequest, ListenRequest};
-use fraktor_actor_port::io::{AcceptedTcpStream, IoSelector, TcpListenerChannel, TcpStreamChannel, TcpTransport};
+use fraktor_actor_port::io::{AcceptedTcpStream, IoSelector, TcpListenerChannel, TcpStreamChannel};
 use fraktor_actor_port::sync::LockFactory;
 
 use super::registration_sink::RegistrationSink;
 use super::registration_table::RegistrationTable;
+use super::selection_handler_settings::OpenSelector;
 use super::ChannelRegistration;
 use crate::kernel::{actor::actor_ref::ActorRef, sync::Arc};
 
@@ -49,9 +50,9 @@ pub struct ChannelRegistry {
 }
 
 impl ChannelRegistry {
-  pub(super) fn open(id: SelectorId, transport: &dyn TcpTransport, locks: &dyn LockFactory) -> Result<Self, IoError> {
+  pub(super) fn open(id: SelectorId, open_selector: &OpenSelector, locks: &dyn LockFactory) -> Result<Self, IoError> {
     let table = Arc::new(RegistrationTable::new(id, locks));
-    let selector = transport.open_selector(id, Box::new(RegistrationSink::new(Arc::clone(&table))))?;
+    let selector = open_selector(id, Box::new(RegistrationSink::new(Arc::clone(&table))))?;
     Ok(Self { registry: Arc::new(Registry { selector, table }) })
   }
 

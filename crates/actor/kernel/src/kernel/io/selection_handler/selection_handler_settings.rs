@@ -22,7 +22,7 @@ use core::num::NonZeroU32;
 use fraktor_actor_domain::io::SelectorCapacity;
 use fraktor_actor_port::io::errors::IoError;
 use fraktor_actor_port::io::ids::SelectorId;
-use fraktor_actor_port::io::TcpTransport;
+use fraktor_actor_port::io::{IoEventSink, IoSelector, TcpTransport};
 use fraktor_actor_port::sync::LockFactory;
 use portable_atomic::Ordering;
 
@@ -32,9 +32,13 @@ use crate::kernel::{
   sync::{Arc, SharedU64},
 };
 
+/// Opens a selector of the transport that the extension uses.
+pub(in super::super) type OpenSelector =
+  dyn Fn(SelectorId, Box<dyn IoEventSink>) -> Result<Box<dyn IoSelector>, IoError> + Send + Sync;
+
 /// What the handlers of one extension share.
 struct Host {
-  transport: Arc<dyn TcpTransport>,
+  open_selector: Box<OpenSelector>,
   locks: Arc<dyn LockFactory>,
   opened: SharedU64,
 }
@@ -56,13 +60,13 @@ impl SelectionHandlerSettings {
   /// Settings with the defaults of `pekko.io.tcp`, but without a limit of the channels.
   #[must_use]
   pub fn new(transport: Box<dyn TcpTransport>, locks: Arc<dyn LockFactory>) -> Self {
-    Self::sharing(Arc::from(transport), locks)
+    Self::sharing(Box::new(move |id, sink| transport.open_selector(id, sink)), locks)
   }
 
-  /// Settings as of [`new`](Self::new) for a transport that others have too.
-  pub(in super::super) fn sharing(transport: Arc<dyn TcpTransport>, locks: Arc<dyn LockFactory>) -> Self {
+  /// Settings as of [`new`](Self::new) for a transport of any protocol, which others may have too.
+  pub(in super::super) fn sharing(open_selector: Box<OpenSelector>, locks: Arc<dyn LockFactory>) -> Self {
     Self {
-      host: Arc::new(Host { transport, locks, opened: SharedU64::new(0) }),
+      host: Arc::new(Host { open_selector, locks, opened: SharedU64::new(0) }),
       max_channels: None,
       association_retries: 10,
       worker_dispatcher: Arc::from(INTERNAL_DISPATCHER_ID),
@@ -101,7 +105,7 @@ impl SelectionHandlerSettings {
 
   pub(super) fn open_registry(&self) -> Result<ChannelRegistry, IoError> {
     let id = SelectorId::new(self.host.opened.fetch_add(1, Ordering::Relaxed));
-    ChannelRegistry::open(id, self.host.transport.as_ref(), self.host.locks.as_ref())
+    ChannelRegistry::open(id, self.host.open_selector.as_ref(), self.host.locks.as_ref())
   }
 
   pub(super) fn capacity(&self) -> SelectorCapacity {

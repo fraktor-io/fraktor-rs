@@ -200,7 +200,9 @@ impl Scene {
     let actor = system.actor_of(Props::new(move || Listener(Arc::clone(&of_actor))));
     system.run_until_idle();
     let host = PromptHost::default();
-    let registry = ChannelRegistry::open(SelectorId::new(3), &host, &SpinLockFactory).expect("the host opens");
+    let transport = host.clone();
+    let open_selector = move |id, sink| transport.open_selector(id, sink);
+    let registry = ChannelRegistry::open(SelectorId::new(3), &open_selector, &SpinLockFactory).expect("the host opens");
     Self { system, actor, heard, host, registry }
   }
 
