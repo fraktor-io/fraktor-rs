@@ -16,6 +16,23 @@ Write all reviews in English. The authoritative repository rules live in `AGENTS
 - Third (exception procedure for unavoidable constraints): accept a divergence only when an equivalent implementation truly cannot be achieved because of Scala/JVM-specific mechanisms (for example reflection, garbage collection, or JVM-specific thread APIs) or unavoidable Rust or `no_std` platform constraints. Require explicit owner approval, a record in `docs/pekko-differences/` giving the constraint, rationale, and removal conditions, and a `CAUTION` note with the reason and the approval citation `(YYYY-MM-DD, #<issue>)` in the relevant `.qnt` API contract spec (`// spec-kind: interface`).
 - Verify all of this, including semantics and edge cases, against the Apache Pekko `v2.0.0` implementation source. Cite verified upstream file paths and line numbers in findings and request citations if the pull request lacks them.
 
+## Classic Core Runtime and Thin `*-typed` Layer
+
+- The non-typed crate groups that Pekko calls "classic" (`crates/actor`, `crates/actor-testkit`, `crates/stream`, `crates/persistence`, `crates/cluster`, `crates/cluster-sharding`) are NOT legacy, deprecated, or slated for removal. They are the core runtime and kernel foundation of fraktor-rs and own the execution model and the runtime engines, as in Apache Pekko v2.0.0. Never suggest moving their logic to `*-typed` because Classic is "old".
+- The `*-typed` groups (`actor-typed`, `actor-testkit-typed`, `stream-typed`, `persistence-typed`, `cluster-typed`, `cluster-sharding-typed`) are a thin type-safe layer on top. They must delegate core execution to their Classic counterparts.
+- ALLOWED, do not flag: typed-specific logic, such as `Behavior<T>` and its interpreter (`Behavior.interpretMessage` / `interpretSignal`), `Signal`, `ActorAdapter`, `Receptionist`, the `Effect` DSL of `EventSourcedBehavior` / `DurableStateBehavior`, and `BehaviorTestKit`. Typed types that resemble a Classic one (the typed `Extensions` registry, typed supervision with `RestartSupervisor`, the typed `TestKitSettings`) are also allowed as long as they call Classic for the shared machinery listed next.
+- FORBIDDEN, flag as P1 / blocking: a change under `crates/*-typed/**` that duplicates or reimplements a core-runtime primitive that belongs in the sibling non-typed `crates/<group>/`, instead of placing it there and delegating thinly. Compare with the sibling crates in this repository and look for these patterns:
+  - runtime engines and stream stages (executor, mailbox, `ActorRefSinkStage`), and actor, store, or extension registries (`ActorRefProvider` resolution, Classic `ExtensionRegistry`, `DurableStateStoreRegistry`);
+  - copies of Classic settings structs, or Classic configuration fields that no typed code reads;
+  - retry/backoff math or pseudorandom number helpers;
+  - second definitions of shared error or value types (`StatusReply`, `RecoveryTimedOutError`, `DurableStateRevision`);
+  - raw locks (`spin::Mutex`) that duplicate Classic lock or registry infrastructure;
+  - copies of shared testkit primitives (`scrub_actor_system_name`, `awaitCond` / `SystemDriver`, the `TestTimeFactor` / `dilated` calculation, `printTree` / bounded shutdown);
+  - a workaround in `*-typed` for a capability that Classic lacks. Ask the author to implement it in Classic first.
+- Preserve typed APIs that only convert types and call Classic, as `ActorSink.actorRef` calls `Sink.actorRef(ref.toClassic, ...)` (`stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:44`).
+- Citation consistency, flag as P1 / blocking: an Apache Pekko v2.0.0 source citation in the pull request description or a code comment that contradicts the crate that holds the implementation, for example code in `crates/persistence-typed/**` that cites `persistence/src/main/...` (Classic) rather than `persistence-typed/src/main/...` as the place where the implemented type is defined. A Classic citation for code that only delegates to Classic is consistent.
+- Make both checks from this repository and the pull request alone. This rule does not need access to the Pekko repository: authors and independent local audits verify against the Pekko source tree.
+
 ## Quint Specs
 
 - For every new or changed `.qnt` file under `crates/`, ask the review questions for its kind (its `// spec-kind:` line) in `docs/guides/testing-and-verification.md` §3, "Review Questions for a Quint Spec".

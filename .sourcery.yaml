@@ -4,6 +4,33 @@
 # label-based opt-out (`sourcery-ignore`) when needed.
 # Plain-language review guidelines live in AGENTS.md (auto-read by Sourcery)
 # and in Sourcery's Review Settings dashboard.
+#
+# Classic core runtime and thin `*-typed` layer. This file has no key for review
+# instructions, so the comment is a summary; the full rule is in AGENTS.md.
+# - The non-typed groups that Pekko calls "classic" (crates/actor,
+#   crates/actor-testkit, crates/stream, crates/persistence, crates/cluster,
+#   crates/cluster-sharding) are NOT legacy, deprecated, or slated for removal.
+#   They are the core runtime and kernel foundation. The `*-typed` groups are a
+#   thin type-safe layer that delegates core execution to them.
+# - ALLOWED in crates/*-typed/**: typed-specific logic, such as Behavior<T>
+#   and its interpreter, Signal, ActorAdapter, Receptionist, the
+#   EventSourcedBehavior / DurableStateBehavior Effect DSL, and BehaviorTestKit.
+# - FORBIDDEN in crates/*-typed/** (P1 / blocking): duplicating or
+#   reimplementing core-runtime primitives of the sibling non-typed crates/<group>/
+#   instead of placing them there and delegating:
+#   executor, mailbox, stream stages (ActorRefSinkStage), ActorRefProvider
+#   resolution, Classic ExtensionRegistry, DurableStateStoreRegistry, Classic
+#   settings structs or unread Classic fields, retry/backoff math or
+#   pseudorandom number helpers, StatusReply, RecoveryTimedOutError,
+#   DurableStateRevision, raw locks (spin::Mutex) duplicating Classic
+#   infrastructure, shared testkit primitives (scrub_actor_system_name,
+#   awaitCond / SystemDriver, TestTimeFactor / dilated, printTree / bounded
+#   shutdown), and workarounds for capabilities that Classic lacks.
+# - CITATIONS (P1 / blocking): a Pekko v2.0.0 source citation in the pull request
+#   description or a code comment (Classic or `*-typed` package) contradicts the
+#   crate that holds the implementation.
+# - Review bots make these checks from this repository and the pull request alone.
+#   Authors and independent local audits verify against the Pekko source tree.
 version: '1'
 
 ignore:
