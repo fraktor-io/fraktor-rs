@@ -2876,12 +2876,14 @@
       "persistence-panicking-hooks"
     ],
     "pbt": [
-      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_failure_hooks_run_before_the_actor_stops"
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_failure_hooks_run_before_the_actor_stops",
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/default_reports_test.rs#the_default_hook_logs_a_failed_recovery",
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/default_reports_test.rs#the_default_hooks_log_a_rejected_and_a_failed_write"
     ],
     "quint": [
       "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt#invariant"
     ],
-    "scope": "Real actors, for one to four stored events and every place of the unreadable one: a failed write and a failed replay call their hook with the event, and the actor then stops. Real actors follow the contract when an event, RecoveryCompleted, or the hook of a replay success, a failed recovery or a failed write panics under a supervisor that resumes (#3196)."
+    "scope": "Real actors, for one to four stored events and every place of the unreadable one: a failed write and a failed replay call their hook with the event, and the actor then stops. The defaults of the three hooks write an error to the log. Real actors follow the contract when an event, RecoveryCompleted, or the hook of a replay success, a failed recovery or a failed write panics under a supervisor that resumes (#3196)."
   },
   "persistence-delivery-window": {
     "lean": [
@@ -3447,6 +3449,15 @@
       "crates/persistence/port/specs/interface/persistence_snapshot_port_contract.qnt#invariant"
     ],
     "scope": "Typed and registry calls preserve selection, absence, load failures, saved records and both deletion forms. A controlled store exercises immediate and pending operations through the kernel driver. Actor recovery and backend durability are outside this test."
+  },
+  "persistence-snapshot-recovery": {
+    "mbt": [
+      "persistence-snapshot-recovery"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/persistence_snapshot_recovery_contract.qnt#noEventIsSkipped"
+    ],
+    "scope": "Real actors recover from the files of a LocalSnapshotStore with every kind of snapshot: absent, readable, damaged, and with a state that no serializer reads. An offer that the actor marks as unhandled is published and the replay starts at the first event. Events that it marks as unhandled are not replayed here."
   },
   "persistence-snapshot-selection": {
     "lean": [

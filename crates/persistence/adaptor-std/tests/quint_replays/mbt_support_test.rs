@@ -132,7 +132,7 @@ fn walk_cache_key(step: &str) -> &str {
   step.strip_prefix("any { settledStep, ").and_then(|rest| rest.strip_suffix(" }")).unwrap_or(step)
 }
 
-fn replay_cached_entry<D>(cache_prefix: &str, run: &str, driver: D) -> Result<usize, String>
+pub(crate) fn replay_cached_entry<D>(cache_prefix: &str, run: &str, driver: D) -> Result<usize, String>
 where
   D: ReplayDriver,
   D::State: Serialize + DeserializeOwned,

@@ -24,3 +24,4 @@ mod persistence_file_store_parallel_mbt_test;
 mod persistence_file_store_refused_mbt_test;
 mod persistence_journal_plugin_mbt_test;
 mod processing_policy_mbt_test;
+mod snapshot_recovery_mbt_test;
