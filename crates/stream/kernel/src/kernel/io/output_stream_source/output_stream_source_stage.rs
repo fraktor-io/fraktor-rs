@@ -110,6 +110,10 @@ impl OutHandler for OutputStreamSourceOutHandler {
 impl SourceStage for OutputStreamSourceStage {
   type Mat = OutputStreamAdapter;
 
+  fn initial_attributes(&self) -> Attributes {
+    self.attributes.clone()
+  }
+
   fn create_logic_and_materialized_value(
     &self,
     out_conn: usize,

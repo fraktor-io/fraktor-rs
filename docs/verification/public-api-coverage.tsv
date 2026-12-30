@@ -7675,6 +7675,7 @@ pub fn fraktor_stream::dsl::JsonFraming::object_scanner(maximum_object_length: i
 pub fn fraktor_stream::dsl::OutputStream::close(&mut self) -> io::Result<()>	stream-converter-output-source
 pub fn fraktor_stream::dsl::OutputStream::write_byte(&mut self, byte: u8) -> io::Result<()>	stream-converter-output-source
 pub fn fraktor_stream::dsl::OutputStream::write_range(&mut self, array: &[u8], begin: usize, length: usize) -> io::Result<()>	stream-converter-output-source
+pub fn fraktor_stream::dsl::OutputStreamSource::into_source(self) -> Source<ByteString, OutputStream>	stream-converter-output-source
 pub fn fraktor_stream::dsl::StreamConverters::as_input_stream() -> InputStreamSink	stream-converter-input-sink
 pub fn fraktor_stream::dsl::StreamConverters::as_input_stream_with(read_timeout: Duration) -> InputStreamSink	stream-converter-input-sink
 pub fn fraktor_stream::dsl::StreamConverters::as_output_stream() -> OutputStreamSource	stream-converter-output-source
