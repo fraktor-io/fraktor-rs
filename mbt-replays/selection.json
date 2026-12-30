@@ -26,8 +26,6 @@
     "selection-missing-merge-group-preflight",
     "selection-missing-merge-group-tests",
     "selection-missing-docs-hygiene",
-    "selection-missing-fast-gates-aislop",
-    "selection-unverified-fast-gates-aislop",
     "selection-mismatched-run-attempt"
   ],
   "manifest": "tools/xtask/Cargo.toml",

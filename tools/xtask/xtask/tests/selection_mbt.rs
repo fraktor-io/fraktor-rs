@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Dual-mode (live `quint-connect` + hash-verified `FRAKTOR_MBT_MODE=cache`) replay of
 //! `tools/xtask/specs/selection.qnt` through the `audit`, `capture`, and `verify` commands of the
-//! `xtask` CLI (#821).
+//! `xtask` CLI (#821), and of `tools/xtask/specs/boundary/fast_gates_halves_boundary.qnt` through
+//! the same commands.
 //!
 //! The negative controls take one piece of evidence out of every capture and name the first case
 //! whose verdict changes.
@@ -19,7 +20,7 @@ use quint_connect::{
   runner::{run_test, Config, TestConfig},
   Driver, Result as ConnectResult, State, Step,
 };
-use serde::Deserialize;
+use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 use serde_json::{json, Map, Value};
 use tempfile::tempdir;
 use xtask_domain::{
@@ -36,6 +37,8 @@ mod itf_cache_replay;
 use itf_cache_replay::{normalize_itf_bigints, replay_cached_entry, ReplayMode};
 
 const SPEC: &str = "specs/selection.qnt";
+const HALVES_SPEC: &str = "specs/boundary/fast_gates_halves_boundary.qnt";
+const HALVES_MAIN: &str = "fast_gates_halves_boundary";
 const TOOL_FILE: &str = "tools/xtask/xtask/src/bin/release.rs";
 const PRODUCT_FILE: &str = "crates/fraktor-actor-kernel/src/lib.rs";
 const PRODUCT_MANIFEST: &str = "crates/fraktor-actor-kernel/Cargo.toml";
@@ -146,15 +149,46 @@ struct Divergence {
   actual:   String,
 }
 
-/// The evidence that `fast-gates-aislop` leaves, compared with the audited run.
+/// The name of a constructor without arguments.
+fn tag<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
+  #[derive(Deserialize)]
+  struct Constructor {
+    tag: String,
+  }
+  Constructor::deserialize(from).map(|constructor| constructor.tag)
+}
+
+/// What `fast-gates-aislop` reports, compared with the audited run.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct AislopInput {
+struct AislopReport {
+  #[serde(deserialize_with = "tag")]
   source:     String,
+  #[serde(deserialize_with = "tag")]
   conclusion: String,
   same_head:  bool,
+  #[serde(deserialize_with = "tag")]
   of_run:     String,
+  #[serde(deserialize_with = "tag")]
   of_attempt: String,
+}
+
+/// The two halves of the fast gates.
+struct Halves {
+  /// What reports `fast-gates`: `Job` or `CheckRun`.
+  fast_gates: String,
+  aislop:     Option<AislopReport>,
+}
+
+impl Default for Halves {
+  /// Both halves are jobs of the audited run, as in every case of `selection.qnt`.
+  fn default() -> Self {
+    let [source, conclusion, of_run, of_attempt] = ["Job", "Success", "Same", "Same"].map(str::to_owned);
+    Self {
+      fast_gates: "Job".to_owned(),
+      aislop:     Some(AislopReport { source, conclusion, same_head: true, of_run, of_attempt }),
+    }
+  }
 }
 
 #[derive(Deserialize)]
@@ -184,8 +218,42 @@ struct CaseInput {
   merge_group_tests_ok:     bool,
   docs_hygiene_ok:          bool,
   all_rows_passed:          bool,
-  fast_gates:               String,
-  aislop:                   AislopInput,
+  #[serde(skip)]
+  halves:                   Halves,
+}
+
+impl CaseInput {
+  /// A Draft product pull request whose other obligations all passed.
+  fn draft_product(halves: Halves) -> Self {
+    let skipped = || "skipped".to_owned();
+    Self {
+      route: "product".to_owned(),
+      stage: "draft".to_owned(),
+      attempt: 1,
+      check_tools_required: false,
+      binding_ok: true,
+      parents_ok: true,
+      syn_checker_ok: false,
+      quint_shards_step_ok: false,
+      exec_host_linux_ok: false,
+      exec_host_mac_ok: false,
+      itf_mbt_shard1: skipped(),
+      itf_mbt_shard2: skipped(),
+      itf_mbt_shard3: skipped(),
+      itf_mbt_shard4: skipped(),
+      itf_cache_verify: skipped(),
+      quint_pr_checks_required: false,
+      quint_pr_checks: skipped(),
+      live_quint: "none".to_owned(),
+      parts_ok: true,
+      shards_ok: true,
+      merge_group_preflight_ok: false,
+      merge_group_tests_ok: false,
+      docs_hygiene_ok: false,
+      all_rows_passed: true,
+      halves,
+    }
+  }
 }
 
 fn node(path: &str) -> Value {
@@ -280,18 +348,18 @@ fn own_half(case: &CaseInput) -> &'static str {
   }
 }
 
-/// The run or attempt that the evidence states, when the audited one is `audited`.
+/// The run or attempt that the report states, when the audited one is `audited`.
 fn stated(relation: &str, audited: u64) -> Option<u64> {
   match relation {
-    | "same" => Some(audited),
-    | "other" => Some(audited + 1),
-    | "absent" => None,
+    | "Same" => Some(audited),
+    | "Other" => Some(audited + 1),
+    | "Absent" => None,
     | other => panic!("unexpected relation {other}"),
   }
 }
 
-fn aislop_head<'a>(case: &CaseInput, head: &'a str) -> &'a str {
-  if case.aislop.same_head {
+fn aislop_head<'a>(report: &AislopReport, head: &'a str) -> &'a str {
+  if report.same_head {
     head
   } else {
     "dddddddddddddddddddddddddddddddddddddddd"
@@ -299,25 +367,29 @@ fn aislop_head<'a>(case: &CaseInput, head: &'a str) -> &'a str {
 }
 
 fn push_fast_gates_jobs(jobs: &mut Vec<Value>, case: &CaseInput, head: &str, run: u64, attempt: u32, mutant: Mutant) {
-  if case.fast_gates == "job" {
+  if case.halves.fast_gates == "Job" {
     jobs.push(job("Run CI / fast-gates", head, run, attempt, own_half(case), json!([])));
   }
-  if case.aislop.source != "job" || mutant == Mutant::DropAislopJob {
+  let Some(report) = case.halves.aislop.as_ref().filter(|report| report.source == "Job") else {
+    return;
+  };
+  if mutant == Mutant::DropAislopJob {
     return;
   }
-  let run = stated(&case.aislop.of_run, run).expect("a job states its run");
-  let mut attempt = stated(&case.aislop.of_attempt, attempt.into()).expect("a job states its attempt");
+  let run = stated(&report.of_run, run).expect("a job states its run");
+  let mut attempt = stated(&report.of_attempt, attempt.into()).expect("a job states its attempt");
   if mutant == Mutant::StaleAislopJob {
     attempt += 1;
   }
-  let (head, attempt) = (aislop_head(case, head), u32::try_from(attempt).unwrap());
-  jobs.push(job("Run CI / fast-gates-aislop", head, run, attempt, &case.aislop.conclusion, json!([])));
+  let (head, attempt) = (aislop_head(report, head), u32::try_from(attempt).unwrap());
+  let conclusion = report.conclusion.to_ascii_lowercase();
+  jobs.push(job("Run CI / fast-gates-aislop", head, run, attempt, &conclusion, json!([])));
 }
 
 /// The halves of the fast gates that the case reports as check runs.
 fn fast_gates_checks(case: &CaseInput, head: &str, run: u64, mutant: Mutant) -> Vec<Value> {
   let mut checks = Vec::new();
-  if case.fast_gates == "check" {
+  if case.halves.fast_gates == "CheckRun" {
     checks.push(json!({
       "name": "Run CI / fast-gates",
       "conclusion": own_half(case),
@@ -326,13 +398,14 @@ fn fast_gates_checks(case: &CaseInput, head: &str, run: u64, mutant: Mutant) -> 
       "attempt": case.attempt,
     }));
   }
-  if case.aislop.source == "check" && mutant != Mutant::DropAislopCheck {
-    let of_run = if mutant == Mutant::StaleAislopCheck { "other" } else { &case.aislop.of_run };
-    let of_attempt = if mutant == Mutant::UnverifiedAislopCheck { "absent" } else { &case.aislop.of_attempt };
+  let report = case.halves.aislop.as_ref().filter(|report| report.source == "CheckRun");
+  if let Some(report) = report.filter(|_| mutant != Mutant::DropAislopCheck) {
+    let of_run = if mutant == Mutant::StaleAislopCheck { "Other" } else { &report.of_run };
+    let of_attempt = if mutant == Mutant::UnverifiedAislopCheck { "Absent" } else { &report.of_attempt };
     let mut check = json!({
       "name": "Run CI / fast-gates-aislop",
-      "conclusion": case.aislop.conclusion,
-      "head": aislop_head(case, head),
+      "conclusion": report.conclusion.to_ascii_lowercase(),
+      "head": aislop_head(report, head),
     });
     if let Some(run) = stated(of_run, run) {
       check["run"] = run.into();
@@ -656,11 +729,18 @@ thread_local! {
   static LAST_SPEC_STATE: RefCell<Option<Verdicts>> = const { RefCell::new(None) };
 }
 
-impl From<SpecState> for Verdicts {
-  fn from(state: SpecState) -> Self {
-    let verdicts = Self { audit: state.result.clone(), verify: state.result };
+impl Verdicts {
+  /// `result` as the verdict of every command, noted as the spec state that is compared next.
+  fn of_spec(result: String) -> Self {
+    let verdicts = Self { audit: result.clone(), verify: result };
     LAST_SPEC_STATE.with_borrow_mut(|last| *last = Some(verdicts.clone()));
     verdicts
+  }
+}
+
+impl From<SpecState> for Verdicts {
+  fn from(state: SpecState) -> Self {
+    Self::of_spec(state.result)
   }
 }
 
@@ -708,6 +788,137 @@ impl Driver for Replay {
   }
 }
 
+/// The verdict of `fast_gates_halves_boundary.qnt` on one capture.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(from = "HalvesState")]
+struct HalvesVerdicts(Verdicts);
+
+#[derive(Deserialize)]
+struct HalvesState {
+  seen: SeenHalves,
+}
+
+#[derive(Deserialize)]
+struct SeenHalves {
+  #[serde(deserialize_with = "tag")]
+  verdict: String,
+}
+
+impl From<HalvesState> for HalvesVerdicts {
+  fn from(state: HalvesState) -> Self {
+    let result = match state.seen.verdict.as_str() {
+      | "NotAudited" => NOT_AUDITED,
+      | "Passed" => "ok",
+      | "Failed" => "failed-obligation",
+      | other => panic!("unexpected verdict {other}"),
+    };
+    Self(Verdicts::of_spec(result.to_owned()))
+  }
+}
+
+const NOT_AUDITED: &str = "not-audited";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OwnHalf {
+  #[serde(deserialize_with = "tag")]
+  fast_gates: String,
+}
+
+/// Audits a Draft product pull request with the halves that each step names.
+struct HalvesReplay(Replay);
+
+impl HalvesReplay {
+  /// `own_half` and `report` read the arguments of the action.
+  fn apply(
+    &mut self,
+    action: &str,
+    own_half: impl FnOnce() -> Result<OwnHalf, String>,
+    report: impl FnOnce() -> Result<AislopReport, String>,
+  ) -> Result<HalvesVerdicts, String> {
+    let aislop = match action {
+      | "Init" => {
+        let verdicts = Verdicts { audit: NOT_AUDITED.to_owned(), verify: NOT_AUDITED.to_owned() };
+        self.0.log.borrow_mut().push(verdicts.clone());
+        return Ok(HalvesVerdicts(verdicts));
+      },
+      | "AuditAlone" => None,
+      | "AuditPair" => Some(report()?),
+      | other => return Err(format!("unknown action {other}")),
+    };
+    let halves = Halves { fast_gates: own_half()?.fast_gates, aislop };
+    Ok(HalvesVerdicts(self.0.audited(&CaseInput::draft_product(halves))))
+  }
+
+  fn apply_json_step(&mut self, action: &str, arguments: &Map<String, Value>) -> Result<HalvesVerdicts, String> {
+    fn read<T: DeserializeOwned>(arguments: &Map<String, Value>) -> Result<T, String> {
+      T::deserialize(Value::Object(arguments.clone())).map_err(|error| format!("read arguments: {error}"))
+    }
+    self.apply(action, || read(arguments), || read(arguments))
+  }
+}
+
+impl State<HalvesReplay> for HalvesVerdicts {
+  fn from_driver(driver: &HalvesReplay) -> ConnectResult<Self> {
+    Ok(Self(driver.0.log.borrow().last().expect("an audited capture").clone()))
+  }
+}
+
+impl Driver for HalvesReplay {
+  type State = HalvesVerdicts;
+
+  fn config() -> quint_connect::Config {
+    quint_connect::Config { state: &["state"], nondet: &["lastAction"] }
+  }
+
+  fn step(&mut self, step: &Step) -> ConnectResult<()> {
+    let pick = |name: &str| step.nondet_picks.get(name).cloned().ok_or_else(|| format!("no argument `{name}`"));
+    let tag_of = |name: &str| tag(pick(name)?).map_err(|error| format!("{name}: {error}"));
+    self
+      .apply(
+        &step.action_taken,
+        || Ok(OwnHalf { fast_gates: tag_of("fastGates")? }),
+        || {
+          Ok(AislopReport {
+            source:     tag_of("source")?,
+            conclusion: tag_of("conclusion")?,
+            same_head:  bool::deserialize(pick("sameHead")?).map_err(|error| format!("sameHead: {error}"))?,
+            of_run:     tag_of("ofRun")?,
+            of_attempt: tag_of("ofAttempt")?,
+          })
+        },
+      )
+      .unwrap_or_else(|error| panic!("{}: {error}", step.action_taken));
+    Ok(())
+  }
+}
+
+fn replay_halves(mode: ReplayMode, mutant: Mutant) -> (Result<(), String>, Vec<Verdicts>) {
+  let log = Log::default();
+  let mut driver = HalvesReplay(Replay { mutant, log: Rc::clone(&log) });
+  let result = match mode {
+    | ReplayMode::Cache => {
+      let entry = format!("{HALVES_MAIN}/everyCaptureTest");
+      replay_cached_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry, |action, arguments| {
+        driver.apply_json_step(action, arguments)
+      })
+    },
+    | ReplayMode::Live => run_test(driver, Config {
+      test_name:  format!("{HALVES_MAIN} everyCaptureTest"),
+      gen_config: TestConfig {
+        spec:        HALVES_SPEC.into(),
+        main:        Some(HALVES_MAIN.into()),
+        test:        "everyCaptureTest".into(),
+        max_samples: Some(1),
+        seed:        "0x2879".into(),
+      },
+    })
+    .map_err(|error| format!("{error:#}")),
+  };
+  let entries = log.borrow().clone();
+  (result, entries)
+}
+
 fn replay(mutant: Mutant) -> (Result<(), String>, Vec<Verdicts>) {
   let log = Log::default();
   let mut driver = Replay { mutant, log: Rc::clone(&log) };
@@ -733,10 +944,15 @@ fn replay(mutant: Mutant) -> (Result<(), String>, Vec<Verdicts>) {
   (result, entries)
 }
 
-/// The first case whose verdict changes when `mutant` takes its evidence out of every capture.
+/// The first case of `selection.qnt` whose verdict changes when `mutant` takes its evidence out of
+/// every capture.
 fn divergence(mutant: Mutant) -> Divergence {
+  first_divergence(|| replay(mutant))
+}
+
+fn first_divergence(replay: impl FnOnce() -> (Result<(), String>, Vec<Verdicts>)) -> Divergence {
   LAST_SPEC_STATE.with_borrow_mut(|last| *last = None);
-  let (result, log) = replay(mutant);
+  let (result, log) = replay();
   let error = result.expect_err("a capture without its evidence must not keep every verdict");
   assert!(error.to_ascii_lowercase().contains("state invariant failed"), "{error}");
   let spec = LAST_SPEC_STATE.with_borrow(Clone::clone).expect("a compared spec state");
@@ -754,37 +970,57 @@ fn divergence(mutant: Mutant) -> Divergence {
 fn replays_selection_trace() {
   let (result, log) = replay(Mutant::None);
   result.expect("every verdict of the spec must be the verdict of the CLI");
-  assert_eq!(log.len(), 57);
+  assert_eq!(log.len(), 40);
 }
 
-/// `fast-gates-aislop` is a job in case 0 and a check run for the first time in case 46.
+fn mode() -> ReplayMode {
+  ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE")
+}
+
+fn assert_halves_replay(mode: ReplayMode) {
+  let (result, log) = replay_halves(mode, Mutant::None);
+  result.expect("every verdict of the spec must be the verdict of the CLI");
+  let passed = log.iter().filter(|verdicts| verdicts.audit == "ok").count();
+  assert_eq!((log.len(), passed), (19, 4));
+}
+
+fn assert_halves_divergence(mode: ReplayMode, mutant: Mutant, step: usize) {
+  assert_eq!(first_divergence(|| replay_halves(mode, mutant)), Divergence {
+    step,
+    field: "audit",
+    expected: "ok".to_owned(),
+    actual: "failed-obligation".to_owned(),
+  });
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT (runs via xtask replay-pool)"]
+fn replays_fast_gates_halves() {
+  assert_halves_replay(mode());
+}
+
+/// `fast-gates-aislop` is a job for the first time in step 1 and a check run in step 8.
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn missing_fast_gates_aislop_diverges() {
-  for (mutant, step) in [(Mutant::DropAislopJob, 0), (Mutant::DropAislopCheck, 46)] {
-    assert_eq!(divergence(mutant), Divergence {
-      step,
-      field: "audit",
-      expected: "ok".to_owned(),
-      actual: "failed-obligation".to_owned(),
-    });
-  }
+  assert_halves_divergence(mode(), Mutant::DropAislopJob, 1);
+  assert_halves_divergence(mode(), Mutant::DropAislopCheck, 8);
 }
 
 /// A job of another attempt, a check run of another run, and a check run without its attempt.
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn unverified_fast_gates_aislop_diverges() {
-  for (mutant, step) in
-    [(Mutant::StaleAislopJob, 0), (Mutant::StaleAislopCheck, 46), (Mutant::UnverifiedAislopCheck, 46)]
-  {
-    assert_eq!(divergence(mutant), Divergence {
-      step,
-      field: "audit",
-      expected: "ok".to_owned(),
-      actual: "failed-obligation".to_owned(),
-    });
-  }
+  assert_halves_divergence(mode(), Mutant::StaleAislopJob, 1);
+  assert_halves_divergence(mode(), Mutant::StaleAislopCheck, 8);
+  assert_halves_divergence(mode(), Mutant::UnverifiedAislopCheck, 8);
+}
+
+/// The short cached walk needs no Quint, so a plain `cargo test` replays it and one control too.
+#[test]
+fn fast_gates_halves_cached_walk() {
+  assert_halves_replay(ReplayMode::Cache);
+  assert_halves_divergence(ReplayMode::Cache, Mutant::UnverifiedAislopCheck, 8);
 }
 
 #[test]

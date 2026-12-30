@@ -1,5 +1,5 @@
 {
-  "spec": "tools/xtask/specs/selection.qnt",
+  "spec": "tools/xtask/specs/boundary/fast_gates_halves_boundary.qnt",
   "source": "tools/xtask/xtask/tests/selection_mbt.rs",
   "layer": "domain",
   "target_crate": "xtask-domain",
@@ -14,7 +14,7 @@
   "negative_controls": [],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "selection_mbt",
-  "test": "unverified_fast_gates_aislop_diverges",
+  "test": "missing_fast_gates_aislop_diverges",
   "job": "quint",
   "step": "Evidence audit MBT"
 }

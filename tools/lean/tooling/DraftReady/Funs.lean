@@ -479,7 +479,7 @@ def review_gate.review_gate_allows_promotion
     ok false
 
 /-- [draft_ready_domain::skip_policy::allow_veil_spec_skip]:
-    Source: 'src/skip_policy.rs', lines 13:0-15:1
+    Source: 'src/skip_policy.rs', lines 15:0-17:1
     Visibility: public -/
 def skip_policy.allow_veil_spec_skip
   (counts : skip_policy.workflow_origin_counts.WorkflowOriginCounts) :
@@ -493,7 +493,7 @@ def skip_policy.allow_veil_spec_skip
   else ok false
 
 /-- [draft_ready_domain::skip_policy::allow_ci_success_tag_skip]:
-    Source: 'src/skip_policy.rs', lines 25:0-48:1
+    Source: 'src/skip_policy.rs', lines 27:0-50:1
     Visibility: public -/
 def skip_policy.allow_ci_success_tag_skip
   (kind : skip_policy.ci_success_tag_kind.CiSuccessTagKind) (ready : Bool)
@@ -521,5 +521,18 @@ def skip_policy.allow_ci_success_tag_skip
         then ok (counts.pr_readiness_tests = 0#u32)
         else ok (counts.pr_readiness_tests > 0#u32)
   else ok false
+
+/-- [draft_ready_domain::skip_policy::allow_route_skip]:
+    Source: 'src/skip_policy.rs', lines 56:0-61:1
+    Visibility: public -/
+def skip_policy.allow_route_skip
+  (kind : skip_policy.route_job_kind.RouteJobKind) (docs_passed : Bool)
+  (code_passed : Bool) :
+  Result Bool
+  := do
+  match kind with
+  | skip_policy.route_job_kind.RouteJobKind.CodeJob => ok docs_passed
+  | skip_policy.route_job_kind.RouteJobKind.FastGatesAislop => ok docs_passed
+  | skip_policy.route_job_kind.RouteJobKind.DocsCheck => ok code_passed
 
 end draft_ready_domain

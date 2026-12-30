@@ -18,7 +18,10 @@ use draft_ready_domain::{
     RunnerHeadroomLimit, Verdict,
   },
   review_gate::{review_gate_allows_promotion, reviewer_check_is_terminal_ok, ReviewGateInput, ReviewerCheckState},
-  skip_policy::{allow_ci_success_tag_skip, allow_veil_spec_skip, CiSuccessTagKind, WorkflowOriginCounts},
+  skip_policy::{
+    allow_ci_success_tag_skip, allow_route_skip, allow_veil_spec_skip, CiSuccessTagKind, RouteJobKind,
+    WorkflowOriginCounts,
+  },
 };
 pub use limits::Limits;
 pub use pr_runner_counts::PrRunnerCounts;
@@ -58,6 +61,8 @@ const CODE_JOBS: &[&str] = &["Run CI / fast-gates", "Run CI / windows", "Run CI 
 /// `CODE_JOBS` because `Fraktor CI Gate` already requires its success, and a head whose run started
 /// before the job existed ran the same steps in `Run CI / fast-gates`.
 const FAST_GATES_AISLOP: &str = "Run CI / fast-gates-aislop";
+
+const DOCS_CHECK: &str = "Run CI / docs-check";
 
 fn success(check: &Value, workflow: &str) -> bool {
   check["conclusion"] == "SUCCESS" && from_workflow(check, workflow)
@@ -184,6 +189,14 @@ fn allowed_ci_tag_skip(name: &str, runs: &[&Value], ready: bool) -> bool {
     .is_some_and(|kind| allow_ci_success_tag_skip(kind, ready, count_workflow_origins(runs)))
 }
 
+fn classify_route_job_kind(name: &str) -> Option<RouteJobKind> {
+  match name {
+    | FAST_GATES_AISLOP => Some(RouteJobKind::FastGatesAislop),
+    | DOCS_CHECK => Some(RouteJobKind::DocsCheck),
+    | _ => CODE_JOBS.contains(&name).then_some(RouteJobKind::CodeJob),
+  }
+}
+
 fn allowed_skip(
   name: &str,
   runs: &[&Value],
@@ -216,8 +229,7 @@ fn allowed_skip(
     || quint_pr_optional
     || reviewer_skip
     || optional_skip(name, runs)
-    || (docs && (CODE_JOBS.contains(&name) || name == FAST_GATES_AISLOP))
-    || (code && name == "Run CI / docs-check")
+    || classify_route_job_kind(name).is_some_and(|kind| allow_route_skip(kind, docs, code))
 }
 
 fn age(c: &Value) -> (u64, &str, &str) {
@@ -253,7 +265,7 @@ fn all_green(checks: &Nodes, ready: bool, review_config: &ReviewConfig) -> bool 
   }
   let passed =
     |name: &str, workflow: &str| groups.get(name).is_some_and(|runs| runs.iter().all(|c| success(c, workflow)));
-  let docs = passed("Run CI / docs-check", "Main PR CI");
+  let docs = passed(DOCS_CHECK, "Main PR CI");
   let code = CODE_JOBS.iter().all(|name| passed(name, "Main PR CI"));
   let passed_check = passed("Run CI / check", "Main PR CI");
   REQUIRED.iter().all(|(name, workflow)| passed(name, workflow))
