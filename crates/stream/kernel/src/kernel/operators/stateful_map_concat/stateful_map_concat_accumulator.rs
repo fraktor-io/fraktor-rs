@@ -27,12 +27,17 @@ use core::iter;
 
 use crate::kernel::error::StreamError;
 
-/// The elements that an accumulator emits, one for each demand. An `Err` is supervised once it is reached.
+/// The elements that an accumulator emits, one for each demand.
+///
+/// An `Err` among the elements of [`apply`](StatefulMapConcatAccumulator::apply) goes to the supervision strategy
+/// once it is reached. The elements of [`on_complete`](StatefulMapConcatAccumulator::on_complete) are different: once
+/// they wait for a demand, an `Err` among them fails the stage, also under `Resume` and `Restart`
+/// (`EmittingIterator.onPull`, `GraphStage.scala:1354-1363`, outside the `catch` of `Ops.scala:2597-2599`).
 pub type StatefulMapConcatElements<Out> = Box<dyn Iterator<Item = Result<Out, StreamError>> + Send>;
 
 /// An accumulator that can also emit elements once the upstream has completed.
 ///
-/// Every materialization has its own one, and `Restart` replaces it by a new one.
+/// Every materialization has its own one. `Restart` replaces it by a new one as long as the upstream is open.
 pub trait StatefulMapConcatAccumulator<In, Out: 'static>: Send {
   /// Turns `element` into the elements to emit.
   ///

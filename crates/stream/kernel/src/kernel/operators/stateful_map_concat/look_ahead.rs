@@ -16,6 +16,12 @@
 
 //! An iterator that tells whether it has a next element (`Iterator.hasNext`).
 
+#[cfg(test)]
+#[path = "look_ahead_test.rs"]
+mod tests;
+
+use core::iter::Fuse;
+
 use super::StatefulMapConcatElements;
 use crate::kernel::error::StreamError;
 
@@ -24,13 +30,14 @@ use crate::kernel::error::StreamError;
 /// The bounds of the iterator answer first, so an element that is certain to come is not computed before
 /// it is asked for. Only if they leave it open, the next element is computed and kept.
 pub(crate) struct LookAhead<Out> {
-  elements: StatefulMapConcatElements<Out>,
+  /// Fused, as `hasNext` stays false once it was, but an iterator may go on behind its `None`.
+  elements: Fuse<StatefulMapConcatElements<Out>>,
   peeked: Option<Result<Out, StreamError>>,
 }
 
 impl<Out> LookAhead<Out> {
-  pub(crate) const fn new(elements: StatefulMapConcatElements<Out>) -> Self {
-    Self { elements, peeked: None }
+  pub(crate) fn new(elements: StatefulMapConcatElements<Out>) -> Self {
+    Self { elements: elements.fuse(), peeked: None }
   }
 
   /// Returns whether there is another element. An element that is an error counts, as it fails only when
