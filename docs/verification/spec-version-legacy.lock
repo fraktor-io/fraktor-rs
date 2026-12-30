@@ -319,7 +319,6 @@ crates/actor/kernel/specs/interface/no_logging_contract.qnt
 crates/actor/kernel/specs/interface/optimal_resizer_stop_exploring_contract.qnt
 crates/actor/kernel/specs/interface/optimal_size_exploring_resizer_contract.qnt
 crates/actor/kernel/specs/interface/panicking_watcher_termination_contract.qnt
-crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt
 crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt
 crates/actor/kernel/specs/interface/pool_routee_supervision_contract.qnt
 crates/actor/kernel/specs/interface/primitive_serializer_bounds_and_null_contract.qnt

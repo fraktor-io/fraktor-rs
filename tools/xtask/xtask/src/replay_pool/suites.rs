@@ -514,6 +514,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "mailbox_type_owner_mbt_test",
       "--test",
+      "parallel_executor_lifecycle_mbt_test",
+      "--test",
       "module_dispatchers_mbt_test",
       "--test",
       "deploy_fallback_mbt_test",

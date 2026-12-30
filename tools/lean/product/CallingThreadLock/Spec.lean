@@ -1,12 +1,12 @@
 /-
 The per-actor CallingThread lock decision translated from the Quint model
-`crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt` (#1224, #2179).
+`crates/actor/kernel/specs/impl/parallel_executor_lifecycle_impl.qnt` (#1224, #2179).
 
 What is translated:
 
-| `parallel_executor_lifecycle.qnt` | here |
+| `parallel_executor_lifecycle_impl.qnt` | here |
 |---|---|
-| `CT_ENQUEUE_ONLY` .. `CT_DONE` | `Action` |
+| `Turn` | `Action` |
 | `decideCallingThreadLock` | `decideCallingThreadLock` |
 | same-thread reentry non-deadlock | `ReentryNeverBlocks` |
 | idle actor processes on sender | `FreeActorWithWorkAcquires` |
@@ -15,7 +15,7 @@ What is translated:
 
 namespace CallingThreadLock.Spec
 
-/-- The four outcomes of `decideCallingThreadLock` in `parallel_executor_lifecycle.qnt`. -/
+/-- The four outcomes of `decideCallingThreadLock` in `parallel_executor_lifecycle_impl.qnt`. -/
 inductive Action where
   | enqueueOnly
   | acquireAndProcess
@@ -23,7 +23,7 @@ inductive Action where
   | done
   deriving DecidableEq, Repr
 
-/-- `decideCallingThreadLock` from `crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt`. -/
+/-- `decideCallingThreadLock` from `crates/actor/kernel/specs/impl/parallel_executor_lifecycle_impl.qnt`. -/
 def decideCallingThreadLock (isHeldByCurrent isFree hasWork : Bool) : Action :=
   if isHeldByCurrent then .enqueueOnly
   else if !hasWork then .done
