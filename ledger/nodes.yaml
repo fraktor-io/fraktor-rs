@@ -33964,10 +33964,10 @@ nodes:
     module: stream-tests
     class: FlowGroupBySpec
     test_cases_approx: 23
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "All 23 cases (FlowGroupBySpec.scala:102-715) run on stream actors through Source/Flow group_by, SubFlow, and GroupByStage."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'test-latch', 'stream-testkit']
     premise_flags: []
@@ -33975,14 +33975,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 23
+    ported: 23
+    passing: 23
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_group_by_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
   name: stream-tests:FlowGroupedAdjacentByWeightedSpec
   kind: test
