@@ -804,8 +804,15 @@ impl WeakActorSystem {
   ///
   /// Where the scheduler has a thread of its own, that thread alone runs its
   /// work, as Pekko's timer thread does, and the call does not wait for it.
+  ///
+  /// # Panics
+  ///
+  /// Panics on a system whose runtime
+  /// [runs it](crate::kernel::runtime_setup::PreparedBoundary::running_itself).
+  #[track_caller]
   pub fn run_until_idle(&self) {
     let executor = self.upgrade();
+    executor.platform().assert_caller_drives();
     executor.fire_due_tasks_around(|| {
       Executor::drain(&executor, |executor| executor.run_until_idle());
     });
@@ -854,14 +861,32 @@ impl WeakActorSystem {
   /// it steps at most that many wheel ticks; the next call goes on from
   /// there (#1710). Where the scheduler has a thread of its own, the step
   /// leaves that work to it.
+  ///
+  /// # Panics
+  ///
+  /// Panics as [`run_until_idle`](Self::run_until_idle) does.
+  #[track_caller]
   pub fn run_one(&self) -> bool {
     // The upgraded executor is held for the whole call, as in
     // `run_until_idle`: the publication of a held debug event can
     // outlive the strong system handle.
     let executor = self.upgrade();
+    executor.platform().assert_caller_drives();
+    Self::take_turn(&executor)
+  }
+
+  /// Takes the step of [`run_one`](Self::run_one) for a caller that waits for the
+  /// system. Returns false at once where the system runs itself, so the caller only
+  /// waits.
+  pub(crate) fn step_while_waiting(&self) -> bool {
+    let executor = self.upgrade();
+    !executor.platform().runs_itself() && Self::take_turn(&executor)
+  }
+
+  pub(super) fn take_turn(executor: &Arc<Executor>) -> bool {
     executor.fire_due_tasks_in_turn();
     executor.drain_internal_tasks();
-    Self::drive_one(&executor)
+    Self::drive_one(executor)
   }
 
   /// Like [`Self::run_one`], without firing due scheduler tasks on the

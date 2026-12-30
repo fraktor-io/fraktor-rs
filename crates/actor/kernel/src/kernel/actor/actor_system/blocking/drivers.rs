@@ -85,7 +85,7 @@ impl WaitDrivers {
       return false;
     }
     match self.system.get() {
-      | Some(system) => deadline.drive(|| system.run_one(), completed),
+      | Some(system) => deadline.drive(|| system.step_while_waiting(), completed),
       | None => false,
     }
   }

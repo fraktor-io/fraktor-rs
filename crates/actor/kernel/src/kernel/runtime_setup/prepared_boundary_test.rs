@@ -20,6 +20,7 @@ use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 
 use super::PreparedBoundary;
+use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::runtime_setup::{BoundaryRuntimeSetup, RuntimeSource, DEFAULT_RUNTIMES};
@@ -84,4 +85,12 @@ fn only_one_default_runs_a_system_that_chose_nothing() {
 #[test]
 fn the_kernel_links_no_default() {
   assert!(DEFAULT_RUNTIMES.is_empty());
+}
+
+#[test]
+fn a_caller_drives_a_system_on_a_boundary() {
+  let setup = BoundaryRuntimeSetup::new(Arc::new(ChannelBoundary::new()));
+  let mut system = ActorSystem::create_with_setup("Driven", setup).expect("the system starts");
+  system.run_until_idle();
+  assert!(!system.run_one(), "the start leaves no message behind");
 }
