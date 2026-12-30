@@ -26,9 +26,12 @@ mod delivery;
 mod net;
 #[path = "merge_group_gate/recovery.rs"]
 mod recovery;
+#[path = "merge_group_gate/step_script.rs"]
+mod step_script;
 
 use delivery::{Delivery, DeliveryView, GH_ECHO, GH_FAILS};
 use net::{FinishedRun, Net, NetView};
+use step_script::extract_gate_script;
 
 // (event, docs_only, draft, dispatch_quint, due, ci, check, fast_gates, docs_check, full_check,
 // itf_mbt_ran, changes, should_run, full_needed, verify_pr, verify_full,
@@ -721,17 +724,6 @@ fn quint_gate_script_takes_the_draft_branch_only_on_a_pull_request() {
   );
 }
 
-fn extract_gate_script(workflow_file: &str, step_name: &str) -> String {
-  let content = fs::read_to_string(repo_root().join(".github/workflows").join(workflow_file)).unwrap();
-  let after_run = content.split_once(&format!("- name: {step_name}")).unwrap().1.split_once("run: |\n").unwrap().1;
-  after_run
-    .lines()
-    .take_while(|l| l.is_empty() || l.starts_with("          "))
-    .map(|l| l.strip_prefix("          ").unwrap_or(""))
-    .collect::<Vec<_>>()
-    .join("\n")
-}
-
 fn bash_gate_ok(script: &str, envs: &[(&str, &str)]) -> bool {
   let mut cmd = Command::new("bash");
   cmd.args(["-e", "-c", script]).env("GITHUB_STEP_SUMMARY", "");
@@ -955,8 +947,8 @@ fn real_workflow_gate_scripts_match_domain() {
 }
 
 /// The three jobs that run side by side in a merge group, as the gate script names them. The value of
-/// the tests stands for both shards: `check-workflows` fixes the expression in `ci.yml` that gives
-/// `success` only when both ended so.
+/// the tests stands for all shards: it is the output of `merge-group-tests-gate`, which
+/// `merge_group_shards_mbt` replays, and is empty unless every shard succeeded.
 const PARALLEL_JOBS: [&str; 3] = ["MERGE_GROUP_PREFLIGHT_RESULT", "FAST_GATES_RESULT", "MERGE_GROUP_TESTS_RESULT"];
 
 /// Runs a Fraktor CI Gate script on a merge group whose parallel jobs ended as `results`, in the
@@ -982,13 +974,10 @@ fn merge_group_gate_run(script: &str, results: [&str; 3]) -> GateRun {
 fn merge_group_gate_script_requires_every_parallel_job() {
   let script = extract_gate_script("main-pr-ci.yml", "Require CI success");
   let outcomes = ["success", "failure", "cancelled", "skipped", ""];
-  // What `ci.yml` hands over when only one shard succeeded, and when one never reported.
-  let one_shard =
-    ["shard 1 failure, shard 2 success", "shard 1 success, shard 2 cancelled", "shard 1 , shard 2 success"];
   let shown = |result: &str| if result.is_empty() { "<missing>".to_owned() } else { result.to_owned() };
   for preflight in outcomes {
     for fast in outcomes {
-      for tests in outcomes.into_iter().chain(one_shard) {
+      for tests in outcomes {
         let expected = if [preflight, fast, tests] == ["success"; 3] {
           (Some(0), None)
         } else {

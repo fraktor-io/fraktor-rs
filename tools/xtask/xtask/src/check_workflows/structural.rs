@@ -494,8 +494,50 @@ pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
     && job_uses_cargo_build_jobs("check-tests-workspace", job, None, None)
 }
 
-/// `success` only when both shards ended so. Different outcomes give a text that names each shard.
-pub(super) const MERGE_GROUP_TESTS_RESULT: &str = "${{ jobs.merge-group-tests.outputs.shard-1-result != jobs.merge-group-tests.outputs.shard-2-result && format('shard 1 {0}, shard 2 {1}', jobs.merge-group-tests.outputs.shard-1-result, jobs.merge-group-tests.outputs.shard-2-result) || jobs.merge-group-tests.outputs.shard-1-result }}";
+/// The result of all shards comes from the one job that reads all of them.
+pub(super) const MERGE_GROUP_TESTS_RESULT: &str = "${{ jobs.merge-group-tests-gate.outputs.result }}";
+const MERGE_GROUP_TESTS_GATE_IF: &str = "${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.merge-group-tests.result == 'success' }}";
+const SHARD_COUNT: &str = "${{ needs.pr-ci-jobs.outputs.merge-group-shard-count }}";
+const SHARDS_JSON: &str = "${{ needs.pr-ci-jobs.outputs.merge-group-shards-json }}";
+
+/// The matrix and the arguments of each shard come from one step of `pr-ci-jobs`, which fails its
+/// job on a number of shards that is not allowed. `merge_group_shards_mbt` runs both scripts.
+fn merge_group_shards_structural(jobs: &Value) -> bool {
+  let (plan, tests, gate) = (&jobs["pr-ci-jobs"], &jobs["merge-group-tests"], &jobs["merge-group-tests-gate"]);
+  let plan_step = plan["steps"].as_array().is_some_and(|steps| {
+    let steps: Vec<_> = steps.iter().filter(|step| step["id"] == "shards").collect();
+    matches!(steps.as_slice(), [step] if step["if"] == "github.event_name == 'merge_group'"
+      && step.get("continue-on-error").is_none()
+      && step["env"] == json!({"MERGE_GROUP_TEST_SHARDS": "${{ vars.MERGE_GROUP_TEST_SHARDS }}"}))
+  });
+  let gate_step = gate["steps"].as_array().is_some_and(|steps| {
+    matches!(steps.as_slice(), [step] if step["id"] == "verdict"
+      && step.get("if").is_none()
+      && step["env"]
+        == json!({
+          "TESTS_RESULT": "${{ needs.merge-group-tests.result }}",
+          "SHARD_COUNT": SHARD_COUNT,
+          "SHARDS_JSON": SHARDS_JSON
+        }))
+  });
+  let outputs = &plan["outputs"];
+  plan_step
+    && plan.get("continue-on-error").is_none()
+    && outputs["merge-group-shard-count"] == "${{ steps.shards.outputs.merge-group-shard-count }}"
+    && outputs["merge-group-shards-json"] == "${{ steps.shards.outputs.merge-group-shards-json }}"
+    && tests["strategy"]
+      == json!({
+        "fail-fast": true,
+        "matrix": {"shard": "${{ fromJSON(needs.pr-ci-jobs.outputs.merge-group-shards-json) }}"}
+      })
+    && has_step_run(tests, &format!("check-run --merge-group-shard \"${{{{ matrix.shard }}}}/{SHARD_COUNT}\" "))
+    && gate_step
+    && gate["needs"] == json!(["pr-ci-jobs", "merge-group-tests"])
+    && gate["if"] == MERGE_GROUP_TESTS_GATE_IF
+    && gate["permissions"] == json!({})
+    && gate["outputs"] == json!({"result": "${{ steps.verdict.outputs.result }}"})
+    && no_step_continues_on_error(gate)
+}
 
 /// Each shard computes its own test scope: the parents step fetches the group's base first, because
 /// in a shallow checkout `merge-group-scope` cannot read the diff and always answers `full`, and
@@ -566,17 +608,12 @@ pub(super) fn merge_group_pipeline_structural(jobs: &Value) -> bool {
       cond.contains("!cancelled()")
         && cond.contains("github.event_name == 'merge_group'")
         && cond.contains("needs.pr-ci-jobs.outputs.docs-only != 'true'")
+        && cond.contains("needs.pr-ci-jobs.result == 'success'")
         && !cond.contains("needs.fast-gates")
         && !cond.contains("needs.merge-group-preflight")
     })
     && tests["permissions"] == json!({"contents":"read"})
-    && tests["strategy"]["fail-fast"] == true
-    && tests["strategy"]["matrix"]["shard"] == json!([1, 2])
-    && tests["outputs"]
-      == json!({
-        "shard-1-result": "${{ matrix.shard == 1 && steps.run.outcome || '' }}",
-        "shard-2-result": "${{ matrix.shard == 2 && steps.run.outcome || '' }}"
-      })
+    && merge_group_shards_structural(jobs)
     && merge_group_tests_scope_themselves(tests)
     && job_uses_cargo_build_jobs("merge-group-tests", tests, Some("3"), None);
   pre_ok && tests_ok
