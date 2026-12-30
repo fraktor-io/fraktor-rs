@@ -22531,10 +22531,10 @@ nodes:
     module: persistence
     class: AtLeastOnceDeliveryCrashSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported the 1 upstream case (AtLeastOnceDeliveryCrashSpec.scala:81-100)."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'expect-msg', 'expect-no-message', 'test-probe', 'expect-terminated']
     premise_flags: []
@@ -22542,14 +22542,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-adaptor-std
+    test_file: crates/persistence/adaptor-std/tests/classic_delivery_specs/at_least_once_delivery_crash_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/AtLeastOnceDeliveryFailureSpec.scala
   name: persistence:AtLeastOnceDeliveryFailureSpec
   kind: test
@@ -22557,10 +22558,10 @@ nodes:
     module: persistence
     class: AtLeastOnceDeliveryFailureSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported the 1 upstream case (AtLeastOnceDeliveryFailureSpec.scala:189-197) with the random failures of ChaosJournal.scala on the in-memory journal. The port checks which actor reports its messages, because a sender that recovers reports again."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'implicit-sender', 'expect-msg', 'within']
     premise_flags: []
@@ -22568,14 +22569,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-adaptor-std
+    test_file: crates/persistence/adaptor-std/tests/classic_delivery_specs/at_least_once_delivery_failure_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/AtLeastOnceDeliverySpec.scala
   name: persistence:AtLeastOnceDeliverySpec
   kind: test
@@ -22583,10 +22585,10 @@ nodes:
     module: persistence
     class: AtLeastOnceDeliverySpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 11 upstream cases: two for each of the two values of the loop (AtLeastOnceDeliverySpec.scala:211-256), and those at lines 259, 264, 298, 336, 374, 396 and 428. The original does not hand the value of the loop to the sender in the first case (line 216), so both of its variants deliver to the path."
   needs:
     testkit: ['test-actor', 'implicit-sender', 'expect-msg', 'expect-no-message', 'test-probe', 'receive-while', 'receive-n']
     premise_flags: []
@@ -22594,14 +22596,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 11
+    ported: 11
+    passing: 11
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-adaptor-std
+    test_file: crates/persistence/adaptor-std/tests/classic_delivery_specs/at_least_once_delivery_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/AtomicWriteSpec.scala
   name: persistence:AtomicWriteSpec
   kind: test
