@@ -103,7 +103,11 @@ fn typed_crates_can_use_the_kernel_and_the_typed_layer() {
   let fixture = Fixture::new("typed-kernel");
   fixture.write(BUNDLE, "src/lib.rs", "pub use fraktor_actor_kernel::kernel;\npub fn start() {}\n");
   fixture.manifest(TYPED, &[PORT, KERNEL]);
-  fixture.write(TYPED, "src/lib.rs", "pub fn start() { fraktor_actor_kernel::kernel::actor::actor_system::drive(); }\n");
+  fixture.write(
+    TYPED,
+    "src/lib.rs",
+    "pub fn start() { fraktor_actor_kernel::kernel::actor::actor_system::drive(); }\n",
+  );
   fixture.manifest(TESTKIT_TYPED, &[PORT, KERNEL, TYPED, BUNDLE]);
   fixture.write(
     TESTKIT_TYPED,
@@ -166,9 +170,10 @@ fn only_the_typed_crate_can_use_the_typed_domain() {
 
   fixture.manifest(KERNEL, &[PORT, TYPED_DOMAIN]);
   fixture.write(KERNEL, "src/lib.rs", use_decision);
-  assert_eq!(fixture.violations(), [
-    "crates/actor/kernel/src/lib.rs:1: fraktor_actor_typed_domain::Decision (forbidden actor crate dependency)",
-  ]);
+  assert_eq!(
+    fixture.violations(),
+    ["crates/actor/kernel/src/lib.rs:1: fraktor_actor_typed_domain::Decision (forbidden actor crate dependency)",]
+  );
 }
 
 #[test]
@@ -375,18 +380,18 @@ fn self_crate_aliases_cannot_hide_runtime_references() {
   let fixture = Fixture::new("self-crate-alias");
   fixture.write(KERNEL, "src/lib.rs", "extern crate self as kernel_root;\npub mod kernel;\n");
   fixture.write(KERNEL, "src/kernel.rs", "pub mod actor;\npub mod timing;\n");
-  fixture.write(KERNEL, "src/kernel/timing.rs", "pub fn run() { kernel_root::kernel::actor::actor_system::drive(); }\n");
+  fixture.write(
+    KERNEL,
+    "src/kernel/timing.rs",
+    "pub fn run() { kernel_root::kernel::actor::actor_system::drive(); }\n",
+  );
   assert_eq!(
     fixture.violations(),
     ["crates/actor/kernel/src/lib.rs:1: self (ArchUnitRust cannot resolve a self crate alias; use crate:: paths)"]
   );
 
   fixture.write(KERNEL, "src/lib.rs", "pub mod kernel;\n");
-  fixture.write(
-    KERNEL,
-    "src/kernel/timing.rs",
-    "pub fn base() {}\npub fn run() { crate::kernel::timing::base(); }\n",
-  );
+  fixture.write(KERNEL, "src/kernel/timing.rs", "pub fn base() {}\npub fn run() { crate::kernel::timing::base(); }\n");
   assert!(fixture.violations().is_empty());
 }
 
@@ -572,9 +577,7 @@ impl Fixture {
     for dependency in dependencies {
       use std::fmt::Write;
       let dep_dir = self.crate_rel_dir(dependency);
-      let rel = if !self.grouped {
-        format!("../{}", dep_dir.rsplit('/').next().unwrap())
-      } else if dep_dir.split('/').nth(1).unwrap_or("") == pkg_group {
+      let rel = if !self.grouped || dep_dir.split('/').nth(1).unwrap_or("") == pkg_group {
         format!("../{}", dep_dir.rsplit('/').next().unwrap())
       } else {
         format!("../../{}", dep_dir.strip_prefix("crates/").unwrap_or(&dep_dir))
