@@ -25,7 +25,7 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{
     junction::{Broadcast, Interleave, JunctionConfigError, MergePreferred, MergePrioritized, Partition},
-    zip_unzip::{ZipN, ZipWithN},
+    zip_unzip::{latest_with::ZipLatestWith, ZipLatest, ZipN, ZipWithN},
     GraphDsl, GraphStage,
   },
   shape::{Inlet, InletId, Outlet, OutletId},
@@ -160,6 +160,18 @@ fn zip_n_names_its_ports_after_the_shape() {
   let zip = ZipN::<i64>::new(2).unwrap();
   assert_eq!(zip.inlet_name(1).to_string(), "UniformFanIn.in1");
   assert_eq!(zip.outlet_name(0).to_string(), "UniformFanIn.out");
+}
+
+/// `FanInShapeN("ZipLatestWithN")` names the ports, also those of `ZipLatest`, which is a `ZipLatestWith2`
+/// (`ZipLatestWithApply.scala.template:46-52`, `Graph.scala:1140`).
+#[test]
+fn zip_latest_with_names_its_ports_after_the_number_of_inputs() {
+  let sum = ZipLatestWith::new(|(a, b, c): (i64, i64, i64)| a + b + c, true);
+  assert_eq!(sum.inlet_name(2).to_string(), "ZipLatestWith3.in2");
+  assert_eq!(sum.outlet_name(0).to_string(), "ZipLatestWith3.out");
+  let pair = ZipLatest::<i64, i64>::new(true);
+  assert_eq!(pair.inlet_name(1).to_string(), "ZipLatestWith2.in1");
+  assert_eq!(pair.outlet_name(0).to_string(), "ZipLatestWith2.out");
 }
 
 #[test]

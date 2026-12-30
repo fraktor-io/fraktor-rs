@@ -14,27 +14,22 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! `ZipLatest` fan-in junction (`Graph.scala:1111-1145`, `ZipLatestWithApply.scala.template:38-136`).
+//! `ZipLatest` fan-in junction (`Graph.scala:1111-1145`).
 
-use alloc::{boxed::Box, vec::Vec};
-use core::marker::PhantomData;
+use alloc::vec::Vec;
+use core::{convert::identity, marker::PhantomData};
 
-use super::FanInShape2;
+use fraktor_stream_domain::graph_ops::PortName;
+
+use super::{latest_with::ZipLatestWith, FanInShape2};
 use crate::kernel::{
+  attributes::Attributes,
   error::StreamError,
-  graph_ops::{
-    port_signals::{pull_inlet, push_element, try_pull_inlet},
-    GraphStage,
-  },
-  shape::{Inlet, InletId, Outlet, OutletId},
-  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-  sync::{Arc, LockCell},
+  graph_ops::GraphStage,
+  shape::{Inlet, Outlet},
+  stage::{CreateContext, StageLogic},
   traversal::NotUsed,
 };
-
-const IN0: InletId = InletId::new(0);
-const IN1: InletId = InletId::new(1);
-const OUT: OutletId = OutletId::new(0);
 
 /// Emits the latest element of each input once both have produced one, then again whenever either
 /// produces a new element (`ZipLatest`).
@@ -54,119 +49,10 @@ impl<A, B> ZipLatest<A, B> {
   }
 }
 
-struct ZipLatestState<A, B> {
-  left: Option<A>,
-  right: Option<B>,
-  upstreams_to_wait: u8,
-  waiting_for_tuple: bool,
-  stale: bool,
-}
-
-impl<A, B> ZipLatestState<A, B> {
-  const fn has_all_values(&self) -> bool {
-    self.left.is_some() && self.right.is_some()
-  }
-
-  const fn will_shut_down(&self) -> bool {
-    self.upstreams_to_wait == 0
-  }
-}
-
-type Shared<A, B> = Arc<LockCell<ZipLatestState<A, B>>>;
-
-fn push_output<A: Clone + Send + 'static, B: Clone + Send + 'static>(
-  cx: &mut StageContext<'_>,
-  state: &Shared<A, B>,
-) -> Result<(), StreamError> {
-  let (left, right) = state.with(|state| (state.left.take(), state.right.take()));
-  let (Some(left), Some(right)) = (left, right) else {
-    return Err(StreamError::from_message("ZipLatest pushed before both inputs produced an element"));
-  };
-  let pair = (left.clone(), right.clone());
-  let will_shut_down = state.with(|state| {
-    state.left = Some(left);
-    state.right = Some(right);
-    state.will_shut_down()
-  });
-  push_element(cx, OUT, pair)?;
-  if will_shut_down {
-    cx.complete_stage();
-  }
-  state.with(|state| state.stale = true);
-  Ok(())
-}
-
-fn try_pull_all(cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-  try_pull_inlet(cx, IN0)?;
-  try_pull_inlet(cx, IN1)
-}
-
-struct ZipLatestInHandler<A, B> {
-  inlet: InletId,
-  eager_complete: bool,
-  state: Shared<A, B>,
-}
-
-impl<A: Clone + Send + 'static, B: Clone + Send + 'static> InHandler for ZipLatestInHandler<A, B> {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if self.inlet == IN0 {
-      let element: A = cx.grab(IN0)?;
-      let replaced = self.state.with(|state| state.left.replace(element));
-      drop(replaced);
-    } else {
-      let element: B = cx.grab(IN1)?;
-      let replaced = self.state.with(|state| state.right.replace(element));
-      drop(replaced);
-    }
-    let emit = self.state.with(|state| {
-      state.stale = false;
-      let emit = state.waiting_for_tuple && state.has_all_values();
-      if emit {
-        state.waiting_for_tuple = false;
-      }
-      emit
-    });
-    if emit {
-      push_output(cx, &self.state)?;
-      try_pull_all(cx)?;
-    }
-    Ok(())
-  }
-
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let inlet = self.inlet;
-    let eager_complete = self.eager_complete;
-    let (has_value, shut_down_stale) = self.state.with(|state| {
-      let has_value = if inlet == IN0 { state.left.is_some() } else { state.right.is_some() };
-      if has_value {
-        state.upstreams_to_wait = if eager_complete { 0 } else { state.upstreams_to_wait.saturating_sub(1) };
-      }
-      (has_value, state.will_shut_down() && state.stale)
-    });
-    if !has_value || shut_down_stale {
-      cx.complete_stage();
-    }
-    Ok(())
-  }
-}
-
-struct ZipLatestOutHandler<A, B> {
-  state: Shared<A, B>,
-}
-
-impl<A: Clone + Send + 'static, B: Clone + Send + 'static> OutHandler for ZipLatestOutHandler<A, B> {
-  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let emit = self.state.with(|state| {
-      let emit = state.has_all_values() && !state.stale;
-      if !emit {
-        state.waiting_for_tuple = true;
-      }
-      emit
-    });
-    if emit {
-      push_output(cx, &self.state)?;
-    }
-    try_pull_all(cx)
+impl<A: Clone + Send + 'static, B: Clone + Send + 'static> ZipLatest<A, B> {
+  /// `ZipLatest` is a `ZipLatestWith2` with `Tuple2.apply` (`Graph.scala:1140`).
+  fn zip_latest_with(&self) -> ZipLatestWith<(A, B), (A, B)> {
+    ZipLatestWith::new(identity, self.eager_complete)
   }
 }
 
@@ -174,12 +60,24 @@ impl<A: Clone + Send + 'static, B: Clone + Send + 'static> GraphStage for ZipLat
   type Shape = FanInShape2<A, B, (A, B)>;
   type Mat = NotUsed;
 
+  fn initial_attributes(&self) -> Attributes {
+    self.zip_latest_with().initial_attributes()
+  }
+
   fn inlet_count(&self) -> usize {
     2
   }
 
   fn outlet_count(&self) -> usize {
     1
+  }
+
+  fn inlet_name(&self, port: usize) -> PortName {
+    self.zip_latest_with().inlet_name(port)
+  }
+
+  fn outlet_name(&self, port: usize) -> PortName {
+    self.zip_latest_with().outlet_name(port)
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {
@@ -192,27 +90,9 @@ impl<A: Clone + Send + 'static, B: Clone + Send + 'static> GraphStage for ZipLat
     out_connections: Vec<usize>,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let state: Shared<A, B> = Arc::new(LockCell::new(ZipLatestState {
-      left: None,
-      right: None,
-      upstreams_to_wait: 2,
-      waiting_for_tuple: false,
-      stale: true,
-    }));
-    let mut logic = StageLogic::new(in_connections, out_connections);
-    logic.set_label("ZipLatest");
-    logic.set_attributes(cx.inherited());
-    logic.set_pre_start(|cx| {
-      pull_inlet(cx, IN0)?;
-      pull_inlet(cx, IN1)
-    });
-    for inlet in [IN0, IN1] {
-      logic.set_in_handler(
-        inlet.index(),
-        Box::new(ZipLatestInHandler { inlet, eager_complete: self.eager_complete, state: state.clone() }),
-      );
-    }
-    logic.set_out_handler(0, Box::new(ZipLatestOutHandler { state }));
-    Ok((logic, NotUsed))
+    let (mut logic, mat) =
+      self.zip_latest_with().create_logic_and_materialized_value(in_connections, out_connections, cx)?;
+    logic.set_static_label("ZipLatest");
+    Ok((logic, mat))
   }
 }
