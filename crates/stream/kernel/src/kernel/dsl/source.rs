@@ -35,11 +35,11 @@ use crate::kernel::{
   graph_ops::{GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
   operators::{
-    basic_sources_sinks::{MaybePromise, MaybeSource, SinkValue},
+    basic_sources_sinks::{MaybePromise, MaybeSource, NeverSource, SinkValue},
     flatten::MapConcatStage,
     recover::RecoverSource,
     windowing::LimitWeightedStage,
-    LogStage, LogWithMarkerStage, SourceStage, TakeWhileStage, TypedFlowStage,
+    FilterStage, LogStage, LogWithMarkerStage, SourceStage, TakeWhileStage, TypedFlowStage,
   },
   shape::{FlowShape, Outlet},
   substream::{sink::SubSink, source::SubSource},
@@ -125,6 +125,14 @@ impl<Out: Send + 'static> Source<Out> {
   fn from_elements(label: &'static str, owner: &'static str, elements: RecoverSource<Out>) -> Self {
     let stage = SourceStageGraph::new(label, PortName::new(owner, "out"), elements);
     Self { graph: GraphFragment::from_stage(stage) }
+  }
+
+  /// Never emits an element, never completes, and never fails (`Source.never`, `Source.scala:621`).
+  ///
+  /// The stream ends when it is cancelled or its materializer shuts down.
+  #[must_use]
+  pub fn never() -> Self {
+    Self::from_stage("neverSource", NeverSource)
   }
 
   /// Adapts an existing [`Publisher`] into a `Source` (`Source.fromPublisher`, `Source.scala:287`).
@@ -418,6 +426,39 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     E: Error + Send + Sync + 'static,
   {
     self.via_stage(LimitWeightedStage::try_new(max, cost))
+  }
+
+  /// Passes on the elements that satisfy `p` (`filter`, `Flow.scala:1569`).
+  ///
+  /// It drops elements also without a demand of the downstream, and holds the first one that satisfies `p`
+  /// until the downstream asks for it. A panic of `p` goes through the supervision strategy.
+  #[must_use]
+  pub fn filter(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self {
+    self.via(Flow::filtering(FilterStage::new(p)))
+  }
+
+  /// Passes on the elements that do not satisfy `p` (`filterNot`, `Flow.scala:1594-1595`).
+  #[must_use]
+  pub fn filter_not(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self {
+    self.via(Flow::filtering_not(FilterStage::new(move |element| !p(element))))
+  }
+
+  /// Like [`filter`](Self::filter), and supervises an `Err` of `p` like a thrown exception.
+  #[must_use]
+  pub fn try_filter<E>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static) -> Self
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    self.via(Flow::filtering(FilterStage::try_new(p)))
+  }
+
+  /// Like [`filter_not`](Self::filter_not), and supervises an `Err` of `p` like a thrown exception.
+  #[must_use]
+  pub fn try_filter_not<E>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static) -> Self
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    self.via(Flow::filtering_not(FilterStage::try_new(move |element| p(element).map(|passes| !passes))))
   }
 
   /// Logs each element, completion, failure, and cancellation (`Source.log`).

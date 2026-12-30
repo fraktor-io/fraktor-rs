@@ -14,13 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Basic sources and sinks with materialized values (`MaybeSource.scala`, `Sinks.scala`).
+//! Basic sources and sinks (`GraphStages.scala`, `MaybeSource.scala`, `Sinks.scala`).
 
 mod head_option_sink;
 mod head_sink;
 mod maybe_promise;
 mod maybe_source;
 mod never_sink;
+mod never_source;
 mod sink_value;
 mod take_last_sink;
 
@@ -29,5 +30,6 @@ pub use head_sink::HeadSink;
 pub use maybe_promise::MaybePromise;
 pub use maybe_source::MaybeSource;
 pub use never_sink::NeverSink;
+pub use never_source::NeverSource;
 pub use sink_value::SinkValue;
 pub use take_last_sink::TakeLastSink;
