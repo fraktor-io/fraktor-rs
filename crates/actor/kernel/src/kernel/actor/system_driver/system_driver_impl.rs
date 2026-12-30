@@ -99,7 +99,8 @@ impl SystemDriver {
   }
 
   /// Polls whether the driven system has finished, registering `context`'s
-  /// waker on `when_terminated` while the system is still alive.
+  /// waker on both `when_terminated` and forced-release notifications while
+  /// the system is still alive.
   pub fn poll_end(&mut self, context: &mut Context<'_>) -> Poll<DriveEnd> {
     if let Poll::Ready(outcome) = Pin::new(&mut self.when_terminated).poll(context) {
       return Poll::Ready(DriveEnd::Terminated(outcome));
@@ -110,8 +111,11 @@ impl SystemDriver {
         | None => DriveEnd::Released,
       });
     };
-    if executor.is_released_without_completion() {
+    if executor.register_driver_end_waker(context.waker()) {
       return Poll::Ready(DriveEnd::Released);
+    }
+    if let Poll::Ready(outcome) = Pin::new(&mut self.when_terminated).poll(context) {
+      return Poll::Ready(DriveEnd::Terminated(outcome));
     }
     Poll::Pending
   }
