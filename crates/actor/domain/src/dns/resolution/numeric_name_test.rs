@@ -23,12 +23,12 @@ use core::net::{Ipv4Addr, Ipv6Addr};
 
 use super::NumericName;
 
-fn v4(text: &str) -> Option<NumericName> {
-  Some(NumericName::V4(text.parse::<Ipv4Addr>().expect("an IPv4 address").octets()))
+fn v4(text: &str) -> NumericName {
+  NumericName::V4(text.parse::<Ipv4Addr>().expect("an IPv4 address").octets())
 }
 
-fn v6(text: &str, scope_id: Option<u32>) -> Option<NumericName> {
-  Some(NumericName::V6(text.parse::<Ipv6Addr>().expect("an IPv6 address").octets(), scope_id))
+fn v6(text: &str, scope_id: Option<u32>) -> NumericName {
+  NumericName::V6(text.parse::<Ipv6Addr>().expect("an IPv6 address").octets(), scope_id)
 }
 
 const MALFORMED: Option<NumericName> = Some(NumericName::Malformed);
@@ -36,9 +36,9 @@ const NAMED_ZONE: Option<NumericName> = Some(NumericName::NamedZone);
 
 #[test]
 fn an_ipv4_address_is_read_in_decimal() {
-  assert_eq!(NumericName::parse("127.0.0.1"), v4("127.0.0.1"));
-  assert_eq!(NumericName::parse("010.001.1.1"), v4("10.1.1.1"));
-  assert_eq!(NumericName::parse("08.09.1.1"), v4("8.9.1.1"));
+  assert_eq!(NumericName::parse("127.0.0.1"), Some(v4("127.0.0.1")));
+  assert_eq!(NumericName::parse("010.001.1.1"), Some(v4("10.1.1.1")));
+  assert_eq!(NumericName::parse("08.09.1.1"), Some(v4("8.9.1.1")));
 }
 
 #[test]
@@ -60,23 +60,23 @@ fn other_names_with_dots_are_looked_up() {
 #[test]
 fn an_ipv6_address_is_read() {
   for name in ["::1", "::", "1:2:3:0:0:0:0:0", "::1.2.3.4", "1:2:3:4:5:6:7::", "::2:3:4:5:6:7:8", "ABCD::ef"] {
-    assert_eq!(NumericName::parse(name), v6(name, None), "{name:?}");
+    assert_eq!(NumericName::parse(name), Some(v6(name, None)), "{name:?}");
   }
 }
 
 #[test]
 fn a_mapped_address_is_an_ipv4_address() {
-  assert_eq!(NumericName::parse("::ffff:1.2.3.4"), v4("1.2.3.4"));
-  assert_eq!(NumericName::parse("::ffff:102:304"), v4("1.2.3.4"));
+  assert_eq!(NumericName::parse("::ffff:1.2.3.4"), Some(v4("1.2.3.4")));
+  assert_eq!(NumericName::parse("::ffff:102:304"), Some(v4("1.2.3.4")));
   assert_eq!(NumericName::parse("::ffff:1.2.3.4%1"), MALFORMED);
 }
 
 #[test]
 fn the_number_of_a_zone_is_kept() {
   for (zone, scope_id) in [("0", 0), ("1", 1), ("01", 1), ("2147483647", 2_147_483_647)] {
-    assert_eq!(NumericName::parse(&alloc::format!("fe80::1%{zone}")), v6("fe80::1", Some(scope_id)), "{zone}");
+    assert_eq!(NumericName::parse(&alloc::format!("fe80::1%{zone}")), Some(v6("fe80::1", Some(scope_id))), "{zone}");
   }
-  assert_eq!(NumericName::parse("::1.2.3.4%3"), v6("::1.2.3.4", Some(3)));
+  assert_eq!(NumericName::parse("::1.2.3.4%3"), Some(v6("::1.2.3.4", Some(3))));
 }
 
 /// Pekko looks each of these zones up as the name of a network interface.
@@ -123,6 +123,6 @@ fn the_entire_pattern_must_match_before_address_validation() {
   for name in ["0.0.0.0\u{2028}", "255.255.255.255\u{2029}", "fe80::1%lo0\r\n", "::ffff:192.0.2.1%lo0"] {
     assert_eq!(NumericName::parse(name), MALFORMED, "{name:?}");
   }
-  assert_eq!(NumericName::parse("255.255.255.255"), v4("255.255.255.255"));
-  assert_eq!(NumericName::parse("fe80::1%00000000000000000000000001"), v6("fe80::1", Some(1)));
+  assert_eq!(NumericName::parse("255.255.255.255"), Some(v4("255.255.255.255")));
+  assert_eq!(NumericName::parse("fe80::1%00000000000000000000000001"), Some(v6("fe80::1", Some(1))));
 }
