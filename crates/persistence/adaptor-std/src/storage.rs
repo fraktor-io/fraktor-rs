@@ -23,6 +23,7 @@ mod event_queries;
 mod file_durable_state_store;
 mod file_journal;
 mod file_read_journal;
+mod lent_store;
 mod local_snapshot_store;
 #[cfg(test)]
 mod mbt_support_test;

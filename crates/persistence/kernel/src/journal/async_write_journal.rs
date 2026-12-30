@@ -17,7 +17,7 @@
 //! The actor of a journal.
 
 use alloc::{boxed::Box, vec::Vec};
-use core::future::ready;
+use core::{future::ready, mem};
 
 use crate::extension::termination_drain::CallDrainTracker;
 use fraktor_actor_kernel::kernel::{
@@ -25,7 +25,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     extension::ExtensionError,
     scheduler::{InlineTaskExecutor, TaskExecutor},
-    supervision::ActorError,
+    supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
   },
   event::EventStream,
@@ -89,9 +89,21 @@ impl AsyncWriteJournal {
   pub fn props_with_context<J: JournalPort>(
     create: impl Fn(&mut ActorContext<'_>) -> Result<J, ExtensionError> + Send + Sync + 'static,
   ) -> Props {
+    Self::props_with_storage(|| (), move |context, ()| create(context))
+  }
+
+  /// Returns the recipe of the actor for a journal whose storage is open before the actor starts.
+  ///
+  /// Each start calls `take` first and hands the result to `create`. A start that is refused before it
+  /// makes the journal, because of its settings for example, drops the storage at once.
+  pub fn props_with_storage<J: JournalPort, T>(
+    take: impl Fn() -> T + Send + Sync + 'static,
+    create: impl Fn(&mut ActorContext<'_>, T) -> Result<J, ExtensionError> + Send + Sync + 'static,
+  ) -> Props {
     Props::with_context(move |context| {
+      let storage = take();
       let started = Self::start_with_context(context, |ctx| {
-        let journal = Arc::new(create(ctx)?);
+        let journal = Arc::new(create(ctx, storage)?);
         let receive: ReceivePluginInternal = Box::new(|_, message| Ok(Some(message)));
         Ok((journal as Arc<dyn ErasedJournal>, receive))
       });
@@ -240,22 +252,42 @@ impl AsyncWriteJournal {
   }
 }
 
-/// A journal, or why it could not start.
+/// A journal, or why it could not start. The end of the actor leaves neither.
 struct StartedJournal(Result<AsyncWriteJournal, Option<ActorError>>);
 
+impl StartedJournal {
+  fn end_replays(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.0.as_mut().map_or(Ok(()), |journal| {
+      journal.replays.stop();
+      journal.replays.stop_listening(context)
+    })
+  }
+}
+
 impl Actor for StartedJournal {
-  /// A restart runs this as well, through the default `pre_restart`.
-  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+  /// Does what the default does, but keeps the plugin until the next incarnation has its own. A plugin
+  /// that shares its storage between them would lose it otherwise.
+  fn pre_restart(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    _: &FailureCause,
+    _: Option<&Message>,
+  ) -> Result<(), ActorError> {
     context.unstash_all();
-    self.post_stop()?;
-    self.0.as_mut().map_or(Ok(()), |journal| journal.replays.stop_listening(context))
+    for child in context.children() {
+      context.unwatch(&child);
+      context.stop(&child);
+    }
+    self.end_replays(context)
   }
 
-  fn post_stop(&mut self) -> Result<(), ActorError> {
-    if let Ok(journal) = &mut self.0 {
-      journal.replays.stop();
-    }
-    Ok(())
+  /// Drops the plugin, also when a step before that fails. The parent and the watchers learn of the end
+  /// after this hook, and the cell keeps the actor for longer. Pekko's journals close their storage here
+  /// too (`LeveldbStore.scala:216-219`, `FaultHandling.scala:254-266`).
+  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let mut ended = Self(mem::replace(&mut self.0, Err(None)));
+    context.unstash_all();
+    ended.end_replays(context)
   }
 
   /// Fails the start as an exception in the constructor of a Pekko journal does.

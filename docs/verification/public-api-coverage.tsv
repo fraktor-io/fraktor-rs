@@ -6771,6 +6771,7 @@ pub fn fraktor_persistence_kernel::extension::RuntimePluginConfig::with_snapshot
 pub fn fraktor_persistence_kernel::journal::AsyncWriteJournal::props<J: JournalPort>(create: impl Fn() -> J + Send + Sync + 'static) -> Props	persistence-journal-actor
 pub fn fraktor_persistence_kernel::journal::AsyncWriteJournal::props_with_context<J: JournalPort>(create: impl Fn(&mut ActorContext<'_>) -> Result<J, ExtensionError> + Send + Sync + 'static) -> Props	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::journal::AsyncWriteJournal::props_with_plugin_internal<J: JournalPort>(create: impl Fn() -> J + Send + Sync + 'static, receive: impl Fn(&J, &mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send + Sync + 'static) -> Props	persistence-journal-actor
+pub fn fraktor_persistence_kernel::journal::AsyncWriteJournal::props_with_storage<J: JournalPort, T>(take: impl Fn() -> T + Send + Sync + 'static, create: impl Fn(&mut ActorContext<'_>, T) -> Result<J, ExtensionError> + Send + Sync + 'static) -> Props	persistence-adaptor-std-storage
 pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::highest_sequence_nr(&self) -> u64	persistence-journal-actor
 pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::lowest_sequence_nr(&self) -> u64	persistence-journal-actor
 pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::new(payload: Vec<Arc<PersistentRepr>>) -> Result<Self, JournalError>	persistence-journal-actor
@@ -6798,6 +6799,7 @@ pub fn fraktor_persistence_kernel::resolve_snapshot_store<'a, R: PersistencePlug
 pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props<S: SnapshotStorePort>(create: impl Fn() -> S + Send + Sync + 'static) -> Props	persistence-snapshot-store
 pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props_with_context<S: SnapshotStorePort>(create: impl Fn(&mut ActorContext<'_>) -> Result<S, ExtensionError> + Send + Sync + 'static) -> Props	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props_with_plugin_internal<S: SnapshotStorePort>(create: impl Fn() -> S + Send + Sync + 'static, receive: impl Fn(&S, &mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send + Sync + 'static) -> Props	persistence-snapshot-store
+pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props_with_storage<S: SnapshotStorePort, T>(take: impl Fn() -> T + Send + Sync + 'static, create: impl Fn(&mut ActorContext<'_>, T) -> Result<S, ExtensionError> + Send + Sync + 'static) -> Props	persistence-adaptor-std-storage
 pub fn fraktor_persistence_port::PersistencePluginId::as_str(&self) -> &str	data-value
 pub fn fraktor_persistence_port::PersistencePluginId::new(raw: impl AsRef<str>) -> Option<Self>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_durable_state_store_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
