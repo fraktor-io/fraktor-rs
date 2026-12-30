@@ -38,8 +38,8 @@ on:
         description: Whether the full check job ran through evidence verification (true or false)
         value: ${{ jobs.check.outputs.full-check }}
       fast-gates-result:
-        description: Outcome of the fast-gates job's last step, check:aislop (empty when the job did not run)
-        value: ${{ jobs.fast-gates.outputs.last-step-result }}
+        description: Whether fast-gates and fast-gates-aislop both passed their last step (success, or the outcome of each by name)
+        value: ${{ jobs.fast-gates.outputs.last-step-result == 'success' && jobs.fast-gates-aislop.outputs.last-step-result == 'success' && 'success' || format('gates {0}, aislop {1}', jobs.fast-gates.outputs.last-step-result, jobs.fast-gates-aislop.outputs.last-step-result) }}
       itf-mbt-ran:
         description: Whether itf-cache-verify and all four shards of itf-mbt ran through their last step (true, or each of the five by name)
         value: ${{ jobs.itf-cache-verify.outputs.ran == 'true' && jobs.itf-mbt.outputs.shard-1-ran == 'true' && jobs.itf-mbt.outputs.shard-2-ran == 'true' && jobs.itf-mbt.outputs.shard-3-ran == 'true' && jobs.itf-mbt.outputs.shard-4-ran == 'true' && 'true' || format('cache {0}, shard 1 {1}, shard 2 {2}, shard 3 {3}, shard 4 {4}', jobs.itf-cache-verify.outputs.ran, jobs.itf-mbt.outputs.shard-1-ran, jobs.itf-mbt.outputs.shard-2-ran, jobs.itf-mbt.outputs.shard-3-ran, jobs.itf-mbt.outputs.shard-4-ran) }}
@@ -468,7 +468,7 @@ jobs:
       # 6 isolated target directories under target/clippy-public-docs/<hash> that rust-cache
       # never cleans, inflating the archive to ~1.8 GB (~448s download on fraktor-pr) while
       # freshly built clippy-public-docs as RUSTC_WRAPPER still busts Cargo fingerprints.
-      # Fast gates and check:aislop run in the fast-gates job beside this one (#2704).
+      # The fast gates and check:aislop run in fast-gates and fast-gates-aislop beside this one (#2704).
       # Pilot of the shared sccache on the LAN of the self-hosted runners. Without
       # secrets, the binary or the endpoint it changes nothing. clippy-public-docs
       # calls sccache for the dependencies; sccache does not cache clippy-driver.
@@ -1045,6 +1045,8 @@ jobs:
   # merge groups and hourly runs, where pr-ci-jobs is skipped (#2477). Fraktor CI
   # Gate requires the outcome of the last step, so a skipped, cancelled or
   # failed job fails the gate although ci.result counts a skipped job as a pass.
+  # check:aislop and the dependency licenses take no part of the gates' three
+  # processors: they run in fast-gates-aislop, and fast-gates-result needs both.
   # A Draft PR, which skips check, still runs this job, on GitHub's runner as
   # a fork PR does (#640).
   fast-gates:
@@ -1067,11 +1069,12 @@ jobs:
     permissions:
       contents: read
     env:
-      # Some python tests start cargo and check:aislop runs cargo clippy; the
-      # same test profile as check keeps their builds and cache key as before.
+      # The gates build xtask and start cargo from python tests. Nobody debugs
+      # these binaries, and line tables take a quarter less processor time.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
     outputs:
-      last-step-result: ${{ steps.aislop.outcome }}
+      last-step-result: ${{ steps.gates.outcome }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
@@ -1096,13 +1099,61 @@ jobs:
             git fetch --no-tags --depth=1 origin "$MBT_BASE_SHA"
           fi
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
       # check runs cargo fmt; a Draft PR, which skips check, runs it here (#640).
       - name: cargo fmt
         if: github.event_name == 'pull_request' && github.event.pull_request.draft
         run: cargo fmt --check
+      # verify_green_test_aislop.py starts node, which the runner's tool cache holds.
+      # Only the test named in fast-gates-aislop reads node_modules, and that job runs
+      # it, so this one skips `npm ci` and its 100 MB cache.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Pekko source
+        env:
+          PEKKO_SOURCE_SKIP_NPM: "1"
+        run: bash tools/pekko-source/prepare_pekko_source.sh
+      # Runs python tests, Pekko baseline/differences, license headers, and src hygiene
+      # via the same script contributors run locally (`check:aislop` has its own job).
+      - uses: ./.github/actions/cargo-make
+      # Keep this step last and without an `if`: it runs only when every step
+      # before it passed, and Fraktor CI Gate requires its outcome.
+      - name: Fast gates (python, ledger, license, hygiene)
+        id: gates
+        run: bash scripts/check_fast_gates.sh --skip-aislop
+
+  # The part of the fast gates that needs node_modules or its own cargo build:
+  # check:aislop, the dependency licenses and the release order in Quint. As steps
+  # of fast-gates they followed the gates and added about 70 s, and their npm cache
+  # added about 60 s before them. needs, if, runs-on and permissions are fast-gates'.
+  fast-gates-aislop:
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) }}
+    # Rendered by `xtask workflow-route render fast-gates` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    # The bound of fast-gates; it stops a runaway (#221).
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      # check:aislop runs cargo clippy, with the test profile of check.
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    outputs:
+      last-step-result: ${{ steps.aislop.outcome }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-build-jobs
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
@@ -1110,14 +1161,6 @@ jobs:
       - uses: j5ik2o/ci/actions/aislop-bootstrap-verify@f7401a3e56130fb5881711a1bd820474a0af7dc2 # aislop-check-v13
       - name: npm ci
         run: npm ci
-      - name: Pekko source
-        run: bash tools/pekko-source/prepare_pekko_source.sh
-      # Runs python tests, Pekko baseline/differences, license headers, and src hygiene
-      # via the same script contributors run locally (`check:aislop` stays its own step
-      # so prepare_pekko_source_test.py verifies its placement after `npm ci`).
-      - uses: ./.github/actions/cargo-make
-      - name: Fast gates (python, ledger, license, hygiene)
-        run: bash scripts/check_fast_gates.sh --skip-aislop
       - name: Install pinned cargo-deny (#2675)
         shell: bash
         run: |
@@ -1148,6 +1191,15 @@ jobs:
         run: |
           python3 scripts/check_cargo_deny_licenses_test.py
           python3 scripts/check_cargo_deny_licenses.py
+      # fast-gates runs this file without the Quint CLI, where unittest skips this
+      # one test. The first line fails when `npm ci` left no CLI, so it cannot be
+      # skipped here as well.
+      - name: Release order in Quint
+        shell: bash
+        run: |
+          test -x node_modules/.bin/quint
+          uv run --with pyyaml python3 .github/tests/test_release_workflow_shape.py \
+            WorkspaceDagAndQuintParityTests.test_quint_release_with_workspace_dependencies
       # Keep this step last and without an `if`: it runs only when every step
       # before it passed, and Fraktor CI Gate requires its outcome.
       - name: check:aislop

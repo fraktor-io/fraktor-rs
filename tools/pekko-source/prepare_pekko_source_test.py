@@ -391,14 +391,14 @@ def test_skip_npm_leaves_npm_out_and_still_prepares_pekko() -> None:
 
 
 def test_ci_runs_check_aislop_after_installing_dependencies() -> None:
-    # ステップ定義の順序を観測する。全文の文字列位置ではなく、`jobs.fast-gates.steps`（#2704 で check から分けた）の
-    # 並びで「npm ci を実行するステップ」が「npm run check:aislop を実行するステップ」
+    # ステップ定義の順序を観測する。全文の文字列位置ではなく、`jobs.fast-gates-aislop.steps`（check:aislop を
+    # 流すジョブ）の並びで「npm ci を実行するステップ」が「npm run check:aislop を実行するステップ」
     # より前にあることを確かめる。表示名（name）ではなく実行コマンド（run）を見る。
     import yaml
 
     ci = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
     workflow = yaml.safe_load(ci.read_text(encoding="utf-8"))
-    steps = workflow["jobs"]["fast-gates"]["steps"]
+    steps = workflow["jobs"]["fast-gates-aislop"]["steps"]
 
     def runs(command: str) -> list[int]:
         # ステップの run を実行コマンドとして扱い、コマンド行の先頭一致で探す。

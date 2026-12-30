@@ -2,7 +2,7 @@
 use std::{collections::BTreeMap, fs, path::Path};
 
 use xtask_domain::{
-  audit::{audit, Capture, Job, Step},
+  audit::{audit, Capture, Job, Step, FAST_GATES_AISLOP_JOB_NAME},
   derive::{self, Edges, Kind},
   evidence::{bound, RunBinding, VerifyError},
   graph::{combined, Inventory, Node},
@@ -416,6 +416,7 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
       job("Run CI / trusted-base", vec![]),
       job("Run CI / candidate", vec![]),
       job("Run CI / fast-gates", vec![]),
+      job(FAST_GATES_AISLOP_JOB_NAME, vec![]),
       job(CHECK_JOB_NAME, vec![]),
       job(CHECK_LINTS_JOB_NAME, vec![Step { name: SYN_CHECKER_STEP, conclusion: "success" }]),
       job(CHECK_TESTS_JOB_NAME, vec![]),
@@ -600,6 +601,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
       mk_job("Run CI / trusted-base", "success", vec![]),
       mk_job("Run CI / candidate", "success", vec![]),
       mk_job("Run CI / fast-gates", "success", vec![]),
+      mk_job(FAST_GATES_AISLOP_JOB_NAME, "success", vec![]),
       mk_job(CHECK_JOB_NAME, "skipped", vec![]),
       mk_job(CHECK_LINTS_JOB_NAME, "skipped", vec![]),
       mk_job(CHECK_TOOLS_JOB_NAME, "skipped", vec![]),
@@ -617,9 +619,21 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
   draft_skipped_fg.jobs[2].conclusion = "skipped";
   assert_eq!(audit(&draft_plan, &draft_skipped_fg), Err(VerifyError::MissingObligation("fast-gates".into())));
 
+  // A half of the fast gates that was skipped, missing or run by another attempt fails them.
+  let failed = Err(VerifyError::FailedObligation("fast-gates".into()));
+  let mut skipped_half = draft_capture.clone();
+  skipped_half.jobs[3].conclusion = "skipped";
+  assert_eq!(audit(&draft_plan, &skipped_half), failed);
+  let mut other_attempt = draft_capture.clone();
+  other_attempt.jobs[3].attempt = 2;
+  assert_eq!(audit(&draft_plan, &other_attempt), failed);
+  let mut missing_half = draft_capture.clone();
+  missing_half.jobs.remove(3);
+  assert_eq!(audit(&draft_plan, &missing_half), failed);
+
   // Failed unrequired job on draft PR still fails.
   let mut draft_failed_extra = draft_capture;
-  draft_failed_extra.jobs[3].conclusion = "failure";
+  draft_failed_extra.jobs[4].conclusion = "failure";
   assert_eq!(audit(&draft_plan, &draft_failed_extra), Err(VerifyError::FailedObligation("check".into())));
 
   // Path-filtered stream testkit PR with skipped heavy jobs AND legitimately skipped check-tools
@@ -634,6 +648,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
       mk_job("Run CI / trusted-base", "success", vec![]),
       mk_job("Run CI / candidate", "success", vec![]),
       mk_job("Run CI / fast-gates", "success", vec![]),
+      mk_job(FAST_GATES_AISLOP_JOB_NAME, "success", vec![]),
       mk_job(CHECK_JOB_NAME, "success", vec![]),
       mk_job(CHECK_LINTS_JOB_NAME, "success", vec![Step { name: SYN_CHECKER_STEP, conclusion: "success" }]),
       mk_job(CHECK_TOOLS_JOB_NAME, "skipped", vec![]),
@@ -739,6 +754,7 @@ fn audit_enforces_merge_group_pipeline_obligations() {
       mk_job("Run CI / trusted-base", "success", vec![]),
       mk_job("Run CI / candidate", "success", vec![]),
       mk_job("Run CI / fast-gates", "success", vec![]),
+      mk_job(FAST_GATES_AISLOP_JOB_NAME, "success", vec![]),
       mk_job(MERGE_GROUP_PREFLIGHT_JOB_NAME, "success", vec![Step {
         name:       SYN_CHECKER_STEP,
         conclusion: "success",
@@ -1018,6 +1034,7 @@ fn ready_product_capture() -> Capture<'static> {
       job_of("Run CI / trusted-base", "success"),
       job_of("Run CI / candidate", "success"),
       job_of("Run CI / fast-gates", "success"),
+      job_of(FAST_GATES_AISLOP_JOB_NAME, "success"),
       job_of("Run CI / check", "success"),
       lints,
       job_of("Run CI / check-tools", "skipped"),
@@ -1155,6 +1172,7 @@ fn live_quint_matrix_is_verified_wherever_it_is_declared_or_ran() {
       job_of("Run CI / trusted-base", "success"),
       job_of("Run CI / candidate", "success"),
       job_of("Run CI / fast-gates", "success"),
+      job_of(FAST_GATES_AISLOP_JOB_NAME, "success"),
       preflight,
       job_of("Run CI / merge-group-tests (1)", "success"),
       job_of("Run CI / merge-group-tests (2)", "success"),

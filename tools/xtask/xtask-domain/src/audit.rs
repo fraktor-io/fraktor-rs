@@ -25,6 +25,7 @@ pub const CHECK_TOOLS_SHARD_JOB_NAMES: [&str; 2] = ["Run CI / check-tools (1)", 
 pub const MERGE_GROUP_PREFLIGHT_JOB_NAME: &str = "Run CI / merge-group-preflight";
 pub const MERGE_GROUP_TESTS_JOB_NAME: &str = "Run CI / merge-group-tests";
 pub const MERGE_GROUP_TESTS_GATE_JOB_NAME: &str = "Run CI / merge-group-tests-gate";
+pub const FAST_GATES_AISLOP_JOB_NAME: &str = "Run CI / fast-gates-aislop";
 pub const KERNEL_NO_STD_JOB_NAME: &str = "Run CI / kernel-no-std";
 pub const EXECUTION_HOST_MACOS_JOB_NAME: &str = "Run CI / execution-host-link-check";
 pub const SYN_CHECKER_STEP: &str = "syn checker";
@@ -231,6 +232,14 @@ fn push_kernel_short_checks<'a>(
   }
 }
 
+/// `fast-gates-aislop` holds check:aislop and the dependency licenses, so the obligation
+/// `fast-gates` passes only when that job succeeded in the same run.
+fn is_other_half_of_fast_gates(job: &Job<'_>, gates: RunBinding<'_>) -> bool {
+  matches!(job.name, FAST_GATES_AISLOP_JOB_NAME | "fast-gates-aislop")
+    && job.conclusion == "success"
+    && (job.head, job.run, job.attempt) == (gates.head, gates.run, gates.attempt)
+}
+
 struct QuintTracking {
   saw_shard:    bool,
   all_passed:   bool,
@@ -316,6 +325,10 @@ pub fn normalize<'a>(capture: &Capture<'a>) -> Result<Vec<NormalizedRow<'a>>, Ve
 
   for job in &capture.jobs {
     normalize_job(job, capture.binding, &mut quint, &mut rows);
+  }
+
+  for row in rows.iter_mut().filter(|row| row.obligation == "fast-gates") {
+    row.passed &= capture.jobs.iter().any(|job| is_other_half_of_fast_gates(job, row.binding));
   }
 
   if quint.saw_shard && !quint.explicit_end {

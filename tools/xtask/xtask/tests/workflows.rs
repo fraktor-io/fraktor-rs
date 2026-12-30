@@ -2492,6 +2492,26 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
+      "  fast-gates-aislop:\n    needs: [pr-ci-jobs, schedule-gate]\n",
+      "  fast-gates-aislop:\n    needs: [pr-ci-jobs, schedule-gate]\n    continue-on-error: true\n",
+      "ci.yml: job fast-gates-aislop must not set continue-on-error",
+    ),
+    // Fraktor CI Gate reads both halves of the fast gates from one output.
+    (
+      ci,
+      "jobs.fast-gates.outputs.last-step-result == 'success' && jobs.fast-gates-aislop.outputs.last-step-result == 'success' && ",
+      "jobs.fast-gates.outputs.last-step-result == 'success' && ",
+      "layout=false",
+    ),
+    // main-smoke.yml repeats both halves of the fast gates.
+    (
+      ci,
+      "          test -x node_modules/.bin/quint\n",
+      "",
+      "main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)",
+    ),
+    (
+      ci,
       "      - *verify_group\n      - name: Ignored tests name no issue this PR closes (#1557)\n",
       "      - *verify_group\n      - name: Ignored tests name no issue this PR closes (#1557)\n        continue-on-error: true\n",
       "layout=false",

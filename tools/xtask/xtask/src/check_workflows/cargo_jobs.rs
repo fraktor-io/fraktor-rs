@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Structural contracts for adaptive bounded `CARGO_BUILD_JOBS`, `fast-gates`, and `quint` (#2169).
+//! Structural contracts for adaptive bounded `CARGO_BUILD_JOBS` (#2169).
 use serde_json::{json, Value};
 
 pub(super) const CARGO_BUILD_JOBS_ACTION: &str = "./.github/actions/cargo-build-jobs";
@@ -93,70 +93,4 @@ pub(super) fn job_uses_cargo_build_jobs(
 pub(super) fn guarded_cargo_jobs_ok(jobs: &Value) -> bool {
   job_uses_cargo_build_jobs("no-std-reentry", &jobs["no-std-reentry"], None, None)
     && job_uses_cargo_build_jobs("kernel-no-std", &jobs["kernel-no-std"], None, None)
-}
-
-fn find_step(steps: &[Value], pred: impl Fn(&Value) -> bool) -> Option<usize> {
-  steps.iter().position(pred)
-}
-
-pub(super) fn fast_gates_structural(job: &Value) -> bool {
-  let Some(steps) = job["steps"].as_array() else { return false };
-  if steps.iter().any(|s| s.get("continue-on-error").is_some()) {
-    return false;
-  }
-  if !job_uses_cargo_build_jobs("fast-gates", job, None, None) {
-    return false;
-  }
-  let checkout = find_step(steps, |s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")));
-  let fetch = find_step(steps, |s| s["name"] == "Fetch the commits the gates compare with" && s["shell"] == "bash");
-  let uv = find_step(steps, |s| s["uses"].as_str().is_some_and(|u| u.starts_with("astral-sh/setup-uv@")));
-  let cache = find_step(steps, |s| s["uses"].as_str().is_some_and(|u| u.starts_with("Swatinem/rust-cache@")));
-  let fmt = find_step(steps, |s| {
-    s["name"] == "cargo fmt"
-      && s["if"] == "github.event_name == 'pull_request' && github.event.pull_request.draft"
-      && s["run"] == "cargo fmt --check"
-  });
-  let node = find_step(steps, |s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/setup-node@")));
-  let verify = find_step(steps, |s| {
-    s["uses"].as_str().is_some_and(|u| u.starts_with("j5ik2o/ci/actions/aislop-bootstrap-verify@"))
-  });
-  let npm = find_step(steps, |s| s["name"] == "npm ci" && s["run"] == "npm ci");
-  let pekko =
-    find_step(steps, |s| s["name"] == "Pekko source" && s["run"] == "bash tools/pekko-source/prepare_pekko_source.sh");
-  let makers = find_step(steps, |s| s["uses"] == "./.github/actions/cargo-make");
-  let gates = find_step(steps, |s| {
-    s["name"] == "Fast gates (python, ledger, license, hygiene)"
-      && s.get("if").is_none()
-      && s["run"] == "bash scripts/check_fast_gates.sh --skip-aislop"
-  });
-  let deny_install = find_step(steps, |s| s["name"] == "Install pinned cargo-deny (#2675)" && s["shell"] == "bash");
-  let deny_run = find_step(steps, |s| {
-    s["name"] == "Dependency licenses (#2675)"
-      && s.get("if").is_none()
-      && s["run"].as_str().is_some_and(|run| {
-        run.contains("python3 scripts/check_cargo_deny_licenses_test.py")
-          && run.contains("python3 scripts/check_cargo_deny_licenses.py")
-      })
-  });
-  let aislop_last = steps.last().is_some_and(|s| {
-    s["name"] == "check:aislop" && s["id"] == "aislop" && s.get("if").is_none() && s["run"] == "npm run check:aislop"
-  });
-  matches!(
-    (checkout, fetch, uv, cache, fmt, node, verify, npm, pekko, makers, gates, deny_install, deny_run),
-    (
-      Some(c),
-      Some(_),
-      Some(_),
-      Some(_),
-      Some(_),
-      Some(n),
-      Some(v),
-      Some(i),
-      Some(p),
-      Some(m),
-      Some(g),
-      Some(di),
-      Some(dr)
-    ) if c < n && n < v && v < i && i < p && m < g && di < dr
-  ) && aislop_last
 }

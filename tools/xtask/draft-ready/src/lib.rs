@@ -54,6 +54,11 @@ const REQUIRED: &[(&str, &str)] = &[
 
 const CODE_JOBS: &[&str] = &["Run CI / fast-gates", "Run CI / windows", "Run CI / id-allocator"];
 
+/// The other half of the fast gates. A code change never passes with it skipped. It is not in
+/// `CODE_JOBS` because `Fraktor CI Gate` already requires its success, and a head whose run started
+/// before the job existed ran the same steps in `Run CI / fast-gates`.
+const FAST_GATES_AISLOP: &str = "Run CI / fast-gates-aislop";
+
 fn success(check: &Value, workflow: &str) -> bool {
   check["conclusion"] == "SUCCESS" && from_workflow(check, workflow)
 }
@@ -211,7 +216,7 @@ fn allowed_skip(
     || quint_pr_optional
     || reviewer_skip
     || optional_skip(name, runs)
-    || (docs && CODE_JOBS.contains(&name))
+    || (docs && (CODE_JOBS.contains(&name) || name == FAST_GATES_AISLOP))
     || (code && name == "Run CI / docs-check")
 }
 
