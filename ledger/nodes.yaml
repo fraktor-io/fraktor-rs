@@ -33036,10 +33036,10 @@ nodes:
     module: stream-tests
     class: FlowCollectTypeSpec
     test_cases_approx: 2
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "0 of 2 cases ported. FlowCollectTypeSpec.scala:29-38 and :40-49 need Flow.collectType, which is Flow.collect with a type test (Flow.scala:1822-1823) and runs the supervised stage Collect (Ops.scala:231). fraktor-stream-kernel has none of them. FlowWithContext::collect (FlowWithContextOps.scala:203) takes a plain function, so the type test, which is what the spec checks, would be code of the test itself."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -33047,9 +33047,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
@@ -33547,10 +33547,10 @@ nodes:
     module: stream-tests
     class: FlowFlatMapConcatParallelismSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "All 9 cases run on stream actors. The three cases in a `for` (FlowFlatMapConcatParallelismSpec.scala:58-73, :107-116, :118-134) count once each, as they are written, and run with all 8 values of checkValues, the last two with 100000 sources each time. Flow has no flatMapConcat with a parallelism yet, so the spec wires map(f).via(new FlattenConcat(parallelism)) (Flow.scala:2819-2820) from the production FlattenStage::concat. The kernel has no Source.lazyFuture and no Source.lazySingle (Source.scala:655-668), so the spec runs them as the production LazySource of a future source, which creates at the first pull and completes with its element, as LazyFutureSource.scala:45-60 and LazySingleSource.scala:39-45 do. RecoverSource::from_iterator stands in for Source.fromJavaStream (Source.scala:310-312). :199-214 passes since #3609."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -33558,14 +33558,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 9
+    ported: 9
+    passing: 9
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_merge_lazy/flow_flat_map_concat_parallelism_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapPrefixSpec.scala
   name: stream-tests:FlowFlatMapPrefixSpec
   kind: test
@@ -34529,10 +34530,10 @@ nodes:
     module: stream-tests
     class: FlowMergeAllSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "All 4 cases (FlowMergeAllSpec.scala:25-64) run on stream actors. Flow has no mergeAll yet, so the spec wires it from the production Merge as Flow.scala:3521-3532 does. RecoverSource::from_iterator stands in for Source.repeat (Source.scala:513-515)."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -34540,14 +34541,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_merge_lazy/flow_merge_all_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeSpec.scala
   name: stream-tests:FlowMergeSpec
   kind: test
@@ -36288,10 +36290,10 @@ nodes:
     module: stream-tests
     class: GraphMergeLatestSpec
     test_cases_approx: 4
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "0 of 4 cases ported. GraphMergeLatestSpec.scala:41-73, :75-125, :127-139 and :141-161 and the inherited commonTests (:163) need the stage MergeLatest (MergeLatest.scala:47). fraktor-stream-kernel does not have it. ZipLatest is another stage and does not stand in for it. The reader of the ledger does not read `in assertAllStagesStopped {` (line 41, #1846), so cases.total stays null."
   needs:
     testkit: ['expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -36300,8 +36302,8 @@ nodes:
     coverage: approx
   cases:
     total: null
-    ported: null
-    passing: null
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
@@ -36442,10 +36444,10 @@ nodes:
     module: stream-tests
     class: GraphMergeSortedSpec
     test_cases_approx: 1
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "0 of 1 case ported. GraphMergeSortedSpec.scala:44-57 and the inherited commonTests (:59) need Flow.mergeSorted (Flow.scala:3623), which runs the stage MergeSorted (Graph.scala:562). fraktor-stream-kernel has neither of them."
   needs:
     testkit: []
     premise_flags: []
@@ -36453,9 +36455,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
@@ -37641,10 +37643,10 @@ nodes:
     module: stream-tests
     class: LazySinkSpec
     test_cases_approx: 1
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "0 of 1 case ported. LazySinkSpec.scala:37-46 needs Sink.lazyFutureSink (Sink.scala:789-790; Sink.lazySink at :777-778 calls it), which runs the stage LazySink (impl/Sinks.scala:510). fraktor-stream-kernel has neither of them. EagerFutureSink does not wait for the first element, so it does not stand in for it."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -37652,9 +37654,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
