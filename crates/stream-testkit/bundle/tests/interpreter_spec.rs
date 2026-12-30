@@ -224,7 +224,7 @@ impl<S: FlowStage, In: 'static, Out: 'static> TypedFlowStage for Typed<S, In, Ou
   type Out = Out;
 }
 
-fn typed<In, Out>(stage: impl FlowStage<Mat = NotUsed>) -> Flow<In, Out, NotUsed>
+pub(crate) fn typed<In, Out>(stage: impl FlowStage<Mat = NotUsed>) -> Flow<In, Out, NotUsed>
 where
   In: Send + 'static,
   Out: Send + 'static,
