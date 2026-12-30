@@ -1,5 +1,5 @@
 category: Temporary
-topic: Post-reservation child refusal, reservationless startup actors, and aborted unstarted children
+topic: Post-reservation child refusal and aborted unstarted children
 pekko_source: >-
   actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:132-146,156-179,313-350,
   actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:565-591,
@@ -8,7 +8,7 @@ pekko_source: >-
 current_behavior: >-
   Children, supervision strategies, wait states, and function-reference watches
   now live in each parent's ChildrenHub and each FunctionRef's FunctionRefState
-  rather than system-wide tables (#2440), but three narrow child-lifecycle
+  rather than system-wide tables (#2440), but two narrow child-lifecycle
   divergences remain:
   (1) Post-reservation refusal: in Pekko, nothing refuses a child once its name
   is reserved in makeChild (initChild adds to a parent still waiting for
@@ -19,12 +19,7 @@ current_behavior: >-
   recheck_parent) the parent is terminating or has no opened strategy.
   If that child is a pool, its first routees run by then, and start_new_pool stops
   them with the refused head (#3052). In Pekko the pool and its routees go on.
-  (2) Reservationless startup actors: install_system_actor installs the dead
-  letter listener and user-provided guardian via ChildrenHub::insert_direct
-  without a prior reserve_child reservation (and built-in /user and /system are
-  inserted into root_children via insert_direct), whereas Pekko reserves every
-  child name.
-  (3) Aborted unstarted children: in Pekko, an unstarted child whose parent
+  (2) Aborted unstarted children: in Pekko, an unstarted child whose parent
   terminated before it handled Supervise stays as an UnstartedCell. In fraktor,
   abort_unstarted_child closes the unstarted mailbox to break the
   Mailbox <-> ActorCell cycle and drains its messages to dead letters. The same
@@ -34,8 +29,6 @@ current_behavior: >-
   No counted case observes these differences.
 issue: '#2440'
 resolution_plan: >-
-  Remove reservationless installation for the user-provided guardian and dead
-  letter listener in #2446 (steps 2 and 3), and evaluate removing
-  post-reservation refusal and unstarted-child abortion once guardians are real
-  actors.
+  Evaluate removing post-reservation refusal and unstarted-child abortion, now that
+  the guardians are real actors.
 status: open

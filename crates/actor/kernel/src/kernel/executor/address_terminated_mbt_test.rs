@@ -152,7 +152,7 @@ impl World {
       | Watcher::Parent => {
         let record = ChildRecord { child: decoded(ON_NODE), history: RestartHistory::new(), spawn_strategy: None };
         let hub = world.watcher.children_hub().expect("an actor has children");
-        hub.insert_direct(record, &SupervisorStrategy::default_strategy());
+        hub.adopt(record, &SupervisorStrategy::default_strategy());
       },
       | Watcher::Function => {
         let inbox = world.notices.clone();

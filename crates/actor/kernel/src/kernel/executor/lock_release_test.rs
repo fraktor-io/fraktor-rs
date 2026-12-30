@@ -81,7 +81,8 @@ impl Locks {
   }
 
   fn of_dead_letter_listener(&self, executor: &Executor) {
-    let listener = executor.inner.with(|s| s.dead_letter_listener.clone()).expect("the system starts its listener");
+    let listener = executor.inner.with(|s| s.dead_letter_listener.clone()).and_then(|listener| listener.upgrade());
+    let listener = listener.expect("the system starts its listener");
     self.of_mailbox(&listener);
   }
 

@@ -159,7 +159,7 @@ fn starting_the_dead_letter_listener_after_the_unsubscriber_does_not_panic() {
   system.event_stream().start_unsubscriber();
   let settings = DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, Some(Duration::from_secs(1)));
   let listener = system.start_dead_letter_listener(settings);
-  assert_eq!(listener.path().to_string_without_address(), "/system/deadLetterListener");
+  assert_eq!(listener.path().to_string_without_address(), "/system/deadLetterListener-2");
 }
 
 struct NoOp;

@@ -24,14 +24,13 @@
 
 use alloc::{boxed::Box, string::ToString};
 
-use fraktor_actor_domain::supervision::RestartHistory;
 use fraktor_actor_port::PanicPayload;
 #[cfg(feature = "test-support")]
 use portable_atomic::Ordering;
 
 use super::{
   cell::CellActivity,
-  children::{ActorNode, ChildRecord, ReserveError, ReservedName},
+  children::{ActorNode, ReserveError, ReservedName},
   dispatcher_mailbox::{BuiltMailbox, MailboxPlan},
   executor_value::{SharedTables, TERMINATED_MESSAGE},
   routing::PoolPlan,
@@ -487,59 +486,6 @@ impl SharedTables {
     }
   }
 
-  /// Installs an actor whose name nobody else asks for: the dead letter
-  /// listener, or the guardian the system was given, which
-  /// [`start_user_guardian`](Self::start_user_guardian) starts later.
-  #[allow(clippy::too_many_arguments)]
-  pub(super) fn install_system_actor(
-    &self,
-    self_ref: ActorRef,
-    mailbox: BuiltMailbox,
-    parent: ActorRef,
-    strategy: SupervisorStrategy,
-    origin: SpawnOrigin,
-    props: Props,
-    is_dead_letter_listener: bool,
-  ) -> ActorRef {
-    let self_ref = self_ref.with_kind(ActorRefKind::Child).with_parent(&parent);
-    let (mailbox, node) = self.attach_cell_and_node(
-      &self_ref,
-      Some(parent.clone()),
-      &parent,
-      props,
-      mailbox,
-      None,
-      0,
-      is_dead_letter_listener,
-      #[cfg(feature = "test-support")]
-      &strategy,
-    );
-    let _start_guard = self.queue_create(&mailbox, Some(&parent), &self_ref, origin);
-    let refused = self.inner.with(|_| {
-      if self.is_terminated() || self.is_system_guardian_down() {
-        return true;
-      }
-      let spawn_strategy = origin.has_spawn_strategy().then(|| strategy.clone());
-      let record = ChildRecord { child: self_ref.clone(), history: RestartHistory::new(), spawn_strategy };
-      mailbox.enter_table();
-      let _entered = node.mark_entered_parent();
-      if let Some(hub) = parent.children_hub() {
-        hub.insert_direct(record, &strategy);
-      }
-      false
-    });
-    if refused {
-      mailbox.close_after_failed_creation();
-      panic!("{TERMINATED_MESSAGE}");
-    }
-    if !origin.is_deferred() {
-      if let Err(error) = Self::start_installed_actor(&mailbox) {
-        panic!("{error}");
-      }
-    }
-    self_ref
-  }
-
   /// Puts the cell of `self_ref` into its mailbox and attaches its per-actor
   /// [`ActorNode`] directly to the mailbox.
   #[allow(clippy::too_many_arguments)]
@@ -552,7 +498,6 @@ impl SharedTables {
     (setup, mailbox): BuiltMailbox,
     deferred_pool: Option<Box<PoolPlan>>,
     child_names_after: usize,
-    is_dead_letter_listener: bool,
     #[cfg(feature = "test-support")] strategy: &SupervisorStrategy,
   ) -> (Arc<Mailbox<ActorCell>>, Arc<ActorNode>) {
     let log_class = props.actor_log_class();
@@ -570,7 +515,6 @@ impl SharedTables {
       actor_kind,
       tags,
       dispatcher_id,
-      is_dead_letter_listener,
       creator.downgrade(),
       found_by_node,
       deferred_pool,
@@ -713,7 +657,7 @@ impl SharedTables {
       created.map_err(|payload| Self::refuse_queue(Self::queue_problem(&path, &props), payload))?;
     let strategy = SupervisorStrategy::default_strategy();
     let (mailbox, node) =
-      self.attach_cell_and_node(&self_ref, Some(parent.clone()), &parent, props, mailbox, None, 0, false, &strategy);
+      self.attach_cell_and_node(&self_ref, Some(parent.clone()), &parent, props, mailbox, None, 0, &strategy);
     drop(mailbox.attach_handle(handle));
     let _start_guard = self.queue_create(&mailbox, Some(&parent), &self_ref, SpawnOrigin::Inherited);
     let refused = self.inner.with(|s| {

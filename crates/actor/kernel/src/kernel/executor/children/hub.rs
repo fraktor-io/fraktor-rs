@@ -145,17 +145,6 @@ impl ChildrenHub {
     self.state.with(|state| state.init_or_has_child(child))
   }
 
-  /// Inserts a visible child directly without a prior reservation (startup only).
-  pub(in super::super) fn insert_direct(&self, record: ChildRecord, default_strategy: &SupervisorStrategy) {
-    let displaced = self.state.with(|state| {
-      if state.strategy.is_none() {
-        state.strategy = Some(default_strategy.clone());
-      }
-      state.insert_direct(record)
-    });
-    drop(displaced);
-  }
-
   /// Opens this parent's strategy entry before its first start, returning
   /// `Some(true)` if newly opened, `Some(false)` if already open and not
   /// waiting, or `None` while waiting for children.

@@ -16,7 +16,7 @@
 
 //! RAII guard for a child name reserved in a parent's [`super::ChildrenHub`].
 
-use super::ChildrenHub;
+use super::{ChildRecord, ChildrenHub};
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::sync::Arc;
 
@@ -44,6 +44,18 @@ impl ReservedName {
   /// Returns the parent [`ChildrenHub`] holding this reservation.
   pub(in super::super) fn hub(&self) -> &Arc<ChildrenHub> {
     &self.hub
+  }
+
+  /// Puts the child of `record` under this name, where others find it from now on
+  /// (`dungeon/Children.scala:169-179`).
+  ///
+  /// # Panics
+  ///
+  /// Panics when the parent has ended since the name was reserved.
+  pub(in super::super) fn init_child(self, record: ChildRecord) {
+    let refused = self.hub.state.with(|state| state.commit_reservation(self.path.name(), record, true));
+    assert!(refused.is_none(), "the parent of {} has ended", self.path);
+    self.mark_used();
   }
 
   /// Marks this reservation as committed so dropping it does not unreserve the name.

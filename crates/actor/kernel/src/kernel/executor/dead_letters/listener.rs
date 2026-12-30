@@ -26,17 +26,25 @@
 #[path = "listener_test.rs"]
 mod tests;
 
+use alloc::format;
+use alloc::string::String;
 use core::time::Duration;
 
 use fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy;
 use fraktor_actor_port::Clock;
 
-use super::super::{executor_value::SharedTables, spawn::SpawnOrigin, ShardBoundary};
+use super::super::{
+  children::ReservedName,
+  executor_value::SharedTables,
+  spawn::{NewActor, SpawnOrigin},
+  ShardBoundary,
+};
 use crate::kernel::{
   actor::{
-    actor_ref::ActorRef,
+    actor_ref::{ActorRef, ActorRefKind},
     dead_letter::{AnyDeadLetter, DeadLetterSettings, DeadLettersShared},
     dispatch_settings::{CapacityLimit, MailboxKind},
+    error::ActorCreationError,
     logging::EventSink,
     supervision::{ActorError, FailureCause, SupervisorStrategy},
     Actor, ActorContext, Props,
@@ -137,12 +145,19 @@ impl SharedTables {
   /// Takes the running dead letter listener, if there is one, leaving
   /// none in its place.
   pub(crate) fn take_dead_letter_listener(&self) -> Option<ActorRef> {
-    self.inner.with(|s| s.dead_letter_listener.take())
+    self.inner.with(|s| s.dead_letter_listener.take()).and_then(|listener| listener.upgrade())
   }
 
-  /// Starts the dead letter listener with `settings` and returns its
-  /// handle.
-  pub(crate) fn start_dead_letter_listener(&self, settings: DeadLetterSettings) -> ActorRef {
+  /// Attaches the dead letter listener with `settings` to `/system`, which starts it, and
+  /// returns its handle (`systemActorOf`, `ActorSystem.scala:941-942`, `:1099-1100`).
+  ///
+  /// # Errors
+  ///
+  /// Returns the refusal of `/system`, which takes no child once it has begun to stop.
+  pub(crate) fn start_dead_letter_listener(
+    &self,
+    settings: DeadLetterSettings,
+  ) -> Result<ActorRef, ActorCreationError> {
     let shared = self.dead_letters_shared.clone();
     let dead_letters = self.dead_letters.as_ref().clone();
     let clock = self.installed_clock();
@@ -158,23 +173,48 @@ impl SharedTables {
       sink: sink.clone(),
       shutdown: DeadLetterShutdownRun::default(),
     });
-    let path = self.root.with_child("system").with_child("deadLetterListener");
     let parent = self.system_guardian.clone();
-    self.ensure_running().unwrap_or_else(|error| panic!("{error}"));
+    let name = self.reserve_listener_name(&parent)?;
+    let path = name.path().clone();
+    let origin = SpawnOrigin::Attach;
     let capacities = (CapacityLimit::Unlimited, CapacityLimit::Unlimited);
-    let (place, deadline) = self.default_place();
-    let mailbox = self.build_mailbox_for(capacities, MailboxKind::Unbounded, false, false, (place, deadline), false);
-    let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path, Arc::clone(&mailbox.1));
+    let mailbox = self.build_mailbox_for(
+      capacities,
+      MailboxKind::Unbounded,
+      origin.is_deferred(),
+      origin.is_attached(),
+      self.default_place(),
+      false,
+    );
+    let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path, Arc::clone(&mailbox.1))
+      .with_kind(ActorRefKind::Child)
+      .with_parent(&parent);
+    let actor = NewActor::new(name, self_ref, ActorRefKind::Child, props, mailbox);
     // The strategy of `/system`, which every `systemActorOf` gets
     // (`ActorSystem.scala:1100`).
-    let strategy = SupervisorStrategy::default_strategy();
-    let listener = self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props, true);
+    let listener = self.install_actor(actor, Some(parent), SupervisorStrategy::default_strategy(), origin, true)?;
     let stops_first = DeadLetterShutdownPolicy::stops_listener_first(settings.log_during_shutdown());
-    let previous = self.inner.with(|s| {
+    self.inner.with(|s| {
       s.dead_letter_listener_stops_first = stops_first;
-      s.dead_letter_listener.replace(listener.clone())
+      s.dead_letter_listener = Some(listener.downgrade());
     });
-    drop(previous);
-    listener
+    Ok(listener)
+  }
+
+  /// Reserves the name of the next listener below `/system`. The first one is
+  /// `deadLetterListener` (`ActorSystem.scala:1100`). One that replaces it cannot take
+  /// that name, which its parent keeps until it has handled the end of the first
+  /// (`dungeon/Children.scala:132-146`), so it gets a number, as each unsubscriber does
+  /// (`EventStreamUnsubscriber.scala:88-90`).
+  fn reserve_listener_name(&self, parent: &ActorRef) -> Result<ReservedName, ActorCreationError> {
+    let started = self.inner.with(|s| {
+      s.dead_letter_listeners += 1;
+      s.dead_letter_listeners
+    });
+    let name = match started {
+      | 1 => String::from("deadLetterListener"),
+      | later => format!("deadLetterListener-{later}"),
+    };
+    self.reserve_child(parent, parent.path().with_child(&name))
   }
 }

@@ -37,7 +37,10 @@ fn ends_without_its_listener(log_during_shutdown: bool, end: impl FnOnce(&ActorS
   system.run_until_idle();
   let kept = || {
     Executor::lend(system.executor_for_test(), |executor| {
-      executor.self_shared().upgrade().and_then(|tables| tables.inner.with(|s| s.dead_letter_listener.clone()))
+      executor
+        .self_shared()
+        .upgrade()
+        .and_then(|tables| tables.inner.with(|s| s.dead_letter_listener.clone())?.upgrade())
     })
   };
   let mailbox = kept().expect("the system starts its listener").mailbox_weak();
