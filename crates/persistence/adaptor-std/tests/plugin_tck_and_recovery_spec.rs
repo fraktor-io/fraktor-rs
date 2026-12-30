@@ -375,19 +375,14 @@ fn a_snapshot_that_cannot_be_read_is_an_error_in_the_log_of_the_system() {
   let weak = system.downgrade();
   drop((snapshots, errors, error));
   drive_port_future(system.terminate(), timeout).expect("system terminated");
+  let reopened = LocalSnapshotStore::open(&snapshot_dir, file_dispatcher());
+  assert!(reopened.is_ok(), "the system has released the store: {:?}", reopened.err());
   drop(system);
   let deadline = Instant::now() + timeout;
   while weak.event_stream().is_some() && Instant::now() < deadline {
     thread::sleep(dilated(Duration::from_millis(5)));
   }
   assert!(weak.event_stream().is_none(), "the store does not keep the system");
-  let reopened = loop {
-    match LocalSnapshotStore::open(&snapshot_dir, file_dispatcher()) {
-      | Err(_) if Instant::now() < deadline => thread::sleep(dilated(Duration::from_millis(5))),
-      | opened => break opened,
-    }
-  };
-  assert!(reopened.is_ok(), "the system releases the store: {:?}", reopened.err());
 }
 
 /// Notes the executors that the dispatchers of a system make, and those that they shut down.

@@ -17,8 +17,6 @@
 //! End-to-end integration tests for [`PersistenceBundle`] wiring file-based and Tokio-backed
 //! plugins onto the actor-based `Persistence` extension (#2587, #2799).
 
-#[cfg(feature = "tokio")]
-use std::time::Duration;
 use std::{
   env, fs,
   num::NonZeroUsize,
@@ -28,6 +26,7 @@ use std::{
     atomic::{AtomicU64, Ordering},
     Arc,
   },
+  time::Duration,
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -47,11 +46,9 @@ use fraktor_persistence_kernel::{
   snapshot::protocol::{LoadSnapshot, LoadSnapshotResult, SaveSnapshot, SaveSnapshotSuccess, SnapshotMetadata},
 };
 use fraktor_persistence_port::snapshot::SnapshotSelection;
+use fraktor_persistence_testkit::dilated;
 #[cfg(feature = "tokio")]
-use fraktor_persistence_testkit::{
-  dilated,
-  memory::{InMemoryJournal, InMemorySnapshotStore},
-};
+use fraktor_persistence_testkit::memory::{InMemoryJournal, InMemorySnapshotStore};
 use fraktor_testkit::test_kit::TestProbe;
 #[cfg(feature = "tokio")]
 use tokio::runtime::Builder;
@@ -97,7 +94,8 @@ fn file_persistence_setup_persists_replays_and_snapshots_across_restart() {
     let setup = PersistenceBundle::file_persistence_setup(root.path(), "bundle.journal", "bundle.snapshot");
     let mut system = system_with_persistence("BundleWrite", setup);
     persist_entities(&mut system, &entities);
-    system.terminate();
+    // The drop of a system does not wait for its end, and its plugins own their files until then.
+    system.terminate().await_result(dilated(Duration::from_secs(5)));
   }
 
   {
@@ -137,7 +135,7 @@ fn file_persistence_setup_persists_replays_and_snapshots_across_restart() {
       let loaded = probe.expect_msg_type::<LoadSnapshotResult>();
       assert_eq!(loaded.snapshot.expect("recovered snapshot").metadata.sequence_nr, seq);
     }
-    system.terminate();
+    system.terminate().await_result(dilated(Duration::from_secs(5)));
   }
 }
 
