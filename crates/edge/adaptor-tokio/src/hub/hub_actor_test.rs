@@ -2,11 +2,15 @@
 
 use std::sync::Arc;
 
-use fraktor_actor::adaptor::{spawn_system, SpawnedActorSystem};
+use fraktor_actor::adaptor::TokioRuntimeSetup;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef, actor_system::configuration::LoggingSettings, logging::LogLevel, setup::ActorSystemSetup,
-    supervision::ActorError, Actor, ActorContext, Props,
+    actor_ref::ActorRef,
+    actor_system::{configuration::LoggingSettings, ActorSystem},
+    logging::LogLevel,
+    setup::ActorSystemSetup,
+    supervision::ActorError,
+    Actor, ActorContext, Props,
   },
   message::Message,
 };
@@ -45,22 +49,23 @@ impl Actor for Observer {
 struct Fixture {
   hub: ActorRef,
   events: UnboundedReceiver<EdgeDeviceEvent>,
-  system: SpawnedActorSystem,
+  system: ActorSystem,
 }
 
 impl Fixture {
   async fn start(name: &str, policy: EdgeDisconnectPolicy) -> Self {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let (sender, events) = unbounded_channel();
-    let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-    let (system, hub) = spawn_system(&Handle::current(), name, setup, |system| {
-      let observer = system.actor_of(Props::new(move || Observer(sender.clone())));
-      let hub = TokioEdgeHub::new(Handle::current(), PROFILE, EdgeOfflinePolicy::DropNewest, observer.clone())
-        .with_tcp_listener(listener)
-        .with_disconnect_policy(policy)
-        .with_event_listener(observer);
-      system.actor_of(hub.into_props())
-    });
+    let setup = ActorSystemSetup::empty()
+      .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+      .with_setup(TokioRuntimeSetup::current());
+    let mut system = ActorSystem::create_with_setup(name, setup).expect("the system starts");
+    let observer = system.actor_of(Props::new(move || Observer(sender.clone())));
+    let hub = TokioEdgeHub::new(Handle::current(), PROFILE, EdgeOfflinePolicy::DropNewest, observer.clone())
+      .with_tcp_listener(listener)
+      .with_disconnect_policy(policy)
+      .with_event_listener(observer);
+    let hub = system.actor_of(hub.into_props());
     Self { hub, events, system }
   }
 
@@ -81,7 +86,7 @@ impl Fixture {
   }
 
   async fn stop(self) {
-    assert!(self.system.shutdown().await.is_ok(), "the actor system stops cleanly");
+    self.system.terminate().await;
   }
 }
 

@@ -4,7 +4,6 @@
 
 use std::{io::ErrorKind, sync::Arc, time::Duration};
 
-use fraktor_actor::adaptor::spawn_system;
 use fraktor_actor_kernel::kernel::{actor::PoisonPill, timing::timeout::Timeout};
 use fraktor_edge_adaptor_tokio::{
   hub::{EdgeDeviceEvent, EdgeDeviceId, EdgeDisconnectPolicy, TokioEdgeHub},
@@ -24,8 +23,8 @@ use tokio_rustls::TlsConnector;
 
 use crate::{
   fixtures::{
-    connect_tls, lookup_device, silent_setup, DeadLetterCollector, EventCollector, MessageCollector, StreamDevice,
-    TlsFixture, WatchCollector,
+    connect_tls, end_system, lookup_device, start_silent_system, DeadLetterCollector, EventCollector, MessageCollector,
+    StreamDevice, TlsFixture, WatchCollector,
   },
   test_time::{dilated, within_deadline},
 };
@@ -37,16 +36,14 @@ async fn tls_gateway_handshakes_and_exchanges_tell_and_ask_bidirectionally() {
   let tls = TlsFixture::generate(&["localhost"]);
   let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
   let addr = listener.local_addr().expect("addr");
-  let runtime = Handle::current();
   let server_config = Arc::clone(&tls.server_config);
 
-  let (system, (gateway, mut inbound)) = spawn_system(&runtime.clone(), "tls-single", silent_setup(), |system| {
-    let (receiver, inbound) = MessageCollector::spawn(system);
-    let props = TokioEdgeGateway::new(listener, runtime, PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
-      .with_tls(server_config)
-      .into_props();
-    (system.actor_of(props), inbound)
-  });
+  let mut system = start_silent_system("tls-single");
+  let (receiver, mut inbound) = MessageCollector::spawn(&mut system);
+  let props = TokioEdgeGateway::new(listener, Handle::current(), PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
+    .with_tls(server_config)
+    .into_props();
+  let gateway = system.actor_of(props);
 
   let mut device = connect_tls(addr, Arc::clone(&tls.client_config), "localhost").await;
   device.greet(8).await;
@@ -68,7 +65,7 @@ async fn tls_gateway_handshakes_and_exchanges_tell_and_ask_bidirectionally() {
   assert_eq!(reply.downcast_ref::<EdgeMessage>(), Some(&EdgeMessage::new(EdgeActorId::new(42), b"resp".to_vec())));
 
   device.shutdown().await;
-  assert!(within_deadline("shutdown", system.shutdown()).await.is_ok());
+  end_system(&system).await;
 }
 
 #[tokio::test]
@@ -77,16 +74,14 @@ async fn tls_gateway_rejects_invalid_tls_handshake_and_continues_serving_valid_c
   let untrusted = TlsFixture::generate(&["other.invalid"]);
   let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
   let addr = listener.local_addr().expect("addr");
-  let runtime = Handle::current();
   let server_config = Arc::clone(&tls.server_config);
 
-  let (system, (_gateway, mut inbound)) = spawn_system(&runtime.clone(), "tls-reject", silent_setup(), |system| {
-    let (receiver, inbound) = MessageCollector::spawn(system);
-    let props = TokioEdgeGateway::new(listener, runtime, PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
-      .with_tls(server_config)
-      .into_props();
-    (system.actor_of(props), inbound)
-  });
+  let mut system = start_silent_system("tls-reject");
+  let (receiver, mut inbound) = MessageCollector::spawn(&mut system);
+  let props = TokioEdgeGateway::new(listener, Handle::current(), PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
+    .with_tls(server_config)
+    .into_props();
+  let _gateway = system.actor_of(props);
 
   // Negative control 1: plaintext client speaking raw edge frames to a TLS listener is rejected.
   let mut plain = StreamDevice::new(within_deadline("plain connect", TcpStream::connect(addr)).await.expect("tcp"));
@@ -117,7 +112,7 @@ async fn tls_gateway_rejects_invalid_tls_handshake_and_continues_serving_valid_c
   assert_eq!(msg, EdgeMessage::new(EdgeActorId::new(1), b"after-reject".to_vec()));
 
   valid.shutdown().await;
-  assert!(within_deadline("shutdown", system.shutdown()).await.is_ok());
+  end_system(&system).await;
 }
 
 #[tokio::test]
@@ -127,31 +122,28 @@ async fn multi_device_hub_interoperates_raw_tcp_and_tls_clients_concurrently() {
   let tls_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind tls");
   let tcp_addr = tcp_listener.local_addr().expect("tcp addr");
   let tls_addr = tls_listener.local_addr().expect("tls addr");
-  let runtime = Handle::current();
   let server_config = Arc::clone(&tls.server_config);
 
-  let (system, (hub, mut inbound, mut events)) =
-    spawn_system(&runtime.clone(), "hub-multi", silent_setup(), |system| {
-      let (receiver, inbound) = MessageCollector::spawn(system);
-      let (event_actor, events) = EventCollector::spawn(system);
-      let props = TokioEdgeHub::new(runtime, PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
-        .with_tcp_listener(tcp_listener)
-        .with_tls_listener(tls_listener, server_config)
-        .with_event_listener(event_actor)
-        .with_authenticator(|peer| {
-          if peer.is_tls() {
-            match peer.server_name()? {
-              | "tls-alpha.edge.local" => EdgeDeviceId::new("tls-alpha"),
-              | "tls-beta.edge.local" => EdgeDeviceId::new("tls-beta"),
-              | _ => None,
-            }
-          } else {
-            EdgeDeviceId::new("w5500-lan")
-          }
-        })
-        .into_props();
-      (system.actor_of(props), inbound, events)
-    });
+  let mut system = start_silent_system("hub-multi");
+  let (receiver, mut inbound) = MessageCollector::spawn(&mut system);
+  let (event_actor, mut events) = EventCollector::spawn(&mut system);
+  let props = TokioEdgeHub::new(Handle::current(), PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
+    .with_tcp_listener(tcp_listener)
+    .with_tls_listener(tls_listener, server_config)
+    .with_event_listener(event_actor)
+    .with_authenticator(|peer| {
+      if peer.is_tls() {
+        match peer.server_name()? {
+          | "tls-alpha.edge.local" => EdgeDeviceId::new("tls-alpha"),
+          | "tls-beta.edge.local" => EdgeDeviceId::new("tls-beta"),
+          | _ => None,
+        }
+      } else {
+        EdgeDeviceId::new("w5500-lan")
+      }
+    })
+    .into_props();
+  let hub = system.actor_of(props);
 
   // Unauthenticated TLS device is rejected before attaching a proxy actor.
   let mut rejected = connect_tls(tls_addr, Arc::clone(&tls.client_config), "untrusted.edge.local").await;
@@ -212,7 +204,7 @@ async fn multi_device_hub_interoperates_raw_tcp_and_tls_clients_concurrently() {
   raw_dev.shutdown().await;
   tls_a.shutdown().await;
   tls_b.shutdown().await;
-  assert!(within_deadline("shutdown", system.shutdown()).await.is_ok());
+  end_system(&system).await;
 }
 
 #[tokio::test]
@@ -220,19 +212,17 @@ async fn multi_device_hub_buffers_offline_and_recovers_on_flap_and_reconnect() {
   let tls = TlsFixture::generate(&["flap.edge.local"]);
   let tls_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
   let tls_addr = tls_listener.local_addr().expect("addr");
-  let runtime = Handle::current();
   let server_config = Arc::clone(&tls.server_config);
 
-  let (system, (hub, mut dead_letters)) = spawn_system(&runtime.clone(), "hub-flap", silent_setup(), |system| {
-    let (receiver, _inbound) = MessageCollector::spawn(system);
-    let (_dl_actor, dead_letters) = DeadLetterCollector::spawn(system);
-    let props = TokioEdgeHub::new(runtime, PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
-      .with_tls_listener(tls_listener, server_config)
-      .with_disconnect_policy(EdgeDisconnectPolicy::KeepProxy)
-      .with_authenticator(|peer| peer.server_name().and_then(EdgeDeviceId::new))
-      .into_props();
-    (system.actor_of(props), dead_letters)
-  });
+  let mut system = start_silent_system("hub-flap");
+  let (receiver, _inbound) = MessageCollector::spawn(&mut system);
+  let (_dl_actor, mut dead_letters) = DeadLetterCollector::spawn(&mut system);
+  let props = TokioEdgeHub::new(Handle::current(), PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
+    .with_tls_listener(tls_listener, server_config)
+    .with_disconnect_policy(EdgeDisconnectPolicy::KeepProxy)
+    .with_authenticator(|peer| peer.server_name().and_then(EdgeDeviceId::new))
+    .into_props();
+  let hub = system.actor_of(props);
 
   let mut first = connect_tls(tls_addr, Arc::clone(&tls.client_config), "flap.edge.local").await;
   first.greet(8).await;
@@ -270,7 +260,7 @@ async fn multi_device_hub_buffers_offline_and_recovers_on_flap_and_reconnect() {
   );
 
   reconnected.shutdown().await;
-  assert!(within_deadline("shutdown", system.shutdown()).await.is_ok());
+  end_system(&system).await;
 }
 
 #[tokio::test]
@@ -278,23 +268,20 @@ async fn multi_device_hub_stop_proxy_policy_notifies_death_watch_and_dead_letter
   let tls = TlsFixture::generate(&["ephemeral.edge.local"]);
   let tls_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
   let tls_addr = tls_listener.local_addr().expect("addr");
-  let runtime = Handle::current();
   let server_config = Arc::clone(&tls.server_config);
 
-  let (system, (hub, mut dead_letters, mut events, watcher, mut watched)) =
-    spawn_system(&runtime.clone(), "hub-stop-proxy", silent_setup(), |system| {
-      let (receiver, _inbound) = MessageCollector::spawn(system);
-      let (_dl_actor, dead_letters) = DeadLetterCollector::spawn(system);
-      let (event_actor, events) = EventCollector::spawn(system);
-      let (watcher, watched) = WatchCollector::spawn(system);
-      let props = TokioEdgeHub::new(runtime, PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
-        .with_tls_listener(tls_listener, server_config)
-        .with_disconnect_policy(EdgeDisconnectPolicy::StopProxy)
-        .with_event_listener(event_actor)
-        .with_authenticator(|peer| peer.server_name().and_then(EdgeDeviceId::new))
-        .into_props();
-      (system.actor_of(props), dead_letters, events, watcher, watched)
-    });
+  let mut system = start_silent_system("hub-stop-proxy");
+  let (receiver, _inbound) = MessageCollector::spawn(&mut system);
+  let (_dl_actor, mut dead_letters) = DeadLetterCollector::spawn(&mut system);
+  let (event_actor, mut events) = EventCollector::spawn(&mut system);
+  let (watcher, mut watched) = WatchCollector::spawn(&mut system);
+  let props = TokioEdgeHub::new(Handle::current(), PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
+    .with_tls_listener(tls_listener, server_config)
+    .with_disconnect_policy(EdgeDisconnectPolicy::StopProxy)
+    .with_event_listener(event_actor)
+    .with_authenticator(|peer| peer.server_name().and_then(EdgeDeviceId::new))
+    .into_props();
+  let hub = system.actor_of(props);
 
   let mut device = connect_tls(tls_addr, Arc::clone(&tls.client_config), "ephemeral.edge.local").await;
   // Grant 0 credits so an outbound message stays queued in the proxy until stop.
@@ -341,5 +328,5 @@ async fn multi_device_hub_stop_proxy_policy_notifies_death_watch_and_dead_letter
   })
   .await;
 
-  assert!(within_deadline("shutdown", system.shutdown()).await.is_ok());
+  end_system(&system).await;
 }

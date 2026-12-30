@@ -4,9 +4,8 @@
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
-use fraktor_actor::adaptor::{spawn_system, SpawnedActorSystem};
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, PoisonPill},
+  actor::{actor_ref::ActorRef, actor_system::ActorSystem, PoisonPill},
   timing::timeout::Timeout,
 };
 use fraktor_edge_adaptor_tokio::{
@@ -27,7 +26,8 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::{
   fixtures::{
-    connect_tls, lookup_device, silent_setup, DeadLetterCollector, MessageCollector, StreamDevice, TlsFixture,
+    connect_tls, end_system, lookup_device, start_silent_system, DeadLetterCollector, MessageCollector, StreamDevice,
+    TlsFixture,
   },
   test_time::{dilated, within_deadline},
   websocket_device::WebSocketDevice,
@@ -59,14 +59,12 @@ async fn connect_wss(address: SocketAddr, tls: &TlsFixture, name: &str) -> WebSo
   WebSocketDevice::upgrade(connect_tls(address, Arc::clone(&tls.client_config), name).await.stream).await
 }
 
-async fn start_websocket_gateway(name: &str) -> (SpawnedActorSystem, ActorRef, Inbound, SocketAddr) {
+async fn start_websocket_gateway(name: &str) -> (ActorSystem, ActorRef, Inbound, SocketAddr) {
   let (listener, address) = bind().await;
-  let runtime = Handle::current();
-  let (system, (gateway, inbound)) = spawn_system(&runtime.clone(), name, silent_setup(), |system| {
-    let (receiver, inbound) = MessageCollector::spawn(system);
-    let gateway = TokioEdgeGateway::new(listener, runtime, PROFILE, EdgeOfflinePolicy::DropNewest, receiver);
-    (system.actor_of(gateway.with_websocket().into_props()), inbound)
-  });
+  let mut system = start_silent_system(name);
+  let (receiver, inbound) = MessageCollector::spawn(&mut system);
+  let gateway = TokioEdgeGateway::new(listener, Handle::current(), PROFILE, EdgeOfflinePolicy::DropNewest, receiver);
+  let gateway = system.actor_of(gateway.with_websocket().into_props());
   (system, gateway, inbound, address)
 }
 
@@ -100,7 +98,7 @@ async fn a_websocket_gateway_ignores_message_borders_and_answers_pings() {
   assert_eq!(answer.downcast_ref::<EdgeMessage>(), Some(&message(42, b"answer")));
 
   device.close().await;
-  assert!(within_deadline("shutdown", system.shutdown()).await.is_ok());
+  end_system(&system).await;
 }
 
 #[tokio::test]
@@ -128,11 +126,11 @@ async fn a_websocket_gateway_resets_devices_that_send_anything_but_binary_frames
   valid.send_message(1, b"after-reject").await;
   assert_eq!(received(&mut inbound).await, (gateway, message(1, b"after-reject")));
   valid.close().await;
-  assert!(within_deadline("shutdown", system.shutdown()).await.is_ok());
+  end_system(&system).await;
 }
 
 struct MixedHub {
-  system: SpawnedActorSystem,
+  system: ActorSystem,
   hub: ActorRef,
   inbound: Inbound,
   dead_letters: UnboundedReceiver<EdgeMessage>,
@@ -150,22 +148,20 @@ impl MixedHub {
     let tls = TlsFixture::generate(&["tls-device", "wss-device"]);
     let ((tcp_listener, tcp), (tls_listener, tls_tcp)) = (bind().await, bind().await);
     let ((ws_listener, ws), (wss_listener, wss)) = (bind().await, bind().await);
-    let runtime = Handle::current();
     let server_config = Arc::clone(&tls.server_config);
-    let (system, (hub, inbound, dead_letters)) = spawn_system(&runtime.clone(), name, silent_setup(), |system| {
-      let (receiver, inbound) = MessageCollector::spawn(system);
-      let (_collector, dead_letters) = DeadLetterCollector::spawn(system);
-      let hub = TokioEdgeHub::new(runtime, PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
-        .with_tcp_listener(tcp_listener)
-        .with_tls_listener(tls_listener, Arc::clone(&server_config))
-        .with_websocket_listener(ws_listener)
-        .with_secure_websocket_listener(wss_listener, server_config)
-        .with_authenticator(move |peer| {
-          let plain = if peer.local_addr() == ws { "ws-device" } else { "w5500" };
-          EdgeDeviceId::new(if peer.is_tls() { peer.server_name()? } else { plain })
-        });
-      (system.actor_of(hub.into_props()), inbound, dead_letters)
-    });
+    let mut system = start_silent_system(name);
+    let (receiver, inbound) = MessageCollector::spawn(&mut system);
+    let (_collector, dead_letters) = DeadLetterCollector::spawn(&mut system);
+    let hub = TokioEdgeHub::new(Handle::current(), PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
+      .with_tcp_listener(tcp_listener)
+      .with_tls_listener(tls_listener, Arc::clone(&server_config))
+      .with_websocket_listener(ws_listener)
+      .with_secure_websocket_listener(wss_listener, server_config)
+      .with_authenticator(move |peer| {
+        let plain = if peer.local_addr() == ws { "ws-device" } else { "w5500" };
+        EdgeDeviceId::new(if peer.is_tls() { peer.server_name()? } else { plain })
+      });
+    let hub = system.actor_of(hub.into_props());
     Self { system, hub, inbound, dead_letters, tls, tcp, tls_tcp, ws, wss }
   }
 
@@ -194,9 +190,9 @@ impl MixedHub {
       }
     })
     .await;
-    assert!(within_deadline("shutdown", self.system.shutdown()).await.is_ok());
+    end_system(&self.system).await;
     let weak: Vec<_> = proxies.iter().map(ActorRef::downgrade).collect();
-    drop((self.hub, self.inbound, self.dead_letters, proxies));
+    drop((self.system, self.hub, self.inbound, self.dead_letters, proxies));
     assert!(weak.iter().all(|proxy| proxy.upgrade().is_none()), "a cycle keeps a proxy alive");
   }
 }

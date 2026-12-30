@@ -13,9 +13,8 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor::adaptor::{spawn_system, SpawnedActorSystem};
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, Identify},
+  actor::{actor_ref::ActorRef, actor_system::ActorSystem, Identify},
   timing::timeout::Timeout,
 };
 use fraktor_edge_adaptor_tokio::hub::{EdgeDeviceId, EdgeDisconnectPolicy, TokioEdgeHub};
@@ -40,7 +39,7 @@ use tokio::{
 use tokio_tungstenite::tungstenite::{Error, Message};
 
 use crate::{
-  fixtures::{lookup_device, silent_setup, MessageCollector},
+  fixtures::{end_system, lookup_device, start_silent_system, MessageCollector},
   replay::{agreed_actions, assert_every_divergence, for_each_mutant, Divergence, LoggedDriver, SharedLog, SEED},
   test_time::{dilated, within_deadline},
   websocket_device::WebSocketDevice,
@@ -81,7 +80,7 @@ fn payload(number: u8) -> Vec<u8> {
 }
 
 struct Scene {
-  system: SpawnedActorSystem,
+  system: ActorSystem,
   hub: ActorRef,
   address: SocketAddr,
   device: WebSocketDevice<TcpStream>,
@@ -96,15 +95,13 @@ impl Scene {
     socket.bind(SocketAddr::from(([127, 0, 0, 1], 0))).expect("bind");
     let listener = socket.listen(1).expect("listen");
     let address = listener.local_addr().expect("address");
-    let runtime = Handle::current();
-    let (system, hub) = spawn_system(&runtime.clone(), "websocket-close", silent_setup(), |system| {
-      let (receiver, _messages) = MessageCollector::spawn(system);
-      let hub = TokioEdgeHub::new(runtime, PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
-        .with_websocket_listener(listener)
-        .with_disconnect_policy(EdgeDisconnectPolicy::StopProxy)
-        .with_authenticator(|_| EdgeDeviceId::new(DEVICE));
-      system.actor_of(hub.into_props())
-    });
+    let mut system = start_silent_system("websocket-close");
+    let (receiver, _messages) = MessageCollector::spawn(&mut system);
+    let hub = TokioEdgeHub::new(Handle::current(), PROFILE, EdgeOfflinePolicy::DropNewest, receiver)
+      .with_websocket_listener(listener)
+      .with_disconnect_policy(EdgeDisconnectPolicy::StopProxy)
+      .with_authenticator(|_| EdgeDeviceId::new(DEVICE));
+    let hub = system.actor_of(hub.into_props());
     let device = connect(address).await;
     let mut scene = Self { system, hub, address, device, observed: Observed::connected() };
     scene.look_up().await;
@@ -241,8 +238,7 @@ impl Scene {
   async fn shutdown(self) {
     let Self { system, device, .. } = self;
     drop(device);
-    let ended = within_deadline("the actor system to stop", system.shutdown()).await;
-    assert!(ended.is_ok(), "the actor system stops cleanly");
+    end_system(&system).await;
   }
 }
 

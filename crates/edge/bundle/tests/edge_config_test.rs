@@ -101,11 +101,15 @@ mod session {
 mod tokio_gateway {
   use std::{env, sync::Arc, time::Duration};
 
-  use fraktor_actor::adaptor::spawn_system;
+  use fraktor_actor::adaptor::TokioRuntimeSetup;
   use fraktor_actor_kernel::kernel::{
     actor::{
-      actor_ref::ActorRef, actor_system::configuration::LoggingSettings, logging::LogLevel, setup::ActorSystemSetup,
-      supervision::ActorError, Actor, ActorContext, Props,
+      actor_ref::ActorRef,
+      actor_system::{configuration::LoggingSettings, ActorSystem},
+      logging::LogLevel,
+      setup::ActorSystemSetup,
+      supervision::ActorError,
+      Actor, ActorContext, Props,
     },
     message::Message,
   };
@@ -186,28 +190,27 @@ mod tokio_gateway {
       let tcp_addr = tcp_listener.local_addr().expect("tcp addr");
       let tls_addr = tls_listener.local_addr().expect("tls addr");
       let runtime = Handle::current();
-      let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-
-      let (system, mut rx) = spawn_system(&runtime.clone(), "edge-bundle-tokio", setup, |system| {
-        let (tx, rx) = unbounded_channel();
-        let receiver = system.actor_of(Props::new(move || Receiver(tx.clone())));
-        let _single =
-          system.actor_of(config.tokio_gateway(single_listener, runtime.clone(), receiver.clone()).into_props());
-        let hub_props = config
-          .tokio_gateway_hub(runtime, receiver)
-          .with_tcp_listener(tcp_listener)
-          .with_tls_listener(tls_listener, Arc::clone(&server_config))
-          .with_authenticator(|peer| {
-            if peer.is_tls() {
-              peer.server_name().and_then(EdgeDeviceId::new)
-            } else {
-              EdgeDeviceId::new("bundle-tcp")
-            }
-          })
-          .into_props();
-        let _hub = system.actor_of(hub_props);
-        rx
-      });
+      let setup = ActorSystemSetup::empty()
+        .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+        .with_setup(TokioRuntimeSetup::new(runtime.clone()));
+      let mut system = ActorSystem::create_with_setup("edge-bundle-tokio", setup).expect("the system starts");
+      let (tx, mut rx) = unbounded_channel();
+      let receiver = system.actor_of(Props::new(move || Receiver(tx.clone())));
+      let _single =
+        system.actor_of(config.tokio_gateway(single_listener, runtime.clone(), receiver.clone()).into_props());
+      let hub_props = config
+        .tokio_gateway_hub(runtime, receiver)
+        .with_tcp_listener(tcp_listener)
+        .with_tls_listener(tls_listener, Arc::clone(&server_config))
+        .with_authenticator(|peer| {
+          if peer.is_tls() {
+            peer.server_name().and_then(EdgeDeviceId::new)
+          } else {
+            EdgeDeviceId::new("bundle-tcp")
+          }
+        })
+        .into_props();
+      let _hub = system.actor_of(hub_props);
 
       let codec = EdgeWireCodec::new(config.profile());
       let mut handshake_bytes = Vec::new();
@@ -250,7 +253,7 @@ mod tokio_gateway {
 
       raw.shutdown().await.expect("shutdown");
       tls.shutdown().await.expect("shutdown");
-      assert!(timeout(dilated(Duration::from_secs(5)), system.shutdown()).await.expect("t").is_ok());
+      timeout(dilated(Duration::from_secs(5)), system.terminate()).await.expect("the system ends within the limit");
     }
   }
 }
