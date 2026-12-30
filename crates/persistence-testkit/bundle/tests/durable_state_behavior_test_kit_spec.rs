@@ -41,6 +41,7 @@ use fraktor_actor_typed_kernel::{
 use fraktor_persistence_testkit::{
   dilated,
   fault::WakeGate,
+  kit::DurableStateTestKitPlugin,
   memory::InMemoryDurableStateStore,
   state_kit::{DurableStateBehaviorTestKit, SerializationSettings},
 };
@@ -150,7 +151,9 @@ impl Serializer for TestSerializer {
   }
 }
 
-fn actors() -> ActorTestKit {
+/// An actor system, and the store in which its aggregates keep their states.
+fn actors() -> (ActorTestKit, Arc<InMemoryDurableStateStore>) {
+  let store = Arc::new(InMemoryDurableStateStore::new());
   let serialization = SerializationSetup::new(|cx| {
     let types = cx.types();
     let bound = vec![
@@ -163,11 +166,14 @@ fn actors() -> ActorTestKit {
     vec![SerializerDetails::new("test", serializer, bound)]
   });
   let settings = TestKitSettings::new().with_single_expect_default_timeout(dilated(Duration::from_millis(500)));
-  ActorTestKit::with_setup_and_settings(
+  let actors = ActorTestKit::with_setup_and_settings(
     "DurableStateBehaviorTestKitSpec",
-    ActorSystemSetup::empty().with_setup(serialization),
+    ActorSystemSetup::empty()
+      .with_setup(serialization)
+      .with_setup(DurableStateTestKitPlugin::persistence_setup(&store)),
     settings,
-  )
+  );
+  (actors, store)
 }
 
 type Kit<'a> = DurableStateBehaviorTestKit<'a, Command, State, TestKitCommand>;
@@ -188,18 +194,21 @@ fn on_command(state: &State, command: &Command) -> Effect<State> {
 }
 
 /// `TestCounter` of the original.
-fn counter(store: &Arc<InMemoryDurableStateStore>, empty: State) -> DurableStateBehavior<Command, State> {
-  DurableStateBehavior::new("durable-state-test", empty, store.clone(), on_command)
+fn counter(empty: State) -> DurableStateBehavior<Command, State> {
+  DurableStateBehavior::new("durable-state-test", empty, on_command)
 }
 
-fn create_with(actors: &ActorTestKit, empty: State, settings: SerializationSettings) -> Kit<'_> {
-  let store = Arc::new(InMemoryDurableStateStore::new());
-  let behavior = counter(&store, empty).into_behavior();
-  DurableStateBehaviorTestKit::with_settings(actors, store, behavior, settings)
+fn create_with<'a>(
+  actors: &'a ActorTestKit,
+  store: &Arc<InMemoryDurableStateStore>,
+  empty: State,
+  settings: SerializationSettings,
+) -> Kit<'a> {
+  Kit::with_settings(actors, store.clone(), counter(empty).into_behavior(), settings)
 }
 
-fn create(actors: &ActorTestKit) -> Kit<'_> {
-  create_with(actors, State::Real(0), SerializationSettings::ENABLED)
+fn create<'a>(actors: &'a ActorTestKit, store: &Arc<InMemoryDurableStateStore>) -> Kit<'a> {
+  create_with(actors, store, State::Real(0), SerializationSettings::ENABLED)
 }
 
 /// Stores [`State::NotSerializable`] as a number, which has a serializer.
@@ -228,8 +237,8 @@ fn assert_starts_with(text: &str, start: &str) {
 
 #[test]
 fn run_commands_and_expose_the_resulting_state() {
-  let actors = actors();
-  let mut kit = create(&actors);
+  let (actors, store) = actors();
+  let mut kit = create(&actors, &store);
   let first = kit.run_command(Command::Increment);
   assert_eq!((first.command(), first.state()), (&Command::Increment, &State::Real(1)));
   let second = kit.run_command(Command::Increment);
@@ -241,8 +250,8 @@ fn run_commands_and_expose_the_resulting_state() {
 
 #[test]
 fn run_commands_with_replies() {
-  let actors = actors();
-  let result = create(&actors).run_command_with_reply(Command::IncrementWithConfirmation);
+  let (actors, store) = actors();
+  let result = create(&actors, &store).run_command_with_reply(Command::IncrementWithConfirmation);
   assert_eq!(result.state(), &State::Real(1));
   assert_eq!(result.reply(), &Done);
   assert_eq!(result.reply_matching(|reply| Some(reply.clone())), Done);
@@ -251,16 +260,16 @@ fn run_commands_with_replies() {
 
 #[test]
 fn detect_a_missing_reply() {
-  let actors = actors();
-  let mut kit = create(&actors);
+  let (actors, store) = actors();
+  let mut kit = create(&actors, &store);
   let message = failure(|| kit.run_command_with_reply(|_: ActorRef<Done>| Command::Increment));
   assert_starts_with(&message, "Missing expected reply");
 }
 
 #[test]
 fn expose_the_current_state() {
-  let actors = actors();
-  let mut kit = create(&actors);
+  let (actors, store) = actors();
+  let mut kit = create(&actors, &store);
   assert_eq!(kit.state(), State::Real(0));
   kit.run_command(Command::Increment);
   assert_eq!(kit.state(), State::Real(1));
@@ -268,12 +277,12 @@ fn expose_the_current_state() {
 
 #[test]
 fn handle_a_null_empty_state() {
-  let (actors, store) = (actors(), Arc::new(InMemoryDurableStateStore::new()));
+  let (actors, store) = actors();
   let start = |state: &OptionalState, command: &Command| match (state, command) {
     | (None, Command::Increment) => Effect::persist(Some(State::Real(1))),
     | (state, command) => panic!("Unexpected state [{state:?}] and command [{command:?}]"),
   };
-  let behavior = DurableStateBehavior::new("durable-state-test", None, store.clone(), start).into_behavior();
+  let behavior = DurableStateBehavior::new("durable-state-test", None, start).into_behavior();
   let mut kit = DurableStateBehaviorTestKit::<Command, OptionalState, _>::new(&actors, store, behavior);
   assert_eq!(kit.state(), None);
   assert_eq!(kit.run_command(Command::Increment).state(), &Some(State::Real(1)));
@@ -281,8 +290,8 @@ fn handle_a_null_empty_state() {
 
 #[test]
 fn recover_state_when_restarted() {
-  let actors = actors();
-  let mut kit = create(&actors);
+  let (actors, store) = actors();
+  let mut kit = create(&actors, &store);
   kit.run_command(Command::Increment);
   kit.run_command(Command::Increment);
   assert_eq!(kit.restart().state(), &State::Real(2));
@@ -291,8 +300,8 @@ fn recover_state_when_restarted() {
 
 #[test]
 fn clear_the_state_and_restart() {
-  let actors = actors();
-  let mut kit = create(&actors);
+  let (actors, store) = actors();
+  let mut kit = create(&actors, &store);
   kit.run_command(Command::Increment);
   kit.clear();
   assert_eq!(kit.state(), State::Real(0));
@@ -302,8 +311,8 @@ fn clear_the_state_and_restart() {
 /// (`PersistenceTestKitDurableStateStore.scala:60-62,81-88`).
 #[test]
 fn clear_the_state_for_good_while_a_write_is_open() {
-  let (actors, store) = (actors(), Arc::new(InMemoryDurableStateStore::new()));
-  let mut kit = Kit::new(&actors, store.clone(), counter(&store, State::Real(0)).into_behavior());
+  let (actors, store) = actors();
+  let mut kit = Kit::new(&actors, store.clone(), counter(State::Real(0)).into_behavior());
   let gate = WakeGate::new();
   store.arm_gate(gate.clone());
   assert_starts_with(
@@ -322,16 +331,16 @@ fn clear_the_state_for_good_while_a_write_is_open() {
 
 #[test]
 fn start_with_an_empty_durable_state_store() {
-  let (actors, store) = (actors(), Arc::new(InMemoryDurableStateStore::new()));
-  let start = || Kit::new(&actors, store.clone(), counter(&store, State::Real(0)).into_behavior());
+  let (actors, store) = actors();
+  let start = || Kit::new(&actors, store.clone(), counter(State::Real(0)).into_behavior());
   assert_eq!(start().run_command(Command::Increment).state(), &State::Real(1));
   assert_eq!(start().state(), State::Real(0));
 }
 
 #[test]
 fn detect_a_non_serializable_command() {
-  let actors = actors();
-  let mut kit = create(&actors);
+  let (actors, store) = actors();
+  let mut kit = create(&actors, &store);
   let message = failure(|| kit.run_command(Command::NotSerializable));
   assert_starts_with(&message, "Command [NotSerializable] isn't serializable: ");
   assert!(message.contains("no serializer for"), "{message}");
@@ -342,8 +351,8 @@ fn detect_a_non_serializable_command() {
 /// write. The test kit sees such a state only when an adapter stores it in another form.
 #[test]
 fn detect_a_non_serializable_state_that_an_adapter_stores() {
-  let (actors, store) = (actors(), Arc::new(InMemoryDurableStateStore::new()));
-  let config = StateSourcedEffectorConfig::new("adapted", || State::Real(0), store.clone(), AsNumber);
+  let (actors, store) = actors();
+  let config = StateSourcedEffectorConfig::new("adapted", || State::Real(0), AsNumber);
   let behavior = DurableStateBehavior::from_config(config, |state, command, _| on_command(state, command));
   let mut kit = Kit::new(&actors, store.clone(), behavior.into_behavior());
   let message = failure(|| kit.run_command(Command::PersistNotSerializableState));
@@ -353,39 +362,39 @@ fn detect_a_non_serializable_state_that_an_adapter_stores() {
 
 #[test]
 fn detect_a_non_serializable_empty_state() {
-  let actors = actors();
-  let mut kit = create_with(&actors, State::NotSerializable(0), SerializationSettings::ENABLED);
+  let (actors, store) = actors();
+  let mut kit = create_with(&actors, &store, State::NotSerializable(0), SerializationSettings::ENABLED);
   let message = failure(|| kit.run_command(Command::Increment));
   assert_starts_with(&message, "Empty State [NotSerializable(0)] isn't serializable: ");
 }
 
 #[test]
 fn detect_a_non_serializable_reply() {
-  let actors = actors();
-  let mut kit = create(&actors);
+  let (actors, store) = actors();
+  let mut kit = create(&actors, &store);
   let message = failure(|| kit.run_command_with_reply(Command::ReplyNotSerializable));
   assert_starts_with(&message, "Reply [NotSerializableReply] isn't serializable: ");
 }
 
 #[test]
 fn allow_serialization_verification_to_be_disabled() {
-  let actors = actors();
-  let mut kit = create_with(&actors, State::Real(0), SerializationSettings::DISABLED);
+  let (actors, store) = actors();
+  let mut kit = create_with(&actors, &store, State::Real(0), SerializationSettings::DISABLED);
   assert_eq!(kit.run_command(Command::NotSerializable).state(), &State::Real(0));
 }
 
 #[test]
 fn only_allow_durable_state_behavior() {
-  let actors = actors();
+  let (actors, store) = actors();
   let empty: Behavior<Command> = Behaviors::empty();
-  let message = failure(|| Kit::new(&actors, Arc::default(), empty));
+  let message = failure(|| Kit::new(&actors, store, empty));
   assert_starts_with(&message, "Only DurableStateBehavior, or nested DurableStateBehavior allowed.");
 }
 
 #[test]
 fn support_a_catch_all_signal_handler() {
-  let (actors, store) = (actors(), Arc::new(InMemoryDurableStateStore::new()));
-  let behavior = counter(&store, State::Real(0)).receive_signal(|_, _, _| Ok(true));
+  let (actors, store) = actors();
+  let behavior = counter(State::Real(0)).receive_signal(|_, _, _| Ok(true));
   let mut kit = Kit::new(&actors, store, behavior.into_behavior());
   assert_eq!(kit.run_command(Command::Increment).state(), &State::Real(1));
 }

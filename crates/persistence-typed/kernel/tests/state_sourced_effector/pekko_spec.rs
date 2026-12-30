@@ -36,7 +36,7 @@ use fraktor_persistence_typed_kernel::state::{
 
 use super::{
   account::{Fixture, Log},
-  held_store::{AsText, Total},
+  held_store::{AsText, InStore, Total},
 };
 use crate::effector::run_until_idle;
 
@@ -44,19 +44,19 @@ const NORMAL: u64 = 1;
 const STASHING: u64 = 2;
 
 /// `DurableStateRevisionSpec.durableState`.
-fn spawn(fixture: &Fixture, store: &Arc<InMemoryDurableStateStore>, id: &str) -> ActorRef<&'static str> {
+fn spawn(fixture: &Fixture, store: &InMemoryDurableStateStore, id: &str) -> ActorRef<&'static str> {
   let (log, signals) = (fixture.log.clone(), fixture.log.clone());
   let revisions = Arc::new(Mutex::new(None::<StateSourcedEffector<Total, &'static str>>));
   let seen = revisions.clone();
-  let config = StateSourcedEffectorConfig::new(id, || Total::new(0), store.clone(), AsText).with_signal_handler(
-    move |_, signal| {
+  let config = StateSourcedEffectorConfig::new(id, || Total::new(0), AsText)
+    .in_store("test.state", store)
+    .with_signal_handler(move |_, signal| {
       let is_completed = matches!(signal, StateEffectorSignal::DurableState(DurableStateSignal::RecoveryCompleted));
       if is_completed {
         signals.note("recovery completed");
       }
       Ok(is_completed)
-    },
-  );
+    });
   let actor = fixture.kit.spawn(StateSourcedEffector::behavior(config, move |_, _, effector| {
     log.note(format!("{} on recovered", effector.last_revision()));
     *seen.lock().unwrap() = Some(effector.clone());
@@ -108,7 +108,7 @@ fn take(log: &Log) -> String {
 
 #[test]
 fn revision_is_accessible_in_the_handlers() {
-  let (fixture, store) = (Fixture::new(), Arc::default());
+  let (fixture, store) = (Fixture::new(), InMemoryDurableStateStore::new());
   let actor = spawn(&fixture, &store, "pid-1");
   assert_eq!(take(&fixture.log), "recovery completed, 0 on recovered");
   send(&fixture, &actor, &["cmd", "cmd"]);
@@ -147,12 +147,8 @@ fn a_large_read_only_batch_is_unstashed_in_order() {
   const SIZE: usize = 5000;
   let fixture = Fixture::new();
   let replies = Arc::new(Mutex::new(Vec::new()));
-  let config = StateSourcedEffectorConfig::new(
-    "read-only-user-stash",
-    || Total::new(0),
-    Arc::new(InMemoryDurableStateStore::new()),
-    AsText,
-  );
+  let config = StateSourcedEffectorConfig::new("read-only-user-stash", || Total::new(0), AsText)
+    .in_store("test.state", &InMemoryDurableStateStore::new());
   let seen = replies.clone();
   let actor = fixture.kit.spawn(StateSourcedEffector::behavior(config, move |_, _, effector| {
     let (replies, stash) = (seen.clone(), StashBuffer::new(SIZE));
@@ -195,7 +191,8 @@ fn stashing_in_a_busy_aggregate_does_not_overflow_the_stack() {
   fixture.kit.system().event_stream().tell(EventStream::subscribe(listener));
   let handled = Arc::new(Mutex::new(0));
   let seen = handled.clone();
-  let config = StateSourcedEffectorConfig::new("id-1", || Total::new(0), Arc::new(fixture.store.clone()), AsText)
+  let config = StateSourcedEffectorConfig::new("id-1", || Total::new(0), AsText)
+    .in_store("test.state", &fixture.store)
     .with_stash_capacity(CAPACITY.try_into().expect("not zero"));
   let actor = fixture.kit.spawn(StateSourcedEffector::behavior(config, move |_, _, effector| {
     let handled = seen.clone();

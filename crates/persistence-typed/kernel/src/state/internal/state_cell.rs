@@ -13,7 +13,6 @@ use core::{mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef as ClassicActorRef, scheduler::Cancellable, supervision::ActorError},
-  serialization::SerializationExtension,
   sync::Arc as KernelArc,
 };
 use fraktor_actor_typed_kernel::{
@@ -22,18 +21,17 @@ use fraktor_actor_typed_kernel::{
   context::ActorContext,
   stash::EffectorUnstash,
 };
-use fraktor_persistence_kernel::extension::Persistence;
-use fraktor_persistence_typed_domain::{
-  state_effector::{
-    StateCommandAdmit, StateEffectorEvent, StateEffectorMachine, StateEffectorPhase, StateEffectorStep,
-  },
-  PersistenceMode,
+use fraktor_persistence_kernel::{
+  durable_state::DurableStateStore,
+  extension::{DurableStateStoreRegistry, Persistence},
+};
+use fraktor_persistence_port::PersistencePluginId;
+use fraktor_persistence_typed_domain::state_effector::{
+  StateCommandAdmit, StateEffectorEvent, StateEffectorMachine, StateEffectorPhase, StateEffectorStep,
 };
 use spin::Mutex;
 
-use super::{
-  ephemeral_states::EphemeralStates, ephemeral_states_id::EphemeralStatesId, state_store::StateStore, PendingWrite,
-};
+use super::PendingWrite;
 use crate::{
   internal::{AdmitOutcome, Input, SharedStash, WriterIdentity},
   state::StateSourcedEffectorConfig,
@@ -55,7 +53,7 @@ struct CellMeta<M: 'static> {
 pub(crate) struct StateCell<S, M: 'static> {
   config: Arc<StateSourcedEffectorConfig<S>>,
   stash: Arc<SharedStash<M>>,
-  store: StateStore,
+  store: KernelArc<DurableStateStore>,
   self_classic: ClassicActorRef,
   recovery_permitter: ClassicActorRef,
   recovery_timeout: Duration,
@@ -95,16 +93,10 @@ impl<S: Send + 'static, M: 'static> StateCell<S, M> {
       .to_classic(|classic| {
         let system = classic.system();
         let persistence = Persistence::get(&system)?;
-        let store = match config.mode {
-          | PersistenceMode::Persisted => StateStore::Persisted {
-            store: Arc::clone(&config.store),
-            serialization: system.extension(&SerializationExtension)?,
-          },
-          | PersistenceMode::Ephemeral => StateStore::Ephemeral(
-            system.register_extension_with(&EphemeralStatesId, |_| Ok(EphemeralStates::default()))?,
-          ),
-          | PersistenceMode::Deferred => StateStore::Deferred,
-        };
+        let store = DurableStateStoreRegistry::get(&system)?.durable_state_store_for_with_config(
+          config.store_plugin_id.as_ref().map_or("", PersistencePluginId::as_str),
+          config.store_plugin_config.as_ref(),
+        )?;
         let timeout = config.recovery_timeout.unwrap_or_else(|| persistence.settings().state_recovery_timeout());
         Ok::<_, ActorError>((classic.self_ref(), persistence.recovery_permitter(), timeout, store, system.uid()))
       })
@@ -139,8 +131,8 @@ impl<S, M: 'static> StateCell<S, M> {
     &self.config.persistence.persistence_id
   }
 
-  pub(super) fn store(&self) -> StateStore {
-    self.store.clone()
+  pub(super) fn store(&self) -> KernelArc<DurableStateStore> {
+    KernelArc::clone(&self.store)
   }
 
   pub(super) const fn self_classic(&self) -> &ClassicActorRef {

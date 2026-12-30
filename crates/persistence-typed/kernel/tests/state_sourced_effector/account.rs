@@ -27,7 +27,7 @@ use fraktor_persistence_typed_kernel::{
 };
 use fraktor_testkit_typed::ManualTime;
 
-use super::held_store::{AsText, HeldStore, Total};
+use super::held_store::{AsText, HeldStore, InStore, Total};
 use crate::effector::{run_until_idle, test_kit_with_setup, TestKit};
 
 pub(crate) const BACKOFF: Duration = Duration::from_secs(1);
@@ -135,12 +135,12 @@ impl Fixture {
   /// The configuration of the aggregate `id`, which notes each signal with the state that it sees.
   pub(crate) fn config(&self, id: &str) -> StateSourcedEffectorConfig<Total> {
     let log = self.log.clone();
-    StateSourcedEffectorConfig::new(id, || Total::new(0), Arc::new(self.store.clone()), AsText).with_signal_handler(
-      move |total: &Total, signal| {
+    StateSourcedEffectorConfig::new(id, || Total::new(0), AsText)
+      .in_store("test.state", &self.store)
+      .with_signal_handler(move |total: &Total, signal| {
         log.note(format!("{} sees {}", name_of(signal), total.0));
         Ok(true)
-      },
-    )
+      })
   }
 
   /// The same, restarted after a failure of the store.

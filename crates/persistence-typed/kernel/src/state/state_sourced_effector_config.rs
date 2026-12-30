@@ -14,10 +14,9 @@ use core::{num::NonZeroU64, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy;
-use fraktor_persistence_port::registry::ErasedDurableStateStore;
-use fraktor_persistence_typed_domain::{
-  effector::TypedStashOverflowStrategy, identity::PersistenceId, PersistenceMode,
-};
+use fraktor_persistence_kernel::extension::DurableStateStoreSettings;
+use fraktor_persistence_port::PersistencePluginId;
+use fraktor_persistence_typed_domain::{effector::TypedStashOverflowStrategy, identity::PersistenceId};
 
 use super::StateEffectorSignal;
 use crate::{PersistenceConfig, SnapshotAdapter};
@@ -34,18 +33,19 @@ type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 pub struct StateSourcedEffectorConfig<S> {
   pub(crate) persistence: PersistenceConfig,
   pub(super) initial_state: InitialState<S>,
-  pub(super) store: Arc<dyn ErasedDurableStateStore>,
+  pub(super) store_plugin_id: Option<PersistencePluginId>,
+  pub(super) store_plugin_config: Option<DurableStateStoreSettings>,
   pub(crate) snapshot_adapter: Arc<dyn SnapshotAdapter<S>>,
   pub(super) tag: String,
   pub(super) recovery_timeout: Option<Duration>,
   pub(super) on_persist_failure: Option<BackoffSupervisorStrategy>,
   pub(crate) signal_handler: Option<SignalHandler<S>>,
-  pub(super) mode: PersistenceMode,
   pub(super) clock: Clock,
 }
 
 impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
-  /// Creates the configuration of the aggregate `persistence_id`, whose state `store` keeps.
+  /// Creates the configuration of the aggregate `persistence_id`, whose state the default durable
+  /// state store of the actor system keeps.
   ///
   /// `initial_state` makes the state of an aggregate that has nothing stored, and the one after a
   /// deletion. `snapshot_adapter` converts the state to and from the message that the serialization
@@ -58,7 +58,6 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
   pub fn new(
     persistence_id: impl Into<String>,
     initial_state: impl Fn() -> S + Send + Sync + 'static,
-    store: Arc<dyn ErasedDurableStateStore>,
     snapshot_adapter: impl SnapshotAdapter<S>,
   ) -> Self {
     let Ok(persistence_id) = PersistenceId::of_unique_id(persistence_id) else {
@@ -68,13 +67,13 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
     Self {
       persistence: PersistenceConfig::typed(persistence_id),
       initial_state: Arc::new(initial_state),
-      store,
+      store_plugin_id: None,
+      store_plugin_config: None,
       snapshot_adapter: Arc::new(snapshot_adapter),
       tag: String::new(),
       recovery_timeout: None,
       on_persist_failure: None,
       signal_handler: None,
-      mode: PersistenceMode::Persisted,
       clock: Arc::new(|| 0),
     }
   }
@@ -139,15 +138,25 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
     self
   }
 
-  /// Sets where the state goes. The default is [`PersistenceMode::Persisted`], the store given to
-  /// [`new`](Self::new).
+  /// Selects a named durable state store instead of the default one
+  /// (`DurableStateBehavior.withDurableStateStorePluginId`).
   ///
-  /// The aggregate behaves the same in every mode. With [`PersistenceMode::Ephemeral`] the actor
-  /// system keeps the state in memory by persistence ID, and with [`PersistenceMode::Deferred`]
-  /// nobody keeps it. Neither uses the store or a serializer.
+  /// The [`DurableStateStoreRegistry`](fraktor_persistence_kernel::extension::DurableStateStoreRegistry)
+  /// looks the store up when the actor starts, and the actor fails when it finds none.
   #[must_use]
-  pub const fn with_mode(mut self, mode: PersistenceMode) -> Self {
-    self.mode = mode;
+  pub fn with_durable_state_store_plugin_id(mut self, plugin_id: PersistencePluginId) -> Self {
+    self.store_plugin_id = Some(plugin_id);
+    self
+  }
+
+  /// Gives the settings of the named store at runtime, before those in the `PersistenceSetup` of the
+  /// actor system (`DurableStateBehavior.withDurableStateStorePluginConfig`).
+  ///
+  /// They count for the first actor that uses the plugin ID in an actor system. Later ones share its
+  /// store. The default store cannot be given here.
+  #[must_use]
+  pub fn with_durable_state_store_plugin_config(mut self, settings: DurableStateStoreSettings) -> Self {
+    self.store_plugin_config = Some(settings);
     self
   }
 

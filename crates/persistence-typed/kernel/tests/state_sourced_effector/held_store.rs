@@ -19,12 +19,18 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
-use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort};
+use fraktor_persistence_kernel::extension::DurableStateStoreSettings;
+use fraktor_persistence_port::{
+  durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
+  PersistencePluginId,
+};
 use fraktor_persistence_testkit::{
   fault::{DurableStateFault, WakeGate},
   memory::InMemoryDurableStateStore,
 };
-use fraktor_persistence_typed_kernel::SnapshotAdapter;
+use fraktor_persistence_typed_kernel::{
+  durable_state::DurableStateBehavior, state::StateSourcedEffectorConfig, SnapshotAdapter,
+};
 
 /// A state that is neither `Clone` nor `Sync`.
 pub(crate) struct Total(pub(crate) u64, PhantomData<Cell<()>>);
@@ -46,6 +52,34 @@ impl SnapshotAdapter<Total> for AsText {
   fn adapt_from_journal(&self, payload: &Message) -> Result<Total, ActorError> {
     let text = payload.downcast_ref::<String>().ok_or_else(|| ActorError::message("not a string"))?;
     text.parse().map(Total::new).map_err(|_| ActorError::message(format!("not a total: {text}")))
+  }
+}
+
+/// Gives an aggregate a store of the test at runtime.
+pub(crate) trait InStore {
+  /// Uses `store` as the plugin `id`. The first store of an ID counts in an actor system.
+  fn in_store(self, id: &str, store: &(impl DurableStateStorePort + Clone)) -> Self;
+}
+
+fn plugin(id: &str) -> PersistencePluginId {
+  PersistencePluginId::new(id).expect("a plugin ID")
+}
+
+/// The settings of a plugin that hands out `store`.
+pub(crate) fn settings_of(store: &(impl DurableStateStorePort + Clone)) -> DurableStateStoreSettings {
+  let store = store.clone();
+  DurableStateStoreSettings::new(move |_, _| Ok(store.clone()))
+}
+
+impl<S: Send + 'static> InStore for StateSourcedEffectorConfig<S> {
+  fn in_store(self, id: &str, store: &(impl DurableStateStorePort + Clone)) -> Self {
+    self.with_durable_state_store_plugin_id(plugin(id)).with_durable_state_store_plugin_config(settings_of(store))
+  }
+}
+
+impl<M: Clone + Send + 'static, S: Send + 'static> InStore for DurableStateBehavior<M, S> {
+  fn in_store(self, id: &str, store: &(impl DurableStateStorePort + Clone)) -> Self {
+    self.with_durable_state_store_plugin_id(plugin(id)).with_durable_state_store_plugin_config(settings_of(store))
   }
 }
 

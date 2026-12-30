@@ -48,7 +48,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
   effector::PATIENCE,
   mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant, ReplayDriver},
-  state_sourced_effector::now,
+  state_sourced_effector::{now, InStore},
 };
 
 const SPEC: &str = "../../persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt";
@@ -126,6 +126,8 @@ struct Held {
 struct TestKitDriver<'a> {
   actors: &'a ActorTestKit,
   store: CountingStore,
+  /// Of its own for each driver, because the drivers share the actor system.
+  plugin_id: String,
   kit: Option<Kit<'a>>,
   /// The actor of the test kit, which the kit does not show.
   actor: Arc<Mutex<Option<ActorRef<Command>>>>,
@@ -136,9 +138,12 @@ struct TestKitDriver<'a> {
 
 impl<'a> TestKitDriver<'a> {
   fn new(actors: &'a ActorTestKit) -> Self {
+    static DRIVERS: AtomicUsize = AtomicUsize::new(0);
+    let plugin_id = format!("driver{}.state", DRIVERS.fetch_add(1, Ordering::SeqCst));
     Self {
       actors,
       store: CountingStore::default(),
+      plugin_id,
       kit: None,
       actor: Arc::default(),
       held: None,
@@ -156,7 +161,7 @@ impl<'a> TestKitDriver<'a> {
         | Command::Read => Effect::none().into(),
       }
     };
-    let counter = DurableStateBehavior::new(ID, 0, Arc::new(self.store.clone()), handler).into_behavior();
+    let counter = DurableStateBehavior::new(ID, 0, handler).in_store(&self.plugin_id, &self.store).into_behavior();
     let started = self.actor.clone();
     let behavior: Behavior<Command> = Behaviors::setup(move |ctx: &mut dyn ActorContext<Command>| {
       *started.lock().expect("the actor") = Some(ctx.self_ref());

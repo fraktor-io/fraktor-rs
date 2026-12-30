@@ -24,7 +24,8 @@ use fraktor_actor_typed_kernel::{
   behavior::{BackoffSupervisorStrategy, Behavior, Behaviors},
   context::ActorContext,
 };
-use fraktor_persistence_port::registry::ErasedDurableStateStore;
+use fraktor_persistence_kernel::extension::DurableStateStoreSettings;
+use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy;
 
 use super::{effect_runner::run_effect, Effect, ReplyEffect};
@@ -44,15 +45,16 @@ type Handler<M, S> = dyn Fn(&S, &M, &StateSourcedEffector<S, M>) -> Effect<S> + 
 /// unhandled.
 ///
 /// ```
-/// use std::sync::Arc;
-///
+/// # use fraktor_persistence_testkit as _;
 /// use fraktor_actor_typed_kernel::behavior::Behavior;
-/// use fraktor_persistence_testkit::memory::InMemoryDurableStateStore;
+/// use fraktor_persistence_port::PersistencePluginId;
 /// use fraktor_persistence_typed_kernel::durable_state::{DurableStateBehavior, Effect};
 ///
-/// let store = Arc::new(InMemoryDurableStateStore::new());
+/// // `PersistenceSetup::with_durable_state_store` configures a store under this ID.
+/// let store = PersistencePluginId::new("counters.state").expect("a plugin ID");
 /// let _counter: Behavior<i32> =
-///   DurableStateBehavior::new("counter", 0, store, |total, amount: &i32| Effect::persist(total + amount))
+///   DurableStateBehavior::new("counter", 0, |total, amount: &i32| Effect::persist(total + amount))
+///     .with_durable_state_store_plugin_id(store)
 ///     .into_behavior();
 /// ```
 #[must_use]
@@ -66,7 +68,8 @@ where
   M: Clone + Send + 'static,
   S: Send + 'static,
 {
-  /// Describes the aggregate `persistence_id`, whose state `store` keeps as it is.
+  /// Describes the aggregate `persistence_id`, whose state goes to the default durable state store of
+  /// the actor system as it is.
   ///
   /// `empty` is the state before the first write and after a deletion.
   ///
@@ -76,13 +79,12 @@ where
   pub fn new<R: Into<Effect<S>>>(
     persistence_id: impl Into<String>,
     empty: S,
-    store: Arc<dyn ErasedDurableStateStore>,
     handler: impl Fn(&S, &M) -> R + Send + Sync + 'static,
   ) -> Self
   where
     S: Clone + Sync,
   {
-    let config = StateSourcedEffectorConfig::new(persistence_id, move || empty.clone(), store, NoOpSnapshotAdapter);
+    let config = StateSourcedEffectorConfig::new(persistence_id, move || empty.clone(), NoOpSnapshotAdapter);
     Self::from_config(config, move |state, command, _| handler(state, command))
   }
 
@@ -93,26 +95,21 @@ where
   /// Panics as [`new`](Self::new) does.
   ///
   /// ```compile_fail,E0277
-  /// use std::sync::Arc;
-  ///
-  /// use fraktor_persistence_testkit::memory::InMemoryDurableStateStore;
   /// use fraktor_persistence_typed_kernel::durable_state::{DurableStateBehavior, Effect};
   ///
-  /// let store = Arc::new(InMemoryDurableStateStore::new());
-  /// let _counter = DurableStateBehavior::with_enforced_replies("counter", 0, store, |total, amount: &i32| {
+  /// let _counter = DurableStateBehavior::with_enforced_replies("counter", 0, |total, amount: &i32| {
   ///   Effect::persist(total + amount)
   /// });
   /// ```
   pub fn with_enforced_replies<R: Into<ReplyEffect<S>>>(
     persistence_id: impl Into<String>,
     empty: S,
-    store: Arc<dyn ErasedDurableStateStore>,
     handler: impl Fn(&S, &M) -> R + Send + Sync + 'static,
   ) -> Self
   where
     S: Clone + Sync,
   {
-    Self::new(persistence_id, empty, store, move |state, command| handler(state, command).into())
+    Self::new(persistence_id, empty, move |state, command| handler(state, command).into())
   }
 
   /// Describes an aggregate by the configuration of its effector. The state need not be `Clone`.
@@ -147,6 +144,20 @@ where
     handler: impl Fn(&S, &StateEffectorSignal, u64) -> Result<bool, ActorError> + Send + Sync + 'static,
   ) -> Self {
     self.config.signal_handler = Some(Arc::new(handler));
+    self
+  }
+
+  /// Selects a named durable state store, as
+  /// [`StateSourcedEffectorConfig::with_durable_state_store_plugin_id`] does.
+  pub fn with_durable_state_store_plugin_id(mut self, plugin_id: PersistencePluginId) -> Self {
+    self.config = self.config.with_durable_state_store_plugin_id(plugin_id);
+    self
+  }
+
+  /// Gives the settings of the named store at runtime, as
+  /// [`StateSourcedEffectorConfig::with_durable_state_store_plugin_config`] does.
+  pub fn with_durable_state_store_plugin_config(mut self, settings: DurableStateStoreSettings) -> Self {
+    self.config = self.config.with_durable_state_store_plugin_config(settings);
     self
   }
 

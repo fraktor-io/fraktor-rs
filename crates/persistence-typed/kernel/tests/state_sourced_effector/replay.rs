@@ -36,7 +36,7 @@ use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver,
 use quint_connect::{Config, Driver, Result as ReplayResult, State, Step};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::held_store::{value_of, AsText, HeldStore, Request, Total};
+use super::held_store::{value_of, AsText, HeldStore, InStore, Request, Total};
 use crate::effector::{Host, PATIENCE};
 use crate::mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant, ReplayDriver};
 
@@ -220,7 +220,8 @@ fn recovery_timeout() -> Duration {
 }
 
 fn config(store: HeldStore, log: Log) -> StateSourcedEffectorConfig<Total> {
-  StateSourcedEffectorConfig::new(ID, || Total::new(0), Arc::new(store), AsText)
+  StateSourcedEffectorConfig::new(ID, || Total::new(0), AsText)
+    .in_store("test.state", &store)
     .with_stash_capacity(2.try_into().expect("not zero"))
     .with_recovery_timeout(recovery_timeout())
     .with_on_persist_failure(SupervisorStrategy::restart_with_backoff(backoff(), backoff(), 0.0))

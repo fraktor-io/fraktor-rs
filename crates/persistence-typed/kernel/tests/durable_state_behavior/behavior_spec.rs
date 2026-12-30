@@ -17,13 +17,14 @@
 //! Port of Pekko v2.0.0 `DurableStateBehaviorSpec`
 //! (`persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/`).
 
-use std::sync::Arc;
-
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors};
 use fraktor_persistence_testkit::memory::InMemoryDurableStateStore;
 use fraktor_persistence_typed_kernel::durable_state::{DurableStateBehavior, Effect};
 
-use crate::{effector::run_until_idle, state_sourced_effector::Fixture};
+use crate::{
+  effector::run_until_idle,
+  state_sourced_effector::{Fixture, InStore},
+};
 
 /// The clone is for the aggregate, which keeps a command that it stashes.
 #[derive(Clone)]
@@ -57,9 +58,9 @@ fn assert_replies(id: &str, commands: &[Command], replies: &[&str]) {
     log.note(reply);
     Behaviors::same()
   }));
-  let store = Arc::new(InMemoryDurableStateStore::new());
   let handler = move |state: &i32, command: &Command| on_command(&probe, *state, command);
-  let counter = fixture.kit.spawn(DurableStateBehavior::new(id, 0, store, handler).into_behavior());
+  let counter = DurableStateBehavior::new(id, 0, handler).in_store("test.state", &InMemoryDurableStateStore::new());
+  let counter = fixture.kit.spawn(counter.into_behavior());
   commands.iter().for_each(|command| counter.tell(command.clone()));
   run_until_idle(&fixture.kit);
   assert_eq!(fixture.log.take(), replies);

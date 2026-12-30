@@ -44,15 +44,19 @@ use crate::memory::InMemoryDurableStateStore;
 /// ```
 /// use std::sync::Arc;
 ///
+/// use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 /// use fraktor_persistence_testkit::{
-///   memory::InMemoryDurableStateStore, state_kit::DurableStateBehaviorTestKit,
+///   kit::DurableStateTestKitPlugin, memory::InMemoryDurableStateStore,
+///   state_kit::DurableStateBehaviorTestKit,
 /// };
 /// use fraktor_persistence_typed_kernel::durable_state::{DurableStateBehavior, Effect};
 /// use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 ///
-/// let actors = ActorTestKit::new("Counter");
 /// let store = Arc::new(InMemoryDurableStateStore::new());
-/// let counter = DurableStateBehavior::new("counter", 0, store.clone(), |total, amount: &i32| {
+/// let setup =
+///   ActorSystemSetup::empty().with_setup(DurableStateTestKitPlugin::persistence_setup(&store));
+/// let actors = ActorTestKit::with_setup("Counter", setup);
+/// let counter = DurableStateBehavior::new("counter", 0, |total, amount: &i32| {
 ///   Effect::persist(total + amount)
 /// });
 /// let mut kit =
@@ -80,7 +84,9 @@ where
 {
   /// Starts `behavior`, and checks the serialization of commands, replies and states.
   ///
-  /// `store` is the store that `behavior` uses. The test kit removes everything that it holds.
+  /// `store` is the store that `behavior` finds in the actor system, for which
+  /// [`DurableStateTestKitPlugin`](crate::kit::DurableStateTestKitPlugin) registers it. The test kit
+  /// removes everything that it holds.
   ///
   /// # Panics
   ///

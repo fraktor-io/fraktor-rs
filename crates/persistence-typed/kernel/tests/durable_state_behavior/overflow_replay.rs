@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
   effector::{Host, PATIENCE},
   mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant, ReplayDriver},
-  state_sourced_effector::{AsText, HeldStore, Total},
+  state_sourced_effector::{AsText, HeldStore, InStore, Total},
 };
 
 const SPEC: &str = "specs/interface/durable_state_user_stash_overflow_contract.qnt";
@@ -136,7 +136,7 @@ impl Aggregate {
   /// A failed write would restart the aggregate. A full stash is no failure of the store.
   fn start(&mut self, strategy: TypedStashOverflowStrategy) {
     let (store, log) = (HeldStore::default(), self.log.clone());
-    let config = StateSourcedEffectorConfig::new("full", || Total::new(0), Arc::new(store.clone()), AsText);
+    let config = StateSourcedEffectorConfig::new("full", || Total::new(0), AsText).in_store("test.state", &store);
     let behavior =
       DurableStateBehavior::from_config(config, move |_: &Total, command: &Command, _| on_command(&log, command))
         .on_persist_failure(SupervisorStrategy::restart_with_backoff(PATIENCE, PATIENCE, 0.0))

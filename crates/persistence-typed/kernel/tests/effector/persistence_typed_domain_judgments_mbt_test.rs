@@ -8,14 +8,14 @@
 
 //! 1:1 MBT replay of
 //! `crates/persistence-typed/domain/specs/interface/persistence_typed_domain_judgments_contract.qnt`
-//! against `RetentionCriteria` and `PersistenceMode`, plus negative controls. The replay lives here
+//! against `RetentionCriteria`, plus negative controls. The replay lives here
 //! because the domain crate has no dependencies. A recovery step recovers a real effector and observes
 //! the snapshot that it saves.
 
 use std::sync::Arc;
 
 use fraktor_persistence_kernel::{journal::JournalSettings, snapshot::SnapshotStoreSettings};
-use fraktor_persistence_typed_domain::{event_sourcing::RetentionCriteria, PersistenceMode};
+use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
@@ -46,25 +46,6 @@ enum Decision {
   Rejected,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(tag = "tag")]
-enum Mode {
-  #[default]
-  Persisted,
-  Ephemeral,
-  Deferred,
-}
-
-impl From<Mode> for PersistenceMode {
-  fn from(value: Mode) -> Self {
-    match value {
-      | Mode::Persisted => Self::Persisted,
-      | Mode::Ephemeral => Self::Ephemeral,
-      | Mode::Deferred => Self::Deferred,
-    }
-  }
-}
-
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Observation {
@@ -79,9 +60,6 @@ struct Observation {
   recovery_events: u64,
   recovery_replayed: u64,
   recovery_snapshot: bool,
-  mode: Mode,
-  writes_journal: bool,
-  retains_writes: bool,
 }
 
 /// Recovers an effector with `retention` from `replayed` events and returns whether it saved a snapshot.
@@ -104,16 +82,7 @@ struct JudgmentDriver(Observation);
 
 impl JudgmentDriver {
   fn new() -> Self {
-    let mut driver = Self(Observation::default());
-    driver.choose_mode(Mode::default());
-    driver
-  }
-
-  fn choose_mode(&mut self, chosen: Mode) {
-    let mode = PersistenceMode::from(chosen);
-    self.0.mode = chosen;
-    self.0.writes_journal = mode.writes_journal();
-    self.0.retains_writes = mode.retains_writes();
+    Self(Observation::default())
   }
 
   /// Pekko refuses a batch of 0 events (`RetentionCriteriaImpl.scala:33`), and so does `snapshot_every`. The
@@ -155,7 +124,6 @@ impl ItfReplayDriver for JudgmentDriver {
         seen.delete_events_to = upper.map_or(MaybeInt::NoneInt, MaybeInt::SomeInt);
       },
       | "CompleteRecovery" => self.complete_recovery(pick(step, "events"), pick(step, "replayed")),
-      | "ChooseMode" => self.choose_mode(pick(step, "mode")),
       | other => panic!("unknown judgment {other}"),
     }
     Ok(())
@@ -192,7 +160,6 @@ const RUNS: &[(&str, usize)] = &[
   ("retentionDeletionTest", 4),
   ("snapshotAfterRecoveryTest", 5),
   ("zeroBatchRecoveryTest", 4),
-  ("persistenceModesTest", 4),
 ];
 
 /// Each run that breaks one rule of the spec, with the first field in which the product differs.
@@ -211,8 +178,6 @@ const BROKEN_RUNS: &[(&str, &str)] = &[
   ),
   ("mutantRecoveryAlwaysSnapshotsTest", "step 2 CompleteRecovery.recoverySnapshot: expected true, got false"),
   ("mutantRecoveryCountsZeroBatchTest", "step 2 CompleteRecovery.recoverySnapshot: expected true, got false"),
-  ("mutantDeferredRetainsTest", "step 2 ChooseMode.retainsWrites: expected true, got false"),
-  ("mutantEphemeralWritesJournalTest", "step 2 ChooseMode.writesJournal: expected true, got false"),
 ];
 
 fn assert_rejects_broken_runs(replay: impl Fn(&str) -> Result<usize, String>) {
@@ -248,5 +213,5 @@ fn typed_domain_judgments_reject_each_cached_broken_run() {
 #[test]
 fn every_observed_field_is_compared() {
   let observed = to_value(JudgmentDriver::new().observe_state().unwrap()).unwrap();
-  assert_eq!(observed.as_object().unwrap().len(), 14);
+  assert_eq!(observed.as_object().unwrap().len(), 11);
 }

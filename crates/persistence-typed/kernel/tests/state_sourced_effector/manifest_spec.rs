@@ -22,7 +22,7 @@ use fraktor_persistence_typed_kernel::{state::StateSourcedEffectorConfig, Snapsh
 
 use super::{
   account::{store, Fixture},
-  held_store::Total,
+  held_store::{InStore, Total},
 };
 
 const NAME: &str = "example.StoredTotal";
@@ -93,7 +93,8 @@ fn a_state_is_stored_with_the_name_of_its_type_and_read_back_by_it() {
   let fixture = Fixture::with_setup(setup);
   let config = || {
     let log = fixture.log.clone();
-    StateSourcedEffectorConfig::new("a", || Total::new(0), Arc::new(fixture.store.clone()), AsStoredTotal)
+    StateSourcedEffectorConfig::new("a", || Total::new(0), AsStoredTotal)
+      .in_store("test.state", &fixture.store)
       .with_signal_handler(move |total: &Total, _| {
         log.note(format!("signal sees {}", total.0));
         Ok(true)

@@ -20,7 +20,7 @@
 //! The test answers the store and moves the clock, so a timer message always arrives while the
 //! aggregate waits for the store.
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
@@ -29,7 +29,10 @@ use fraktor_actor_typed_kernel::{
 };
 use fraktor_persistence_typed_kernel::durable_state::{DurableStateBehavior, Effect};
 
-use crate::{effector::run_until_idle, state_sourced_effector::Fixture};
+use crate::{
+  effector::run_until_idle,
+  state_sourced_effector::{Fixture, InStore},
+};
 
 /// `testBehavior` of the original, or `testTimerFromSetupBehavior` when `from_setup` is set.
 fn behavior(fixture: &Fixture, id: &'static str, from_setup: bool) -> Behavior<String> {
@@ -43,7 +46,7 @@ fn behavior(fixture: &Fixture, id: &'static str, from_setup: bool) -> Behavior<S
       if from_setup {
         schedule(&timers);
       }
-      let (log, store) = (log.clone(), Arc::new(store.clone()));
+      let log = log.clone();
       let handler = move |_: &String, command: &String| -> Effect<String> {
         if command == "scheduled" {
           log.note("scheduled");
@@ -58,7 +61,7 @@ fn behavior(fixture: &Fixture, id: &'static str, from_setup: bool) -> Behavior<S
         let (log, note) = (log.clone(), command.clone());
         Effect::persist(command.clone()).then_run(move |_| log.note(note)).into()
       };
-      DurableStateBehavior::new(id, String::new(), store, handler).into_behavior()
+      DurableStateBehavior::new(id, String::new(), handler).in_store("test.state", &store).into_behavior()
     })
   })
 }

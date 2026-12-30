@@ -2,11 +2,8 @@
 // spec-kind: interface
 // spec-version: 0.2.0
 //
-// Retention of events and snapshots, and the mode in which an effector persists.
+// Retention of events and snapshots.
 // Each transition records the inputs and outcome of one judgment.
-//
-// `PersistenceMode` is an addition of fraktor (#886). An event-sourced behavior of
-// Pekko always writes its journal, which is the mode `Persisted`.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/RetentionCriteriaImpl.scala:33-45, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:324-329, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:925-943
@@ -25,9 +22,6 @@ module persistence_typed_domain_judgments_contract {
   // fraktor-added: validation outcome for the retention configuration.
   type Decision = Unchecked | Accepted | Rejected
 
-  // fraktor-added: where an effector writes its events and state.
-  type Mode = Persisted | Ephemeral | Deferred
-
   // fraktor-added: observable state across the pure judgments.
   type State = {
     configEvents: int,
@@ -41,9 +35,6 @@ module persistence_typed_domain_judgments_contract {
     recoveryEvents: int,
     recoveryReplayed: int,
     recoverySnapshot: bool,
-    mode: Mode,
-    writesJournal: bool,
-    retainsWrites: bool,
   }
 
   // fraktor-added: records each action and its arguments for quint-connect replay.
@@ -52,7 +43,6 @@ module persistence_typed_domain_judgments_contract {
     | ConfigureRetention({ events: int, keep: int, deleteEvents: bool })
     | EvaluateRetentionDeletion({ snapSeq: int, onlyOne: bool, deleteEvents: bool })
     | CompleteRecovery({ events: int, replayed: int })
-    | ChooseMode({ mode: Mode })
 
   // fraktor-added: the single state record variable.
   var state: State
@@ -60,7 +50,7 @@ module persistence_typed_domain_judgments_contract {
   // fraktor-added: names the step and its parameters for replay.
   var lastAction: Action
 
-  // fraktor-added: initial state before any judgment, in the mode that Pekko has.
+  // fraktor-added: initial state before any judgment.
   pure val initial: State = {
     configEvents: 0,
     configKeep: 0,
@@ -73,9 +63,6 @@ module persistence_typed_domain_judgments_contract {
     recoveryEvents: 0,
     recoveryReplayed: 0,
     recoverySnapshot: false,
-    mode: Persisted,
-    writesJournal: true,
-    retainsWrites: true,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:925-943
@@ -92,12 +79,6 @@ module persistence_typed_domain_judgments_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:325
   pure def snapshotDue(events: int, replayed: int): bool = hasBatch(events) and events <= replayed
-
-  // fraktor-added: only `Persisted` appends to the journal plugin.
-  pure def writes(mode: Mode): bool = mode == Persisted
-
-  // fraktor-added: only `Deferred` leaves nothing for a recovery.
-  pure def retains(mode: Mode): bool = mode != Deferred
 
   // fraktor-added: initializes the judgment state.
   action init: bool = all {
@@ -161,24 +142,11 @@ module persistence_typed_domain_judgments_contract {
     completeRecovery(events, replayed)
   }
 
-  // fraktor-added: an effector is configured with a mode.
-  action chooseMode(mode: Mode): bool = all {
-    state' = { ...state, mode: mode, writesJournal: writes(mode), retainsWrites: retains(mode) },
-    lastAction' = ChooseMode({ mode: mode }),
-  }
-
-  // fraktor-added: nondeterministic wrapper for chooseMode in step.
-  action stepMode: bool = {
-    nondet mode = Set(Persisted, Ephemeral, Deferred).oneOf()
-    chooseMode(mode)
-  }
-
   // fraktor-added: next-state relation covering the pure judgments.
   action step: bool = any {
     stepRetentionConfig,
     stepRetentionDeletion,
     stepRecovery,
-    stepMode,
   }
 
   // fraktor-added: negative control that accepts zero retention counts.
@@ -235,18 +203,6 @@ module persistence_typed_domain_judgments_contract {
     lastAction' = CompleteRecovery({ events: 0, replayed: replayed }),
   }
 
-  // fraktor-added: negative control that keeps the writes of `Deferred`.
-  action mutantDeferredRetains: bool = all {
-    state' = { ...state, mode: Deferred, writesJournal: false, retainsWrites: true },
-    lastAction' = ChooseMode({ mode: Deferred }),
-  }
-
-  // fraktor-added: negative control that writes the journal for `Ephemeral`.
-  action mutantEphemeralWritesJournal: bool = all {
-    state' = { ...state, mode: Ephemeral, writesJournal: true, retainsWrites: true },
-    lastAction' = ChooseMode({ mode: Ephemeral }),
-  }
-
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/RetentionCriteriaImpl.scala:33-34
   val retentionRejectsZeroCounts: bool =
     state.configVerdict != Unchecked implies
@@ -273,12 +229,6 @@ module persistence_typed_domain_judgments_contract {
   val recoveryOfZeroBatchSavesNothing: bool =
     (state.recoveryChecked and state.recoveryEvents == 0) implies not(state.recoverySnapshot)
 
-  // fraktor-added: what a mode writes and keeps, as #886 defines the three modes.
-  val modeDecidesWhatIsKept: bool = and {
-    state.writesJournal iff state.mode == Persisted,
-    state.retainsWrites iff (state.mode == Persisted or state.mode == Ephemeral),
-  }
-
   // fraktor-added: conjunction of the judgment invariants.
   val invariant: bool = and {
     retentionRejectsZeroCounts,
@@ -286,7 +236,6 @@ module persistence_typed_domain_judgments_contract {
     retentionDeletesOnlyWhenEnabled,
     recoverySnapshotsOnlyFullBatch,
     recoveryOfZeroBatchSavesNothing,
-    modeDecidesWhatIsKept,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/RetentionCriteriaImpl.scala:33-34
@@ -318,13 +267,6 @@ module persistence_typed_domain_judgments_contract {
       .then(completeRecovery(3, 3)).expect(invariant and state.recoverySnapshot)
       .then(completeRecovery(0, 3)).expect(invariant and not(state.recoverySnapshot))
 
-  // fraktor-added: the three modes, from the one that keeps most to the one that keeps nothing.
-  run persistenceModesTest =
-    init
-      .then(chooseMode(Persisted)).expect(invariant and state.writesJournal and state.retainsWrites)
-      .then(chooseMode(Ephemeral)).expect(invariant and not(state.writesJournal) and state.retainsWrites)
-      .then(chooseMode(Deferred)).expect(invariant and not(state.writesJournal) and not(state.retainsWrites))
-
   // fraktor-added: negative control run violating retentionRejectsZeroCounts.
   run mutantRetentionAcceptsZeroTest =
     init
@@ -354,16 +296,4 @@ module persistence_typed_domain_judgments_contract {
     init
       .then(completeRecovery(0, 3)).expect(invariant and not(state.recoverySnapshot))
       .then(mutantRecoveryCountsZeroBatch(3)).expect(not(recoveryOfZeroBatchSavesNothing) and not(invariant))
-
-  // fraktor-added: negative control run violating modeDecidesWhatIsKept.
-  run mutantDeferredRetainsTest =
-    init
-      .then(chooseMode(Ephemeral)).expect(invariant and state.retainsWrites)
-      .then(mutantDeferredRetains).expect(not(modeDecidesWhatIsKept) and not(invariant))
-
-  // fraktor-added: negative control run violating modeDecidesWhatIsKept.
-  run mutantEphemeralWritesJournalTest =
-    init
-      .then(chooseMode(Persisted)).expect(invariant and state.writesJournal)
-      .then(mutantEphemeralWritesJournal).expect(not(modeDecidesWhatIsKept) and not(invariant))
 }

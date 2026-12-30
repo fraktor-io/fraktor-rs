@@ -8,14 +8,11 @@
 
 //! What runs a [`StateSourcedEffector`](super::StateSourcedEffector).
 
-mod ephemeral_states;
-mod ephemeral_states_id;
 mod pending_write;
 mod signal_delivery;
 mod state_cell;
 mod state_host;
 mod state_reply;
-mod state_store;
 mod store_call;
 mod store_failure;
 mod store_interactions;

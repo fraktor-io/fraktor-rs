@@ -28,7 +28,7 @@ use fraktor_persistence_typed_kernel::{
 
 use crate::{
   effector::{lost_messages, run_until_idle},
-  state_sourced_effector::{AsText, Fixture, Total},
+  state_sourced_effector::{AsText, Fixture, InStore, Total},
 };
 
 const NORMAL: u64 = 1;
@@ -37,9 +37,9 @@ const STASHING: u64 = 2;
 type Commands = DurableStateBehavior<&'static str, Total>;
 
 /// `DurableStateRevisionSpec.durableState`.
-fn durable_state(fixture: &Fixture, store: &Arc<InMemoryDurableStateStore>, id: &str) -> Commands {
+fn durable_state(fixture: &Fixture, store: &InMemoryDurableStateStore, id: &str) -> Commands {
   let (log, signals) = (fixture.log.clone(), fixture.log.clone());
-  let config = StateSourcedEffectorConfig::new(id, || Total::new(0), store.clone(), AsText);
+  let config = StateSourcedEffectorConfig::new(id, || Total::new(0), AsText).in_store("test.state", store);
   DurableStateBehavior::from_config(config, move |state, command, effector| -> Effect<Total> {
     let revision = Commands::last_sequence_number(effector);
     match *command {
@@ -86,7 +86,7 @@ fn send(fixture: &Fixture, actor: &ActorRef<&'static str>, commands: &[&'static 
 
 #[test]
 fn be_accessible_in_the_handlers() {
-  let (fixture, store) = (Fixture::new(), Arc::default());
+  let (fixture, store) = (Fixture::new(), InMemoryDurableStateStore::new());
   let actor = spawn(&fixture, durable_state(&fixture, &store, "pid-1"));
   assert_eq!(send(&fixture, &actor, &["cmd"]), "0 on recovery complete, 0 on command, 1 then run");
   assert_eq!(send(&fixture, &actor, &["cmd"]), "1 on command, 2 then run");
@@ -155,9 +155,9 @@ fn unstash_a_large_read_only_batch_in_order_and_process_subsequent_commands() {
       | UserStashCommand::Unstash => Effect::persist(true).then_unstash_all(),
     }
   };
-  let store = Arc::new(InMemoryDurableStateStore::new());
   let actor = fixture.kit.spawn(
-    DurableStateBehavior::new("read-only-user-stash", false, store, handler)
+    DurableStateBehavior::new("read-only-user-stash", false, handler)
+      .in_store("test.state", &InMemoryDurableStateStore::new())
       .with_stash_capacity(SIZE.try_into().expect("not zero"))
       .into_behavior(),
   );

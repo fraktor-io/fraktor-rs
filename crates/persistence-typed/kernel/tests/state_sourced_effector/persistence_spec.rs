@@ -16,7 +16,6 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_kernel::behavior::{Behaviors, SupervisorStrategy};
 use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort};
-use fraktor_persistence_typed_domain::PersistenceMode;
 use fraktor_persistence_typed_kernel::{
   state::{DurableStateStoreError, StateSourcedEffectorConfig},
   EffectorError,
@@ -24,7 +23,7 @@ use fraktor_persistence_typed_kernel::{
 
 use super::{
   account::{delete, note, read, run, store, Fixture, BACKOFF},
-  held_store::{value_of, AsText, Total},
+  held_store::{value_of, AsText, InStore, Total},
 };
 use crate::effector::run_until_idle;
 
@@ -65,50 +64,15 @@ fn a_new_incarnation_starts_with_the_stored_state() {
 }
 
 #[test]
-fn every_mode_behaves_the_same_and_only_one_uses_the_store() {
-  let follow = |mode| {
-    let fixture = Fixture::new();
-    let start = || {
-      let actor = fixture.spawn(fixture.config("a").with_mode(mode));
-      if mode == PersistenceMode::Persisted {
-        fixture.answer();
-      }
-      actor
-    };
-    let write = |actor: &_, command| {
-      fixture.send(actor, command);
-      if mode == PersistenceMode::Persisted {
-        fixture.answer();
-      }
-    };
-    let actor = start();
-    write(&actor, store(5));
-    write(&actor, delete());
-    write(&actor, store(6));
-    fixture.send(&actor, read());
-    fixture.kit.stop(&actor);
-    let first = fixture.log.take();
-    start();
-    (first, fixture.log.take(), fixture.store.stored("a").1)
-  };
-  let (persisted, recovered, revision) = follow(PersistenceMode::Persisted);
-  assert_eq!(
-    persisted,
-    [
-      "RecoveryCompleted sees 0",
-      "ready with 0",
-      "stored 5 at 1",
-      "deleted to 0 at 2",
-      "stored 6 at 3",
-      "read 6",
-      "PostStop sees 6",
-    ]
-  );
-  assert_eq!((recovered, revision), (vec!["RecoveryCompleted sees 6".into(), "ready with 6".into()], 3));
-  let ephemeral = vec!["RecoveryCompleted sees 6".into(), "ready with 6".into()];
-  assert_eq!(follow(PersistenceMode::Ephemeral), (persisted.clone(), ephemeral, 0));
-  let deferred = vec!["RecoveryCompleted sees 0".into(), "ready with 0".into()];
-  assert_eq!(follow(PersistenceMode::Deferred), (persisted, deferred, 0));
+fn a_write_after_a_deletion_takes_the_next_revision() {
+  let fixture = Fixture::new();
+  let actor = fixture.spawn_ready(fixture.config("a"));
+  for command in [store(5), delete(), store(6)] {
+    fixture.send(&actor, command);
+    fixture.answer();
+  }
+  assert_eq!(fixture.log.take(), ["stored 5 at 1", "deleted to 0 at 2", "stored 6 at 3"]);
+  assert_eq!(fixture.store.stored("a").1, 3);
 }
 
 #[test]
@@ -223,6 +187,7 @@ fn a_store_error_says_what_failed() {
 }
 
 /// A store whose last revision is used up.
+#[derive(Clone)]
 struct Exhausted;
 
 impl DurableStateStorePort for Exhausted {
@@ -246,7 +211,8 @@ impl DurableStateStorePort for Exhausted {
 #[test]
 fn no_write_follows_the_last_revision() {
   let fixture = Fixture::new();
-  let actor = fixture.spawn(StateSourcedEffectorConfig::new("a", || Total::new(0), Arc::new(Exhausted), AsText));
+  let actor =
+    fixture.spawn(StateSourcedEffectorConfig::new("a", || Total::new(0), AsText).in_store("test.state", &Exhausted));
   fixture.log.take();
   fixture.send(
     &actor,
@@ -263,5 +229,5 @@ fn no_write_follows_the_last_revision() {
 #[test]
 #[should_panic(expected = "persistenceId must not be empty")]
 fn an_empty_persistence_id_is_refused() {
-  drop(StateSourcedEffectorConfig::new(" ", || Total::new(0), Arc::new(Exhausted), AsText));
+  drop(StateSourcedEffectorConfig::new(" ", || Total::new(0), AsText));
 }

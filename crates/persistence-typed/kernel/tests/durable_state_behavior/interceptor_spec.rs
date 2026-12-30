@@ -32,18 +32,19 @@ use fraktor_persistence_typed_kernel::durable_state::{DurableStateBehavior, Effe
 
 use crate::{
   effector::run_until_idle,
-  state_sourced_effector::{Fixture, Log},
+  state_sourced_effector::{Fixture, InStore, Log},
 };
 
 /// `DurableStateBehaviorInterceptorSpec.testBehavior`.
 fn test_behavior(log: &Log, id: &'static str) -> Behavior<String> {
   let log = log.clone();
   Behaviors::setup(move |_| {
-    let (log, store) = (log.clone(), Arc::new(InMemoryDurableStateStore::new()));
-    DurableStateBehavior::new(id, String::new(), store, move |_: &String, command: &String| {
+    let log = log.clone();
+    DurableStateBehavior::new(id, String::new(), move |_: &String, command: &String| {
       let log = log.clone();
       Effect::persist(command.clone()).then_run(move |state: &String| log.note(state.clone()))
     })
+    .in_store(id, &InMemoryDurableStateStore::new())
     .into_behavior()
   })
 }

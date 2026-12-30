@@ -1266,8 +1266,6 @@ pub const fn fraktor_persistence_testkit::state_kit::SerializationSettings::with
 pub const fn fraktor_persistence_testkit::state_kit::SerializationSettings::with_verify_commands(mut self, value: bool) -> Self	persistence-durable-state-behavior-test-kit
 pub const fn fraktor_persistence_testkit::state_kit::SerializationSettings::with_verify_equality(mut self, value: bool) -> Self	persistence-durable-state-behavior-test-kit
 pub const fn fraktor_persistence_testkit::state_kit::SerializationSettings::with_verify_state(mut self, value: bool) -> Self	persistence-durable-state-behavior-test-kit
-pub const fn fraktor_persistence_typed_domain::PersistenceMode::retains_writes(self) -> bool	persistence-mode
-pub const fn fraktor_persistence_typed_domain::PersistenceMode::writes_journal(self) -> bool	persistence-mode
 pub const fn fraktor_persistence_typed_domain::StateRevision::new(raw: u64) -> Self	data-value
 pub const fn fraktor_persistence_typed_domain::StateRevision::next(self) -> Option<Self>	persistence-state-sourced-effector
 pub const fn fraktor_persistence_typed_domain::StateRevision::value(self) -> u64	stored-value
@@ -1334,7 +1332,6 @@ pub const fn fraktor_persistence_typed_kernel::signal::SnapshotMetadata::new(per
 pub const fn fraktor_persistence_typed_kernel::state::DurableStateStoreError::cause(&self) -> &ActorError	persistence-state-sourced-effector
 pub const fn fraktor_persistence_typed_kernel::state::DurableStateStoreError::is_revision_conflict(&self) -> bool	persistence-state-sourced-effector
 pub const fn fraktor_persistence_typed_kernel::state::DurableStateStoreError::revision(&self) -> Option<u64>	persistence-state-sourced-effector
-pub const fn fraktor_persistence_typed_kernel::state::StateSourcedEffectorConfig::with_mode(mut self, mode: PersistenceMode) -> Self	persistence-state-sourced-effector
 pub const fn fraktor_persistence_typed_kernel::state::StateSourcedEffectorConfig::with_recovery_timeout(mut self, timeout: Duration) -> Self	persistence-state-sourced-effector
 pub const fn fraktor_persistence_typed_kernel::state::StateSourcedEffectorConfig::with_stash_capacity(mut self, capacity: NonZeroU64) -> Self	persistence-state-sourced-effector
 pub const fn fraktor_persistence_typed_kernel::state::StateSourcedEffectorConfig::with_stash_overflow_strategy(mut self, strategy: TypedStashOverflowStrategy) -> Self	persistence-state-sourced-effector
@@ -2811,6 +2808,7 @@ pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::journal::inmem::InmemJournal::PLUGIN_ID: &str	persistence-inmem-journal
+pub const fraktor_persistence_testkit::kit::DurableStateTestKitPlugin::PLUGIN_ID: &str	persistence-durable-state-behavior-test-kit
 pub const fraktor_persistence_testkit::kit::PersistenceTestKitPlugin::PLUGIN_ID: &str	persistence-actor-testkit
 pub const fraktor_persistence_testkit::kit::SnapshotTestKitPlugin::PLUGIN_ID: &str	persistence-actor-testkit
 pub const fraktor_persistence_testkit::state_kit::SerializationSettings::DISABLED: Self	persistence-durable-state-behavior-test-kit
@@ -3318,7 +3316,6 @@ pub enum fraktor_persistence_testkit::kit::JournalOperation	persistence-actor-te
 pub enum fraktor_persistence_testkit::kit::ProcessingResult	persistence-actor-testkit
 pub enum fraktor_persistence_testkit::kit::SnapshotOperation	persistence-actor-testkit
 pub enum fraktor_persistence_testkit::kit::TestKitError	persistence-actor-testkit
-pub enum fraktor_persistence_typed_domain::PersistenceMode	data-value
 pub enum fraktor_persistence_typed_domain::durable_state::CommandDisposition	persistence-durable-state-behavior
 pub enum fraktor_persistence_typed_domain::durable_state::PrimaryEffect<S>	persistence-durable-state-behavior
 pub enum fraktor_persistence_typed_domain::durable_state::StoreOperation<S>	persistence-durable-state-behavior
@@ -6703,6 +6700,8 @@ pub fn fraktor_persistence_testkit::fault::WakeGate::new() -> Self	persistence-t
 pub fn fraktor_persistence_testkit::fault::WakeGate::pending_polls(&self) -> usize	persistence-testkit
 pub fn fraktor_persistence_testkit::fault::WakeGate::release(&self)	persistence-testkit
 pub fn fraktor_persistence_testkit::fault::WakeGate::wakes_sent(&self) -> usize	persistence-testkit
+pub fn fraktor_persistence_testkit::kit::DurableStateTestKitPlugin::persistence_setup(store: &InMemoryDurableStateStore) -> PersistenceSetup	persistence-durable-state-behavior-test-kit
+pub fn fraktor_persistence_testkit::kit::DurableStateTestKitPlugin::plugin_settings(store: &InMemoryDurableStateStore) -> DurableStateStoreSettings	persistence-durable-state-behavior-test-kit
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::clear_all(&mut self)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::clear_all_preserving_seq_numbers(&mut self)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::clear_by_persistence_id(&mut self, persistence_id: &str)	persistence-actor-testkit
@@ -6908,12 +6907,14 @@ pub fn fraktor_persistence_typed_kernel::behavior::ReplyEffectWithStop::then_uns
 pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::from_config<R: Into<Effect<S>>>(config: StateSourcedEffectorConfig<S>, handler: impl Fn(&S, &M, &StateSourcedEffector<S, M>) -> R + Send + Sync + 'static) -> Self	persistence-durable-state-behavior
 pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::into_behavior(self) -> Behavior<M>	persistence-durable-state-behavior
 pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::last_sequence_number(effector: &StateSourcedEffector<S, M>) -> u64	persistence-durable-state-behavior
-pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::new<R: Into<Effect<S>>>(persistence_id: impl Into<String>, empty: S, store: Arc<dyn ErasedDurableStateStore>, handler: impl Fn(&S, &M) -> R + Send + Sync + 'static) -> Self where S: Clone + Sync	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::new<R: Into<Effect<S>>>(persistence_id: impl Into<String>, empty: S, handler: impl Fn(&S, &M) -> R + Send + Sync + 'static) -> Self where S: Clone + Sync	persistence-durable-state-behavior
 pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::on_persist_failure(mut self, strategy: BackoffSupervisorStrategy) -> Self	persistence-durable-state-behavior
 pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::persistence_id(&self) -> &str	persistence-durable-state-behavior
 pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::receive_signal(mut self, handler: impl Fn(&S, &StateEffectorSignal, u64) -> Result<bool, ActorError> + Send + Sync + 'static) -> Self	persistence-durable-state-behavior
 pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::snapshot_adapter(mut self, adapter: impl SnapshotAdapter<S>) -> Self	persistence-durable-state-behavior
-pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::with_enforced_replies<R: Into<ReplyEffect<S>>>(persistence_id: impl Into<String>, empty: S, store: Arc<dyn ErasedDurableStateStore>, handler: impl Fn(&S, &M) -> R + Send + Sync + 'static) -> Self where S: Clone + Sync	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::with_durable_state_store_plugin_config(mut self, settings: DurableStateStoreSettings) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::with_durable_state_store_plugin_id(mut self, plugin_id: PersistencePluginId) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::with_enforced_replies<R: Into<ReplyEffect<S>>>(persistence_id: impl Into<String>, empty: S, handler: impl Fn(&S, &M) -> R + Send + Sync + 'static) -> Self where S: Clone + Sync	persistence-durable-state-behavior
 pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::with_stash_capacity(mut self, capacity: NonZeroU64) -> Self	persistence-durable-state-behavior
 pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::with_stash_overflow_strategy(mut self, strategy: TypedStashOverflowStrategy) -> Self	persistence-durable-state-behavior
 pub fn fraktor_persistence_typed_kernel::durable_state::DurableStateBehavior::with_tag(mut self, tag: impl Into<String>) -> Self	persistence-durable-state-behavior
@@ -6941,8 +6942,10 @@ pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffector::delete_sta
 pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffector::last_revision(&self) -> u64	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffector::persist_state<F>(&self, ctx: &mut dyn ActorContext<M>, new_state: S, on_persisted: F) -> Result<Behavior<M>, ActorError> where F: FnOnce(&mut dyn ActorContext<M>, &S) -> Result<Behavior<M>, ActorError> + Send + 'static	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffector::with_state<R>(&self, ctx: &dyn ActorContext<M>, read: impl FnOnce(&S) -> R) -> Result<R, EffectorError>	persistence-state-sourced-effector
-pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffectorConfig::new(persistence_id: impl Into<String>, initial_state: impl Fn() -> S + Send + Sync + 'static, store: Arc<dyn ErasedDurableStateStore>, snapshot_adapter: impl SnapshotAdapter<S>) -> Self	persistence-state-sourced-effector
+pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffectorConfig::new(persistence_id: impl Into<String>, initial_state: impl Fn() -> S + Send + Sync + 'static, snapshot_adapter: impl SnapshotAdapter<S>) -> Self	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffectorConfig::with_clock(mut self, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self	persistence-state-sourced-effector
+pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffectorConfig::with_durable_state_store_plugin_config(mut self, settings: DurableStateStoreSettings) -> Self	persistence-state-sourced-effector
+pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffectorConfig::with_durable_state_store_plugin_id(mut self, plugin_id: PersistencePluginId) -> Self	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffectorConfig::with_on_persist_failure(mut self, strategy: BackoffSupervisorStrategy) -> Self	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffectorConfig::with_signal_handler(mut self, handler: impl Fn(&S, &StateEffectorSignal) -> Result<bool, ActorError> + Send + Sync + 'static) -> Self	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffectorConfig::with_tag(mut self, tag: impl Into<String>) -> Self	persistence-state-sourced-effector
@@ -11310,9 +11313,6 @@ pub fraktor_persistence_testkit::kit::TestKitError::ExpectedRejection	persistenc
 pub fraktor_persistence_testkit::kit::TestKitError::Extension(String)	persistence-actor-testkit
 pub fraktor_persistence_testkit::kit::TestKitError::PluginNotConfigured { plugin_id: String, reason: String }	persistence-actor-testkit
 pub fraktor_persistence_testkit::kit::TestKitError::Serialization(String)	persistence-actor-testkit
-pub fraktor_persistence_typed_domain::PersistenceMode::Deferred	data-value
-pub fraktor_persistence_typed_domain::PersistenceMode::Ephemeral	data-value
-pub fraktor_persistence_typed_domain::PersistenceMode::Persisted	data-value
 pub fraktor_persistence_typed_domain::durable_state::CommandDisposition::Consumed	persistence-durable-state-behavior
 pub fraktor_persistence_typed_domain::durable_state::CommandDisposition::Stashed	persistence-durable-state-behavior
 pub fraktor_persistence_typed_domain::durable_state::CommandDisposition::Unhandled	persistence-durable-state-behavior
@@ -14182,6 +14182,7 @@ pub struct fraktor_persistence_tck::DurableStateStoreTck	persistence-tck
 pub struct fraktor_persistence_tck::JournalTck	persistence-tck
 pub struct fraktor_persistence_tck::SnapshotStoreTck	persistence-tck
 pub struct fraktor_persistence_testkit::fault::WakeGate	persistence-testkit
+pub struct fraktor_persistence_testkit::kit::DurableStateTestKitPlugin	persistence-durable-state-behavior-test-kit
 pub struct fraktor_persistence_testkit::kit::PersistenceTestKit	persistence-actor-testkit
 pub struct fraktor_persistence_testkit::kit::PersistenceTestKitPlugin	persistence-actor-testkit
 pub struct fraktor_persistence_testkit::kit::PersistenceTestKitSettings	persistence-actor-testkit

@@ -19,8 +19,6 @@
 //!
 //! `None` stands for the `null` of the original.
 
-use std::sync::Arc;
-
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
 use fraktor_actor_typed_kernel::{adapter::typed::TypedActorRefOps, behavior::Behavior};
 use fraktor_persistence_testkit::memory::InMemoryDurableStateStore;
@@ -30,7 +28,10 @@ use fraktor_persistence_typed_kernel::{
   SnapshotAdapter,
 };
 
-use crate::{effector::run_until_idle, state_sourced_effector::Fixture};
+use crate::{
+  effector::run_until_idle,
+  state_sourced_effector::{Fixture, InStore},
+};
 
 /// The aggregate stores no `None`, so the store only gets texts.
 struct SomeText;
@@ -45,9 +46,9 @@ impl SnapshotAdapter<Option<String>> for SomeText {
   }
 }
 
-fn null_state(fixture: &Fixture, store: &Arc<InMemoryDurableStateStore>) -> Behavior<&'static str> {
+fn null_state(fixture: &Fixture, store: &InMemoryDurableStateStore) -> Behavior<&'static str> {
   let log = fixture.log.clone();
-  let config = StateSourcedEffectorConfig::new("a", || None, store.clone(), SomeText);
+  let config = StateSourcedEffectorConfig::new("a", || None, SomeText).in_store("test.state", store);
   DurableStateBehavior::from_config(
     config,
     move |state: &Option<String>, command: &&str, _| -> Effect<Option<String>> {
@@ -64,7 +65,7 @@ fn null_state(fixture: &Fixture, store: &Arc<InMemoryDurableStateStore>) -> Beha
 
 #[test]
 fn persist_and_update_state() {
-  let (fixture, store) = (Fixture::new(), Arc::default());
+  let (fixture, store) = (Fixture::new(), InMemoryDurableStateStore::new());
   let first = fixture.kit.spawn(null_state(&fixture, &store));
   first.tell("one");
   first.tell("two");
