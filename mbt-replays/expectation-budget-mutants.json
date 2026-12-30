@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/domain/specs/boundary/expectation_budget_boundary.qnt",
+  "source": "crates/persistence/adaptor-std/tests/quint_replays/expectation_budget_mbt_test.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-persistence-domain",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-adaptor-std",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence std driver MBT",
+  "test": "expectation_budget_mbt_test::expectation_budget_leaves_each_broken_spec_where_it_differs"
+}

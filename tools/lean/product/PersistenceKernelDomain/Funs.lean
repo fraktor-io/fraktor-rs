@@ -624,6 +624,58 @@ def
     else ok false
   else ok false
 
+/-- [fraktor_persistence_domain::expectation_budget::{fraktor_persistence_domain::expectation_budget::ExpectationBudget}::LEAST_INTERVAL]
+    Source: 'crates/persistence/domain/src/expectation_budget.rs', lines 37:2-37:44
+    Visibility: public -/
+@[global_simps, irreducible]
+def expectation_budget.ExpectationBudget.LEAST_INTERVAL : Std.U64 :=
+  1000000#u64
+
+/-- [fraktor_persistence_domain::expectation_budget::{fraktor_persistence_domain::expectation_budget::ExpectationBudget}::new]:
+    Source: 'crates/persistence/domain/src/expectation_budget.rs', lines 41:2-47:3
+    Visibility: public -/
+def expectation_budget.ExpectationBudget.new
+  (limit : Std.U64) (interval : Std.U64) :
+  Result expectation_budget.ExpectationBudget
+  := do
+  if interval < expectation_budget.ExpectationBudget.LEAST_INTERVAL
+  then
+    ok
+      {
+        left := limit,
+        interval := expectation_budget.ExpectationBudget.LEAST_INTERVAL
+      }
+  else ok { left := limit, interval }
+
+/-- [fraktor_persistence_domain::expectation_budget::{fraktor_persistence_domain::expectation_budget::ExpectationBudget}::is_used_up]:
+    Source: 'crates/persistence/domain/src/expectation_budget.rs', lines 51:2-53:3
+    Visibility: public -/
+def expectation_budget.ExpectationBudget.is_used_up
+  (self : expectation_budget.ExpectationBudget) : Result Bool := do
+  ok (self.left = 0#u64)
+
+/-- [fraktor_persistence_domain::expectation_budget::{fraktor_persistence_domain::expectation_budget::ExpectationBudget}::next_wait]:
+    Source: 'crates/persistence/domain/src/expectation_budget.rs', lines 57:2-63:3
+    Visibility: public -/
+def expectation_budget.ExpectationBudget.next_wait
+  (self : expectation_budget.ExpectationBudget) : Result Std.U64 := do
+  if self.left < self.interval
+  then ok self.left
+  else ok self.interval
+
+/-- [fraktor_persistence_domain::expectation_budget::{fraktor_persistence_domain::expectation_budget::ExpectationBudget}::after_turn]:
+    Source: 'crates/persistence/domain/src/expectation_budget.rs', lines 67:2-70:3
+    Visibility: public -/
+def expectation_budget.ExpectationBudget.after_turn
+  (self : expectation_budget.ExpectationBudget) (elapsed : Std.U64) :
+  Result expectation_budget.ExpectationBudget
+  := do
+  let cost ← if elapsed < self.interval
+               then ok elapsed
+               else ok self.interval
+  let i ← lift (core.num.U64.saturating_sub self.left cost)
+  ok { self with left := i }
+
 /-- [fraktor_persistence_domain::journal::replay_filter_bounds::{fraktor_persistence_domain::journal::replay_filter_bounds::ReplayFilterBounds}::DEFAULT]
     Source: 'crates/persistence/domain/src/journal/replay_filter_bounds.rs', lines 30:2-30:75
     Visibility: public -/

@@ -1789,4 +1789,243 @@ theorem stored_numbers_later_event_survives (s : StoredNumbers) (requested n : U
   rw [← Bool.not_eq_true, hb]
   scalar_tac
 
+/- The time that an expectation has left (`ExpectationBudget`, #3780). The definitions and statements
+translate `crates/persistence/domain/specs/boundary/expectation_budget_boundary.qnt`:
+
+| `expectation_budget_boundary.qnt` | theorem |
+|---|---|
+| `begun`, with an interval of 0 raised to one unit | `budget_new_spec` |
+| `usedUp` | `budget_used_up_iff` |
+| `waitOf`, `waitFits` | `budget_next_wait_spec`, `budget_waits_iff_time_is_left` |
+| `leftAfter` | `budget_after_turn_spec` |
+| `turned`, for any turns | `budget_is_used_up_iff_the_costs_cover_the_limit` |
+| `contractHolds`, a used-up limit has passed | `budget_is_not_used_up_before_the_limit` |
+| `contractHolds`, a used-up limit had its looks | `budget_allows_as_many_turns_as_intervals` |
+| `contractHolds`, turns that waited as told end | `budget_ends_after_the_intervals_of_the_limit` |
+
+The spec cites `TestKit.scala:329-358`. No theorem limits the budget or the times: `left`, `interval`
+and `elapsed` are any 64-bit numbers, zero and the highest one among them. -/
+namespace ExpectationBudgetSpec
+
+/-- `leftAfter` of the spec. -/
+def leftAfter (left interval took : Nat) : Nat := max 0 (left - min took interval)
+
+/-- What is left after turns that took `times`. -/
+def leftAfterAll (interval : Nat) : Nat → List Nat → Nat
+  | left, [] => left
+  | left, took :: times => leftAfterAll interval (leftAfter left interval took) times
+
+/-- Each turn took at least as long as the budget told it to wait. -/
+def WaitedAsTold (interval : Nat) : Nat → List Nat → Prop
+  | _, [] => True
+  | left, took :: times =>
+    min left interval ≤ took ∧ WaitedAsTold interval (leftAfter left interval took) times
+
+end ExpectationBudgetSpec
+
+open expectation_budget ExpectationBudgetSpec
+
+/-- The extracted turns, one after the other. -/
+def budgetAfterTurns (b : ExpectationBudget) : List U64 → Result ExpectationBudget
+  | [] => ok b
+  | took :: times => do
+    let b' ← ExpectationBudget.after_turn b took
+    budgetAfterTurns b' times
+
+/- The whole limit is left, and an interval below a millisecond is raised to one. -/
+theorem budget_new_spec (limit interval : U64) :
+    ExpectationBudget.new limit interval ⦃ b =>
+      b.left = limit ∧ b.interval.val = max interval.val 1000000 ∧ 0 < b.interval.val ⦄ := by
+  unfold ExpectationBudget.new
+  split <;> simp only [WP.spec_ok, true_and] <;> simp_all [ExpectationBudget.LEAST_INTERVAL] <;>
+    scalar_tac
+
+theorem budget_used_up_iff (b : ExpectationBudget) :
+    ExpectationBudget.is_used_up b ⦃ r => r = true ↔ b.left.val = 0 ⦄ := by
+  unfold ExpectationBudget.is_used_up
+  simp only [WP.spec_ok, decide_eq_true_eq]
+  scalar_tac
+
+/- The wait is the interval, or the rest of the time if that is shorter (`TestKit.scala:353`). -/
+theorem budget_next_wait_spec (b : ExpectationBudget) :
+    ExpectationBudget.next_wait b ⦃ w => w.val = min b.left.val b.interval.val ⦄ := by
+  unfold ExpectationBudget.next_wait
+  split <;> simp only [WP.spec_ok] <;> scalar_tac
+
+/- Every budget that `new` makes waits for some time exactly while it is not used up. -/
+theorem budget_waits_iff_time_is_left (limit interval : U64) :
+    (do let b ← ExpectationBudget.new limit interval; ExpectationBudget.next_wait b) ⦃ w =>
+      0 < w.val ↔ 0 < limit.val ⦄ := by
+  apply WP.spec_bind (budget_new_spec limit interval)
+  intro b hb
+  apply WP.spec_mono (budget_next_wait_spec b)
+  intro w hw
+  obtain ⟨hleft, _, hpos⟩ := hb
+  rw [hw, hleft]
+  scalar_tac
+
+/- A turn costs the time it took, but at most one interval, and never more than what is left. -/
+theorem budget_after_turn_spec (b : ExpectationBudget) (took : U64) :
+    ExpectationBudget.after_turn b took ⦃ r =>
+      r.left.val = leftAfter b.left.val b.interval.val took.val ∧ r.interval = b.interval ⦄ := by
+  unfold ExpectationBudget.after_turn leftAfter
+  split <;> simp only [bind_ok, lift, WP.spec_ok, u64_saturating_sub_val, and_true] <;> scalar_tac
+
+/- A turn that took no time costs nothing. One that took at least an interval costs just that. -/
+theorem budget_turn_at_its_bounds (b : ExpectationBudget) (took : U64) :
+    ExpectationBudget.after_turn b took ⦃ r =>
+      (took.val = 0 → r = b) ∧
+      (b.interval.val ≤ took.val → r.left.val = b.left.val - b.interval.val) ∧
+      r.left.val ≤ b.left.val ⦄ := by
+  apply WP.spec_mono (budget_after_turn_spec b took)
+  intro r hr
+  obtain ⟨hleft, hinterval⟩ := hr
+  unfold leftAfter at hleft
+  refine ⟨?_, ?_, ?_⟩
+  · intro hzero
+    have heq : r.left = b.left := by scalar_tac
+    cases r
+    cases b
+    simp_all
+  · intro hlong
+    scalar_tac
+  · scalar_tac
+
+/- More time left stays more after the same turn, and a longer turn leaves no more. -/
+theorem budget_after_turn_monotone (b c : ExpectationBudget) (short long : U64)
+    (hinterval : b.interval = c.interval) (hleft : b.left.val ≤ c.left.val)
+    (htook : short.val ≤ long.val) :
+    ExpectationBudget.after_turn b long ⦃ r =>
+      ExpectationBudget.after_turn c short ⦃ r' => r.left.val ≤ r'.left.val ⦄ ⦄ := by
+  apply WP.spec_mono (budget_after_turn_spec b long)
+  intro r hr
+  apply WP.spec_mono (budget_after_turn_spec c short)
+  intro r' hr'
+  rw [hr.1, hr'.1, hinterval]
+  unfold leftAfter
+  scalar_tac
+
+/- Any number of turns leaves what the spec says. -/
+theorem budget_after_turns_spec (times : List U64) (b : ExpectationBudget) :
+    budgetAfterTurns b times ⦃ r =>
+      r.left.val = leftAfterAll b.interval.val b.left.val (times.map UScalar.val) ∧
+      r.interval = b.interval ⦄ := by
+  induction times generalizing b with
+  | nil => simp [budgetAfterTurns, leftAfterAll]
+  | cons took times ih =>
+    unfold budgetAfterTurns
+    apply WP.spec_bind (budget_after_turn_spec b took)
+    intro b' hb'
+    apply WP.spec_mono (ih b')
+    intro r hr
+    rw [hb'.1, hb'.2] at hr
+    simpa [leftAfterAll] using hr
+
+private theorem left_bounds (interval : Nat) (times : List Nat) (left : Nat) :
+    left ≤ leftAfterAll interval left times + times.sum ∧
+      left ≤ leftAfterAll interval left times + times.length * interval := by
+  induction times generalizing left with
+  | nil => simp [leftAfterAll]
+  | cons took times ih =>
+    obtain ⟨hsum, hlen⟩ := ih (leftAfter left interval took)
+    have hcost : left ≤ leftAfter left interval took + min took interval := by
+      unfold leftAfter
+      scalar_tac
+    have htook : min took interval ≤ took := Nat.min_le_left _ _
+    have hinterval : min took interval ≤ interval := Nat.min_le_right _ _
+    simp only [leftAfterAll, List.sum_cons, List.length_cons, Nat.add_mul, Nat.one_mul]
+    constructor <;> scalar_tac
+
+private theorem left_after_waiting (interval : Nat) (times : List Nat) (left : Nat)
+    (hwaited : WaitedAsTold interval left times) :
+    leftAfterAll interval left times ≤ left - times.length * interval := by
+  induction times generalizing left with
+  | nil => simp [leftAfterAll]
+  | cons took times ih =>
+    obtain ⟨htold, hrest⟩ := hwaited
+    have hturn : leftAfter left interval took = left - interval := by
+      unfold leftAfter
+      scalar_tac
+    have hle := ih _ hrest
+    rw [hturn] at hle
+    simp only [leftAfterAll, List.length_cons, Nat.add_mul, Nat.one_mul, hturn]
+    rw [Nat.add_comm, ← Nat.sub_sub]
+    exact hle
+
+private theorem left_after_all_eq (interval : Nat) (times : List Nat) (left : Nat) :
+    leftAfterAll interval left times = left - (times.map (min · interval)).sum := by
+  induction times generalizing left with
+  | nil => simp [leftAfterAll]
+  | cons took times ih =>
+    have hturn : leftAfter left interval took = left - min took interval :=
+      Nat.max_eq_right (Nat.zero_le _)
+    simp only [leftAfterAll, List.map_cons, List.sum_cons, ih, hturn, Nat.sub_sub]
+
+/- Whatever the turns did, the time is up exactly when their times, each counted up to one interval,
+cover the limit. So actors that never come to rest do not keep an expectation from its end. -/
+theorem budget_is_used_up_iff_the_costs_cover_the_limit (b : ExpectationBudget) (times : List U64) :
+    budgetAfterTurns b times ⦃ r =>
+      r.left.val = 0 ↔
+        b.left.val ≤ ((times.map UScalar.val).map (min · b.interval.val)).sum ⦄ := by
+  apply WP.spec_mono (budget_after_turns_spec times b)
+  intro r hr
+  rw [hr.1, left_after_all_eq]
+  exact Nat.sub_eq_zero_iff_le
+
+/- `contractHolds`: the time is up only when the turns took the whole limit or more. -/
+theorem budget_is_not_used_up_before_the_limit (b : ExpectationBudget) (times : List U64) :
+    budgetAfterTurns b times ⦃ r =>
+      r.left.val = 0 → b.left.val ≤ (times.map UScalar.val).sum ⦄ := by
+  apply WP.spec_mono (budget_after_turns_spec times b)
+  intro r hr hzero
+  have hbound := (left_bounds b.interval.val (times.map UScalar.val) b.left.val).1
+  rw [← hr.1, hzero, Nat.zero_add] at hbound
+  exact hbound
+
+/- `contractHolds`: the time is up only after as many turns as the limit has intervals, however long
+each of them took. -/
+theorem budget_allows_as_many_turns_as_intervals (b : ExpectationBudget) (times : List U64) :
+    budgetAfterTurns b times ⦃ r =>
+      r.left.val = 0 → b.left.val ≤ times.length * b.interval.val ⦄ := by
+  apply WP.spec_mono (budget_after_turns_spec times b)
+  intro r hr hzero
+  have hbound := (left_bounds b.interval.val (times.map UScalar.val) b.left.val).2
+  rw [← hr.1, hzero, Nat.zero_add, List.length_map] at hbound
+  exact hbound
+
+/- `contractHolds`: turns that took as long as they were told to wait have used the time up once
+their intervals cover the limit, that is after `limit / interval` turns, rounded up. -/
+theorem budget_ends_after_the_intervals_of_the_limit (b : ExpectationBudget) (times : List U64)
+    (hwaited : WaitedAsTold b.interval.val b.left.val (times.map UScalar.val)) :
+    budgetAfterTurns b times ⦃ r =>
+      r.left.val = 0 ↔ b.left.val ≤ times.length * b.interval.val ⦄ := by
+  apply WP.spec_mono (budget_after_turns_spec times b)
+  intro r hr
+  have hupper := left_after_waiting b.interval.val _ b.left.val hwaited
+  have hlower := (left_bounds b.interval.val (times.map UScalar.val) b.left.val).2
+  rw [← hr.1, List.length_map] at hupper hlower
+  constructor
+  · intro hzero
+    rw [hzero, Nat.zero_add] at hlower
+    exact hlower
+  · intro hcovered
+    rw [Nat.sub_eq_zero_of_le hcovered] at hupper
+    exact Nat.le_zero.mp hupper
+
+/- The number of those turns for every limit and interval that `new` accepts. -/
+theorem budget_ends_after_ceil_turns (limit interval : U64) (times : List U64) :
+    ExpectationBudget.new limit interval ⦃ b =>
+      WaitedAsTold b.interval.val b.left.val (times.map UScalar.val) →
+        budgetAfterTurns b times ⦃ r =>
+          r.left.val = 0 ↔
+            (limit.val + max interval.val 1000000 - 1) / max interval.val 1000000 ≤ times.length ⦄ ⦄ := by
+  apply WP.spec_mono (budget_new_spec limit interval)
+  intro b hb hwaited
+  obtain ⟨hleft, hinterval, hpos⟩ := hb
+  apply WP.spec_mono (budget_ends_after_the_intervals_of_the_limit b times hwaited)
+  intro r hr
+  rw [hr, hleft, ← hinterval]
+  rw [Nat.div_le_iff_le_mul_add_pred hpos, Nat.mul_comm]
+  constructor <;> intro h <;> scalar_tac
+
 end PersistenceKernelDomain.Proofs

@@ -130,6 +130,13 @@ inductive event_sourcing.recovery.Recovery where
 structure event_sourcing.sequence_nr.SequenceNr where
   raw : Std.U64
 
+/-- [fraktor_persistence_domain::expectation_budget::ExpectationBudget]
+    Source: 'crates/persistence/domain/src/expectation_budget.rs', lines 29:0-32:1
+    Visibility: public -/
+structure expectation_budget.ExpectationBudget where
+  left : Std.U64
+  interval : Std.U64
+
 /-- [fraktor_persistence_domain::journal::replay_filter_bounds::ReplayFilterBounds]
     Source: 'crates/persistence/domain/src/journal/replay_filter_bounds.rs', lines 23:0-26:1
     Visibility: public -/
