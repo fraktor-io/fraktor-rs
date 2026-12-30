@@ -1,0 +1,12 @@
+[topic] the desk is open
+[topic] subscribers: 2
+[desk] read ["rain", "wind", "snow"], running
+[archive] read ["wind", "snow"], running
+[topic] the desk closes
+[topic] subscribers: 1
+[desk] read ["rain", "wind", "snow"], aborted by its materializer
+[archive] read ["wind", "snow", "sun"], running
+[topic] subscribers: 0
+[archive] read ["wind", "snow", "sun"], aborted by its materializer
+[materializer] shut down: true
+[system] terminated, refuses a new materializer: true

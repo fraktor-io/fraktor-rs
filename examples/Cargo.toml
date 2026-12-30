@@ -516,3 +516,19 @@ path = "examples/stream/classic/stream_tcp_echo.rs"
 [[example]]
 name = "stream_typed_interop"
 path = "examples/stream/typed/stream_typed_interop.rs"
+
+[[example]]
+name = "stream_typed_actor_flow_ask"
+path = "examples/stream/typed/stream_typed_actor_flow_ask.rs"
+
+[[example]]
+name = "stream_typed_actor_sink_ack"
+path = "examples/stream/typed/stream_typed_actor_sink_ack.rs"
+
+[[example]]
+name = "stream_typed_actor_source_backpressure"
+path = "examples/stream/typed/stream_typed_actor_source_backpressure.rs"
+
+[[example]]
+name = "stream_typed_pubsub_materializer"
+path = "examples/stream/typed/stream_typed_pubsub_materializer.rs"

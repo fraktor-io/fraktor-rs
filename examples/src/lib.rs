@@ -65,7 +65,15 @@ pub mod stream_support;
 #[cfg(feature = "std")]
 pub mod stream_tcp_echo;
 #[cfg(feature = "std")]
+pub mod stream_typed_actor_flow_ask;
+#[cfg(feature = "std")]
+pub mod stream_typed_actor_sink_ack;
+#[cfg(feature = "std")]
+pub mod stream_typed_actor_source_backpressure;
+#[cfg(feature = "std")]
 pub mod stream_typed_interop;
+#[cfg(feature = "std")]
+pub mod stream_typed_pubsub_materializer;
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "std")]
