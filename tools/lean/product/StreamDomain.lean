@@ -7,6 +7,7 @@ import StreamDomain.HeldBatch
 import StreamDomain.LimitBudget
 import StreamDomain.MapConcatStep
 import StreamDomain.OverflowStrategy
+import StreamDomain.Counting
 import StreamDomain.PreviousElement
 import StreamDomain.RingBufferReaders
 import StreamDomain.EmitQueue

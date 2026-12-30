@@ -32,8 +32,12 @@ use crate::kernel::{
   graph_ops::{junction::Concat, GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
   operators::{
-    basic_sources_sinks::SinkValue, filter::FilterStage, flatten::MapConcatStage, windowing::LimitWeightedStage,
-    LogStage, LogWithMarkerStage, MapStage, TakeWhileStage, TypedFlowStage,
+    basic_sources_sinks::SinkValue,
+    filter::FilterStage,
+    flatten::MapConcatStage,
+    ops::{CollectStage, DropStage, TakeStage},
+    windowing::LimitWeightedStage,
+    LogStage, LogWithMarkerStage, MapStage, TakeWhileStage, TypedFlowStage, ZipWithIndexStage,
   },
   shape::{FlowShape, Inlet, Outlet},
   substream::{prefix_and_tail::FlatMapPrefixStage, sink::SubSink, source::SubSource},
@@ -287,6 +291,53 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
     E: Error + Send + Sync + 'static,
   {
     self.via(Flow::filtering_not(FilterStage::try_new(move |element| p(element).map(|passes| !passes))))
+  }
+
+  /// Emits what `partial` answers `Some` for, and skips the other elements (`collect`, `Flow.scala:1764`).
+  ///
+  /// The supervision strategy decides about a panic of `partial`: `Stop` fails the stream, and `Resume` and
+  /// `Restart` skip the element (`Ops.scala:257-265`). See also [`try_collect`](Self::try_collect).
+  #[must_use]
+  pub fn collect<Next: Send + 'static>(
+    self,
+    partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static,
+  ) -> Flow<In, Next, Mat> {
+    self.via_stage(CollectStage::new(move |element| Ok(partial(element))))
+  }
+
+  /// Like [`collect`](Self::collect), with a function that may fail. The supervision strategy decides about
+  /// its error as about a panic, also where a panic cannot be caught.
+  #[must_use]
+  pub fn try_collect<Next: Send + 'static, E>(
+    self,
+    partial: impl Fn(Out) -> Result<Option<Next>, E> + Send + Sync + 'static,
+  ) -> Flow<In, Next, Mat>
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    self.via_stage(CollectStage::new(move |element| partial(element).map_err(StreamError::from_error)))
+  }
+
+  /// Drops the first `count` elements, none for a count of zero or less (`drop`, `Flow.scala:2344`).
+  #[must_use]
+  pub fn drop(self, count: i64) -> Self {
+    self.via_stage(DropStage::new(count))
+  }
+
+  /// Emits the first `count` elements, and completes together with the last of them (`take`,
+  /// `Flow.scala:2380`).
+  ///
+  /// For a count of zero or less it completes at the first demand, without asking its upstream.
+  #[must_use]
+  pub fn take(self, count: i64) -> Self {
+    self.via_stage(TakeStage::new(count))
+  }
+
+  /// Pairs each element with its index, which starts at zero in each materialization (`zipWithIndex`,
+  /// `Flow.scala:3389`).
+  #[must_use]
+  pub fn zip_with_index(self) -> Flow<In, (Out, i64), Mat> {
+    self.via_stage(ZipWithIndexStage::new())
   }
 
   /// Transforms the materialized value of this flow (`Flow.mapMaterializedValue`).

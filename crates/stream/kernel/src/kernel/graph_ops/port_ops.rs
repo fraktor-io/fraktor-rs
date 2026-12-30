@@ -20,11 +20,18 @@ use core::error::Error;
 
 use fraktor_stream_domain::graph_ops::GraphWiringError;
 
-use super::{GraphDsl, TypedFlow};
+use super::{GraphDsl, GraphFlow, TypedFlow};
 use crate::kernel::{
   attributes::Attributes,
-  operators::{flatten::MapConcatStage, windowing::LimitWeightedStage, TakeWhileStage, TypedFlowStage},
+  error::StreamError,
+  operators::{
+    flatten::MapConcatStage,
+    ops::{CollectStage, DropStage, TakeStage},
+    windowing::LimitWeightedStage,
+    TakeWhileStage, TypedFlowStage, ZipWithIndexStage,
+  },
   shape::{FlowShape, Inlet, Outlet, UniformFanInShape},
+  traversal::NotUsed,
 };
 
 /// Pending wiring that starts at an outlet, created by [`GraphDsl::from`].
@@ -169,5 +176,72 @@ impl<'a, T: Send + 'static> PortOps<'a, T> {
   fn through<S: TypedFlowStage<In = T>>(self, stage: S) -> Result<PortOps<'a, S::Out>, GraphWiringError> {
     let flow = self.builder.add(TypedFlow::new(stage));
     self.via(&flow)
+  }
+
+  /// Emits what `partial` answers `Some` for, and skips the other elements (`collect`, `Flow.scala:1764`).
+  ///
+  /// The supervision strategy decides about a panic of `partial`: `Stop` fails the stream, and `Resume` and
+  /// `Restart` skip the element (`Ops.scala:257-265`). See also [`try_collect`](Self::try_collect).
+  ///
+  /// # Errors
+  /// Returns a wiring error if either port is unknown or already connected.
+  pub fn collect<Next: Send + 'static>(
+    self,
+    partial: impl Fn(T) -> Option<Next> + Send + Sync + 'static,
+  ) -> Result<PortOps<'a, Next>, GraphWiringError> {
+    self.append(CollectStage::new(move |element| Ok(partial(element))))
+  }
+
+  /// Like [`collect`](Self::collect), with a function that may fail. The supervision strategy decides about
+  /// its error as about a panic, also where a panic cannot be caught.
+  ///
+  /// # Errors
+  /// Returns a wiring error if either port is unknown or already connected.
+  pub fn try_collect<Next: Send + 'static, E>(
+    self,
+    partial: impl Fn(T) -> Result<Option<Next>, E> + Send + Sync + 'static,
+  ) -> Result<PortOps<'a, Next>, GraphWiringError>
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    self.append(CollectStage::new(move |element| partial(element).map_err(StreamError::from_error)))
+  }
+
+  /// Drops the first `count` elements, none for a count of zero or less (`drop`, `Flow.scala:2344`).
+  ///
+  /// # Errors
+  /// Returns a wiring error if either port is unknown or already connected.
+  pub fn drop(self, count: i64) -> Result<Self, GraphWiringError> {
+    self.append(DropStage::new(count))
+  }
+
+  /// Emits the first `count` elements, and completes together with the last of them (`take`,
+  /// `Flow.scala:2380`).
+  ///
+  /// For a count of zero or less it completes at the first demand, without asking its upstream.
+  ///
+  /// # Errors
+  /// Returns a wiring error if either port is unknown or already connected.
+  pub fn take(self, count: i64) -> Result<Self, GraphWiringError> {
+    self.append(TakeStage::new(count))
+  }
+
+  /// Pairs each element with its index, which starts at zero in each materialization (`zipWithIndex`,
+  /// `Flow.scala:3389`).
+  ///
+  /// # Errors
+  /// Returns a wiring error if either port is unknown or already connected.
+  pub fn zip_with_index(self) -> Result<PortOps<'a, (T, i64)>, GraphWiringError> {
+    self.append(ZipWithIndexStage::new())
+  }
+
+  /// Adds `stage` to the graph and wires the outlet through it.
+  fn append<S: TypedFlowStage<In = T, Mat = NotUsed>>(self, stage: S) -> Result<PortOps<'a, S::Out>, GraphWiringError>
+  where
+    S::Out: Send + 'static,
+  {
+    let (shape, value) = GraphFlow::from_flow_stage(stage).add_to(self.builder)?;
+    self.builder.discard(value)?;
+    self.via(&shape)
   }
 }

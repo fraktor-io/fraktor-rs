@@ -393,6 +393,18 @@ structure converters.sink_pull_gate.SinkPullGate where
   queue_remaining : Std.I32
   already_pulled : Bool
 
+/-- [fraktor_stream_domain::counting::element_index::ElementIndex]
+    Source: 'crates/stream/domain/src/counting/element_index.rs', lines 26:0-28:1
+    Visibility: public -/
+structure counting.element_index.ElementIndex where
+  index : Std.I64
+
+/-- [fraktor_stream_domain::counting::elements_left::ElementsLeft]
+    Source: 'crates/stream/domain/src/counting/elements_left.rs', lines 24:0-26:1
+    Visibility: public -/
+structure counting.elements_left.ElementsLeft where
+  left : Std.I64
+
 /-- [fraktor_stream_domain::file_io::chunk_read::ChunkRead]
     Source: 'crates/stream/domain/src/file_io/chunk_read.rs', lines 21:0-26:1
     Visibility: public -/
