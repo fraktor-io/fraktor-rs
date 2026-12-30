@@ -21,29 +21,95 @@ set_option maxRecDepth 2048
 
 namespace check_domain
 
+/-- [check_domain::merge_group_split::{check_domain::merge_group_split::ShardCount}::of]:
+    Source: 'check-domain/src/merge_group_split.rs', lines 21:2-29:3
+    Visibility: public -/
+def merge_group_split.ShardCount.of
+  (number : Std.U32) : Result (Option merge_group_split.ShardCount) := do
+  match number with
+  | 2#uscalar => ok (some merge_group_split.ShardCount.Two)
+  | 4#uscalar => ok (some merge_group_split.ShardCount.Four)
+  | 8#uscalar => ok (some merge_group_split.ShardCount.Eight)
+  | 16#uscalar => ok (some merge_group_split.ShardCount.Sixteen)
+  | _ => ok none
+
+/-- [check_domain::merge_group_split::{check_domain::merge_group_split::ShardCount}::number]:
+    Source: 'check-domain/src/merge_group_split.rs', lines 31:2-38:3
+    Visibility: public -/
+def merge_group_split.ShardCount.number
+  (self : merge_group_split.ShardCount) : Result Std.U32 := do
+  match self with
+  | merge_group_split.ShardCount.Two => ok 2#u32
+  | merge_group_split.ShardCount.Four => ok 4#u32
+  | merge_group_split.ShardCount.Eight => ok 8#u32
+  | merge_group_split.ShardCount.Sixteen => ok 16#u32
+
+/-- [check_domain::merge_group_split::{check_domain::merge_group_split::Shard}::of]:
+    Source: 'check-domain/src/merge_group_split.rs', lines 52:2-58:3
+    Visibility: public -/
+def merge_group_split.Shard.of
+  (number : Std.U32) (count : merge_group_split.ShardCount) :
+  Result (Option merge_group_split.Shard)
+  := do
+  if number >= 1#u32
+  then
+    let i ← merge_group_split.ShardCount.number count
+    if number <= i
+    then ok (some { number })
+    else ok none
+  else ok none
+
+/-- [check_domain::merge_group_split::layout]:
+    Source: 'check-domain/src/merge_group_split.rs', lines 102:0-109:1 -/
+def merge_group_split.layout
+  (count : merge_group_split.ShardCount) :
+  Result merge_group_split.Layout
+  := do
+  match count with
+  | merge_group_split.ShardCount.Two =>
+    ok { named := 2#u32, integration := 0#u32, first_buckets := 192#u8 }
+  | merge_group_split.ShardCount.Four =>
+    ok { named := 2#u32, integration := 2#u32, first_buckets := 96#u8 }
+  | merge_group_split.ShardCount.Eight =>
+    ok { named := 4#u32, integration := 4#u32, first_buckets := 16#u8 }
+  | merge_group_split.ShardCount.Sixteen =>
+    ok { named := 12#u32, integration := 4#u32, first_buckets := 16#u8 }
+
 /-- [check_domain::merge_group_split::place]:
-    Source: 'check-domain/src/merge_group_split.rs', lines 33:0-45:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 112:0-133:1
     Visibility: public -/
 def merge_group_split.place
-  (kind : merge_group_split.SuiteKind) (pinned_second : Bool)
-  (low_bucket : Bool) :
+  (suite : merge_group_split.Suite) (count : merge_group_split.ShardCount) :
   Result merge_group_split.Placement
   := do
-  match kind with
-  | merge_group_split.SuiteKind.Lib =>
-    ok (merge_group_split.Placement.Run merge_group_split.Shard.First)
-  | merge_group_split.SuiteKind.Test =>
-    if pinned_second
-    then ok (merge_group_split.Placement.Run merge_group_split.Shard.Second)
+  let l ← merge_group_split.layout count
+  match suite with
+  | merge_group_split.Suite.Lib =>
+    ok (merge_group_split.Placement.Run { number := 1#u32 })
+  | merge_group_split.Suite.Held =>
+    ok (merge_group_split.Placement.Run { number := 2#u32 })
+  | merge_group_split.Suite.Integration slot =>
+    if l.integration = 0#u32
+    then ok (merge_group_split.Placement.Run { number := 2#u32 })
     else
-      if low_bucket
-      then ok (merge_group_split.Placement.Run merge_group_split.Shard.First)
-      else ok (merge_group_split.Placement.Run merge_group_split.Shard.Second)
-  | merge_group_split.SuiteKind.Other =>
-    ok merge_group_split.Placement.Unsupported
+      let i ← l.named + 1#u32
+      let i1 ← lift (UScalar.cast .U32 slot)
+      let i2 ← i1 % l.integration
+      let i3 ← i + i2
+      ok (merge_group_split.Placement.Run { number := i3 })
+  | merge_group_split.Suite.Named bucket =>
+    if bucket < l.first_buckets
+    then ok (merge_group_split.Placement.Run { number := 1#u32 })
+    else
+      let i ← lift (UScalar.cast .U32 bucket)
+      let i1 ← l.named - 1#u32
+      let i2 ← i % i1
+      let i3 ← 2#u32 + i2
+      ok (merge_group_split.Placement.Run { number := i3 })
+  | merge_group_split.Suite.Other => ok merge_group_split.Placement.Unsupported
 
 /-- [check_domain::merge_group_split::split_verdict]:
-    Source: 'check-domain/src/merge_group_split.rs', lines 75:0-89:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 163:0-177:1
     Visibility: public -/
 def merge_group_split.split_verdict
   (facts : merge_group_split.SplitFacts) :
@@ -66,7 +132,7 @@ def merge_group_split.split_verdict
           else ok merge_group_split.SplitVerdict.Complete
 
 /-- [check_domain::merge_group_split::inventory_verdict]:
-    Source: 'check-domain/src/merge_group_split.rs', lines 160:0-170:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 259:0-269:1
     Visibility: public -/
 def merge_group_split.inventory_verdict
   (facts : merge_group_split.InventoryFacts) :

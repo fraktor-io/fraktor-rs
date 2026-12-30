@@ -101,14 +101,17 @@ fn shard(part: &'static str, mode: &'static str, packages: &'static str) -> [&'s
   ["check-run", "--merge-group-shard", part, "--scope-mode", mode, "--packages", packages]
 }
 
+/// Three graphs do not depend on the number of shards. The small workspace fills 2 of 2, 4 of 4, 5
+/// of 8 and 5 of 16 shards, and an empty one asks nothing.
 #[test]
-fn the_check_asks_cargo_five_times_and_builds_nothing() {
+fn the_check_asks_cargo_about_every_number_of_shards_and_builds_nothing() {
   let root = workspace::workspace();
   let seen = observe(root.path(), &["merge-group-split"], &[], None);
   assert!(seen.output.status.success(), "{}", seen.stderr);
-  assert!(seen.stdout().starts_with("merge-group-split: Complete: "), "{}", seen.stdout());
+  let lines: Vec<_> = seen.stdout().lines().map(|line| line.split(", ").next().unwrap().to_owned()).collect();
+  assert_eq!(lines, [2, 4, 8, 16].map(|count| format!("merge-group-split: Complete: {count} shards")));
   assert_eq!(seen.builds(), [""; 0]);
-  assert_eq!(seen.calls.len(), 5, "{:?}", seen.calls);
+  assert_eq!(seen.calls.len(), 3 + 2 + 4 + 5 + 5, "{:?}", seen.calls);
   assert!(seen.calls.iter().all(|call| call.starts_with("1 ")), "{:?}", seen.calls);
   assert!(!root.path().join("target").exists());
 }
@@ -146,9 +149,43 @@ fn shard_two_narrows_what_runs_and_not_what_it_builds() {
 }
 
 #[test]
-fn a_split_that_loses_a_test_fails_both_shards_and_builds_nothing() {
+fn an_integration_shard_leaves_the_packages_of_the_others_out() {
   let root = workspace::workspace();
-  for part in ["1/2", "2/2"] {
+  let seen = observe(root.path(), &shard("3/4", "full", ""), &second_shard()[1..2], None);
+  assert!(seen.output.status.success(), "{}", seen.stderr);
+  assert_eq!(seen.calls.iter().filter(|call| call.contains("--unit-graph")).count(), 3 + 4);
+  let selection = "--workspace --exclude plain --test integration";
+  assert_eq!(seen.builds(), [
+    format!("unset nextest list --locked {selection} --message-format json"),
+    format!("unset nextest run --locked {selection} --fail-fast --retries 0 --no-tests=pass"),
+  ]);
+}
+
+/// A call without a selection would build and run the whole workspace.
+#[test]
+fn a_shard_without_a_test_executable_runs_nothing() {
+  let root = workspace::workspace();
+  let seen = observe(root.path(), &shard("8/8", "full", ""), &[], None);
+  assert!(seen.output.status.success(), "{}", seen.stderr);
+  assert!(seen.stdout().ends_with("merge-group shard 8/8: no test executable\n"), "{}", seen.stdout());
+  assert_eq!(seen.builds(), [""; 0]);
+}
+
+#[test]
+fn a_shard_outside_the_accepted_numbers_is_refused_before_cargo_starts() {
+  let root = workspace::workspace();
+  for part in ["5/4", "0/4", "1/3", "1/1"] {
+    let seen = observe(root.path(), &shard(part, "full", ""), &[], None);
+    assert_eq!(seen.output.status.code(), Some(1), "{}", seen.stderr);
+    assert!(seen.stderr.contains(&format!("shard \"{part}\" is not K/N with N one of 2, 4, 8, 16")), "{}", seen.stderr);
+    assert_eq!(seen.calls, [""; 0]);
+  }
+}
+
+#[test]
+fn a_split_that_loses_a_test_fails_every_shard_and_builds_nothing() {
+  let root = workspace::workspace();
+  for part in ["1/2", "2/2", "3/4", "4/4"] {
     let seen = observe(root.path(), &shard(part, "full", ""), &first_shard(), Some("c_first"));
     assert_eq!(seen.output.status.code(), Some(1), "{}", seen.stderr);
     assert!(seen.stderr.contains("merge-group-split: Missing: "), "{}", seen.stderr);

@@ -248,6 +248,20 @@ fn a_failed_test_leaves_no_evidence() {
   assert!(!handover.artifact("cargo-inventory-2.json").exists());
 }
 
+/// The job has two shards, whatever `merge-group-tests` has.
+#[test]
+fn a_shard_of_another_number_of_shards_is_refused() {
+  let handover = Handover::new();
+  let output = handover
+    .xtask(&["check-run", "--workspace-shard", "3/4", "--shard-report", "report", "--shard-inventory", "inventory"])
+    .output()
+    .unwrap();
+  assert_eq!(output.status.code(), Some(1));
+  let refusal = r#"shard "3/4": check-tests-workspace has 2 shards"#;
+  assert!(stderr(&output).contains(refusal), "{}", stderr(&output));
+  assert_eq!(fs::read_to_string(handover.artifact("calls")).unwrap_or_default(), "");
+}
+
 #[test]
 fn a_shard_stops_before_its_tests_when_nextest_lists_another_half() {
   let handover = Handover::new();

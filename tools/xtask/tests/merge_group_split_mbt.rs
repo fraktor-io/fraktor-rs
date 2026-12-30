@@ -1,20 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Replays every scenario of `tools/xtask/specs/merge_group_split.qnt` under every schedule of the
-//! two jobs, through the placement and the comparison `xtask merge-group-split` runs (#2177).
+//! Replays every scenario of `tools/xtask/specs/merge_group_split.qnt` with 2, 4, 8 and 16 jobs
+//! under every schedule, through the placement and the comparison `xtask merge-group-split` runs
+//! (#2177).
 
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use std::{
+  cell::RefCell,
+  collections::{BTreeMap, BTreeSet},
+  rc::Rc,
+};
 
-use check_domain::merge_group_split::{place, split_verdict, Build, Placement, Shard, SplitBuild, SuiteKind};
+use check_domain::merge_group_split::{
+  place, split_verdict, Build as Part, Placement, ShardCount, SplitBuild, SplitFacts, Suite,
+};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
 };
 use serde::Deserialize;
 
-const SCENARIOS: [&str; 9] = [
+const SCENARIOS: [&str; 11] = [
   "whole",
   "name-dropped",
   "name-in-both",
+  "shard-dropped",
+  "package-not-left-out",
   "examples-forgotten",
   "exclusion-forgotten",
   "examples-as-tests",
@@ -22,31 +31,47 @@ const SCENARIOS: [&str; 9] = [
   "empty-graph",
   "kind-unsupported",
 ];
-const SCHEDULES: [[(Shard, &str); 4]; 5] = [
-  [(Shard::First, "check"), (Shard::Second, "check"), (Shard::First, "pass"), (Shard::Second, "pass")],
-  [(Shard::Second, "check"), (Shard::Second, "pass"), (Shard::First, "check"), (Shard::First, "pass")],
-  [(Shard::First, "check"), (Shard::First, "pass"), (Shard::Second, "check"), (Shard::Second, "fail")],
-  [(Shard::First, "check"), (Shard::First, "fail"), (Shard::Second, "cancel"), (Shard::Second, "check")],
-  [(Shard::Second, "check"), (Shard::First, "cancel"), (Shard::Second, "pass"), (Shard::First, "check")],
+/// The jobs of an event, and its name.
+const SCHEDULES: [[(&str, &str); 4]; 5] = [
+  [("all", "check"), ("all", "pass"), ("all", "cancel"), ("all", "check")],
+  [("last", "check"), ("last", "pass"), ("all but last", "check"), ("all but last", "pass")],
+  [("all", "check"), ("all but last", "pass"), ("last", "fail"), ("last", "pass")],
+  [("first", "check"), ("first", "fail"), ("all but first", "cancel"), ("all but first", "check")],
+  [("all but last", "check"), ("last", "cancel"), ("all but last", "pass"), ("last", "check")],
 ];
 const TURNS_PER_CASE: usize = 6;
-const TURNS: usize = TURNS_PER_CASE * SCHEDULES.len() * SCENARIOS.len();
+const TURNS_PER_COUNT: usize = TURNS_PER_CASE * SCHEDULES.len();
+const TURNS_PER_SCENARIO: usize = TURNS_PER_COUNT * ShardCount::ALL.len();
+const TURNS: usize = TURNS_PER_SCENARIO * SCENARIOS.len();
+/// The most jobs of the model. Its map of phases has "none" for the jobs that are not there.
+const JOBS: u32 = 16;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Fault {
-  /// The second job runs its half of all tests as before the split, whatever the check says.
+  /// The last job runs a part of all tests as before the split, whatever the check says.
   FallsBack,
   /// An empty unit graph counts as one that was compared.
   EmptyAccepted,
-  /// A suite neither shard can select is left out without a word.
+  /// A suite no shard can select is left out without a word.
   UnsupportedSkipped,
+  /// The check does not miss what the shards after the second would build.
+  LaterShardsSkipped,
+  /// The placement of two shards, whatever the number of shards is.
+  CountIgnored,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 struct Target {
   name:     String,
   kind:     String,
+  package:  String,
   features: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+struct Build {
+  target: Target,
+  shard:  u32,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -60,16 +85,15 @@ struct Facts {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-#[serde(rename_all = "camelCase")]
 struct World {
-  scenario:   String,
-  facts:      Facts,
-  verdict:    String,
-  first:      String,
-  second:     String,
-  ran_first:  BTreeSet<Target>,
-  ran_second: BTreeSet<Target>,
-  gate:       String,
+  scenario: String,
+  count:    u32,
+  builds:   BTreeSet<Build>,
+  facts:    Facts,
+  verdict:  String,
+  phases:   BTreeMap<u32, String>,
+  ran:      BTreeSet<Build>,
+  gate:     String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -79,40 +103,54 @@ struct View {
 }
 
 fn target(name: &str, kind: &str) -> Target {
-  Target { name: name.into(), kind: kind.into(), features: "workspace".into() }
+  Target { name: name.into(), kind: kind.into(), package: String::new(), features: "workspace".into() }
+}
+
+fn integration(package: &str) -> Target {
+  Target { package: package.into(), ..target("integration", "test") }
 }
 
 fn is_suite(target: &Target) -> bool {
   ["lib", "test", "other"].contains(&target.kind.as_str())
 }
 
-fn suites(units: &[Target]) -> Vec<Target> {
-  units.iter().filter(|target| is_suite(target)).cloned().collect()
+/// What `xtask` reads from a target, with the hashes that the model gives the names.
+fn suite(target: &Target) -> Suite {
+  let slot = |package: &str| "abcd".find(package).unwrap() as u8;
+  match (target.kind.as_str(), target.name.as_str()) {
+    | ("lib", _) => Suite::Lib,
+    | ("test", "integration") => Suite::Integration { slot: slot(&target.package) },
+    | ("test", "held") => Suite::Held,
+    | ("test", "early") => Suite::Named { bucket: 10 },
+    | ("test", "middle") => Suite::Named { bucket: 100 },
+    | ("test", _) => Suite::Named { bucket: 200 },
+    | _ => Suite::Other,
+  }
 }
 
 struct Split {
+  count:       ShardCount,
   today:       Vec<Target>,
-  first:       Vec<Target>,
-  second:      Vec<Target>,
+  builds:      Vec<Build>,
   examples:    Vec<Target>,
   unsupported: u32,
 }
 
 impl Split {
-  fn whole(mut today: Vec<Target>, fault: Option<Fault>) -> Self {
-    let (mut first, mut second, mut unsupported) = (vec![], vec![], vec![]);
-    for suite in suites(&today) {
-      let kind = match suite.kind.as_str() {
-        | "lib" => SuiteKind::Lib,
-        | "test" => SuiteKind::Test,
-        | _ => SuiteKind::Other,
-      };
-      let pinned = ["held", "integration"].contains(&suite.name.as_str());
-      let low = ["early", "held", "integration"].contains(&suite.name.as_str());
-      match place(kind, pinned, low) {
-        | Placement::Run(Shard::First) => first.push(suite),
-        | Placement::Run(Shard::Second) => second.push(suite),
-        | Placement::Unsupported => unsupported.push(suite),
+  fn shard_of(target: &Target, count: ShardCount) -> Option<u32> {
+    match place(suite(target), count) {
+      | Placement::Run(shard) => Some(shard.number()),
+      | Placement::Unsupported => None,
+    }
+  }
+
+  fn whole(mut today: Vec<Target>, count: ShardCount, fault: Option<Fault>) -> Self {
+    let placed = if fault == Some(Fault::CountIgnored) { ShardCount::Two } else { count };
+    let (mut builds, mut unsupported) = (vec![], vec![]);
+    for target in today.iter().filter(|target| is_suite(target)).cloned() {
+      match Self::shard_of(&target, placed) {
+        | Some(shard) => builds.push(Build { target, shard }),
+        | None => unsupported.push(target),
       }
     }
     if fault == Some(Fault::UnsupportedSkipped) {
@@ -120,31 +158,37 @@ impl Split {
       unsupported.clear();
     }
     let examples = today.iter().filter(|target| target.kind == "example").cloned().collect();
-    Self { today, first, second, examples, unsupported: unsupported.len() as u32 }
+    Self { count, today, builds, examples, unsupported: unsupported.len() as u32 }
   }
 
-  fn of(scenario: &str, fault: Option<Fault>) -> Self {
-    let mut today = vec![
-      target("unit", "lib"),
-      target("held", "test"),
-      target("integration", "test"),
-      target("early", "test"),
-      target("late", "test"),
-      target("demo", "example"),
-    ];
+  fn of(scenario: &str, count: ShardCount, fault: Option<Fault>) -> Self {
+    let mut today: Vec<_> = ["a", "b", "c", "d"].map(integration).into();
+    today.extend([("unit", "lib"), ("held", "test"), ("early", "test")].map(|(name, kind)| target(name, kind)));
+    today.extend([("middle", "test"), ("late", "test"), ("demo", "example")].map(|(name, kind)| target(name, kind)));
     if scenario == "empty-graph" {
       today.clear();
     } else if scenario == "kind-unsupported" {
       today.push(target("tool", "other"));
     }
-    let mut split = Self::whole(today, fault);
+    let mut split = Self::whole(today, count, fault);
+    let builds = &mut split.builds;
+    let first = |target: Target| Build { target, shard: 1 };
     match scenario {
-      | "name-dropped" => split.first.retain(|target| target.name != "early"),
-      | "name-in-both" => split.first.push(target("late", "test")),
+      | "name-dropped" => builds.retain(|build| build.target.name != "early"),
+      | "name-in-both" => builds.push(first(target("late", "test"))),
+      | "shard-dropped" => builds.retain(|build| build.shard != count.number()),
+      | "package-not-left-out" => {
+        let build = Build { target: integration("a"), shard: Self::shard_of(&integration("b"), count).unwrap() };
+        if !builds.contains(&build) {
+          builds.push(build);
+        }
+      },
       | "examples-forgotten" => split.examples.clear(),
-      | "exclusion-forgotten" => split.first.push(target("heldUnit", "lib")),
+      | "exclusion-forgotten" => builds.push(first(target("heldUnit", "lib"))),
       | "examples-as-tests" => split.examples = vec![target("demo", "example-test")],
-      | "features-narrowed" => split.second.iter_mut().for_each(|target| target.features = "package".into()),
+      | "features-narrowed" => {
+        builds.iter_mut().filter(|build| build.shard == 2).for_each(|build| build.target.features = "package".into())
+      },
       | "whole" | "empty-graph" | "kind-unsupported" => {},
       | other => panic!("the driver does not know the scenario {other}"),
     }
@@ -152,63 +196,70 @@ impl Split {
   }
 
   fn judge(&self, fault: Option<Fault>) -> (Facts, String) {
-    let today = suites(&self.today);
-    let build = SplitBuild {
-      today:    Build { units: &self.today, suites: &today },
-      first:    Build { units: &self.first, suites: &self.first },
-      second:   Build { units: &self.second, suites: &self.second },
-      examples: &self.examples,
+    let later_skipped = fault == Some(Fault::LaterShardsSkipped);
+    let suites: Vec<_> = self.today.iter().filter(|target| is_suite(target)).cloned().collect();
+    let part = |shard: u32| -> Vec<Target> {
+      let builds = self.builds.iter().filter(|build| build.shard == shard);
+      builds.map(|build| build.target.clone()).collect()
     };
-    let mut facts = build.facts(self.unsupported);
-    if fault == Some(Fault::EmptyAccepted) {
-      facts.suites = facts.suites.max(1);
+    let parts: Vec<_> = (1..=self.count.number()).map(part).collect();
+    let shards: Vec<_> = parts.iter().map(|part| Part { units: part, suites: part }).collect();
+    let mut compared = self.today.clone();
+    if later_skipped {
+      compared.retain(|target| Self::shard_of(target, self.count).is_none_or(|shard| shard <= 2));
     }
-    let verdict = format!("{:?}", split_verdict(facts));
-    let facts = Facts {
-      // The fault changes what the verdict reads and not what was counted.
-      suites:      today.len() as u32,
-      missing:     facts.missing,
-      extra:       facts.extra,
-      built_twice: facts.built_twice,
-      unsupported: facts.unsupported,
-    };
-    (facts, verdict)
+    let split =
+      SplitBuild { today: Part { units: &compared, suites: &suites }, shards: &shards, examples: &self.examples };
+    let SplitFacts { suites, missing, extra, built_twice, unsupported } = split.facts(self.unsupported);
+    let extra = if later_skipped { 0 } else { extra };
+    let read = if fault == Some(Fault::EmptyAccepted) { suites.max(1) } else { suites };
+    let verdict = split_verdict(SplitFacts { suites: read, missing, extra, built_twice, unsupported });
+    // The fault changes what the verdict reads and not what was counted.
+    (Facts { suites, missing, extra, built_twice, unsupported }, format!("{verdict:?}"))
   }
 }
 
-fn open(case: usize, fault: Option<Fault>) -> (Split, World) {
-  let scenario = SCENARIOS[case / SCHEDULES.len()];
-  let split = Split::of(scenario, fault);
+fn open(case: usize, fault: Option<Fault>) -> World {
+  let scenario = SCENARIOS[case * TURNS_PER_CASE / TURNS_PER_SCENARIO];
+  let count = ShardCount::ALL[case / SCHEDULES.len() % ShardCount::ALL.len()];
+  let split = Split::of(scenario, count, fault);
   let (facts, verdict) = split.judge(fault);
-  let world = World {
+  let phase = |job| if job <= count.number() { "waiting" } else { "none" };
+  World {
     scenario: scenario.into(),
+    count: count.number(),
+    builds: split.builds.into_iter().collect(),
     facts,
     verdict,
-    first: "waiting".into(),
-    second: "waiting".into(),
-    ran_first: BTreeSet::new(),
-    ran_second: BTreeSet::new(),
+    phases: (1..=JOBS).map(|job| (job, phase(job).to_owned())).collect(),
+    ran: BTreeSet::new(),
     gate: "pending".into(),
-  };
-  (split, world)
+  }
 }
 
-fn ended(phase: &str) -> bool {
-  ["passed", "failed", "cancelled"].contains(&phase)
+fn jobs(group: &str, count: u32) -> std::ops::RangeInclusive<u32> {
+  match group {
+    | "first" => 1..=1,
+    | "last" => count..=count,
+    | "all but first" => 2..=count,
+    | "all but last" => 1..=count - 1,
+    | _ => 1..=count,
+  }
 }
 
-fn happen(split: &Split, world: &mut World, (shard, event): (Shard, &str), fault: Option<Fault>) {
-  let (phase, ran, own) = match shard {
-    | Shard::First => (&mut world.first, &mut world.ran_first, &split.first),
-    | Shard::Second => (&mut world.second, &mut world.ran_second, &split.second),
-  };
-  let falls_back = fault == Some(Fault::FallsBack) && shard == Shard::Second;
+fn happen(world: &mut World, job: u32, event: &str, fault: Option<Fault>) {
+  let falls_back = fault == Some(Fault::FallsBack) && job == world.count;
+  let phase = world.phases.get_mut(&job).unwrap();
   *phase = match (event, phase.as_str()) {
     | ("check", "waiting") if world.verdict == "Complete" || falls_back => "checked",
     | ("check", "waiting") => "failed",
+    | ("pass", "checked") if falls_back => {
+      let part_of_all = ["held", "early"].map(|name| Build { target: target(name, "test"), shard: job });
+      world.ran.extend(part_of_all);
+      "passed"
+    },
     | ("pass", "checked") => {
-      let half_of_all = [target("held", "test"), target("integration", "test"), target("early", "test")];
-      *ran = if falls_back { BTreeSet::from(half_of_all) } else { own.iter().cloned().collect() };
+      world.ran.extend(world.builds.iter().filter(|build| build.shard == job).cloned());
       "passed"
     },
     | ("fail", "checked") => "failed",
@@ -219,14 +270,14 @@ fn happen(split: &Split, world: &mut World, (shard, event): (Shard, &str), fault
 }
 
 fn decide(world: &mut World) {
-  if ended(&world.first) && ended(&world.second) {
-    world.gate = if world.first == "passed" && world.second == "passed" { "pass" } else { "fail" }.into();
+  let phases = || world.phases.values().map(String::as_str);
+  if phases().all(|phase| !["waiting", "checked"].contains(&phase)) {
+    world.gate = if phases().all(|phase| ["passed", "none"].contains(&phase)) { "pass" } else { "fail" }.into();
   }
 }
 
 struct Replay {
   observations: Rc<RefCell<Vec<View>>>,
-  split:        Split,
   world:        World,
   fault:        Option<Fault>,
 }
@@ -244,11 +295,11 @@ impl Driver for Replay {
     let turn = self.observations.borrow().len();
     let case = turn / TURNS_PER_CASE;
     match turn % TURNS_PER_CASE {
-      | 0 => (self.split, self.world) = open(case, self.fault),
+      | 0 => self.world = open(case, self.fault),
       | 5 => decide(&mut self.world),
       | place => {
-        let event = SCHEDULES[case % SCHEDULES.len()][place - 1];
-        happen(&self.split, &mut self.world, event, self.fault);
+        let (group, event) = SCHEDULES[case % SCHEDULES.len()][place - 1];
+        jobs(group, self.world.count).for_each(|job| happen(&mut self.world, job, event, self.fault));
       },
     }
     self.observations.borrow_mut().push(View { turn, world: self.world.clone() });
@@ -258,8 +309,7 @@ impl Driver for Replay {
 
 fn replay(fault: Option<Fault>) -> (Result<()>, Vec<View>) {
   let observations = Rc::new(RefCell::new(Vec::new()));
-  let (split, world) = open(0, fault);
-  let result = run_test(Replay { observations: Rc::clone(&observations), split, world, fault }, Config {
+  let result = run_test(Replay { observations: Rc::clone(&observations), world: open(0, fault), fault }, Config {
     test_name:  format!("merge group split {fault:?}"),
     gen_config: RunConfig {
       spec:        "specs/merge_group_split.qnt".into(),
@@ -282,36 +332,61 @@ fn first_divergence(fault: Fault) -> View {
   observations.last().unwrap().clone()
 }
 
+/// The first turn of a scenario with `count` jobs.
+fn opening(scenario: &str, count: ShardCount) -> usize {
+  let scenario = SCENARIOS.iter().position(|name| *name == scenario).unwrap();
+  let count = ShardCount::ALL.iter().position(|other| *other == count).unwrap();
+  scenario * TURNS_PER_SCENARIO + count * TURNS_PER_COUNT
+}
+
 #[test]
-fn replays_every_split_under_every_schedule() {
+fn replays_every_split_with_every_number_of_jobs_under_every_schedule() {
   let (result, observations) = replay(None);
   result.unwrap();
   assert_eq!(observations.len(), TURNS);
-  let passed: BTreeSet<_> =
-    observations.iter().filter(|view| view.world.gate == "pass").map(|view| view.world.scenario.as_str()).collect();
-  assert_eq!(passed, BTreeSet::from(["whole"]));
+  let passed = observations.iter().filter(|view| view.world.gate == "pass");
+  let passed: BTreeSet<_> = passed.map(|view| (view.world.scenario.as_str(), view.world.count)).collect();
+  // Two shards take `integration` of every package in one of them, so none is left out.
+  let harmless = ("package-not-left-out", 2);
+  assert_eq!(passed, BTreeSet::from([("whole", 2), ("whole", 4), ("whole", 8), ("whole", 16), harmless]));
 }
 
 #[test]
 fn rejects_one_job_that_falls_back() {
   let view = first_divergence(Fault::FallsBack);
-  assert_eq!(view.turn, 4, "the pass of job 2 in the whole split");
-  let ran: Vec<_> = view.world.ran_second.iter().map(|target| target.name.as_str()).collect();
-  assert_eq!(ran, ["early", "held", "integration"], "step 4 ranSecond repeats early and loses late");
+  assert_eq!(view.turn, 2, "the pass of both jobs in the whole split");
+  let again = |build: &&Build| build.target.name == "early";
+  assert_eq!(view.world.ran.iter().filter(again).count(), 2, "step 2 ran repeats early in job 2");
+  assert!(!view.world.ran.iter().any(|build| build.target.name == "late"), "step 2 ran loses late");
 }
 
 #[test]
 fn rejects_accepting_an_empty_graph() {
   let view = first_divergence(Fault::EmptyAccepted);
-  assert_eq!(view.turn, 7 * SCHEDULES.len() * TURNS_PER_CASE, "the first turn of the empty graph");
-  assert_eq!(view.world.scenario, "empty-graph");
-  assert_eq!(view.world.verdict, "Complete", "step 210 verdict accepted instead of Empty");
+  assert_eq!(view.turn, opening("empty-graph", ShardCount::Two), "the first turn of the empty graph");
+  assert_eq!(view.world.verdict, "Complete", "the verdict accepted the empty graph instead of Empty");
 }
 
 #[test]
 fn rejects_skipping_an_unsupported_suite() {
   let view = first_divergence(Fault::UnsupportedSkipped);
-  assert_eq!(view.turn, 8 * SCHEDULES.len() * TURNS_PER_CASE, "the first turn of the unsupported kind");
-  assert_eq!(view.world.scenario, "kind-unsupported");
-  assert_eq!(view.world.verdict, "Complete", "step 240 verdict accepted instead of Unsupported for `tool`");
+  assert_eq!(view.turn, opening("kind-unsupported", ShardCount::Two), "the first turn of the unsupported kind");
+  assert_eq!(view.world.verdict, "Complete", "the verdict accepted `tool` instead of Unsupported");
+}
+
+/// The last of four shards selects nothing.
+#[test]
+fn rejects_skipping_the_shards_after_the_second() {
+  let view = first_divergence(Fault::LaterShardsSkipped);
+  assert_eq!(view.turn, opening("shard-dropped", ShardCount::Four), "the first turn without shard 4");
+  assert!(!view.world.builds.iter().any(|build| build.shard == 4), "no shard builds what shard 4 lost");
+  assert_eq!(view.world.verdict, "Complete", "the verdict accepted the lost shard 4 instead of Missing");
+}
+
+#[test]
+fn rejects_a_placement_that_ignores_the_number_of_shards() {
+  let view = first_divergence(Fault::CountIgnored);
+  assert_eq!(view.turn, opening("whole", ShardCount::Four), "the first turn with four jobs");
+  let shard = view.world.builds.iter().find(|build| build.target == integration("a")).unwrap().shard;
+  assert_eq!(shard, 2, "builds has `integration` of package a in shard 2 instead of 3");
 }

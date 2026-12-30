@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The two shards of `merge-group-tests` and of `check-tests-workspace` each build half of the test
-//! executables and run all they built (#2177). `xtask merge-group-split` asks Cargo whether both
-//! halves together are exactly what `cargo test --workspace` builds, and a shard asks the same
-//! before it builds. The decisions are `check_domain::merge_group_split`. The shards of a pull
-//! request (`check/inventory.rs`) also report what they built and ran.
+//! Each shard of `merge-group-tests` and of `check-tests-workspace` builds its part of the test
+//! executables and runs all it built (#2177). `xtask merge-group-split` asks Cargo, for every
+//! number of shards that `MERGE_GROUP_TEST_SHARDS` may name, whether all parts together are exactly
+//! what `cargo test --workspace` builds, and a shard asks the same for its own number before it
+//! builds. The decisions are `check_domain::merge_group_split`. The two shards of a pull request
+//! (`check/inventory.rs`) also report what they built and ran.
 use std::{
   collections::{BTreeMap, BTreeSet},
   path::Path,
   process::{Command, Stdio},
+  thread,
 };
 
 use check_domain::merge_group_split::{
-  place, split_verdict, Build, Placement, Shard, SplitBuild, SplitVerdict, SuiteKind,
+  place, split_verdict, Build, Placement, Shard, ShardCount, SplitBuild, SplitVerdict, Suite as Target,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -27,10 +29,23 @@ const EVERY_LIB: &[&str] = &["test", "--workspace", "--lib", "--no-run"];
 /// the libraries without their unit tests: today's build has them, and no other target may use one.
 const EXAMPLES: &[&str] = &["build", "--workspace", "--lib", "--examples", "--profile", "test"];
 /// Seven packages use the name, and its tests take about two thirds of the test time.
-const PINNED_NAME: &str = "integration";
-/// Shard 1 takes a name when the first byte of its SHA-256 is below this. It balances time only.
-const FIRST_SHARD_BYTES: u8 = 192;
+const INTEGRATION: &str = "integration";
+/// The slot of `integration` in each package that has it. A package that is not here takes the
+/// first byte of the SHA-256 of its name, so a new one needs no row. The slots balance time, but
+/// `fraktor-examples` must stay with `fraktor-stream`: it turns on features of the crate, and Cargo
+/// builds other units where one of both is left out.
+const INTEGRATION_SLOTS: [(&str, u8); 7] = [
+  ("fraktor-examples", 0),
+  ("fraktor-stream", 0),
+  ("fraktor-actor", 1),
+  ("fraktor-actor-adaptor-tokio", 1),
+  ("fraktor-testkit", 1),
+  ("fraktor-testkit-typed", 2),
+  ("fraktor-stream-testkit", 3),
+];
 const LISTED_FAULTS: usize = 20;
+/// Cargo takes about half a second for a unit graph.
+const GRAPHS_AT_ONCE: usize = 4;
 
 const PORT_CONTRACT: &[&str] =
   &["test", "--locked", "-p", "fraktor-actor", "--features", "tokio", "--test", "port_contract"];
@@ -58,24 +73,39 @@ const TRACING: &[&str] = &[
 
 type Result<T> = std::result::Result<T, String>;
 type Key = [u8; 32];
+/// What selects the targets of one shard, as arguments that `cargo test` and `cargo nextest` both
+/// take. It is empty for a shard without a target, because Cargo without arguments takes them all.
+type Selection = Vec<String>;
 /// Package, kind and target name of a test executable.
 pub(super) type Suite = (String, &'static str, String);
 
 /// `kind` is Cargo's or nextest's name of the kind of the target.
 pub(super) fn suite(package: &str, kind: &str, name: &str) -> Suite {
-  (package.to_owned(), kind_label(suite_kind(kind)), name.to_owned())
+  (package.to_owned(), kind_label(kind), name.to_owned())
 }
 
 pub(super) fn describe_suite((package, kind, name): &Suite) -> String {
   format!("{package} {name} ({kind})")
 }
 
-fn suite_kind(kind: &str) -> SuiteKind {
+const LIB: &str = "lib";
+const TEST: &str = "test";
+
+fn kind_label(kind: &str) -> &'static str {
   match kind {
-    | "test" => SuiteKind::Test,
-    | "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro" => SuiteKind::Lib,
-    | _ => SuiteKind::Other,
+    | "test" => TEST,
+    | "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro" => LIB,
+    | _ => "other",
   }
+}
+
+fn first_byte(name: &str) -> u8 {
+  Sha256::digest(name)[0]
+}
+
+fn integration_slot(package: &str) -> u8 {
+  let row = INTEGRATION_SLOTS.iter().find(|(name, _)| *name == package);
+  row.map_or_else(|| first_byte(package), |(_, slot)| *slot)
 }
 
 #[derive(Deserialize)]
@@ -110,12 +140,8 @@ impl RawUnit {
     }
   }
 
-  fn suite_kind(&self) -> SuiteKind {
-    self.target.kind.first().map_or(SuiteKind::Other, |kind| suite_kind(kind))
-  }
-
   fn suite(&self) -> Suite {
-    (self.package().to_owned(), kind_label(self.suite_kind()), self.target.name.clone())
+    suite(self.package(), self.target.kind.first().map_or("", String::as_str), &self.target.name)
   }
 
   fn describe(&self) -> String {
@@ -125,15 +151,8 @@ impl RawUnit {
   }
 }
 
-fn kind_label(kind: SuiteKind) -> &'static str {
-  match kind {
-    | SuiteKind::Lib => "lib",
-    | SuiteKind::Test => "test",
-    | SuiteKind::Other => "other",
-  }
-}
-
 /// The units one Cargo call would build, without doctests.
+#[derive(Default)]
 struct Graph {
   units:  BTreeMap<Key, RawUnit>,
   keys:   Vec<Key>,
@@ -181,8 +200,8 @@ impl Graph {
     Ok(Self { keys: units.keys().copied().collect(), suites, units })
   }
 
-  fn suites(&self) -> impl Iterator<Item = &RawUnit> {
-    self.suites.iter().map(|key| &self.units[key])
+  fn suites(&self) -> BTreeSet<Suite> {
+    self.suites.iter().map(|key| self.units[key].suite()).collect()
   }
 
   fn build(&self) -> Build<'_, Key> {
@@ -222,82 +241,108 @@ fn graph(args: &[String]) -> Result<Graph> {
   Graph::parse(&output(graph_command(args, target_dir.path()), "cargo --unit-graph")?)
 }
 
-/// The targets each shard selects, as arguments that `cargo test` and `cargo nextest` both take.
-struct Selections {
-  first:       Vec<String>,
-  second:      Vec<String>,
-  unsupported: Vec<String>,
-}
-
-fn packages<'a>(units: impl Iterator<Item = &'a RawUnit>, kind: SuiteKind) -> BTreeSet<&'a str> {
-  units.filter(|unit| unit.suite_kind() == kind).map(RawUnit::package).collect()
-}
-
-/// Cargo's `--lib` also builds the unit tests of a library that turns them off with `test = false`.
-/// `every_lib` is that build, and shard 1 leaves out the packages that only it tests.
-fn select(today: &Graph, every_lib: &Graph) -> Selections {
-  let tested = packages(today.suites(), SuiteKind::Lib);
-  let every_lib = packages(every_lib.suites(), SuiteKind::Lib);
-  let left_out: BTreeSet<_> = every_lib.difference(&tested).copied().collect();
-  let left_out_names: BTreeSet<_> =
-    today.suites().filter(|unit| left_out.contains(unit.package())).map(|unit| unit.target.name.as_str()).collect();
-
-  let mut names = [BTreeSet::new(), BTreeSet::new()];
-  let mut unsupported = Vec::new();
-  for unit in today.suites() {
-    let name = unit.target.name.as_str();
-    let pinned_second = name == PINNED_NAME || left_out_names.contains(name);
-    let low_bucket = Sha256::digest(name)[0] < FIRST_SHARD_BYTES;
-    match place(unit.suite_kind(), pinned_second, low_bucket) {
-      | Placement::Run(Shard::First) if unit.suite_kind() == SuiteKind::Test => {
-        names[0].insert(name);
-      },
-      // `--lib` selects it.
-      | Placement::Run(Shard::First) => {},
-      | Placement::Run(Shard::Second) => {
-        names[1].insert(name);
-      },
-      | Placement::Unsupported => unsupported.push(unit.describe()),
+/// Reads the graphs of all calls, in their order. A call without arguments builds nothing.
+fn graphs(calls: &[Vec<String>]) -> Result<Vec<Graph>> {
+  let read = |args: &Vec<String>| if args.is_empty() { Ok(Graph::default()) } else { graph(args) };
+  let mut graphs = Vec::new();
+  for batch in calls.chunks(GRAPHS_AT_ONCE) {
+    let answers: Vec<_> = thread::scope(|scope| {
+      let readers: Vec<_> = batch.iter().map(|args| scope.spawn(move || read(args))).collect();
+      readers.into_iter().map(|reader| reader.join().map_err(|_| "a unit graph reader panicked".to_owned())).collect()
+    });
+    for answer in answers {
+      graphs.push(answer??);
     }
   }
-  let tests = |names: &BTreeSet<&str>| -> Vec<String> {
-    names.iter().flat_map(|name| ["--test".to_owned(), (*name).to_owned()]).collect()
-  };
-  let mut first = owned(&["--workspace"]);
-  first.extend(left_out.iter().flat_map(|package| ["--exclude".to_owned(), (*package).to_owned()]));
-  first.push("--lib".to_owned());
-  first.extend(tests(&names[0]));
-  let mut second = owned(&["--workspace"]);
-  second.extend(tests(&names[1]));
-  Selections { first, second, unsupported }
+  Ok(graphs)
 }
 
-/// What the arguments of both shards and of the examples would build.
-struct Parts {
-  first:    Graph,
-  second:   Graph,
-  examples: Graph,
+/// What does not depend on the number of shards.
+struct Workspace {
+  today:     Graph,
+  every_lib: Graph,
+  examples:  Graph,
 }
 
-fn shard_args(selection: &[String]) -> Vec<String> {
-  let mut args = owned(&["test", "--no-run"]);
-  args.extend_from_slice(selection);
+impl Workspace {
+  fn read() -> Result<Self> {
+    let graphs = graphs(&[owned(TODAY), owned(EVERY_LIB), owned(EXAMPLES)])?;
+    let [today, every_lib, examples] = <[Graph; 3]>::try_from(graphs).map_err(|_| "a unit graph is not there")?;
+    Ok(Self { today, every_lib, examples })
+  }
+}
+
+/// What each shard selects, first shard 1, and the test executables that no shard can select.
+struct Selections {
+  shards:      Vec<Selection>,
+  unsupported: Vec<Suite>,
+}
+
+/// The arguments that select `chosen` and leave out each package in which they would select
+/// another test executable as well.
+fn selection(chosen: &BTreeSet<&Suite>, buildable: &BTreeSet<&Suite>) -> Selection {
+  let selectors: BTreeSet<_> = chosen.iter().map(|suite| selector(suite)).collect();
+  let more = buildable.iter().filter(|suite| !chosen.contains(*suite) && selectors.contains(&selector(suite)));
+  let left_out: BTreeSet<_> = more.map(|(package, ..)| package.as_str()).collect();
+  if selectors.is_empty() {
+    return Selection::new();
+  }
+  let mut args = owned(&["--workspace"]);
+  args.extend(left_out.iter().flat_map(|package| owned(&["--exclude", package])));
+  for (kind, name) in selectors {
+    args.extend(if kind == LIB { owned(&["--lib"]) } else { owned(&["--test", name]) });
+  }
   args
 }
 
-impl Parts {
-  fn read(selections: &Selections) -> Result<Self> {
-    Ok(Self {
-      first:    graph(&shard_args(&selections.first))?,
-      second:   graph(&shard_args(&selections.second))?,
-      examples: graph(&owned(EXAMPLES))?,
-    })
-  }
+/// `--lib` selects the library of each package, whatever its name is.
+fn selector((_, kind, name): &Suite) -> (&'static str, &str) {
+  (kind, if *kind == LIB { "" } else { name })
+}
 
-  fn describe(&self, today: &Graph, key: &Key) -> String {
-    let graphs = [today, &self.first, &self.second, &self.examples];
-    graphs.iter().find_map(|graph| graph.units.get(key)).map(RawUnit::describe).unwrap_or_default()
+/// Cargo's `--lib` also builds the unit tests of a library that turns them off with `test = false`.
+/// `every_lib` has them, and shard 1 leaves out the packages that only it tests. Shard 2 takes all
+/// tests with the name of a test in such a package.
+fn select(today: &Graph, every_lib: &Graph, count: ShardCount) -> Selections {
+  let (today, every_lib) = (today.suites(), every_lib.suites());
+  let buildable: BTreeSet<_> = today.union(&every_lib).collect();
+  let left_out: BTreeSet<_> = every_lib.difference(&today).map(|(package, ..)| package).collect();
+  let held: BTreeSet<_> =
+    today.iter().filter(|(package, ..)| left_out.contains(package)).map(|(.., name)| name).collect();
+  let target = |(package, kind, name): &Suite| match *kind {
+    | LIB => Target::Lib,
+    | TEST if name == INTEGRATION => Target::Integration { slot: integration_slot(package) },
+    | TEST if held.contains(name) => Target::Held,
+    | TEST => Target::Named { bucket: first_byte(name) },
+    | _ => Target::Other,
+  };
+
+  let mut chosen: BTreeMap<Shard, BTreeSet<&Suite>> = BTreeMap::new();
+  let mut unsupported = Vec::new();
+  for suite in &today {
+    match place(target(suite), count) {
+      | Placement::Run(shard) => {
+        chosen.entry(shard).or_default().insert(suite);
+      },
+      | Placement::Unsupported => unsupported.push(suite.clone()),
+    }
   }
+  let shards = shards(count).map(|shard| selection(&chosen.remove(&shard).unwrap_or_default(), &buildable)).collect();
+  Selections { shards, unsupported }
+}
+
+fn shards(count: ShardCount) -> impl Iterator<Item = Shard> {
+  (1..=count.number()).filter_map(move |number| Shard::of(number, count))
+}
+
+/// The call that builds a selection.
+fn shard_args(selection: &Selection) -> Vec<String> {
+  let mut args = Vec::new();
+  if !selection.is_empty() {
+    args.extend(owned(&["test", "--no-run"]));
+    args.extend_from_slice(selection);
+  }
+  args
 }
 
 pub(super) fn fault_lines(label: &str, mut units: Vec<String>) -> String {
@@ -310,23 +355,24 @@ pub(super) fn fault_lines(label: &str, mut units: Vec<String>) -> String {
   lines
 }
 
-/// Compares the split with today's build and returns one line about it.
-fn judge(today: &Graph, parts: &Parts, unsupported: &[String]) -> Result<String> {
-  let split = SplitBuild {
-    today:    today.build(),
-    first:    parts.first.build(),
-    second:   parts.second.build(),
-    examples: &parts.examples.keys,
-  };
+fn numbers(numbers: impl Iterator<Item = usize>) -> String {
+  numbers.map(|number| number.to_string()).collect::<Vec<_>>().join(" + ")
+}
+
+/// Compares the builds of all shards with today's build and returns one line about them.
+fn judge(workspace: &Workspace, shards: &[Graph], unsupported: &[Suite]) -> Result<String> {
+  let Workspace { today, examples, .. } = workspace;
+  let builds: Vec<_> = shards.iter().map(Graph::build).collect();
+  let split = SplitBuild { today: today.build(), shards: &builds, examples: &examples.keys };
   let facts = split.facts(unsupported.len() as u32);
   let verdict = split_verdict(facts);
   let line = format!(
-    "merge-group-split: {verdict:?}: {} units today, {} test executables ({} and {}), {} missing, {} extra, {} built \
-     twice, {} unsupported",
+    "merge-group-split: {verdict:?}: {} shards, {} units today, {} test executables ({}), {} missing, {} extra, {} \
+     built twice, {} unsupported",
+    shards.len(),
     today.keys.len(),
     facts.suites,
-    parts.first.suites.len(),
-    parts.second.suites.len(),
+    numbers(shards.iter().map(|shard| shard.suites.len())),
     facts.missing,
     facts.extra,
     facts.built_twice,
@@ -335,38 +381,59 @@ fn judge(today: &Graph, parts: &Parts, unsupported: &[String]) -> Result<String>
   if verdict == SplitVerdict::Complete {
     return Ok(line);
   }
-  let describe = |keys: Vec<&Key>| keys.into_iter().map(|key| parts.describe(today, key)).collect::<Vec<_>>();
+  let describe = |key: &Key| {
+    let mut graphs = [today, examples].into_iter().chain(shards);
+    graphs.find_map(|graph| graph.units.get(key)).map(RawUnit::describe).unwrap_or_default()
+  };
   Err(
     [
       line,
-      fault_lines("unsupported", unsupported.to_vec()),
-      fault_lines("missing", describe(split.missing().collect())),
-      fault_lines("extra", describe(split.extra().collect())),
-      fault_lines("built twice", describe(split.built_twice().collect())),
+      fault_lines("unsupported", unsupported.iter().map(describe_suite).collect()),
+      fault_lines("missing", split.missing().map(describe).collect()),
+      fault_lines("extra", split.extra().map(describe).collect()),
+      fault_lines("built twice", split.built_twice().map(describe).collect()),
     ]
     .concat(),
   )
 }
 
-/// Selects the targets of both shards and stops unless together they are today's build.
-fn checked_split() -> Result<(Selections, Parts)> {
-  let today = graph(&owned(TODAY))?;
-  let selections = select(&today, &graph(&owned(EVERY_LIB))?);
-  let parts = Parts::read(&selections)?;
-  println!("{}", judge(&today, &parts, &selections.unsupported)?);
-  Ok((selections, parts))
+/// One part of a split that was checked.
+pub(super) struct ShardPlan {
+  /// The arguments that select it, for `cargo test` and `cargo nextest` alike. Empty when it has no
+  /// test executable.
+  pub(super) selection: Selection,
+  pub(super) suites:    BTreeSet<Suite>,
 }
 
+/// Selects the targets of every shard and stops unless together they are today's build. Compiles
+/// nothing.
+fn checked_split(workspace: &Workspace, count: ShardCount) -> Result<Vec<ShardPlan>> {
+  let Selections { shards, unsupported } = select(&workspace.today, &workspace.every_lib, count);
+  let builds = graphs(&shards.iter().map(shard_args).collect::<Vec<_>>())?;
+  println!("{}", judge(workspace, &builds, &unsupported)?);
+  Ok(shards.into_iter().zip(builds).map(|(selection, build)| ShardPlan { selection, suites: build.suites() }).collect())
+}
+
+/// Checks every number of shards, because the variable changes without a pull request.
 pub(super) fn run() -> Result<()> {
-  checked_split().map(|_| ())
+  let workspace = Workspace::read()?;
+  for count in ShardCount::ALL {
+    checked_split(&workspace, count)?;
+  }
+  Ok(())
 }
 
-pub(super) fn parse_shard(part: &str) -> Result<Shard> {
-  match part {
-    | "1/2" => Ok(Shard::First),
-    | "2/2" => Ok(Shard::Second),
-    | _ => Err(format!("shard {part:?} is neither 1/2 nor 2/2")),
-  }
+/// Reads `K/N`: shard K of N.
+pub(super) fn parse_shard(part: &str) -> Result<(Shard, ShardCount)> {
+  let parsed = part.split_once('/').and_then(|(shard, count)| {
+    let count = ShardCount::of(count.parse().ok()?)?;
+    Some((Shard::of(shard.parse().ok()?, count)?, count))
+  });
+  // A number has one form: `parse` also takes `+1` and `01`.
+  parsed.filter(|(shard, count)| part == format!("{}/{}", shard.number(), count.number())).ok_or_else(|| {
+    let counts = ShardCount::ALL.map(|count| count.number().to_string()).join(", ");
+    format!("shard {part:?} is not K/N with N one of {counts} and K from 1 to N")
+  })
 }
 
 fn scope_packages(packages: &str) -> Vec<&str> {
@@ -399,7 +466,7 @@ fn nextest_run_args(selection: &[String], scope_mode: &str, packages: &str) -> V
 /// the `tracing` logger tests), which the workspace build does not have (#2070).
 fn needs_feature_tests(shard: Shard, scope_mode: &str, packages: &str) -> bool {
   let packages = scope_packages(packages);
-  shard == Shard::First && (scope_mode != "selected" || packages.is_empty() || packages.contains(&"fraktor-actor"))
+  shard == Shard::FIRST && (scope_mode != "selected" || packages.is_empty() || packages.contains(&"fraktor-actor"))
 }
 
 /// The test executables nextest found, and the number of their tests.
@@ -442,44 +509,38 @@ fn succeed(mut command: Command, name: &str) -> Result<()> {
   }
 }
 
-/// One half of a split that was checked.
-pub(super) struct ShardPlan {
-  /// The arguments that select it, for `cargo test` and `cargo nextest` alike.
-  pub(super) selection: Vec<String>,
-  pub(super) suites:    BTreeSet<Suite>,
-}
-
-/// Both halves, first shard 1. Compiles nothing.
-pub(super) fn plans() -> Result<[ShardPlan; 2]> {
-  let (Selections { first, second, .. }, parts) = checked_split()?;
-  let plan = |selection, graph: &Graph| ShardPlan { selection, suites: graph.suites().map(RawUnit::suite).collect() };
-  Ok([plan(first, &parts.first), plan(second, &parts.second)])
+/// The parts of a split with `count` shards, first shard 1. Compiles nothing.
+pub(super) fn plans(count: ShardCount) -> Result<Vec<ShardPlan>> {
+  checked_split(&Workspace::read()?, count)
 }
 
 /// Checks the split and builds what the shard has to build and does not run.
-pub(super) fn prepare(shard: Shard) -> Result<ShardPlan> {
-  let [first, second] = plans()?;
-  if shard == Shard::Second {
-    return Ok(second);
+pub(super) fn prepare(shard: Shard, count: ShardCount) -> Result<ShardPlan> {
+  let plan = plans(count)?.into_iter().zip(shards(count)).find(|(_, of)| *of == shard);
+  if shard == Shard::FIRST {
+    let mut examples = owned(EXAMPLES);
+    examples.push("--locked".to_owned());
+    succeed(cargo(&examples), "cargo build --lib --examples")?;
   }
-  let mut examples = owned(EXAMPLES);
-  examples.push("--locked".to_owned());
-  succeed(cargo(&examples), "cargo build --lib --examples")?;
-  Ok(first)
+  plan.map(|(plan, _)| plan).ok_or_else(|| format!("no plan of shard {}", shard.number()))
 }
 
 /// Builds and runs one shard. A split that does not match today's build fails the job. It never
-/// falls back to running half of all tests: the other shard would not do the same, and the tests
-/// between both plans would not run.
+/// falls back to another part of all tests: the other shards would not do the same, and the tests
+/// between the plans would not run.
 pub(super) fn run_shard(part: &str, scope_mode: &str, packages: &str) -> Result<()> {
-  let shard = parse_shard(part)?;
-  let ShardPlan { selection, suites } = prepare(shard)?;
-  let mut list = cargo(&nextest_list_args(&selection));
-  list.stderr(Stdio::inherit());
-  let (listed, tests) = listed_suites(&output(list, "cargo nextest list")?)?;
-  check_listed(&suites, &listed)?;
-  println!("merge-group shard {part}: {} test executables, {tests} tests", listed.len());
-  succeed(cargo(&nextest_run_args(&selection, scope_mode, packages)), &format!("merge-group shard {part}"))?;
+  let (shard, count) = parse_shard(part)?;
+  let ShardPlan { selection, suites } = prepare(shard, count)?;
+  if selection.is_empty() {
+    println!("merge-group shard {part}: no test executable");
+  } else {
+    let mut list = cargo(&nextest_list_args(&selection));
+    list.stderr(Stdio::inherit());
+    let (listed, tests) = listed_suites(&output(list, "cargo nextest list")?)?;
+    check_listed(&suites, &listed)?;
+    println!("merge-group shard {part}: {} test executables, {tests} tests", listed.len());
+    succeed(cargo(&nextest_run_args(&selection, scope_mode, packages)), &format!("merge-group shard {part}"))?;
+  }
   if needs_feature_tests(shard, scope_mode, packages) {
     succeed(cargo(PORT_CONTRACT), "merge-group tokio tests")?;
     succeed(cargo(TRACING), "merge-group tracing tests")?;

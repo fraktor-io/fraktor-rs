@@ -85,14 +85,14 @@ fn an_inventory_is_of_its_shard_and_commit_and_names_a_target_once() {
   let inventory = |shard, binaries| ShardInventory { revision: REVISION.into(), shard, binaries };
   let error = |shard, revision: &str| read(&path, shard, revision).err().unwrap().to_string();
 
-  assert!(read(&path, Shard::First, REVISION).unwrap().is_none());
+  assert!(read(&path, 1, REVISION).unwrap().is_none());
   write(inventory(1, first()));
-  assert_eq!(read(&path, Shard::First, REVISION).unwrap().unwrap().len(), 2);
-  assert!(error(Shard::Second, REVISION).ends_with("inventory.json is the inventory of shard 1"));
-  assert!(error(Shard::First, &other).starts_with("shard inventory revision mismatch"));
+  assert_eq!(read(&path, 1, REVISION).unwrap().unwrap().len(), 2);
+  assert!(error(2, REVISION).ends_with("inventory.json is the inventory of shard 1"));
+  assert!(error(1, &other).starts_with("shard inventory revision mismatch"));
   write(inventory(2, vec![binary("a", "test", "integration"), binary("a", "test", "integration")]));
-  assert!(error(Shard::Second, REVISION).starts_with("invalid Cargo target"));
+  assert!(error(2, REVISION).starts_with("invalid Cargo target"));
   let text = fs::read_to_string(&path).unwrap();
   fs::write(&path, text.replacen("\"shard\":2", "\"shard\":1,\"shard\":2", 1)).unwrap();
-  assert!(error(Shard::Second, REVISION).contains("duplicate key"));
+  assert!(error(2, REVISION).contains("duplicate key"));
 }

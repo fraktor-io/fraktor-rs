@@ -14,7 +14,7 @@
   "axioms_file": "tooling/MergeGroupSplit/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/check-domain",
-    "start_from": "crate::merge_group_split::place,crate::merge_group_split::split_verdict,crate::merge_group_split::inventory_verdict",
+    "start_from": "crate::merge_group_split::ShardCount::of,crate::merge_group_split::ShardCount::number,crate::merge_group_split::Shard::of,crate::merge_group_split::place,crate::merge_group_split::split_verdict,crate::merge_group_split::inventory_verdict",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "MergeGroupSplit.llbc",
