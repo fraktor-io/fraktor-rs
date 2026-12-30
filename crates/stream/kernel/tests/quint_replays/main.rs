@@ -35,6 +35,7 @@ mod eager_future_sink_mbt_test;
 mod element_batch_ownership_mbt_test;
 mod element_blocks;
 mod element_selection_mbt_test;
+mod fanout_publisher_sink_mbt_test;
 mod fanout_rejection_mbt_test;
 mod filter_mbt_test;
 mod flatten_stage_mbt_test;
