@@ -13,6 +13,7 @@ quint:
   - initOp
 pekko:
   ref: v2.0.0
+  case_wrappers: [assertAllStagesStopped]
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
 ledger:
   nodes:
@@ -123,6 +124,26 @@ negative_control_runs:
     mbt_replays: [mbt-replays/stream-zip-unzip-alignment-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipSpec.scala
+  case: work with one immediately completed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipSpec.scala
+  case: work with one delayed completed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipSpec.scala
+  case: work with one immediately failed and one nonempty publisher
+  gaps:
+  - GAP-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipSpec.scala
+  case: work with one delayed failed and one nonempty publisher
+  gaps:
+  - GAP-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipSpec.scala
   case: work in fruits example
   scenarios:
   - SCN-ZUA-001
@@ -170,6 +191,18 @@ source_cases:
   case: work in fruits example
   scenarios:
   - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipAllSpec.scala
+  case: work for shorter left side
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipAllSpec.scala
+  case: work for shorter right side
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipAllSpec.scala
+  case: work for equal lengths
+  scenarios:
+  - SCN-ZUA-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithIndexSpec.scala
   case: work in the happy case
   scenarios:
@@ -180,6 +213,10 @@ source_cases:
   - SCN-ZUA-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithIndexSpec.scala
   case: support junction output ports
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala
+  case: work in the happy case
   scenarios:
   - SCN-ZUA-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala
@@ -202,6 +239,22 @@ source_cases:
   case: complete if one side complete before requested with elements pending 2
   scenarios:
   - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala
+  case: work with one immediately completed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala
+  case: work with one delayed completed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala
+  case: work with one immediately failed and one nonempty publisher
+  gaps:
+  - GAP-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala
+  case: work with one delayed failed and one nonempty publisher
+  gaps:
+  - GAP-ZUA-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithSpec.scala
   case: work in the happy case
   scenarios:
@@ -235,6 +288,10 @@ source_cases:
   scenarios:
   - SCN-ZUA-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala
   case: complete if one side is available but other already completed
   scenarios:
   - SCN-ZUA-001
@@ -254,6 +311,22 @@ source_cases:
   case: complete if one side complete before requested with elements pending 2
   scenarios:
   - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala
+  case: work with one immediately completed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala
+  case: work with one delayed completed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala
+  case: work with one immediately failed and one nonempty publisher
+  gaps:
+  - GAP-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala
+  case: work with one delayed failed and one nonempty publisher
+  gaps:
+  - GAP-ZUA-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
   case: work in the happy case
   scenarios:
@@ -467,3 +540,10 @@ gaps:
   kind: missing-in-quint
   issue: '#75'
   note: GraphZipLatestWithSpec:59,:94 の時間・遅延依存ケースは段 6（#1893）完了後に有効化する
+- id: GAP-ZUA-002
+  kind: missing-in-quint
+  issue: '#74'
+  note: >-
+    入力の片方が失敗して Zip・ZipN がエラーで終わるケース（FlowZipSpec:76,:84、GraphZipSpec:225,:233、
+    GraphZipNSpec:225,:233）は、zip_unzip_alignment_contract.qnt に入力の失敗のアクションが無いため
+    GAP として追跡する。

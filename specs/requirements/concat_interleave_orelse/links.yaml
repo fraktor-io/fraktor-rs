@@ -13,6 +13,7 @@ quint:
   - initOp
 pekko:
   ref: v2.0.0
+  case_wrappers: [assertAllStagesStopped]
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
 ledger:
   nodes:
@@ -110,6 +111,34 @@ source_cases:
   case: be able to prepend a Source to a Flow
   scenarios:
   - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatSpec.scala
+  case: work with one immediately completed and one nonempty publisher
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatSpec.scala
+  case: work with one delayed completed and one nonempty publisher
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatSpec.scala
+  case: work with one immediately failed and one nonempty publisher
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatSpec.scala
+  case: work with one nonempty and one immediately failed publisher
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatSpec.scala
+  case: work with one delayed failed and one nonempty publisher
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatSpec.scala
+  case: work with one nonempty and one delayed failed publisher
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatSpec.scala
+  case: correctly handle async errors in secondary upstream
+  gaps:
+  - GAP-CIO-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatSpec.scala
   case: work with Source DSL
   scenarios:
@@ -228,12 +257,80 @@ source_cases:
   case: Make it possible to entirely avoid materialization of the second flow
   gaps:
   - GAP-CIO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphConcatSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphConcatSpec.scala
+  case: work with one immediately completed and one nonempty publisher
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphConcatSpec.scala
+  case: work with one delayed completed and one nonempty publisher
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphConcatSpec.scala
+  case: work with one immediately failed and one nonempty publisher
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphConcatSpec.scala
+  case: work with one nonempty and one delayed failed publisher
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphConcatSpec.scala
+  case: work with one delayed failed and one nonempty publisher
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphConcatSpec.scala
+  case: correctly handle async errors in secondary upstream
+  gaps:
+  - GAP-CIO-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrependSpec.scala
   case: work in entrance example
   scenarios:
   - SCN-CIO-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrependSpec.scala
   case: work in lazy entrance example
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
+  case: work when segmentSize is not equal elements in stream
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
+  case: eagerClose = true, first stream closed
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
+  case: eagerClose = true, non-current-upstream closed
+  gaps:
+  - GAP-CIO-007
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
+  case: eagerClose = true, other stream closed
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
+  case: work with segmentSize = 1
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
+  case: not work with segmentSize = 0
+  gaps:
+  - GAP-CIO-007
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
+  case: not work when segmentSize > than stream elements
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
+  case: work with one immediately completed and one nonempty publisher
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
+  case: work with one delayed completed and one nonempty publisher
   scenarios:
   - SCN-CIO-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
@@ -245,7 +342,15 @@ source_cases:
   gaps:
   - GAP-CIO-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
+  case: pass along early cancellation
+  gaps:
+  - GAP-CIO-007
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
   case: work in example
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveAllSpec.scala
+  case: work in the happy case
   scenarios:
   - SCN-CIO-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveAllSpec.scala
@@ -256,6 +361,18 @@ source_cases:
   case: work with empty other source
   scenarios:
   - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveAllSpec.scala
+  case: eagerClose = true, first stream closed
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveAllSpec.scala
+  case: eagerClose = true, other stream closed
+  scenarios:
+  - SCN-CIO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveAllSpec.scala
+  case: pass along early cancellation
+  gaps:
+  - GAP-CIO-007
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveAllSpec.scala
   case: work in example
   scenarios:
@@ -345,3 +462,10 @@ gaps:
     FlowOrElseSpec の一次空完了後に二次入力から要求件数分を全件送出するケースは
     concat_interleave_orelse.qnt（SCN-CIO-002）に demand count モデルが無いため
     GAP として追跡する。
+- id: GAP-CIO-007
+  kind: missing-in-quint
+  issue: '#74'
+  note: >-
+    Interleave の下流キャンセルの伝播（FlowInterleaveSpec:233、FlowInterleaveAllSpec:96）、eagerClose での
+    選択中でない入力の完了（FlowInterleaveSpec:93）、segmentSize = 0 の拒否（FlowInterleaveSpec:165）は、
+    SCN-CIO-001 のモデルにアクションが無いため GAP として追跡する。
