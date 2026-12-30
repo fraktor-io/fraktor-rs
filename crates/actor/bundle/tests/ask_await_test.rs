@@ -220,10 +220,12 @@ fn observer_timeout_returns_without_waiting_for_blocking_piped_function_ref() {
     (ObserverCase::TryAwaitResult, "try_await_result"),
   ];
   for (case, name) in cases {
+    let (entered_tx, entered_rx) = mpsc::channel::<()>();
     let (release_tx, release_rx) = mpsc::channel::<()>();
     let (done_tx, done_rx) = mpsc::channel::<bool>();
     let release_rx = Mutex::new(release_rx);
     let recipient = system.function_ref(name, move |_: Option<&ActorRef>, message: Message| {
+      let _entered = entered_tx.send(());
       let _released = release_rx.lock().unwrap_or_else(|p| p.into_inner()).recv_timeout(dilated(WAIT));
       let is_timeout = message
         .downcast_ref::<Status>()
@@ -234,7 +236,10 @@ fn observer_timeout_returns_without_waiting_for_blocking_piped_function_ref() {
 
     let future = responder.ask_with_timeout("question", Timeout::new(dilated(Duration::from_millis(20))));
     future.pipe_to(recipient);
-    thread::sleep(dilated(Duration::from_millis(40)));
+    // Only the scheduler ends the ask, on a tick after its deadline, and it does
+    // so before it pipes. Once the recipient runs, the ask has settled, and the
+    // recipient stays blocked until `release_tx` below.
+    entered_rx.recv_timeout(dilated(WAIT)).expect("the deadline reaches the piped recipient");
 
     let before = Instant::now();
     match case {
