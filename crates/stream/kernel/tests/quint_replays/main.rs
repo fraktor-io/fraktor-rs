@@ -116,6 +116,7 @@ mod stream_lock_cell_mbt_test;
 mod stream_snapshot_collection_mbt_test;
 mod stream_sub_fusing_boundary_mbt_test;
 mod stream_supervisor_hierarchy_mbt_test;
+mod sub_flow_group_by_mbt_test;
 mod substream_consumer;
 mod substream_contract_mbt_test;
 mod substream_edges_test;

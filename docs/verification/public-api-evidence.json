@@ -8459,6 +8459,22 @@
     ],
     "scope": "Subgraph attribute inheritance into wrapped GraphStage instances across GraphFragment::from_stage, GraphFragment::from_partial, nested fragments, and ClosedGraph outer attributes (#113)."
   },
+  "stream-sub-flow-group-by": {
+    "mbt": [
+      "stream-sub-flow-group-by",
+      "stream-sub-flow-group-by-flow-threads",
+      "stream-sub-flow-group-by-port-ops"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt#budgetRespected",
+      "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt#emittedAccounting",
+      "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt#failureCancelsUpstream",
+      "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt#openNeverCancelsUpstream",
+      "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt#zeroMaxNeverEmits",
+      "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt#closedSubstreamCappedWithoutRecreation"
+    ],
+    "scope": "Source::group_by, Flow::group_by, PortOps::group_by (with try_group_by and group_by_optional), SubFlow transformations/attributes, merge_substreams, merge_substreams_with_parallelism, concat_substreams, to(sink), GroupByStage::new with zero max_substreams, and GroupByStage::new_optional null-key IllegalArgumentError rejection."
+  },
   "stream-substream-flatten-concat": {
     "mbt": [
       "stream-substream-flatten-concat",
