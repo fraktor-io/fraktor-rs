@@ -1413,6 +1413,33 @@ inductive io.udp.receive_budget.ReceiveBudget where
 | Listener : Std.I32 → io.udp.receive_budget.ReceiveBudget
 | Connection : io.udp.receive_budget.ReceiveBudget
 
+/-- [fraktor_actor_domain::io::udp::send_attempt::SendAttempt]
+    Source: 'crates/actor/domain/src/io/udp/send_attempt.rs', lines 23:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.udp.send_attempt.SendAttempt where
+| Done : io.udp.send_attempt.SendAttempt
+| TryLater : io.udp.send_attempt.SendAttempt
+| Fail : io.udp.send_attempt.SendAttempt
+
+/-- [fraktor_actor_domain::io::udp::send_offer::SendOffer]
+    Source: 'crates/actor/domain/src/io/udp/send_offer.rs', lines 23:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.udp.send_offer.SendOffer where
+| Take : io.udp.send_offer.SendOffer
+| Acknowledge : io.udp.send_offer.SendOffer
+| Refuse : io.udp.send_offer.SendOffer
+
+/-- [fraktor_actor_domain::io::udp::send_slot::SendSlot]
+    Source: 'crates/actor/domain/src/io/udp/send_slot.rs', lines 31:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.udp.send_slot.SendSlot where
+| Free : io.udp.send_slot.SendSlot
+| Held : io.udp.send_slot.SendSlot
+| Retried : io.udp.send_slot.SendSlot
+
 /-- [fraktor_actor_domain::io::udp::udp_limits::UdpLimits]
     Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 29:0-36:1
     Visibility: public -/
