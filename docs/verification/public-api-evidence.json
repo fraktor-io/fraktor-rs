@@ -10320,8 +10320,56 @@
     ],
     "scope": "Every standard Internet and TCP option selects its Pekko hook. The port replay checks the order and multiplicity of both lists returned by SocketOptions::in_phase."
   },
+  "io-tcp-connection": {
+    "mbt": [
+      "actor-tcp-connection"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/tcp_connection_contract.qnt#capacityIsKept",
+      "crates/actor/kernel/specs/interface/tcp_connection_contract.qnt#pendingNeedsAnOpenConnection",
+      "crates/actor/kernel/specs/interface/tcp_connection_contract.qnt#pendingHasBytes",
+      "crates/actor/kernel/specs/interface/tcp_connection_contract.qnt#resumerWaitsForPending",
+      "crates/actor/kernel/specs/interface/tcp_connection_contract.qnt#endHasAnAudience",
+      "crates/actor/kernel/specs/interface/tcp_connection_contract.qnt#invariant"
+    ],
+    "scope": "The TCP extension with its real manager, selection handler, listener and connections, on a network that the replay holds. The walks bind and unbind, accept with and without a free place, connect, retry and give up, register, read in parts, write whole, empty and compound commands that the network takes in parts, suspend and resume writers, and close, abort, reset, time out and stop. After each step the receiver, the sender and the order of every answer are compared, and so are the sockets, the requests and the bytes at the network."
+  },
+  "io-tcp-decision": {
+    "lean": [
+      "tools/lean/product/TcpConnection/Proofs.lean#end_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#abort_never_drains",
+      "tools/lean/product/TcpConnection/Proofs.lean#establish_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#register_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#drained_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#fail_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#takes_writes_iff",
+      "tools/lean/product/TcpConnection/Proofs.lean#is_pending_cases",
+      "tools/lean/product/TcpConnection/Proofs.lean#new_writing",
+      "tools/lean/product/TcpConnection/Proofs.lean#offer_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#begin_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#advance_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#resume_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#wake_waiter_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#space_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#read_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#accepted_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#turn_begins",
+      "tools/lean/product/TcpConnection/Proofs.lean#retry_refines"
+    ],
+    "mbt": [
+      "actor-tcp-connection"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/tcp_connection_contract.qnt#invariant"
+    ],
+    "scope": "The decisions of a listener and a connection for every state, length, limit and number of retries: which phase follows, whether a write is taken, refused or suspended, how much is read and written in a turn, and who is asked to try again."
+  },
+  "io-tcp-value": {
+    "exclude": "pure-dto-accessor",
+    "reason": "The settings, commands and answers of TCP: builders that store one value each, and accessors. The two sizes below 2 GiB are checked by tcp_settings_test. The replay of io-tcp-connection runs with the settings and sends the commands."
+  },
   "io-transport-port-pending": {
-    "exclude": "pending-issue:#1756",
-    "reason": "No host implements these operations yet, and no kernel code but the pass-through methods of ChannelRegistry calls them: listening, accepting, adopting, finishing a connect, the events that end these requests, reading, writing and files. #1756 adds the TCP actors with a deterministic transport and the standard host, and moves these rows to evidence."
+    "exclude": "pending-issue:#61",
+    "reason": "No kernel code calls these operations yet: cancelling an accept, ending the outgoing half of a connection, and reading a file for a write. Pull mode, half-closed connections and file writes come with the next parts of docs/design/io-tcp-port-plan.md, which move these rows to evidence."
   }
 }
