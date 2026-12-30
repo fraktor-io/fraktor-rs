@@ -38169,7 +38169,7 @@ nodes:
     module: stream-tests
     class: OutputStreamSourceSpec
     test_cases_approx: 10
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -38180,14 +38180,31 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 10
+    ported: 10
+    passing: 10
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream
+    test_file: crates/stream/bundle/tests/output_stream_source_spec.rs
+    tests_not_counted:
+    - test: the_source_has_the_name_of_the_stage
+      kind: auxiliary
+      reason: "#2790: DefaultAttributes.outputStreamSource (Stages.scala:144) is the name of the source; no original case looks at it."
+    - test: write_range_emits_the_part_of_the_range_that_is_in_the_array
+      kind: auxiliary
+      reason: "#2790: write(b, off, len) guards on the array only (OutputStreamSourceStage.scala:101-106) and ByteString.fromArray clamps the range (ByteString.scala:3177-3185); no original case writes a part of an array."
+    - test: a_blocked_write_gives_up_after_the_write_timeout
+      kind: auxiliary
+      reason: "#2790: a write without a permit times out (OutputStreamSourceStage.scala:85-87); no original case lets the write timeout expire."
+    - test: a_cancellation_wakes_a_blocked_writer
+      kind: auxiliary
+      reason: "#2790: a writer that waits for a permit hears at once that the stage is gone (cancellationFreesTheWriterTest of output_stream_source_contract.qnt); the original case has no writer that waits."
+    - test: a_materializer_shutdown_wakes_a_blocked_writer
+      kind: auxiliary
+      reason: "#2790: the same for a materializer that shuts down (stopFreesTheWriterTest of output_stream_source_contract.qnt); the original case has no writer that waits."
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/io/OutputStreamSourceTest.java
   name: stream-tests:OutputStreamSourceTest
   kind: test

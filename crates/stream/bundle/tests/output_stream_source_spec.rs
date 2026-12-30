@@ -15,9 +15,12 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala`
-//! (`#2790`).
+//! (#2790).
 //!
-//! Real-time waits use `support::TestTime::dilated`, matching `TestKitSettings.dilated`.
+//! Every stream runs on the actors of a real system, and the test thread writes, as in the original.
+//! `asOutputStream()` waits 5 seconds and `asOutputStream(timeout)` 3 seconds for a write; both are
+//! dilated here, as the waits of the test are, so that a write does not give up before the test does.
+//! `TestSubscriber` dilates its own waits. The original's random bytes are fixed ones here.
 
 extern crate fraktor_actor;
 
@@ -25,308 +28,401 @@ use std::{
   io::{self, ErrorKind, Write},
   sync::{
     mpsc::{self, Receiver, RecvTimeoutError},
-    Arc, Mutex,
+    Arc,
   },
-  thread,
+  thread::{self, JoinHandle},
   time::{Duration, Instant},
 };
 
-use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream::dsl::{OutputStream, OutputStreamSource, StreamConverters};
-use fraktor_stream_kernel::kernel::{attributes::Attributes, operators::sink::ForeachSink};
-use fraktor_stream_testkit::testkit::LinearStreamProbe;
+use fraktor_actor_kernel::kernel::{actor::actor_system::ActorSystem, bytes::byte_string::ByteString};
+use fraktor_stream::dsl::{OutputStream, StreamConverters};
+use fraktor_stream_kernel::kernel::{
+  attributes::{Attributes, NameAttribute},
+  dsl::{Flow, Sink, Source},
+  materializer::StreamMaterializer,
+  operators::{basic_sources_sinks::SinkValue, AccumulateStage},
+  stage_actor::StreamSupervisor,
+  traversal::Keep,
+};
+use fraktor_stream_testkit::testkit::{TestSink, TestSubscriber};
 
-use crate::support::TestTime;
+use crate::support::{await_result, head_sink, started_system_with_dispatchers, TestTime};
 
-type Probe = LinearStreamProbe<ByteString, ByteString>;
+/// `val timeout` (`OutputStreamSourceSpec.scala:42`), which is also `remainingOrDefault`.
+const TIMEOUT: Duration = Duration::from_secs(3);
+/// The default of `asOutputStream(writeTimeout)` (`StreamConverters.scala:73`).
+const DEFAULT_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long `assertNoBlockedThreads` asks (`OutputStreamSourceSpec.scala:62`).
+const NO_BLOCKED_THREADS: Duration = Duration::from_secs(5);
+/// How long a write must have been waiting before a supplementary test calls it blocked.
+const BLOCKED: Duration = Duration::from_millis(200);
 
-const SHORT_TIMEOUT: Duration = Duration::from_millis(200);
-const WAIT_TIMEOUT: Duration = Duration::from_secs(3);
+const BYTES_ARRAY: [u8; 3] = [11, 42, 99];
 
-fn bytes_array() -> [u8; 3] {
-  [11, 42, 99]
+fn chunk(bytes: &[u8]) -> ByteString {
+  ByteString::from_array(bytes, 0, bytes.len())
 }
 
-fn byte_string() -> ByteString {
-  let bytes = bytes_array();
-  ByteString::from_array(&bytes, 0, bytes.len())
+fn as_output_stream(write_timeout: Duration) -> Source<ByteString, OutputStream> {
+  StreamConverters::as_output_stream_with(TestTime::dilated(write_timeout)).into_source()
 }
 
-fn materialize(source: &OutputStreamSource, attributes: &Attributes) -> (Probe, OutputStream) {
-  Probe::from_source_stage(source, Vec::new(), attributes)
+fn buffer(size: u32) -> Attributes {
+  Attributes::input_buffer(size, size).expect("a valid buffer")
 }
 
-fn in_background<R: Send + 'static>(
-  mut stream: OutputStream,
-  op: impl FnOnce(&mut OutputStream) -> R + Send + 'static,
-) -> Receiver<(R, OutputStream)> {
-  let (sender, receiver) = mpsc::channel();
-  thread::spawn(move || {
-    let result = op(&mut stream);
-    sender.send((result, stream)).unwrap();
-  });
-  receiver
+fn with_system(test: impl FnOnce(&ActorSystem, &StreamMaterializer)) {
+  let (system, materializer) = started_system_with_dispatchers("OutputStreamSourceSpec", &[]);
+  test(&system, &materializer);
+  materializer.shutdown();
+  system.terminate();
 }
 
-fn pump_until<R>(probe: &mut Probe, receiver: &Receiver<R>, timeout: Duration) -> R {
-  let deadline = Instant::now() + TestTime::dilated(timeout);
-  let step = TestTime::dilated(Duration::from_millis(5));
-  loop {
-    probe.run_async_inputs();
-    match receiver.recv_timeout(step) {
-      | Ok(value) => return value,
-      | Err(RecvTimeoutError::Timeout) => {
-        assert!(Instant::now() < deadline, "timed out waiting for background writer");
-      },
-      | Err(RecvTimeoutError::Disconnected) => panic!("background writer thread disconnected"),
-    }
+/// `source.toMat(TestSink())(Keep.both).withAttributes(attributes).run()`.
+fn run_to_probe(
+  source: Source<ByteString, OutputStream>,
+  attributes: Attributes,
+  materializer: &StreamMaterializer,
+) -> (OutputStream, Arc<TestSubscriber<ByteString>>) {
+  source.to_mat(TestSink::probe(), Keep::both).with_attributes(attributes).run(materializer).expect("the stream runs")
+}
+
+/// `Sink.fold(ByteString.empty)(_ ++ _)`.
+fn concat_sink() -> Sink<ByteString, SinkValue<ByteString>> {
+  Flow::from_function(|element: ByteString| element)
+    .via_stage(AccumulateStage::fold(ByteString::empty(), |all: &mut ByteString, element: ByteString| {
+      *all = all.concat(&element);
+    }))
+    .to_mat(head_sink(), Keep::right)
+}
+
+/// `Future(...)`: a call on the output stream that runs on a thread of its own.
+struct Call<R> {
+  result: Receiver<(R, OutputStream)>,
+  thread: JoinHandle<()>,
+}
+
+impl<R: Send + 'static> Call<R> {
+  fn start(mut stream: OutputStream, call: impl FnOnce(&mut OutputStream) -> R + Send + 'static) -> Self {
+    let (sender, result) = mpsc::channel();
+    let thread = thread::spawn(move || {
+      let value = call(&mut stream);
+      sender.send((value, stream)).expect("the test waits for the call");
+    });
+    Self { result, thread }
+  }
+
+  /// `expectTimeout(f, timeout)`.
+  fn expect_timeout(&self, timeout: Duration) {
+    let result = self.result.recv_timeout(TestTime::dilated(timeout));
+    assert_eq!(result.err(), Some(RecvTimeoutError::Timeout), "the call is blocked");
+  }
+
+  /// The result of the call, whose thread has ended.
+  fn result_within(self, timeout: Duration) -> (R, OutputStream) {
+    let result = self.result.recv_timeout(TestTime::dilated(timeout)).expect("the call returns");
+    self.thread.join().expect("the thread of the call ends");
+    result
   }
 }
 
-fn drive_write(probe: &mut Probe, stream: OutputStream, data: &'static [u8]) -> (io::Result<usize>, OutputStream) {
-  let rx = in_background(stream, move |out| out.write(data));
-  pump_until(probe, &rx, WAIT_TIMEOUT)
+/// `Future(outputStream.write(bytesArray))`.
+fn write_in_background(stream: OutputStream) -> Call<io::Result<()>> {
+  Call::start(stream, |stream| stream.write_all(&BYTES_ARRAY))
 }
 
-fn drive_close(probe: &mut Probe, stream: OutputStream) -> (io::Result<()>, OutputStream) {
-  let rx = in_background(stream, OutputStream::close);
-  pump_until(probe, &rx, WAIT_TIMEOUT)
+/// `assertNoBlockedThreads()` (`OutputStreamSourceSpec.scala:51-63`).
+///
+/// The original looks for threads that are blocked in the stage. Here a thread writes until it is
+/// refused, and has to end: a stage that blocked its thread would never stop and so never refuse a
+/// write, which would then give up with `TimedOut`. Each test joins its own threads, so there is
+/// nothing that an earlier test could have left behind.
+fn assert_no_blocked_threads(stream: OutputStream) {
+  let writer = Call::start(stream, |stream| loop {
+    if let Err(error) = stream.write_all(&BYTES_ARRAY) {
+      break error;
+    }
+  });
+  let (error, _stream) = writer.result_within(NO_BLOCKED_THREADS);
+  assert_eq!(error.kind(), ErrorKind::Other, "the stage is gone: {error}");
 }
 
+// OutputStreamSource must: read bytes from OutputStream
 #[test]
 fn read_bytes_from_output_stream() {
-  let (mut probe, stream) = materialize(
-    &StreamConverters::as_output_stream_with(TestTime::dilated(Duration::from_secs(5))),
-    &Attributes::none(),
-  );
+  with_system(|_, materializer| {
+    let (mut output_stream, probe) =
+      run_to_probe(as_output_stream(DEFAULT_WRITE_TIMEOUT), Attributes::none(), materializer);
+    let s = probe.expect_subscription();
 
-  let (written, stream) = drive_write(&mut probe, stream, &[11, 42, 99]);
-  assert_eq!(written.unwrap(), 3);
-
-  probe.request(1);
-  probe.expect_next(byte_string());
-
-  let (closed, _stream) = drive_close(&mut probe, stream);
-  closed.unwrap();
-  probe.expect_complete();
+    output_stream.write_all(&BYTES_ARRAY).unwrap();
+    s.request(1).unwrap();
+    probe.expect_next(chunk(&BYTES_ARRAY));
+    output_stream.close().unwrap();
+    probe.expect_complete();
+  });
 }
 
+// OutputStreamSource must: not truncate the stream on close
 // https://github.com/akka/akka/issues/25983
 #[test]
 fn not_truncate_the_stream_on_close() {
-  for _ in 0..10 {
-    let source = StreamConverters::as_output_stream_with(TestTime::dilated(Duration::from_secs(5)));
-    let collected: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
-    let sink_buf = collected.clone();
-    let sink = ForeachSink::new(move |elem: ByteString| {
-      sink_buf.lock().unwrap().extend(elem.to_vec());
-    });
-    let (mut probe, stream, completion) =
-      Probe::from_source_stage_to_sink(&source, Vec::new(), &sink, &Attributes::none());
-
-    let rx = in_background(stream, |out| {
-      out.write_all(&bytes_array())?;
-      out.close()
-    });
-    let (res, _stream) = pump_until(&mut probe, &rx, WAIT_TIMEOUT);
-    res.unwrap();
-    probe.run_until_idle();
-    completion.value().expect("sink completed").unwrap();
-    assert_eq!(*collected.lock().unwrap(), bytes_array().to_vec());
-  }
+  with_system(|_, materializer| {
+    for _ in 0..10 {
+      let (mut output_stream, result) = as_output_stream(DEFAULT_WRITE_TIMEOUT)
+        .to_mat(concat_sink(), Keep::both)
+        .run(materializer)
+        .expect("the stream runs");
+      output_stream.write_all(&BYTES_ARRAY).unwrap();
+      output_stream.close().unwrap();
+      assert_eq!(await_result(result), chunk(&BYTES_ARRAY));
+    }
+  });
 }
 
+// OutputStreamSource must: not block flushes when buffer is empty
 #[test]
 fn not_block_flushes_when_buffer_is_empty() {
-  let (mut probe, stream) = materialize(
-    &StreamConverters::as_output_stream_with(TestTime::dilated(Duration::from_secs(5))),
-    &Attributes::none(),
-  );
+  with_system(|_, materializer| {
+    let (mut output_stream, probe) =
+      run_to_probe(as_output_stream(DEFAULT_WRITE_TIMEOUT), Attributes::none(), materializer);
+    let s = probe.expect_subscription();
 
-  let (written, stream) = drive_write(&mut probe, stream, &[11, 42, 99]);
-  assert_eq!(written.unwrap(), 3);
+    output_stream.write_all(&BYTES_ARRAY).unwrap();
 
-  let rx = in_background(stream, |out| out.flush());
-  probe.request(1);
-  let (flushed, mut stream) = pump_until(&mut probe, &rx, WAIT_TIMEOUT);
-  flushed.unwrap();
-  probe.expect_next(byte_string());
+    let f = Call::start(output_stream, Write::flush);
+    s.request(1).unwrap();
+    let (flushed, output_stream) = f.result_within(TIMEOUT);
+    flushed.unwrap();
+    probe.expect_next(chunk(&BYTES_ARRAY));
 
-  stream.flush().unwrap();
+    let f2 = Call::start(output_stream, Write::flush);
+    let (flushed, mut output_stream) = f2.result_within(TIMEOUT);
+    flushed.unwrap();
 
-  let (closed, _stream) = drive_close(&mut probe, stream);
-  closed.unwrap();
-  probe.expect_complete();
+    output_stream.close().unwrap();
+    probe.expect_complete();
+  });
 }
 
+// OutputStreamSource must: block writes when buffer is full
 #[test]
 fn block_writes_when_buffer_is_full() {
-  let attrs = Attributes::input_buffer(16, 16).unwrap();
-  let (mut probe, mut stream) =
-    materialize(&StreamConverters::as_output_stream_with(TestTime::dilated(Duration::from_secs(5))), &attrs);
+  with_system(|_, materializer| {
+    let (mut output_stream, probe) = run_to_probe(as_output_stream(DEFAULT_WRITE_TIMEOUT), buffer(16), materializer);
+    let s = probe.expect_subscription();
 
-  for _ in 0..16 {
-    let (written, next_stream) = drive_write(&mut probe, stream, &[11, 42, 99]);
-    assert_eq!(written.unwrap(), 3);
-    stream = next_stream;
-  }
+    for _ in 1..=16 {
+      output_stream.write_all(&BYTES_ARRAY).unwrap();
+    }
 
-  // 17th write must block because all 16 permits are held by buffered elements.
-  let blocked = in_background(stream, |out| out.write(&[11, 42, 99]));
-  assert_eq!(blocked.recv_timeout(TestTime::dilated(SHORT_TIMEOUT)).err(), Some(RecvTimeoutError::Timeout));
-  probe.expect_no_message();
+    // blocked call
+    let f = write_in_background(output_stream);
 
-  // Requesting 17 elements drains the buffer, frees permits, unblocks the 17th write, and delivers
-  // all 17.
-  probe.request(17);
-  let (written, stream) = pump_until(&mut probe, &blocked, WAIT_TIMEOUT);
-  assert_eq!(written.unwrap(), 3);
-  probe.expect_next_n(vec![byte_string(); 17]);
+    f.expect_timeout(TIMEOUT);
+    probe.expect_no_message();
 
-  let (closed, _stream) = drive_close(&mut probe, stream);
-  closed.unwrap();
-  probe.expect_complete();
+    s.request(17).unwrap();
+    let (written, mut output_stream) = f.result_within(TIMEOUT);
+    written.unwrap();
+    probe.expect_next_n_elements(vec![chunk(&BYTES_ARRAY); 17]);
+
+    output_stream.close().unwrap();
+    probe.expect_complete();
+  });
 }
 
+// OutputStreamSource must: throw error when write after stream is closed
 #[test]
 fn throw_error_when_write_after_stream_is_closed() {
-  let (mut probe, stream) = materialize(
-    &StreamConverters::as_output_stream_with(TestTime::dilated(Duration::from_secs(5))),
-    &Attributes::none(),
-  );
+  with_system(|_, materializer| {
+    let (mut output_stream, probe) =
+      run_to_probe(as_output_stream(DEFAULT_WRITE_TIMEOUT), Attributes::none(), materializer);
 
-  let (closed, mut stream) = drive_close(&mut probe, stream);
-  closed.unwrap();
-  probe.expect_complete();
-
-  let err = stream.write(&bytes_array()).unwrap_err();
-  assert_eq!(err.kind(), ErrorKind::Other);
+    probe.expect_subscription();
+    output_stream.close().unwrap();
+    probe.expect_complete();
+    assert_eq!(output_stream.write_all(&BYTES_ARRAY).unwrap_err().kind(), ErrorKind::Other);
+  });
 }
 
+// OutputStreamSource must: throw IOException when writing to the stream after the subscriber has cancelled the
+// reactive stream
 #[test]
-fn throw_io_error_when_writing_after_subscriber_cancels() {
-  let (mut probe, stream) = materialize(
-    &StreamConverters::as_output_stream_with(TestTime::dilated(Duration::from_secs(5))),
-    &Attributes::none(),
-  );
+fn throw_io_error_when_writing_to_the_stream_after_the_subscriber_has_cancelled_the_reactive_stream() {
+  with_system(|_, materializer| {
+    let (mut output_stream, sink) =
+      run_to_probe(as_output_stream(DEFAULT_WRITE_TIMEOUT), Attributes::none(), materializer);
 
-  let (written, mut stream) = drive_write(&mut probe, stream, &[11, 42, 99]);
-  assert_eq!(written.unwrap(), 3);
+    let s = sink.expect_subscription();
 
-  probe.request(1);
-  probe.expect_next(byte_string());
-  probe.cancel(None);
+    output_stream.write_all(&BYTES_ARRAY).unwrap();
+    s.request(1).unwrap();
 
-  let err = stream.write(&bytes_array()).unwrap_err();
-  assert_eq!(err.kind(), ErrorKind::Other);
+    sink.expect_next(chunk(&BYTES_ARRAY));
+    s.cancel().unwrap();
+
+    // `awaitAssert`: the cancellation reaches the stage at some later time.
+    let deadline = Instant::now() + TestTime::dilated(TIMEOUT);
+    let error = loop {
+      match output_stream.write_all(&BYTES_ARRAY) {
+        | Err(error) => break error,
+        | Ok(()) => {
+          assert!(Instant::now() < deadline, "a write after the cancellation still succeeds");
+          thread::sleep(TestTime::dilated(Duration::from_millis(10)));
+        },
+      }
+    };
+    assert_eq!(error.kind(), ErrorKind::Other);
+  });
 }
 
-// `inputBuffer(0, 0)` fails when the attribute is constructed, before materialization.
+// OutputStreamSource must: fail to materialize with zero sized input buffer
+//
+// The whole expression fails, as in the original. `Attributes::input_buffer` refuses the size already, so
+// the stage does not get to see it.
 #[test]
 fn fail_to_materialize_with_zero_sized_input_buffer() {
-  assert!(Attributes::input_buffer(0, 0).is_err(), "a zero sized input buffer is rejected");
+  with_system(|_, materializer| {
+    let materialized = Attributes::input_buffer(0, 0).and_then(|zero_sized| {
+      as_output_stream(TIMEOUT).with_attributes(zero_sized).run_with(&head_sink(), materializer)
+    });
+    assert!(materialized.is_err(), "a zero sized input buffer is refused");
+  });
 }
 
+// OutputStreamSource must: not leave blocked threads
 #[test]
-fn not_leave_blocked_threads_on_downstream_cancel() {
-  let attrs = Attributes::input_buffer(1, 1).unwrap();
-  let (mut probe, stream) =
-    materialize(&StreamConverters::as_output_stream_with(TestTime::dilated(Duration::from_secs(5))), &attrs);
+fn not_leave_blocked_threads() {
+  with_system(|_, materializer| {
+    let (output_stream, probe) = run_to_probe(as_output_stream(TIMEOUT), Attributes::none(), materializer);
 
-  // Fill the single buffer permit, then start a blocked write.
-  let (written, stream) = drive_write(&mut probe, stream, &[11, 42, 99]);
-  assert_eq!(written.unwrap(), 3);
-  let blocked = in_background(stream, |out| out.write(&[11, 42, 99]));
-  assert_eq!(blocked.recv_timeout(TestTime::dilated(SHORT_TIMEOUT)).err(), Some(RecvTimeoutError::Timeout));
+    let sub = probe.expect_subscription();
 
-  // Downstream cancels: the blocked writer must wake promptly with an error instead of waiting for
-  // writeTimeout.
-  probe.cancel(None);
-  let (res, _stream) = blocked.recv_timeout(TestTime::dilated(WAIT_TIMEOUT)).unwrap();
-  assert!(res.is_err(), "cancelled stage must wake blocked writer with io::Error");
+    // asks for a chunk, and then cancels the stage before there is one
+    sub.request(1).unwrap();
+    sub.cancel().unwrap();
+
+    assert_no_blocked_threads(output_stream);
+  });
 }
 
+// OutputStreamSource must: not leave blocked threads when materializer shutdown
 #[test]
 fn not_leave_blocked_threads_when_materializer_shutdown() {
-  let attrs = Attributes::input_buffer(1, 1).unwrap();
-  let (mut probe, stream) =
-    materialize(&StreamConverters::as_output_stream_with(TestTime::dilated(Duration::from_secs(5))), &attrs);
+  with_system(|system, _| {
+    let materializer2 = second_materializer(system);
+    let (output_stream, probe) = run_to_probe(as_output_stream(TIMEOUT), Attributes::none(), &materializer2);
 
-  let (written, stream) = drive_write(&mut probe, stream, &[11, 42, 99]);
-  assert_eq!(written.unwrap(), 3);
-  let blocked = in_background(stream, |out| out.write(&[11, 42, 99]));
-  assert_eq!(blocked.recv_timeout(TestTime::dilated(SHORT_TIMEOUT)).err(), Some(RecvTimeoutError::Timeout));
+    let sub = probe.expect_subscription();
 
-  probe.shutdown();
-  let (res, _stream) = blocked.recv_timeout(TestTime::dilated(WAIT_TIMEOUT)).unwrap();
-  assert!(res.is_err(), "abrupt shutdown must wake blocked writer with io::Error");
+    // asks for a chunk, and then shuts down the materializer before there is one
+    sub.request(1).unwrap();
+    materializer2.shutdown();
+
+    assert_no_blocked_threads(output_stream);
+  });
 }
 
+// OutputStreamSource must: correctly complete the stage after close
 #[test]
 fn correctly_complete_the_stage_after_close() {
-  let buf_size = 4_u32;
-  let attrs = Attributes::input_buffer(buf_size, buf_size).unwrap();
-  let (mut probe, mut stream) =
-    materialize(&StreamConverters::as_output_stream_with(TestTime::dilated(Duration::from_secs(5))), &attrs);
+  // actually this was a race, so it only happened in at least one of 20 runs
+  const BUF_SIZE: u8 = 4;
+  with_system(|_, materializer| {
+    let (mut output_stream, probe) = as_output_stream(TIMEOUT)
+      .add_attributes(buffer(u32::from(BUF_SIZE)))
+      .to_mat(TestSink::probe(), Keep::both)
+      .run(materializer)
+      .expect("the stream runs");
 
-  for byte in 1_u8..4_u8 {
-    let rx = in_background(stream, move |out| out.write_byte(byte));
-    let (res, next_stream) = pump_until(&mut probe, &rx, WAIT_TIMEOUT);
-    res.unwrap();
-    stream = next_stream;
-  }
-
-  let (closed, _stream) = drive_close(&mut probe, stream);
-  closed.unwrap();
-
-  probe.request(u64::from(buf_size - 1));
-  probe.expect_next_n([
-    ByteString::from_array(&[1], 0, 1),
-    ByteString::from_array(&[2], 0, 1),
-    ByteString::from_array(&[3], 0, 1),
-  ]);
-  probe.expect_complete();
+    // fill the buffer up
+    for byte in 1..BUF_SIZE {
+      output_stream.write_byte(byte).unwrap();
+    }
+    let closing = Call::start(output_stream, OutputStream::close);
+    // here is the race, has the elements reached the stage buffer yet?
+    thread::sleep(TestTime::dilated(Duration::from_millis(500)));
+    probe.request(i64::from(BUF_SIZE - 1));
+    probe.expect_next_n_elements((1..BUF_SIZE).map(|byte| chunk(&[byte])));
+    probe.expect_complete();
+    let (closed, _stream) = closing.result_within(TIMEOUT);
+    closed.unwrap();
+  });
 }
 
+/// `Materializer(system)`.
+fn second_materializer(system: &ActorSystem) -> StreamMaterializer {
+  let supervisor = StreamSupervisor::start(system).expect("a second supervisor");
+  StreamMaterializer::defaults().with_supervisor(&supervisor)
+}
+
+// `DefaultAttributes.outputStreamSource` (`Stages.scala:144`).
+#[test]
+fn the_source_has_the_name_of_the_stage() {
+  let source = StreamConverters::as_output_stream().into_source();
+  assert_eq!(source.attributes().get::<NameAttribute>().map(NameAttribute::name), Some("outputStreamSource"));
+}
+
+// `write(b, off, len)` looks at the array only, and `ByteString.fromArray` takes the part of the range that
+// is there (`OutputStreamSourceStage.scala:101-106`, `ByteString.scala:3177-3185`).
 #[test]
 fn write_range_emits_the_part_of_the_range_that_is_in_the_array() {
-  let (mut probe, mut stream) = materialize(
-    &StreamConverters::as_output_stream_with(TestTime::dilated(Duration::from_secs(5))),
-    &Attributes::none(),
-  );
+  with_system(|_, materializer| {
+    let (mut output_stream, probe) =
+      run_to_probe(as_output_stream(DEFAULT_WRITE_TIMEOUT), Attributes::none(), materializer);
+    probe.request(10);
 
-  stream.write_range(&[], 0, 1).unwrap();
-  assert_eq!(stream.write(&[]).unwrap(), 0);
-  probe.expect_no_message();
+    output_stream.write_range(&[], 0, 1).unwrap();
+    output_stream.write_all(&[]).unwrap();
+    output_stream.write_range(&[10, 20, 30, 40], 1, 2).unwrap();
+    output_stream.write_range(&[1, 2, 3], 1, 0).unwrap();
+    output_stream.write_range(&[1, 2, 3], 2, 2).unwrap();
+    output_stream.write_range(&[1, 2, 3], 4, usize::MAX).unwrap();
+    output_stream.close().unwrap();
 
-  let rx = in_background(stream, |out| {
-    out.write_range(&[10, 20, 30, 40], 1, 2)?;
-    out.write_range(&[1, 2, 3], 1, 0)?;
-    out.write_range(&[1, 2, 3], 2, 2)
+    probe.expect_next_n_elements([chunk(&[20, 30]), ByteString::empty(), chunk(&[3]), ByteString::empty()]);
+    probe.expect_complete();
   });
-  let (res, stream) = pump_until(&mut probe, &rx, WAIT_TIMEOUT);
-  res.unwrap();
-  probe.request(3);
-  probe.expect_next_n([
-    ByteString::from_array(&[20, 30], 0, 2),
-    ByteString::empty(),
-    ByteString::from_array(&[3], 0, 1),
-  ]);
+}
 
-  let (closed, _stream) = drive_close(&mut probe, stream);
-  closed.unwrap();
-  probe.expect_complete();
+// `OutputStreamSourceStage.scala:85-87`.
+#[test]
+fn a_blocked_write_gives_up_after_the_write_timeout() {
+  with_system(|_, materializer| {
+    let (mut output_stream, _probe) =
+      run_to_probe(as_output_stream(Duration::from_millis(500)), buffer(1), materializer);
+    output_stream.write_all(&BYTES_ARRAY).unwrap();
+    assert_eq!(output_stream.write_all(&BYTES_ARRAY).unwrap_err().kind(), ErrorKind::TimedOut);
+  });
+}
+
+/// Ends a stream whose writer waits for a permit, and expects that the writer hears of it at once.
+fn a_blocked_writer_is_woken(system: &ActorSystem, end: impl FnOnce(&TestSubscriber<ByteString>, &StreamMaterializer)) {
+  let materializer = second_materializer(system);
+  let (mut output_stream, probe) = run_to_probe(as_output_stream(Duration::from_secs(60)), buffer(1), &materializer);
+  probe.expect_subscription();
+  output_stream.write_all(&BYTES_ARRAY).unwrap();
+  let blocked = write_in_background(output_stream);
+  blocked.expect_timeout(BLOCKED);
+
+  end(&probe, &materializer);
+
+  let (written, _stream) = blocked.result_within(NO_BLOCKED_THREADS);
+  assert_eq!(written.unwrap_err().kind(), ErrorKind::Other);
+  materializer.shutdown();
 }
 
 #[test]
-fn blocked_write_times_out_when_write_timeout_expires() {
-  let attrs = Attributes::input_buffer(1, 1).unwrap();
-  let (mut probe, stream) =
-    materialize(&StreamConverters::as_output_stream_with(TestTime::dilated(Duration::from_millis(80))), &attrs);
+fn a_cancellation_wakes_a_blocked_writer() {
+  with_system(|system, _| {
+    a_blocked_writer_is_woken(system, |probe, _| {
+      probe.cancel();
+    });
+  });
+}
 
-  let (written, mut stream) = drive_write(&mut probe, stream, &[1, 2, 3]);
-  assert_eq!(written.unwrap(), 3);
-
-  let err = stream.write(&[4, 5, 6]).unwrap_err();
-  assert_eq!(err.kind(), ErrorKind::TimedOut);
+#[test]
+fn a_materializer_shutdown_wakes_a_blocked_writer() {
+  with_system(|system, _| a_blocked_writer_is_woken(system, |_, materializer| materializer.shutdown()));
 }
