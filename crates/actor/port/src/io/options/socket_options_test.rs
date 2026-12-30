@@ -21,8 +21,8 @@ use alloc::vec::Vec;
 use super::{OptionPhase, SocketOption, SocketOptions};
 use crate::io::options::{InetSocketOption, SocketBufferSize, TcpSocketOption};
 
-/// `Inet.scala:42-50,54-58,62-66` apply before the bind, `Inet.scala:70-93` and `Tcp.scala:75-101` after the
-/// connect.
+/// Pekko v2.0.0 `Inet.scala:117-147` applies before bind, `Inet.scala:155-169` and `Tcp.scala:76-102`
+/// after connect.
 #[test]
 fn every_option_has_the_phase_of_pekko_and_keeps_its_order() {
   let size = SocketBufferSize::new(8).expect("8 is positive");
@@ -45,4 +45,19 @@ fn every_option_has_the_phase_of_pekko_and_keeps_its_order() {
 
   assert_eq!(options.in_phase(OptionPhase::BeforeBind).collect::<Vec<_>>(), before);
   assert_eq!(options.in_phase(OptionPhase::AfterConnect).collect::<Vec<_>>(), after);
+}
+
+#[test]
+fn inet_options_keep_their_hooks_at_payload_boundaries_and_when_wrapped() {
+  let size = SocketBufferSize::new(i32::MAX).expect("the largest size is positive");
+  for (option, expected) in [
+    (InetSocketOption::ReceiveBufferSize(size), OptionPhase::BeforeBind),
+    (InetSocketOption::ReuseAddress(false), OptionPhase::BeforeBind),
+    (InetSocketOption::ReusePort(false), OptionPhase::BeforeBind),
+    (InetSocketOption::SendBufferSize(size), OptionPhase::AfterConnect),
+    (InetSocketOption::TrafficClass(0), OptionPhase::AfterConnect),
+  ] {
+    assert_eq!(option.phase(), expected);
+    assert_eq!(SocketOption::Inet(option).phase(), expected);
+  }
 }

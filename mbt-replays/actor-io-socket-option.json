@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/domain/specs/interface/io_socket_option_contract.qnt",
+  "source": "crates/actor/bundle/tests/io_socket_option_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-port",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "io_socket_option_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "actor-io-socket-option-mutants"
+  ],
+  "test": "io_socket_option_matches_quint_spec"
+}

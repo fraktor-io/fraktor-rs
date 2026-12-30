@@ -14376,6 +14376,50 @@ def io.channel_slot.ChannelSlot.impl.generation
   (self : io.channel_slot.ChannelSlot) : Result Std.U64 := do
   ok self.generation
 
+/-- [fraktor_actor_domain::io::inet_option_kind::{impl core::clone::Clone for fraktor_actor_domain::io::inet_option_kind::InetOptionKind}::clone]:
+    Source: 'crates/actor/domain/src/io/inet_option_kind.rs', lines 22:9-22:14
+    Visibility: public -/
+def io.inet_option_kind.InetOptionKind.Insts.CoreCloneClone.clone
+  (self : io.inet_option_kind.InetOptionKind) :
+  Result io.inet_option_kind.InetOptionKind
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::inet_option_kind::{impl core::clone::Clone for fraktor_actor_domain::io::inet_option_kind::InetOptionKind}]
+    Source: 'crates/actor/domain/src/io/inet_option_kind.rs', lines 22:9-22:14 -/
+@[reducible]
+def io.inet_option_kind.InetOptionKind.Insts.CoreCloneClone : core.clone.Clone
+  io.inet_option_kind.InetOptionKind := {
+  clone := io.inet_option_kind.InetOptionKind.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::inet_option_kind::{impl core::marker::Copy for fraktor_actor_domain::io::inet_option_kind::InetOptionKind}]
+    Source: 'crates/actor/domain/src/io/inet_option_kind.rs', lines 22:16-22:20 -/
+@[reducible]
+def io.inet_option_kind.InetOptionKind.Insts.CoreMarkerCopy : core.marker.Copy
+  io.inet_option_kind.InetOptionKind := {
+  cloneInst := io.inet_option_kind.InetOptionKind.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::inet_option_kind::{fraktor_actor_domain::io::inet_option_kind::InetOptionKind}::phase]:
+    Source: 'crates/actor/domain/src/io/inet_option_kind.rs', lines 39:2-44:3
+    Visibility: public -/
+def io.inet_option_kind.InetOptionKind.phase
+  (self : io.inet_option_kind.InetOptionKind) :
+  Result io.socket_option_phase.SocketOptionPhase
+  := do
+  match self with
+  | io.inet_option_kind.InetOptionKind.ReceiveBufferSize =>
+    ok io.socket_option_phase.SocketOptionPhase.BeforeBind
+  | io.inet_option_kind.InetOptionKind.ReuseAddress =>
+    ok io.socket_option_phase.SocketOptionPhase.BeforeBind
+  | io.inet_option_kind.InetOptionKind.ReusePort =>
+    ok io.socket_option_phase.SocketOptionPhase.BeforeBind
+  | io.inet_option_kind.InetOptionKind.SendBufferSize =>
+    ok io.socket_option_phase.SocketOptionPhase.AfterConnect
+  | io.inet_option_kind.InetOptionKind.TrafficClass =>
+    ok io.socket_option_phase.SocketOptionPhase.AfterConnect
+
 /-- [fraktor_actor_domain::io::interest_wait::{impl core::clone::Clone for fraktor_actor_domain::io::interest_wait::InterestWait}::clone]:
     Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 29:9-29:14
     Visibility: public -/
@@ -14590,6 +14634,140 @@ def io.selector_capacity.SelectorCapacity.is_limited
 def io.selector_capacity.SelectorCapacity.impl.taken
   (self : io.selector_capacity.SelectorCapacity) : Result Std.U32 := do
   ok self.taken
+
+/-- [fraktor_actor_domain::io::socket_option_kind::{impl core::clone::Clone for fraktor_actor_domain::io::socket_option_kind::SocketOptionKind}::clone]:
+    Source: 'crates/actor/domain/src/io/socket_option_kind.rs', lines 26:9-26:14
+    Visibility: public -/
+def io.socket_option_kind.SocketOptionKind.Insts.CoreCloneClone.clone
+  (self : io.socket_option_kind.SocketOptionKind) :
+  Result io.socket_option_kind.SocketOptionKind
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::socket_option_kind::{impl core::clone::Clone for fraktor_actor_domain::io::socket_option_kind::SocketOptionKind}]
+    Source: 'crates/actor/domain/src/io/socket_option_kind.rs', lines 26:9-26:14 -/
+@[reducible]
+def io.socket_option_kind.SocketOptionKind.Insts.CoreCloneClone :
+  core.clone.Clone io.socket_option_kind.SocketOptionKind := {
+  clone := io.socket_option_kind.SocketOptionKind.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::socket_option_kind::{impl core::marker::Copy for fraktor_actor_domain::io::socket_option_kind::SocketOptionKind}]
+    Source: 'crates/actor/domain/src/io/socket_option_kind.rs', lines 26:16-26:20 -/
+@[reducible]
+def io.socket_option_kind.SocketOptionKind.Insts.CoreMarkerCopy :
+  core.marker.Copy io.socket_option_kind.SocketOptionKind := {
+  cloneInst := io.socket_option_kind.SocketOptionKind.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::socket_option_kind::{fraktor_actor_domain::io::socket_option_kind::SocketOptionKind}::phase]:
+    Source: 'crates/actor/domain/src/io/socket_option_kind.rs', lines 41:2-46:3
+    Visibility: public -/
+def io.socket_option_kind.SocketOptionKind.phase
+  (self : io.socket_option_kind.SocketOptionKind) :
+  Result io.socket_option_phase.SocketOptionPhase
+  := do
+  match self with
+  | io.socket_option_kind.SocketOptionKind.Inet option =>
+    io.inet_option_kind.InetOptionKind.phase option
+  | io.socket_option_kind.SocketOptionKind.KeepAlive =>
+    ok io.socket_option_phase.SocketOptionPhase.AfterConnect
+  | io.socket_option_kind.SocketOptionKind.OobInline =>
+    ok io.socket_option_phase.SocketOptionPhase.AfterConnect
+  | io.socket_option_kind.SocketOptionKind.TcpNoDelay =>
+    ok io.socket_option_phase.SocketOptionPhase.AfterConnect
+
+/-- [fraktor_actor_domain::io::socket_option_phase::{impl core::clone::Clone for fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase}::clone]:
+    Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 20:9-20:14
+    Visibility: public -/
+def io.socket_option_phase.SocketOptionPhase.Insts.CoreCloneClone.clone
+  (self : io.socket_option_phase.SocketOptionPhase) :
+  Result io.socket_option_phase.SocketOptionPhase
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::socket_option_phase::{impl core::clone::Clone for fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase}]
+    Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 20:9-20:14 -/
+@[reducible]
+def io.socket_option_phase.SocketOptionPhase.Insts.CoreCloneClone :
+  core.clone.Clone io.socket_option_phase.SocketOptionPhase := {
+  clone := io.socket_option_phase.SocketOptionPhase.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::socket_option_phase::{impl core::marker::Copy for fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase}]
+    Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 20:16-20:20 -/
+@[reducible]
+def io.socket_option_phase.SocketOptionPhase.Insts.CoreMarkerCopy :
+  core.marker.Copy io.socket_option_phase.SocketOptionPhase := {
+  cloneInst := io.socket_option_phase.SocketOptionPhase.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::socket_option_phase::{impl core::fmt::Debug for fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase}::fmt]:
+    Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 20:22-20:27
+    Visibility: public -/
+def io.socket_option_phase.SocketOptionPhase.Insts.CoreFmtDebug.fmt
+  (self : io.socket_option_phase.SocketOptionPhase) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.socket_option_phase.SocketOptionPhase.BeforeBind =>
+    core.fmt.Formatter.write_str f (toStr "BeforeBind")
+  | io.socket_option_phase.SocketOptionPhase.AfterConnect =>
+    core.fmt.Formatter.write_str f (toStr "AfterConnect")
+
+/-- Trait implementation: [fraktor_actor_domain::io::socket_option_phase::{impl core::fmt::Debug for fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase}]
+    Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 20:22-20:27 -/
+@[reducible]
+def io.socket_option_phase.SocketOptionPhase.Insts.CoreFmtDebug :
+  core.fmt.Debug io.socket_option_phase.SocketOptionPhase := {
+  fmt := io.socket_option_phase.SocketOptionPhase.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::socket_option_phase::{impl core::cmp::PartialEq<fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase> for fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase}::eq]:
+    Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 20:29-20:38
+    Visibility: public -/
+def
+  io.socket_option_phase.SocketOptionPhase.Insts.CoreCmpPartialEqSocketOptionPhase.eq
+  (self : io.socket_option_phase.SocketOptionPhase)
+  (other : io.socket_option_phase.SocketOptionPhase) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::socket_option_phase::{impl core::cmp::PartialEq<fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase> for fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase}]
+    Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def
+  io.socket_option_phase.SocketOptionPhase.Insts.CoreCmpPartialEqSocketOptionPhase
+  : core.cmp.PartialEq io.socket_option_phase.SocketOptionPhase
+  io.socket_option_phase.SocketOptionPhase := {
+  eq :=
+    io.socket_option_phase.SocketOptionPhase.Insts.CoreCmpPartialEqSocketOptionPhase.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.socket_option_phase.SocketOptionPhase.Insts.CoreCmpPartialEqSocketOptionPhase
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::socket_option_phase::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase}]
+    Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 20:29-20:38 -/
+@[reducible]
+def
+  io.socket_option_phase.SocketOptionPhase.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq io.socket_option_phase.SocketOptionPhase
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::socket_option_phase::{impl core::cmp::Eq for fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase}]
+    Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def io.socket_option_phase.SocketOptionPhase.Insts.CoreCmpEq : core.cmp.Eq
+  io.socket_option_phase.SocketOptionPhase := {
+  partialEqInst :=
+    io.socket_option_phase.SocketOptionPhase.Insts.CoreCmpPartialEqSocketOptionPhase
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.socket_option_phase.SocketOptionPhase.Insts.CoreCmpEq
+}
 
 /-- [fraktor_actor_domain::pattern::ask_awaiter::{impl core::cmp::PartialEq<fraktor_actor_domain::pattern::ask_awaiter::AskAwaiter<W>> for fraktor_actor_domain::pattern::ask_awaiter::AskAwaiter<W>}::eq]:
     Source: 'crates/actor/domain/src/pattern/ask_awaiter.rs', lines 31:9-31:18

@@ -384,7 +384,19 @@ class CrateDependenciesTest(unittest.TestCase):
                 adaptor["dependencies"].append({"name": "fraktor-actor-domain", "kind": None})
                 self.assertEqual(violations(metadata), [])
 
-    def test_the_port_on_any_fraktor_crate_fails(self) -> None:
+    def test_the_port_can_use_the_actor_domain_but_not_the_kernel(self) -> None:
+        adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
+        port = package("fraktor-actor-port", ("fraktor-actor-domain", None))
+        self.assertEqual(violations(workspace(adaptor, port)), [])
+        for kind in (None, "dev", "build"):
+            with self.subTest(kind=kind):
+                port = package("fraktor-actor-port", ("fraktor-actor-kernel", kind))
+                self.assertEqual(
+                    violations(workspace(adaptor, port)),
+                    [f"fraktor-actor-port depends on fraktor-actor-kernel ({kind or 'normal'})"],
+                )
+
+    def test_the_port_on_the_actor_bundle_fails(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
         port = package("fraktor-actor-port", ("fraktor-actor", "dev"))
         self.assertEqual(violations(workspace(adaptor, port)), ["fraktor-actor-port depends on fraktor-actor (dev)"])
@@ -577,11 +589,12 @@ class CrateDependenciesTest(unittest.TestCase):
                         violations(metadata), [f"{source} depends on fraktor-persistence-domain ({kind or 'normal'})"]
                     )
 
-    def test_the_kernel_source_copy_may_use_the_kernel_domain(self) -> None:
+    def test_the_kernel_source_copy_and_its_port_may_use_the_kernel_domain(self) -> None:
         metadata = {
             "packages": [
                 package("kernel-source-tests", ("fraktor-actor-port", None), ("fraktor-actor-domain", None)),
                 package("kernel-test-host", ("fraktor-actor-port", None)),
+                package("fraktor-actor-port", ("fraktor-actor-domain", None)),
             ]
         }
         self.assertEqual(violations(metadata, KERNEL_TEST_ALLOWED), [])

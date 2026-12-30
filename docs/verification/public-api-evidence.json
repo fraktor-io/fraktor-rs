@@ -10162,6 +10162,19 @@
     ],
     "scope": "The part of the selector port that the selection replay drives with a host of its own: opening a selector, connecting, waiting for an interest, closing a channel, the shutdown, and the events Ready and Closed."
   },
+  "io-socket-option": {
+    "lean": [
+      "tools/lean/product/IoSocketOption/Proofs.lean#inet_phase_refines",
+      "tools/lean/product/IoSocketOption/Proofs.lean#socket_phase_refines"
+    ],
+    "mbt": [
+      "actor-io-socket-option"
+    ],
+    "quint": [
+      "crates/actor/domain/specs/interface/io_socket_option_contract.qnt#invariant"
+    ],
+    "scope": "Every standard Internet and TCP option selects its Pekko hook. The port replay checks the order and multiplicity of both lists returned by SocketOptions::in_phase."
+  },
   "io-transport-port-pending": {
     "exclude": "pending-issue:#1756",
     "reason": "No host implements these operations yet, and no kernel code but the pass-through methods of ChannelRegistry calls them: listening, accepting, adopting, finishing a connect, the events that end these requests, reading, writing and files. #1756 adds the TCP actors with a deterministic transport and the standard host, and moves these rows to evidence."

@@ -26,8 +26,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-actor-domain"
+version = "0.3.0"
+
+[[package]]
 name = "fraktor-actor-port"
 version = "0.3.0"
+dependencies = [
+ "fraktor-actor-domain",
+]
 
 [[package]]
 name = "link-check-indirect-user"

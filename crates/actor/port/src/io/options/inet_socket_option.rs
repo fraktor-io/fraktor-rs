@@ -16,6 +16,8 @@
 
 //! The options of every Internet socket.
 
+use fraktor_actor_domain::io::InetOptionKind;
+
 use super::{OptionPhase, SocketBufferSize};
 
 /// The options of every Internet socket. Mirrors `org.apache.pekko.io.Inet.SO`.
@@ -38,9 +40,16 @@ impl InetSocketOption {
   /// When the option is applied.
   #[must_use]
   pub const fn phase(self) -> OptionPhase {
+    OptionPhase::from_domain(self.kind().phase())
+  }
+
+  pub(super) const fn kind(self) -> InetOptionKind {
     match self {
-      | Self::ReceiveBufferSize(_) | Self::ReuseAddress(_) | Self::ReusePort(_) => OptionPhase::BeforeBind,
-      | Self::SendBufferSize(_) | Self::TrafficClass(_) => OptionPhase::AfterConnect,
+      | Self::ReceiveBufferSize(_) => InetOptionKind::ReceiveBufferSize,
+      | Self::ReuseAddress(_) => InetOptionKind::ReuseAddress,
+      | Self::ReusePort(_) => InetOptionKind::ReusePort,
+      | Self::SendBufferSize(_) => InetOptionKind::SendBufferSize,
+      | Self::TrafficClass(_) => InetOptionKind::TrafficClass,
     }
   }
 }

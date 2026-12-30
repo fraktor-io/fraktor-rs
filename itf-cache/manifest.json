@@ -10935,6 +10935,45 @@
       "qnt_closure_hash": "9111325dff7da763438a6206933f2986a82496c8d79429981b7a14e474f14919",
       "itf_json_hash": "098c8e9ec2daa3ad3d980bdbea4fe212358a1605eee4ed119f72b759be5a617f"
     },
+    "io_socket_option_contract/init": {
+      "spec": "crates/actor/domain/specs/interface/io_socket_option_contract.qnt",
+      "trace": "itf-cache/traces/io_socket_option_contract/init.itf.json",
+      "kind": "run",
+      "main": "io_socket_option_contract",
+      "step": "step",
+      "seed": "0x1756",
+      "max_samples": 12,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "07c6097cd3166c4018f6ae00b0c6205ef473d97fef4cb087897b7d97ee2d9095",
+      "itf_json_hash": "aa3c155923e739d89ba7167f172225b6b7b2265d54c5c15a7d303f4a2d4ad0dd"
+    },
+    "io_socket_option_contract/mutantEarlyNoDelay": {
+      "spec": "crates/actor/domain/specs/interface/io_socket_option_contract.qnt",
+      "trace": "itf-cache/traces/io_socket_option_contract/mutantEarlyNoDelay.itf.json",
+      "kind": "run",
+      "main": "io_socket_option_contract",
+      "step": "mutantEarlyNoDelay",
+      "seed": "0x1756",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "07c6097cd3166c4018f6ae00b0c6205ef473d97fef4cb087897b7d97ee2d9095",
+      "itf_json_hash": "dbf3f13f68cbb624f00a2be8a18cf4fe1e31852babc3dee38636932ae333c084"
+    },
+    "io_socket_option_contract/mutantLateReuse": {
+      "spec": "crates/actor/domain/specs/interface/io_socket_option_contract.qnt",
+      "trace": "itf-cache/traces/io_socket_option_contract/mutantLateReuse.itf.json",
+      "kind": "run",
+      "main": "io_socket_option_contract",
+      "step": "mutantLateReuse",
+      "seed": "0x1756",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "07c6097cd3166c4018f6ae00b0c6205ef473d97fef4cb087897b7d97ee2d9095",
+      "itf_json_hash": "69bedb598d2615206ed061bef53567e7c35682ada1d7e257b2fe72ed332f4e58"
+    },
     "io_selection_contract/busyStep": {
       "spec": "crates/actor/kernel/specs/interface/io_selection_contract.qnt",
       "trace": "itf-cache/traces/io_selection_contract/busyStep.itf.json",

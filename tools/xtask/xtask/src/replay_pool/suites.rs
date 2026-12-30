@@ -550,6 +550,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "io_selection_mbt_test",
       "--test",
+      "io_socket_option_mbt_test",
+      "--test",
       "simple_dns_cache_mbt_test",
       "--test",
       "run_failure_types_mbt_test",

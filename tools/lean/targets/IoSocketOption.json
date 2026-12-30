@@ -1,0 +1,35 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/io/inet_option_kind.rs",
+    "crates/actor/domain/src/io/socket_option_kind.rs",
+    "crates/actor/domain/src/io/socket_option_phase.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/IoSocketOption.lean",
+    "tools/lean/product/IoSocketOption/*"
+  ],
+  "axioms_file": "product/IoSocketOption/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::io::inet_option_kind::InetOptionKind::phase,crate::io::socket_option_kind::SocketOptionKind::phase",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "IoSocketOption.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/IoSocketOption/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/IoSocketOption/Funs.lean"
+      }
+    ]
+  }
+}

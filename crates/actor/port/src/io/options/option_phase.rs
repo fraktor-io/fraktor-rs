@@ -16,6 +16,8 @@
 
 //! When a socket option is applied.
 
+use fraktor_actor_domain::io::SocketOptionPhase;
+
 /// When a socket option is applied. Mirrors the hooks of `Inet.SocketOption`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OptionPhase {
@@ -23,4 +25,13 @@ pub enum OptionPhase {
   BeforeBind,
   /// After an outgoing connection is connected, and when an incoming one is adopted.
   AfterConnect,
+}
+
+impl OptionPhase {
+  pub(super) const fn from_domain(phase: SocketOptionPhase) -> Self {
+    match phase {
+      | SocketOptionPhase::BeforeBind => Self::BeforeBind,
+      | SocketOptionPhase::AfterConnect => Self::AfterConnect,
+    }
+  }
 }
