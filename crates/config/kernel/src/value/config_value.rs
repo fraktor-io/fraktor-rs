@@ -104,6 +104,16 @@ impl ConfigValue {
     }
   }
 
+  /// The line and the offset at which the document defines the field with this value first.
+  pub(crate) fn first_position(&self) -> (usize, usize) {
+    let nested = match self {
+      | Self::Object(object) => object.entries().values().map(Self::first_position).min(),
+      | Self::Unresolved(Unresolved::DelayedMerge(layers, _)) => layers.iter().map(Self::first_position).min(),
+      | _ => None,
+    };
+    nested.unwrap_or_else(|| (self.origin().line(), self.origin().offset()))
+  }
+
   /// Returns `true` when this value and all nested values contain no unresolved nodes.
   pub fn is_resolved(&self) -> bool {
     let mut stack = vec![self];

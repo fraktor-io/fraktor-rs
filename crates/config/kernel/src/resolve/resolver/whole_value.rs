@@ -10,7 +10,7 @@ use fraktor_config_domain::resolve::cycle::ReferenceVisits;
 use super::{LayersLeft, Resolver, Visit};
 use crate::{
   config_error::ConfigError,
-  resolve::{remembered::Remembered, resolved_slot::ResolvedSlot},
+  resolve::resolved_slot::ResolvedSlot,
   value::{ConfigPath, ConfigValue, Unresolved},
 };
 
@@ -46,13 +46,14 @@ impl Resolver<'_> {
     if let Some((_, value)) = self.whole_values.get(&visit).filter(|(definition, _)| definition == concatenation) {
       return Ok(value.clone());
     }
-    if let (None, Some(cached)) = (layer, self.memo.get(&path).filter(|cached| cached.is_made_of(concatenation))) {
-      return Ok(WholeValue::of(cached.slot.clone()));
+    if let (None, Some(cached)) = (layer, self.recall(&path).filter(|cached| cached.is_made_of(concatenation))) {
+      return Ok(WholeValue::of(cached.slot));
     }
     self.push_node(visit)?;
     // A stack that the lookup has walked through is complete, so nothing from before the walk adds to it.
     let scope = layer.map(|place| replace(&mut self.active_layers[place].scope, self.scope.whole()));
     let chain = self.chain.follow(self.active_layers.len());
+    let private_before = self.private_omissions;
     let reference_visits = replace(&mut self.reference_visits, ReferenceVisits::new());
     let result = self.in_chain(chain, |resolver| {
       if layer.is_some() {
@@ -67,8 +68,8 @@ impl Resolver<'_> {
     }
     let is_settled = self.pop_node(visit);
     let slot = result?;
-    if layer.is_none() && slot.is_memoized(is_settled) {
-      self.memo.insert(path.clone(), Remembered::new(slot.clone(), &path, concatenation.clone()));
+    if layer.is_none() {
+      self.remember(&path, &slot, concatenation, is_settled, private_before);
     }
     let is_kept = is_settled || matches!(slot, ResolvedSlot::Value(_));
     let value = WholeValue::of(slot);
