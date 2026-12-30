@@ -46,7 +46,7 @@ use serde::Deserialize;
 use tokio::runtime::{Builder, Runtime};
 
 use super::run_queue_mbt_test::{
-  config_of, outcome, suspend_resting, walks, Model, Phase, Watch, RUNS_PER_YIELD, WAIT, WAKE,
+  config_of, outcome, run_empty_task, walks, Model, Phase, Watch, RUNS_PER_YIELD, WAIT, WAKE,
 };
 use crate::{
   dispatcher::{
@@ -181,7 +181,7 @@ impl FreeScene {
       let runs = RUNS_PER_YIELD.try_into().expect("a number above zero");
       drop(runtime.spawn(Worker::new(Arc::clone(&queue), runs).work()));
     }
-    if matches!(host, Host::Awake | Host::Sleepy) {
+    if host != Host::SleepyWithoutLookout {
       Lookout::start(&queue, runtime.handle());
     }
     let (reports, events) = channel();
@@ -224,7 +224,11 @@ impl FreeScene {
   }
 
   /// Waits until the worker beside the one that runs a task is suspended, or gone.
+  ///
+  /// The queue may be empty, and then no lookout gets a stranded worker to a thread. The empty
+  /// tasks do.
   fn await_rest(&self) {
+    let runtime = self.runtime.as_ref().expect("the runtime has not ended");
     let limit = Instant::now() + dilated(WAIT);
     loop {
       let queue = self.executor.queue.lock();
@@ -234,9 +238,10 @@ impl FreeScene {
         return;
       }
       if resting > 0 {
-        return suspend_resting(self.runtime.as_ref().expect("the runtime has not ended"));
+        return run_empty_task(runtime);
       }
       assert!(Instant::now() < limit, "the worker without a task does not rest");
+      run_empty_task(runtime);
       thread::sleep(dilated(Duration::from_micros(50)));
     }
   }
@@ -416,4 +421,15 @@ fn free_tokio_workers_follow_their_cached_walks() {
 #[test]
 fn broken_free_tokio_workers_leave_the_cached_walks() {
   [RUNG_INTO_A_SLOT, WITHOUT_A_LOOKOUT, MODEL_WITHOUT_A_LOOKOUT].into_iter().for_each(assert_leaves);
+}
+
+/// One thread has taken both workers along and blocks in the task of the first, and the other
+/// thread sleeps. The queue is empty, so no lookout would help the second worker either.
+#[test]
+fn the_worker_without_a_task_comes_to_rest_when_the_last_thread_has_fallen_asleep() {
+  let mut scene = FreeScene::new(Host::SleepyWithoutLookout, Rc::default());
+  scene.play("submit");
+  scene.play("fallAsleep");
+  scene.await_rest();
+  assert_eq!(scene.executor.queue.lock().resting, 1);
 }

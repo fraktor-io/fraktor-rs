@@ -21,8 +21,9 @@
 //! the replay decides what happens between two steps, and everything inside a step, a submission
 //! and a ring is the code of the executor and of Tokio.
 //!
-//! Its threads wake in time, so its walks leave out what Tokio does to a worker behind a blocked
-//! thread. `run_queue_free_mbt_test.rs` replays that, on workers that nobody leads.
+//! Its walks leave out what Tokio does to a worker behind a blocked thread.
+//! `run_queue_free_mbt_test.rs` replays that, on workers that nobody leads. Here [`receive`] wakes
+//! a thread that Tokio lets sleep beside such a worker.
 
 use std::{
   cell::RefCell,
@@ -33,10 +34,11 @@ use std::{
   rc::Rc,
   sync::{
     atomic::{AtomicBool, Ordering},
-    mpsc::{channel, Receiver, Sender},
+    mpsc::{channel, Receiver, RecvTimeoutError, Sender},
     Arc,
   },
-  time::Duration,
+  thread,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor_port::{DispatcherExecutor, Runnable};
@@ -57,7 +59,7 @@ use crate::{
     tokio_dispatcher_executor::TokioDispatcherExecutor,
     worker::{Phase as Next, Worker},
   },
-  tests::dilated,
+  tests::{dilated, wait_until, Bedtime},
 };
 
 const SPEC: &str = "specs/impl/tokio_dispatcher_impl.qnt";
@@ -68,6 +70,8 @@ pub(super) const RUNS_PER_YIELD: u32 = 2;
 pub(super) const WAIT: Duration = Duration::from_secs(10);
 /// How long a rung worker may take to get to a thread before it counts as stuck.
 pub(super) const WAKE: Duration = Duration::from_secs(1);
+/// How long an answer may take before the replay wakes a thread for it.
+const ROUND: Duration = Duration::from_millis(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
@@ -293,14 +297,35 @@ async fn follow(id: i64, mut worker: Worker, mut orders: UnboundedReceiver<Order
   }
 }
 
-/// Returns once a worker that rests is suspended, while a task holds the other one
-/// of the two threads of `runtime`. A worker that is still in its step would not be
-/// put into the slot of the thread that rings.
+/// Waits for the next message of the threads of `runtime`, and returns `None` if there is none in
+/// time.
 ///
-/// The thread that the worker rests on is the only one that can run the empty task,
-/// and it does so after the step.
-pub(super) fn suspend_resting(runtime: &Runtime) {
-  runtime.block_on(runtime.spawn(async {})).expect("the empty task ends");
+/// A thread of Tokio that finds no work while another one searches falls asleep without a last look
+/// at the queues. Tokio wakes nobody for a task that becomes ready just then. When the searching
+/// thread goes on to block, that task waits for its end (#3321). So an empty task wakes the sleeper
+/// after each round, as the lookout of the executor does. It rings no worker, and it gets none out
+/// of the slot of a blocked thread.
+fn receive<T>(runtime: &Runtime, received: &Receiver<T>, limit: Duration) -> Option<T> {
+  let end = Instant::now() + dilated(limit);
+  loop {
+    let left = end.saturating_duration_since(Instant::now());
+    match received.recv_timeout(left.min(dilated(ROUND))) {
+      | Ok(message) => return Some(message),
+      | Err(RecvTimeoutError::Timeout) if !left.is_zero() => drop(runtime.spawn(async {})),
+      | Err(_) => return None,
+    }
+  }
+}
+
+/// Returns once a thread of `runtime` has run an empty task.
+///
+/// While a task holds one of two threads, a worker that rests is suspended then: the thread that it
+/// rests on is the only one that can run the empty task, and it does so after the step. A worker
+/// that is still in its step would not be put into the slot of the thread that rings.
+pub(super) fn run_empty_task(runtime: &Runtime) {
+  let (done, ends) = channel();
+  drop(runtime.spawn(async move { done.send(()) }));
+  receive(runtime, &ends, WAIT).expect("the empty task ends");
 }
 
 struct Seat {
@@ -324,7 +349,10 @@ struct Scene {
 
 impl Scene {
   fn new(flaw: Flaw, watch: Rc<RefCell<Watch>>) -> Self {
-    let runtime = Builder::new_multi_thread().worker_threads(2).build().expect("a runtime");
+    Self::on(Builder::new_multi_thread().worker_threads(2).build().expect("a runtime"), flaw, watch)
+  }
+
+  fn on(runtime: Runtime, flaw: Flaw, watch: Rc<RefCell<Watch>>) -> Self {
     let handle = (flaw != Flaw::RingsIntoSlot).then(|| runtime.handle().clone());
     let queue = Arc::new(RunQueue::new(2, handle));
     let (reports, events) = channel();
@@ -340,13 +368,17 @@ impl Scene {
     Seat { phase: Phase::Looking, orders, task: None }
   }
 
+  fn runtime(&self) -> &Runtime {
+    self.runtime.as_ref().expect("the runtime has not ended")
+  }
+
   fn seat_of(&mut self, id: i64) -> &mut Seat {
     self.seats.get_mut(&id).expect("a worker")
   }
 
   /// Waits for the next event, and returns whether one came.
   fn take(&mut self, limit: Duration) -> bool {
-    let Ok(event) = self.events.recv_timeout(dilated(limit)) else {
+    let Some(event) = receive(self.runtime(), &self.events, limit) else {
       return false;
     };
     match event {
@@ -426,8 +458,7 @@ impl Scene {
       | "submit" | "mutantSubmitSilently" | "mutantTakeAfterClose" => self.ring(Self::submit),
       | "submitInside" | "mutantRingIntoSlot" => {
         if self.resting() > 0 {
-          let runtime = self.runtime.as_ref().expect("the runtime has not ended");
-          suspend_resting(runtime);
+          run_empty_task(self.runtime());
         }
         self.ring(|scene| scene.command(id, Command::Submit));
       },
@@ -607,4 +638,46 @@ fn tokio_dispatcher_follows_its_cached_walks() {
 fn broken_tokio_dispatchers_leave_the_cached_walks() {
   assert_broken_executors_leave();
   assert_leaves_broken_models();
+}
+
+/// Leads two workers through `setup` on one thread of a runtime, which ends up blocked in a task.
+/// The other thread has found no work and falls asleep as soon as the runtime has something for it
+/// again. Then `action` still takes `other`, the worker without a task, to `phase`.
+fn assert_goes_on_beside_a_sleeper(setup: &[(&str, i64)], (action, id): (&str, i64), (other, phase): (i64, Phase)) {
+  let (runtime, [go_first, go_second]) = Bedtime::runtime();
+  let metrics = runtime.metrics();
+  let mut scene = Scene::on(runtime, Flaw::None, Rc::default());
+  drop(go_first);
+  let play = |scene: &mut Scene, action: &str, id| {
+    action.clone_into(&mut scene.watch.borrow_mut().action);
+    scene.play(action, id);
+  };
+  setup.iter().for_each(|(action, id)| play(&mut scene, action, *id));
+  let sleeper = thread::spawn(move || {
+    wait_until("nothing comes for the last thread", || metrics.global_queue_depth() > 0);
+    drop(go_second);
+  });
+  play(&mut scene, action, id);
+  sleeper.join().expect("the last thread falls asleep");
+  assert_eq!(scene.seats[&other].phase, phase, "{action}");
+}
+
+#[test]
+fn an_order_reaches_its_worker_when_the_last_thread_falls_asleep() {
+  let setup = [("look", 2), ("submit", 0), ("settle", 2), ("look", 1)];
+  assert_goes_on_beside_a_sleeper(&setup, ("look", 2), (2, Phase::Idle));
+}
+
+/// Worker 1 is rung first and runs a task, and worker 2 rests.
+const ONE_RUNS_AND_ONE_RESTS: [(&str, i64); 7] =
+  [("look", 1), ("settle", 1), ("look", 2), ("settle", 2), ("submit", 0), ("wake", 1), ("look", 1)];
+
+#[test]
+fn a_ring_reaches_its_worker_when_the_last_thread_falls_asleep() {
+  assert_goes_on_beside_a_sleeper(&ONE_RUNS_AND_ONE_RESTS, ("submit", 0), (2, Phase::Rung));
+}
+
+#[test]
+fn a_ring_from_inside_reaches_its_worker_when_the_last_thread_falls_asleep() {
+  assert_goes_on_beside_a_sleeper(&ONE_RUNS_AND_ONE_RESTS, ("submitInside", 1), (2, Phase::Rung));
 }
