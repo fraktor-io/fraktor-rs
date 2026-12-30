@@ -193,7 +193,9 @@ def proof_files_for_target(root: Path, target: Target) -> list[Path]:
 
 def read_target_proofs(root: Path, target: Target) -> list[tuple[str, LeanProofs]]:
     """The proof files of `target`, by path relative to `root`, with what they state."""
-    return [(path.relative_to(root).as_posix(), read_lean_proofs(path)) for path in proof_files_for_target(root, target)]
+    return [
+        (path.relative_to(root).as_posix(), read_lean_proofs(path)) for path in proof_files_for_target(root, target)
+    ]
 
 
 def proof_errors(rust_path: str, target: Target, files: list[tuple[str, LeanProofs]]) -> list[str]:
