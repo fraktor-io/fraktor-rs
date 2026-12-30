@@ -35782,10 +35782,10 @@ nodes:
     module: stream-tests
     class: FlowWithContextThrottleSpec
     test_cases_approx: 10
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: "段 6B-1（#1893）で ThrottleStage と FlowWithContext は実装したが、FlowWithContext.throttle（文脈フローの演算子としての throttle）が未提供のため未移植のまま、Refs #1893 で次段へ引き継ぐ。"
+    kind: ported
+    reason: "Ported all 10 upstream cases (FlowWithContextThrottleSpec.scala:34-213) on the throttle operators of FlowWithContext and SourceWithContext, which append ThrottleStage (FlowWithContextOps.scala:473-508), on the virtual clock of AsyncTimeProbe as flow_throttle_spec.rs."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -35793,14 +35793,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 10
+    ported: 10
+    passing: 10
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_with_context_throttle_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/FlowWithContextThrottleTest.java
   name: stream-tests:FlowWithContextThrottleTest
   kind: test
