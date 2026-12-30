@@ -6453,7 +6453,7 @@ pub fn fraktor_persistence_kernel::classic::CommandContext::self_ref(&self) -> A
 pub fn fraktor_persistence_kernel::classic::CommandContext::sender(&self) -> ActorRef	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::CommandContext::set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<ActorPath, Message>)	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::CommandContext::stash(&mut self) -> Result<(), ActorError>	persistence-classic-eventsourced
-pub fn fraktor_persistence_kernel::classic::CommandContext::unhandled(&mut self, message: Message)	persistence-classic-failure-hooks
+pub fn fraktor_persistence_kernel::classic::CommandContext::unhandled(&mut self, message: Message)	persistence-unhandled-command
 pub fn fraktor_persistence_kernel::classic::CommandContext::unstash_all(&mut self)	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::EventsourcedActor::props(factory: impl Fn() -> B + Send + Sync + 'static) -> Props	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::at_least_once_delivery_config(&self, _defaults: AtLeastOnceDeliveryConfig) -> Option<AtLeastOnceDeliveryConfig>	persistence-classic-eventsourced

@@ -2900,8 +2900,7 @@
     "pbt": [
       "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_failure_hooks_run_before_the_actor_stops",
       "crates/persistence/kernel/tests/classic_eventsourced_spec/default_reports_test.rs#the_default_hook_logs_a_failed_recovery",
-      "crates/persistence/kernel/tests/classic_eventsourced_spec/default_reports_test.rs#the_default_hooks_log_a_rejected_and_a_failed_write",
-      "crates/persistence/kernel/tests/classic_eventsourced_spec/default_reports_test.rs#unhandled_command_failures_warn_mute_recovery_completed_and_forward_others"
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/default_reports_test.rs#the_default_hooks_log_a_rejected_and_a_failed_write"
     ],
     "quint": [
       "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt#invariant"
@@ -3664,6 +3663,18 @@
       "crates/persistence-typed/kernel/specs/interface/typed_stash_overflow_contract.qnt#invariant"
     ],
     "scope": "A full typed persistence stash reports the rejected command by type and publishes a dropped event by default. The fail policy raises a stash overflow error and releases the recovery permit."
+  },
+  "persistence-unhandled-command": {
+    "mbt": [
+      "persistence-unhandled-command"
+    ],
+    "pbt": [
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/default_reports_test.rs#unhandled_command_failures_warn_mute_recovery_completed_and_forward_others"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/persistence_unhandled_command_contract.qnt#invariant"
+    ],
+    "scope": "A real EventsourcedActor gives each command that its handler does not handle to CommandContext::unhandled, and a subscriber of the event stream follows the contract: one warning with the text and the sequence number of each of the four failed store requests, nothing for RecoveryCompleted, an UnhandledMessage with the sender and the recipient for any other message, a death pact that stops the actor for Terminated, and nothing for a message that the handler handles."
   },
   "persistence-write-coordination": {
     "pbt": [
