@@ -313,8 +313,13 @@ impl Scene {
 
   /// Whether a worker has the only place.
   fn is_taken(&self) -> bool {
-    let is_open = self.net.state().sockets.last().is_some_and(|socket| socket.closing.is_none() && !socket.is_closed);
-    is_open || !self.askers.lock().expect("no test panics with the askers").is_empty()
+    let is_alive = self
+      .net
+      .state()
+      .sockets
+      .last()
+      .is_some_and(|socket| socket.closing != Some(CloseMode::Abort) && !socket.is_closed);
+    is_alive || !self.askers.lock().expect("no test panics with the askers").is_empty()
   }
 
   /// Sends a command to the manager, whose host answers with `refusal`.

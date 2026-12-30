@@ -70,7 +70,7 @@ module udp_connected_contract {
 
   // `Leaving`: the actor has stopped, and the host closes the socket.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/UdpConnection.scala:55-129
-  type Phase = Unused | Resolving | Opening | Connected | Leaving
+  type Phase = Unused | Resolving | Opening | Connected | Unregistering | Leaving
 
   // What the host does with a datagram: it takes it, has no room, or fails.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/UdpConnection.scala:150-167
@@ -268,18 +268,22 @@ module udp_connected_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/UdpConnection.scala:109-114
   action disconnect: bool = all {
     state.phase == Connected,
-    state' = left(state, [{ to: Closer, event: Disconnected }]),
+    state' = { ...left(state, []), phase: Unregistering },
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/UdpConnection.scala:52
   action handlerStops: bool = all {
-    isAlive(state),
+    state.phase == Resolving or state.phase == Opening or state.phase == Connected,
     state' = if (state.phase == Resolving) vacant([]) else left(state, []),
   }
 
   // The host has closed the socket.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/UdpConnection.scala:109-114
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/UdpConnection.scala:169-176
-  action closed: bool = all { state.phase == Leaving, state' = vacant([]) }
+  action closed: bool = all {
+    state.phase == Unregistering or state.phase == Leaving,
+    state' = vacant(if (state.phase == Unregistering) [{ to: Closer, event: Disconnected }] else []),
+  }
 
   // fraktor-added: what starts a connection.
   action openingStep: bool = any { connect, resolved, connected }
@@ -329,8 +333,11 @@ module udp_connected_contract {
     state' = left(state, []),
   }
 
-  // fraktor-added: negative control, the requester waits for the host.
-  action mutantDisconnectLate: bool = all { state.phase == Connected, state' = left(state, []) }
+  // fraktor-added: negative control, the requester hears of the disconnect before the socket is closed.
+  action mutantDisconnectedEarly: bool = all {
+    state.phase == Connected,
+    state' = { ...left(state, [{ to: Closer, event: Disconnected }]), phase: Unregistering },
+  }
 
   // fraktor-added: the walks that a negative control is in.
   action mutantStepConnectToName: bool = any { step, mutantConnectToName }
@@ -351,7 +358,7 @@ module udp_connected_contract {
   action mutantStepEndWithPeer: bool = any { transferStep, mutantEndWithPeer }
 
   // fraktor-added: the walks that a negative control is in.
-  action mutantStepDisconnectLate: bool = any { transferStep, mutantDisconnectLate }
+  action mutantStepDisconnectedEarly: bool = any { transferStep, mutantDisconnectedEarly }
 
   // Only an open connection has a datagram that waits, and none waits without bytes.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/UdpConnection.scala:116-126
@@ -420,9 +427,9 @@ module udp_connected_contract {
     })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/UdpConnection.scala:109-114
-  run disconnectDoesNotWaitTest = (state' = OPENED)
-    .then(disconnect).expect(state.told == [{ to: Closer, event: Disconnected }] and invariant)
-    .then(closed).expect(state.told == [] and invariant)
+  run disconnectWaitsForTheHostTest = (state' = OPENED)
+    .then(disconnect).expect(state.told == [] and invariant)
+    .then(closed).expect(state.told == [{ to: Closer, event: Disconnected }] and invariant)
 
   // fraktor-added: the replay shows the refusal.
   run mutantConnectToNameTest = init.then(mutantConnectToName).expect(state.phase == Opening)
@@ -443,6 +450,7 @@ module udp_connected_contract {
   // fraktor-added: the replay shows that the connection stays.
   run mutantEndWithPeerTest = (state' = OPENED).then(mutantEndWithPeer).expect(state.phase == Leaving)
 
-  // fraktor-added: the replay shows who was told.
-  run mutantDisconnectLateTest = (state' = OPENED).then(mutantDisconnectLate).expect(state.told == [])
+  // fraktor-added: the replay shows that nobody was told.
+  run mutantDisconnectedEarlyTest = (state' = OPENED)
+    .then(mutantDisconnectedEarly).expect(state.told.length() == 1)
 }

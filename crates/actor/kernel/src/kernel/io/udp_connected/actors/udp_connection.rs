@@ -23,7 +23,7 @@ use core::fmt;
 use core::net::SocketAddr;
 
 use fraktor_actor_domain::io::udp::{SendAttempt, SendOffer, SendSlot};
-use fraktor_actor_port::io::requests::Interest;
+use fraktor_actor_port::io::requests::{CloseMode, Interest};
 use fraktor_actor_port::io::udp::outcomes::{UdpRecvOutcome, UdpSendOutcome};
 use fraktor_actor_port::io::udp::{UdpOpenRequest, UdpSocketChannel};
 use fraktor_actor_port::io::IoEvent;
@@ -49,14 +49,18 @@ use crate::kernel::{
 };
 
 /// What a connection waits for.
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
   /// DNS has not answered.
   Resolving,
   /// The host has not answered the connect.
   Connecting,
   Connected,
+  /// The host closes the socket, and this requester is told then.
+  Unregistering(ActorRef),
 }
+
+/// Internal notice sent by the registration callback once the host closes the socket.
+struct CloseCompleted;
 
 /// The datagram that a connection has not sent yet.
 struct Pending {
@@ -187,11 +191,26 @@ impl UdpConnection {
   fn disconnect(&mut self, context: &mut ActorContext<'_>) {
     let remote = self.connect.remote();
     context.log_debug(&format!("Closing UDP connection to [{remote}]"));
-    drop(self.socket.take());
-    let (this, requester) = (context.self_ref(), context.sender());
-    context.tell(&requester, UdpConnectedEvent::Disconnected);
+    self.pending = None;
+    self.slot.clear();
+    let requester = context.sender();
+    if let Some((registration, _)) = &self.socket {
+      let this = context.self_ref();
+      registration.cancel_and_close(CloseMode::Graceful, move || this.tell(CloseCompleted, this.no_sender()));
+      self.phase = Phase::Unregistering(requester);
+    } else {
+      self.finish_disconnect(context, &requester);
+    }
+  }
+
+  fn finish_disconnect(&mut self, context: &mut ActorContext<'_>, requester: &ActorRef) {
+    let remote = self.connect.remote();
+    context.tell(requester, UdpConnectedEvent::Disconnected);
     context.log_debug(&format!("Connection closed to [{remote}], stopping listener"));
+    let this = context.self_ref();
     context.stop(&this);
+    // The channel is closed, so nothing is left to log about it.
+    self.socket = None;
   }
 
   /// Mirrors `doRead`. The number of the reads has no limit, and an empty datagram ends the batch like none.
@@ -284,17 +303,28 @@ impl Actor for UdpConnection {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    match (self.phase, message.downcast_ref::<IoEvent>()) {
-      | (Phase::Resolving, _) => {
+    match &self.phase {
+      | Phase::Resolving => {
         self.receive_resolving(context, message);
         Ok(())
       },
-      | (Phase::Connected, _) => self.receive_connected(context, message),
-      | (Phase::Connecting, Some(IoEvent::Connected { .. })) => self.connected(context),
-      // An option failed after the registration, as an `afterConnect` that throws.
-      | (Phase::Connecting, Some(IoEvent::ConnectFailed { error, .. })) => Err(ActorError::from(error.clone())),
-      | (Phase::Connecting, _) => {
-        context.unhandled(message);
+      | Phase::Connected => self.receive_connected(context, message),
+      | Phase::Connecting => match message.downcast_ref::<IoEvent>() {
+        | Some(IoEvent::Connected { .. }) => self.connected(context),
+        // An option failed after the registration, as an `afterConnect` that throws.
+        | Some(IoEvent::ConnectFailed { error, .. }) => Err(ActorError::from(error.clone())),
+        | _ => {
+          context.unhandled(message);
+          Ok(())
+        },
+      },
+      | Phase::Unregistering(requester) => {
+        if message.is::<CloseCompleted>() {
+          let requester = requester.clone();
+          self.finish_disconnect(context, &requester);
+        } else {
+          context.unhandled(message);
+        }
         Ok(())
       },
     }

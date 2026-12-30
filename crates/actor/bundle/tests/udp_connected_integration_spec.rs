@@ -47,6 +47,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
+use fraktor_actor_port::io::requests::CloseMode;
 use fraktor_testkit::test_kit::TestProbe;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
@@ -271,7 +272,7 @@ fn an_option_that_fails_after_the_registration_ends_the_connection_silently() {
   setup.end();
 }
 
-/// A disconnect closes the socket, and frees its address.
+/// A disconnect closes the socket, and frees its address before replying.
 #[test]
 fn a_disconnected_socket_frees_its_address() {
   let mut setup = Setup::new("UdpConnectedDisconnect");
@@ -280,8 +281,43 @@ fn a_disconnected_socket_frees_its_address() {
   commander.send(&connection, UdpConnectedCommand::Disconnect);
   let answer = commander.expect_msg_type_within::<UdpConnectedEvent>(wait());
   assert!(matches!(answer, UdpConnectedEvent::Disconnected), "{answer:?}");
+  assert!(setup.udp.net.state().sockets[0].is_closed, "the socket is closed before Disconnected arrives");
+  setup.connect(Some(address(4712)), address(4711), &handler);
+  setup.end();
+}
+
+/// A disconnect waits until the host confirms closure before replying `Disconnected`, allowing immediate
+/// local endpoint reuse and ignoring duplicate `Disconnect` commands while closing.
+#[test]
+fn disconnect_waits_for_host_close_before_acknowledging_and_allows_immediate_reuse() {
+  let mut setup = Setup::new("UdpConnectedDeferredClose");
+  let (mut commander, mut duplicate, handler) = (setup.udp.probe(), setup.udp.probe(), setup.udp.probe());
+  let connection = setup.connect(Some(address(4712)), address(4711), &handler);
+
+  // Switch the test network to manual completion so `IoEvent::Closed` is deferred.
   let net = setup.udp.net.clone();
-  commander.await_cond(|| net.state().sockets[0].is_closed, wait());
+  net.state().is_running = false;
+  commander.send(&connection, UdpConnectedCommand::Disconnect);
+  commander.await_cond(|| net.state().sockets[0].closing.is_some(), wait());
+  assert_eq!(net.state().sockets[0].closing, Some(CloseMode::Graceful));
+  assert!(!net.state().sockets[0].is_closed);
+
+  // Duplicate Disconnect while already closing must neither reply early nor overwrite the requester.
+  duplicate.send(&connection, UdpConnectedCommand::Disconnect);
+  let quiet = TestTimeFactor::from_env().dilated(Duration::from_millis(50));
+  commander.expect_no_message(quiet);
+  duplicate.expect_no_message(quiet);
+  assert!(!net.state().sockets[0].is_closed);
+
+  // Completing closure at the host delivers Disconnected and immediately frees the local endpoint.
+  let key = net.state().sockets[0].key;
+  net.state().is_running = true;
+  net.close(key);
+  let answer = commander.expect_msg_type_within::<UdpConnectedEvent>(wait());
+  assert!(matches!(answer, UdpConnectedEvent::Disconnected), "{answer:?}");
+  assert!(net.state().sockets[0].is_closed);
+  duplicate.expect_no_message(quiet);
+
   setup.connect(Some(address(4712)), address(4711), &handler);
   setup.end();
 }
