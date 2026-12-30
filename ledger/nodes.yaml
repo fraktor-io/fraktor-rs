@@ -36414,10 +36414,10 @@ nodes:
     module: stream-tests
     class: GraphInterpreterSpec
     test_cases_approx: 11
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "13 of 14 cases are ported on the production operators. GraphInterpreterSpec.scala:318 is open: line 337 expects activeStage to still name the stage that ran last while the interpreter is suspended. Pekko resets it at the next event, in finish or when that stage is released (GraphInterpreter.scala:394,650,821); GraphInterpreter::finish_port_event resets it after each event."
+    kind: ported
+    reason: "Ported all 14 cases (GraphInterpreterSpec.scala:33-429) on the production operators. GraphInterpreter::active_stage names the stage that ran last until the next event, finish or the release of that stage (GraphInterpreter.scala:394,650,821), as line 337 expects."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: ['eventually']
@@ -36426,16 +36426,13 @@ nodes:
     coverage: approx
   cases:
     total: 14
-    ported: 13
-    passing: 13
+    ported: 14
+    passing: 14
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/graph_interpreter_spec.rs
     tests_not_counted:
-    - test: release_all_stage_references_when_finishing_an_active_interpreter
-      kind: auxiliary
-      reason: "Checks the open case GraphInterpreterSpec.scala:318-368 without line 337 (docs/design/stream-port-plan.md). Not counted while that assertion does not hold."
     - test: suspend_and_resume_on_event_limit
       kind: auxiliary
       reason: "Checks that the event limit suspends a chain of identities and that it resumes (docs/design/stream-port-plan.md). GraphInterpreterSpec has no case for it."
@@ -36449,6 +36446,7 @@ nodes:
       kind: auxiliary
       reason: "Checks emit_multiple and the release of the decider in finish (docs/design/stream-port-plan.md). GraphInterpreterSpec has no case for it."
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
   name: stream-tests:GraphMatValueSpec
   kind: test
