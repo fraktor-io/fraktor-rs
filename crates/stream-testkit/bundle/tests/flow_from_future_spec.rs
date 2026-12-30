@@ -14,13 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Single-subscriber cases from Pekko's FlowFromFutureSpec.scala.
-//!
-//! The two cases with several subscribers (`:79-110`) are not ported: `Sink::as_publisher` has no fanout yet.
+//! Cases from Pekko's FlowFromFutureSpec.scala.
 
 extern crate fraktor_actor;
 
-use std::future::ready;
+use std::{future::ready, sync::Arc, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -128,6 +126,47 @@ fn resolved_element_waits_for_the_first_request() {
   let mut probe = subscribe(&promise);
   promise.success(1);
   probe.expect_no_message().request_next(1).expect_complete();
+}
+
+fn published(promise: &TestPromise<i32>, mat: &StreamSystem) -> Arc<dyn Publisher<i32>> {
+  let sender = promise.clone();
+  let stage = FutureStage(FutureSource::new(move || sender.future()));
+  let source = Source::from_graph(GraphFragment::from_stage(stage));
+  source.run_with(&Sink::as_fanout_publisher(), mat).expect("the stream runs")
+}
+
+/// A Flow based on a Future must: produce elements with multiple subscribers (`FlowFromFutureSpec.scala:79-95`).
+#[test]
+fn every_subscriber_gets_the_element() {
+  let (promise, mat) = (TestPromise::new(), StreamSystem::start());
+  let publisher = published(&promise, &mat);
+  let (c1, c2) = (TestSubscriber::manual_probe(), TestSubscriber::manual_probe());
+  publisher.subscribe(c1.clone()).expect("subscribe");
+  publisher.subscribe(c2.clone()).expect("subscribe");
+  let (sub1, sub2) = (c1.expect_subscription(), c2.expect_subscription());
+  sub1.request(1).expect("request");
+  promise.success(1);
+  sub2.request(2).expect("request");
+  c1.expect_next(1);
+  c2.expect_next(1);
+  c1.expect_complete();
+  c2.expect_complete();
+}
+
+/// A Flow based on a Future must: allow cancel before receiving element (`FlowFromFutureSpec.scala:97-110`).
+#[test]
+fn a_subscriber_can_cancel_before_the_element() {
+  let (promise, mat) = (TestPromise::new(), StreamSystem::start());
+  let publisher = published(&promise, &mat);
+  let (keep_alive, c) = (TestSubscriber::manual_probe(), TestSubscriber::manual_probe());
+  publisher.subscribe(keep_alive).expect("subscribe");
+  publisher.subscribe(c.clone()).expect("subscribe");
+  let sub = c.expect_subscription();
+  sub.request(1).expect("request");
+  sub.cancel().expect("cancel");
+  assert!(c.receive_within(Duration::from_millis(500)).is_empty());
+  promise.success(1);
+  assert!(c.receive_within(Duration::from_millis(200)).is_empty());
 }
 
 #[test]
