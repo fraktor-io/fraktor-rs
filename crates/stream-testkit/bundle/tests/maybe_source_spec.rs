@@ -21,7 +21,6 @@ extern crate fraktor_actor;
 use std::time::Duration;
 
 use fraktor_stream_kernel::kernel::{
-  async_time::FlowWithContext,
   boundary::Publisher,
   dsl::{Flow, Sink, Source},
   error::{AbruptStageTerminationError, StreamError},
@@ -31,7 +30,7 @@ use fraktor_stream_kernel::kernel::{
     basic_sources_sinks::{MaybePromise, SinkValue},
     AccumulateStage,
   },
-  traversal::{Keep, NotUsed},
+  traversal::Keep,
 };
 use fraktor_stream_testkit::testkit::TestSubscriber;
 
@@ -44,13 +43,6 @@ use super::{
 fn expect_none(promise: &MaybePromise<i32>) {
   await_some("the promise", || promise.is_completed().then_some(()));
   assert!(promise.is_none(), "the promise has an element or failed: {:?}", promise.failure());
-}
-
-/// `Flow[Int].filter(_ => false)`. The operator belongs to `FlowWithContext`, so each element carries an
-/// empty context through it.
-fn drop_all() -> Flow<i32, i32, NotUsed> {
-  let flow = FlowWithContext::as_source_with_context(|_: &i32| ()).filter(|_| false);
-  flow.as_flow().via(Flow::from_function(|(element, ())| element))
 }
 
 /// `Sink.fold[Int, Int](0) { (acc, _) => acc + 1 }`.
@@ -93,7 +85,7 @@ fn complete_materialized_promise_with_none_when_stream_cancels_with_a_failure_ca
 fn allow_external_triggering_of_empty_completion() {
   let mat = StreamSystem::start();
   let (never_promise, counter_future) =
-    Source::maybe().via(drop_all()).to_mat(counter_sink(), Keep::both).run(&mat).expect("the stream runs");
+    Source::maybe().filter(|_| false).to_mat(counter_sink(), Keep::both).run(&mat).expect("the stream runs");
 
   // external cancellation
   assert!(never_promise.try_success(None));

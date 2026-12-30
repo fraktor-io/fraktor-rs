@@ -33563,10 +33563,10 @@ nodes:
     module: stream-tests
     class: FlowFilterSpec
     test_cases_approx: 6
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "4 of 6 cases run on stream actors (FlowFilterSpec.scala:35-72, 102-109). :74-95 (filter out elements without demand) and :96-98 (complete without demand if remaining elements are filtered out) need the stage of Flow.filter (Flow.scala:1569), which fraktor-stream-kernel does not have: it pulls in preStart and holds one element until it is asked for (Ops.scala:105-139). The ported cases run FlowWithContext::filter, which pulls only on demand, as in Pekko, where it is a collect (FlowWithContextOps.scala:215-216)."
+    kind: ported
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -33575,13 +33575,14 @@ nodes:
     coverage: approx
   cases:
     total: 6
-    ported: 4
-    passing: 4
+    ported: 6
+    passing: 6
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/flow_filter_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala
   name: stream-tests:FlowFlatMapConcatParallelismSpec
   kind: test
@@ -37973,10 +37974,10 @@ nodes:
     module: stream-tests
     class: NeverSourceSpec
     test_cases_approx: 1
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "0 of 1 case ported. NeverSourceSpec.scala:26-40 needs Source.never (Source.scala:621-622), which runs the stage NeverSource (GraphStages.scala:479-491). fraktor-stream-kernel has neither of them."
+    kind: ported
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'default-timeout', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -37985,13 +37986,14 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 0
-    passing: 0
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/never_source_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSinkSpec.scala
   name: stream-tests:OutputStreamSinkSpec
   kind: test
