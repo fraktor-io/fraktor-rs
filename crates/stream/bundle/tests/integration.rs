@@ -20,16 +20,20 @@ extern crate fraktor_actor;
 
 #[macro_use]
 mod support {
+  mod await_result;
   #[macro_use]
   mod coder_spec_cases;
   mod decoder_flow;
+  mod head_sink;
   mod running_streams;
   mod sink_of;
   mod source_of;
   mod supervised_materializer;
   mod test_time;
 
+  pub(super) use await_result::await_result;
   pub(super) use decoder_flow::DecoderFlow;
+  pub(super) use head_sink::head_sink;
   pub(super) use running_streams::running_streams;
   pub(super) use sink_of::SinkOf;
   pub(super) use source_of::SourceOf;

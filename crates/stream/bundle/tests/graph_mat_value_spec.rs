@@ -19,29 +19,21 @@
 //! `ZipWith(_ + _)` is a `Zip` followed by a map, `Sink.fold` is an aggregation without a boundary
 //! before `Sink.head`, and `Sink.seq` is a `Sink.takeLast` without a limit.
 
-use std::{
-  future::Future,
-  pin::pin,
-  sync::{
-    atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering},
-    Arc,
-  },
-  task::{Context, Poll, Wake, Waker},
-  thread::{self, Thread},
-  time::{Duration, Instant},
+use std::sync::{
+  atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering},
+  Arc,
 };
 
 use fraktor_stream_kernel::kernel::{
   async_map::map_async::MapAsyncStage,
   dsl::{Flow, RunnableGraph, Sink, Source},
-  error::StreamError,
   graph_ops::{
     junction::{Broadcast, Merge},
     zip_unzip::Zip,
     GraphDsl, GraphFlow, GraphFragment,
   },
   operators::{
-    basic_sources_sinks::{HeadSink, SinkValue, TakeLastSink},
+    basic_sources_sinks::{SinkValue, TakeLastSink},
     lazy_future_unfold::AggregateWithBoundaryStage,
     MapStage,
   },
@@ -51,34 +43,7 @@ use fraktor_stream_kernel::kernel::{
 };
 use fraktor_stream_testkit::testkit::TestSubscriber;
 
-use crate::support::{idle_stage, started_system, started_system_with_dispatchers, SinkOf, TestTime};
-
-struct Unpark(Thread);
-
-impl Wake for Unpark {
-  fn wake(self: Arc<Self>) {
-    self.0.unpark();
-  }
-}
-
-/// `Await.result(future, 3.seconds)`.
-fn await_result<T>(future: impl Future<Output = Result<T, StreamError>>) -> T {
-  let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(3));
-  let waker = Waker::from(Arc::new(Unpark(thread::current())));
-  let mut future = pin!(future);
-  loop {
-    if let Poll::Ready(result) = future.as_mut().poll(&mut Context::from_waker(&waker)) {
-      return result.expect("the future succeeds");
-    }
-    let left = deadline.saturating_duration_since(Instant::now());
-    assert!(!left.is_zero(), "timed out waiting for a future");
-    thread::park_timeout(left);
-  }
-}
-
-fn head_sink<T: Send + 'static>() -> Sink<T, SinkValue<T>> {
-  Sink::from_graph(GraphFragment::from_stage(SinkOf::new(HeadSink::new())))
-}
+use crate::support::{await_result, head_sink, idle_stage, started_system, started_system_with_dispatchers, SinkOf};
 
 fn seq_sink<T: Send + 'static>() -> Sink<T, SinkValue<Vec<T>>> {
   Sink::from_graph(GraphFragment::from_stage(SinkOf::new(TakeLastSink::new(usize::MAX))))
