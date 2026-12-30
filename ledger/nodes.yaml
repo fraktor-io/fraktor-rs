@@ -38401,10 +38401,10 @@ nodes:
     module: stream-tests
     class: RunnableGraphSpec
     test_cases_approx: 3
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "The attribute case (RunnableGraphSpec.scala:26) is ported. Lines 37 and 42 convert between the Scala and the Java DSL. Rust has one DSL, so they stay open until the owner decides on exclusions."
+    reason: "1 of 3 cases is ported (RunnableGraphSpec.scala:26). Lines 37 and 42 convert between the Scala and the Java DSL and are recorded under cases.excluded with owner approval (2026-12-30)."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -38415,7 +38415,15 @@ nodes:
     total: 3
     ported: 1
     passing: 1
-    excluded: []
+    excluded:
+    - name: allow conversion from scala to java
+      reason: 'RunnableGraphSpec.scala:37-40. Rust has a single DSL, so there is no conversion layer between a Scala and a Java DSL (proposed in PR #3499); substitute test: an_empty_source_into_an_ignoring_sink_materializes_not_used.'
+      approved_by: 'j5ik2o (owner)'
+      approved_at: 2026-12-30
+    - name: allow conversion from java to scala
+      reason: 'RunnableGraphSpec.scala:42-45. Rust has a single DSL, so there is no conversion layer between a Scala and a Java DSL (proposed in PR #3499); substitute test: an_empty_source_into_an_ignoring_sink_materializes_not_used.'
+      approved_by: 'j5ik2o (owner)'
+      approved_at: 2026-12-30
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/runnable_graph_spec.rs
@@ -38423,7 +38431,11 @@ nodes:
     - test: runnable_graph_attribute_operations_preserve_type_and_mat_value
       kind: auxiliary
       reason: "Checks that the attribute methods keep the type and the materialized value of the graph (#1888). RunnableGraphSpec has no case for it."
+    - test: an_empty_source_into_an_ignoring_sink_materializes_not_used
+      kind: auxiliary
+      reason: "Substitute for the excluded cases at RunnableGraphSpec.scala:37-45: an empty source into an ignoring sink materializes NotUsed (#3499)."
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/RunnableGraphTest.java
   name: stream-tests:RunnableGraphTest
   kind: test
