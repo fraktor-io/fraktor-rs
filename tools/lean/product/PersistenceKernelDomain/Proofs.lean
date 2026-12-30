@@ -1232,6 +1232,49 @@ theorem persistence_id_valid_iff_not_blank (text : Slice U8) :
   unfold is_persistence_id
   exact is_persistence_id_loop_spec text 0#usize (by simp) (by simp)
 
+open at_least_once_delivery.wildcard_selection
+
+private theorem is_wildcard_selection_loop_spec (path : Slice U8) (at_ : Usize)
+    (hat : at_.val ≤ path.val.length)
+    (hinv : ∀ i, i < at_.val → path.val[i]!.val ≠ 42) :
+    is_wildcard_selection_loop path at_ ⦃ r => r = true ↔ ∃ b ∈ path.val, b.val = 42 ⦄ := by
+  unfold is_wildcard_selection_loop
+  by_cases h : at_ < Slice.len path
+  · simp only [h, ite_true]
+    have hlt : at_.val < path.val.length := by scalar_tac
+    step as ⟨b, hb⟩
+    by_cases hstar : b = 42#u8
+    · simp only [hstar, ite_true, WP.spec_ok, true_iff]
+      refine ⟨b, ?_, by scalar_tac⟩
+      rw [hb]
+      exact List.getElem_mem hlt
+    · simp only [hstar, ite_false]
+      step as ⟨next, hnext⟩
+      apply is_wildcard_selection_loop_spec path next (by scalar_tac)
+      intro i hi
+      by_cases heq : i = at_.val
+      · subst heq
+        have : path.val[at_.val]! = b := by
+          rw [hb]; exact getElem!_pos path.val at_.val hlt
+        rw [this]
+        scalar_tac
+      · exact hinv i (by scalar_tac)
+  · simp only [h, ite_false, WP.spec_ok, Bool.false_eq_true, false_iff]
+    rintro ⟨b, hmem, hb⟩
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hmem
+    have := hinv i (by scalar_tac)
+    simp [hi] at this
+    scalar_tac
+termination_by path.val.length - at_.val
+decreasing_by scalar_tac
+
+/- AtLeastOnceDelivery.scala:294. A selection is refused exactly when its path string contains
+   the character `*` (U+002A), at any place. `?`, the other wildcard of a selection, is not refused. -/
+theorem wildcard_selection_iff_star (path : Slice U8) :
+    is_wildcard_selection path ⦃ r => r = true ↔ ∃ b ∈ path.val, b.val = 42 ⦄ := by
+  unfold is_wildcard_selection
+  exact is_wildcard_selection_loop_spec path 0#usize (by simp) (by simp)
+
 open time_uuid
 
 namespace Rfc4122

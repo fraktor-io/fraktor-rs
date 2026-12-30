@@ -17,6 +17,7 @@
 //! The configured defaults of at-least-once delivery reach a persistent actor that enables delivery,
 //! and the actor may override each of them (`AtLeastOnceDelivery.scala:181-241`).
 
+use fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection;
 use fraktor_persistence_kernel::{classic::UnconfirmedWarning, delivery::DeliveryError};
 
 use super::*;
@@ -166,4 +167,66 @@ fn configured_defaults_do_not_enable_delivery() {
   let (delivered, log) = run(|_| None, false);
   assert_eq!(delivered, Vec::<String>::new());
   assert_eq!(log, ["refused at 0"; 3]);
+}
+
+/// Tries to deliver to each selection and notes the answer.
+struct SelectingActor(Arc<Mutex<Vec<String>>>);
+
+impl PersistentActorBehavior for SelectingActor {
+  fn persistence_id(&self) -> &str {
+    "selecting"
+  }
+
+  fn at_least_once_delivery_config(&self, defaults: AtLeastOnceDeliveryConfig) -> Option<AtLeastOnceDeliveryConfig> {
+    Some(defaults)
+  }
+
+  fn receive_recover(&mut self, _: &mut RecoveryContext<'_, '_, Self>, _: RecoveryEvent) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, _: Message) -> Result<(), ActorError> {
+    for element in ["a%zz", "a b", "*", "a"] {
+      let selection = ActorSelection::from_elements(ctx.self_ref(), [element]);
+      let answer = ctx.deliver_to_selection(&selection, Message::new::<u64>);
+      let count = ctx.number_of_unconfirmed();
+      self.0.lock().expect("log").push(match answer {
+        | Ok(()) => format!("{element}: delivered, {count}"),
+        | Err(refusal) => format!("{element}: {refusal:?}, {count}"),
+      });
+    }
+    Ok(())
+  }
+}
+
+/// `AtLeastOnceDelivery.scala:300`: `ActorPath.fromString` throws before a delivery id is taken.
+#[test]
+fn a_selection_that_is_no_actor_path_is_refused() {
+  let journal = MemJournal::default();
+  let persistence_setup = PersistenceSetup::new()
+    .with_plugin(
+      JOURNAL,
+      PluginSettings::new(move |_, _| {
+        let journal = journal.clone();
+        Ok(AsyncWriteJournal::props(move || journal.clone()))
+      }),
+    )
+    .with_default_journal(JOURNAL);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(persistence_setup)
+    .with_setup(ClockSetup::new(KernelArc::new(HandClock::default())));
+  let mut system = ActorSystem::with_setup("Selecting", Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let noted = Arc::clone(&log);
+  let actor = system.actor_of(EventsourcedActor::props(move || SelectingActor(Arc::clone(&noted))));
+  actor.tell(Deliver, actor.no_sender());
+  system.run_until_idle();
+
+  let answers = log.lock().expect("log");
+  let expected =
+    ["a%zz: MalformedSelection, 0", "a b: MalformedSelection, 0", "*: WildcardSelection, 0", "a: delivered, 1"];
+  assert_eq!(answers.len(), expected.len());
+  for (answer, expected) in answers.iter().zip(expected) {
+    assert_eq!(answer, expected);
+  }
 }

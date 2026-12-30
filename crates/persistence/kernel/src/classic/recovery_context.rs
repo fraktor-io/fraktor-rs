@@ -19,7 +19,9 @@
 use alloc::boxed::Box;
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_path::ActorPath, actor_ref::ActorRef, supervision::ActorError, ActorContext},
+  actor::{
+    actor_path::ActorPath, actor_ref::ActorRef, actor_selection::ActorSelection, supervision::ActorError, ActorContext,
+  },
   message::Message,
 };
 
@@ -156,6 +158,20 @@ impl<'a, 'ctx, B: PersistentActorBehavior> RecoveryContext<'a, 'ctx, B> {
     build_message: impl FnOnce(u64) -> Message,
   ) -> Result<(), DeliveryError> {
     self.state.deliver(self.actor_ctx, destination, build_message)
+  }
+
+  /// Records a delivery to the actor that `selection` names, or sends it immediately on
+  /// `RecoveryCompleted` (`AtLeastOnceDelivery.scala:172-174,293-301`).
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`CommandContext::deliver_to_selection`] does.
+  pub fn deliver_to_selection(
+    &mut self,
+    selection: &ActorSelection,
+    build_message: impl FnOnce(u64) -> Message,
+  ) -> Result<(), DeliveryError> {
+    self.state.deliver_to_selection(self.actor_ctx, selection, build_message)
   }
 
   /// Confirms delivery `delivery_id` during recovery.

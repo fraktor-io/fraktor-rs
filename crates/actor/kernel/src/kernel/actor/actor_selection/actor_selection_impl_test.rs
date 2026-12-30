@@ -174,6 +174,15 @@ fn print_a_root_anchored_selection_without_a_uid() {
 }
 
 #[test]
+fn have_a_path_string_without_the_anchor() {
+  let fixture = Fixture::new();
+
+  assert_eq!(fixture.system.actor_selection(&fixture.c2.path()).path_string(), "/user/c2");
+  assert_eq!(ActorSelection::from_path(fixture.c2.clone(), "../*/hello").path_string(), "/../*/hello");
+  assert_eq!(ActorSelection::from_path(fixture.c2, "/").path_string(), "/");
+}
+
+#[test]
 fn have_a_stringly_serializable_path() {
   let fixture = Fixture::new();
 

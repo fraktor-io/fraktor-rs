@@ -28,6 +28,10 @@ pub enum DeliveryError {
   },
   /// Monotonic 64-bit delivery identifiers are exhausted.
   DeliveryIdExhausted,
+  /// The destination is an actor selection with a wildcard, which has no single confirmation.
+  WildcardSelection,
+  /// The destination is an actor selection whose text is no actor path.
+  MalformedSelection,
 }
 
 impl fmt::Display for DeliveryError {
@@ -37,6 +41,14 @@ impl fmt::Display for DeliveryError {
         write!(f, "max unconfirmed deliveries exceeded: {max_unconfirmed}")
       },
       | Self::DeliveryIdExhausted => write!(f, "delivery id space exhausted"),
+      // `AtLeastOnceDelivery.scala:295-299`, with the prefix of `require`.
+      | Self::WildcardSelection => f.write_str(
+        "requirement failed: Delivering to wildcard actor selections is not supported by AtLeastOnceDelivery. \
+         Introduce an mediator Actor which this AtLeastOnceDelivery Actor will deliver the messages to,\
+         and will handle the logic of fan-out and collecting individual confirmations, until it can signal \
+         confirmation back to this Actor.",
+      ),
+      | Self::MalformedSelection => f.write_str("the actor selection is no actor path"),
     }
   }
 }

@@ -161,6 +161,34 @@ def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.warns_at
   := do
   ok (attempt = self.warn_after_attempts)
 
+/-- [fraktor_persistence_domain::at_least_once_delivery::wildcard_selection::is_wildcard_selection]: loop 0:
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/wildcard_selection.rs', lines 24:2-31:1
+    Visibility: public -/
+@[rust_loop]
+def at_least_once_delivery.wildcard_selection.is_wildcard_selection_loop
+  (path_string : Slice Std.U8) («at» : Std.Usize) : Result Bool := do
+  let i := Slice.len path_string
+  if «at» < i
+  then
+    let i1 ← Slice.index_usize path_string «at»
+    if i1 = 42#u8
+    then ok true
+    else
+      let at1 ← «at» + 1#usize
+      at_least_once_delivery.wildcard_selection.is_wildcard_selection_loop
+        path_string at1
+  else ok false
+partial_fixpoint
+
+/-- [fraktor_persistence_domain::at_least_once_delivery::wildcard_selection::is_wildcard_selection]:
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/wildcard_selection.rs', lines 22:0-31:1
+    Visibility: public -/
+@[reducible]
+def at_least_once_delivery.wildcard_selection.is_wildcard_selection
+  (path_string : Slice Std.U8) : Result Bool := do
+  at_least_once_delivery.wildcard_selection.is_wildcard_selection_loop
+    path_string 0#usize
+
 /-- [fraktor_persistence_domain::clear_generation::{fraktor_persistence_domain::clear_generation::ClearGeneration}::next]:
     Source: 'crates/persistence/domain/src/clear_generation.rs', lines 39:2-44:3
     Visibility: public -/

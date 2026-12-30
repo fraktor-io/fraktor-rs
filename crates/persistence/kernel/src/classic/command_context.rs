@@ -20,7 +20,9 @@
 use alloc::{boxed::Box, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_path::ActorPath, actor_ref::ActorRef, supervision::ActorError, ActorContext},
+  actor::{
+    actor_path::ActorPath, actor_ref::ActorRef, actor_selection::ActorSelection, supervision::ActorError, ActorContext,
+  },
   message::Message,
 };
 use fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria;
@@ -245,6 +247,24 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
     build_message: impl FnOnce(u64) -> Message,
   ) -> Result<(), DeliveryError> {
     self.state.deliver(self.actor_ctx, destination, build_message)
+  }
+
+  /// Delivers a message with at-least-once semantics to the actor that `selection` names
+  /// (`AtLeastOnceDelivery.scala:172-174,293-301`).
+  ///
+  /// The delivery keeps the path of the selection, and each send looks the actor up again.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`DeliveryError::WildcardSelection`] if an element of the selection contains `*`, and
+  /// [`DeliveryError::MalformedSelection`] if the selection is no actor path. Neither uses up a delivery
+  /// id. Otherwise fails as [`Self::deliver`] does.
+  pub fn deliver_to_selection(
+    &mut self,
+    selection: &ActorSelection,
+    build_message: impl FnOnce(u64) -> Message,
+  ) -> Result<(), DeliveryError> {
+    self.state.deliver_to_selection(self.actor_ctx, selection, build_message)
   }
 
   /// Confirms delivery `delivery_id`, returning `true` on the first confirmation

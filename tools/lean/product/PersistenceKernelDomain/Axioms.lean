@@ -78,6 +78,7 @@ import PersistenceKernelDomain
 #print axioms PersistenceKernelDomain.Proofs.id_scan_next_has_a_position
 #print axioms PersistenceKernelDomain.Proofs.id_scan_keeps_spec
 #print axioms PersistenceKernelDomain.Proofs.persistence_id_valid_iff_not_blank
+#print axioms PersistenceKernelDomain.Proofs.wildcard_selection_iff_star
 #print axioms PersistenceKernelDomain.Proofs.time_uuid_parse_spec
 #print axioms PersistenceKernelDomain.Proofs.time_uuid_rejects_wrong_length
 #print axioms PersistenceKernelDomain.Proofs.time_uuid_order_spec

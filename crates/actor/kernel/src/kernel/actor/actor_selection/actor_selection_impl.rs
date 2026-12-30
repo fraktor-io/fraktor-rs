@@ -22,6 +22,7 @@ use super::ActorSelection;
 use super::ActorSelectionMessage;
 use super::InvalidSelectionElementError;
 use super::SelectionPathElement;
+use alloc::format;
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec::Vec;
@@ -190,6 +191,15 @@ impl ActorSelection {
   /// Mirrors `ActorSelection.anchor` (`ActorSelection.scala:42`). It is remote for a selection in another system.
   pub fn anchor(&self) -> &ActorRef {
     &self.inner.anchor
+  }
+
+  /// Returns the path elements of this selection as text that starts with `/`
+  /// and separates them with `/`, without the anchor.
+  ///
+  /// Mirrors `ActorSelection.pathString` (`ActorSelection.scala:130`).
+  #[must_use]
+  pub fn path_string(&self) -> String {
+    format!("/{}", self.elements_string())
   }
 
   /// Sends `message` to the actor(s) this selection resolves to, naming
