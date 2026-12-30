@@ -2,7 +2,7 @@
 
 English | [日本語](examples.ja.md)
 
-The `fraktor-examples` workspace crate (`examples/`) has 81 runnable examples covering typed and classic actors, reactive streams, Artery remoting, execution adaptors, and custom ports. The `no_std` library checks and integration tests follow the tables.
+The `fraktor-examples` workspace crate (`examples/`) provides runnable examples covering typed and classic actors, reactive streams, Artery remoting, execution adaptors, and custom ports. The `no_std` library checks and integration tests follow the tables.
 
 ## How to run examples
 
@@ -15,6 +15,7 @@ cargo run -p fraktor-examples --example <example-name>
 Run Tokio adaptor examples with the `tokio` feature enabled:
 
 ```sh
+cargo run -p fraktor-examples --example typed_adaptor_tokio_hello --features tokio
 cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio
 ```
 
@@ -135,8 +136,10 @@ cargo test -p fraktor-examples
 
 | Example | Topic | Command |
 | :--- | :--- | :--- |
-| `adaptor_std_hello` | Standard-library adaptor (`fraktor-actor-adaptor-std`) with `tell` and synchronous `ask` | `cargo run -p fraktor-examples --example adaptor_std_hello` |
-| `adaptor_tokio_hello` | Tokio adaptor (`fraktor-actor-adaptor-tokio`) with `TokioRuntimeSetup` and async `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
+| `typed_adaptor_std_hello` | Typed `ActorSystem` on the default `std` runtime sharing `typed_adaptor_greeter` with `AskPattern::ask` and `when_terminated` | `cargo run -p fraktor-examples --example typed_adaptor_std_hello` |
+| `typed_adaptor_tokio_hello` | Typed `ActorSystem::create_with_setup` with `TokioRuntimeSetup` running the same `typed_adaptor_greeter` guardian | `cargo run -p fraktor-examples --example typed_adaptor_tokio_hello --features tokio` |
+| `adaptor_std_hello` | Classic `ActorSystem::create_with_setup` on the default `std` runtime with `tell` and synchronous `ask` | `cargo run -p fraktor-examples --example adaptor_std_hello` |
+| `adaptor_tokio_hello` | Classic `ActorSystem::create_with_setup` with `TokioRuntimeSetup` and async `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
 | `custom_port_minimal` | Custom `fraktor-actor-port` virtual clock and manual drive loop | `cargo run -p fraktor-examples --example custom_port_minimal` |
 
 ## Check the `no_std` library

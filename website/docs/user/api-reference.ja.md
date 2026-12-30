@@ -22,7 +22,42 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 - クラシックアクター: `fraktor_actor_kernel::kernel::actor::...`
 - 標準ライブラリ / Tokio アダプター: `fraktor_actor::adaptor::...`、`fraktor_actor_adaptor_std::...`、`fraktor_actor_adaptor_tokio::...`
 - ストリーム: `fraktor_stream_kernel::kernel::{attributes, boundary, dsl, error, materializer}` および `fraktor_stream::dsl`
-- 型付きストリーム — `fraktor_stream_typed_kernel::{actor_flow, actor_sink, actor_source, materializer, pub_sub}`
+- 型付きストリーム: `fraktor_stream_typed_kernel::{actor_flow, actor_sink, actor_source, materializer, pub_sub}`
+
+## ActorSystem の起動、ランタイム、ドライバー
+
+### 統一コンストラクタ
+
+型付きとクラシックの両方の `ActorSystem` が、同じ失敗可能な起動エントリポイントを提供します。`ActorSystemSetup` はすべての `Setup` に対して `From<S>` を実装しているため、単一のランタイム setup を直接渡すことも、`.and(...)` や `.with_setup(...)` で複数の setup を組み合わせることもできます。2 つ目のランタイム setup を追加すると先のものが置き換わります。
+
+| API | 型パス | コンストラクタ | エラー型 |
+| :--- | :--- | :--- | :--- |
+| Typed | `fraktor_actor_typed_kernel::actor_system::ActorSystem<T>` | `create(guardian, name)`、`create_with_setup(guardian, name, setup)`、`create_with_setup_and_props(guardian, name, setup, props)`、`try_create_with_setup(guardian, name, setup)` | `ExtensionError` |
+| Classic | `fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem` | `create(name)`、`create_with_setup(name, setup)`、`try_create_with_setup(name, setup)` | `ConfigurationError` |
+
+明示的に境界を渡すコンストラクタ（`new`、`with_setup`、`try_with_setup`、および型付きの `with_props` / `with_setup_and_props`、クラシックの `try_new`）は、`ShardBoundary` を直接接続する用途向けに引き続き利用できます。ただし、`setup` にもランタイム setup が含まれる場合は設定エラーを返します。
+
+### ランタイム setup
+
+| Setup | 定義パス | フィーチャ / 実行環境 | コンストラクタ |
+| :--- | :--- | :--- | :--- |
+| `StdRuntimeSetup` | `fraktor_actor::adaptor::StdRuntimeSetup` | `std`（既定、`DEFAULT_RUNTIMES` に登録） | ユニット構造体（`StdRuntimeSetup`） |
+| `ManualRuntimeSetup` | `fraktor_actor::adaptor::ManualRuntimeSetup` | `std` | `new()`、`with_clock(Arc<dyn Clock>)` |
+| `TokioRuntimeSetup` | `fraktor_actor::adaptor::TokioRuntimeSetup` | `tokio` | `current()`、`try_current()`、`new(Handle)` |
+| `EmbassyRuntimeSetup` | `fraktor_actor_adaptor_embassy::EmbassyRuntimeSetup` | `no_std` + `alloc`（`embassy`） | `new(Arc<dyn EmbassyHost>)`、`with_profile(EmbassyProfile)`、`with_boundary_capacity(usize)` |
+| `WasmRuntimeSetup` | `fraktor_actor_adaptor_wasm::WasmRuntimeSetup` | シングルスレッド Wasm（`wasm`） | `new(Arc<dyn Host>)` |
+| `BoundaryRuntimeSetup` | `fraktor_actor_kernel::kernel::runtime_setup::BoundaryRuntimeSetup` | `no_std` + `alloc` | `new(Arc<dyn ShardBoundary>)`（1 システムにつき 1 回限り） |
+
+### ドライバー、ポンプ、ランタイム拡張ポイント
+
+バックグラウンドスレッドを持たないシングルスレッドホストでは、アプリケーションが `ActorSystem` の所有権を保持したまま、弱参照ドライバーを通じて協調的にシステムを駆動します。
+
+| 型 / シンボル | 定義パス | 役割 |
+| :--- | :--- | :--- |
+| `SystemDriver`、`DriveStep`、`DriveEnd`、`DriverAttachError` | `fraktor_actor_kernel::kernel::actor::system_driver` | 弱参照の協調ドライバー（`attach`、`step`、`poll_end`、`when_terminated`） |
+| `EmbassyPump` | `fraktor_actor_adaptor_embassy::EmbassyPump` | `SystemDriver` を包む Embassy 用ポンプ（`attach`、`pump`、`on_timer`、`wake_signal`） |
+| `WasmPump` | `fraktor_actor_adaptor_wasm::WasmPump` | `SystemDriver` を包むシングルスレッド Wasm 用ポンプ（`attach`、`pump`、`on_timer`、`wake_signal`） |
+| `RuntimeSource`、`PreparedBoundary`、`DEFAULT_RUNTIMES`、`ManualRuntimeRequired` | `fraktor_actor_kernel::kernel::runtime_setup` | `Setup::runtime_source` を支えるカーネルトレイトとリンク時既定ランタイムスライス |
 
 ## ワークスペースクレート一覧
 
@@ -38,19 +73,19 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | クレート | `no_std` | 主な公開モジュール |
 | :--- | :--- | :--- |
 | `fraktor-actor-port` | 対応（`alloc`） | `ExecutionHost`、`Clock`、`Transport`、`TaskSpawner`、`ThreadSpawner`、`ThreadFactory`、`DispatcherExecutor`、`Runnable`、`dns`、`id`、`scheduler`、`supervision`、`sync` |
-| `fraktor-actor-kernel` | 対応（`alloc`） | `kernel`（クラシック `actor`、`executor`、`message`、`actor::scheduler`、`sync` ほか） |
+| `fraktor-actor-kernel` | 対応（`alloc`） | `kernel`（クラシック `actor`、`actor::system_driver`、`executor`、`message`、`runtime_setup`、`actor::scheduler`、`sync` ほか） |
 | `fraktor-actor-domain` | 対応（Cargo 依存なし、`alloc` 使用） | Lean 4 検証のために `fraktor-actor-kernel` から抽出した純粋ドメインモデルと判定ロジック |
 
 ### アクターアダプター・バンドル
 
 | クレート | `std` / ランタイム | 役割 |
 | :--- | :--- | :--- |
-| `fraktor-actor` | 選択可（既定 `std`、`tokio`・`tracing`・`wasm`・`embassy` は任意） | `adaptor` モジュールを公開し、`ExecutionHost` を 1 つだけリンクするバンドル（`links = "fraktor_actor_execution_host"`） |
+| `fraktor-actor` | 選択可（既定 `std`、`tokio`・`tracing`・`wasm`・`embassy` は任意） | `adaptor`（`StdRuntimeSetup`、`ManualRuntimeSetup`、`TokioRuntimeSetup`、`ChannelBoundary`、`TracingLogger`）を公開し、`ExecutionHost` を 1 つだけリンクするバンドル（`links = "fraktor_actor_execution_host"`） |
 | `fraktor-actor-typed` | 選択可（既定 `std`、`tokio`・`tracing`・`wasm`・`embassy` は任意） | `fraktor-actor` をリンクするバンドルクレート。`use fraktor_actor_typed as _;` でリンクし、`ActorSystem::create` でシステムを起動する |
 | `fraktor-actor-adaptor-std` | `std` | 標準ライブラリ向けのポート実装（`StdExecutionHost`、`SystemClock`、`ChannelBoundary`） |
 | `fraktor-actor-adaptor-tokio` | Tokio | Tokio ランタイム統合（`TokioClock`, `TokioSpawner`, `TokioChannel`） |
-| `fraktor-actor-adaptor-wasm` | シングルスレッドの Wasm | ブラウザーと Node のイベントループとの統合（`WasmExecutionHost`、`Host`、`Driver`） |
-| `fraktor-actor-adaptor-embassy` | `no_std` + `alloc` | Cortex-M 向けの Embassy 統合（`EmbassyExecutionHost`、`EmbassyHost`、`EmbassyDriver`） |
+| `fraktor-actor-adaptor-wasm` | シングルスレッドの Wasm | ブラウザーと Node のイベントループとの統合（`WasmExecutionHost`、`Host`、`WasmRuntimeSetup`、`WasmPump`、`HostWakeSignal`） |
+| `fraktor-actor-adaptor-embassy` | `no_std` + `alloc` | Cortex-M 向けの Embassy 統合（`EmbassyExecutionHost`、`EmbassyHost`、`EmbassyRuntimeSetup`、`EmbassyPump`、`EmbassyProfile`） |
 
 ### ストリーム層
 

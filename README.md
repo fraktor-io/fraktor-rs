@@ -46,7 +46,7 @@ Add the dependencies to `Cargo.toml` from Git. The crates are not published to c
 
 ```toml
 [dependencies]
-fraktor-actor = { git = "https://github.com/fraktor-io/fraktor-rs" }
+fraktor-actor-typed = { git = "https://github.com/fraktor-io/fraktor-rs" }
 fraktor-actor-typed-kernel = { git = "https://github.com/fraktor-io/fraktor-rs" }
 ```
 
@@ -65,20 +65,20 @@ Hello, fraktor!
 Greeting confirmed for fraktor.
 ```
 
-The runtime also logs one timestamped `CoordinatedShutdown` INFO line when `system.terminate` starts the shutdown.
+The runtime may also log one timestamped `CoordinatedShutdown` INFO line when the guardian stops and triggers shutdown.
 
 ## Usage
 
-Each typed actor declares the message type it accepts in `Behavior<T>` and is addressed through `ActorRef<T>`. The example below defines a `greeter` actor that replies to a typed `ActorRef<Greeted>`, spawns it and a `bot` actor inside the guardian with `Behaviors::setup`, sends a greeting through `ActorSystem::tell`, and terminates the system cleanly.
+Each typed actor declares the message type it accepts in `Behavior<T>` and is addressed through `ActorRef<T>`. The example below defines a `greeter` actor that replies to a typed `ActorRef<Greeted>`, spawns it and a `bot` actor inside the guardian with `Behaviors::setup`, watches `bot` so the guardian stops once the reply arrives, and starts the system with `ActorSystem::create`.
 
 ```rust
-use std::sync::Arc;
+use std::{error::Error, time::Duration};
 
-use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_typed as _;
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
-  behavior::{Behavior, Behaviors},
+  behavior::{Behavior, Behaviors, Signal},
 };
 
 struct Greet {
@@ -98,7 +98,7 @@ fn greeter() -> Behavior<Greet> {
   })
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn Error>> {
   let guardian = Behaviors::setup(|ctx| {
     let greeter = ctx.spawn(greeter(), "greeter");
     let bot = ctx.spawn(
@@ -108,22 +108,28 @@ fn main() {
       }),
       "bot",
     );
+    ctx.watch(&bot);
 
-    Behaviors::receive_message(move |whom: String| {
-      greeter.tell(Greet { whom, reply_to: bot.clone() });
-      Behaviors::same()
-    })
+    Behaviors::receive_with_signal(
+      move |_ctx, whom: String| {
+        greeter.tell(Greet { whom, reply_to: bot.clone() });
+        Behaviors::same()
+      },
+      |_ctx, signal| match signal {
+        Signal::Terminated(_) => Behaviors::stopped(),
+        _ => Behaviors::unhandled(),
+      },
+    )
   });
 
-  let mut system = ActorSystem::new(guardian, "hello", Arc::new(ChannelBoundary::new()));
+  let system = ActorSystem::create(guardian, "hello")?;
   system.tell(String::from("fraktor"));
-  system.run_until_idle();
-  let _ = system.terminate();
-  system.run_until_idle();
+  system.when_terminated().try_await_result(Duration::from_secs(5))?;
+  Ok(())
 }
 ```
 
-`ActorSystem::new` starts the system with the guardian behavior on `ChannelBoundary`. `system.tell` sends a message to the guardian, `system.run_until_idle` drives pending deliveries on the calling thread, and `system.terminate` shuts the system down.
+`use fraktor_actor_typed as _;` links the default `std` runtime and execution host, and `ActorSystem::create` starts the system on its background thread pool without manual driving. `system.tell` sends a message to the guardian, and `system.when_terminated().try_await_result(...)` waits for shutdown to finish. To run the same guardian on another runtime (such as `TokioRuntimeSetup`, `ManualRuntimeSetup`, `EmbassyRuntimeSetup`, or `WasmRuntimeSetup`), pass that setup to `ActorSystem::create_with_setup`. See the [Guides](website/docs/user/guides.md).
 
 ## Crate groups
 

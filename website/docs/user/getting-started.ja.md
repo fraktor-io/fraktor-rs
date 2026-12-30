@@ -11,7 +11,7 @@
 
 ## 依存関係を追加する
 
-`fraktor-rs` の各クレートはまだ crates.io に公開されていません（`publish = false`）。新しいバイナリクレートを作成し、`fraktor-actor` と `fraktor-actor-typed-kernel` を Git 依存として追加します。
+`fraktor-rs` の各クレートはまだ crates.io に公開されていません（`publish = false`）。新しいバイナリクレートを作成し、`fraktor-actor-typed` と `fraktor-actor-typed-kernel` を Git 依存として追加します。
 
 ```sh
 cargo new fraktor-hello
@@ -22,24 +22,24 @@ cd fraktor-hello
 
 ```toml
 [dependencies]
-fraktor-actor = { git = "https://github.com/fraktor-io/fraktor-rs" }
+fraktor-actor-typed = { git = "https://github.com/fraktor-io/fraktor-rs" }
 fraktor-actor-typed-kernel = { git = "https://github.com/fraktor-io/fraktor-rs" }
 ```
 
-`fraktor-actor` は既定で `std` フィーチャを有効にします。これにより `fraktor-actor-adaptor-std` がリンクされ、標準ライブラリ向けの実行ホストと `ChannelBoundary` が利用可能になります。
+`fraktor-actor-typed` は既定で `std` フィーチャを有効にします。これにより `fraktor-actor` がリンクされ、`StdRuntimeSetup` が既定ランタイムとして登録され、標準ライブラリの実行ホストが組み込まれます。
 
 ## 型付きアクターを書く
 
-`src/main.rs` を次のコードに置き換えます。型付きの返信先 `ActorRef<Greeted>` に応答する `greeter` アクターを定義し、`Behaviors::setup` 内で `greeter` と `bot` を起動したうえで、`ActorSystem::tell` でメッセージを送り、システムを終了します。
+`src/main.rs` を次のコードに置き換えます。型付きの返信先 `ActorRef<Greeted>` に応答する `greeter` アクターを定義し、`Behaviors::setup` 内で `greeter` と `bot` を起動します。ガーディアンは `bot` を監視して応答確認後に自身を停止し、`ActorSystem::create` でシステムを起動します。
 
 ```rust
-use std::sync::Arc;
+use std::{error::Error, time::Duration};
 
-use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_typed as _;
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
-  behavior::{Behavior, Behaviors},
+  behavior::{Behavior, Behaviors, Signal},
 };
 
 struct Greet {
@@ -59,7 +59,7 @@ fn greeter() -> Behavior<Greet> {
   })
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn Error>> {
   let guardian = Behaviors::setup(|ctx| {
     let greeter = ctx.spawn(greeter(), "greeter");
     let bot = ctx.spawn(
@@ -69,18 +69,24 @@ fn main() {
       }),
       "bot",
     );
+    ctx.watch(&bot);
 
-    Behaviors::receive_message(move |whom: String| {
-      greeter.tell(Greet { whom, reply_to: bot.clone() });
-      Behaviors::same()
-    })
+    Behaviors::receive_with_signal(
+      move |_ctx, whom: String| {
+        greeter.tell(Greet { whom, reply_to: bot.clone() });
+        Behaviors::same()
+      },
+      |_ctx, signal| match signal {
+        Signal::Terminated(_) => Behaviors::stopped(),
+        _ => Behaviors::unhandled(),
+      },
+    )
   });
 
-  let mut system = ActorSystem::new(guardian, "hello", Arc::new(ChannelBoundary::new()));
+  let system = ActorSystem::create(guardian, "hello")?;
   system.tell(String::from("fraktor"));
-  system.run_until_idle();
-  let _ = system.terminate();
-  system.run_until_idle();
+  system.when_terminated().try_await_result(Duration::from_secs(5))?;
+  Ok(())
 }
 ```
 
@@ -92,21 +98,71 @@ Cargo でビルドして実行します。
 cargo run
 ```
 
-アプリケーション自身が標準出力に書き込むのは次の2行です。
+アプリケーションは標準出力に次の 2 行を出力します。
 
 ```text
 Hello, fraktor!
 Greeting confirmed for fraktor.
 ```
 
-その後、時刻付きの `CoordinatedShutdown` の INFO ログが標準出力に1行表示されることがあります。`system.terminate()` が終了処理を開始すると、ランタイムが終了理由 `ActorSystemTerminateReason` を記録するためです。
+その後、ガーディアンが停止して終了処理が始まると、時刻付きの `CoordinatedShutdown` の INFO ログが標準出力に 1 行表示されることがあります。
 
-`main` 内の各呼び出しの役割は次のとおりです。
+`main` の各処理の役割は次のとおりです。
 
-1. `ActorSystem::new` が、`ChannelBoundary` 上で `guardian` を動かす型付きアクターシステムを起動します。
-2. `system.tell` が、`String` メッセージをガーディアンへ送信します。
-3. `system.run_until_idle` が、呼び出しスレッド上で保留中の配信をメールボックスが空になるまで進めます。
-4. `system.terminate` が終了を開始し、2 回目の `system.run_until_idle` で終了シグナルを処理しきります。
+1. `use fraktor_actor_typed as _;` が `fraktor-actor-typed` バンドルをリンクし、既定の `std` ランタイムと実行ホストをバイナリに含めます。
+2. `ActorSystem::create(guardian, "hello")?` が既定の `std` スレッドプール上で型付きアクターシステムを起動します。手動で駆動する必要はありません。
+3. `system.tell` がガーディアンへ `String` メッセージを送り、ガーディアンが `greeter` へ `Greet` を転送します。
+4. `bot` が `Greeted` を受け取って `Behaviors::stopped()` を返すと、ガーディアンが `Signal::Terminated(_)` を受けて停止し、システムが終了します。
+5. `system.when_terminated().try_await_result(...)` が終了処理の完了を待ってから `main` を抜けます。
+
+`TokioRuntimeSetup` や `ManualRuntimeSetup` など別のランタイムを選ぶ場合は、`ActorSystem::create_with_setup` に渡します。各ランタイムの setup は[ガイド](guides.ja.md)を参照してください。
+
+## クラシックアクターのクイックスタート
+
+クラシックアクター API を直接使う場合は、`fraktor-actor` と `fraktor-actor-kernel` を依存関係に追加し、各型を定義元のクレートパスからインポートします。
+
+```toml
+[dependencies]
+fraktor-actor = { git = "https://github.com/fraktor-io/fraktor-rs" }
+fraktor-actor-kernel = { git = "https://github.com/fraktor-io/fraktor-rs" }
+```
+
+```rust
+use std::{error::Error, time::Duration};
+
+use fraktor_actor as _;
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, Props},
+  message::Message,
+};
+
+struct Greeter;
+
+impl Actor for Greeter {
+  fn receive(&mut self, ctx: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(name) = message.downcast_ref::<String>() {
+      println!("Hello, {name}!");
+      ctx.sender().tell(format!("greeted:{name}"), ctx.self_ref());
+    }
+    Ok(())
+  }
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+  let mut system = ActorSystem::create("hello-classic")?;
+  let greeter = system.actor_of(Props::new(|| Greeter));
+  let reply = greeter
+    .ask(String::from("fraktor"))
+    .try_await_result(Duration::from_secs(5))?;
+  if let Some(text) = reply.downcast_ref::<String>() {
+    println!("{text}");
+  }
+  system.terminate().try_await_result(Duration::from_secs(5))?;
+  Ok(())
+}
+```
+
+同じクラシックアクターを別のランタイムで動かすには、`ActorSystem::create_with_setup("hello-classic", setup)` に `TokioRuntimeSetup` や `ManualRuntimeSetup` などを渡します。
 
 ## リポジトリ付属のサンプルを実行する
 

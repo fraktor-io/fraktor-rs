@@ -2,7 +2,7 @@
 
 [English](examples.md) | 日本語
 
-ワークスペースクレート `fraktor-examples`（`examples/`）には、型付きアクター、クラシックアクター、リアクティブストリーム、Artery によるリモート通信、実行アダプター、独自ポートを扱う実行可能なサンプルが 81 個あります。表の後に `no_std` ライブラリの確認方法と統合テストを紹介します。
+ワークスペースクレート `fraktor-examples`（`examples/`）は、型付きアクター、クラシックアクター、リアクティブストリーム、Artery によるリモート通信、実行アダプター、独自ポートを扱う実行可能なサンプルを提供しています。表の後に `no_std` ライブラリの確認方法と統合テストを紹介します。
 
 ## サンプルの実行方法
 
@@ -15,6 +15,7 @@ cargo run -p fraktor-examples --example <example-name>
 Tokio アダプターを使うサンプルは `--features tokio` を付けます。
 
 ```sh
+cargo run -p fraktor-examples --example typed_adaptor_tokio_hello --features tokio
 cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio
 ```
 
@@ -135,8 +136,10 @@ cargo test -p fraktor-examples
 
 | サンプル | 内容 | 実行コマンド |
 | :--- | :--- | :--- |
-| `adaptor_std_hello` | 標準ライブラリアダプター（`fraktor-actor-adaptor-std`）での `tell` と同期 `ask` | `cargo run -p fraktor-examples --example adaptor_std_hello` |
-| `adaptor_tokio_hello` | Tokio アダプター（`fraktor-actor-adaptor-tokio`）での `TokioRuntimeSetup` と非同期 `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
+| `typed_adaptor_std_hello` | 既定の `std` ランタイムで `typed_adaptor_greeter` を動かす型付き `ActorSystem`（`AskPattern::ask` と `when_terminated`） | `cargo run -p fraktor-examples --example typed_adaptor_std_hello` |
+| `typed_adaptor_tokio_hello` | `TokioRuntimeSetup` と `ActorSystem::create_with_setup` で同じ `typed_adaptor_greeter` を動かす型付き `ActorSystem` | `cargo run -p fraktor-examples --example typed_adaptor_tokio_hello --features tokio` |
+| `adaptor_std_hello` | 既定の `std` ランタイムで `ActorSystem::create_with_setup` を使うクラシックアクター（`tell` と同期 `ask`） | `cargo run -p fraktor-examples --example adaptor_std_hello` |
+| `adaptor_tokio_hello` | `TokioRuntimeSetup` と `ActorSystem::create_with_setup` を使うクラシックアクター（非同期 `.await`） | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
 | `custom_port_minimal` | 仮想クロックと手動駆動ループによる独自 `fraktor-actor-port` 実装 | `cargo run -p fraktor-examples --example custom_port_minimal` |
 
 ## `no_std` ライブラリの確認
