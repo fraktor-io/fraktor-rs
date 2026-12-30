@@ -18,13 +18,7 @@
 //! `persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/scaladsl/
 //! PersistenceTestKit.scala:320-430`.
 
-use std::{
-  any::type_name,
-  collections::BTreeMap,
-  fmt::Debug,
-  sync::Arc,
-  time::{Duration, Instant},
-};
+use std::{any::type_name, collections::BTreeMap, fmt::Debug, sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::actor_system::{ActorSystem, WeakActorSystem},
@@ -36,6 +30,7 @@ use fraktor_persistence_kernel::extension::{Persistence, PersistenceSetup};
 use fraktor_persistence_port::snapshot::SnapshotRecord;
 
 use super::{
+  expectation_wait::ExpectationWait,
   store_emulator::{SnapshotStorage, SnapshotStorageEmulatorExtension},
   PersistenceTestKitSettings, ProcessingPolicy, ProcessingResult, SnapshotMeta, SnapshotOperation,
   SnapshotTestKitPlugin, TestKitError,
@@ -194,10 +189,8 @@ impl SnapshotTestKit {
   {
     let next_idx = self.next_index(persistence_id);
     let record = self
-      .storage
-      .wait_for_first_expected(persistence_id, dilated(max), self.settings.poll_interval(), || {
-        self.system.run_until_idle();
-      })
+      .wait_for(max)
+      .until(|| self.storage.first_expected(persistence_id))
       .unwrap_or_else(|| panic!("Failed to persist snapshot {expected:?} for [{persistence_id}], got None instead"));
     let payload = self
       .serialization
@@ -239,10 +232,8 @@ impl SnapshotTestKit {
   {
     let next_idx = self.next_index(persistence_id);
     let record = self
-      .storage
-      .wait_for_index(persistence_id, next_idx, dilated(max), self.settings.poll_interval(), || {
-        self.system.run_until_idle();
-      })
+      .wait_for(max)
+      .until(|| self.storage.record_at(persistence_id, next_idx))
       .unwrap_or_else(|| panic!("Expected snapshot [{}] for [{persistence_id}] but got none", type_name::<T>()));
     let payload = self
       .serialization
@@ -276,13 +267,7 @@ impl SnapshotTestKit {
   /// Panics if a snapshot is already present or arrives before `dilated(max)` elapses.
   pub fn expect_nothing_persisted_with_timeout(&self, persistence_id: &str, max: Duration) {
     let next_idx = self.next_index(persistence_id);
-    let deadline = Instant::now().checked_add(dilated(max));
-    let remaining = deadline.map_or(Duration::ZERO, |limit| limit.saturating_duration_since(Instant::now()));
-    if let Some(found) =
-      self.storage.wait_for_index(persistence_id, next_idx, remaining, self.settings.poll_interval(), || {
-        self.system.run_until_idle();
-      })
-    {
+    if let Some(found) = self.wait_for(max).until(|| self.storage.record_at(persistence_id, next_idx)) {
       panic!(
         "Found persisted snapshot at seqNr {} for [{persistence_id}], but expected None instead",
         found.sequence_nr
@@ -316,10 +301,9 @@ impl SnapshotTestKit {
     T: Clone + Send + Sync + 'static,
   {
     let next_idx = self.next_index(persistence_id);
+    let stored = || self.storage.records_from(persistence_id, next_idx, count);
     let records =
-      self.storage.wait_for_many(persistence_id, next_idx, count, dilated(max), self.settings.poll_interval(), || {
-        self.system.run_until_idle();
-      });
+      self.wait_for(max).until(|| Some(stored()).filter(|records| records.len() == count)).unwrap_or_else(stored);
     assert_eq!(
       records.len(),
       count,
@@ -454,6 +438,10 @@ impl SnapshotTestKit {
     self.storage.policy().push_counted_cond(n, ProcessingResult::StorageFailure(cause), |_, op| {
       matches!(op, SnapshotOperation::DeleteSnapshotByMeta(_) | SnapshotOperation::DeleteSnapshotsByCriteria(_))
     });
+  }
+
+  fn wait_for(&self, max: Duration) -> ExpectationWait<'_> {
+    ExpectationWait::new(&self.system, dilated(max), self.settings.poll_interval())
   }
 
   fn next_index(&self, persistence_id: &str) -> usize {

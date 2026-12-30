@@ -21,8 +21,7 @@
 use std::{
   collections::BTreeMap,
   future::{ready, Ready},
-  sync::{Arc, Condvar, Mutex},
-  time::{Duration, Instant},
+  sync::{Arc, Mutex},
 };
 
 use fraktor_actor_kernel::kernel::{
@@ -49,7 +48,6 @@ struct StorageMap {
 /// Shared event storage for one `PersistenceTestKitPlugin` config path.
 pub(super) struct EventStorage {
   state: Mutex<StorageMap>,
-  changed: Condvar,
   policy: PolicySlot<JournalOperation>,
 }
 
@@ -61,7 +59,7 @@ impl Default for EventStorage {
 
 impl EventStorage {
   pub(super) fn new() -> Self {
-    Self { state: Mutex::new(StorageMap::default()), changed: Condvar::new(), policy: PolicySlot::new() }
+    Self { state: Mutex::new(StorageMap::default()), policy: PolicySlot::new() }
   }
 
   pub(super) fn policy(&self) -> &PolicySlot<JournalOperation> {
@@ -77,16 +75,13 @@ impl EventStorage {
   }
 
   pub(super) fn add_records(&self, persistence_id: &str, records: Vec<JournalRecord>) {
-    {
-      let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-      let (highest, rows) = state.entries.entry(persistence_id.to_owned()).or_insert_with(|| (0, Vec::new()));
-      for record in records {
-        *highest = (*highest).max(record.sequence_nr);
-        rows.push(record);
-      }
-      rows.sort_by_key(|r| r.sequence_nr);
+    let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (highest, rows) = state.entries.entry(persistence_id.to_owned()).or_insert_with(|| (0, Vec::new()));
+    for record in records {
+      *highest = (*highest).max(record.sequence_nr);
+      rows.push(record);
     }
-    self.changed.notify_all();
+    rows.sort_by_key(|r| r.sequence_nr);
   }
 
   pub(super) fn next_sequence_nr(&self, persistence_id: &str) -> u64 {
@@ -149,76 +144,19 @@ impl EventStorage {
     }
   }
 
-  pub(super) fn wait_for_index(
-    &self,
-    persistence_id: &str,
-    index: usize,
-    timeout: Duration,
-    poll_interval: Duration,
-    drive: impl Fn(),
-  ) -> Option<JournalRecord> {
-    let deadline = Instant::now().checked_add(timeout);
-    let step = poll_interval.max(Duration::from_millis(1));
-    loop {
-      drive();
-      let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-      if let Some(record) = state.entries.get(persistence_id).and_then(|(_, rows)| rows.get(index)) {
-        return Some(record.clone());
-      }
-      let remaining = match deadline {
-        | Some(limit) => limit.saturating_duration_since(Instant::now()),
-        | None => return None,
-      };
-      if remaining.is_zero() {
-        return None;
-      }
-      let wait_for = remaining.min(step);
-      let (guard, _) = self.changed.wait_timeout(state, wait_for).unwrap_or_else(|poisoned| poisoned.into_inner());
-      if let Some(record) = guard.entries.get(persistence_id).and_then(|(_, rows)| rows.get(index)) {
-        return Some(record.clone());
-      }
-      drop(guard);
-    }
+  /// Returns the stored record at `index`.
+  pub(super) fn record_at(&self, persistence_id: &str, index: usize) -> Option<JournalRecord> {
+    let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    state.entries.get(persistence_id).and_then(|(_, rows)| rows.get(index)).cloned()
   }
 
-  pub(super) fn wait_for_many(
-    &self,
-    persistence_id: &str,
-    from_index: usize,
-    count: usize,
-    timeout: Duration,
-    poll_interval: Duration,
-    drive: impl Fn(),
-  ) -> Vec<JournalRecord> {
-    if count == 0 {
-      return Vec::new();
-    }
-    let deadline = Instant::now().checked_add(timeout);
-    let step = poll_interval.max(Duration::from_millis(1));
-    loop {
-      drive();
-      let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-      if let Some((_, rows)) = state.entries.get(persistence_id) {
-        if rows.len() >= from_index.saturating_add(count) {
-          return rows[from_index..from_index + count].to_vec();
-        }
-      }
-      let remaining = match deadline {
-        | Some(limit) => limit.saturating_duration_since(Instant::now()),
-        | None => break,
-      };
-      if remaining.is_zero() {
-        break;
-      }
-      let wait_for = remaining.min(step);
-      let (guard, _) = self.changed.wait_timeout(state, wait_for).unwrap_or_else(|poisoned| poisoned.into_inner());
-      drop(guard);
-    }
+  /// Returns at most `count` stored records from `index` on.
+  pub(super) fn records_from(&self, persistence_id: &str, index: usize, count: usize) -> Vec<JournalRecord> {
     let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     state
       .entries
       .get(persistence_id)
-      .map_or_else(Vec::new, |(_, rows)| rows.iter().skip(from_index).take(count).cloned().collect())
+      .map_or_else(Vec::new, |(_, rows)| rows.iter().skip(index).take(count).cloned().collect())
   }
 }
 

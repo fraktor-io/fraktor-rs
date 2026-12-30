@@ -21,11 +21,12 @@
 use std::{
   panic::{catch_unwind, AssertUnwindSafe},
   sync::Arc,
+  thread,
   time::Duration,
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, setup::ActorSystemSetup, supervision::ActorError},
+  actor::{actor_ref::ActorRef, setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext, Props},
   message::Message,
 };
 use fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria;
@@ -295,4 +296,82 @@ fn a_snapshot_for_recovery_enters_the_queue_and_moves_the_index() {
   assert_eq!(kit.expect_next_persisted_type::<String>(pid), "s1");
   assert_eq!(kit.expect_next_persisted(pid, "preloaded".to_string()), "preloaded");
   assert_eq!(kit.expect_next_persisted(pid, "s1".to_string()), "s1");
+}
+
+/// Blocks the thread that runs it, as a logger does that writes a long stack trace.
+struct Busy;
+
+impl Actor for Busy {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(time) = message.downcast_ref::<Duration>() {
+      thread::sleep(dilated(*time));
+    }
+    Ok(())
+  }
+}
+
+/// The actors of Pekko run on threads of their own, so what another actor does takes nothing from
+/// the time of the assertion (`TestOps.scala:153-164`, `TestKit.scala:329-358`, #3780).
+#[test]
+fn the_work_of_another_actor_does_not_use_up_the_time_of_an_expectation() {
+  let window = Duration::from_millis(300);
+  let setup = ActorSystemSetup::empty().with_setup(PersistenceTestKitPlugin::persistence_setup());
+  let mut spec = FraktorSpec::with_setup("BusyNeighbourOfSnapshots", setup);
+  let settings = PersistenceTestKitSettings::new().with_assert_timeout(window);
+  let mut kit = SnapshotTestKit::with_settings(spec.system(), settings).expect("snapshot testkit");
+  let busy = spec.system_mut().actor_of(Props::new(|| Busy));
+
+  busy.tell(window * 2, spec.test_actor());
+  spawn_actor(&mut spec, "snap-value", None).tell(SaveSnap("s1".into()), spec.test_actor());
+  assert_eq!(kit.expect_next_persisted("snap-value", "s1".to_string()), "s1");
+
+  busy.tell(window * 2, spec.test_actor());
+  spawn_actor(&mut spec, "snap-type", None).tell(SaveSnap("s1".into()), spec.test_actor());
+  assert_eq!(kit.expect_next_persisted_type::<String>("snap-type"), "s1");
+
+  busy.tell(window * 2, spec.test_actor());
+  spawn_actor(&mut spec, "snap-many", None).tell(SaveSnap("s1".into()), spec.test_actor());
+  assert_eq!(kit.receive_persisted::<String>("snap-many", 1), ["s1"]);
+}
+
+/// Sends the text to the target after two turns of its own, each asked for by another thread, as
+/// the plugins hand their answers over.
+struct Relay {
+  target: ActorRef,
+}
+
+impl Actor for Relay {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(&turns) = message.downcast_ref::<u8>() {
+      let (relay, target) = (context.self_ref(), self.target.clone());
+      thread::spawn(move || {
+        thread::sleep(dilated(Duration::from_millis(20)));
+        match turns {
+          | 0 => target.tell(SaveSnap("s1".into()), relay),
+          | _ => relay.tell(turns - 1, relay.no_sender()),
+        }
+      });
+    }
+    Ok(())
+  }
+}
+
+/// The actors go on while `awaitAssert` sleeps between two looks at the storage, so how often one
+/// thread hands over to another costs no interval each (`TestKit.scala:352-353`, #3780).
+#[test]
+fn the_actors_go_on_between_two_looks_at_the_storage() {
+  let setup = ActorSystemSetup::empty().with_setup(PersistenceTestKitPlugin::persistence_setup());
+  let mut spec = FraktorSpec::with_setup("OneIntervalOfSnapshots", setup);
+  let one_interval = PersistenceTestKitSettings::new().with_poll_interval(dilated(Duration::from_secs(3)));
+  let mut kit = SnapshotTestKit::with_settings(spec.system(), one_interval).expect("snapshot testkit");
+  let mut write_through_threads = |pid: &str| {
+    let target = spawn_actor(&mut spec, pid, None);
+    let relay = spec.system_mut().actor_of(Props::new(move || Relay { target: target.clone() }));
+    relay.tell(2_u8, spec.test_actor());
+  };
+
+  write_through_threads("snap-value");
+  assert_eq!(kit.expect_next_persisted("snap-value", "s1".to_string()), "s1");
+  write_through_threads("snap-many");
+  assert_eq!(kit.receive_persisted::<String>("snap-many", 1), ["s1"]);
 }
