@@ -66,6 +66,9 @@ impl PersistentActorBehavior for DeliveringActor {
     if let Some(warning) = message.downcast_ref::<UnconfirmedWarning>() {
       let ids: Vec<u64> = warning.unconfirmed_deliveries.iter().map(|delivery| delivery.delivery_id).collect();
       self.note(format!("warning {ids:?}"));
+      if ctx.sender() != ctx.self_ref() {
+        self.note("a warning from another sender".to_owned());
+      }
     } else if message.is::<Deliver>() {
       let delivered = ctx.deliver(self.destination.clone(), |id| Message::new(format!("m{id}")));
       if let Err(DeliveryError::MaxUnconfirmedExceeded { max_unconfirmed }) = delivered {

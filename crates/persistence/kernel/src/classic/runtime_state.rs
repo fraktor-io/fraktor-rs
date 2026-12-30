@@ -35,9 +35,10 @@ use fraktor_actor_kernel::kernel::{
     actor_path::ActorPath,
     actor_ref::ActorRef,
     actor_selection::ActorSelection,
-    dead_letter::DeadLetter,
+    dead_letter::{DeadLetter, DeadLetterSuppression},
     dispatch_settings::CapacityLimit,
     error::{StashError, StashOverflowError},
+    receive_timeout::NotInfluenceReceiveTimeout,
     scheduler::Cancellable,
     supervision::ActorError,
     ActorContext,
@@ -77,6 +78,10 @@ pub(super) struct RecoveryTick {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RedeliveryTickMessage;
+
+// `AtLeastOnceDelivery.scala:87`.
+impl NotInfluenceReceiveTimeout for RedeliveryTickMessage {}
+impl DeadLetterSuppression for RedeliveryTickMessage {}
 
 pub(super) struct IntegratedDelivery {
   pub(super) config: AtLeastOnceDeliveryConfig,
@@ -460,13 +465,12 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     // The half of one nanosecond is zero, which no timer may have as its period.
     let interval = (delivery.config.redeliver_interval / 2).max(Duration::from_nanos(1));
     let self_ref = context.self_ref();
-    let no_sender = self_ref.no_sender();
     if let Ok(handle) = context.scheduler().schedule_with_fixed_delay_message(
       interval,
       interval,
-      self_ref,
+      self_ref.clone(),
       Message::new(RedeliveryTickMessage),
-      no_sender,
+      self_ref,
       context.dispatcher(),
     ) {
       delivery.timer = Some(handle);
@@ -519,7 +523,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     confirmed
   }
 
-  pub(super) fn complete_delivery_recovery(&mut self, context: &ActorContext<'_>) {
+  pub(super) fn complete_delivery_recovery(&mut self, context: &mut ActorContext<'_>) {
     let now = Self::now_nanos(context);
     let Some(delivery) = &mut self.delivery else {
       return;
@@ -530,15 +534,14 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       context.actor_selection(&item.destination).tell(item.message, context.self_ref());
     }
     if !tick.warnings.is_empty() {
-      let self_ref = context.self_ref();
-      self_ref.tell(UnconfirmedWarning { unconfirmed_deliveries: tick.warnings }, self_ref.no_sender());
+      context.tell(&context.self_ref(), UnconfirmedWarning { unconfirmed_deliveries: tick.warnings });
     }
     if has_unconfirmed {
       self.start_redeliver_task(context);
     }
   }
 
-  pub(super) fn redeliver_overdue(&mut self, context: &ActorContext<'_>) {
+  pub(super) fn redeliver_overdue(&mut self, context: &mut ActorContext<'_>) {
     let now = Self::now_nanos(context);
     let Some(delivery) = &mut self.delivery else {
       return;
@@ -549,8 +552,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       context.actor_selection(&item.destination).tell(item.message, context.self_ref());
     }
     if !tick.warnings.is_empty() {
-      let self_ref = context.self_ref();
-      self_ref.tell(UnconfirmedWarning { unconfirmed_deliveries: tick.warnings }, self_ref.no_sender());
+      context.tell(&context.self_ref(), UnconfirmedWarning { unconfirmed_deliveries: tick.warnings });
     }
     if sent_any {
       self.start_redeliver_task(context);
