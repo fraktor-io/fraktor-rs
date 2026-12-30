@@ -17,10 +17,13 @@
 //! Port of `CapacityLimitSpec`.
 
 mod support {
+  mod tcp_failure;
   mod tcp_net;
   mod tcp_setup;
+  mod tcp_sides;
+  pub(super) use tcp_failure::expect_failure;
   pub(super) use tcp_net::TcpNet;
-  pub(super) use tcp_setup::{address, bind, expect_failure, TcpSetup};
+  pub(super) use tcp_setup::{address, bind, expect_connected, wait, TcpSetup};
 }
 
 use std::num::NonZeroU32;

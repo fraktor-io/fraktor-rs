@@ -17,14 +17,14 @@
 //! A TCP transport in memory.
 
 use std::any::Any;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use fraktor_actor_port::io::{
   errors::{IoError, IoErrorKind, IoPhase},
   ids::{AcceptedId, ChannelKey, OperationId, SelectorId},
-  options::SocketOptions,
+  options::{InetSocketOption, OptionPhase, SocketOption, SocketOptions},
   requests::{AcceptMode, CloseMode, ConnectRequest, Interest, ListenRequest},
   AcceptedTcpStream, IoEvent, IoEventSink, IoSelector, TcpListenerChannel, TcpStreamChannel, TcpTransport,
 };
@@ -41,6 +41,18 @@ pub struct Endpoint {
   pub is_reset: bool,
   /// How many bytes this side can still send. `None` stands for any number.
   pub room: Option<usize>,
+  /// How many bytes the socket buffers of both sides keep until the other side reads them. `None` stands for
+  /// any number.
+  window: Option<usize>,
+}
+
+impl Endpoint {
+  /// Gives this side, which sends, the buffer of a socket option.
+  fn add_buffer(&mut self, size: Option<i32>) {
+    if let Some(size) = size.and_then(|size| usize::try_from(size).ok()) {
+      self.window = Some(self.window.unwrap_or(0) + size);
+    }
+  }
 }
 
 /// A socket that a selector was asked for. It stays in the list when it is closed.
@@ -52,6 +64,8 @@ pub struct NetSocket {
   /// The bind, the connect or the adoption that has not ended.
   pub starting: Option<OperationId>,
   pub accept: Option<OperationId>,
+  /// What each accept was asked to do, in their order.
+  pub accepts: Vec<AcceptMode>,
   /// The connections that wait to be accepted, with the address of the peer.
   pub backlog: VecDeque<(usize, SocketAddr)>,
   pub read: Option<OperationId>,
@@ -65,6 +79,8 @@ pub struct NetState {
   /// Whether the network itself completes requests, finds sockets ready and closes them. Otherwise the test
   /// does so.
   pub is_running: bool,
+  /// Whether an accept that waits gets a connection only when the test [polls](TcpNet::poll) the listener.
+  pub is_polled: bool,
   /// The answer to the next bind or connect.
   pub refusal: Option<IoError>,
   /// The end of the next connect that the network completes.
@@ -72,7 +88,12 @@ pub struct NetState {
   pub endpoints: Vec<Endpoint>,
   /// The sockets in the order in which they were asked for.
   pub sockets: Vec<NetSocket>,
-  accepted: BTreeMap<AcceptedId, AcceptedStream>,
+  /// The listeners outside the actor system, and their sides of the connections that came.
+  pub outside: BTreeMap<SocketAddr, Vec<usize>>,
+  /// The addresses that never answer.
+  pub silent: BTreeSet<SocketAddr>,
+  /// The accepted sockets that nobody has taken.
+  pub accepted: BTreeMap<AcceptedId, AcceptedStream>,
   sinks: BTreeMap<SelectorId, Arc<dyn IoEventSink>>,
 }
 
@@ -95,6 +116,7 @@ impl NetState {
       endpoint,
       starting: Some(op),
       accept: None,
+      accepts: Vec::new(),
       backlog: VecDeque::new(),
       read: None,
       write: None,
@@ -114,11 +136,19 @@ impl NetState {
     Err(refusal)
   }
 
+  /// How many bytes a side can send now. `None` stands for any number.
+  fn space(&self, endpoint: usize) -> Option<usize> {
+    let side = &self.endpoints[endpoint];
+    let kept = self.endpoints[endpoint ^ 1].incoming.len();
+    let buffers = side.window.map(|window| window.saturating_sub(kept));
+    side.room.into_iter().chain(buffers).min()
+  }
+
   /// Finds a socket ready that waits for something that is there.
   fn readiness(&mut self, endpoint: usize) -> Vec<IoEvent> {
     let side = &self.endpoints[endpoint];
     let is_readable = side.is_ended || side.is_reset || !side.incoming.is_empty();
-    let is_writable = side.is_reset || side.room != Some(0);
+    let is_writable = side.is_reset || self.space(endpoint) != Some(0);
     let is_running = self.is_running;
     let Some(socket) = self.sockets.iter_mut().find(|socket| socket.endpoint == Some(endpoint) && !socket.is_closed)
     else {
@@ -178,8 +208,16 @@ impl TcpNet {
     if let Some(socket) = state.socket(listener) {
       socket.backlog.push_back((endpoint, remote));
     }
-    let event = state.accept_first(self, listener);
+    let is_polled = state.is_polled;
     drop(state);
+    if !is_polled {
+      self.poll(listener);
+    }
+  }
+
+  /// Finds a listener ready to accept, if a connection waits for it.
+  pub fn poll(&self, listener: ChannelKey) {
+    let event = self.state().accept_first(self, listener);
     self.post(event);
   }
 
@@ -192,14 +230,19 @@ impl TcpNet {
   /// Ends a socket.
   pub fn close(&self, key: ChannelKey) {
     let mut state = self.state();
+    let mut waiting = VecDeque::new();
     if let Some(socket) = state.socket(key) {
       socket.is_closed = true;
+      waiting.append(&mut socket.backlog);
     }
+    let ends: Vec<_> =
+      waiting.into_iter().flat_map(|(endpoint, _)| state.hang_up(endpoint, CloseMode::Graceful)).collect();
     let keeps = state.accepted.keys().filter(|id| id.listener() == key).copied().collect::<Vec<_>>();
     let left: Vec<_> = keeps.iter().filter_map(|id| state.accepted.remove(id)).collect();
     drop(state);
     // An accepted socket closes when it is dropped, and needs the state for it.
     drop(left);
+    self.post(ends);
     self.post([IoEvent::Closed { key }]);
   }
 }
@@ -239,12 +282,15 @@ impl IoSelector for NetSelector {
   fn connect(&self, key: ChannelKey, op: OperationId, request: ConnectRequest) -> Outcome<Box<dyn TcpStreamChannel>> {
     let mut state = self.net.state();
     let endpoint = state.wire();
+    state.endpoints[endpoint ^ 1].add_buffer(buffer_size(&request.options, OptionPhase::BeforeBind));
+    state.endpoints[endpoint].add_buffer(buffer_size(&request.options, OptionPhase::AfterConnect));
     let port = 50_000 + u16::try_from(endpoint).expect("a test has few connections");
     let (local, remote) = (request.local.unwrap_or((Ipv4Addr::LOCALHOST, port).into()), request.remote);
     state.refuse(key, op, local, Some(endpoint))?;
     state.open(key, op, local, Some(endpoint));
-    let is_running = state.is_running;
+    let is_running = state.is_running && !state.silent.contains(&remote);
     let failure = state.failure.take();
+    let is_outside = state.outside.get_mut(&remote).map(|came| came.push(endpoint ^ 1)).is_some();
     let is_listening = |socket: &&NetSocket| {
       socket.endpoint.is_none() && socket.closing.is_none() && !socket.is_closed && socket.local == remote
     };
@@ -255,6 +301,7 @@ impl IoSelector for NetSelector {
     drop(state);
     if is_running {
       match (failure, listener) {
+        | (None, None) if is_outside => self.net.post([IoEvent::Connected { key, op, remote, local }]),
         | (None, Some(listener)) => {
           self.net.post([IoEvent::Connected { key, op, remote, local }]);
           self.net.arrive(listener, endpoint ^ 1, local);
@@ -288,12 +335,13 @@ impl IoSelector for NetSelector {
     key: ChannelKey,
     op: OperationId,
     stream: Box<dyn AcceptedTcpStream>,
-    _options: SocketOptions,
+    options: SocketOptions,
   ) -> Outcome<Box<dyn TcpStreamChannel>> {
     let stream = stream.into_any().downcast::<AcceptedStream>().expect("a socket of this network");
     let (endpoint, local, remote) = (stream.endpoint, stream.local, stream.remote);
     let mut state = self.net.state();
     state.open(key, op, local, Some(endpoint));
+    state.endpoints[endpoint].add_buffer(buffer_size(&options, OptionPhase::AfterConnect));
     let is_running = state.is_running;
     if let Some(socket) = state.socket(key) {
       socket.starting.take_if(|_| is_running);
@@ -351,6 +399,17 @@ impl IoSelector for NetSelector {
   }
 }
 
+/// The size that the options of a phase give to a buffer. A listener passes its own to its connections.
+fn buffer_size(options: &SocketOptions, phase: OptionPhase) -> Option<i32> {
+  let size = |option| match option {
+    | SocketOption::Inet(InetSocketOption::ReceiveBufferSize(size) | InetSocketOption::SendBufferSize(size)) => {
+      Some(size.bytes())
+    },
+    | _ => None,
+  };
+  options.in_phase(phase).filter_map(size).last()
+}
+
 struct NetListener {
   key: ChannelKey,
   net: TcpNet,
@@ -363,10 +422,13 @@ impl TcpListenerChannel for NetListener {
       return Err(IoError::new(IoErrorKind::Closed, IoPhase::Accept));
     };
     assert_eq!(socket.accept.replace(op), None, "a listener accepts one connection at a time");
+    socket.accepts.push(mode);
     let is_empty = socket.backlog.is_empty();
     let event = if is_empty && mode == AcceptMode::Try {
       socket.accept = None;
       Some(IoEvent::AcceptWouldBlock { key: self.key, op })
+    } else if state.is_polled && mode == AcceptMode::Wait {
+      None
     } else {
       state.accept_first(&self.net, self.key)
     };
@@ -376,14 +438,13 @@ impl TcpListenerChannel for NetListener {
   }
 
   fn cancel_accept(&self, op: OperationId) {
-    if let Some(socket) = self.net.state().socket(self.key) {
-      socket.accept.take_if(|accept| *accept == op);
-    }
+    let cancelled = self.net.state().socket(self.key).and_then(|socket| socket.accept.take_if(|accept| *accept == op));
+    self.net.post(cancelled.map(|op| IoEvent::AcceptCancelled { key: self.key, op }));
   }
 }
 
 /// An accepted socket. The network closes it when nobody adopts it.
-struct AcceptedStream {
+pub struct AcceptedStream {
   net: TcpNet,
   endpoint: usize,
   local: SocketAddr,
@@ -425,16 +486,22 @@ impl TcpStreamChannel for NetStream {
     for (place, byte) in dst.iter_mut().zip(side.incoming.drain(..read)) {
       *place = byte;
     }
+    let is_limited = state.endpoints[self.endpoint ^ 1].window.is_some();
+    drop(state);
+    if is_limited {
+      self.net.find_ready(self.endpoint ^ 1);
+    }
     Ok(read)
   }
 
   fn try_write(&mut self, src: &[u8]) -> Outcome<usize> {
     let mut state = self.net.state();
+    let space = state.space(self.endpoint);
     let side = &mut state.endpoints[self.endpoint];
     if side.is_reset {
       return Err(IoError::new(IoErrorKind::BrokenPipe, IoPhase::Write));
     }
-    let taken = side.room.map_or(src.len(), |room| room.min(src.len()));
+    let taken = space.map_or(src.len(), |space| space.min(src.len()));
     if taken == 0 {
       return Err(IoError::new(IoErrorKind::WouldBlock, IoPhase::Write));
     }
