@@ -192,8 +192,8 @@ fn a_binding_to_an_undefined_adapter_fails_with_a_useful_message() {
   let settings = EventAdapterSettings::new().with_binding("java.lang.Integer", ["undefined-adapter"]);
   let error = failure(&system(), &settings);
   assert!(matches!(&error, EventAdaptersError::UndefinedAdapter { adapter, .. } if adapter == "undefined-adapter"));
-  let expected = "java.lang.Integer was bound to undefined event-adapter: undefined-adapter";
-  assert!(error.to_string().contains(expected), "{error}");
+  let expected = "requirement failed: java.lang.Integer was bound to undefined event-adapter: undefined-adapter";
+  assert!(error.to_string().starts_with(expected), "{error}");
 }
 
 // EventAdapters must: allow implementing only the read-side (ReadEventAdapter)

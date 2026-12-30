@@ -48,7 +48,8 @@ impl fmt::Display for EventAdaptersError {
     match self {
       | Self::UndefinedAdapter { type_name, adapter, bindings, known_adapters } => write!(
         f,
-        "{type_name} was bound to undefined event-adapter: {adapter} (bindings: [{}], known adapters: {})",
+        "requirement failed: {type_name} was bound to undefined event-adapter: {adapter} (bindings: [{}], known \
+         adapters: {})",
         bindings.join(", "),
         known_adapters.concat()
       ),
