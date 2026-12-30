@@ -23,7 +23,10 @@ use crate::id::IdGenerationError;
 use core::error;
 #[test]
 fn the_display_text_names_the_failure() {
-  assert!(!IdGenerationError::EntropyUnavailable.to_string().is_empty());
+  let texts =
+    [IdGenerationError::EntropyUnavailable, IdGenerationError::StateUnavailable].map(|error| error.to_string());
+  assert!(texts[0].contains("entropy source"), "{texts:?}");
+  assert!(texts[1].contains("state"), "{texts:?}");
 }
 
 // The error is reported to callers that box `core::error::Error`, so the

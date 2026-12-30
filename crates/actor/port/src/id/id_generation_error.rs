@@ -26,17 +26,19 @@ use core::error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// The reason an identifier could not be produced.
 ///
-/// Mirrors the failure the original's secure generator reports when the source
-/// of randomness cannot be read.
+/// Mirrors the failures that the original's `nextId()` throws.
 pub enum IdGenerationError {
   /// The operating system's entropy source could not be read.
   EntropyUnavailable,
+  /// The state of the generator could not be read, because a thread panicked while it used the state.
+  StateUnavailable,
 }
 
 impl fmt::Display for IdGenerationError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(match self {
       | Self::EntropyUnavailable => "the operating system entropy source is unavailable",
+      | Self::StateUnavailable => "the state of the id generator is unavailable",
     })
   }
 }

@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt",
+  "source": "crates/actor/bundle/tests/support/dns_request_ids_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "async_dns_resolver_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "actor-dns-request-ids-mutants"
+  ],
+  "test": "support::dns_request_ids_mbt_test::dns_request_ids_match_quint_spec"
+}

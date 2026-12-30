@@ -1,0 +1,20 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/interface/dns_id_generator_contract.qnt",
+  "source": "crates/actor/adaptor-std/tests/dns_id_generator_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "target_files": [
+    "crates/actor/adaptor-std/src/id/enhanced_double_hash_generator.rs",
+    "crates/actor/adaptor-std/src/id/random_id_generator.rs"
+  ],
+  "mode": "quint-connect",
+  "package": "fraktor-actor-adaptor-std",
+  "target": "dns_id_generator_mbt_test",
+  "job": "quint",
+  "step": "Std adaptor MBT",
+  "role": "positive",
+  "negative_controls": [
+    "std-dns-id-generator-mutants"
+  ],
+  "test": "dns_id_generator_matches_quint_spec"
+}

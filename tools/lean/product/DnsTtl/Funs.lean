@@ -26,7 +26,7 @@ noncomputable section
 namespace fraktor_actor_kernel
 
 /-- [fraktor_actor_kernel::kernel::io::dns::settings::cache_policy::CachePolicy::Ttl]:
-    Source: 'crates/actor/kernel/src/kernel/io/dns/settings/cache_policy.rs', lines 32:2-32:10 -/
+    Source: 'crates/actor/kernel/src/kernel/io/dns/settings/cache_policy.rs', lines 36:2-36:10 -/
 def kernel.io.dns.settings.cache_policy.CachePolicy.Ttl.constructor
   (t : kernel.io.dns.settings.ttl.Ttl) :
   Result kernel.io.dns.settings.cache_policy.CachePolicy
@@ -34,7 +34,7 @@ def kernel.io.dns.settings.cache_policy.CachePolicy.Ttl.constructor
   ok (kernel.io.dns.settings.cache_policy.CachePolicy.Ttl t)
 
 /-- [fraktor_actor_kernel::kernel::io::dns::settings::cache_policy::CachePolicy::{impl core::ops::function::FnOnce<(fraktor_actor_kernel::kernel::io::dns::settings::ttl::Ttl,), fraktor_actor_kernel::kernel::io::dns::settings::cache_policy::CachePolicy> for fraktor_actor_kernel::kernel::io::dns::settings::cache_policy::CachePolicy::Ttl}::call_once]:
-    Source: 'crates/actor/kernel/src/kernel/io/dns/settings/cache_policy.rs', lines 32:2-32:10 -/
+    Source: 'crates/actor/kernel/src/kernel/io/dns/settings/cache_policy.rs', lines 36:2-36:10 -/
 def P.Insts.CoreOpsFunctionFnOnceTupleTtlCachePolicy.call_once
   (f : kernel.io.dns.settings.ttl.Ttl → Result
   kernel.io.dns.settings.cache_policy.CachePolicy)
@@ -44,7 +44,7 @@ def P.Insts.CoreOpsFunctionFnOnceTupleTtlCachePolicy.call_once
   kernel.io.dns.settings.cache_policy.CachePolicy.Ttl.constructor t
 
 /-- Trait implementation: [fraktor_actor_kernel::kernel::io::dns::settings::cache_policy::CachePolicy::{impl core::ops::function::FnOnce<(fraktor_actor_kernel::kernel::io::dns::settings::ttl::Ttl,), fraktor_actor_kernel::kernel::io::dns::settings::cache_policy::CachePolicy> for fraktor_actor_kernel::kernel::io::dns::settings::cache_policy::CachePolicy::Ttl}]
-    Source: 'crates/actor/kernel/src/kernel/io/dns/settings/cache_policy.rs', lines 32:2-32:10 -/
+    Source: 'crates/actor/kernel/src/kernel/io/dns/settings/cache_policy.rs', lines 36:2-36:10 -/
 @[reducible]
 def P.Insts.CoreOpsFunctionFnOnceTupleTtlCachePolicy : core.ops.function.FnOnce
   (kernel.io.dns.settings.ttl.Ttl → Result

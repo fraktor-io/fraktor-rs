@@ -36,6 +36,8 @@ pub trait IdGenerator: Send + Sync {
   /// # Errors
   ///
   /// Returns [`IdGenerationError::EntropyUnavailable`] when the operating
-  /// system's entropy source cannot be read.
+  /// system's entropy source cannot be read, and
+  /// [`IdGenerationError::StateUnavailable`] when a generator that keeps a state
+  /// cannot read it.
   fn next_id(&self) -> Result<i16, IdGenerationError>;
 }

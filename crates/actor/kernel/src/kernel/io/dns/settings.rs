@@ -28,6 +28,7 @@ mod search_domains_setting;
 mod ttl;
 mod ttl_setting;
 
+pub(crate) use cache_policy::whole_millis;
 pub use cache_policy::CachePolicy;
 pub use dns_settings::DnsSettings;
 pub use dns_settings_config::DnsSettingsConfig;

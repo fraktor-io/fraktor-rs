@@ -14,11 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The standard library's generator of DNS request ids, and the policy it
-//! does not support.
+//! The standard library's generators of DNS request ids.
 
+mod enhanced_double_hash_generator;
 mod random_id_generator;
-mod unsupported_id_generator_policy_error;
 
+pub(crate) use enhanced_double_hash_generator::EnhancedDoubleHashGenerator;
 pub use random_id_generator::RandomIdGenerator;
-pub use unsupported_id_generator_policy_error::UnsupportedIdGeneratorPolicyError;

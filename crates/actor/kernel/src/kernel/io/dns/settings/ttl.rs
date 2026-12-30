@@ -47,6 +47,14 @@ impl Ttl {
     Ok(Self { value })
   }
 
+  /// Returns the TTL of a value that never changes, such as a name that is an address.
+  ///
+  /// Mirrors `Ttl.effectivelyForever`: the longest TTL that a DNS record can have, `Int.MaxValue` seconds.
+  #[must_use]
+  pub const fn effectively_forever() -> Self {
+    Self { value: Duration::from_secs(i32::MAX as u64) }
+  }
+
   /// Returns the TTL duration.
   pub fn value(&self) -> Duration {
     self.value

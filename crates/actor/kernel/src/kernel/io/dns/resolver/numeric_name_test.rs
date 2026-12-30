@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2018-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Unit tests for [`NumericName`](super::NumericName).
+//!
+//! What each name stands for was observed on Pekko v2.0.0 itself: `isIpv4Address` and `isIpv6Address` of
+//! `AsyncDnsResolver` and `InetAddress.getByName` were called with it.
+
+use super::NumericName;
+
+fn v4(text: &str) -> Option<NumericName> {
+  Some(NumericName::V4(text.parse().expect("an IPv4 address")))
+}
+
+fn v6(text: &str, scope_id: Option<u32>) -> Option<NumericName> {
+  Some(NumericName::V6(text.parse().expect("an IPv6 address"), scope_id))
+}
+
+const MALFORMED: Option<NumericName> = Some(NumericName::Malformed);
+const NAMED_ZONE: Option<NumericName> = Some(NumericName::NamedZone);
+
+#[test]
+fn an_ipv4_address_is_read_in_decimal() {
+  assert_eq!(NumericName::parse("127.0.0.1"), v4("127.0.0.1"));
+  assert_eq!(NumericName::parse("010.001.1.1"), v4("10.1.1.1"));
+  assert_eq!(NumericName::parse("08.09.1.1"), v4("8.9.1.1"));
+}
+
+#[test]
+fn a_name_like_an_ipv4_address_is_malformed() {
+  for name in ["256.1.1.1", "999.999.999.999", "1.2.3.4\n", "1.2.3.4\r\n", "1.2.3.4\u{85}"] {
+    assert_eq!(NumericName::parse(name), MALFORMED, "{name:?}");
+  }
+}
+
+#[test]
+fn other_names_with_dots_are_looked_up() {
+  for name in
+    ["1.2.3", "1.2.3.4 ", " 1.2.3.4", "1.2.3.4.", "1.2.3.4.5", "1.2.3.0004", "1.2..4", "\u{660}.0.0.1", "a.b.c.d", ""]
+  {
+    assert_eq!(NumericName::parse(name), None, "{name:?}");
+  }
+}
+
+#[test]
+fn an_ipv6_address_is_read() {
+  for name in ["::1", "::", "1:2:3:0:0:0:0:0", "::1.2.3.4", "1:2:3:4:5:6:7::", "::2:3:4:5:6:7:8", "ABCD::ef"] {
+    assert_eq!(NumericName::parse(name), v6(name, None), "{name:?}");
+  }
+}
+
+#[test]
+fn a_mapped_address_is_an_ipv4_address() {
+  assert_eq!(NumericName::parse("::ffff:1.2.3.4"), v4("1.2.3.4"));
+  assert_eq!(NumericName::parse("::ffff:102:304"), v4("1.2.3.4"));
+  assert_eq!(NumericName::parse("::ffff:1.2.3.4%1"), MALFORMED);
+}
+
+#[test]
+fn the_number_of_a_zone_is_kept() {
+  for (zone, scope_id) in [("0", 0), ("1", 1), ("01", 1), ("2147483647", 2_147_483_647)] {
+    assert_eq!(NumericName::parse(&alloc::format!("fe80::1%{zone}")), v6("fe80::1", Some(scope_id)), "{zone}");
+  }
+  assert_eq!(NumericName::parse("::1.2.3.4%3"), v6("::1.2.3.4", Some(3)));
+}
+
+/// Pekko looks each of these zones up as the name of a network interface.
+#[test]
+fn any_other_zone_is_a_name() {
+  let names = ["+1", "-1", "2147483648", "4294967296", "1a", "1 ", " 1", "0x1", "a b", "1%2", "nosuch", "lo0", "eth0"];
+  for zone in names {
+    assert_eq!(NumericName::parse(&alloc::format!("fe80::1%{zone}")), NAMED_ZONE, "{zone:?}");
+  }
+  assert_eq!(NumericName::parse("fe80::1%1\n"), MALFORMED);
+  assert_eq!(NumericName::parse("fe80::1%lo0\n"), MALFORMED);
+}
+
+#[test]
+fn white_space_around_an_ipv6_address_is_malformed() {
+  for name in [" ::1", "::1 ", "::1\n", "\t::1\r\n", "::1\u{85}", " fe80::1%1"] {
+    assert_eq!(NumericName::parse(name), MALFORMED, "{name:?}");
+  }
+}
+
+#[test]
+fn other_names_with_colons_are_looked_up() {
+  let names = [
+    "fe80::1%",
+    "1:2:3:4:5:6:7:8:9",
+    "12345::1",
+    "1::2::3",
+    "[::1]",
+    "::ffff:01.2.3.4",
+    "::ffff:256.2.3.4",
+    "::1\u{a0}",
+    "fe80::1%\n1",
+  ];
+  for name in names {
+    assert_eq!(NumericName::parse(name), None, "{name:?}");
+  }
+}
