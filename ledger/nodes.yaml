@@ -33851,10 +33851,10 @@ nodes:
     module: stream-tests
     class: FlowFromFutureSpec
     test_cases_approx: 7
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "3 of 7 cases run through StreamSystem (FlowFromFutureSpec.scala:40, 79, 97); the other 4 pre-existing cases (:30, :47, :54, :67) still use LinearStreamProbe instead of StreamSystem."
+    kind: ported
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -33863,8 +33863,8 @@ nodes:
     coverage: approx
   cases:
     total: 7
-    ported: 3
-    passing: 3
+    ported: 7
+    passing: 7
     excluded: []
   rust:
     crate: fraktor-stream-testkit
