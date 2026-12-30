@@ -16,38 +16,31 @@
 
 //! One request to write, from the event adapters to the responses.
 
-mod stored;
-
 use alloc::vec::Vec;
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, supervision::ActorError},
   message::Message,
-  serialization::Serialization,
   sync::Arc,
 };
-use fraktor_persistence_port::{journal::JournalWriteBatch, registry::ErasedJournal};
-pub(super) use stored::Stored;
 
 use super::{
   protocol::{AtomicWrite, PersistentEnvelope, WriteMessages, WriteResponse},
   resequencer::Desequenced,
+  AsyncWriteJournalError,
 };
 use crate::{
   adapter::{EventAdapters, PersistentRepr},
   catch_panic::catch_panic,
 };
 
-/// The events of a request as the plugin stores them, one group for each atomic
-/// write.
-pub(super) type Prepared = Vec<Vec<Arc<PersistentRepr>>>;
-
-/// Applies the event adapters to the events of `messages`, turning panics into
-/// rejections (`WriteJournalBase.scala:27-32,43-59`, `AsyncWriteJournal.scala:247-263`).
-pub(super) fn prepare(messages: &[PersistentEnvelope], adapters: &EventAdapters) -> Result<Prepared, ActorError> {
-  catch_panic(|| {
-    atomic_writes(messages).map(|write| write.payload().iter().map(|repr| adapt(repr, adapters)).collect()).collect()
-  })
+/// Returns the atomic writes of `messages` as the plugin gets them: the event adapters
+/// have written the events, and the senders are gone. Panics turn into rejections (`WriteJournalBase.scala:27-32,43-59`, `AsyncWriteJournal.scala:247-263`).
+pub(super) fn prepare(
+  messages: &[PersistentEnvelope],
+  adapters: &EventAdapters,
+) -> Result<Vec<AtomicWrite>, ActorError> {
+  catch_panic(|| atomic_writes(messages).map(|write| write.try_map(|repr| adapt(repr, adapters))).collect())
 }
 
 pub(super) fn atomic_writes(messages: &[PersistentEnvelope]) -> impl Iterator<Item = &AtomicWrite> {
@@ -61,40 +54,30 @@ fn adapt(repr: &Arc<PersistentRepr>, adapters: &EventAdapters) -> Result<Arc<Per
   let adapter = adapters.for_event(&repr.payload);
   // The manifest stays when nothing adapts the event.
   if !adapter.writes() {
-    return Ok(Arc::clone(repr));
+    return Ok(match repr.sender {
+      | None => Arc::clone(repr),
+      | Some(_) => Arc::new(PersistentRepr { sender: None, ..PersistentRepr::clone(repr) }),
+    });
   }
   let payload = adapter.to_journal(&repr.payload)?;
   let manifest = adapter.manifest(&repr.payload)?;
   let manifest = if manifest.is_empty() { Arc::default() } else { Arc::from(manifest) };
-  Ok(Arc::new(PersistentRepr { payload, manifest, ..PersistentRepr::clone(repr) }))
+  Ok(Arc::new(PersistentRepr { payload, manifest, sender: None, ..PersistentRepr::clone(repr) }))
 }
 
-/// Serializes the events and has the plugin store them. In Pekko a plugin
-/// serializes the events itself and rejects an atomic write that fails or throws
-/// (`AsyncWriteJournal.scala:474-484`). Here all plugins share this step, catching
-/// serializer panics per `AtomicWrite` so healthy writes still proceed without
-/// tripping the circuit breaker.
-pub(super) async fn store(
-  journal: Arc<dyn ErasedJournal>,
-  serialization: Arc<Serialization>,
-  writes: Prepared,
-) -> Result<Stored, ActorError> {
-  let mut batches = Vec::with_capacity(writes.len());
-  let mut results = Vec::with_capacity(writes.len());
-  for write in &writes {
-    let batch = serialize(write, &serialization);
-    results.push(batch.map(|batch| batches.push(batch)));
+/// Returns one result for each of `write_count` atomic writes. A plugin that stored all
+/// of them returns none (`AsyncWriteJournal.scala:262-277`).
+pub(super) fn results_of(
+  write_count: usize,
+  mut results: Vec<Result<(), ActorError>>,
+) -> Result<Vec<Result<(), ActorError>>, ActorError> {
+  if results.is_empty() {
+    results.resize_with(write_count, || Ok(()));
   }
-  let sent = batches.len();
-  let decisions = if sent == 0 { Vec::new() } else { journal.write_messages_erased(batches).await? };
-  Ok(Stored::new(results, sent, decisions))
-}
-
-fn serialize(write: &[Arc<PersistentRepr>], serialization: &Serialization) -> Result<JournalWriteBatch, ActorError> {
-  catch_panic(|| {
-    let records = write.iter().map(|repr| repr.to_journal_record(serialization)).collect::<Result<Vec<_>, _>>()?;
-    Ok(JournalWriteBatch::new(Arc::clone(&write[0].persistence_id), records)?)
-  })
+  if results.len() == write_count {
+    return Ok(results);
+  }
+  Err(AsyncWriteJournalError::InvalidNumberOfResults { expected: write_count, actual: results.len() }.into())
 }
 
 /// Sends the responses to one request.

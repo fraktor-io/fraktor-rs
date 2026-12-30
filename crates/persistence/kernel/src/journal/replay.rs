@@ -20,7 +20,6 @@ mod admissions;
 mod event_reader;
 mod open_replays;
 mod progress;
-mod recovered;
 mod replay_end;
 mod session;
 

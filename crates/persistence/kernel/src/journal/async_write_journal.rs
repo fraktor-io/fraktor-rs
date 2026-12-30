@@ -31,10 +31,10 @@ use fraktor_actor_kernel::kernel::{
   event::EventStream,
   message::Message,
   pattern::circuit_breaker::CircuitBreaker,
-  serialization::{Serialization, SerializationExtension},
+  serialization::SerializationExtension,
   sync::Arc,
 };
-use fraktor_persistence_port::{journal::JournalPort, registry::ErasedJournal};
+use fraktor_persistence_port::journal::JournalPort;
 
 use super::{
   call::{complete_on, protected, unprotected},
@@ -43,8 +43,9 @@ use super::{
   },
   replay::{EventReader, Replays},
   resequencer::Resequencer,
-  write_request::{atomic_writes, prepare, store, Responses, Stored},
-  AsyncWriteJournalError, JournalSettings,
+  serialized_journal::SerializedJournal,
+  write_request::{atomic_writes, prepare, results_of, Responses},
+  AsyncWriteJournalError, EventJournal, JournalSettings,
 };
 use crate::{adapter::EventAdapters, extension::Persistence};
 
@@ -54,14 +55,14 @@ type ReceivePluginInternal =
 /// Runs a journal plugin as an actor of the system.
 ///
 /// Mirrors the trait `AsyncWriteJournal` (`AsyncWriteJournal.scala`). The methods
-/// that a Pekko journal implements are those of [`JournalPort`]. This actor calls
-/// them in its turns, behind a circuit breaker, and the dispatcher of the actor
-/// runs what they return.
+/// that a Pekko journal implements are those of [`EventJournal`], and of
+/// [`JournalPort`] for a journal that stores bytes. This actor calls them in its
+/// turns, behind a circuit breaker, and the dispatcher of the actor runs what they
+/// return.
 pub struct AsyncWriteJournal {
-  journal: Arc<dyn ErasedJournal>,
+  journal: Arc<dyn EventJournal>,
   receive_plugin_internal: ReceivePluginInternal,
   adapters: Arc<EventAdapters>,
-  serialization: Arc<Serialization>,
   settings: JournalSettings,
   drain: CallDrainTracker,
   breaker: CircuitBreaker,
@@ -103,9 +104,9 @@ impl AsyncWriteJournal {
     Props::with_context(move |context| {
       let storage = take();
       let started = Self::start_with_context(context, |ctx| {
-        let journal = Arc::new(create(ctx, storage)?);
+        let journal = serialized(create(ctx, storage)?, ctx)?;
         let receive: ReceivePluginInternal = Box::new(|_, message| Ok(Some(message)));
-        Ok((journal as Arc<dyn ErasedJournal>, receive))
+        Ok((journal as Arc<dyn EventJournal>, receive))
       });
       StartedJournal(started.map_err(Some))
     })
@@ -122,11 +123,34 @@ impl AsyncWriteJournal {
   ) -> Props {
     let receive = Arc::new(receive);
     Props::with_context(move |context| {
-      let started = Self::start_with_context(context, |_| {
-        let journal = Arc::new(create());
+      let started = Self::start_with_context(context, |ctx| {
+        let journal = serialized(create(), ctx)?;
+        let (receive, internal) = (Arc::clone(&receive), Arc::clone(&journal));
+        let receive: ReceivePluginInternal =
+          Box::new(move |context, message| receive(internal.plugin(), context, message));
+        Ok((journal as Arc<dyn EventJournal>, receive))
+      });
+      StartedJournal(started.map_err(Some))
+    })
+  }
+
+  /// Returns the recipe of the actor for a journal that takes the events as objects.
+  /// Nothing serializes them on the way, so an event needs no serializer unless the
+  /// journal asks for one.
+  ///
+  /// `create` makes the journal once for each start of the actor, and `receive` gets
+  /// the other messages as in [`props_with_plugin_internal`](Self::props_with_plugin_internal).
+  pub fn props_for_events<J: EventJournal>(
+    create: impl Fn(&mut ActorContext<'_>) -> Result<J, ExtensionError> + Send + Sync + 'static,
+    receive: impl Fn(&J, &mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send + Sync + 'static,
+  ) -> Props {
+    let receive = Arc::new(receive);
+    Props::with_context(move |context| {
+      let started = Self::start_with_context(context, |ctx| {
+        let journal = Arc::new(create(ctx)?);
         let (receive, internal) = (Arc::clone(&receive), Arc::clone(&journal));
         let receive: ReceivePluginInternal = Box::new(move |context, message| receive(&internal, context, message));
-        Ok((journal as Arc<dyn ErasedJournal>, receive))
+        Ok((journal as Arc<dyn EventJournal>, receive))
       });
       StartedJournal(started.map_err(Some))
     })
@@ -136,7 +160,7 @@ impl AsyncWriteJournal {
   /// (`WriteJournalBase.scala:24-25`, `AsyncWriteJournal.scala:42-68`).
   fn start_with_context(
     context: &mut ActorContext<'_>,
-    create: impl FnOnce(&mut ActorContext<'_>) -> Result<(Arc<dyn ErasedJournal>, ReceivePluginInternal), ExtensionError>,
+    create: impl FnOnce(&mut ActorContext<'_>) -> Result<(Arc<dyn EventJournal>, ReceivePluginInternal), ExtensionError>,
   ) -> Result<Self, ActorError> {
     let system = context.system();
     let persistence = Persistence::get(&system)?;
@@ -148,7 +172,6 @@ impl AsyncWriteJournal {
     let parasitic: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
     let breaker = CircuitBreaker::new(context.scheduler(), parasitic, settings.circuit_breaker(), clock);
     let resequencer = context.actor_of_anonymous(Props::new(Resequencer::new));
-    let serialization = system.extension(&SerializationExtension)?;
     let published_commands = if persistence.publishes_plugin_commands() { context.event_stream() } else { None };
     if settings.replay_batch_size() == 0 {
       return Err(AsyncWriteJournalError::ZeroReplayBatchSize.into());
@@ -157,14 +180,13 @@ impl AsyncWriteJournal {
     system.register_dead_letter_suppression::<ReplayBatchResponse>();
     let (journal, receive_plugin_internal) = create(context)?;
     let adapters = plugin.adapters();
-    let reader = EventReader::new(Arc::clone(&journal), Arc::clone(&adapters), Arc::clone(&serialization));
+    let reader = EventReader::new(Arc::clone(&journal), Arc::clone(&adapters));
     let replays =
       Replays::new(context, drain.clone(), reader, breaker.clone(), settings.clone(), published_commands.clone());
     Ok(Self {
       journal,
       receive_plugin_internal,
       adapters,
-      serialization,
       settings,
       breaker,
       resequencer,
@@ -207,8 +229,10 @@ impl AsyncWriteJournal {
       return complete_on(dispatcher, ready(Ok(results)), respond);
     }
     let writes = prepared.unwrap_or_default();
-    let call = store(Arc::clone(&self.journal), Arc::clone(&self.serialization), writes);
-    let respond = move |stored: Result<Stored, ActorError>| respond(stored.and_then(Stored::into_results));
+    let (journal, write_count) = (Arc::clone(&self.journal), writes.len());
+    let call = async move { journal.write_messages(writes).await };
+    // The circuit breaker counts a plugin with a wrong number of results as a success, as in Pekko.
+    let respond = move |results: Result<_, _>| respond(results.and_then(|results| results_of(write_count, results)));
     if bypass {
       let limit = self.settings.circuit_breaker().call_timeout();
       let call = unprotected(guard, limit, context.scheduler(), Arc::clone(&dispatcher), call);
@@ -224,7 +248,7 @@ impl AsyncWriteJournal {
     let dispatcher: Arc<dyn TaskExecutor> = context.dispatcher();
     let (journal, persistence_id) = (Arc::clone(&self.journal), request.persistence_id.clone());
     let to_sequence_nr = request.to_sequence_nr;
-    let call = async move { Ok(journal.delete_messages_to_erased(&persistence_id, to_sequence_nr).await?) };
+    let call = async move { journal.delete_messages_to(&persistence_id, to_sequence_nr).await };
     let call = protected(guard, &self.breaker, Arc::clone(&dispatcher), call);
     let (request, sender, stream) = (request.clone(), context.self_ref(), self.published_commands.clone());
     complete_on(dispatcher, call, move |deleted| {
@@ -250,6 +274,14 @@ impl AsyncWriteJournal {
     }
     Ok(())
   }
+}
+
+fn serialized<J: JournalPort>(
+  journal: J,
+  context: &ActorContext<'_>,
+) -> Result<Arc<SerializedJournal<J>>, ExtensionError> {
+  let serialization = context.system().extension(&SerializationExtension)?;
+  Ok(Arc::new(SerializedJournal::new(journal, serialization)))
 }
 
 /// A journal, or why it could not start. The end of the actor leaves neither.
