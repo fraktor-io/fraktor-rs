@@ -28,7 +28,9 @@ fn jittered() -> Duration {
 
 // Regression (#2401): the jitter follows the seed a runtime gives, so
 // processes seeded apart retry apart, as `ThreadLocalRandom` makes them in
-// Pekko's `RetrySupport.calculateDelay`.
+// Pekko's `RetrySupport.calculateDelay`, and `random_factor == 0.0` never
+// consumes a draw from the shared jitter sequence. Kept in one test so no
+// concurrent unit test in this binary can interleave with the shared seed.
 #[test]
 fn the_jitter_follows_the_seed() {
   seed_calculate_delay(7);
@@ -37,22 +39,22 @@ fn the_jitter_follows_the_seed() {
   assert_eq!(jittered(), first, "the same seed gives the same delay");
   seed_calculate_delay(8);
   assert_ne!(jittered(), first, "another seed gives another delay");
-  assert_eq!(calculate_delay(2, Duration::from_millis(100), Duration::from_secs(1), 0.0), Duration::from_millis(400));
-}
 
-#[test]
-fn a_zero_random_factor_keeps_the_base_delay_and_does_not_draw() {
   let (min, max) = (Duration::from_millis(100), Duration::from_secs(10));
-  for jitter in [0.0, 0.5, 0.999] {
-    assert_eq!(calculate_delay_with_jitter(2, min, max, 0.0, jitter), Duration::from_millis(400));
-    assert_eq!(calculate_delay_with_jitter(2, min, max, -0.0, jitter), Duration::from_millis(400));
-  }
-
   seed_calculate_delay(99);
   let expected_first_draw = calculate_delay(0, min, max, 0.5);
   seed_calculate_delay(99);
   assert_eq!(calculate_delay(2, min, max, 0.0), Duration::from_millis(400));
   assert_eq!(calculate_delay(0, min, max, 0.5), expected_first_draw);
+}
+
+#[test]
+fn a_zero_random_factor_keeps_the_base_delay() {
+  let (min, max) = (Duration::from_millis(100), Duration::from_secs(10));
+  for jitter in [0.0, 0.5, 0.999] {
+    assert_eq!(calculate_delay_with_jitter(2, min, max, 0.0, jitter), Duration::from_millis(400));
+    assert_eq!(calculate_delay_with_jitter(2, min, max, -0.0, jitter), Duration::from_millis(400));
+  }
 }
 
 #[test]
