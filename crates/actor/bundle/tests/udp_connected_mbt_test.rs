@@ -214,7 +214,7 @@ fn act(scene: &mut Scene, action: &str, step: &dyn StepView) -> ReplayResult {
       scene.take(Taking::HasNoRoom);
       scene.ready(Interest::Write);
     },
-    | "disconnect" | "mutantDisconnectLate" => scene.tell(UdpConnectedCommand::Disconnect, Role::Closer),
+    | "disconnect" | "mutantDisconnectedEarly" => scene.tell(UdpConnectedCommand::Disconnect, Role::Closer),
     | "handlerStops" => scene.stop_handler(),
     | "closed" => scene.closed(),
     | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
@@ -295,7 +295,7 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
     ("mutantLimitBatch", &one_more),
     ("mutantDeliverEmpty", &[("told", "Handler: Received(0)", "")]),
     ("mutantEndWithPeer", &[("phase", "aborting", "open"), ("reading", "false", "true"), ("writing", "false", "true")]),
-    ("mutantDisconnectLate", &[("told", "", "Closer: Disconnected")]),
+    ("mutantDisconnectedEarly", &[("told", "Closer: Disconnected", "")]),
   ] {
     let step = mutant.replacen("mutant", "mutantStep", 1);
     let (_, differences) = replay(&step, mode);
