@@ -219,6 +219,7 @@ dependencies = [
  "fraktor-actor-adaptor-std",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
+ "linkme",
 ]
 
 [[package]]

@@ -40,6 +40,13 @@ fraktor-actor-port = { workspace = true }
 fraktor-testkit = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync", "time"] }
 
+# Links the bundle by the one line that the guides show, so nothing else may name
+# `fraktor-actor` in it.
+[[test]]
+name = "default_runtime_test"
+path = "tests/default_runtime_test.rs"
+required-features = ["std"]
+
 [[test]]
 name = "typed_actor_bundle_spec"
 path = "tests/typed_actor_bundle_spec.rs"

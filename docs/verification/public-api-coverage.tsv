@@ -4051,6 +4051,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::attach_wa
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::await_envelope(&mut self, max: Duration) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::cached_adapter<A: Any + Send + Sync>(&self, create: impl FnOnce(Self) -> A) -> Result<Arc<A>, ExtensionError>	classic-cached-adapter
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::close(&mut self) -> Result<(), TerminationWaitError>	actor-close
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::create(name: &str) -> Result<Self, ConfigurationError>	actor-system-creation
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::create_with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Result<Self, ConfigurationError>	actor-system-creation
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
@@ -5639,6 +5640,7 @@ pub fn fraktor_actor_typed_kernel::actor_ref::ActorRefResolver::to_serialization
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::address(&self) -> &Address	stored-value
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::classic(&self) -> &ClassicActorSystem	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::close(&mut self) -> Result<(), TerminationWaitError>	actor-close
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::create(guardian_behavior: Behavior<T>, name: &str) -> Result<Self, ExtensionError>	actor-system-creation
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::create_with_setup(guardian_behavior: Behavior<T>, name: &str, setup: impl Into<ActorSystemSetup>) -> Result<Self, ExtensionError>	actor-system-creation
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::create_with_setup_and_props(guardian_behavior: Behavior<T>, name: &str, setup: impl Into<ActorSystemSetup>, guardian_props: impl Into<Props>) -> Result<Self, ExtensionError>	actor-system-creation
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::dead_letters<U: Send + 'static>(&self) -> ActorRef<U>	gap-typed-runtime

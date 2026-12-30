@@ -173,6 +173,19 @@ impl ActorSystem {
     Self::start(name, Some(boundary), setup, None).with_library_extensions()
   }
 
+  /// Creates a running actor system without a setup, on the runtime linked into the
+  /// binary as its [default](crate::kernel::runtime_setup::DEFAULT_RUNTIMES).
+  ///
+  /// Mirrors `ActorSystem.create(name)` (`ActorSystem.scala:201`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigurationError`] as
+  /// [`create_with_setup`](Self::create_with_setup) does.
+  pub fn create(name: &str) -> Result<Self, ConfigurationError> {
+    Self::create_with_setup(name, ActorSystemSetup::empty())
+  }
+
   /// Creates a running actor system from `setup`, on the runtime that a setup in
   /// it brings.
   ///

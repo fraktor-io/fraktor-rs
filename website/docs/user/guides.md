@@ -8,6 +8,34 @@ These how-to guides show how to accomplish common application tasks in `fraktor-
 
 The actor kernel runs on whichever adaptor your binary wires.
 
+### Run on threads of the standard library
+
+`ActorSystem::create` starts a system that runs on threads of its own. You do not drive it, and `run_until_idle` and `run_one` panic on it.
+
+```rust
+use std::time::Duration;
+
+use fraktor_actor_typed as _;
+use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behaviors};
+
+let guardian = Behaviors::receive_message(|name: String| {
+  println!("Hello, {name}!");
+  Behaviors::stopped()
+});
+let system = ActorSystem::create(guardian, "hello").expect("the system starts");
+system.tell(String::from("fraktor"));
+system.when_terminated().await_result(Duration::MAX);
+```
+
+The `std` feature of `fraktor-actor`, which is on by default, registers this runtime when the crate is linked into the binary. A program that names only kernel types must link the bundle with one line. Without it the program does not link, because the execution host is missing.
+
+| API | Import | Bundle link |
+| :--- | :--- | :--- |
+| Classic | `use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;` | `use fraktor_actor as _;` |
+| Typed | `use fraktor_actor_typed_kernel::actor_system::ActorSystem;` | `use fraktor_actor_typed as _;` |
+
+To choose another runtime, pass its setup to `ActorSystem::create_with_setup`. The `tokio` feature does not change the default.
+
 ### Run synchronously with `fraktor-actor-adaptor-std`
 
 Use `ChannelBoundary` and `SystemClock` when your application drives the actor system from standard threads:

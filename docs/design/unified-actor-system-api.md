@@ -83,7 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The two programs differ in the setup and in how they wait. Until PR-6b, pass `StdRuntimeSetup` explicitly. After PR-6b, `ActorSystem::create(hello_world(), "main")?` selects the same default when the binary links the `std` bundle (section 4.1).
+The two programs differ in the setup and in how they wait. `ActorSystem::create(hello_world(), "main")?` selects the same default when the binary links the `std` bundle (section 4.1).
 
 Examples and guides always wait for `when_terminated`. If a program calls `tell` and drops the system at once, the message may stay unprocessed, because termination uses system messages and these overtake user messages. Calling `terminate()` right after `tell` has the same effect in Pekko.
 
@@ -202,7 +202,7 @@ pub trait Setup: Any + Send + Sync + fmt::Debug {
 
 **An `ActorSystemSetup` holds at most one runtime.** The map is keyed by concrete type (`crates/actor/kernel/src/kernel/actor/setup/actor_system_setup.rs:39-41`), so `StdRuntimeSetup` and `TokioRuntimeSetup` could otherwise sit side by side. When `with_setup` receives a setup that selects a runtime, it first removes the one that is there. `from_setups` applies the same rule. The later runtime wins, which extends Pekko's rule for setups of the same class to all runtimes. A test can therefore take the production setup and add `.and(ManualRuntimeSetup::new())`.
 
-**The default runtime is registered at link time.** The kernel is `no_std` and cannot name the `std` runtime. It declares a `linkme::distributed_slice` named `DEFAULT_RUNTIMES`, built like `LIBRARY_EXTENSIONS` (`crates/actor/kernel/src/kernel/actor/extension/library_extension.rs:43-49`). In PR-6b the `std` feature of `fraktor-actor` adds the only entry. Enabling the `tokio` feature does not change the default, because a feature that some dependency turns on must not change how an existing program runs. `LIBRARY_EXTENSIONS` does not exist on `wasm32-unknown-unknown`, and `DEFAULT_RUNTIMES` follows it. That target has no default runtime.
+**The default runtime is registered at link time.** The kernel is `no_std` and cannot name the `std` runtime. It declares a `linkme::distributed_slice` named `DEFAULT_RUNTIMES`, built like `LIBRARY_EXTENSIONS` (`crates/actor/kernel/src/kernel/actor/extension/library_extension.rs:43-49`). The `std` feature of `fraktor-actor` adds the only entry. Enabling the `tokio` feature does not change the default, because a feature that some dependency turns on must not change how an existing program runs. `LIBRARY_EXTENSIONS` does not exist on `wasm32-unknown-unknown`, and `DEFAULT_RUNTIMES` follows it. That target has no default runtime.
 
 When a program names only kernel types, link the bundle explicitly. Enable `std` on the corresponding dependency and keep importing `ActorSystem` from its defining crate (D1).
 
@@ -211,7 +211,7 @@ When a program names only kernel types, link the bundle explicitly. Enable `std`
 | Classic | `use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;` | `use fraktor_actor as _;` |
 | Typed | `use fraktor_actor_typed_kernel::actor_system::ActorSystem;` | `use fraktor_actor_typed as _;` |
 
-The typed bundle links `fraktor-actor` (`crates/actor-typed/bundle/src/lib.rs`). PR-6b keeps that link when it removes `TypedActorBundle`.
+The typed bundle links `fraktor-actor` (`crates/actor-typed/bundle/src/lib.rs`). That link brings the default runtime into the binary.
 
 The pure function `RuntimeChoice` in `fraktor-actor-domain` makes the choice:
 
