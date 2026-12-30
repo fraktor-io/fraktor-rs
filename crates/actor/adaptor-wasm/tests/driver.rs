@@ -167,10 +167,7 @@ fn wasm_pump_attach_rejects_wrong_runtime_and_second_driver() {
 
   let fixture = fixture();
   let _pump = WasmPump::attach(&fixture.system).expect("first pump attaches");
-  assert_eq!(
-    WasmPump::attach(&fixture.system).expect_err("second pump refused"),
-    DriverAttachError::AlreadyAttached
-  );
+  assert_eq!(WasmPump::attach(&fixture.system).expect_err("second pump refused"), DriverAttachError::AlreadyAttached);
 }
 
 #[test]
@@ -178,10 +175,8 @@ fn each_timer_is_delivered_once_and_never_before_its_delay() {
   let mut fixture = fixture();
   let elapsed = Arc::new(Mutex::new(Vec::new()));
   let (host, actor_elapsed) = (fixture.host.clone(), Arc::clone(&elapsed));
-  let ticker = fixture.system.actor_of(Props::new(move || Ticker {
-    host: host.clone(),
-    elapsed: Arc::clone(&actor_elapsed),
-  }));
+  let ticker =
+    fixture.system.actor_of(Props::new(move || Ticker { host: host.clone(), elapsed: Arc::clone(&actor_elapsed) }));
   ticker.tell(Start, fixture.system.dead_letters());
   run_host(fixture, || {});
   let elapsed = elapsed.lock().unwrap();

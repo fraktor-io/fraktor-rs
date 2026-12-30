@@ -95,7 +95,6 @@ crates/actor/adaptor-tokio/specs/impl/tokio_wait_impl.qnt  # moved from crates/a
 crates/actor/adaptor-tokio/specs/interface/tokio_channel_contract.qnt  # moved from crates/actor/adaptor-tokio/specs/tokio_channel.qnt
 crates/actor/adaptor-tokio/specs/interface/tokio_clock_contract.qnt  # moved from crates/actor/adaptor-tokio/specs/tokio_clock.qnt
 crates/actor/adaptor-tokio/specs/interface/tokio_signal_contract.qnt  # moved from crates/actor/adaptor-tokio/specs/tokio_signal.qnt
-crates/actor/adaptor-tokio/specs/interface/tokio_spawner_contract.qnt  # moved from crates/actor/adaptor-tokio/specs/tokio_spawner.qnt
 crates/actor/adaptor-tokio/specs/interface/tokio_tick_driver_contract.qnt  # moved from crates/actor/adaptor-tokio/specs/tokio_tick_driver.qnt
 crates/actor/adaptor-tokio/specs/interface/tokio_tick_shutdown_contract.qnt  # moved from crates/actor/adaptor-tokio/specs/tokio_tick_shutdown.qnt
 crates/actor/adaptor-wasm/specs/boundary/wasm_host_signal_boundary.qnt  # moved from crates/actor/adaptor-wasm/specs/wasm_host_signal.qnt

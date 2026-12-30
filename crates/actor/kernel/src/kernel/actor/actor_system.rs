@@ -36,7 +36,6 @@ pub mod blocking;
 pub mod configuration;
 pub mod coordinated_shutdown;
 mod dispatchers;
-mod drive_control;
 mod extension_reservation;
 mod extensions;
 mod function_refs;
@@ -101,7 +100,6 @@ use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
 
 pub use actor_name_arg::ActorNameArg;
-pub use drive_control::DriveControl;
 pub(crate) use extensions::ExtensionRegistry;
 pub use invalid_actor_system_name_error::InvalidActorSystemNameError;
 pub use rejected_execution_error::RejectedExecutionError;
@@ -675,20 +673,6 @@ impl ActorSystem {
   /// call `run_one` or `run_until_idle` to do so.
   pub fn await_envelope(&mut self, max: Duration) -> bool {
     Executor::lend(&self.executor, |executor| executor.await_envelope(max))
-  }
-
-  /// Whether a turn left scheduler work due under the catch-up tick budget
-  /// (`SchedulerSettings::with_catch_up_tick_budget`, #1710).
-  fn scheduler_is_catching_up(&self) -> bool {
-    self.scheduler.is_catching_up()
-  }
-
-  fn next_async_wait(&self) -> Option<Duration> {
-    // Runs nothing: lending the executor can also drive a reserved termination
-    // and run its callbacks. The scheduler may note that it turned this context
-    // away, so that the one that steps the wheel goes on (#3067).
-    let timer = self.executor.time_until_next_timer();
-    timer.into_iter().chain(self.scheduler.time_until_next_tick()).min()
   }
 
   /// Returns the end of the system, completing when it terminates.

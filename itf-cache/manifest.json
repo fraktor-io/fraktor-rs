@@ -68595,6 +68595,62 @@
       "mbt": true,
       "qnt_closure_hash": "0a881a166bad3b08c2851a4019e705ac3016185f57badb015d0e5e5bb73df4d1",
       "itf_json_hash": "7b3b3bd30f5bc67dfea6ca9b9d0ad37721967e5c8a3b6d4dd4aa3eab59566f51"
+    },
+    "tokio_spawner_boundary/init": {
+      "spec": "crates/actor/adaptor-tokio/specs/boundary/tokio_spawner_boundary.qnt",
+      "trace": "itf-cache/traces/tokio_spawner_boundary/init.itf.json",
+      "kind": "run",
+      "main": "tokio_spawner_boundary",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3605",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "9e3c8d9784fbb6914040bc933b427accff951f192f2bb39a21e6952426efb73c",
+      "itf_json_hash": "41b8d26974f0386f4436c36477dd65d7c72b703ef315494ad2300c858b149d4e"
+    },
+    "tokio_spawner_boundary/mutantStepAsyncMayBlock": {
+      "spec": "crates/actor/adaptor-tokio/specs/boundary/tokio_spawner_boundary.qnt",
+      "trace": "itf-cache/traces/tokio_spawner_boundary/mutantStepAsyncMayBlock.itf.json",
+      "kind": "run",
+      "main": "tokio_spawner_boundary",
+      "init": "init",
+      "step": "mutantStepAsyncMayBlock",
+      "seed": "0x3605",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "9e3c8d9784fbb6914040bc933b427accff951f192f2bb39a21e6952426efb73c",
+      "itf_json_hash": "87ae018734b48fc6fb82fa1e47ff51b24922baa146f79202cd5e58e00a20732b"
+    },
+    "tokio_spawner_boundary/mutantStepBlockingDisallowed": {
+      "spec": "crates/actor/adaptor-tokio/specs/boundary/tokio_spawner_boundary.qnt",
+      "trace": "itf-cache/traces/tokio_spawner_boundary/mutantStepBlockingDisallowed.itf.json",
+      "kind": "run",
+      "main": "tokio_spawner_boundary",
+      "init": "init",
+      "step": "mutantStepBlockingDisallowed",
+      "seed": "0x3605",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "9e3c8d9784fbb6914040bc933b427accff951f192f2bb39a21e6952426efb73c",
+      "itf_json_hash": "8b0272506611d5a0a3c96886adbeab002ea44c457d3bd9f8dd6be04e3341fb90"
+    },
+    "tokio_spawner_boundary/mutantStepBlockingOnWorker": {
+      "spec": "crates/actor/adaptor-tokio/specs/boundary/tokio_spawner_boundary.qnt",
+      "trace": "itf-cache/traces/tokio_spawner_boundary/mutantStepBlockingOnWorker.itf.json",
+      "kind": "run",
+      "main": "tokio_spawner_boundary",
+      "init": "init",
+      "step": "mutantStepBlockingOnWorker",
+      "seed": "0x3605",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "9e3c8d9784fbb6914040bc933b427accff951f192f2bb39a21e6952426efb73c",
+      "itf_json_hash": "4b11225f24933a20d28147767d435108c0c3127a60d0b3320785d9593e8a123d"
     }
   }
 }

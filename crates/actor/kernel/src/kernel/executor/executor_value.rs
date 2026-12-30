@@ -89,8 +89,6 @@ use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
 use crate::kernel::actor::actor_system::configuration::UnstartedPushTimeout;
 use crate::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings;
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
-use crate::kernel::actor::system_driver::DriverAttachError;
-use crate::kernel::runtime_setup::ManualRuntimeRequired;
 use crate::kernel::actor::actor_system::RejectedExecutionError;
 use crate::kernel::actor::actor_system::SystemParts;
 use crate::kernel::actor::actor_system::SystemPlatform;
@@ -130,6 +128,7 @@ use crate::kernel::actor::supervision::FailureKind;
 use crate::kernel::actor::supervision::HookOutcome;
 use crate::kernel::actor::supervision::SupervisionContext;
 use crate::kernel::actor::supervision::SupervisorStrategy;
+use crate::kernel::actor::system_driver::DriverAttachError;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 #[cfg(feature = "test-support")]
@@ -190,6 +189,7 @@ use crate::kernel::message::AutoReceivedKind;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::message::MessageKind;
+use crate::kernel::runtime_setup::ManualRuntimeRequired;
 use crate::kernel::serialization::{verification::SerializationCheck, SerializationSettings};
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::LockCell;

@@ -15,8 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 use core::time::Duration;
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::thread::{self, ThreadId};
+use std::thread;
 
 use fraktor_actor_port::TaskSpawner;
 use tokio::runtime::{Builder, Handle, Runtime};
@@ -65,10 +64,13 @@ fn spawn_blocking_returns_the_result_of_work_run_off_the_async_thread() {
   let spawner = TokioSpawner::new(runtime.handle());
   let async_thread = runtime.block_on(async { thread::current().id() });
 
-  let task = spawner.spawn_blocking(|| (thread::current().id(), 42));
+  let task = spawner
+    .spawn_blocking(|| (thread::current().id(), Handle::try_current().is_ok(), TokioSpawner::caller_may_block(), 42));
 
-  let (blocking_thread, result) = join(&runtime, task).expect("the blocking work succeeds");
+  let (blocking_thread, has_runtime, may_block, result) = join(&runtime, task).expect("the blocking work succeeds");
   assert_ne!(blocking_thread, async_thread);
+  assert!(has_runtime, "blocking work runs with a Tokio runtime handle entered");
+  assert_eq!(may_block, Some(true), "a blocking pool thread controlled by TokioSpawner may block");
   assert_eq!(result, 42);
 }
 
@@ -82,40 +84,6 @@ fn spawn_blocking_propagates_a_panicking_closure_as_a_join_error() {
   assert!(join(&runtime, task).expect_err("the blocking work panics").is_panic());
 }
 
-struct DropProbe {
-  handed_off: Receiver<()>,
-  completed: Sender<(ThreadId, bool, Option<bool>)>,
-}
-
-impl Drop for DropProbe {
-  fn drop(&mut self) {
-    self.handed_off.recv_timeout(dilated(TEST_TIMEOUT)).expect("the dropper returns while Drop is in progress");
-    let seen = (thread::current().id(), Handle::try_current().is_ok(), TokioSpawner::caller_may_block());
-    self.completed.send(seen).expect("the test observes Drop");
-  }
-}
-
-#[test]
-fn detached_dropper_completes_on_another_thread_with_runtime_context() {
-  let runtime = runtime();
-  let spawner = TokioSpawner::new(runtime.handle());
-  let (release, handed_off) = channel();
-  let (completed, result) = channel();
-
-  let caller = runtime.block_on(async {
-    let caller = thread::current().id();
-    spawner.detached_dropper()(DropProbe { handed_off, completed });
-    release.send(()).expect("the detached Drop waits for the handoff");
-    caller
-  });
-
-  let (drop_thread, has_runtime, may_block) =
-    result.recv_timeout(dilated(TEST_TIMEOUT)).expect("the detached Drop finishes");
-  assert_ne!(drop_thread, caller);
-  assert!(has_runtime, "Drop runs with a Tokio runtime context");
-  assert_eq!(may_block, Some(true), "nothing waits for the thread of the drop");
-}
-
 #[test]
 fn a_thread_that_polls_tasks_may_not_block_and_any_other_thread_is_unknown() {
   let asked = TokioSpawner::caller_may_block;
@@ -125,6 +93,7 @@ fn a_thread_that_polls_tasks_may_not_block_and_any_other_thread_is_unknown() {
   assert_eq!(asked(), None, "the thread of a test");
   assert_eq!(runtime.block_on(async { asked() }), Some(false), "block_on");
   assert_eq!(join(&runtime, spawner.spawn(async move { asked() })).expect("the task ends"), Some(false));
+  assert_eq!(join(&runtime, spawner.spawn_blocking(asked)).expect("the blocking task ends"), Some(true));
   let outside = runtime.block_on(async { thread::spawn(asked).join() });
   assert_eq!(outside.expect("the thread ends"), None, "a thread that a task started");
 }

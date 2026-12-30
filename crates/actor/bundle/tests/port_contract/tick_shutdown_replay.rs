@@ -23,14 +23,14 @@ use std::task::Poll;
 use std::thread;
 use std::time::Duration;
 
-use fraktor_actor_adaptor_tokio::{TokioSpawner, TokioTickDriver};
-use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, DriveControl};
+use fraktor_actor_adaptor_tokio::TokioTickDriver;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
 use serde::Deserialize;
 use tokio::runtime::Builder;
 use tokio::sync::oneshot;
 
-use super::drive_cancellation::{CallbackProbe, ObservedBoundary, DRIVER_TIMEOUT};
+use super::drive_cancellation::{spawn_driven_system, CallbackProbe, ObservedBoundary, DRIVER_TIMEOUT};
 
 use tokio::time::sleep;
 use tokio::time::timeout;
@@ -182,8 +182,7 @@ fn replay_idle_abort(name: &str) -> Option<(String, bool)> {
   let boundary = Arc::new(ObservedBoundary::new());
   let system = ActorSystem::new("AbortReplay", boundary.clone());
   let CallbackProbe { mut started, reply, mut outcome } = CallbackProbe::register(&system);
-  let tasks = TokioSpawner::new(runtime.handle());
-  let driver = runtime.spawn(system.drive_async(Arc::new(DriveControl::new(boundary.clone())), tasks));
+  let driver = spawn_driven_system(&runtime, system, boundary.clone());
   let mut reply = Some(reply);
 
   runtime.block_on(async {

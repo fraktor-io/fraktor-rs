@@ -9,7 +9,7 @@ The crate is outside the root workspace and has no runtime dependency beyond the
 ## How it works
 
 - The JavaScript host owns every timer and every pump. The module asks for them through `env` imports, and the host calls back through exports. Every import that schedules a callback, and every export, names the generation it is for.
-- `HostWakeSignal` waits on a host timer named by a token. `HostTaskSpawner` runs each turn of `ActorSystem::drive_async` in place and then yields to the host, so one `pump` runs at most one turn.
+- `HostWakeSignal` waits on a host timer named by a token. `WasmPump` attaches a weak-reference `SystemDriver` and runs at most one turn per `pump` call before yielding to the host.
 - `InstanceSlot` keeps the one system of the instance by generation. A call for any other generation changes nothing and is counted as stale.
 - `AskDemo` starts typed asks and looks at them after each pump with `is_completed()` and `try_await_result(Duration::ZERO)`. A blocking wait such as `await_result` must not be called on the browser main thread, because the reply and the deadline both need a later turn of that thread.
 - A build with the `atomics` target feature stops at a `compile_error!`, because the adapter assumes one thread.
