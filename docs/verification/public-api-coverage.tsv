@@ -219,8 +219,10 @@ pub const fn fraktor_actor_domain::dns::EnhancedDoubleHash::next(self) -> Self	d
 pub const fn fraktor_actor_domain::dns::request_ids::IdDraws::for_one_question() -> Self	dns-request-ids
 pub const fn fraktor_actor_domain::dns::request_ids::IdDraws::take(self) -> Option<Self>	dns-request-ids
 pub const fn fraktor_actor_domain::dns::request_ids::QuestionStep::after(outcome: QuestionOutcome) -> Self	dns-request-ids
+pub const fn fraktor_actor_domain::dns::resolution::AnswerCache::for_answer(empty: bool, negative_never: bool) -> Self	dns-resolution
 pub const fn fraktor_actor_domain::dns::resolution::AttemptReplies::new(first: QuestionReply, second: QuestionReply) -> Self	dns-resolution
 pub const fn fraktor_actor_domain::dns::resolution::AttemptReplies::verdict(self) -> AttemptVerdict	dns-resolution
+pub const fn fraktor_actor_domain::dns::resolution::QuestionKind::addresses(ipv4: bool, ipv6: bool) -> (Option<Self>, Option<Self>)	dns-resolution
 pub const fn fraktor_actor_domain::dns::resolution::ResolutionCursor::candidate(self) -> Option<SearchCandidate>	dns-resolution
 pub const fn fraktor_actor_domain::dns::resolution::ResolutionCursor::server(self) -> usize	dns-resolution
 pub const fn fraktor_actor_domain::dns::resolution::ResolutionState::after_answer(self, is_empty: bool) -> Self	dns-resolution
@@ -2959,7 +2961,10 @@ pub enum fraktor_actor_domain::dispatch::mailbox::SystemStashLevel	system-stash-
 pub enum fraktor_actor_domain::dns::CacheLifetime	simple-dns-cache
 pub enum fraktor_actor_domain::dns::request_ids::QuestionOutcome	dns-request-ids
 pub enum fraktor_actor_domain::dns::request_ids::QuestionStep	dns-request-ids
+pub enum fraktor_actor_domain::dns::resolution::AnswerCache	dns-resolution
 pub enum fraktor_actor_domain::dns::resolution::AttemptVerdict	dns-resolution
+pub enum fraktor_actor_domain::dns::resolution::NumericName	dns-resolution
+pub enum fraktor_actor_domain::dns::resolution::QuestionKind	dns-resolution
 pub enum fraktor_actor_domain::dns::resolution::QuestionReply	dns-resolution
 pub enum fraktor_actor_domain::dns::resolution::ResolutionState	dns-resolution
 pub enum fraktor_actor_domain::dns::resolution::SearchCandidate	dns-resolution
@@ -3730,6 +3735,7 @@ pub fn fraktor_actor_domain::dns::request_ids::ReservedIds::contains(&self, id: 
 pub fn fraktor_actor_domain::dns::request_ids::ReservedIds::new() -> Self	dns-request-ids
 pub fn fraktor_actor_domain::dns::request_ids::ReservedIds::release(&mut self, id: i16)	dns-request-ids
 pub fn fraktor_actor_domain::dns::request_ids::ReservedIds::reserve(&mut self, id: i16) -> bool	dns-request-ids
+pub fn fraktor_actor_domain::dns::resolution::NumericName::parse(name: &str) -> Option<Self>	dns-resolution
 pub fn fraktor_actor_domain::event::StackTraceDecision::is_no_stack_trace(name: &[u8]) -> bool	stack-trace-decision
 pub fn fraktor_actor_domain::extension::PreparationOrder::new(extension_id: K, step: S) -> Self	extension-preparation-order
 pub fn fraktor_actor_domain::extension::PreparationOrder::prepares(&self, extension_id: K) -> bool	extension-preparation-order
@@ -9801,10 +9807,20 @@ pub fraktor_actor_domain::dns::request_ids::QuestionOutcome::Unexpected	dns-requ
 pub fraktor_actor_domain::dns::request_ids::QuestionStep::AskAgain	dns-request-ids
 pub fraktor_actor_domain::dns::request_ids::QuestionStep::FailAndDrop	dns-request-ids
 pub fraktor_actor_domain::dns::request_ids::QuestionStep::ReleaseAndAnswer	dns-request-ids
+pub fraktor_actor_domain::dns::resolution::AnswerCache::Negative	dns-resolution
+pub fraktor_actor_domain::dns::resolution::AnswerCache::Positive	dns-resolution
+pub fraktor_actor_domain::dns::resolution::AnswerCache::Skip	dns-resolution
 pub fraktor_actor_domain::dns::resolution::AttemptVerdict::Answered	dns-resolution
 pub fraktor_actor_domain::dns::resolution::AttemptVerdict::FirstFailed	dns-resolution
 pub fraktor_actor_domain::dns::resolution::AttemptVerdict::Pending	dns-resolution
 pub fraktor_actor_domain::dns::resolution::AttemptVerdict::SecondFailed	dns-resolution
+pub fraktor_actor_domain::dns::resolution::NumericName::Malformed	dns-resolution
+pub fraktor_actor_domain::dns::resolution::NumericName::NamedZone	dns-resolution
+pub fraktor_actor_domain::dns::resolution::NumericName::V4([u8; 4])	dns-resolution
+pub fraktor_actor_domain::dns::resolution::NumericName::V6([u8; 16], Option<u32>)	dns-resolution
+pub fraktor_actor_domain::dns::resolution::QuestionKind::Ipv4	dns-resolution
+pub fraktor_actor_domain::dns::resolution::QuestionKind::Ipv6	dns-resolution
+pub fraktor_actor_domain::dns::resolution::QuestionKind::Srv	dns-resolution
 pub fraktor_actor_domain::dns::resolution::QuestionReply::Answered	dns-resolution
 pub fraktor_actor_domain::dns::resolution::QuestionReply::Failed	dns-resolution
 pub fraktor_actor_domain::dns::resolution::QuestionReply::NotAsked	dns-resolution
