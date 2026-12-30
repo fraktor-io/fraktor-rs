@@ -10062,5 +10062,133 @@
       "tools/lean/product/StreamStage5/Proofs.lean#wire_rejects_already_wired"
     ],
     "scope": "Which of two ports an edge takes, which one a refusal names, that a refusal changes neither port and nothing that is wired later, when a port has a number in its name, and that a search for a free port keeps the first open one and otherwise finds nothing. The proofs hold for every slot, name, index and number of ports. The text of a name is tested, not proved."
+  },
+  "io-buffer-pool": {
+    "lean": [
+      "tools/lean/product/IoBufferPool/Proofs.lean#acquire_refines",
+      "tools/lean/product/IoBufferPool/Proofs.lean#release_refines",
+      "tools/lean/product/IoBufferPool/Proofs.lean#shutdown_refines"
+    ],
+    "mbt": [
+      "actor-io-buffer-pool"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/io_buffer_pool_contract.qnt#idleWithinLimit",
+      "crates/actor/kernel/specs/interface/io_buffer_pool_contract.qnt#buffersAreConserved",
+      "crates/actor/kernel/specs/interface/io_buffer_pool_contract.qnt#shutdownKeepsNothing",
+      "crates/actor/kernel/specs/interface/io_buffer_pool_contract.qnt#invariant"
+    ],
+    "scope": "BufferPool and BufferLease. The replay counts the buffers in the global allocator: the buffer released last is reused first, a full pool and a pool that has ended free a returned buffer, a refused allocation leaves no lease, and no buffer is allocated or freed under the lock of the pool."
+  },
+  "io-buffer-pool-state": {
+    "lean": [
+      "tools/lean/product/IoBufferPool/Proofs.lean#new_refines",
+      "tools/lean/product/IoBufferPool/Proofs.lean#acquire_refines",
+      "tools/lean/product/IoBufferPool/Proofs.lean#allocation_failed_refines",
+      "tools/lean/product/IoBufferPool/Proofs.lean#release_refines",
+      "tools/lean/product/IoBufferPool/Proofs.lean#shutdown_refines",
+      "tools/lean/product/IoBufferPool/Proofs.lean#operations_keep_sound",
+      "tools/lean/product/IoBufferPool/Proofs.lean#refused_allocation_leaves_no_lease"
+    ],
+    "mbt": [
+      "actor-io-buffer-pool"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/io_buffer_pool_contract.qnt#invariant"
+    ],
+    "scope": "The decision of the pool for every limit, number of idle buffers and number of leases, the largest ones included: whether a lease reuses a buffer and whether a returned one is kept."
+  },
+  "io-channel-slot": {
+    "lean": [
+      "tools/lean/product/IoSelection/Proofs.lean#is_open_iff",
+      "tools/lean/product/IoSelection/Proofs.lean#open_refines",
+      "tools/lean/product/IoSelection/Proofs.lean#request_refines",
+      "tools/lean/product/IoSelection/Proofs.lean#enable_refines",
+      "tools/lean/product/IoSelection/Proofs.lean#enable_keeps_sound",
+      "tools/lean/product/IoSelection/Proofs.lean#disable_refines",
+      "tools/lean/product/IoSelection/Proofs.lean#ready_refines",
+      "tools/lean/product/IoSelection/Proofs.lean#begin_close_refines",
+      "tools/lean/product/IoSelection/Proofs.lean#vacate_refines"
+    ],
+    "mbt": [
+      "actor-io-selection"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/io_selection_contract.qnt#toldOncePerEnable",
+      "crates/actor/kernel/specs/interface/io_selection_contract.qnt#onlyOpenChannelsWait"
+    ],
+    "scope": "ChannelSlot for every phase, generation and request number: an open channel tells each request at most once, a readiness of another generation or of a channel that is not open tells nobody, and a slot is given back once."
+  },
+  "io-extension-manager": {
+    "exclude": "pure-dto-accessor",
+    "reason": "IoExtension::manager_ref returns the stored reference, and io::manager_ref is the lookup of the extension followed by it. The lookup has its own rows (ExtensionId::get)."
+  },
+  "io-interest-wait": {
+    "lean": [
+      "tools/lean/product/IoSelection/Proofs.lean#wait_ready_refines",
+      "tools/lean/product/IoSelection/Proofs.lean#wait_tells_a_request_once",
+      "tools/lean/product/IoSelection/Proofs.lean#wait_ready_keeps_rule",
+      "tools/lean/product/IoSelection/Proofs.lean#enable_refines",
+      "tools/lean/product/IoSelection/Proofs.lean#disable_refines"
+    ],
+    "mbt": [
+      "actor-io-selection"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/io_selection_contract.qnt#toldOncePerEnable"
+    ],
+    "scope": "InterestWait for every request number: a readiness is told when its request was made and none later was told, and an older one does not end a newer request."
+  },
+  "io-port-value": {
+    "exclude": "pure-dto-accessor",
+    "reason": "Values of the I/O port and their accessors: ids, requests, socket options, error kinds and phases. The actors and the hosts decide by them."
+  },
+  "io-selection-handler": {
+    "mbt": [
+      "actor-io-selection"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/io_selection_contract.qnt#capacityIsKept",
+      "crates/actor/kernel/specs/interface/io_selection_contract.qnt#toldOncePerEnable",
+      "crates/actor/kernel/specs/interface/io_selection_contract.qnt#stoppedKeepsNothing",
+      "crates/actor/kernel/specs/interface/io_selection_contract.qnt#endedWorkersLeaveNoOpenChannel",
+      "crates/actor/kernel/specs/interface/io_selection_contract.qnt#invariant"
+    ],
+    "scope": "A SelectionHandler with real workers and a host that the replay holds: starting, retrying and refusing commands, enabling and disabling interests, late and stale readiness, closing with a thunk, workers that stop or fail, and the stop of the handler. After each step the registrations of the registry and the channels and requests of the host are compared."
+  },
+  "io-selection-settings": {
+    "exclude": "pure-dto-accessor",
+    "reason": "Builders that store one setting each, and the constructors and accessors of the messages of a selection handler. The replay of io-selection-handler runs with the limit, the retries and the dispatcher that they store."
+  },
+  "io-selector-capacity": {
+    "lean": [
+      "tools/lean/product/IoSelection/Capacity.lean#new_keeps_capacity",
+      "tools/lean/product/IoSelection/Capacity.lean#admit_refines",
+      "tools/lean/product/IoSelection/Capacity.lean#admit_counts",
+      "tools/lean/product/IoSelection/Capacity.lean#admit_keeps_capacity",
+      "tools/lean/product/IoSelection/Capacity.lean#release_gives_one_place_back",
+      "tools/lean/product/IoSelection/Capacity.lean#is_limited_iff"
+    ],
+    "mbt": [
+      "actor-io-selection"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/io_selection_contract.qnt#capacityIsKept"
+    ],
+    "scope": "SelectorCapacity for every limit, number of workers and number of retries: a command starts a worker exactly when a place is free, and otherwise uses up one retry or is refused."
+  },
+  "io-selector-port": {
+    "mbt": [
+      "actor-io-selection"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/io_selection_contract.qnt#toldOncePerEnable",
+      "crates/actor/kernel/specs/interface/io_selection_contract.qnt#stoppedKeepsNothing"
+    ],
+    "scope": "The part of the selector port that the selection replay drives with a host of its own: opening a selector, connecting, waiting for an interest, closing a channel, the shutdown, and the events Ready and Closed."
+  },
+  "io-transport-port-pending": {
+    "exclude": "pending-issue:#1756",
+    "reason": "No host implements these operations yet, and no kernel code but the pass-through methods of ChannelRegistry calls them: listening, accepting, adopting, finishing a connect, the events that end these requests, reading, writing and files. #1756 adds the TCP actors with a deterministic transport and the standard host, and moves these rows to evidence."
   }
 }

@@ -265,6 +265,33 @@ pub const fn fraktor_actor_domain::executor::is_served_before(candidate: (u64, O
 pub const fn fraktor_actor_domain::extension::ExtensionCaller::may_wait_for_typed_owner(self, owner: Self) -> bool	extension-context-identity
 pub const fn fraktor_actor_domain::extension::ExtensionCaller::reenters(self, owner: Self) -> bool	extension-reentry
 pub const fn fraktor_actor_domain::extension::SchedulerChoice::decide(max_frequency: u64, needed_frequency: u64) -> Self	extension-scheduler-choice
+pub const fn fraktor_actor_domain::io::BufferPoolState::acquire(&mut self) -> BufferSource	io-buffer-pool-state
+pub const fn fraktor_actor_domain::io::BufferPoolState::allocation_failed(&mut self)	io-buffer-pool-state
+pub const fn fraktor_actor_domain::io::BufferPoolState::checked_out(&self) -> u64	io-buffer-pool-state
+pub const fn fraktor_actor_domain::io::BufferPoolState::idle(&self) -> usize	io-buffer-pool-state
+pub const fn fraktor_actor_domain::io::BufferPoolState::new(limit: usize) -> Self	io-buffer-pool-state
+pub const fn fraktor_actor_domain::io::BufferPoolState::release(&mut self) -> BufferReturn	io-buffer-pool-state
+pub const fn fraktor_actor_domain::io::BufferPoolState::shutdown(&mut self) -> usize	io-buffer-pool-state
+pub const fn fraktor_actor_domain::io::ChannelSlot::begin_close(&mut self, generation: u64) -> bool	io-channel-slot
+pub const fn fraktor_actor_domain::io::ChannelSlot::disable(&mut self, generation: u64, interest: ChannelInterest) -> bool	io-channel-slot
+pub const fn fraktor_actor_domain::io::ChannelSlot::enable(&mut self, generation: u64, interest: ChannelInterest) -> Option<u64>	io-channel-slot
+pub const fn fraktor_actor_domain::io::ChannelSlot::generation(&self) -> u64	io-channel-slot
+pub const fn fraktor_actor_domain::io::ChannelSlot::is_open(&self, generation: u64) -> bool	io-channel-slot
+pub const fn fraktor_actor_domain::io::ChannelSlot::is_vacant(&self) -> bool	io-channel-slot
+pub const fn fraktor_actor_domain::io::ChannelSlot::open(&mut self) -> Option<u64>	io-channel-slot
+pub const fn fraktor_actor_domain::io::ChannelSlot::phase(&self) -> ChannelPhase	io-channel-slot
+pub const fn fraktor_actor_domain::io::ChannelSlot::ready(&mut self, generation: u64, interest: ChannelInterest, op: u64) -> bool	io-channel-slot
+pub const fn fraktor_actor_domain::io::ChannelSlot::request(&mut self, generation: u64) -> Option<u64>	io-channel-slot
+pub const fn fraktor_actor_domain::io::ChannelSlot::vacate(&mut self, generation: u64) -> bool	io-channel-slot
+pub const fn fraktor_actor_domain::io::InterestWait::disable(&mut self) -> bool	io-interest-wait
+pub const fn fraktor_actor_domain::io::InterestWait::enable(&mut self, op: u64)	io-interest-wait
+pub const fn fraktor_actor_domain::io::InterestWait::is_enabled(&self) -> bool	io-interest-wait
+pub const fn fraktor_actor_domain::io::InterestWait::ready(&mut self, op: u64) -> bool	io-interest-wait
+pub const fn fraktor_actor_domain::io::SelectorCapacity::admit(&mut self, retries_left: u32) -> CapacityVerdict	io-selector-capacity
+pub const fn fraktor_actor_domain::io::SelectorCapacity::is_limited(&self) -> bool	io-selector-capacity
+pub const fn fraktor_actor_domain::io::SelectorCapacity::new(limit: Option<u32>) -> Self	io-selector-capacity
+pub const fn fraktor_actor_domain::io::SelectorCapacity::release(&mut self)	io-selector-capacity
+pub const fn fraktor_actor_domain::io::SelectorCapacity::taken(&self) -> u32	io-selector-capacity
 pub const fn fraktor_actor_domain::pattern::BackoffFactor::from_bits(bits: u64) -> Self	backoff-factor-range
 pub const fn fraktor_actor_domain::pattern::BackoffFactor::is_exponential_backoff_factor(self) -> bool	backoff-factor-range
 pub const fn fraktor_actor_domain::pattern::BackoffFactor::is_random_factor(self) -> bool	backoff-factor-range
@@ -455,6 +482,7 @@ pub const fn fraktor_actor_kernel::kernel::dispatch::Throughput::messages(self) 
 pub const fn fraktor_actor_kernel::kernel::dispatch::Throughput::new(messages: u32) -> Self	gap-actor-mailbox
 pub const fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessagePriority::new(rank: i32) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessagePriority::rank(self) -> i32	data-value
+pub const fn fraktor_actor_kernel::kernel::io::BufferAllocationError::buffer_size(&self) -> usize	io-buffer-pool
 pub const fn fraktor_actor_kernel::kernel::io::dns::Message::flags(&self) -> MessageFlags	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::Message::id(&self) -> u16	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::MessageFlags::bits(self) -> u16	gap-host-sync
@@ -484,6 +512,8 @@ pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::new(message: &'a
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::position(&self) -> usize	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::starting_at(message: &'a [u8], position: usize) -> Self	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolve::request_type(&self) -> RequestType	stored-value
+pub const fn fraktor_actor_kernel::kernel::io::selection_handler::ChannelRegistration::key(&self) -> ChannelKey	io-selection-handler
+pub const fn fraktor_actor_kernel::kernel::io::selection_handler::Retry::retries_left(&self) -> u32	io-selection-handler
 pub const fn fraktor_actor_kernel::kernel::pattern::AskStart::decide(recipient_terminated: bool, timeout_is_zero: bool) -> Self	ask-start
 pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::error_type(&self) -> Option<&'static str>	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::success_message(message: Message) -> Self	remote-actor-message-serializers
@@ -596,6 +626,27 @@ pub const fn fraktor_actor_port::executor::ExecutorSettings::with_task_queue_siz
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_task_queue_type(mut self, queue_type: TaskQueueType) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_throughput(mut self, throughput: u32) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_throughput_deadline_time(mut self, deadline: Duration) -> Self	dispatcher-throughput-deadline
+pub const fn fraktor_actor_port::io::IoEvent::key(&self) -> ChannelKey	io-selector-port
+pub const fn fraktor_actor_port::io::errors::IoError::kind(&self) -> IoErrorKind	io-port-value
+pub const fn fraktor_actor_port::io::errors::IoError::new(kind: IoErrorKind, phase: IoPhase) -> Self	io-port-value
+pub const fn fraktor_actor_port::io::errors::IoError::os_code(&self) -> Option<i32>	io-port-value
+pub const fn fraktor_actor_port::io::errors::IoError::phase(&self) -> IoPhase	io-port-value
+pub const fn fraktor_actor_port::io::errors::IoError::with_os_code(mut self, code: i32) -> Self	io-port-value
+pub const fn fraktor_actor_port::io::ids::AcceptedId::listener(self) -> ChannelKey	io-port-value
+pub const fn fraktor_actor_port::io::ids::AcceptedId::new(listener: ChannelKey, number: u64) -> Self	io-port-value
+pub const fn fraktor_actor_port::io::ids::AcceptedId::number(self) -> u64	io-port-value
+pub const fn fraktor_actor_port::io::ids::ChannelKey::generation(self) -> u64	io-port-value
+pub const fn fraktor_actor_port::io::ids::ChannelKey::new(selector: SelectorId, slot: usize, generation: u64) -> Self	io-port-value
+pub const fn fraktor_actor_port::io::ids::ChannelKey::selector(self) -> SelectorId	io-port-value
+pub const fn fraktor_actor_port::io::ids::ChannelKey::slot(self) -> usize	io-port-value
+pub const fn fraktor_actor_port::io::ids::OperationId::new(number: u64) -> Self	io-port-value
+pub const fn fraktor_actor_port::io::ids::OperationId::number(self) -> u64	io-port-value
+pub const fn fraktor_actor_port::io::ids::SelectorId::new(number: u64) -> Self	io-port-value
+pub const fn fraktor_actor_port::io::ids::SelectorId::number(self) -> u64	io-port-value
+pub const fn fraktor_actor_port::io::options::InetSocketOption::phase(self) -> OptionPhase	io-port-value
+pub const fn fraktor_actor_port::io::options::SocketBufferSize::bytes(self) -> i32	io-port-value
+pub const fn fraktor_actor_port::io::options::SocketBufferSize::new(bytes: i32) -> Option<Self>	io-port-value
+pub const fn fraktor_actor_port::io::options::SocketOption::phase(self) -> OptionPhase	io-port-value
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::as_u64(self) -> u64	coordinated-shutdown-hooks
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::new(value: u64) -> Self	coordinated-shutdown-hooks
 pub const fn fraktor_actor_typed_domain::ChunkCollection::decide(first: bool, last: bool) -> Self	typed-delivery
@@ -2551,6 +2602,8 @@ pub const fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::IN_TABLE: u32
 pub const fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::WAITING: u32	waiting-run
 pub const fraktor_actor_domain::executor::CallingThreadQueueVisits::NONE: Self	calling-thread-queue-visits
 pub const fraktor_actor_domain::executor::CallingThreadQueueVisits::SWEEP_FROM: usize	calling-thread-queue-visits
+pub const fraktor_actor_domain::io::ChannelSlot::NEW: Self	io-channel-slot
+pub const fraktor_actor_domain::io::InterestWait::IDLE: Self	io-interest-wait
 pub const fraktor_actor_domain::routing::ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR: u32	gap-actor-domain
 pub const fraktor_actor_domain::serialization::decompression::Crc32::EMPTY: Self	serialization-gzip-framing
 pub const fraktor_actor_domain::serialization::decompression::GzipTrailer::LENGTH: usize	serialization-gzip-framing
@@ -2890,6 +2943,11 @@ pub enum fraktor_actor_domain::executor::WorkerCountDecision	worker-count
 pub enum fraktor_actor_domain::extension::ExtensionCaller	extension-reentry
 pub enum fraktor_actor_domain::extension::SchedulerChoice	extension-scheduler-choice
 pub enum fraktor_actor_domain::fsm::FsmStopKind	fsm-transition
+pub enum fraktor_actor_domain::io::BufferReturn	io-buffer-pool-state
+pub enum fraktor_actor_domain::io::BufferSource	io-buffer-pool-state
+pub enum fraktor_actor_domain::io::CapacityVerdict	io-selector-capacity
+pub enum fraktor_actor_domain::io::ChannelInterest	io-channel-slot
+pub enum fraktor_actor_domain::io::ChannelPhase	io-channel-slot
 pub enum fraktor_actor_domain::pattern::AskAwaiter<W>	data-value
 pub enum fraktor_actor_domain::pattern::AskCompletionAction	ask-lifecycle
 pub enum fraktor_actor_domain::pattern::AskOutcomeKind	ask-lifecycle
@@ -3016,6 +3074,16 @@ pub enum fraktor_actor_port::executor::TaskPeekingMode	data-value
 pub enum fraktor_actor_port::executor::TaskQueueType	data-value
 pub enum fraktor_actor_port::id::IdGenerationError	gap-ports
 pub enum fraktor_actor_port::id::IdGeneratorPolicy	gap-ports
+pub enum fraktor_actor_port::io::IoEvent	io-selector-port
+pub enum fraktor_actor_port::io::errors::IoErrorKind	io-port-value
+pub enum fraktor_actor_port::io::errors::IoPhase	io-port-value
+pub enum fraktor_actor_port::io::options::InetSocketOption	io-port-value
+pub enum fraktor_actor_port::io::options::OptionPhase	io-port-value
+pub enum fraktor_actor_port::io::options::SocketOption	io-port-value
+pub enum fraktor_actor_port::io::options::TcpSocketOption	io-port-value
+pub enum fraktor_actor_port::io::requests::AcceptMode	io-port-value
+pub enum fraktor_actor_port::io::requests::CloseMode	io-port-value
+pub enum fraktor_actor_port::io::requests::Interest	io-port-value
 pub enum fraktor_actor_port::scheduler::TickOutcome	gap-ports
 pub enum fraktor_actor_port::shutdown_hook::ShutdownHookError	coordinated-shutdown-hooks
 pub enum fraktor_actor_port::supervision::RunOutcome	gap-ports
@@ -4903,6 +4971,14 @@ pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::shutdown_hooks(&se
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>>	thread-names
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::user_name(&self) -> Option<String>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::wake_signal(&self) -> Option<Arc<dyn WakeSignal>>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::io::BufferLease::release(self)	io-buffer-pool
+pub fn fraktor_actor_kernel::kernel::io::BufferPool::acquire(&self) -> Result<BufferLease, BufferAllocationError>	io-buffer-pool
+pub fn fraktor_actor_kernel::kernel::io::BufferPool::buffer_size(&self) -> usize	io-buffer-pool
+pub fn fraktor_actor_kernel::kernel::io::BufferPool::checked_out(&self) -> u64	io-buffer-pool
+pub fn fraktor_actor_kernel::kernel::io::BufferPool::idle(&self) -> usize	io-buffer-pool
+pub fn fraktor_actor_kernel::kernel::io::BufferPool::new(buffer_size: usize, limit: usize, locks: &dyn LockFactory) -> Self	io-buffer-pool
+pub fn fraktor_actor_kernel::kernel::io::BufferPool::shutdown(&self)	io-buffer-pool
+pub fn fraktor_actor_kernel::kernel::io::IoExtension::manager_ref(&self) -> ActorRef	io-extension-manager
 pub fn fraktor_actor_kernel::kernel::io::dns::DomainName::as_str(&self) -> &str	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::DomainName::parse(reader: &mut WireReader<'_>) -> Result<Self, WireFormatError>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::Message::additional_records(&self) -> &[ResourceRecord]	gap-host-sync
@@ -4949,6 +5025,24 @@ pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::resol
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::search_domains(&self) -> &[String]	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::from_positive(value: Duration) -> Result<Self, NonPositiveTtlError>	dns-ttl
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::value(&self) -> Duration	stored-value
+pub fn fraktor_actor_kernel::kernel::io::manager_ref<E>(id: &E, system: &mut dyn ClassicActorSystemProvider) -> Result<ActorRef, ExtensionError> where E: ExtensionId, E::Ext: IoExtension	io-extension-manager
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::ChannelRegistration::cancel_and_close(self, mode: CloseMode, and_then: impl FnOnce() + Send + 'static)	io-selection-handler
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::ChannelRegistration::disable_interest(&mut self, interest: Interest) -> Result<(), IoError>	io-selection-handler
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::ChannelRegistration::enable_interest(&mut self, interest: Interest) -> Result<(), IoError>	io-selection-handler
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::ChannelRegistry::adopt(&self, channel_actor: &ActorRef, stream: Box<dyn AcceptedTcpStream>, options: SocketOptions) -> Result<(ChannelRegistration, Box<dyn TcpStreamChannel>), IoError>	io-transport-port-pending
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::ChannelRegistry::bind(&self, channel_actor: &ActorRef, request: ListenRequest) -> Result<(ChannelRegistration, Box<dyn TcpListenerChannel>), IoError>	io-transport-port-pending
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::ChannelRegistry::connect(&self, channel_actor: &ActorRef, request: ConnectRequest) -> Result<(ChannelRegistration, Box<dyn TcpStreamChannel>), IoError>	io-selection-handler
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::ChannelRegistry::registrations(&self) -> usize	io-selection-handler
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::ChannelRegistry::take_accepted(&self, id: AcceptedId) -> Option<Box<dyn AcceptedTcpStream>>	io-transport-port-pending
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::HasFailureMessage::failure_message(&self) -> Message	io-selection-handler
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::SelectionHandler::pool_props(settings: SelectionHandlerSettings, nr_of_selectors: usize, dispatcher: &str) -> Props	io-selection-handler
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::SelectionHandler::props(settings: SelectionHandlerSettings) -> Props	io-selection-handler
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::SelectionHandlerSettings::new(transport: Box<dyn TcpTransport>, locks: Arc<dyn LockFactory>) -> Self	io-selection-handler
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::SelectionHandlerSettings::with_max_channels_per_selector(mut self, limit: Option<NonZeroU32>) -> Self	io-selection-settings
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::SelectionHandlerSettings::with_selector_association_retries(mut self, retries: u32) -> Self	io-selection-settings
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::SelectionHandlerSettings::with_trace_logging(mut self, enabled: bool) -> Self	io-selection-settings
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::SelectionHandlerSettings::with_worker_dispatcher(mut self, dispatcher: &str) -> Self	io-selection-settings
+pub fn fraktor_actor_kernel::kernel::io::selection_handler::WorkerForCommand::new<C, P>(api_command: C, commander: ActorRef, child_props: P) -> Self where C: HasFailureMessage + 'static, P: Fn(&ChannelRegistry) -> Props + Send + Sync + 'static	io-selection-handler
 pub fn fraktor_actor_kernel::kernel::message::Envelope::new(recipient: ActorRef, message: Message, sender: ActorRef) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::message::Message::consistent_hash_key(&self) -> Option<ConsistentHashKey>	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::display_text(&self) -> String	gap-data-types
@@ -5378,6 +5472,29 @@ pub fn fraktor_actor_port::executor::ExecutorSettings::resolve_parallelism(&self
 pub fn fraktor_actor_port::executor::ExecutorSettings::resolve_task_queue_size(&self) -> Option<Option<NonZeroUsize>>	std-thread-pool-factory
 pub fn fraktor_actor_port::executor::ExecutorSettings::with_fallback(self, fallback: Self) -> Self	data-value
 pub fn fraktor_actor_port::id::IdGenerator::next_id(&self) -> Result<i16, IdGenerationError>	gap-ports
+pub fn fraktor_actor_port::io::AcceptedTcpStream::into_any(self: Box<Self>) -> Box<dyn Any + Send + Sync>	io-transport-port-pending
+pub fn fraktor_actor_port::io::FileTransferChannel::read_chunk(&mut self, offset: u64, dst: &mut [u8]) -> Result<usize, IoError>	io-transport-port-pending
+pub fn fraktor_actor_port::io::IoEventSink::post(&self, event: IoEvent)	io-selector-port
+pub fn fraktor_actor_port::io::IoSelector::adopt(&self, key: ChannelKey, op: OperationId, stream: Box<dyn AcceptedTcpStream>, options: SocketOptions) -> Result<Box<dyn TcpStreamChannel>, IoError>	io-transport-port-pending
+pub fn fraktor_actor_port::io::IoSelector::bind(&self, key: ChannelKey, op: OperationId, request: ListenRequest) -> Result<Box<dyn TcpListenerChannel>, IoError>	io-transport-port-pending
+pub fn fraktor_actor_port::io::IoSelector::cancel_and_close(&self, key: ChannelKey, mode: CloseMode)	io-selector-port
+pub fn fraktor_actor_port::io::IoSelector::connect(&self, key: ChannelKey, op: OperationId, request: ConnectRequest) -> Result<Box<dyn TcpStreamChannel>, IoError>	io-selector-port
+pub fn fraktor_actor_port::io::IoSelector::finish_connect(&self, key: ChannelKey, op: OperationId) -> Result<(), IoError>	io-transport-port-pending
+pub fn fraktor_actor_port::io::IoSelector::set_interest(&self, key: ChannelKey, interest: Interest, op: Option<OperationId>) -> Result<(), IoError>	io-selector-port
+pub fn fraktor_actor_port::io::IoSelector::shutdown(&self)	io-selector-port
+pub fn fraktor_actor_port::io::IoSelector::take_accepted(&self, id: AcceptedId) -> Option<Box<dyn AcceptedTcpStream>>	io-transport-port-pending
+pub fn fraktor_actor_port::io::TcpListenerChannel::accept(&self, op: OperationId, mode: AcceptMode) -> Result<(), IoError>	io-transport-port-pending
+pub fn fraktor_actor_port::io::TcpListenerChannel::cancel_accept(&self, op: OperationId)	io-transport-port-pending
+pub fn fraktor_actor_port::io::TcpStreamChannel::shutdown_write(&mut self) -> Result<(), IoError>	io-transport-port-pending
+pub fn fraktor_actor_port::io::TcpStreamChannel::try_read(&mut self, dst: &mut [u8]) -> Result<usize, IoError>	io-transport-port-pending
+pub fn fraktor_actor_port::io::TcpStreamChannel::try_write(&mut self, src: &[u8]) -> Result<usize, IoError>	io-transport-port-pending
+pub fn fraktor_actor_port::io::TcpTransport::open_file(&self, path: &FilePath) -> Result<Box<dyn FileTransferChannel>, IoError>	io-transport-port-pending
+pub fn fraktor_actor_port::io::TcpTransport::open_selector(&self, id: SelectorId, sink: Box<dyn IoEventSink>) -> Result<Box<dyn IoSelector>, IoError>	io-selector-port
+pub fn fraktor_actor_port::io::errors::IoError::description(&self) -> Option<&str>	io-port-value
+pub fn fraktor_actor_port::io::errors::IoError::with_description(mut self, description: impl Into<String>) -> Self	io-port-value
+pub fn fraktor_actor_port::io::options::SocketOptions::in_phase(&self, phase: OptionPhase) -> impl Iterator<Item = SocketOption> + '_	io-port-value
+pub fn fraktor_actor_port::io::requests::FilePath::as_str(&self) -> &str	io-port-value
+pub fn fraktor_actor_port::io::requests::FilePath::new(path: impl Into<String>) -> Self	io-port-value
 pub fn fraktor_actor_port::scheduler::SchedulerTick::close(&self)	gap-ports
 pub fn fraktor_actor_port::scheduler::SchedulerTick::is_closed(&self) -> bool	gap-ports
 pub fn fraktor_actor_port::scheduler::SchedulerTick::next_tick(&self) -> TickOutcome	gap-ports
@@ -9733,6 +9850,18 @@ pub fraktor_actor_domain::fsm::FsmTransitionDecision::clears_next_state_data: bo
 pub fraktor_actor_domain::fsm::FsmTransitionDecision::clears_stop_reason: bool	fsm-transition
 pub fraktor_actor_domain::fsm::FsmTransitionDecision::moved: bool	fsm-transition
 pub fraktor_actor_domain::fsm::FsmTransitionDecision::reported: bool	fsm-transition
+pub fraktor_actor_domain::io::BufferReturn::Cache	io-buffer-pool-state
+pub fraktor_actor_domain::io::BufferReturn::Drop	io-buffer-pool-state
+pub fraktor_actor_domain::io::BufferSource::Allocate	io-buffer-pool-state
+pub fraktor_actor_domain::io::BufferSource::Reuse	io-buffer-pool-state
+pub fraktor_actor_domain::io::CapacityVerdict::Refuse	io-selector-capacity
+pub fraktor_actor_domain::io::CapacityVerdict::Retry(u32)	io-selector-capacity
+pub fraktor_actor_domain::io::CapacityVerdict::Start	io-selector-capacity
+pub fraktor_actor_domain::io::ChannelInterest::Read	io-channel-slot
+pub fraktor_actor_domain::io::ChannelInterest::Write	io-channel-slot
+pub fraktor_actor_domain::io::ChannelPhase::Closing	io-channel-slot
+pub fraktor_actor_domain::io::ChannelPhase::Open	io-channel-slot
+pub fraktor_actor_domain::io::ChannelPhase::Vacant	io-channel-slot
 pub fraktor_actor_domain::pattern::AskAwaiter::Idle	data-value
 pub fraktor_actor_domain::pattern::AskAwaiter::Settled	data-value
 pub fraktor_actor_domain::pattern::AskAwaiter::Waiting(W)	data-value
@@ -10329,6 +10458,62 @@ pub fraktor_actor_port::id::IdGenerationError::EntropyUnavailable	gap-ports
 pub fraktor_actor_port::id::IdGeneratorPolicy::EnhancedDoubleHashRandom	gap-ports
 pub fraktor_actor_port::id::IdGeneratorPolicy::SecureRandom	gap-ports
 pub fraktor_actor_port::id::IdGeneratorPolicy::ThreadLocalRandom	gap-ports
+pub fraktor_actor_port::io::IoEvent::AcceptCancelled { key: ChannelKey, op: OperationId }	io-transport-port-pending
+pub fraktor_actor_port::io::IoEvent::AcceptFailed { key: ChannelKey, op: OperationId, error: IoError }	io-transport-port-pending
+pub fraktor_actor_port::io::IoEvent::AcceptWouldBlock { key: ChannelKey, op: OperationId }	io-transport-port-pending
+pub fraktor_actor_port::io::IoEvent::Accepted { key: ChannelKey, op: OperationId, accepted: AcceptedId }	io-transport-port-pending
+pub fraktor_actor_port::io::IoEvent::BindFailed { key: ChannelKey, op: OperationId, error: IoError }	io-transport-port-pending
+pub fraktor_actor_port::io::IoEvent::Bound { key: ChannelKey, op: OperationId, local: SocketAddr }	io-transport-port-pending
+pub fraktor_actor_port::io::IoEvent::Closed { key: ChannelKey }	io-selector-port
+pub fraktor_actor_port::io::IoEvent::ConnectFailed { key: ChannelKey, op: OperationId, error: IoError }	io-transport-port-pending
+pub fraktor_actor_port::io::IoEvent::ConnectPending { key: ChannelKey, op: OperationId }	io-transport-port-pending
+pub fraktor_actor_port::io::IoEvent::Connected { key: ChannelKey, op: OperationId, remote: SocketAddr, local: SocketAddr }	io-transport-port-pending
+pub fraktor_actor_port::io::IoEvent::Ready { key: ChannelKey, op: OperationId, interest: Interest }	io-selector-port
+pub fraktor_actor_port::io::errors::IoErrorKind::AddressInUse	io-port-value
+pub fraktor_actor_port::io::errors::IoErrorKind::AddressNotAvailable	io-port-value
+pub fraktor_actor_port::io::errors::IoErrorKind::BrokenPipe	io-port-value
+pub fraktor_actor_port::io::errors::IoErrorKind::Closed	io-port-value
+pub fraktor_actor_port::io::errors::IoErrorKind::ConnectionRefused	io-port-value
+pub fraktor_actor_port::io::errors::IoErrorKind::ConnectionReset	io-port-value
+pub fraktor_actor_port::io::errors::IoErrorKind::NotFound	io-port-value
+pub fraktor_actor_port::io::errors::IoErrorKind::Other	io-port-value
+pub fraktor_actor_port::io::errors::IoErrorKind::PermissionDenied	io-port-value
+pub fraktor_actor_port::io::errors::IoErrorKind::TimedOut	io-port-value
+pub fraktor_actor_port::io::errors::IoErrorKind::Unsupported	io-port-value
+pub fraktor_actor_port::io::errors::IoErrorKind::WouldBlock	io-port-value
+pub fraktor_actor_port::io::errors::IoErrorKind::WriteZero	io-port-value
+pub fraktor_actor_port::io::errors::IoPhase::Accept	io-port-value
+pub fraktor_actor_port::io::errors::IoPhase::Bind	io-port-value
+pub fraktor_actor_port::io::errors::IoPhase::Configure	io-port-value
+pub fraktor_actor_port::io::errors::IoPhase::Connect	io-port-value
+pub fraktor_actor_port::io::errors::IoPhase::Open	io-port-value
+pub fraktor_actor_port::io::errors::IoPhase::Read	io-port-value
+pub fraktor_actor_port::io::errors::IoPhase::Register	io-port-value
+pub fraktor_actor_port::io::errors::IoPhase::Write	io-port-value
+pub fraktor_actor_port::io::options::InetSocketOption::ReceiveBufferSize(SocketBufferSize)	io-port-value
+pub fraktor_actor_port::io::options::InetSocketOption::ReuseAddress(bool)	io-port-value
+pub fraktor_actor_port::io::options::InetSocketOption::ReusePort(bool)	io-port-value
+pub fraktor_actor_port::io::options::InetSocketOption::SendBufferSize(SocketBufferSize)	io-port-value
+pub fraktor_actor_port::io::options::InetSocketOption::TrafficClass(u8)	io-port-value
+pub fraktor_actor_port::io::options::OptionPhase::AfterConnect	io-port-value
+pub fraktor_actor_port::io::options::OptionPhase::BeforeBind	io-port-value
+pub fraktor_actor_port::io::options::SocketOption::Inet(InetSocketOption)	io-port-value
+pub fraktor_actor_port::io::options::SocketOption::Tcp(TcpSocketOption)	io-port-value
+pub fraktor_actor_port::io::options::TcpSocketOption::KeepAlive(bool)	io-port-value
+pub fraktor_actor_port::io::options::TcpSocketOption::OobInline(bool)	io-port-value
+pub fraktor_actor_port::io::options::TcpSocketOption::TcpNoDelay(bool)	io-port-value
+pub fraktor_actor_port::io::requests::AcceptMode::Try	io-port-value
+pub fraktor_actor_port::io::requests::AcceptMode::Wait	io-port-value
+pub fraktor_actor_port::io::requests::CloseMode::Abort	io-port-value
+pub fraktor_actor_port::io::requests::CloseMode::Graceful	io-port-value
+pub fraktor_actor_port::io::requests::ConnectRequest::local: Option<SocketAddr>	io-port-value
+pub fraktor_actor_port::io::requests::ConnectRequest::options: SocketOptions	io-port-value
+pub fraktor_actor_port::io::requests::ConnectRequest::remote: SocketAddr	io-port-value
+pub fraktor_actor_port::io::requests::Interest::Read	io-port-value
+pub fraktor_actor_port::io::requests::Interest::Write	io-port-value
+pub fraktor_actor_port::io::requests::ListenRequest::backlog: i32	io-port-value
+pub fraktor_actor_port::io::requests::ListenRequest::local: SocketAddr	io-port-value
+pub fraktor_actor_port::io::requests::ListenRequest::options: SocketOptions	io-port-value
 pub fraktor_actor_port::scheduler::TickOutcome::Advanced	gap-ports
 pub fraktor_actor_port::scheduler::TickOutcome::Sleep(Duration)	gap-ports
 pub fraktor_actor_port::scheduler::TickOutcome::Stopped	gap-ports
@@ -12719,6 +12904,7 @@ pub mod fraktor_actor_domain::event	namespace
 pub mod fraktor_actor_domain::executor	namespace
 pub mod fraktor_actor_domain::extension	extension-reentry
 pub mod fraktor_actor_domain::fsm	namespace
+pub mod fraktor_actor_domain::io	namespace
 pub mod fraktor_actor_domain::pattern	namespace
 pub mod fraktor_actor_domain::pattern::detached	namespace
 pub mod fraktor_actor_domain::receive_timeout	namespace
@@ -12782,6 +12968,7 @@ pub mod fraktor_actor_kernel::kernel::io::dns	namespace
 pub mod fraktor_actor_kernel::kernel::io::dns::dns_protocol	namespace
 pub mod fraktor_actor_kernel::kernel::io::dns::dns_resource_records	namespace
 pub mod fraktor_actor_kernel::kernel::io::dns::settings	namespace
+pub mod fraktor_actor_kernel::kernel::io::selection_handler	namespace
 pub mod fraktor_actor_kernel::kernel::message	namespace
 pub mod fraktor_actor_kernel::kernel::pattern	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::backoff	namespace
@@ -12819,6 +13006,11 @@ pub mod fraktor_actor_port::dns	namespace
 pub mod fraktor_actor_port::dns::resolv_conf	namespace
 pub mod fraktor_actor_port::executor	namespace
 pub mod fraktor_actor_port::id	namespace
+pub mod fraktor_actor_port::io	namespace
+pub mod fraktor_actor_port::io::errors	namespace
+pub mod fraktor_actor_port::io::ids	namespace
+pub mod fraktor_actor_port::io::options	namespace
+pub mod fraktor_actor_port::io::requests	namespace
 pub mod fraktor_actor_port::scheduler	namespace
 pub mod fraktor_actor_port::shutdown_hook	namespace
 pub mod fraktor_actor_port::supervision	namespace
@@ -13233,6 +13425,10 @@ pub struct fraktor_actor_domain::extension::PreparationOrder<K, S>	extension-pre
 pub struct fraktor_actor_domain::fsm::FsmMachineState	fsm-transition
 pub struct fraktor_actor_domain::fsm::FsmTerminationDecision	fsm-transition
 pub struct fraktor_actor_domain::fsm::FsmTransitionDecision	fsm-transition
+pub struct fraktor_actor_domain::io::BufferPoolState	io-buffer-pool-state
+pub struct fraktor_actor_domain::io::ChannelSlot	io-channel-slot
+pub struct fraktor_actor_domain::io::InterestWait	io-interest-wait
+pub struct fraktor_actor_domain::io::SelectorCapacity	io-selector-capacity
 pub struct fraktor_actor_domain::pattern::AskLifecycle	ask-lifecycle
 pub struct fraktor_actor_domain::pattern::BackoffFactor	backoff-factor-range
 pub struct fraktor_actor_domain::pattern::CircuitBreakerMachine	circuit-breaker-machine
@@ -13449,6 +13645,9 @@ pub struct fraktor_actor_kernel::kernel::event::LookupEventBus<E, C: PartialEq, 
 pub struct fraktor_actor_kernel::kernel::event::ScanningEventBus<E, C: PartialEq, S: PartialEq>	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::execution_context::Detour	detached-future
 pub struct fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext	serialized-suspendable-execution-context
+pub struct fraktor_actor_kernel::kernel::io::BufferAllocationError	io-buffer-pool
+pub struct fraktor_actor_kernel::kernel::io::BufferLease	io-buffer-pool
+pub struct fraktor_actor_kernel::kernel::io::BufferPool	io-buffer-pool
 pub struct fraktor_actor_kernel::kernel::io::dns::DomainName	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::Message	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::MessageFlags	gap-host-sync
@@ -13467,6 +13666,14 @@ pub struct fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig	da
 pub struct fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues	data-value
 pub struct fraktor_actor_kernel::kernel::io::dns::settings::NonPositiveTtlError	data-value
 pub struct fraktor_actor_kernel::kernel::io::dns::settings::Ttl	data-value
+pub struct fraktor_actor_kernel::kernel::io::selection_handler::ChannelReadable	io-selection-handler
+pub struct fraktor_actor_kernel::kernel::io::selection_handler::ChannelRegistration	io-selection-handler
+pub struct fraktor_actor_kernel::kernel::io::selection_handler::ChannelRegistry	io-selection-handler
+pub struct fraktor_actor_kernel::kernel::io::selection_handler::ChannelWritable	io-selection-handler
+pub struct fraktor_actor_kernel::kernel::io::selection_handler::Retry	io-selection-handler
+pub struct fraktor_actor_kernel::kernel::io::selection_handler::SelectionHandler	io-selection-handler
+pub struct fraktor_actor_kernel::kernel::io::selection_handler::SelectionHandlerSettings	io-selection-handler
+pub struct fraktor_actor_kernel::kernel::io::selection_handler::WorkerForCommand	io-selection-handler
 pub struct fraktor_actor_kernel::kernel::message::Envelope	gap-data-types
 pub struct fraktor_actor_kernel::kernel::message::Message	gap-data-types
 pub struct fraktor_actor_kernel::kernel::pattern::AskFuture	gap-actor-time
@@ -13573,6 +13780,16 @@ pub struct fraktor_actor_port::RunnableVTable	runnable
 pub struct fraktor_actor_port::dns::resolv_conf::ResolvConf	data-value
 pub struct fraktor_actor_port::dns::resolv_conf::ResolvConfParser	data-value
 pub struct fraktor_actor_port::executor::ExecutorSettings	data-value
+pub struct fraktor_actor_port::io::errors::IoError	io-port-value
+pub struct fraktor_actor_port::io::ids::AcceptedId	io-port-value
+pub struct fraktor_actor_port::io::ids::ChannelKey	io-port-value
+pub struct fraktor_actor_port::io::ids::OperationId	io-port-value
+pub struct fraktor_actor_port::io::ids::SelectorId	io-port-value
+pub struct fraktor_actor_port::io::options::SocketBufferSize	io-port-value
+pub struct fraktor_actor_port::io::options::SocketOptions	io-port-value
+pub struct fraktor_actor_port::io::requests::ConnectRequest	io-port-value
+pub struct fraktor_actor_port::io::requests::FilePath	io-port-value
+pub struct fraktor_actor_port::io::requests::ListenRequest	io-port-value
 pub struct fraktor_actor_port::shutdown_hook::ShutdownHookId	coordinated-shutdown-hooks
 pub struct fraktor_actor_port::thread::NewThread	thread-names
 pub struct fraktor_actor_port::thread::NoThread	thread-names
@@ -14748,6 +14965,8 @@ pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::ControlMessage	
 pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue: Send + Sync	message-queue
 pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueueFactory: Send + Sync	message-queue-factory
 pub trait fraktor_actor_kernel::kernel::executor::ShardBoundary: Send + Sync	gap-actor-executor
+pub trait fraktor_actor_kernel::kernel::io::IoExtension: Extension	io-extension-manager
+pub trait fraktor_actor_kernel::kernel::io::selection_handler::HasFailureMessage: fmt::Debug + Send + Sync	io-selection-handler
 pub trait fraktor_actor_kernel::kernel::message::MessageEnvelope: Any + Send + Sync	data-value
 pub trait fraktor_actor_kernel::kernel::message::MessageTransport	serialize-messages-verification
 pub trait fraktor_actor_kernel::kernel::routing::CustomRoutee: Send + Sync	gap-actor-routing
@@ -14780,6 +14999,13 @@ pub trait fraktor_actor_port::WakeSignalFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_port::compression::GzipInflater	serialization-gzip-framing
 pub trait fraktor_actor_port::dns::HostDnsConfiguration	gap-ports
 pub trait fraktor_actor_port::id::IdGenerator: Send + Sync	gap-ports
+pub trait fraktor_actor_port::io::AcceptedTcpStream: Any + Send + Sync	io-transport-port-pending
+pub trait fraktor_actor_port::io::FileTransferChannel: Send + Sync	io-transport-port-pending
+pub trait fraktor_actor_port::io::IoEventSink: Send + Sync	io-transport-port-pending
+pub trait fraktor_actor_port::io::IoSelector: Send + Sync	io-transport-port-pending
+pub trait fraktor_actor_port::io::TcpListenerChannel: Send + Sync	io-transport-port-pending
+pub trait fraktor_actor_port::io::TcpStreamChannel: Send + Sync	io-transport-port-pending
+pub trait fraktor_actor_port::io::TcpTransport: Send + Sync	io-transport-port-pending
 pub trait fraktor_actor_port::scheduler::SchedulerTick: Send + Sync	gap-ports
 pub trait fraktor_actor_port::shutdown_hook::ShutdownHooks: Send + Sync	coordinated-shutdown-hooks
 pub trait fraktor_actor_port::supervision::FailureCatcher: Send + Sync	gap-ports
