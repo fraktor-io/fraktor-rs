@@ -1,0 +1,18 @@
+{
+  "issue": 3527,
+  "behavior": "A nested field that comes to nothing hides its environment variable until the object around it is resolved. The first reader of the path settles the answer for the later ones. A reference that is an operand of a merge layer, and all that it leads to, neither settles the path nor obeys it. An object that replaced another value never hides the variable (HOCON.md:893-915 leaves the case open; observed on the published config 1.4.9 jar)",
+  "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
+  "module": "config_resolution",
+  "run": "nestedOmissionTest",
+  "replay": "config-resolution-nested-omissions",
+  "evidence": {
+    "operation": "Resolve nine documents in which `p.c` or `n.k` has no value, such as `p.c = ${?unset}, p.d = ${?p.c}, r = ${?unset}, r = ${?p.c}`, with six sets of environment variables and the reference written as `${n}`, `${?n}`, `${n[]}` and `${?n[]}`",
+    "observation": "`r` reads the variable in six of the documents, and nothing in the other three",
+    "pending": {
+      "quint": "Locally, quint test passes 91 runs of the spec; no CI run is recorded yet",
+      "reach": "The cached replay reaches every outcome of all nine documents locally; no CI run is recorded yet",
+      "rust": "Locally, the replay passes and the four mutants of the rule diverge at stepOmissions; no CI run is recorded yet",
+      "before_fix": "Locally, on the resolver before the fix, the replay fails at stepOmissions, reference: expected variable, got missing, and the walks of initOmissionSticks replay without a divergence; no CI run is recorded"
+    }
+  }
+}

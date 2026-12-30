@@ -1161,12 +1161,18 @@
       "tools/lean/product/ConfigEnv/Proofs.lean#env_own_append_reads_no_variable",
       "tools/lean/product/ConfigEnv/Proofs.lean#env_object_precedence",
       "tools/lean/product/ConfigEnv/Proofs.lean#env_omitted_child",
+      "tools/lean/product/ConfigEnv/Proofs.lean#omission_shared_outside_layers",
+      "tools/lean/product/ConfigEnv/Proofs.lean#omission_stays_apart_behind_layer",
+      "tools/lean/product/ConfigEnv/Proofs.lean#omission_first_reader_settles",
+      "tools/lean/product/ConfigEnv/Proofs.lean#known_omission_reuse",
+      "tools/lean/product/ConfigEnv/Proofs.lean#known_omission_private",
       "tools/lean/product/ConfigEnv/Proofs.lean#field_hash_step",
       "tools/lean/product/ConfigEnv/Proofs.lean#field_mask_width",
       "tools/lean/product/ConfigEnv/Proofs.lean#field_rank_bits"
     ],
     "mbt": [
       "config-resolution-environment",
+      "config-resolution-nested-omissions",
       "config-force-overrides"
     ],
     "quint": [
