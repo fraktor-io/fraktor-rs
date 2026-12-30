@@ -33248,10 +33248,10 @@ nodes:
     module: stream-tests
     class: FlowConcatAllSpec
     test_cases_approx: 9
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "All 9 cases run on stream actors through the production flat_map_concat, which is map(f).via(new FlattenMerge(1)) (Flow.scala:2802). The case at :119-134, whose function throws, uses try_flat_map_concat and returns the error. The case at :51-66 wires splitWhen(p).prefixAndTail(0).map(_._2).concatSubstreams from the production stages, because the kernel has no splitWhen on Source yet. TestPublisher has no autoOnSubscribe = false, so a publisher of the spec keeps the subscriber until the test sends onSubscribe (:92-117, :185-210)."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -33259,14 +33259,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 9
+    ported: 9
+    passing: 9
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_merge_lazy/flow_concat_all_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatSpec.scala
   name: stream-tests:FlowConcatSpec
   kind: test
