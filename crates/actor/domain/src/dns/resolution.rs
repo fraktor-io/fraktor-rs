@@ -16,16 +16,23 @@
 
 //! Which name is asked for next, and of which name server, until a resolution ends.
 
+mod answer_cache;
 mod attempt_replies;
 mod attempt_verdict;
+mod numeric_name;
+mod question_kind;
 mod question_reply;
 mod resolution_cursor;
 mod resolution_state;
 mod search_candidate;
 mod search_plan;
+mod zone;
 
+pub use answer_cache::AnswerCache;
 pub use attempt_replies::AttemptReplies;
 pub use attempt_verdict::AttemptVerdict;
+pub use numeric_name::NumericName;
+pub use question_kind::QuestionKind;
 pub use question_reply::QuestionReply;
 pub use resolution_cursor::ResolutionCursor;
 pub use resolution_state::ResolutionState;

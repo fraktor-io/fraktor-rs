@@ -16,17 +16,19 @@
 
 //! Unit tests for [`NumericName`](super::NumericName).
 //!
-//! What each name stands for was observed on Pekko v2.0.0 itself: `isIpv4Address` and `isIpv6Address` of
-//! `AsyncDnsResolver` and `InetAddress.getByName` were called with it.
+//! The examples cover Pekko v2.0.0 observations and the boundaries of the address patterns in
+//! `AsyncDnsResolver.scala:161-175`.
+
+use core::net::{Ipv4Addr, Ipv6Addr};
 
 use super::NumericName;
 
 fn v4(text: &str) -> Option<NumericName> {
-  Some(NumericName::V4(text.parse().expect("an IPv4 address")))
+  Some(NumericName::V4(text.parse::<Ipv4Addr>().expect("an IPv4 address").octets()))
 }
 
 fn v6(text: &str, scope_id: Option<u32>) -> Option<NumericName> {
-  Some(NumericName::V6(text.parse().expect("an IPv6 address"), scope_id))
+  Some(NumericName::V6(text.parse::<Ipv6Addr>().expect("an IPv6 address").octets(), scope_id))
 }
 
 const MALFORMED: Option<NumericName> = Some(NumericName::Malformed);
@@ -111,4 +113,16 @@ fn other_names_with_colons_are_looked_up() {
   for name in names {
     assert_eq!(NumericName::parse(name), None, "{name:?}");
   }
+}
+
+#[test]
+fn the_entire_pattern_must_match_before_address_validation() {
+  for name in ["256.0.0.1x", "256.0.0.1.2", "256.0.0.0000", "+1.0.0.1", "fe80::1%\n", "fe80::1%1\n2"] {
+    assert_eq!(NumericName::parse(name), None, "{name:?}");
+  }
+  for name in ["0.0.0.0\u{2028}", "255.255.255.255\u{2029}", "fe80::1%lo0\r\n", "::ffff:192.0.2.1%lo0"] {
+    assert_eq!(NumericName::parse(name), MALFORMED, "{name:?}");
+  }
+  assert_eq!(NumericName::parse("255.255.255.255"), v4("255.255.255.255"));
+  assert_eq!(NumericName::parse("fe80::1%00000000000000000000000001"), v6("fe80::1", Some(1)));
 }

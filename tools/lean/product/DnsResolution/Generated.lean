@@ -20,6 +20,29 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_domain
 
+/-- [fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache]
+    Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.resolution.answer_cache.AnswerCache where
+| Positive : dns.resolution.answer_cache.AnswerCache
+| Negative : dns.resolution.answer_cache.AnswerCache
+| Skip : dns.resolution.answer_cache.AnswerCache
+
+/-- [fraktor_actor_domain::dns::resolution::answer_cache::{fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache}::for_answer]:
+    Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 33:2-41:3
+    Visibility: public -/
+def dns.resolution.answer_cache.AnswerCache.for_answer
+  (empty : Bool) (negative_never : Bool) :
+  Result dns.resolution.answer_cache.AnswerCache
+  := do
+  if empty
+  then
+    if negative_never
+    then ok dns.resolution.answer_cache.AnswerCache.Skip
+    else ok dns.resolution.answer_cache.AnswerCache.Negative
+  else ok dns.resolution.answer_cache.AnswerCache.Positive
+
 /-- [fraktor_actor_domain::dns::resolution::question_reply::QuestionReply]
     Source: 'crates/actor/domain/src/dns/resolution/question_reply.rs', lines 21:0-30:1
     Visibility: public -/
@@ -89,6 +112,209 @@ def dns.resolution.attempt_replies.AttemptReplies.verdict
       ok dns.resolution.attempt_verdict.AttemptVerdict.SecondFailed
   | dns.resolution.question_reply.QuestionReply.Failed =>
     ok dns.resolution.attempt_verdict.AttemptVerdict.FirstFailed
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::NumericName]
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 32:0-42:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.resolution.numeric_name.NumericName where
+| V4 : Array Std.U8 4#usize → dns.resolution.numeric_name.NumericName
+| V6 :
+  Array Std.U8 16#usize →
+  Option Std.U32 →
+  dns.resolution.numeric_name.NumericName
+| NamedZone : dns.resolution.numeric_name.NumericName
+| Malformed : dns.resolution.numeric_name.NumericName
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::ipv4]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 58:2-73:3 -/
+def dns.resolution.numeric_name.NumericName.ipv4
+  (fields : ((Option Std.U16) × (Option Std.U16) × (Option Std.U16) ×
+  (Option Std.U16))) (extra : Bool) (whole : Bool) :
+  Result (Option dns.resolution.numeric_name.NumericName)
+  := do
+  let (o, o1, o2, o3) := fields
+  match o with
+  | none => ok none
+  | some a =>
+    match o1 with
+    | none => ok none
+    | some b =>
+      match o2 with
+      | none => ok none
+      | some c =>
+        match o3 with
+        | none => ok none
+        | some d =>
+          if extra
+          then ok none
+          else
+            if whole
+            then
+              if a > 255#u16
+              then ok (some dns.resolution.numeric_name.NumericName.Malformed)
+              else
+                if b > 255#u16
+                then
+                  ok (some dns.resolution.numeric_name.NumericName.Malformed)
+                else
+                  if c > 255#u16
+                  then
+                    ok (some dns.resolution.numeric_name.NumericName.Malformed)
+                  else
+                    if d > 255#u16
+                    then
+                      ok (some
+                        dns.resolution.numeric_name.NumericName.Malformed)
+                    else
+                      let i ← lift (UScalar.cast .U8 a)
+                      let i1 ← lift (UScalar.cast .U8 b)
+                      let i2 ← lift (UScalar.cast .U8 c)
+                      let i3 ← lift (UScalar.cast .U8 d)
+                      ok (some (dns.resolution.numeric_name.NumericName.V4
+                        (Array.make 4#usize [ i, i1, i2, i3 ])))
+            else ok (some dns.resolution.numeric_name.NumericName.Malformed)
+
+/-- [fraktor_actor_domain::dns::resolution::zone::Zone]
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 21:0-26:1 -/
+@[discriminant isize]
+inductive dns.resolution.zone.Zone where
+| Absent : dns.resolution.zone.Zone
+| Empty : dns.resolution.zone.Zone
+| Named : dns.resolution.zone.Zone
+| Number : Std.U32 → dns.resolution.zone.Zone
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::ipv6]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 98:2-118:3 -/
+def dns.resolution.numeric_name.NumericName.ipv6
+  (address : Option (Array Std.U8 16#usize))
+  (mapped : Option (Array Std.U8 4#usize)) (zone : dns.resolution.zone.Zone)
+  (suffix_matches : Bool) (whole : Bool) :
+  Result (Option dns.resolution.numeric_name.NumericName)
+  := do
+  match address with
+  | none => ok none
+  | some ip =>
+    match zone with
+    | dns.resolution.zone.Zone.Absent =>
+      if suffix_matches
+      then
+        if whole
+        then
+          match mapped with
+          | none =>
+            ok (some (dns.resolution.numeric_name.NumericName.V6 ip none))
+          | some v4 =>
+            ok (some (dns.resolution.numeric_name.NumericName.V4 v4))
+        else ok (some dns.resolution.numeric_name.NumericName.Malformed)
+      else ok none
+    | dns.resolution.zone.Zone.Empty => ok none
+    | dns.resolution.zone.Zone.Named =>
+      if suffix_matches
+      then
+        if whole
+        then
+          match mapped with
+          | none => ok (some dns.resolution.numeric_name.NumericName.NamedZone)
+          | some _ =>
+            ok (some dns.resolution.numeric_name.NumericName.Malformed)
+        else ok (some dns.resolution.numeric_name.NumericName.Malformed)
+      else ok none
+    | dns.resolution.zone.Zone.Number number =>
+      if suffix_matches
+      then
+        if whole
+        then
+          match mapped with
+          | none =>
+            ok (some (dns.resolution.numeric_name.NumericName.V6 ip (some
+              number)))
+          | some _ =>
+            ok (some dns.resolution.numeric_name.NumericName.Malformed)
+        else ok (some dns.resolution.numeric_name.NumericName.Malformed)
+      else ok none
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::field]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 121:0-127:1 -/
+def dns.resolution.numeric_name.field
+  (len : Std.Usize) (decimal : Bool) (value : Option Std.U16) :
+  Result (Option Std.U16)
+  := do
+  if decimal
+  then
+    if len > 0#usize
+    then if len <= 3#usize
+         then ok value
+         else ok none
+    else ok none
+  else ok none
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::valid_suffix]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 130:0-132:1 -/
+def dns.resolution.numeric_name.valid_suffix
+  (first : Option Std.U32) (more : Bool) : Result Bool := do
+  if more
+  then ok false
+  else
+    match first with
+    | none => ok true
+    | some i =>
+      match i with
+      | 133#uscalar => ok true
+      | 8232#uscalar => ok true
+      | 8233#uscalar => ok true
+      | _ => ok false
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::is_line_end]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 135:0-137:1 -/
+def dns.resolution.numeric_name.is_line_end (c : Std.U32) : Result Bool := do
+  match c with
+  | 10#uscalar => ok true
+  | 13#uscalar => ok true
+  | 133#uscalar => ok true
+  | 8232#uscalar => ok true
+  | 8233#uscalar => ok true
+  | _ => ok false
+
+/-- [fraktor_actor_domain::dns::resolution::numeric_name::is_white_space]:
+    Source: 'crates/actor/domain/src/dns/resolution/numeric_name.rs', lines 140:0-142:1 -/
+def dns.resolution.numeric_name.is_white_space
+  (c : Std.U32) : Result Bool := do
+  if 9#u32 <= c
+  then
+    if c <= 13#u32
+    then ok true
+    else match c with
+         | 32#uscalar => ok true
+         | _ => ok false
+  else match c with
+       | 32#uscalar => ok true
+       | _ => ok false
+
+/-- [fraktor_actor_domain::dns::resolution::question_kind::QuestionKind]
+    Source: 'crates/actor/domain/src/dns/resolution/question_kind.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.resolution.question_kind.QuestionKind where
+| Ipv4 : dns.resolution.question_kind.QuestionKind
+| Ipv6 : dns.resolution.question_kind.QuestionKind
+| Srv : dns.resolution.question_kind.QuestionKind
+
+/-- [fraktor_actor_domain::dns::resolution::question_kind::{fraktor_actor_domain::dns::resolution::question_kind::QuestionKind}::addresses]:
+    Source: 'crates/actor/domain/src/dns/resolution/question_kind.rs', lines 33:2-35:3
+    Visibility: public -/
+def dns.resolution.question_kind.QuestionKind.addresses
+  (ipv4 : Bool) (ipv6 : Bool) :
+  Result ((Option dns.resolution.question_kind.QuestionKind) × (Option
+    dns.resolution.question_kind.QuestionKind))
+  := do
+  let o ←
+    if ipv4
+    then ok (some dns.resolution.question_kind.QuestionKind.Ipv4)
+    else ok none
+  if ipv6
+  then ok (o, some dns.resolution.question_kind.QuestionKind.Ipv6)
+  else ok (o, none)
 
 /-- [fraktor_actor_domain::dns::resolution::search_plan::SearchPlan]
     Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 30:0-33:1
@@ -280,5 +506,24 @@ def dns.resolution.search_plan.SearchPlan.new
   else
     let i ← lift (IScalar.hcast .Usize ndots)
     ok { search_domains, given_first := (dots >= i) }
+
+/-- [fraktor_actor_domain::dns::resolution::zone::{fraktor_actor_domain::dns::resolution::zone::Zone}::after_percent]:
+    Source: 'crates/actor/domain/src/dns/resolution/zone.rs', lines 29:2-37:3 -/
+def dns.resolution.zone.Zone.after_percent
+  (len : Std.Usize) (decimal : Bool) (value : Option Std.U32) :
+  Result dns.resolution.zone.Zone
+  := do
+  if len = 0#usize
+  then ok dns.resolution.zone.Zone.Empty
+  else
+    match value with
+    | none => ok dns.resolution.zone.Zone.Named
+    | some number =>
+      if decimal
+      then
+        if number <= 2147483647#u32
+        then ok (dns.resolution.zone.Zone.Number number)
+        else ok dns.resolution.zone.Zone.Named
+      else ok dns.resolution.zone.Zone.Named
 
 end fraktor_actor_domain
