@@ -17,8 +17,10 @@
 //! `FlattenMerge`, `FlattenConcat` and `MapConcat` (`StreamOfStreams.scala`, `FlattenConcat.scala`,
 //! `MapConcat.scala`).
 
+mod flatten_input;
 mod flatten_stage;
 mod map_concat_stage;
 
-pub use flatten_stage::{FlattenStage, FlattenSubSource};
+pub use flatten_input::{FlattenInput, FlattenSubSource};
+pub use flatten_stage::FlattenStage;
 pub use map_concat_stage::MapConcatStage;

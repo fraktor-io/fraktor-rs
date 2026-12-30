@@ -20,39 +20,36 @@
 use alloc::{boxed::Box, collections::VecDeque, vec};
 use core::{marker::PhantomData, num::NonZeroUsize};
 
+use super::{FlattenInput, FlattenSubSource};
 use crate::kernel::{
+  attributes::Attributes,
   error::StreamError,
   operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-  substream::sink::{SubSink, SubSinkInlet, SubSinkInletHandler},
+  substream::sink::{SubSinkInlet, SubSinkInletHandler},
   traversal::NotUsed,
 };
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 
-/// Binder for an inner source pushed to the inlet of a [`FlattenStage`].
-///
-/// The stage creates a [`SubSinkInlet`] for each inner source and hands its [`SubSink`] to this
-/// binder so the inner source is wired into the substream sink.
-pub type FlattenSubSource<T> = Box<dyn FnOnce(SubSink<T>) -> Result<(), StreamError> + Send>;
-
 /// Flattens a bounded number of inner sources into a single outlet using [`SubSinkInlet`].
 ///
-/// The elements of its inlet are inner source binders ([`FlattenSubSource<T>`]).
-pub struct FlattenStage<T> {
+/// The elements of its inlet are inner sources ([`FlattenInput`]), such as [`Source`](crate::kernel::dsl::Source).
+/// The stage runs each of them, apart from [`Source::empty`](crate::kernel::dsl::Source::empty), which it drops.
+pub struct FlattenStage<T, S = FlattenSubSource<T>> {
   width: NonZeroUsize,
   ordered: bool,
-  element: PhantomData<fn() -> T>,
+  ports: PhantomData<fn(S) -> T>,
 }
 
-impl<T> FlattenStage<T> {
+impl<T, S> FlattenStage<T, S> {
   /// Satisfies each request with the element that arrived first, whichever source it came from
   /// (`FlattenMerge`, `StreamOfStreams.scala:89-93,214-231`).
   #[must_use]
   pub const fn merge(breadth: NonZeroUsize) -> Self {
-    Self { width: breadth, ordered: false, element: PhantomData }
+    Self { width: breadth, ordered: false, ports: PhantomData }
   }
 
   /// Starts sources concurrently but drains each in arrival order (`FlattenConcat`,
@@ -62,7 +59,7 @@ impl<T> FlattenStage<T> {
   /// source after it is pulled once as soon as it becomes the first (`FlattenConcat.scala:334-337`).
   #[must_use]
   pub const fn concat(parallelism: NonZeroUsize) -> Self {
-    Self { width: parallelism, ordered: true, element: PhantomData }
+    Self { width: parallelism, ordered: true, ports: PhantomData }
   }
 }
 
@@ -259,13 +256,19 @@ impl<T: Send + 'static> SubSinkInletHandler<T> for SlotHandler<T> {
   }
 }
 
-struct Input<T> {
+struct Input<T, S> {
   queue: SharedCore<Queue<T>>,
+  attributes: Attributes,
+  source: PhantomData<fn(S)>,
 }
 
-impl<T: Send + 'static> InHandler for Input<T> {
+impl<T: Send + 'static, S: FlattenInput<T>> InHandler for Input<T, S> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let binder = cx.grab::<FlattenSubSource<T>>(IN)?;
+    let source = cx.grab::<S>(IN)?;
+    // `Source.empty` takes no slot (`StreamOfStreams.scala:107-111,145`, `FlattenConcat.scala:70-76,281`).
+    if source.is_empty_source() {
+      return self.queue.run(|q| q.try_pull_outer(cx));
+    }
     let sink = self.queue.run(|q| {
       if q.slots.len() == q.width.get() {
         return Err(StreamError::from_message("flatten capacity exceeded"));
@@ -283,7 +286,7 @@ impl<T: Send + 'static> InHandler for Input<T> {
       q.try_pull_outer(cx)?;
       Ok(sink)
     })?;
-    binder(sink)
+    source.run_into(sink, cx, &self.attributes)
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
@@ -304,12 +307,12 @@ impl<T: Send + 'static> OutHandler for Output<T> {
   }
 }
 
-impl<T: Send + 'static> TypedFlowStage for FlattenStage<T> {
-  type In = FlattenSubSource<T>;
+impl<T: Send + 'static, S: FlattenInput<T>> TypedFlowStage for FlattenStage<T, S> {
+  type In = S;
   type Out = T;
 }
 
-impl<T: Send + 'static> FlowStage for FlattenStage<T> {
+impl<T: Send + 'static, S: FlattenInput<T>> FlowStage for FlattenStage<T, S> {
   type Mat = NotUsed;
 
   fn create_logic_and_materialized_value(
@@ -332,7 +335,8 @@ impl<T: Send + 'static> FlowStage for FlattenStage<T> {
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label(label);
     logic.set_attributes(cx.inherited());
-    logic.set_in_handler(0, Box::new(Input { queue: queue.clone() }));
+    let input = Input { queue: queue.clone(), attributes: cx.inherited().clone(), source: PhantomData::<fn(S)> };
+    logic.set_in_handler(0, Box::new(input));
     logic.set_out_handler(0, Box::new(Output(queue.clone())));
     logic.set_post_stop_fallible(move || {
       queue.run(|q| {

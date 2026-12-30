@@ -16,22 +16,23 @@
 
 //! Chained port operations of `~>` (`Graph.scala:1930-1960`).
 
-use core::error::Error;
+use core::{error::Error, num::NonZeroUsize};
 
 use fraktor_stream_domain::graph_ops::GraphWiringError;
 
 use super::{GraphDsl, GraphFlow, TypedFlow};
 use crate::kernel::{
   attributes::Attributes,
+  dsl::Source,
   error::StreamError,
   operators::{
     collect::{CollectFirstStage, CollectWhileStage},
-    flatten::MapConcatStage,
+    flatten::{FlattenStage, MapConcatStage},
     ops::{CollectStage, DropStage, TakeStage},
     stateful_map_concat::StatefulMapConcatStage,
     windowing::LimitWeightedStage,
     zip_with_index::ZipWithIndexStage,
-    TakeWhileStage, TypedFlowStage,
+    MapStage, TakeWhileStage, TypedFlowStage,
   },
   shape::{FlowShape, Inlet, Outlet, UniformFanInShape},
   traversal::NotUsed,
@@ -157,6 +158,33 @@ impl<'a, T: Send + 'static> PortOps<'a, T> {
     E: Error + Send + Sync + 'static,
   {
     self.through(MapConcatStage::try_new(f))
+  }
+
+  /// Runs the source that `f` makes of an element, and emits its elements before it takes the next element
+  /// (`flatMapConcat`, `Flow.scala:2802`).
+  ///
+  /// # Errors
+  /// Returns a wiring error if the outlet is unknown or already connected.
+  pub fn flat_map_concat<O: Send + 'static, M: Send + 'static>(
+    self,
+    f: impl Fn(T) -> Source<O, M> + Send + Sync + 'static,
+  ) -> Result<PortOps<'a, O>, GraphWiringError> {
+    self.append(MapStage::new(f))?.append(FlattenStage::merge(NonZeroUsize::MIN))
+  }
+
+  /// Like [`flat_map_concat`](Self::flat_map_concat); an `Err` of `f` goes to the supervision strategy as a
+  /// thrown exception does.
+  ///
+  /// # Errors
+  /// Returns a wiring error if the outlet is unknown or already connected.
+  pub fn try_flat_map_concat<O: Send + 'static, M: Send + 'static, E>(
+    self,
+    f: impl Fn(T) -> Result<Source<O, M>, E> + Send + Sync + 'static,
+  ) -> Result<PortOps<'a, O>, GraphWiringError>
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    self.append(MapStage::try_new(f))?.append(FlattenStage::merge(NonZeroUsize::MIN))
   }
 
   /// Fails the stream when more than `max` elements arrive (`limit`, `Flow.scala:1927`).
@@ -326,5 +354,15 @@ impl<'a, T: Send + 'static> PortOps<'a, T> {
     let (shape, value) = GraphFlow::from_flow_stage(stage).add_to(self.builder)?;
     self.builder.discard(value)?;
     self.via(&shape)
+  }
+}
+
+impl<'a, T: Send + 'static, M: Send + 'static> PortOps<'a, Source<T, M>> {
+  /// Emits the elements of each source before it takes the next one (`flatten`, `Flow.scala:2846`).
+  ///
+  /// # Errors
+  /// Returns a wiring error if the outlet is unknown or already connected.
+  pub fn flatten(self) -> Result<PortOps<'a, T>, GraphWiringError> {
+    self.flat_map_concat(|source| source)
   }
 }

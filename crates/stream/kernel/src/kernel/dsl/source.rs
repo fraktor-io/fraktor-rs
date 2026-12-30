@@ -18,7 +18,7 @@
 //! `SourceSpec.scala:56-64`).
 
 use alloc::{boxed::Box, string::String, vec::Vec};
-use core::{error::Error, fmt, iter, time::Duration};
+use core::{error::Error, fmt, iter, num::NonZeroUsize, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
   logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher},
@@ -41,13 +41,13 @@ use crate::kernel::{
     basic_sources_sinks::{MaybePromise, MaybeSource, NeverSource, SinkValue, TickSource},
     collect::{CollectFirstStage, CollectWhileStage},
     filter::FilterStage,
-    flatten::MapConcatStage,
+    flatten::{FlattenStage, MapConcatStage},
     ops::{CollectStage, DropStage, TakeStage},
     recover::RecoverSource,
     stateful_map_concat::{StatefulMapConcatAccumulator, StatefulMapConcatStage},
     windowing::LimitWeightedStage,
     zip_with_index::ZipWithIndexStage,
-    LogStage, LogWithMarkerStage, SourceStage, TakeWhileStage, TypedFlowStage,
+    LogStage, LogWithMarkerStage, MapStage, SourceStage, TakeWhileStage, TypedFlowStage,
   },
   shape::{FlowShape, Outlet},
   substream::{sink::SubSink, source::SubSource},
@@ -461,6 +461,33 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     self.via_stage(MapConcatStage::try_new(f))
   }
 
+  /// Runs the source that `f` makes of an element, and emits its elements before it takes the next element
+  /// (`flatMapConcat`, `Flow.scala:2802`).
+  ///
+  /// It completes when the upstream and the last source have completed, and fails as soon as one of them
+  /// fails. A panic of `f` goes to the supervision strategy. A source is asked for an element ahead of the
+  /// demand of the downstream.
+  #[must_use]
+  pub fn flat_map_concat<T: Send + 'static, M: Send + 'static>(
+    self,
+    f: impl Fn(Out) -> Source<T, M> + Send + Sync + 'static,
+  ) -> Source<T, Mat> {
+    self.via_stage(MapStage::new(f)).via_stage(FlattenStage::merge(NonZeroUsize::MIN))
+  }
+
+  /// Like [`flat_map_concat`](Self::flat_map_concat); an `Err` of `f` goes to the supervision strategy as a
+  /// thrown exception does.
+  #[must_use]
+  pub fn try_flat_map_concat<T: Send + 'static, M: Send + 'static, E>(
+    self,
+    f: impl Fn(Out) -> Result<Source<T, M>, E> + Send + Sync + 'static,
+  ) -> Source<T, Mat>
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    self.via_stage(MapStage::try_new(f)).via_stage(FlattenStage::merge(NonZeroUsize::MIN))
+  }
+
   /// Fails with [`StreamLimitReachedError`](crate::kernel::error::StreamLimitReachedError) when more than
   /// `max` elements arrive (`Source.limit`, `Flow.scala:1927`).
   ///
@@ -739,5 +766,15 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     adapter: LogMarkerAdapter,
   ) -> Self {
     self.via_stage(LogWithMarkerStage::with_extract(name, marker, extract).with_adapter(adapter))
+  }
+}
+
+impl<T: Send + 'static, M: Send + 'static, Mat: Send + 'static> Source<Source<T, M>, Mat> {
+  /// Emits the elements of each source before it takes the next one (`flatten`, `Flow.scala:2846`).
+  ///
+  /// This is [`flat_map_concat`](Self::flat_map_concat) with the identity.
+  #[must_use]
+  pub fn flatten(self) -> Source<T, Mat> {
+    self.flat_map_concat(|source| source)
   }
 }
