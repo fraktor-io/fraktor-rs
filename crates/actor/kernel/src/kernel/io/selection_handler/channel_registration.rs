@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 
 use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
-use fraktor_actor_port::io::ids::ChannelKey;
+use fraktor_actor_port::io::ids::{ChannelKey, OperationId};
 use fraktor_actor_port::io::requests::{CloseMode, Interest};
 
 use super::channel_registry::Registry;
@@ -52,30 +52,26 @@ impl ChannelRegistration {
   /// # Errors
   ///
   /// Returns why the host did not take the request, and [`Closed`](IoErrorKind::Closed) when the channel
-  /// is closed. No notice comes then.
+  /// is closed. A host error closes the channel and releases the registration.
   pub fn enable_interest(&mut self, interest: Interest) -> Result<(), IoError> {
-    let table = &self.registry.table;
-    let Ok(request) = table.enable(self.key, interest) else {
+    let Ok(request) = self.registry.table.enable(self.key, interest) else {
       return Err(IoError::new(IoErrorKind::Closed, IoPhase::Register));
     };
     let Some(op) = request else {
       return Ok(());
     };
-    let asked = self.registry.selector.set_interest(self.key, interest, Some(op));
-    if asked.is_err() {
-      table.disable(self.key, interest);
-    }
-    asked
+    self.set_interest(interest, Some(op))
   }
 
   /// Asks for no notice about `interest`. One that the host has sent already still comes, as in Pekko.
   ///
   /// # Errors
   ///
-  /// Returns why the host did not take the request.
+  /// Returns why the host did not take the request. A host error closes the channel and releases the
+  /// registration.
   pub fn disable_interest(&mut self, interest: Interest) -> Result<(), IoError> {
     if self.registry.table.disable(self.key, interest) {
-      self.registry.selector.set_interest(self.key, interest, None)
+      self.set_interest(interest, None)
     } else {
       Ok(())
     }
@@ -88,6 +84,12 @@ impl ChannelRegistration {
     if let Some(and_then) = self.close(mode, Some(Box::new(and_then))) {
       and_then();
     }
+  }
+
+  fn set_interest(&self, interest: Interest, op: Option<OperationId>) -> Result<(), IoError> {
+    self.registry.selector.set_interest(self.key, interest, op).inspect_err(|_| {
+      drop(self.registry.table.vacate(self.key));
+    })
   }
 
   /// Asks the host to close an open channel. Gives `and_then` back when there is nothing to ask for.
