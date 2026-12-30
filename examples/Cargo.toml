@@ -146,6 +146,7 @@ tokio = { version = "1", default-features = false, features = ["rt", "time"], op
 [dev-dependencies]
 fraktor-actor = { path = "../crates/actor/bundle" }
 fraktor-actor-adaptor-std = { path = "../crates/actor/adaptor-std" }
+fraktor-actor-typed = { path = "../crates/actor-typed/bundle" }
 fraktor-persistence-testkit = { path = "../crates/persistence-testkit/bundle" }
 fraktor-remote = { path = "../crates/remote/bundle" }
 fraktor-remote-adaptor-std = { path = "../crates/remote/adaptor-std" }
@@ -176,6 +177,15 @@ path = "examples/actor/adaptor/custom_port_minimal.rs"
 [[example]]
 name = "smoke_hello"
 path = "examples/actor/adaptor/smoke_hello.rs"
+
+[[example]]
+name = "typed_adaptor_std_hello"
+path = "examples/actor/adaptor/typed_adaptor_std_hello.rs"
+
+[[example]]
+name = "typed_adaptor_tokio_hello"
+path = "examples/actor/adaptor/typed_adaptor_tokio_hello.rs"
+required-features = ["tokio"]
 
 [[example]]
 name = "classic_01_hello"
