@@ -110,6 +110,7 @@ Address の段では、オーナー裁定 に従い、値と判定を kernel-dom
 | `extension/scheduler_choice.rs` | `SchedulerChoice` | ExtensionSchedulerChoice | 抽出 |
 | `receive_timeout/*` | `ReceiveTimeoutSetting`・`ReceiveTimeoutState`・`ReceiveTimeoutTask` | ReceiveTimeout | 抽出 |
 | `routing/resizer_bounds.rs` | `ResizerBounds` | ResizerBounds | 手書きの模型（`rust_paths` が空） |
+| `routing/router_declaration.rs` | `RouterDeclaration` | RouterDeclaration | 抽出 |
 | `supervision/hook_outcome_resolution.rs` | `HookOutcomeResolution` | HookOutcomeResolution | 抽出 |
 | `supervision/restart_history.rs`・`retry_limit.rs` | `RestartHistory`・`RetryLimit` | RestartHistory | 抽出（crate 全体） |
 

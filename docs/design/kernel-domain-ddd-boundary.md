@@ -110,6 +110,7 @@ Do not move VOs without decision logic (plain enums or wrappers) by themselves. 
 | `extension/scheduler_choice.rs` | `SchedulerChoice` | ExtensionSchedulerChoice | Extracted |
 | `receive_timeout/*` | `ReceiveTimeoutSetting`, `ReceiveTimeoutState`, `ReceiveTimeoutTask` | ReceiveTimeout | Extracted |
 | `routing/resizer_bounds.rs` | `ResizerBounds` | ResizerBounds | Hand-written model (`rust_paths` empty) |
+| `routing/router_declaration.rs` | `RouterDeclaration` | RouterDeclaration | Extracted |
 | `supervision/hook_outcome_resolution.rs` | `HookOutcomeResolution` | HookOutcomeResolution | Extracted |
 | `supervision/restart_history.rs`, `retry_limit.rs` | `RestartHistory`, `RetryLimit` | RestartHistory | Extracted (whole crate) |
 

@@ -23564,6 +23564,100 @@ def routing.routee_mailbox_load.RouteeMailboxLoad.score
     let i ← routing.mailbox_depth.MailboxDepth.score depth
     busy + i
 
+/-- [fraktor_actor_domain::routing::router_declaration::{impl core::clone::Clone for fraktor_actor_domain::routing::router_declaration::RouterDeclaration}::clone]:
+    Source: 'crates/actor/domain/src/routing/router_declaration.rs', lines 24:9-24:14
+    Visibility: public -/
+def routing.router_declaration.RouterDeclaration.Insts.CoreCloneClone.clone
+  (self : routing.router_declaration.RouterDeclaration) :
+  Result routing.router_declaration.RouterDeclaration
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::routing::router_declaration::{impl core::clone::Clone for fraktor_actor_domain::routing::router_declaration::RouterDeclaration}]
+    Source: 'crates/actor/domain/src/routing/router_declaration.rs', lines 24:9-24:14 -/
+@[reducible]
+def routing.router_declaration.RouterDeclaration.Insts.CoreCloneClone :
+  core.clone.Clone routing.router_declaration.RouterDeclaration := {
+  clone :=
+    routing.router_declaration.RouterDeclaration.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::routing::router_declaration::{impl core::marker::Copy for fraktor_actor_domain::routing::router_declaration::RouterDeclaration}]
+    Source: 'crates/actor/domain/src/routing/router_declaration.rs', lines 24:16-24:20 -/
+@[reducible]
+def routing.router_declaration.RouterDeclaration.Insts.CoreMarkerCopy :
+  core.marker.Copy routing.router_declaration.RouterDeclaration := {
+  cloneInst :=
+    routing.router_declaration.RouterDeclaration.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::routing::router_declaration::{impl core::cmp::PartialEq<fraktor_actor_domain::routing::router_declaration::RouterDeclaration> for fraktor_actor_domain::routing::router_declaration::RouterDeclaration}::eq]:
+    Source: 'crates/actor/domain/src/routing/router_declaration.rs', lines 24:22-24:31
+    Visibility: public -/
+def
+  routing.router_declaration.RouterDeclaration.Insts.CoreCmpPartialEqRouterDeclaration.eq
+  (self : routing.router_declaration.RouterDeclaration)
+  (other : routing.router_declaration.RouterDeclaration) :
+  Result Bool
+  := do
+  if self.in_code = other.in_code
+  then ok (self.in_config = other.in_config)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::routing::router_declaration::{impl core::cmp::PartialEq<fraktor_actor_domain::routing::router_declaration::RouterDeclaration> for fraktor_actor_domain::routing::router_declaration::RouterDeclaration}]
+    Source: 'crates/actor/domain/src/routing/router_declaration.rs', lines 24:22-24:31 -/
+@[reducible]
+impl_def
+  routing.router_declaration.RouterDeclaration.Insts.CoreCmpPartialEqRouterDeclaration
+  : core.cmp.PartialEq routing.router_declaration.RouterDeclaration
+  routing.router_declaration.RouterDeclaration := {
+  eq :=
+    routing.router_declaration.RouterDeclaration.Insts.CoreCmpPartialEqRouterDeclaration.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    routing.router_declaration.RouterDeclaration.Insts.CoreCmpPartialEqRouterDeclaration
+}
+
+/-- Trait implementation: [fraktor_actor_domain::routing::router_declaration::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::routing::router_declaration::RouterDeclaration}]
+    Source: 'crates/actor/domain/src/routing/router_declaration.rs', lines 24:22-24:31 -/
+@[reducible]
+def
+  routing.router_declaration.RouterDeclaration.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  routing.router_declaration.RouterDeclaration := {
+}
+
+/-- [fraktor_actor_domain::routing::router_declaration::{impl core::cmp::Eq for fraktor_actor_domain::routing::router_declaration::RouterDeclaration}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/routing/router_declaration.rs', lines 24:33-24:35
+    Visibility: public -/
+def
+  routing.router_declaration.RouterDeclaration.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : routing.router_declaration.RouterDeclaration) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::routing::router_declaration::{impl core::cmp::Eq for fraktor_actor_domain::routing::router_declaration::RouterDeclaration}]
+    Source: 'crates/actor/domain/src/routing/router_declaration.rs', lines 24:33-24:35 -/
+@[reducible]
+def routing.router_declaration.RouterDeclaration.Insts.CoreCmpEq : core.cmp.Eq
+  routing.router_declaration.RouterDeclaration := {
+  partialEqInst :=
+    routing.router_declaration.RouterDeclaration.Insts.CoreCmpPartialEqRouterDeclaration
+  assert_fields_are_eq :=
+    routing.router_declaration.RouterDeclaration.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::routing::router_declaration::{fraktor_actor_domain::routing::router_declaration::RouterDeclaration}::warns_of_ignored_router]:
+    Source: 'crates/actor/domain/src/routing/router_declaration.rs', lines 39:2-41:3
+    Visibility: public -/
+def routing.router_declaration.RouterDeclaration.warns_of_ignored_router
+  (self : routing.router_declaration.RouterDeclaration) (is_checked : Bool) :
+  Result Bool
+  := do
+  if is_checked
+  then if self.in_code
+       then ok false
+       else ok self.in_config
+  else ok false
+
 /-- [fraktor_actor_domain::routing::router_fallback::{impl core::clone::Clone for fraktor_actor_domain::routing::router_fallback::RouterFallback}::clone]:
     Source: 'crates/actor/domain/src/routing/router_fallback.rs', lines 32:9-32:14
     Visibility: public -/

@@ -1691,6 +1691,13 @@ structure routing.resizer_bounds.ResizerBounds where
   upper_bound : Std.U32
   messages_per_resize : Std.U32
 
+/-- [fraktor_actor_domain::routing::router_declaration::RouterDeclaration]
+    Source: 'crates/actor/domain/src/routing/router_declaration.rs', lines 25:0-30:1
+    Visibility: public -/
+structure routing.router_declaration.RouterDeclaration where
+  in_code : Bool
+  in_config : Bool
+
 /-- [fraktor_actor_domain::routing::router_fallback::RouterFallback]
     Source: 'crates/actor/domain/src/routing/router_fallback.rs', lines 34:0-54:1
     Visibility: public -/

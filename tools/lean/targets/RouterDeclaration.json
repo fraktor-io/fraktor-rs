@@ -1,0 +1,33 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/routing/router_declaration.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/RouterDeclaration.lean",
+    "tools/lean/product/RouterDeclaration/*"
+  ],
+  "axioms_file": "product/RouterDeclaration/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::routing::router_declaration::RouterDeclaration::warns_of_ignored_router",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "RouterDeclaration.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/RouterDeclaration/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/RouterDeclaration/Funs.lean"
+      }
+    ]
+  }
+}

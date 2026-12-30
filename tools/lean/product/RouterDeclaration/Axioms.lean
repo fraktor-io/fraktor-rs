@@ -1,0 +1,6 @@
+import RouterDeclaration
+#print axioms RouterDeclaration.Proofs.answers_one
+#print axioms RouterDeclaration.Proofs.warns_iff
+#print axioms RouterDeclaration.Proofs.counts_the_warnings
+#print axioms RouterDeclaration.Proofs.warns_only_with_the_setting
+#print axioms RouterDeclaration.Proofs.a_router_in_code_is_never_warned_of
