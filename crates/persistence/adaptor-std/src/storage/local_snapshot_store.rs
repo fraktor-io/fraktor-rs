@@ -21,6 +21,7 @@ use std::{
   fs,
   io::{self, Write},
   num::NonZeroUsize,
+  panic::{catch_unwind, AssertUnwindSafe},
   path::{Path, PathBuf},
   sync::{
     atomic::{AtomicU64, Ordering},
@@ -28,12 +29,15 @@ use std::{
   },
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_system::WeakActorSystem,
-  extension::ExtensionError,
-  logging::{empty_mdc, ActorLogClass, Error},
-  scheduler::TaskExecutor,
-  supervision::{ActorError, FailureCause},
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_system::WeakActorSystem,
+    extension::ExtensionError,
+    logging::{empty_mdc, ActorLogClass, Error},
+    scheduler::TaskExecutor,
+    supervision::{ActorError, FailureCause},
+  },
+  serialization::{Serialization, SerializationExtension, SerializerId},
 };
 use fraktor_persistence_kernel::{
   extension::{PersistenceDispatchers, PluginSettings},
@@ -64,12 +68,16 @@ const ACTOR_LOG_CLASS: i32 = 3;
 /// Receives each snapshot that a load could not read.
 type LoadFailureReceiver = Box<dyn Fn(&SnapshotLoadFailure<'_>) + Send + Sync>;
 
+/// Refuses a snapshot whose state cannot be read.
+type StateCheck = Box<dyn Fn(&SnapshotRecord) -> io::Result<()> + Send + Sync>;
+
 struct LocalSnapshotCore {
   root_lock: RootLock,
   dirty_dir_sync: AtomicU64,
   synced_dir_sync: AtomicU64,
   max_load_attempts: NonZeroUsize,
   on_load_failure: LoadFailureReceiver,
+  check_state: StateCheck,
 }
 
 /// Crash-safe file-based [`SnapshotStorePort`] storing one checksummed file per snapshot.
@@ -123,6 +131,18 @@ impl LocalSnapshotStore {
     max_load_attempts: NonZeroUsize,
     on_load_failure: impl Fn(&SnapshotLoadFailure<'_>) + Send + Sync + 'static,
   ) -> io::Result<Self> {
+    Self::open_checking(root, stream_dispatcher, max_load_attempts, on_load_failure, |_| Ok(()))
+  }
+
+  /// Opens a store as [`Self::open_with`] does. A snapshot that `check_state` refuses counts as one that the
+  /// load cannot read.
+  fn open_checking(
+    root: impl AsRef<Path>,
+    stream_dispatcher: Arc<dyn TaskExecutor>,
+    max_load_attempts: NonZeroUsize,
+    on_load_failure: impl Fn(&SnapshotLoadFailure<'_>) + Send + Sync + 'static,
+    check_state: impl Fn(&SnapshotRecord) -> io::Result<()> + Send + Sync + 'static,
+  ) -> io::Result<Self> {
     if max_load_attempts.get() < 2 {
       return Err(io::Error::new(io::ErrorKind::InvalidInput, "max_load_attempts must be at least 2"));
     }
@@ -136,6 +156,7 @@ impl LocalSnapshotStore {
       synced_dir_sync: AtomicU64::new(0),
       max_load_attempts,
       on_load_failure: Box::new(on_load_failure),
+      check_state: Box::new(check_state),
     };
     Ok(Self { core: Arc::new(core), stream_dispatcher })
   }
@@ -161,8 +182,9 @@ impl LocalSnapshotStore {
   /// [`PersistenceSetup`](fraktor_persistence_kernel::extension::PersistenceSetup) that holds the plugin
   /// defines both.
   ///
-  /// Each snapshot that a load cannot read is an error in the log of the actor system
-  /// (`LocalSnapshotStore.scala:121`).
+  /// A load also passes over a snapshot whose state the serializers of the actor system cannot read, within
+  /// the same attempts. Each snapshot that a load cannot read is an error in the log of the actor system
+  /// (`LocalSnapshotStore.scala:111-127`).
   #[must_use]
   pub fn plugin_settings(root: impl Into<PathBuf>) -> PluginSettings {
     Self::plugin_settings_with(root, PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID)
@@ -178,8 +200,12 @@ impl LocalSnapshotStore {
     PluginSettings::new_with_system(move |system, _, config_path| {
       let stream_dispatcher = dispatcher_of(system, &stream_dispatcher)?;
       let on_load_failure = write_to_log(system, config_path);
-      let store = Self::open_with(&root, stream_dispatcher, Self::DEFAULT_MAX_LOAD_ATTEMPTS, on_load_failure)
-        .map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
+      let serialization = system.extension(&SerializationExtension)?;
+      let attempts = Self::DEFAULT_MAX_LOAD_ATTEMPTS;
+      let store = Self::open_checking(&root, stream_dispatcher, attempts, on_load_failure, move |record| {
+        deserialize(&serialization, record)
+      })
+      .map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
       let Self { core, stream_dispatcher } = store;
       let store = LentStore::new(core);
       Ok(SnapshotStore::props_with_storage(
@@ -251,10 +277,10 @@ impl LocalSnapshotCore {
     let mut last_failure = None;
     let mut candidates = candidates.into_iter();
     while let Some((sequence_nr, timestamp_millis, path)) = candidates.next().filter(|_| attempts_left > 0) {
-      match fs::read(&path).and_then(|bytes| decode_snapshot(&bytes)) {
-        | Ok(record) if record.persistence_id == pid => return Ok(Ok(Some(record))),
+      match self.read_snapshot(&path, pid) {
+        | Ok(Some(record)) => return Ok(Ok(Some(record))),
         // Another entity whose long identifier has the same file name.
-        | Ok(_) => {},
+        | Ok(None) => {},
         | Err(error) => {
           attempts_left -= 1;
           (self.on_load_failure)(&SnapshotLoadFailure {
@@ -269,6 +295,16 @@ impl LocalSnapshotCore {
       }
     }
     Ok(last_failure.map_or(Ok(None), Err))
+  }
+
+  /// Reads the snapshot at `path`, or returns `None` when it is not one of `pid`.
+  fn read_snapshot(&self, path: &Path, pid: &str) -> io::Result<Option<SnapshotRecord>> {
+    let record = decode_snapshot(&fs::read(path)?)?;
+    if record.persistence_id != pid {
+      return Ok(None);
+    }
+    (self.check_state)(&record)?;
+    Ok(Some(record))
   }
 
   fn has_pending_dir_sync(&self) -> bool {
@@ -368,6 +404,18 @@ impl SnapshotStorePort for LocalSnapshotStore {
       move || core.delete_matching(&pid, |s, t| criteria.matches(s, t)),
       |msg| Err(SnapshotError::IoFailure(msg.into_boxed_str())),
     )
+  }
+}
+
+/// Reads the state of `record` once, so that a state that cannot be read, also because the serializer panics,
+/// costs an attempt of the load as in `LocalSnapshotStore.scala:114-119`. The plugin actor reads the state of
+/// the snapshot that it gets again, because a [`SnapshotRecord`] has the bytes alone.
+fn deserialize(serialization: &Serialization, record: &SnapshotRecord) -> io::Result<()> {
+  let serializer = SerializerId::new(record.serializer_id);
+  match catch_unwind(AssertUnwindSafe(|| serialization.deserialize(&record.payload, serializer, &record.manifest))) {
+    | Ok(Ok(_)) => Ok(()),
+    | Ok(Err(refused)) => Err(invalid(&refused.to_string())),
+    | Err(panic) => Err(invalid(&ActorError::from_panic_payload(panic).to_string())),
   }
 }
 
