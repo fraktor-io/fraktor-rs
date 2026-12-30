@@ -20,6 +20,7 @@ use alloc::{format, string::ToString};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
+    dispatch_settings::{CapacityLimit, DispatchResolutionError, DispatchSettings},
     error::ActorInitializationError,
     supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
@@ -69,6 +70,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     if self.state.persistence_id.trim().is_empty() {
       return Err(EventsourcedError::EmptyPersistenceId { actor: context.self_ref().to_string() }.into());
     }
+    self.state.internal_stash_capacity = stash_capacity(context)?;
     let system = context.system();
     let persistence = Persistence::get(&system)?;
     let journal_id = self.behavior.journal_plugin_id();
@@ -411,6 +413,25 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     }
     res
   }
+}
+
+/// Returns the stash capacity that the mailbox and the dispatcher of the actor set, as each
+/// `StashSupport` of Pekko reads it (`Stash.scala:150-151`, `Mailboxes.scala:292-321`).
+fn stash_capacity(context: &ActorContext<'_>) -> Result<CapacityLimit, DispatchResolutionError> {
+  let props = context.props();
+  let resolved = context.system().read_setup(|setup| {
+    let settings = setup.get::<DispatchSettings>()?;
+    let capacities = settings.resolve_capacities(props.dispatcher(), props.mailbox());
+    // The alias leads to a dispatcher that these settings do not define. It sets no capacity, as
+    // the empty section of `Dispatchers.getConfig` does (`Dispatchers.scala:87-97`).
+    Some(match capacities {
+      | Err(DispatchResolutionError::AliasTargetUnknown { name }) => {
+        settings.resolve_capacities(Some(&name), props.mailbox())
+      },
+      | capacities => capacities,
+    })
+  });
+  resolved.flatten().map_or(Ok(CapacityLimit::Unlimited), |capacities| capacities.map(|(_, stash)| stash))
 }
 
 /// Returns whether `message` is a `JournalProtocol.Response`, which `stash()` refuses
