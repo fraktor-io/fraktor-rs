@@ -22,14 +22,11 @@ use std::{
   fmt::Debug,
   panic::Location,
   path::Path,
-  sync::{
-    atomic::{AtomicU64, AtomicUsize, Ordering},
-    Arc,
-  },
+  sync::atomic::{AtomicU64, AtomicUsize, Ordering},
   time::Duration,
 };
 
-use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
+use fraktor_actor::adaptor::{attach_wait_driver, ManualRuntimeSetup};
 use fraktor_actor_kernel::kernel::actor::{
   dead_letter::{DeadLetter as ClassicDeadLetter, DeadLetterSuppression},
   setup::ActorSystemSetup,
@@ -128,10 +125,15 @@ impl ActorTestKit<TestKitCommand> {
   /// configuration: the typed setups of `setup` stand for the custom
   /// configuration.
   ///
+  /// The system runs on the runtime that `setup` brings. On a `StdRuntimeSetup` or a
+  /// `TokioRuntimeSetup` it runs itself, as in Pekko, and the test kit only waits. Without
+  /// a runtime in `setup` the test kit adds [`ManualRuntimeSetup`] and drives the system
+  /// on the thread of the test while it waits.
+  ///
   /// # Panics
   ///
   /// Panics as [`Self::new`] does.
-  pub fn with_setup(name: &str, setup: ActorSystemSetup) -> Self {
+  pub fn with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Self {
     Self::with_setup_and_settings(name, setup, TestKitSettings::new())
   }
 
@@ -147,11 +149,14 @@ impl ActorTestKit<TestKitCommand> {
   /// # Panics
   ///
   /// Panics as [`Self::new`] does.
-  pub fn with_setup_and_settings(name: &str, setup: ActorSystemSetup, settings: TestKitSettings) -> Self {
+  pub fn with_setup_and_settings(name: &str, setup: impl Into<ActorSystemSetup>, settings: TestKitSettings) -> Self {
     let name = scrub_actor_system_name(name);
+    let setup = setup.into();
+    let setup = if setup.runtime_source().is_none() { setup.with_setup(ManualRuntimeSetup::new()) } else { setup };
     let descriptions = setup.get::<FailureDescriptions>().cloned().unwrap_or_default().with::<TestError>();
     let setup = setup.with_setup(descriptions);
-    let system = ActorSystem::with_setup(TestKitCommand::guardian(), &name, Arc::new(ChannelBoundary::new()), setup);
+    let system = ActorSystem::create_with_setup(TestKitCommand::guardian(), &name, setup)
+      .unwrap_or_else(|error| panic!("the actor system of the test kit failed to start: {error}"));
     attach_wait_driver(system.classic());
     let test_kit_guardian = system.guardian().clone();
     let driver = SystemDriver::new(system.classic().downgrade());
@@ -426,8 +431,8 @@ impl<T: Send + 'static> ActorTestKit<T> {
   fn shutdown_test_kit_with_report(&mut self, mut on_timeout_diagnostic: impl FnMut(&str)) {
     let max = self.settings.default_actor_system_shutdown_timeout();
     self.system.terminate();
-    let classic = self.system.classic();
-    if self.driver.run_until(max, || classic.is_terminated()) {
+    let terminated = self.system.when_terminated();
+    if self.driver.run_until(max, || terminated.is_completed()) {
       return;
     }
     let message = self.format_shutdown_timeout_message(max);

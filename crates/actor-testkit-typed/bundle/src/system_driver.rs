@@ -16,6 +16,7 @@
 
 //! Delivers the messages of a system on the test thread while a test waits.
 
+use std::thread;
 use std::time::{Duration, Instant};
 
 use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
@@ -23,11 +24,15 @@ use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 /// The longest a wait sleeps at the boundary before it checks again.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-/// The driver of a system that runs its actors on the waiting thread.
+/// How long a wait for a system that runs itself sleeps before it checks again.
+const BACKGROUND_POLL_INTERVAL: Duration = Duration::from_millis(1);
+
+/// Drives a system on the waiting thread, or only waits where the system runs itself.
 ///
 /// Pekko's test kit waits on a queue while dispatcher threads run the
-/// actors. A fraktor system is driven by its caller, so a typed test waits
-/// as the classic test kit does (`TestKitBase::receive_one`): it delivers
+/// actors. A typed test waits for a system that runs itself in the same way.
+/// The system of a `ManualRuntimeSetup` is driven by its caller, so the test
+/// then waits as the classic test kit does (`TestKitBase::receive_one`): it delivers
 /// one message of the system at a time, checking what it waits for between
 /// deliveries, and sleeps briefly at the boundary when nothing is ready.
 pub(crate) struct SystemDriver {
@@ -40,8 +45,8 @@ impl SystemDriver {
     Self { system }
   }
 
-  /// Delivers messages until `done` holds or `max` has passed, and returns
-  /// whether `done` held.
+  /// Delivers the messages of a caller-driven system until `done` holds or `max`
+  /// has passed, and returns whether `done` held.
   pub(crate) fn run_until(&self, max: Duration, mut done: impl FnMut() -> bool) -> bool {
     let deadline = Instant::now() + max;
     loop {
@@ -52,13 +57,16 @@ impl SystemDriver {
       if remaining.is_zero() {
         // The scheduler's work whose time came during the last wait runs
         // here, before the wait gives up.
-        self.system.run_one();
+        drop(self.system.run_one_checked());
         return done();
       }
-      if self.system.run_one() {
-        continue;
+      match self.system.run_one_checked() {
+        | Ok(true) => {},
+        | Ok(false) => {
+          self.system.await_envelope(remaining.min(POLL_INTERVAL));
+        },
+        | Err(_) => thread::sleep(remaining.min(BACKGROUND_POLL_INTERVAL)),
       }
-      self.system.await_envelope(remaining.min(POLL_INTERVAL));
     }
   }
 }
