@@ -315,10 +315,6 @@ mbt-replays/ledger-scala-cases-lines-dense-short.json
 mbt-replays/ledger-scala-cases-lines-interpolated-name.json
 mbt-replays/ledger-scala-cases-lines-should-as-can.json
 mbt-replays/ledger-scala-cases-lines.json
-mbt-replays/ledger-scala-cases-read-outer-heading-closed.json
-mbt-replays/ledger-scala-cases-read-same-heading-differs.json
-mbt-replays/ledger-scala-cases-read-unbound-kind.json
-mbt-replays/ledger-scala-cases-read.json
 mbt-replays/loc-badges-relocated-test-helper.json
 mbt-replays/loc-badges-renamed-testkit.json
 mbt-replays/loc-badges-unpartitioned.json

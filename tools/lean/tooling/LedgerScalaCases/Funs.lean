@@ -254,8 +254,53 @@ def decision.line_unread
                 then decision.any facts.residual_declarations
                 else ok false
 
+/-- [ledger_scala_cases_domain::decision::counted_wrapper]: loop body 0:
+    Source: 'ledger-scala-cases-domain/src/decision.rs', lines 85:2-92:1 -/
+@[rust_loop_body]
+def decision.counted_wrapper_loop.body
+  (word : Slice Std.U8) (wrapper : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len wrapper
+  if i < i1
+  then
+    let i2 ← Slice.index_usize word i
+    let i3 ← Slice.index_usize wrapper i
+    if i2 != i3
+    then ok (done false)
+    else let i4 ← i + 1#usize
+         ok (cont i4)
+  else ok (done true)
+
+/-- [ledger_scala_cases_domain::decision::counted_wrapper]: loop 0:
+    Source: 'ledger-scala-cases-domain/src/decision.rs', lines 85:2-92:1 -/
+@[rust_loop]
+def decision.counted_wrapper_loop
+  (word : Slice Std.U8) (wrapper : Slice Std.U8) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => decision.counted_wrapper_loop.body word wrapper i1)
+    i
+
+/-- [ledger_scala_cases_domain::decision::counted_wrapper]:
+    Source: 'ledger-scala-cases-domain/src/decision.rs', lines 79:0-92:1 -/
+def decision.counted_wrapper (word : Slice Std.U8) : Result Bool := do
+  let wrapper ←
+    lift (Array.to_slice
+      (Array.make 22#usize [
+        97#u8, 115#u8, 115#u8, 101#u8, 114#u8, 116#u8, 65#u8, 108#u8, 108#u8,
+        83#u8, 116#u8, 97#u8, 103#u8, 101#u8, 115#u8, 83#u8, 116#u8, 111#u8,
+        112#u8, 112#u8, 101#u8, 100#u8
+        ]))
+  let i := Slice.len word
+  let i1 := Slice.len wrapper
+  if i != i1
+  then ok false
+  else decision.counted_wrapper_loop word wrapper 0#usize
+
 /-- [ledger_scala_cases_domain::decision::file_outcome]:
-    Source: 'ledger-scala-cases-domain/src/decision.rs', lines 84:0-92:1 -/
+    Source: 'ledger-scala-cases-domain/src/decision.rs', lines 103:0-111:1 -/
 def decision.file_outcome
   (found : Std.Usize) (distinct : Std.Usize) :
   Result decision.FileOutcome

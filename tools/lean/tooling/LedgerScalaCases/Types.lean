@@ -47,7 +47,7 @@ structure decision.LineFacts where
   residual_declarations : decision.Sites
 
 /-- [ledger_scala_cases_domain::decision::FileOutcome]
-    Source: 'ledger-scala-cases-domain/src/decision.rs', lines 77:0-81:1 -/
+    Source: 'ledger-scala-cases-domain/src/decision.rs', lines 96:0-100:1 -/
 @[discriminant isize]
 inductive decision.FileOutcome where
 | Read : decision.FileOutcome

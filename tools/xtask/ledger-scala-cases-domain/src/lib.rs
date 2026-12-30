@@ -73,10 +73,11 @@ pub enum ScalaCases {
 ///
 /// The source is unreadable when any declaration uses a grammar this reader does not cover
 /// (triple-quoted or interpolated names, a heading other than `must` or `should`, a case body
-/// other than `in {` or `in within(...) {`, a declaration over several lines or beside another
-/// one, helpers with `in {` or `should {`, a nested heading, a duplicate case), when a pass would
-/// examine more characters than `bound` allows, when no case is declared at all (the cases are
-/// inherited or generated), and with `require_heading` when a case lies outside a heading block.
+/// other than `in {`, `in within(...) {` or `in assertAllStagesStopped {`, a declaration over
+/// several lines or beside another one, helpers with `in {` or `should {`, a nested heading, a
+/// duplicate case), when a pass would examine more characters than `bound` allows, when no case is
+/// declared at all (the cases are inherited or generated), and with `require_heading` when a case
+/// lies outside a heading block.
 pub fn read_scala_cases(text: &str, require_heading: bool, bound: StepsPerCharacter) -> ScalaCases {
   read::read(text, require_heading, bound)
 }
