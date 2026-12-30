@@ -34,7 +34,7 @@ use crate::kernel::{
 
 /// What the handlers of one extension share.
 struct Host {
-  transport: Box<dyn TcpTransport>,
+  transport: Arc<dyn TcpTransport>,
   locks: Arc<dyn LockFactory>,
   opened: SharedU64,
 }
@@ -56,6 +56,11 @@ impl SelectionHandlerSettings {
   /// Settings with the defaults of `pekko.io.tcp`, but without a limit of the channels.
   #[must_use]
   pub fn new(transport: Box<dyn TcpTransport>, locks: Arc<dyn LockFactory>) -> Self {
+    Self::sharing(Arc::from(transport), locks)
+  }
+
+  /// Settings as of [`new`](Self::new) for a transport that others have too.
+  pub(in super::super) fn sharing(transport: Arc<dyn TcpTransport>, locks: Arc<dyn LockFactory>) -> Self {
     Self {
       host: Arc::new(Host { transport, locks, opened: SharedU64::new(0) }),
       max_channels: None,

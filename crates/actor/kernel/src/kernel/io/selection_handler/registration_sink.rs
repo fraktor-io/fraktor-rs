@@ -50,7 +50,7 @@ impl IoEventSink for RegistrationSink {
         }
       },
       | IoEvent::Closed { key } => {
-        if let Some(and_then) = self.table.vacate(key) {
+        for and_then in self.table.vacate(key) {
           and_then();
         }
       },
