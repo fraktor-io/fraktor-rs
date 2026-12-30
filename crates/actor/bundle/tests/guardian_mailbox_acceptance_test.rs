@@ -28,6 +28,7 @@ use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
+    actor_ref::ActorRef,
     actor_system::{
       configuration::LoggingSettings,
       coordinated_shutdown::settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
@@ -208,38 +209,49 @@ impl Actor for LifecycleOrderActor {
   }
 }
 
-/// Creating a top-level actor right before `terminate()` runs constructor,
-/// `pre_start`, and `post_stop` in order on both caller-driven and pooled hosts
-/// (#2446, Pekko `ActorRefProvider.scala:320-378`).
+/// The setup of a system on pools of `threads` threads each, or of one that its caller
+/// drives, without the coordinated shutdown and without log output.
+fn quiet_setup(threads: Option<usize>) -> ActorSystemSetup {
+  let shutdown =
+    CoordinatedShutdownConfig { run_by_actor_system_terminate: false, ..CoordinatedShutdownConfig::default() };
+  let setup = ActorSystemSetup::empty()
+    .with_setup(LoggingSettings::defaults().with_stdout_log_level(LogLevel::Off))
+    .with_setup(CoordinatedShutdownSettings::try_from(shutdown).unwrap());
+  let Some(threads) = threads.and_then(NonZeroUsize::new) else {
+    return setup;
+  };
+  let pool = || Arc::new(ThreadPoolExecutorFactory::new(threads));
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, pool(), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, pool(), Throughput::new(5));
+  setup.with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers)
+}
+
+/// `actor_of` right before `terminate()` creates the actor every time. The start of the
+/// child is a system message at `/user`, and so is the end, so `/user` starts the child
+/// before it stops it (`ActorRefProvider.scala:585-591`, `dungeon/Children.scala:351`,
+/// `Mailbox.scala:226-295`). 200 systems in a row on each host, because on a pool the
+/// caller races with the threads that run `/user` and the child.
 #[test]
-fn actor_created_right_before_terminate_runs_lifecycle_hooks_in_order() {
-  for pooled in [false, true] {
-    let events = Arc::new(Mutex::new(Vec::new()));
-    let shutdown =
-      CoordinatedShutdownConfig { run_by_actor_system_terminate: false, ..CoordinatedShutdownConfig::default() };
-    let mut setup = ActorSystemSetup::empty()
-      .with_setup(LoggingSettings::defaults().with_stdout_log_level(LogLevel::Off))
-      .with_setup(CoordinatedShutdownSettings::try_from(shutdown).unwrap());
-    if pooled {
-      let one = NonZeroUsize::new(1).unwrap();
-      let dispatchers = Dispatchers::with_defaults()
-        .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(ThreadPoolExecutorFactory::new(one)), Throughput::new(5))
-        .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(ThreadPoolExecutorFactory::new(one)), Throughput::new(5));
-      setup = setup.with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
-    }
-    let mut system = ActorSystem::with_setup("CreateBeforeTerminate", Arc::new(ChannelBoundary::new()), setup);
-    let events_for_props = Arc::clone(&events);
-    let _actor = system.actor_of(Props::new(move || {
-      events_for_props.lock().unwrap().push("new");
-      LifecycleOrderActor { events: Arc::clone(&events_for_props) }
-    }));
-    let end = system.terminate_and_run();
-    assert!(end.is_completed(), "pooled={pooled}: system must terminate");
-    assert_eq!(
-      *events.lock().unwrap(),
-      vec!["new", "pre_start", "post_stop"],
-      "pooled={pooled}: constructor -> pre_start -> post_stop must run in order"
-    );
+fn actor_created_right_before_terminate_runs_its_hooks_in_200_of_200_systems() {
+  for threads in [None, Some(1), Some(8)] {
+    let complete = (0..200)
+      .filter(|_| {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let mut system =
+          ActorSystem::with_setup("CreateBeforeTerminate", Arc::new(ChannelBoundary::new()), quiet_setup(threads));
+        let created = Arc::clone(&events);
+        system.actor_of(Props::new(move || {
+          created.lock().unwrap().push("new");
+          LifecycleOrderActor { events: Arc::clone(&created) }
+        }));
+        let end = system.terminate_and_run();
+        assert!(end.is_completed(), "threads={threads:?}: the system must terminate");
+        let events = events.lock().unwrap();
+        *events == ["new", "pre_start", "post_stop"]
+      })
+      .count();
+    assert_eq!(complete, 200, "threads={threads:?}: constructor, pre_start and post_stop must run in this order");
   }
 }
 
@@ -321,30 +333,73 @@ fn custom_user_guardian_runs_on_default_dispatcher_distinct_from_internal_dispat
   assert!(end.is_completed());
 }
 
-/// System messages (`Terminate` / `Watch`) overtake queued ordinary messages at
-/// `/user` and `/system` guardians (`Mailbox.scala:226-295`).
+/// A guardian handles the `Terminate` that waits in its mailbox before the ordinary
+/// messages that came first (`Mailbox.scala:226-240, 268-295`), whether its caller drives
+/// the system or a pool runs the guardian.
 #[test]
-fn system_messages_overtake_ordinary_messages_at_guardians() {
-  let mut system = ActorSystem::new("GuardianSystemOvertake", Arc::new(ChannelBoundary::new()));
-  system.run_until_idle();
+fn system_messages_overtake_ordinary_messages_at_user_and_system() {
+  type Guardian = fn(&ActorSystem) -> ActorRef;
+  let guardians: [(&str, Guardian); 2] =
+    [("/user", |system| system.guardian()), ("/system", |system| system.system_guardian())];
+  for (path, guardian) in guardians {
+    for threads in [None, Some(1)] {
+      for stops in [false, true] {
+        let answers = answers_of_a_held_guardian(threads, guardian, stops);
+        let expected = if stops { 0 } else { 2 };
+        assert_eq!(answers, expected, "{path}, threads={threads:?}, stops={stops}");
+      }
+    }
+  }
+}
 
-  let system_guardian = system.system_guardian();
-  let (identities_tx, identities_rx) = mpsc::channel();
+/// Sends two `Identify` to a guardian that cannot run yet, stops it if `stops`, and lets
+/// it go on. Returns how many it answered. Without the stop it answers both, so a count of
+/// zero is the work of the overtaking `Terminate`.
+fn answers_of_a_held_guardian(threads: Option<usize>, guardian: fn(&ActorSystem) -> ActorRef, stops: bool) -> usize {
+  let mut system =
+    ActorSystem::with_setup("GuardianSystemOvertake", Arc::new(ChannelBoundary::new()), quiet_setup(threads));
+  system.run_until_idle();
+  let (answers_tx, answers) = mpsc::channel();
+  // An `Identify` that a stopped guardian left behind gets an empty answer from the dead
+  // letters (`ActorRef.scala:672-674`).
   let probe = system.function_ref("probe", move |_, msg: Message| {
-    if let Some(id) = msg.downcast_ref::<ActorIdentity>() {
-      let _ = identities_tx.send(id.actor_ref().is_some());
+    if msg.downcast_ref::<ActorIdentity>().is_some_and(|identity| identity.actor_ref().is_some()) {
+      let _ = answers_tx.send(());
     }
   });
+  // The only thread of the internal dispatcher waits in the blocker. A system that its
+  // caller drives runs nothing before `run_until_idle`.
+  let latch = threads.map(|_| {
+    let (latch, (entered_tx, entered)) = (Arc::new(Latch::new()), mpsc::channel());
+    let held = Arc::clone(&latch);
+    let blocker = Props::new(move || BlockerActor { entered: entered_tx.clone(), latch: Arc::clone(&held) });
+    let blocker = system.actor_of(blocker.with_dispatcher(INTERNAL_DISPATCHER_ID));
+    blocker.tell("block", system.dead_letters());
+    entered.recv_timeout(timeout()).expect("the blocker holds the internal dispatcher");
+    latch
+  });
 
-  // Queue ordinary `Identify` messages on `/system`, then enqueue a system `Terminate` before driving.
-  system_guardian.tell(Identify::new("first"), probe.clone());
-  system_guardian.tell(Identify::new("second"), probe);
-  system.stop(&system_guardian);
+  let guardian = guardian(&system);
+  guardian.tell(Identify::new("first"), probe.clone());
+  guardian.tell(Identify::new("second"), probe);
+  if stops {
+    system.stop(&guardian);
+  }
+  if let Some(latch) = latch {
+    latch.release();
+  }
+  if !stops {
+    system.run_until_idle();
+    return (0..2).filter(|_| answers.recv_timeout(timeout()).is_ok()).count();
+  }
+  let end = system.when_terminated();
   system.run_until_idle();
-
-  // `Terminate` must overtake the queued `Identify` messages so neither identity reply is sent.
-  assert!(identities_rx.try_recv().is_err(), "Terminate must overtake queued ordinary Identify messages at /system");
-  assert!(system.when_terminated().is_completed(), "stopping /system completes normal termination");
+  let deadline = Instant::now() + timeout();
+  while !end.is_completed() && Instant::now() < deadline {
+    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(1)));
+  }
+  assert!(end.is_completed(), "the stop of a guardian ends the system");
+  answers.try_iter().count()
 }
 
 struct PanickingPostStopGuardian(Arc<AtomicBool>);
