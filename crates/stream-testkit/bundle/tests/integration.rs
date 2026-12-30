@@ -123,6 +123,7 @@ mod retry_flow_spec;
 mod reverse_arrow_spec;
 mod runnable_graph_spec;
 mod scaladsl_combine;
+mod scaladsl_merge_lazy;
 mod scaladsl_pub_sub;
 mod scaladsl_split;
 mod scaladsl_window;
