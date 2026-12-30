@@ -28,6 +28,9 @@ use crate::kernel::{
 };
 
 /// Retains at most the last `n` elements of the stream and materializes them on completion.
+///
+/// As in Pekko, the stage does not hear of an abrupt stop. If its actor stops while the upstream in the same
+/// island has not ended, the materialized value never completes. A publisher in front of the island fails it.
 pub struct TakeLastSink<T> {
   limit: usize,
   _element: PhantomData<fn(T)>,
@@ -96,12 +99,10 @@ impl<T: Send + 'static> SinkStage for TakeLastSink<T> {
       return Err(StreamError::from_message("requirement failed: n must be greater than 0"));
     }
     let result = SinkValue::new();
-    let stop_result = result.clone();
     let mut logic = StageLogic::new(vec![in_conn], Vec::new());
     logic.set_label("takeLastSink");
     logic.set_attributes(cx.inherited());
     logic.set_pre_start(|stage_cx| stage_cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
-    logic.set_post_stop(move || stop_result.abort("takeLastSink"));
     logic.set_in_handler(
       0,
       Box::new(TakeLastInHandler { limit: self.limit, buffer: VecDeque::new(), result: result.clone() }),
