@@ -28,6 +28,7 @@ use alloc::{
   string::{String, ToString},
   vec::Vec,
 };
+use core::task::Waker;
 use core::time::Duration;
 
 use fraktor_actor_domain::{
@@ -460,6 +461,9 @@ pub(super) struct ExecutorState {
   driver_attached: bool,
   /// Whether `self_keep_alive` is currently owned by the attached `SystemDriver`.
   driver_owns_keep_alive: bool,
+  /// Waker registered by `SystemDriver::poll_end` for forced-release notifications
+  /// when `when_terminated` intentionally stays open (such as after a `/` failure).
+  driver_end_waker: Option<Waker>,
   /// Active public manual drive turns (`run_one` / `run_until_idle`), excluding
   /// concurrent driver attachment.
   manual_drive_depth: usize,
@@ -785,6 +789,7 @@ impl Executor {
       keep_alive_closed: false,
       driver_attached: false,
       driver_owns_keep_alive: false,
+      driver_end_waker: None,
       manual_drive_depth: 0,
       boundary_close_attempted: false,
       scheduler_stopped: false,
@@ -2109,6 +2114,44 @@ impl SharedTables {
     self.released_without_completion.load(Ordering::Acquire)
   }
 
+  /// Registers `waker` to be notified if the system is forcibly released
+  /// without completing `when_terminated`.
+  ///
+  /// Returns `true` if forced release has already occurred, in which case
+  /// `waker` is not stored. Never clones or drops a `Waker` while holding
+  /// `self.inner` (design §5.3).
+  pub(crate) fn register_driver_end_waker(&self, waker: &Waker) -> bool {
+    let cloned = waker.clone();
+    let (already_released, to_drop) = self.inner.with(|s| {
+      if self.released_without_completion.load(Ordering::Acquire) {
+        return (true, Some(cloned));
+      }
+      if s.driver_end_waker.as_ref().is_some_and(|existing| existing.will_wake(&cloned)) {
+        return (false, Some(cloned));
+      }
+      let old = s.driver_end_waker.replace(cloned);
+      (false, old)
+    });
+    drop(to_drop);
+    already_released
+  }
+
+  /// Marks forced release without completing `when_terminated` and takes any
+  /// registered `SystemDriver::poll_end` waker in one critical section of
+  /// `self.inner`, so the caller can wake it outside the lock.
+  fn mark_released_without_completion(&self) -> Option<Waker> {
+    self.inner.with(|s| {
+      self.released_without_completion.store(true, Ordering::Release);
+      s.driver_end_waker.take()
+    })
+  }
+
+  /// Takes any registered `SystemDriver::poll_end` waker under `self.inner` so
+  /// it can be dropped or woken outside the lock.
+  fn take_driver_end_waker(&self) -> Option<Waker> {
+    self.inner.with(|s| s.driver_end_waker.take())
+  }
+
   /// Wakes an attached driver or waiting caller through the boundary signal.
   pub(crate) fn wake_driver(&self) {
     if let Some(arrivals) = &self.arrivals {
@@ -2147,18 +2190,23 @@ impl SharedTables {
     })
   }
 
-  /// Detaches the `SystemDriver` and takes any `self_keep_alive` reference
-  /// transferred to it, in one critical section of `self.inner` (design §5.3).
+  /// Detaches the `SystemDriver`, clears any stored `poll_end` waker, and
+  /// takes any `self_keep_alive` reference transferred to it, in one critical
+  /// section of `self.inner` (design §5.3).
   pub(crate) fn detach_driver(&self) -> Option<(Arc<Executor>, Arc<dyn ExtensionRegistry>)> {
-    self.inner.with(|s| {
+    let (kept, old_waker) = self.inner.with(|s| {
       s.driver_attached = false;
-      if s.driver_owns_keep_alive {
+      let old_waker = s.driver_end_waker.take();
+      let kept = if s.driver_owns_keep_alive {
         s.driver_owns_keep_alive = false;
         s.self_keep_alive.take()
       } else {
         None
-      }
-    })
+      };
+      (kept, old_waker)
+    });
+    drop(old_waker);
+    kept
   }
 
   /// Returns whether a `SystemDriver` is currently attached.
@@ -6830,6 +6878,25 @@ impl Drop for StopSchedulerOnDrop<'_> {
   }
 }
 
+/// Wakes a registered `SystemDriver::poll_end` waker and/or boundary driver
+/// signal outside every lock and even if keep-alive teardown unwinds.
+struct WakeReleaseOnDrop<'a> {
+  shared: &'a SharedTables,
+  waker: Option<Waker>,
+  wake_driver: bool,
+}
+
+impl Drop for WakeReleaseOnDrop<'_> {
+  fn drop(&mut self) {
+    if let Some(waker) = self.waker.take() {
+      execution_host::ignore_unwind(|| waker.wake());
+    }
+    if self.wake_driver {
+      execution_host::ignore_unwind(|| self.shared.wake_driver());
+    }
+  }
+}
+
 /// Ensures `when_terminated` completion and keep-alive release run even if
 /// `boundary.close()` or `scheduler.close()` unwinds.
 struct CompleteTerminationOnDrop<'a> {
@@ -6839,19 +6906,21 @@ struct CompleteTerminationOnDrop<'a> {
 
 impl Drop for CompleteTerminationOnDrop<'_> {
   fn drop(&mut self) {
-    if self.complete_future {
+    let release_waker = if self.complete_future {
       let wakers = self.shared.termination.complete(Terminated::new(self.shared.root_guardian.clone(), true, true));
       for waker in wakers {
         execution_host::ignore_unwind(|| waker.wake());
       }
+      if let Some(stale) = self.shared.take_driver_end_waker() {
+        execution_host::ignore_unwind(|| drop(stale));
+      }
+      None
     } else {
-      self.shared.released_without_completion.store(true, Ordering::Release);
-    }
+      self.shared.mark_released_without_completion()
+    };
+    let _wake = WakeReleaseOnDrop { shared: self.shared, waker: release_waker, wake_driver: !self.complete_future };
     self.shared.reservations.wake();
     self.shared.clear_self_keep_alive();
-    if !self.complete_future {
-      execution_host::ignore_unwind(|| self.shared.wake_driver());
-    }
   }
 }
 
@@ -6870,11 +6939,16 @@ impl Drop for ForceReleaseOnDrop<'_> {
       .complete_future
       .then(|| (self.shared.termination.clone(), Terminated::new(self.shared.root_guardian.clone(), true, true)));
     self.shared.reservations.arm_completion(completion);
-    if !self.complete_future {
-      self.shared.released_without_completion.store(true, Ordering::Release);
-    }
+    let release_waker = if self.complete_future {
+      if let Some(stale) = self.shared.take_driver_end_waker() {
+        execution_host::ignore_unwind(|| drop(stale));
+      }
+      None
+    } else {
+      self.shared.mark_released_without_completion()
+    };
+    let _wake = WakeReleaseOnDrop { shared: self.shared, waker: release_waker, wake_driver: true };
     self.shared.clear_self_keep_alive();
-    execution_host::ignore_unwind(|| self.shared.wake_driver());
   }
 }
 
@@ -7005,6 +7079,9 @@ impl Drop for SharedTables {
   fn drop(&mut self) {
     if !self.routes_closed.load(Ordering::Acquire) {
       self.cleanup_tables_and_boundary();
+    }
+    if let Some(waker) = self.take_driver_end_waker() {
+      execution_host::ignore_unwind(|| waker.wake());
     }
   }
 }

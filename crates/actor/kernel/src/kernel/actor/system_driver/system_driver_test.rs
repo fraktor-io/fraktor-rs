@@ -18,6 +18,10 @@
 //! wakeup, and catch-up tick budget stepping.
 
 use alloc::vec::Vec;
+use core::future::Future;
+use core::mem::ManuallyDrop;
+use core::pin::Pin;
+use core::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 use core::time::Duration;
 
 use fraktor_actor_domain::actor::CatchUpTickBudget;
@@ -195,6 +199,144 @@ fn root_guardian_failure_leaves_when_terminated_open_and_forced_release_wakes_dr
   assert!(signal.take() > 0, "forced release raises the wake signal even when boundary::close does not");
   assert_eq!(driver.step(), DriveStep::Finished(DriveEnd::Released));
   assert!(!end.is_completed(), "when_terminated stays open after root guardian failure and forced release");
+}
+
+struct CountingWaker {
+  wakes: AtomicUsize,
+}
+
+impl CountingWaker {
+  const VTABLE: RawWakerVTable =
+    RawWakerVTable::new(Self::clone_raw, Self::wake_raw, Self::wake_by_ref_raw, Self::drop_raw);
+
+  fn new() -> Arc<Self> {
+    Arc::new(Self { wakes: AtomicUsize::new(0) })
+  }
+
+  fn into_waker(self: Arc<Self>) -> Waker {
+    let raw = RawWaker::new(Arc::into_raw(self).cast::<()>(), &Self::VTABLE);
+    // SAFETY: `raw` owns one strong reference to `Self`, balanced by `drop_raw`/`wake_raw`.
+    unsafe { Waker::from_raw(raw) }
+  }
+
+  fn wakes(&self) -> usize {
+    self.wakes.load(Ordering::Acquire)
+  }
+
+  unsafe fn clone_raw(data: *const ()) -> RawWaker {
+    // SAFETY: `data` was created by `Arc::into_raw` and remains live for this call.
+    let counter = ManuallyDrop::new(unsafe { Arc::from_raw(data.cast::<Self>()) });
+    let cloned = Arc::clone(&counter);
+    RawWaker::new(Arc::into_raw(cloned).cast::<()>(), &Self::VTABLE)
+  }
+
+  unsafe fn wake_raw(data: *const ()) {
+    // SAFETY: `data` transfers ownership of one strong reference from `RawWaker`.
+    let counter = unsafe { Arc::from_raw(data.cast::<Self>()) };
+    counter.wakes.fetch_add(1, Ordering::AcqRel);
+  }
+
+  unsafe fn wake_by_ref_raw(data: *const ()) {
+    // SAFETY: `data` was created by `Arc::into_raw` and remains borrowed here.
+    let counter = ManuallyDrop::new(unsafe { Arc::from_raw(data.cast::<Self>()) });
+    counter.wakes.fetch_add(1, Ordering::AcqRel);
+  }
+
+  unsafe fn drop_raw(data: *const ()) {
+    // SAFETY: `data` transfers ownership of one strong reference from `RawWaker`.
+    drop(unsafe { Arc::from_raw(data.cast::<Self>()) });
+  }
+}
+
+#[test]
+fn poll_end_wakes_on_forced_release_without_completing_when_terminated() {
+  let (boundary, _signal) = SignalledBoundary::new();
+  let system = ActorSystem::new("DriverPollEndForcedRelease", boundary);
+  let mut end = system.when_terminated();
+  let mut driver = SystemDriver::attach(&system).expect("attach succeeds");
+
+  system.resolve_actor_ref(&system.guardian().path().parent()).tell(Kill, system.dead_letters());
+  loop {
+    match driver.step() {
+      | DriveStep::Ready => {},
+      | DriveStep::Idle(_) => break,
+      | DriveStep::Finished(unexpected) => panic!("driver finished before owner dropped: {unexpected:?}"),
+    }
+  }
+
+  let poll_end_counter = CountingWaker::new();
+  let poll_end_waker = Arc::clone(&poll_end_counter).into_waker();
+  let mut poll_end_cx = Context::from_waker(&poll_end_waker);
+  assert_eq!(driver.poll_end(&mut poll_end_cx), Poll::Pending, "poll_end stays pending while owner is alive");
+  assert_eq!(poll_end_counter.wakes(), 0);
+
+  let termination_counter = CountingWaker::new();
+  let termination_waker = Arc::clone(&termination_counter).into_waker();
+  let mut termination_cx = Context::from_waker(&termination_waker);
+  assert!(
+    Pin::new(&mut end).poll(&mut termination_cx).is_pending(),
+    "when_terminated stays pending after root failure"
+  );
+
+  // Dropping the owner triggers forced release without completing `when_terminated`.
+  // Without touching the boundary wake signal, `poll_end`'s waker must be woken.
+  drop(system);
+  assert!(poll_end_counter.wakes() > 0, "forced release wakes a caller awaiting poll_end");
+  assert_eq!(driver.poll_end(&mut poll_end_cx), Poll::Ready(DriveEnd::Released));
+  assert!(Pin::new(&mut end).poll(&mut termination_cx).is_pending(), "when_terminated must stay pending");
+  assert_eq!(termination_counter.wakes(), 0, "when_terminated waker must not fire on forced release");
+}
+
+#[test]
+fn poll_end_replaces_waker_and_detach_releases_stored_waker() {
+  let (boundary, _signal) = SignalledBoundary::new();
+  let system = ActorSystem::new("DriverPollEndReplaceAndDetach", boundary);
+  let mut driver = SystemDriver::attach(&system).expect("attach succeeds");
+
+  let first = CountingWaker::new();
+  let first_waker = Arc::clone(&first).into_waker();
+  let mut first_cx = Context::from_waker(&first_waker);
+  assert_eq!(driver.poll_end(&mut first_cx), Poll::Pending);
+  drop(first_waker);
+  let count_with_forced_release_slot = Arc::strong_count(&first);
+
+  let second = CountingWaker::new();
+  let second_waker = Arc::clone(&second).into_waker();
+  let mut second_cx = Context::from_waker(&second_waker);
+  assert_eq!(driver.poll_end(&mut second_cx), Poll::Pending);
+  assert_eq!(
+    Arc::strong_count(&first),
+    count_with_forced_release_slot - 1,
+    "replacing poll_end waker drops the previous forced-release waker"
+  );
+  drop(second_waker);
+  let second_count_before_detach = Arc::strong_count(&second);
+
+  drop(driver);
+  assert_eq!(
+    Arc::strong_count(&second),
+    second_count_before_detach - 1,
+    "detaching the driver drops the forced-release waker outside Executor::inner"
+  );
+  let mut reattached = SystemDriver::attach(&system).expect("driver can reattach cleanly");
+  system.resolve_actor_ref(&system.guardian().path().parent()).tell(Kill, system.dead_letters());
+  loop {
+    match reattached.step() {
+      | DriveStep::Ready => {},
+      | DriveStep::Idle(_) => break,
+      | DriveStep::Finished(unexpected) => panic!("driver finished before owner dropped: {unexpected:?}"),
+    }
+  }
+  let latest = CountingWaker::new();
+  let latest_waker = Arc::clone(&latest).into_waker();
+  let mut latest_cx = Context::from_waker(&latest_waker);
+  assert_eq!(reattached.poll_end(&mut latest_cx), Poll::Pending);
+
+  drop(system);
+  assert_eq!(first.wakes(), 0, "replaced waker is not woken");
+  assert_eq!(second.wakes(), 0, "detached driver waker is not woken");
+  assert!(latest.wakes() > 0, "latest poll_end waker is woken on forced release");
+  assert_eq!(reattached.poll_end(&mut latest_cx), Poll::Ready(DriveEnd::Released));
 }
 
 struct Jumped {
