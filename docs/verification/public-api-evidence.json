@@ -6973,6 +6973,16 @@
     ],
     "scope": "GroupedWeightedStage refuses a minimum weight that is not positive, emits a group with the element that brings it to the minimum, and emits the lighter rest on completion. A negative weight fails the stage with an IllegalArgumentError that names the weight and the element, whatever the supervision strategy is, and the open group is lost, as it is when the upstream fails or the downstream cancels. The proofs cover every 64-bit minimum and every list of weights."
   },
+  "stream-foreach-async-sink": {
+    "mbt": [
+      "stream-foreach-async-sink",
+      "stream-foreach-async-sink-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/foreach_async_sink_contract.qnt#invariant"
+    ],
+    "scope": "Sink::foreach_async calls the function for each element, asks the upstream while fewer futures run than the parallelism, and completes its value after the upstream and the last future. A failure of the function or of its future stops the stream or skips the element as the strategy says, a failure of the upstream does not wait for the futures, and a parallelism below one is refused. What an abrupt stop does to the value is not covered."
+  },
   "stream-last-reduce-sink": {
     "mbt": [
       "stream-last-reduce-sink",
