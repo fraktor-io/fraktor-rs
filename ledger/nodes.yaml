@@ -33278,10 +33278,10 @@ nodes:
     module: stream-tests
     class: FlowConcatAllLazySpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: "All 6 cases (FlowConcatAllLazySpec.scala:34-108) run on stream actors. A fraktor subscription cancels without a cause, so the case of :68-80 sees at each publisher only that it was cancelled, and reads the cause from watchTermination right behind the publisher, as FlowFlatMapPrefixSpec does."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -33289,14 +33289,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_combine/flow_concat_all_lazy_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
   name: stream-tests:FlowConcatAllSpec
   kind: test
