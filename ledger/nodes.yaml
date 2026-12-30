@@ -22907,7 +22907,7 @@ nodes:
     module: persistence
     class: ManyRecoveriesSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -22918,14 +22918,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/tests/classic_recovery_specs/many_recoveries_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/serialization/MessageSerializerSpec.scala
   name: persistence:MessageSerializerSpec
   kind: test
@@ -22959,7 +22960,7 @@ nodes:
     module: persistence
     class: OptimizedRecoverySpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -22970,14 +22971,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/tests/classic_recovery_specs/optimized_recovery_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/OptionalSnapshotStoreSpec.scala
   name: persistence:OptionalSnapshotStoreSpec
   kind: test
@@ -23064,7 +23066,7 @@ nodes:
     module: persistence
     class: PersistentActorBoundedStashingSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -23075,14 +23077,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/tests/classic_recovery_specs/bounded_stashing_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorJournalProtocolSpec.scala
   name: persistence:PersistentActorJournalProtocolSpec
   kind: test
@@ -23116,7 +23119,7 @@ nodes:
     module: persistence
     class: PersistentActorRecoveryTimeoutSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -23127,14 +23130,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/tests/classic_recovery_specs/recovery_timeout_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorSpec.scala
   name: persistence:PersistentActorSpec
   kind: test
@@ -23168,7 +23172,7 @@ nodes:
     module: persistence
     class: PersistentActorStashingSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -23179,14 +23183,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 9
+    ported: 9
+    passing: 9
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/tests/classic_recovery_specs/stashing_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/fsm/PersistentFSMSpec.scala
   name: persistence:PersistentFSMSpec
   kind: test
@@ -23585,7 +23590,7 @@ nodes:
     module: persistence
     class: TimerPersistentActorSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -23596,14 +23601,30 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
+    total: 5
+    ported: 2
+    passing: 2
+    excluded:
+    - name: not discard timer msg due to stashing for AbstractPersistentActorWithTimers
+      reason: 'v2.0.0 TimerPersistentActorSpec.scala:108-112. The case repeats the first one through AbstractPersistentActorWithTimers, the Java API form of the same actor. The port has one persistent actor API and no Java API, so there is no second form to test.'
+      alternative: 'The ported case not_discard_timer_msg_due_to_stashing tests the behavior.'
+      approved_by: j5ik2o
+      approved_at: 2026-12-30
+    - name: not discard timer msg due to stashing for a Java subclass of AbstractPersistentActorWithTimers
+      reason: 'v2.0.0 TimerPersistentActorSpec.scala:114-118. The case repeats the first one with an actor class written in Java. Rust has no Java subclass.'
+      alternative: 'The ported case not_discard_timer_msg_due_to_stashing tests the behavior.'
+      approved_by: j5ik2o
+      approved_at: 2026-12-30
+    - name: reject wrong order of traits, PersistentActor with Timer
+      reason: 'v2.0.0 TimerPersistentActorSpec.scala:120-126. The case checks the linearization order of two Scala traits. In the port the timers belong to the actor cell and are no trait that an actor mixes in, so no order exists.'
+      alternative: null
+      approved_by: j5ik2o
+      approved_at: 2026-12-30
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/tests/classic_recovery_specs/timer_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/AllPersistenceIdsSpec.scala
   name: persistence-query:AllPersistenceIdsSpec
   kind: test
