@@ -8717,6 +8717,26 @@
     ],
     "scope": "also_to and also_to_context hold the flow back for a slow side sink and end with it, wire_tap and wire_tap_context let it miss elements and go on without it, the sink gets the element or the context of each pair, and via_mat and map_materialized_value build the value of the flow, not that of the sink."
   },
+  "stream-zip-n": {
+    "lean": [
+      "tools/lean/product/StreamDomain/ZipDemand.lean#stage_follows_the_contract",
+      "tools/lean/product/StreamDomain/ZipDemand.lean#rows_stay_aligned",
+      "tools/lean/product/StreamDomain/ZipDemand.lean#full_row_leaves_on_demand",
+      "tools/lean/product/StreamDomain/ZipDemand.lean#no_stream_outlives_an_empty_input",
+      "tools/lean/product/StreamDomain/ZipDemand.lean#last_elements_get_their_row",
+      "tools/lean/product/StreamDomain/ZipDemand.lean#only_stop_fails",
+      "tools/lean/product/StreamDomain/ZipDemand.lean#dropped_row_keeps_the_demand"
+    ],
+    "mbt": [
+      "stream-zip-n",
+      "stream-zip-n-threads",
+      "stream-zip-n-errors"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/zip_n_contract.qnt#invariant"
+    ],
+    "scope": "ZipN and ZipWithN take one element of each input for a row, in the order of the inputs, and ask an input again when its element has left. An input that completes without a waiting element ends the stream at once, and one that completes behind its element ends it after the row of that element. A failed zipper fails the stream under Stop only; Resume and Restart drop the row and keep the demand. Without an input every demand gets an empty row. The replays run ZipN::new, ZipWithN::new and ZipWithN::try_new, wired from and to the ports of their UniformFanInShape."
+  },
   "stream-zip-unzip-alignment": {
     "mbt": [
       "stream-zip-unzip-alignment"

@@ -125,3 +125,4 @@ mod unbatched_input_boundary_mbt_test;
 mod unfold_resource_detached_cleanup_mbt_test;
 mod with_context_log_mbt_test;
 mod with_context_side_sink_mbt_test;
+mod zip_n_mbt_test;
