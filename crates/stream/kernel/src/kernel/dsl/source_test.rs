@@ -16,7 +16,7 @@
 
 extern crate fraktor_actor;
 
-use alloc::string::ToString;
+use alloc::{string::ToString, vec::Vec};
 
 use super::Source;
 use crate::kernel::{
@@ -24,10 +24,12 @@ use crate::kernel::{
   boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
   dsl::Sink,
   error::StreamError,
-  graph_ops::GraphDsl,
+  graph_ops::{GraphDsl, GraphFragment},
   materializer::StreamMaterializer,
+  operators::MapStage,
   stage::MaterializationEnv,
   sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
 struct Refuse;
@@ -87,4 +89,36 @@ fn failed_attachment_rolls_back_only_the_direct_subscriptions_of_this_traversal(
     assert_eq!(mat.retained_count(), 1, "only the unrelated stream remains");
     assert!(!unrelated.is_stage_failed());
   }
+}
+
+/// `TraversalBuilderSpec.scala:506-509`. `Source.fromGraph` returns the source that it gets
+/// (`Source.scala:381`), and `Source(Nil)` is `Source.empty` (`Source.scala:440`).
+#[test]
+fn source_empty_is_found_as_the_empty_source() {
+  let empty = Source::<i32>::empty();
+  let copy = empty.clone();
+  assert!(empty.graph().is_empty_source() && copy.graph().is_empty_source());
+  assert!(Source::from_graph(empty.graph().clone()).graph().is_empty_source());
+  assert!(Source::<i32>::from_vec(Vec::new()).graph().is_empty_source());
+  assert!(*copy.graph() == *Source::empty().graph(), "`Source.empty` is one value");
+}
+
+/// Pekko compares references (`TraversalBuilder.scala:438-443`), so a source that is made from
+/// `Source.empty` is another one, also when it changes nothing.
+#[test]
+fn a_source_made_from_source_empty_is_not_the_empty_source() {
+  let made: [(&str, Source<i32>); 6] = [
+    ("withAttributes", Source::empty().with_attributes(Attributes::none())),
+    ("addAttributes", Source::empty().add_attributes(Attributes::none())),
+    ("named", Source::empty().named("empty")),
+    ("async", Source::empty().async_boundary()),
+    ("mapMaterializedValue", Source::empty().map_materialized_value(|_| NotUsed)),
+    ("via", Source::empty().via_stage(MapStage::new(|element: i32| element))),
+  ];
+  for (name, source) in made {
+    assert!(!source.graph().is_empty_source(), "{name}");
+  }
+  let imported = GraphFragment::new(|builder| Source::<i32>::empty().graph().add_to(builder));
+  assert!(!Source::from_graph(imported).graph().is_empty_source(), "a graph around it");
+  assert!(!Source::from_vec(Vec::from([1])).graph().is_empty_source(), "an element");
 }

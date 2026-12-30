@@ -20,7 +20,10 @@
 
 use std::{
   panic,
-  sync::{Arc, Mutex, MutexGuard},
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex, MutexGuard,
+  },
 };
 
 use fraktor_stream_kernel::kernel::{
@@ -59,10 +62,16 @@ const RUNS: &[(&str, usize)] = &[
   ("downstreamCancelReachesAHoldingSourceTest", 4),
   ("overtakenElementIsDroppedTest", 5),
   ("staleCompletionKeepsCurrentTest", 5),
+  ("onlyAnEmptySourceTest", 2),
+  ("emptySourceEndsTheStreamAtOnceTest", 4),
+  ("emptySourceBetweenSourcesTest", 7),
+  ("downstreamCancelBehindAnEmptySourceTest", 4),
+  ("sourceMadeOfEmptyIsRunTest", 3),
 ];
 
 /// Each defect of the spec with the first field in which the stage differs from it. The first four are
-/// #3621: a source that waits for its element was not told that the stage had let it go.
+/// #3621: a source that waits for its element was not told that the stage had let it go. The last two are
+/// #3641: the stage ran `Source.empty`, or it could leave out more than that one source.
 const MUTANTS: &[(&str, &str)] = &[
   ("bugSwitchKeepsPreviousTest", "step 2 MainPush.open: expected 2, got 1"),
   ("bugFailWithoutCancelTest", "step 2 MainFail.asked: expected true, got false"),
@@ -73,6 +82,8 @@ const MUTANTS: &[(&str, &str)] = &[
   ("bugStaleFinishRemovesCurrentTest", "step 2 OvertakenFinish.asked: expected false, got true"),
   ("bugCompleteWithActiveSubstreamTest", "step 2 MainFinish.asked: expected false, got true"),
   ("bugNoRepullAfterSwitchTest", "step 1 MainPush.mainAsked: expected false, got true"),
+  ("bugRunsTheEmptySourceTest", "step 2 MainPushEmptyLast.atOnce: expected false, got true"),
+  ("bugLeavesOutASourceMadeOfEmptyTest", "step 2 MainPushMadeOfEmptyLast.atOnce: expected true, got false"),
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -102,6 +113,7 @@ struct Seen {
   main_asked: bool,
   open: usize,
   asked: bool,
+  at_once: bool,
 }
 
 fn error() -> StreamError {
@@ -114,6 +126,7 @@ const EMPTY: u32 = 100;
 const BROKEN: u32 = 101;
 const PANICKING: u32 = 102;
 const FAILING_FUNCTION: u32 = 103;
+const MADE_OF_EMPTY: u32 = 104;
 
 type Sources = Arc<Mutex<Vec<PortUser>>>;
 
@@ -127,7 +140,8 @@ fn source_of(user: &PortUser) -> Source<u32> {
 
 fn create(sources: &Sources, element: u32) -> Result<Source<u32>, StreamError> {
   match element {
-    | EMPTY => Ok(Source::from_vec(Vec::new())),
+    | EMPTY => Ok(Source::empty()),
+    | MADE_OF_EMPTY => Ok(Source::empty().named("made")),
     | BROKEN => Ok(Source::from_graph(GraphFragment::from_stage(BrokenStage(error)))),
     | PANICKING => {
       Ok(Source::from_graph(GraphFragment::from_stage(BrokenStage(|| panic::resume_unwind(Box::new("a panic"))))))
@@ -177,6 +191,8 @@ struct Bench {
   sources: Sources,
   /// How many elements the receiver has asked for.
   requests: usize,
+  /// The receiver saw the completion in the step in which the main stream ended.
+  at_once: Arc<AtomicBool>,
 }
 
 impl Bench {
@@ -191,7 +207,7 @@ impl Bench {
       .to(sink)
       .run(&system.materializer)
       .expect("a running stream");
-    let mut bench = Self { system, main, receiver, sources, requests: 0 };
+    let mut bench = Self { system, main, receiver, sources, requests: 0, at_once: Arc::default() };
     bench.system.rest();
     bench
   }
@@ -205,10 +221,23 @@ impl Bench {
     self.main.act(Act::Give(u32::try_from(next).expect("a small number")));
   }
 
+  /// The main stream does `acts` and then completes. The look at the receiver waits in the island from before
+  /// that step on, so it comes behind the step and in front of any source that the step has started. The main
+  /// stage stays for it.
+  fn end_main(&self, acts: Vec<Act>) {
+    let (main, receiver, at_once) = (self.main.clone(), self.receiver.clone(), self.at_once.clone());
+    let look = move || at_once.store(receiver.sight().input_end == Some("completed"), Ordering::SeqCst);
+    let queue_look = move || main.act(Act::All(vec![Act::Call(Box::new(look)), Act::KeepGoing(false)]));
+    let step = [Act::KeepGoing(true), Act::Call(Box::new(queue_look))].into_iter().chain(acts).chain([Act::Complete]);
+    self.main.act(Act::All(step.collect()));
+  }
+
   fn act(&mut self, action: &str) {
     match action {
       | "MainPush" => self.push(),
       | "MainPushEmpty" => self.main.act(Act::Give(EMPTY)),
+      | "MainPushEmptyLast" => self.end_main(vec![Act::Give(EMPTY)]),
+      | "MainPushMadeOfEmptyLast" => self.end_main(vec![Act::Give(MADE_OF_EMPTY)]),
       | "MainPushBroken" => self.main.act(Act::Give(BROKEN)),
       | "MapFails" => self.main.act(Act::Give(FAILING_FUNCTION)),
       // The system does not rest in between, so on one thread the element or the completion is under way
@@ -224,7 +253,7 @@ impl Bench {
       | "SubPush" => self.current().act(Act::Give(self.number())),
       | "SubFinish" => self.current().act(Act::Complete),
       | "SubFail" => self.current().act(Act::Fail(error())),
-      | "MainFinish" => self.main.act(Act::Complete),
+      | "MainFinish" => self.end_main(Vec::new()),
       | "MainFail" => self.main.act(Act::Fail(error())),
       | "DownstreamPull" => {
         self.requests += 1;
@@ -265,6 +294,7 @@ impl Bench {
       main_asked: main.output_end.is_none() && main.asked,
       open: open.len(),
       asked: open.contains(&true),
+      at_once: self.at_once.load(Ordering::SeqCst),
     }
   }
 }

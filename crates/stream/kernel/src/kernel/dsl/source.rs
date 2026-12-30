@@ -60,6 +60,16 @@ impl<Out, Mat> Clone for Source<Out, Mat> {
 }
 
 impl<Out: Send + 'static> Source<Out> {
+  /// Completes at once without an element (`Source.empty`, `Source.scala:580-582`).
+  ///
+  /// `switchMap` does not run this source. It runs a source that is made from it, for example with
+  /// other attributes or another materialized value.
+  #[must_use]
+  pub fn empty() -> Self {
+    let source = Self::from_stage("emptySource", RecoverSource::<Out>::empty());
+    Self { graph: source.graph.into_empty_source() }
+  }
+
   /// Emits exactly one `element` upon demand and then completes (`Source.single`,
   /// `Source.scala:479`).
   #[must_use]
@@ -71,12 +81,15 @@ impl<Out: Send + 'static> Source<Out> {
   }
 
   /// Emits each element of `elements` in order upon demand and then completes (`Source.apply`,
-  /// `Source.scala:437`).
+  /// `Source.scala:437`). Without elements this is [`Source::empty`] (`Source.scala:440`).
   #[must_use]
   pub fn from_vec(elements: Vec<Out>) -> Self
   where
     Out: Clone + Sync,
   {
+    if elements.is_empty() {
+      return Self::empty();
+    }
     Self::from_stage("iterableSource", RecoverSource::from_vec(elements))
   }
 

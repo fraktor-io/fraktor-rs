@@ -16,6 +16,8 @@
 
 //! Regression tests for #3621 on dispatchers with threads: `switchMap` lets a source that waits for its
 //! element go at once, and it runs its sources itself. The cases follow `FlowSwitchSpec.scala`.
+//!
+//! Regression tests for #3641: `switchMap` does not run `Source.empty` (`Switch.scala:89-94`).
 
 extern crate fraktor_actor;
 
@@ -23,7 +25,10 @@ use std::{
   env,
   error::Error,
   fmt, panic,
-  sync::{Arc, Weak},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Weak,
+  },
   thread::sleep,
   time::{Duration, Instant},
 };
@@ -38,6 +43,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, NameAttribute},
   dsl::{Flow, Source},
   error::StreamError,
+  flow_control::monitor::WatchTerminationFlow,
   graph_ops::{GraphFlow, GraphFragment, GraphStage},
   materializer::StreamMaterializer,
   operators::{switch_map::SwitchStage, MapStage},
@@ -46,7 +52,9 @@ use fraktor_stream_kernel::kernel::{
   stage_actor::StreamSupervisor,
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::{PublisherEvent, TestPublisher, TestSink, TestSubscriber};
+use fraktor_stream_testkit::testkit::{
+  LinearStreamProbe, PublisherEvent, TestPublisher, TestSink, TestSubscriber, UpstreamSignal,
+};
 
 const OUT: OutletId = OutletId::new(0);
 
@@ -319,4 +327,99 @@ fn a_stream_that_is_gone_releases_the_waiting_element() {
     end(&switching);
     expect_release(&held);
   }
+}
+
+/// The stage in an interpreter that has no materializer. It fails when it runs a source.
+fn without_materializer() -> LinearStreamProbe<Source<u32>, u32> {
+  LinearStreamProbe::manual(vec![Arc::new(SwitchStage::<u32>::new())], &Attributes::none())
+}
+
+fn expect_request(probe: &mut LinearStreamProbe<Source<u32>, u32>) {
+  let signal = probe.poll_upstream_signal();
+  assert!(matches!(signal, Some(UpstreamSignal::Request)), "expected a request, got {signal:?}");
+}
+
+/// `Switch.scala:59-63,89-94`: each empty source is left out, and the next source is asked for.
+#[test]
+fn an_empty_source_is_not_run() {
+  let empty = Source::empty();
+  let mut probe = without_materializer();
+  probe.request(1);
+  expect_request(&mut probe);
+  for source in [empty.clone(), Source::from_graph(empty.graph().clone()), Source::from_vec(Vec::new()), empty] {
+    probe.send_next(source).expect_no_message();
+    expect_request(&mut probe);
+  }
+  probe.send_complete().expect_complete();
+}
+
+/// `Switch.scala:65`: nothing is left to wait for when the main stream ends right behind the source.
+#[test]
+fn a_stream_of_one_empty_source_completes() {
+  let flow = SwitchStage::<u32>::new();
+  let (mut probe, _) =
+    LinearStreamProbe::<_, u32>::scripted_flow(vec![Ok(Source::<u32>::empty())], &flow, &Attributes::none());
+  probe.expect_complete();
+}
+
+#[test]
+fn the_receiver_can_leave_behind_an_empty_source() {
+  let mut probe = without_materializer();
+  expect_request(&mut probe);
+  probe.send_next(Source::empty()).cancel(None);
+  expect_request(&mut probe);
+  let signal = probe.poll_upstream_signal();
+  assert!(matches!(signal, Some(UpstreamSignal::Cancel(_))), "expected a cancellation, got {signal:?}");
+}
+
+/// Pekko looks for the one value `Source.empty` (`TraversalBuilder.scala:438-443`), and runs what is made
+/// from it.
+#[test]
+fn a_source_made_from_the_empty_one_is_run() {
+  let made: [(&str, Source<u32>); 5] = [
+    ("attributes", Source::empty().with_attributes(Attributes::none())),
+    ("a name", Source::empty().named("empty")),
+    ("an island", Source::empty().async_boundary()),
+    ("a materialized value", Source::empty().map_materialized_value(|_| NotUsed)),
+    (
+      "watchTermination",
+      Source::empty().via(Flow::from_graph(GraphFlow::from_flow_stage(WatchTerminationFlow::new()))),
+    ),
+  ];
+  for (name, source) in made {
+    let error = without_materializer().send_next(source).expect_error().to_string();
+    assert!(error.contains("needs a materializer"), "{name}: {error}");
+  }
+}
+
+/// The empty source lets the one before it go, and the next one runs (`Switch.scala:86-95`).
+#[test]
+fn an_empty_source_replaces_a_waiting_one() {
+  let switching = Switching::<u32>::start();
+  let first = switching.send_waiting_source();
+  switching.main.send_next(Source::empty());
+  expect_cancellation(&first);
+  let second = switching.send_waiting_source();
+  second.send_next(2);
+  switching.receiver.expect_next(2);
+  switching.main.send_next(Source::empty());
+  expect_cancellation(&second);
+  switching.main.send_complete();
+  switching.receiver.expect_complete();
+}
+
+/// The materialized value of a source made from the empty one is created, so the source has run.
+#[test]
+fn a_source_made_from_the_empty_one_creates_its_materialized_value() {
+  let switching = Switching::<u32>::start();
+  let runs = Arc::new(AtomicUsize::new(0));
+  let counted = runs.clone();
+  let count = move |_| {
+    counted.fetch_add(1, Ordering::SeqCst);
+    NotUsed
+  };
+  switching.main.send_next(Source::empty().map_materialized_value(count));
+  switching.main.send_complete();
+  switching.receiver.expect_complete();
+  assert_eq!(runs.load(Ordering::SeqCst), 1);
 }

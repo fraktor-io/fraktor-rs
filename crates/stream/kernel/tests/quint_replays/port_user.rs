@@ -39,6 +39,12 @@ pub(crate) enum Act {
   Give(u32),
   Complete,
   Fail(StreamError),
+  /// Says whether the stage goes on when all its ports are closed.
+  KeepGoing(bool),
+  /// Runs a function of the test in the turn of the stage.
+  Call(Box<dyn FnOnce() + Send>),
+  /// Does each of them in turn, before the stages behind this one run.
+  All(Vec<Act>),
 }
 
 /// What the stage has seen. The two sides are independent of each other.
@@ -98,6 +104,9 @@ impl PortUser {
         self.sight().output_end = Some("ended");
         cx.fail(OUT, error);
       },
+      | Act::KeepGoing(on) => cx.set_keep_going(on),
+      | Act::Call(call) => call(),
+      | Act::All(acts) => return acts.into_iter().try_for_each(|act| self.perform(cx, act)),
     }
     Ok(())
   }

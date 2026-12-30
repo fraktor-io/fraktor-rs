@@ -57,3 +57,19 @@ requirements:
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:97-115
+- id: EARS-SSM-008
+  parent: SRS-SSM-001
+  pattern: event_driven
+  text: 上流が空の Source（Source.empty）そのものを出したとき、switchMap は現在の部分ストリームを取り消し、その Source を実体化しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-95
+  - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:438-443
+- id: EARS-SSM-009
+  parent: SRS-SSM-001
+  pattern: event_driven
+  text: 上流が Source.empty から作った別の Source を出したとき、switchMap はその Source を実体化しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:89-94
+  - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:438-443

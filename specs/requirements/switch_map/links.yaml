@@ -57,16 +57,23 @@ scenarios:
   SCN-SSM-003:
     quint_runs:
     - emptySourceSwitchTest
+    - onlyAnEmptySourceTest
+    - emptySourceEndsTheStreamAtOnceTest
+    - emptySourceBetweenSourcesTest
+    - downstreamCancelBehindAnEmptySourceTest
     quint_invariants:
     - singleLiveSubstream
     - completesOnlyAfterLastSubstream
+    - emptySourceIsNotRun
     quint_actions:
     - mainPush
     - mainPushEmpty
+    - mainPushEmptyLast
     - mainFinish
     mbt_replays: [mbt-replays/stream-switch-map.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/switch_map_mbt_test.rs::switch_map_replays_the_runs
+    - crates/stream-testkit/bundle/tests/switch_stage_test.rs::an_empty_source_is_not_run
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-95
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:65
@@ -124,6 +131,21 @@ scenarios:
     - crates/stream-testkit/bundle/tests/switch_stage_test.rs::a_source_that_cannot_be_materialized_fails_the_stream
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:97-115
+  SCN-SSM-007:
+    quint_runs:
+    - sourceMadeOfEmptyIsRunTest
+    quint_invariants:
+    - sourceMadeOfEmptyIsRun
+    quint_actions:
+    - mainPush
+    - mainPushMadeOfEmptyLast
+    mbt_replays: [mbt-replays/stream-switch-map.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/switch_map_mbt_test.rs::switch_map_replays_the_runs
+    - crates/stream-testkit/bundle/tests/switch_stage_test.rs::a_source_made_from_the_empty_one_is_run
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:89-94
+    - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:438-443
 negative_control_runs:
   bugSwitchKeepsPreviousTest:
     ears_ids:
@@ -178,6 +200,18 @@ negative_control_runs:
     - EARS-SSM-007
     breaks:
     - failuresFailTheStream
+    mbt_replays: [mbt-replays/stream-switch-map-mutants.json]
+  bugRunsTheEmptySourceTest:
+    ears_ids:
+    - EARS-SSM-008
+    breaks:
+    - emptySourceIsNotRun
+    mbt_replays: [mbt-replays/stream-switch-map-mutants.json]
+  bugLeavesOutASourceMadeOfEmptyTest:
+    ears_ids:
+    - EARS-SSM-009
+    breaks:
+    - sourceMadeOfEmptyIsRun
     mbt_replays: [mbt-replays/stream-switch-map-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
