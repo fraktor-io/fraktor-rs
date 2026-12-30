@@ -24,6 +24,10 @@ use spin::Mutex;
 
 use crate::{behavior::UserStash, internal::Input};
 
+#[cfg(test)]
+#[path = "shared_stash_test.rs"]
+mod tests;
+
 struct StashInner<M: 'static> {
   waiting: VecDeque<Input<M>>,
   stashed_commands: u64,
