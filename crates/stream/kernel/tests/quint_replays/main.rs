@@ -19,6 +19,7 @@
 extern crate fraktor_actor;
 
 mod accumulator_probe;
+mod actor_graph_interpreter_driver_lifecycle_mbt_test;
 mod actor_graph_interpreter_driver_mbt_test;
 mod actor_ref_materializer_supervisor_mbt_test;
 mod async_input_events_mbt_test;

@@ -6368,14 +6368,25 @@
       "tools/lean/product/StreamDriverResume/Proofs.lean#positive_budget_preserves_resume_pending",
       "tools/lean/product/StreamDriverResume/Proofs.lean#no_pending_work_preserves_resume_pending",
       "tools/lean/product/StreamDriverResume/Proofs.lean#queued_resume_is_removed_iff",
-      "tools/lean/product/StreamDriverResume/Proofs.lean#queued_resume_decision_is_total"
+      "tools/lean/product/StreamDriverResume/Proofs.lean#queued_resume_decision_is_total",
+      "tools/lean/product/StreamStage6/Proofs.lean#new_slot_never_current",
+      "tools/lean/product/StreamStage6/Proofs.lean#scheduled_timer_is_uniquely_current",
+      "tools/lean/product/StreamStage6/Proofs.lean#schedule_advances_generation",
+      "tools/lean/product/StreamStage6/Proofs.lean#rescheduled_timer_revokes_previous_generation",
+      "tools/lean/product/StreamStage6/Proofs.lean#cancelled_timer_never_current",
+      "tools/lean/product/StreamStage6/Proofs.lean#current_generation_implies_active_nonzero",
+      "tools/lean/product/StreamStage6/Proofs.lean#deliver_fires_iff_is_current",
+      "tools/lean/product/StreamStage6/Proofs.lean#once_delivery_revokes_currency",
+      "tools/lean/product/StreamStage6/Proofs.lean#repeating_delivery_preserves_currency"
     ],
     "mbt": [
       "stream-actor-graph-interpreter-driver",
+      "stream-driver-lifecycle",
       "stream-graph-interpreter-hoisted-catch"
     ],
     "quint": [
       "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt#invariant",
+      "crates/stream/kernel/specs/impl/actor_graph_interpreter_driver_lifecycle_impl.qnt#invariant",
       "crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt#invariant"
     ],
     "scope": "ActorGraphInterpreter runtime driver hosting GraphInterpreter shells via StreamMaterializer, automatically driving AsyncCallback inputs, StageTimerRegistry timers as one scheduler task each, ActorOutputBoundary demand/cancel hooks, SyncProcessingLimit Resume turns, and abrupt shutdown aborts."

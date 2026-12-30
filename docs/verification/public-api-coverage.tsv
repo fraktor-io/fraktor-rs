@@ -2052,6 +2052,7 @@ pub const fn fraktor_stream_domain::async_time::TimerSlot::cancel(self) -> Self	
 pub const fn fraktor_stream_domain::async_time::TimerSlot::deliver(self, generation: u64) -> (Self, bool)	gap-stream-domain
 pub const fn fraktor_stream_domain::async_time::TimerSlot::generation(self) -> u64	gap-stream-domain
 pub const fn fraktor_stream_domain::async_time::TimerSlot::is_active(self) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::TimerSlot::is_current(self, generation: u64) -> bool	stream-actor-graph-interpreter-driver
 pub const fn fraktor_stream_domain::async_time::TimerSlot::new() -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::async_time::TimerSlot::schedule(self, repeating: bool) -> (Self, u64)	gap-stream-domain
 pub const fn fraktor_stream_domain::attributes::AttributeEntry::new(kind: AttributeKind, value_id: u32) -> Self	gap-stream-domain
@@ -7840,7 +7841,7 @@ pub fn fraktor_stream_kernel::kernel::async_time::StageTimers::is_active(&self, 
 pub fn fraktor_stream_kernel::kernel::async_time::StageTimers::now_nanos(&self) -> i64	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::async_time::StageTimers::release(&self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::async_time::StageTimers::schedule_at_fixed_rate(&self, key: TimerKey, initial_delay: Duration, interval: Duration) -> Result<(), ScheduleError>	stream-stage-timer-cadence
-pub fn fraktor_stream_kernel::kernel::async_time::StageTimers::schedule_once(&self, key: TimerKey, delay: Duration)	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::async_time::StageTimers::schedule_once(&self, key: TimerKey, delay: Duration) -> Result<(), ScheduleError>	stream-actor-graph-interpreter-driver
 pub fn fraktor_stream_kernel::kernel::async_time::StageTimers::schedule_with_fixed_delay(&self, key: TimerKey, initial_delay: Duration, delay: Duration) -> Result<(), ScheduleError>	stream-stage-timer-cadence
 pub fn fraktor_stream_kernel::kernel::async_time::TimerHandler::on_timer(&mut self, cx: &mut StageContext<'_>, key: TimerKey) -> Result<(), StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::async_time::restart::RestartFlow::on_failures_with_backoff<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static>(settings: RestartSettings, factory: impl Fn() -> Flow<In, Out, Mat> + Send + Sync + 'static) -> Flow<In, Out, NotUsed>	stream-restart-operators
@@ -12650,7 +12651,6 @@ pub fraktor_stream_kernel::kernel::buffer::BufferError::ZeroSize	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::Inflating	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::ReadHeaders	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::ReadTrailer	data-value
-pub fraktor_stream_kernel::kernel::error::MaterializerError::NoClock	data-value
 pub fraktor_stream_kernel::kernel::error::MaterializerError::NoSupervisor	data-value
 pub fraktor_stream_kernel::kernel::error::MaterializerError::ShutDown	data-value
 pub fraktor_stream_kernel::kernel::error::MaterializerError::ShutDownDuringMaterialization	data-value

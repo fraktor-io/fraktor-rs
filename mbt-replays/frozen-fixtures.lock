@@ -630,9 +630,6 @@ mbt-replays/stream-concat-interleave-orelse-mutants.json
 mbt-replays/stream-concat-interleave-orelse.json
 mbt-replays/stream-connection-snapshot-mutants.json
 mbt-replays/stream-connection-snapshot.json
-mbt-replays/stream-driver-lifecycle-clear-before-stop.json
-mbt-replays/stream-driver-lifecycle-skip-terminal-cancel.json
-mbt-replays/stream-driver-lifecycle.json
 mbt-replays/stream-fanin-merge-variants-mutants.json
 mbt-replays/stream-fanin-merge-variants.json
 mbt-replays/stream-fanout-ring-buffer-mutants.json
