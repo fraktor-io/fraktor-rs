@@ -33089,10 +33089,10 @@ nodes:
     module: stream-tests
     class: FlowCollectFirstSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "All 5 cases (FlowCollectFirstSpec.scala:32-41, 43-52, 54-60, 62-71, 73-82) run on stream actors, with Flow.collectFirst (Flow.scala:1783) and its supervised stage (CollectFirst.scala:35-79). Each case also checks that all stages stop, as StreamSpec does."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -33100,14 +33100,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_collect_first_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectSpec.scala
   name: stream-tests:FlowCollectSpec
   kind: test
@@ -33168,10 +33169,10 @@ nodes:
     module: stream-tests
     class: FlowCollectWhileSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "All 5 cases (FlowCollectWhileSpec.scala:32-41, 43-52, 54-60, 62-75, 77-90) run on stream actors, with Flow.collectWhile (Flow.scala:1804) and its supervised stage (CollectWhile.scala:35-77). Each case also checks that all stages stop, as StreamSpec does."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -33179,14 +33180,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_collect_while_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
   name: stream-tests:FlowCompileSpec
   kind: test
