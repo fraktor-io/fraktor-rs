@@ -14,23 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Entry point that starts typed actor systems on the runtimes of `fraktor-actor`.
+//! Entry point that starts typed actor systems on the standard library.
 
 use std::sync::Arc;
 
-#[cfg(feature = "tokio")]
-use fraktor_actor::adaptor::{spawn_system, SpawnedActorSystem};
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
-#[cfg(feature = "tokio")]
-use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::{actor::setup::ActorSystemSetup, dispatch::DispatcherPrerequisites};
-#[cfg(feature = "tokio")]
-use fraktor_actor_typed_kernel::{actor_ref::ActorRef, adapter::classic::ClassicActorSystemOps, props::Props};
 use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behavior};
-#[cfg(feature = "tokio")]
-use tokio::runtime::Handle;
 
-/// Starts typed actor systems on the standard library and on Tokio.
+/// Starts typed actor systems on the standard library.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TypedActorBundle;
 
@@ -80,37 +72,5 @@ impl TypedActorBundle {
       setup
     };
     ActorSystem::with_setup(guardian_behavior, name, Arc::new(ChannelBoundary::new()), setup)
-  }
-
-  /// Creates a classic system named `system_name` that `handle` drives, and
-  /// spawns `behavior` in it as the typed actor `actor_name`.
-  ///
-  /// Mirrors `ClassicActorSystemOps.spawn(behavior, name)`
-  /// (`adapter/package.scala:71-78`) on the system of [`spawn_system`], which says
-  /// how the runtime runs the actors. The actor is a child of the user guardian,
-  /// so the system goes on when the actor stops. End it with
-  /// [`SpawnedActorSystem::shutdown`], or by dropping the [`SpawnedActorSystem`].
-  /// `handle` must have a timer enabled.
-  ///
-  /// # Errors
-  ///
-  /// Returns [`ActorCreationError`] when the system refuses the actor, such as for
-  /// an invalid `actor_name`. The system then shuts down.
-  ///
-  /// # Panics
-  ///
-  /// Panics as [`spawn_system`] does, such as when `system_name` is not a valid
-  /// system name, and as [`ClassicActorSystemOps::spawn`] does.
-  #[cfg(feature = "tokio")]
-  pub fn spawn_on_tokio<T: Clone + Send + Sync + 'static>(
-    handle: &Handle,
-    system_name: &str,
-    setup: ActorSystemSetup,
-    behavior: Behavior<T>,
-    actor_name: &str,
-  ) -> Result<(SpawnedActorSystem, ActorRef<T>), ActorCreationError> {
-    let (running, actor) =
-      spawn_system(handle, system_name, setup, |system| system.spawn(behavior, actor_name, &Props::empty()));
-    Ok((running, actor?))
   }
 }

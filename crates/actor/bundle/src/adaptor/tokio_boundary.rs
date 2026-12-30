@@ -25,7 +25,7 @@ use fraktor_actor_adaptor_std::{
   thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory},
   user_name, StdProcessExit, StdThreadSpawner, SystemClock, UnwindCatcher,
 };
-use fraktor_actor_adaptor_tokio::{dispatcher::TokioDispatcherExecutorFactory, TokioChannel, TokioSignal};
+use fraktor_actor_adaptor_tokio::{dispatcher::TokioDispatcherExecutorFactory, TokioChannel};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_kernel::kernel::pattern::seed_calculate_delay;
@@ -52,10 +52,6 @@ impl TokioBoundary {
       wait_clock: SystemClock::new(),
       workers: TokioDispatcherExecutorFactory::for_default_dispatcher(handle),
     }
-  }
-
-  pub(super) fn signal(&self) -> Arc<TokioSignal> {
-    self.transport.signal()
   }
 }
 
