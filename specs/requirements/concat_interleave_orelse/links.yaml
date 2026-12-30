@@ -47,6 +47,9 @@ scenarios:
     - crates/stream/kernel/tests/concat_interleave_orelse_mbt_test.rs::concat_interleave_orelse_runs_replay
     - crates/stream-testkit/bundle/tests/graph_concat_spec.rs::work_in_the_happy_case
     - crates/stream-testkit/bundle/tests/flow_interleave_spec.rs::work_in_the_happy_case
+    - crates/stream-testkit/bundle/tests/scaladsl_merge_lazy/flow_interleave_all_spec.rs::work_in_the_happy_case
+    - crates/stream-testkit/bundle/tests/scaladsl_merge_lazy/flow_interleave_all_spec.rs::work_with_empty_other_source
+    - crates/stream-testkit/bundle/tests/scaladsl_merge_lazy/flow_interleave_all_spec.rs::eager_close_true_first_stream_closed
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:469-541
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1411-1459
