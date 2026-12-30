@@ -54,6 +54,32 @@ class CheckPublicHygieneTest(unittest.TestCase):
                     "internal orchestration tracking IDs", check_public_hygiene.format_violation(violations[0])
                 )
 
+    def test_the_file_filter_drops_no_match_of_a_line_scan(self) -> None:
+        # The case-insensitive role rule also matches the long s; every other split of a line is a line break.
+        tokens = (
+            "/" + "Users" + "/alice",
+            "/" + "home" + "/alice",
+            "C:\\" + "Users" + "\\bob",
+            "." + "orca" + "/bots",
+            "work" + "/reports/",
+            "\u526f\u5143\u5e25",
+            "\u4e2d\u5c06",
+            "SUB-" + "MARSHAL",
+            "vice-" + "mar\u017fhal",
+            "L\u0130EUT" + "ENANT",
+            "dispatch:" + "ctx_1",
+            "item:" + "123",
+            "msg_" + "0123456789",
+        )
+        for token in tokens:
+            matching = {name for name, pattern, _ in check_public_hygiene.RULES if pattern.search(token)}
+            self.assertTrue(matching, token)
+            for separator in ("", " ", "\n", "\r\n", "\x0b", "\x85", "\u2028"):
+                with self.subTest(token=token, separator=separator):
+                    text = f"a{separator or ' '}{token}{separator}"
+                    self.assertEqual({name for name, _ in check_public_hygiene.rules_to_scan(text)}, matching)
+        self.assertEqual(check_public_hygiene.rules_to_scan("crates/demo/src/lib.rs\n"), [])
+
     def test_legitimate_serialization_marshal_terms_pass(self) -> None:
         sample = "// Custom Marshaller supports marshal() and unmarshal() roundtrips.\n"
         violations = check_public_hygiene.check_text("crates/demo/src/codec.rs", sample)
