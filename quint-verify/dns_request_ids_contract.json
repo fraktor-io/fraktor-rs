@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt",
+  "main": "dns_request_ids_contract",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 120,
+  "full_max_steps": 6,
+  "full_timeout_sec": 300
+}

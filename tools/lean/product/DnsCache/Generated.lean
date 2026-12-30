@@ -67,4 +67,25 @@ def dns.cache_lifetime.CacheLifetime.deadline
     let i ← lift (core.num.I64.saturating_add now_millis millis)
     dns.cache_deadline.CacheDeadline.at i
 
+/-- [fraktor_actor_domain::dns::cache_lifetime::{fraktor_actor_domain::dns::cache_lifetime::CacheLifetime}::is_shorter_than]:
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 57:2-64:3
+    Visibility: public -/
+def dns.cache_lifetime.CacheLifetime.is_shorter_than
+  (self : dns.cache_lifetime.CacheLifetime)
+  (other : dns.cache_lifetime.CacheLifetime) :
+  Result Bool
+  := do
+  match self with
+  | dns.cache_lifetime.CacheLifetime.Never =>
+    match other with
+    | dns.cache_lifetime.CacheLifetime.Never => ok false
+    | dns.cache_lifetime.CacheLifetime.Forever => ok true
+    | dns.cache_lifetime.CacheLifetime.Millis _ => ok true
+  | dns.cache_lifetime.CacheLifetime.Forever => ok false
+  | dns.cache_lifetime.CacheLifetime.Millis millis =>
+    match other with
+    | dns.cache_lifetime.CacheLifetime.Never => ok false
+    | dns.cache_lifetime.CacheLifetime.Forever => ok true
+    | dns.cache_lifetime.CacheLifetime.Millis other1 => ok (millis < other1)
+
 end fraktor_actor_domain

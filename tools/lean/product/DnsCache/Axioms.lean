@@ -8,3 +8,5 @@ import DnsCache
 #print axioms DnsCache.Proofs.answered_refines
 #print axioms DnsCache.Proofs.never_is_not_answered
 #print axioms DnsCache.Proofs.forever_is_answered
+#print axioms DnsCache.Proofs.cache_policy_order
+#print axioms DnsCache.Proofs.positive_ttl_is_minimum

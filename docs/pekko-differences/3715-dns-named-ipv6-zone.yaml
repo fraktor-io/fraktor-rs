@@ -1,0 +1,18 @@
+category: Environment (the `no_std` kernel cannot list the network interfaces of the host; approved by the owner on 2026-12-30)
+topic: A literal IPv6 address with a named zone, such as `fe80::1%lo0`, in `AsyncDnsResolver`
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:106-119` and
+  `:164-175`. The resolver hands a literal IPv6 address to `InetAddress.getByName`, which looks a
+  zone that is not a number up among the network interfaces of the host. A known interface gives an
+  address with the index of that interface as its scope id. For an unknown one, the asker gets the
+  `UnknownHostException` of `getByName` as the failure.
+current_behavior: >-
+  Every IPv6 literal whose zone is not a number ends in `ResolveFailed`, also when the host has an
+  interface of that name. A zone that is a number is kept, as in Pekko: `fe80::1%1` gives an `Aaaa`
+  record whose `scope_id` is `Some(1)`. No DNS client gets a question in any of these cases.
+  Contract: `crates/actor/kernel/specs/interface/dns_resolution_contract.qnt`.
+issue: '#3715'
+resolution_plan: >-
+  Introduce an OS network interface name to scope_id resolution port. Then the resolver asks that
+  port for the scope id, and this entry and the `CAUTION` go.
+status: —

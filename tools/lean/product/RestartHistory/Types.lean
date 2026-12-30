@@ -710,6 +710,109 @@ inductive dns.cache_lifetime.CacheLifetime where
 | Forever : dns.cache_lifetime.CacheLifetime
 | Millis : Std.I64 → dns.cache_lifetime.CacheLifetime
 
+/-- [fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash]
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 34:0-38:1
+    Visibility: public -/
+structure dns.enhanced_double_hash.EnhancedDoubleHash where
+  index : Std.I64
+  increment : Std.I64
+  count : Std.I64
+
+/-- [fraktor_actor_domain::dns::request_ids::id_draws::IdDraws]
+    Source: 'crates/actor/domain/src/dns/request_ids/id_draws.rs', lines 28:0-30:1
+    Visibility: public -/
+structure dns.request_ids.id_draws.IdDraws where
+  left : Std.U32
+
+/-- [fraktor_actor_domain::dns::request_ids::question_outcome::QuestionOutcome]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_outcome.rs', lines 23:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.request_ids.question_outcome.QuestionOutcome where
+| Answered : dns.request_ids.question_outcome.QuestionOutcome
+| DuplicateId : dns.request_ids.question_outcome.QuestionOutcome
+| Failed : dns.request_ids.question_outcome.QuestionOutcome
+| Unexpected : dns.request_ids.question_outcome.QuestionOutcome
+
+/-- [fraktor_actor_domain::dns::request_ids::question_step::QuestionStep]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_step.rs', lines 29:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.request_ids.question_step.QuestionStep where
+| ReleaseAndAnswer : dns.request_ids.question_step.QuestionStep
+| AskAgain : dns.request_ids.question_step.QuestionStep
+| FailAndDrop : dns.request_ids.question_step.QuestionStep
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds]
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 36:0-38:1
+    Visibility: public -/
+structure dns.request_ids.reserved_ids.ReservedIds where
+  words : alloc.vec.Vec Std.U32
+
+/-- [fraktor_actor_domain::dns::resolution::question_reply::QuestionReply]
+    Source: 'crates/actor/domain/src/dns/resolution/question_reply.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.resolution.question_reply.QuestionReply where
+| NotAsked : dns.resolution.question_reply.QuestionReply
+| Pending : dns.resolution.question_reply.QuestionReply
+| Answered : dns.resolution.question_reply.QuestionReply
+| Failed : dns.resolution.question_reply.QuestionReply
+
+/-- [fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 30:0-33:1
+    Visibility: public -/
+structure dns.resolution.attempt_replies.AttemptReplies where
+  first : dns.resolution.question_reply.QuestionReply
+  second : dns.resolution.question_reply.QuestionReply
+
+/-- [fraktor_actor_domain::dns::resolution::attempt_verdict::AttemptVerdict]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_verdict.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.resolution.attempt_verdict.AttemptVerdict where
+| Pending : dns.resolution.attempt_verdict.AttemptVerdict
+| Answered : dns.resolution.attempt_verdict.AttemptVerdict
+| FirstFailed : dns.resolution.attempt_verdict.AttemptVerdict
+| SecondFailed : dns.resolution.attempt_verdict.AttemptVerdict
+
+/-- [fraktor_actor_domain::dns::resolution::search_plan::SearchPlan]
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 30:0-33:1
+    Visibility: public -/
+structure dns.resolution.search_plan.SearchPlan where
+  search_domains : Std.Usize
+  given_first : Bool
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 25:0-30:1
+    Visibility: public -/
+structure dns.resolution.resolution_cursor.ResolutionCursor where
+  plan : dns.resolution.search_plan.SearchPlan
+  candidate : Std.Usize
+  server : Std.Usize
+  last_server : Std.Usize
+
+/-- [fraktor_actor_domain::dns::resolution::search_candidate::SearchCandidate]
+    Source: 'crates/actor/domain/src/dns/resolution/search_candidate.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.resolution.search_candidate.SearchCandidate where
+| Given : dns.resolution.search_candidate.SearchCandidate
+| WithSearchDomain :
+  Std.Usize →
+  dns.resolution.search_candidate.SearchCandidate
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 29:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.resolution.resolution_state.ResolutionState where
+| Resolving :
+  dns.resolution.resolution_cursor.ResolutionCursor →
+  dns.resolution.resolution_state.ResolutionState
+| Resolved : dns.resolution.resolution_state.ResolutionState
+| Failed : dns.resolution.resolution_state.ResolutionState
+
 /-- [fraktor_actor_domain::event::cause_class::CauseClass]
     Source: 'crates/actor/domain/src/event/cause_class.rs', lines 28:0-39:1
     Visibility: public -/

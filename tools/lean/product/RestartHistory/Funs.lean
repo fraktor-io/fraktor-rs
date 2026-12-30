@@ -9740,6 +9740,1639 @@ def dns.cache_lifetime.CacheLifetime.deadline
     let i ← lift (core.num.I64.saturating_add now_millis millis)
     dns.cache_deadline.CacheDeadline.at i
 
+/-- [fraktor_actor_domain::dns::cache_lifetime::{fraktor_actor_domain::dns::cache_lifetime::CacheLifetime}::is_shorter_than]:
+    Source: 'crates/actor/domain/src/dns/cache_lifetime.rs', lines 57:2-64:3
+    Visibility: public -/
+def dns.cache_lifetime.CacheLifetime.is_shorter_than
+  (self : dns.cache_lifetime.CacheLifetime)
+  (other : dns.cache_lifetime.CacheLifetime) :
+  Result Bool
+  := do
+  match self with
+  | dns.cache_lifetime.CacheLifetime.Never =>
+    match other with
+    | dns.cache_lifetime.CacheLifetime.Never => ok false
+    | dns.cache_lifetime.CacheLifetime.Forever => ok true
+    | dns.cache_lifetime.CacheLifetime.Millis _ => ok true
+  | dns.cache_lifetime.CacheLifetime.Forever => ok false
+  | dns.cache_lifetime.CacheLifetime.Millis millis =>
+    match other with
+    | dns.cache_lifetime.CacheLifetime.Never => ok false
+    | dns.cache_lifetime.CacheLifetime.Forever => ok true
+    | dns.cache_lifetime.CacheLifetime.Millis other1 => ok (millis < other1)
+
+/-- [fraktor_actor_domain::dns::enhanced_double_hash::{impl core::clone::Clone for fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash}::clone]:
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 33:9-33:14
+    Visibility: public -/
+def dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreCloneClone.clone
+  (self : dns.enhanced_double_hash.EnhancedDoubleHash) :
+  Result dns.enhanced_double_hash.EnhancedDoubleHash
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::enhanced_double_hash::{impl core::clone::Clone for fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash}]
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 33:9-33:14 -/
+@[reducible]
+def dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreCloneClone :
+  core.clone.Clone dns.enhanced_double_hash.EnhancedDoubleHash := {
+  clone :=
+    dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::enhanced_double_hash::{impl core::marker::Copy for fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash}]
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 33:16-33:20 -/
+@[reducible]
+def dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.enhanced_double_hash.EnhancedDoubleHash := {
+  cloneInst := dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::enhanced_double_hash::{impl core::fmt::Debug for fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash}::fmt]:
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 33:22-33:27
+    Visibility: public -/
+def dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreFmtDebug.fmt
+  (self : dns.enhanced_double_hash.EnhancedDoubleHash) (f : core.fmt.Formatter)
+  :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugI64 self.index
+  let dyn1 := Dyn.mk _ core.fmt.DebugI64 self.increment
+  let dyn2 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugI64) self.count
+  core.fmt.Formatter.debug_struct_field3_finish f (toStr
+    "EnhancedDoubleHash index increment count") dyn dyn1 dyn2
+
+/-- Trait implementation: [fraktor_actor_domain::dns::enhanced_double_hash::{impl core::fmt::Debug for fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash}]
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 33:22-33:27 -/
+@[reducible]
+def dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreFmtDebug :
+  core.fmt.Debug dns.enhanced_double_hash.EnhancedDoubleHash := {
+  fmt := dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::enhanced_double_hash::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash> for fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash}::eq]:
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 33:29-33:38
+    Visibility: public -/
+def
+  dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreCmpPartialEqEnhancedDoubleHash.eq
+  (self : dns.enhanced_double_hash.EnhancedDoubleHash)
+  (other : dns.enhanced_double_hash.EnhancedDoubleHash) :
+  Result Bool
+  := do
+  if self.index = other.index
+  then
+    if self.increment = other.increment
+    then ok (self.count = other.count)
+    else ok false
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::dns::enhanced_double_hash::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash> for fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash}]
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 33:29-33:38 -/
+@[reducible]
+impl_def
+  dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreCmpPartialEqEnhancedDoubleHash
+  : core.cmp.PartialEq dns.enhanced_double_hash.EnhancedDoubleHash
+  dns.enhanced_double_hash.EnhancedDoubleHash := {
+  eq :=
+    dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreCmpPartialEqEnhancedDoubleHash.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreCmpPartialEqEnhancedDoubleHash
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::enhanced_double_hash::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash}]
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 33:29-33:38 -/
+@[reducible]
+def
+  dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq dns.enhanced_double_hash.EnhancedDoubleHash
+  := {
+}
+
+/-- [fraktor_actor_domain::dns::enhanced_double_hash::{impl core::cmp::Eq for fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 33:40-33:42
+    Visibility: public -/
+def
+  dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.enhanced_double_hash.EnhancedDoubleHash) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::enhanced_double_hash::{impl core::cmp::Eq for fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash}]
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 33:40-33:42 -/
+@[reducible]
+def dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreCmpEq : core.cmp.Eq
+  dns.enhanced_double_hash.EnhancedDoubleHash := {
+  partialEqInst :=
+    dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreCmpPartialEqEnhancedDoubleHash
+  assert_fields_are_eq :=
+    dns.enhanced_double_hash.EnhancedDoubleHash.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dns::enhanced_double_hash::{fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash}::new]:
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 43:2-45:3
+    Visibility: public -/
+def dns.enhanced_double_hash.EnhancedDoubleHash.new
+  (index : Std.I64) (increment : Std.I64) :
+  Result dns.enhanced_double_hash.EnhancedDoubleHash
+  := do
+  ok { index, increment, count := 1#i64 }
+
+/-- [fraktor_actor_domain::dns::enhanced_double_hash::{fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash}::id]:
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 49:2-51:3
+    Visibility: public -/
+def dns.enhanced_double_hash.EnhancedDoubleHash.id
+  (self : dns.enhanced_double_hash.EnhancedDoubleHash) : Result Std.I16 := do
+  ok (IScalar.cast .I16 self.index)
+
+/-- [fraktor_actor_domain::dns::enhanced_double_hash::{fraktor_actor_domain::dns::enhanced_double_hash::EnhancedDoubleHash}::next]:
+    Source: 'crates/actor/domain/src/dns/enhanced_double_hash.rs', lines 57:2-63:3
+    Visibility: public -/
+def dns.enhanced_double_hash.EnhancedDoubleHash.next
+  (self : dns.enhanced_double_hash.EnhancedDoubleHash) :
+  Result dns.enhanced_double_hash.EnhancedDoubleHash
+  := do
+  let i ← lift (core.num.I64.wrapping_sub self.index self.increment)
+  let i1 ← lift (core.num.I64.wrapping_sub self.increment self.count)
+  let i2 ← lift (core.num.I64.wrapping_add self.count 1#i64)
+  ok { index := i, increment := i1, count := i2 }
+
+/-- [fraktor_actor_domain::dns::request_ids::id_draws::{impl core::clone::Clone for fraktor_actor_domain::dns::request_ids::id_draws::IdDraws}::clone]:
+    Source: 'crates/actor/domain/src/dns/request_ids/id_draws.rs', lines 27:9-27:14
+    Visibility: public -/
+def dns.request_ids.id_draws.IdDraws.Insts.CoreCloneClone.clone
+  (self : dns.request_ids.id_draws.IdDraws) :
+  Result dns.request_ids.id_draws.IdDraws
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::id_draws::{impl core::clone::Clone for fraktor_actor_domain::dns::request_ids::id_draws::IdDraws}]
+    Source: 'crates/actor/domain/src/dns/request_ids/id_draws.rs', lines 27:9-27:14 -/
+@[reducible]
+def dns.request_ids.id_draws.IdDraws.Insts.CoreCloneClone : core.clone.Clone
+  dns.request_ids.id_draws.IdDraws := {
+  clone := dns.request_ids.id_draws.IdDraws.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::id_draws::{impl core::marker::Copy for fraktor_actor_domain::dns::request_ids::id_draws::IdDraws}]
+    Source: 'crates/actor/domain/src/dns/request_ids/id_draws.rs', lines 27:16-27:20 -/
+@[reducible]
+def dns.request_ids.id_draws.IdDraws.Insts.CoreMarkerCopy : core.marker.Copy
+  dns.request_ids.id_draws.IdDraws := {
+  cloneInst := dns.request_ids.id_draws.IdDraws.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::id_draws::{impl core::fmt::Debug for fraktor_actor_domain::dns::request_ids::id_draws::IdDraws}::fmt]:
+    Source: 'crates/actor/domain/src/dns/request_ids/id_draws.rs', lines 27:22-27:27
+    Visibility: public -/
+def dns.request_ids.id_draws.IdDraws.Insts.CoreFmtDebug.fmt
+  (self : dns.request_ids.id_draws.IdDraws) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) self.left
+  core.fmt.Formatter.debug_struct_field1_finish f (toStr "IdDraws left") dyn
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::id_draws::{impl core::fmt::Debug for fraktor_actor_domain::dns::request_ids::id_draws::IdDraws}]
+    Source: 'crates/actor/domain/src/dns/request_ids/id_draws.rs', lines 27:22-27:27 -/
+@[reducible]
+def dns.request_ids.id_draws.IdDraws.Insts.CoreFmtDebug : core.fmt.Debug
+  dns.request_ids.id_draws.IdDraws := {
+  fmt := dns.request_ids.id_draws.IdDraws.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::id_draws::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::request_ids::id_draws::IdDraws> for fraktor_actor_domain::dns::request_ids::id_draws::IdDraws}::eq]:
+    Source: 'crates/actor/domain/src/dns/request_ids/id_draws.rs', lines 27:29-27:38
+    Visibility: public -/
+def dns.request_ids.id_draws.IdDraws.Insts.CoreCmpPartialEqIdDraws.eq
+  (self : dns.request_ids.id_draws.IdDraws)
+  (other : dns.request_ids.id_draws.IdDraws) :
+  Result Bool
+  := do
+  ok (self.left = other.left)
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::id_draws::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::request_ids::id_draws::IdDraws> for fraktor_actor_domain::dns::request_ids::id_draws::IdDraws}]
+    Source: 'crates/actor/domain/src/dns/request_ids/id_draws.rs', lines 27:29-27:38 -/
+@[reducible]
+impl_def dns.request_ids.id_draws.IdDraws.Insts.CoreCmpPartialEqIdDraws :
+  core.cmp.PartialEq dns.request_ids.id_draws.IdDraws
+  dns.request_ids.id_draws.IdDraws := {
+  eq := dns.request_ids.id_draws.IdDraws.Insts.CoreCmpPartialEqIdDraws.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.request_ids.id_draws.IdDraws.Insts.CoreCmpPartialEqIdDraws
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::id_draws::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::request_ids::id_draws::IdDraws}]
+    Source: 'crates/actor/domain/src/dns/request_ids/id_draws.rs', lines 27:29-27:38 -/
+@[reducible]
+def dns.request_ids.id_draws.IdDraws.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq dns.request_ids.id_draws.IdDraws := {
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::id_draws::{impl core::cmp::Eq for fraktor_actor_domain::dns::request_ids::id_draws::IdDraws}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/request_ids/id_draws.rs', lines 27:40-27:42
+    Visibility: public -/
+def dns.request_ids.id_draws.IdDraws.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.request_ids.id_draws.IdDraws) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::id_draws::{impl core::cmp::Eq for fraktor_actor_domain::dns::request_ids::id_draws::IdDraws}]
+    Source: 'crates/actor/domain/src/dns/request_ids/id_draws.rs', lines 27:40-27:42 -/
+@[reducible]
+def dns.request_ids.id_draws.IdDraws.Insts.CoreCmpEq : core.cmp.Eq
+  dns.request_ids.id_draws.IdDraws := {
+  partialEqInst :=
+    dns.request_ids.id_draws.IdDraws.Insts.CoreCmpPartialEqIdDraws
+  assert_fields_are_eq :=
+    dns.request_ids.id_draws.IdDraws.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::id_draws::{fraktor_actor_domain::dns::request_ids::id_draws::IdDraws}::for_one_question]:
+    Source: 'crates/actor/domain/src/dns/request_ids/id_draws.rs', lines 35:2-37:3
+    Visibility: public -/
+def dns.request_ids.id_draws.IdDraws.for_one_question
+  : Result dns.request_ids.id_draws.IdDraws := do
+  let i ← 1#u32 <<< 16#i32
+  ok { left := i }
+
+/-- [fraktor_actor_domain::dns::request_ids::id_draws::{fraktor_actor_domain::dns::request_ids::id_draws::IdDraws}::take]:
+    Source: 'crates/actor/domain/src/dns/request_ids/id_draws.rs', lines 41:2-47:3
+    Visibility: public -/
+def dns.request_ids.id_draws.IdDraws.take
+  (self : dns.request_ids.id_draws.IdDraws) :
+  Result (Option dns.request_ids.id_draws.IdDraws)
+  := do
+  if self.left = 0#u32
+  then ok none
+  else let i ← self.left - 1#u32
+       ok (some { left := i })
+
+/-- [fraktor_actor_domain::dns::request_ids::question_outcome::{impl core::clone::Clone for fraktor_actor_domain::dns::request_ids::question_outcome::QuestionOutcome}::clone]:
+    Source: 'crates/actor/domain/src/dns/request_ids/question_outcome.rs', lines 22:9-22:14
+    Visibility: public -/
+def dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreCloneClone.clone
+  (self : dns.request_ids.question_outcome.QuestionOutcome) :
+  Result dns.request_ids.question_outcome.QuestionOutcome
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::question_outcome::{impl core::clone::Clone for fraktor_actor_domain::dns::request_ids::question_outcome::QuestionOutcome}]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_outcome.rs', lines 22:9-22:14 -/
+@[reducible]
+def dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreCloneClone :
+  core.clone.Clone dns.request_ids.question_outcome.QuestionOutcome := {
+  clone :=
+    dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::question_outcome::{impl core::marker::Copy for fraktor_actor_domain::dns::request_ids::question_outcome::QuestionOutcome}]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_outcome.rs', lines 22:16-22:20 -/
+@[reducible]
+def dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.request_ids.question_outcome.QuestionOutcome := {
+  cloneInst :=
+    dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::question_outcome::{impl core::fmt::Debug for fraktor_actor_domain::dns::request_ids::question_outcome::QuestionOutcome}::fmt]:
+    Source: 'crates/actor/domain/src/dns/request_ids/question_outcome.rs', lines 22:22-22:27
+    Visibility: public -/
+def dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreFmtDebug.fmt
+  (self : dns.request_ids.question_outcome.QuestionOutcome)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | dns.request_ids.question_outcome.QuestionOutcome.Answered =>
+    core.fmt.Formatter.write_str f (toStr "Answered")
+  | dns.request_ids.question_outcome.QuestionOutcome.DuplicateId =>
+    core.fmt.Formatter.write_str f (toStr "DuplicateId")
+  | dns.request_ids.question_outcome.QuestionOutcome.Failed =>
+    core.fmt.Formatter.write_str f (toStr "Failed")
+  | dns.request_ids.question_outcome.QuestionOutcome.Unexpected =>
+    core.fmt.Formatter.write_str f (toStr "Unexpected")
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::question_outcome::{impl core::fmt::Debug for fraktor_actor_domain::dns::request_ids::question_outcome::QuestionOutcome}]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_outcome.rs', lines 22:22-22:27 -/
+@[reducible]
+def dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreFmtDebug :
+  core.fmt.Debug dns.request_ids.question_outcome.QuestionOutcome := {
+  fmt :=
+    dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::question_outcome::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::request_ids::question_outcome::QuestionOutcome> for fraktor_actor_domain::dns::request_ids::question_outcome::QuestionOutcome}::eq]:
+    Source: 'crates/actor/domain/src/dns/request_ids/question_outcome.rs', lines 22:29-22:38
+    Visibility: public -/
+def
+  dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreCmpPartialEqQuestionOutcome.eq
+  (self : dns.request_ids.question_outcome.QuestionOutcome)
+  (other : dns.request_ids.question_outcome.QuestionOutcome) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::question_outcome::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::request_ids::question_outcome::QuestionOutcome> for fraktor_actor_domain::dns::request_ids::question_outcome::QuestionOutcome}]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_outcome.rs', lines 22:29-22:38 -/
+@[reducible]
+impl_def
+  dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreCmpPartialEqQuestionOutcome
+  : core.cmp.PartialEq dns.request_ids.question_outcome.QuestionOutcome
+  dns.request_ids.question_outcome.QuestionOutcome := {
+  eq :=
+    dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreCmpPartialEqQuestionOutcome.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreCmpPartialEqQuestionOutcome
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::question_outcome::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::request_ids::question_outcome::QuestionOutcome}]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_outcome.rs', lines 22:29-22:38 -/
+@[reducible]
+def
+  dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dns.request_ids.question_outcome.QuestionOutcome := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::question_outcome::{impl core::cmp::Eq for fraktor_actor_domain::dns::request_ids::question_outcome::QuestionOutcome}]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_outcome.rs', lines 22:40-22:42 -/
+@[reducible]
+impl_def dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreCmpEq :
+  core.cmp.Eq dns.request_ids.question_outcome.QuestionOutcome := {
+  partialEqInst :=
+    dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreCmpPartialEqQuestionOutcome
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dns.request_ids.question_outcome.QuestionOutcome.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::question_step::{impl core::clone::Clone for fraktor_actor_domain::dns::request_ids::question_step::QuestionStep}::clone]:
+    Source: 'crates/actor/domain/src/dns/request_ids/question_step.rs', lines 28:9-28:14
+    Visibility: public -/
+def dns.request_ids.question_step.QuestionStep.Insts.CoreCloneClone.clone
+  (self : dns.request_ids.question_step.QuestionStep) :
+  Result dns.request_ids.question_step.QuestionStep
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::question_step::{impl core::clone::Clone for fraktor_actor_domain::dns::request_ids::question_step::QuestionStep}]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_step.rs', lines 28:9-28:14 -/
+@[reducible]
+def dns.request_ids.question_step.QuestionStep.Insts.CoreCloneClone :
+  core.clone.Clone dns.request_ids.question_step.QuestionStep := {
+  clone :=
+    dns.request_ids.question_step.QuestionStep.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::question_step::{impl core::marker::Copy for fraktor_actor_domain::dns::request_ids::question_step::QuestionStep}]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_step.rs', lines 28:16-28:20 -/
+@[reducible]
+def dns.request_ids.question_step.QuestionStep.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.request_ids.question_step.QuestionStep := {
+  cloneInst := dns.request_ids.question_step.QuestionStep.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::question_step::{impl core::fmt::Debug for fraktor_actor_domain::dns::request_ids::question_step::QuestionStep}::fmt]:
+    Source: 'crates/actor/domain/src/dns/request_ids/question_step.rs', lines 28:22-28:27
+    Visibility: public -/
+def dns.request_ids.question_step.QuestionStep.Insts.CoreFmtDebug.fmt
+  (self : dns.request_ids.question_step.QuestionStep) (f : core.fmt.Formatter)
+  :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | dns.request_ids.question_step.QuestionStep.ReleaseAndAnswer =>
+    core.fmt.Formatter.write_str f (toStr "ReleaseAndAnswer")
+  | dns.request_ids.question_step.QuestionStep.AskAgain =>
+    core.fmt.Formatter.write_str f (toStr "AskAgain")
+  | dns.request_ids.question_step.QuestionStep.FailAndDrop =>
+    core.fmt.Formatter.write_str f (toStr "FailAndDrop")
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::question_step::{impl core::fmt::Debug for fraktor_actor_domain::dns::request_ids::question_step::QuestionStep}]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_step.rs', lines 28:22-28:27 -/
+@[reducible]
+def dns.request_ids.question_step.QuestionStep.Insts.CoreFmtDebug :
+  core.fmt.Debug dns.request_ids.question_step.QuestionStep := {
+  fmt := dns.request_ids.question_step.QuestionStep.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::question_step::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::request_ids::question_step::QuestionStep> for fraktor_actor_domain::dns::request_ids::question_step::QuestionStep}::eq]:
+    Source: 'crates/actor/domain/src/dns/request_ids/question_step.rs', lines 28:29-28:38
+    Visibility: public -/
+def
+  dns.request_ids.question_step.QuestionStep.Insts.CoreCmpPartialEqQuestionStep.eq
+  (self : dns.request_ids.question_step.QuestionStep)
+  (other : dns.request_ids.question_step.QuestionStep) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::question_step::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::request_ids::question_step::QuestionStep> for fraktor_actor_domain::dns::request_ids::question_step::QuestionStep}]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_step.rs', lines 28:29-28:38 -/
+@[reducible]
+impl_def
+  dns.request_ids.question_step.QuestionStep.Insts.CoreCmpPartialEqQuestionStep
+  : core.cmp.PartialEq dns.request_ids.question_step.QuestionStep
+  dns.request_ids.question_step.QuestionStep := {
+  eq :=
+    dns.request_ids.question_step.QuestionStep.Insts.CoreCmpPartialEqQuestionStep.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.request_ids.question_step.QuestionStep.Insts.CoreCmpPartialEqQuestionStep
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::question_step::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::request_ids::question_step::QuestionStep}]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_step.rs', lines 28:29-28:38 -/
+@[reducible]
+def
+  dns.request_ids.question_step.QuestionStep.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq dns.request_ids.question_step.QuestionStep
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::question_step::{impl core::cmp::Eq for fraktor_actor_domain::dns::request_ids::question_step::QuestionStep}]
+    Source: 'crates/actor/domain/src/dns/request_ids/question_step.rs', lines 28:40-28:42 -/
+@[reducible]
+impl_def dns.request_ids.question_step.QuestionStep.Insts.CoreCmpEq :
+  core.cmp.Eq dns.request_ids.question_step.QuestionStep := {
+  partialEqInst :=
+    dns.request_ids.question_step.QuestionStep.Insts.CoreCmpPartialEqQuestionStep
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dns.request_ids.question_step.QuestionStep.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::question_step::{fraktor_actor_domain::dns::request_ids::question_step::QuestionStep}::after]:
+    Source: 'crates/actor/domain/src/dns/request_ids/question_step.rs', lines 41:2-47:3
+    Visibility: public -/
+def dns.request_ids.question_step.QuestionStep.after
+  (outcome : dns.request_ids.question_outcome.QuestionOutcome) :
+  Result dns.request_ids.question_step.QuestionStep
+  := do
+  match outcome with
+  | dns.request_ids.question_outcome.QuestionOutcome.Answered =>
+    ok dns.request_ids.question_step.QuestionStep.ReleaseAndAnswer
+  | dns.request_ids.question_outcome.QuestionOutcome.DuplicateId =>
+    ok dns.request_ids.question_step.QuestionStep.AskAgain
+  | dns.request_ids.question_outcome.QuestionOutcome.Failed =>
+    ok dns.request_ids.question_step.QuestionStep.FailAndDrop
+  | dns.request_ids.question_outcome.QuestionOutcome.Unexpected =>
+    ok dns.request_ids.question_step.QuestionStep.FailAndDrop
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::IDS_PER_WORD]
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 27:0-27:31 -/
+@[global_simps, irreducible]
+def dns.request_ids.reserved_ids.IDS_PER_WORD : Std.Usize := 32#usize
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::WORDS]
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 29:0-29:26 -/
+@[global_simps, irreducible]
+def dns.request_ids.reserved_ids.WORDS : Std.Usize := 2048#usize
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::{impl core::clone::Clone for fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}::clone]:
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 35:9-35:14
+    Visibility: public -/
+def dns.request_ids.reserved_ids.ReservedIds.Insts.CoreCloneClone.clone
+  (self : dns.request_ids.reserved_ids.ReservedIds) :
+  Result dns.request_ids.reserved_ids.ReservedIds
+  := do
+  let v ← alloc.vec.CloneVec.clone core.clone.CloneU32 self.words
+  ok { words := v }
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::reserved_ids::{impl core::clone::Clone for fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}]
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 35:9-35:14 -/
+@[reducible]
+def dns.request_ids.reserved_ids.ReservedIds.Insts.CoreCloneClone :
+  core.clone.Clone dns.request_ids.reserved_ids.ReservedIds := {
+  clone := dns.request_ids.reserved_ids.ReservedIds.Insts.CoreCloneClone.clone
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::{impl core::fmt::Debug for fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}::fmt]:
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 35:16-35:21
+    Visibility: public -/
+def dns.request_ids.reserved_ids.ReservedIds.Insts.CoreFmtDebug.fmt
+  (self : dns.request_ids.reserved_ids.ReservedIds) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn :=
+    Dyn.mk _ (core.fmt.DebugShared (core.fmt.DebugVec core.fmt.DebugU32))
+      self.words
+  core.fmt.Formatter.debug_struct_field1_finish f (toStr "ReservedIds words")
+    dyn
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::reserved_ids::{impl core::fmt::Debug for fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}]
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 35:16-35:21 -/
+@[reducible]
+def dns.request_ids.reserved_ids.ReservedIds.Insts.CoreFmtDebug :
+  core.fmt.Debug dns.request_ids.reserved_ids.ReservedIds := {
+  fmt := dns.request_ids.reserved_ids.ReservedIds.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds> for fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}::eq]:
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 35:23-35:32
+    Visibility: public -/
+def
+  dns.request_ids.reserved_ids.ReservedIds.Insts.CoreCmpPartialEqReservedIds.eq
+  (self : dns.request_ids.reserved_ids.ReservedIds)
+  (other : dns.request_ids.reserved_ids.ReservedIds) :
+  Result Bool
+  := do
+  alloc.vec.partial_eq.PartialEqVec.eq core.cmp.PartialEqU32 self.words
+    other.words
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::reserved_ids::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds> for fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}]
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 35:23-35:32 -/
+@[reducible]
+impl_def
+  dns.request_ids.reserved_ids.ReservedIds.Insts.CoreCmpPartialEqReservedIds :
+  core.cmp.PartialEq dns.request_ids.reserved_ids.ReservedIds
+  dns.request_ids.reserved_ids.ReservedIds := {
+  eq :=
+    dns.request_ids.reserved_ids.ReservedIds.Insts.CoreCmpPartialEqReservedIds.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.request_ids.reserved_ids.ReservedIds.Insts.CoreCmpPartialEqReservedIds
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::reserved_ids::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}]
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 35:23-35:32 -/
+@[reducible]
+def
+  dns.request_ids.reserved_ids.ReservedIds.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq dns.request_ids.reserved_ids.ReservedIds
+  := {
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::{impl core::cmp::Eq for fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 35:34-35:36
+    Visibility: public -/
+def
+  dns.request_ids.reserved_ids.ReservedIds.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.request_ids.reserved_ids.ReservedIds) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::reserved_ids::{impl core::cmp::Eq for fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}]
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 35:34-35:36 -/
+@[reducible]
+def dns.request_ids.reserved_ids.ReservedIds.Insts.CoreCmpEq : core.cmp.Eq
+  dns.request_ids.reserved_ids.ReservedIds := {
+  partialEqInst :=
+    dns.request_ids.reserved_ids.ReservedIds.Insts.CoreCmpPartialEqReservedIds
+  assert_fields_are_eq :=
+    dns.request_ids.reserved_ids.ReservedIds.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::{fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}::new]:
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 43:2-45:3
+    Visibility: public -/
+def dns.request_ids.reserved_ids.ReservedIds.new
+  : Result dns.request_ids.reserved_ids.ReservedIds := do
+  let v ←
+    alloc.vec.from_elem_global core.clone.CloneU32 0#u32
+      dns.request_ids.reserved_ids.WORDS
+  ok { words := v }
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::{fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}::bit_of]:
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 73:2-75:3 -/
+def dns.request_ids.reserved_ids.ReservedIds.bit_of
+  (id : Std.I16) : Result Std.U32 := do
+  let i ← lift (IScalar.hcast .U16 id)
+  let i1 ← lift (UScalar.cast .Usize i)
+  let i2 ← i1 % dns.request_ids.reserved_ids.IDS_PER_WORD
+  1#u32 <<< i2
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::{fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}::word_of]:
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 69:2-71:3 -/
+def dns.request_ids.reserved_ids.ReservedIds.word_of
+  (id : Std.I16) : Result Std.Usize := do
+  let i ← lift (IScalar.hcast .U16 id)
+  let i1 ← lift (UScalar.cast .Usize i)
+  i1 / dns.request_ids.reserved_ids.IDS_PER_WORD
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::{fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}::contains]:
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 49:2-51:3
+    Visibility: public -/
+def dns.request_ids.reserved_ids.ReservedIds.contains
+  (self : dns.request_ids.reserved_ids.ReservedIds) (id : Std.I16) :
+  Result Bool
+  := do
+  let i ← dns.request_ids.reserved_ids.ReservedIds.word_of id
+  let i1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+      self.words i
+  let i2 ← dns.request_ids.reserved_ids.ReservedIds.bit_of id
+  let i3 ← lift (i1 &&& i2)
+  ok (i3 != 0#u32)
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::{fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}::reserve]:
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 54:2-61:3
+    Visibility: public -/
+def dns.request_ids.reserved_ids.ReservedIds.reserve
+  (self : dns.request_ids.reserved_ids.ReservedIds) (id : Std.I16) :
+  Result (Bool × dns.request_ids.reserved_ids.ReservedIds)
+  := do
+  let b ← dns.request_ids.reserved_ids.ReservedIds.contains self id
+  if b
+  then ok (false, self)
+  else
+    let word ← dns.request_ids.reserved_ids.ReservedIds.word_of id
+    let i ← dns.request_ids.reserved_ids.ReservedIds.bit_of id
+    let (i1, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Std.U32)
+        self.words word
+    let i2 ← lift (i1 ||| i)
+    let v := index_mut_back i2
+    ok (true, { words := v })
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::{fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}::release]:
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 64:2-67:3
+    Visibility: public -/
+def dns.request_ids.reserved_ids.ReservedIds.release
+  (self : dns.request_ids.reserved_ids.ReservedIds) (id : Std.I16) :
+  Result dns.request_ids.reserved_ids.ReservedIds
+  := do
+  let word ← dns.request_ids.reserved_ids.ReservedIds.word_of id
+  let i ← dns.request_ids.reserved_ids.ReservedIds.bit_of id
+  let i1 ← lift (~~~ i)
+  let (i2, index_mut_back) ←
+    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Std.U32)
+      self.words word
+  let i3 ← lift (i2 &&& i1)
+  let v := index_mut_back i3
+  ok { words := v }
+
+/-- [fraktor_actor_domain::dns::request_ids::reserved_ids::{impl core::default::Default for fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}::default]:
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 79:2-81:3
+    Visibility: public -/
+def dns.request_ids.reserved_ids.ReservedIds.Insts.CoreDefaultDefault.default
+  : Result dns.request_ids.reserved_ids.ReservedIds := do
+  dns.request_ids.reserved_ids.ReservedIds.new
+
+/-- Trait implementation: [fraktor_actor_domain::dns::request_ids::reserved_ids::{impl core::default::Default for fraktor_actor_domain::dns::request_ids::reserved_ids::ReservedIds}]
+    Source: 'crates/actor/domain/src/dns/request_ids/reserved_ids.rs', lines 78:0-82:1 -/
+@[reducible]
+def dns.request_ids.reserved_ids.ReservedIds.Insts.CoreDefaultDefault :
+  core.default.Default dns.request_ids.reserved_ids.ReservedIds := {
+  default :=
+    dns.request_ids.reserved_ids.ReservedIds.Insts.CoreDefaultDefault.default
+}
+
+/-- [fraktor_actor_domain::dns::resolution::attempt_replies::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies}::clone]:
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 29:9-29:14
+    Visibility: public -/
+def dns.resolution.attempt_replies.AttemptReplies.Insts.CoreCloneClone.clone
+  (self : dns.resolution.attempt_replies.AttemptReplies) :
+  Result dns.resolution.attempt_replies.AttemptReplies
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::attempt_replies::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies}]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 29:9-29:14 -/
+@[reducible]
+def dns.resolution.attempt_replies.AttemptReplies.Insts.CoreCloneClone :
+  core.clone.Clone dns.resolution.attempt_replies.AttemptReplies := {
+  clone :=
+    dns.resolution.attempt_replies.AttemptReplies.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::attempt_replies::{impl core::marker::Copy for fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies}]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 29:16-29:20 -/
+@[reducible]
+def dns.resolution.attempt_replies.AttemptReplies.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.resolution.attempt_replies.AttemptReplies := {
+  cloneInst :=
+    dns.resolution.attempt_replies.AttemptReplies.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::resolution::question_reply::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::question_reply::QuestionReply}::fmt]:
+    Source: 'crates/actor/domain/src/dns/resolution/question_reply.rs', lines 20:22-20:27
+    Visibility: public -/
+def dns.resolution.question_reply.QuestionReply.Insts.CoreFmtDebug.fmt
+  (self : dns.resolution.question_reply.QuestionReply) (f : core.fmt.Formatter)
+  :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | dns.resolution.question_reply.QuestionReply.NotAsked =>
+    core.fmt.Formatter.write_str f (toStr "NotAsked")
+  | dns.resolution.question_reply.QuestionReply.Pending =>
+    core.fmt.Formatter.write_str f (toStr "Pending")
+  | dns.resolution.question_reply.QuestionReply.Answered =>
+    core.fmt.Formatter.write_str f (toStr "Answered")
+  | dns.resolution.question_reply.QuestionReply.Failed =>
+    core.fmt.Formatter.write_str f (toStr "Failed")
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::question_reply::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::question_reply::QuestionReply}]
+    Source: 'crates/actor/domain/src/dns/resolution/question_reply.rs', lines 20:22-20:27 -/
+@[reducible]
+def dns.resolution.question_reply.QuestionReply.Insts.CoreFmtDebug :
+  core.fmt.Debug dns.resolution.question_reply.QuestionReply := {
+  fmt := dns.resolution.question_reply.QuestionReply.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::resolution::attempt_replies::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies}::fmt]:
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 29:22-29:27
+    Visibility: public -/
+def dns.resolution.attempt_replies.AttemptReplies.Insts.CoreFmtDebug.fmt
+  (self : dns.resolution.attempt_replies.AttemptReplies)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn :=
+    Dyn.mk _ dns.resolution.question_reply.QuestionReply.Insts.CoreFmtDebug
+      self.first
+  let dyn1 :=
+    Dyn.mk _ (core.fmt.DebugShared
+      dns.resolution.question_reply.QuestionReply.Insts.CoreFmtDebug)
+      self.second
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "AttemptReplies first second") dyn dyn1
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::attempt_replies::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies}]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 29:22-29:27 -/
+@[reducible]
+def dns.resolution.attempt_replies.AttemptReplies.Insts.CoreFmtDebug :
+  core.fmt.Debug dns.resolution.attempt_replies.AttemptReplies := {
+  fmt := dns.resolution.attempt_replies.AttemptReplies.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::resolution::question_reply::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::question_reply::QuestionReply> for fraktor_actor_domain::dns::resolution::question_reply::QuestionReply}::eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/question_reply.rs', lines 20:29-20:38
+    Visibility: public -/
+def
+  dns.resolution.question_reply.QuestionReply.Insts.CoreCmpPartialEqQuestionReply.eq
+  (self : dns.resolution.question_reply.QuestionReply)
+  (other : dns.resolution.question_reply.QuestionReply) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- [fraktor_actor_domain::dns::resolution::attempt_replies::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies> for fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies}::eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 29:29-29:38
+    Visibility: public -/
+def
+  dns.resolution.attempt_replies.AttemptReplies.Insts.CoreCmpPartialEqAttemptReplies.eq
+  (self : dns.resolution.attempt_replies.AttemptReplies)
+  (other : dns.resolution.attempt_replies.AttemptReplies) :
+  Result Bool
+  := do
+  let b ←
+    dns.resolution.question_reply.QuestionReply.Insts.CoreCmpPartialEqQuestionReply.eq
+      self.first other.first
+  if b
+  then
+    dns.resolution.question_reply.QuestionReply.Insts.CoreCmpPartialEqQuestionReply.eq
+      self.second other.second
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::attempt_replies::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies> for fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies}]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 29:29-29:38 -/
+@[reducible]
+impl_def
+  dns.resolution.attempt_replies.AttemptReplies.Insts.CoreCmpPartialEqAttemptReplies
+  : core.cmp.PartialEq dns.resolution.attempt_replies.AttemptReplies
+  dns.resolution.attempt_replies.AttemptReplies := {
+  eq :=
+    dns.resolution.attempt_replies.AttemptReplies.Insts.CoreCmpPartialEqAttemptReplies.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.resolution.attempt_replies.AttemptReplies.Insts.CoreCmpPartialEqAttemptReplies
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::attempt_replies::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies}]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 29:29-29:38 -/
+@[reducible]
+def
+  dns.resolution.attempt_replies.AttemptReplies.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dns.resolution.attempt_replies.AttemptReplies := {
+}
+
+/-- [fraktor_actor_domain::dns::resolution::attempt_replies::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 29:40-29:42
+    Visibility: public -/
+def
+  dns.resolution.attempt_replies.AttemptReplies.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.resolution.attempt_replies.AttemptReplies) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::attempt_replies::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies}]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 29:40-29:42 -/
+@[reducible]
+def dns.resolution.attempt_replies.AttemptReplies.Insts.CoreCmpEq : core.cmp.Eq
+  dns.resolution.attempt_replies.AttemptReplies := {
+  partialEqInst :=
+    dns.resolution.attempt_replies.AttemptReplies.Insts.CoreCmpPartialEqAttemptReplies
+  assert_fields_are_eq :=
+    dns.resolution.attempt_replies.AttemptReplies.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dns::resolution::attempt_replies::{fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies}::new]:
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 38:2-40:3
+    Visibility: public -/
+def dns.resolution.attempt_replies.AttemptReplies.new
+  (first : dns.resolution.question_reply.QuestionReply)
+  (second : dns.resolution.question_reply.QuestionReply) :
+  Result dns.resolution.attempt_replies.AttemptReplies
+  := do
+  ok { first, second }
+
+/-- [fraktor_actor_domain::dns::resolution::attempt_replies::{fraktor_actor_domain::dns::resolution::attempt_replies::AttemptReplies}::verdict]:
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_replies.rs', lines 46:2-56:3
+    Visibility: public -/
+def dns.resolution.attempt_replies.AttemptReplies.verdict
+  (self : dns.resolution.attempt_replies.AttemptReplies) :
+  Result dns.resolution.attempt_verdict.AttemptVerdict
+  := do
+  match self.first with
+  | dns.resolution.question_reply.QuestionReply.NotAsked =>
+    match self.second with
+    | dns.resolution.question_reply.QuestionReply.NotAsked =>
+      ok dns.resolution.attempt_verdict.AttemptVerdict.Answered
+    | dns.resolution.question_reply.QuestionReply.Pending =>
+      ok dns.resolution.attempt_verdict.AttemptVerdict.Pending
+    | dns.resolution.question_reply.QuestionReply.Answered =>
+      ok dns.resolution.attempt_verdict.AttemptVerdict.Answered
+    | dns.resolution.question_reply.QuestionReply.Failed =>
+      ok dns.resolution.attempt_verdict.AttemptVerdict.SecondFailed
+  | dns.resolution.question_reply.QuestionReply.Pending =>
+    ok dns.resolution.attempt_verdict.AttemptVerdict.Pending
+  | dns.resolution.question_reply.QuestionReply.Answered =>
+    match self.second with
+    | dns.resolution.question_reply.QuestionReply.NotAsked =>
+      ok dns.resolution.attempt_verdict.AttemptVerdict.Answered
+    | dns.resolution.question_reply.QuestionReply.Pending =>
+      ok dns.resolution.attempt_verdict.AttemptVerdict.Pending
+    | dns.resolution.question_reply.QuestionReply.Answered =>
+      ok dns.resolution.attempt_verdict.AttemptVerdict.Answered
+    | dns.resolution.question_reply.QuestionReply.Failed =>
+      ok dns.resolution.attempt_verdict.AttemptVerdict.SecondFailed
+  | dns.resolution.question_reply.QuestionReply.Failed =>
+    ok dns.resolution.attempt_verdict.AttemptVerdict.FirstFailed
+
+/-- [fraktor_actor_domain::dns::resolution::attempt_verdict::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::attempt_verdict::AttemptVerdict}::clone]:
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_verdict.rs', lines 20:9-20:14
+    Visibility: public -/
+def dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreCloneClone.clone
+  (self : dns.resolution.attempt_verdict.AttemptVerdict) :
+  Result dns.resolution.attempt_verdict.AttemptVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::attempt_verdict::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::attempt_verdict::AttemptVerdict}]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_verdict.rs', lines 20:9-20:14 -/
+@[reducible]
+def dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreCloneClone :
+  core.clone.Clone dns.resolution.attempt_verdict.AttemptVerdict := {
+  clone :=
+    dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::attempt_verdict::{impl core::marker::Copy for fraktor_actor_domain::dns::resolution::attempt_verdict::AttemptVerdict}]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_verdict.rs', lines 20:16-20:20 -/
+@[reducible]
+def dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.resolution.attempt_verdict.AttemptVerdict := {
+  cloneInst :=
+    dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::resolution::attempt_verdict::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::attempt_verdict::AttemptVerdict}::fmt]:
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_verdict.rs', lines 20:22-20:27
+    Visibility: public -/
+def dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreFmtDebug.fmt
+  (self : dns.resolution.attempt_verdict.AttemptVerdict)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | dns.resolution.attempt_verdict.AttemptVerdict.Pending =>
+    core.fmt.Formatter.write_str f (toStr "Pending")
+  | dns.resolution.attempt_verdict.AttemptVerdict.Answered =>
+    core.fmt.Formatter.write_str f (toStr "Answered")
+  | dns.resolution.attempt_verdict.AttemptVerdict.FirstFailed =>
+    core.fmt.Formatter.write_str f (toStr "FirstFailed")
+  | dns.resolution.attempt_verdict.AttemptVerdict.SecondFailed =>
+    core.fmt.Formatter.write_str f (toStr "SecondFailed")
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::attempt_verdict::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::attempt_verdict::AttemptVerdict}]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_verdict.rs', lines 20:22-20:27 -/
+@[reducible]
+def dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreFmtDebug :
+  core.fmt.Debug dns.resolution.attempt_verdict.AttemptVerdict := {
+  fmt := dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::resolution::attempt_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::attempt_verdict::AttemptVerdict> for fraktor_actor_domain::dns::resolution::attempt_verdict::AttemptVerdict}::eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_verdict.rs', lines 20:29-20:38
+    Visibility: public -/
+def
+  dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreCmpPartialEqAttemptVerdict.eq
+  (self : dns.resolution.attempt_verdict.AttemptVerdict)
+  (other : dns.resolution.attempt_verdict.AttemptVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::attempt_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::attempt_verdict::AttemptVerdict> for fraktor_actor_domain::dns::resolution::attempt_verdict::AttemptVerdict}]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_verdict.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def
+  dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreCmpPartialEqAttemptVerdict
+  : core.cmp.PartialEq dns.resolution.attempt_verdict.AttemptVerdict
+  dns.resolution.attempt_verdict.AttemptVerdict := {
+  eq :=
+    dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreCmpPartialEqAttemptVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreCmpPartialEqAttemptVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::attempt_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::resolution::attempt_verdict::AttemptVerdict}]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_verdict.rs', lines 20:29-20:38 -/
+@[reducible]
+def
+  dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dns.resolution.attempt_verdict.AttemptVerdict := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::attempt_verdict::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::attempt_verdict::AttemptVerdict}]
+    Source: 'crates/actor/domain/src/dns/resolution/attempt_verdict.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreCmpEq :
+  core.cmp.Eq dns.resolution.attempt_verdict.AttemptVerdict := {
+  partialEqInst :=
+    dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreCmpPartialEqAttemptVerdict
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dns.resolution.attempt_verdict.AttemptVerdict.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::dns::resolution::question_reply::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::question_reply::QuestionReply}::clone]:
+    Source: 'crates/actor/domain/src/dns/resolution/question_reply.rs', lines 20:9-20:14
+    Visibility: public -/
+def dns.resolution.question_reply.QuestionReply.Insts.CoreCloneClone.clone
+  (self : dns.resolution.question_reply.QuestionReply) :
+  Result dns.resolution.question_reply.QuestionReply
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::question_reply::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::question_reply::QuestionReply}]
+    Source: 'crates/actor/domain/src/dns/resolution/question_reply.rs', lines 20:9-20:14 -/
+@[reducible]
+def dns.resolution.question_reply.QuestionReply.Insts.CoreCloneClone :
+  core.clone.Clone dns.resolution.question_reply.QuestionReply := {
+  clone :=
+    dns.resolution.question_reply.QuestionReply.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::question_reply::{impl core::marker::Copy for fraktor_actor_domain::dns::resolution::question_reply::QuestionReply}]
+    Source: 'crates/actor/domain/src/dns/resolution/question_reply.rs', lines 20:16-20:20 -/
+@[reducible]
+def dns.resolution.question_reply.QuestionReply.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.resolution.question_reply.QuestionReply := {
+  cloneInst := dns.resolution.question_reply.QuestionReply.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::question_reply::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::question_reply::QuestionReply> for fraktor_actor_domain::dns::resolution::question_reply::QuestionReply}]
+    Source: 'crates/actor/domain/src/dns/resolution/question_reply.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def
+  dns.resolution.question_reply.QuestionReply.Insts.CoreCmpPartialEqQuestionReply
+  : core.cmp.PartialEq dns.resolution.question_reply.QuestionReply
+  dns.resolution.question_reply.QuestionReply := {
+  eq :=
+    dns.resolution.question_reply.QuestionReply.Insts.CoreCmpPartialEqQuestionReply.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.resolution.question_reply.QuestionReply.Insts.CoreCmpPartialEqQuestionReply
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::question_reply::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::resolution::question_reply::QuestionReply}]
+    Source: 'crates/actor/domain/src/dns/resolution/question_reply.rs', lines 20:29-20:38 -/
+@[reducible]
+def
+  dns.resolution.question_reply.QuestionReply.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq dns.resolution.question_reply.QuestionReply
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::question_reply::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::question_reply::QuestionReply}]
+    Source: 'crates/actor/domain/src/dns/resolution/question_reply.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def dns.resolution.question_reply.QuestionReply.Insts.CoreCmpEq :
+  core.cmp.Eq dns.resolution.question_reply.QuestionReply := {
+  partialEqInst :=
+    dns.resolution.question_reply.QuestionReply.Insts.CoreCmpPartialEqQuestionReply
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dns.resolution.question_reply.QuestionReply.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_cursor::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}::clone]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 24:9-24:14
+    Visibility: public -/
+def
+  dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreCloneClone.clone
+  (self : dns.resolution.resolution_cursor.ResolutionCursor) :
+  Result dns.resolution.resolution_cursor.ResolutionCursor
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::resolution_cursor::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 24:9-24:14 -/
+@[reducible]
+def dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreCloneClone :
+  core.clone.Clone dns.resolution.resolution_cursor.ResolutionCursor := {
+  clone :=
+    dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::resolution_cursor::{impl core::marker::Copy for fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 24:16-24:20 -/
+@[reducible]
+def dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.resolution.resolution_cursor.ResolutionCursor := {
+  cloneInst :=
+    dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::resolution::search_plan::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::search_plan::SearchPlan}::fmt]:
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 29:22-29:27
+    Visibility: public -/
+def dns.resolution.search_plan.SearchPlan.Insts.CoreFmtDebug.fmt
+  (self : dns.resolution.search_plan.SearchPlan) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugUsize self.search_domains
+  let dyn1 :=
+    Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) self.given_first
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "SearchPlan search_domains given_first") dyn dyn1
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::search_plan::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::search_plan::SearchPlan}]
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 29:22-29:27 -/
+@[reducible]
+def dns.resolution.search_plan.SearchPlan.Insts.CoreFmtDebug : core.fmt.Debug
+  dns.resolution.search_plan.SearchPlan := {
+  fmt := dns.resolution.search_plan.SearchPlan.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_cursor::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}::fmt]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 24:22-24:27
+    Visibility: public -/
+def dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreFmtDebug.fmt
+  (self : dns.resolution.resolution_cursor.ResolutionCursor)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn :=
+    Dyn.mk _ dns.resolution.search_plan.SearchPlan.Insts.CoreFmtDebug self.plan
+  let dyn1 := Dyn.mk _ core.fmt.DebugUsize self.candidate
+  let dyn2 := Dyn.mk _ core.fmt.DebugUsize self.server
+  let dyn3 :=
+    Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugUsize) self.last_server
+  core.fmt.Formatter.debug_struct_field4_finish f (toStr
+    "ResolutionCursor plan candidate server last_server") dyn dyn1 dyn2 dyn3
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::resolution_cursor::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 24:22-24:27 -/
+@[reducible]
+def dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreFmtDebug :
+  core.fmt.Debug dns.resolution.resolution_cursor.ResolutionCursor := {
+  fmt :=
+    dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::resolution::search_plan::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::search_plan::SearchPlan> for fraktor_actor_domain::dns::resolution::search_plan::SearchPlan}::eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 29:29-29:38
+    Visibility: public -/
+def dns.resolution.search_plan.SearchPlan.Insts.CoreCmpPartialEqSearchPlan.eq
+  (self : dns.resolution.search_plan.SearchPlan)
+  (other : dns.resolution.search_plan.SearchPlan) :
+  Result Bool
+  := do
+  if self.given_first = other.given_first
+  then ok (self.search_domains = other.search_domains)
+  else ok false
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_cursor::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor> for fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}::eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 24:29-24:38
+    Visibility: public -/
+def
+  dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreCmpPartialEqResolutionCursor.eq
+  (self : dns.resolution.resolution_cursor.ResolutionCursor)
+  (other : dns.resolution.resolution_cursor.ResolutionCursor) :
+  Result Bool
+  := do
+  let b ←
+    dns.resolution.search_plan.SearchPlan.Insts.CoreCmpPartialEqSearchPlan.eq
+      self.plan other.plan
+  if b
+  then
+    if self.candidate = other.candidate
+    then
+      if self.server = other.server
+      then ok (self.last_server = other.last_server)
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::resolution_cursor::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor> for fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 24:29-24:38 -/
+@[reducible]
+impl_def
+  dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreCmpPartialEqResolutionCursor
+  : core.cmp.PartialEq dns.resolution.resolution_cursor.ResolutionCursor
+  dns.resolution.resolution_cursor.ResolutionCursor := {
+  eq :=
+    dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreCmpPartialEqResolutionCursor.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreCmpPartialEqResolutionCursor
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::resolution_cursor::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 24:29-24:38 -/
+@[reducible]
+def
+  dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dns.resolution.resolution_cursor.ResolutionCursor := {
+}
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_cursor::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 24:40-24:42
+    Visibility: public -/
+def
+  dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.resolution.resolution_cursor.ResolutionCursor) :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::resolution_cursor::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 24:40-24:42 -/
+@[reducible]
+def dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreCmpEq :
+  core.cmp.Eq dns.resolution.resolution_cursor.ResolutionCursor := {
+  partialEqInst :=
+    dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreCmpPartialEqResolutionCursor
+  assert_fields_are_eq :=
+    dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_cursor::{fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}::first]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 34:2-36:3 -/
+def dns.resolution.resolution_cursor.ResolutionCursor.first
+  (plan : dns.resolution.search_plan.SearchPlan) (last_server : Std.Usize) :
+  Result dns.resolution.resolution_cursor.ResolutionCursor
+  := do
+  ok { plan, candidate := 0#usize, server := 0#usize, last_server }
+
+/-- [fraktor_actor_domain::dns::resolution::search_plan::{fraktor_actor_domain::dns::resolution::search_plan::SearchPlan}::candidate]:
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 47:2-63:3
+    Visibility: public -/
+def dns.resolution.search_plan.SearchPlan.candidate
+  (self : dns.resolution.search_plan.SearchPlan) (index : Std.Usize) :
+  Result (Option dns.resolution.search_candidate.SearchCandidate)
+  := do
+  if self.given_first
+  then
+    if index = 0#usize
+    then ok (some dns.resolution.search_candidate.SearchCandidate.Given)
+    else
+      if index <= self.search_domains
+      then
+        let i ← index - 1#usize
+        ok (some
+          (dns.resolution.search_candidate.SearchCandidate.WithSearchDomain i))
+      else ok none
+  else
+    if index < self.search_domains
+    then
+      ok (some
+        (dns.resolution.search_candidate.SearchCandidate.WithSearchDomain
+        index))
+    else
+      if index = self.search_domains
+      then ok (some dns.resolution.search_candidate.SearchCandidate.Given)
+      else ok none
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_cursor::{fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}::candidate]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 40:2-42:3
+    Visibility: public -/
+def dns.resolution.resolution_cursor.ResolutionCursor.impl.candidate
+  (self : dns.resolution.resolution_cursor.ResolutionCursor) :
+  Result (Option dns.resolution.search_candidate.SearchCandidate)
+  := do
+  dns.resolution.search_plan.SearchPlan.candidate self.plan self.candidate
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_cursor::{fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}::server]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 46:2-48:3
+    Visibility: public -/
+def dns.resolution.resolution_cursor.ResolutionCursor.impl.server
+  (self : dns.resolution.resolution_cursor.ResolutionCursor) :
+  Result Std.Usize
+  := do
+  ok self.server
+
+/-- [fraktor_actor_domain::dns::resolution::search_plan::{fraktor_actor_domain::dns::resolution::search_plan::SearchPlan}::has_name_after]:
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 66:2-68:3 -/
+def dns.resolution.search_plan.SearchPlan.has_name_after
+  (self : dns.resolution.search_plan.SearchPlan) (index : Std.Usize) :
+  Result Bool
+  := do
+  ok (index < self.search_domains)
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_cursor::{fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}::after_answer]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 51:2-57:3 -/
+def dns.resolution.resolution_cursor.ResolutionCursor.after_answer
+  (self : dns.resolution.resolution_cursor.ResolutionCursor) (is_empty : Bool)
+  :
+  Result dns.resolution.resolution_state.ResolutionState
+  := do
+  if is_empty
+  then
+    let b ←
+      dns.resolution.search_plan.SearchPlan.has_name_after self.plan
+        self.candidate
+    if b
+    then
+      let i ← self.candidate + 1#usize
+      ok (dns.resolution.resolution_state.ResolutionState.Resolving
+        { self with candidate := i })
+    else ok dns.resolution.resolution_state.ResolutionState.Resolved
+  else ok dns.resolution.resolution_state.ResolutionState.Resolved
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_cursor::{fraktor_actor_domain::dns::resolution::resolution_cursor::ResolutionCursor}::after_failure]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_cursor.rs', lines 60:2-66:3 -/
+def dns.resolution.resolution_cursor.ResolutionCursor.after_failure
+  (self : dns.resolution.resolution_cursor.ResolutionCursor) :
+  Result dns.resolution.resolution_state.ResolutionState
+  := do
+  if self.server < self.last_server
+  then
+    let i ← self.server + 1#usize
+    ok (dns.resolution.resolution_state.ResolutionState.Resolving
+      { self with candidate := 0#usize, server := i })
+  else ok dns.resolution.resolution_state.ResolutionState.Failed
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_state::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState}::clone]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 28:9-28:14
+    Visibility: public -/
+def dns.resolution.resolution_state.ResolutionState.Insts.CoreCloneClone.clone
+  (self : dns.resolution.resolution_state.ResolutionState) :
+  Result dns.resolution.resolution_state.ResolutionState
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::resolution_state::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState}]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 28:9-28:14 -/
+@[reducible]
+def dns.resolution.resolution_state.ResolutionState.Insts.CoreCloneClone :
+  core.clone.Clone dns.resolution.resolution_state.ResolutionState := {
+  clone :=
+    dns.resolution.resolution_state.ResolutionState.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::resolution_state::{impl core::marker::Copy for fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState}]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 28:16-28:20 -/
+@[reducible]
+def dns.resolution.resolution_state.ResolutionState.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.resolution.resolution_state.ResolutionState := {
+  cloneInst :=
+    dns.resolution.resolution_state.ResolutionState.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_state::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState}::fmt]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 28:22-28:27
+    Visibility: public -/
+def dns.resolution.resolution_state.ResolutionState.Insts.CoreFmtDebug.fmt
+  (self : dns.resolution.resolution_state.ResolutionState)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | dns.resolution.resolution_state.ResolutionState.Resolving __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared
+        dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreFmtDebug)
+        __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Resolving")
+      __self_01
+  | dns.resolution.resolution_state.ResolutionState.Resolved =>
+    core.fmt.Formatter.write_str f (toStr "Resolved")
+  | dns.resolution.resolution_state.ResolutionState.Failed =>
+    core.fmt.Formatter.write_str f (toStr "Failed")
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::resolution_state::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState}]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 28:22-28:27 -/
+@[reducible]
+def dns.resolution.resolution_state.ResolutionState.Insts.CoreFmtDebug :
+  core.fmt.Debug dns.resolution.resolution_state.ResolutionState := {
+  fmt := dns.resolution.resolution_state.ResolutionState.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_state::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState> for fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState}::eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 28:29-28:38
+    Visibility: public -/
+def
+  dns.resolution.resolution_state.ResolutionState.Insts.CoreCmpPartialEqResolutionState.eq
+  (self : dns.resolution.resolution_state.ResolutionState)
+  (other : dns.resolution.resolution_state.ResolutionState) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | dns.resolution.resolution_state.ResolutionState.Resolving __self_0 =>
+      match other with
+      | dns.resolution.resolution_state.ResolutionState.Resolving __arg1_0 =>
+        dns.resolution.resolution_cursor.ResolutionCursor.Insts.CoreCmpPartialEqResolutionCursor.eq
+          __self_0 __arg1_0
+      | dns.resolution.resolution_state.ResolutionState.Resolved => ok true
+      | dns.resolution.resolution_state.ResolutionState.Failed => ok true
+    | dns.resolution.resolution_state.ResolutionState.Resolved => ok true
+    | dns.resolution.resolution_state.ResolutionState.Failed => ok true
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::resolution_state::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState> for fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState}]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 28:29-28:38 -/
+@[reducible]
+impl_def
+  dns.resolution.resolution_state.ResolutionState.Insts.CoreCmpPartialEqResolutionState
+  : core.cmp.PartialEq dns.resolution.resolution_state.ResolutionState
+  dns.resolution.resolution_state.ResolutionState := {
+  eq :=
+    dns.resolution.resolution_state.ResolutionState.Insts.CoreCmpPartialEqResolutionState.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.resolution.resolution_state.ResolutionState.Insts.CoreCmpPartialEqResolutionState
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::resolution_state::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState}]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 28:29-28:38 -/
+@[reducible]
+def
+  dns.resolution.resolution_state.ResolutionState.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dns.resolution.resolution_state.ResolutionState := {
+}
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_state::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 28:40-28:42
+    Visibility: public -/
+def
+  dns.resolution.resolution_state.ResolutionState.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.resolution.resolution_state.ResolutionState) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::resolution_state::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState}]
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 28:40-28:42 -/
+@[reducible]
+def dns.resolution.resolution_state.ResolutionState.Insts.CoreCmpEq :
+  core.cmp.Eq dns.resolution.resolution_state.ResolutionState := {
+  partialEqInst :=
+    dns.resolution.resolution_state.ResolutionState.Insts.CoreCmpPartialEqResolutionState
+  assert_fields_are_eq :=
+    dns.resolution.resolution_state.ResolutionState.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_state::{fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState}::start]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 42:2-48:3
+    Visibility: public -/
+def dns.resolution.resolution_state.ResolutionState.start
+  (plan : dns.resolution.search_plan.SearchPlan) (servers : Std.Usize) :
+  Result dns.resolution.resolution_state.ResolutionState
+  := do
+  if servers = 0#usize
+  then ok dns.resolution.resolution_state.ResolutionState.Failed
+  else
+    let i ← servers - 1#usize
+    let rc ← dns.resolution.resolution_cursor.ResolutionCursor.first plan i
+    ok (dns.resolution.resolution_state.ResolutionState.Resolving rc)
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_state::{fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState}::after_answer]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 54:2-60:3
+    Visibility: public -/
+def dns.resolution.resolution_state.ResolutionState.after_answer
+  (self : dns.resolution.resolution_state.ResolutionState) (is_empty : Bool) :
+  Result dns.resolution.resolution_state.ResolutionState
+  := do
+  match self with
+  | dns.resolution.resolution_state.ResolutionState.Resolving cursor =>
+    dns.resolution.resolution_cursor.ResolutionCursor.after_answer cursor
+      is_empty
+  | dns.resolution.resolution_state.ResolutionState.Resolved =>
+    ok dns.resolution.resolution_state.ResolutionState.Resolved
+  | dns.resolution.resolution_state.ResolutionState.Failed =>
+    ok dns.resolution.resolution_state.ResolutionState.Failed
+
+/-- [fraktor_actor_domain::dns::resolution::resolution_state::{fraktor_actor_domain::dns::resolution::resolution_state::ResolutionState}::after_failure]:
+    Source: 'crates/actor/domain/src/dns/resolution/resolution_state.rs', lines 66:2-72:3
+    Visibility: public -/
+def dns.resolution.resolution_state.ResolutionState.after_failure
+  (self : dns.resolution.resolution_state.ResolutionState) :
+  Result dns.resolution.resolution_state.ResolutionState
+  := do
+  match self with
+  | dns.resolution.resolution_state.ResolutionState.Resolving cursor =>
+    dns.resolution.resolution_cursor.ResolutionCursor.after_failure cursor
+  | dns.resolution.resolution_state.ResolutionState.Resolved =>
+    ok dns.resolution.resolution_state.ResolutionState.Resolved
+  | dns.resolution.resolution_state.ResolutionState.Failed =>
+    ok dns.resolution.resolution_state.ResolutionState.Failed
+
+/-- [fraktor_actor_domain::dns::resolution::search_candidate::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::search_candidate::SearchCandidate}::clone]:
+    Source: 'crates/actor/domain/src/dns/resolution/search_candidate.rs', lines 20:9-20:14
+    Visibility: public -/
+def dns.resolution.search_candidate.SearchCandidate.Insts.CoreCloneClone.clone
+  (self : dns.resolution.search_candidate.SearchCandidate) :
+  Result dns.resolution.search_candidate.SearchCandidate
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::search_candidate::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::search_candidate::SearchCandidate}]
+    Source: 'crates/actor/domain/src/dns/resolution/search_candidate.rs', lines 20:9-20:14 -/
+@[reducible]
+def dns.resolution.search_candidate.SearchCandidate.Insts.CoreCloneClone :
+  core.clone.Clone dns.resolution.search_candidate.SearchCandidate := {
+  clone :=
+    dns.resolution.search_candidate.SearchCandidate.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::search_candidate::{impl core::marker::Copy for fraktor_actor_domain::dns::resolution::search_candidate::SearchCandidate}]
+    Source: 'crates/actor/domain/src/dns/resolution/search_candidate.rs', lines 20:16-20:20 -/
+@[reducible]
+def dns.resolution.search_candidate.SearchCandidate.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.resolution.search_candidate.SearchCandidate := {
+  cloneInst :=
+    dns.resolution.search_candidate.SearchCandidate.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::resolution::search_candidate::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::search_candidate::SearchCandidate}::fmt]:
+    Source: 'crates/actor/domain/src/dns/resolution/search_candidate.rs', lines 20:22-20:27
+    Visibility: public -/
+def dns.resolution.search_candidate.SearchCandidate.Insts.CoreFmtDebug.fmt
+  (self : dns.resolution.search_candidate.SearchCandidate)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | dns.resolution.search_candidate.SearchCandidate.Given =>
+    core.fmt.Formatter.write_str f (toStr "Given")
+  | dns.resolution.search_candidate.SearchCandidate.WithSearchDomain __self_0
+    =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugUsize) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "WithSearchDomain")
+      __self_01
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::search_candidate::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::search_candidate::SearchCandidate}]
+    Source: 'crates/actor/domain/src/dns/resolution/search_candidate.rs', lines 20:22-20:27 -/
+@[reducible]
+def dns.resolution.search_candidate.SearchCandidate.Insts.CoreFmtDebug :
+  core.fmt.Debug dns.resolution.search_candidate.SearchCandidate := {
+  fmt := dns.resolution.search_candidate.SearchCandidate.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::resolution::search_candidate::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::search_candidate::SearchCandidate> for fraktor_actor_domain::dns::resolution::search_candidate::SearchCandidate}::eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/search_candidate.rs', lines 20:29-20:38
+    Visibility: public -/
+def
+  dns.resolution.search_candidate.SearchCandidate.Insts.CoreCmpPartialEqSearchCandidate.eq
+  (self : dns.resolution.search_candidate.SearchCandidate)
+  (other : dns.resolution.search_candidate.SearchCandidate) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | dns.resolution.search_candidate.SearchCandidate.Given => ok true
+    | dns.resolution.search_candidate.SearchCandidate.WithSearchDomain __self_0
+      =>
+      match other with
+      | dns.resolution.search_candidate.SearchCandidate.Given => ok true
+      | dns.resolution.search_candidate.SearchCandidate.WithSearchDomain
+        __arg1_0 =>
+        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::search_candidate::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::search_candidate::SearchCandidate> for fraktor_actor_domain::dns::resolution::search_candidate::SearchCandidate}]
+    Source: 'crates/actor/domain/src/dns/resolution/search_candidate.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def
+  dns.resolution.search_candidate.SearchCandidate.Insts.CoreCmpPartialEqSearchCandidate
+  : core.cmp.PartialEq dns.resolution.search_candidate.SearchCandidate
+  dns.resolution.search_candidate.SearchCandidate := {
+  eq :=
+    dns.resolution.search_candidate.SearchCandidate.Insts.CoreCmpPartialEqSearchCandidate.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.resolution.search_candidate.SearchCandidate.Insts.CoreCmpPartialEqSearchCandidate
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::search_candidate::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::resolution::search_candidate::SearchCandidate}]
+    Source: 'crates/actor/domain/src/dns/resolution/search_candidate.rs', lines 20:29-20:38 -/
+@[reducible]
+def
+  dns.resolution.search_candidate.SearchCandidate.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dns.resolution.search_candidate.SearchCandidate := {
+}
+
+/-- [fraktor_actor_domain::dns::resolution::search_candidate::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::search_candidate::SearchCandidate}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/search_candidate.rs', lines 20:40-20:42
+    Visibility: public -/
+def
+  dns.resolution.search_candidate.SearchCandidate.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.resolution.search_candidate.SearchCandidate) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::search_candidate::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::search_candidate::SearchCandidate}]
+    Source: 'crates/actor/domain/src/dns/resolution/search_candidate.rs', lines 20:40-20:42 -/
+@[reducible]
+def dns.resolution.search_candidate.SearchCandidate.Insts.CoreCmpEq :
+  core.cmp.Eq dns.resolution.search_candidate.SearchCandidate := {
+  partialEqInst :=
+    dns.resolution.search_candidate.SearchCandidate.Insts.CoreCmpPartialEqSearchCandidate
+  assert_fields_are_eq :=
+    dns.resolution.search_candidate.SearchCandidate.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dns::resolution::search_plan::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::search_plan::SearchPlan}::clone]:
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 29:9-29:14
+    Visibility: public -/
+def dns.resolution.search_plan.SearchPlan.Insts.CoreCloneClone.clone
+  (self : dns.resolution.search_plan.SearchPlan) :
+  Result dns.resolution.search_plan.SearchPlan
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::search_plan::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::search_plan::SearchPlan}]
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 29:9-29:14 -/
+@[reducible]
+def dns.resolution.search_plan.SearchPlan.Insts.CoreCloneClone :
+  core.clone.Clone dns.resolution.search_plan.SearchPlan := {
+  clone := dns.resolution.search_plan.SearchPlan.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::search_plan::{impl core::marker::Copy for fraktor_actor_domain::dns::resolution::search_plan::SearchPlan}]
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 29:16-29:20 -/
+@[reducible]
+def dns.resolution.search_plan.SearchPlan.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.resolution.search_plan.SearchPlan := {
+  cloneInst := dns.resolution.search_plan.SearchPlan.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::search_plan::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::search_plan::SearchPlan> for fraktor_actor_domain::dns::resolution::search_plan::SearchPlan}]
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 29:29-29:38 -/
+@[reducible]
+impl_def dns.resolution.search_plan.SearchPlan.Insts.CoreCmpPartialEqSearchPlan
+  : core.cmp.PartialEq dns.resolution.search_plan.SearchPlan
+  dns.resolution.search_plan.SearchPlan := {
+  eq :=
+    dns.resolution.search_plan.SearchPlan.Insts.CoreCmpPartialEqSearchPlan.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.resolution.search_plan.SearchPlan.Insts.CoreCmpPartialEqSearchPlan
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::search_plan::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::resolution::search_plan::SearchPlan}]
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 29:29-29:38 -/
+@[reducible]
+def dns.resolution.search_plan.SearchPlan.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq dns.resolution.search_plan.SearchPlan := {
+}
+
+/-- [fraktor_actor_domain::dns::resolution::search_plan::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::search_plan::SearchPlan}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 29:40-29:42
+    Visibility: public -/
+def dns.resolution.search_plan.SearchPlan.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.resolution.search_plan.SearchPlan) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::search_plan::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::search_plan::SearchPlan}]
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 29:40-29:42 -/
+@[reducible]
+def dns.resolution.search_plan.SearchPlan.Insts.CoreCmpEq : core.cmp.Eq
+  dns.resolution.search_plan.SearchPlan := {
+  partialEqInst :=
+    dns.resolution.search_plan.SearchPlan.Insts.CoreCmpPartialEqSearchPlan
+  assert_fields_are_eq :=
+    dns.resolution.search_plan.SearchPlan.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dns::resolution::search_plan::{fraktor_actor_domain::dns::resolution::search_plan::SearchPlan}::new]:
+    Source: 'crates/actor/domain/src/dns/resolution/search_plan.rs', lines 41:2-43:3
+    Visibility: public -/
+def dns.resolution.search_plan.SearchPlan.new
+  (dots : Std.Usize) (ndots : Std.I32) (search_domains : Std.Usize) :
+  Result dns.resolution.search_plan.SearchPlan
+  := do
+  if ndots <= 0#i32
+  then ok { search_domains, given_first := true }
+  else
+    let i ← lift (IScalar.hcast .Usize ndots)
+    ok { search_domains, given_first := (dots >= i) }
+
 /-- [fraktor_actor_domain::event::cause_class::{impl core::clone::Clone for fraktor_actor_domain::event::cause_class::CauseClass}::clone]:
     Source: 'crates/actor/domain/src/event/cause_class.rs', lines 27:9-27:14
     Visibility: public -/

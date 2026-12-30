@@ -16,6 +16,8 @@
 
 //! Tests of `CacheLifetime`, over the smallest and largest times.
 
+use alloc::vec::Vec;
+
 use super::CacheLifetime;
 
 const TIMES: [i64; 6] = [i64::MIN, -1, 0, 1, 5000, i64::MAX];
@@ -48,6 +50,19 @@ fn milliseconds_count_from_the_time_of_the_put() {
         let live = CacheLifetime::Millis(millis).deadline(now).is_live_at(seen);
         assert_eq!(live, i128::from(seen) < until, "put at {now} for {millis}, seen at {seen}");
       }
+    }
+  }
+}
+
+// The order of `CachePolicyIsOrdered`: every lifetime against every other one.
+#[test]
+fn lifetimes_are_ordered_from_never_to_forever() {
+  let ordered =
+    [CacheLifetime::Never].into_iter().chain(TIMES.map(CacheLifetime::Millis)).chain([CacheLifetime::Forever]);
+  let ordered: Vec<_> = ordered.collect();
+  for (place, lifetime) in ordered.iter().enumerate() {
+    for (other_place, other) in ordered.iter().enumerate() {
+      assert_eq!(lifetime.is_shorter_than(*other), place < other_place, "{lifetime:?} and {other:?}");
     }
   }
 }
