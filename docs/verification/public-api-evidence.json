@@ -7272,6 +7272,24 @@
     ],
     "scope": "One InOutHandler that StageLogic::set_in_out_handler installs gets every event of its linear stage on the real GraphInterpreter: the accumulating stages emit the seed from pre_start, update on on_push, pull on on_pull, finish on on_upstream_finish and close their state once by post_stop. The finite event sequences add on_upstream_failure and on_downstream_finish."
   },
+  "stream-interleave-all": {
+    "mbt": [
+      "stream-interleave-all",
+      "stream-interleave-all-flow-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/interleave_all_contract.qnt#turnsAreKept",
+      "crates/stream/kernel/specs/interface/interleave_all_contract.qnt#theCurrentInputIsOpen",
+      "crates/stream/kernel/specs/interface/interleave_all_contract.qnt#aDemandIsServedAtOnce",
+      "crates/stream/kernel/specs/interface/interleave_all_contract.qnt#everyJoinedInputIsAskedAhead",
+      "crates/stream/kernel/specs/interface/interleave_all_contract.qnt#aLoneSourceIsAskedOnDemand",
+      "crates/stream/kernel/specs/interface/interleave_all_contract.qnt#onlyAZeroSegmentIsRefused",
+      "crates/stream/kernel/specs/interface/interleave_all_contract.qnt#completesWithItsInputs",
+      "crates/stream/kernel/specs/interface/interleave_all_contract.qnt#aFailureEndsTheStream",
+      "crates/stream/kernel/specs/interface/interleave_all_contract.qnt#anEndedStreamHasNoSender"
+    ],
+    "scope": "Source.interleaveAll and Flow.interleaveAll give each input a segment of elements in turn and pass over an input that has finished. Every joined input is asked ahead. The stream completes with its last input, or with its first when eager, a failure ends it, and leaving cancels every input. A segment of zero is refused, and without other sources the stream stays as it is, whatever the segment is."
+  },
   "stream-io-byte-cursor": {
     "mbt": [
       "stream-io-byte-cursor"
