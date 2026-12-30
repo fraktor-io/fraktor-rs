@@ -33063,10 +33063,10 @@ nodes:
     module: stream-tests
     class: FlowCollectSpec
     test_cases_approx: 2
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "0 of 2 cases ported. FlowCollectSpec.scala:30-40 and :42-54 need Flow.collect (Flow.scala:1764), which runs the supervised stage Collect (Ops.scala:231). fraktor-stream-kernel has neither of them. The operator of FlowWithContext is another one (FlowWithContextOps.scala:203) and does not stand in for it."
+    kind: ported
+    reason: "Both cases (FlowCollectSpec.scala:30-40, 42-54) run on stream actors, with Flow.collect (Flow.scala:1764) and its supervised stage (Ops.scala:231-274). The random numbers of the first case are generated anew for each of its 10 runs, as upstream does."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -33075,13 +33075,14 @@ nodes:
     coverage: approx
   cases:
     total: 2
-    ported: 0
-    passing: 0
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_collect_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectTypeSpec.scala
   name: stream-tests:FlowCollectTypeSpec
   kind: test
@@ -33440,10 +33441,10 @@ nodes:
     module: stream-tests
     class: FlowDropSpec
     test_cases_approx: 2
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "0 of 2 cases ported. FlowDropSpec.scala:27-36 and :38-46 need Flow.drop (Flow.scala:2344), which runs the stage Drop (Ops.scala:382). fraktor-stream-kernel has neither of them. The operator of FlowWithContext is another one (FlowWithContextOps.scala:335) and does not stand in for it. Its count is a usize, so it cannot take the -1 of :40 either."
+    kind: ported
+    reason: "Both cases (FlowDropSpec.scala:27-36, 38-46) run on stream actors, with Flow.drop (Flow.scala:2344) and its stage (Ops.scala:382-402). The count is signed, as upstream, and the second case passes -1."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -33452,13 +33453,14 @@ nodes:
     coverage: approx
   cases:
     total: 2
-    ported: 0
-    passing: 0
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_drop_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropWhileSpec.scala
   name: stream-tests:FlowDropWhileSpec
   kind: test
@@ -35258,10 +35260,10 @@ nodes:
     module: stream-tests
     class: FlowTakeSpec
     test_cases_approx: 3
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "0 of 3 cases ported. FlowTakeSpec.scala:35-44, :46-51 and :53-56 need Flow.take (Flow.scala:2380), which runs the stage Take (Ops.scala:353). fraktor-stream-kernel has neither of them. The operator of FlowWithContext is another one (FlowWithContextOps.scala:353) and does not stand in for it. Its count is a usize, so it cannot take the -1 of :48 and :55 either."
+    kind: ported
+    reason: "All 3 cases (FlowTakeSpec.scala:35-44, 46-51, 53-56) run on stream actors, with Flow.take (Flow.scala:2380) and its stage (Ops.scala:353-377). The count is signed, as upstream, and the last two cases pass -1."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -35270,13 +35272,14 @@ nodes:
     coverage: approx
   cases:
     total: 3
-    ported: 0
-    passing: 0
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_take_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWhileSpec.scala
   name: stream-tests:FlowTakeWhileSpec
   kind: test
@@ -35781,10 +35784,10 @@ nodes:
     module: stream-tests
     class: FlowZipWithIndexSpec
     test_cases_approx: 3
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "No case is ported. FlowZipWithIndexSpec.scala:42, 59, 66 all need zipWithIndex (Flow.scala:3389, impl/fusing/ZipWithIndex.scala:30-46), which has no production stage yet, and line 66 also needs the ZipWith junction (FlowZipWithIndexSpec.scala:71-72)."
+    kind: ported
+    reason: "All 3 cases (FlowZipWithIndexSpec.scala:42-57, 59-64, 66-89) run on stream actors, with zipWithIndex (Flow.scala:3389, impl/fusing/ZipWithIndex.scala:30-46). There is no ZipWith junction yet, so the third case builds its two ZipWith((a, b) => max) (:71-72) from Zip and map. What it asserts about zipWithIndex on a port is the same."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -35793,13 +35796,14 @@ nodes:
     coverage: approx
   cases:
     total: 3
-    ported: 0
-    passing: 0
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_zip_with_index_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala
   name: stream-tests:FlowZipWithSpec
   kind: test
@@ -38499,10 +38503,10 @@ nodes:
     module: stream-tests
     class: SeqSinkSpec
     test_cases_approx: 3
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "None of the 3 cases (SeqSinkSpec.scala:30-35, 37-42, 44-51) is ported. Each one tests Sink.seq (Sink.scala:259, impl/Sinks.scala:230-274), which does not exist yet. GraphSeqSink of the testkit is only a helper of the tests, and it does not fail its result when the stream stops abruptly (impl/Sinks.scala:265-267)."
+    kind: ported
+    reason: "All 3 cases (SeqSinkSpec.scala:30-35, 37-42, 44-51) run on stream actors, with Sink.seq (Sink.scala:259) and its stage (impl/Sinks.scala:230-274). The last case shuts the materializer down and expects the AbruptTerminationException of upstream."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -38511,13 +38515,14 @@ nodes:
     coverage: approx
   cases:
     total: 3
-    ported: 0
-    passing: 0
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/seq_sink_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SetupSpec.scala
   name: stream-tests:SetupSpec
   kind: test
