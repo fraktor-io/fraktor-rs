@@ -223,7 +223,7 @@ impl ActorCrateLayout {
       return false;
     };
     let module = Path::new(relative.trim_end_matches(".rs"));
-    FOUNDATIONS.iter().any(|root| module.starts_with(root))
+    !module.starts_with("io/dns/resolver") && FOUNDATIONS.iter().any(|root| module.starts_with(root))
   }
 
   fn bundle_wiring_depends_on_facade(&self, source: &str, target: &str) -> bool {

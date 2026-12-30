@@ -79,6 +79,44 @@ fn io_actors_can_use_the_runtime_but_dns_and_buffers_cannot() {
 }
 
 #[test]
+fn dns_resolver_can_use_the_runtime_but_the_cache_cannot_depend_on_either() {
+  let fixture = Fixture::new("dns-resolver");
+  fixture.write(KERNEL, "src/kernel.rs", "pub mod actor;\npub mod io;\n");
+  fixture.write(KERNEL, "src/kernel/io.rs", "pub mod dns;\n");
+  fixture.write(KERNEL, "src/kernel/io/dns.rs", "pub mod resolver;\npub mod resolver_cache;\n");
+  fixture.write(
+    KERNEL,
+    "src/kernel/io/dns/resolver.rs",
+    "mod async_dns_resolver;\npub use async_dns_resolver::resolve;\n",
+  );
+  fixture.write(
+    KERNEL,
+    "src/kernel/io/dns/resolver/async_dns_resolver.rs",
+    "pub fn resolve() { crate::kernel::actor::actor_system::drive(); }\n",
+  );
+  fixture.write(
+    KERNEL,
+    "src/kernel/io/dns/resolver_cache.rs",
+    concat!(
+      "pub fn lookup() {\n",
+      "  crate::kernel::io::dns::resolver::resolve();\n",
+      "  crate::kernel::actor::actor_system::drive();\n",
+      "}\n",
+    ),
+  );
+
+  let reason = "kernel foundation depends on the actor runtime or facade";
+  let source = "crates/actor/kernel/src/kernel/io/dns/resolver_cache.rs";
+  assert_eq!(
+    fixture.violations(),
+    [
+      format!("{source}:2: crate::kernel::io::dns::resolver::resolve ({reason})"),
+      format!("{source}:3: crate::kernel::actor::actor_system::drive ({reason})"),
+    ]
+  );
+}
+
+#[test]
 fn suppressing_an_import_is_rejected() {
   let fixture = Fixture::new("suppression");
   fixture.write(KERNEL, "src/kernel.rs", "pub mod actor;\npub mod timing;\n");
