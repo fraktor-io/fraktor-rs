@@ -384,6 +384,7 @@ pub const fn fraktor_actor_domain::routing::ResizerBounds::messages_per_resize(&
 pub const fn fraktor_actor_domain::routing::ResizerBounds::new(lower_bound: u32, upper_bound: u32, messages_per_resize: u32) -> Self	gap-actor-domain
 pub const fn fraktor_actor_domain::routing::ResizerBounds::upper_bound(&self) -> u32	gap-actor-domain
 pub const fn fraktor_actor_domain::routing::RouteeMailboxLoad::score(self) -> i64	smallest-mailbox-routing
+pub const fn fraktor_actor_domain::routing::RouterDeclaration::warns_of_ignored_router(self, is_checked: bool) -> bool	router-declaration
 pub const fn fraktor_actor_domain::routing::RouterFallback::decide(preferred: RouterFamily, fallback: RouterFamily) -> Self	router-fallback
 pub const fn fraktor_actor_domain::routing::RouterFallback::decide_placed(preferred: RouterFamily, is_preferred_placed: bool, fallback: RouterFamily, is_fallback_placed: bool) -> Self	router-fallback
 pub const fn fraktor_actor_domain::routing::RouterFamily::is_pool(self) -> bool	router-fallback
@@ -9964,6 +9965,8 @@ pub fraktor_actor_domain::routing::OptimalResizerAction::Optimize	data-value
 pub fraktor_actor_domain::routing::RouteeMailboxLoad::Closed	smallest-mailbox-routing
 pub fraktor_actor_domain::routing::RouteeMailboxLoad::Open { processing: bool, depth: MailboxDepth }	smallest-mailbox-routing
 pub fraktor_actor_domain::routing::RouteeMailboxLoad::Suspended	smallest-mailbox-routing
+pub fraktor_actor_domain::routing::RouterDeclaration::in_code: bool	router-declaration
+pub fraktor_actor_domain::routing::RouterDeclaration::in_config: bool	router-declaration
 pub fraktor_actor_domain::routing::RouterFallback::FillUnset { resizer: bool, hash_mapping: bool }	data-value
 pub fraktor_actor_domain::routing::RouterFallback::KeepPreferred	data-value
 pub fraktor_actor_domain::routing::RouterFallback::Refuse	data-value
@@ -13435,6 +13438,7 @@ pub struct fraktor_actor_domain::routing::ConsistentHashRing	gap-actor-domain
 pub struct fraktor_actor_domain::routing::MailboxReading	smallest-mailbox-routing
 pub struct fraktor_actor_domain::routing::OptimalResizerPolicy	data-value
 pub struct fraktor_actor_domain::routing::ResizerBounds	gap-actor-domain
+pub struct fraktor_actor_domain::routing::RouterDeclaration	router-declaration
 pub struct fraktor_actor_domain::routing::SmallestMailboxScan	smallest-mailbox-routing
 pub struct fraktor_actor_domain::routing::TailChoppingSchedule	gap-actor-domain
 pub struct fraktor_actor_domain::routing::UnderutilizationSnapshot	data-value

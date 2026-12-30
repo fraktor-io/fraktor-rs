@@ -45,6 +45,7 @@ use crate::kernel::{
   },
   message::Message,
 };
+use fraktor_actor_domain::routing::RouterDeclaration;
 
 /// The source of the events that the provider logs
 /// (`ActorRefProvider.scala:411-412`).
@@ -78,8 +79,9 @@ impl SharedTables {
   /// (`ActorRefProvider.scala:677-685`). The log of the provider asks the level
   /// of the event stream, not the logging filter of the system (`:411-412`).
   pub(in super::super) fn warn_of_ignored_router(&self, props: &Props, deploy: Option<&Deploy>, path: &ActorPath) {
-    let is_checked = self.debug_settings().router_misconfiguration() && !props.has_router();
-    if !(is_checked && deploy.is_some_and(Deploy::has_router)) {
+    let declaration =
+      RouterDeclaration { in_code: props.has_router(), in_config: deploy.is_some_and(Deploy::has_router) };
+    if !declaration.warns_of_ignored_router(self.debug_settings().router_misconfiguration()) {
       return;
     }
     let Some(stream) = self.event_stream() else {

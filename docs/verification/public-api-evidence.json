@@ -5759,6 +5759,22 @@
     ],
     "scope": "SchedulerSetup \u3092\u5165\u308c\u305f\u30b7\u30b9\u30c6\u30e0\u3067 ActorSystem::scheduler\u30fb\u5f31\u3044\u53c2\u7167\u30fbactor \u306e context \u304c\u5de5\u5834\u306e\u4f5c\u3063\u305f\u30b9\u30b1\u30b8\u30e5\u30fc\u30e9\u3092\u8fd4\u3057\u3001\u30b7\u30b9\u30c6\u30e0\u3054\u3068\u306b\u5225\u306e\u5b9f\u4f53\u306b\u306a\u308a\u3001\u5165\u308c\u306a\u3044\u30b7\u30b9\u30c6\u30e0\u306f\u56de\u8ee2\u5f0f\u30b9\u30b1\u30b8\u30e5\u30fc\u30e9\u306e\u307e\u307e\u3067\u3042\u308b\u3053\u3068\u3092\u7167\u5408\u3059\u308b\u3002dyn Scheduler \u304b\u3089\u5177\u4f53\u306e\u578b\u3078\u623b\u305b\u308b\u3053\u3068\u3092\u4f7f\u3044\u3001\u5dee\u3057\u66ff\u3048\u305f ManualScheduler \u306e Scheduler \u3068\u3057\u3066\u306e\u4e88\u7d04\u30fb\u505c\u6b62\u30fb\u53d6\u6d88\u3092 .qnt \u3068 MBT \u3067\u7167\u5408\u3059\u308b\u3002"
   },
+  "router-declaration": {
+    "lean": [
+      "tools/lean/product/RouterDeclaration/Proofs.lean#answers_one",
+      "tools/lean/product/RouterDeclaration/Proofs.lean#warns_iff",
+      "tools/lean/product/RouterDeclaration/Proofs.lean#counts_the_warnings",
+      "tools/lean/product/RouterDeclaration/Proofs.lean#warns_only_with_the_setting",
+      "tools/lean/product/RouterDeclaration/Proofs.lean#a_router_in_code_is_never_warned_of"
+    ],
+    "mbt": [
+      "actor-debug-settings"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/actor_debug_settings_contract.qnt#warnsOnlyWithTheSetting"
+    ],
+    "scope": "Whether the provider warns that the router of a deployment is ignored (ActorRefProvider.scala:677-685). Lean proves for all 8 inputs that it does exactly where the setting is on, the Props name no router and the deployment does, and that this gives the count of the contract for every number of actors. The replay creates actors and pools on real systems, driven by hand and on threads of their own."
+  },
   "scheduler-thread-decision": {
     "lean": [
       "tools/lean/product/SchedulerThreadDecision/Proofs.lean#decides_one",
