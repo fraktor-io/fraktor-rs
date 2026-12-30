@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #![cfg(unix)]
-//! The hand-over from the two shards of `check-tests-workspace` to `check-tests`, in a small
-//! workspace: each shard builds its half with the real Cargo and leaves a report and an inventory,
-//! and the join of both feeds `scripts/mbt_test_selection.py`. Only nextest is a stand-in.
+//! The hand-over from the shards of `check-tests-workspace` to `check-tests`, in a small workspace:
+//! each shard builds its part with the real Cargo and leaves a report and an inventory, and the
+//! join of all feeds `scripts/mbt_test_selection.py`. Only nextest is a stand-in.
 
 use std::{
   env, fs,
@@ -75,6 +75,13 @@ impl Handover {
     command
   }
 
+  /// A file in the artifact of a shard, as `check-tests` downloads it.
+  fn of_shard(&self, number: usize, file: &str) -> PathBuf {
+    let artifact = self.artifact(&format!("check-tests-shard-{number}"));
+    fs::create_dir_all(&artifact).unwrap();
+    artifact.join(format!("{file}-{number}.json"))
+  }
+
   /// The calls since the last time, without the questions for a unit graph.
   fn builds(&self) -> Vec<String> {
     let calls = fs::read_to_string(self.artifact("calls")).unwrap_or_default();
@@ -83,16 +90,20 @@ impl Handover {
   }
 
   fn shard(&self, number: usize, nextest_status: &str) -> Output {
-    self.answer_as_nextest(HALVES[number - 1]);
+    self.shard_of(2, number, HALVES[number - 1], nextest_status)
+  }
+
+  fn shard_of(&self, shards: usize, number: usize, part: &[[&str; 4]], nextest_status: &str) -> Output {
+    self.answer_as_nextest(part);
     self
       .xtask(&[
         "check-run",
         "--workspace-shard",
-        &format!("{number}/2"),
+        &format!("{number}/{shards}"),
         "--shard-report",
-        self.artifact(&format!("shard-{number}.json")).to_str().unwrap(),
+        self.of_shard(number, "shard").to_str().unwrap(),
         "--shard-inventory",
-        self.artifact(&format!("cargo-inventory-{number}.json")).to_str().unwrap(),
+        self.of_shard(number, "cargo-inventory").to_str().unwrap(),
       ])
       .env("NEXTEST_STATUS", nextest_status)
       .output()
@@ -124,6 +135,10 @@ impl Handover {
       let output = self.shard(number, "0");
       assert!(output.status.success(), "shard {number}: {}", stderr(&output));
     }
+    self.leave_feature_list();
+  }
+
+  fn leave_feature_list(&self) {
     let list = json!({
       "job": "check", "step": PORT_STEP, "command": ["cargo", "test"], "error": null,
       "binaries": [{
@@ -138,21 +153,17 @@ impl Handover {
   /// The steps `check-inventory`, `check-run` and `MBT replays are selected`, in the order of
   /// `check-tests`. The first one that fails ends the job.
   fn check_tests(&self) -> Result<(), String> {
+    self.check_tests_of("2")
+  }
+
+  fn check_tests_of(&self, shards: &str) -> Result<(), String> {
     let path = |name: &str| self.artifact(name).to_str().unwrap().to_owned();
     let joined = path("cargo-inventory.json");
     let workspace_list = path("lists/workspace.json");
     let _earlier = (fs::remove_file(&joined), fs::remove_file(&workspace_list));
-    let inventories =
-      ["check-inventory", "--merge-shards", &joined, &path("cargo-inventory-1.json"), &path("cargo-inventory-2.json")];
-    let reports = [
-      "check-run",
-      "--merge-shards",
-      "--inventory",
-      &joined,
-      &workspace_list,
-      &path("shard-1.json"),
-      &path("shard-2.json"),
-    ];
+    let artifacts = self.artifacts.path().to_str().unwrap();
+    let inventories = ["check-inventory", "--merge-shards", &joined, artifacts, shards];
+    let reports = ["check-run", "--merge-shards", "--inventory", &joined, &workspace_list, artifacts, shards];
     for args in [&inventories[..], &reports[..]] {
       let output = self.xtask(args).output().unwrap();
       if !output.status.success() {
@@ -179,8 +190,8 @@ impl Handover {
   }
 
   /// Runs `check-tests` without one artifact, or with an edited one, and puts it back.
-  fn with(&self, name: &str, edit: Option<&dyn Fn(&mut Value)>, expected: &str) {
-    let path = self.artifact(name);
+  fn with(&self, (file, number): (&str, usize), edit: Option<&dyn Fn(&mut Value)>, expected: &str) {
+    let path = self.of_shard(number, file);
     let original = fs::read_to_string(&path).unwrap();
     match edit {
       | Some(edit) => {
@@ -220,7 +231,7 @@ fn each_shard_builds_and_runs_its_own_half() {
       wanted.insert(0, "build --workspace --lib --examples --profile test --locked".to_owned());
     }
     assert_eq!(handover.builds(), wanted, "shard {number}");
-    let inventory = read(&handover.artifact(&format!("cargo-inventory-{number}.json")));
+    let inventory = read(&handover.of_shard(number, "cargo-inventory"));
     assert_eq!(inventory["shard"], number);
     let listed: Vec<_> = inventory["binaries"].as_array().unwrap().iter().collect();
     assert_eq!(listed.len(), HALVES[number - 1].len());
@@ -244,22 +255,72 @@ fn a_failed_test_leaves_no_evidence() {
   let output = handover.shard(2, "100");
   assert_eq!(output.status.code(), Some(1));
   assert!(stderr(&output).contains("exited exit status: 100"), "{}", stderr(&output));
-  assert!(!handover.artifact("shard-2.json").exists());
-  assert!(!handover.artifact("cargo-inventory-2.json").exists());
+  assert!(!handover.of_shard(2, "shard").exists());
+  assert!(!handover.of_shard(2, "cargo-inventory").exists());
 }
 
-/// The job has two shards, whatever `merge-group-tests` has.
 #[test]
-fn a_shard_of_another_number_of_shards_is_refused() {
+fn a_number_of_shards_that_no_plan_gives_is_refused() {
   let handover = Handover::new();
-  let output = handover
-    .xtask(&["check-run", "--workspace-shard", "3/4", "--shard-report", "report", "--shard-inventory", "inventory"])
-    .output()
-    .unwrap();
-  assert_eq!(output.status.code(), Some(1));
-  let refusal = r#"shard "3/4": check-tests-workspace has 2 shards"#;
-  assert!(stderr(&output).contains(refusal), "{}", stderr(&output));
+  for part in ["1/3", "0/2", "3/2", "2/1", "+1/2", "01/2", "1/02", "1"] {
+    let output = handover
+      .xtask(&["check-run", "--workspace-shard", part, "--shard-report", "report", "--shard-inventory", "inventory"])
+      .output()
+      .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{part}");
+    let refusal = format!("shard {part:?} is not K/N with N one of 1, 2, 4, 8, 16 and K from 1 to N");
+    assert!(stderr(&output).contains(&refusal), "{}", stderr(&output));
+  }
+  for shards in ["", "0", "3", "02", "32"] {
+    let error = handover.check_tests_of(shards).unwrap_err();
+    assert!(error.contains(&format!("check-tests-workspace cannot have {shards:?} shards")), "{error}");
+  }
   assert_eq!(fs::read_to_string(handover.artifact("calls")).unwrap_or_default(), "");
+}
+
+/// One shard runs what `cargo test --workspace` builds, and nothing is split.
+#[test]
+fn one_shard_hands_over_the_whole_workspace() {
+  let handover = Handover::new();
+  let output = handover.shard_of(1, 1, &HALVES.concat(), "0");
+  assert!(output.status.success(), "{}", stderr(&output));
+  assert_eq!(handover.builds(), [
+    "nextest list --locked --workspace --message-format json",
+    "test --locked --workspace --no-run --message-format=json",
+    "nextest run --locked --workspace --no-fail-fast --retries 0 --no-tests=pass --message-format libtest-json-plus",
+  ]);
+  handover.leave_feature_list();
+  handover.check_tests_of("1").unwrap();
+  // The artifact of one shard is not that of the first of two.
+  handover.rejected("shard inventories: Absent: 1 absent, 4 unplanned, 4 missing");
+}
+
+/// With eight shards, some parts of the small workspace are empty. Such a shard builds nothing, and
+/// `check-tests` still waits for its artifact.
+#[test]
+fn a_shard_without_a_test_executable_reports_too() {
+  const PARTS: [&[[&str; 4]]; 8] = [
+    &[["plain", "lib", "plain", "unit"], ["wide", "lib", "wide", "unit"]],
+    &[["held", "test", "a_only", "a"], ["plain", "test", "b_first", "b"]],
+    &[],
+    &[["wide", "test", "c_first", "c"]],
+    &[],
+    &[["plain", "test", "integration", "b"]],
+    &[["held", "test", "integration", "a"]],
+    &[],
+  ];
+  let handover = Handover::new();
+  for (number, part) in (1..).zip(PARTS) {
+    let output = handover.shard_of(8, number, part, "0");
+    assert!(output.status.success(), "shard {number}: {}", stderr(&output));
+    let calls = handover.builds();
+    assert_eq!(calls.is_empty(), part.is_empty(), "shard {number}: {calls:?}");
+  }
+  handover.leave_feature_list();
+  handover.check_tests_of("8").unwrap();
+  fs::remove_file(handover.of_shard(3, "cargo-inventory")).unwrap();
+  let error = handover.check_tests_of("8").unwrap_err();
+  assert!(error.contains("Absent: 1 absent, 0 unplanned, 0 missing\n  absent: the inventory of shard 3"), "{error}");
 }
 
 #[test]
@@ -287,21 +348,25 @@ fn check_tests_accepts_both_halves_and_nothing_less() {
   assert_eq!(workspace["binaries"].as_array().unwrap().len(), 7);
 
   let absent = "shard inventories: Absent: 1 absent, 0 unplanned, ";
-  handover.with("cargo-inventory-1.json", None, &format!("{absent}3 missing\n  absent: the inventory of shard 1"));
-  handover.with("cargo-inventory-2.json", None, &format!("{absent}4 missing\n  absent: the inventory of shard 2"));
-  handover.with("shard-1.json", None, "No such file or directory");
-  handover.with("shard-2.json", None, "No such file or directory");
-  handover.with("lists/feature.json", None, "`cargo test (port contracts with tokio)`");
+  handover.with(("cargo-inventory", 1), None, &format!("{absent}3 missing\n  absent: the inventory of shard 1"));
+  handover.with(("cargo-inventory", 2), None, &format!("{absent}4 missing\n  absent: the inventory of shard 2"));
+  handover.with(("shard", 1), None, "No such file or directory");
+  handover.with(("shard", 2), None, "No such file or directory");
+  let feature = handover.artifact("lists/feature.json");
+  let list = fs::read(&feature).unwrap();
+  fs::remove_file(&feature).unwrap();
+  handover.rejected("`cargo test (port contracts with tokio)`");
+  fs::write(&feature, list).unwrap();
 
   let forget = |target: &'static str| {
     move |inventory: &mut Value| {
       inventory["binaries"].as_array_mut().unwrap().retain(|binary| binary["target"] != target);
     }
   };
-  handover.with("cargo-inventory-1.json", Some(&forget("c_first")), "missing in shard 1: wide c_first (test)");
-  handover.with("cargo-inventory-2.json", Some(&forget("a_only")), "missing in shard 2: held a_only (test)");
+  handover.with(("cargo-inventory", 1), Some(&forget("c_first")), "missing in shard 1: wide c_first (test)");
+  handover.with(("cargo-inventory", 2), Some(&forget("a_only")), "missing in shard 2: held a_only (test)");
   handover.with(
-    "cargo-inventory-2.json",
+    ("cargo-inventory", 2),
     Some(&|inventory| {
       let only = &mut inventory["binaries"].as_array_mut().unwrap()[0];
       only["target"] = json!("unknown");
@@ -309,12 +374,12 @@ fn check_tests_accepts_both_halves_and_nothing_less() {
     "unplanned in shard 2: ",
   );
   handover.with(
-    "cargo-inventory-2.json",
+    ("cargo-inventory", 2),
     Some(&|inventory| inventory["shard"] = json!(1)),
     "cargo-inventory-2.json is the inventory of shard 1",
   );
   handover.with(
-    "shard-2.json",
+    ("shard", 2),
     Some(&|report| {
       report["passed"].as_array_mut().unwrap().pop();
     }),

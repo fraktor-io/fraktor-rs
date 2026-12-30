@@ -35,7 +35,8 @@ const MAIN: &str = "matrix_plan_boundary";
 const SEED: &str = "0x2177";
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 /// The planned matrices of `ci.yml`, with their variables.
-const JOBS: [(&str, &str); 1] = [("itf-mbt", "ITF_MBT_SHARDS")];
+const JOBS: [(&str, &str); 2] =
+  [("check-tests-workspace", "CHECK_TESTS_WORKSPACE_SHARDS"), ("itf-mbt", "ITF_MBT_SHARDS")];
 /// The runs, with the number of their states.
 const RUNS: [(&str, usize); 6] = [
   ("theWeightsGiveTheNumberTest", 30),

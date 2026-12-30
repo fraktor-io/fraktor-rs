@@ -42,5 +42,5 @@ fn any_other_value_is_refused_on_one_line() {
 fn the_weights_of_today_give_the_sizes_of_the_documentation() {
   let sizes: Vec<_> =
     plan("", "").unwrap().lines().filter(|line| line.contains("-count=")).map(str::to_owned).collect();
-  assert_eq!(sizes, ["itf-mbt-shard-count=4"]);
+  assert_eq!(sizes, ["check-tests-workspace-shard-count=2", "itf-mbt-shard-count=4"]);
 }

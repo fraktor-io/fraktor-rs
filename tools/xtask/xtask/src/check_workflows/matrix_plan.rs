@@ -9,7 +9,8 @@ use super::{quint_job::exact_single_command, structural::no_step_continues_on_er
 const PLAN_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- matrix-plan --github-output \"$GITHUB_OUTPUT\"";
 
 /// The jobs with a planned matrix, each with its repository variable.
-const PLANNED: [(&str, &str); 1] = [("itf-mbt", "ITF_MBT_SHARDS")];
+const PLANNED: [(&str, &str); 2] =
+  [("check-tests-workspace", "CHECK_TESTS_WORKSPACE_SHARDS"), ("itf-mbt", "ITF_MBT_SHARDS")];
 
 /// The result of all shards of `job`, for the jobs behind them.
 pub(super) fn count(job: &str) -> String {

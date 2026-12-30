@@ -122,8 +122,8 @@ jobs:
     # merge_group runs merge-group-preflight and merge-group-tests instead (#2070).
     # Aggregates the shards of check-tests-workspace and runs no product test itself. A shard or
     # check-loom that fails, is cancelled or is skipped skips this job, and then `check` fails.
-    needs: [pr-ci-jobs, check-tests-workspace, check-loom]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.check-tests-workspace.result == 'success' && needs.check-loom.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [pr-ci-jobs, matrix-plan, check-tests-workspace-gate, check-loom]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.check-tests-workspace-gate.result == 'success' && needs.check-loom.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
     # same-repo PRs and the hourly run on main on `fraktor-pr` (#2043, #1217),
     # and fork PRs / workflow_dispatch stay on GitHub's `ubuntu-latest`.
@@ -257,13 +257,13 @@ jobs:
         with:
           pattern: check-tests-shard-*
           path: ${{ runner.temp }}/check-tests-shards
-      # Joins the inventories of both shards and compares them with the unit graph; builds nothing.
+      # Joins the inventories of all shards and compares them with the unit graph; builds nothing.
       - name: check-inventory
         id: Inventory
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --merge-shards "$RUNNER_TEMP/cargo-inventory.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory-1.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/cargo-inventory-2.json"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --merge-shards "$RUNNER_TEMP/cargo-inventory.json" "$RUNNER_TEMP/check-tests-shards" "${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}"
       - name: check-run
         id: Nextest
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-shards --inventory "$RUNNER_TEMP/cargo-inventory.json" "$RUNNER_TEMP/mbt-test-lists/workspace.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/shard-1.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/shard-2.json"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-shards --inventory "$RUNNER_TEMP/cargo-inventory.json" "$RUNNER_TEMP/mbt-test-lists/workspace.json" "$RUNNER_TEMP/check-tests-shards" "${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}"
       # Keep the registry's logical job "check" for workspace.json and the feature selections of
       # shard 1; tool replays are verified in check-tools (#922, #2075).
       - name: MBT replays are selected
@@ -313,6 +313,8 @@ jobs:
     permissions:
       contents: read
     outputs:
+      check-tests-workspace-shard-count: ${{ steps.plan.outputs.check-tests-workspace-shard-count }}
+      check-tests-workspace-shards-json: ${{ steps.plan.outputs.check-tests-workspace-shards-json }}
       itf-mbt-shard-count: ${{ steps.plan.outputs.itf-mbt-shard-count }}
       itf-mbt-shards-json: ${{ steps.plan.outputs.itf-mbt-shards-json }}
     steps:
@@ -321,20 +323,23 @@ jobs:
       - name: Plan the shards of the test matrices
         id: plan
         env:
+          CHECK_TESTS_WORKSPACE_SHARDS: ${{ vars.CHECK_TESTS_WORKSPACE_SHARDS }}
           ITF_MBT_SHARDS: ${{ vars.ITF_MBT_SHARDS }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- matrix-plan --github-output "$GITHUB_OUTPUT"
 
   # Sharded workspace nextest execution for pull_request / schedule / workflow_dispatch (#2070).
-  # Each shard compiles and runs its own half of the workspace test executables, split as in
+  # Each shard compiles and runs its own part of the workspace test executables, split as in
   # merge-group-tests (#2177), with fail-fast: false so contributors see all failures in one run.
-  # check-tests merges both reports and inventories and verifies that no test is missing.
+  # check-tests merges the reports and inventories of all shards and verifies that no test is
+  # missing. One shard has the whole workspace.
   check-tests-workspace:
-    needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [pr-ci-jobs, schedule-gate, matrix-plan]
+    # Without a number of shards there is no matrix: matrix-plan has failed, and so has the run.
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.matrix-plan.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: ${{ fromJSON(needs.matrix-plan.outputs.check-tests-workspace-shards-json) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -346,7 +351,8 @@ jobs:
         && github.event.pull_request.head.repo.full_name == github.repository
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || 'ubuntu-latest' }}
-    timeout-minutes: 35
+    # The whole workspace on one shard takes about 25 minutes.
+    timeout-minutes: ${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count == '1' && 60 || 35 }}
     permissions:
       contents: read
     env:
@@ -358,7 +364,7 @@ jobs:
       - uses: ./.github/actions/cargo-build-jobs
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          # A key of its own, because shard 1 builds third-party crates that shard 2 does not need.
+          # A key of its own, because shard 1 builds third-party crates that the others do not need.
           key: check-tests-${{ runner.arch }}-${{ matrix.shard }}
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/cargo-make
@@ -368,10 +374,10 @@ jobs:
         run: makers ci-check-workflows-download
       - name: install-nextest
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- install-nextest "$RUNNER_TEMP/nextest.tar.gz" "$RUNNER_TEMP/nextest-bin"
-      # Builds and runs the half of the test executables that `xtask merge-group-split` gives this
-      # shard, and writes the report and the inventory of that half.
+      # Builds and runs the part of the test executables that `xtask merge-group-split` gives this
+      # shard, and writes the report and the inventory of that part.
       - name: Run workspace nextest shard
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --workspace-shard "${{ matrix.shard }}/2" --shard-report "$RUNNER_TEMP/shard-${{ matrix.shard }}.json" --shard-inventory "$RUNNER_TEMP/cargo-inventory-${{ matrix.shard }}.json"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --workspace-shard "${{ matrix.shard }}/${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}" --shard-report "$RUNNER_TEMP/shard-${{ matrix.shard }}.json" --shard-inventory "$RUNNER_TEMP/cargo-inventory-${{ matrix.shard }}.json"
       # The suites below need features that the workspace build does not enable.
       - name: cargo test (port contracts with tokio)
         id: Port
@@ -404,6 +410,36 @@ jobs:
             ${{ runner.temp }}/cargo-inventory-${{ matrix.shard }}.json
           if-no-files-found: error
           retention-days: 1
+
+  # The one result of all shards for check-tests, as itf-mbt-gate below is for Fraktor CI Gate.
+  check-tests-workspace-gate:
+    needs: [matrix-plan, check-tests-workspace]
+    if: ${{ !cancelled() && needs.check-tests-workspace.result == 'success' }}
+    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
+    runs-on: ubuntu-latest
+    # The step takes no time; 5 minutes is a floor.
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      result: ${{ steps.verdict.outputs.result }}
+    steps:
+      - name: Require every check-tests-workspace shard
+        id: verdict
+        shell: bash
+        env:
+          TESTS_RESULT: ${{ needs.check-tests-workspace.result }}
+          SHARD_COUNT: ${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}
+          SHARDS_JSON: ${{ needs.matrix-plan.outputs.check-tests-workspace-shards-json }}
+        run: |
+          case "$SHARD_COUNT" in
+            1|2|4|8|16) shards="[$(seq "$SHARD_COUNT" | paste -sd, -)]" ;;
+            *) shards='' ;;
+          esac
+          if [[ -z "$shards" || "$SHARDS_JSON" != "$shards" || "$TESTS_RESULT" != success ]]; then
+            printf '::error::check-tests-workspace returned %q for the shards %q of %q.\n' "$TESTS_RESULT" "$SHARDS_JSON" "$SHARD_COUNT"
+            exit 1
+          fi
+          echo "result=success" >> "$GITHUB_OUTPUT"
 
   # The loom models of the kernel (#1264, #1915). They read no output of the workspace build, so they
   # run beside check-tests-workspace, and check-tests requires this job to succeed.

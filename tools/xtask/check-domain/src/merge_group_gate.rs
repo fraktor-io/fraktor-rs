@@ -123,10 +123,11 @@ pub fn merge_group_tests_run(event: TriggerEvent, docs_only: bool) -> bool {
   matches!(event, TriggerEvent::MergeGroup) && !docs_only
 }
 
-/// Sharded nextest execution is complete only when every shard succeeded and
+/// Sharded nextest execution is complete only when each of the `shards` succeeded and
 /// every expected workspace test was accounted for across the merged shard receipts (#2070).
-pub fn nextest_shards_complete(shard1: JobOutcome, shard2: JobOutcome, all_tests_accounted: bool) -> bool {
-  matches!(shard1, JobOutcome::Success) && matches!(shard2, JobOutcome::Success) && all_tests_accounted
+/// `succeeded` counts a shard once. No shard at all is not complete.
+pub fn nextest_shards_complete(succeeded: u32, shards: u32, all_tests_accounted: bool) -> bool {
+  shards > 0 && succeeded == shards && all_tests_accounted
 }
 
 pub fn fraktor_ci_gate(input: FraktorGateInput) -> GateVerdict {

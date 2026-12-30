@@ -82,16 +82,14 @@ fn merge_group_tests_run_on_every_merge_group_that_is_not_docs_only() {
 }
 
 #[test]
-fn nextest_shards_complete_requires_both_shards_and_full_accounting() {
-  let outcomes = [JobOutcome::Success, JobOutcome::Failure, JobOutcome::Cancelled, JobOutcome::Skipped];
-  for s1 in outcomes {
-    for s2 in outcomes {
-      for accounted in [false, true] {
-        let expected = s1 == JobOutcome::Success && s2 == JobOutcome::Success && accounted;
-        assert_eq!(nextest_shards_complete(s1, s2, accounted), expected, "{s1:?} {s2:?} {accounted}");
-      }
+fn nextest_shards_complete_requires_every_shard_and_full_accounting() {
+  for shards in [1, 2, 4, 8, 16, u32::MAX] {
+    for succeeded in [0, 1, 2, 3, 4, 7, 8, 9, 15, 16, 17, u32::MAX] {
+      assert_eq!(nextest_shards_complete(succeeded, shards, true), succeeded == shards, "{succeeded} of {shards}");
+      assert!(!nextest_shards_complete(succeeded, shards, false), "{succeeded} of {shards}");
     }
   }
+  assert!(!nextest_shards_complete(0, 0, true), "no shard at all");
 }
 
 #[test]

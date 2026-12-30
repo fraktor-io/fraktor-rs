@@ -3,7 +3,7 @@
 //! executables and runs all it built (#2177). `xtask merge-group-split` asks Cargo, for every
 //! number of shards that `MERGE_GROUP_TEST_SHARDS` may name, whether all parts together are exactly
 //! what `cargo test --workspace` builds, and a shard asks the same for its own number before it
-//! builds. The decisions are `check_domain::merge_group_split`. The two shards of a pull request
+//! builds. The decisions are `check_domain::merge_group_split`. The shards of a pull request
 //! (`check/inventory.rs`) also report what they built and ran.
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -12,8 +12,11 @@ use std::{
   thread,
 };
 
-use check_domain::merge_group_split::{
-  place, split_verdict, Build, Placement, Shard, ShardCount, SplitBuild, SplitVerdict, Suite as Target,
+use check_domain::{
+  matrix_plan::MatrixSize,
+  merge_group_split::{
+    place, split_verdict, Build, Placement, Shard, ShardCount, SplitBuild, SplitVerdict, Suite as Target,
+  },
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -523,6 +526,27 @@ pub(super) fn prepare(shard: Shard, count: ShardCount) -> Result<ShardPlan> {
     succeed(cargo(&examples), "cargo build --lib --examples")?;
   }
   plan.map(|(plan, _)| plan).ok_or_else(|| format!("no plan of shard {}", shard.number()))
+}
+
+/// The parts of `check-tests-workspace` with `size` shards, first shard 1. Compiles nothing.
+pub(super) fn workspace_plans(size: MatrixSize) -> Result<Vec<ShardPlan>> {
+  match ShardCount::of(size.number()) {
+    | Some(count) => plans(count),
+    | None => Ok(vec![whole_workspace()?]),
+  }
+}
+
+/// The only part when nothing is split: exactly today's build.
+fn whole_workspace() -> Result<ShardPlan> {
+  Ok(ShardPlan { selection: owned(&["--workspace"]), suites: graph(&owned(TODAY))?.suites() })
+}
+
+/// `prepare` for a shard of `check-tests-workspace`, which may be the only one. `cargo test
+/// --workspace` then builds the examples itself.
+pub(super) fn prepare_workspace(number: u32, size: MatrixSize) -> Result<ShardPlan> {
+  let Some(count) = ShardCount::of(size.number()) else { return whole_workspace() };
+  let shard = Shard::of(number, count).ok_or_else(|| format!("no shard {number} of {}", count.number()))?;
+  prepare(shard, count)
 }
 
 /// Builds and runs one shard. A split that does not match today's build fails the job. It never

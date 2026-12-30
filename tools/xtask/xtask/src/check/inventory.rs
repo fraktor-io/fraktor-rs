@@ -3,11 +3,15 @@ mod binary;
 mod merged;
 use super::unique;
 use super::Result;
-use crate::merge_group_split::{self, ShardPlan};
+use crate::{
+  matrix_plan,
+  merge_group_split::{self, ShardPlan},
+};
 use binary::Binary;
 use check_domain::{
   inventory_parity,
-  merge_group_gate::{nextest_shards_complete, JobOutcome},
+  matrix_plan::MatrixSize,
+  merge_group_gate::nextest_shards_complete,
   CheckPlan, InventoryComparison, LaneAssignment, Obligation, Presence, TestIdentity,
 };
 pub(super) use merged::merge_inventories;
@@ -17,7 +21,7 @@ use std::{
   collections::{BTreeMap, BTreeSet},
   env, fs,
   fs::OpenOptions,
-  path::Path,
+  path::{Path, PathBuf},
   process::{Command, Stdio},
 };
 
@@ -334,7 +338,16 @@ pub(super) fn live(path: Option<&Path>) -> Result<()> {
   Ok(())
 }
 
-const SHARDS: u32 = 2;
+/// The size that `matrix-plan` gave the job, as the workflow hands it over.
+fn shard_count(text: &str) -> Result<MatrixSize> {
+  let size = MatrixSize::ALL.into_iter().find(|size| size.number().to_string() == text);
+  Ok(size.ok_or_else(|| format!("check-tests-workspace cannot have {text:?} shards"))?)
+}
+
+/// The artifact that a shard uploaded, in the directory with those of all shards.
+fn artifact(artifacts: &Path, shard: u32) -> PathBuf {
+  artifacts.join(format!("check-tests-shard-{shard}"))
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -382,7 +395,7 @@ fn pr_shard_nextest_args(selection: &[String]) -> Vec<String> {
 
 fn verify_shard_output(
   revision: String,
-  shard: u32,
+  (shard, size): (u32, MatrixSize),
   mut expected: BTreeSet<String>,
   ignored_listed: &BTreeSet<String>,
   text: &str,
@@ -415,58 +428,72 @@ fn verify_shard_output(
     }
   }
   if !expected.is_empty() {
-    return Err(format!("shard {shard}/{SHARDS}: {} missing passes", expected.len()).into());
+    return Err(format!("shard {shard}/{}: {} missing passes", size.number(), expected.len()).into());
   }
   Ok(ShardReport {
     revision,
     shard,
-    total: SHARDS,
+    total: size.number(),
     passed: passed.into_iter().collect(),
     ignored: ignored.into_iter().collect(),
   })
 }
 
-/// Runs one shard of `check-tests-workspace`: builds its half of the split that
+/// Runs one shard of `check-tests-workspace`: builds its part of the split that
 /// `xtask merge-group-split` checks, runs every test of it, and writes what passed and what the
-/// half contains. Nothing here builds the other half.
+/// part contains. Nothing here builds the other parts. A part may be empty.
 pub(super) fn run_shard(part: &str, report_path: &Path, inventory_path: &Path) -> Result<()> {
   if report_path.exists() || inventory_path.exists() {
     return Err("shard evidence path already exists".into());
   }
-  let (shard, count) = merge_group_split::parse_shard(part)?;
-  if count.number() != SHARDS {
-    return Err(format!("shard {part:?}: check-tests-workspace has {SHARDS} shards").into());
-  }
+  let (shard, size) = matrix_plan::parse_shard(part)?;
   let revision = current_head_revision()?;
-  let ShardPlan { selection, suites } = merge_group_split::prepare(shard, count)?;
-  // This call builds, because nextest shows compiler errors. `collect` then finds a fresh build.
-  let list = unique::parse(&output(Command::new("cargo").args(merge_group_split::nextest_list_args(&selection)))?)?;
-  let binaries = collect(&selection)?;
-  compare_tests(&binaries, binary_tests(&binaries)?, &list)?;
-  merge_group_split::check_listed(&suites, &merged::suites(&binaries))?;
-  let (expected, ignored_listed) = listed_shard_tests(&list)?;
-  println!("workspace shard {part}: {} test executables, {} tests", binaries.len(), expected.len());
-  let text = output(
-    Command::new("cargo").env("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1").args(pr_shard_nextest_args(&selection)),
-  )?;
-  let number = shard.number();
-  let report = verify_shard_output(revision.clone(), number, expected, &ignored_listed, &text)?;
-  write_json_new(inventory_path, &merged::ShardInventory { revision, shard: number, binaries })?;
+  let ShardPlan { selection, suites } = merge_group_split::prepare_workspace(shard, size)?;
+  let (binaries, report) = if selection.is_empty() {
+    println!("workspace shard {part}: no test executable");
+    let nothing = BTreeSet::new();
+    (Vec::new(), verify_shard_output(revision.clone(), (shard, size), nothing.clone(), &nothing, "")?)
+  } else {
+    run_selection(&revision, (shard, size), &selection, &suites)?
+  };
+  write_json_new(inventory_path, &merged::ShardInventory { revision, shard, binaries })?;
   write_json_new(report_path, &report)
+}
+
+fn run_selection(
+  revision: &str,
+  (shard, size): (u32, MatrixSize),
+  selection: &[String],
+  suites: &BTreeSet<merge_group_split::Suite>,
+) -> Result<(Vec<Binary>, ShardReport)> {
+  // This call builds, because nextest shows compiler errors. `collect` then finds a fresh build.
+  let list = unique::parse(&output(Command::new("cargo").args(merge_group_split::nextest_list_args(selection)))?)?;
+  let binaries = collect(selection)?;
+  compare_tests(&binaries, binary_tests(&binaries)?, &list)?;
+  merge_group_split::check_listed(suites, &merged::suites(&binaries))?;
+  let (expected, ignored_listed) = listed_shard_tests(&list)?;
+  println!("workspace shard {shard}/{}: {} test executables, {} tests", size.number(), binaries.len(), expected.len());
+  let text =
+    output(Command::new("cargo").env("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1").args(pr_shard_nextest_args(selection)))?;
+  let report = verify_shard_output(revision.to_owned(), (shard, size), expected, &ignored_listed, &text)?;
+  Ok((binaries, report))
 }
 
 /// Verifies that all workspace nextest shards succeeded and their merged passed tests cover
 /// every selected test in the Cargo workspace inventory, then writes the MBT selection record
-/// (#2070, #2146). `inventory_path` is the inventory that `merge_inventories` joined. It and the
-/// shard reports have to be of the current checkout revision.
-pub(super) fn merge_shards(dest: &Path, shard_paths: &[&Path], inventory_path: &Path) -> Result<()> {
-  let expected_revision = current_head_revision()?;
-  merge_shards_for_revision(dest, shard_paths, inventory_path, &expected_revision)
+/// (#2070, #2146). `artifacts` has the artifact of each of the `shards`. `inventory_path` is the
+/// inventory that `merge_inventories` joined. It and the shard reports have to be of the current
+/// checkout revision.
+pub(super) fn merge_shards(dest: &Path, artifacts: &Path, shards: &str, inventory_path: &Path) -> Result<()> {
+  let size = shard_count(shards)?;
+  let reports: Vec<_> =
+    (1..=size.number()).map(|shard| artifact(artifacts, shard).join(format!("shard-{shard}.json"))).collect();
+  merge_shards_for_revision(dest, &reports, inventory_path, &current_head_revision()?)
 }
 
 fn merge_shards_for_revision(
   dest: &Path,
-  shard_paths: &[&Path],
+  shard_paths: &[PathBuf],
   inventory_path: &Path,
   expected_revision: &str,
 ) -> Result<()> {
@@ -476,20 +503,18 @@ fn merge_shards_for_revision(
   if CheckPlan::lane(Obligation::Nextest) != LaneAssignment::Tests {
     return Err("wrong lane".into());
   }
-  if shard_paths.len() != 2 {
-    return Err("expected exactly 2 shard reports".into());
-  }
   if !crate::oid(expected_revision) {
     return Err(format!("invalid checkout revision `{expected_revision}`").into());
   }
   let (record, tests) = read_verified_record(inventory_path, expected_revision)?;
   let (mut expected, _ignored) = selected_and_ignored_names(tests)?;
+  let shards = shard_paths.len() as u32;
   let mut seen_shards = BTreeSet::new();
   for path in shard_paths {
     let raw = fs::read_to_string(path)?;
     let report: ShardReport = serde_json::from_value(unique::parse(&raw)?)?;
     validate_revision(&report.revision, expected_revision, "shard report")?;
-    if report.total != SHARDS || report.shard == 0 || report.shard > SHARDS || !seen_shards.insert(report.shard) {
+    if report.total != shards || report.shard == 0 || report.shard > shards || !seen_shards.insert(report.shard) {
       return Err(format!("invalid or duplicate shard report {}", path.display()).into());
     }
     for name in report.passed {
@@ -498,10 +523,7 @@ fn merge_shards_for_revision(
       }
     }
   }
-  let s1 = if seen_shards.contains(&1) { JobOutcome::Success } else { JobOutcome::Skipped };
-  let s2 = if seen_shards.contains(&2) { JobOutcome::Success } else { JobOutcome::Skipped };
-  let all_accounted = expected.is_empty();
-  if !nextest_shards_complete(s1, s2, all_accounted) {
+  if !nextest_shards_complete(seen_shards.len() as u32, shards, expected.is_empty()) {
     return Err(format!("incomplete shard merge: {} missing passes", expected.len()).into());
   }
   write_record(dest, &record)?;
@@ -553,13 +575,12 @@ mod tests {
     let (expected, ignored_listed) = listed_shard_tests(&empty_list).unwrap();
     assert!(expected.is_empty());
     assert!(ignored_listed.is_empty());
-    let report = verify_shard_output(REV_A.into(), 2, expected, &ignored_listed, "").unwrap();
+    let report = verify_shard_output(REV_A.into(), (2, MatrixSize::Four), expected, &ignored_listed, "").unwrap();
     assert_eq!(report.revision, REV_A);
     assert_eq!(report.shard, 2);
-    assert_eq!(report.total, 2);
+    assert_eq!(report.total, 4);
     assert!(report.passed.is_empty());
     assert!(report.ignored.is_empty());
-    assert!(nextest_shards_complete(JobOutcome::Success, JobOutcome::Success, true));
   }
 
   fn verify_record_for_revision(path: &Path, revision: &str) -> Result<()> {
@@ -706,17 +727,17 @@ mod tests {
     write_shard(&s2, REV_A, 2, 2, &["demo::demo$t3"], &[]);
 
     let dest = dir.path().join("workspace.json");
-    merge_shards_for_revision(&dest, &[&s1, &s2], &inv, REV_A).unwrap();
+    merge_shards_for_revision(&dest, &[s1.clone(), s2.clone()], &inv, REV_A).unwrap();
     assert_eq!(
       serde_json::from_slice::<Value>(&fs::read(&dest).unwrap()).unwrap(),
       serde_json::to_value(sample_record()).unwrap(),
     );
 
-    let err = merge_shards_for_revision(&dest, &[&s1, &s2], &inv, REV_A).unwrap_err().to_string();
+    let err = merge_shards_for_revision(&dest, &[s1.clone(), s2.clone()], &inv, REV_A).unwrap_err().to_string();
     assert!(err.contains("evidence path already exists"), "got: {err}");
     assert!(merge_shards_for_revision(
       &dir.path().join("missing-inv.json"),
-      &[&s1, &s2],
+      &[s1.clone(), s2.clone()],
       &dir.path().join("nope.json"),
       REV_A,
     )
@@ -745,7 +766,7 @@ mod tests {
     .enumerate()
     {
       let out = dir.path().join(format!("out-{idx}.json"));
-      let err = merge_shards_for_revision(&out, &[&s1, second], &inv, REV_A).unwrap_err().to_string();
+      let err = merge_shards_for_revision(&out, &[s1.clone(), second.clone()], &inv, REV_A).unwrap_err().to_string();
       assert!(err.contains(expected_err), "case {idx}: expected `{expected_err}`, got `{err}`");
       assert!(!out.exists(), "case {idx}: failed merge must not write destination");
     }
@@ -762,7 +783,7 @@ mod tests {
     write_shard(&s2, REV_A, 2, 2, &["demo::demo$t3"], &[]);
 
     let stale_out = dir.path().join("stale-out.json");
-    let err = merge_shards_for_revision(&stale_out, &[&s1, &s2], &inv, REV_B).unwrap_err().to_string();
+    let err = merge_shards_for_revision(&stale_out, &[s1.clone(), s2.clone()], &inv, REV_B).unwrap_err().to_string();
     assert!(err.contains("inventory record revision mismatch"), "got: {err}");
     assert!(!stale_out.exists());
 
@@ -790,7 +811,8 @@ mod tests {
       ("missing_shard_rev", &inv, &missing_s2, "missing field `revision`"),
     ] {
       let out = dir.path().join(format!("{name}.json"));
-      let err = merge_shards_for_revision(&out, &[&s1, second], inv_path, REV_A).unwrap_err().to_string();
+      let err =
+        merge_shards_for_revision(&out, &[s1.clone(), second.clone()], inv_path, REV_A).unwrap_err().to_string();
       assert!(err.contains(expected_err), "{name}: expected `{expected_err}`, got `{err}`");
       assert!(!out.exists(), "{name}: failed merge must not write destination");
     }

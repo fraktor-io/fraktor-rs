@@ -28,17 +28,16 @@ fn has_step_run(job: &Value, needle: &str) -> bool {
     .is_some_and(|steps| steps.iter().any(|step| step["run"].as_str().is_some_and(|run| run.contains(needle))))
 }
 
-/// `check-tests` joins the inventories of both shards before it reads their reports.
+/// `check-tests` joins the inventories of all shards before it reads their reports.
 const MERGE_INVENTORIES: &str =
   "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --merge-shards \
-   \"$RUNNER_TEMP/cargo-inventory.json\" \
-   \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory-1.json\" \
-   \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/cargo-inventory-2.json\"";
+   \"$RUNNER_TEMP/cargo-inventory.json\" \"$RUNNER_TEMP/check-tests-shards\" \
+   \"${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}\"";
 const MERGE_REPORTS: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run \
                              --merge-shards --inventory \"$RUNNER_TEMP/cargo-inventory.json\" \
                              \"$RUNNER_TEMP/mbt-test-lists/workspace.json\" \
-                             \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/shard-1.json\" \
-                             \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/shard-2.json\"";
+                             \"$RUNNER_TEMP/check-tests-shards\" \
+                             \"${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}\"";
 
 fn check_tests_shard_steps(steps: &[Value]) -> bool {
   let download_idx = steps.iter().position(|step| {
@@ -92,7 +91,7 @@ const FEATURE_TESTS: [(&str, &str, &str); 3] = [
   ),
 ];
 
-/// Shard 1 runs every feature test after its half of the workspace tests and then uploads the
+/// Shard 1 runs every feature test after its part of the workspace tests and then uploads the
 /// selection lists. Each step equals the reviewed mapping, so no extra key can hide a failure.
 fn feature_tests_on_shard_1(steps: &[Value], shard_idx: Option<usize>) -> bool {
   let shard_1 = TOOLS_SHARD_IF[0];
@@ -136,10 +135,10 @@ pub(super) fn check_loom_structural(job: &Value) -> bool {
     && job_uses_cargo_build_jobs("check-loom", job, None, None)
 }
 
-/// `check-tests` aggregates only when both shards of `check-tests-workspace` and `check-loom`
+/// `check-tests` aggregates only when every shard of `check-tests-workspace` and `check-loom`
 /// succeeded. Otherwise it is skipped, and `check` accepts no result but success from it.
 const CHECK_TESTS_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && \
-                              needs.check-tests-workspace.result == 'success' && needs.check-loom.result == \
+                              needs.check-tests-workspace-gate.result == 'success' && needs.check-loom.result == \
                               'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || \
                               inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && \
                               !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}";
@@ -163,7 +162,7 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
     eprintln!("expected reviewed step: MBT replays are selected (--scope product)");
     return false;
   }
-  job["needs"] == json!(["pr-ci-jobs", "check-tests-workspace", "check-loom"])
+  job["needs"] == json!(["pr-ci-jobs", "matrix-plan", "check-tests-workspace-gate", "check-loom"])
     && job["if"] == CHECK_TESTS_IF
     && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
     && job["timeout-minutes"] == 54
@@ -463,11 +462,14 @@ pub(super) fn check_lints_structural(job: &Value) -> bool {
     && has_step_run(job, "git rev-list --first-parent")
 }
 
-/// Each shard builds and runs its own half of the split, never a part of a build of everything.
+/// Each shard builds and runs its own part of the split, never a part of a build of everything.
 const RUN_WORKSPACE_SHARD: &str =
   "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --workspace-shard \
-   \"${{ matrix.shard }}/2\" --shard-report \"$RUNNER_TEMP/shard-${{ matrix.shard }}.json\" --shard-inventory \
-   \"$RUNNER_TEMP/cargo-inventory-${{ matrix.shard }}.json\"";
+   \"${{ matrix.shard }}/${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}\" --shard-report \
+   \"$RUNNER_TEMP/shard-${{ matrix.shard }}.json\" --shard-inventory \"$RUNNER_TEMP/cargo-inventory-${{ matrix.shard }}.json\"";
+
+/// What a planned matrix adds to the condition of its job. `matrix_plan` checks the matrix itself.
+const PLANNED: &str = " && needs.matrix-plan.result == 'success' }}";
 
 pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
@@ -484,10 +486,9 @@ pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
           "retention-days": 1
         })
   });
-  job["needs"] == json!(["pr-ci-jobs", "schedule-gate"])
-    && job["if"] == SELECT
+  job["needs"] == json!(["pr-ci-jobs", "schedule-gate", "matrix-plan"])
+    && job["if"].as_str().and_then(|condition| condition.strip_suffix(PLANNED)) == SELECT.strip_suffix(" }}")
     && job["permissions"] == json!({"contents":"read"})
-    && job["strategy"] == json!({"fail-fast": false, "matrix": {"shard": [1, 2]}})
     && no_step_continues_on_error(job)
     && matches!((shard_idx, upload_idx), (Some(shard), Some(upload)) if shard < upload)
     && feature_tests_on_shard_1(steps, shard_idx)

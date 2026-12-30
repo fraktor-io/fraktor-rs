@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Joins the inventories that the two shards of `check-tests-workspace` wrote about their own
-//! halves into the one of the workspace. No shard builds the other half, so nothing but the unit
-//! graph says whether both halves are there. The verdict is `check_domain::merge_group_split`.
+//! Joins the inventories that the shards of `check-tests-workspace` wrote about their own parts
+//! into the one of the workspace. No shard builds the part of another one, so nothing but the unit
+//! graph says whether all parts are there. The verdict is `check_domain::merge_group_split`.
 use std::{collections::BTreeSet, fs, path::Path};
 
 use check_domain::merge_group_split::{
-  inventory_facts, inventory_verdict, InventoryVerdict, ShardCount, ShardInventory as Comparison,
+  inventory_facts, inventory_verdict, InventoryVerdict, ShardInventory as Comparison,
 };
 use serde::{Deserialize, Serialize};
 
 use super::{
   super::{unique, Result},
-  baseline, binary_tests, current_head_revision, selected_and_ignored_names, validate_revision, workspace_record,
-  write_inventory_artifact, Binary, InventoryArtifact, Record,
+  artifact, baseline, binary_tests, current_head_revision, selected_and_ignored_names, shard_count, validate_revision,
+  workspace_record, write_inventory_artifact, Binary, InventoryArtifact, Record,
 };
-use crate::merge_group_split::{describe_suite, fault_lines, plans, suite, Suite};
+use crate::merge_group_split::{describe_suite, fault_lines, suite, workspace_plans, Suite};
 
 #[cfg(test)]
 #[path = "merged_test.rs"]
@@ -48,12 +48,22 @@ fn read(path: &Path, shard: u32, revision: &str) -> Result<Option<Vec<Binary>>> 
   Ok(Some(inventory.binaries))
 }
 
-/// Joins both inventories when each lists exactly the test executables that its shard builds.
-fn join(planned: [Vec<Suite>; 2], inventories: [Option<Vec<Binary>>; 2]) -> Result<Record> {
-  let listed = inventories
-    .each_ref()
-    .map(|binaries| binaries.as_ref().map(|binaries| suites(binaries).into_iter().collect::<Vec<_>>()));
-  let shards = [0, 1].map(|at| Comparison { planned: &planned[at], listed: listed[at].as_deref() });
+/// One shard: the test executables that it builds, and its inventory when it left one.
+struct Part {
+  planned:   Vec<Suite>,
+  inventory: Option<Vec<Binary>>,
+}
+
+/// Joins the inventories when each lists exactly the test executables that its shard builds. The
+/// parts are those of all shards, first shard 1.
+fn join(parts: Vec<Part>) -> Result<Record> {
+  let listed: Vec<Option<Vec<Suite>>> =
+    parts.iter().map(|part| part.inventory.as_ref().map(|binaries| suites(binaries).into_iter().collect())).collect();
+  let shards: Vec<_> = parts
+    .iter()
+    .zip(&listed)
+    .map(|(part, listed)| Comparison { planned: &part.planned, listed: listed.as_deref() })
+    .collect();
   let facts = inventory_facts(&shards);
   let verdict = inventory_verdict(facts);
   if verdict != InventoryVerdict::Complete {
@@ -72,21 +82,25 @@ fn join(planned: [Vec<Suite>; 2], inventories: [Option<Vec<Binary>>; 2]) -> Resu
     }
     return Err(text.into());
   }
-  let record = workspace_record(inventories.into_iter().flatten().flatten().collect());
+  let record = workspace_record(parts.into_iter().filter_map(|part| part.inventory).flatten().collect());
   selected_and_ignored_names(baseline(&record)?)?;
   Ok(record)
 }
 
-/// Writes the inventory of the workspace from those of shard 1 and shard 2, without a build.
-pub(in crate::check) fn merge_inventories(dest: &Path, first: &Path, second: &Path) -> Result<()> {
+/// Writes the inventory of the workspace from those of the `shards` in `artifacts`, without a
+/// build.
+pub(in crate::check) fn merge_inventories(dest: &Path, artifacts: &Path, shards: &str) -> Result<()> {
+  let size = shard_count(shards)?;
   if dest.exists() {
     return Err("evidence path already exists".into());
   }
   let revision = current_head_revision()?;
-  let inventories = [read(first, 1, &revision)?, read(second, 2, &revision)?];
-  let planned = plans(ShardCount::Two)?.into_iter().map(|plan| plan.suites.into_iter().collect()).collect::<Vec<_>>();
-  let planned = planned.try_into().map_err(|_| "the split does not have two shards")?;
-  let record = join(planned, inventories)?;
+  let mut parts = Vec::new();
+  for (shard, plan) in (1..).zip(workspace_plans(size)?) {
+    let path = artifact(artifacts, shard).join(format!("cargo-inventory-{shard}.json"));
+    parts.push(Part { planned: plan.suites.into_iter().collect(), inventory: read(&path, shard, &revision)? });
+  }
+  let record = join(parts)?;
   println!("shard inventories: Complete: {} test executables", record.binaries.len());
   write_inventory_artifact(dest, &InventoryArtifact { revision, record })
 }

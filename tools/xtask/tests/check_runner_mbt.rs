@@ -263,7 +263,7 @@ fn find_git_binary() -> PathBuf {
 /// A repository with one commit, a PATH with git and without cargo, and the inventory that
 /// `check-inventory --merge-shards` wrote for that commit.
 #[cfg(unix)]
-fn setup_inventory(dir: &std::path::Path) -> (PathBuf, PathBuf, Value, String) {
+fn setup_inventory(dir: &std::path::Path) -> (PathBuf, Value, String) {
   let git_only_bin = dir.join("git-only-bin");
   fs::create_dir(&git_only_bin).unwrap();
   std::os::unix::fs::symlink(find_git_binary(), git_only_bin.join("git")).unwrap();
@@ -275,7 +275,7 @@ fn setup_inventory(dir: &std::path::Path) -> (PathBuf, PathBuf, Value, String) {
   let artifact = inventory_of(&rev_a);
   let inv = dir.join("cargo-inventory.json");
   fs::write(&inv, artifact.to_string()).unwrap();
-  (inv, git_only_bin, artifact, rev_a)
+  (inv, artifact, rev_a)
 }
 
 #[cfg(unix)]
@@ -292,72 +292,65 @@ fn inventory_of(revision: &str) -> Value {
   })
 }
 
+/// Writes the report of one shard into its artifact, as `check-tests` downloads it.
+#[cfg(unix)]
+fn leave_report(artifacts: &std::path::Path, revision: &str, (shard, total): (u32, u32), passed: &[&str]) {
+  let artifact = artifacts.join(format!("check-tests-shard-{shard}"));
+  fs::create_dir_all(&artifact).unwrap();
+  let ignored: &[&str] = if shard == 1 { &["demo::demo$ign"] } else { &[] };
+  let report = json!({"revision": revision, "shard": shard, "total": total, "passed": passed, "ignored": ignored});
+  fs::write(artifact.join(format!("shard-{shard}.json")), report.to_string()).unwrap();
+}
+
+/// `check-run --merge-shards` for the artifacts in `dir`, with git and without cargo.
+#[cfg(unix)]
+fn merge_reports(dir: &std::path::Path, inventory: &std::path::Path, dest: &std::path::Path, shards: &str) -> Output {
+  let args = ["check-run", "--merge-shards", "--inventory"];
+  let mut command = cli();
+  command.current_dir(dir).env("PATH", dir.join("git-only-bin")).args(args).args([inventory, dest, dir]).arg(shards);
+  command.output().unwrap()
+}
+
 #[cfg(unix)]
 #[test]
 fn merging_shard_reports_reuses_the_inventory_without_cargo() {
   let dir = scratch("inventory-reuse");
-  let (inv, git_only_bin, written, rev_a) = setup_inventory(&dir);
-
-  let s1 = dir.join("shard-1.json");
-  let s2 = dir.join("shard-2.json");
-  fs::write(
-    &s1,
-    json!({"revision": rev_a, "shard": 1, "total": 2, "passed": ["demo::demo$a"], "ignored": ["demo::demo$ign"]})
-      .to_string(),
-  )
-  .unwrap();
-  fs::write(
-    &s2,
-    json!({"revision": rev_a, "shard": 2, "total": 2, "passed": ["demo::demo$b"], "ignored": []}).to_string(),
-  )
-  .unwrap();
+  let (inv, written, rev_a) = setup_inventory(&dir);
+  leave_report(&dir, &rev_a, (1, 2), &["demo::demo$a"]);
+  leave_report(&dir, &rev_a, (2, 2), &["demo::demo$b"]);
 
   let dest = dir.join("mbt-test-lists/workspace.json");
-  let merge_ok = cli()
-    .current_dir(&dir)
-    .env("PATH", &git_only_bin)
-    .args([
-      "check-run",
-      "--merge-shards",
-      "--inventory",
-      inv.to_str().unwrap(),
-      dest.to_str().unwrap(),
-      s1.to_str().unwrap(),
-      s2.to_str().unwrap(),
-    ])
-    .output()
-    .unwrap();
+  let merge_ok = merge_reports(&dir, &inv, &dest, "2");
   assert!(merge_ok.status.success(), "merge-shards failed: {}", String::from_utf8_lossy(&merge_ok.stderr));
   let workspace_record: Value = serde_json::from_slice(&fs::read(&dest).unwrap()).unwrap();
   assert_eq!(workspace_record, written["record"]);
   assert!(workspace_record.get("revision").is_none());
 
-  let s2_missing = dir.join("shard-2-missing.json");
-  fs::write(&s2_missing, json!({"revision": rev_a, "shard": 2, "total": 2, "passed": [], "ignored": []}).to_string())
-    .unwrap();
-  for (out_name, second, expected_err) in [
-    ("out-incomplete.json", &s2_missing, "incomplete shard merge: 1 missing passes"),
-    ("out-dup.json", &s1, "invalid or duplicate shard report"),
-  ] {
+  let rejected = |out_name: &str, shards: &str, expected_err: &str| {
     let out_path = dir.join(out_name);
-    let out = cli()
-      .current_dir(&dir)
-      .env("PATH", &git_only_bin)
-      .args([
-        "check-run",
-        "--merge-shards",
-        "--inventory",
-        inv.to_str().unwrap(),
-        out_path.to_str().unwrap(),
-        s1.to_str().unwrap(),
-        second.to_str().unwrap(),
-      ])
-      .output()
-      .unwrap();
+    let out = merge_reports(&dir, &inv, &out_path, shards);
     assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains(expected_err));
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(error.contains(expected_err), "{out_name}: {error}");
     assert!(!out_path.exists());
+  };
+  // The reports name the number of shards that ran, so another number never fits them.
+  rejected("out-one.json", "1", "invalid or duplicate shard report");
+  rejected("out-four.json", "4", "invalid or duplicate shard report");
+  leave_report(&dir, &rev_a, (2, 2), &[]);
+  rejected("out-incomplete.json", "2", "incomplete shard merge: 1 missing passes");
+  fs::copy(dir.join("check-tests-shard-1/shard-1.json"), dir.join("check-tests-shard-2/shard-2.json")).unwrap();
+  rejected("out-dup.json", "2", "invalid or duplicate shard report");
+  fs::remove_file(dir.join("check-tests-shard-2/shard-2.json")).unwrap();
+  rejected("out-absent.json", "2", "No such file or directory");
+
+  // One shard alone passes every test, and four are complete with two empty ones.
+  leave_report(&dir, &rev_a, (1, 1), &["demo::demo$a", "demo::demo$b"]);
+  assert!(merge_reports(&dir, &inv, &dir.join("one.json"), "1").status.success());
+  for (shard, passed) in (1..).zip([&["demo::demo$a"][..], &[], &["demo::demo$b"], &[]]) {
+    leave_report(&dir, &rev_a, (shard, 4), passed);
   }
+  assert!(merge_reports(&dir, &inv, &dir.join("four.json"), "4").status.success());
 
   fs::remove_dir_all(dir).unwrap();
 }
@@ -366,55 +359,30 @@ fn merging_shard_reports_reuses_the_inventory_without_cargo() {
 #[test]
 fn inventory_reuse_rejects_stale_and_unpinned_revisions() {
   let dir = scratch("inventory-revision-binding");
-  let (inv, git_only_bin, written, rev_a) = setup_inventory(&dir);
-
-  let s1 = dir.join("shard-1.json");
-  let s2 = dir.join("shard-2.json");
-  fs::write(
-    &s1,
-    json!({"revision": rev_a, "shard": 1, "total": 2, "passed": ["demo::demo$a"], "ignored": ["demo::demo$ign"]})
-      .to_string(),
-  )
-  .unwrap();
-  fs::write(
-    &s2,
-    json!({"revision": rev_a, "shard": 2, "total": 2, "passed": ["demo::demo$b"], "ignored": []}).to_string(),
-  )
-  .unwrap();
+  let (inv, written, rev_a) = setup_inventory(&dir);
+  leave_report(&dir, &rev_a, (1, 2), &["demo::demo$a"]);
+  leave_report(&dir, &rev_a, (2, 2), &["demo::demo$b"]);
+  let rejected = |inventory: &std::path::Path, out_name: &str, expected_err: &str| {
+    let out_path = dir.join(out_name);
+    let out = merge_reports(&dir, inventory, &out_path, "2");
+    assert_eq!(out.status.code(), Some(1));
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(error.contains(expected_err), "{out_name}: {error}");
+    assert!(!out_path.exists());
+  };
 
   // Missing and empty revisions fail closed.
   let mut missing_rev = written.clone();
   missing_rev.as_object_mut().unwrap().remove("revision");
   let missing_inv = dir.join("missing-rev.json");
   fs::write(&missing_inv, missing_rev.to_string()).unwrap();
+  rejected(&missing_inv, "out-missing-rev.json", "missing field `revision`");
 
   let mut empty_rev = written.clone();
   empty_rev["revision"] = json!("");
   let empty_inv = dir.join("empty-rev.json");
   fs::write(&empty_inv, empty_rev.to_string()).unwrap();
-
-  for (path, expected_err) in
-    [(&missing_inv, "missing field `revision`"), (&empty_inv, "invalid inventory record revision")]
-  {
-    let out_path = dir.join(format!("out-{}.json", path.file_stem().unwrap().to_str().unwrap()));
-    let m_out = cli()
-      .current_dir(&dir)
-      .env("PATH", &git_only_bin)
-      .args([
-        "check-run",
-        "--merge-shards",
-        "--inventory",
-        path.to_str().unwrap(),
-        out_path.to_str().unwrap(),
-        s1.to_str().unwrap(),
-        s2.to_str().unwrap(),
-      ])
-      .output()
-      .unwrap();
-    assert_eq!(m_out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&m_out.stderr).contains(expected_err));
-    assert!(!out_path.exists());
-  }
+  rejected(&empty_inv, "out-empty-rev.json", "invalid inventory record revision");
 
   // Advance checkout to commit B: commit A's inventory and shard reports must be rejected.
   fs::write(dir.join("added.txt"), "commit B\n").unwrap();
@@ -422,55 +390,13 @@ fn inventory_reuse_rejects_stale_and_unpinned_revisions() {
   git_in(&dir, &["commit", "-q", "-m", "commit B"]);
   let rev_b = git_in(&dir, &["rev-parse", "--verify", "HEAD^{commit}"]);
   assert_ne!(rev_a, rev_b);
-
-  let stale_out = dir.join("out-stale-commit.json");
-  let merge_stale = cli()
-    .current_dir(&dir)
-    .env("PATH", &git_only_bin)
-    .args([
-      "check-run",
-      "--merge-shards",
-      "--inventory",
-      inv.to_str().unwrap(),
-      stale_out.to_str().unwrap(),
-      s1.to_str().unwrap(),
-      s2.to_str().unwrap(),
-    ])
-    .output()
-    .unwrap();
-  assert_eq!(merge_stale.status.code(), Some(1));
-  assert!(String::from_utf8_lossy(&merge_stale.stderr).contains("inventory record revision mismatch"));
-  assert!(!stale_out.exists());
+  rejected(&inv, "out-stale-commit.json", "inventory record revision mismatch");
 
   // Inventory at commit B paired with a stale shard report from commit A is also rejected.
   let inv_b = dir.join("cargo-inventory-b.json");
   fs::write(&inv_b, inventory_of(&rev_b).to_string()).unwrap();
-
-  let s1_b = dir.join("shard-1-b.json");
-  fs::write(
-    &s1_b,
-    json!({"revision": rev_b, "shard": 1, "total": 2, "passed": ["demo::demo$a"], "ignored": ["demo::demo$ign"]})
-      .to_string(),
-  )
-  .unwrap();
-  let mixed_out = dir.join("out-mixed-shard.json");
-  let merge_mixed = cli()
-    .current_dir(&dir)
-    .env("PATH", &git_only_bin)
-    .args([
-      "check-run",
-      "--merge-shards",
-      "--inventory",
-      inv_b.to_str().unwrap(),
-      mixed_out.to_str().unwrap(),
-      s1_b.to_str().unwrap(),
-      s2.to_str().unwrap(),
-    ])
-    .output()
-    .unwrap();
-  assert_eq!(merge_mixed.status.code(), Some(1));
-  assert!(String::from_utf8_lossy(&merge_mixed.stderr).contains("shard report revision mismatch"));
-  assert!(!mixed_out.exists());
+  leave_report(&dir, &rev_b, (1, 2), &["demo::demo$a"]);
+  rejected(&inv_b, "out-mixed-shard.json", "shard report revision mismatch");
 
   fs::remove_dir_all(dir).unwrap();
 }

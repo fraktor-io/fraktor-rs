@@ -18,13 +18,12 @@ use std::{
   time::Instant,
 };
 
-use check_domain::{
-  matrix_plan::MatrixSize,
-  replay_shards::{Shard, SHARDS},
-};
+use check_domain::replay_shards::{Shard, SHARDS};
 pub(crate) use plan::items;
 use plan::Plan;
 use suites::SUITES;
+
+use crate::matrix_plan::parse_shard;
 
 #[cfg(test)]
 #[path = "replay_pool_test.rs"]
@@ -108,11 +107,7 @@ fn shard_from(shard: &str, shards: &str) -> Result<usize, String> {
 }
 
 fn cached_shard(name: &str, root: &Path) -> Result<Plan, Failure> {
-  let shards = |size: MatrixSize| (1..=size.number()).map(move |number| (number, size));
-  let named = MatrixSize::ALL.into_iter().flat_map(shards);
-  let shard = named.into_iter().find(|(number, size)| format!("{number}/{}", size.number()) == name);
-  let (number, size) =
-    shard.ok_or_else(|| format!("--shard must name a shard of 1, 2, 4, 8 or 16 as K/N (got '{name}')"))?;
+  let (number, size) = parse_shard(name)?;
   Ok(Plan::cached(number as usize, size, root)?)
 }
 

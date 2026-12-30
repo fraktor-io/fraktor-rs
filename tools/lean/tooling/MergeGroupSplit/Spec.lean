@@ -2,7 +2,7 @@
 import MergeGroupSplit.Funs
 
 /-! What the split of `merge-group-tests` and `check-tests-workspace` promises, from
-`tools/xtask/specs/merge_group_split.qnt` (#2177), and what the join of the inventories of both
+`tools/xtask/specs/merge_group_split.qnt` (#2177), and what the join of the inventories of all
 shards of `check-tests-workspace` promises, from
 `tools/xtask/specs/boundary/shard_inventory_boundary.qnt`. -/
 

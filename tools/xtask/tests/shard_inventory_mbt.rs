@@ -8,8 +8,15 @@
 //! answers what each shard has to build. A negative control hands over other files than the model
 //! says, so that the command answers as one without the rule would.
 
-use std::{cell::RefCell, collections::BTreeSet, fs, path::PathBuf, process::Command, rc::Rc};
+use std::{
+  cell::RefCell,
+  collections::{BTreeMap, BTreeSet},
+  fs,
+  process::Command,
+  rc::Rc,
+};
 
+use check_domain::merge_group_split::InventoryVerdict;
 use quint_connect::{
   runner::{run_test, Config, RunConfig, TestConfig},
   Driver, Result, State, Step,
@@ -26,10 +33,16 @@ mod workspace;
 
 const SPEC: &str = "specs/boundary/shard_inventory_boundary.qnt";
 const MAIN: &str = "shard_inventory_boundary";
-const SEED: &str = "0x2177";
+const SEED: &str = "0x2179";
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 4] =
-  [("wholeHalvesJoinTest", 4), ("absentInventoryTest", 7), ("missingTargetTest", 7), ("unplannedTargetTest", 6)];
+const RUNS: [(&str, usize); 6] = [
+  ("wholePartsJoinTest", 4),
+  ("everyNumberOfShardsJoinsTest", 11),
+  ("partsOfAnotherNumberTest", 8),
+  ("absentInventoryTest", 7),
+  ("missingTargetTest", 7),
+  ("unplannedTargetTest", 6),
+];
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(tag = "tag")]
@@ -76,26 +89,12 @@ impl Target {
   }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(tag = "tag")]
-enum Shard {
-  Shard1,
-  Shard2,
-}
-
-impl Shard {
-  fn number(self) -> u32 {
-    match self {
-      | Self::Shard1 => 1,
-      | Self::Shard2 => 2,
-    }
-  }
-
-  fn half(self) -> BTreeSet<Target> {
-    match self {
-      | Self::Shard1 => FIRST_HALF.into(),
-      | Self::Shard2 => SECOND_HALF.into(),
-    }
+/// The part of a shard when there are two, for the negative controls.
+fn half(shard: u32) -> BTreeSet<Target> {
+  if shard == 1 {
+    FIRST_HALF.into()
+  } else {
+    SECOND_HALF.into()
   }
 }
 
@@ -109,9 +108,11 @@ enum Verdict {
   Missing,
 }
 
-/// What the command answers. The model state also holds what it was given.
+/// What the command answers, and the number of shards it was given. The model state also holds the
+/// inventories.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 struct Answer {
+  shards:  u32,
   verdict: Verdict,
   joined:  BTreeSet<Target>,
 }
@@ -127,81 +128,93 @@ enum Fault {
   AbsentAccepted,
   LossUnseen,
   StrangerUnseen,
+  CountUnseen,
 }
 
 type Log = Rc<RefCell<Vec<(String, View)>>>;
 
 struct Replay {
-  fault:     Option<Fault>,
-  root:      TempDir,
-  artifacts: TempDir,
-  view:      View,
-  log:       Log,
+  fault:    Option<Fault>,
+  root:     TempDir,
+  revision: String,
+  /// The inventory of each shard that left one.
+  left:     BTreeMap<u32, BTreeSet<Target>>,
+  view:     View,
+  log:      Log,
 }
 
 impl Replay {
   fn new(fault: Option<Fault>, log: &Log) -> Self {
     let root = workspace::workspace();
     repository::commit(root.path(), "first");
-    let view = Self::waiting();
-    Self { fault, root, artifacts: tempfile::tempdir().unwrap(), view, log: Rc::clone(log) }
+    let output = Command::new("git").current_dir(root.path()).args(["rev-parse", "HEAD"]).output().unwrap();
+    let revision = String::from_utf8(output.stdout).unwrap().trim().to_owned();
+    Self { fault, root, revision, left: BTreeMap::new(), view: Self::waiting(2), log: Rc::clone(log) }
   }
 
-  fn waiting() -> View {
-    View { seen: Answer { verdict: Verdict::Waiting, joined: BTreeSet::new() } }
+  const fn waiting(shards: u32) -> View {
+    View { seen: Answer { shards, verdict: Verdict::Waiting, joined: BTreeSet::new() } }
   }
 
-  fn inventory(&self, shard: Shard) -> PathBuf {
-    self.artifacts.path().join(format!("cargo-inventory-{}.json", shard.number()))
+  fn plan(&mut self, shards: u32) {
+    self.left.clear();
+    self.view = Self::waiting(shards);
   }
 
-  fn revision(&self) -> String {
-    let output = Command::new("git").current_dir(self.root.path()).args(["rev-parse", "HEAD"]).output().unwrap();
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-  }
-
-  fn leave(&mut self, shard: Shard, listed: Option<BTreeSet<Target>>) {
-    let half = shard.half();
-    let listed = match (self.fault, listed) {
-      | (Some(Fault::AbsentAccepted), None) => Some(half),
-      | (Some(Fault::LossUnseen), Some(listed)) => Some(listed.union(&half).copied().collect()),
-      | (Some(Fault::StrangerUnseen), Some(listed)) => Some(listed.intersection(&half).copied().collect()),
-      | (_, listed) => listed,
-    };
-    let path = self.inventory(shard);
+  fn leave(&mut self, shard: u32, listed: Option<BTreeSet<Target>>) {
     match listed {
-      | Some(listed) => {
-        let binaries: Vec<_> = listed.into_iter().map(Target::binary).collect();
-        let inventory = json!({"revision": self.revision(), "shard": shard.number(), "binaries": binaries});
-        fs::write(path, inventory.to_string()).unwrap();
-      },
-      | None if path.exists() => fs::remove_file(path).unwrap(),
-      | None => {},
+      | Some(listed) => self.left.insert(shard, listed),
+      | None => self.left.remove(&shard),
+    };
+    self.view = Self::waiting(self.view.seen.shards);
+  }
+
+  /// The inventories that the command gets. A fault hides the difference that its rule finds.
+  fn handed_over(&self) -> BTreeMap<u32, BTreeSet<Target>> {
+    let mut left = self.left.clone();
+    for shard in [1, 2] {
+      let half = half(shard);
+      match (self.fault, left.get_mut(&shard)) {
+        | (Some(Fault::AbsentAccepted), None) => {
+          left.insert(shard, half);
+        },
+        | (Some(Fault::LossUnseen), Some(listed)) => listed.extend(half),
+        | (Some(Fault::StrangerUnseen), Some(listed)) => listed.retain(|target| half.contains(target)),
+        | _ => {},
+      }
     }
-    self.view = Self::waiting();
+    left
   }
 
   fn join(&mut self) {
-    let joined = self.artifacts.path().join("cargo-inventory.json");
-    if joined.exists() {
-      fs::remove_file(&joined).unwrap();
+    let artifacts = tempfile::tempdir().unwrap();
+    let joined = artifacts.path().join("cargo-inventory.json");
+    for (shard, listed) in self.handed_over() {
+      let binaries: Vec<_> = listed.into_iter().map(Target::binary).collect();
+      let inventory = json!({"revision": self.revision, "shard": shard, "binaries": binaries});
+      let artifact = format!("check-tests-shard-{shard}/cargo-inventory-{shard}.json");
+      workspace::write(artifacts.path(), &artifact, &inventory.to_string());
     }
+    let shards = self.view.seen.shards;
+    let count = if self.fault == Some(Fault::CountUnseen) { 2 } else { shards };
     let output = xtask_cli()
       .current_dir(self.root.path())
       .args(["check-inventory", "--merge-shards"])
-      .args([&joined, &self.inventory(Shard::Shard1), &self.inventory(Shard::Shard2)])
+      .args([&joined, artifacts.path()])
+      .arg(count.to_string())
       .env("CARGO_NET_OFFLINE", "true")
       .output()
       .unwrap();
     let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
     let name = text.split_once("shard inventories: ").and_then(|(_, rest)| rest.split(':').next());
-    let verdict = match name {
-      | Some("Complete") => Verdict::Complete,
-      | Some("Absent") => Verdict::Absent,
-      | Some("Unplanned") => Verdict::Unplanned,
-      | Some("Missing") => Verdict::Missing,
-      | _ => panic!("no verdict: {text}"),
-    };
+    let verdicts = [
+      (InventoryVerdict::Complete, Verdict::Complete),
+      (InventoryVerdict::Absent, Verdict::Absent),
+      (InventoryVerdict::Unplanned, Verdict::Unplanned),
+      (InventoryVerdict::Missing, Verdict::Missing),
+    ];
+    let mut named = verdicts.into_iter().filter(|(verdict, _)| name == Some(&format!("{verdict:?}")));
+    let (_, verdict) = named.next().unwrap_or_else(|| panic!("no verdict: {text}"));
     assert_eq!(output.status.success(), verdict == Verdict::Complete, "{text}");
     assert_eq!(joined.exists(), verdict == Verdict::Complete, "{text}");
     let binaries = if joined.exists() {
@@ -210,7 +223,7 @@ impl Replay {
     } else {
       BTreeSet::new()
     };
-    self.view = View { seen: Answer { verdict, joined: binaries } };
+    self.view = View { seen: Answer { shards, verdict, joined: binaries } };
   }
 }
 
@@ -235,7 +248,8 @@ impl Driver for Replay {
 
   fn step(&mut self, step: &Step) -> Result<()> {
     match step.action_taken.as_str() {
-      | "Init" => [Shard::Shard1, Shard::Shard2].into_iter().for_each(|shard| self.leave(shard, None)),
+      | "Init" => self.plan(2),
+      | "Plan" => self.plan(pick(step, "shards")),
       | "Leave" => self.leave(pick(step, "shard"), Some(pick(step, "listed"))),
       | "LeaveNothing" => self.leave(pick(step, "shard"), None),
       | "Join" => self.join(),
@@ -259,7 +273,7 @@ fn replay(name: &str, fault: Option<Fault>) -> (Result<()>, Vec<(String, View)>)
       init: Some("init".into()),
       step: Some("step".into()),
       max_samples: Some(8),
-      max_steps: Some(12),
+      max_steps: Some(20),
       seed,
     };
     run_test(driver, Config { test_name, gen_config })
@@ -292,8 +306,8 @@ fn replays_every_run_and_random_walks() {
   }
   let (result, log) = replay("init", None);
   result.unwrap_or_else(|err| panic!("random walks: {err:#}"));
-  assert_eq!(log.len(), 8 * 13);
-  for verdict in [Verdict::Absent, Verdict::Unplanned, Verdict::Missing] {
+  assert_eq!(log.len(), 8 * 21);
+  for verdict in [Verdict::Complete, Verdict::Absent, Verdict::Unplanned, Verdict::Missing] {
     assert!(log.iter().any(|(_, view)| view.seen.verdict == verdict), "the walks never reach {verdict:?}");
   }
 }
@@ -311,6 +325,15 @@ fn accept_lost_target_diverges() {
   assert_eq!(
     divergence("missingTargetTest", Fault::LossUnseen),
     (3, "Join".to_owned(), Verdict::Missing, Verdict::Complete)
+  );
+}
+
+/// A join that does not read the number of `matrix-plan` waits for a second shard.
+#[test]
+fn join_of_another_number_of_shards_diverges() {
+  assert_eq!(
+    divergence("everyNumberOfShardsJoinsTest", Fault::CountUnseen),
+    (3, "Join".to_owned(), Verdict::Complete, Verdict::Absent)
   );
 }
 

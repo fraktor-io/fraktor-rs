@@ -1012,9 +1012,9 @@ class CiWorkflowWiringTests(unittest.TestCase):
     def test_check_tests_runs_only_after_both_test_jobs_succeeded(self) -> None:
         # GitHub reports a skipped need as neither failed nor successful, so only `success` counts.
         all_true = {job: "true" for job in mod.HEAVY_JOBS}
-        jobs = ("check-tests-workspace", "check-loom")
+        jobs = ("check-tests-workspace-gate", "check-loom")
         for event, outputs, jobs_in in (("pull_request", all_true, None), ("workflow_dispatch", None, "check")):
-            results = {f"needs.{job}.result": "success" for job in jobs}
+            results = {f"needs.{job}.result": "success" for job in ("check-tests-workspace", *jobs)}
             context = {**_context(event, outputs, jobs_in, "false" if outputs else None), **results}
             self.assertTrue(self._runs("check-tests", context), event)
             for job in jobs:
@@ -1025,8 +1025,12 @@ class CiWorkflowWiringTests(unittest.TestCase):
                     self.assertFalse(self._runs("check-tests", stopped), (event, job, result))
 
     def test_loom_and_the_workspace_shards_have_one_condition(self) -> None:
-        self.assertEqual(self.jobs["check-loom"]["if"], self.jobs["check-tests-workspace"]["if"])
-        self.assertEqual(self.jobs["check-loom"]["needs"], self.jobs["check-tests-workspace"]["needs"])
+        # The shards also need a plan, whose job has the same condition.
+        loom, shards, plan = (self.jobs[job] for job in ("check-loom", "check-tests-workspace", "matrix-plan"))
+        planned = " && needs.matrix-plan.result == 'success' }}"
+        self.assertEqual(loom["if"].replace(" }}", planned), shards["if"])
+        self.assertEqual([*loom["needs"], "matrix-plan"], shards["needs"])
+        self.assertEqual((loom["if"], loom["needs"]), (plan["if"], plan["needs"]))
 
     def test_quint_runs_when_quint_parts_succeeded_even_after_a_skipped_selector(self) -> None:
         # #2477: pr-ci-jobs is skipped on push and workflow_dispatch, so success() is false there.

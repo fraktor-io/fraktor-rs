@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Decisions of the split build of `merge-group-tests` and `check-tests-workspace`: how many shards
 //! there may be, the shard that builds and runs each test executable, whether all shards together
-//! build what `cargo test --workspace` builds (#2177), and whether the inventories of the two
-//! shards of `check-tests-workspace` list exactly that.
+//! build what `cargo test --workspace` builds (#2177), and whether the inventories of the shards of
+//! `check-tests-workspace` list exactly that.
 
-/// The number of shards. `check-tests-workspace` has two; `MERGE_GROUP_TEST_SHARDS` gives the
-/// number of `merge-group-tests`. A power of two, so that a step to the next number doubles the
-/// shards.
+/// The number of shards. `MERGE_GROUP_TEST_SHARDS` gives that of `merge-group-tests`, and
+/// `matrix_plan` that of `check-tests-workspace`, which may also have one shard: that one builds
+/// the whole workspace, so nothing is split. A power of two, so that a step to the next number
+/// doubles the shards.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ShardCount {
   Two,
@@ -234,7 +235,7 @@ impl<'a, K: PartialEq> SplitBuild<'a, K> {
   }
 }
 
-/// Counts of the comparison between the plans of both shards of `check-tests-workspace` and the
+/// Counts of the comparison between the plans of the shards of `check-tests-workspace` and the
 /// inventories they wrote.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct InventoryFacts {
@@ -254,7 +255,7 @@ pub enum InventoryVerdict {
   Missing,
 }
 
-/// Names the first reason to stop. Only `Complete` lets `check-tests` join both inventories. The
+/// Names the first reason to stop. Only `Complete` lets `check-tests` join the inventories. The
 /// executables of an absent inventory are missing too, so `Absent` comes first.
 pub fn inventory_verdict(facts: InventoryFacts) -> InventoryVerdict {
   if facts.absent > 0 {
@@ -289,7 +290,7 @@ impl<'a, K: PartialEq> ShardInventory<'a, K> {
 }
 
 /// An executable in the wrong inventory counts as unplanned there and as missing in its own.
-pub fn inventory_facts<K: PartialEq>(shards: &[ShardInventory<'_, K>; 2]) -> InventoryFacts {
+pub fn inventory_facts<K: PartialEq>(shards: &[ShardInventory<'_, K>]) -> InventoryFacts {
   InventoryFacts {
     absent:    shards.iter().filter(|shard| shard.listed.is_none()).count() as u32,
     unplanned: shards.iter().map(|shard| shard.unplanned().count() as u32).sum(),

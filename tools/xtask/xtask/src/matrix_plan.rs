@@ -3,12 +3,15 @@
 //!
 //! A repository variable may name the number of each. Without one, the measured weights of the
 //! items give it. `check_domain::matrix_plan` decides, and the shards of `itf-mbt` compute the same
-//! assignment from the same committed data.
+//! assignment from the same committed data. `merge_group_split` assigns the test executables of
+//! `check-tests-workspace`, because Cargo selects a test target by its name in every package.
 use std::{env, error::Error, fs, io::Write, path::Path};
 
 use check_domain::matrix_plan::{size, Item, MatrixSize, Setting, BUDGET};
 
 use crate::replay_pool;
+
+mod workspace_tests;
 
 #[cfg(test)]
 #[path = "matrix_plan_test.rs"]
@@ -21,8 +24,14 @@ struct Matrix {
   items:    fn(&Path) -> Result<Vec<Item>, String>,
 }
 
-const MATRICES: [Matrix; 1] =
-  [Matrix { job: "itf-mbt", variable: "ITF_MBT_SHARDS", items: replay_pool::items }];
+const MATRICES: [Matrix; 2] = [
+  Matrix {
+    job:      "check-tests-workspace",
+    variable: "CHECK_TESTS_WORKSPACE_SHARDS",
+    items:    workspace_tests::items,
+  },
+  Matrix { job: "itf-mbt", variable: "ITF_MBT_SHARDS", items: replay_pool::items },
+];
 
 pub fn execute(args: &[String]) -> Result<(), Box<dyn Error>> {
   let [flag, output] = args else { return Err("usage: xtask matrix-plan --github-output <file>".into()) };
@@ -47,6 +56,17 @@ fn outputs(root: &Path, variable: impl Fn(&str) -> String) -> Result<String, Str
     lines += &format!("{job}-shard-count={}\n{job}-shards-json=[{}]\n", size.number(), shards.join(","));
   }
   Ok(lines)
+}
+
+/// Reads `K/N`: shard K of the N shards of a matrix. A number has one form: `parse` alone would
+/// also take `+1` and `01`.
+pub(crate) fn parse_shard(part: &str) -> Result<(u32, MatrixSize), String> {
+  let shards = |size: MatrixSize| (1..=size.number()).map(move |number| (number, size));
+  let mut named = MatrixSize::ALL.into_iter().flat_map(shards);
+  let sizes = || MatrixSize::ALL.map(|size| size.number().to_string()).join(", ");
+  named
+    .find(|(number, size)| part == format!("{number}/{}", size.number()))
+    .ok_or_else(|| format!("shard {part:?} is not K/N with N one of {} and K from 1 to N", sizes()))
 }
 
 /// A number counts only as its plain digits, so `04`, `+4` and `4 ` are refused.
