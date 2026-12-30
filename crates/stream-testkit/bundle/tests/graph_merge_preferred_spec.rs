@@ -17,8 +17,7 @@
 //! Port of `stream-tests/.../scaladsl/GraphMergePreferredSpec.scala` with the `commonTests` of
 //! `BaseTwoStreamsSetup` (Pekko v2.0.0).
 //!
-//! A probe that asks for one element stands in for `Sink.head`. The two "disallow" cases check the
-//! kind of the error only: `GraphWiringError::AlreadyWired` does not name the port.
+//! A probe that asks for one element stands in for `Sink.head`.
 
 extern crate fraktor_actor;
 
@@ -142,7 +141,7 @@ fn disallow_multiple_preferred_inputs() {
   let (second, _) = source.graph().add_to(&mut b).unwrap();
   b.connect(first, merge.preferred()).unwrap();
   let refused = b.connect(second, merge.preferred()).unwrap_err();
-  assert_eq!(format!("{refused:?}"), "AlreadyWired");
+  assert_eq!(refused.to_string(), "[MergePreferred.preferred] is already connected");
 }
 
 /// Disallow multiple outputs (`GraphMergePreferredSpec.scala:104-119`).
@@ -155,5 +154,5 @@ fn disallow_multiple_outputs() {
   let (second, _) = sink.graph().add_to(&mut b).unwrap();
   b.connect(merge.outlet(), first).unwrap();
   let refused = b.connect(merge.outlet(), second).unwrap_err();
-  assert_eq!(format!("{refused:?}"), "AlreadyWired");
+  assert_eq!(refused.to_string(), "[MergePreferred.out] is already connected");
 }

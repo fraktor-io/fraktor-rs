@@ -21,7 +21,7 @@ use core::marker::PhantomData;
 
 use fraktor_stream_domain::graph_ops::{
   merge_preferred::{AfterPreferred, PreferredEmissions},
-  FanInUpstreams,
+  FanInUpstreams, PortName,
 };
 
 use super::{JunctionConfigError, MergePreferredShape};
@@ -199,6 +199,15 @@ impl<T: Send + 'static> GraphStage for MergePreferred<T> {
 
   fn outlet_count(&self) -> usize {
     1
+  }
+
+  /// Returns `preferred` for the inlet behind the secondary ones, `in0` and so on (`Graph.scala:191-198`).
+  fn inlet_name(&self, port: usize) -> PortName {
+    if port == self.secondary_ports {
+      PortName::new("MergePreferred", "preferred")
+    } else {
+      PortName::numbered("MergePreferred", "in", port)
+    }
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {
