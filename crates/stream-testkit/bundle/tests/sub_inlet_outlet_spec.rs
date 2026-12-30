@@ -37,7 +37,7 @@ use fraktor_stream_kernel::kernel::{
   },
   traversal::{Keep, NotUsed},
 };
-use fraktor_stream_testkit::testkit::{TestPublisher, TestSubscriber};
+use fraktor_stream_testkit::testkit::{StreamTestKit, TestPublisher, TestSubscriber};
 
 use super::{
   from_materialization_spec::{await_some, sink_of},
@@ -171,29 +171,33 @@ fn completion_after(command: &'static str) -> (StreamSystem, SubCompletion) {
 /// SubSinkInlet should: `SubInletOutletSpec.scala:112-120`.
 #[test]
 fn sub_sink_inlet_completes_automatically_when_parent_stage_completes() {
-  let (_mat, completion) = completion_after("completeStage");
+  let (mat, completion) = completion_after("completeStage");
   assert_success(&completion);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// SubSinkInlet should: `SubInletOutletSpec.scala:122-130`.
 #[test]
 fn sub_sink_inlet_completes_automatically_when_parent_stage_cancels() {
-  let (_mat, completion) = completion_after("cancelStage");
+  let (mat, completion) = completion_after("cancelStage");
   assert_success(&completion);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// SubSinkInlet should: `SubInletOutletSpec.scala:132-140`.
 #[test]
 fn sub_sink_inlet_fails_automatically_when_parent_stage_fails() {
-  let (_mat, completion) = completion_after("failStage");
+  let (mat, completion) = completion_after("failStage");
   assert_boom(&completion);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// SubSinkInlet should: `SubInletOutletSpec.scala:142-150`.
 #[test]
 fn sub_sink_inlet_completes_automatically_when_all_parent_ins_and_outs_are_closed() {
-  let (_mat, completion) = completion_after("closeAll");
+  let (mat, completion) = completion_after("closeAll");
   assert_success(&completion);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// Pulls the parent stage when the substream wants an element (`subOut.setHandler`).
@@ -256,27 +260,31 @@ fn sub_source_completion_after(command: &'static str) -> (StreamSystem, SubCompl
 /// SubSourceOutlet should: `SubInletOutletSpec.scala:194-198`.
 #[test]
 fn sub_source_outlet_completes_automatically_when_parent_stage_completes() {
-  let (_mat, completion) = sub_source_completion_after("completeStage");
+  let (mat, completion) = sub_source_completion_after("completeStage");
   assert_success(&completion);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// SubSourceOutlet should: `SubInletOutletSpec.scala:199-203`.
 #[test]
 fn sub_source_outlet_completes_automatically_when_parent_stage_cancels() {
-  let (_mat, completion) = sub_source_completion_after("cancelStage");
+  let (mat, completion) = sub_source_completion_after("cancelStage");
   assert_success(&completion);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// SubSourceOutlet should: `SubInletOutletSpec.scala:204-208`.
 #[test]
 fn sub_source_outlet_fails_automatically_when_parent_stage_fails() {
-  let (_mat, completion) = sub_source_completion_after("failStage");
+  let (mat, completion) = sub_source_completion_after("failStage");
   assert_boom(&completion);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// SubSourceOutlet should: `SubInletOutletSpec.scala:209-213`.
 #[test]
 fn sub_source_outlet_cancels_automatically_when_all_parent_ins_and_outs_are_closed() {
-  let (_mat, completion) = sub_source_completion_after("completeAll");
+  let (mat, completion) = sub_source_completion_after("completeAll");
   assert_success(&completion);
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
