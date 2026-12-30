@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/system_drop_boundary.qnt",
+  "source": "crates/actor/bundle/tests/system_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "system-drop-std-runtime-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "system_drop_mbt_test",
+  "test": "drop_on_the_std_runtime_matches_quint_spec",
+  "job": "quint",
+  "step": "System drop MBT on the standard library"
+}

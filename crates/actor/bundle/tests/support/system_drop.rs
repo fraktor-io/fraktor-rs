@@ -25,9 +25,11 @@ use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary, StdRuntimeSetup};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
+#[cfg(feature = "tokio")]
 use fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory;
+#[cfg(feature = "tokio")]
 use fraktor_actor_adaptor_tokio::TokioSpawner;
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::{
   CoordinatedShutdownConfig, CoordinatedShutdownSettings,
@@ -36,15 +38,18 @@ use fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationF
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::extension::{Extension, ExtensionError, ExtensionId, ExtensionPreparation};
 use fraktor_actor_kernel::kernel::actor::logging::{InitializeLogger, LoggerSpec, LoggersSetup};
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::ProviderSelection;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Kill, Props};
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::runtime_setup::BoundaryRuntimeSetup;
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
-use fraktor_actor_port::{DispatcherExecutorFactory, TaskSpawner};
+#[cfg(feature = "tokio")]
+use fraktor_actor_port::TaskSpawner;
+use fraktor_actor_port::{Clock, DispatcherExecutorFactory};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;
 use tokio::runtime::{Builder, Runtime};
@@ -142,6 +147,16 @@ pub enum Stopped {
   AfterDrop,
 }
 
+/// What runs a system whose [`Runner`] is a pool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Subject {
+  /// A boundary with an executor for the default dispatcher.
+  #[cfg(feature = "tokio")]
+  Boundary,
+  /// [`StdRuntimeSetup`].
+  StdRuntime,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Scene {
   pub runner: Runner,
@@ -177,8 +192,18 @@ impl ThreadSpawner for RefusesTheEnd {
   }
 }
 
+/// The time of the process. A system on a runtime setup holds it as long as itself.
+struct RealTime(Instant);
+
+impl Clock for RealTime {
+  fn monotonic(&self) -> Duration {
+    self.0.elapsed()
+  }
+}
+
 /// What the actor and the owner have done so far.
 struct Seen {
+  started: AtomicBool,
   owner_gone: AtomicBool,
   returned: AtomicBool,
   stopped: Mutex<Stopped>,
@@ -190,6 +215,11 @@ struct Seen {
 struct Worker(Arc<Seen>);
 
 impl Actor for Worker {
+  fn pre_start(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.0.started.store(true, Ordering::SeqCst);
+    Ok(())
+  }
+
   fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     Ok(())
   }
@@ -217,6 +247,10 @@ struct Owner {
 }
 
 impl Actor for Owner {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.worker.pre_start(context)
+  }
+
   fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     let work = self.work.lock().unwrap().take();
     work.expect("the owner drops its system once")();
@@ -257,9 +291,11 @@ impl ExtensionId for PreparedId {
 /// One system with its owner.
 pub struct DroppedSystem {
   runtime: Arc<Runtime>,
+  subject: Subject,
   scene: Scene,
   system: Option<ActorSystem>,
-  boundary: Weak<SpawnerBoundary>,
+  /// Something that the system holds until it has ended.
+  part: Weak<dyn Any + Send + Sync>,
   end: Option<TerminationFuture>,
   seen: Arc<Seen>,
   work: Arc<Mutex<Option<Work>>>,
@@ -267,12 +303,13 @@ pub struct DroppedSystem {
 }
 
 impl DroppedSystem {
-  fn new(scene: Scene) -> Self {
+  fn new(subject: Subject, scene: Scene) -> Self {
     let runtime = match scene.workers {
       | Workers::OneWorker => Builder::new_current_thread().build(),
       | Workers::TwoWorkers => Builder::new_multi_thread().worker_threads(2).build(),
     };
     let seen = Seen {
+      started: AtomicBool::new(false),
       owner_gone: AtomicBool::new(false),
       returned: AtomicBool::new(false),
       stopped: Mutex::new(Stopped::AtWork),
@@ -280,9 +317,10 @@ impl DroppedSystem {
     };
     Self {
       runtime: Arc::new(runtime.expect("a runtime starts")),
+      subject,
       scene,
       system: None,
-      boundary: Weak::new(),
+      part: Weak::<RealTime>::new(),
       end: None,
       seen: Arc::new(seen),
       work: Arc::default(),
@@ -291,26 +329,25 @@ impl DroppedSystem {
   }
 
   /// Creates a system with an actor on its default dispatcher.
-  pub fn start(scene: Scene) -> Self {
-    let mut this = Self::new(scene);
-    let boundary = this.new_boundary();
-    let mut system = ActorSystem::with_setup(NAME, boundary, this.setup());
+  pub fn start(subject: Subject, scene: Scene) -> Self {
+    let mut this = Self::new(subject, scene);
+    let mut system = ActorSystem::create_with_setup(NAME, this.setup()).expect("the system starts");
     let (seen, work) = (Arc::clone(&this.seen), Arc::clone(&this.work));
     let actor = system.actor_of(match scene.home {
       | Home::InReceive => Props::new(move || Owner { worker: Worker(Arc::clone(&seen)), work: Arc::clone(&work) }),
       | _ => Props::new(move || Worker(Arc::clone(&seen))),
     });
-    system.run_until_idle();
     drop(actor);
+    let seen = Arc::clone(&this.seen);
+    this.drive_until(&mut system, "the actor starts", || seen.started.load(Ordering::SeqCst));
     this.end = Some(system.when_terminated());
     this.system = Some(system);
     this
   }
 
   /// Creates a system whose start fails at `stage`, in the place of its owner.
-  pub fn fail_start(scene: Scene, stage: Stage) -> Self {
-    let mut this = Self::new(scene);
-    let boundary = this.new_boundary();
+  pub fn fail_start(subject: Subject, scene: Scene, stage: Stage) -> Self {
+    let mut this = Self::new(subject, scene);
     let setup = match stage {
       | Stage::ProviderStage => {
         this.setup().with_setup(BootstrapSetup::new().with_actor_ref_provider(ProviderSelection::Remote))
@@ -325,9 +362,29 @@ impl DroppedSystem {
       },
     };
     this.leave(move || {
-      ActorSystem::try_with_setup(NAME, boundary, setup).map(drop).expect_err("the start fails");
+      ActorSystem::try_create_with_setup(NAME, setup).map(drop).expect_err("the start fails");
     });
     this
+  }
+
+  /// Whether the system runs itself on the runtime setup of the subject.
+  fn runs_itself(&self) -> bool {
+    self.subject == Subject::StdRuntime && self.scene.runner == Runner::Pool
+  }
+
+  /// Waits until `holds`, and drives a system that a caller may drive.
+  fn drive_until(&self, system: &mut ActorSystem, what: &str, holds: impl Fn() -> bool) {
+    let deadline = Instant::now() + dilated(SOON);
+    loop {
+      if !self.runs_itself() {
+        system.run_until_idle();
+      }
+      if holds() {
+        return;
+      }
+      assert!(Instant::now() < deadline, "{what}");
+      thread::yield_now();
+    }
   }
 
   fn new_boundary(&mut self) -> Arc<SpawnerBoundary> {
@@ -338,11 +395,11 @@ impl DroppedSystem {
       | Threads::Refusing => Arc::new(RefusesTheEnd(threads)),
     };
     let boundary = Arc::new(SpawnerBoundary::new(channel, threads, None));
-    self.boundary = Arc::downgrade(&boundary);
+    self.part = Arc::<SpawnerBoundary>::downgrade(&boundary);
     boundary
   }
 
-  fn setup(&self) -> ActorSystemSetup {
+  fn setup(&mut self) -> ActorSystemSetup {
     let limit = match self.scene.limit {
       | Limit::NeverPasses => Duration::from_secs(60 * 60),
       | Limit::PassesFirst => Duration::from_millis(20),
@@ -350,12 +407,21 @@ impl DroppedSystem {
     let shutdown = CoordinatedShutdownConfig { close_actor_system_timeout: limit, ..Default::default() };
     let setup = ActorSystemSetup::empty()
       .with_setup(CoordinatedShutdownSettings::try_from(shutdown).expect("valid shutdown settings"));
+    if self.runs_itself() {
+      let clock = Arc::new(RealTime(Instant::now()));
+      self.part = Arc::<RealTime>::downgrade(&clock);
+      return setup.with_setup(ClockSetup::new(clock)).with_setup(StdRuntimeSetup);
+    }
+    let setup = setup.with_setup(BoundaryRuntimeSetup::new(self.new_boundary()));
     if self.scene.runner == Runner::Caller {
       return setup;
     }
     let pool: Arc<dyn DispatcherExecutorFactory> = match self.scene.workers {
       | Workers::OneWorker => Arc::new(ForkJoinExecutorFactory::new(2.try_into().expect("two threads"))),
+      #[cfg(feature = "tokio")]
       | Workers::TwoWorkers => Arc::new(TokioDispatcherExecutorFactory::new(self.runtime.handle())),
+      #[cfg(not(feature = "tokio"))]
+      | Workers::TwoWorkers => panic!("Tokio's dispatcher needs the feature `tokio`"),
     };
     let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
     setup.with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers)
@@ -370,14 +436,10 @@ impl DroppedSystem {
 
   /// Lets `/` fail, and waits until the actors have stopped.
   pub fn fail_root(&mut self) {
-    let system = self.system.as_mut().expect("a running system");
+    let mut system = self.system.take().expect("a running system");
     system.resolve_actor_ref(&system.guardian().path().parent()).tell(Kill, system.dead_letters());
-    let deadline = Instant::now() + dilated(SOON);
-    while *self.seen.stopped.lock().unwrap() == Stopped::AtWork {
-      assert!(Instant::now() < deadline, "the actors stop after a failure of `/`");
-      system.run_until_idle();
-      thread::yield_now();
-    }
+    self.drive_until(&mut system, "the actors stop after a failure of `/`", || self.stopped() != Stopped::AtWork);
+    self.system = Some(system);
   }
 
   /// Drops the system in the place of its owner.
@@ -423,7 +485,10 @@ impl DroppedSystem {
           assert!(runtime.block_on(task).unwrap_err().is_panic(), "the task fails");
         }));
       },
+      #[cfg(feature = "tokio")]
       | Home::OwnThread => TokioSpawner::new(self.runtime.handle()).detached_dropper()(work),
+      #[cfg(not(feature = "tokio"))]
+      | Home::OwnThread => panic!("Tokio's thread for a drop needs the feature `tokio`"),
       | Home::InReceive => panic!("an actor does the work in its `receive`"),
     }
     self.settle();
@@ -486,7 +551,7 @@ impl DroppedSystem {
 
   /// Whether the system is still there after its owner has gone.
   pub fn is_kept(&self) -> bool {
-    self.seen.owner_gone.load(Ordering::SeqCst) && self.boundary.strong_count() > 0
+    self.seen.owner_gone.load(Ordering::SeqCst) && self.part.strong_count() > 0
   }
 }
 

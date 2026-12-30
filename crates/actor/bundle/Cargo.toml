@@ -275,7 +275,7 @@ path = "tests/calling_thread_dispatcher_model_mbt_test.rs"
 [[test]]
 name = "system_drop_mbt_test"
 path = "tests/system_drop_mbt_test.rs"
-required-features = ["tokio"]
+required-features = ["std"]
 
 [[test]]
 name = "calling_thread_sender_panic_mbt_test"
