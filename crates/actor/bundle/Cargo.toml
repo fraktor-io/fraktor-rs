@@ -227,6 +227,11 @@ path = "tests/byte_string_serialization_proxy_mbt_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "io_buffer_pool_mbt_test"
+path = "tests/io_buffer_pool_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "simple_dns_cache_mbt_test"
 path = "tests/simple_dns_cache_mbt_test.rs"
 required-features = ["std"]
