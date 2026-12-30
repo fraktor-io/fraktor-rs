@@ -14,12 +14,12 @@
 |:---|---|---|---|---|---|---|
 | [actor](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/actor) | L3 実用可 | 90% (157 / 173) | 1552 | 200 / 378 | 79 | 36 |
 | [actor-typed](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/actor-typed) | L3 実用可 | 100% (113 / 113) | 630 | 67 / 82 | 12 | 38 |
-| [stream-typed](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/stream-typed) | L3 実用可 | 100% (5 / 5) | 43 | 1 / 7 | 0 | 5 |
+| [stream-typed](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/stream-typed) | L3 実用可 | 100% (5 / 5) | 43 | 1 / 11 | 0 | 5 |
 | [coordination](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/coordination) | L2 ベータ | 100% (3 / 3) | 12 | 1 / 4 | 2 | 1 |
 | [edge](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/edge) | L2 ベータ | n/a (0 / 0) | 0 | 7 / 9 | 1 | 1 |
 | [persistence-typed](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/persistence-typed) | L2 ベータ | 25% (19 / 74) | 126 | 13 / 17 | 5 | 2 |
 | [remote](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/remote) | L2 ベータ | 23% (37 / 157) | 254 | 59 / 66 | 12 | 6 |
-| [stream](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/stream) | L2 ベータ | 34% (100 / 287) | 1386 | 117 / 147 | 15 | 9 |
+| [stream](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/stream) | L2 ベータ | 35% (102 / 287) | 1423 | 118 / 148 | 15 | 9 |
 | [actor-testkit](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/actor-testkit) | L1 開発中 | 100% (14 / 14) | 82 | 20 / 22 | 2 | 0 |
 | [actor-testkit-typed](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/actor-testkit-typed) | L1 開発中 | 100% (16 / 16) | 123 | 7 / 7 | 1 | 0 |
 | [config](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/config) | L1 開発中 | n/a (0 / 0) | 0 | 11 / 13 | 8 | 0 |
@@ -33,7 +33,7 @@
 | [cluster-sharding](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/cluster-sharding) | L1 ドメインのみ | 0% (0 / 71) | 0 | 3 / 3 | 1 | 0 |
 | [distributed-data](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/distributed-data) | L1 ドメインのみ | 0% (0 / 23) | 0 | 4 / 4 | 1 | 0 |
 | その他 | - | 0% (0 / 16) | 0 | 0 / 0 | 2 | 0 |
-| **合計** | - | 41% (469 / 1124) | 4262 | 552 / 812 | 144 | 98 |
+| **合計** | - | 41% (471 / 1124) | 4299 | 553 / 817 | 144 | 98 |
 
 「green のスイート」と「通過ケース」は、後述の「リファレンススイート」の集計です。「Quint 仕様」は interface の数 / 全体の数、「Lean 4」は証明ターゲットの数です。
 
@@ -100,7 +100,7 @@ green の割合は、green /（green + red + 未移植）で計算します。�
 | [edge](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/edge) | 0 | 0 | 0 | n/a | 0 | 0 | 0 |
 | [persistence-typed](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/persistence-typed) | 19 | 6 | 49 | 25% | 0 | 0 | 126 |
 | [remote](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/remote) | 37 | 18 | 102 | 23% | 0 | 2 | 254 |
-| [stream](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/stream) | 100 | 46 | 141 | 34% | 0 | 6 | 1386 |
+| [stream](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/stream) | 102 | 47 | 138 | 35% | 0 | 6 | 1423 |
 | [actor-testkit](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/actor-testkit) | 14 | 0 | 0 | 100% | 0 | 0 | 82 |
 | [actor-testkit-typed](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/actor-testkit-typed) | 16 | 0 | 0 | 100% | 10 | 0 | 123 |
 | [config](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/config) | 0 | 0 | 0 | n/a | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ green の割合は、green /（green + red + 未移植）で計算します。�
 | [cluster-sharding](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/cluster-sharding) | 0 | 0 | 71 | 0% | 0 | 0 | 0 |
 | [distributed-data](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/distributed-data) | 0 | 0 | 23 | 0% | 0 | 0 | 0 |
 | その他 | 0 | 0 | 16 | 0% | 0 | 183 | 0 |
-| **合計** | 469 | 74 | 581 | 41% | 39 | 201 | 4262 |
+| **合計** | 471 | 75 | 578 | 41% | 39 | 201 | 4299 |
 
 ## 実行できるサンプル
 

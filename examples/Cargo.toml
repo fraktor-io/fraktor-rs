@@ -44,6 +44,14 @@ name = "stream_typed_actor_source_backpressure_mbt_test"
 path = "tests/stream_typed_actor_source_backpressure_mbt_test.rs"
 
 [[test]]
+name = "stream_typed_auditor_mbt_test"
+path = "tests/stream_typed_auditor_mbt_test.rs"
+
+[[test]]
+name = "stream_typed_pubsub_materializer_mbt_test"
+path = "tests/stream_typed_pubsub_materializer_mbt_test.rs"
+
+[[test]]
 name = "typed_aggregator_test"
 path = "tests/typed_aggregator_test.rs"
 
