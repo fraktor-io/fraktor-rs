@@ -241,6 +241,10 @@ fn typed_behavior_examples_are_deterministic_across_repeated_runs() {
     "persistence_event_sourced_typed",
     "typed_consistent_hashing_router",
     "typed_hotswap_become",
+    "stream_typed_actor_flow_ask",
+    "stream_typed_actor_sink_ack",
+    "stream_typed_actor_source_backpressure",
+    "stream_typed_pubsub_materializer",
   ];
 
   for example in examples {

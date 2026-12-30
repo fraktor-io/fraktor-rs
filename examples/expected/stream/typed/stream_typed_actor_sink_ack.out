@@ -1,0 +1,27 @@
+[actor-ref] entry 1: login
+[actor-ref] entry 2: logout
+[actor-ref] completed after entry 2
+[actor-ref] entry 1: login
+[actor-ref] failed after entry 1: connection lost
+[with-backpressure] opened
+[with-backpressure] row row-1
+[with-backpressure] row row-2
+[with-backpressure] batch is full, waiting for the disk
+[with-backpressure] the disk is ready
+[with-backpressure] 2 rows are stored
+[with-backpressure] row row-3
+[with-backpressure] row row-4
+[with-backpressure] batch is full, waiting for the disk
+[with-backpressure] the disk is ready
+[with-backpressure] 4 rows are stored
+[with-backpressure] row row-5
+[with-backpressure] completed with 5 rows stored
+[completion] opened
+[completion] row row-1
+[completion] row row-2
+[completion] batch is full, waiting for the disk
+[completion] the disk is ready
+[completion] 2 rows are stored
+[completion] completed with 2 rows stored
+[failure] opened
+[failure] failed with 0 rows stored and 0 dropped: connection lost

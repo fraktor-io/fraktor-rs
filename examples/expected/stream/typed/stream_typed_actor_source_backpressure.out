@@ -1,0 +1,27 @@
+[actor-ref] three readings fit into the buffer
+[actor-ref] before demand: items=[] running
+[actor-ref] after demand: items=[1, 2, 3] completed
+[actor-ref] five readings overflow it
+[actor-ref] before demand: items=[] failed: Buffer overflow (max capacity was: 3)!
+[actor-ref] the newest of five readings are kept
+[actor-ref] before demand: items=[] running
+[actor-ref] after demand: items=[3, 4, 5] completed
+[actor-ref] a failure overtakes the buffered readings
+[actor-ref] before demand: items=[] failed: the sensor broke
+[with-backpressure] feeder sends job-1
+[with-backpressure] the consumer asks for 1
+[with-backpressure] feeder sends job-2
+[with-backpressure] items=["job-1"] running
+[with-backpressure] the consumer asks for 2
+[with-backpressure] feeder sends job-3
+[with-backpressure] feeder sends job-4
+[with-backpressure] items=["job-1", "job-2", "job-3"] running
+[with-backpressure] the consumer asks for 2
+[with-backpressure] feeder has no more jobs
+[with-backpressure] feeder stops with 0 unsent jobs
+[with-backpressure] items=["job-1", "job-2", "job-3", "job-4"] completed
+[cancelled] feeder sends job-1
+[cancelled] feeder sends job-2
+[cancelled] feeder sends job-3
+[cancelled] feeder stops with 2 unsent jobs
+[cancelled] items=["job-1", "job-2"] completed

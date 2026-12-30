@@ -260,7 +260,11 @@ uv run python3 scripts/check_examples_output.py --all-features
 |---|---|---|
 | [`persistence_durable_state_typed`](examples/persistence/typed/persistence_durable_state_typed.rs) | 最新の状態をリビジョン付きで保存 | なし |
 | [`persistence_event_sourced_typed`](examples/persistence/typed/persistence_event_sourced_typed.rs) | イベントとスナップショットを保存 | なし |
+| [`stream_typed_actor_flow_ask`](examples/stream/typed/stream_typed_actor_flow_ask.rs) | ストリームから型付きアクターへの問い合わせ | なし |
+| [`stream_typed_actor_sink_ack`](examples/stream/typed/stream_typed_actor_sink_ack.rs) | 状態を持つ型付きアクターへのストリームの送信 | なし |
+| [`stream_typed_actor_source_backpressure`](examples/stream/typed/stream_typed_actor_source_backpressure.rs) | 型付きアクターからのストリームへの供給 | なし |
 | [`stream_typed_interop`](examples/stream/typed/stream_typed_interop.rs) | 型付きアクターとストリームの連携 | なし |
+| [`stream_typed_pubsub_materializer`](examples/stream/typed/stream_typed_pubsub_materializer.rs) | ストリームでのトピックの利用とマテリアライザーの寿命 | なし |
 | [`typed_actor_ask`](examples/actor/typed/typed_actor_ask.rs) | アクターの中からの問い合わせ | `classic_02_request_response_ask` |
 | [`typed_actor_ask_with_status`](examples/actor/typed/typed_actor_ask_with_status.rs) | `StatusReply` を使うアクターの中からの問い合わせ | `classic_02_request_response_ask` |
 | [`typed_adapted_response`](examples/actor/typed/typed_adapted_response.rs) | 外部プロトコルの変換 | なし |
@@ -371,6 +375,10 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 93 | `persistence_durable_state_typed` | 最新の状態を保存する在庫エントリ（`DurableStateBehavior`）。リビジョンが増えていく書き込み・更新・削除と、新しいアクターでの状態とリビジョンの復旧 | 中級 | persistence | `persistence-typed/src/test/scala/docs/org/apache/pekko/persistence/typed/DurableStatePersistentBehaviorCompileOnly.scala`（`#behavior`, `#command-handler`） |
 | 94 | `typed_consistent_hashing_router` | 鍵の consistent hash で選んだルーティーに型付きキャッシュを分け、`PoolRouter::with_consistent_hashing_routing` に渡す 1 つの関数ですべてのコマンドの鍵を決める | 中級 | typed | `docs/src/test/scala/docs/routing/ConsistentHashingRouterDocSpec.scala`（`#cache-actor`, `#consistent-hashing-router`） |
 | 95 | `typed_hotswap_become` | 次の `Behavior` を返す型付き HotSwap。`push_behavior` / `pop_behavior` の代わりに、前の `Behavior` を値として持って返す | 基本 | typed | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#hot-swap-actor`, `#swapper`） |
+| 96 | `stream_typed_actor_flow_ask` | `ActorFlow`：逆順に答えるアクターへの `ask`・`ask_with_context`・拒否で失敗する `ask_with_status`・再開する監督戦略で拒否を飛ばす `ask_with_status_and_context` | 中級 | stream | `stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala`（`#ask-actor`, `#ask`） |
+| 97 | `stream_typed_actor_source_backpressure` | 完了・失敗・2 種類のあふれ戦略を示す `ActorSource::actor_ref` と、消費側が要求した分だけ送り、取り消しにも気づく供給アクターを使う `ActorSource::actor_ref_with_backpressure` | 中級 | stream | `stream-typed/src/test/scala/docs/org/apache/pekko/stream/typed/ActorSourceSinkExample.scala`（`#actor-source-ref`, `#actor-source-with-backpressure`） |
+| 98 | `stream_typed_actor_sink_ack` | `ActorSink::actor_ref` と、まとまりを保存し終えるまで確認応答を保留する、状態を持つ書き込みアクターを使う `ActorSink::actor_ref_with_backpressure` | 中級 | stream | `stream-typed/src/test/scala/docs/org/apache/pekko/stream/typed/ActorSourceSinkExample.scala`（`#actor-sink-ref`, `#actor-sink-ref-with-backpressure`） |
+| 99 | `stream_typed_pubsub_materializer` | 型付き `Topic` 上の `PubSub::source` と `PubSub::sink` を、`StreamTypedBundle` のシステム用とアクター用のマテリアライザーで動かし、それぞれが終わるときのストリームの扱いを示す | 中級 | stream | `stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala`, `stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala` |
 
 ### テスト例（`examples/tests/`）
 
@@ -429,6 +437,10 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_consistent_hashing_router_mbt_test` は Quint モデル `crates/actor-typed/kernel/specs/boundary/typed_consistent_hashing_cache_example_boundary.qnt` の経路を `cache_pool` で再生し（2 つの鍵は同じルーティー、3 つ目は別のルーティー）、壊したモデルとはそれぞれ壊した項目・応答の所で食い違うことを確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test typed_consistent_hashing_router_mbt_test -- --ignored`）。
 - `typed_hotswap_become_test` は `ActorTestKit` 上で `hot_swap` と `swapper` を動かし、最初のコマンドには応答しないこと、今の気分と同じコマンドにだけ応答すること、`swapper` が `Ho` のたびに前の振る舞いへ戻ることを確かめる（`cargo test -p fraktor-examples --test integration typed_hotswap_become_test`）。
 - `typed_hotswap_become_mbt_test` は Quint モデル `crates/actor-typed/kernel/specs/boundary/typed_hotswap_example_boundary.qnt` の経路を `hot_swap` と `swapper` で再生し、壊したモデルとはそれぞれ壊した応答・気分・言葉の所で食い違うことを確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test typed_hotswap_become_mbt_test -- --ignored`）。
+- `stream_typed_actor_flow_ask_test` は実行例と同じアクターとフローを動かし、いくつかの並列数での返信の順序、同時に送る質問の上限、文脈の受け渡し、拒否のエラー、再開、ask のタイムアウト、相手アクターの停止、1 未満の並列数の拒否を確かめる（`cargo test -p fraktor-examples --test integration stream_typed_actor_flow_ask_test`）。
+- `stream_typed_actor_source_backpressure_test` は実行例と同じソースと供給アクターを動かし、完了、失敗、2 種類のあふれ戦略、供給側が消費側より最大 1 件しか先に進まないこと、取り消し、2 種類の完了戦略、確認応答より前に送った仕事でストリームが失敗することを確かめる（`cargo test -p fraktor-examples --test integration stream_typed_actor_source_backpressure_test`）。
+- `stream_typed_actor_sink_ack_test` は実行例と同じシンクとアクターを動かし、終了のメッセージ、各行が確認応答を待つこと、いくつかのまとまりの大きさ、失敗で捨てられる行、書き込みアクターの停止、マテリアライザーの停止を確かめる（`cargo test -p fraktor-examples --test integration stream_typed_actor_sink_ack_test`）。
+- `stream_typed_pubsub_materializer_test` は実行例と同じストリームとアクターを動かし、複数の購読側と発行側、遅い読み手に残る最新 2 件、デスクを閉じても自分のストリームだけが中断されること、停止時にトピックの購読者がいなくなること、マテリアライザーを作れない場合を確かめる（`cargo test -p fraktor-examples --test integration stream_typed_pubsub_materializer_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

@@ -1,0 +1,36 @@
+[ask] desk is asked about pen
+[ask] desk is asked about ruler
+[ask] desk is asked about ink
+[ask] desk answers ink
+[ask] desk answers ruler
+[ask] desk answers pen
+[ask] desk is asked about paper
+[ask] desk is asked about eraser
+[ask] desk is asked about stapler
+[ask] desk answers stapler
+[ask] desk answers eraser
+[ask] desk answers paper
+[ask] stream emits pen for 75 cents
+[ask] stream emits ruler for 125 cents
+[ask] stream emits ink for 75 cents
+[ask] stream emits paper for 125 cents
+[ask] stream emits eraser for 150 cents
+[ask] stream emits stapler for 175 cents
+[ask] stream completed
+[ask-with-context] desk is asked about ink
+[ask-with-context] desk is asked about pen
+[ask-with-context] desk is asked about ink
+[ask-with-context] desk answers ink
+[ask-with-context] desk answers pen
+[ask-with-context] desk answers ink
+[ask-with-context] stream emits order 1: ink for 75 cents
+[ask-with-context] stream emits order 2: pen for 75 cents
+[ask-with-context] stream emits order 3: ink for 75 cents
+[ask-with-context] stream completed
+[ask-with-status] stream emits pen reserved, 1 left
+[ask-with-status] stream emits ink reserved, 0 left
+[ask-with-status] stream failed: ink is sold out
+[ask-with-status-and-context] stream emits order 1: pen reserved, 1 left
+[ask-with-status-and-context] stream emits order 2: ink reserved, 0 left
+[ask-with-status-and-context] stream emits order 4: pen reserved, 0 left
+[ask-with-status-and-context] stream completed

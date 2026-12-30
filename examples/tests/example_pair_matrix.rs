@@ -73,10 +73,14 @@ const CLASSIC_ONLY: [&str; 12] = [
   "stream_tcp_echo",
 ];
 
-const TYPED_ONLY: [&str; 12] = [
+const TYPED_ONLY: [&str; 16] = [
   "persistence_durable_state_typed",
   "persistence_event_sourced_typed",
+  "stream_typed_actor_flow_ask",
+  "stream_typed_actor_sink_ack",
+  "stream_typed_actor_source_backpressure",
   "stream_typed_interop",
+  "stream_typed_pubsub_materializer",
   "typed_actor_ask",
   "typed_actor_ask_with_status",
   "typed_adapted_response",
