@@ -884,7 +884,7 @@ the two entries of section 1.3 with `CAUTION`.
 | Unsubscriber | `event_stream_unsubscriber.qnt`, rewritten |
 | Stop of an actor tree | `actor_termination.qnt`, without its parts about guardians that have no mailbox |
 | A pinned default dispatcher | `dispatcher_pool_slots.qnt`, exists |
-| The services of a host | `boundary_turn.qnt`, until the follow-up of section 8.2 |
+| The services of a host | none. `boundary_turn.qnt` went with the follow-up of section 8.2, and `close` alone is left at the boundary |
 | The stop of any reference | `termination_drive_handoff.qnt`, until step 5 |
 | A fatal failure | `fatal_stop_unwind.qnt` until step 7, then the general models of a cell |
 | Extensions | new `extension_creation.qnt` |
@@ -905,10 +905,10 @@ in `mbt-replays/`:
 | 1 | `unsubscriber_turn_order.qnt` (2), `unsubscriber_delivery_order.qnt` (2) | the turns of the unsubscriber |
 | 3 | `guardian_stop.qnt` (2) | a guardian without a mailbox. `system_guardian.qnt` takes its place |
 | before 5 | `dispatcher_tickets.qnt` (3) | the tickets for the list. `dispatcher_direct_run.qnt` has the same rules since [#105](https://github.com/fraktor-io/fraktor-rs/issues/105). Only its replay lacks a schedule, the one of `ledger/mbt-targets/bug-1564.json`, and gets it first (section 9) |
-| 5 | `pooled_boundary_delivery.qnt` (2), `run_end_attention.qnt` (2), `termination_drive_handoff.qnt` (2) | the list, the settle and the drive of the end |
+| 5 | `run_end_attention.qnt` (2), `termination_drive_handoff.qnt` (2) | the settle and the drive of the end |
 | 6 | `reserved_end_waits.qnt` (2) | the record of runs |
 | 7 | `fatal_stop_unwind.qnt` (2) | the forced close |
-| follow-up | `boundary_turn.qnt` (2) | the transport of the boundary |
+| follow-up | `boundary_turn.qnt` (2), `pooled_boundary_delivery.qnt` (2). Both are gone | the transport of the boundary, and the list that it filled |
 
 The models of the next table are of the kind `interface`, and today they describe internal state as
 well. What a user can bring about and see goes to a contract with a replay through the public API. The
@@ -918,8 +918,8 @@ replay moves (section 8.1). Before a model goes away, each of its checks has its
 | Model | What a user can see | What is internal | The file |
 | --- | --- | --- | --- |
 | `default_pinned_dispatcher.qnt` | its own contract: a thread for each actor, and an executor that is shut down when its actor has stopped or cannot be built | the numbers of the slots: `dispatcher_pool_slots.qnt` | stays |
-| `actor_system_scope_termination.qnt` | "End of a system": it has ended when its last handle has been dropped | what waits at the boundary: `boundary_turn.qnt` | goes before step 2 |
-| `boundary_close.qnt` | its own contract | what waits at the boundary: `boundary_turn.qnt` | stays |
+| `actor_system_scope_termination.qnt` | "End of a system": it has ended when its last handle has been dropped | nothing any more. No message waits at the boundary since the follow-up | goes before step 2 |
+| `boundary_close.qnt` | its own contract | nothing any more. No message waits at the boundary since the follow-up | stays |
 | `parallel_executor_lifecycle.qnt` | "End of a system": the end waits for an actor that still runs, the order of the callbacks, and a late one is refused. The contracts of the mailbox from [#2711](https://github.com/fraktor-io/fraktor-rs/pull/2711): one message at a time, independent actors. A test through the public API: when a terminating actor cannot replace a stopped child, other actors still can | the runs: `mailbox_scheduling.qnt`. The lock of an actor on the calling thread: `calling_thread_dispatch.qnt`. Who drives the end: `termination_drive_handoff.qnt`. The settle and the fatal state: their proofs in Lean, until steps 5 and 7. How the failure of a top-level actor waits for the end of its run: nowhere, because step 2 deletes that | goes before step 2 |
 | `termination_callback_end.qnt` | its own contract for `on_termination`. "End of a system" for `register_on_termination`, a callback that panics included | that the end is reserved while a callback runs: `termination_drive_handoff.qnt` | stays |
 | `fatal_delivery.qnt`, `fatal_delivery_contexts.qnt` | "A fatal failure", with the contexts that a user can bring about: a nested system, a failure during `terminate`, one while a hook waits, a system without a catcher | the mark of the failure, and the stop that goes on after it: `fatal_stop_unwind.qnt` | the first stays, the second goes into it before step 7 |
@@ -1073,7 +1073,7 @@ Two fixes that this work needs are on `main` already:
 | 2. `/user` | gets a cell on the internal dispatcher. The path of a given guardian becomes the only one | the paths of the handle, the end's stages for the branch of `/user`. A trial deleted 953 lines and added 134, in 14 files | 8 |
 | 3. `/system` | gets a cell, and the state machine of the hooks with its proof | the stages for hooks and for the branch of `/system`, `guardian_stop.qnt` | 8 |
 | 4. `/` | gets a cell below the bubble walker. The walker starts the completion | the stage for the root | 5 |
-| 5. The end follows from the stops | the callbacks and the completion hang on the walker. Each cell cleans up after itself, and each dispatcher stops its own pool. A system with threads goes on after the drop (section 4.11) | the drive of the end, the settle, the count as a condition, `termination_drive_handoff.qnt`, `run_end_attention.qnt`, `pooled_boundary_delivery.qnt` | 8 |
+| 5. The end follows from the stops | the callbacks and the completion hang on the walker. Each cell cleans up after itself, and each dispatcher stops its own pool. A system with threads goes on after the drop (section 4.11) | the drive of the end, the settle, the count as a condition, `termination_drive_handoff.qnt`, `run_end_attention.qnt` | 8 |
 | 6. The dispatchers | with an executor hand their mailboxes to it, and only the others use the list | the system-wide record of runs, `reserved_end_waits.qnt` | 5 |
 | 7. A fatal failure | calls `terminate`, together with [#2610](https://github.com/fraktor-io/fraktor-rs/issues/2610) | the forced close, `fatal_stop_unwind.qnt` | 5 |
 | 8. The start | a given guardian starts with the other two | the drive at the end of the start | 3 |
@@ -1106,11 +1106,12 @@ for this time. A given `/user` is such a cell today, and all that it needs from 
 
 Step 3 uses the same for `/system`. Step 4 deletes what only the handle needed.
 
-Step 5 deletes three models with their replays. A model cannot be replayed without its code, so all of
+Step 5 deletes two models with their replays. A model cannot be replayed without its code, so all of
 it goes in one commit with more than 1,500 changed lines.
 
 After step 6 the follow-up removes the transport of messages from the trait of the shard
-boundary, 8 points.
+boundary, 8 points, and with it `boundary_turn.qnt` and `pooled_boundary_delivery.qnt`. It is
+done.
 
 ### 8.3 Other issues
 

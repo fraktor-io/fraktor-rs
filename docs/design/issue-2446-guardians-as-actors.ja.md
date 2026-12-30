@@ -811,7 +811,7 @@ Scala のコードと照らし合わせる。Rust のコードが誤っていれ
 | unsubscriber | `event_stream_unsubscriber.qnt`。書き直す |
 | アクターの木の停止 | `actor_termination.qnt` から、メールボックスのないガーディアンについての部分を除いたもの |
 | pinned の既定のディスパッチャー | `dispatcher_pool_slots.qnt`。すでにある |
-| ホストのサービス | `boundary_turn.qnt`。あとの作業まで使う（8.2 節） |
+| ホストのサービス | なし。`boundary_turn.qnt` は、8.2 節の「あとの作業」でなくなった。境界に残るのは `close` だけである |
 | アクターと関数参照の停止の通知 | `termination_drive_handoff.qnt`。段階 5 まで使う |
 | 致命的な失敗 | 段階 7 までは `fatal_stop_unwind.qnt`。そのあとは、セルの一般のモデル |
 | 拡張 | 新しい `extension_creation.qnt` |
@@ -831,10 +831,10 @@ bubble walker がこれを実装する。関数参照は、すでに実装して
 | 1 | `unsubscriber_turn_order.qnt`（2）、`unsubscriber_delivery_order.qnt`（2） | unsubscriber の番 |
 | 3 | `guardian_stop.qnt`（2） | メールボックスのないガーディアン。`system_guardian.qnt` に置き換わる |
 | 5 の前 | `dispatcher_tickets.qnt`（3） | リストのための切符。[#105](https://github.com/fraktor-io/fraktor-rs/issues/105) のあとは、同じ規則が `dispatcher_direct_run.qnt` にある。その再生に足りないのは、`ledger/mbt-targets/bug-1564.json` の手順だけである。モデルをなくす前に、これを加える（9 節） |
-| 5 | `pooled_boundary_delivery.qnt`（2）、`run_end_attention.qnt`（2）、`termination_drive_handoff.qnt`（2） | リスト、settle、終了の駆動 |
+| 5 | `run_end_attention.qnt`（2）、`termination_drive_handoff.qnt`（2） | settle と、終了の駆動 |
 | 6 | `reserved_end_waits.qnt`（2） | 実行の記録 |
 | 7 | `fatal_stop_unwind.qnt`（2） | 強制的な終了 |
-| あとの作業 | `boundary_turn.qnt`（2） | 境界がメッセージを運ぶ仕組み |
+| あとの作業 | `boundary_turn.qnt`（2）、`pooled_boundary_delivery.qnt`（2）。どちらもなくなった | 境界がメッセージを運ぶ仕組みと、それが使っていたリスト |
 
 次の表のモデルの種類は `interface` だが、いまは内部の状態も書いてある。利用者が起こせて、結果を見られるものは、契約に
 移し、公開 API を使って再生する。ほかのものは、種類が `impl` のモデルに移す（[モデルの種類](spec-kind.ja.md)の 3.3 節）。
@@ -844,8 +844,8 @@ bubble walker がこれを実装する。関数参照は、すでに実装して
 | モデル | 利用者に見えるもの | 内部のもの | ファイル |
 | --- | --- | --- | --- |
 | `default_pinned_dispatcher.qnt` | 独立した契約。アクターごとにスレッドがあることと、アクターが止まるか、作れなかったときに、その executor を停止することを扱う | スロットの番号：`dispatcher_pool_slots.qnt` | 残る |
-| `actor_system_scope_termination.qnt` | 「システムの終了」。最後のハンドルが drop された時点で、システムは終了している | 境界で待っているもの：`boundary_turn.qnt` | 段階 2 の前になくなる |
-| `boundary_close.qnt` | 独立した契約 | 境界で待っているもの：`boundary_turn.qnt` | 残る |
+| `actor_system_scope_termination.qnt` | 「システムの終了」。最後のハンドルが drop された時点で、システムは終了している | なし。あとの作業から、境界で待つメッセージはない | 段階 2 の前になくなる |
+| `boundary_close.qnt` | 独立した契約 | なし。あとの作業から、境界で待つメッセージはない | 残る |
 | `parallel_executor_lifecycle.qnt` | 「システムの終了」。システムの終了は、まだ実行中のアクターを待つ。コールバックの順序と、遅れた登録を断ることも扱う。[#2711](https://github.com/fraktor-io/fraktor-rs/pull/2711) のメールボックスの契約。アクターは 1 度に 1 つのメッセージを処理し、アクターどうしは独立している。公開 API を使う試験。止まりかけているアクターが、止まった子の代わりを作れないときも、ほかのアクターは作れる | 実行：`mailbox_scheduling.qnt`。呼び出し側のスレッドで動くアクターのロック：`calling_thread_dispatch.qnt`。誰が終了を駆動するか：`termination_drive_handoff.qnt`。settle と、致命的な失敗の状態：段階 5 と 7 まで、Lean の証明が残る。トップレベルのアクターの失敗が、実行の終わりを待つ仕組み：段階 2 で削除するので、移さない | 段階 2 の前になくなる |
 | `termination_callback_end.qnt` | `on_termination` には、独立した契約。`register_on_termination` には「システムの終了」。panic するコールバックも扱う | コールバックの実行中は、終了が予約されていること：`termination_drive_handoff.qnt` | 残る |
 | `fatal_delivery.qnt`、`fatal_delivery_contexts.qnt` | 「致命的な失敗」。利用者が起こせる状況も扱う。入れ子のシステム、`terminate` の途中の失敗、フックを待っているあいだの失敗、catcher のないシステムである | 失敗の印と、そのあとも続く停止：`fatal_stop_unwind.qnt` | 1 つめは残る。2 つめは、段階 7 の前に、1 つめの中に入れる |
@@ -996,7 +996,7 @@ rebase でマージすることを、オーナーが 2026-12-24 に決定した�
 | 2. `/user` | internal dispatcher で動くセルを持たせる。渡されたガーディアンのための処理を、すべてのシステムで使う | ハンドルのための処理、`/user` の枝についての終了の段階。試しに削除すると、14 ファイルで 953 行減り、134 行増えた | 8 |
 | 3. `/system` | セルを持たせ、終了フックの状態機械と、その証明を加える | フックと `/system` の枝についての段階、`guardian_stop.qnt` | 8 |
 | 4. `/` | bubble walker の下のセルにする。終了の完了は、bubble walker が始める | root についての段階 | 5 |
-| 5. アクターの停止による終了 | コールバックと完了を、bubble walker から始める。それぞれのセルが、自分の後片付けをし、各ディスパッチャーが、自分のプールを停止する。スレッドを持つシステムは、drop のあとも動き続ける（4.11 節） | 終了の駆動、settle、条件としての残りの仕事の数、`termination_drive_handoff.qnt`、`run_end_attention.qnt`、`pooled_boundary_delivery.qnt` | 8 |
+| 5. アクターの停止による終了 | コールバックと完了を、bubble walker から始める。それぞれのセルが、自分の後片付けをし、各ディスパッチャーが、自分のプールを停止する。スレッドを持つシステムは、drop のあとも動き続ける（4.11 節） | 終了の駆動、settle、条件としての残りの仕事の数、`termination_drive_handoff.qnt`、`run_end_attention.qnt` | 8 |
 | 6. ディスパッチャー | executor を持つものは、メールボックスを executor に渡す。持たないものだけがリストを使う | システム全体の実行の記録、`reserved_end_waits.qnt` | 5 |
 | 7. 致命的な失敗 | `terminate` を呼ぶ。[#2610](https://github.com/fraktor-io/fraktor-rs/issues/2610) と一緒に行う | 強制的な終了、`fatal_stop_unwind.qnt` | 5 |
 | 8. 起動 | 渡されたガーディアンを、ほかの 2 つと一緒に起動する | 起動の最後に行う駆動 | 3 |
@@ -1028,10 +1028,11 @@ rebase でマージすることを、オーナーが 2026-12-24 に決定した�
 
 段階 3 では、`/system` にも、同じ処理を使う。ハンドルだけに要る処理は、段階 4 で削除する。
 
-段階 5 では、3 つのモデルを、再生とともに削除する。モデルは、対象のコードがないと再生できない。そのため、すべてを
+段階 5 では、2 つのモデルを、再生とともに削除する。モデルは、対象のコードがないと再生できない。そのため、すべてを
 1 つのコミットで削除する。変更は 1,500 行を超える。
 
 段階 6 のあとの作業で、シャードの境界のトレイトから、メッセージを運ぶ仕組みを外す。8 ポイントである。
+`boundary_turn.qnt` と `pooled_boundary_delivery.qnt` も、ここで削除する。この作業は済んでいる。
 
 ### 8.3 ほかの Issue との関係
 
