@@ -19,7 +19,7 @@
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 
-use super::{FanInShape2, ZipWith};
+use super::{tuple_junction::ZipWith, FanInShape2};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,

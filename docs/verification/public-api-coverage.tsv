@@ -2545,22 +2545,22 @@ pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInShape2::i
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInShape2::in1(&self) -> Inlet<B>	stream-zip-unzip-alignment
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInShape2::new(in0: Inlet<A>, in1: Inlet<B>, out: Outlet<O>) -> Self	stream-zip-unzip-alignment
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInShape2::out(&self) -> Outlet<O>	stream-zip-unzip-alignment
-pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInTupleShape::inlets(&self) -> I::Inlets	stream-zip-with
-pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInTupleShape::new(inlets: I::Inlets, outlet: Outlet<O>) -> Self	stream-zip-with
-pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInTupleShape::out(&self) -> Outlet<O>	stream-zip-with
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutShape2::inlet(&self) -> Inlet<I>	stream-zip-unzip-alignment
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutShape2::new(inlet: Inlet<I>, out0: Outlet<A>, out1: Outlet<B>) -> Self	stream-zip-unzip-alignment
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutShape2::out0(&self) -> Outlet<A>	stream-zip-unzip-alignment
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutShape2::out1(&self) -> Outlet<B>	stream-zip-unzip-alignment
-pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutTupleShape::inlet(&self) -> Inlet<I>	stream-unzip-with
-pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutTupleShape::new(inlet: Inlet<I>, outlets: T::Outlets) -> Self	stream-unzip-with
-pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutTupleShape::outlets(&self) -> T::Outlets	stream-unzip-with
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Unzip::new() -> Self	stream-zip-unzip-alignment
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Zip::new() -> Self	stream-zip-unzip-alignment
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipLatest::new(eager_complete: bool) -> Self	stream-zip-unzip-alignment
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWithShape::inlets(&self) -> I::Inlets	stream-zip-latest-with
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWithShape::new(inlets: I::Inlets, out: Outlet<O>) -> Self	stream-zip-latest-with
 pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWithShape::out(&self) -> Outlet<O>	stream-zip-latest-with
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::FanInTupleShape::inlets(&self) -> I::Inlets	stream-zip-with
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::FanInTupleShape::new(inlets: I::Inlets, outlet: Outlet<O>) -> Self	stream-zip-with
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::FanInTupleShape::out(&self) -> Outlet<O>	stream-zip-with
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::FanOutTupleShape::inlet(&self) -> Inlet<I>	stream-unzip-with
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::FanOutTupleShape::new(inlet: Inlet<I>, outlets: T::Outlets) -> Self	stream-unzip-with
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::FanOutTupleShape::outlets(&self) -> T::Outlets	stream-unzip-with
 pub const fn fraktor_stream_kernel::kernel::hub::merge::MergeHub::with_draining(self) -> DrainingMergeHub<T>	stream-merge-hub
 pub const fn fraktor_stream_kernel::kernel::hub::merge::ProducerFailed::cause(&self) -> &StreamError	stream-merge-hub
 pub const fn fraktor_stream_kernel::kernel::hub::partition::ConsumerInfo::size(&self) -> usize	stream-partition-hub
@@ -3004,9 +3004,9 @@ pub const fraktor_stream_kernel::kernel::attributes::SyncProcessingLimitAttribut
 pub const fraktor_stream_kernel::kernel::compression::BEST_COMPRESSION: i32	data-value
 pub const fraktor_stream_kernel::kernel::compression::BEST_SPEED: i32	data-value
 pub const fraktor_stream_kernel::kernel::compression::GZIP_HEADER: [u8; 10]	data-value
-pub const fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ElementTuple::PORTS: u8	stream-zip-with
 pub const fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::PORTS: u8	stream-zip-latest-with
 pub const fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::STAGE_NAME: &'static str	stream-zip-latest-with
+pub const fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::ElementTuple::PORTS: u8	stream-zip-with
 pub const fraktor_stream_kernel::kernel::hub::partition::PartitionHub::DEFAULT_BUFFER_SIZE: usize	stream-partition-hub
 pub const fraktor_stream_kernel::kernel::materializer::MaterializerSettings::CREATION_TIMEOUT_PATH: &str	stream-system-materializer-guardian
 pub const fraktor_stream_kernel::kernel::materializer::MaterializerSettings::STAGE_ERRORS_DEFAULT_LOG_LEVEL_PATH: &str	stream-stage-error-log
@@ -8537,16 +8537,8 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Partition::new(output
 pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Partition::try_new(output_ports: usize, partitioner: impl Fn(&T) -> Result<i64, StreamError> + Send + Sync + 'static) -> Result<Self, JunctionConfigError>	stream-fanout-routing-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Partition::with_eager_cancel(mut self, eager_cancel: bool) -> Self	stream-fanout-routing-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Partition::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-fanout-routing-runtime
-pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ElementTuple::grab(cx: &mut StageContext<'_>) -> Result<Self, StreamError>	stream-zip-with
-pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ElementTuple::inlets(stage: usize) -> Self::Inlets	stream-zip-with
-pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ElementTuple::outlets(stage: usize) -> Self::Outlets	stream-unzip-with
-pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ElementTuple::push(self, cx: &mut StageContext<'_>) -> Result<(), StreamError>	stream-unzip-with
-pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::UnzipWith::new(unzipper: impl Fn(I) -> T + Send + Sync + 'static) -> Self	stream-unzip-with
-pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::UnzipWith::try_new<E>(unzipper: impl Fn(I) -> Result<T, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-unzip-with
 pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipAll::new(this_elem: A, that_elem: B) -> Self	stream-zip-unzip-alignment
 pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipN::new(input_ports: usize) -> Result<Self, JunctionConfigError>	stream-zip-n
-pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipWith::new(zipper: impl Fn(I) -> O + Send + Sync + 'static) -> Self	stream-zip-with
-pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipWith::try_new<E>(zipper: impl Fn(I) -> Result<O, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-zip-with
 pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipWithN::new(input_ports: usize, zipper: impl Fn(Vec<T>) -> O + Send + Sync + 'static) -> Result<Self, JunctionConfigError>	stream-zip-n
 pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipWithN::try_new<E: Error + Send + Sync + 'static>(input_ports: usize, zipper: impl Fn(Vec<T>) -> Result<O, E> + Send + Sync + 'static) -> Result<Self, JunctionConfigError>	stream-zip-n
 pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::grab(latest: &mut Self::Latest, cx: &mut StageContext<'_>, inlet: InletId) -> Result<(), StreamError>	stream-zip-latest-with
@@ -8555,6 +8547,14 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestE
 pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::row(latest: &Self::Latest) -> Option<Self>	stream-zip-latest-with
 pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWith::new(zipper: impl Fn(I) -> O + Send + Sync + 'static, eager_complete: bool) -> Self	stream-zip-latest-with
 pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWith::try_new<E: Error + Send + Sync + 'static>(zipper: impl Fn(I) -> Result<O, E> + Send + Sync + 'static, eager_complete: bool) -> Self	stream-zip-latest-with
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::ElementTuple::grab(cx: &mut StageContext<'_>) -> Result<Self, StreamError>	stream-zip-with
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::ElementTuple::inlets(stage: usize) -> Self::Inlets	stream-zip-with
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::ElementTuple::outlets(stage: usize) -> Self::Outlets	stream-unzip-with
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::ElementTuple::push(self, cx: &mut StageContext<'_>) -> Result<(), StreamError>	stream-unzip-with
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::UnzipWith::new(unzipper: impl Fn(I) -> T + Send + Sync + 'static) -> Self	stream-unzip-with
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::UnzipWith::try_new<E>(unzipper: impl Fn(I) -> Result<T, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-unzip-with
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::ZipWith::new(zipper: impl Fn(I) -> O + Send + Sync + 'static) -> Self	stream-zip-with
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::ZipWith::try_new<E>(zipper: impl Fn(I) -> Result<O, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-zip-with
 pub fn fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub::new(buffer_size: usize) -> Result<Self, StreamError>	stream-broadcast-hub
 pub fn fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub::sink(self) -> Sink<T, Source<T, NotUsed>>	stream-broadcast-hub
 pub fn fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub::starting_after(consumers: usize, buffer_size: usize) -> Result<Self, StreamError>	stream-broadcast-hub
@@ -13527,6 +13527,7 @@ pub mod fraktor_stream_kernel::kernel::graph_ops	namespace
 pub mod fraktor_stream_kernel::kernel::graph_ops::junction	namespace
 pub mod fraktor_stream_kernel::kernel::graph_ops::zip_unzip	namespace
 pub mod fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with	stream-zip-latest-with
+pub mod fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction	namespace
 pub mod fraktor_stream_kernel::kernel::hub	namespace
 pub mod fraktor_stream_kernel::kernel::hub::broadcast	namespace
 pub mod fraktor_stream_kernel::kernel::hub::merge	namespace
@@ -14993,19 +14994,19 @@ pub struct fraktor_stream_kernel::kernel::graph_ops::junction::Partition<T>	stre
 pub struct fraktor_stream_kernel::kernel::graph_ops::junction::PartitionOutOfBoundsError	data-value
 pub struct fraktor_stream_kernel::kernel::graph_ops::junction::WireTap<T>	stream-wire-tap-runtime
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInShape2<A, B, O>	stream-zip-unzip-alignment
-pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInTupleShape<I: ElementTuple, O>	stream-zip-with
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutShape2<I, A, B>	stream-zip-unzip-alignment
-pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutTupleShape<I, T: ElementTuple>	stream-unzip-with
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Unzip<A, B>	stream-zip-unzip-alignment
-pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::UnzipWith<I, T>	stream-unzip-with
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Zip<A, B>	stream-zip-unzip-alignment
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipAll<A, B>	stream-zip-unzip-alignment
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipLatest<A, B>	stream-zip-unzip-alignment
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipN<T>	stream-zip-n
-pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipWith<I, O>	stream-zip-with
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipWithN<T, O>	stream-zip-n
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWith<I, O>	stream-zip-latest-with
 pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::ZipLatestWithShape<I: LatestElements, O>	stream-zip-latest-with
+pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::FanInTupleShape<I: ElementTuple, O>	stream-zip-with
+pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::FanOutTupleShape<I, T: ElementTuple>	stream-unzip-with
+pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::UnzipWith<I, T>	stream-unzip-with
+pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::ZipWith<I, O>	stream-zip-with
 pub struct fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub<T>	stream-broadcast-hub
 pub struct fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHubSource<T>	stream-broadcast-hub
 pub struct fraktor_stream_kernel::kernel::hub::merge::DrainingControl	stream-merge-hub
@@ -15419,8 +15420,8 @@ pub trait fraktor_stream_kernel::kernel::buffer::StreamBuffer<T>: Send	gap-strea
 pub trait fraktor_stream_kernel::kernel::compression::Compressor: Send	stream-compression-stage
 pub trait fraktor_stream_kernel::kernel::flow_control::KillSwitch	stream-kill-switch
 pub trait fraktor_stream_kernel::kernel::graph_ops::GraphStage: Send + Sync + 'static	stream-blueprint-reuse
-pub trait fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ElementTuple: Sized + Send + 'static	stream-zip-with
 pub trait fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements: Sized + Send + 'static	stream-zip-latest-with
+pub trait fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::ElementTuple: Sized + Send + 'static	stream-zip-with
 pub trait fraktor_stream_kernel::kernel::io::ParseStep<T>: Send	stream-parser-recursion
 pub trait fraktor_stream_kernel::kernel::operators::FlowStage: Send + Sync + 'static	stream-blueprint-reuse
 pub trait fraktor_stream_kernel::kernel::operators::SinkStage: Send + Sync + 'static	stream-blueprint-reuse
@@ -15510,10 +15511,10 @@ pub type fraktor_stream_kernel::kernel::graph_ops::BidiFlow<I1, O1, I2, O2, M> =
 pub type fraktor_stream_kernel::kernel::graph_ops::GraphFlow<I, O, M> = GraphFragment<FlowShape<I, O>, M>	stream-bidi-identity
 pub type fraktor_stream_kernel::kernel::graph_ops::GraphStage::Mat	stream-map-async
 pub type fraktor_stream_kernel::kernel::graph_ops::GraphStage::Shape	gap-stream-runtime
-pub type fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ElementTuple::Inlets	stream-zip-with
-pub type fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ElementTuple::Outlets	stream-unzip-with
 pub type fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::Inlets	stream-zip-latest-with
 pub type fraktor_stream_kernel::kernel::graph_ops::zip_unzip::latest_with::LatestElements::Latest	stream-zip-latest-with
+pub type fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::ElementTuple::Inlets	stream-zip-with
+pub type fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::ElementTuple::Outlets	stream-unzip-with
 pub type fraktor_stream_kernel::kernel::operators::FlowStage::Mat	stream-map-async
 pub type fraktor_stream_kernel::kernel::operators::SinkStage::Mat	stream-map-async
 pub type fraktor_stream_kernel::kernel::operators::SourceStage::Mat	stream-map-async
