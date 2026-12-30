@@ -10454,5 +10454,31 @@
   "io-transport-port-pending": {
     "exclude": "pending-issue:#61",
     "reason": "No kernel code calls these operations yet: cancelling an accept, ending the outgoing half of a connection, and reading a file for a write. Pull mode, half-closed connections and file writes come with the next parts of docs/design/io-tcp-port-plan.md, which move these rows to evidence."
+  },
+  "io-udp-limits": {
+    "lean": [
+      "tools/lean/product/UdpLimits/Proofs.lean#new_refines",
+      "tools/lean/product/UdpLimits/Proofs.lean#buffer_new_refines",
+      "tools/lean/product/UdpLimits/Proofs.lean#carried_refines",
+      "tools/lean/product/UdpLimits/Proofs.lean#read_again_refines",
+      "tools/lean/product/UdpLimits/Proofs.lean#listener_follows",
+      "tools/lean/product/UdpLimits/Proofs.lean#connection_follows_without_end",
+      "tools/lean/product/UdpLimits/Proofs.lean#budgets_refine"
+    ],
+    "mbt": [
+      "actor-udp-limits"
+    ],
+    "quint": [
+      "crates/actor/domain/specs/interface/udp_limits_contract.qnt#invariant"
+    ],
+    "scope": "The settings of UDP through UdpSettings::try_from: each range, the first setting that is refused, the channels of one selector, how often a batch of a listener and of a connection reads, and how much of a datagram a buffer carries. The proofs hold for every configuration, count and length."
+  },
+  "io-udp-port-pending": {
+    "exclude": "pending-issue:#63",
+    "reason": "No host implements the UDP port yet, and no actor calls it. #63 adds the UDP actors with a deterministic transport and the standard host, and moves these rows to evidence."
+  },
+  "io-udp-settings-value": {
+    "exclude": "pure-dto-accessor",
+    "reason": "Fields and accessors of the settings of UDP that store one value each. The numbers are checked by io-udp-limits."
   }
 }
