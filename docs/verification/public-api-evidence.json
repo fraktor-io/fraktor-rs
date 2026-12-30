@@ -6302,12 +6302,13 @@
       "tools/lean/product/SerializationVerdicts/Proofs.lean#verification_refines"
     ],
     "mbt": [
-      "serialize-messages-verification"
+      "serialize-messages-verification",
+      "typed-message-verification"
     ],
     "quint": [
       "crates/actor/kernel/specs/interface/serialize_messages_verification_contract.qnt#invariant"
     ],
-    "scope": "A system with serialize-messages writes and reads back each message before an actor gets it, exempts marked types, exempt names and classes that the disabled Java serializer keeps local, and logs a SerializationCheckFailed with the message and the reason when that fails. The replay compares what arrives, what is written and what is logged for each kind of message, alone and inside a DeadLetter."
+    "scope": "A system with serialize-messages writes and reads back each message before an actor gets it, exempts marked types, exempt names and classes that the disabled Java serializer keeps local, and logs a SerializationCheckFailed with the message and the reason when that fails. The replay compares what arrives, what is written and what is logged for each kind of message, alone, inside a DeadLetter, published to two subscribers, and as a management message to a router. A second replay does the same with typed messages, which lie in an envelope, by a known and by an erased type, and with a serializer that keeps what it read."
   },
   "serialization-nesting-bound": {
     "pbt": [

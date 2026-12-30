@@ -1,0 +1,19 @@
+category: Language difference (a typed actor takes its message by value; owner approval 2026-12-30)
+topic: A message that the serializer keeps after the check of `serialize-messages`, and that nobody can clone
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:202-205`
+current_behavior: >-
+  Pekko delivers the object that the serializer read, also when the serializer keeps a reference to it. The actor
+  and the serializer then share one object. A typed actor of fraktor receives its message `T` by value, `T` need
+  only be `Send`, and Rust cannot move a value out while somebody else holds it. The actor therefore owns the
+  message only when the serializer has let go of it, or when the type is registered with
+  `SerializableTypes::register_cloneable`, which gives the actor a clone. Any other message that is still held when
+  the actor takes it is published as `UnhandledMessage`, and a subscriber can read it there. Readers that borrow the
+  message, such as the subscribers of a dead letter, read it as in Pekko. The test is
+  `a_kept_message_that_cannot_be_cloned_is_unhandled_and_can_be_read`.
+issue: '#3708'
+resolution_plan: >-
+  Approved by the owner (2026-12-30, #3708). The reason ends when a typed actor can receive a message that others
+  still hold, by reference or by a shared handle. Then deliver the kept message, and remove this file and the
+  `CAUTION` of `serialize_messages_verification_contract.qnt`.
+status: —
