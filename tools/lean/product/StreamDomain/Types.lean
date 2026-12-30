@@ -509,6 +509,15 @@ structure lifecycle.shutdown_counter.ShutdownCounter where
   active_ports : Std.U32
   keep_going : Bool
 
+/-- [fraktor_stream_domain::lifecycle::take_while_step::TakeWhileStep]
+    Source: 'crates/stream/domain/src/lifecycle/take_while_step.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive lifecycle.take_while_step.TakeWhileStep where
+| Emit : lifecycle.take_while_step.TakeWhileStep
+| EmitAndComplete : lifecycle.take_while_step.TakeWhileStep
+| Complete : lifecycle.take_while_step.TakeWhileStep
+
 /-- [fraktor_stream_domain::port::port_phase::PortPhase]
     Source: 'crates/stream/domain/src/port/port_phase.rs', lines 21:0-30:1
     Visibility: public -/

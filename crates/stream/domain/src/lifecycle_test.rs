@@ -16,7 +16,7 @@
 
 use super::{
   AddedFollowUps, CancelCauseKind, CancellationStrategyKind, EmittingLifecycleState, FollowUpsTail, ShutdownCounter,
-  StageOutcome,
+  StageOutcome, TakeWhileStep,
 };
 
 #[test]
@@ -159,4 +159,13 @@ fn a_follow_up_behind_a_tail_that_is_gone_is_lost() {
   assert_eq!(FollowUpsTail::Gone.dequeue(2), FollowUpsTail::Gone);
   assert_eq!(FollowUpsTail::Gone.add(1, 1), AddedFollowUps { kept: 1, joins: false, tail: FollowUpsTail::Gone });
   assert_eq!(FollowUpsTail::Gone.add(0, 1), FollowUpsTail::new().add(0, 1));
+}
+
+#[test]
+fn take_while_ends_at_a_refused_element_and_emits_it_only_if_inclusive() {
+  for inclusive in [false, true] {
+    assert_eq!(TakeWhileStep::of(true, inclusive), TakeWhileStep::Emit);
+  }
+  assert_eq!(TakeWhileStep::of(false, true), TakeWhileStep::EmitAndComplete);
+  assert_eq!(TakeWhileStep::of(false, false), TakeWhileStep::Complete);
 }

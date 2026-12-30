@@ -8438,6 +8438,24 @@
     ],
     "scope": "SystemMaterializer eager extension registration (SYSTEM_MATERIALIZER / SystemMaterializerId), /system/Materializers guardian parenting, additional system materializer isolation, creation by the guardian that the caller awaits where an executor runs the internal dispatcher (WeakActorSystem::dispatcher_has_executor), and context-bound StreamMaterializer lifecycle (#2787, #2845, #3022)."
   },
+  "stream-take-while": {
+    "lean": [
+      "tools/lean/product/StreamDomain/TakeWhile.lean#emitted_iff_accepted_or_inclusive",
+      "tools/lean/product/StreamDomain/TakeWhile.lean#completes_iff_refused",
+      "tools/lean/product/StreamDomain/TakeWhile.lean#only_stop_fails",
+      "tools/lean/product/StreamDomain/TakeWhile.lean#run_is_the_accepted_prefix",
+      "tools/lean/product/StreamDomain/TakeWhile.lean#without_failures_the_directive_is_not_read"
+    ],
+    "mbt": [
+      "stream-take-while",
+      "stream-take-while-threads",
+      "stream-take-while-errors"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/take_while_contract.qnt#invariant"
+    ],
+    "scope": "takeWhile emits elements while the predicate holds and completes at the first that it refuses, which it emits only if inclusive. takeUntil is takeWhile with the negated predicate and inclusive. A failed predicate fails the stream under Stop only; Resume and Restart drop the element and ask for the next one. The replays run Flow::take_while, FlowWithContext::take_while and their fallible forms. Source and PortOps append the same stage."
+  },
   "stream-tcp-coalesce-writes": {
     "lean": [
       "tools/lean/product/TcpCoalescePolicy/Proofs.lean#starts_idle",
@@ -8741,6 +8759,22 @@
       "crates/stream/kernel/specs/interface/fanout_routing_contract.qnt#wireTapNeverCancelsMainOnTapClose"
     ],
     "scope": "\u30a4\u30f3\u30bf\u30fc\u30d7\u30ea\u30bf\u4e0a\u3067 WireTap \u306e\u89b3\u6e2c\u5074\u306e\u30ad\u30e3\u30f3\u30bb\u30eb\u5f8c\u3082\u4e3b\u7d4c\u8def\u304c\u6d41\u308c\u7d9a\u3051\u308b\u3053\u3068\u3092\u7167\u5408\u3059\u308b\u3002"
+  },
+  "stream-with-context-log": {
+    "lean": [
+      "tools/lean/product/StreamStage9/Proofs.lean#extract_evaluated_iff_element_logging_enabled",
+      "tools/lean/product/StreamStage9/Proofs.lean#off_level_is_never_enabled",
+      "tools/lean/product/StreamStage9/Proofs.lean#default_log_levels_match_pekko"
+    ],
+    "mbt": [
+      "stream-with-context-log",
+      "stream-with-context-log-threads",
+      "stream-with-context-log-errors"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/with_context_log_contract.qnt#invariant"
+    ],
+    "scope": "log of FlowWithContext and SourceWithContext logs the element of each pair without its context, or what extract makes of it, and passes the pair unchanged. The levels come from with_attributes, the logger from the materializer or the user, and the supervision strategy decides about a failed extract. The replays run every form of log and with_attributes."
   },
   "stream-with-context-propagation": {
     "mbt": [

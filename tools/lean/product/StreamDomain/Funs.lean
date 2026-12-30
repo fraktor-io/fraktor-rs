@@ -2179,6 +2179,20 @@ def lifecycle.shutdown_counter.ShutdownCounter.set_keep_going
     then ok ({ self with keep_going := false }, self.active_ports = 0#u32)
     else ok (self, false)
 
+/-- [fraktor_stream_domain::lifecycle::take_while_step::{fraktor_stream_domain::lifecycle::take_while_step::TakeWhileStep}::of]:
+    Source: 'crates/stream/domain/src/lifecycle/take_while_step.rs', lines 36:2-42:3
+    Visibility: public -/
+def lifecycle.take_while_step.TakeWhileStep.of
+  (holds : Bool) (inclusive : Bool) :
+  Result lifecycle.take_while_step.TakeWhileStep
+  := do
+  if holds
+  then ok lifecycle.take_while_step.TakeWhileStep.Emit
+  else
+    if inclusive
+    then ok lifecycle.take_while_step.TakeWhileStep.EmitAndComplete
+    else ok lifecycle.take_while_step.TakeWhileStep.Complete
+
 /-- [fraktor_stream_domain::port::port_state::{fraktor_stream_domain::port::port_state::PortState}::new]:
     Source: 'crates/stream/domain/src/port/port_state.rs', lines 41:2-43:3
     Visibility: public -/

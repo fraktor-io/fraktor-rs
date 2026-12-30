@@ -16,9 +16,10 @@
 
 //! Flow whose elements carry a context (`FlowWithContext`, `FlowWithContextOps.scala`).
 
-use alloc::{boxed::Box, format, vec::Vec};
-use core::{convert::identity, mem, time::Duration};
+use alloc::{boxed::Box, format, string::String, vec::Vec};
+use core::{convert::identity, error::Error, fmt, mem, time::Duration};
 
+use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
 use fraktor_stream_domain::supervision::PreviousElement;
 
 use super::{
@@ -26,13 +27,14 @@ use super::{
   ContextOperator, ContextStage, ContextStep,
 };
 use crate::kernel::{
+  attributes::Attributes,
   dsl::{Flow, Sink},
   error::StreamError,
   graph_ops::{
     junction::{Broadcast, WireTap},
     GraphFragment, GraphStage,
   },
-  operators::{MapErrorStage, MapStage, TypedFlowStage},
+  operators::{LogStage, MapErrorStage, MapStage, TakeWhileStage, TypedFlowStage},
   shape::{FlowShape, UniformFanOutShape},
   sync::Arc,
   traversal::{Keep, NotUsed},
@@ -418,31 +420,28 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
   }
 
   /// Emits pairs while `p` holds and completes at the first that fails it, emitting that
-  /// one too when `inclusive` (`takeWhile`).
+  /// one too when `inclusive` (`takeWhile`, `FlowWithContextOps.scala:262-281`).
   #[must_use]
   pub fn take_while(self, p: impl Fn(&O) -> bool + Send + Sync + 'static, inclusive: bool) -> Self {
-    self.then("takeWhile", move |element, context| {
-      if p(&element) {
-        ContextStep::Emit((element, context))
-      } else if inclusive {
-        ContextStep::EmitAndFinish((element, context))
-      } else {
-        ContextStep::Finish
-      }
-    })
+    self.append(TakeWhileStage::new(move |(element, _): &(O, C)| p(element), inclusive))
+  }
+
+  /// Does what [`take_while`](Self::take_while) does with a predicate that may fail. The supervision
+  /// strategy decides about its `Err`, as about an exception thrown from `takeWhile`.
+  #[must_use]
+  pub fn try_take_while<E: Error + Send + Sync + 'static>(
+    self,
+    p: impl Fn(&O) -> Result<bool, E> + Send + Sync + 'static,
+    inclusive: bool,
+  ) -> Self {
+    self.append(TakeWhileStage::try_new(move |(element, _): &(O, C)| p(element), inclusive))
   }
 
   /// Emits pairs up to and including the first whose element satisfies `p`, then completes
-  /// (`takeUntil`).
+  /// (`takeUntil`, `FlowWithContextOps.scala:271-272`).
   #[must_use]
   pub fn take_until(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self {
-    self.then("takeUntil", move |element, context| {
-      if p(&element) {
-        ContextStep::EmitAndFinish((element, context))
-      } else {
-        ContextStep::Emit((element, context))
-      }
-    })
+    self.take_while(move |element| !p(element), true)
   }
 
   /// Skips pairs while `p` holds (`dropWhile`).
@@ -521,6 +520,58 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
     self.append(MapErrorStage::new(move |error| Some(f(error.clone()))))
   }
 
+  /// Logs each element via [`fmt::Display`], without its context, and the completion, the failure and
+  /// the cancellation of the stream (`log`, `FlowWithContextOps.scala:453-457`).
+  #[must_use]
+  pub fn log(self, name: impl Into<String>) -> Self
+  where
+    O: fmt::Display,
+  {
+    self.append(Self::log_stage(name, |element: &O| format!("{element}")))
+  }
+
+  /// Logs what `extract` makes of each element (`log(name, extract)`). The supervision strategy
+  /// decides about a panic of `extract`.
+  #[must_use]
+  pub fn log_with_extract<U: fmt::Display>(
+    self,
+    name: impl Into<String>,
+    extract: impl Fn(&O) -> U + Send + Sync + 'static,
+  ) -> Self {
+    self.append(Self::log_stage(name, extract))
+  }
+
+  /// Logs what `extract` makes of each element. The supervision strategy decides about its `Err`, as
+  /// about an exception thrown from the `extract` of `log`.
+  #[must_use]
+  pub fn try_log_with_extract<U: fmt::Display, E: Error + Send + Sync + 'static>(
+    self,
+    name: impl Into<String>,
+    extract: impl Fn(&O) -> Result<U, E> + Send + Sync + 'static,
+  ) -> Self {
+    self.append(LogStage::try_with_extract(name, move |(element, _): &(O, C)| extract(element)))
+  }
+
+  /// Logs each element with the logger `adapter` (`log(name)(log)`).
+  #[must_use]
+  pub fn log_with_adapter(self, name: impl Into<String>, adapter: LogPublisher) -> Self
+  where
+    O: fmt::Display,
+  {
+    self.append(Self::log_stage(name, |element: &O| format!("{element}")).with_adapter(adapter))
+  }
+
+  /// Logs what `extract` makes of each element with the logger `adapter` (`log(name, extract)(log)`).
+  #[must_use]
+  pub fn log_with_extract_and_adapter<U: fmt::Display>(
+    self,
+    name: impl Into<String>,
+    extract: impl Fn(&O) -> U + Send + Sync + 'static,
+    adapter: LogPublisher,
+  ) -> Self {
+    self.append(Self::log_stage(name, extract).with_adapter(adapter))
+  }
+
   /// Runs the elements through the one-to-one flow `flow` and pairs its outputs with the
   /// contexts in order (`unsafeDataVia`); `flow` must emit exactly one element per element.
   #[must_use]
@@ -561,6 +612,13 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
     combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static,
   ) -> FlowWithContext<I, O2, C2, Mat3> {
     FlowWithContext { flow: self.flow.via_mat(next.flow, combine) }
+  }
+
+  /// Replaces the attributes of this flow (`withAttributes`, `FlowWithContext.scala:170-171`,
+  /// `SourceWithContext.scala:141-142`).
+  #[must_use]
+  pub fn with_attributes(self, attributes: Attributes) -> Self {
+    Self { flow: self.flow.with_attributes(attributes) }
   }
 
   /// Transforms the materialized value of this flow (`mapMaterializedValue`).
@@ -637,6 +695,14 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
       Ok((FlowShape::new(ports.inlet(), ports.outlets()[0]), builder.not_used()))
     });
     Self { flow: self.flow.via(Flow::from_graph(graph)) }
+  }
+
+  /// The stage that logs what `extract` makes of the element of each pair.
+  fn log_stage<U: fmt::Display>(
+    name: impl Into<String>,
+    extract: impl Fn(&O) -> U + Send + Sync + 'static,
+  ) -> LogStage<(O, C)> {
+    LogStage::with_extract(name, move |(element, _): &(O, C)| extract(element))
   }
 
   /// Appends one stage.

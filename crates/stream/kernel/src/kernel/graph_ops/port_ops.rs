@@ -18,9 +18,10 @@
 
 use fraktor_stream_domain::graph_ops::GraphWiringError;
 
-use super::GraphDsl;
+use super::{GraphDsl, TypedFlow};
 use crate::kernel::{
   attributes::Attributes,
+  operators::TakeWhileStage,
   shape::{FlowShape, Inlet, Outlet, UniformFanInShape},
 };
 
@@ -66,5 +67,31 @@ impl<'a, T> PortOps<'a, T> {
   /// Always returns `GraphWiringError::PortOpsAttributes`.
   pub fn with_attributes(self, _attributes: Attributes) -> Result<Self, GraphWiringError> {
     Err(GraphWiringError::PortOpsAttributes)
+  }
+}
+
+impl<'a, T: Send + 'static> PortOps<'a, T> {
+  /// Adds a `takeWhile` stage, wires the outlet to it, and continues at its output: elements pass
+  /// while `p` holds, and the first one that it refuses ends the stream and passes only if
+  /// `inclusive` (`FlowOps.takeWhile`, `Flow.scala:1689-1731`, through `Graph.scala:1930-1960`).
+  ///
+  /// # Errors
+  /// Returns a wiring error if the outlet is unknown or already connected.
+  pub fn take_while(
+    self,
+    p: impl Fn(&T) -> bool + Send + Sync + 'static,
+    inclusive: bool,
+  ) -> Result<PortOps<'a, T>, GraphWiringError> {
+    let flow = self.builder.add(TypedFlow::new(TakeWhileStage::new(p, inclusive)));
+    self.via(&flow)
+  }
+
+  /// Does what [`take_while`](Self::take_while) does, up to and including the first element that
+  /// satisfies `p` (`FlowOps.takeUntil`, `Flow.scala:1708`).
+  ///
+  /// # Errors
+  /// Returns a wiring error if the outlet is unknown or already connected.
+  pub fn take_until(self, p: impl Fn(&T) -> bool + Send + Sync + 'static) -> Result<PortOps<'a, T>, GraphWiringError> {
+    self.take_while(move |element| !p(element), true)
   }
 }

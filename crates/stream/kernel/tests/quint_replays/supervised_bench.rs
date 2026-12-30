@@ -136,6 +136,12 @@ impl SupervisedBench {
         self.given += 1;
         self.sender.act(Act::Give(self.given * CONTEXT + pick::<u32>(step, "element")));
       },
+      | "SenderGivesLast" => {
+        self.given += 1;
+        self.completed = true;
+        let last = self.given * CONTEXT + pick::<u32>(step, "element");
+        self.sender.act(Act::All(vec![Act::Give(last), Act::Complete]));
+      },
       | "SenderCompletes" => {
         self.completed = true;
         self.sender.act(Act::Complete);

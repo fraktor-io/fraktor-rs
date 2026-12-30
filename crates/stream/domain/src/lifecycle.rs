@@ -26,6 +26,7 @@ mod follow_ups_tail;
 mod iterator_completion;
 mod shutdown_counter;
 mod stage_outcome;
+mod take_while_step;
 
 #[cfg(test)]
 #[path = "lifecycle_test.rs"]
@@ -41,3 +42,4 @@ pub use follow_ups_tail::FollowUpsTail;
 pub use iterator_completion::IteratorCompletion;
 pub use shutdown_counter::ShutdownCounter;
 pub use stage_outcome::StageOutcome;
+pub use take_while_step::TakeWhileStep;

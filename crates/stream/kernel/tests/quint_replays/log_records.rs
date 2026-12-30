@@ -29,13 +29,19 @@ use fraktor_actor_kernel::kernel::{
 #[derive(Clone, Debug)]
 pub(crate) struct Record {
   pub(crate) level: LogLevel,
+  pub(crate) source: String,
   pub(crate) message: String,
   pub(crate) has_cause: bool,
 }
 
 impl Record {
   fn of<E: LogEvent>(level: LogLevel, event: &E, has_cause: bool) -> Self {
-    Self { level, message: event.message().unwrap_or_default().to_string(), has_cause }
+    Self {
+      level,
+      source: event.log_source().to_string(),
+      message: event.message().unwrap_or_default().to_string(),
+      has_cause,
+    }
   }
 }
 
