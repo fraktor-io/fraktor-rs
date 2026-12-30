@@ -31,32 +31,35 @@ Run the complete example with `cargo run -p fraktor-examples --example adaptor_s
 
 ### Run on Tokio with `fraktor-actor-adaptor-tokio`
 
-Enable the `tokio` feature on `fraktor-actor` and launch the system with `fraktor_actor::adaptor::spawn_system`:
+Enable the `tokio` feature on `fraktor-actor` and start the system with `ActorSystem::create_with_setup` and a `TokioRuntimeSetup`:
 
 ```rust
 use std::time::Duration;
 
-use fraktor_actor::adaptor::spawn_system;
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_actor::adaptor::TokioRuntimeSetup;
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::{configuration::LoggingSettings, ActorSystem}, logging::LogLevel, setup::ActorSystemSetup,
+};
 use fraktor_examples::adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply};
 use tokio::{runtime::Builder, time::timeout};
 
 fn main() -> std::io::Result<()> {
   let limit = Duration::from_secs(5);
   let executor = Builder::new_current_thread().enable_time().build()?;
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-  let (running, (greeter, dead_letters)) = spawn_system(executor.handle(), "adaptor-tokio-hello", setup, |system| {
-    (system.actor_of(AdaptorGreeterActor::props()), system.dead_letters())
-  });
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(TokioRuntimeSetup::new(executor.handle().clone()));
+  let mut system = ActorSystem::create_with_setup("adaptor-tokio-hello", setup).expect("the system starts");
+  let greeter = system.actor_of(AdaptorGreeterActor::props());
 
-  let (answer, shutdown) = executor.block_on(async {
-    greeter.tell(GreeterCommand::RecordHello("fraktor".into()), dead_letters);
+  let (answer, termination) = executor.block_on(async {
+    greeter.tell(GreeterCommand::RecordHello("fraktor".into()), system.dead_letters());
     let answer = timeout(limit, greeter.ask(GreeterCommand::AskGreeting("fraktor".into()))).await;
-    let shutdown = timeout(limit, running.shutdown()).await;
-    (answer, shutdown)
+    let termination = timeout(limit, system.terminate()).await;
+    (answer, termination)
   });
   executor.shutdown_timeout(limit);
-  shutdown.expect("shutdown timed out").expect("driver failed");
+  termination.expect("termination timed out");
   let message = answer.expect("ask timed out").expect("ask failed");
   let reply = message.downcast_ref::<GreeterReply>().expect("unexpected reply");
   println!("adaptor=tokio");
@@ -66,7 +69,7 @@ fn main() -> std::io::Result<()> {
 }
 ```
 
-The current-thread runtime drives the actor system inside `executor.block_on`. On a multi-thread runtime with two or more workers, the actors of the default dispatcher run on those workers, several at a time. Wait for shutdown even if the request times out. Run the repository example with `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio`.
+Nobody has to drive the system. On a current-thread runtime, or one with a single worker, the default dispatcher runs its actors on threads of its own that have entered the runtime. On a multi-thread runtime with two or more workers, the actors run on those workers, several at a time. An actor can use Tokio, for example `tokio::spawn`, on both. Wait for the end of the system even if the request times out. Run the repository example with `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio`.
 
 ## Keep the process running until the system ends
 
@@ -80,11 +83,11 @@ use std::time::Duration;
 system.when_terminated().await_result(Duration::MAX);
 ```
 
-The dispatchers need their own threads, such as those of a `ForkJoinExecutorFactory`, because this wait drives the system only after `attach_wait_driver`. On Tokio, use `executor.block_on(running.when_terminated())` instead.
+The dispatchers need their own threads, such as those of a `ForkJoinExecutorFactory`, because this wait drives the system only after `attach_wait_driver`. On Tokio, use `executor.block_on(system.when_terminated())` instead.
 
 A failure of the root guardian `/` itself, such as a `Kill` sent to it, stops every actor, but `when_terminated` never completes, as in Pekko. A failure of your own guardian or of any other actor does not have this effect.
 
-To end the system when `main` returns, let `main` own the `ActorSystem`. Dropping the value terminates the system and waits for its end.
+To end the system when `main` returns, let `main` own the `ActorSystem`. Dropping the value terminates the system and waits for its end. On Tokio the drop does not wait, so wait for `terminate()` before `main` returns.
 
 Do not keep the only `ActorSystem` value in a `static`. Nothing drops it, so the process ends while the system still runs, and its actors do not receive `PostStop`.
 

@@ -31,32 +31,35 @@ system.attach_wait_driver();
 
 ### `fraktor-actor-adaptor-tokio` で Tokio 上で動かす
 
-`fraktor-actor` の `tokio` フィーチャを有効にし、`fraktor_actor::adaptor::spawn_system` で起動します。
+`fraktor-actor` の `tokio` フィーチャを有効にし、`ActorSystem::create_with_setup` に `TokioRuntimeSetup` を渡して起動します。
 
 ```rust
 use std::time::Duration;
 
-use fraktor_actor::adaptor::spawn_system;
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_actor::adaptor::TokioRuntimeSetup;
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::{configuration::LoggingSettings, ActorSystem}, logging::LogLevel, setup::ActorSystemSetup,
+};
 use fraktor_examples::adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply};
 use tokio::{runtime::Builder, time::timeout};
 
 fn main() -> std::io::Result<()> {
   let limit = Duration::from_secs(5);
   let executor = Builder::new_current_thread().enable_time().build()?;
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-  let (running, (greeter, dead_letters)) = spawn_system(executor.handle(), "adaptor-tokio-hello", setup, |system| {
-    (system.actor_of(AdaptorGreeterActor::props()), system.dead_letters())
-  });
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(TokioRuntimeSetup::new(executor.handle().clone()));
+  let mut system = ActorSystem::create_with_setup("adaptor-tokio-hello", setup).expect("the system starts");
+  let greeter = system.actor_of(AdaptorGreeterActor::props());
 
-  let (answer, shutdown) = executor.block_on(async {
-    greeter.tell(GreeterCommand::RecordHello("fraktor".into()), dead_letters);
+  let (answer, termination) = executor.block_on(async {
+    greeter.tell(GreeterCommand::RecordHello("fraktor".into()), system.dead_letters());
     let answer = timeout(limit, greeter.ask(GreeterCommand::AskGreeting("fraktor".into()))).await;
-    let shutdown = timeout(limit, running.shutdown()).await;
-    (answer, shutdown)
+    let termination = timeout(limit, system.terminate()).await;
+    (answer, termination)
   });
   executor.shutdown_timeout(limit);
-  shutdown.expect("shutdown timed out").expect("driver failed");
+  termination.expect("termination timed out");
   let message = answer.expect("ask timed out").expect("ask failed");
   let reply = message.downcast_ref::<GreeterReply>().expect("unexpected reply");
   println!("adaptor=tokio");
@@ -66,7 +69,7 @@ fn main() -> std::io::Result<()> {
 }
 ```
 
-単一スレッドのランタイムは `executor.block_on` の中でアクターシステムを駆動します。ワーカーが 2 本以上あるマルチスレッドのランタイムでは、既定ディスパッチャのアクターがそれらのワーカーの上で同時に動きます。リクエストがタイムアウトした場合も終了を待ちます。リポジトリのサンプルは `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` で実行できます。
+システムを駆動するコードは要りません。単一スレッドのランタイムや、ワーカーが 1 本のランタイムでは、既定ディスパッチャが、ランタイムに入った自分のスレッドでアクターを動かします。ワーカーが 2 本以上あるマルチスレッドのランタイムでは、アクターがそれらのワーカーの上で同時に動きます。どちらでも、アクターから `tokio::spawn` などの Tokio の機能を使えます。リクエストがタイムアウトした場合も、システムが終わるまで待ちます。リポジトリのサンプルは `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` で実行できます。
 
 ## システムが終わるまでプロセスを動かし続ける
 
@@ -80,11 +83,11 @@ use std::time::Duration;
 system.when_terminated().await_result(Duration::MAX);
 ```
 
-この待機がシステムを駆動するのは、`attach_wait_driver` を呼んだ場合だけです。それ以外では、`ForkJoinExecutorFactory` などで、ディスパッチャーに自分のスレッドを持たせておく必要があります。Tokio では、代わりに `executor.block_on(running.when_terminated())` を使います。
+この待機がシステムを駆動するのは、`attach_wait_driver` を呼んだ場合だけです。それ以外では、`ForkJoinExecutorFactory` などで、ディスパッチャーに自分のスレッドを持たせておく必要があります。Tokio では、代わりに `executor.block_on(system.when_terminated())` を使います。
 
 ルートガーディアン `/` 自身が失敗すると（`/` に `Kill` を送った場合など）、すべてのアクターが止まりますが、Pekko と同じく `when_terminated` は完了しません。自分で渡したガーディアンや、ほかのアクターの失敗では、こうなりません。
 
-`main` が戻るときにシステムを終わらせるには、`main` に `ActorSystem` を所有させます。値を破棄すると、システムを停止し、終わるまで待ちます。
+`main` が戻るときにシステムを終わらせるには、`main` に `ActorSystem` を所有させます。値を破棄すると、システムを停止し、終わるまで待ちます。Tokio では、破棄しても終わりを待ちません。`main` が戻る前に `terminate()` の完了を待ってください。
 
 `ActorSystem` の値を `static` だけに置かないでください。破棄されないため、システムが動いたままプロセスが終わり、アクターは `PostStop` を受け取りません。
 
