@@ -15,9 +15,6 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../scaladsl/GraphOpsIntegrationSpec.scala` (Pekko v2.0.0).
-//!
-//! The case at `:217-244` is open. It needs the stage of `Flow.filter` (`Flow.scala:1569`), which fraktor does not
-//! have yet. `Sink.seq` at `:249` is a `Sink.takeLast` without a limit, because there is no `Sink.seq` yet either.
 
 extern crate fraktor_actor;
 
@@ -27,16 +24,15 @@ use fraktor_stream_kernel::kernel::{
   dsl::{Flow, RunnableGraph, Sink, Source},
   graph_ops::{
     junction::{Balance, Broadcast, Merge},
-    GraphDsl, GraphFragment, Mat,
+    GraphDsl, GraphFlow, GraphFragment, Mat,
   },
-  operators::basic_sources_sinks::{SinkValue, TakeLastSink},
+  operators::basic_sources_sinks::SinkValue,
   shape::{Inlet, Outlet, Shape},
   traversal::{Keep, NotUsed},
 };
 use fraktor_stream_testkit::testkit::TestSubscriber;
 
 use super::{
-  from_materialization_spec::sink_of,
   graph_partial_spec::{add, connect_grouped, run_case},
   stage_blueprint::{await_result, head},
   stream_system::StreamSystem,
@@ -104,7 +100,7 @@ fn run_sorted(system: &StreamSystem, b: GraphDsl, value: Mat<SinkValue<Vec<i32>>
 }
 
 /// `GraphDSL.create(sinks) { implicit b => sinkList => source ~> broadcast; sinkList.foreach(broadcast ~> _) }`
-/// (`GraphOpsIntegrationSpec.scala:251-260`).
+/// (`GraphOpsIntegrationSpec.scala:224-232, 251-259`).
 fn broadcast_to<T: Clone + Send + 'static, M: Send + 'static>(
   source: &Source<T>,
   sinks: &[Sink<T, SinkValue<M>>],
@@ -298,12 +294,32 @@ fn be_possible_to_use_as_lego_bricks() {
   });
 }
 
+/// GraphDSLs must: be possible to use with generated components (`GraphOpsIntegrationSpec.scala:217-244`).
+#[test]
+fn be_possible_to_use_with_generated_components() {
+  run_case(|system| {
+    let sinks = ["a", "b", "c"].map(|prefix| {
+      Flow::from_graph(GraphFlow::identity())
+        .filter(move |element: &&str| element.starts_with(prefix))
+        .to_mat(head(), Keep::right)
+    });
+
+    let g = broadcast_to(&Source::from_vec(vec!["ax", "bx", "cx"]), &sinks);
+    let result: Vec<&str> = g.run(system).unwrap().iter().map(await_result).collect();
+
+    assert_eq!(result.len(), 3);
+    assert_eq!(result[0], "ax");
+    assert_eq!(result[1], "bx");
+    assert_eq!(result[2], "cx");
+  });
+}
+
 /// GraphDSLs must: be possible to use with generated components if list has no tail
 /// (`GraphOpsIntegrationSpec.scala:246-268`).
 #[test]
 fn be_possible_to_use_with_generated_components_if_list_has_no_tail() {
   run_case(|system| {
-    let sinks = [sink_of(TakeLastSink::<i32>::new(usize::MAX))];
+    let sinks = [Sink::<i32, SinkValue<Vec<i32>>>::seq()];
 
     let g = broadcast_to(&Source::from_vec(vec![1, 2, 3]), &sinks);
     let result: Vec<Vec<i32>> = g.run(system).unwrap().iter().map(await_result).collect();
