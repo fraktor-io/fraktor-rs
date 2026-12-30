@@ -25,6 +25,7 @@ pub mod selection_handler;
 pub mod tcp;
 pub mod udp;
 pub mod udp_connected;
+mod udp_shared;
 
 pub use buffer_allocation_error::BufferAllocationError;
 pub use buffer_lease::BufferLease;

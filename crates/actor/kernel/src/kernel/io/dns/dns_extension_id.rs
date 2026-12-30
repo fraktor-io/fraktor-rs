@@ -19,7 +19,7 @@
 use super::{DnsExt, SimpleDnsCache};
 use crate::kernel::{
   actor::{
-    actor_system::ActorSystem,
+    actor_system::{ActorSystem, WeakActorSystem},
     extension::{ExtensionError, ExtensionId},
     Props,
   },
@@ -49,6 +49,13 @@ impl DnsExtensionId {
     let resolver =
       if resolver.dispatcher().is_some() { resolver } else { resolver.with_dispatcher(INTERNAL_DISPATCHER_ID) };
     Self { cache, resolver }
+  }
+
+  /// The extension, for an actor of `system`. The first request creates it.
+  pub(in super::super) fn get_from_actor(&self, system: &WeakActorSystem) -> Result<Arc<DnsExt>, ExtensionError> {
+    system.register_extension_with(self, |system| {
+      DnsExt::start(Arc::clone(&self.cache), self.resolver.clone(), |props, name| system.system_actor_of(props, name))
+    })
   }
 }
 
