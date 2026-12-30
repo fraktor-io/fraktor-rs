@@ -30,6 +30,7 @@ mod socket_buffer_size;
 mod socket_option_kind;
 mod socket_option_phase;
 pub mod tcp;
+pub mod udp;
 
 pub use buffer_pool_state::BufferPoolState;
 pub use buffer_return::BufferReturn;

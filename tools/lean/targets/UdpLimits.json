@@ -1,0 +1,37 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/io/udp/datagram_buffer.rs",
+    "crates/actor/domain/src/io/udp/receive_budget.rs",
+    "crates/actor/domain/src/io/udp/udp_limits.rs",
+    "crates/actor/domain/src/io/udp/udp_limits_config.rs",
+    "crates/actor/domain/src/io/udp/udp_setting.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/UdpLimits.lean",
+    "tools/lean/product/UdpLimits/*"
+  ],
+  "axioms_file": "product/UdpLimits/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::io::udp::udp_limits::UdpLimits::new,crate::io::udp::udp_limits::UdpLimits::nr_of_selectors,crate::io::udp::udp_limits::UdpLimits::max_channels_per_selector,crate::io::udp::udp_limits::UdpLimits::selector_association_retries,crate::io::udp::udp_limits::UdpLimits::direct_buffer,crate::io::udp::udp_limits::UdpLimits::direct_buffer_pool_limit,crate::io::udp::udp_limits::UdpLimits::listener_budget,crate::io::udp::udp_limits::UdpLimits::connection_budget,crate::io::udp::datagram_buffer::DatagramBuffer::new,crate::io::udp::datagram_buffer::DatagramBuffer::bytes,crate::io::udp::datagram_buffer::DatagramBuffer::carried,crate::io::udp::receive_budget::ReceiveBudget::read_again",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "UdpLimits.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/UdpLimits/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/UdpLimits/Funs.lean"
+      }
+    ]
+  }
+}
