@@ -26,7 +26,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor::adaptor::{ManualRuntimeSetup, StdRuntimeSetup};
+use fraktor_actor::adaptor::{ManualRuntimeSetup, StdRuntimeSetup, TokioRuntimeSetup};
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef as ClassicActorRef,
   actor::logging::{Error, LogEvent},
@@ -45,6 +45,8 @@ use fraktor_actor_typed_kernel::{
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, ManualTime, TestError, TestKitSettings,
 };
+
+use tokio::runtime::Builder;
 
 use std::any;
 use std::mem;
@@ -410,4 +412,26 @@ fn the_other_kits_wait_for_a_system_that_runs_itself() {
   time.expect_no_message_for(Duration::from_secs(59), &probe);
   time.time_passes(Duration::from_secs(1));
   probe.expect_message("time");
+}
+
+#[test]
+fn a_kit_waits_for_a_system_that_runs_on_tokio() {
+  let threads = |workers| Builder::new_multi_thread().worker_threads(workers).enable_time().build();
+  for runtime in [Builder::new_current_thread().enable_time().build(), threads(1), threads(4)] {
+    let runtime = runtime.expect("a runtime");
+    let setup = TokioRuntimeSetup::new(runtime.handle().clone());
+    let mut kit = ActorTestKit::with_setup("KitTokio", setup);
+    let probe = kit.create_test_probe();
+    let reply_to = probe.actor_ref().clone();
+    let actor = kit.spawn(Behaviors::receive_message(move |()| {
+      reply_to.tell((thread::current().id(), TokioRuntimeSetup::try_current().is_ok()));
+      Behaviors::same()
+    }));
+    actor.tell(());
+    let (thread, in_runtime) = probe.receive_message();
+    assert!(thread != thread::current().id() && in_runtime, "a thread of the runtime runs the actor");
+    kit.stop(&actor);
+    kit.shutdown_test_kit();
+    assert!(kit.system().when_terminated().is_completed());
+  }
 }
