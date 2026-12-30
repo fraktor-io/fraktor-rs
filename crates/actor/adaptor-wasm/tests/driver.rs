@@ -219,3 +219,74 @@ fn each_pump_delivers_at_most_one_message_and_returns_to_the_host() {
   assert!(seen.windows(2).all(|pair| pair[1] - pair[0] <= 1), "a pump delivered several messages: {seen:?}");
   assert!(pumps > 5, "{pumps} pumps for five messages");
 }
+
+#[test]
+fn reused_and_cloned_wasm_runtime_setup_allocates_disjoint_timer_tokens() {
+  let host = Arc::new(FakeHost::default());
+  let setup = WasmRuntimeSetup::new(host.clone());
+  let mut system_one = ActorSystem::create_with_setup("wasm-shared-1", setup.clone()).expect("first system starts");
+  let mut system_two = ActorSystem::create_with_setup("wasm-shared-2", setup).expect("second system starts");
+
+  let elapsed_one = Arc::new(Mutex::new(Vec::new()));
+  let elapsed_two = Arc::new(Mutex::new(Vec::new()));
+  let (h1, e1) = (host.clone(), Arc::clone(&elapsed_one));
+  let (h2, e2) = (host.clone(), Arc::clone(&elapsed_two));
+  let ticker_one = system_one.actor_of(Props::new(move || Ticker { host: h1.clone(), elapsed: Arc::clone(&e1) }));
+  let ticker_two = system_two.actor_of(Props::new(move || Ticker { host: h2.clone(), elapsed: Arc::clone(&e2) }));
+  ticker_one.tell(Start, system_one.dead_letters());
+  ticker_two.tell(Start, system_two.dead_letters());
+
+  let mut pump_one = WasmPump::attach(&system_one).expect("attach first pump");
+  let mut pump_two = WasmPump::attach(&system_two).expect("attach second pump");
+
+  // Pump both systems until both arm timed waits concurrently on the shared host.
+  for _ in 0..1_000 {
+    let _ = clock::take_pump_request(&host);
+    assert!(pump_one.pump().is_pending(), "first system stays active while timer is pending");
+    assert!(pump_two.pump().is_pending(), "second system stays active while timer is pending");
+    if host.armed().len() == 2 && !clock::take_pump_request(&host) {
+      break;
+    }
+  }
+  let armed_both = host.armed();
+  assert_eq!(armed_both.len(), 2, "both pumps must arm distinct concurrent timers on the shared host");
+  assert_ne!(armed_both[0], armed_both[1], "timer tokens must be unique across systems sharing a host");
+
+  // Waking only the second pump must cancel only its timer, leaving the first timer armed.
+  pump_two.wake_signal().notify();
+  assert!(pump_two.pump().is_pending());
+  let armed_after_wake = host.armed();
+  assert_eq!(armed_after_wake.len(), 2, "second pump re-arms with a fresh token while first timer stays intact");
+  assert!(armed_after_wake.contains(&armed_both[0]), "first system's armed timer must not be cancelled");
+  assert!(!armed_after_wake.contains(&armed_both[1]), "second system's cancelled timer must be replaced");
+
+  // Drive both systems to completion on the shared host event loop.
+  let mut done_one = false;
+  let mut done_two = false;
+  for _ in 0..20_000 {
+    if clock::take_pump_request(&host) {
+      if !done_one && matches!(pump_one.pump(), Poll::Ready(DriveEnd::Terminated(_))) {
+        done_one = true;
+      }
+      if !done_two && matches!(pump_two.pump(), Poll::Ready(DriveEnd::Terminated(_))) {
+        done_two = true;
+      }
+      if done_one && done_two {
+        break;
+      }
+      continue;
+    }
+    let due = clock::advance_to_next_deadline(&host);
+    assert!(!due.is_empty(), "shared host stalled with no pending pumps or timers");
+    for token in due {
+      assert!(host.fire(token));
+      let matched_one = !done_one && pump_one.on_timer(token);
+      let matched_two = !done_two && pump_two.on_timer(token);
+      assert!(matched_one ^ matched_two, "token {token} must belong to exactly one system");
+    }
+  }
+  assert!(done_one && done_two, "both systems must terminate cleanly");
+  assert_eq!(host.armed(), Vec::<u32>::new(), "no timers remain armed after both systems terminate");
+  assert_eq!(elapsed_one.lock().unwrap().iter().map(|(n, _)| *n).collect::<Vec<_>>(), [1, 2, 3]);
+  assert_eq!(elapsed_two.lock().unwrap().iter().map(|(n, _)| *n).collect::<Vec<_>>(), [1, 2, 3]);
+}
