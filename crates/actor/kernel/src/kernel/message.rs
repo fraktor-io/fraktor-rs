@@ -20,12 +20,14 @@
 
 mod auto_received_kind;
 mod envelope;
+mod message_cast;
 mod message_envelope;
 mod message_kind;
 mod message_transport;
 
 pub(crate) use auto_received_kind::AutoReceivedKind;
 pub use envelope::Envelope;
+pub use message_cast::MessageCast;
 pub use message_envelope::MessageEnvelope;
 pub(crate) use message_kind::MessageKind;
 pub use message_transport::MessageTransport;
@@ -71,7 +73,8 @@ trait Payload: Any + Send + Sync {
   }
   fn as_any(&self) -> Option<&dyn Any>;
   fn take_into(&mut self, slot: &mut dyn Any);
-  fn take_erased(&mut self) -> Box<dyn Any + Send>;
+  /// Takes the payload out, or `None` while somebody else holds it.
+  fn take_erased(&mut self) -> Option<Box<dyn Any + Send>>;
   fn fmt_display(&self, formatter: &mut fmt::Formatter<'_>) -> Option<fmt::Result>;
   fn has_display(&self) -> bool;
   fn consistent_hash_key(&self) -> Option<ConsistentHashKey> {
@@ -101,8 +104,8 @@ impl<M: Any + Send + Sync> Payload for PlainPayload<M> {
     }
   }
 
-  fn take_erased(&mut self) -> Box<dyn Any + Send> {
-    Box::new(self.0.take().expect("owned message has a payload"))
+  fn take_erased(&mut self) -> Option<Box<dyn Any + Send>> {
+    self.0.take().map(|payload| Box::new(payload) as _)
   }
 
   fn fmt_display(&self, _formatter: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {
@@ -153,8 +156,8 @@ impl<M: MessageEnvelope> Payload for EnvelopePayload<M> {
     }
   }
 
-  fn take_erased(&mut self) -> Box<dyn Any + Send> {
-    Box::new(self.0.take().expect("owned message has a payload"))
+  fn take_erased(&mut self) -> Option<Box<dyn Any + Send>> {
+    self.0.take().map(|payload| Box::new(payload) as _)
   }
 
   fn fmt_display(&self, _formatter: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {
@@ -189,8 +192,8 @@ impl<M: Any + Send + Sync + fmt::Display> Payload for DisplayPayload<M> {
     }
   }
 
-  fn take_erased(&mut self) -> Box<dyn Any + Send> {
-    Box::new(self.0.take().expect("owned message has a payload"))
+  fn take_erased(&mut self) -> Option<Box<dyn Any + Send>> {
+    self.0.take().map(|payload| Box::new(payload) as _)
   }
 
   fn fmt_display(&self, formatter: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {
@@ -226,8 +229,8 @@ impl<M: Any + ConsistentHashable> Payload for HashablePayload<M> {
     }
   }
 
-  fn take_erased(&mut self) -> Box<dyn Any + Send> {
-    Box::new(self.0.take().expect("owned message has a payload"))
+  fn take_erased(&mut self) -> Option<Box<dyn Any + Send>> {
+    self.0.take().map(|payload| Box::new(payload) as _)
   }
 
   fn fmt_display(&self, _formatter: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {
@@ -415,10 +418,12 @@ impl Message {
   /// Returns the original message when another handle shares its payload.
   pub fn try_into_erased_payload(self) -> Result<Box<dyn Any + Send>, Self> {
     let mut message = self;
-    match Arc::get_mut(&mut message.payload) {
-      | Some(payload) => Ok(payload.take_erased()),
-      | None => Err(message),
-    }
+    message.payload_mut().and_then(Payload::take_erased).ok_or(message)
+  }
+
+  /// Returns the payload when no other handle shares it.
+  fn payload_mut(&mut self) -> Option<&mut dyn Payload> {
+    Arc::get_mut(&mut self.payload)
   }
 
   /// Calls `inspect` with a borrow of the concrete payload as `dyn Any`.

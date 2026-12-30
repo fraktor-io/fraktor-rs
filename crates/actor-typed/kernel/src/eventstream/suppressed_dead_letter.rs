@@ -76,11 +76,8 @@ impl SuppressedDeadLetter {
       return lent.message().map(f);
     }
     let carried = raw.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>()?;
-    if !carried.carries::<T>() {
-      return None;
-    }
-    let lent = LentMessage::lend(carried);
-    lent.message().and_then(|boxed| boxed.downcast_ref::<T>()).map(f)
+    let lent = LentMessage::lend_carrying::<T>(carried)?;
+    lent.view::<T>().map(f)
   }
 }
 

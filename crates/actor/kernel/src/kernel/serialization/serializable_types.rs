@@ -25,7 +25,7 @@ use core::any::{Any, TypeId};
 use crate::kernel::{
   actor::{deploy::Scope, NoSerializationVerificationNeeded},
   bytes::byte_string::ByteString,
-  message::{Message, MessageTransport},
+  message::{Message, MessageCast},
   sync::{arc_dyn, Arc},
 };
 
@@ -33,8 +33,6 @@ use super::SerializableType;
 
 /// How a message of a type becomes the scope of a deployment. Pekko casts with the class at run time.
 type ScopeCast = fn(&Message) -> Option<Arc<dyn Scope>>;
-
-type MessageCast = fn(&dyn MessageTransport) -> Option<Message>;
 
 /// The lookup of registered message types and their declared subtype hierarchy.
 ///
@@ -65,6 +63,11 @@ impl SerializableTypes {
   /// A serializer reads a shared [`Message`]. For typed sends the registration
   /// also converts the owned value in its transport into that shared message.
   ///
+  /// With [`serialize-messages`](super::SerializationSettings::with_serialize_messages), a typed actor
+  /// takes what a serializer read by value. When the serializer keeps a handle on that message, the
+  /// actor cannot have it and reports it as unhandled. Register such a type with
+  /// [`register_cloneable`](Self::register_cloneable).
+  ///
   /// Returns the type descriptor used by programmatic bindings.
   ///
   /// # Panics
@@ -73,10 +76,24 @@ impl SerializableTypes {
   /// an abstract type.
   pub fn register<T: Any + Send + Sync>(&mut self, name: &str) -> SerializableType {
     let ty = self.register_name::<T>(name);
-    self.messages.insert(TypeId::of::<T>(), |transport| {
-      let value = transport.take_payload()?.downcast::<T>().ok()?;
-      Some(Message::new(*value))
-    });
+    self.messages.entry(TypeId::of::<T>()).or_insert_with(MessageCast::of::<T>);
+    ty
+  }
+
+  /// Registers a type as [`register`](Self::register) does, and lets a typed actor receive a clone of a
+  /// message that others still hold.
+  ///
+  /// In Pekko a serializer may answer with an object that it keeps, and the actor receives that
+  /// object. A typed actor here takes its message by value.
+  ///
+  /// Returns the type descriptor used by programmatic bindings.
+  ///
+  /// # Panics
+  ///
+  /// Panics as [`register`](Self::register) does.
+  pub fn register_cloneable<T: Any + Clone + Send + Sync>(&mut self, name: &str) -> SerializableType {
+    let ty = self.register::<T>(name);
+    self.messages.insert(TypeId::of::<T>(), MessageCast::copying::<T>());
     ty
   }
 
@@ -110,7 +127,7 @@ impl SerializableTypes {
   ///
   /// Panics as [`register`](Self::register) does.
   pub fn register_scope<T: Scope + Clone>(&mut self, name: &str) -> SerializableType {
-    let ty = self.register::<T>(name);
+    let ty = self.register_cloneable::<T>(name);
     self.scopes.insert(TypeId::of::<T>(), |message| {
       let scope = message.downcast_ref::<T>()?.clone();
       Some(arc_dyn(scope, |scope| scope))

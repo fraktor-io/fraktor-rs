@@ -23,4 +23,4 @@ mod slot;
 
 pub(crate) use lent_message::LentMessage;
 pub(crate) use message::CarriedMessage;
-pub(crate) use slot::CarriedSlot;
+pub(crate) use slot::{CarriedSlot, Held, SharedMessage};

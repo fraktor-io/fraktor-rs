@@ -518,6 +518,7 @@ pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::starting_at(mess
 pub const fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolve::request_type(&self) -> RequestType	stored-value
 pub const fn fraktor_actor_kernel::kernel::io::selection_handler::ChannelRegistration::key(&self) -> ChannelKey	io-selection-handler
 pub const fn fraktor_actor_kernel::kernel::io::selection_handler::Retry::retries_left(&self) -> u32	io-selection-handler
+pub const fn fraktor_actor_kernel::kernel::message::MessageCast::type_name(&self) -> &'static str	serialize-messages-verification
 pub const fn fraktor_actor_kernel::kernel::pattern::AskStart::decide(recipient_terminated: bool, timeout_is_zero: bool) -> Self	ask-start
 pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::error_type(&self) -> Option<&'static str>	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::success_message(message: Message) -> Self	remote-actor-message-serializers
@@ -5088,12 +5089,15 @@ pub fn fraktor_actor_kernel::kernel::message::Message::try_into_erased_payload(s
 pub fn fraktor_actor_kernel::kernel::message::Message::try_into_inner<T: Any>(self) -> Result<T, Self>	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::unwrapped_type_name(&self) -> &'static str	remote-logging-instrument
 pub fn fraktor_actor_kernel::kernel::message::Message::with_display<M: Any + Send + Sync + fmt::Display>(payload: M) -> Self	gap-data-types
+pub fn fraktor_actor_kernel::kernel::message::MessageCast::copy(&self, message: &Message) -> Option<Box<dyn Any + Send>>	serialize-messages-verification
+pub fn fraktor_actor_kernel::kernel::message::MessageCast::own(&self, message: Message) -> Result<Box<dyn Any + Send>, Message>	serialize-messages-verification
+pub fn fraktor_actor_kernel::kernel::message::MessageCast::share(&self, value: Box<dyn Any + Send>) -> Result<Message, Box<dyn Any + Send>>	serialize-messages-verification
 pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::message_type_id(&self) -> TypeId	data-value
 pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::message_type_name(&self) -> &'static str	serialize-messages-verification
 pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::receive_timeout_type_id(&self) -> TypeId	data-value
 pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::transport(&self) -> Option<&dyn MessageTransport>	serialize-messages-verification
-pub fn fraktor_actor_kernel::kernel::message::MessageTransport::rewrap(&self, decoded: Message) -> Option<Message>	serialize-messages-verification
-pub fn fraktor_actor_kernel::kernel::message::MessageTransport::take_payload(&self) -> Option<Box<dyn Any + Send>>	serialize-messages-verification
+pub fn fraktor_actor_kernel::kernel::message::MessageTransport::rewrap(&self, decoded: Message, cast: MessageCast) -> Result<Message, SerializationError>	serialize-messages-verification
+pub fn fraktor_actor_kernel::kernel::message::MessageTransport::share(&self, cast: MessageCast) -> Option<Message>	serialize-messages-verification
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::await_result(&self, max: Duration) -> Message	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::into_on_complete(self, callback: impl FnOnce(Result<Message, AskError>) + Send + 'static)	typed-context-ask
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::is_completed(&self) -> bool	gap-actor-time
@@ -5332,6 +5336,7 @@ pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::for_messa
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::is_assignable_from(&self, parent: &SerializableType, child: &SerializableType) -> bool	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register<T: Any + Send + Sync>(&mut self, name: &str) -> SerializableType	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_abstract(&mut self, name: &str) -> SerializableType	serialization-type-names
+pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_cloneable<T: Any + Clone + Send + Sync>(&mut self, name: &str) -> SerializableType	serialize-messages-verification
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_no_verification<T: NoSerializationVerificationNeeded>(&mut self, name: &str) -> SerializableType	serialize-messages-verification
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_scope<T: Scope + Clone>(&mut self, name: &str) -> SerializableType	deployment-scope-types
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::scope_of(&self, message: &Message) -> Option<Arc<dyn Scope>>	deployment-scope-types
@@ -13747,6 +13752,7 @@ pub struct fraktor_actor_kernel::kernel::io::selection_handler::SelectionHandler
 pub struct fraktor_actor_kernel::kernel::io::selection_handler::WorkerForCommand	io-selection-handler
 pub struct fraktor_actor_kernel::kernel::message::Envelope	gap-data-types
 pub struct fraktor_actor_kernel::kernel::message::Message	gap-data-types
+pub struct fraktor_actor_kernel::kernel::message::MessageCast	serialize-messages-verification
 pub struct fraktor_actor_kernel::kernel::pattern::AskFuture	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::pattern::ErrorMessage	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::pattern::GracefulStopFuture	gap-actor-time

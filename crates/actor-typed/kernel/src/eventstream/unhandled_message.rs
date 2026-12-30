@@ -96,7 +96,7 @@ impl UnhandledMessage {
     }
     let boxed = raw.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>()?;
     let lent = LentMessage::lend_carrying::<T>(boxed)?;
-    lent.message().and_then(|message| message.downcast_ref::<T>()).map(f)
+    lent.view::<T>().map(f)
   }
 }
 
