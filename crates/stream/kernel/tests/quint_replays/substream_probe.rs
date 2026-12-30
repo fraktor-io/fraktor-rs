@@ -18,7 +18,6 @@
 //! of the stage on a clock that the tests move.
 
 use std::{
-  num::NonZeroUsize,
   sync::{Arc, Mutex},
   time::Duration,
 };
@@ -209,7 +208,7 @@ fn build(stage: Stage, registry: &StageTimerRegistry, alive: &Arc<()>) -> StageL
     | Stage::GroupBy { recreation } => {
       let alive = Arc::downgrade(alive);
       let key = move |item: &Item| Ok((key_of(item)?, alive.upgrade().expect("a running probe")));
-      GroupByStage::new(NonZeroUsize::new(2).expect("positive"), key)
+      GroupByStage::new(2, key)
         .with_allow_closed_substream_recreation(recreation)
         .build_stage_logic(STAGE, 0, 1, registry, &attributes)
         .expect("groupBy")

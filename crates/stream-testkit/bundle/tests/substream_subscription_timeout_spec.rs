@@ -22,7 +22,7 @@
 
 extern crate fraktor_actor;
 
-use std::{num::NonZeroUsize, thread::sleep, time::Duration};
+use std::{thread::sleep, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
   attributes::{StreamAttributes, SubscriptionTimeoutMode},
@@ -71,8 +71,7 @@ fn prefix_and_tail_one() -> Flow<i32, (Vec<i32>, SubSource<i32>), NotUsed> {
 /// `source.groupBy(maxSubstreams, key).lift(key)`
 /// (`Flow.scala:2722-2735`, `SubFlow.scala:72`, `FlowGroupBySpec.scala:44-49`).
 fn group_by_and_lift(source: Source<i32>, max_substreams: usize, key: fn(i32) -> i32) -> Source<(i32, Source<i32>)> {
-  let group_by =
-    GroupByStage::new(NonZeroUsize::new(max_substreams).expect("positive"), move |element: &i32| Ok(key(*element)));
+  let group_by = GroupByStage::new(max_substreams, move |element: &i32| Ok(key(*element)));
   source.via_stage(group_by).via(flat_map_merge(1, move |substream: SubSource<i32>| {
     source_of(substream).via(prefix_and_tail_one()).via(Flow::from_function(
       move |(prefix, tail): (Vec<i32>, SubSource<i32>)| {

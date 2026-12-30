@@ -33,7 +33,6 @@ mod support {
 use std::{
   future::{poll_fn, ready, Future},
   mem,
-  num::NonZeroUsize,
   panic::panic_any,
   pin::Pin,
   sync::{
@@ -384,10 +383,9 @@ fn a_thrown_stream_error_reaches_the_decider_and_the_receiver_as_it_is() {
   let attributes = Attributes::from_attribute(SubscriptionTimeoutAttribute::new(SubscriptionTimeoutMode::Cancel, 5000))
     .and_attribute(SupervisionStrategyAttribute::new(decider));
   let error = thrown.clone();
-  let group_by =
-    GroupByStage::new(NonZeroUsize::MIN, move |_: &i32| -> Result<i32, StreamError> { panic_any(error.clone()) })
-      .build_stage_logic(1, 0, 1, &registry, &attributes)
-      .unwrap();
+  let group_by = GroupByStage::new(1, move |_: &i32| -> Result<i32, StreamError> { panic_any(error.clone()) })
+    .build_stage_logic(1, 0, 1, &registry, &attributes)
+    .unwrap();
   let out: CollectState<SubSource<i32>> = run_flow(vec![1], group_by);
   assert_same_instance(&asked.lock().unwrap(), &thrown);
   assert_same_instance(out.failed.as_slice(), &thrown);
@@ -409,7 +407,7 @@ fn group_by_and_split_resume_panic_in_key_fn_and_predicate() {
     .and_attribute(SupervisionStrategyAttribute::new(SupervisionDecider::resuming()));
 
   // GroupBy: key_for panics on 2, elements 1 and 3 still open substreams.
-  let gb = GroupByStage::new(NonZeroUsize::new(4).unwrap(), |x: &i32| {
+  let gb = GroupByStage::new(4, |x: &i32| {
     assert_ne!(*x, 2, "groupBy key panic");
     Ok(*x)
   })

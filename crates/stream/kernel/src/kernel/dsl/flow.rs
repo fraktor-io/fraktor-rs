@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, Log
 
 use super::{
   setup_stage::{SetupStage, SETUP},
-  Sink, Source,
+  Sink, Source, SubFlow,
 };
 use crate::kernel::{
   attributes::Attributes,
@@ -47,7 +47,7 @@ use crate::kernel::{
     LogStage, LogWithMarkerStage, MapStage, TakeWhileStage, TypedFlowStage,
   },
   shape::{FlowShape, Inlet, Outlet},
-  substream::{prefix_and_tail::FlatMapPrefixStage, sink::SubSink, source::SubSource},
+  substream::{prefix_and_tail::FlatMapPrefixStage, sink::SubSink, source::SubSource, GroupByStage},
   traversal::{Keep, NotUsed},
 };
 
@@ -555,6 +555,51 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
   {
     let junction = ZipLatestWith::new(move |(left, right)| combine(left, right), eager_complete);
     self.via_mat(Flow::zipping_latest(junction, that), mat)
+  }
+
+  /// Demultiplexes the incoming stream into separate substreams, one per computed key
+  /// (`FlowOps.groupBy`, `Flow.scala:2722-2751`).
+  ///
+  /// At most `max_substreams` distinct keys may be opened (counting closed keys unless
+  /// `allow_closed_substream_recreation` is `true`). A panic of `f` goes through the supervision
+  /// strategy.
+  #[must_use]
+  pub fn group_by<K: Ord + Clone + Send + 'static>(
+    self,
+    max_substreams: usize,
+    f: impl Fn(&Out) -> K + Send + Sync + 'static,
+    allow_closed_substream_recreation: bool,
+  ) -> SubFlow<Flow<In, SubSource<Out>, Mat>, Out, Out> {
+    let stage = GroupByStage::new(max_substreams, move |elem| Ok(f(elem)))
+      .with_allow_closed_substream_recreation(allow_closed_substream_recreation);
+    SubFlow::new(self.via_stage(stage))
+  }
+
+  /// Like [`group_by`](Self::group_by), supervising an `Err` of `f` as a thrown exception.
+  #[must_use]
+  pub fn try_group_by<K: Ord + Clone + Send + 'static, E: Error + Send + Sync + 'static>(
+    self,
+    max_substreams: usize,
+    f: impl Fn(&Out) -> Result<K, E> + Send + Sync + 'static,
+    allow_closed_substream_recreation: bool,
+  ) -> SubFlow<Flow<In, SubSource<Out>, Mat>, Out, Out> {
+    let stage = GroupByStage::new(max_substreams, move |elem| f(elem).map_err(StreamError::from_error))
+      .with_allow_closed_substream_recreation(allow_closed_substream_recreation);
+    SubFlow::new(self.via_stage(stage))
+  }
+
+  /// Like [`group_by`](Self::group_by), where `None` stands for Pekko's `null` key and fails with
+  /// [`IllegalArgumentError`](crate::kernel::io::IllegalArgumentError) (`StreamOfStreams.scala:474`).
+  #[must_use]
+  pub fn group_by_optional<K: Ord + Clone + Send + 'static>(
+    self,
+    max_substreams: usize,
+    f: impl Fn(&Out) -> Option<K> + Send + Sync + 'static,
+    allow_closed_substream_recreation: bool,
+  ) -> SubFlow<Flow<In, SubSource<Out>, Mat>, Out, Out> {
+    let stage = GroupByStage::new_optional(max_substreams, f)
+      .with_allow_closed_substream_recreation(allow_closed_substream_recreation);
+    SubFlow::new(self.via_stage(stage))
   }
 
   /// Transforms the materialized value of this flow (`Flow.mapMaterializedValue`).

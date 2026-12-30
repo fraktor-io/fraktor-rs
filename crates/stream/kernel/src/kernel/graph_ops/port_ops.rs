@@ -23,7 +23,7 @@ use fraktor_stream_domain::graph_ops::GraphWiringError;
 use super::{zip_unzip::latest_with::ZipLatestWith, GraphDsl, GraphFlow, TypedFlow};
 use crate::kernel::{
   attributes::Attributes,
-  dsl::{Flow, Source},
+  dsl::{Flow, Sink, Source, SubFlow},
   error::StreamError,
   operators::{
     collect::{CollectFirstStage, CollectWhileStage},
@@ -35,6 +35,7 @@ use crate::kernel::{
     MapStage, TakeWhileStage, TypedFlowStage,
   },
   shape::{FlowShape, Inlet, Outlet, UniformFanInShape},
+  substream::{source::SubSource, GroupByStage},
   traversal::NotUsed,
 };
 
@@ -401,6 +402,71 @@ impl<'a, T: Send + 'static> PortOps<'a, T> {
     let (shape, value) = Flow::zipping_latest(junction, that).graph().add_to(self.builder)?;
     self.builder.discard(value)?;
     self.via(&shape)
+  }
+
+  /// Demultiplexes the outlet's elements into separate substreams, one per computed key
+  /// (`FlowOps.groupBy`, `Flow.scala:2722-2751`, through `Graph.scala:1930-1960`).
+  ///
+  /// # Errors
+  ///
+  /// Returns a wiring error if either port is unknown or already connected.
+  pub fn group_by<K: Ord + Clone + Send + 'static>(
+    self,
+    max_substreams: usize,
+    f: impl Fn(&T) -> K + Send + Sync + 'static,
+    allow_closed_substream_recreation: bool,
+  ) -> Result<SubFlow<PortOps<'a, SubSource<T>>, T, T>, GraphWiringError> {
+    let stage = GroupByStage::new(max_substreams, move |elem| Ok(f(elem)))
+      .with_allow_closed_substream_recreation(allow_closed_substream_recreation);
+    Ok(SubFlow::new(self.append(stage)?))
+  }
+
+  /// Like [`group_by`](Self::group_by), supervising an `Err` of `f` as a thrown exception.
+  ///
+  /// # Errors
+  ///
+  /// Returns a wiring error if either port is unknown or already connected.
+  pub fn try_group_by<K: Ord + Clone + Send + 'static, E: Error + Send + Sync + 'static>(
+    self,
+    max_substreams: usize,
+    f: impl Fn(&T) -> Result<K, E> + Send + Sync + 'static,
+    allow_closed_substream_recreation: bool,
+  ) -> Result<SubFlow<PortOps<'a, SubSource<T>>, T, T>, GraphWiringError> {
+    let stage = GroupByStage::new(max_substreams, move |elem| f(elem).map_err(StreamError::from_error))
+      .with_allow_closed_substream_recreation(allow_closed_substream_recreation);
+    Ok(SubFlow::new(self.append(stage)?))
+  }
+
+  /// Like [`group_by`](Self::group_by), where `None` stands for Pekko's `null` key and fails with
+  /// [`IllegalArgumentError`](crate::kernel::io::IllegalArgumentError) (`StreamOfStreams.scala:474`).
+  ///
+  /// # Errors
+  ///
+  /// Returns a wiring error if either port is unknown or already connected.
+  pub fn group_by_optional<K: Ord + Clone + Send + 'static>(
+    self,
+    max_substreams: usize,
+    f: impl Fn(&T) -> Option<K> + Send + Sync + 'static,
+    allow_closed_substream_recreation: bool,
+  ) -> Result<SubFlow<PortOps<'a, SubSource<T>>, T, T>, GraphWiringError> {
+    let stage = GroupByStage::new_optional(max_substreams, f)
+      .with_allow_closed_substream_recreation(allow_closed_substream_recreation);
+    Ok(SubFlow::new(self.append(stage)?))
+  }
+
+  pub(crate) fn via_flow<O: Send + 'static>(
+    self,
+    flow: Flow<T, O, NotUsed>,
+  ) -> Result<PortOps<'a, O>, GraphWiringError> {
+    let (shape, value) = flow.into_graph().add_to(self.builder)?;
+    self.builder.discard(value)?;
+    self.via(&shape)
+  }
+
+  pub(crate) fn connect_sink(self, sink: Sink<T, NotUsed>) -> Result<(), GraphWiringError> {
+    let (inlet, value) = sink.graph().add_to(self.builder)?;
+    self.builder.discard(value)?;
+    self.to(inlet)
   }
 
   /// Adds `stage` to the graph and wires the outlet through it.
