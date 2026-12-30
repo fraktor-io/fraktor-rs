@@ -33,7 +33,7 @@ pub enum HostTaskJoin<T> {
     yielded: bool,
   },
   /// A spawned task. It runs while its join is polled, so whoever polls the
-  /// join (the [`Driver`](crate::Driver)) drives it.
+  /// join drives it.
   Task(Pin<Box<dyn Future<Output = T> + Send>>),
 }
 

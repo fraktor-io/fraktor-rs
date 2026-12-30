@@ -17,7 +17,6 @@
 //! Runtime setup that prepares an actor system for single-threaded Wasm driving.
 
 use core::fmt;
-use core::sync::atomic::AtomicU32;
 use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::{
@@ -36,9 +35,9 @@ use crate::{wasm_pump_setup::WasmPumpSetup, Host, HostBoundary, HostWakeSignal};
 /// Pass this setup to `ActorSystem::create_with_setup`, then attach a
 /// [`WasmPump`](crate::WasmPump) to drive the system without taking ownership.
 /// Each created system receives a fresh [`HostWakeSignal`] and
-/// [`HostBoundary`] sharing a monotonic timer-token counter, so one setup (and
-/// its clones) can start several systems on the same [`Host`] without timer
-/// token collisions.
+/// [`HostBoundary`] drawing timer tokens from a process-wide monotonic
+/// counter, so reused, cloned, or independently constructed setups sharing one
+/// [`Host`] never arm colliding timer tokens.
 ///
 /// Wasm always disallows blocking waits (`may_block_caller == false`) and
 /// registers no default runtime because each system requires a host from the
@@ -46,20 +45,19 @@ use crate::{wasm_pump_setup::WasmPumpSetup, Host, HostBoundary, HostWakeSignal};
 #[derive(Clone)]
 pub struct WasmRuntimeSetup {
   host: Arc<dyn Host>,
-  next_token: Arc<AtomicU32>,
 }
 
 impl WasmRuntimeSetup {
   /// Creates a runtime setup backed by `host`.
   #[must_use]
   pub fn new(host: Arc<dyn Host>) -> Self {
-    Self { host, next_token: Arc::new(AtomicU32::new(0)) }
+    Self { host }
   }
 }
 
 impl RuntimeSource for WasmRuntimeSetup {
   fn prepare(&self, setup: ActorSystemSetup) -> Result<PreparedBoundary, ConfigurationError> {
-    let signal = Arc::new(HostWakeSignal::with_token_counter(Arc::clone(&self.host), Arc::clone(&self.next_token)));
+    let signal = Arc::new(HostWakeSignal::new(Arc::clone(&self.host)));
     let boundary = Arc::new(HostBoundary::new(Arc::clone(&self.host), Arc::clone(&signal)));
     let setup = setup.with_setup(WasmPumpSetup::new(Arc::clone(&self.host), signal));
     Ok(PreparedBoundary::new(boundary, setup))

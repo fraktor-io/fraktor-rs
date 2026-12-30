@@ -97,3 +97,36 @@ fn a_thread_that_polls_tasks_may_not_block_and_any_other_thread_is_unknown() {
   let outside = runtime.block_on(async { thread::spawn(asked).join() });
   assert_eq!(outside.expect("the thread ends"), None, "a thread that a task started");
 }
+
+#[test]
+fn nested_block_on_inside_spawn_blocking_clears_and_restores_blocking_permission() {
+  let runtime = runtime();
+  let spawner = TokioSpawner::new(runtime.handle());
+
+  let task = spawner.spawn_blocking(|| {
+    let before = TokioSpawner::caller_may_block();
+
+    // A nested current-thread runtime has a distinct Handle::id(), so its
+    // block_on automatically reports Some(false) without losing outer state.
+    let nested = Builder::new_current_thread().build().expect("nested current-thread runtime builds");
+    let inside_nested_rt = nested.block_on(async { TokioSpawner::caller_may_block() });
+    let after_nested_rt = TokioSpawner::caller_may_block();
+
+    // Same-runtime Handle::current().block_on wrapped in without_blocking_permission
+    // reports Some(false) during polling and restores Some(true) afterwards.
+    let inside_same_rt_scope = TokioSpawner::without_blocking_permission(|| {
+      Handle::current().block_on(async { TokioSpawner::caller_may_block() })
+    });
+    let after_same_rt_scope = TokioSpawner::caller_may_block();
+
+    (before, inside_nested_rt, after_nested_rt, inside_same_rt_scope, after_same_rt_scope)
+  });
+
+  let (before, inside_nested_rt, after_nested_rt, inside_same_rt_scope, after_same_rt_scope) =
+    join(&runtime, task).expect("blocking task finishes");
+  assert_eq!(before, Some(true));
+  assert_eq!(inside_nested_rt, Some(false));
+  assert_eq!(after_nested_rt, Some(true));
+  assert_eq!(inside_same_rt_scope, Some(false));
+  assert_eq!(after_same_rt_scope, Some(true));
+}

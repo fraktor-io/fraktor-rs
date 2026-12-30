@@ -298,7 +298,7 @@ fn poll_end_replaces_waker_and_detach_releases_stored_waker() {
   let mut first_cx = Context::from_waker(&first_waker);
   assert_eq!(driver.poll_end(&mut first_cx), Poll::Pending);
   drop(first_waker);
-  let count_with_forced_release_slot = Arc::strong_count(&first);
+  assert_eq!(Arc::strong_count(&first), 3, "only the two replaceable driver slots retain the waker");
 
   let second = CountingWaker::new();
   let second_waker = Arc::clone(&second).into_waker();
@@ -306,18 +306,32 @@ fn poll_end_replaces_waker_and_detach_releases_stored_waker() {
   assert_eq!(driver.poll_end(&mut second_cx), Poll::Pending);
   assert_eq!(
     Arc::strong_count(&first),
-    count_with_forced_release_slot - 1,
-    "replacing poll_end waker drops the previous forced-release waker"
+    1,
+    "replacing poll_end waker drops the previous waker from both termination and forced-release slots"
   );
   drop(second_waker);
-  let second_count_before_detach = Arc::strong_count(&second);
+  assert_eq!(Arc::strong_count(&second), 3);
 
   drop(driver);
   assert_eq!(
     Arc::strong_count(&second),
-    second_count_before_detach - 1,
-    "detaching the driver drops the forced-release waker outside Executor::inner"
+    1,
+    "detaching the driver drops the stored waker from both termination and forced-release slots"
   );
+
+  // Repeated attach -> poll_end -> drop cycles must retain zero wakers.
+  let mut cycled = Vec::new();
+  for _ in 0..8 {
+    let mut cycle_driver = SystemDriver::attach(&system).expect("reattach succeeds");
+    let counter = CountingWaker::new();
+    let waker = Arc::clone(&counter).into_waker();
+    let mut cx = Context::from_waker(&waker);
+    assert_eq!(cycle_driver.poll_end(&mut cx), Poll::Pending);
+    drop(waker);
+    drop(cycle_driver);
+    assert_eq!(Arc::strong_count(&counter), 1, "each detached cycle releases its waker completely");
+    cycled.push(counter);
+  }
   let mut reattached = SystemDriver::attach(&system).expect("driver can reattach cleanly");
   system.resolve_actor_ref(&system.guardian().path().parent()).tell(Kill, system.dead_letters());
   loop {
@@ -337,6 +351,34 @@ fn poll_end_replaces_waker_and_detach_releases_stored_waker() {
   assert_eq!(second.wakes(), 0, "detached driver waker is not woken");
   assert!(latest.wakes() > 0, "latest poll_end waker is woken on forced release");
   assert_eq!(reattached.poll_end(&mut latest_cx), Poll::Ready(DriveEnd::Released));
+  drop(latest_waker);
+  assert_eq!(Arc::strong_count(&latest), 1, "forced release clears waker from both slots");
+}
+
+#[test]
+fn poll_end_wakes_on_normal_termination_and_releases_waker() {
+  let (boundary, _signal) = SignalledBoundary::new();
+  let system = ActorSystem::new("DriverPollEndNormalTermination", boundary);
+  let mut driver = SystemDriver::attach(&system).expect("attach succeeds");
+
+  let counter = CountingWaker::new();
+  let waker = Arc::clone(&counter).into_waker();
+  let mut cx = Context::from_waker(&waker);
+  assert_eq!(driver.poll_end(&mut cx), Poll::Pending);
+
+  drop(system.terminate());
+  loop {
+    match driver.step() {
+      | DriveStep::Ready => {},
+      | DriveStep::Idle(_) => panic!("system should terminate"),
+      | DriveStep::Finished(DriveEnd::Terminated(_)) => break,
+      | DriveStep::Finished(other) => panic!("expected normal termination, got {other:?}"),
+    }
+  }
+  assert!(counter.wakes() > 0, "normal termination wakes a caller awaiting poll_end");
+  assert!(matches!(driver.poll_end(&mut cx), Poll::Ready(DriveEnd::Terminated(_))));
+  drop(waker);
+  assert_eq!(Arc::strong_count(&counter), 1, "normal termination clears waker from both slots");
 }
 
 struct Jumped {

@@ -31,6 +31,8 @@ use fraktor_actor_port::{AsyncWakeSignal, WakeSignal};
 
 use crate::{lock::lock, Host};
 
+static NEXT_TIMER_TOKEN: AtomicU32 = AtomicU32::new(0);
+
 #[derive(Default)]
 struct State {
   raised: bool,
@@ -43,22 +45,18 @@ struct State {
 ///
 /// A wait holds only the token of its timer; the host keeps the JavaScript
 /// handle. The future is therefore `Send` without any JavaScript value in it.
+/// Timer tokens are drawn from a process-wide monotonic counter so independent
+/// [`HostWakeSignal`] or [`WasmRuntimeSetup`](crate::WasmRuntimeSetup)
+/// instances sharing a [`Host`] never arm colliding tokens.
 pub struct HostWakeSignal {
   host: Arc<dyn Host>,
-  next_token: Arc<AtomicU32>,
   state: Mutex<State>,
 }
 
 impl HostWakeSignal {
   /// Creates a work signal whose asynchronous waits schedule timers on `host`.
   pub fn new(host: Arc<dyn Host>) -> Self {
-    Self::with_token_counter(host, Arc::new(AtomicU32::new(0)))
-  }
-
-  /// Creates a work signal sharing a monotonic timer-token counter with sibling
-  /// signals attached to the same `host`.
-  pub(crate) fn with_token_counter(host: Arc<dyn Host>, next_token: Arc<AtomicU32>) -> Self {
-    Self { host, next_token, state: Mutex::default() }
+    Self { host, state: Mutex::default() }
   }
 
   /// The host's callback for the timer of `token`. Returns whether a pending
@@ -125,7 +123,7 @@ impl Future for Wait<'_> {
       match (self.token, self.limit) {
         | (None, Some(limit)) => {
           let token = loop {
-            let candidate = self.signal.next_token.fetch_add(1, Ordering::Relaxed);
+            let candidate = NEXT_TIMER_TOKEN.fetch_add(1, Ordering::Relaxed);
             if !state.timers.contains_key(&candidate) {
               break candidate;
             }

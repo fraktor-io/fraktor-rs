@@ -6916,6 +6916,7 @@ impl Drop for CompleteTerminationOnDrop<'_> {
       }
       None
     } else {
+      self.shared.termination.clear_driver_waker();
       self.shared.mark_released_without_completion()
     };
     let _wake = WakeReleaseOnDrop { shared: self.shared, waker: release_waker, wake_driver: !self.complete_future };
@@ -6945,6 +6946,7 @@ impl Drop for ForceReleaseOnDrop<'_> {
       }
       None
     } else {
+      self.shared.termination.clear_driver_waker();
       self.shared.mark_released_without_completion()
     };
     let _wake = WakeReleaseOnDrop { shared: self.shared, waker: release_waker, wake_driver: true };

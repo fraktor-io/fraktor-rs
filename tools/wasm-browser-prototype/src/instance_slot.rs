@@ -3,13 +3,14 @@
 //!
 //! The host names a generation in every call. A system can be stopped and a
 //! new one created in the same instance, and the host may still deliver a
-//! pump or a timer it scheduled for the old one. Timer tokens start again at
-//! zero in every generation, so such a callback must never reach the new
-//! system: the slot rejects every call whose generation is not the active one.
+//! pump or a timer it scheduled for the old one. Such a callback must never
+//! reach the new system: the slot rejects every call whose generation is not
+//! the active one.
 
 use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::system_driver::DriverAttachError;
 
 use crate::{HostWakeSignal, WasmPump};
 
@@ -47,6 +48,8 @@ pub enum Refused {
   Occupied,
   /// Generations only grow, so an old callback can never name a new system.
   NotNewer,
+  /// Attaching a [`WasmPump`] to the generation's system failed.
+  Attach(DriverAttachError),
 }
 
 struct Generation<P> {
@@ -92,7 +95,7 @@ impl<P> InstanceSlot<P> {
     if id <= self.newest {
       return Err(Refused::NotNewer);
     }
-    let pump = WasmPump::attach(&system).expect("generation system must be created with WasmRuntimeSetup");
+    let pump = WasmPump::attach(&system).map_err(Refused::Attach)?;
     self.newest = id;
     self.active = Some(Generation { id, stopping: false, pump, system, payload });
     Ok(())

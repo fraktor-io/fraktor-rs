@@ -16,12 +16,17 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, Props},
+  actor::{
+    actor_ref::ActorRef, actor_system::ActorSystem, supervision::ActorError, system_driver::DriverAttachError, Actor,
+    ActorContext, Props,
+  },
   message::Message,
 };
 use fraktor_actor_port::WakeSignal;
 use support::FakeHost;
-use wasm_browser_prototype::{Entry, Host, HostWakeSignal, InstanceSlot, Pumped, WasmRuntimeSetup};
+use wasm_browser_prototype::{
+  Entry, Host, HostBoundary, HostWakeSignal, InstanceSlot, Phase, Pumped, Refused, WasmPump, WasmRuntimeSetup,
+};
 
 const DELAY: Duration = Duration::from_millis(30);
 
@@ -99,11 +104,13 @@ fn run_until(slot: &mut InstanceSlot<()>, generation: &Generation, done: impl Fn
 }
 
 /// Generation 1 stops with a queued backlog and an armed host timer, and
-/// generation 2 runs until it too waits on the host timer of token 0.
-fn stop_one_and_wait_in_two(slot: &mut InstanceSlot<()>) -> (Generation, Generation) {
+/// generation 2 runs until it too waits on a host timer. Returns both
+/// generations along with their armed tokens.
+fn stop_one_and_wait_in_two(slot: &mut InstanceSlot<()>) -> (Generation, u32, Generation, u32) {
   let one = create(slot, 1);
   one.worker.tell(Arm, one.worker.no_sender());
-  run_until(slot, &one, || one.host.armed() == [0] && one.host.pumps.load(Ordering::Acquire) == 0);
+  run_until(slot, &one, || one.host.armed().len() == 1 && one.host.pumps.load(Ordering::Acquire) == 0);
+  let token_one = one.host.armed()[0];
   for number in 0..100_u32 {
     one.worker.tell(number, one.worker.no_sender());
   }
@@ -115,23 +122,25 @@ fn stop_one_and_wait_in_two(slot: &mut InstanceSlot<()>) -> (Generation, Generat
 
   let two = create(slot, 2);
   two.worker.tell(Arm, two.worker.no_sender());
-  run_until(slot, &two, || two.host.armed() == [0] && two.host.pumps.load(Ordering::Acquire) == 0);
-  (one, two)
+  run_until(slot, &two, || two.host.armed().len() == 1 && two.host.pumps.load(Ordering::Acquire) == 0);
+  let token_two = two.host.armed()[0];
+  assert_ne!(token_one, token_two, "distinct generations allocate disjoint timer tokens");
+  (one, token_one, two, token_two)
 }
 
 #[test]
 fn a_recreated_generation_ignores_every_callback_of_the_stopped_one() {
   let mut slot = InstanceSlot::new();
-  let (one, two) = stop_one_and_wait_in_two(&mut slot);
+  let (one, token_one, two, token_two) = stop_one_and_wait_in_two(&mut slot);
 
-  assert_eq!(slot.on_timer(1, 0), Entry::Stale);
+  assert_eq!(slot.on_timer(1, token_one), Entry::Stale);
   assert_eq!(slot.pump(1), Entry::Stale);
   assert_eq!(slot.request_stop(1), Entry::Stale);
   assert_eq!(slot.with(1, |()| ()), Entry::Stale);
   one.worker.tell(7_u32, one.worker.no_sender());
   one.signal.notify();
   assert_eq!(slot.stale_rejections(), 4);
-  assert_eq!(two.host.armed(), [0], "a stale callback touched the timer of generation 2");
+  assert_eq!(two.host.armed(), [token_two], "a stale callback touched the timer of generation 2");
   assert!(!clock::take_pump_request(&two.host), "a stale callback woke generation 2");
   assert_eq!(two.handled.load(Ordering::Acquire), 0, "an old reference reached generation 2");
 
@@ -141,21 +150,46 @@ fn a_recreated_generation_ignores_every_callback_of_the_stopped_one() {
   assert!(ticks[0] >= DELAY, "the tick of generation 2 came after {:?}, before its delay", ticks[0]);
 }
 
-/// Negative control: the stale timer callback above, delivered to the new
-/// generation's signal without the slot's generation check, as the host
-/// would deliver it if timers were keyed by token alone.
+/// Negative control: delivering an active token directly to the new
+/// generation's signal without the slot's generation check wakes it early and
+/// orphans the host timer.
 #[test]
 fn a_callback_that_skipped_the_generation_check_would_corrupt_the_new_generation() {
   let mut slot = InstanceSlot::new();
-  let (_one, two) = stop_one_and_wait_in_two(&mut slot);
+  let (_one, _token_one, two, token_two) = stop_one_and_wait_in_two(&mut slot);
 
-  assert!(two.signal.on_timer(0), "the stale token 0 was taken for the timer of generation 2");
+  assert!(two.signal.on_timer(token_two), "the active token was taken for the timer of generation 2");
   assert!(clock::take_pump_request(&two.host), "generation 2 was woken before its deadline");
   assert!(matches!(slot.pump(2), Entry::Accepted(Pumped::Pending)));
+  let armed = two.host.armed();
+  assert_eq!(armed.len(), 2, "the host still holds the real timer alongside the re-armed timer");
+  assert!(armed.contains(&token_two), "original host timer remains armed");
+  assert!(!two.signal.on_timer(token_two), "and its real callback is now ignored");
+}
+
+#[test]
+fn create_propagates_attach_errors_without_mutating_slot_state() {
+  let mut slot: InstanceSlot<()> = InstanceSlot::new();
+
+  // Wrong setup: manual HostBoundary without WasmRuntimeSetup.
+  let wrong_host = Arc::new(FakeHost::default());
+  let wrong_signal = Arc::new(HostWakeSignal::new(wrong_host.clone()));
+  let wrong_system = ActorSystem::new("wrong-setup", Arc::new(HostBoundary::new(wrong_host, wrong_signal)));
   assert_eq!(
-    two.host.armed(),
-    [0, 1],
-    "the host still holds the real timer of token 0 alongside the re-armed timer"
+    slot.create(1, wrong_system, ()),
+    Err(Refused::Attach(DriverAttachError::WrongSetup("WasmRuntimeSetup")))
   );
-  assert!(!two.signal.on_timer(0), "and its real callback is now ignored");
+  assert_eq!(slot.phase(), Phase::Empty);
+
+  // Already attached: system already has a WasmPump attached.
+  let attached_host = Arc::new(FakeHost::default());
+  let attached_system =
+    ActorSystem::create_with_setup("already-attached", WasmRuntimeSetup::new(attached_host)).expect("wasm system");
+  let _existing_pump = WasmPump::attach(&attached_system).expect("first pump attaches");
+  assert_eq!(slot.create(1, attached_system, ()), Err(Refused::Attach(DriverAttachError::AlreadyAttached)));
+  assert_eq!(slot.phase(), Phase::Empty);
+
+  // Failed creations must not have advanced `newest`, so generation 1 can still be created.
+  let valid = create(&mut slot, 1);
+  assert_eq!(slot.phase(), Phase::Running(valid.id));
 }

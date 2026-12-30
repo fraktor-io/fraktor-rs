@@ -17,8 +17,6 @@
 //! Weak-reference driver for an actor system on a cooperative host.
 
 use core::fmt;
-use core::future::Future;
-use core::pin::Pin;
 use core::task::{Context, Poll};
 
 use super::{DriveEnd, DriveStep, DriverAttachError};
@@ -99,22 +97,24 @@ impl SystemDriver {
   }
 
   /// Polls whether the driven system has finished, registering `context`'s
-  /// waker on both `when_terminated` and forced-release notifications while
-  /// the system is still alive.
+  /// waker in replaceable, unregisterable driver slots for both normal
+  /// termination and forced release while the system is still alive.
   pub fn poll_end(&mut self, context: &mut Context<'_>) -> Poll<DriveEnd> {
-    if let Poll::Ready(outcome) = Pin::new(&mut self.when_terminated).poll(context) {
+    if let Some(outcome) = self.when_terminated.register_driver_waker(context.waker()) {
       return Poll::Ready(DriveEnd::Terminated(outcome));
     }
     let Some(executor) = self.weak.upgrade_optional() else {
+      self.when_terminated.clear_driver_waker();
       return Poll::Ready(match self.when_terminated.result() {
         | Some(outcome) => DriveEnd::Terminated(outcome),
         | None => DriveEnd::Released,
       });
     };
     if executor.register_driver_end_waker(context.waker()) {
+      self.when_terminated.clear_driver_waker();
       return Poll::Ready(DriveEnd::Released);
     }
-    if let Poll::Ready(outcome) = Pin::new(&mut self.when_terminated).poll(context) {
+    if let Some(outcome) = self.when_terminated.result() {
       return Poll::Ready(DriveEnd::Terminated(outcome));
     }
     Poll::Pending
@@ -129,6 +129,7 @@ impl SystemDriver {
 
 impl Drop for SystemDriver {
   fn drop(&mut self) {
+    self.when_terminated.clear_driver_waker();
     let Some(executor) = self.weak.upgrade_optional() else {
       return;
     };

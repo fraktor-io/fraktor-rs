@@ -47,11 +47,12 @@ mod tests;
 pub(crate) struct TerminationSlot {
   outcome: Option<Terminated>,
   wakers: Vec<Waker>,
+  driver_waker: Option<Waker>,
 }
 
 impl TerminationSlot {
   fn new() -> Self {
-    Self { outcome: None, wakers: Vec::new() }
+    Self { outcome: None, wakers: Vec::new(), driver_waker: None }
   }
 
   fn outcome(&self) -> Option<Terminated> {
@@ -63,7 +64,11 @@ impl TerminationSlot {
       return Vec::new();
     }
     self.outcome = Some(outcome);
-    mem::take(&mut self.wakers)
+    let mut wakers = mem::take(&mut self.wakers);
+    if let Some(driver) = self.driver_waker.take() {
+      wakers.push(driver);
+    }
+    wakers
   }
 
   fn register(&mut self, waker: &Waker) -> Option<Terminated> {
@@ -74,6 +79,21 @@ impl TerminationSlot {
       self.wakers.push(waker.clone());
     }
     None
+  }
+
+  fn register_driver(&mut self, cloned: Waker) -> (Option<Terminated>, Option<Waker>) {
+    if let Some(outcome) = &self.outcome {
+      return (Some(outcome.clone()), Some(cloned));
+    }
+    if self.driver_waker.as_ref().is_some_and(|registered| registered.will_wake(&cloned)) {
+      return (None, Some(cloned));
+    }
+    let old = self.driver_waker.replace(cloned);
+    (None, old)
+  }
+
+  fn clear_driver(&mut self) -> Option<Waker> {
+    self.driver_waker.take()
   }
 }
 
@@ -131,6 +151,22 @@ impl TerminationFuture {
   /// Idempotent: a second call keeps the outcome recorded first.
   pub(crate) fn complete(&self, outcome: Terminated) -> Vec<Waker> {
     self.slot.with(|slot| slot.complete(outcome))
+  }
+
+  /// Registers a single replaceable, unregisterable waker for the attached
+  /// `SystemDriver::poll_end`, cloning and dropping wakers outside the slot lock.
+  pub(crate) fn register_driver_waker(&self, waker: &Waker) -> Option<Terminated> {
+    let cloned = waker.clone();
+    let (outcome, to_drop) = self.slot.with(|slot| slot.register_driver(cloned));
+    drop(to_drop);
+    outcome
+  }
+
+  /// Removes any waker registered via [`register_driver_waker`](Self::register_driver_waker)
+  /// and drops it outside the slot lock.
+  pub(crate) fn clear_driver_waker(&self) {
+    let old = self.slot.with(TerminationSlot::clear_driver);
+    drop(old);
   }
 
   /// Returns the contexts whose blocking waits may drive the system.
