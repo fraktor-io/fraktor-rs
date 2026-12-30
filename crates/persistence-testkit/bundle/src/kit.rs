@@ -19,6 +19,7 @@
 //! `PersistenceTestKitPlugin.scala`, `ProcessingPolicy.scala`).
 
 mod event_storage;
+mod expectation_wait;
 mod journal_operation;
 mod persistence_test_kit;
 mod persistence_test_kit_plugin;

@@ -21,12 +21,16 @@
 
 use std::{
   panic::{catch_unwind, AssertUnwindSafe},
-  sync::Arc,
+  sync::{
+    atomic::{AtomicU32, Ordering},
+    Arc,
+  },
+  thread,
   time::Duration,
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, setup::ActorSystemSetup, supervision::ActorError},
+  actor::{actor_ref::ActorRef, setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext, Props},
   message::Message,
 };
 use fraktor_persistence_kernel::{
@@ -400,4 +404,120 @@ fn a_deletion_does_not_move_the_position_of_the_next_expected_event() {
   assert_eq!(kit.persisted_in_storage(pid).len(), 2);
   actor.tell(Cmd("e5".into()), spec.test_actor());
   assert_eq!(kit.expect_next_persisted(pid, "e5".to_string()), "e5");
+}
+
+/// Blocks the thread that runs it, as a logger does that writes a long stack trace.
+struct Busy;
+
+impl Actor for Busy {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(time) = message.downcast_ref::<Duration>() {
+      thread::sleep(dilated(*time));
+    }
+    Ok(())
+  }
+}
+
+/// The actors of Pekko run on threads of their own, so what another actor does takes nothing from
+/// the time of the assertion (`TestOps.scala:153-164`, `TestKit.scala:329-358`, #3780).
+#[test]
+fn the_work_of_another_actor_does_not_use_up_the_time_of_an_expectation() {
+  let window = Duration::from_millis(300);
+  let setup = ActorSystemSetup::empty().with_setup(PersistenceTestKitPlugin::persistence_setup());
+  let mut spec = FraktorSpec::with_setup("BusyNeighbour", setup);
+  let settings = PersistenceTestKitSettings::new().with_assert_timeout(window);
+  let mut kit = PersistenceTestKit::with_settings(spec.system(), settings).expect("persistence testkit");
+  let busy = spec.system_mut().actor_of(Props::new(|| Busy));
+
+  busy.tell(window * 2, spec.test_actor());
+  spawn_actor(&mut spec, "pid-value", None).tell(Cmd("e1".into()), spec.test_actor());
+  assert_eq!(kit.expect_next_persisted("pid-value", "e1".to_string()), "e1");
+
+  busy.tell(window * 2, spec.test_actor());
+  spawn_actor(&mut spec, "pid-type", None).tell(Cmd("e1".into()), spec.test_actor());
+  assert_eq!(kit.expect_next_persisted_type::<String>("pid-type"), "e1");
+
+  busy.tell(window * 2, spec.test_actor());
+  spawn_actor(&mut spec, "pid-many", None).tell(Cmd("e1".into()), spec.test_actor());
+  assert_eq!(kit.receive_persisted::<String>("pid-many", 1), ["e1"]);
+}
+
+/// Sends the text to the target after two turns of its own, each asked for by another thread, as
+/// the plugins hand their answers over.
+struct Relay {
+  target: ActorRef,
+}
+
+impl Actor for Relay {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(&turns) = message.downcast_ref::<u8>() {
+      let (relay, target) = (context.self_ref(), self.target.clone());
+      thread::spawn(move || {
+        thread::sleep(dilated(Duration::from_millis(20)));
+        match turns {
+          | 0 => target.tell(Cmd("e1".into()), relay),
+          | _ => relay.tell(turns - 1, relay.no_sender()),
+        }
+      });
+    }
+    Ok(())
+  }
+}
+
+/// The actors go on while `awaitAssert` sleeps between two looks at the storage, so how often one
+/// thread hands over to another costs no interval each (`TestKit.scala:352-353`, #3780).
+#[test]
+fn the_actors_go_on_between_two_looks_at_the_storage() {
+  let setup = ActorSystemSetup::empty().with_setup(PersistenceTestKitPlugin::persistence_setup());
+  let mut spec = FraktorSpec::with_setup("OneInterval", setup);
+  let one_interval = PersistenceTestKitSettings::new().with_poll_interval(dilated(Duration::from_secs(3)));
+  let mut kit = PersistenceTestKit::with_settings(spec.system(), one_interval).expect("persistence testkit");
+  let mut write_through_threads = |pid: &str| {
+    let target = spawn_actor(&mut spec, pid, None);
+    let relay = spec.system_mut().actor_of(Props::new(move || Relay { target: target.clone() }));
+    relay.tell(2_u8, spec.test_actor());
+  };
+
+  write_through_threads("pid-value");
+  assert_eq!(kit.expect_next_persisted("pid-value", "e1".to_string()), "e1");
+  write_through_threads("pid-many");
+  assert_eq!(kit.receive_persisted::<String>("pid-many", 1), ["e1"]);
+}
+
+/// Works for the time it is told and starts again as soon as another thread asks for it, for ever.
+struct Restless {
+  turns: Arc<AtomicU32>,
+}
+
+impl Actor for Restless {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(&work) = message.downcast_ref::<Duration>() {
+      self.turns.fetch_add(1, Ordering::Relaxed);
+      thread::sleep(work);
+      let restless = context.self_ref();
+      thread::spawn(move || {
+        thread::sleep(work / 10);
+        restless.tell(work, restless.no_sender());
+      });
+    }
+    Ok(())
+  }
+}
+
+/// `assertForDuration` ends when its time is up, also in a system that never comes to rest
+/// (`TestKit.scala:371-396`).
+#[test]
+fn an_expectation_ends_in_a_system_that_never_comes_to_rest() {
+  const TURNS: u32 = 20;
+  let window = Duration::from_millis(400);
+  let (mut spec, kit) = spec_with_testkit("Restless");
+  let turns = Arc::new(AtomicU32::new(0));
+  let counted = Arc::clone(&turns);
+  let restless = spec.system_mut().actor_of(Props::new(move || Restless { turns: Arc::clone(&counted) }));
+  restless.tell(dilated(window) / TURNS, spec.test_actor());
+
+  kit.expect_nothing_persisted_with_timeout("pid-none", window);
+
+  let turns = turns.load(Ordering::Relaxed);
+  assert!(turns <= TURNS + 2, "{turns} turns, each of a {TURNS}th of the time");
 }

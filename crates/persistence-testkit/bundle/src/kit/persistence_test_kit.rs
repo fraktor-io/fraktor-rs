@@ -18,13 +18,7 @@
 //! `persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/scaladsl/
 //! PersistenceTestKit.scala:440-552`.
 
-use std::{
-  any::type_name,
-  collections::BTreeMap,
-  fmt::Debug,
-  sync::Arc,
-  time::{Duration, Instant},
-};
+use std::{any::type_name, collections::BTreeMap, fmt::Debug, sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::actor_system::{ActorSystem, WeakActorSystem},
@@ -39,6 +33,7 @@ use fraktor_persistence_kernel::{
 
 use super::{
   event_storage::{EventStorage, InMemStorageExtension},
+  expectation_wait::ExpectationWait,
   JournalOperation, PersistenceTestKitPlugin, PersistenceTestKitSettings, ProcessingPolicy, ProcessingResult,
   TestKitError,
 };
@@ -189,10 +184,8 @@ impl PersistenceTestKit {
   {
     let next_idx = self.next_index(persistence_id);
     let record = self
-      .storage
-      .wait_for_index(persistence_id, next_idx, dilated(max), self.settings.poll_interval(), || {
-        self.system.run_until_idle();
-      })
+      .wait_for(max)
+      .until(|| self.storage.record_at(persistence_id, next_idx))
       .unwrap_or_else(|| panic!("Failed to persist {expected:?} for [{persistence_id}], got None instead"));
     let repr = PersistentRepr::from_journal_record(&record, &self.serialization).expect("deserialize event");
     let actual = repr.payload.downcast_ref::<T>().cloned().unwrap_or_else(|| {
@@ -232,10 +225,8 @@ impl PersistenceTestKit {
   {
     let next_idx = self.next_index(persistence_id);
     let record = self
-      .storage
-      .wait_for_index(persistence_id, next_idx, dilated(max), self.settings.poll_interval(), || {
-        self.system.run_until_idle();
-      })
+      .wait_for(max)
+      .until(|| self.storage.record_at(persistence_id, next_idx))
       .unwrap_or_else(|| panic!("Expected [{}] for [{persistence_id}] but got no event", type_name::<T>()));
     let repr = PersistentRepr::from_journal_record(&record, &self.serialization).expect("deserialize event");
     let value = repr.payload.downcast_ref::<T>().cloned().unwrap_or_else(|| {
@@ -266,13 +257,7 @@ impl PersistenceTestKit {
   /// Panics if an event is already present or arrives before `dilated(max)` elapses.
   pub fn expect_nothing_persisted_with_timeout(&self, persistence_id: &str, max: Duration) {
     let next_idx = self.next_index(persistence_id);
-    let deadline = Instant::now().checked_add(dilated(max));
-    let remaining = deadline.map_or(Duration::ZERO, |limit| limit.saturating_duration_since(Instant::now()));
-    if let Some(found) =
-      self.storage.wait_for_index(persistence_id, next_idx, remaining, self.settings.poll_interval(), || {
-        self.system.run_until_idle();
-      })
-    {
+    if let Some(found) = self.wait_for(max).until(|| self.storage.record_at(persistence_id, next_idx)) {
       panic!("Found persisted event at seqNr {} for [{persistence_id}], but expected None instead", found.sequence_nr);
     }
   }
@@ -303,10 +288,9 @@ impl PersistenceTestKit {
     T: Clone + Send + Sync + 'static,
   {
     let next_idx = self.next_index(persistence_id);
+    let stored = || self.storage.records_from(persistence_id, next_idx, count);
     let records =
-      self.storage.wait_for_many(persistence_id, next_idx, count, dilated(max), self.settings.poll_interval(), || {
-        self.system.run_until_idle();
-      });
+      self.wait_for(max).until(|| Some(stored()).filter(|records| records.len() == count)).unwrap_or_else(stored);
     assert_eq!(
       records.len(),
       count,
@@ -520,6 +504,10 @@ impl PersistenceTestKit {
     self.storage.policy().push_counted_cond(n, ProcessingResult::StorageFailure(cause), move |pid, op| {
       pid == target && matches!(op, JournalOperation::DeleteEvents(_))
     });
+  }
+
+  fn wait_for(&self, max: Duration) -> ExpectationWait<'_> {
+    ExpectationWait::new(&self.system, dilated(max), self.settings.poll_interval())
   }
 
   fn next_index(&self, persistence_id: &str) -> usize {

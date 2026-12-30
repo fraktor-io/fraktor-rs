@@ -21,8 +21,7 @@
 use std::{
   collections::{BTreeMap, VecDeque},
   future::{ready, Ready},
-  sync::{Arc, Condvar, Mutex},
-  time::{Duration, Instant},
+  sync::{Arc, Mutex},
 };
 
 use fraktor_actor_kernel::kernel::{
@@ -47,26 +46,9 @@ struct SnapshotMap {
   expected: BTreeMap<String, VecDeque<SnapshotRecord>>,
 }
 
-/// The snapshot that an expectation waits for.
-#[derive(Clone, Copy)]
-enum Awaited {
-  FirstExpected,
-  Stored(usize),
-}
-
-impl SnapshotMap {
-  fn find(&self, persistence_id: &str, awaited: Awaited) -> Option<&SnapshotRecord> {
-    match awaited {
-      | Awaited::FirstExpected => self.expected.get(persistence_id)?.front(),
-      | Awaited::Stored(index) => self.entries.get(persistence_id)?.get(index),
-    }
-  }
-}
-
 /// Shared snapshot storage for one `SnapshotTestKitPlugin` config path.
 pub(super) struct SnapshotStorage {
   state: Mutex<SnapshotMap>,
-  changed: Condvar,
   policy: PolicySlot<SnapshotOperation>,
 }
 
@@ -78,7 +60,7 @@ impl Default for SnapshotStorage {
 
 impl SnapshotStorage {
   pub(super) fn new() -> Self {
-    Self { state: Mutex::new(SnapshotMap::default()), changed: Condvar::new(), policy: PolicySlot::new() }
+    Self { state: Mutex::new(SnapshotMap::default()), policy: PolicySlot::new() }
   }
 
   pub(super) fn policy(&self) -> &PolicySlot<SnapshotOperation> {
@@ -94,14 +76,11 @@ impl SnapshotStorage {
   }
 
   pub(super) fn add_record(&self, snapshot: SnapshotRecord) {
-    {
-      let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-      state.expected.entry(snapshot.persistence_id.clone()).or_default().push_back(snapshot.clone());
-      let rows = state.entries.entry(snapshot.persistence_id.clone()).or_default();
-      rows.push(snapshot);
-      rows.sort_by_key(|row| row.sequence_nr);
-    }
-    self.changed.notify_all();
+    let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    state.expected.entry(snapshot.persistence_id.clone()).or_default().push_back(snapshot.clone());
+    let rows = state.entries.entry(snapshot.persistence_id.clone()).or_default();
+    rows.push(snapshot);
+    rows.sort_by_key(|row| row.sequence_nr);
   }
 
   pub(super) fn load_latest(&self, persistence_id: &str, criteria: SnapshotSelection) -> Option<SnapshotRecord> {
@@ -154,94 +133,25 @@ impl SnapshotStorage {
   }
 
   /// Waits for the next expected snapshot and leaves it in the queue (`TestKitStorage.scala:63-67`).
-  pub(super) fn wait_for_first_expected(
-    &self,
-    persistence_id: &str,
-    timeout: Duration,
-    poll_interval: Duration,
-    drive: impl Fn(),
-  ) -> Option<SnapshotRecord> {
-    self.wait_for(persistence_id, Awaited::FirstExpected, timeout, poll_interval, drive)
+  /// Returns the first saved snapshot that no expectation has taken yet.
+  pub(super) fn first_expected(&self, persistence_id: &str) -> Option<SnapshotRecord> {
+    let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    state.expected.get(persistence_id).and_then(VecDeque::front).cloned()
   }
 
-  pub(super) fn wait_for_index(
-    &self,
-    persistence_id: &str,
-    index: usize,
-    timeout: Duration,
-    poll_interval: Duration,
-    drive: impl Fn(),
-  ) -> Option<SnapshotRecord> {
-    self.wait_for(persistence_id, Awaited::Stored(index), timeout, poll_interval, drive)
+  /// Returns the stored record at `index`.
+  pub(super) fn record_at(&self, persistence_id: &str, index: usize) -> Option<SnapshotRecord> {
+    let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    state.entries.get(persistence_id).and_then(|rows| rows.get(index)).cloned()
   }
 
-  fn wait_for(
-    &self,
-    persistence_id: &str,
-    awaited: Awaited,
-    timeout: Duration,
-    poll_interval: Duration,
-    drive: impl Fn(),
-  ) -> Option<SnapshotRecord> {
-    let deadline = Instant::now().checked_add(timeout);
-    let step = poll_interval.max(Duration::from_millis(1));
-    loop {
-      drive();
-      let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-      if let Some(record) = state.find(persistence_id, awaited) {
-        return Some(record.clone());
-      }
-      let remaining = deadline?.saturating_duration_since(Instant::now());
-      if remaining.is_zero() {
-        return None;
-      }
-      let wait_for = remaining.min(step);
-      let (guard, _) = self.changed.wait_timeout(state, wait_for).unwrap_or_else(|poisoned| poisoned.into_inner());
-      if let Some(record) = guard.find(persistence_id, awaited) {
-        return Some(record.clone());
-      }
-      drop(guard);
-    }
-  }
-
-  pub(super) fn wait_for_many(
-    &self,
-    persistence_id: &str,
-    from_index: usize,
-    count: usize,
-    timeout: Duration,
-    poll_interval: Duration,
-    drive: impl Fn(),
-  ) -> Vec<SnapshotRecord> {
-    if count == 0 {
-      return Vec::new();
-    }
-    let deadline = Instant::now().checked_add(timeout);
-    let step = poll_interval.max(Duration::from_millis(1));
-    loop {
-      drive();
-      let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-      if let Some(rows) = state.entries.get(persistence_id) {
-        if rows.len() >= from_index.saturating_add(count) {
-          return rows[from_index..from_index + count].to_vec();
-        }
-      }
-      let remaining = match deadline {
-        | Some(limit) => limit.saturating_duration_since(Instant::now()),
-        | None => break,
-      };
-      if remaining.is_zero() {
-        break;
-      }
-      let wait_for = remaining.min(step);
-      let (guard, _) = self.changed.wait_timeout(state, wait_for).unwrap_or_else(|poisoned| poisoned.into_inner());
-      drop(guard);
-    }
+  /// Returns at most `count` stored records from `index` on.
+  pub(super) fn records_from(&self, persistence_id: &str, index: usize, count: usize) -> Vec<SnapshotRecord> {
     let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     state
       .entries
       .get(persistence_id)
-      .map_or_else(Vec::new, |rows| rows.iter().skip(from_index).take(count).cloned().collect())
+      .map_or_else(Vec::new, |rows| rows.iter().skip(index).take(count).cloned().collect())
   }
 }
 
