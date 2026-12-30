@@ -283,6 +283,7 @@ pub const fn fraktor_actor_domain::io::ChannelSlot::phase(&self) -> ChannelPhase
 pub const fn fraktor_actor_domain::io::ChannelSlot::ready(&mut self, generation: u64, interest: ChannelInterest, op: u64) -> bool	io-channel-slot
 pub const fn fraktor_actor_domain::io::ChannelSlot::request(&mut self, generation: u64) -> Option<u64>	io-channel-slot
 pub const fn fraktor_actor_domain::io::ChannelSlot::vacate(&mut self, generation: u64) -> bool	io-channel-slot
+pub const fn fraktor_actor_domain::io::InetOptionKind::phase(self) -> SocketOptionPhase	io-socket-option
 pub const fn fraktor_actor_domain::io::InterestWait::disable(&mut self) -> bool	io-interest-wait
 pub const fn fraktor_actor_domain::io::InterestWait::enable(&mut self, op: u64)	io-interest-wait
 pub const fn fraktor_actor_domain::io::InterestWait::is_enabled(&self) -> bool	io-interest-wait
@@ -292,6 +293,7 @@ pub const fn fraktor_actor_domain::io::SelectorCapacity::is_limited(&self) -> bo
 pub const fn fraktor_actor_domain::io::SelectorCapacity::new(limit: Option<u32>) -> Self	io-selector-capacity
 pub const fn fraktor_actor_domain::io::SelectorCapacity::release(&mut self)	io-selector-capacity
 pub const fn fraktor_actor_domain::io::SelectorCapacity::taken(&self) -> u32	io-selector-capacity
+pub const fn fraktor_actor_domain::io::SocketOptionKind::phase(self) -> SocketOptionPhase	io-socket-option
 pub const fn fraktor_actor_domain::pattern::BackoffFactor::from_bits(bits: u64) -> Self	backoff-factor-range
 pub const fn fraktor_actor_domain::pattern::BackoffFactor::is_exponential_backoff_factor(self) -> bool	backoff-factor-range
 pub const fn fraktor_actor_domain::pattern::BackoffFactor::is_random_factor(self) -> bool	backoff-factor-range
@@ -643,10 +645,10 @@ pub const fn fraktor_actor_port::io::ids::OperationId::new(number: u64) -> Self	
 pub const fn fraktor_actor_port::io::ids::OperationId::number(self) -> u64	io-port-value
 pub const fn fraktor_actor_port::io::ids::SelectorId::new(number: u64) -> Self	io-port-value
 pub const fn fraktor_actor_port::io::ids::SelectorId::number(self) -> u64	io-port-value
-pub const fn fraktor_actor_port::io::options::InetSocketOption::phase(self) -> OptionPhase	io-port-value
+pub const fn fraktor_actor_port::io::options::InetSocketOption::phase(self) -> OptionPhase	io-socket-option
 pub const fn fraktor_actor_port::io::options::SocketBufferSize::bytes(self) -> i32	io-port-value
 pub const fn fraktor_actor_port::io::options::SocketBufferSize::new(bytes: i32) -> Option<Self>	io-port-value
-pub const fn fraktor_actor_port::io::options::SocketOption::phase(self) -> OptionPhase	io-port-value
+pub const fn fraktor_actor_port::io::options::SocketOption::phase(self) -> OptionPhase	io-socket-option
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::as_u64(self) -> u64	coordinated-shutdown-hooks
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::new(value: u64) -> Self	coordinated-shutdown-hooks
 pub const fn fraktor_actor_typed_domain::ChunkCollection::decide(first: bool, last: bool) -> Self	typed-delivery
@@ -2948,6 +2950,9 @@ pub enum fraktor_actor_domain::io::BufferSource	io-buffer-pool-state
 pub enum fraktor_actor_domain::io::CapacityVerdict	io-selector-capacity
 pub enum fraktor_actor_domain::io::ChannelInterest	io-channel-slot
 pub enum fraktor_actor_domain::io::ChannelPhase	io-channel-slot
+pub enum fraktor_actor_domain::io::InetOptionKind	io-socket-option
+pub enum fraktor_actor_domain::io::SocketOptionKind	io-socket-option
+pub enum fraktor_actor_domain::io::SocketOptionPhase	io-socket-option
 pub enum fraktor_actor_domain::pattern::AskAwaiter<W>	data-value
 pub enum fraktor_actor_domain::pattern::AskCompletionAction	ask-lifecycle
 pub enum fraktor_actor_domain::pattern::AskOutcomeKind	ask-lifecycle
@@ -5492,7 +5497,7 @@ pub fn fraktor_actor_port::io::TcpTransport::open_file(&self, path: &FilePath) -
 pub fn fraktor_actor_port::io::TcpTransport::open_selector(&self, id: SelectorId, sink: Box<dyn IoEventSink>) -> Result<Box<dyn IoSelector>, IoError>	io-selector-port
 pub fn fraktor_actor_port::io::errors::IoError::description(&self) -> Option<&str>	io-port-value
 pub fn fraktor_actor_port::io::errors::IoError::with_description(mut self, description: impl Into<String>) -> Self	io-port-value
-pub fn fraktor_actor_port::io::options::SocketOptions::in_phase(&self, phase: OptionPhase) -> impl Iterator<Item = SocketOption> + '_	io-port-value
+pub fn fraktor_actor_port::io::options::SocketOptions::in_phase(&self, phase: OptionPhase) -> impl Iterator<Item = SocketOption> + '_	io-socket-option
 pub fn fraktor_actor_port::io::requests::FilePath::as_str(&self) -> &str	io-port-value
 pub fn fraktor_actor_port::io::requests::FilePath::new(path: impl Into<String>) -> Self	io-port-value
 pub fn fraktor_actor_port::scheduler::SchedulerTick::close(&self)	gap-ports
@@ -9862,6 +9867,17 @@ pub fraktor_actor_domain::io::ChannelInterest::Write	io-channel-slot
 pub fraktor_actor_domain::io::ChannelPhase::Closing	io-channel-slot
 pub fraktor_actor_domain::io::ChannelPhase::Open	io-channel-slot
 pub fraktor_actor_domain::io::ChannelPhase::Vacant	io-channel-slot
+pub fraktor_actor_domain::io::InetOptionKind::ReceiveBufferSize	io-socket-option
+pub fraktor_actor_domain::io::InetOptionKind::ReuseAddress	io-socket-option
+pub fraktor_actor_domain::io::InetOptionKind::ReusePort	io-socket-option
+pub fraktor_actor_domain::io::InetOptionKind::SendBufferSize	io-socket-option
+pub fraktor_actor_domain::io::InetOptionKind::TrafficClass	io-socket-option
+pub fraktor_actor_domain::io::SocketOptionKind::Inet(InetOptionKind)	io-socket-option
+pub fraktor_actor_domain::io::SocketOptionKind::KeepAlive	io-socket-option
+pub fraktor_actor_domain::io::SocketOptionKind::OobInline	io-socket-option
+pub fraktor_actor_domain::io::SocketOptionKind::TcpNoDelay	io-socket-option
+pub fraktor_actor_domain::io::SocketOptionPhase::AfterConnect	io-socket-option
+pub fraktor_actor_domain::io::SocketOptionPhase::BeforeBind	io-socket-option
 pub fraktor_actor_domain::pattern::AskAwaiter::Idle	data-value
 pub fraktor_actor_domain::pattern::AskAwaiter::Settled	data-value
 pub fraktor_actor_domain::pattern::AskAwaiter::Waiting(W)	data-value

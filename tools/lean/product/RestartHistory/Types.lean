@@ -1090,12 +1090,43 @@ structure io.channel_slot.ChannelSlot where
   read : io.interest_wait.InterestWait
   write : io.interest_wait.InterestWait
 
+/-- [fraktor_actor_domain::io::inet_option_kind::InetOptionKind]
+    Source: 'crates/actor/domain/src/io/inet_option_kind.rs', lines 23:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.inet_option_kind.InetOptionKind where
+| ReceiveBufferSize : io.inet_option_kind.InetOptionKind
+| ReuseAddress : io.inet_option_kind.InetOptionKind
+| ReusePort : io.inet_option_kind.InetOptionKind
+| SendBufferSize : io.inet_option_kind.InetOptionKind
+| TrafficClass : io.inet_option_kind.InetOptionKind
+
+/-- [fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase]
+    Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.socket_option_phase.SocketOptionPhase where
+| BeforeBind : io.socket_option_phase.SocketOptionPhase
+| AfterConnect : io.socket_option_phase.SocketOptionPhase
+
 /-- [fraktor_actor_domain::io::selector_capacity::SelectorCapacity]
     Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 30:0-33:1
     Visibility: public -/
 structure io.selector_capacity.SelectorCapacity where
   limit : Option Std.U32
   taken : Std.U32
+
+/-- [fraktor_actor_domain::io::socket_option_kind::SocketOptionKind]
+    Source: 'crates/actor/domain/src/io/socket_option_kind.rs', lines 27:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.socket_option_kind.SocketOptionKind where
+| Inet :
+  io.inet_option_kind.InetOptionKind →
+  io.socket_option_kind.SocketOptionKind
+| KeepAlive : io.socket_option_kind.SocketOptionKind
+| OobInline : io.socket_option_kind.SocketOptionKind
+| TcpNoDelay : io.socket_option_kind.SocketOptionKind
 
 /-- [fraktor_actor_domain::pattern::ask_awaiter::AskAwaiter]
     Source: 'crates/actor/domain/src/pattern/ask_awaiter.rs', lines 33:0-41:1

@@ -263,6 +263,9 @@ dependencies = [
 [[package]]
 name = "fraktor-actor-port"
 version = "0.3.0"
+dependencies = [
+ "fraktor-actor-domain",
+]
 
 [[package]]
 name = "fraktor-stream-compare"

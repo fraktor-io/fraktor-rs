@@ -81,7 +81,8 @@ REMOTE_ALLOWED = {
 }
 REMOTE_PREREQUISITES = set().union(*REMOTE_ALLOWED.values()).difference(REMOTE_ALLOWED)
 ALLOWED = {
-    PORT: set(),
+    # Standard socket options use the hook selected by the actor domain (#1756).
+    PORT: {KERNEL_DOMAIN},
     ADAPTOR_EMBASSY: {PORT, KERNEL},
     # The workers ask the kernel domain which queue is next (#101) and when to yield (#2298).
     ADAPTOR_STD: {PORT, KERNEL_DOMAIN},
@@ -255,7 +256,7 @@ DEPENDENCY_FREE = {
 }
 # Enforce the actor, edge, remote, and persistence domain boundaries for packages without an allowlist.
 DOMAIN_USERS = {
-    KERNEL_DOMAIN: {KERNEL, KERNEL_TESTS, EDGE_KERNEL},
+    KERNEL_DOMAIN: {PORT, KERNEL, KERNEL_TESTS, EDGE_KERNEL},
     TYPED_DOMAIN: {TYPED},
     EDGE_DOMAIN: {EDGE_KERNEL, EDGE_ADAPTOR_TOKIO, EDGE_BUNDLE},
     REMOTE_DOMAIN: {REMOTE_KERNEL, REMOTE_ADAPTOR_STD},

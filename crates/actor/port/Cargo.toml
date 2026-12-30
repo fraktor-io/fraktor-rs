@@ -14,5 +14,8 @@ categories = ["concurrency", "no-std"]
 publish = false
 exclude = ["**/*.qnt"]
 
+[dependencies]
+fraktor-actor-domain = { workspace = true }
+
 [lints]
 workspace = true

@@ -16,6 +16,8 @@
 
 //! One option of a TCP socket.
 
+use fraktor_actor_domain::io::SocketOptionKind;
+
 use super::{InetSocketOption, OptionPhase, TcpSocketOption};
 
 /// One option of a TCP socket. Mirrors `org.apache.pekko.io.Inet.SocketOption`.
@@ -31,9 +33,15 @@ impl SocketOption {
   /// When the option is applied.
   #[must_use]
   pub const fn phase(self) -> OptionPhase {
+    OptionPhase::from_domain(self.kind().phase())
+  }
+
+  const fn kind(self) -> SocketOptionKind {
     match self {
-      | Self::Inet(option) => option.phase(),
-      | Self::Tcp(_) => OptionPhase::AfterConnect,
+      | Self::Inet(option) => SocketOptionKind::Inet(option.kind()),
+      | Self::Tcp(TcpSocketOption::KeepAlive(_)) => SocketOptionKind::KeepAlive,
+      | Self::Tcp(TcpSocketOption::OobInline(_)) => SocketOptionKind::OobInline,
+      | Self::Tcp(TcpSocketOption::TcpNoDelay(_)) => SocketOptionKind::TcpNoDelay,
     }
   }
 }
