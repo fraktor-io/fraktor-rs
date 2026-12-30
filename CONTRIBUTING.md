@@ -22,9 +22,10 @@ Library crates sit exactly two levels below `crates/`, at `crates/<group>/<role>
 | `kernel` | The execution logic, written against the port traits |
 | `adaptor-<name>` | Port implementations for one environment, such as `adaptor-std` or `adaptor-tokio` |
 | `bundle` | The crate that users depend on, which connects a kernel to its adaptors |
-| `testkit` | Probes and helpers for testing code that uses the group |
 
-The [crate table in the README](README.md#crate-layout) describes every crate and says whether it needs `std`. Runnable examples are in [`examples/`](examples/README.md).
+Test support crates (`actor-testkit`, `actor-testkit-typed`, `stream-testkit`, `remote-testkit`, `persistence-testkit`) and the persistence plugin conformance suite (`persistence-tck`) are independent top-level groups (for example `crates/<group>/bundle`), not roles.
+
+The [crate groups index in the README](README.md#crate-groups) links to each group's `crates/<group>/README.md`, and the [Crate status matrix](https://docs.fraktor.io/common/crate-status-matrix/) on `docs.fraktor.io` tracks per-crate status. Runnable examples are in [`examples/`](examples/README.md).
 
 ### `no_std` support
 
