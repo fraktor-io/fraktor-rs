@@ -234,7 +234,7 @@ fn a_shard_is_one_of_two() {
   assert_eq!(parse_shard("1/2"), Ok(Shard::First));
   assert_eq!(parse_shard("2/2"), Ok(Shard::Second));
   for part in ["0/2", "3/2", "1/3", "1/1", "1", ""] {
-    assert_eq!(parse_shard(part), Err(format!("merge-group shard {part:?} is neither 1/2 nor 2/2")));
+    assert_eq!(parse_shard(part), Err(format!("shard {part:?} is neither 1/2 nor 2/2")));
   }
 }
 

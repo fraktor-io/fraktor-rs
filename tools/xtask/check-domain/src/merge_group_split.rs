@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Decisions of the split build of `merge-group-tests`: the shard that builds and runs each test
-//! executable, and whether both shards together build what `cargo test --workspace` builds (#2177).
+//! Decisions of the split build of `merge-group-tests` and `check-tests-workspace`: the shard that
+//! builds and runs each test executable, whether both shards together build what `cargo test
+//! --workspace` builds (#2177), and whether the inventories of both shards list exactly that.
 
 /// What Cargo builds a test executable from.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -132,5 +133,67 @@ impl<'a, K: PartialEq> SplitBuild<'a, K> {
       built_twice: self.built_twice().count() as u32,
       unsupported,
     }
+  }
+}
+
+/// Counts of the comparison between the plans of both shards and the inventories they wrote.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InventoryFacts {
+  /// Shards without an inventory.
+  pub absent:    u32,
+  /// Test executables in the inventory of a shard that does not build them.
+  pub unplanned: u32,
+  /// Test executables that are not in the inventory of the shard that builds them.
+  pub missing:   u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InventoryVerdict {
+  Complete,
+  Absent,
+  Unplanned,
+  Missing,
+}
+
+/// Names the first reason to stop. Only `Complete` lets `check-tests` join both inventories. The
+/// executables of an absent inventory are missing too, so `Absent` comes first.
+pub fn inventory_verdict(facts: InventoryFacts) -> InventoryVerdict {
+  if facts.absent > 0 {
+    InventoryVerdict::Absent
+  } else if facts.unplanned > 0 {
+    InventoryVerdict::Unplanned
+  } else if facts.missing > 0 {
+    InventoryVerdict::Missing
+  } else {
+    InventoryVerdict::Complete
+  }
+}
+
+/// What one shard builds, and the test executables in its inventory when it left one. Each slice
+/// names an executable once.
+#[derive(Debug)]
+pub struct ShardInventory<'a, K> {
+  pub planned: &'a [K],
+  pub listed:  Option<&'a [K]>,
+}
+
+impl<'a, K: PartialEq> ShardInventory<'a, K> {
+  pub fn missing(&self) -> impl Iterator<Item = &'a K> {
+    let listed = self.listed.unwrap_or_default();
+    self.planned.iter().filter(move |key| !listed.contains(key))
+  }
+
+  pub fn unplanned(&self) -> impl Iterator<Item = &'a K> {
+    let planned = self.planned;
+    self.listed.unwrap_or_default().iter().filter(move |key| !planned.contains(key))
+  }
+}
+
+/// An executable in the wrong inventory counts as unplanned there and as missing in its own.
+pub fn inventory_facts<K: PartialEq>(shards: &[ShardInventory<'_, K>; 2]) -> InventoryFacts {
+  InventoryFacts {
+    absent:    shards.iter().filter(|shard| shard.listed.is_none()).count() as u32,
+    unplanned: shards.iter().map(|shard| shard.unplanned().count() as u32).sum(),
+    missing:   shards.iter().map(|shard| shard.missing().count() as u32).sum(),
   }
 }

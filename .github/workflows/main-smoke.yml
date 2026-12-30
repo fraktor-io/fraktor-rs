@@ -33,7 +33,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      # The test build of PR CI's check-inventory (tools/xtask/xtask/src/check/inventory.rs). Not
+      # The test build whose two halves PR CI's check-tests-workspace compiles (#2177). Not
       # cargo build --all-targets: its --benches builds a lib with test = false, such as the
       # kernel's, with the test harness and no execution host, and the link fails (#1344).
       - name: cargo test --no-run

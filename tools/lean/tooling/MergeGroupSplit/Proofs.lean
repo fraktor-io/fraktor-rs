@@ -3,8 +3,9 @@ import MergeGroupSplit.Funs
 import MergeGroupSplit.Spec
 
 /-! The decisions of `tools/xtask/check-domain/src/merge_group_split.rs` meet `MergeGroupSplit.Spec`
-(#2177). Source: `everySuiteRanOnce` and `brokenSplitRunsNothing` of
-`tools/xtask/specs/merge_group_split.qnt`. -/
+(#2177). Sources: `everySuiteRanOnce` and `brokenSplitRunsNothing` of
+`tools/xtask/specs/merge_group_split.qnt`, and `contractHolds` of
+`tools/xtask/specs/boundary/shard_inventory_boundary.qnt`. -/
 
 namespace MergeGroupSplit.Proofs
 open Aeneas Aeneas.Std Result check_domain.merge_group_split MergeGroupSplit.Spec
@@ -57,5 +58,53 @@ theorem complete_iff (facts : SplitFacts) : split_verdict facts = ok .Complete �
   repeat' split
   all_goals simp only [ok.injEq, reduceCtorEq, false_iff, true_iff, not_and]
   all_goals scalar_tac
+
+/-- Both inventories join exactly when each shard left one and none differs from its half. -/
+theorem inventory_complete_iff (facts : InventoryFacts) :
+    inventory_verdict facts = ok .Complete ↔ joinable facts := by
+  obtain ⟨absent, unplanned, missing⟩ := facts
+  unfold inventory_verdict joinable
+  dsimp only
+  repeat' split
+  all_goals simp only [ok.injEq, reduceCtorEq, false_iff, true_iff, not_and]
+  all_goals scalar_tac
+
+/-- A lost artifact is named as such, whatever else differs. -/
+theorem inventory_absent_iff (facts : InventoryFacts) :
+    inventory_verdict facts = ok .Absent ↔ 0 < facts.absent.val := by
+  obtain ⟨absent, unplanned, missing⟩ := facts
+  unfold inventory_verdict
+  dsimp only
+  repeat' split
+  all_goals simp only [ok.injEq, reduceCtorEq, false_iff, true_iff]
+  all_goals scalar_tac
+
+/-- The verdict exists for all counts. -/
+theorem inventory_verdict_total (facts : InventoryFacts) :
+    ∃ verdict, inventory_verdict facts = ok verdict := by
+  unfold inventory_verdict
+  repeat' split
+  all_goals exact ⟨_, rfl⟩
+
+/-- Two whole halves have every suite of the workspace, each in one inventory only, and nothing
+else. So the joined inventory is the one that a build of the whole workspace would give. -/
+theorem whole_halves_are_the_workspace (names : Names) (suites first second : List Suite)
+    (h : ∀ suite ∈ suites, supported suite = true)
+    (one : wholeHalf names suites .First first) (two : wholeHalf names suites .Second second) :
+    (∀ suite, suite ∈ first ++ second ↔ suite ∈ suites) ∧
+      ∀ suite, ¬(suite ∈ first ∧ suite ∈ second) := by
+  constructor
+  · intro suite
+    rw [List.mem_append, one suite, two suite]
+    constructor
+    · rintro (⟨member, _⟩ | ⟨member, _⟩) <;> exact member
+    · intro member
+      have split := runs_in_exactly_one names suite (h suite member)
+      cases second : runsIn names .Second suite <;> simp_all
+  · rintro suite ⟨inFirst, inSecond⟩
+    have ⟨member, runsFirst⟩ := (one suite).mp inFirst
+    have ⟨_, runsSecond⟩ := (two suite).mp inSecond
+    have split := runs_in_exactly_one names suite (h suite member)
+    simp_all
 
 end MergeGroupSplit.Proofs

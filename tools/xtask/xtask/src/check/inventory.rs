@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 mod binary;
+mod merged;
 use super::unique;
 use super::Result;
+use crate::merge_group_split::{self, ShardPlan};
 use binary::Binary;
 use check_domain::{
   inventory_parity,
   merge_group_gate::{nextest_shards_complete, JobOutcome},
   CheckPlan, InventoryComparison, LaneAssignment, Obligation, Presence, TestIdentity,
 };
+pub(super) use merged::merge_inventories;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -91,10 +94,11 @@ fn binary(v: &Value, root: &Path) -> Result<Binary> {
   Ok(Binary { package, manifest, target, kinds, listed: true, mode: "normal".into(), compiled, ignored, selected })
 }
 
-fn collect() -> Result<Record> {
+/// Lists the tests of every executable that `cargo test --locked <selection>` builds.
+fn collect(selection: &[String]) -> Result<Vec<Binary>> {
   let root = env::current_dir()?.canonicalize()?;
-  let args = ["test", "--locked", "--workspace"];
-  let build = output(Command::new("cargo").args(args).args(["--no-run", "--message-format=json"]))?;
+  let args = ["--no-run", "--message-format=json"];
+  let build = output(Command::new("cargo").args(["test", "--locked"]).args(selection).args(args))?;
   let mut binaries = vec![];
   for line in build.lines() {
     let v: Value = serde_json::from_str(line)?;
@@ -102,13 +106,18 @@ fn collect() -> Result<Record> {
       binaries.push(binary(&v, &root)?);
     }
   }
-  Ok(Record {
+  Ok(binaries)
+}
+
+/// The record that `scripts/mbt_test_selection.py` reads for the workspace tests.
+fn workspace_record(binaries: Vec<Binary>) -> Record {
+  Record {
     job: "check".into(),
     step: "cargo test".into(),
     command: vec!["cargo".into(), "test".into(), "--locked".into(), "--workspace".into()],
     error: Value::Null,
     binaries,
-  })
+  }
 }
 
 fn insert(tests: &mut Tests, binary: (&str, &str, &str), name: &str, p: Presence) {
@@ -124,9 +133,17 @@ fn baseline(record: &Record) -> Result<Tests> {
   {
     return Err("wrong Cargo evidence".into());
   }
+  let tests = binary_tests(&record.binaries)?;
+  if !tests.values().any(|v| *v == Presence::Selected) {
+    return Err("empty selection".into());
+  }
+  Ok(tests)
+}
+
+fn binary_tests(binaries: &[Binary]) -> Result<Tests> {
   let mut tests = Tests::new();
   let mut seen = BTreeSet::new();
-  for b in &record.binaries {
+  for b in binaries {
     let key = (b.package.as_str(), b.target.as_str(), b.kinds[0].as_str());
     let partition: BTreeSet<_> = b.selected.iter().chain(&b.ignored).collect();
     if !seen.insert(key)
@@ -149,17 +166,17 @@ fn baseline(record: &Record) -> Result<Tests> {
       insert(&mut tests, key, n, if b.ignored.contains(n) { Presence::Ignored } else { Presence::Selected });
     }
   }
-  if !tests.values().any(|v| *v == Presence::Selected) {
-    return Err("empty selection".into());
-  }
   Ok(tests)
 }
 
 fn compare(record: &Record, list: &Value) -> Result<()> {
-  let cargo = baseline(record)?;
+  compare_tests(&record.binaries, baseline(record)?, list)
+}
+
+fn compare_tests(built: &[Binary], cargo: Tests, list: &Value) -> Result<()> {
   let mut next = Tests::new();
   let mut binaries: BTreeSet<_> =
-    record.binaries.iter().map(|b| (b.package.as_str(), b.target.as_str(), b.kinds[0].as_str())).collect();
+    built.iter().map(|b| (b.package.as_str(), b.target.as_str(), b.kinds[0].as_str())).collect();
   for suite in list["rust-suites"].as_object().ok_or("no suites")?.values() {
     let key = (field(suite, "package-name")?, field(suite, "binary-name")?, field(suite, "kind")?);
     if !binaries.remove(&key) || suite["status"] != "listed" {
@@ -282,31 +299,11 @@ fn write_inventory_artifact(dest: &Path, artifact: &InventoryArtifact) -> Result
 }
 
 fn collect_and_compare() -> Result<Record> {
-  let record = collect()?;
+  let record = workspace_record(collect(&["--workspace".to_owned()])?);
   let list =
     output(Command::new("cargo").args(["nextest", "list", "--locked", "--workspace", "--message-format", "json"]))?;
   compare(&record, &unique::parse(&list)?)?;
   Ok(record)
-}
-
-pub(super) fn write_live_record(dest: &Path) -> Result<()> {
-  if dest.exists() {
-    return Err("evidence path already exists".into());
-  }
-  let revision = current_head_revision()?;
-  let record = collect_and_compare()?;
-  write_inventory_artifact(dest, &InventoryArtifact { revision, record })
-}
-
-fn verify_record_for_revision(path: &Path, expected_revision: &str) -> Result<()> {
-  let (_record, tests) = read_verified_record(path, expected_revision)?;
-  selected_and_ignored_names(tests)?;
-  Ok(())
-}
-
-pub(super) fn verify_record(path: &Path) -> Result<()> {
-  let expected_revision = current_head_revision()?;
-  verify_record_for_revision(path, &expected_revision)
 }
 
 pub(super) fn live(path: Option<&Path>) -> Result<()> {
@@ -336,6 +333,9 @@ pub(super) fn live(path: Option<&Path>) -> Result<()> {
   }
   Ok(())
 }
+
+const SHARDS: u32 = 2;
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ShardReport {
@@ -344,16 +344,6 @@ struct ShardReport {
   total: u32,
   passed: Vec<String>,
   ignored: Vec<String>,
-}
-
-fn parse_partition(part: &str) -> Result<(u32, u32)> {
-  let (s, n) = part.split_once('/').ok_or("partition must be <i>/<N>")?;
-  let shard: u32 = s.parse()?;
-  let total: u32 = n.parse()?;
-  if shard == 0 || total == 0 || shard > total {
-    return Err(format!("invalid partition {part}").into());
-  }
-  Ok((shard, total))
 }
 
 fn listed_shard_tests(list: &Value) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
@@ -379,31 +369,20 @@ fn listed_shard_tests(list: &Value) -> Result<(BTreeSet<String>, BTreeSet<String
   Ok((expected, ignored))
 }
 
-/// Builds `cargo nextest run` arguments for one PR workspace shard (#2070).
-/// Keeps `--no-fail-fast` so contributors see all failures in one run, and passes
-/// `--no-tests=pass` so an empty hash partition emits a valid empty shard receipt
-/// instead of failing `check-tests`.
-fn pr_shard_nextest_args(shard: u32, total: u32) -> Vec<String> {
-  vec![
-    "nextest".into(),
-    "run".into(),
-    "--locked".into(),
-    "--workspace".into(),
-    "--no-fail-fast".into(),
-    "--retries".into(),
-    "0".into(),
-    "--no-tests=pass".into(),
-    "--partition".into(),
-    format!("hash:{shard}/{total}"),
-    "--message-format".into(),
-    "libtest-json-plus".into(),
-  ]
+/// The `cargo nextest run` arguments of one shard of `check-tests-workspace` (#2070). It keeps
+/// `--no-fail-fast` so contributors see all failures in one run.
+fn pr_shard_nextest_args(selection: &[String]) -> Vec<String> {
+  let mut args: Vec<String> = ["nextest", "run", "--locked"].map(str::to_owned).into();
+  args.extend_from_slice(selection);
+  args.extend(
+    ["--no-fail-fast", "--retries", "0", "--no-tests=pass", "--message-format", "libtest-json-plus"].map(str::to_owned),
+  );
+  args
 }
 
 fn verify_shard_output(
   revision: String,
   shard: u32,
-  total: u32,
   mut expected: BTreeSet<String>,
   ignored_listed: &BTreeSet<String>,
   text: &str,
@@ -436,49 +415,48 @@ fn verify_shard_output(
     }
   }
   if !expected.is_empty() {
-    return Err(format!("shard {shard}/{total}: {} missing passes", expected.len()).into());
+    return Err(format!("shard {shard}/{SHARDS}: {} missing passes", expected.len()).into());
   }
   Ok(ShardReport {
     revision,
     shard,
-    total,
+    total: SHARDS,
     passed: passed.into_iter().collect(),
     ignored: ignored.into_iter().collect(),
   })
 }
 
-/// Runs one nextest hash partition on the workspace (`--no-fail-fast`), verifies every test
-/// listed in that partition passed, and writes a compact `ShardReport` JSON (#2070).
-pub(super) fn run_shard(part: &str, report_path: &Path) -> Result<()> {
-  if report_path.exists() {
-    return Err("shard report path already exists".into());
+/// Runs one shard of `check-tests-workspace`: builds its half of the split that
+/// `xtask merge-group-split` checks, runs every test of it, and writes what passed and what the
+/// half contains. Nothing here builds the other half.
+pub(super) fn run_shard(part: &str, report_path: &Path, inventory_path: &Path) -> Result<()> {
+  if report_path.exists() || inventory_path.exists() {
+    return Err("shard evidence path already exists".into());
   }
-  let (shard, total) = parse_partition(part)?;
+  let shard = merge_group_split::parse_shard(part)?;
   let revision = current_head_revision()?;
-  let partition_arg = format!("hash:{shard}/{total}");
-  let list_text = output(Command::new("cargo").args([
-    "nextest",
-    "list",
-    "--locked",
-    "--workspace",
-    "--partition",
-    &partition_arg,
-    "--message-format",
-    "json",
-  ]))?;
-  let (expected, ignored_listed) = listed_shard_tests(&unique::parse(&list_text)?)?;
-  let run_args = pr_shard_nextest_args(shard, total);
-  let text = output(Command::new("cargo").env("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1").args(&run_args))?;
-  let receipt = verify_shard_output(revision, shard, total, expected, &ignored_listed, &text)?;
-  write_json_new(report_path, &receipt)
+  let ShardPlan { selection, suites } = merge_group_split::prepare(shard)?;
+  // This call builds, because nextest shows compiler errors. `collect` then finds a fresh build.
+  let list = unique::parse(&output(Command::new("cargo").args(merge_group_split::nextest_list_args(&selection)))?)?;
+  let binaries = collect(&selection)?;
+  compare_tests(&binaries, binary_tests(&binaries)?, &list)?;
+  merge_group_split::check_listed(&suites, &merged::suites(&binaries))?;
+  let (expected, ignored_listed) = listed_shard_tests(&list)?;
+  println!("workspace shard {part}: {} test executables, {} tests", binaries.len(), expected.len());
+  let text = output(
+    Command::new("cargo").env("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1").args(pr_shard_nextest_args(&selection)),
+  )?;
+  let number = merged::number(shard);
+  let report = verify_shard_output(revision.clone(), number, expected, &ignored_listed, &text)?;
+  write_json_new(inventory_path, &merged::ShardInventory { revision, shard: number, binaries })?;
+  write_json_new(report_path, &report)
 }
 
 /// Verifies that all workspace nextest shards succeeded and their merged passed tests cover
 /// every selected test in the Cargo workspace inventory, then writes the MBT selection record
-/// (#2070, #2146). When `inventory_path` is provided, reuses the verified inventory record from
-/// shard 1 instead of rebuilding the workspace, after binding both the inventory and shard
-/// reports to the current checkout revision.
-pub(super) fn merge_shards(dest: &Path, shard_paths: &[&Path], inventory_path: Option<&Path>) -> Result<()> {
+/// (#2070, #2146). `inventory_path` is the inventory that `merge_inventories` joined. It and the
+/// shard reports have to be of the current checkout revision.
+pub(super) fn merge_shards(dest: &Path, shard_paths: &[&Path], inventory_path: &Path) -> Result<()> {
   let expected_revision = current_head_revision()?;
   merge_shards_for_revision(dest, shard_paths, inventory_path, &expected_revision)
 }
@@ -486,7 +464,7 @@ pub(super) fn merge_shards(dest: &Path, shard_paths: &[&Path], inventory_path: O
 fn merge_shards_for_revision(
   dest: &Path,
   shard_paths: &[&Path],
-  inventory_path: Option<&Path>,
+  inventory_path: &Path,
   expected_revision: &str,
 ) -> Result<()> {
   if dest.exists() {
@@ -501,21 +479,14 @@ fn merge_shards_for_revision(
   if !crate::oid(expected_revision) {
     return Err(format!("invalid checkout revision `{expected_revision}`").into());
   }
-  let (record, tests) = match inventory_path {
-    | Some(path) => read_verified_record(path, expected_revision)?,
-    | None => {
-      let record = collect_and_compare()?;
-      let tests = baseline(&record)?;
-      (record, tests)
-    },
-  };
+  let (record, tests) = read_verified_record(inventory_path, expected_revision)?;
   let (mut expected, _ignored) = selected_and_ignored_names(tests)?;
   let mut seen_shards = BTreeSet::new();
   for path in shard_paths {
     let raw = fs::read_to_string(path)?;
     let report: ShardReport = serde_json::from_value(unique::parse(&raw)?)?;
     validate_revision(&report.revision, expected_revision, "shard report")?;
-    if report.total != 2 || report.shard == 0 || report.shard > 2 || !seen_shards.insert(report.shard) {
+    if report.total != SHARDS || report.shard == 0 || report.shard > SHARDS || !seen_shards.insert(report.shard) {
       return Err(format!("invalid or duplicate shard report {}", path.display()).into());
     }
     for name in report.passed {
@@ -546,13 +517,7 @@ mod tests {
     let dir = tempdir().unwrap();
     let dest = dir.path().join("mbt-test-lists").join("workspace.json");
     assert!(!dest.parent().unwrap().exists());
-    let record = Record {
-      job: "check".into(),
-      step: "cargo test".into(),
-      command: vec!["cargo".into(), "test".into(), "--locked".into(), "--workspace".into()],
-      error: Value::Null,
-      binaries: vec![],
-    };
+    let record = workspace_record(vec![]);
     write_record(&dest, &record).unwrap();
     assert!(dest.is_file());
     let parsed: Record = serde_json::from_slice(&fs::read(&dest).unwrap()).unwrap();
@@ -562,13 +527,13 @@ mod tests {
   }
 
   #[test]
-  fn pr_shard_nextest_args_allows_empty_partitions_and_keeps_no_fail_fast() {
-    let args = pr_shard_nextest_args(2, 2);
-    assert!(args.contains(&"--workspace".to_string()));
-    assert!(args.contains(&"--no-fail-fast".to_string()));
-    assert!(args.contains(&"--no-tests=pass".to_string()));
-    assert!(args.contains(&"hash:2/2".to_string()));
-    assert!(args.contains(&"libtest-json-plus".to_string()));
+  fn a_pr_shard_runs_its_own_selection_and_never_stops_at_the_first_failure() {
+    let selection = ["--workspace", "--test", "integration"].map(str::to_owned);
+    assert_eq!(
+      pr_shard_nextest_args(&selection).join(" "),
+      "nextest run --locked --workspace --test integration --no-fail-fast --retries 0 --no-tests=pass --message-format \
+       libtest-json-plus"
+    );
   }
 
   #[test]
@@ -585,7 +550,7 @@ mod tests {
     let (expected, ignored_listed) = listed_shard_tests(&empty_list).unwrap();
     assert!(expected.is_empty());
     assert!(ignored_listed.is_empty());
-    let report = verify_shard_output(REV_A.into(), 2, 2, expected, &ignored_listed, "").unwrap();
+    let report = verify_shard_output(REV_A.into(), 2, expected, &ignored_listed, "").unwrap();
     assert_eq!(report.revision, REV_A);
     assert_eq!(report.shard, 2);
     assert_eq!(report.total, 2);
@@ -594,24 +559,23 @@ mod tests {
     assert!(nextest_shards_complete(JobOutcome::Success, JobOutcome::Success, true));
   }
 
+  fn verify_record_for_revision(path: &Path, revision: &str) -> Result<()> {
+    let (_record, tests) = read_verified_record(path, revision)?;
+    selected_and_ignored_names(tests).map(|_| ())
+  }
+
   fn sample_record() -> Record {
-    Record {
-      job: "check".into(),
-      step: "cargo test".into(),
-      command: vec!["cargo".into(), "test".into(), "--locked".into(), "--workspace".into()],
-      error: Value::Null,
-      binaries: vec![Binary {
-        package: "demo".into(),
-        manifest: "crates/demo/Cargo.toml".into(),
-        target: "demo".into(),
-        kinds: ["lib".into()],
-        listed: true,
-        mode: "normal".into(),
-        compiled: vec!["t1".into(), "t2".into(), "t3".into(), "ign".into()],
-        ignored: vec!["ign".into()],
-        selected: vec!["t1".into(), "t2".into(), "t3".into()],
-      }],
-    }
+    workspace_record(vec![Binary {
+      package:  "demo".into(),
+      manifest: "crates/demo/Cargo.toml".into(),
+      target:   "demo".into(),
+      kinds:    ["lib".into()],
+      listed:   true,
+      mode:     "normal".into(),
+      compiled: vec!["t1".into(), "t2".into(), "t3".into(), "ign".into()],
+      ignored:  vec!["ign".into()],
+      selected: vec!["t1".into(), "t2".into(), "t3".into()],
+    }])
   }
 
   fn sample_artifact(revision: &str) -> InventoryArtifact {
@@ -739,18 +703,18 @@ mod tests {
     write_shard(&s2, REV_A, 2, 2, &["demo::demo$t3"], &[]);
 
     let dest = dir.path().join("workspace.json");
-    merge_shards_for_revision(&dest, &[&s1, &s2], Some(&inv), REV_A).unwrap();
+    merge_shards_for_revision(&dest, &[&s1, &s2], &inv, REV_A).unwrap();
     assert_eq!(
       serde_json::from_slice::<Value>(&fs::read(&dest).unwrap()).unwrap(),
       serde_json::to_value(sample_record()).unwrap(),
     );
 
-    let err = merge_shards_for_revision(&dest, &[&s1, &s2], Some(&inv), REV_A).unwrap_err().to_string();
+    let err = merge_shards_for_revision(&dest, &[&s1, &s2], &inv, REV_A).unwrap_err().to_string();
     assert!(err.contains("evidence path already exists"), "got: {err}");
     assert!(merge_shards_for_revision(
       &dir.path().join("missing-inv.json"),
       &[&s1, &s2],
-      Some(&dir.path().join("nope.json")),
+      &dir.path().join("nope.json"),
       REV_A,
     )
     .is_err());
@@ -778,7 +742,7 @@ mod tests {
     .enumerate()
     {
       let out = dir.path().join(format!("out-{idx}.json"));
-      let err = merge_shards_for_revision(&out, &[&s1, second], Some(&inv), REV_A).unwrap_err().to_string();
+      let err = merge_shards_for_revision(&out, &[&s1, second], &inv, REV_A).unwrap_err().to_string();
       assert!(err.contains(expected_err), "case {idx}: expected `{expected_err}`, got `{err}`");
       assert!(!out.exists(), "case {idx}: failed merge must not write destination");
     }
@@ -795,7 +759,7 @@ mod tests {
     write_shard(&s2, REV_A, 2, 2, &["demo::demo$t3"], &[]);
 
     let stale_out = dir.path().join("stale-out.json");
-    let err = merge_shards_for_revision(&stale_out, &[&s1, &s2], Some(&inv), REV_B).unwrap_err().to_string();
+    let err = merge_shards_for_revision(&stale_out, &[&s1, &s2], &inv, REV_B).unwrap_err().to_string();
     assert!(err.contains("inventory record revision mismatch"), "got: {err}");
     assert!(!stale_out.exists());
 
@@ -823,7 +787,7 @@ mod tests {
       ("missing_shard_rev", &inv, &missing_s2, "missing field `revision`"),
     ] {
       let out = dir.path().join(format!("{name}.json"));
-      let err = merge_shards_for_revision(&out, &[&s1, second], Some(inv_path), REV_A).unwrap_err().to_string();
+      let err = merge_shards_for_revision(&out, &[&s1, second], inv_path, REV_A).unwrap_err().to_string();
       assert!(err.contains(expected_err), "{name}: expected `{expected_err}`, got `{err}`");
       assert!(!out.exists(), "{name}: failed merge must not write destination");
     }

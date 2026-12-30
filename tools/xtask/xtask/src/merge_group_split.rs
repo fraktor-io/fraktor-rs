@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The two shards of `merge-group-tests` each build half of the test executables and run all they
-//! built (#2177). `xtask merge-group-split` asks Cargo whether both halves together are exactly
-//! what `cargo test --workspace` builds, and a shard asks the same before it builds. The decisions
-//! are `check_domain::merge_group_split`.
+//! The two shards of `merge-group-tests` and of `check-tests-workspace` each build half of the test
+//! executables and run all they built (#2177). `xtask merge-group-split` asks Cargo whether both
+//! halves together are exactly what `cargo test --workspace` builds, and a shard asks the same
+//! before it builds. The decisions are `check_domain::merge_group_split`. The shards of a pull
+//! request (`check/inventory.rs`) also report what they built and ran.
 use std::{
   collections::{BTreeMap, BTreeSet},
   path::Path,
@@ -58,7 +59,24 @@ const TRACING: &[&str] = &[
 type Result<T> = std::result::Result<T, String>;
 type Key = [u8; 32];
 /// Package, kind and target name of a test executable.
-type Suite = (String, &'static str, String);
+pub(super) type Suite = (String, &'static str, String);
+
+/// `kind` is Cargo's or nextest's name of the kind of the target.
+pub(super) fn suite(package: &str, kind: &str, name: &str) -> Suite {
+  (package.to_owned(), kind_label(suite_kind(kind)), name.to_owned())
+}
+
+pub(super) fn describe_suite((package, kind, name): &Suite) -> String {
+  format!("{package} {name} ({kind})")
+}
+
+fn suite_kind(kind: &str) -> SuiteKind {
+  match kind {
+    | "test" => SuiteKind::Test,
+    | "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro" => SuiteKind::Lib,
+    | _ => SuiteKind::Other,
+  }
+}
 
 #[derive(Deserialize)]
 struct RawTarget {
@@ -93,11 +111,7 @@ impl RawUnit {
   }
 
   fn suite_kind(&self) -> SuiteKind {
-    match self.target.kind.first().map(String::as_str) {
-      | Some("test") => SuiteKind::Test,
-      | Some("lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro") => SuiteKind::Lib,
-      | _ => SuiteKind::Other,
-    }
+    self.target.kind.first().map_or(SuiteKind::Other, |kind| suite_kind(kind))
   }
 
   fn suite(&self) -> Suite {
@@ -215,15 +229,6 @@ struct Selections {
   unsupported: Vec<String>,
 }
 
-impl Selections {
-  fn of(&self, shard: Shard) -> &[String] {
-    match shard {
-      | Shard::First => &self.first,
-      | Shard::Second => &self.second,
-    }
-  }
-}
-
 fn packages<'a>(units: impl Iterator<Item = &'a RawUnit>, kind: SuiteKind) -> BTreeSet<&'a str> {
   units.filter(|unit| unit.suite_kind() == kind).map(RawUnit::package).collect()
 }
@@ -289,20 +294,13 @@ impl Parts {
     })
   }
 
-  fn of(&self, shard: Shard) -> &Graph {
-    match shard {
-      | Shard::First => &self.first,
-      | Shard::Second => &self.second,
-    }
-  }
-
   fn describe(&self, today: &Graph, key: &Key) -> String {
     let graphs = [today, &self.first, &self.second, &self.examples];
     graphs.iter().find_map(|graph| graph.units.get(key)).map(RawUnit::describe).unwrap_or_default()
   }
 }
 
-fn fault_lines(label: &str, mut units: Vec<String>) -> String {
+pub(super) fn fault_lines(label: &str, mut units: Vec<String>) -> String {
   units.sort();
   let more = units.len().saturating_sub(LISTED_FAULTS);
   let mut lines: String = units.iter().take(LISTED_FAULTS).map(|unit| format!("\n  {label}: {unit}")).collect();
@@ -363,11 +361,11 @@ pub(super) fn run() -> Result<()> {
   checked_split().map(|_| ())
 }
 
-fn parse_shard(part: &str) -> Result<Shard> {
+pub(super) fn parse_shard(part: &str) -> Result<Shard> {
   match part {
     | "1/2" => Ok(Shard::First),
     | "2/2" => Ok(Shard::Second),
-    | _ => Err(format!("merge-group shard {part:?} is neither 1/2 nor 2/2")),
+    | _ => Err(format!("shard {part:?} is neither 1/2 nor 2/2")),
   }
 }
 
@@ -376,7 +374,7 @@ fn scope_packages(packages: &str) -> Vec<&str> {
 }
 
 /// `cargo nextest list` and `run` take the same selection, so the run finds every executable built.
-fn nextest_list_args(selection: &[String]) -> Vec<String> {
+pub(super) fn nextest_list_args(selection: &[String]) -> Vec<String> {
   let mut args = owned(&["nextest", "list", "--locked"]);
   args.extend_from_slice(selection);
   args.extend(owned(&["--message-format", "json"]));
@@ -409,29 +407,23 @@ fn listed_suites(text: &str) -> Result<(BTreeSet<Suite>, u64)> {
   let list: Value = serde_json::from_str(text).map_err(|e| format!("nextest list: {e}"))?;
   let count = list["test-count"].as_u64().ok_or("nextest list: no test-count")?;
   let mut suites = BTreeSet::new();
-  for (id, suite) in list["rust-suites"].as_object().ok_or("nextest list: no rust-suites")? {
-    let field = |name: &str| suite[name].as_str().ok_or_else(|| format!("nextest list: {id}: no {name}"));
+  for (id, listed) in list["rust-suites"].as_object().ok_or("nextest list: no rust-suites")? {
+    let field = |name: &str| listed[name].as_str().ok_or_else(|| format!("nextest list: {id}: no {name}"));
     if field("status")? != "listed" {
-      return Err(format!("nextest list: {id} is {}, not listed", suite["status"]));
+      return Err(format!("nextest list: {id} is {}, not listed", listed["status"]));
     }
-    let kind = match field("kind")? {
-      | "lib" | "proc-macro" => SuiteKind::Lib,
-      | "test" => SuiteKind::Test,
-      | _ => SuiteKind::Other,
-    };
-    suites.insert((field("package-name")?.to_owned(), kind_label(kind), field("binary-name")?.to_owned()));
+    suites.insert(suite(field("package-name")?, field("kind")?, field("binary-name")?));
   }
   Ok((suites, count))
 }
 
 /// Compares the executables nextest will run with the ones the unit graph names.
-fn check_listed(planned: &BTreeSet<Suite>, listed: &BTreeSet<Suite>) -> Result<()> {
+pub(super) fn check_listed(planned: &BTreeSet<Suite>, listed: &BTreeSet<Suite>) -> Result<()> {
   if planned == listed {
     return Ok(());
   }
-  let describe = |(package, kind, name): &Suite| format!("{package} {name} ({kind})");
-  let not_listed = fault_lines("not listed by nextest", planned.difference(listed).map(describe).collect());
-  let not_planned = fault_lines("not in the unit graph", listed.difference(planned).map(describe).collect());
+  let not_listed = fault_lines("not listed by nextest", planned.difference(listed).map(describe_suite).collect());
+  let not_planned = fault_lines("not in the unit graph", listed.difference(planned).map(describe_suite).collect());
   Err(format!("nextest lists other test executables than the unit graph{not_listed}{not_planned}"))
 }
 
@@ -450,24 +442,44 @@ fn succeed(mut command: Command, name: &str) -> Result<()> {
   }
 }
 
+/// One half of a split that was checked.
+pub(super) struct ShardPlan {
+  /// The arguments that select it, for `cargo test` and `cargo nextest` alike.
+  pub(super) selection: Vec<String>,
+  pub(super) suites:    BTreeSet<Suite>,
+}
+
+/// Both halves, first shard 1. Compiles nothing.
+pub(super) fn plans() -> Result<[ShardPlan; 2]> {
+  let (Selections { first, second, .. }, parts) = checked_split()?;
+  let plan = |selection, graph: &Graph| ShardPlan { selection, suites: graph.suites().map(RawUnit::suite).collect() };
+  Ok([plan(first, &parts.first), plan(second, &parts.second)])
+}
+
+/// Checks the split and builds what the shard has to build and does not run.
+pub(super) fn prepare(shard: Shard) -> Result<ShardPlan> {
+  let [first, second] = plans()?;
+  if shard == Shard::Second {
+    return Ok(second);
+  }
+  let mut examples = owned(EXAMPLES);
+  examples.push("--locked".to_owned());
+  succeed(cargo(&examples), "cargo build --lib --examples")?;
+  Ok(first)
+}
+
 /// Builds and runs one shard. A split that does not match today's build fails the job. It never
 /// falls back to running half of all tests: the other shard would not do the same, and the tests
 /// between both plans would not run.
 pub(super) fn run_shard(part: &str, scope_mode: &str, packages: &str) -> Result<()> {
   let shard = parse_shard(part)?;
-  let (selections, parts) = checked_split()?;
-  let selection = selections.of(shard);
-  if shard == Shard::First {
-    let mut examples = owned(EXAMPLES);
-    examples.push("--locked".to_owned());
-    succeed(cargo(&examples), "cargo build --lib --examples")?;
-  }
-  let mut list = cargo(&nextest_list_args(selection));
+  let ShardPlan { selection, suites } = prepare(shard)?;
+  let mut list = cargo(&nextest_list_args(&selection));
   list.stderr(Stdio::inherit());
   let (listed, tests) = listed_suites(&output(list, "cargo nextest list")?)?;
-  check_listed(&parts.of(shard).suites().map(RawUnit::suite).collect(), &listed)?;
+  check_listed(&suites, &listed)?;
   println!("merge-group shard {part}: {} test executables, {tests} tests", listed.len());
-  succeed(cargo(&nextest_run_args(selection, scope_mode, packages)), &format!("merge-group shard {part}"))?;
+  succeed(cargo(&nextest_run_args(&selection, scope_mode, packages)), &format!("merge-group shard {part}"))?;
   if needs_feature_tests(shard, scope_mode, packages) {
     succeed(cargo(PORT_CONTRACT), "merge-group tokio tests")?;
     succeed(cargo(TRACING), "merge-group tracing tests")?;

@@ -36,20 +36,18 @@ pub(super) fn execute(args: &[String]) -> Result<()> {
       Ok(())
     },
     | ("check-inventory", []) => inventory::live(None),
-    | ("check-inventory", [flag, path]) if flag == "--write-record" => inventory::write_live_record(Path::new(path)),
-    | ("check-inventory", [flag, path]) if flag == "--verify-record" => inventory::verify_record(Path::new(path)),
+    | ("check-inventory", [flag, dest, s1, s2]) if flag == "--merge-shards" => {
+      inventory::merge_inventories(Path::new(dest), Path::new(s1), Path::new(s2))
+    },
     | ("check-run", [mode, lane]) if mode == "--receipt" => publish(lane),
     | ("check-run", [path]) => inventory::live(Some(Path::new(path))),
-    | ("check-run", [flag1, part, flag2, report_path])
-      if flag1 == "--partition" && flag2 == "--shard-report" =>
+    | ("check-run", [flag1, part, flag2, report, flag3, inventory])
+      if flag1 == "--workspace-shard" && flag2 == "--shard-report" && flag3 == "--shard-inventory" =>
     {
-      inventory::run_shard(part, Path::new(report_path))
+      inventory::run_shard(part, Path::new(report), Path::new(inventory))
     },
     | ("check-run", [flag1, flag2, inventory, dest, s1, s2]) if flag1 == "--merge-shards" && flag2 == "--inventory" => {
-      inventory::merge_shards(Path::new(dest), &[Path::new(s1), Path::new(s2)], Some(Path::new(inventory)))
-    },
-    | ("check-run", [flag, dest, s1, s2]) if flag == "--merge-shards" => {
-      inventory::merge_shards(Path::new(dest), &[Path::new(s1), Path::new(s2)], None)
+      inventory::merge_shards(Path::new(dest), &[Path::new(s1), Path::new(s2)], Path::new(inventory))
     },
     | ("check-run", [flag1, part, flag2, scope_mode, flag3, packages])
       if flag1 == "--merge-group-shard" && flag2 == "--scope-mode" && flag3 == "--packages" =>
