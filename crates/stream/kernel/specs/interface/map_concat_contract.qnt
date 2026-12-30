@@ -85,20 +85,24 @@ module map_concat_contract {
     | Bad => []
   }
 
-  // fraktor-added: how many copies of an element come before its iterator throws.
-  pure def copiesOf(element: Element): int = match element {
-    | Empty => 0
-    | Single => 1
-    | Double => 2
-    | Broken => 1
-    | BrokenAtOnce => 0
-    | Bad => 0
+  // fraktor-added: `copies` with those of `element`, the element `from`, that come before its iterator throws.
+  pure def withCopiesOf(copies: List[Received], element: Element, from: int): List[Received] = {
+    val copy = { element: element, from: from }
+    match element {
+      | Empty => copies
+      | Single => copies.append(copy)
+      | Double => copies.append(copy).append(copy)
+      | Broken => copies.append(copy)
+      | BrokenAtOnce => copies
+      | Bad => copies
+    }
   }
 
+  // Apalache takes no `range` whose bounds depend on the state, so the fold counts the elements.
   // fraktor-added: every copy of the elements `given`, in the order of the elements.
   pure def allCopiesOf(given: List[Element]): List[Received] =
-    range(0, given.length()).foldl([], (all_copies, i) =>
-      range(0, copiesOf(given[i])).foldl(all_copies, (copies, _) => copies.append({ element: given[i], from: i + 1 })))
+    given.foldl({ copies: [], from: 1 }, (done, element) =>
+      { copies: withCopiesOf(done.copies, element, done.from), from: done.from + 1 }).copies
 
   // fraktor-added: `completeStage` and `failStage` close both neighbours.
   pure def ended(s: State, how: Receiver): State = {
