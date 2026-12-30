@@ -26,13 +26,14 @@ use crate::kernel::{
   async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
   error::StreamError,
-  operators::SharedCore,
+  operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   substream::{
     source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},
     substream_outlet::pull_in,
   },
+  traversal::NotUsed,
 };
 
 const IN: InletId = InletId::new(0);
@@ -254,5 +255,26 @@ impl<T: Send + 'static> PrefixAndTailStage<T> {
     logic.set_out_handler(OUT.index(), Box::new(Handler(shared.clone())));
     registry.install(&mut logic, stage_id, Box::new(SubscriptionTimer(shared)));
     Ok(logic)
+  }
+}
+
+impl<T: Send + 'static> TypedFlowStage for PrefixAndTailStage<T> {
+  type In = T;
+  type Out = (Vec<T>, SubSource<T>);
+}
+
+impl<T: Send + 'static> FlowStage for PrefixAndTailStage<T> {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let (Some(registry), Some(stage_id)) = (cx.env().timers(), cx.stage_id()) else {
+      return Err(StreamError::from_message("prefixAndTail needs the stage timers of a running stream"));
+    };
+    Ok((self.build_stage_logic(stage_id, in_conn, out_conn, registry, cx.inherited())?, NotUsed))
   }
 }

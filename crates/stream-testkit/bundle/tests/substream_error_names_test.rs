@@ -236,9 +236,8 @@ fn a_split_substream_is_named_split_source() {
 #[test]
 fn a_group_by_substream_is_named_with_its_number() {
   let system = StreamSystem::start();
-  let two = NonZeroUsize::new(2).expect("not zero");
   let probe = Source::from_vec(vec![10, 20])
-    .via_stage(GroupByStage::new(two, |element: &i32| Ok(*element)))
+    .via_stage(GroupByStage::new(2, |element: &i32| Ok(*element)))
     .run_with(&TestSink::probe(), &system)
     .expect("the stream runs");
   probe.request(2);

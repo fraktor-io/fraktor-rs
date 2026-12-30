@@ -47,7 +47,7 @@ use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSourceProbe, Gra
 
 use crate::support::{started_system, SinkOf, SourceOf};
 
-const TWO: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1);
+const TWO: usize = 2;
 
 fn resolve<F: Future + Unpin>(system: &mut ActorSystem, mut future: F) -> F::Output {
   system.run_until_idle();

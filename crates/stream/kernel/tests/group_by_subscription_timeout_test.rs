@@ -26,7 +26,6 @@ mod support {
 }
 
 use std::{
-  num::NonZeroUsize,
   sync::{Arc, Mutex},
   thread,
   time::{Duration, Instant},
@@ -111,7 +110,7 @@ fn an_unused_substream_does_not_keep_a_completed_stream_open_on_threads() {
     SubscriptionTimeoutMode::Cancel,
     u64::try_from(timeout.as_millis()).expect("millis"),
   ));
-  let stage = GroupByStage::new(NonZeroUsize::new(4).expect("positive"), |element: &i32| Ok(*element));
+  let stage = GroupByStage::new(4, |element: &i32| Ok(*element));
   let group_by = stage.build_stage_logic(1, 0, 1, &registry, &attributes).expect("stage");
   let seen: Arc<Mutex<Seen>> = Arc::default();
   let mut source = StageLogic::new(vec![], vec![0]);

@@ -23,8 +23,10 @@ mod sink;
 mod sink_stage_graph;
 mod source;
 mod source_stage_graph;
+mod sub_flow;
 
 pub use flow::Flow;
 pub use runnable_graph::RunnableGraph;
 pub use sink::Sink;
 pub use source::Source;
+pub use sub_flow::SubFlow;

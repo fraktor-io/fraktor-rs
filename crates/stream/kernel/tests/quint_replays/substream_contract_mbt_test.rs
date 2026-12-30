@@ -17,8 +17,6 @@
 //! Replays `specs/interface/substream_groupby_split_contract.qnt` on `groupBy`, `splitWhen` and
 //! `splitAfter` in a running stream, whose substreams run in streams of their own.
 
-use std::num::NonZeroUsize;
-
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   substream::{GroupByStage, SplitStage},
@@ -250,7 +248,7 @@ fn splits(number: u32) -> Result<bool, StreamError> {
 }
 
 fn substreams_of(operator: Operator) -> Substreams {
-  let grouped = GroupByStage::new(NonZeroUsize::new(BUDGET).expect("positive"), |number| key_of(*number));
+  let grouped = GroupByStage::new(BUDGET, |number| key_of(*number));
   match operator {
     | Operator::GroupBy => Substreams::Grouped(grouped),
     | Operator::GroupByRecreating => Substreams::Grouped(grouped.with_allow_closed_substream_recreation(true)),

@@ -24,6 +24,7 @@ use crate::kernel::{
   async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   attributes::{Attributes, SubscriptionTimeoutAttribute},
   error::StreamError,
+  io::IllegalArgumentError,
   operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
@@ -36,7 +37,7 @@ use alloc::{
   collections::{BTreeMap, BTreeSet},
   format, vec,
 };
-use core::{mem, num::NonZeroUsize, time::Duration};
+use core::{mem, time::Duration};
 use fraktor_stream_domain::{substream::TimerNumbers, supervision::SupervisionDirective};
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -46,19 +47,26 @@ type KeyFn<T, K> = Arc<KeyDyn<T, K>>;
 /// Partitions incoming elements by key into bounded substreams emitted as [`SubSource`]s
 /// (`StreamOfStreams.scala:385-575`).
 pub struct GroupByStage<T, K> {
-  max_substreams: NonZeroUsize,
+  max_substreams: usize,
   allow_closed_substream_recreation: bool,
   key_for: KeyFn<T, K>,
 }
 impl<T, K> GroupByStage<T, K> {
   /// Creates a `GroupByStage` with `max_substreams` capacity and closed-substream recreation disabled.
   #[must_use]
-  pub fn new(
-    max_substreams: NonZeroUsize,
-    key_for: impl Fn(&T) -> Result<K, StreamError> + Send + Sync + 'static,
-  ) -> Self {
+  pub fn new(max_substreams: usize, key_for: impl Fn(&T) -> Result<K, StreamError> + Send + Sync + 'static) -> Self {
     let f: Box<KeyDyn<T, K>> = Box::new(key_for);
     Self { max_substreams, allow_closed_substream_recreation: false, key_for: Arc::from(f) }
+  }
+  /// Like [`new`](Self::new), where `None` stands for Pekko's `null` key and fails with
+  /// [`IllegalArgumentError`] (`require(key != null, "Key cannot be null")`,
+  /// `StreamOfStreams.scala:474`).
+  #[must_use]
+  pub fn new_optional(max_substreams: usize, key_for: impl Fn(&T) -> Option<K> + Send + Sync + 'static) -> Self {
+    Self::new(max_substreams, move |elem| {
+      key_for(elem)
+        .ok_or_else(|| StreamError::from_error(IllegalArgumentError::requirement_failed("Key cannot be null")))
+    })
   }
   /// Configures whether a closed substream key may open a fresh substream (`allowClosedSubstreamRecreation`).
   #[must_use]
@@ -68,7 +76,7 @@ impl<T, K> GroupByStage<T, K> {
   }
   /// Returns the configured maximum number of substreams.
   #[must_use]
-  pub const fn max_substreams(&self) -> NonZeroUsize {
+  pub const fn max_substreams(&self) -> usize {
     self.max_substreams
   }
   /// Returns `true` when closed substream keys may be recreated without consuming budget.
@@ -376,7 +384,7 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> GroupByStage<T, K> {
       Core {
         timers: registry.stage_timers(stage_id),
         subscription_timeout: Duration::from_millis(timeout),
-        max_substreams: self.max_substreams.get(),
+        max_substreams: self.max_substreams,
         allow_recreation: self.allow_closed_substream_recreation,
         key_for: self.key_for.clone(),
         decider: inherited.supervision_decider(),

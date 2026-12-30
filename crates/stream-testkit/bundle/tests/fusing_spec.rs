@@ -224,7 +224,7 @@ pub(crate) fn flat_map_merge<I: Send + 'static, O: Send + 'static>(
 
 /// `groupBy(maxSubstreams, identity).via(flow).mergeSubstreams`.
 fn group_by_identity(max_substreams: usize, flow: Flow<i32, i32, NotUsed>) -> Flow<i32, i32, NotUsed> {
-  let group_by = GroupByStage::new(NonZeroUsize::new(max_substreams).expect("substreams"), |key: &i32| Ok(*key));
+  let group_by = GroupByStage::new(max_substreams, |key: &i32| Ok(*key));
   let groups: Flow<i32, SubSource<i32>, NotUsed> = Flow::from_graph(GraphFlow::from_flow_stage(group_by));
   groups.via(flat_map_merge(usize::MAX, move |group| source_of(group).via(flow.clone())))
 }
