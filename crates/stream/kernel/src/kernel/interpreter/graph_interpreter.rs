@@ -85,7 +85,13 @@ pub struct GraphInterpreter {
   chased_pull: Option<usize>,
   /// Whether the chased pulls of the current event run, so that a push that they chase goes to the queue.
   chasing_pulls: bool,
+  /// The stage that ran last. It keeps its name here until the next event, its release or `finish`
+  /// (`GraphInterpreter.scala:394,650,821`), so it does not say that the stage runs right now.
   active_stage: Option<usize>,
+  /// Whether a port event runs the code of `active_stage`, so that a panic is a failure of that stage. A panic of
+  /// anything else goes to the caller of [`execute`](Self::execute), as Pekko catches around the events alone
+  /// (`GraphInterpreter.scala:509-515`).
+  port_event_runs: bool,
   /// Whether a panic of the running callback fails `active_stage` without a log.
   active_silent_stop: bool,
   initialized_stages: usize,
@@ -125,6 +131,7 @@ impl GraphInterpreter {
       chased_pull: None,
       chasing_pulls: false,
       active_stage: None,
+      port_event_runs: false,
       active_silent_stop: false,
       initialized_stages: 0,
       running_stages,
@@ -364,8 +371,8 @@ impl GraphInterpreter {
   /// ran: one per input, one per lazy stage-actor message, and none for a dropped input.
   pub(crate) fn run_async_input(&mut self, input: AsyncInput, event_limit: usize) -> usize {
     match input {
-      | AsyncInput::Callback { stage, action } | AsyncInput::Boundary { stage, action } => {
-        if !self.initialized || self.finished || self.stages[stage].is_finalized() {
+      | AsyncInput::Callback { stage, action } => {
+        if !self.takes_input_of(stage) {
           drop(action);
           return 0;
         }
@@ -373,10 +380,20 @@ impl GraphInterpreter {
         self.execute(event_limit);
         1
       },
-      | AsyncInput::StageActorDrain { stage } => {
-        if !self.initialized || self.finished || self.stages[stage].is_finalized() {
+      | AsyncInput::Boundary { stage, action } => {
+        if !self.takes_input_of(stage) {
+          drop(action);
           return 0;
         }
+        self.invoke_boundary(stage, action);
+        self.execute(event_limit);
+        1
+      },
+      | AsyncInput::StageActorDrain { stage } => {
+        if !self.takes_input_of(stage) {
+          return 0;
+        }
+        self.active_stage = Some(stage);
         self.drain_stage_actor(stage, event_limit).max(1)
       },
       | AsyncInput::Abort { error } => {
@@ -387,6 +404,11 @@ impl GraphInterpreter {
         1
       },
     }
+  }
+
+  /// Whether the inputs of `stage` still run (`isStageCompleted`, `GraphInterpreter.scala:584,617`).
+  fn takes_input_of(&self, stage: usize) -> bool {
+    self.initialized && !self.finished && !self.stages[stage].is_finalized()
   }
 
   fn discard_async_inputs(&self, stage: usize) {
@@ -442,7 +464,7 @@ impl GraphInterpreter {
       for stage in 0..self.stages.len() {
         if let Some(hook) = self.stages[stage].take_input_abort() {
           let error = error.clone();
-          self.invoke_stage_callback(stage, |cx| hook(cx, error));
+          self.invoke_boundary(stage, |cx| hook(cx, error));
         }
       }
       self.execute(self.abort_limit);
@@ -476,11 +498,11 @@ impl GraphInterpreter {
         self.log_failure(StagePanicMoment::PostStop, stage_id, &error);
       }
     }
+    self.active_stage = None;
     // Every stage stopped: the queued inputs are dropped at once, outside the queue's lock.
     self.async_inputs.clear_host();
     let discarded = self.async_inputs.take_all();
     drop(discarded);
-    self.active_stage = None;
     self.pending_finalizations = 0;
     self.chased_push = None;
     self.chased_pull = None;
@@ -503,7 +525,10 @@ impl GraphInterpreter {
     !self.is_suspended() && self.running_stages == 0
   }
 
-  /// Returns the currently executing stage id, if any (`GraphInterpreter.scala:246`).
+  /// Returns the id of the stage that ran last (`GraphInterpreter.scala:246`).
+  ///
+  /// It is still there after [`execute`](Self::execute) has returned, also when the interpreter is suspended. It is
+  /// `None` before the first event, after the release of that stage and after [`finish`](Self::finish).
   #[must_use]
   pub const fn active_stage(&self) -> Option<usize> {
     self.active_stage
@@ -564,9 +589,23 @@ impl GraphInterpreter {
   }
 
   /// Runs a fallible external/async callback on `stage_id` through the interpreter's panic/error
-  /// boundary. As in Pekko, a failure of such a callback fails the stage without a log
-  /// (`runAsyncInput`, `GraphInterpreter.scala:597-604`).
+  /// boundary. As in Pekko, the stage becomes the [`active_stage`](Self::active_stage), and a failure
+  /// of such a callback fails the stage without a log (`runAsyncInput`, `GraphInterpreter.scala:583-607`).
   pub fn invoke_stage_callback(
+    &mut self,
+    stage_id: usize,
+    action: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError>,
+  ) {
+    if self.finished || self.stages[stage_id].is_finalized() {
+      return;
+    }
+    self.active_stage = Some(stage_id);
+    self.invoke_boundary(stage_id, action);
+  }
+
+  /// Like [`invoke_stage_callback`](Self::invoke_stage_callback) for a signal from outside the island. Pekko calls
+  /// the boundary stage directly, so it leaves the active stage as it is (`ActorGraphInterpreter.scala:73-79,901`).
+  fn invoke_boundary(
     &mut self,
     stage_id: usize,
     action: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError>,
@@ -660,7 +699,8 @@ impl GraphInterpreter {
   /// `GraphInterpreter.scala:454-485`). A silent one is the `failStage` of the operator itself
   /// (`Ops.scala:73-81`), so what other stages chased goes on in the same event (`:540-569`).
   fn recover_from_panic(&mut self, payload: PanicPayload) {
-    let active = self.active_stage.take();
+    let port_event_runs = mem::take(&mut self.port_event_runs);
+    let active = self.active_stage.filter(|_| port_event_runs);
     let verdict = self.panic_verdict(StagePanicMoment::PortEvent, active);
     let Some(stage_id) = active.filter(|_| verdict != StagePanicVerdict::ReThrow) else {
       execution_host().resume(payload);
@@ -742,6 +782,7 @@ impl GraphInterpreter {
       if self.stages[stage_id].is_inlet_cancel_deferred(in_idx) {
         // `EagerTerminateInput` ignores the push, and the element stays available to `grab` until
         // the timer cancels the inlet (`GraphStage.scala:142-145,775-788`).
+        self.active_stage = Some(stage_id);
         return;
       }
       if self.stages[stage_id].is_reading(in_idx) {
@@ -859,11 +900,9 @@ impl GraphInterpreter {
     index: usize,
     event: impl FnOnce(InletHandler<'_>, &mut StageContext<'_>) -> Result<(), StreamError>,
   ) {
+    self.begin_port_event(stage_id);
     let outcome = match self.stages[stage_id].split_in_handler_and_parts_mut(index) {
-      | Some((handler, parts)) => {
-        self.active_stage = Some(stage_id);
-        event(handler, &mut stage_context!(self, parts))
-      },
+      | Some((handler, parts)) => event(handler, &mut stage_context!(self, parts)),
       | None => Ok(()),
     };
     self.finish_port_event(stage_id, outcome);
@@ -876,11 +915,9 @@ impl GraphInterpreter {
     index: usize,
     event: impl FnOnce(OutletHandler<'_>, &mut StageContext<'_>) -> Result<(), StreamError>,
   ) {
+    self.begin_port_event(stage_id);
     let outcome = match self.stages[stage_id].split_out_handler_and_parts_mut(index) {
-      | Some((handler, parts)) => {
-        self.active_stage = Some(stage_id);
-        event(handler, &mut stage_context!(self, parts))
-      },
+      | Some((handler, parts)) => event(handler, &mut stage_context!(self, parts)),
       | None => Ok(()),
     };
     self.finish_port_event(stage_id, outcome);
@@ -892,16 +929,24 @@ impl GraphInterpreter {
     stage_id: usize,
     event: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError>,
   ) {
-    self.active_stage = Some(stage_id);
+    self.begin_port_event(stage_id);
     let parts = self.stages[stage_id].split_parts_mut();
     let outcome = event(&mut stage_context!(self, parts));
     self.finish_port_event(stage_id, outcome);
   }
 
-  /// Ends a port event that did not panic. An error that it returned is always logged. Every port
-  /// that closes a stage counts in `pending_finalizations` (`GraphInterpreter.scala:513-515`).
+  /// Makes `stage_id` the active stage, whose code runs until [`finish_port_event`](Self::finish_port_event)
+  /// (`GraphInterpreter.scala:664,684,714,725`).
+  const fn begin_port_event(&mut self, stage_id: usize) {
+    self.active_stage = Some(stage_id);
+    self.port_event_runs = true;
+  }
+
+  /// Ends a port event that did not panic. The stage stays the active one. An error that it returned is
+  /// always logged. Every port that closes a stage counts in `pending_finalizations`
+  /// (`GraphInterpreter.scala:513-515`).
   fn finish_port_event(&mut self, stage_id: usize, outcome: Result<(), StreamError>) {
-    self.active_stage = None;
+    self.port_event_runs = false;
     if let Err(error) = outcome {
       self.report_stage_error(stage_id, error);
     }
@@ -916,13 +961,11 @@ impl GraphInterpreter {
     if handler.is_none() && hook.is_none() {
       return Ok(());
     }
-    self.active_stage = Some(stage_id);
     let mut cx = stage_context!(self, parts);
     let outcome = StreamError::catching(|| {
       handler.map_or(Ok(()), |handler| handler.pre_start(&mut cx))?;
       hook.map_or(Ok(()), |hook| hook(&mut cx))
     });
-    self.active_stage = None;
     outcome.unwrap_or_else(Err)
   }
 
@@ -932,11 +975,9 @@ impl GraphInterpreter {
     stage_id: usize,
     action: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError>,
   ) -> Result<(), StreamError> {
-    self.active_stage = Some(stage_id);
     let parts = self.stages[stage_id].split_parts_mut();
     let mut cx = stage_context!(self, parts);
     let outcome = StreamError::catching(|| action(&mut cx));
-    self.active_stage = None;
     outcome.unwrap_or_else(Err)
   }
 
@@ -990,7 +1031,9 @@ impl GraphInterpreter {
     }
   }
 
-  fn release_stage_connections(&mut self, stage_id: usize) {
+  /// Releases a finalized stage: its connections, and its place as the active stage (`releaseStage`,
+  /// `GraphInterpreter.scala:801-823`).
+  fn release_stage(&mut self, stage_id: usize) {
     let in_len = self.stages[stage_id].in_connections().len();
     for i in 0..in_len {
       let conn_id = self.stages[stage_id].in_connections()[i];
@@ -1000,6 +1043,9 @@ impl GraphInterpreter {
     for i in 0..out_len {
       let conn_id = self.stages[stage_id].out_connections()[i];
       self.connections[conn_id].release_stage_owner(stage_id);
+    }
+    if self.active_stage == Some(stage_id) {
+      self.active_stage = None;
     }
   }
 
@@ -1013,7 +1059,7 @@ impl GraphInterpreter {
       }
       self.finalize_stage(stage_id);
       self.running_stages = self.running_stages.saturating_sub(1);
-      self.release_stage_connections(stage_id);
+      self.release_stage(stage_id);
       self.discard_async_inputs(stage_id);
     }
     while self.pending_finalizations > 0 {
@@ -1025,7 +1071,7 @@ impl GraphInterpreter {
         {
           self.finalize_stage(idx);
           self.running_stages = self.running_stages.saturating_sub(1);
-          self.release_stage_connections(idx);
+          self.release_stage(idx);
           self.discard_async_inputs(idx);
         }
       }

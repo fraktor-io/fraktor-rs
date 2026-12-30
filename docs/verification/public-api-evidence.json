@@ -8417,12 +8417,14 @@
       "tools/lean/product/StreamDomain/StagePanic.lean#only_a_port_event_reads_the_silent_stop"
     ],
     "mbt": [
+      "stream-graph-interpreter-active-stage",
       "stream-graph-interpreter-hoisted-catch"
     ],
     "quint": [
+      "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt#invariant",
       "crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt#invariant"
     ],
-    "scope": "What the graph interpreter does about a panic in the code of a stage: a panic without a running stage goes on, one of preStart or postStop is logged, one of an async callback fails the stage without a log, and one of a port event is logged unless a supervised function under Supervision.Stop panicked."
+    "scope": "What the graph interpreter does about a panic in the code of a stage: a panic without a running stage goes on, one of preStart or postStop is logged, one of an async callback fails the stage without a log, and one of a port event is logged unless a supervised function under Supervision.Stop panicked. A panic outside a handler goes on as well, although the interpreter still names the stage that ran last."
   },
   "stream-stage-timer-cadence": {
     "lean": [

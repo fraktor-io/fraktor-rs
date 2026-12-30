@@ -254,7 +254,8 @@ impl Harness {
   }
 
   fn observe(&self) -> Snapshot {
-    assert_eq!(self.interpreter.active_stage(), None, "public call returned with a handler active");
+    let active = self.interpreter.active_stage();
+    assert!(active.is_none_or(|id| !self.interpreter.stage(id).is_finalized()), "stage {active:?} was released");
     let conn = self.interpreter.connection(0);
     let source = self.interpreter.stage(0);
     let sink = self.interpreter.stage(1);

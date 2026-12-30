@@ -52,6 +52,7 @@ mod from_materializer_mbt_test;
 mod gated_executor;
 mod gated_executor_test;
 mod graph_interpreter_abort_mbt_test;
+mod graph_interpreter_active_stage_mbt_test;
 mod graph_interpreter_hoisted_catch_mbt_test;
 mod graph_mat_value_mbt_test;
 mod grouped_weighted_mbt_test;

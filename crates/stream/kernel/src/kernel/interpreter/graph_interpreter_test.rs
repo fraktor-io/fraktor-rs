@@ -48,7 +48,7 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::InletId,
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{AsyncInput, InHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
   tests::{EventRecorder, QueueBoundary},
 };
@@ -449,4 +449,28 @@ fn actor_ref_backpressure_source_rejects_drop_shared_out_of_type_mutant() {
     replay_run(run, &mutant[run]).err().as_deref(),
     Some("sharedOutOfTypeElementFollowsDemandTest step 4 (requestDemand) emitted: got [1], expected []"),
   );
+}
+
+/// A signal of another island reaches the boundary stage without `runAsyncInput` (`ActorGraphInterpreter.scala:73-79`),
+/// which alone names the stage (`GraphInterpreter.scala:590,623`).
+#[test]
+fn an_async_input_names_its_stage_and_a_boundary_signal_does_not() {
+  const UPSTREAM: usize = 0;
+  const DOWNSTREAM: usize = 1;
+  let stages = vec![StageLogic::new(vec![], vec![0]), StageLogic::new(vec![0], vec![])];
+  let mut interpreter =
+    GraphInterpreter::new(stages, vec![Connection::new(Some((UPSTREAM, 0)), Some((DOWNSTREAM, 0)))]);
+  interpreter.init();
+  assert_eq!(interpreter.active_stage(), None);
+
+  interpreter.run_async_input(AsyncInput::callback(UPSTREAM, Box::new(|_| Ok(()))), 0);
+  assert_eq!(interpreter.active_stage(), Some(UPSTREAM));
+  interpreter.run_async_input(AsyncInput::boundary(DOWNSTREAM, Box::new(|_| Ok(()))), 0);
+  assert_eq!(interpreter.active_stage(), Some(UPSTREAM));
+  interpreter.run_async_input(AsyncInput::StageActorDrain { stage: DOWNSTREAM }, 0);
+  assert_eq!(interpreter.active_stage(), Some(DOWNSTREAM));
+
+  let failed = AsyncInput::boundary(DOWNSTREAM, Box::new(|_| Err(StreamError::from_message("failed"))));
+  interpreter.run_async_input(failed, 0);
+  assert_eq!(interpreter.active_stage(), None);
 }

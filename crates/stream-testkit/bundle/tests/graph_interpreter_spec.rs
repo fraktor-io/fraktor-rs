@@ -17,11 +17,6 @@
 //! Port of `stream-tests/.../impl/fusing/GraphInterpreterSpec.scala` (#1886).
 //!
 //! The operators are the production ones.
-//!
-//! One of the 14 cases is open. `GraphInterpreterSpec.scala:337` expects `activeStage` to still name the stage that ran
-//! last while the interpreter is suspended. Pekko resets it at the next event or in `finish`
-//! (`GraphInterpreter.scala:394,650,821`), but `GraphInterpreter` here resets it after each event. The rest of that case
-//! runs in `release_all_stage_references_when_finishing_an_active_interpreter`.
 
 extern crate fraktor_actor;
 
@@ -422,7 +417,7 @@ fn implement_divergent_cycle() {
   assert!(!s.0.interpreter().is_suspended());
 }
 
-/// `GraphInterpreterSpec.scala:318-368`
+/// `GraphInterpreterSpec.scala:318-368`.
 #[test]
 fn release_all_stage_references_when_finishing_an_active_interpreter() {
   let mut s = identity_between_probes();
@@ -434,6 +429,8 @@ fn release_all_stage_references_when_finishing_an_active_interpreter() {
   s.0.push_upstream(0, 1_i32, 0);
   assert!(s.0.interpreter().is_suspended());
   s.expect_events(&[]);
+  // `interpreter.activeStage should not be null`: the source answered the last pull, and no event ran since.
+  assert_eq!(s.0.interpreter().active_stage(), Some(0));
   assert!((0..2).any(|id| s.0.interpreter().connection(id).has_any_payload()));
   s.expect_no_stage_released();
 
