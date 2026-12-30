@@ -49,3 +49,8 @@ required-features = ["std"]
 name = "persistence_config_spec"
 path = "tests/persistence_config_spec.rs"
 required-features = ["config"]
+
+[[test]]
+name = "event_adapters"
+path = "tests/event_adapters/main.rs"
+required-features = ["std"]
