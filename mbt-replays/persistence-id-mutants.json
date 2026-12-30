@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt",
+  "source": "crates/persistence-typed/kernel/tests/effector/persistence_id_mbt_test.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-persistence-typed-domain",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-typed-kernel",
+  "target": "effector",
+  "test": "persistence_id_mbt_test::persistence_id_rejects_broken_runs",
+  "job": "quint",
+  "step": "Persistence typed effector MBT"
+}

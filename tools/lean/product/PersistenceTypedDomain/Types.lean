@@ -79,6 +79,30 @@ inductive event_sourcing.retention_criteria.RetentionCriteria where
   Bool →
   event_sourcing.retention_criteria.RetentionCriteria
 
+/-- [fraktor_persistence_typed_domain::identity::id_layout::IdLayout]
+    Source: 'crates/persistence-typed/domain/src/identity/id_layout.rs', lines 23:0-33:1 -/
+@[discriminant isize]
+inductive identity.id_layout.IdLayout where
+| Unique : identity.id_layout.IdLayout
+| Entity : Std.Usize → identity.id_layout.IdLayout
+| Replica : Std.Usize → Std.Usize → identity.id_layout.IdLayout
+| EmptyReplica : identity.id_layout.IdLayout
+
+/-- [fraktor_persistence_typed_domain::identity::id_refusal::IdRefusal]
+    Source: 'crates/persistence-typed/domain/src/identity/id_refusal.rs', lines 23:0-30:1 -/
+@[discriminant isize]
+inductive identity.id_refusal.IdRefusal where
+| EntityId : identity.id_refusal.IdRefusal
+| EntityTypeHint : identity.id_refusal.IdRefusal
+| Blank : identity.id_refusal.IdRefusal
+
+/-- [fraktor_persistence_typed_domain::identity::written_replication::WrittenReplication]
+    Source: 'crates/persistence-typed/domain/src/identity/written_replication.rs', lines 23:0-30:1 -/
+structure identity.written_replication.WrittenReplication where
+  first : Std.Usize
+  second : Std.Usize
+  «end» : Std.Usize
+
 /-- [fraktor_persistence_typed_domain::persistence_mode::PersistenceMode]
     Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 18:0-25:1
     Visibility: public -/

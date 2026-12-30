@@ -434,6 +434,219 @@ def
       else let i ← events_deleted_to - 1#u64
            ok (some i)
 
+/-- [fraktor_persistence_typed_domain::identity::text_scan::SEPARATOR]
+    Source: 'crates/persistence-typed/domain/src/identity/text_scan.rs', lines 23:0-23:38 -/
+@[global_simps, irreducible]
+def identity.text_scan.SEPARATOR : Std.U8 := 124#u8
+
+/-- [fraktor_persistence_typed_domain::identity::text_scan::separator_index]: loop 0:
+    Source: 'crates/persistence-typed/domain/src/identity/text_scan.rs', lines 29:2-36:1 -/
+@[rust_loop]
+def identity.text_scan.separator_index_loop
+  (text : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
+  let i := Slice.len text
+  if index < i
+  then
+    let i1 ← Slice.index_usize text index
+    if i1 = identity.text_scan.SEPARATOR
+    then ok index
+    else
+      let index1 ← index + 1#usize
+      identity.text_scan.separator_index_loop text index1
+  else ok index
+partial_fixpoint
+
+/-- [fraktor_persistence_typed_domain::identity::text_scan::separator_index]:
+    Source: 'crates/persistence-typed/domain/src/identity/text_scan.rs', lines 27:0-36:1 -/
+@[reducible]
+def identity.text_scan.separator_index
+  (text : Slice Std.U8) («from» : Std.Usize) : Result Std.Usize := do
+  identity.text_scan.separator_index_loop text «from»
+
+/-- [fraktor_persistence_typed_domain::identity::id_layout::{fraktor_persistence_typed_domain::identity::id_layout::IdLayout}::of]:
+    Source: 'crates/persistence-typed/domain/src/identity/id_layout.rs', lines 37:2-53:3 -/
+def identity.id_layout.IdLayout.of
+  (id : Slice Std.U8) : Result identity.id_layout.IdLayout := do
+  let first ← identity.text_scan.separator_index id 0#usize
+  let i := Slice.len id
+  if first = i
+  then ok identity.id_layout.IdLayout.Unique
+  else
+    let i1 ← first + 1#usize
+    let second ← identity.text_scan.separator_index id i1
+    let i2 := Slice.len id
+    if second = i2
+    then ok (identity.id_layout.IdLayout.Entity first)
+    else
+      let i3 ← second + 1#usize
+      let i4 ← identity.text_scan.separator_index id i3
+      let i5 := Slice.len id
+      if i4 < i5
+      then ok (identity.id_layout.IdLayout.Entity first)
+      else
+        let i6 := Slice.len id
+        if i3 = i6
+        then ok identity.id_layout.IdLayout.EmptyReplica
+        else ok (identity.id_layout.IdLayout.Replica first second)
+
+/-- [fraktor_persistence_typed_domain::identity::text_scan::is_blank]: loop 0:
+    Source: 'crates/persistence-typed/domain/src/identity/text_scan.rs', lines 85:2-92:1 -/
+@[rust_loop]
+def identity.text_scan.is_blank_loop
+  (text : Slice Std.U8) (index : Std.Usize) : Result Bool := do
+  let i := Slice.len text
+  if index < i
+  then
+    let i1 ← Slice.index_usize text index
+    if i1 > 32#u8
+    then ok false
+    else
+      let index1 ← index + 1#usize
+      identity.text_scan.is_blank_loop text index1
+  else ok true
+partial_fixpoint
+
+/-- [fraktor_persistence_typed_domain::identity::text_scan::is_blank]:
+    Source: 'crates/persistence-typed/domain/src/identity/text_scan.rs', lines 83:0-92:1 -/
+@[reducible]
+def identity.text_scan.is_blank (text : Slice Std.U8) : Result Bool := do
+  identity.text_scan.is_blank_loop text 0#usize
+
+/-- [fraktor_persistence_typed_domain::identity::text_scan::stands_at]: loop 0:
+    Source: 'crates/persistence-typed/domain/src/identity/text_scan.rs', lines 57:2-64:1 -/
+@[rust_loop]
+def identity.text_scan.stands_at_loop
+  (text : Slice Std.U8) (part : Slice Std.U8) («at» : Std.Usize)
+  (offset : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len part
+  if offset < i
+  then
+    let i1 ← «at» + offset
+    let i2 ← Slice.index_usize text i1
+    let i3 ← Slice.index_usize part offset
+    if i2 != i3
+    then ok false
+    else
+      let offset1 ← offset + 1#usize
+      identity.text_scan.stands_at_loop text part «at» offset1
+  else ok true
+partial_fixpoint
+
+/-- [fraktor_persistence_typed_domain::identity::text_scan::stands_at]:
+    Source: 'crates/persistence-typed/domain/src/identity/text_scan.rs', lines 52:0-64:1 -/
+def identity.text_scan.stands_at
+  (text : Slice Std.U8) (part : Slice Std.U8) («at» : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len part
+  let i1 := Slice.len text
+  let i2 ← i1 - «at»
+  if i > i2
+  then ok false
+  else identity.text_scan.stands_at_loop text part «at» 0#usize
+
+/-- [fraktor_persistence_typed_domain::identity::text_scan::contains_separator]: loop 0:
+    Source: 'crates/persistence-typed/domain/src/identity/text_scan.rs', lines 73:2-80:1 -/
+@[rust_loop]
+def identity.text_scan.contains_separator_loop
+  (text : Slice Std.U8) (separator : Slice Std.U8) («at» : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len text
+  if «at» < i
+  then
+    let b ← identity.text_scan.stands_at text separator «at»
+    if b
+    then ok true
+    else
+      let at1 ← «at» + 1#usize
+      identity.text_scan.contains_separator_loop text separator at1
+  else ok false
+partial_fixpoint
+
+/-- [fraktor_persistence_typed_domain::identity::text_scan::contains_separator]:
+    Source: 'crates/persistence-typed/domain/src/identity/text_scan.rs', lines 68:0-80:1 -/
+def identity.text_scan.contains_separator
+  (text : Slice Std.U8) (separator : Slice Std.U8) : Result Bool := do
+  let b ← core.slice.Slice.is_empty separator
+  if b
+  then ok false
+  else identity.text_scan.contains_separator_loop text separator 0#usize
+
+/-- [fraktor_persistence_typed_domain::identity::id_refusal::{fraktor_persistence_typed_domain::identity::id_refusal::IdRefusal}::of]:
+    Source: 'crates/persistence-typed/domain/src/identity/id_refusal.rs', lines 34:2-45:3 -/
+def identity.id_refusal.IdRefusal.of
+  (entity_type_hint : Slice Std.U8) (entity_id : Slice Std.U8)
+  (separator : Slice Std.U8) :
+  Result (Option identity.id_refusal.IdRefusal)
+  := do
+  let b ← identity.text_scan.contains_separator entity_id separator
+  if b
+  then ok (some identity.id_refusal.IdRefusal.EntityId)
+  else
+    let b1 ← identity.text_scan.contains_separator entity_type_hint separator
+    if b1
+    then ok (some identity.id_refusal.IdRefusal.EntityTypeHint)
+    else
+      let b2 ← identity.text_scan.is_blank entity_type_hint
+      if b2
+      then
+        let b3 ← identity.text_scan.is_blank separator
+        if b3
+        then
+          let b4 ← identity.text_scan.is_blank entity_id
+          if b4
+          then ok (some identity.id_refusal.IdRefusal.Blank)
+          else ok none
+        else ok none
+      else ok none
+
+/-- [fraktor_persistence_typed_domain::identity::text_scan::length_without_last_separators]: loop 0:
+    Source: 'crates/persistence-typed/domain/src/identity/text_scan.rs', lines 42:2-49:1 -/
+@[rust_loop]
+def identity.text_scan.length_without_last_separators_loop
+  (text : Slice Std.U8) (length : Std.Usize) : Result Std.Usize := do
+  if length > 0#usize
+  then
+    let i ← length - 1#usize
+    let i1 ← Slice.index_usize text i
+    if i1 != identity.text_scan.SEPARATOR
+    then ok length
+    else identity.text_scan.length_without_last_separators_loop text i
+  else ok length
+partial_fixpoint
+
+/-- [fraktor_persistence_typed_domain::identity::text_scan::length_without_last_separators]:
+    Source: 'crates/persistence-typed/domain/src/identity/text_scan.rs', lines 40:0-49:1 -/
+def identity.text_scan.length_without_last_separators
+  (text : Slice Std.U8) : Result Std.Usize := do
+  let length := Slice.len text
+  identity.text_scan.length_without_last_separators_loop text length
+
+/-- [fraktor_persistence_typed_domain::identity::written_replication::{fraktor_persistence_typed_domain::identity::written_replication::WrittenReplication}::of]:
+    Source: 'crates/persistence-typed/domain/src/identity/written_replication.rs', lines 35:2-49:3 -/
+def identity.written_replication.WrittenReplication.of
+  (id : Slice Std.U8) :
+  Result (Option identity.written_replication.WrittenReplication)
+  := do
+  let «end» ← identity.text_scan.length_without_last_separators id
+  let first ← identity.text_scan.separator_index id 0#usize
+  if first >= «end»
+  then ok none
+  else
+    let i ← first + 1#usize
+    let second ← identity.text_scan.separator_index id i
+    if second >= «end»
+    then ok none
+    else
+      let i1 ← second + 1#usize
+      let i2 ← identity.text_scan.separator_index id i1
+      if i2 < «end»
+      then ok none
+      else ok (some { first, second, «end» })
+
 /-- [fraktor_persistence_typed_domain::persistence_mode::{fraktor_persistence_typed_domain::persistence_mode::PersistenceMode}::writes_journal]:
     Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 30:2-32:3
     Visibility: public -/

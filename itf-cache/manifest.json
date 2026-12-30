@@ -11292,6 +11292,126 @@
       "qnt_closure_hash": "68aea3c6b69f82d8502e4cc8c58985119fca64100ccc254765e3c6cfc466f1b9",
       "itf_json_hash": "bc3fea5458f0023161048deaa25628dd5fd26c73d211b6d772e0c442e5f68877"
     },
+    "persistence_id_contract/blankIdsTest": {
+      "spec": "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt",
+      "trace": "itf-cache/traces/persistence_id_contract/blankIdsTest.itf.json",
+      "kind": "test",
+      "test": "blankIdsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e80b128891fa54e4107e7f469551285bb215206daa6884741d682c0c9cadd1b8",
+      "itf_json_hash": "3dc67bcc569821817c1bb776869d2430ca94178381830ae35e6fe5f2951620b6"
+    },
+    "persistence_id_contract/joinedPartsTest": {
+      "spec": "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt",
+      "trace": "itf-cache/traces/persistence_id_contract/joinedPartsTest.itf.json",
+      "kind": "test",
+      "test": "joinedPartsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e80b128891fa54e4107e7f469551285bb215206daa6884741d682c0c9cadd1b8",
+      "itf_json_hash": "c4003f88a9242a33ea1cc590462cb50b1ab7a10935d430cc92da0c3581bdc154"
+    },
+    "persistence_id_contract/mutantEmptyReplicaIsReadTest": {
+      "spec": "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt",
+      "trace": "itf-cache/traces/persistence_id_contract/mutantEmptyReplicaIsReadTest.itf.json",
+      "kind": "test",
+      "test": "mutantEmptyReplicaIsReadTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e80b128891fa54e4107e7f469551285bb215206daa6884741d682c0c9cadd1b8",
+      "itf_json_hash": "d99a270cfe34cf877994da8b59942bb853adf08002854d6f7c8b07931589c3d1"
+    },
+    "persistence_id_contract/mutantEmptySeparatorIsReservedTest": {
+      "spec": "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt",
+      "trace": "itf-cache/traces/persistence_id_contract/mutantEmptySeparatorIsReservedTest.itf.json",
+      "kind": "test",
+      "test": "mutantEmptySeparatorIsReservedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e80b128891fa54e4107e7f469551285bb215206daa6884741d682c0c9cadd1b8",
+      "itf_json_hash": "d5b91bf03e55228f6736186a2e338c7b8f02693e677189ca9ff265e9bb5cc3ed"
+    },
+    "persistence_id_contract/mutantHintIsCheckedFirstTest": {
+      "spec": "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt",
+      "trace": "itf-cache/traces/persistence_id_contract/mutantHintIsCheckedFirstTest.itf.json",
+      "kind": "test",
+      "test": "mutantHintIsCheckedFirstTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e80b128891fa54e4107e7f469551285bb215206daa6884741d682c0c9cadd1b8",
+      "itf_json_hash": "225bed66f8ca516592c742dd4e96e870ccf90cc8276544123c63e3ed568644ce"
+    },
+    "persistence_id_contract/mutantLastSeparatorCountsTest": {
+      "spec": "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt",
+      "trace": "itf-cache/traces/persistence_id_contract/mutantLastSeparatorCountsTest.itf.json",
+      "kind": "test",
+      "test": "mutantLastSeparatorCountsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e80b128891fa54e4107e7f469551285bb215206daa6884741d682c0c9cadd1b8",
+      "itf_json_hash": "7a2370476b1eef270363749a93b99ed1a814225ddce4fb6d88724f4dea26b128"
+    },
+    "persistence_id_contract/mutantReplicaIdIsNotCheckedTest": {
+      "spec": "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt",
+      "trace": "itf-cache/traces/persistence_id_contract/mutantReplicaIdIsNotCheckedTest.itf.json",
+      "kind": "test",
+      "test": "mutantReplicaIdIsNotCheckedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e80b128891fa54e4107e7f469551285bb215206daa6884741d682c0c9cadd1b8",
+      "itf_json_hash": "3717e3082ccdb3a803c8105738566e95ad27be53690908d367e46851824ac57b"
+    },
+    "persistence_id_contract/mutantReplicaStaysInEntityIdTest": {
+      "spec": "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt",
+      "trace": "itf-cache/traces/persistence_id_contract/mutantReplicaStaysInEntityIdTest.itf.json",
+      "kind": "test",
+      "test": "mutantReplicaStaysInEntityIdTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e80b128891fa54e4107e7f469551285bb215206daa6884741d682c0c9cadd1b8",
+      "itf_json_hash": "13dbffe641b7954263be6e3c0780386cd5db1944292351f1252649ee31870f76"
+    },
+    "persistence_id_contract/mutantSpacesAreAcceptedTest": {
+      "spec": "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt",
+      "trace": "itf-cache/traces/persistence_id_contract/mutantSpacesAreAcceptedTest.itf.json",
+      "kind": "test",
+      "test": "mutantSpacesAreAcceptedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e80b128891fa54e4107e7f469551285bb215206daa6884741d682c0c9cadd1b8",
+      "itf_json_hash": "b8528d62db9dd1f65ee1e38a1076997ba920279c6e2bfb4313ecb97b3185baad"
+    },
+    "persistence_id_contract/readPartsTest": {
+      "spec": "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt",
+      "trace": "itf-cache/traces/persistence_id_contract/readPartsTest.itf.json",
+      "kind": "test",
+      "test": "readPartsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e80b128891fa54e4107e7f469551285bb215206daa6884741d682c0c9cadd1b8",
+      "itf_json_hash": "a8ef41758c39db870a77cbb2d5a298356b526aba992cb32edfc69f8bc638c7e2"
+    },
+    "persistence_id_contract/replicasTest": {
+      "spec": "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt",
+      "trace": "itf-cache/traces/persistence_id_contract/replicasTest.itf.json",
+      "kind": "test",
+      "test": "replicasTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e80b128891fa54e4107e7f469551285bb215206daa6884741d682c0c9cadd1b8",
+      "itf_json_hash": "03dcfb7c33fcceaeee892faf5b04ec3aaaa50319527a5fc7b4ef3dcef0a62527"
+    },
+    "persistence_id_contract/reservedPartsTest": {
+      "spec": "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt",
+      "trace": "itf-cache/traces/persistence_id_contract/reservedPartsTest.itf.json",
+      "kind": "test",
+      "test": "reservedPartsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e80b128891fa54e4107e7f469551285bb215206daa6884741d682c0c9cadd1b8",
+      "itf_json_hash": "f9657961c8fdfed915869a5997cd34b1a9415ab49a32535246f847909b8ed126"
+    },
     "persistence_stock_example_impl/mutantDeleteKeepsRevisionStep": {
       "spec": "crates/persistence-typed/kernel/specs/impl/persistence_stock_example_impl.qnt",
       "trace": "itf-cache/traces/persistence_stock_example_impl/mutantDeleteKeepsRevisionStep.itf.json",

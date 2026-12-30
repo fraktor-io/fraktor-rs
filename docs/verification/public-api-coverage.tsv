@@ -1303,6 +1303,8 @@ pub const fn fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria
 pub const fn fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria::snapshots_to_delete_after_events(self, events_deleted_to: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
 pub const fn fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria::snapshots_to_delete_after_save(self, snapshot_sequence_nr: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
 pub const fn fraktor_persistence_typed_domain::event_sourcing::effect_bridge::classify_effect_dispatch(kind: EffectKind, has_stop: bool, has_unstash: bool) -> EffectDispatchPlan	persistence-event-sourced-behavior-bridge
+pub const fn fraktor_persistence_typed_domain::identity::ReplicationId::is_replication_id(id: &str) -> bool	persistence-typed-id
+pub const fn fraktor_persistence_typed_domain::identity::ReplicationId::replica_id(&self) -> &ReplicaId	stored-value
 pub const fn fraktor_persistence_typed_domain::journal_failure::JournalFailureBackoff::delay(self, attempt: u32) -> Duration	persistence-failure-backoff
 pub const fn fraktor_persistence_typed_domain::journal_failure::JournalFailureBackoff::new(min: Duration, max: Duration) -> Option<Self>	persistence-failure-backoff
 pub const fn fraktor_persistence_typed_domain::journal_failure::JournalFailureBackoff::next_restart(self, restarts: u32) -> Option<PendingRestart>	persistence-failure-backoff
@@ -2771,6 +2773,7 @@ pub const fraktor_persistence_testkit::state_kit::SerializationSettings::DISABLE
 pub const fraktor_persistence_testkit::state_kit::SerializationSettings::ENABLED: Self	persistence-durable-state-behavior-test-kit
 pub const fraktor_persistence_typed_domain::StateRevision::ZERO: Self	data-value
 pub const fraktor_persistence_typed_domain::durable_state::SideEffectOutcome::NONE: Self	persistence-durable-state-behavior
+pub const fraktor_persistence_typed_domain::identity::PersistenceId::DEFAULT_SEPARATOR: &'static str	data-value
 pub const fraktor_persistence_typed_kernel::PersistenceConfig::DEFAULT_REPLAY_WINDOW_SIZE: NonZeroUsize	data-value
 pub const fraktor_persistence_typed_kernel::PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY: NonZeroU64	persistence-stash-capacity
 pub const fraktor_remote_domain::PathHash::EMPTY: Self	data-value
@@ -3313,6 +3316,7 @@ pub enum fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy	
 pub enum fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria	data-value
 pub enum fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectKind	persistence-event-sourced-behavior-bridge
 pub enum fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectKind<F = ()>	persistence-event-sourced-behavior-bridge
+pub enum fraktor_persistence_typed_domain::identity::PersistenceIdError	persistence-typed-id
 pub enum fraktor_persistence_typed_domain::journal_failure::JournalFailurePolicy	data-value
 pub enum fraktor_persistence_typed_domain::state_effector::StateCommandAdmit	persistence-state-sourced-effector
 pub enum fraktor_persistence_typed_domain::state_effector::StateEffectorEvent	persistence-state-sourced-effector
@@ -6990,6 +6994,23 @@ pub fn fraktor_persistence_typed::PersistenceTypedBundle::new(journal_id: Persis
 pub fn fraktor_persistence_typed::PersistenceTypedBundle::register(&self, setup: PersistenceSetup) -> PersistenceSetup	persistence-typed-bundle
 pub fn fraktor_persistence_typed_domain::durable_state::EffectPlan::of(effect: PrimaryEffect<S>) -> Self	persistence-durable-state-behavior
 pub fn fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy::parse_config_str(value: &str) -> Result<Self, UnknownTypedStashStrategy<'_>>	persistence-typed-stash-overflow
+pub fn fraktor_persistence_typed_domain::identity::PersistenceId::entity_id(&self) -> Result<&str, PersistenceIdError>	persistence-typed-id
+pub fn fraktor_persistence_typed_domain::identity::PersistenceId::entity_type_hint(&self) -> Result<&str, PersistenceIdError>	persistence-typed-id
+pub fn fraktor_persistence_typed_domain::identity::PersistenceId::extract_entity_id(id: &str) -> Result<&str, PersistenceIdError>	persistence-typed-id
+pub fn fraktor_persistence_typed_domain::identity::PersistenceId::extract_entity_type(id: &str) -> Result<&str, PersistenceIdError>	persistence-typed-id
+pub fn fraktor_persistence_typed_domain::identity::PersistenceId::id(&self) -> &str	stored-value
+pub fn fraktor_persistence_typed_domain::identity::PersistenceId::of(entity_type_hint: &str, entity_id: &str) -> Result<Self, PersistenceIdError>	persistence-typed-id
+pub fn fraktor_persistence_typed_domain::identity::PersistenceId::of_unique_id(id: impl Into<String>) -> Result<Self, PersistenceIdError>	persistence-typed-id
+pub fn fraktor_persistence_typed_domain::identity::PersistenceId::of_with_separator(entity_type_hint: &str, entity_id: &str, separator: &str) -> Result<Self, PersistenceIdError>	persistence-typed-id
+pub fn fraktor_persistence_typed_domain::identity::PersistenceId::parts(&self) -> Result<(&str, &str), PersistenceIdError>	persistence-typed-id
+pub fn fraktor_persistence_typed_domain::identity::ReplicaId::id(&self) -> &str	stored-value
+pub fn fraktor_persistence_typed_domain::identity::ReplicaId::new(id: impl Into<String>) -> Self	data-value
+pub fn fraktor_persistence_typed_domain::identity::ReplicationId::entity_id(&self) -> &str	stored-value
+pub fn fraktor_persistence_typed_domain::identity::ReplicationId::from_string(id: &str) -> Result<Self, PersistenceIdError>	persistence-typed-id
+pub fn fraktor_persistence_typed_domain::identity::ReplicationId::new(type_name: impl Into<String>, entity_id: impl Into<String>, replica_id: ReplicaId) -> Result<Self, PersistenceIdError>	persistence-typed-id
+pub fn fraktor_persistence_typed_domain::identity::ReplicationId::persistence_id(&self) -> PersistenceId	persistence-typed-id
+pub fn fraktor_persistence_typed_domain::identity::ReplicationId::type_name(&self) -> &str	stored-value
+pub fn fraktor_persistence_typed_domain::identity::ReplicationId::with_replica(&self, new_replica: ReplicaId) -> Result<Self, PersistenceIdError>	persistence-typed-id
 pub fn fraktor_persistence_typed_kernel::EventAdapter::adapt_from_journal(&self, payload: &Message, manifest: &str) -> Result<Vec<E>, ActorError>	persistence-typed-effector-config
 pub fn fraktor_persistence_typed_kernel::EventAdapter::adapt_to_journal(&self, event: &E) -> Message	persistence-typed-effector-config
 pub fn fraktor_persistence_typed_kernel::EventAdapter::manifest(&self, _event: &E) -> String	persistence-typed-effector-config
@@ -11530,6 +11551,11 @@ pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectK
 pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectKind::Reply(F)	persistence-event-sourced-behavior-bridge
 pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectKind::Stop	persistence-event-sourced-behavior-bridge
 pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectKind::UnstashAll	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::identity::PersistenceIdError::Empty	persistence-typed-id
+pub fraktor_persistence_typed_domain::identity::PersistenceIdError::EntityIdContainsSeparator { entity_id: String, separator: String }	persistence-typed-id
+pub fraktor_persistence_typed_domain::identity::PersistenceIdError::EntityTypeHintContainsSeparator { entity_type_hint: String, separator: String }	persistence-typed-id
+pub fraktor_persistence_typed_domain::identity::PersistenceIdError::InvalidReplicationId { id: String }	persistence-typed-id
+pub fraktor_persistence_typed_domain::identity::PersistenceIdError::ReplicaIdContainsSeparator { replica_id: String, separator: String }	persistence-typed-id
 pub fraktor_persistence_typed_domain::journal_failure::JournalFailurePolicy::RestartWithBackoff(JournalFailureBackoff)	data-value
 pub fraktor_persistence_typed_domain::journal_failure::JournalFailurePolicy::Stop	data-value
 pub fraktor_persistence_typed_domain::journal_failure::PendingRestart::attempt: u32	data-value
@@ -13315,6 +13341,7 @@ pub mod fraktor_persistence_typed_domain::durable_state	persistence-durable-stat
 pub mod fraktor_persistence_typed_domain::effector	namespace
 pub mod fraktor_persistence_typed_domain::event_sourcing	namespace
 pub mod fraktor_persistence_typed_domain::event_sourcing::effect_bridge	persistence-event-sourced-behavior-bridge
+pub mod fraktor_persistence_typed_domain::identity	namespace
 pub mod fraktor_persistence_typed_domain::journal_failure	namespace
 pub mod fraktor_persistence_typed_domain::state_effector	persistence-state-sourced-effector
 pub mod fraktor_persistence_typed_kernel::behavior	persistence-event-sourced-behavior-bridge
@@ -14336,6 +14363,9 @@ pub struct fraktor_persistence_typed_domain::durable_state::SideEffectOutcome	pe
 pub struct fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers	persistence-event-sourced-behavior-sequence-number
 pub struct fraktor_persistence_typed_domain::effector::UnknownTypedStashStrategy<'a>	persistence-typed-stash-overflow
 pub struct fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectDispatchPlan	persistence-event-sourced-behavior-bridge
+pub struct fraktor_persistence_typed_domain::identity::PersistenceId	persistence-typed-id
+pub struct fraktor_persistence_typed_domain::identity::ReplicaId	data-value
+pub struct fraktor_persistence_typed_domain::identity::ReplicationId	persistence-typed-id
 pub struct fraktor_persistence_typed_domain::journal_failure::JournalFailureBackoff	persistence-failure-backoff
 pub struct fraktor_persistence_typed_domain::journal_failure::PendingRestart	data-value
 pub struct fraktor_persistence_typed_domain::state_effector::StateEffectorMachine	persistence-state-sourced-effector
