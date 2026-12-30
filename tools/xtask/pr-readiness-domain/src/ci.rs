@@ -115,8 +115,8 @@ pub fn merge_group_counts(is_merge_group_event: bool, canonical_file: bool) -> C
   }
 }
 
-/// The worse of two check runs representing shards of the same job (e.g. `merge-group-tests`
-/// shards 1 and 2): failed, then running, then missing, then skipped, then succeeded.
+/// The worse of two check runs of the same job (e.g. two shards of `merge-group-tests`, or a shard
+/// and the gate behind them): failed, then running, then missing, then skipped, then succeeded.
 pub fn merge_job(a: Job, b: Job) -> Job {
   match (a, b) {
     | (Job::Failed, _) | (_, Job::Failed) => Job::Failed,
@@ -257,7 +257,7 @@ fn merge_group_shape(pipeline: Seen, docs: Seen) -> Core {
 }
 
 /// The core jobs of one `merge_group` Main PR CI run: `fast-gates`, `merge-group-preflight`,
-/// `merge-group-tests` (folded across shards), and `docs-check`.
+/// `merge-group-tests` (folded across shards and their gate), and `docs-check`.
 pub fn merge_group_core(fast: Job, preflight: Job, tests: Job, docs: Job) -> Core {
   let pipeline = both(both(seen(fast), seen(preflight)), seen(tests));
   match both(pipeline, seen(docs)) {

@@ -686,7 +686,8 @@ fn audit_enforces_merge_group_pipeline_obligations() {
   use xtask_domain::{
     audit::{
       audit, Capture, Check, Job, Step, CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TESTS_JOB_NAME,
-      CHECK_TOOLS_JOB_NAME, MERGE_GROUP_PREFLIGHT_JOB_NAME, MERGE_GROUP_TESTS_JOB_NAME, SYN_CHECKER_STEP,
+      CHECK_TOOLS_JOB_NAME, MERGE_GROUP_PREFLIGHT_JOB_NAME, MERGE_GROUP_TESTS_GATE_JOB_NAME,
+      MERGE_GROUP_TESTS_JOB_NAME, SYN_CHECKER_STEP,
     },
     evidence::{verified, Row, VerifyError},
   };
@@ -744,6 +745,9 @@ fn audit_enforces_merge_group_pipeline_obligations() {
       }]),
       mk_job("Run CI / merge-group-tests (1)", "success", vec![]),
       mk_job("Run CI / merge-group-tests (2)", "success", vec![]),
+      mk_job("Run CI / merge-group-tests (3)", "success", vec![]),
+      mk_job("Run CI / merge-group-tests (4)", "success", vec![]),
+      mk_job(MERGE_GROUP_TESTS_GATE_JOB_NAME, "success", vec![]),
       mk_job(CHECK_JOB_NAME, "skipped", vec![]),
       mk_job(CHECK_TESTS_JOB_NAME, "skipped", vec![]),
       mk_job(CHECK_LINTS_JOB_NAME, "skipped", vec![]),
@@ -784,15 +788,44 @@ fn audit_enforces_merge_group_pipeline_obligations() {
     vec![Step { name: SYN_CHECKER_STEP, conclusion: "success" }];
   assert_eq!(audit(&product_plan, &no_syn), Err(VerifyError::MissingObligation("syn_checker".into())));
 
-  // Missing shard 2 of merge-group-tests is rejected.
-  let mut missing_shard2 = group_capture.clone();
-  missing_shard2.jobs.retain(|j| j.name != "Run CI / merge-group-tests (2)");
-  assert_eq!(audit(&product_plan, &missing_shard2), Err(VerifyError::MissingObligation("merge-group-tests:2".into())));
+  // Without any one of its shards, merge-group-tests is rejected, and the shard is named.
+  for shard in ["1", "2", "3", "4"] {
+    let name = format!("Run CI / merge-group-tests ({shard})");
+    let row = format!("merge-group-tests:{shard}");
+    let mut missing = group_capture.clone();
+    missing.jobs.retain(|j| j.name != name);
+    assert_eq!(audit(&product_plan, &missing), Err(VerifyError::MissingObligation(row.clone())));
+    for conclusion in ["skipped", "failure", "cancelled"] {
+      let mut bad = group_capture.clone();
+      bad.jobs.iter_mut().find(|j| j.name == name).unwrap().conclusion = conclusion;
+      let expected = if conclusion == "skipped" {
+        VerifyError::MissingObligation(row.clone())
+      } else {
+        VerifyError::FailedObligation(row.clone())
+      };
+      assert_eq!(audit(&product_plan, &bad), Err(expected), "{conclusion}");
+    }
+  }
 
-  // Failed shard 2 of merge-group-tests is rejected.
-  let mut failed_shard2 = group_capture.clone();
-  failed_shard2.jobs.iter_mut().find(|j| j.name == "Run CI / merge-group-tests (2)").unwrap().conclusion = "failure";
-  assert_eq!(audit(&product_plan, &failed_shard2), Err(VerifyError::FailedObligation("merge-group-tests:2".into())));
+  // Both of the last two shards gone look like a run with two shards. Only the gate job, which
+  // compares the shards with the plan, tells it apart, so its absence is rejected too.
+  let mut half = group_capture.clone();
+  half.jobs.retain(|j| !matches!(j.name, "Run CI / merge-group-tests (3)" | "Run CI / merge-group-tests (4)"));
+  assert!(audit(&product_plan, &half).is_ok());
+  for conclusion in ["skipped", "failure"] {
+    let mut stopped = half.clone();
+    stopped.jobs.iter_mut().find(|j| j.name == MERGE_GROUP_TESTS_GATE_JOB_NAME).unwrap().conclusion = conclusion;
+    let gate = "merge-group-tests-gate".to_owned();
+    let expected = if conclusion == "skipped" {
+      VerifyError::MissingObligation(gate)
+    } else {
+      VerifyError::FailedObligation(gate)
+    };
+    assert_eq!(audit(&product_plan, &stopped), Err(expected));
+  }
+  let mut no_gate = group_capture.clone();
+  no_gate.jobs.retain(|j| j.name != MERGE_GROUP_TESTS_GATE_JOB_NAME);
+  assert_eq!(audit(&product_plan, &no_gate), Err(VerifyError::MissingObligation("merge-group-tests-gate".into())));
 
   // Unexpanded merge-group-tests without shards cannot satisfy merge-group-tests.
   let mut unexpanded = group_capture.clone();
@@ -800,15 +833,22 @@ fn audit_enforces_merge_group_pipeline_obligations() {
   unexpanded.jobs.push(mk_job(MERGE_GROUP_TESTS_JOB_NAME, "success", vec![]));
   assert_eq!(audit(&product_plan, &unexpanded), Err(VerifyError::MissingObligation("merge-group-tests".into())));
 
-  // Unknown merge-group-tests shard is rejected.
+  // A fifth shard asks for all eight, and there is no seventeenth.
+  let mut fifth = group_capture.clone();
+  fifth.jobs.push(mk_job("Run CI / merge-group-tests (5)", "success", vec![]));
+  assert_eq!(audit(&product_plan, &fifth), Err(VerifyError::MissingObligation("merge-group-tests:6".into())));
+  for name in ["Run CI / merge-group-tests (6)", "Run CI / merge-group-tests (7)", "Run CI / merge-group-tests (8)"] {
+    fifth.jobs.push(mk_job(name, "success", vec![]));
+  }
+  assert!(audit(&product_plan, &fifth).is_ok());
   let mut unknown_shard = group_capture.clone();
-  unknown_shard.jobs.push(mk_job("Run CI / merge-group-tests (3)", "success", vec![]));
-  assert_eq!(audit(&product_plan, &unknown_shard), Err(VerifyError::FailedObligation("merge-group-tests:3".into())));
+  unknown_shard.jobs.push(mk_job("Run CI / merge-group-tests (17)", "success", vec![]));
+  assert_eq!(audit(&product_plan, &unknown_shard), Err(VerifyError::FailedObligation("merge-group-tests:17".into())));
   let mut forged_rows = borrowed;
-  forged_rows.push(Row { obligation: "merge-group-tests:3", binding: group_binding, passed: true });
+  forged_rows.push(Row { obligation: "merge-group-tests:17", binding: group_binding, passed: true });
   assert_eq!(
     verified(&product_plan, group_binding, &forged_rows),
-    Err(VerifyError::MalformedShard("merge-group-tests:3".into()))
+    Err(VerifyError::MalformedShard("merge-group-tests:17".into()))
   );
 
   // Missing fast-gates on merge_group is rejected.
@@ -1118,6 +1158,7 @@ fn live_quint_matrix_is_verified_wherever_it_is_declared_or_ran() {
       preflight,
       job_of("Run CI / merge-group-tests (1)", "success"),
       job_of("Run CI / merge-group-tests (2)", "success"),
+      job_of("Run CI / merge-group-tests-gate", "success"),
     ],
     checks: vec![],
   };

@@ -126,22 +126,147 @@ theorem check_execution_host_ok_iff (has_unknown has_linux has_macos : Bool) :
       has_unknown = false ∧ has_linux = true ∧ has_macos = true := by
   cases has_unknown <;> cases has_linux <;> cases has_macos <;> simp [evidence_policy.check_execution_host]
 
-/-- `check_merge_group_tests` rejects unknown shards first, reports `MissingAll` when neither shard
-ran, reports the missing shard when only one ran, and accepts only when both shards passed. -/
-theorem check_merge_group_tests_order (has_unknown has_shard_1 has_shard_2 : Bool) :
-    evidence_policy.check_merge_group_tests has_unknown has_shard_1 has_shard_2 = ok
-      (if has_unknown then .MalformedShard
-       else if !has_shard_1 && !has_shard_2 then .MissingAll
-       else if !has_shard_1 then .MissingShard1
-       else if !has_shard_2 then .MissingShard2
-       else .Ok) := by
-  cases has_unknown <;> cases has_shard_1 <;> cases has_shard_2 <;> rfl
+/-! ### The shards of `merge-group-tests`
 
-/-- `check_merge_group_tests` succeeds iff no unknown shard was seen and both shards 1 and 2 passed. -/
-theorem check_merge_group_tests_ok_iff (has_unknown has_shard_1 has_shard_2 : Bool) :
-    evidence_policy.check_merge_group_tests has_unknown has_shard_1 has_shard_2 = ok .Ok ↔
-      has_unknown = false ∧ has_shard_1 = true ∧ has_shard_2 = true := by
-  cases has_unknown <;> cases has_shard_1 <;> cases has_shard_2 <;> simp [evidence_policy.check_merge_group_tests]
+`isValid` of `tools/xtask/specs/selection.qnt:247` requires `mergeGroupTestsOk`, and `verdict` rejects
+a run without it as `"missing-merge-group-tests"` (`:66`). What makes the tests whole is
+`invariant` of `tools/xtask/specs/boundary/merge_group_shards_boundary.qnt`: the shards are `1..N` for
+one of the four numbers that `COUNTS` names, all of them passed, and the gate job behind them agreed.
+Here the shards that passed are a set of numbers, and Rust gets its size and its highest member. -/
+
+/-- The numbers of shards that `MERGE_GROUP_TEST_SHARDS` allows. -/
+def allowedCounts : Finset Nat := {2, 4, 8, 16}
+
+/-- `shards` are the shards of one of the allowed splits. -/
+def wholeSplit (shards : Finset Nat) : Prop := ∃ count ∈ allowedCounts, shards = Finset.Icc 1 count
+
+/-- What the evidence tells about the shards that passed. -/
+structure SeenShards (shards : Finset Nat) (passed highest : Std.U8) : Prop where
+  known : shards ⊆ Finset.Icc 1 16
+  size : passed.val = shards.card
+  top : highest.val = shards.sup id
+
+/-- The number that a run with shard `highest` needs is the least allowed one that covers it. -/
+theorem merge_group_shard_count_spec (highest : Std.U8) (inside : highest.val ≤ 16) :
+    ∃ count, evidence_policy.merge_group_shard_count highest = ok count ∧
+      count.val ∈ allowedCounts ∧ highest.val ≤ count.val ∧
+      ∀ other ∈ allowedCounts, highest.val ≤ other → count.val ≤ other := by
+  unfold evidence_policy.merge_group_shard_count allowedCounts
+  repeat' split
+  all_goals refine ⟨_, rfl, by simp, by scalar_tac, ?_⟩
+  all_goals simp only [Finset.mem_insert, Finset.mem_singleton]
+  all_goals scalar_tac
+
+/-- As many shards as the split has, and none above its number, are all of its shards. -/
+theorem whole_split_iff (shards : Finset Nat) (passed highest count : Std.U8)
+    (seen : SeenShards shards passed highest)
+    (needs : evidence_policy.merge_group_shard_count highest = ok count) :
+    passed = count ↔ wholeSplit shards := by
+  have top : highest.val ≤ 16 := by
+    rw [seen.top]
+    exact Finset.sup_le fun shard member => (Finset.mem_Icc.mp (seen.known member)).2
+  obtain ⟨_, reads, allowed, covers, least⟩ := merge_group_shard_count_spec highest top
+  simp only [needs, ok.injEq] at reads
+  subst reads
+  have within : shards ⊆ Finset.Icc 1 count.val := fun shard member => by
+    have below := Finset.le_sup (f := id) member
+    have := (Finset.mem_Icc.mp (seen.known member)).1
+    rw [← seen.top] at below
+    exact Finset.mem_Icc.mpr ⟨this, le_trans below covers⟩
+  constructor
+  · rintro rfl
+    exact ⟨_, allowed, Finset.eq_of_subset_of_card_le within (by simp [seen.size])⟩
+  · rintro ⟨own, member, rfl⟩
+    have positive : 1 ≤ own := by
+      simp only [allowedCounts, Finset.mem_insert, Finset.mem_singleton] at member
+      scalar_tac
+    have highestIs : highest.val = own := by
+      rw [seen.top]
+      exact le_antisymm (Finset.sup_le fun shard inside => (Finset.mem_Icc.mp inside).2)
+        (Finset.le_sup (f := id) (Finset.mem_Icc.mpr ⟨positive, le_refl own⟩))
+    have := least own member (le_of_eq highestIs)
+    have size := seen.size
+    simp only [Nat.card_Icc, Nat.add_sub_cancel] at size
+    scalar_tac
+
+/-- One of five answers, and the shards and jobs that give each. -/
+theorem check_merge_group_tests_cases (unknown gate : Bool) (shards : Finset Nat)
+    (passed highest : Std.U8) (seen : SeenShards shards passed highest) :
+    let answer := evidence_policy.check_merge_group_tests unknown gate passed highest
+    (unknown = true ∧ answer = ok .MalformedShard) ∨
+      (unknown = false ∧ shards = ∅ ∧ ¬wholeSplit shards ∧ answer = ok .MissingAll) ∨
+      (unknown = false ∧ shards ≠ ∅ ∧ ¬wholeSplit shards ∧ answer = ok .MissingShard) ∨
+      (unknown = false ∧ shards ≠ ∅ ∧ wholeSplit shards ∧ gate = false ∧
+        answer = ok .MissingGate) ∨
+      (unknown = false ∧ shards ≠ ∅ ∧ wholeSplit shards ∧ gate = true ∧ answer = ok .Ok) := by
+  have top : highest.val ≤ 16 := by
+    rw [seen.top]
+    exact Finset.sup_le fun shard member => (Finset.mem_Icc.mp (seen.known member)).2
+  obtain ⟨count, reads, _⟩ := merge_group_shard_count_spec highest top
+  have whole := whole_split_iff shards passed highest count seen reads
+  have nothing : passed = 0#u8 ↔ shards = ∅ := by
+    rw [← Finset.card_eq_zero, ← seen.size]
+    scalar_tac
+  have something : wholeSplit shards → shards ≠ ∅ := by
+    rintro ⟨own, member, rfl⟩ empty
+    simp only [allowedCounts, Finset.mem_insert, Finset.mem_singleton] at member
+    rw [Finset.Icc_eq_empty_iff] at empty
+    scalar_tac
+  unfold evidence_policy.check_merge_group_tests
+  cases unknown
+  · by_cases zero : passed = 0#u8
+    · simp_all
+    · by_cases same : passed = count
+      · cases gate <;> simp_all
+      · simp_all
+  · simp
+
+/-- The run is accepted iff it names no unknown shard, the shards that passed are those of an allowed
+split, and the gate job passed. -/
+theorem check_merge_group_tests_ok_iff (unknown gate : Bool) (shards : Finset Nat)
+    (passed highest : Std.U8) (seen : SeenShards shards passed highest) :
+    evidence_policy.check_merge_group_tests unknown gate passed highest = ok .Ok ↔
+      unknown = false ∧ wholeSplit shards ∧ gate = true := by
+  rcases check_merge_group_tests_cases unknown gate shards passed highest seen with
+    ⟨rfl, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, rfl, _⟩ | ⟨rfl, _, _, rfl, _⟩ <;>
+    simp_all
+
+/-- A run that names an unknown shard is malformed, whatever else passed. -/
+theorem check_merge_group_tests_malformed_iff (unknown gate : Bool) (shards : Finset Nat)
+    (passed highest : Std.U8) (seen : SeenShards shards passed highest) :
+    evidence_policy.check_merge_group_tests unknown gate passed highest = ok .MalformedShard ↔
+      unknown = true := by
+  rcases check_merge_group_tests_cases unknown gate shards passed highest seen with
+    ⟨rfl, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, rfl, _⟩ | ⟨rfl, _, _, rfl, _⟩ <;>
+    simp_all
+
+/-- Without any passed shard the whole job is missing. -/
+theorem check_merge_group_tests_missing_all_iff (unknown gate : Bool) (shards : Finset Nat)
+    (passed highest : Std.U8) (seen : SeenShards shards passed highest) :
+    evidence_policy.check_merge_group_tests unknown gate passed highest = ok .MissingAll ↔
+      unknown = false ∧ shards = ∅ := by
+  rcases check_merge_group_tests_cases unknown gate shards passed highest seen with
+    ⟨rfl, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, rfl, _⟩ | ⟨rfl, _, _, rfl, _⟩ <;>
+    simp_all
+
+/-- A shard is missing iff some passed and they are not those of an allowed split, also when the gate
+job passed. -/
+theorem check_merge_group_tests_missing_shard_iff (unknown gate : Bool) (shards : Finset Nat)
+    (passed highest : Std.U8) (seen : SeenShards shards passed highest) :
+    evidence_policy.check_merge_group_tests unknown gate passed highest = ok .MissingShard ↔
+      unknown = false ∧ shards ≠ ∅ ∧ ¬wholeSplit shards := by
+  rcases check_merge_group_tests_cases unknown gate shards passed highest seen with
+    ⟨rfl, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, rfl, _⟩ | ⟨rfl, _, _, rfl, _⟩ <;>
+    simp_all
+
+/-- The gate job is missing iff nothing else is. -/
+theorem check_merge_group_tests_missing_gate_iff (unknown gate : Bool) (shards : Finset Nat)
+    (passed highest : Std.U8) (seen : SeenShards shards passed highest) :
+    evidence_policy.check_merge_group_tests unknown gate passed highest = ok .MissingGate ↔
+      unknown = false ∧ wholeSplit shards ∧ gate = false := by
+  rcases check_merge_group_tests_cases unknown gate shards passed highest seen with
+    ⟨rfl, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, rfl, _⟩ | ⟨rfl, _, _, rfl, _⟩ <;>
+    simp_all
 
 /-! ### The shards of `itf-mbt`
 
