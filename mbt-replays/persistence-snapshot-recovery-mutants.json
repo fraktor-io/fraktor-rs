@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/kernel/specs/interface/persistence_snapshot_recovery_contract.qnt",
+  "source": "crates/persistence/adaptor-std/tests/quint_replays/snapshot_recovery_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-adaptor-std",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence std driver MBT",
+  "test": "snapshot_recovery_mbt_test::persistent_actors_leave_each_broken_recovery_where_it_differs"
+}

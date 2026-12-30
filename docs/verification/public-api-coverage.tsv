@@ -1137,6 +1137,7 @@ pub const fn fraktor_persistence_kernel::classic::CommandContext::recovery_runni
 pub const fn fraktor_persistence_kernel::classic::RecoveryContext::last_sequence_nr(&self) -> u64	persistence-classic-context-operations
 pub const fn fraktor_persistence_kernel::classic::RecoveryContext::recovery_finished(&self) -> bool	persistence-classic-context-operations
 pub const fn fraktor_persistence_kernel::classic::RecoveryContext::recovery_running(&self) -> bool	persistence-classic-context-operations
+pub const fn fraktor_persistence_kernel::classic::RecoveryContext::unhandled(&mut self)	persistence-snapshot-recovery
 pub const fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::last_delivery_id(&self) -> u64	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::max_unconfirmed(&self) -> u64	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::number_of_unconfirmed(&self) -> u64	persistence-state-and-delivery
@@ -6405,9 +6406,9 @@ pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::at_least_on
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::internal_stash_capacity(&self) -> Option<usize>	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::internal_stash_overflow_strategy(&self) -> Option<InternalStashOverflowStrategy>	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::journal_plugin_id(&self) -> &str	persistence-classic-context-operations
-pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::on_persist_failure(&mut self, _cause: &ActorError, _event: &Message, _sequence_nr: u64)	persistence-classic-failure-hooks
-pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::on_persist_rejected(&mut self, _cause: &ActorError, _event: &Message, _sequence_nr: u64)	persistence-classic-eventsourced
-pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::on_recovery_failure(&mut self, _cause: &ActorError, _event: Option<&Message>)	persistence-classic-failure-hooks
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::on_persist_failure(&mut self, ctx: &mut CommandContext<'_, '_, Self>, cause: &ActorError, event: &Message, sequence_nr: u64)	persistence-classic-failure-hooks
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::on_persist_rejected(&mut self, ctx: &mut CommandContext<'_, '_, Self>, cause: &ActorError, event: &Message, sequence_nr: u64)	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::on_recovery_failure(&mut self, ctx: &mut RecoveryContext<'_, '_, Self>, cause: &ActorError, event: Option<&Message>)	persistence-classic-failure-hooks
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::on_replay_success(&mut self, _ctx: &mut CommandContext<'_, '_, Self>)	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::persistence_id(&self) -> &str	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::post_restart(&mut self, ctx: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError>	persistence-classic-eventsourced
