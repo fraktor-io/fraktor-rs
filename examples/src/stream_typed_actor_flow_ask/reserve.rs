@@ -16,7 +16,8 @@
 
 //! Question of the stock keeper (`AskingWithStatus` of `#ask-actor`).
 
-use fraktor_actor_typed_kernel::{actor_ref::ActorRef, pattern::StatusReply};
+use fraktor_actor_kernel::kernel::pattern::StatusReply;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 /// Asks for one unit of an item.
 #[derive(Clone, Debug)]

@@ -35,14 +35,14 @@ use fraktor_actor_kernel::kernel::{
     Props as ClassicProps, Status,
   },
   message::Message,
-  pattern::{AskError, ErrorMessage, NonPositiveAskTimeoutError, StatusAskError},
+  pattern::{AskError, ErrorMessage, NonPositiveAskTimeoutError, StatusAskError, StatusReply},
 };
 use fraktor_actor_typed_kernel::{
   actor_ref::{ActorRef, ActorRefResolver},
   adapter::{classic::ClassicActorRefOps, typed::TypedActorRefOps, ClassicSchedulerOps},
   behavior::{Behavior, Behaviors},
   context::ActorContext,
-  pattern::{AskPattern, StatusReply, TypedAskFuture},
+  pattern::{AskPattern, TypedAskFuture},
   scheduler::Scheduler,
 };
 use fraktor_testkit::fraktorspec::FraktorSpec;

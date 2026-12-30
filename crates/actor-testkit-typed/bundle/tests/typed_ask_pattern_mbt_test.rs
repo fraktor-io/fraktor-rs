@@ -31,13 +31,13 @@ use fraktor_actor_kernel::kernel::{
   actor::dead_letter::DeadLetter as ClassicDeadLetter,
   event::EventClass,
   message::Message,
-  pattern::{AskError, NonPositiveAskTimeoutError, StatusAskError},
+  pattern::{AskError, NonPositiveAskTimeoutError, StatusAskError, StatusReply},
 };
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
   behavior::Behaviors,
-  pattern::{AskPattern, StatusReply, TypedStatusAskFuture},
+  pattern::{AskPattern, TypedStatusAskFuture},
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, ManualTime, TestKitSettings};
 use serde::Deserialize;

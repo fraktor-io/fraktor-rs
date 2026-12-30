@@ -22,12 +22,14 @@
 
 use std::{error::Error, fmt, panic::panic_any, sync::Arc, time::Duration};
 
-use fraktor_actor_kernel::kernel::{actor::supervision::FailureDescriptions, pattern::ErrorMessage};
+use fraktor_actor_kernel::kernel::{
+  actor::supervision::FailureDescriptions,
+  pattern::{ErrorMessage, StatusReply},
+};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behaviors, Signal},
   context::ActorContext,
-  pattern::StatusReply,
   props::Props,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestKitSettings};

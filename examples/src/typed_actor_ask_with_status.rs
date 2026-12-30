@@ -29,11 +29,10 @@ use std::time::Duration;
 
 pub use dave_command::DaveCommand;
 pub use door_request::DoorRequest;
-use fraktor_actor_kernel::kernel::pattern::ErrorMessage;
+use fraktor_actor_kernel::kernel::pattern::{ErrorMessage, StatusReply};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
-  pattern::StatusReply,
 };
 pub use hal_request::HalRequest;
 

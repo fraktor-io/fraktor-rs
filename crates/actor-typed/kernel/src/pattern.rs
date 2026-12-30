@@ -18,7 +18,6 @@
 
 #[cfg(feature = "blocking-api")]
 mod ask_pattern;
-mod status_reply;
 #[cfg(feature = "blocking-api")]
 mod typed_ask_future;
 #[cfg(feature = "blocking-api")]
@@ -26,7 +25,6 @@ mod typed_status_ask_future;
 
 #[cfg(feature = "blocking-api")]
 pub use ask_pattern::AskPattern;
-pub use status_reply::StatusReply;
 #[cfg(feature = "blocking-api")]
 pub use typed_ask_future::TypedAskFuture;
 #[cfg(feature = "blocking-api")]

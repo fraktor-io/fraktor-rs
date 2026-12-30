@@ -30,11 +30,11 @@ mod reserve;
 
 use std::{collections::BTreeSet, mem};
 
+use fraktor_actor_kernel::kernel::pattern::StatusReply;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
-  pattern::StatusReply,
 };
 use fraktor_stream_domain::buffering::HeldBatch;
 use fraktor_stream_kernel::kernel::{dsl::Flow, error::StreamError, traversal::NotUsed};

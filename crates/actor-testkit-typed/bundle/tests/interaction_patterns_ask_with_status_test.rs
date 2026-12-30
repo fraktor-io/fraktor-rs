@@ -27,12 +27,13 @@
 use std::{sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::pattern::StatusReply;
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
   context::ActorContext,
-  pattern::{AskPattern, StatusReply},
+  pattern::AskPattern,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestKitSettings};
 

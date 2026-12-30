@@ -24,12 +24,11 @@
 
 use std::{error::Error, sync::Arc, time::Duration};
 
-use fraktor_actor_kernel::kernel::pattern::ErrorMessage;
+use fraktor_actor_kernel::kernel::pattern::{ErrorMessage, StatusReply};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
   context::ActorContext,
-  pattern::StatusReply,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, TestError, TestKitSettings};
 

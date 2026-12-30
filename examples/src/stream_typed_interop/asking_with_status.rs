@@ -16,7 +16,8 @@
 
 //! Question of `#ask-actor` whose answer is a [`StatusReply`].
 
-use fraktor_actor_typed_kernel::{actor_ref::ActorRef, pattern::StatusReply};
+use fraktor_actor_kernel::kernel::pattern::StatusReply;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 /// A question and the address that takes its success or error.
 #[derive(Clone, Debug)]

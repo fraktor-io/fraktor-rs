@@ -45,11 +45,11 @@ pub use asking::Asking;
 pub use asking_with_status::AskingWithStatus;
 pub use emitted::Emitted;
 pub use feeder_event::FeederEvent;
+use fraktor_actor_kernel::kernel::pattern::StatusReply;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
-  pattern::StatusReply,
   pubsub::topic::TopicCommand,
 };
 use fraktor_stream_kernel::kernel::{
