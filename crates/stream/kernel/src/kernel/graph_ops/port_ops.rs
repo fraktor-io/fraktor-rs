@@ -27,6 +27,7 @@ use crate::kernel::{
   operators::{
     flatten::MapConcatStage,
     ops::{CollectStage, DropStage, TakeStage},
+    stateful_map_concat::StatefulMapConcatStage,
     windowing::LimitWeightedStage,
     zip_with_index::ZipWithIndexStage,
     TakeWhileStage, TypedFlowStage,
@@ -61,6 +62,26 @@ impl<'a, T> PortOps<'a, T> {
   pub fn via<O>(self, flow: &FlowShape<T, O>) -> Result<PortOps<'a, O>, GraphWiringError> {
     self.builder.connect(self.outlet, flow.inlet())?;
     Ok(PortOps::new(self.builder, flow.outlet()))
+  }
+
+  /// Wires the outlet through a new [`StatefulMapConcatStage`] and continues at its output
+  /// (`statefulMapConcat`, `Flow.scala:1299`).
+  ///
+  /// # Errors
+  /// Returns a wiring error if the outlet is unknown or already connected.
+  pub fn stateful_map_concat<O, F, I>(
+    self,
+    create: impl Fn() -> F + Send + Sync + 'static,
+  ) -> Result<PortOps<'a, O>, GraphWiringError>
+  where
+    T: Send + 'static,
+    O: Send + 'static,
+    F: FnMut(T) -> I + Send + 'static,
+    I: IntoIterator<Item = O>,
+    I::IntoIter: Send + 'static,
+  {
+    let stage = self.builder.add(TypedFlow::new(StatefulMapConcatStage::new(create)));
+    self.via(&stage)
   }
 
   /// Wires the outlet to the lowest free inlet of `junction` (`~>` on a fan-in shape).

@@ -96,6 +96,7 @@ mod stage_emit_callback_mbt_test;
 mod stage_error_log_mbt_test;
 mod stage_timer_cadence_mbt_test;
 mod started_supervisor;
+mod stateful_map_concat_mbt_test;
 mod step_executor;
 mod stream_lock_cell_mbt_test;
 mod stream_snapshot_collection_mbt_test;

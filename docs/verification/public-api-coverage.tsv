@@ -2262,6 +2262,10 @@ pub const fn fraktor_stream_domain::operators::MapConcatStep::behind_closed_upst
 pub const fn fraktor_stream_domain::operators::MapConcatStep::on_demand(has_next: bool, upstream_closed: bool) -> Self	stream-map-concat
 pub const fn fraktor_stream_domain::port::PortChaseState::new() -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::port::PortState::new() -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::stateful_map_concat::StatefulMapConcatRecovery::resolve(directive: SupervisionDirective, upstream_ended: bool) -> Self	stream-stateful-map-concat
+pub const fn fraktor_stream_domain::stateful_map_concat::StatefulMapConcatStep::after_push(has_next: bool, upstream_ended: bool) -> Self	stream-stateful-map-concat
+pub const fn fraktor_stream_domain::stateful_map_concat::StatefulMapConcatStep::on_demand(has_next: bool, upstream_ended: bool) -> Self	stream-stateful-map-concat
+pub const fn fraktor_stream_domain::stateful_map_concat::StatefulMapConcatStep::on_upstream_finish(has_next: bool) -> Self	stream-stateful-map-concat
 pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::new(materialized: bool, prefix_left: usize, input_pulled: bool) -> Self	stream-flat-map-prefix-cancel
 pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::on_downstream_finish(self, policy: NestedCancelPolicy) -> FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
 pub const fn fraktor_stream_domain::substream::SourceSinkEnd::of_upstream(source_closed: bool) -> Self	stream-source-sink
@@ -3530,6 +3534,8 @@ pub enum fraktor_stream_domain::operators::MapConcatStep	stream-map-concat
 pub enum fraktor_stream_domain::port::PortEvent	gap-stream-domain
 pub enum fraktor_stream_domain::port::PortPhase	stream-port-protocol
 pub enum fraktor_stream_domain::port::PortProtocolError	gap-stream-domain
+pub enum fraktor_stream_domain::stateful_map_concat::StatefulMapConcatRecovery	stream-stateful-map-concat
+pub enum fraktor_stream_domain::stateful_map_concat::StatefulMapConcatStep	stream-stateful-map-concat
 pub enum fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
 pub enum fraktor_stream_domain::substream::NestedCancelPolicy	stream-flat-map-prefix-cancel
 pub enum fraktor_stream_domain::substream::SourceSinkEnd	stream-source-sink
@@ -8033,6 +8039,8 @@ pub fn fraktor_stream_kernel::kernel::dsl::Flow::map_concat<T: Send + 'static, I
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::map_materialized_value<Mat2: Send + 'static>(self, map: impl Fn(Mat) -> Mat2 + Send + Sync + 'static) -> Flow<In, Out, Mat2>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::prepend<Mat2: Send + 'static>(source: Source<T, Mat2>) -> Self	remote-outbound-streams
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::stateful_map_concat<Next, F, I>(self, create: impl Fn() -> F + Send + Sync + 'static) -> Flow<In, Next, Mat> where Next: Send + 'static, F: FnMut(Out) -> I + Send + 'static, I: IntoIterator<Item = Next>, I::IntoIter: Send + 'static	stream-stateful-map-concat
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::stateful_map_concat_with<Next, A>(self, factory: impl Fn() -> A + Send + Sync + 'static) -> Flow<In, Next, Mat> where Next: Send + 'static, A: StatefulMapConcatAccumulator<Out, Next> + 'static	stream-stateful-map-concat
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::take(self, count: i64) -> Self	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::take_until(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self	stream-take-while
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::take_while(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static, inclusive: bool) -> Self	stream-take-while
@@ -8042,6 +8050,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_filter<E>(self, p: impl Fn(
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_filter_not<E>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-filter
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_limit_weighted<E>(self, max: i64, cost: impl Fn(&Out) -> Result<i64, E> + Send + Sync + 'static) -> Flow<In, Out, Mat> where E: Error + Send + Sync + 'static	stream-limit-weighted
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_map_concat<T: Send + 'static, It, E>(self, f: impl Fn(Out) -> Result<It, E> + Send + Sync + 'static) -> Flow<In, T, Mat> where It: IntoIterator<Item = Result<T, E>> + 'static, It::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-map-concat
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_stateful_map_concat<Next, F, I, E>(self, create: impl Fn() -> F + Send + Sync + 'static) -> Flow<In, Next, Mat> where Next: Send + 'static, F: FnMut(Out) -> Result<I, E> + Send + 'static, I: IntoIterator<Item = Result<Next, E>>, I::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-stateful-map-concat
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_take_while<E: Error + Send + Sync + 'static>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static, inclusive: bool) -> Self	stream-take-while
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::via<Next: Send + 'static, Mat2: Send + 'static>(self, next: Flow<Out, Next, Mat2>) -> Flow<In, Next, Mat>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::via_mat<Next: Send + 'static, Mat2: Send + 'static, Mat3: Send + 'static>(self, next: Flow<Out, Next, Mat2>, combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static) -> Flow<In, Next, Mat3>	stream-dsl-materialization
@@ -8102,6 +8111,8 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::never() -> Self	stream-never-
 pub fn fraktor_stream_kernel::kernel::dsl::Source::run_reduce(&self, f: impl Fn(&mut Out, Out) + Send + Sync + 'static, materializer: &StreamMaterializer) -> Result<SinkValue<Out>, StreamError>	stream-last-reduce-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Source::run_with<Mat2: Send + 'static>(&self, sink: &Sink<Out, Mat2>, materializer: &StreamMaterializer) -> Result<Mat2, StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Source::single(element: Out) -> Self where Out: Clone + Sync	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Source::stateful_map_concat<Next, F, I>(self, create: impl Fn() -> F + Send + Sync + 'static) -> Source<Next, Mat> where Next: Send + 'static, F: FnMut(Out) -> I + Send + 'static, I: IntoIterator<Item = Next>, I::IntoIter: Send + 'static	stream-stateful-map-concat
+pub fn fraktor_stream_kernel::kernel::dsl::Source::stateful_map_concat_with<Next, A>(self, factory: impl Fn() -> A + Send + Sync + 'static) -> Source<Next, Mat> where Next: Send + 'static, A: StatefulMapConcatAccumulator<Out, Next> + 'static	stream-stateful-map-concat
 pub fn fraktor_stream_kernel::kernel::dsl::Source::take(self, count: i64) -> Self	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::Source::take_until(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self	stream-take-while
 pub fn fraktor_stream_kernel::kernel::dsl::Source::take_while(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static, inclusive: bool) -> Self	stream-take-while
@@ -8113,6 +8124,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::try_filter<E>(self, p: impl F
 pub fn fraktor_stream_kernel::kernel::dsl::Source::try_filter_not<E>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-filter
 pub fn fraktor_stream_kernel::kernel::dsl::Source::try_limit_weighted<E>(self, max: i64, cost: impl Fn(&Out) -> Result<i64, E> + Send + Sync + 'static) -> Source<Out, Mat> where E: Error + Send + Sync + 'static	stream-limit-weighted
 pub fn fraktor_stream_kernel::kernel::dsl::Source::try_map_concat<T: Send + 'static, It, E>(self, f: impl Fn(Out) -> Result<It, E> + Send + Sync + 'static) -> Source<T, Mat> where It: IntoIterator<Item = Result<T, E>> + 'static, It::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-map-concat
+pub fn fraktor_stream_kernel::kernel::dsl::Source::try_stateful_map_concat<Next, F, I, E>(self, create: impl Fn() -> F + Send + Sync + 'static) -> Source<Next, Mat> where Next: Send + 'static, F: FnMut(Out) -> Result<I, E> + Send + 'static, I: IntoIterator<Item = Result<Next, E>>, I::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-stateful-map-concat
 pub fn fraktor_stream_kernel::kernel::dsl::Source::try_take_while<E: Error + Send + Sync + 'static>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static, inclusive: bool) -> Self	stream-take-while
 pub fn fraktor_stream_kernel::kernel::dsl::Source::via<Next: Send + 'static, Mat2: Send + 'static>(self, flow: Flow<Out, Next, Mat2>) -> Source<Next, Mat>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::via_mat<Next: Send + 'static, Mat2: Send + 'static, Mat3: Send + 'static>(self, flow: Flow<Out, Next, Mat2>, combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static) -> Source<Next, Mat3>	stream-dsl-materialization
@@ -8301,6 +8313,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::drop(self, count: i64)
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::limit(self, max: i64) -> Result<Self, GraphWiringError>	stream-limit-weighted
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::limit_weighted(self, max: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static) -> Result<Self, GraphWiringError>	stream-limit-weighted
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::map_concat<O: Send + 'static, It>(self, f: impl Fn(T) -> It + Send + Sync + 'static) -> Result<PortOps<'a, O>, GraphWiringError> where It: IntoIterator<Item = O> + 'static, It::IntoIter: Send + 'static	stream-map-concat
+pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::stateful_map_concat<O, F, I>(self, create: impl Fn() -> F + Send + Sync + 'static) -> Result<PortOps<'a, O>, GraphWiringError> where T: Send + 'static, O: Send + 'static, F: FnMut(T) -> I + Send + 'static, I: IntoIterator<Item = O>, I::IntoIter: Send + 'static	stream-stateful-map-concat
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::take(self, count: i64) -> Result<Self, GraphWiringError>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::take_until(self, p: impl Fn(&T) -> bool + Send + Sync + 'static) -> Result<PortOps<'a, T>, GraphWiringError>	stream-take-while
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::take_while(self, p: impl Fn(&T) -> bool + Send + Sync + 'static, inclusive: bool) -> Result<PortOps<'a, T>, GraphWiringError>	stream-take-while
@@ -8584,6 +8597,11 @@ pub fn fraktor_stream_kernel::kernel::operators::sink::ForeachSink::with_attribu
 pub fn fraktor_stream_kernel::kernel::operators::sink::OnCompleteSink::new(callback: impl Fn(Result<(), StreamError>) + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::sink::SinkCompletion::is_completed(&self) -> bool	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::sink::SinkCompletion::value(&self) -> Option<Result<(), StreamError>>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatAccumulator::apply(&mut self, element: In) -> Result<StatefulMapConcatElements<Out>, StreamError>	stream-stateful-map-concat
+pub fn fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatAccumulator::on_complete(&mut self) -> Result<StatefulMapConcatElements<Out>, StreamError>	stream-stateful-map-concat
+pub fn fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatStage::new<F, I>(create: impl Fn() -> F + Send + Sync + 'static) -> Self where F: FnMut(In) -> I + Send + 'static, I: IntoIterator<Item = Out>, I::IntoIter: Send + 'static	stream-stateful-map-concat
+pub fn fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatStage::try_new<F, I, E>(create: impl Fn() -> F + Send + Sync + 'static) -> Self where F: FnMut(In) -> Result<I, E> + Send + 'static, I: IntoIterator<Item = Result<Out, E>>, I::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-stateful-map-concat
+pub fn fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatStage::with_accumulator<A>(factory: impl Fn() -> A + Send + Sync + 'static) -> Self where A: StatefulMapConcatAccumulator<In, Out> + 'static	stream-stateful-map-concat
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage::new(key: impl Fn(&T) -> K + Send + Sync + 'static, max_weight: u64, cost: impl Fn(&T) -> u64 + Send + Sync + 'static) -> Self	stream-window-limit-ops
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage::try_new(min_weight: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static) -> Result<Self, IllegalArgumentError> where T: fmt::Display	stream-grouped-weighted
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage::try_with_describe(min_weight: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static, describe: fn (&T) -> String) -> Result<Self, IllegalArgumentError>	stream-grouped-weighted
@@ -12456,6 +12474,14 @@ pub fraktor_stream_domain::port::transitions::PortChaseTransition::state: PortCh
 pub fraktor_stream_domain::port::transitions::PortTransition::closed_port: bool	data-value
 pub fraktor_stream_domain::port::transitions::PortTransition::enqueue: bool	data-value
 pub fraktor_stream_domain::port::transitions::PortTransition::state: PortState	data-value
+pub fraktor_stream_domain::stateful_map_concat::StatefulMapConcatRecovery::Fail	stream-stateful-map-concat
+pub fraktor_stream_domain::stateful_map_concat::StatefulMapConcatRecovery::Finish	stream-stateful-map-concat
+pub fraktor_stream_domain::stateful_map_concat::StatefulMapConcatRecovery::Restart	stream-stateful-map-concat
+pub fraktor_stream_domain::stateful_map_concat::StatefulMapConcatRecovery::Resume	stream-stateful-map-concat
+pub fraktor_stream_domain::stateful_map_concat::StatefulMapConcatStep::Finish	stream-stateful-map-concat
+pub fraktor_stream_domain::stateful_map_concat::StatefulMapConcatStep::Pull	stream-stateful-map-concat
+pub fraktor_stream_domain::stateful_map_concat::StatefulMapConcatStep::Push	stream-stateful-map-concat
+pub fraktor_stream_domain::stateful_map_concat::StatefulMapConcatStep::Wait	stream-stateful-map-concat
 pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::CancelSubSink	stream-flat-map-prefix-cancel
 pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::DeferAndAwaitInput	stream-flat-map-prefix-cancel
 pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::DeferAndMaterializeNow	stream-flat-map-prefix-cancel
@@ -13189,6 +13215,7 @@ pub mod fraktor_stream_domain::lifecycle	namespace
 pub mod fraktor_stream_domain::operators	namespace
 pub mod fraktor_stream_domain::port	namespace
 pub mod fraktor_stream_domain::port::transitions	namespace
+pub mod fraktor_stream_domain::stateful_map_concat	namespace
 pub mod fraktor_stream_domain::substream	namespace
 pub mod fraktor_stream_domain::supervision	namespace
 pub mod fraktor_stream_domain::tcp	stream-tcp-coalesce-writes
@@ -13241,6 +13268,7 @@ pub mod fraktor_stream_kernel::kernel::operators::flatten	stream-substream-flatt
 pub mod fraktor_stream_kernel::kernel::operators::lazy_future_unfold	stream-lazy-future-unfold
 pub mod fraktor_stream_kernel::kernel::operators::recover	namespace
 pub mod fraktor_stream_kernel::kernel::operators::sink	namespace
+pub mod fraktor_stream_kernel::kernel::operators::stateful_map_concat	namespace
 pub mod fraktor_stream_kernel::kernel::operators::switch_map	namespace
 pub mod fraktor_stream_kernel::kernel::operators::windowing	namespace
 pub mod fraktor_stream_kernel::kernel::shape	namespace
@@ -14742,6 +14770,7 @@ pub struct fraktor_stream_kernel::kernel::operators::recover::RecoverWithStage<T
 pub struct fraktor_stream_kernel::kernel::operators::sink::ForeachSink<T>	stream-operator-builders-pending
 pub struct fraktor_stream_kernel::kernel::operators::sink::OnCompleteSink<T>	stream-cancellation-lifecycle
 pub struct fraktor_stream_kernel::kernel::operators::sink::SinkCompletion	stream-map-async
+pub struct fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatStage<In, Out: 'static>	stream-stateful-map-concat
 pub struct fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage<T, M = NotUsed>	stream-switch-map
 pub struct fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage<T, K>	stream-window-limit-ops
 pub struct fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage<T>	stream-grouped-weighted
@@ -15082,6 +15111,7 @@ pub trait fraktor_stream_kernel::kernel::operators::FlowStage: Send + Sync + 'st
 pub trait fraktor_stream_kernel::kernel::operators::SinkStage: Send + Sync + 'static	stream-blueprint-reuse
 pub trait fraktor_stream_kernel::kernel::operators::SourceStage: Send + Sync + 'static	stream-blueprint-reuse
 pub trait fraktor_stream_kernel::kernel::operators::TypedFlowStage: FlowStage	stream-bidi-identity
+pub trait fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatAccumulator<In, Out: 'static>: Send	stream-stateful-map-concat
 pub trait fraktor_stream_kernel::kernel::shape::Shape: Sized	stream-blueprint-reuse
 pub trait fraktor_stream_kernel::kernel::stage::InHandler: Send	gap-stream-runtime
 pub trait fraktor_stream_kernel::kernel::stage::InOutHandler: Send	stream-in-out-handler
@@ -15170,6 +15200,7 @@ pub type fraktor_stream_kernel::kernel::operators::SourceStage::Mat	stream-map-a
 pub type fraktor_stream_kernel::kernel::operators::TypedFlowStage::In	stream-bidi-identity
 pub type fraktor_stream_kernel::kernel::operators::TypedFlowStage::Out	stream-bidi-identity
 pub type fraktor_stream_kernel::kernel::operators::flatten::FlattenSubSource<T> = Box<dyn FnOnce(SubSink<T>) -> Result<(), StreamError> + Send>	stream-substream-flatten-concat
+pub type fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatElements<Out> = Box<dyn Iterator<Item = Result<Out, StreamError>> + Send>	stream-stateful-map-concat
 pub type fraktor_stream_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc<T>	gap-stream-runtime
 pub type fraktor_stream_kernel::kernel::sync::Arc<T> = sync::Arc<T>	gap-stream-runtime
 pub type fraktor_stream_kernel::kernel::sync::Weak<T> = portable_atomic_util::Weak<T>	gap-stream-runtime
