@@ -946,8 +946,12 @@ fn root_workspace_members_under_tools_are_skipped_while_standalone_workspaces_st
 }
 
 const ITF_MBT_CADENCE: &str = "ci.yml: itf-mbt must run cached ITF MBT replay on every Ready pull request with zero \
-                               Node.js/quint setup, replay-pool on all four shards, and trace evidence \
+                               Node.js/quint setup, replay-pool on every shard, and trace evidence \
                                verification (ITF_MBT_IF, itf_mbt_job_structural)";
+const ITF_MBT_MATRIX: &str = "ci.yml: itf-mbt must take its matrix from matrix-plan, and itf-mbt-gate must require every \
+                              shard of it";
+const MATRIX_PLAN: &str = "ci.yml: matrix-plan must run `xtask matrix-plan` once with the repository variable of each \
+                           planned matrix, under the condition of the full check, and give its outputs";
 const ITF_CACHE_CADENCE: &str = "ci.yml: itf-cache-verify must run the full 1:1 itf-cache verify whenever itf-mbt \
                                  runs (ITF_MBT_IF, itf_cache_verify_job_structural)";
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run live quint-connect MBT on schedule and \
@@ -1161,44 +1165,72 @@ fn workflow_and_local_drift_are_rejected() {
     // check of its own suites.
     (
       ci,
-      " && !github.event.pull_request.draft }}\n    strategy:\n      fail-fast: false\n      matrix:\n        shard: [1, 2, 3, 4]\n",
-      " && !github.event.pull_request.draft }}\n    strategy:\n      fail-fast: false\n      matrix:\n        shard: [1, 2, 3]\n",
-      ITF_MBT_CADENCE,
+      "        shard: ${{ fromJSON(needs.matrix-plan.outputs.itf-mbt-shards-json) }}\n",
+      "        shard: [1, 2, 3, 4]\n",
+      ITF_MBT_MATRIX,
     ),
     (
       ci,
-      " && !github.event.pull_request.draft }}\n    strategy:\n      fail-fast: false\n",
-      " && !github.event.pull_request.draft }}\n    strategy:\n      fail-fast: true\n",
-      ITF_MBT_CADENCE,
+      "      fail-fast: false\n      matrix:\n        shard: ${{ fromJSON(needs.matrix-plan.outputs.itf-mbt-shards-json) }}\n",
+      "      fail-fast: true\n      matrix:\n        shard: ${{ fromJSON(needs.matrix-plan.outputs.itf-mbt-shards-json) }}\n",
+      ITF_MBT_MATRIX,
     ),
     (
       ci,
-      "-- replay-pool --shard \"${{ matrix.shard }}/4\"\n",
+      "-- replay-pool --shard \"${{ matrix.shard }}/${{ needs.matrix-plan.outputs.itf-mbt-shard-count }}\"\n",
       "-- replay-pool --shard \"1/4\"\n",
       ITF_MBT_CADENCE,
     ),
     (
       ci,
-      "-- replay-pool --shard \"${{ matrix.shard }}/4\" --check-selection\n",
+      "-- replay-pool --shard \"${{ matrix.shard }}/${{ needs.matrix-plan.outputs.itf-mbt-shard-count }}\" --check-selection\n",
       "-- replay-pool --shard \"1/4\" --check-selection\n",
       ITF_MBT_CADENCE,
     ),
     (
       ci,
-      "--root . --job quint --shard \"${{ matrix.shard }}/4\" --lists",
+      "--root . --job quint --shard \"${{ matrix.shard }}/${{ needs.matrix-plan.outputs.itf-mbt-shard-count }}\" --lists",
       "--root . --job quint --shard \"1/4\" --lists",
       ITF_MBT_CADENCE,
     ),
-    // One name for all shards, or a gate that reads one shard, hides the shard that did not run.
+    // One shard has the time of the four.
     (
       ci,
-      "      shard-4-ran: ${{ matrix.shard == 4 && steps.ran.outputs.ran || '' }}\n",
-      "      shard-4-ran: ${{ steps.ran.outputs.ran }}\n",
+      "    timeout-minutes: ${{ needs.matrix-plan.outputs.itf-mbt-shard-count == '1' && 60 || 30 }}\n",
+      "    timeout-minutes: 30\n",
+      ITF_MBT_CADENCE,
+    ),
+    // A plan that does not read the variable, or does not give what it planned.
+    (ci, "          ITF_MBT_SHARDS: ${{ vars.ITF_MBT_SHARDS }}\n", "          ITF_MBT_SHARDS: '4'\n", MATRIX_PLAN),
+    (
+      ci,
+      "      itf-mbt-shard-count: ${{ steps.plan.outputs.itf-mbt-shard-count }}\n",
+      "      itf-mbt-shard-count: 4\n",
+      MATRIX_PLAN,
+    ),
+    // A matrix that starts without a plan, a gate that a failed shard does not stop, and a gate that
+    // does not compare the matrix with the plan.
+    (
+      ci,
+      " && !github.event.pull_request.draft && needs.matrix-plan.result == 'success' }}\n",
+      " && !github.event.pull_request.draft }}\n",
       ITF_MBT_CADENCE,
     ),
     (
       ci,
-      " && jobs.itf-mbt.outputs.shard-4-ran == 'true' && 'true'",
+      "    if: ${{ !cancelled() && needs.itf-mbt.result == 'success' }}\n",
+      "    if: ${{ !cancelled() }}\n",
+      ITF_MBT_MATRIX,
+    ),
+    (
+      ci,
+      "          SHARDS_JSON: ${{ needs.matrix-plan.outputs.itf-mbt-shards-json }}\n",
+      "          SHARDS_JSON: '[1,2,3,4]'\n",
+      ITF_MBT_MATRIX,
+    ),
+    (
+      ci,
+      " && jobs.itf-mbt-gate.outputs.result == 'success' && 'true'",
       " && 'true'",
       "layout=false",
     ),
@@ -1292,8 +1324,8 @@ fn workflow_and_local_drift_are_rejected() {
     // quint-parts and quint must stay off pull_request and merge_group; itf-mbt must stay on pull_request.
     (
       ci,
-      "  itf-mbt:\n    needs: [pr-ci-jobs]\n    if: ${{ !cancelled() && github.event_name == 'pull_request'",
-      "  itf-mbt:\n    needs: [pr-ci-jobs]\n    if: ${{ !cancelled() && github.event_name == 'schedule'",
+      "  itf-mbt:\n    needs: [pr-ci-jobs, matrix-plan]\n    # Without a number of shards there is no matrix: matrix-plan has failed, and so has the run.\n    if: ${{ !cancelled() && github.event_name == 'pull_request'",
+      "  itf-mbt:\n    needs: [pr-ci-jobs, matrix-plan]\n    if: ${{ !cancelled() && github.event_name == 'schedule'",
       ITF_MBT_CADENCE,
     ),
     (ci, "github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.quint-parts.result", "needs.quint-parts.result", QUINT_CADENCE),

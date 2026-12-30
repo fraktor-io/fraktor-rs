@@ -2,8 +2,9 @@
 //! The `cargo test` commands that replay the traces of the Quint specs, and the shard of each.
 //!
 //! Two jobs of `ci.yml` run them: `quint` generates the traces, and `itf-mbt` reads them from
-//! `itf-cache/`. `check_domain::replay_shards` decides which shard runs a suite.
-use check_domain::replay_shards::{Group, Shard, Shards};
+//! `itf-cache/`. `shards` is the shard of `quint`, and `plan.rs` gives a group its shard of
+//! `itf-mbt`.
+use check_domain::replay_shards::{Group, Shards};
 
 /// `cargo test <args> <filter> -- --ignored`, whose list is recorded under `step` of
 /// `mbt-replays/`.
@@ -31,11 +32,6 @@ impl Suite {
     command.extend(["--", "--ignored"]);
     command
   }
-}
-
-/// The crate of each suite whose tests all run on one shard of this job, with that shard.
-pub(super) fn unit_owners(shard: Shard) -> impl Iterator<Item = (&'static str, usize)> {
-  SUITES.iter().filter_map(move |suite| Some((suite.unit(), shard.owner(suite.shards, suite.group)?)))
 }
 
 /// In the order in which a shard builds them and its pool starts their tests. The actor kernel is
@@ -71,14 +67,7 @@ pub(super) const SUITES: &[Suite] = &[
     shards: Shards::One(4),
     group:  Group::ActorTyped,
     step:   "Typed actor MBT",
-    args:   &[
-      "-p",
-      "fraktor-testkit-typed",
-      "--test",
-      "quint_replays",
-      "--test",
-      "typed_supervision_mbt_test",
-    ],
+    args:   &["-p", "fraktor-testkit-typed", "--test", "quint_replays", "--test", "typed_supervision_mbt_test"],
     filter: None,
   },
   Suite {
@@ -841,7 +830,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
-    group:  Group::Coordination,
+    group:  Group::Actor,
     step:   "Coordination MBT",
     args:   &["-p", "fraktor-coordination", "--test", "coordination"],
     filter: None,

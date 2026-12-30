@@ -101,7 +101,9 @@ fn snapshot(v: &Value) -> Snapshot {
         "Run CI / check-lints",
         "Run CI / check-tools",
         "Run CI / check-tests-workspace",
+        "Run CI / matrix-plan",
         "Run CI / itf-mbt",
+        "Run CI / itf-mbt-gate",
         "Run CI / itf-cache-verify",
         "Run CI / merge-group-preflight",
         "Run CI / merge-group-tests",
@@ -1025,7 +1027,9 @@ fn pr_2114_exact_rollup_and_veil_spec_checks_skip_rules() {
       ("check", "Run CI / check", "Main PR CI"),
       ("check-tests", "Run CI / check-tests", "Main PR CI"),
       ("check-tests-ws", "Run CI / check-tests-workspace", "Main PR CI"),
+      ("matrix-plan", "Run CI / matrix-plan", "Main PR CI"),
       ("itf-mbt", "Run CI / itf-mbt", "Main PR CI"),
+      ("itf-mbt-gate", "Run CI / itf-mbt-gate", "Main PR CI"),
       ("itf-cache", "Run CI / itf-cache-verify", "Main PR CI"),
       ("check-loom", "Run CI / check-loom", "Main PR CI"),
       ("check-lints", "Run CI / check-lints", "Main PR CI"),
@@ -1271,16 +1275,18 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
   const ITF: &str = "Run CI / itf-mbt";
   const ITF_SHARDS: [&str; 4] =
     ["Run CI / itf-mbt (1)", "Run CI / itf-mbt (2)", "Run CI / itf-mbt (3)", "Run CI / itf-mbt (4)"];
+  const PLAN: &str = "Run CI / matrix-plan";
+  const GATE: &str = "Run CI / itf-mbt-gate";
   const CACHE: &str = "Run CI / itf-cache-verify";
   const QUINT: &str = "Run CI / quint-pr-checks";
 
   let mut draft = clean();
-  for name in [ITF, CACHE, QUINT] {
+  for name in [PLAN, ITF, GATE, CACHE, QUINT] {
     insert_check(&mut draft, name, "SKIPPED");
   }
-  assert!(draft.eligible(), "a Draft PR skips the three jobs");
+  assert!(draft.eligible(), "a Draft PR skips the five jobs");
 
-  for name in [ITF, CACHE, QUINT].into_iter().chain(ITF_SHARDS) {
+  for name in [PLAN, ITF, GATE, CACHE, QUINT].into_iter().chain(ITF_SHARDS) {
     let mut failed = clean();
     insert_check(&mut failed, name, "FAILURE");
     assert!(!failed.eligible(), "a failed {name} blocks a Draft PR");
@@ -1296,7 +1302,7 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
   let ready_run = |changed: &str, conclusion: &str| {
     ready_pr_releases_slot(|s| {
       insert_check(s, ITF, "SKIPPED");
-      for name in ITF_SHARDS.into_iter().chain([CACHE, QUINT]) {
+      for name in ITF_SHARDS.into_iter().chain([PLAN, GATE, CACHE, QUINT]) {
         insert_check(s, name, if name == changed { conclusion } else { "SUCCESS" });
       }
     })
@@ -1304,7 +1310,7 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
   assert!(ready_run("", ""), "a Ready code PR whose checks all passed releases its slot");
   assert!(ready_run(QUINT, "SKIPPED"), "a Ready code PR may skip {QUINT}");
   assert!(!ready_run(QUINT, "FAILURE"), "a failed {QUINT} keeps the slot");
-  for name in ITF_SHARDS.into_iter().chain([CACHE]) {
+  for name in ITF_SHARDS.into_iter().chain([PLAN, GATE, CACHE]) {
     for conclusion in ["SKIPPED", "FAILURE", "CANCELLED"] {
       assert!(!ready_run(name, conclusion), "{name} with {conclusion} keeps the slot");
     }

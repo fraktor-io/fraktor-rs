@@ -3,7 +3,7 @@
 use std::{
   collections::BTreeSet,
   env, fs,
-  os::unix::fs::PermissionsExt,
+  os::unix::fs::{symlink, PermissionsExt},
   path::{Path, PathBuf},
   process::{Command, Output},
 };
@@ -66,6 +66,8 @@ impl Stub {
     let stub = Self(tempfile::tempdir().unwrap());
     fs::create_dir_all(stub.path().join("bin")).unwrap();
     fs::create_dir_all(stub.path().join("repo")).unwrap();
+    // The registrations give the weights of the shards.
+    symlink(Path::new(ROOT).join("mbt-replays"), stub.path().join("repo/mbt-replays")).unwrap();
     for (name, text) in [("cargo", CARGO), ("libtest", LIBTEST)] {
       stub.install(name, text);
     }
@@ -214,13 +216,20 @@ fn the_selection_check_gets_the_owners_and_keeps_its_exit_code() {
     checked.starts_with("scripts/mbt_test_selection.py --job quint check --shard 2/4 --unit-owner "),
     "{checked}"
   );
-  assert!(checked.contains("--unit-owner fraktor-persistence-kernel=3"), "{checked}");
-  assert!(checked.contains("--unit-owner tools/kernel-source-tests/Cargo.toml=4"), "{checked}");
+  for unit in ["fraktor-persistence-kernel", "tools/kernel-source-tests/Cargo.toml"] {
+    let owner = checked.split_once(&format!("--unit-owner {unit}=")).unwrap().1.split_whitespace().next().unwrap();
+    assert!((1..=4).contains(&owner.parse::<u32>().unwrap()), "{checked}");
+  }
 }
 
 const CACHED_SHARDS: [&str; 4] = ["1/4", "2/4", "3/4", "4/4"];
 
-/// One stub for each shard of the `itf-mbt` job, after its run.
+/// The shard that runs all tests of `unit`, counted from 0.
+fn owner(stubs: &[Stub; 4], unit: &str) -> usize {
+  stubs[0].records()[0]["unit_owners"][unit].as_u64().unwrap() as usize - 1
+}
+
+/// One stub for each of four shards of the `itf-mbt` job, after its run.
 fn cached_shards() -> [Stub; 4] {
   CACHED_SHARDS.map(|shard| {
     let stub = Stub::new();
@@ -240,26 +249,26 @@ fn the_cached_shards_split_the_suites_and_leave_none_out() {
   let units = stubs.each_ref().map(|stub| stub.lines("built").into_iter().collect::<BTreeSet<_>>());
   let built: BTreeSet<_> = units.iter().flatten().collect();
   assert_eq!(units.iter().map(BTreeSet::len).sum::<usize>(), built.len(), "two shards build one crate");
-  for (unit, shard) in [
-    ("fraktor-remote", 1),
-    ("fraktor-stream", 2),
-    ("fraktor-actor", 2),
-    ("fraktor-persistence-kernel", 3),
-    ("kernel", 4),
+  for (unit, owned) in [
+    ("fraktor-remote", "fraktor-remote-kernel"),
+    ("fraktor-stream", "fraktor-stream"),
+    ("fraktor-actor", "fraktor-actor"),
+    ("fraktor-persistence-kernel", "fraktor-persistence-kernel"),
+    ("kernel", "tools/kernel-source-tests/Cargo.toml"),
   ] {
-    assert!(units[shard - 1].contains(unit), "{unit} is not built on shard {shard}");
+    let shard = owner(&stubs, owned);
+    assert!(units[shard].contains(unit), "{unit} is not built on shard {}", shard + 1);
   }
 
   // The suite of the actor kernel is the last one, and one shard runs it whole.
-  let kernel = stubs[3].records().pop().unwrap();
+  let kernel = stubs[owner(&stubs, "tools/kernel-source-tests/Cargo.toml")].records().pop().unwrap();
   assert_eq!(kernel["binaries"][0]["target"], "kernel");
   assert_eq!(kernel["binaries"][0]["selected"].as_array().unwrap().len(), 8);
   assert!(kernel["binaries"][0].get("shard_pool").is_none());
   for (number, stub) in (1..).zip(&stubs) {
     for record in stub.records() {
       assert_eq!(record["shard"], serde_json::json!([number, 4]));
-      assert_eq!(record["unit_owners"]["fraktor-remote-kernel"], 1);
-      assert_eq!(record["unit_owners"]["tools/kernel-source-tests/Cargo.toml"], 4);
+      assert_eq!(record["unit_owners"], stubs[0].records()[0]["unit_owners"], "the shards have different plans");
     }
   }
 }
@@ -314,13 +323,12 @@ fn every_registered_replay_needs_its_evidence_on_one_cached_shard() {
   assert_eq!(counts.iter().sum::<usize>(), all);
 
   // Without the evidence of one replay, only the shard that runs it fails, and it names the replay.
-  for (name, runs_on) in [
-    ("remote-inbound-streams", 0),
-    ("decoder-materialization", 1),
-    ("typed-extension-sentinel", 2),
-    ("selection", 3),
-    ("child-order", 3),
-  ] {
+  for name in
+    ["remote-inbound-streams", "decoder-materialization", "typed-extension-sentinel", "selection", "child-order"]
+  {
+    let row = fs::read_to_string(Path::new(ROOT).join(format!("mbt-replays/{name}.json"))).unwrap();
+    let row: Value = serde_json::from_str(&row).unwrap();
+    let runs_on = owner(&stubs, row["package"].as_str().or(row["manifest"].as_str()).unwrap());
     let rest: Vec<_> = evidence.iter().filter(|(other, _)| other != name).map(|(_, line)| line.clone()).collect();
     assert_eq!(rest.len() + 1, evidence.len(), "{name}");
     for other in (0..4).filter(|other| *other != runs_on) {
@@ -331,4 +339,87 @@ fn every_registered_replay_needs_its_evidence_on_one_cached_shard() {
     let missing = format!("mbt-replays/{name}.json: missing runtime trace evidence");
     assert!(text(&output.stderr).starts_with(&missing), "{}", text(&output.stderr));
   }
+}
+
+/// `mbt-trace-evidence` as the job runs it. The file with the evidence exists only when a test of
+/// the shard wrote it.
+fn shard_evidence_check(stub: &Stub, shard: &str) -> Output {
+  Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .args(["mbt-trace-evidence", "--job", "quint", "--root", ROOT, "--shard", shard, "--evidence"])
+    .arg(stub.path().join("mbt-trace-evidence.jsonl"))
+    .arg("--lists")
+    .arg(stub.path().join("mbt-test-lists"))
+    .output()
+    .unwrap()
+}
+
+/// A stub with the scripts of the repository, after the run of `shard`.
+fn cached_shard(shard: &str) -> Stub {
+  let stub = Stub::new();
+  symlink(Path::new(ROOT).join("scripts"), stub.path().join("repo/scripts")).unwrap();
+  let output = stub.run("", &["--shard", shard], &[]);
+  assert!(output.status.success(), "{shard}: {}{}", text(&output.stdout), text(&output.stderr));
+  stub
+}
+
+/// There are fewer crate groups than 16 shards, so the last shards have no suite.
+#[test]
+fn a_cached_shard_without_a_suite_passes_every_step_of_its_job() {
+  let owners = cached_shard("1/16").records()[0]["unit_owners"].clone();
+  for number in [10, 16] {
+    let shard = format!("{number}/16");
+    let stub = cached_shard(&shard);
+    assert_eq!((stub.lines("built"), stub.lines("ran")), (vec![], vec![]), "{shard}");
+    let [record] = &stub.records()[..] else { panic!("{shard}: {:?}", stub.records()) };
+    assert_eq!((&record["job"], &record["error"]), (&Value::from("quint"), &Value::Null));
+    assert_eq!((&record["shard"], &record["binaries"]), (&serde_json::json!([number, 16]), &serde_json::json!([])));
+    assert_eq!(record["unit_owners"], owners, "{shard}: the shards have different plans");
+
+    let selection = stub.run("", &["--shard", &shard, "--check-selection"], &[]);
+    assert!(selection.status.success(), "{shard}: {}{}", text(&selection.stdout), text(&selection.stderr));
+
+    assert!(!stub.path().join("mbt-trace-evidence.jsonl").exists());
+    let evidence = shard_evidence_check(&stub, &shard);
+    assert!(evidence.status.success(), "{shard}: {}", text(&evidence.stderr));
+    let summary = format!("mbt-trace-evidence: ok (0 registration(s), 0 unique spec(s), 0 runtime record(s)); shard {shard} has no suite, and other shards run all ");
+    assert!(text(&evidence.stdout).starts_with(&summary), "{}", text(&evidence.stdout));
+  }
+}
+
+/// Only the plan of the shard itself may say that it has nothing to do.
+#[test]
+fn a_shard_without_evidence_fails_unless_its_own_plan_gives_every_replay_to_another() {
+  let refused = |stub: &Stub, shard: &str, reason: &str| {
+    let output = shard_evidence_check(stub, shard);
+    assert_eq!(output.status.code(), Some(1), "{shard}: {}", text(&output.stdout));
+    assert!(text(&output.stderr).contains(reason), "{shard}: {}", text(&output.stderr));
+  };
+  refused(&cached_shard("1/16"), "1/16", "read evidence ");
+  refused(&cached_shard("8/8"), "9/16", "the lists are those of shard 8/8, not of shard 9/16");
+
+  let stub = cached_shard("10/16");
+  let unit = "fraktor-persistence-kernel";
+  let [file] = &stub.files()[..] else { panic!("{:?}", stub.files()) };
+  let record = stub.records().remove(0);
+  let changed = |change: &dyn Fn(&mut Value)| {
+    let mut record = record.clone();
+    change(&mut record["unit_owners"]);
+    fs::write(file, record.to_string()).unwrap();
+  };
+  for owner in [0, 17] {
+    changed(&|owners| owners[unit] = owner.into());
+    refused(&stub, "10/16", &format!("the plan gives `{unit}` to shard {owner}, not to another shard from 1 to 16"));
+  }
+  changed(&|owners| {
+    owners.as_object_mut().unwrap().remove(unit).unwrap();
+  });
+  refused(&stub, "10/16", &format!("the plan gives `{unit}` to no shard"));
+  changed(&|owners| owners[unit] = 10.into());
+  refused(&stub, "10/16", "read evidence ");
+
+  changed(&|_| ());
+  fs::write(stub.path().join("mbt-trace-evidence.jsonl"), "not a record\n").unwrap();
+  refused(&stub, "10/16", "malformed JSONL evidence line");
+  fs::remove_file(file).unwrap();
+  refused(&stub, "10/16", "no selection list files found");
 }

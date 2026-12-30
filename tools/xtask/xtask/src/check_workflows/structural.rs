@@ -581,7 +581,7 @@ fn merge_group_tests_scope_themselves(tests: &Value) -> bool {
 }
 
 /// No step hides its failure from the result of its job.
-fn no_step_continues_on_error(job: &Value) -> bool {
+pub(super) fn no_step_continues_on_error(job: &Value) -> bool {
   job["steps"].as_array().is_some_and(|steps| steps.iter().all(|step| step.get("continue-on-error").is_none()))
 }
 

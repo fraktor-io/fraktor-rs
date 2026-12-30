@@ -873,6 +873,7 @@ DOCS_SKIPPED_JOBS = (
     "merge-group-tests",
     "merge-group-tests-gate",
     "itf-cache-verify",
+    "matrix-plan",
     "itf-mbt",
     "quint-pr-checks",
     "quint-parts",
@@ -897,6 +898,7 @@ def _context(
         "inputs.jobs": jobs,
         "success()": "true" if selector_succeeded else "false",
         "always()": "true",
+        "needs.matrix-plan.result": "success",
     }
     for job in mod.HEAVY_JOBS:
         context[f"needs.{SELECTOR}.outputs.{job}"] = None if outputs is None else outputs[job]
@@ -1052,8 +1054,14 @@ class CiWorkflowWiringTests(unittest.TestCase):
         pr_draft_ctx = {**pr_ctx, "github.event.pull_request.draft": "true"}
         pr_docs_ctx = _context("pull_request", all_false, "all", "true")
 
-        # itf-cache-verify checks the cache that itf-mbt replays, so both have one condition.
-        self.assertEqual(self.jobs["itf-cache-verify"]["if"], self.jobs["itf-mbt"]["if"])
+        # itf-cache-verify checks the cache that itf-mbt replays, so both have one condition. itf-mbt
+        # also needs a plan.
+        planned = " && needs.matrix-plan.result == 'success' }}"
+        self.assertEqual(self.jobs["itf-cache-verify"]["if"].replace(" }}", planned), self.jobs["itf-mbt"]["if"])
+        self.assertFalse(self._runs("itf-mbt", {**pr_ctx, "needs.matrix-plan.result": "failure"}))
+        for result in ("success", "failure", "cancelled", "skipped"):
+            gate_ctx = {**pr_ctx, "needs.itf-mbt.result": result}
+            self.assertEqual(self._runs("itf-mbt-gate", gate_ctx), result == "success", result)
 
         # Ready non-docs pull_request runs itf-mbt and skips legacy quint-parts / quint.
         self.assertTrue(self._runs("itf-mbt", pr_ctx))

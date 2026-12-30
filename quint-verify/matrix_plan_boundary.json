@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/boundary/matrix_plan_boundary.qnt",
+  "main": "matrix_plan_boundary",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 120,
+  "full_max_steps": 7,
+  "full_timeout_sec": 600
+}

@@ -110,22 +110,13 @@ pub enum ExecutionHostVerdict {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum MergeGroupTestsVerdict {
+pub enum ShardedJobVerdict {
   Ok,
   MalformedShard,
   MissingAll,
   MissingShard,
   /// Every shard that ran passed, but the job that compares them with the plan did not.
   MissingGate,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ItfMbtVerdict {
-  Ok,
-  MalformedShard,
-  MissingAll,
-  /// The first shard without a passed job.
-  MissingShard(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -250,63 +241,44 @@ pub fn check_execution_host(has_unknown: bool, has_linux: bool, has_macos: bool)
   ExecutionHostVerdict::Ok
 }
 
-/// The least number of shards that `MERGE_GROUP_TEST_SHARDS` allows for a run with shard `highest`.
-fn merge_group_shard_count(highest: u8) -> u8 {
-  if highest <= 2 {
+/// The smallest size of a matrix that has `least` shards and shard `highest`.
+fn matrix_size(least: u8, highest: u8) -> u8 {
+  let needed = if highest < least { least } else { highest };
+  if needed <= 1 {
+    1
+  } else if needed <= 2 {
     2
-  } else if highest <= 4 {
+  } else if needed <= 4 {
     4
-  } else if highest <= 8 {
+  } else if needed <= 8 {
     8
   } else {
     16
   }
 }
 
+/// A job that a matrix of 1, 2, 4, 8 or 16 shards splits, and that has `least` shards at least.
 /// `passed` is the number of shards that passed, and `highest` the highest of them.
-pub fn check_merge_group_tests(has_unknown: bool, has_gate: bool, passed: u8, highest: u8) -> MergeGroupTestsVerdict {
+pub fn check_sharded_job(
+  has_unknown: bool,
+  has_gate: bool,
+  least: u8,
+  passed: u8,
+  highest: u8,
+) -> ShardedJobVerdict {
   if has_unknown {
-    return MergeGroupTestsVerdict::MalformedShard;
+    return ShardedJobVerdict::MalformedShard;
   }
   if passed == 0 {
-    return MergeGroupTestsVerdict::MissingAll;
+    return ShardedJobVerdict::MissingAll;
   }
-  if passed != merge_group_shard_count(highest) {
-    return MergeGroupTestsVerdict::MissingShard;
+  if passed != matrix_size(least, highest) {
+    return ShardedJobVerdict::MissingShard;
   }
   if !has_gate {
-    return MergeGroupTestsVerdict::MissingGate;
+    return ShardedJobVerdict::MissingGate;
   }
-  MergeGroupTestsVerdict::Ok
-}
-
-/// The matrix of `itf-mbt` has four shards, and each argument tells whether that shard passed.
-pub fn check_itf_mbt(
-  has_unknown: bool,
-  has_shard_1: bool,
-  has_shard_2: bool,
-  has_shard_3: bool,
-  has_shard_4: bool,
-) -> ItfMbtVerdict {
-  if has_unknown {
-    return ItfMbtVerdict::MalformedShard;
-  }
-  if !has_shard_1 && !has_shard_2 && !has_shard_3 && !has_shard_4 {
-    return ItfMbtVerdict::MissingAll;
-  }
-  if !has_shard_1 {
-    return ItfMbtVerdict::MissingShard(1);
-  }
-  if !has_shard_2 {
-    return ItfMbtVerdict::MissingShard(2);
-  }
-  if !has_shard_3 {
-    return ItfMbtVerdict::MissingShard(3);
-  }
-  if !has_shard_4 {
-    return ItfMbtVerdict::MissingShard(4);
-  }
-  ItfMbtVerdict::Ok
+  ShardedJobVerdict::Ok
 }
 
 pub fn shard_index_valid(index: u8, total: u8) -> bool {

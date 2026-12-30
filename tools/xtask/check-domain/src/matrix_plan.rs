@@ -109,7 +109,7 @@ fn add_capped(a: u64, b: u64) -> u64 {
 fn ceil_div(n: u64, d: u64) -> u64 {
   if n == 0 {
     0
-  } else if d == 0 {
+  } else if d <= 1 {
     n
   } else {
     (n - 1) / d + 1

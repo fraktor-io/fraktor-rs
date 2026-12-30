@@ -7,18 +7,24 @@
 //! tests in one pool of processes, so that no suite waits for the last test of another.
 //! `--check-selection` checks the lists that a run recorded.
 mod listing;
+mod plan;
 mod pool;
 mod suites;
 
 use std::{
   env,
-  path::PathBuf,
+  path::{Path, PathBuf},
   process::{Command, ExitCode},
   time::Instant,
 };
 
-use check_domain::replay_shards::{Shard, CACHED_SHARDS, SHARDS};
-use suites::{unit_owners, SUITES};
+use check_domain::{
+  matrix_plan::MatrixSize,
+  replay_shards::{Shard, SHARDS},
+};
+pub(crate) use plan::items;
+use plan::Plan;
+use suites::SUITES;
 
 #[cfg(test)]
 #[path = "replay_pool_test.rs"]
@@ -42,8 +48,8 @@ pub fn execute(args: &[String]) -> ExitCode {
   let done = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
     | [] => live_shard().and_then(run),
     | ["--check-selection"] => live_shard().and_then(check_selection),
-    | ["--shard", shard] => cached_shard(shard).and_then(run),
-    | ["--shard", shard, "--check-selection"] => cached_shard(shard).and_then(check_selection),
+    | ["--shard", shard] => cached_shard(shard, Path::new(".")).and_then(run),
+    | ["--shard", shard, "--check-selection"] => cached_shard(shard, Path::new(".")).and_then(check_selection),
     | _ => Err(Failure::from("usage: xtask replay-pool [--shard <K/N>] [--check-selection]".to_owned())),
   };
   done.unwrap_or_else(|failure| {
@@ -52,18 +58,18 @@ pub fn execute(args: &[String]) -> ExitCode {
   })
 }
 
-fn run(shard: Shard) -> Result<ExitCode, Failure> {
+fn run(plan: Plan) -> Result<ExitCode, Failure> {
   let root = env::current_dir().map_err(|error| format!("read the current directory: {error}"))?;
   let lists = lists_directory()?;
   let mut tests = Vec::new();
-  for (index, suite) in SUITES.iter().enumerate().filter(|(_, suite)| shard.runs(suite.shards, suite.group)) {
+  for (index, suite) in SUITES.iter().enumerate().filter(|(_, suite)| plan.runs(suite)) {
     println!("::group::{}", suite.command().join(" "));
     let started = Instant::now();
-    let listed = listing::build_and_list(suite, &root, shard);
+    let listed = listing::build_and_list(suite, &root, &plan);
     let error = listed.as_ref().err().map(|failure| failure.message.as_str());
     let binaries = listed.as_deref().unwrap_or_default();
     let record = lists.join(format!("quint-mbt-{index:02}.json"));
-    let recorded = listing::write_record(&record, suite, shard, binaries, error);
+    let recorded = listing::write_record(&record, suite, &plan, binaries, error);
     let before = tests.len();
     tests.extend(binaries.iter().flat_map(|binary| binary.selected_tests(suite)));
     println!("listed {} tests in {:.0}s", tests.len() - before, started.elapsed().as_secs_f64());
@@ -71,21 +77,28 @@ fn run(shard: Shard) -> Result<ExitCode, Failure> {
     recorded?;
     listed?;
   }
+  // A job may have more shards than crate groups. A shard without a suite still records the plan,
+  // so that `mbt-trace-evidence` can tell it from a shard that lost its lists.
+  if plan.is_cached() && !SUITES.iter().any(|suite| plan.runs(suite)) {
+    println!("shard {} has no suite", plan.label());
+    listing::write_plan(&lists.join("quint-mbt-no-suite.json"), &plan)?;
+  }
   Ok(ExitCode::from(pool::run(&tests, pool::processors())))
 }
 
-fn check_selection(shard: Shard) -> Result<ExitCode, Failure> {
+fn check_selection(plan: Plan) -> Result<ExitCode, Failure> {
   let mut command = Command::new("python3");
-  command.args(["scripts/mbt_test_selection.py", "--job", JOB, "check", "--shard", &label(shard)]);
-  for (unit, owner) in unit_owners(shard) {
+  command.args(["scripts/mbt_test_selection.py", "--job", JOB, "check", "--shard", &plan.label()]);
+  for (unit, owner) in plan.unit_owners() {
     command.arg("--unit-owner").arg(format!("{unit}={owner}"));
   }
   let status = command.status().map_err(|error| format!("start the selection check: {error}"))?;
   Ok(ExitCode::from(pool::exit_code(status)))
 }
 
-fn live_shard() -> Result<Shard, Failure> {
-  Ok(Shard::Live(shard_from(&variable("QUINT_SHARD"), &variable("QUINT_SHARDS"))?))
+fn live_shard() -> Result<Plan, Failure> {
+  let number = shard_from(&variable("QUINT_SHARD"), &variable("QUINT_SHARDS"))?;
+  Ok(Plan::live(Shard { number, shards: SHARDS }))
 }
 
 fn shard_from(shard: &str, shards: &str) -> Result<usize, String> {
@@ -94,14 +107,13 @@ fn shard_from(shard: &str, shards: &str) -> Result<usize, String> {
   })
 }
 
-fn cached_shard(name: &str) -> Result<Shard, Failure> {
-  let shard = (1..=CACHED_SHARDS).map(Shard::Cached).find(|shard| label(*shard) == name);
-  shard.ok_or_else(|| format!("--shard must name one of the {CACHED_SHARDS} shards as K/N (got '{name}')").into())
-}
-
-fn label(shard: Shard) -> String {
-  let [shard, shards] = shard.numbers();
-  format!("{shard}/{shards}")
+fn cached_shard(name: &str, root: &Path) -> Result<Plan, Failure> {
+  let shards = |size: MatrixSize| (1..=size.number()).map(move |number| (number, size));
+  let named = MatrixSize::ALL.into_iter().flat_map(shards);
+  let shard = named.into_iter().find(|(number, size)| format!("{number}/{}", size.number()) == name);
+  let (number, size) =
+    shard.ok_or_else(|| format!("--shard must name a shard of 1, 2, 4, 8 or 16 as K/N (got '{name}')"))?;
+  Ok(Plan::cached(number as usize, size, root)?)
 }
 
 fn variable(name: &str) -> String {

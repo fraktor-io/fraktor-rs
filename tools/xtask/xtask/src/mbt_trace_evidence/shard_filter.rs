@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Shard ownership filtering matching `scripts/mbt_test_sharding.py` (#1982).
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, fmt, fs, path::Path};
 
-use serde_json::Value;
+use check_domain::replay_shards::Shard;
+use serde_json::{json, Value};
 
 use super::replay_entry::ReplayEntry;
 
@@ -24,6 +25,12 @@ impl ShardSpec {
       return Err(format!("invalid --shard `{raw}`; expected K/N with 1 <= K <= N"));
     }
     Ok(Self { current, total })
+  }
+}
+
+impl fmt::Display for ShardSpec {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(formatter, "{}/{}", self.current, self.total)
   }
 }
 
@@ -51,7 +58,7 @@ pub(super) fn parse_unit_owner(raw: &str) -> Result<(String, usize), String> {
 /// in `cli_owners` to their owner shard and round-robins the rest by sorted
 /// test name.
 pub(super) fn filter_by_shard(
-  entries: Vec<ReplayEntry>,
+  entries: &[ReplayEntry],
   shard: ShardSpec,
   lists_dir: Option<&Path>,
   job: Option<&str>,
@@ -63,14 +70,14 @@ pub(super) fn filter_by_shard(
     for (unit, owner) in cli_owners {
       owners.insert(unit.clone(), *owner);
     }
-    return Ok(entries.into_iter().filter(|entry| owned_by_shard(entry, &lists, shard, &owners)).collect());
+    return Ok(entries.iter().filter(|entry| owned_by_shard(entry, &lists, shard, &owners)).cloned().collect());
   }
   let mut unowned = Vec::new();
   let mut kept = Vec::new();
   for entry in entries {
     if let Some(&owner) = cli_owners.get(entry.unit_key()) {
       if owner == shard.current {
-        kept.push(entry);
+        kept.push(entry.clone());
       }
     } else {
       unowned.push(entry);
@@ -79,10 +86,42 @@ pub(super) fn filter_by_shard(
   unowned.sort_by(|a, b| (&a.step, a.unit_key(), &a.target, &a.test).cmp(&(&b.step, b.unit_key(), &b.target, &b.test)));
   for (index, entry) in unowned.into_iter().enumerate() {
     if (index % shard.total) + 1 == shard.current {
-      kept.push(entry);
+      kept.push(entry.clone());
     }
   }
   Ok(kept)
+}
+
+/// Fails unless the plan that `shard` recorded in its lists gives each entry to another shard of
+/// the job. Lists of another shard or of another number of shards prove nothing, and neither does a
+/// crate that the plan leaves out.
+pub(super) fn require_other_owners(
+  entries: &[ReplayEntry],
+  shard: ShardSpec,
+  lists_dir: Option<&Path>,
+  job: Option<&str>,
+) -> Result<(), String> {
+  let dir = lists_dir.ok_or_else(|| format!("shard {shard} has no registration, and without --lists no plan"))?;
+  let lists = load_lists(dir, job)?;
+  for record in lists.iter().filter(|record| record.get("unit_owners").is_some()) {
+    if record["shard"] != json!([shard.current, shard.total]) {
+      let recorded = format!("{}/{}", record["shard"][0], record["shard"][1]);
+      return Err(format!("the lists are those of shard {recorded}, not of shard {shard}"));
+    }
+  }
+  let owners = extract_unit_owners(&lists);
+  let this = Shard { number: shard.current, shards: shard.total };
+  for entry in entries {
+    let unit = entry.unit_key();
+    let owner = *owners.get(unit).ok_or_else(|| format!("{}: the plan gives `{unit}` to no shard", entry.id))?;
+    if !this.leaves_to_another(owner) {
+      return Err(format!(
+        "{}: the plan gives `{unit}` to shard {owner}, not to another shard from 1 to {}",
+        entry.id, shard.total
+      ));
+    }
+  }
+  Ok(())
 }
 
 fn load_lists(dir: &Path, job: Option<&str>) -> Result<Vec<Value>, String> {

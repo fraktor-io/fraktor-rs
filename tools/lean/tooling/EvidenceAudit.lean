@@ -134,11 +134,13 @@ a run without it as `"missing-merge-group-tests"` (`:66`). What makes the tests 
 one of the four numbers that `COUNTS` names, all of them passed, and the gate job behind them agreed.
 Here the shards that passed are a set of numbers, and Rust gets its size and its highest member. -/
 
-/-- The numbers of shards that `MERGE_GROUP_TEST_SHARDS` allows. -/
-def allowedCounts : Finset Nat := {2, 4, 8, 16}
+/-- The numbers of shards that a repository variable allows a matrix with `least` shards or more:
+`COUNTS` of `merge_group_shards_boundary.qnt` for 2, and `SIZES` of `matrix_plan_boundary.qnt` for 1. -/
+def allowedCounts (least : Nat) : Finset Nat := ({1, 2, 4, 8, 16} : Finset Nat).filter (least ≤ ·)
 
 /-- `shards` are the shards of one of the allowed splits. -/
-def wholeSplit (shards : Finset Nat) : Prop := ∃ count ∈ allowedCounts, shards = Finset.Icc 1 count
+def wholeSplit (least : Nat) (shards : Finset Nat) : Prop :=
+  ∃ count ∈ allowedCounts least, shards = Finset.Icc 1 count
 
 /-- What the evidence tells about the shards that passed. -/
 structure SeenShards (shards : Finset Nat) (passed highest : Std.U8) : Prop where
@@ -147,25 +149,26 @@ structure SeenShards (shards : Finset Nat) (passed highest : Std.U8) : Prop wher
   top : highest.val = shards.sup id
 
 /-- The number that a run with shard `highest` needs is the least allowed one that covers it. -/
-theorem merge_group_shard_count_spec (highest : Std.U8) (inside : highest.val ≤ 16) :
-    ∃ count, evidence_policy.merge_group_shard_count highest = ok count ∧
-      count.val ∈ allowedCounts ∧ highest.val ≤ count.val ∧
-      ∀ other ∈ allowedCounts, highest.val ≤ other → count.val ≤ other := by
-  unfold evidence_policy.merge_group_shard_count allowedCounts
-  repeat' split
-  all_goals refine ⟨_, rfl, by simp, by scalar_tac, ?_⟩
-  all_goals simp only [Finset.mem_insert, Finset.mem_singleton]
+theorem matrix_size_spec (least highest : Std.U8) (few : least.val ≤ 16) (inside : highest.val ≤ 16) :
+    ∃ count, evidence_policy.matrix_size least highest = ok count ∧
+      count.val ∈ allowedCounts least.val ∧ highest.val ≤ count.val ∧
+      ∀ other ∈ allowedCounts least.val, highest.val ≤ other → count.val ≤ other := by
+  unfold evidence_policy.matrix_size allowedCounts
+  by_cases below : highest < least <;> simp only [below, ↓reduceIte, bind_ok] <;> repeat' split
+  all_goals refine ⟨_, rfl, by simp; scalar_tac, by scalar_tac, ?_⟩
+  all_goals simp only [Finset.mem_filter, Finset.mem_insert, Finset.mem_singleton]
   all_goals scalar_tac
 
 /-- As many shards as the split has, and none above its number, are all of its shards. -/
-theorem whole_split_iff (shards : Finset Nat) (passed highest count : Std.U8)
+theorem whole_split_iff (shards : Finset Nat) (least passed highest count : Std.U8)
+    (few : least.val ≤ 16)
     (seen : SeenShards shards passed highest)
-    (needs : evidence_policy.merge_group_shard_count highest = ok count) :
-    passed = count ↔ wholeSplit shards := by
+    (needs : evidence_policy.matrix_size least highest = ok count) :
+    passed = count ↔ wholeSplit least.val shards := by
   have top : highest.val ≤ 16 := by
     rw [seen.top]
     exact Finset.sup_le fun shard member => (Finset.mem_Icc.mp (seen.known member)).2
-  obtain ⟨_, reads, allowed, covers, least⟩ := merge_group_shard_count_spec highest top
+  obtain ⟨_, reads, allowed, covers, smallest⟩ := matrix_size_spec least highest few top
   simp only [needs, ok.injEq] at reads
   subst reads
   have within : shards ⊆ Finset.Icc 1 count.val := fun shard member => by
@@ -178,41 +181,41 @@ theorem whole_split_iff (shards : Finset Nat) (passed highest count : Std.U8)
     exact ⟨_, allowed, Finset.eq_of_subset_of_card_le within (by simp [seen.size])⟩
   · rintro ⟨own, member, rfl⟩
     have positive : 1 ≤ own := by
-      simp only [allowedCounts, Finset.mem_insert, Finset.mem_singleton] at member
+      simp only [allowedCounts, Finset.mem_filter, Finset.mem_insert, Finset.mem_singleton] at member
       scalar_tac
     have highestIs : highest.val = own := by
       rw [seen.top]
       exact le_antisymm (Finset.sup_le fun shard inside => (Finset.mem_Icc.mp inside).2)
         (Finset.le_sup (f := id) (Finset.mem_Icc.mpr ⟨positive, le_refl own⟩))
-    have := least own member (le_of_eq highestIs)
+    have := smallest own member (le_of_eq highestIs)
     have size := seen.size
     simp only [Nat.card_Icc, Nat.add_sub_cancel] at size
     scalar_tac
 
 /-- One of five answers, and the shards and jobs that give each. -/
-theorem check_merge_group_tests_cases (unknown gate : Bool) (shards : Finset Nat)
-    (passed highest : Std.U8) (seen : SeenShards shards passed highest) :
-    let answer := evidence_policy.check_merge_group_tests unknown gate passed highest
+theorem check_sharded_job_cases (unknown gate : Bool) (shards : Finset Nat)
+    (least passed highest : Std.U8) (few : least.val ≤ 16) (seen : SeenShards shards passed highest) :
+    let answer := evidence_policy.check_sharded_job unknown gate least passed highest
     (unknown = true ∧ answer = ok .MalformedShard) ∨
-      (unknown = false ∧ shards = ∅ ∧ ¬wholeSplit shards ∧ answer = ok .MissingAll) ∨
-      (unknown = false ∧ shards ≠ ∅ ∧ ¬wholeSplit shards ∧ answer = ok .MissingShard) ∨
-      (unknown = false ∧ shards ≠ ∅ ∧ wholeSplit shards ∧ gate = false ∧
+      (unknown = false ∧ shards = ∅ ∧ ¬wholeSplit least.val shards ∧ answer = ok .MissingAll) ∨
+      (unknown = false ∧ shards ≠ ∅ ∧ ¬wholeSplit least.val shards ∧ answer = ok .MissingShard) ∨
+      (unknown = false ∧ shards ≠ ∅ ∧ wholeSplit least.val shards ∧ gate = false ∧
         answer = ok .MissingGate) ∨
-      (unknown = false ∧ shards ≠ ∅ ∧ wholeSplit shards ∧ gate = true ∧ answer = ok .Ok) := by
+      (unknown = false ∧ shards ≠ ∅ ∧ wholeSplit least.val shards ∧ gate = true ∧ answer = ok .Ok) := by
   have top : highest.val ≤ 16 := by
     rw [seen.top]
     exact Finset.sup_le fun shard member => (Finset.mem_Icc.mp (seen.known member)).2
-  obtain ⟨count, reads, _⟩ := merge_group_shard_count_spec highest top
-  have whole := whole_split_iff shards passed highest count seen reads
+  obtain ⟨count, reads, _⟩ := matrix_size_spec least highest few top
+  have whole := whole_split_iff shards least passed highest count few seen reads
   have nothing : passed = 0#u8 ↔ shards = ∅ := by
     rw [← Finset.card_eq_zero, ← seen.size]
     scalar_tac
-  have something : wholeSplit shards → shards ≠ ∅ := by
+  have something : wholeSplit least.val shards → shards ≠ ∅ := by
     rintro ⟨own, member, rfl⟩ empty
-    simp only [allowedCounts, Finset.mem_insert, Finset.mem_singleton] at member
+    simp only [allowedCounts, Finset.mem_filter, Finset.mem_insert, Finset.mem_singleton] at member
     rw [Finset.Icc_eq_empty_iff] at empty
     scalar_tac
-  unfold evidence_policy.check_merge_group_tests
+  unfold evidence_policy.check_sharded_job
   cases unknown
   · by_cases zero : passed = 0#u8
     · simp_all
@@ -223,112 +226,50 @@ theorem check_merge_group_tests_cases (unknown gate : Bool) (shards : Finset Nat
 
 /-- The run is accepted iff it names no unknown shard, the shards that passed are those of an allowed
 split, and the gate job passed. -/
-theorem check_merge_group_tests_ok_iff (unknown gate : Bool) (shards : Finset Nat)
-    (passed highest : Std.U8) (seen : SeenShards shards passed highest) :
-    evidence_policy.check_merge_group_tests unknown gate passed highest = ok .Ok ↔
-      unknown = false ∧ wholeSplit shards ∧ gate = true := by
-  rcases check_merge_group_tests_cases unknown gate shards passed highest seen with
+theorem check_sharded_job_ok_iff (unknown gate : Bool) (shards : Finset Nat)
+    (least passed highest : Std.U8) (few : least.val ≤ 16) (seen : SeenShards shards passed highest) :
+    evidence_policy.check_sharded_job unknown gate least passed highest = ok .Ok ↔
+      unknown = false ∧ wholeSplit least.val shards ∧ gate = true := by
+  rcases check_sharded_job_cases unknown gate shards least passed highest few seen with
     ⟨rfl, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, rfl, _⟩ | ⟨rfl, _, _, rfl, _⟩ <;>
     simp_all
 
 /-- A run that names an unknown shard is malformed, whatever else passed. -/
-theorem check_merge_group_tests_malformed_iff (unknown gate : Bool) (shards : Finset Nat)
-    (passed highest : Std.U8) (seen : SeenShards shards passed highest) :
-    evidence_policy.check_merge_group_tests unknown gate passed highest = ok .MalformedShard ↔
+theorem check_sharded_job_malformed_iff (unknown gate : Bool) (shards : Finset Nat)
+    (least passed highest : Std.U8) (few : least.val ≤ 16) (seen : SeenShards shards passed highest) :
+    evidence_policy.check_sharded_job unknown gate least passed highest = ok .MalformedShard ↔
       unknown = true := by
-  rcases check_merge_group_tests_cases unknown gate shards passed highest seen with
+  rcases check_sharded_job_cases unknown gate shards least passed highest few seen with
     ⟨rfl, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, rfl, _⟩ | ⟨rfl, _, _, rfl, _⟩ <;>
     simp_all
 
 /-- Without any passed shard the whole job is missing. -/
-theorem check_merge_group_tests_missing_all_iff (unknown gate : Bool) (shards : Finset Nat)
-    (passed highest : Std.U8) (seen : SeenShards shards passed highest) :
-    evidence_policy.check_merge_group_tests unknown gate passed highest = ok .MissingAll ↔
+theorem check_sharded_job_missing_all_iff (unknown gate : Bool) (shards : Finset Nat)
+    (least passed highest : Std.U8) (few : least.val ≤ 16) (seen : SeenShards shards passed highest) :
+    evidence_policy.check_sharded_job unknown gate least passed highest = ok .MissingAll ↔
       unknown = false ∧ shards = ∅ := by
-  rcases check_merge_group_tests_cases unknown gate shards passed highest seen with
+  rcases check_sharded_job_cases unknown gate shards least passed highest few seen with
     ⟨rfl, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, rfl, _⟩ | ⟨rfl, _, _, rfl, _⟩ <;>
     simp_all
 
 /-- A shard is missing iff some passed and they are not those of an allowed split, also when the gate
 job passed. -/
-theorem check_merge_group_tests_missing_shard_iff (unknown gate : Bool) (shards : Finset Nat)
-    (passed highest : Std.U8) (seen : SeenShards shards passed highest) :
-    evidence_policy.check_merge_group_tests unknown gate passed highest = ok .MissingShard ↔
-      unknown = false ∧ shards ≠ ∅ ∧ ¬wholeSplit shards := by
-  rcases check_merge_group_tests_cases unknown gate shards passed highest seen with
+theorem check_sharded_job_missing_shard_iff (unknown gate : Bool) (shards : Finset Nat)
+    (least passed highest : Std.U8) (few : least.val ≤ 16) (seen : SeenShards shards passed highest) :
+    evidence_policy.check_sharded_job unknown gate least passed highest = ok .MissingShard ↔
+      unknown = false ∧ shards ≠ ∅ ∧ ¬wholeSplit least.val shards := by
+  rcases check_sharded_job_cases unknown gate shards least passed highest few seen with
     ⟨rfl, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, rfl, _⟩ | ⟨rfl, _, _, rfl, _⟩ <;>
     simp_all
 
 /-- The gate job is missing iff nothing else is. -/
-theorem check_merge_group_tests_missing_gate_iff (unknown gate : Bool) (shards : Finset Nat)
-    (passed highest : Std.U8) (seen : SeenShards shards passed highest) :
-    evidence_policy.check_merge_group_tests unknown gate passed highest = ok .MissingGate ↔
-      unknown = false ∧ wholeSplit shards ∧ gate = false := by
-  rcases check_merge_group_tests_cases unknown gate shards passed highest seen with
+theorem check_sharded_job_missing_gate_iff (unknown gate : Bool) (shards : Finset Nat)
+    (least passed highest : Std.U8) (few : least.val ≤ 16) (seen : SeenShards shards passed highest) :
+    evidence_policy.check_sharded_job unknown gate least passed highest = ok .MissingGate ↔
+      unknown = false ∧ wholeSplit least.val shards ∧ gate = false := by
+  rcases check_sharded_job_cases unknown gate shards least passed highest few seen with
     ⟨rfl, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, rfl, _⟩ | ⟨rfl, _, _, rfl, _⟩ <;>
     simp_all
-
-/-! ### The shards of `itf-mbt`
-
-`isValid` of `tools/xtask/specs/selection.qnt:240` requires `"success"` of each of the four shards
-(`:253-256`), and `verdict` rejects a run that skipped any of them as `"missing-itf-mbt"` (`:68`). The
-spec has that one verdict for every incomplete matrix, and it has no shard outside the matrix. So the
-split of the rejection has its own rules here, stated over the shard numbers `1..=4` and not over the
-order of the branches in Rust: a run that names an unknown shard is malformed whatever else passed, a
-run without any passed shard lacks the whole job, and every other rejection names the least shard that
-did not pass. The least one exists and is unique, so the same evidence always gives the same report. -/
-
-/-- The run is accepted iff it names no unknown shard and each of the four shards passed: the rule of
-`isValid` in `tools/xtask/specs/selection.qnt:253-256`. -/
-theorem check_itf_mbt_ok_iff (has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 : Bool) :
-    evidence_policy.check_itf_mbt has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 = ok .Ok ↔
-      has_unknown = false ∧ has_shard_1 = true ∧ has_shard_2 = true ∧ has_shard_3 = true ∧
-        has_shard_4 = true := by
-  cases has_unknown <;> cases has_shard_1 <;> cases has_shard_2 <;> cases has_shard_3 <;>
-    cases has_shard_4 <;> simp [evidence_policy.check_itf_mbt]
-
-/-- The run is malformed iff it names a shard that the matrix does not have, whichever shards passed. -/
-theorem check_itf_mbt_malformed_iff
-    (has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 : Bool) :
-    evidence_policy.check_itf_mbt has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 =
-        ok .MalformedShard ↔ has_unknown = true := by
-  cases has_unknown <;> cases has_shard_1 <;> cases has_shard_2 <;> cases has_shard_3 <;>
-    cases has_shard_4 <;> simp [evidence_policy.check_itf_mbt]
-
-/-- The whole job is missing iff the run names no unknown shard and none of the four passed (cases 21
-and 23 of `tools/xtask/specs/selection.qnt:183-188`). -/
-theorem check_itf_mbt_missing_all_iff
-    (has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 : Bool) :
-    evidence_policy.check_itf_mbt has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 =
-        ok .MissingAll ↔
-      has_unknown = false ∧ has_shard_1 = false ∧ has_shard_2 = false ∧ has_shard_3 = false ∧
-        has_shard_4 = false := by
-  cases has_unknown <;> cases has_shard_1 <;> cases has_shard_2 <;> cases has_shard_3 <;>
-    cases has_shard_4 <;> simp [evidence_policy.check_itf_mbt]
-
-/-- Shard `k` is reported missing iff the run names no unknown shard, some shard passed, and `k` is the
-least shard of the matrix that did not pass (cases 31, 32, 34 and 35 of
-`tools/xtask/specs/selection.qnt:203-212`, each with one missing shard). -/
-theorem check_itf_mbt_missing_shard_iff (has_unknown : Bool) (shardPassed : Nat → Bool) (k : Std.U8) :
-    evidence_policy.check_itf_mbt has_unknown (shardPassed 1) (shardPassed 2) (shardPassed 3)
-        (shardPassed 4) = ok (.MissingShard k) ↔
-      has_unknown = false ∧ (∃ j ∈ [1, 2, 3, 4], shardPassed j = true) ∧ k.val ∈ [1, 2, 3, 4] ∧
-        shardPassed k.val = false ∧ (∀ j, 1 ≤ j → j < k.val → shardPassed j = true) := by
-  have named (n : Std.U8) : n = k ↔ k.val = n.val := by rw [eq_comm, UScalar.eq_equiv]
-  cases has_unknown <;> cases h1 : shardPassed 1 <;> cases h2 : shardPassed 2 <;>
-    cases h3 : shardPassed 3 <;> cases h4 : shardPassed 4 <;>
-    simp [evidence_policy.check_itf_mbt, named, h1, h2, h3, h4]
-  case false.true.true.true.true =>
-    rintro (at_k | at_k | at_k | at_k) <;> simp [at_k, h1, h2, h3, h4]
-  all_goals
-    constructor
-    · intro at_k
-      simp only [at_k]
-      refine ⟨by simp, by assumption, fun j low high => ?_⟩
-      have below : j = 1 ∨ j = 2 ∨ j = 3 := by scalar_tac
-      rcases below with rfl | rfl | rfl <;> simp_all
-    · rintro ⟨inside, failed, least⟩
-      rcases inside with at_k | at_k | at_k | at_k <;> simp_all
 
 /-- `shard_index_valid` holds iff `total` and `index` are non-zero and `index.val ≤ total.val`. -/
 theorem shard_index_valid_iff (index total : Std.U8) :

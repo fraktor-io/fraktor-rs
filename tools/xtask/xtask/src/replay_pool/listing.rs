@@ -8,13 +8,14 @@ use std::{
   process::{Command, Stdio},
 };
 
-use check_domain::replay_shards::{Shard, SHARDS};
+use check_domain::replay_shards::SHARDS;
 use serde::Serialize;
 use serde_json::{json, Value};
 
 use super::{
+  plan::Plan,
   pool::{exit_code, Test},
-  suites::{unit_owners, Suite},
+  suites::Suite,
   Failure, JOB,
 };
 
@@ -56,7 +57,7 @@ pub(super) fn tests_of_shard(pool: &[String], shard: usize) -> Vec<String> {
   pool.iter().skip(shard - 1).step_by(SHARDS).cloned().collect()
 }
 
-pub(super) fn build_and_list(suite: &Suite, root: &Path, shard: Shard) -> Result<Vec<Binary>, Failure> {
+pub(super) fn build_and_list(suite: &Suite, root: &Path, plan: &Plan) -> Result<Vec<Binary>, Failure> {
   let mut build = Command::new("cargo");
   build.arg("test").args(suite.args).args(suite.filter);
   // Cargo prints the compiler's messages itself, and only the artifacts go to our pipe.
@@ -72,14 +73,14 @@ pub(super) fn build_and_list(suite: &Suite, root: &Path, shard: Shard) -> Result
     let message: Value = serde_json::from_str(line).map_err(|error| format!("read a message of cargo: {error}"))?;
     if message["reason"] == "compiler-artifact" && message["profile"]["test"] == true {
       if let Some(executable) = message["executable"].as_str() {
-        binaries.push(list(suite, &message, executable, root, shard)?);
+        binaries.push(list(suite, &message, executable, root, plan)?);
       }
     }
   }
   Ok(binaries)
 }
 
-fn list(suite: &Suite, message: &Value, executable: &str, root: &Path, shard: Shard) -> Result<Binary, String> {
+fn list(suite: &Suite, message: &Value, executable: &str, root: &Path, plan: &Plan) -> Result<Binary, String> {
   let manifest = PathBuf::from(message["manifest_path"].as_str().ok_or("an artifact of cargo names no manifest")?);
   let directory = manifest.parent().ok_or("a manifest has no directory")?.to_owned();
   let target = message["target"]["name"].as_str().ok_or("an artifact of cargo names no target")?.to_owned();
@@ -87,7 +88,7 @@ fn list(suite: &Suite, message: &Value, executable: &str, root: &Path, shard: Sh
   let ignored = names(&["--ignored"])?;
   let filtered = names(suite.filter.as_slice())?;
   let selected: Vec<String> = filtered.into_iter().filter(|name| ignored.contains(name)).collect();
-  let part = shard.part_of(suite.shards, suite.group);
+  let part = plan.part_of(suite);
   Ok(Binary {
     package: package_name(&manifest)?,
     manifest: relative(&manifest, root),
@@ -97,7 +98,7 @@ fn list(suite: &Suite, message: &Value, executable: &str, root: &Path, shard: Sh
     mode: "ignored",
     compiled: names(&[])?,
     ignored,
-    shard: part.map(|_| shard.numbers()),
+    shard: part.map(|_| [plan.shard.number, plan.shard.shards]),
     shard_pool: part.map(|_| selected.clone()),
     selected: match part {
       | Some(number) => tests_of_shard(&selected, number),
@@ -146,7 +147,7 @@ fn relative(manifest: &Path, root: &Path) -> String {
 pub(super) fn write_record(
   path: &Path,
   suite: &Suite,
-  shard: Shard,
+  plan: &Plan,
   binaries: &[Binary],
   error: Option<&str>,
 ) -> Result<(), String> {
@@ -154,10 +155,25 @@ pub(super) fn write_record(
     json!({ "job": JOB, "step": suite.step, "command": suite.command(), "error": error, "binaries": binaries });
   // The checks of a shard read which shard owns a crate from any list. On each live shard the
   // kernel suite has it. No suite runs on both cached shards, so there every list has it.
-  if matches!(shard, Shard::Cached(_)) || shard.part_of(suite.shards, suite.group).is_some() {
-    record["shard"] = json!(shard.numbers());
-    record["unit_owners"] = json!(unit_owners(shard).collect::<BTreeMap<_, _>>());
+  if plan.is_cached() || plan.part_of(suite).is_some() {
+    add_plan(&mut record, plan);
   }
+  write(path, &record)
+}
+
+/// The record of a shard without a suite: its plan, and no test binary.
+pub(super) fn write_plan(path: &Path, plan: &Plan) -> Result<(), String> {
+  let mut record = json!({ "job": JOB, "step": "No suite", "command": [], "error": null, "binaries": [] });
+  add_plan(&mut record, plan);
+  write(path, &record)
+}
+
+fn add_plan(record: &mut Value, plan: &Plan) {
+  record["shard"] = json!([plan.shard.number, plan.shard.shards]);
+  record["unit_owners"] = json!(plan.unit_owners().collect::<BTreeMap<_, _>>());
+}
+
+fn write(path: &Path, record: &Value) -> Result<(), String> {
   if let Some(directory) = path.parent() {
     fs::create_dir_all(directory).map_err(|error| format!("create {}: {error}", directory.display()))?;
   }

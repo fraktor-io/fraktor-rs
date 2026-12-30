@@ -102,8 +102,13 @@ theorem ceil_div_spec (n d : U64) : ceil_div n d ⦃ r => r.val = ceilDiv n.val 
   by_cases hn : n = 0#u64
   · simp [hn, ceilDiv]
   · have hn' : n.val ≠ 0 := by scalar_tac
-    by_cases hd : d = 0#u64
-    · simp [hn, hd, ceilDiv, hn']
+    by_cases hd : d ≤ 1#u64
+    · simp only [hn, hd, ↓reduceIte, WP.spec_ok, ceilDiv, hn']
+      split
+      · rfl
+      · have one : d.val = 1 := by scalar_tac
+        rw [one, Nat.div_one]
+        scalar_tac
     · have hd' : d.val ≠ 0 := by scalar_tac
       simp only [hn, hd, ↓reduceIte]
       step as ⟨ m, hm ⟩
