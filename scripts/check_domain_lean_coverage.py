@@ -30,7 +30,7 @@ import lean_verify_ci  # noqa: E402
 from baseline_renames import pure_renames  # noqa: E402
 from check_direct_spin_mutex import detect_base_ref  # noqa: E402
 from check_mbt_gate_scan import lex_rust  # noqa: E402
-from lean_proof_source import AMBIGUOUS_INTERPOLATION, mask_lean_source, read_lean_proofs  # noqa: E402
+from lean_proof_source import AMBIGUOUS_INTERPOLATION, LeanProofs, mask_lean_source, read_lean_proofs  # noqa: E402
 from workspace_crates import WorkspaceCrate, WorkspaceCratesError, load_workspace_crates  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -191,10 +191,14 @@ def proof_files_for_target(root: Path, target: Target) -> list[Path]:
     return sorted(proofs)
 
 
-def proof_errors(root: Path, rust_path: str, target: Target) -> list[str]:
+def read_target_proofs(root: Path, target: Target) -> list[tuple[str, LeanProofs]]:
+    """The proof files of `target`, by path relative to `root`, with what they state."""
+    return [(path.relative_to(root).as_posix(), read_lean_proofs(path)) for path in proof_files_for_target(root, target)]
+
+
+def proof_errors(rust_path: str, target: Target, files: list[tuple[str, LeanProofs]]) -> list[str]:
     proofs = target.proofs_path.as_posix()
     where = f"{rust_path}: target {target.name!r} in {lean_verify_ci.target_file(target.name)}"
-    files = proof_files_for_target(root, target)
     if not files:
         return [
             f"{where} has no Lean proof file {proofs}\n"
@@ -203,9 +207,7 @@ def proof_errors(root: Path, rust_path: str, target: Target) -> list[str]:
         ]
     errors: list[str] = []
     has_theorem = False
-    for path in files:
-        rel_proof = path.relative_to(root).as_posix()
-        lean = read_lean_proofs(path)
+    for rel_proof, lean in files:
         if lean.theorems:
             has_theorem = True
         for word in lean.forbidden:
@@ -216,9 +218,7 @@ def proof_errors(root: Path, rust_path: str, target: Target) -> list[str]:
             )
             errors.append(f"{where}: {rel_proof} contains `{word}`\n  fix: {fix}")
     if not has_theorem:
-        display = (
-            files[0].relative_to(root).as_posix() if len(files) == 1 else f"{target.source_dir}/{target.name}/*.lean"
-        )
+        display = files[0][0] if len(files) == 1 else f"{target.source_dir}/{target.name}/*.lean"
         errors.append(f"{where}: {display} states no theorem\n  fix: prove at least one theorem about {rust_path}")
     return errors
 
@@ -322,6 +322,8 @@ def check_all(root: Path, baseline_path: Path | None = None, base_ref: str | Non
     for crate in missing_src:
         errors.append(f"{crate.rel_dir}/src: domain crate `{crate.name}` has no src/ directory")
 
+    # One target proves many files, so its proofs are read once per run.
+    proofs_by_target: dict[Target, list[tuple[str, LeanProofs]]] = {}
     for rust_path in domain_files(root, domain_crates):
         owners = [t for t in targets if rust_path in t.rust_paths]
         if not owners:
@@ -336,7 +338,9 @@ def check_all(root: Path, baseline_path: Path | None = None, base_ref: str | Non
             )
             continue
         for target in owners:
-            errors.extend(proof_errors(root, rust_path, target))
+            if target not in proofs_by_target:
+                proofs_by_target[target] = read_target_proofs(root, target)
+            errors.extend(proof_errors(rust_path, target, proofs_by_target[target]))
     return errors
 
 
