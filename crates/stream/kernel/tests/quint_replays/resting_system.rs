@@ -40,7 +40,10 @@ use fraktor_stream_kernel::kernel::{
   async_time::ManualClock, materializer::StreamMaterializer, stage_actor::StreamSupervisor,
 };
 
-use super::{drive::drive_until, started_supervisor::await_supervisor};
+use super::{
+  drive::{dilated, drive_until},
+  started_supervisor::await_supervisor,
+};
 
 /// Counts the mailbox runs that thread pools have taken and not finished.
 #[derive(Clone, Default)]
@@ -56,7 +59,11 @@ impl Runs {
   /// Waits until every run has finished, and returns how many there were.
   fn settled(&self) -> usize {
     let count = self.0 .0.lock().expect("runs");
-    self.0 .1.wait_while(count, |count| count.finished < count.taken).expect("runs").taken
+    let limit = dilated(Duration::from_secs(10));
+    let running = |count: &mut Count| count.finished < count.taken;
+    let (count, waited) = self.0 .1.wait_timeout_while(count, limit, running).expect("runs");
+    assert!(!waited.timed_out(), "{} of {} runs do not finish", count.taken - count.finished, count.taken);
+    count.taken
   }
 }
 
@@ -196,14 +203,15 @@ impl RestingSystem {
     resting
   }
 
-  /// Returns when nothing is left to do. Only the thread of the test gives the pools new work then.
+  /// Returns when nothing is left to do. Only the thread of the test gives the pools new work then. On
+  /// threads it steps the wheel and waits, and the pools alone run the actors.
   pub(crate) fn rest(&mut self) {
     loop {
       let before = self.runs.settled();
-      if let Some(wheel) = &self.stepped {
-        while matches!(SchedulerTick::next_tick(&**wheel), TickOutcome::Advanced) {}
+      match &self.stepped {
+        | Some(wheel) => while matches!(SchedulerTick::next_tick(&**wheel), TickOutcome::Advanced) {},
+        | None => self.system.run_until_idle(),
       }
-      self.system.run_until_idle();
       if self.runs.settled() == before {
         return;
       }

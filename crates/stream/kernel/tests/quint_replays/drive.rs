@@ -23,7 +23,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 
-fn dilated(duration: Duration) -> Duration {
+pub(crate) fn dilated(duration: Duration) -> Duration {
   let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
     .ok()
     .and_then(|text| text.trim().parse::<f64>().ok())
