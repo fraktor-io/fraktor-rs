@@ -25,6 +25,8 @@ pub async fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::s
 pub async fn fraktor_stream_adaptor_tokio::tcp::TokioEstablishedTcpConnection::connect(remote_address: SocketAddr, local_address: Option<SocketAddr>, connect_timeout: Option<Duration>) -> Result<Self, PortIoError>	stream-tokio-tcp
 pub async fn fraktor_stream_adaptor_tokio::tcp::TokioTcpListener::accept(&self) -> Result<TokioEstablishedTcpConnection, PortIoError>	stream-tokio-tcp
 pub async fn fraktor_stream_adaptor_tokio::tcp::TokioTcpListener::bind(address: SocketAddr, backlog: u32) -> Result<Self, PortIoError>	stream-tokio-tcp
+pub const fn fraktor_actor::adaptor::ManualRuntimeSetup::new() -> Self	manual-runtime-setup
+pub const fn fraktor_actor::adaptor::ManualRuntimeSetup::with_clock(clock: Arc<dyn Clock>) -> Self	manual-runtime-setup
 pub const fn fraktor_actor::adaptor::TokioRuntimeSetup::new(handle: Handle) -> Self	tokio-runtime-setup
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::mailbox_capacity(&self) -> usize	embassy-profile
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::rp2040() -> Self	embassy-profile
@@ -666,6 +668,7 @@ pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingR
 pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::within(&self) -> Duration	stored-value
 pub const fn fraktor_actor_kernel::kernel::runtime_setup::PreparedBoundary::new(boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self	actor-system-creation
 pub const fn fraktor_actor_kernel::kernel::runtime_setup::PreparedBoundary::running_itself(mut self) -> Self	tokio-runtime-setup
+pub const fn fraktor_actor_kernel::kernel::runtime_setup::PreparedBoundary::without_scheduler_thread(mut self) -> Self	manual-runtime-setup
 pub const fn fraktor_actor_kernel::kernel::serialization::ByteArraySerializer::new(id: SerializerId) -> Self	serialization-identifiers
 pub const fn fraktor_actor_kernel::kernel::serialization::Serialization::max_nesting_depth(&self) -> u32	serialization-nesting-bound
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationError::kind(&self) -> SerializationErrorKind	serialization-errors-and-null
@@ -4263,6 +4266,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::regis
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::remove_function_ref(&self, parent: &ActorRef, target: &FunctionRef)	stream-stage-actor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::resolve_actor_ref(&self, path: &ActorPath) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::run_one(&self) -> bool	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::run_one_checked(&self) -> Result<bool, ManualRuntimeRequired>	manual-runtime-setup
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::run_until_idle(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::scheduler(&self) -> Arc<dyn Scheduler>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::scheduler_tick_duration(&self) -> Duration	gap-actor-executor
@@ -4664,6 +4668,7 @@ pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::and<T: Setu
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::empty() -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::from_setups<I>(setups: I) -> Self where I: IntoIterator<Item = Arc<dyn Setup>>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::get<T: Setup>(&self) -> Option<&T>	gap-actor-config
+pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::runtime_source(&self) -> Option<&dyn RuntimeSource>	test-kit-runtime
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::with_setup<T: Setup>(mut self, setup: T) -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::default_execution_context(&self) -> Option<&Arc<dyn TaskExecutor>>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::new() -> Self	gap-actor-config
@@ -9582,8 +9587,8 @@ pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::system(&self) -> &Ac
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::system_mut(&mut self) -> &mut ActorSystem<T>	stored-value
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::test_kit_settings(&self) -> TestKitSettings	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::with_settings(name: &str, settings: TestKitSettings) -> Self	gap-testkit-state
-pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::with_setup(name: &str, setup: ActorSystemSetup) -> Self	gap-testkit-state
-pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::with_setup_and_settings(name: &str, setup: ActorSystemSetup, settings: TestKitSettings) -> Self	gap-testkit-state
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Self	test-kit-runtime
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::with_setup_and_settings(name: &str, setup: impl Into<ActorSystemSetup>, settings: TestKitSettings) -> Self	test-kit-runtime
 pub fn fraktor_testkit_typed::actor_test_kit::TestKitCommand::guardian() -> Behavior<TestKitCommand>	typed-system-test-harness
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::address(&self) -> &Address	typed-system-view
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::close(&self)	typed-stub-system-lifecycle
@@ -13731,7 +13736,9 @@ pub mod fraktor_testkit_typed::behavior_test_kit::stubbed	namespace
 pub mod fraktor_testkit_typed::logging_test_kit	namespace
 pub mod fraktor_testkit_typed::test_probe	namespace
 pub struct fraktor_actor::adaptor::ChannelBoundary	gap-host-sync
+pub struct fraktor_actor::adaptor::ManualRuntimeSetup	manual-runtime-setup
 pub struct fraktor_actor::adaptor::SpawnedActorSystem	gap-host-sync
+pub struct fraktor_actor::adaptor::StdRuntimeSetup	std-runtime-setup
 pub struct fraktor_actor::adaptor::TokioRuntimeSetup	tokio-runtime-setup
 pub struct fraktor_actor::adaptor::TracingLogger	gap-host-sync
 pub struct fraktor_actor_adaptor_embassy::EmbassyBoundary	embassy-host-signal
@@ -14160,6 +14167,7 @@ pub struct fraktor_actor_kernel::kernel::routing::router_config::RouterConfig	da
 pub struct fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic	scatter-gather-routing-logic
 pub struct fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic	tail-chopping-routing
 pub struct fraktor_actor_kernel::kernel::runtime_setup::BoundaryRuntimeSetup	actor-system-creation
+pub struct fraktor_actor_kernel::kernel::runtime_setup::ManualRuntimeRequired	manual-runtime-setup
 pub struct fraktor_actor_kernel::kernel::runtime_setup::PreparedBoundary	actor-system-creation
 pub struct fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer<S>	serialization-async-sync-call
 pub struct fraktor_actor_kernel::kernel::serialization::ByteArraySerializer	serialization-byte-arrays
