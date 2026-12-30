@@ -16,25 +16,22 @@
 
 //! Reads events from a journal plugin and sends them to who replays them.
 
-use alloc::{boxed::Box, string::String, string::ToString};
-use core::{iter::from_fn, mem};
+use alloc::{boxed::Box, string::String};
+use core::{iter::from_fn, mem, sync::atomic::Ordering};
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, supervision::ActorError},
-  serialization::{Serialization, SerializerId},
-  sync::Arc,
+  sync::{Arc, SharedU64},
 };
-use fraktor_persistence_port::{
-  journal::{JournalError, JournalRecord},
-  registry::ErasedJournal,
-  PortFuture,
-};
+use fraktor_persistence_port::PortFuture;
 
-use super::recovered::Recovered;
 use crate::{
   adapter::{EventAdapters, PersistentRepr},
   catch_panic::catch_panic,
-  journal::protocol::{ReplayMessages, ReplayResponse},
+  journal::{
+    protocol::{ReplayMessages, ReplayResponse},
+    EventJournal,
+  },
 };
 
 /// The events of one persistence id between two sequence numbers, `max` at most.
@@ -55,18 +52,13 @@ impl EventRange {
 /// The part of a journal that reads.
 #[derive(Clone)]
 pub(in crate::journal) struct EventReader {
-  journal: Arc<dyn ErasedJournal>,
+  journal: Arc<dyn EventJournal>,
   adapters: Arc<EventAdapters>,
-  serialization: Arc<Serialization>,
 }
 
 impl EventReader {
-  pub(in crate::journal) const fn new(
-    journal: Arc<dyn ErasedJournal>,
-    adapters: Arc<EventAdapters>,
-    serialization: Arc<Serialization>,
-  ) -> Self {
-    Self { journal, adapters, serialization }
+  pub(in crate::journal) const fn new(journal: Arc<dyn EventJournal>, adapters: Arc<EventAdapters>) -> Self {
+    Self { journal, adapters }
   }
 
   pub(super) fn highest_sequence_nr(
@@ -75,7 +67,7 @@ impl EventReader {
   ) -> impl PortFuture<Output = Result<u64, ActorError>> + 'static {
     let (journal, persistence_id) = (Arc::clone(&self.journal), request.persistence_id.clone());
     let from = request.from_sequence_nr.saturating_sub(1);
-    async move { Ok(journal.read_highest_sequence_nr_erased(&persistence_id, from).await?) }
+    async move { journal.read_highest_sequence_nr(&persistence_id, from).await }
   }
 
   /// Sends the events of `range` to `receiver` as the plugin hands them over, and
@@ -86,52 +78,44 @@ impl EventReader {
     receiver: ActorRef,
     sender: ActorRef,
   ) -> impl PortFuture<Output = Result<u64, ActorError>> + 'static {
-    let (reader, recovered) = (self.clone(), Arc::new(Recovered::new()));
-    let (journal, seen) = (Arc::clone(&self.journal), Arc::clone(&recovered));
-    let callback = Box::new(move |record: JournalRecord| {
-      seen.count_event();
-      if record.deleted {
+    let (reader, events) = (self.clone(), Arc::new(SharedU64::new(0)));
+    let (journal, handed_over) = (Arc::clone(&self.journal), Arc::clone(&events));
+    let callback = Box::new(move |stored: PersistentRepr| {
+      handed_over.fetch_add(1, Ordering::Relaxed);
+      if stored.deleted {
         return Ok(());
       }
-      let events = reader.adapt(record).map_err(|cause| {
-        let stop = JournalError::Serialization(cause.to_string().into());
-        seen.fail(cause);
-        stop
-      })?;
-      for event in events {
+      for event in reader.adapt(stored)? {
         receiver.tell(ReplayResponse::ReplayedMessage(Arc::new(event)), sender.clone());
       }
       Ok(())
     });
     async move {
       let EventRange { persistence_id, from, to, max } = range;
-      let ended = journal.replay_messages_erased(&persistence_id, from, to, max, callback).await;
-      // The failure of an adapter is the cause, and not that the plugin has stopped for it.
-      ended.map_err(|cause| recovered.take_failure().unwrap_or_else(|| cause.into()))?;
-      Ok(recovered.events())
+      journal.replay_messages(&persistence_id, from, to, max, callback).await?;
+      Ok(events.load(Ordering::Acquire))
     }
   }
 
-  /// Makes the events that the actor gets for `record`, turning panics into
+  /// Makes the events that the actor gets for `stored`, turning panics into
   /// failures (`WriteJournalBase.scala:35-38`, `AsyncWriteJournal.scala:358-363`).
-  fn adapt(&self, mut record: JournalRecord) -> Result<impl Iterator<Item = PersistentRepr>, ActorError> {
+  fn adapt(&self, mut stored: PersistentRepr) -> Result<impl Iterator<Item = PersistentRepr>, ActorError> {
     catch_panic(|| {
-      let payload =
-        self.serialization.deserialize(&record.payload, SerializerId::new(record.serializer_id), &record.manifest)?;
-      let mut payloads = self.adapters.for_event(&payload).read_owned(payload, &record.adapter_manifest)?.peekable();
+      let payload = stored.payload;
+      let mut payloads = self.adapters.for_event(&payload).read_owned(payload, &stored.manifest)?.peekable();
       // Finish adaptation before sending any event. Build envelopes lazily so a single
       // pass-through needs no temporary vector. Only earlier events need a copy of the tags.
       Ok(from_fn(move || {
         let payload = payloads.next()?;
         let last = payloads.peek().is_none();
         Some(PersistentRepr {
-          persistence_id: Arc::clone(&record.persistence_id),
-          sequence_nr: record.sequence_nr,
-          writer_uuid: Arc::clone(&record.writer_uuid),
-          timestamp_millis: record.timestamp_millis,
-          manifest: Arc::clone(&record.adapter_manifest),
-          tags: if last { mem::take(&mut record.tags) } else { record.tags.clone() },
-          deleted: record.deleted,
+          persistence_id: Arc::clone(&stored.persistence_id),
+          sequence_nr: stored.sequence_nr,
+          writer_uuid: Arc::clone(&stored.writer_uuid),
+          timestamp_millis: stored.timestamp_millis,
+          manifest: Arc::clone(&stored.manifest),
+          tags: if last { mem::take(&mut stored.tags) } else { stored.tags.clone() },
+          deleted: stored.deleted,
           payload,
           sender: None,
         })

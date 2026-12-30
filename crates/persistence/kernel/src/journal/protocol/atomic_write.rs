@@ -18,7 +18,7 @@
 
 use alloc::{format, vec::Vec};
 
-use fraktor_actor_kernel::kernel::sync::Arc;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, sync::Arc};
 use fraktor_persistence_port::journal::JournalError;
 
 use crate::adapter::PersistentRepr;
@@ -48,6 +48,14 @@ impl AtomicWrite {
       return Err(JournalError::Rejected(message.into()));
     }
     Ok(Self { payload })
+  }
+
+  /// Returns the write of what `change` makes of each event. `change` keeps the persistence id.
+  pub(in crate::journal) fn try_map(
+    &self,
+    change: impl FnMut(&Arc<PersistentRepr>) -> Result<Arc<PersistentRepr>, ActorError>,
+  ) -> Result<Self, ActorError> {
+    Ok(Self { payload: self.payload.iter().map(change).collect::<Result<_, _>>()? })
   }
 
   /// Returns the events, of which there is at least one.

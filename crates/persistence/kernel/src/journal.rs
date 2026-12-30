@@ -19,6 +19,7 @@
 mod async_write_journal;
 mod async_write_journal_error;
 pub(crate) mod call;
+mod event_journal;
 mod journal_settings;
 #[doc(hidden)]
 pub mod protocol;
@@ -28,10 +29,12 @@ mod replay_filter_error;
 mod replay_filter_settings;
 mod replay_forwarder;
 mod resequencer;
+mod serialized_journal;
 mod write_request;
 
 pub use async_write_journal::AsyncWriteJournal;
 pub use async_write_journal_error::AsyncWriteJournalError;
+pub use event_journal::{EventJournal, EventJournalFuture, EventRecoveryCallback};
 pub use journal_settings::JournalSettings;
 pub use replay_filter_error::ReplayFilterError;
 pub use replay_filter_settings::ReplayFilterSettings;
