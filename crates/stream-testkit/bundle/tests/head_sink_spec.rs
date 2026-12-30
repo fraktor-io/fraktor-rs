@@ -15,9 +15,6 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../scaladsl/HeadSinkSpec.scala`.
-//!
-//! `yield the first value when actively constructing` (`:52-64`) is not here: it needs `Source.asSubscriber`
-//! (`Source.scala:712`).
 
 extern crate fraktor_actor;
 
@@ -25,9 +22,11 @@ use std::{fmt::Debug, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
+  boundary::Publisher,
   dsl::{Flow, Sink, Source},
   error::{AbruptTerminationError, StreamError},
   operators::basic_sources_sinks::{HeadOptionSink, SinkValue},
+  traversal::Keep,
 };
 use fraktor_stream_testkit::testkit::{PublisherEvent, TestPublisher};
 
@@ -88,6 +87,20 @@ fn head_yields_the_first_value_for_simple_source() {
 #[test]
 fn head_yields_the_first_value() {
   yield_the_first_value(&head(), 42);
+}
+
+/// A Flow with Sink.head must: yield the first value when actively constructing (`HeadSinkSpec.scala:52-64`).
+#[test]
+fn head_yields_the_first_value_when_actively_constructing() {
+  let mat = start();
+  let p = TestPublisher::<i32>::manual_probe();
+  let (subscriber, f) = Source::as_subscriber().to_mat(head(), Keep::both).run(&mat).expect("the stream runs");
+  p.subscribe(subscriber).expect("the source takes the publisher");
+  p.expect_subscription();
+  p.expect_request();
+  p.send_next(42);
+  assert_eq!(await_within(&f, Duration::from_millis(100)).expect("the stream succeeds"), 42);
+  while p.expect_event() != PublisherEvent::CancelSubscription {}
 }
 
 /// A Flow with Sink.head must: yield the first error (`HeadSinkSpec.scala:66-71`).

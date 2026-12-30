@@ -20,13 +20,12 @@
 extern crate fraktor_actor;
 
 use fraktor_stream_kernel::kernel::{
-  boundary::{Publisher, Subscriber},
+  boundary::Subscriber,
   dsl::{Sink, Source},
   error::{AbruptTerminationError, StreamError},
   sync::Arc,
   traversal::Keep,
 };
-use fraktor_stream_testkit::testkit::{PublisherEvent, TestPublisher};
 
 use crate::{
   scaladsl_pub_sub::sum,
@@ -38,20 +37,6 @@ use crate::{
 const RACES: usize = 50;
 
 type Consumer = Arc<dyn Subscriber<i32>>;
-
-/// The scenario of `HeadSinkSpec.scala:52-64`.
-#[test]
-fn gives_the_head_of_a_publisher_that_comes_later() {
-  let system = StreamSystem::start();
-  let probe = TestPublisher::manual_probe();
-  let (subscriber, value) = Source::as_subscriber().to_mat(head(), Keep::both).run(&system).expect("the stream runs");
-  probe.subscribe(subscriber).expect("the source takes the publisher");
-  probe.expect_subscription();
-  probe.expect_request();
-  probe.send_next(42);
-  assert_eq!(await_result(&value), 42);
-  assert_eq!(probe.expect_event(), PublisherEvent::CancelSubscription);
-}
 
 #[test]
 fn takes_every_element_whichever_side_comes_first() {
