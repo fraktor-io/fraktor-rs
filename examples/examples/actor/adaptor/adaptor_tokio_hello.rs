@@ -5,9 +5,9 @@
 //! No Pekko upstream equivalent (fraktor extension).
 //!
 //! Teaches:
-//! - Starting a classic `ActorSystem` on a Tokio runtime with `ActorSystem::create_with_setup` and `TokioRuntimeSetup::new(Handle::current())`
+//! - Starting a classic `ActorSystem` on the runtime of `#[tokio::main]` with `ActorSystem::create_with_setup` and `TokioRuntimeSetup::try_current()`
 //! - Reusing `AdaptorGreeterActor` identically across `std` and `tokio` adaptors
-//! - Calling `tell` and awaiting an `ask` reply inside an `async fn` with `.await`, bounded by `tokio::time::timeout`
+//! - Calling `tell` and awaiting an `ask` reply with `.await`, bounded by `tokio::time::timeout`
 //!
 //! Run:
 //! `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio`
@@ -19,62 +19,34 @@ use std::{
 
 use fraktor_actor::adaptor::TokioRuntimeSetup;
 use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::ActorRef,
   actor_system::{configuration::LoggingSettings, ActorSystem},
   logging::LogLevel,
   setup::ActorSystemSetup,
 };
-use fraktor_examples::{
-  adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply},
-  run_example,
-};
-use tokio::{
-  runtime::{Builder, Handle},
-  time::timeout,
-};
+use fraktor_examples::adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply};
+use tokio::time::timeout;
 
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
 
-async fn ask_greeting(greeter: ActorRef, name: String) -> io::Result<GreeterReply> {
-  let reply_message = timeout(OPERATION_TIMEOUT, greeter.ask(GreeterCommand::AskGreeting(name)))
-    .await
-    .map_err(|_| io::Error::other("tokio ask timed out"))?
-    .map_err(|err| io::Error::other(format!("tokio ask failed: {err}")))?;
-  reply_message.downcast_ref::<GreeterReply>().cloned().ok_or_else(|| io::Error::other("unexpected reply payload type"))
-}
+#[tokio::main]
+async fn main() -> io::Result<()> {
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .and(TokioRuntimeSetup::try_current().map_err(io::Error::other)?);
+  let mut system = ActorSystem::create_with_setup("adaptor-tokio-hello", setup).map_err(io::Error::other)?;
+  let greeter = system.actor_of(AdaptorGreeterActor::props());
 
-fn run(out: &mut dyn Write) -> io::Result<()> {
-  let executor = Builder::new_current_thread()
-    .enable_time()
-    .build()
-    .map_err(|err| io::Error::other(format!("failed to build tokio runtime: {err}")))?;
+  greeter.tell(GreeterCommand::RecordHello("fraktor".to_string()), system.dead_letters());
+  let message = timeout(OPERATION_TIMEOUT, greeter.ask(GreeterCommand::AskGreeting("fraktor".to_string())))
+    .await?
+    .map_err(io::Error::other)?;
+  let reply =
+    message.downcast_ref::<GreeterReply>().ok_or_else(|| io::Error::other("unexpected reply payload type"))?;
 
-  let outcome = executor.block_on(async {
-    let setup = ActorSystemSetup::empty()
-      .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
-      .and(TokioRuntimeSetup::new(Handle::current()));
-    let mut system = ActorSystem::create_with_setup("adaptor-tokio-hello", setup)
-      .map_err(|err| io::Error::other(format!("failed to start the actor system: {err}")))?;
-    let greeter = system.actor_of(AdaptorGreeterActor::props());
+  timeout(OPERATION_TIMEOUT, system.terminate()).await?;
 
-    greeter.tell(GreeterCommand::RecordHello("fraktor".to_string()), system.dead_letters());
-    let ask_result = ask_greeting(greeter, "fraktor".to_string()).await;
-    let termination = timeout(OPERATION_TIMEOUT, system.terminate())
-      .await
-      .map_err(|_| io::Error::other("tokio actor system termination timed out"));
-    let reply = ask_result?;
-    termination?;
-    Ok::<_, io::Error>(reply)
-  });
-  executor.shutdown_timeout(OPERATION_TIMEOUT);
-  let reply = outcome?;
-
+  let mut out = io::stdout();
   writeln!(out, "adaptor=tokio")?;
   writeln!(out, "tell={}", reply.last_hello)?;
-  writeln!(out, "ask={}", reply.greeting)?;
-  Ok(())
-}
-
-fn main() -> io::Result<()> {
-  run_example(run)
+  writeln!(out, "ask={}", reply.greeting)
 }
