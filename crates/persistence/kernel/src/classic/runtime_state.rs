@@ -35,6 +35,7 @@ use fraktor_actor_kernel::kernel::{
     actor_path::ActorPath,
     actor_ref::ActorRef,
     dead_letter::DeadLetter,
+    dispatch_settings::CapacityLimit,
     error::{StashError, StashOverflowError},
     scheduler::Cancellable,
     supervision::ActorError,
@@ -103,6 +104,7 @@ pub(super) struct RuntimeState<B: PersistentActorBehavior> {
   pub(super) internal_stash: VecDeque<(Message, ActorRef)>,
   /// Whether the message being handled is a journal response (`Eventsourced.scala:582-588`).
   pub(super) handling_journal_response: bool,
+  pub(super) internal_stash_capacity: CapacityLimit,
   pub(super) internal_stash_overflow_strategy: InternalStashOverflowStrategy,
   pub(super) recovery_timer: Option<Arc<dyn Cancellable>>,
   pub(super) event_seen_in_interval: bool,
@@ -133,6 +135,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       pending_stashing_persist_invocations: 0,
       internal_stash: VecDeque::new(),
       handling_journal_response: false,
+      internal_stash_capacity: CapacityLimit::Unlimited,
       internal_stash_overflow_strategy: InternalStashOverflowStrategy::ThrowOverflowException,
       recovery_timer: None,
       event_seen_in_interval: false,
@@ -368,7 +371,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
   }
 
   pub(super) fn stash_internally(&mut self, context: &ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    let bound = context.stash_capacity().bound();
+    let bound = self.internal_stash_capacity.bound();
     match EventsourcedMode::internal_stash_decision(self.internal_stash.len() as u64, bound.map(|c| c as u64)) {
       | CommandDecision::Stash => {
         self.internal_stash.push_back((message, context.sender()));
