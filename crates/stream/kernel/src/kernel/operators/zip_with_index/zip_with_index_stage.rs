@@ -21,9 +21,9 @@ use core::marker::PhantomData;
 
 use fraktor_stream_domain::counting::ElementIndex;
 
-use super::{FlowStage, TypedFlowStage};
 use crate::kernel::{
   error::StreamError,
+  operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
   traversal::NotUsed,
