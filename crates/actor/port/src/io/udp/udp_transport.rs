@@ -41,7 +41,8 @@ pub trait UdpTransport: Send + Sync {
   ///
   /// Applies the options, and then binds and connects. The registration of the socket ends with `Bound`
   /// or `BindFailed`, and that of a [`Connect`](UdpOpenRequest::Connect) with `Connected` or
-  /// `ConnectFailed`. The address of a [`SimpleSender`](UdpOpenRequest::SimpleSender) may have the port 0,
+  /// `ConnectFailed`. A failure event after a successful `open` means that an option for a bound or a
+  /// connected socket could not be applied. The address of a [`SimpleSender`](UdpOpenRequest::SimpleSender) may have the port 0,
   /// because it gets one with its first datagram. The socket waits for nothing until
   /// [`set_interest`](IoSelector::set_interest).
   ///

@@ -52,7 +52,9 @@ impl ExtensionId for TcpExtensionId {
 
   fn create_extension(&self, system: &mut ActorSystem) -> Result<TcpExt, ExtensionError> {
     let settings = &self.settings;
-    let selection = SelectionHandlerSettings::sharing(Arc::clone(&self.transport), system.locks())
+    let transport = Arc::clone(&self.transport);
+    let open_selector = Box::new(move |id, sink| transport.open_selector(id, sink));
+    let selection = SelectionHandlerSettings::sharing(open_selector, system.locks())
       .with_max_channels_per_selector(settings.max_channels_per_selector())
       .with_selector_association_retries(settings.selector_association_retries)
       .with_worker_dispatcher(&settings.worker_dispatcher)
