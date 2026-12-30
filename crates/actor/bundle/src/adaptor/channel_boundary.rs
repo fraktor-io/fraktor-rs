@@ -44,6 +44,7 @@ use fraktor_actor_port::{DispatcherExecutorFactory, ProcessExit, Transport, Wake
 /// process after a fatal failure (#946, design §2.5).
 pub struct ChannelBoundary {
   transport: StdChannelBoundary<Envelope>,
+  runs_default_dispatcher: bool,
 }
 
 impl ChannelBoundary {
@@ -55,7 +56,12 @@ impl ChannelBoundary {
   /// `ThreadLocalRandom` differs between processes.
   pub fn new() -> Self {
     seed_retry_jitter(seed_calculate_delay);
-    Self { transport: StdChannelBoundary::new() }
+    Self { transport: StdChannelBoundary::new(), runs_default_dispatcher: false }
+  }
+
+  /// Creates a boundary whose own threads run the default dispatcher.
+  pub(super) fn running_default_dispatcher() -> Self {
+    Self { runs_default_dispatcher: true, ..Self::new() }
   }
 }
 
@@ -88,6 +94,10 @@ impl ShardBoundary for ChannelBoundary {
 
   fn default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
     Some(Arc::new(ForkJoinExecutorFactory::default_dispatcher()))
+  }
+
+  fn runs_default_dispatcher(&self) -> bool {
+    self.runs_default_dispatcher
   }
 
   fn internal_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
