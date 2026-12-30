@@ -17,10 +17,10 @@
 //! Port of `stream-tests/.../scaladsl/FlowFlatMapPrefixSpec.scala`. Like upstream, each case that does
 //! not concern the attributes of the nested flow runs with both cancellation policies.
 //!
-//! `Flow` has no `take`, `filter`, `mapConcat`, `concat` or `alsoToMat` of its own yet, so [`on_elements`]
-//! borrows the stages of `FlowWithContext`, and [`concat`] and [`also_to_head`] wire the junctions that
-//! Pekko uses. A `Subscription` cancels without a cause: where the original looks at one, a kill switch
-//! gives it to the stage above, and `watchTermination` shows it.
+//! `Flow` has no `take`, `filter`, `concat` or `alsoToMat` of its own yet, so [`on_elements`] borrows the
+//! stages of `FlowWithContext`, and [`concat`] and [`also_to_head`] wire the junctions that Pekko uses.
+//! A `Subscription` cancels without a cause: where the original looks at one, a kill switch gives it to the
+//! stage above, and `watchTermination` shows it.
 
 use std::{
   any::Any,
@@ -185,7 +185,7 @@ fn take(n: usize) -> Flow<i32, i32, NotUsed> {
 
 /// `mapConcat(n => List.fill(n - 6)(n))`.
 fn fill() -> Flow<i32, i32, NotUsed> {
-  on_elements(|flow| flow.map_concat(|n| repeat_n(n, usize::try_from(n - 6).expect("an element above 6"))))
+  Flow::from_function(|n: i32| n).map_concat(|n| repeat_n(n, usize::try_from(n - 6).expect("an element above 6")))
 }
 
 /// `Flow[Int].concat(source)`.

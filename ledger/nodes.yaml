@@ -33613,7 +33613,7 @@ nodes:
   status: green
   triage:
     kind: pending
-    reason: "#1132: all 35 cases are ported, each with both cancellation policies. A fraktor subscription cancels without a cause, so the cases that check a cause read it from watchTermination or give it with a kill switch. Operators that Flow does not have yet (take, mapConcat, concat, alsoTo) are wired from their stages in the test."
+    reason: "#1132: all 35 cases are ported, each with both cancellation policies. A fraktor subscription cancels without a cause, so the cases that check a cause read it from watchTermination or give it with a kill switch. Operators that Flow does not have yet (take, concat, alsoTo) are wired from their stages in the test."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -34232,10 +34232,10 @@ nodes:
     module: stream-tests
     class: FlowLimitSpec
     test_cases_approx: 5
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "3 of 5 cases run on stream actors (FlowLimitSpec.scala:28-50), through FlowWithContext::limit with an empty context, because fraktor-stream-kernel has no Flow.limit (Flow.scala:1927). :52-62 (n < input.size) and :64-72 (n < 0) expect a StreamLimitReachedException (StreamLimitReachedException.scala:16, Ops.scala:869). FlowWithContext::limit fails with an error that has only a message, and fraktor-stream-kernel has no such error type. :64-72 also needs a negative limit, and limit takes a u64 where Pekko takes a Long (Flow.scala:1927)."
+    kind: ported
+    reason: null
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -34244,13 +34244,14 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 3
-    passing: 3
+    ported: 5
+    passing: 5
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/flow_limit_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitWeightedSpec.scala
   name: stream-tests:FlowLimitWeightedSpec
   kind: test
@@ -34258,10 +34259,10 @@ nodes:
     module: stream-tests
     class: FlowLimitWeightedSpec
     test_cases_approx: 5
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "4 of 5 cases run on stream actors (FlowLimitWeightedSpec.scala:28-62), through FlowWithContext::limit_weighted with an empty context, because fraktor-stream-kernel has neither Flow.limitWeighted (Flow.scala:1953) nor its stage LimitWeighted (Ops.scala:855-886). :64-73 (n < accumulated cost) expects a StreamLimitReachedException (StreamLimitReachedException.scala:16, Ops.scala:869). FlowWithContext::limit_weighted fails with an error that has only a message, and fraktor-stream-kernel has no such error type."
+    kind: ported
+    reason: null
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -34270,13 +34271,14 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 4
-    passing: 4
+    ported: 5
+    passing: 5
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/flow_limit_weighted_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
   name: stream-tests:FlowLogSpec
   kind: test
@@ -34471,10 +34473,10 @@ nodes:
     module: stream-tests
     class: FlowMapConcatSpec
     test_cases_approx: 5
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "All 5 cases (FlowMapConcatSpec.scala:30-84) run on stream actors, but only through FlowWithContext::map_concat with an empty context, so the node stays red. They need Flow.mapConcat (Flow.scala:1159), which runs the stage MapConcat (impl/fusing/MapConcat.scala:36-88). fraktor-stream-kernel has neither of them. In Pekko the operator of FlowWithContext is built on Flow.mapConcat (FlowWithContextOps.scala:437-440)."
+    kind: ported
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -34490,6 +34492,7 @@ nodes:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/flow_map_concat_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapErrorSpec.scala
   name: stream-tests:FlowMapErrorSpec
   kind: test
