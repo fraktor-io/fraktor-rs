@@ -17,9 +17,6 @@ libfuzzer-sys = "0.4.13"
 # The bundle links the execution host the kernel's symbols need (#999).
 fraktor-actor = { path = "../crates/actor/bundle" }
 fraktor-actor-kernel = { path = "../crates/actor/kernel" }
-fraktor-config-domain = { path = "../crates/config/domain" }
-fraktor-config-kernel = { path = "../crates/config/kernel" }
-fraktor-config-port = { path = "../crates/config/port" }
 fraktor-remote-domain = { path = "../crates/remote/domain" }
 fraktor-remote-kernel = { path = "../crates/remote/kernel" }
 fraktor-stream-adaptor-deflate = { path = "../crates/stream/adaptor-deflate" }
@@ -69,27 +66,6 @@ bench = false
 [[bin]]
 name = "stream_inflate"
 path = "fuzz_targets/stream_inflate.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "config_parse"
-path = "fuzz_targets/config_parse.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "config_resolve"
-path = "fuzz_targets/config_resolve.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "config_include"
-path = "fuzz_targets/config_include.rs"
 test = false
 doc = false
 bench = false
