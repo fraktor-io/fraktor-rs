@@ -52,7 +52,7 @@ use crate::{
   adapter::{classic::ClassicActorSystemOps, ClassicSchedulerOps, PropsAdapter},
   behavior::Behavior,
   eventstream::{EventStream, EventStreamCommand},
-  extension::{ExtensionId, TypedExtensionRegistry, TypedExtensionsSetup},
+  extension::{ExtensionId, ExtensionSetup, TypedExtension, TypedExtensionId, TypedExtensionsSetup},
   internal::{
     adapter::{actor::ActorAdapter, classic::ClassicRef, guardian::GuardianStart, logger::SystemActorLogger},
     receptionist::ServiceKeySerializer,
@@ -578,7 +578,15 @@ impl<T: Send + 'static> ActorSystem<T> {
   /// view could not be created.
   pub fn register_extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
     let untyped = self.classic.to_typed()?;
-    TypedExtensionRegistry::try_for_weak(&self.classic.downgrade())?.register_extension(id, &untyped)
+    let registered = self.classic.downgrade().register_typed_extension_with(&TypedExtensionId::of(id), |_| {
+      // An `ExtensionSetup` comes first (`ExtensionsImpl.scala:97-103`).
+      let created = match untyped.settings().setup().get::<ExtensionSetup<E>>() {
+        | Some(setup) if setup.ext_id_key() == id.key() => setup.create_extension(&untyped),
+        | _ => id.create_extension(&untyped),
+      };
+      created.map(TypedExtension::new)
+    })?;
+    Ok(registered.instance())
   }
 
   /// Looks up a previously registered extension without creating it (`Extensions.extension`).
@@ -590,13 +598,14 @@ impl<T: Send + 'static> ActorSystem<T> {
   /// `ExtensionInProgress` error when the extension is still being created and the
   /// caller is its creator or cannot wait for it.
   pub fn extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
-    TypedExtensionRegistry::try_for_weak(&self.classic.downgrade())?.extension(id)
+    let registered = self.classic.downgrade().typed_extension(&TypedExtensionId::of(id))?;
+    Ok(registered.instance())
   }
 
   /// Returns whether `id` is registered on this system (`Extensions.hasExtension`).
   #[must_use]
   pub fn has_extension<E: ExtensionId>(&self, id: &E) -> bool {
-    TypedExtensionRegistry::try_for_weak(&self.classic.downgrade()).is_ok_and(|r| r.has_extension(id))
+    self.extension(id).is_ok()
   }
 
   /// Returns the kernel system behind this one.

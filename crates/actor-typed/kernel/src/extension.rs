@@ -18,18 +18,21 @@
 //! extension identifier.
 //!
 //! Mirrors `org.apache.pekko.actor.typed.Extension`, `ExtensionId`,
-//! `ExtensionSetup`, and the typed extensions registry (`ExtensionsImpl`).
+//! `ExtensionSetup`. The extensions of a typed system (`ExtensionsImpl`) live in
+//! the registry of its classic system.
 
 mod extension_id;
 mod extension_key;
 mod extension_setup;
-mod typed_extension_registry;
+mod typed_extension;
+mod typed_extension_id;
 mod typed_extensions_setup;
 
 pub use extension_id::ExtensionId;
 pub use extension_key::ExtensionKey;
 pub use extension_setup::ExtensionSetup;
-pub(crate) use typed_extension_registry::TypedExtensionRegistry;
+pub(crate) use typed_extension::TypedExtension;
+pub(crate) use typed_extension_id::TypedExtensionId;
 pub use typed_extensions_setup::TypedExtensionsSetup;
 
 use core::any::Any;

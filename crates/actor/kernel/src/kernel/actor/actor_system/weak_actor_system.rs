@@ -43,7 +43,7 @@ use crate::kernel::executor::Executor;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
-use fraktor_actor_domain::actor::Address;
+use fraktor_actor_domain::{actor::Address, extension::ExtensionCaller};
 use fraktor_actor_port::Clock;
 
 use crate::kernel::actor::actor_path::ActorPath;
@@ -294,7 +294,27 @@ impl WeakActorSystem {
     let executor = self.upgrade();
     let extensions = executor.extension_registry().ok_or_else(ExtensionError::not_registered)?;
     let caller = extensions.classic_caller(&executor);
-    extensions.lookup_waiting(id, caller)
+    extensions.lookup_waiting(id, caller, ExtensionRegistrationMode::ClassicDeadline)
+  }
+
+  /// Returns an already-registered typed extension, waiting for its creator
+  /// as [`register_typed_extension_with`](Self::register_typed_extension_with)
+  /// does.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when the extension is not registered or its creation
+  /// failed, and for an in-progress creation for which this caller cannot wait.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system has already been dropped.
+  #[doc(hidden)]
+  pub fn typed_extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
+    let executor = self.upgrade();
+    let extensions = executor.extension_registry().ok_or_else(ExtensionError::not_registered)?;
+    let caller = ExtensionCaller::Weak(executor.effective_context_id());
+    extensions.lookup_waiting(id, caller, ExtensionRegistrationMode::UntilCompletion)
   }
 
   /// Returns an extension or creates it from a non-owning system handle.

@@ -86,6 +86,24 @@ impl ExtensionId for MultiExtId {
     Ok(MultiExt(self.0))
   }
 }
+/// The id of a classic and of a typed extension.
+struct BothId;
+#[derive(Debug, PartialEq, Eq)]
+struct BothExt(&'static str);
+impl Extension for BothExt {}
+impl ClassicExtension for BothExt {}
+impl ExtensionId for BothId {
+  type Ext = BothExt;
+  fn create_extension(&self, _: &ActorSystem<Infallible>) -> Result<BothExt, ExtensionError> {
+    Ok(BothExt("typed"))
+  }
+}
+impl ClassicExtensionId for BothId {
+  type Ext = BothExt;
+  fn create_extension(&self, _: &mut ClassicActorSystem) -> Result<BothExt, ExtensionError> {
+    Ok(BothExt("classic"))
+  }
+}
 static COUNTS: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
 struct CountingId;
 impl CountingId {
@@ -194,6 +212,19 @@ fn support_multiple_instances_of_the_same_type_of_extension_with_different_ids()
   );
   assert_eq!((e1.0, e2.0, e1b.0), (1, 2, 1));
   assert!(Arc::ptr_eq(&e1, &e1b) && !Arc::ptr_eq(&e1, &e2));
+  sys.close().expect("close");
+}
+// ExtensionsImpl.scala:36 and ActorSystem.scala:1202 keep two maps.
+#[test]
+fn keep_the_extensions_of_the_classic_system_apart() {
+  let mut sys = new_sys("ExtensionsSpec05Both", ActorSystemSetup::empty());
+  let typed = sys.register_extension(&BothId).expect("typed");
+  let not_classic = sys.classic().extension(&BothId).expect_err("the classic extension is not registered");
+  assert_eq!(not_classic.cause_name(), "ExtensionNotRegistered");
+  let classic =
+    sys.classic().downgrade().register_extension_with(&BothId, |_| Ok(BothExt("classic"))).expect("classic");
+  assert_eq!((typed.0, classic.0), ("typed", "classic"));
+  assert!(Arc::ptr_eq(&typed, &sys.extension(&BothId).expect("still the typed one")));
   sys.close().expect("close");
 }
 #[test]

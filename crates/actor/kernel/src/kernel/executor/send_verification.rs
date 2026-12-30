@@ -22,7 +22,7 @@ use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
     dead_letter::DeadLetter,
-    extension::{ExtensionEntry, ExtensionKey},
+    extension::{ExtensionEntry, ExtensionKey, ExtensionRegistrationMode},
   },
   dispatch::mailbox::Mailbox,
   message::{Envelope, Message},
@@ -74,7 +74,12 @@ impl SharedTables {
       return Ok(None);
     };
     let key = ExtensionKey::of(&SerializationExtension);
-    match extensions.lookup_or_wait(&key, extensions.classic_caller(&executor), false) {
+    match extensions.lookup_or_wait(
+      &key,
+      extensions.classic_caller(&executor),
+      ExtensionRegistrationMode::ClassicDeadline,
+      false,
+    ) {
       | Ok(Some(ExtensionEntry::Created(extension))) => Ok(extension.downcast::<Serialization>().ok()),
       | Ok(Some(ExtensionEntry::Failed(error))) | Err(error) => {
         Err(SerializationCheck::without_extension(payload, &error.to_string()))
