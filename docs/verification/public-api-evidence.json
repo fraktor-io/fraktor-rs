@@ -10488,17 +10488,37 @@
       "tools/lean/product/TcpConnection/Proofs.lean#wake_waiter_refines",
       "tools/lean/product/TcpConnection/Proofs.lean#space_refines",
       "tools/lean/product/TcpConnection/Proofs.lean#read_refines",
-      "tools/lean/product/TcpConnection/Proofs.lean#accepted_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#pull_never_reads_on",
+      "tools/lean/product/TcpConnection/Proofs.lean#gate_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#budget_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#advance_accept_refines",
+      "tools/lean/product/TcpConnection/Proofs.lean#pull_uses_credit",
+      "tools/lean/product/TcpConnection/Proofs.lean#resume_accept_refines",
       "tools/lean/product/TcpConnection/Proofs.lean#turn_begins",
       "tools/lean/product/TcpConnection/Proofs.lean#retry_refines"
     ],
     "mbt": [
-      "actor-tcp-connection"
+      "actor-tcp-connection",
+      "actor-tcp-pull-mode"
     ],
     "quint": [
-      "crates/actor/kernel/specs/interface/tcp_connection_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/tcp_connection_contract.qnt#invariant",
+      "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt#invariant"
     ],
-    "scope": "The decisions of a listener and a connection for every state, length, limit and number of retries: which phase follows, whether a write is taken, refused or suspended, how much is read and written in a turn, and who is asked to try again."
+    "scope": "The decisions of a listener and a connection for every state, length, limit and number of retries: which phase follows, whether a write is taken, refused or suspended, how much is read and written in a turn, whether a connection reads at all, how many connections a listener still accepts, and who is asked to try again."
+  },
+  "io-tcp-pull-mode": {
+    "mbt": [
+      "actor-tcp-pull-mode"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt#capacityIsKept",
+      "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt#waitsOnlyWithoutCredit",
+      "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt#suspendedAsksForNothing",
+      "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt#readsWhatItAskedFor",
+      "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt#invariant"
+    ],
+    "scope": "The TCP extension with its real listener and connections, on a network that the replay holds. The walks give and take credits, let connections arrive before, with and after a credit, register, resume and suspend a reader, and let its peer send and close, each also while the notice of the network is on its way. After each step the answers, the request for a connection, the connections that wait, run and were dropped, the interest in reading and the bytes that nobody read are compared."
   },
   "io-tcp-value": {
     "exclude": "pure-dto-accessor",

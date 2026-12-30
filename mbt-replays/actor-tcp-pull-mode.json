@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt",
+  "source": "crates/actor/bundle/tests/tcp_pull_mode_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "tcp_pull_mode_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "actor-tcp-pull-mode-mutants"
+  ],
+  "test": "tcp_pull_mode_matches_quint_spec"
+}

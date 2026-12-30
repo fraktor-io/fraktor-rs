@@ -590,6 +590,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "tcp_connection_mbt_test",
       "--test",
+      "tcp_pull_mode_mbt_test",
+      "--test",
       "udp_transfer_mbt_test",
       "--test",
       "udp_connected_mbt_test",

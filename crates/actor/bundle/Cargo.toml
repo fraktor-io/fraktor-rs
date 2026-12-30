@@ -292,6 +292,11 @@ path = "tests/tcp_connection_mbt_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "tcp_pull_mode_mbt_test"
+path = "tests/tcp_pull_mode_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "udp_integration_spec"
 path = "tests/udp_integration_spec.rs"
 required-features = ["std"]
