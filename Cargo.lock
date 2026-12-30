@@ -469,8 +469,10 @@ dependencies = [
  "fraktor-actor-port",
  "fraktor-actor-typed-domain",
  "fraktor-testkit-itf",
+ "linkme",
  "quint-connect",
  "serde",
+ "serde_json",
  "spin",
 ]
 
@@ -1070,7 +1072,6 @@ dependencies = [
  "fraktor-actor-typed-kernel",
  "fraktor-testkit",
  "fraktor-testkit-itf",
- "linkme",
  "quint-connect",
  "regex-lite",
  "serde",
