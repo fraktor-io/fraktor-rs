@@ -908,14 +908,15 @@ theorem omission_first_reader_settles (way : List Step) (gone : Bool) (first : O
   by_cases hled : LedByLayer way <;> by_cases hhead : way.head? = some .layer <;>
     cases memory <;> cases first <;> simp_all [OmissionMemory.passes_over, WP.spec_ok]
 
-/-- An omission is reused only between readers of one kind. Those that share need one that was found without any
-    private omission, and the others the same number of exposed variables and of open fields. -/
-theorem known_omission_reuse (finder reader : Bool) (privates exposures now : Std.U64) (visits here : Std.Usize) :
+/-- Reuse is equivalent to stable absence. Only a dropped field or a binding shared by both readers
+    can be reused without a private dependency (`HOCON.md:625-628,1536-1539`, Config 1.4.9,
+    `config_resolution_contract.qnt` § `runEnvironment`). -/
+theorem known_omission_reuse (gone finder reader : Bool) (privates exposures now : Std.U64) (visits here : Std.Usize) :
     (do let known ← KnownOmission.found finder privates exposures visits
-        KnownOmission.holds known reader now here) ⦃ reused =>
-      reused = true ↔
-        (reader = true ∧ finder = true ∧ privates.val = 0) ∨
-        (reader = false ∧ (finder = true → ¬ privates.val = 0) ∧ exposures.val = now.val ∧ visits.val = here.val) ⦄ := by
+        KnownOmission.reuse known gone reader now here) ⦃ reused =>
+      (reused.isSome = true ↔ StableAbsence gone finder reader privates.val
+        (exposures.val, visits.val) (now.val, here.val)) ∧
+      (reused = some .Shared ↔ gone = true ∨ (reader = true ∧ finder = true ∧ privates.val = 0)) ⦄ := by
   have hzero : privates = 0#u64 ↔ privates.val = 0 := by
     constructor
     · rintro rfl
@@ -925,9 +926,11 @@ theorem known_omission_reuse (finder reader : Bool) (privates exposures now : St
     ⟨fun h => by rw [h], fun h => UScalar.eq_of_val_eq h⟩
   have hhere : visits = here ↔ visits.val = here.val :=
     ⟨fun h => by rw [h], fun h => UScalar.eq_of_val_eq h⟩
-  rw [← hzero, ← hnow, ← hhere]
-  cases finder <;> cases reader <;> by_cases h : privates = 0#u64 <;> by_cases hn : exposures = now <;>
-    simp [KnownOmission.found, KnownOmission.holds, WP.spec_ok, h, hn]
+  simp only [StableAbsence, Prod.mk.injEq, ← hzero, ← hnow, ← hhere]
+  cases finder <;> cases reader <;> by_cases h : privates = 0#u64 <;>
+    simp [KnownOmission.found, KnownOmission.reuse, h, WP.spec_ok, bind_ok] <;>
+    split_ifs <;> simp_all [WP.spec_ok, bind_ok] <;>
+    split <;> simp_all [WP.spec_ok]
 
 /-- An omission makes the ones that it is found in private exactly when it is private itself. -/
 theorem known_omission_private (finder : Bool) (privates exposures : Std.U64) (visits : Std.Usize) :

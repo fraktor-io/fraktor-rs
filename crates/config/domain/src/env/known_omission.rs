@@ -28,12 +28,21 @@ impl KnownOmission {
     }
   }
 
-  /// Whether a reference that stands in the given state finds the omission too, without another evaluation.
+  /// Returns the omission the reader can reuse, or `None` if it must evaluate the field again.
+  /// Once the resolved parent has lost the field, its absence no longer depends on a private lookup.
   #[must_use]
-  pub const fn holds(self, shares: bool, now_exposures: u64, now_visits: usize) -> bool {
-    match self {
+  pub const fn reuse(self, gone: bool, shares: bool, now_exposures: u64, now_visits: usize) -> Option<Self> {
+    if gone {
+      return Some(Self::Shared);
+    }
+    let holds = match self {
       | Self::Shared => shares,
       | Self::Private { exposures, visits } => !shares && exposures == now_exposures && visits == now_visits,
+    };
+    if holds {
+      Some(self)
+    } else {
+      None
     }
   }
 

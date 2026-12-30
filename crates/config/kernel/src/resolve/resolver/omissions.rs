@@ -20,13 +20,15 @@ impl Resolver<'_> {
   /// The final value of the field at `path`, when it is known here.
   pub(super) fn recall(&mut self, path: &ConfigPath) -> Option<Remembered> {
     let known = self.memo.get(path)?.clone();
-    if matches!(known.slot, ResolvedSlot::Value(_)) || self.gone.contains(path) {
-      return Some(known);
+    if matches!(known.slot, ResolvedSlot::Omitted) {
+      let omission = known.omission.reuse(
+        self.gone.contains(path),
+        self.shares_omissions(),
+        self.exposures,
+        self.visit_stack.len(),
+      )?;
+      self.private_omissions += u64::from(omission.is_private());
     }
-    if !known.omission.holds(self.shares_omissions(), self.exposures, self.visit_stack.len()) {
-      return None;
-    }
-    self.private_omissions += u64::from(known.omission.is_private());
     Some(known)
   }
 

@@ -767,8 +767,8 @@ pub const fn fraktor_config_domain::env::FieldOrder::extend(hash: u32, unit: u16
 pub const fn fraktor_config_domain::env::FieldOrder::mask(fields: usize) -> u32	config-kernel-env
 pub const fn fraktor_config_domain::env::FieldOrder::rank(hash: u32, mask: u32) -> u32	config-kernel-env
 pub const fn fraktor_config_domain::env::KnownOmission::found(shares: bool, private_found: u64, exposures: u64, visits: usize) -> Self	config-kernel-env
-pub const fn fraktor_config_domain::env::KnownOmission::holds(self, shares: bool, now_exposures: u64, now_visits: usize) -> bool	config-kernel-env
 pub const fn fraktor_config_domain::env::KnownOmission::is_private(self) -> bool	config-kernel-env
+pub const fn fraktor_config_domain::env::KnownOmission::reuse(self, gone: bool, shares: bool, now_exposures: u64, now_visits: usize) -> Option<Self>	config-kernel-env
 pub const fn fraktor_config_domain::env::ListIndexProbe::count(self) -> u64	config-env-domain
 pub const fn fraktor_config_domain::env::ListIndexProbe::index(self) -> Option<u64>	config-env-domain
 pub const fn fraktor_config_domain::env::ListIndexProbe::new() -> Self	config-env-domain
