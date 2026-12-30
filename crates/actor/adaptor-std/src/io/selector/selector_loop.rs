@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The thread of a selector.
+
+use std::collections::BTreeMap;
+use std::io::Error;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
+use fraktor_actor_port::io::ids::{AcceptedId, ChannelKey, OperationId};
+use fraktor_actor_port::io::requests::{AcceptMode, CloseMode, Interest};
+use fraktor_actor_port::io::{IoEvent, IoEventSink};
+use socket2::Socket;
+
+use super::command::Command;
+use super::{Registration, SelectorCore};
+use crate::io::sys::{io_error, is_connected, local_address, retried, take_wakes, PollSet, Readiness};
+use crate::io::tcp::{self, StdAcceptedStream};
+
+/// How long the thread rests when the operating system has no memory for a wait.
+const REST: Duration = Duration::from_millis(10);
+
+/// The thread of a selector. It alone waits for the sockets, closes them and posts events.
+///
+/// A drop closes what is left, so that a failure of the thread leaks nothing either.
+pub struct SelectorLoop {
+  core: Arc<SelectorCore>,
+  wakes: Socket,
+  registrations: BTreeMap<ChannelKey, Registration>,
+  /// The last field, so that no socket is left when the receiver learns that the selector let go of it.
+  sink: Box<dyn IoEventSink>,
+}
+
+impl SelectorLoop {
+  /// A loop that `wakes` interrupts.
+  pub fn new(core: Arc<SelectorCore>, sink: Box<dyn IoEventSink>, wakes: Socket) -> Self {
+    Self { core, wakes, registrations: BTreeMap::new(), sink }
+  }
+
+  /// Runs until the selector shuts down.
+  pub fn run(mut self) {
+    let (mut set, mut waited) = (PollSet::default(), Vec::new());
+    loop {
+      let (commands, is_closing) = self.core.take_commands();
+      for command in commands {
+        self.execute(command);
+      }
+      if is_closing {
+        return;
+      }
+      self.wait(&mut set, &mut waited);
+    }
+  }
+
+  /// Waits for one round, and tells of the sockets that are ready. A request that is told of ends, so
+  /// nothing is told twice.
+  fn wait(&mut self, set: &mut PollSet, waited: &mut Vec<ChannelKey>) {
+    set.clear();
+    waited.clear();
+    set.push(&self.wakes, Readiness { read: true, write: false });
+    for (key, registration) in &self.registrations {
+      let waits = registration.waits();
+      let added = waits.is_any().then(|| {
+        let socket = registration.socket.lock();
+        socket.as_ref().map(|socket| set.push(socket, waits))
+      });
+      if added.flatten().is_some() {
+        waited.push(*key);
+      }
+    }
+    if set.wait().is_err() {
+      thread::sleep(REST);
+      return;
+    }
+    let mut found = set.found();
+    if found.next().is_some_and(Readiness::is_any) {
+      take_wakes(&self.wakes);
+    }
+    for (key, ready) in waited.iter().zip(found) {
+      self.tell(*key, ready);
+    }
+  }
+
+  fn tell(&mut self, key: ChannelKey, ready: Readiness) {
+    let Some(registration) = self.registrations.get_mut(&key).filter(|_| ready.is_any()) else {
+      return;
+    };
+    if registration.connecting.is_some() {
+      return self.finish_connect(key);
+    }
+    if let Some(op) = registration.accept.take_if(|_| ready.read) {
+      return self.accept(key, op, AcceptMode::Wait);
+    }
+    // Pekko tells of a write before a read (`SelectionHandler.scala:172-177`).
+    let write = registration.write.take_if(|_| ready.write);
+    let read = registration.read.take_if(|_| ready.read);
+    if let Some(op) = write {
+      self.post(IoEvent::Ready { key, op, interest: Interest::Write });
+    }
+    if let Some(op) = read {
+      self.post(IoEvent::Ready { key, op, interest: Interest::Read });
+    }
+  }
+
+  fn execute(&mut self, command: Command) {
+    match command {
+      | Command::Register(key, mut registration) => {
+        let started = registration.started.take();
+        self.registrations.insert(key, *registration);
+        if let Some(event) = started {
+          self.post(event);
+        }
+      },
+      | Command::FinishConnect(key, op) => {
+        if let Some(connecting) = self.registrations.get_mut(&key).and_then(|found| found.connecting.as_mut()) {
+          connecting.op = Some(op);
+          self.finish_connect(key);
+        } else {
+          self.post(IoEvent::ConnectFailed { key, op, error: not_connecting() });
+        }
+      },
+      | Command::SetInterest(key, interest, op) => {
+        if let Some(registration) = self.registrations.get_mut(&key) {
+          match interest {
+            | Interest::Read => registration.read = op,
+            | Interest::Write => registration.write = op,
+          }
+        }
+      },
+      | Command::Accept(key, op, mode) => {
+        self.cancel_accept(key, |_| true);
+        self.accept(key, op, mode);
+      },
+      | Command::CancelAccept(key, op) => self.cancel_accept(key, |waiting| waiting == op),
+      | Command::Close(key, mode) => self.close(key, mode),
+    }
+  }
+
+  fn finish_connect(&mut self, key: ChannelKey) {
+    let Some(registration) = self.registrations.get_mut(&key) else {
+      return;
+    };
+    let Some(mut connecting) = registration.connecting.take() else {
+      return;
+    };
+    let Some(op) = connecting.op.take() else {
+      registration.connecting = Some(connecting);
+      return;
+    };
+    // The arms use the socket again, so the lock ends here.
+    let connected = retried(registration.socket.lock().as_ref(), IoPhase::Connect, is_connected);
+    let event = match connected {
+      | Ok(false) => {
+        registration.connecting = Some(connecting);
+        IoEvent::ConnectPending { key, op }
+      },
+      | Ok(true) => {
+        let remote = connecting.remote;
+        let ready = retried(registration.socket.lock().as_ref(), IoPhase::Configure, |socket| {
+          tcp::complete_connect(socket, &connecting.options)?;
+          local_address(socket)
+        });
+        match ready {
+          | Ok(local) => IoEvent::Connected { key, op, remote, local },
+          | Err(error) => IoEvent::ConnectFailed { key, op, error },
+        }
+      },
+      | Err(error) => IoEvent::ConnectFailed { key, op, error },
+    };
+    self.post(event);
+  }
+
+  fn accept(&mut self, key: ChannelKey, op: OperationId, mode: AcceptMode) {
+    let Some(registration) = self.registrations.get_mut(&key) else {
+      return;
+    };
+    let stream = retried(registration.socket.lock().as_ref(), IoPhase::Accept, StdAcceptedStream::accept);
+    let event = match stream {
+      | Ok(stream) => {
+        let accepted = AcceptedId::new(key, registration.accepted);
+        registration.accepted += 1;
+        self.core.keep(accepted, stream);
+        IoEvent::Accepted { key, op, accepted }
+      },
+      | Err(error) if error.kind() == IoErrorKind::WouldBlock => match mode {
+        | AcceptMode::Wait => {
+          registration.accept = Some(op);
+          return;
+        },
+        | AcceptMode::Try => IoEvent::AcceptWouldBlock { key, op },
+      },
+      | Err(error) => IoEvent::AcceptFailed { key, op, error },
+    };
+    self.post(event);
+  }
+
+  fn cancel_accept(&mut self, key: ChannelKey, is_meant: impl FnOnce(OperationId) -> bool) {
+    let waiting = self.registrations.get_mut(&key).and_then(|found| found.accept.take_if(|op| is_meant(*op)));
+    if let Some(op) = waiting {
+      self.post(IoEvent::AcceptCancelled { key, op });
+    }
+  }
+
+  fn close(&mut self, key: ChannelKey, mode: CloseMode) {
+    self.cancel_accept(key, |_| true);
+    if let Some(registration) = self.registrations.remove(&key) {
+      registration.socket.close(mode);
+      self.core.drop_accepted(key);
+      self.post(IoEvent::Closed { key });
+    }
+  }
+
+  /// Goes on when the receiver fails, as Pekko does with a task (`SelectionHandler.scala:300-310`). The hook
+  /// for panics has reported the failure then.
+  fn post(&self, event: IoEvent) {
+    drop(catch_unwind(AssertUnwindSafe(|| self.sink.post(event))));
+  }
+}
+
+impl Drop for SelectorLoop {
+  fn drop(&mut self) {
+    for command in self.core.end() {
+      if let Command::Register(key, registration) = command {
+        self.registrations.insert(key, *registration);
+      }
+    }
+    while let Some((&key, _)) = self.registrations.first_key_value() {
+      self.close(key, CloseMode::Graceful);
+    }
+  }
+}
+
+fn not_connecting() -> IoError {
+  io_error(&Error::other("the socket is not connecting"), IoPhase::Connect)
+}
