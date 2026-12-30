@@ -14,10 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Port of Apache Pekko v2.0.0 `stream-tests/.../scaladsl/SinkSpec.scala` (45 of 46 cases).
-//!
-//! The single fanout pre-materialization case (`SinkSpec.scala:528-545`,
-//! `Sink.asPublisher(fanout = true)`) is deferred until `FanoutPublisherBridgeStage` lands on `main`.
+//! Port of Apache Pekko v2.0.0 `stream-tests/.../scaladsl/SinkSpec.scala` (46 of 46 cases).
 
 use std::{
   sync::{Arc, Mutex},
@@ -669,6 +666,27 @@ fn pre_materialize_sink_and_wrap_exposed_publisher_in_source() {
   probe.request(1);
   probe.expect_next(String::from("hello"));
   probe.expect_complete();
+}
+
+/// `SinkSpec.scala:528-545`: "Sink pre-materialization must materialize the sink and wrap its exposed
+/// publisher(fanout) in a Source twice".
+#[test]
+fn pre_materialize_sink_and_wrap_exposed_fanout_publisher_in_source_twice() {
+  let mat = StreamSystem::start();
+  let publisher_sink = Sink::<String, _>::as_publisher(true);
+  let (mat_pub, sink) = publisher_sink.pre_materialize(&mat).expect("pre_materialize");
+
+  let probe1 = Source::from_publisher(mat_pub.clone()).run_with(&TestSink::probe(), &mat).expect("stream 1 runs");
+  let probe2 = Source::from_publisher(mat_pub).run_with(&TestSink::probe(), &mat).expect("stream 2 runs");
+
+  Source::single(String::from("hello")).run_with(&sink, &mat).expect("upstream runs");
+
+  for probe in [probe1, probe2] {
+    probe.expect_subscription();
+    probe.request(1);
+    probe.expect_next(String::from("hello"));
+    probe.expect_complete();
+  }
 }
 
 /// `SinkSpec.scala:546-562`: "Sink pre-materialization must fail second materialization when not fanout".
