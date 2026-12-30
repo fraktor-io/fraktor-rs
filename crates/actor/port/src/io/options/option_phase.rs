@@ -34,4 +34,11 @@ impl OptionPhase {
       | SocketOptionPhase::AfterConnect => Self::AfterConnect,
     }
   }
+
+  pub(super) const fn into_domain(self) -> SocketOptionPhase {
+    match self {
+      | Self::BeforeBind => SocketOptionPhase::BeforeBind,
+      | Self::AfterConnect => SocketOptionPhase::AfterConnect,
+    }
+  }
 }

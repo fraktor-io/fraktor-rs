@@ -16,6 +16,8 @@
 
 //! The size of a socket buffer.
 
+use fraktor_actor_domain::io::socket_buffer_size;
+
 #[cfg(test)]
 #[path = "socket_buffer_size_test.rs"]
 mod tests;
@@ -30,10 +32,9 @@ impl SocketBufferSize {
   /// `ReceiveBufferSize` and `SendBufferSize` of Pekko throw an `IllegalArgumentException` then.
   #[must_use]
   pub const fn new(bytes: i32) -> Option<Self> {
-    if bytes > 0 {
-      Some(Self(bytes))
-    } else {
-      None
+    match socket_buffer_size(bytes) {
+      | Some(size) => Some(Self(size)),
+      | None => None,
     }
   }
 

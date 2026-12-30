@@ -1,6 +1,7 @@
 {
   "rust_paths": [
     "crates/actor/domain/src/io/inet_option_kind.rs",
+    "crates/actor/domain/src/io/socket_buffer_size.rs",
     "crates/actor/domain/src/io/socket_option_kind.rs",
     "crates/actor/domain/src/io/socket_option_phase.rs"
   ],
@@ -12,7 +13,7 @@
   "axioms_file": "product/IoSocketOption/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/domain",
-    "start_from": "crate::io::inet_option_kind::InetOptionKind::phase,crate::io::socket_option_kind::SocketOptionKind::phase",
+    "start_from": "crate::io::inet_option_kind::InetOptionKind::phase,crate::io::socket_option_kind::SocketOptionKind::phase,crate::io::socket_buffer_size::socket_buffer_size,crate::io::socket_option_kind::SocketOptionKind::applies_in",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

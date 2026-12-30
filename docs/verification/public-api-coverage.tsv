@@ -294,6 +294,7 @@ pub const fn fraktor_actor_domain::io::SelectorCapacity::new(limit: Option<u32>)
 pub const fn fraktor_actor_domain::io::SelectorCapacity::release(&mut self)	io-selector-capacity
 pub const fn fraktor_actor_domain::io::SelectorCapacity::taken(&self) -> u32	io-selector-capacity
 pub const fn fraktor_actor_domain::io::SocketOptionKind::phase(self) -> SocketOptionPhase	io-socket-option
+pub const fn fraktor_actor_domain::io::socket_buffer_size(bytes: i32) -> Option<i32>	io-socket-buffer-size
 pub const fn fraktor_actor_domain::pattern::BackoffFactor::from_bits(bits: u64) -> Self	backoff-factor-range
 pub const fn fraktor_actor_domain::pattern::BackoffFactor::is_exponential_backoff_factor(self) -> bool	backoff-factor-range
 pub const fn fraktor_actor_domain::pattern::BackoffFactor::is_random_factor(self) -> bool	backoff-factor-range
@@ -646,8 +647,8 @@ pub const fn fraktor_actor_port::io::ids::OperationId::number(self) -> u64	io-po
 pub const fn fraktor_actor_port::io::ids::SelectorId::new(number: u64) -> Self	io-port-value
 pub const fn fraktor_actor_port::io::ids::SelectorId::number(self) -> u64	io-port-value
 pub const fn fraktor_actor_port::io::options::InetSocketOption::phase(self) -> OptionPhase	io-socket-option
-pub const fn fraktor_actor_port::io::options::SocketBufferSize::bytes(self) -> i32	io-port-value
-pub const fn fraktor_actor_port::io::options::SocketBufferSize::new(bytes: i32) -> Option<Self>	io-port-value
+pub const fn fraktor_actor_port::io::options::SocketBufferSize::bytes(self) -> i32	io-socket-buffer-size
+pub const fn fraktor_actor_port::io::options::SocketBufferSize::new(bytes: i32) -> Option<Self>	io-socket-buffer-size
 pub const fn fraktor_actor_port::io::options::SocketOption::phase(self) -> OptionPhase	io-socket-option
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::as_u64(self) -> u64	coordinated-shutdown-hooks
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::new(value: u64) -> Self	coordinated-shutdown-hooks
@@ -3699,6 +3700,7 @@ pub fn fraktor_actor_domain::fsm::FsmMachineState::new(initial_state: u32, initi
 pub fn fraktor_actor_domain::fsm::FsmMachineState::terminate(&mut self, reason: FsmStopKind, target: Option<u32>, data: Option<u32>, keeps_running: bool) -> FsmTerminationDecision	fsm-transition
 pub fn fraktor_actor_domain::fsm::FsmTerminationDecision::decide(stop_reason_recorded: bool, has_current: bool, has_target: bool, has_data: bool) -> Self	fsm-transition
 pub fn fraktor_actor_domain::fsm::FsmTransitionDecision::decide(has_current: bool, is_goto: bool, target_exists: bool, state_changed: bool) -> Self	fsm-transition
+pub fn fraktor_actor_domain::io::SocketOptionKind::applies_in(self, phase: SocketOptionPhase) -> bool	io-socket-option
 pub fn fraktor_actor_domain::pattern::AskAwaiter::poll(self, waker: W) -> (Self, AwaiterPoll<W>)	ask-awaiter
 pub fn fraktor_actor_domain::pattern::AskAwaiter::release(self) -> (Self, Option<W>)	ask-awaiter
 pub fn fraktor_actor_domain::pattern::AskAwaiter::settle(self) -> (Self, Option<W>)	ask-awaiter
@@ -13801,7 +13803,7 @@ pub struct fraktor_actor_port::io::ids::AcceptedId	io-port-value
 pub struct fraktor_actor_port::io::ids::ChannelKey	io-port-value
 pub struct fraktor_actor_port::io::ids::OperationId	io-port-value
 pub struct fraktor_actor_port::io::ids::SelectorId	io-port-value
-pub struct fraktor_actor_port::io::options::SocketBufferSize	io-port-value
+pub struct fraktor_actor_port::io::options::SocketBufferSize	io-socket-buffer-size
 pub struct fraktor_actor_port::io::options::SocketOptions	io-port-value
 pub struct fraktor_actor_port::io::requests::ConnectRequest	io-port-value
 pub struct fraktor_actor_port::io::requests::FilePath	io-port-value

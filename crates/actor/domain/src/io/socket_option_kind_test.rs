@@ -39,3 +39,13 @@ fn tcp_overrides_only_the_connected_socket_hook() {
     assert_eq!(option.phase(), SocketOptionPhase::AfterConnect);
   }
 }
+
+#[test]
+fn filtering_includes_only_options_that_override_the_requested_hook() {
+  let receive = SocketOptionKind::Inet(InetOptionKind::ReceiveBufferSize);
+  let send = SocketOptionKind::Inet(InetOptionKind::SendBufferSize);
+  for (option, before_bind) in [(receive, true), (send, false), (SocketOptionKind::TcpNoDelay, false)] {
+    assert_eq!(option.applies_in(SocketOptionPhase::BeforeBind), before_bind);
+    assert_eq!(option.applies_in(SocketOptionPhase::AfterConnect), !before_bind);
+  }
+}
