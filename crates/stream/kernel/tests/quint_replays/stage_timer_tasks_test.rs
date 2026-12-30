@@ -27,7 +27,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, actor_system::ActorSystem};
+use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, actor_system::ActorSystem, scheduler::ScheduleError};
 use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   attributes::{Attributes, DispatcherAttribute},
@@ -442,9 +442,10 @@ fn a_delay_that_the_scheduler_refuses_fails_the_stage() {
   }
 }
 
-/// A timer that a stage schedules behind `afterPostStop` finds no stage to run in.
+/// A timer that a stage schedules behind `afterPostStop` leaves no scheduler task even while a
+/// sibling stage keeps the island alive, and still rejects invalid periods.
 #[test]
-fn a_timer_from_after_the_stop_of_its_stage_fires_nothing_and_ends_with_the_island() {
+fn a_timer_from_after_the_stop_of_its_stage_fires_nothing_and_leaves_no_task() {
   let mut island = Island::start();
   let complete = |cx: &mut StageContext<'_>, _: &StageTimers| {
     cx.complete_stage();
@@ -452,9 +453,33 @@ fn a_timer_from_after_the_stop_of_its_stage_fires_nothing_and_ends_with_the_isla
   };
   island.on(0, complete);
   let kept = island.timers.stage_timers(0);
-  kept.schedule_with_fixed_delay(KEY, FAST, FAST).expect("a valid period");
-  island.run(FAST);
-  assert!(island.fired().is_empty());
-  island.on(1, complete);
+  kept.schedule_with_fixed_delay(KEY, FAST, FAST).expect("a valid fixed delay");
+  assert!(!kept.is_active(KEY), "a stopped stage must not activate a timer");
+  assert_eq!(island.live(), 0, "a repeating timer after stop must leave no live task while sibling lives");
+  assert_eq!(island.timers.queued(), 0);
+  kept.schedule_at_fixed_rate(KEY, FAST, FAST).expect("a valid fixed rate");
+  kept.schedule_once(KEY, FAST).expect("a valid single-shot delay");
+  assert!(!kept.is_active(KEY));
   assert_eq!(island.live(), 0);
+  assert_eq!(island.timers.queued(), 0);
+  assert!(matches!(kept.schedule_with_fixed_delay(KEY, FAST, Duration::ZERO), Err(ScheduleError::InvalidPeriod(_))));
+  assert!(matches!(kept.schedule_at_fixed_rate(KEY, FAST, Duration::ZERO), Err(ScheduleError::InvalidPeriod(_))));
+
+  // Sibling stage 1 is still alive and its own timers keep working normally.
+  island.schedule_once(1, SLOW);
+  assert_eq!(island.tasks.live(SLOW), 1);
+  island.run(SLOW);
+  assert_eq!(island.fired(), [1]);
+  assert_eq!(island.live(), 0);
+
+  // Completing the last stage clears the registry; retained handles still leave no tasks.
+  island.on(1, complete);
+  assert!(island.actor.is_terminated());
+  let sibling = island.timers.stage_timers(1);
+  sibling.schedule_with_fixed_delay(KEY, FAST, FAST).expect("a valid fixed delay");
+  kept.schedule_once(KEY, FAST).expect("a valid single-shot delay");
+  assert!(!sibling.is_active(KEY));
+  assert!(!kept.is_active(KEY));
+  assert_eq!(island.live(), 0);
+  assert_eq!(island.timers.queued(), 0);
 }

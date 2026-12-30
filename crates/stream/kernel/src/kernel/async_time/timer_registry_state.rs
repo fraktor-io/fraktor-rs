@@ -16,7 +16,11 @@
 
 //! Locked state of a [`StageTimerRegistry`](super::StageTimerRegistry).
 
-use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
+use alloc::{
+  boxed::Box,
+  collections::{BTreeMap, BTreeSet},
+  vec::Vec,
+};
 use core::{mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
@@ -49,6 +53,8 @@ pub(crate) struct TimerRegistryState {
   queue: Vec<ScheduledTimer>,
   tasks: Tasks,
   handlers: BTreeMap<usize, Box<dyn TimerHandler>>,
+  detached: BTreeSet<usize>,
+  closed: bool,
   host: Option<TimerTasks>,
   firing: Option<usize>,
   detached_while_firing: bool,
@@ -62,6 +68,8 @@ impl TimerRegistryState {
       queue: Vec::new(),
       tasks: BTreeMap::new(),
       handlers: BTreeMap::new(),
+      detached: BTreeSet::new(),
+      closed: false,
       host: None,
       firing: None,
       detached_while_firing: false,
@@ -71,10 +79,14 @@ impl TimerRegistryState {
 
   /// Hosts the timers on `host` and returns those that wait in the queue, for [`arm`](Self::arm).
   pub(crate) fn bind(&mut self, host: TimerTasks) -> (Vec<ScheduledTimer>, Option<TimerTasks>) {
+    if self.closed {
+      return (Vec::new(), Some(host));
+    }
     (mem::take(&mut self.queue), self.host.replace(host))
   }
 
   pub(crate) fn clear_all(&mut self) -> Cleared {
+    self.closed = true;
     self.queue.clear();
     self.slots.clear();
     if self.firing.is_some() {
@@ -86,6 +98,10 @@ impl TimerRegistryState {
 
   /// Starts a timer for `key` of `stage_id`, which has none after [`cancel`](Self::cancel). With a host
   /// the caller [arms](Self::arm) the returned timer. Otherwise the timer waits in the queue.
+  ///
+  /// Ignores registrations for a stage that has already detached (`afterPostStop`) or after the
+  /// registry has been cleared, so a retained [`StageTimers`](super::StageTimers) handle cannot
+  /// leak an active scheduler task or queue entry.
   pub(crate) fn schedule(
     &mut self,
     stage_id: usize,
@@ -93,6 +109,9 @@ impl TimerRegistryState {
     deadline: i64,
     cadence: TimerCadence,
   ) -> Option<(TimerTasks, ScheduledTimer)> {
+    if self.closed || self.detached.contains(&stage_id) {
+      return None;
+    }
     let slot = self.slots.get(&(stage_id, key)).copied().unwrap_or_default();
     let (next, generation) = slot.schedule(cadence.is_repeating());
     self.slots.insert((stage_id, key), next);
@@ -152,7 +171,7 @@ impl TimerRegistryState {
 
   /// Keeps the task of `timer`, or returns it when the timer is over already.
   fn keep_task(&mut self, timer: ScheduledTimer, task: TimerTask) -> Option<TimerTask> {
-    if self.is_current(timer) {
+    if !self.closed && !self.detached.contains(&timer.stage_id) && self.is_current(timer) {
       self.tasks.insert((timer.stage_id, timer.key), task)
     } else {
       Some(task)
@@ -199,12 +218,17 @@ impl TimerRegistryState {
   }
 
   pub(crate) fn attach(&mut self, stage_id: usize, handler: Box<dyn TimerHandler>) -> Option<Box<dyn TimerHandler>> {
+    if self.closed {
+      return Some(handler);
+    }
+    self.detached.remove(&stage_id);
     self.handlers.insert(stage_id, handler)
   }
 
   /// Removes every timer and the handler of `stage_id` and returns the tasks and the handler to drop
   /// (`afterPostStop`, `GraphStage.scala:1986-1992`).
   pub(crate) fn detach(&mut self, stage_id: usize) -> (Tasks, Option<Box<dyn TimerHandler>>) {
+    self.detached.insert(stage_id);
     self.queue.retain(|timer| timer.stage_id != stage_id);
     self.slots.retain(|(owner, _), _| *owner != stage_id);
     if self.firing == Some(stage_id) {
@@ -257,7 +281,7 @@ impl TimerRegistryState {
   /// while it ran.
   pub(crate) fn restore(&mut self, stage_id: usize, handler: Box<dyn TimerHandler>) -> Option<Box<dyn TimerHandler>> {
     self.firing = None;
-    if self.detached_while_firing {
+    if self.detached_while_firing || self.closed || self.detached.contains(&stage_id) {
       self.detached_while_firing = false;
       return Some(handler);
     }
