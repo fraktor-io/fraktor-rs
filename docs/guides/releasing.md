@@ -31,7 +31,7 @@ Before the first release:
 For each release:
 
 1. Run `Lib Bump Version` on `main` with the target version, for example `0.1.0`. It opens a pull request from `release/v0.1.0` that changes only the root `Cargo.toml`, the root `Cargo.lock`, and the `Cargo.lock` of every standalone workspace (such as `fuzz` and `benchmarks/*`) that records a crate from `crates/`. `release-gate.py update-lockfiles` finds and rewrites those lockfiles, and `release-gate.py verify-bump` refuses any other change and any lockfile left at the old version. The tag check repeats this on the merged commit.
-2. Squash-merge the pull request. The push to `main` verifies the merged commit and pushes the tag `v0.1.0`.
+2. Squash-merge the pull request. The push to `main` verifies the merged commit and pushes the tag `v0.1.0` on it, also when the merge queue lands other pull requests in the same push. Do not queue two release pull requests together: a push with more than one release fails without a tag.
 3. The tag starts `Lib Release`, which packages the crates and creates the GitHub Release with `release-manifest.json` and notes that `xtask release-notes` sorts by Conventional Commits type, from the commits since the previous `vX.Y.Z` tag. Every `v0.*.*` release is marked as a pre-release on GitHub; `v1.0.0` and later are not.
 4. Edit the generated notes to meet the policy below.
 

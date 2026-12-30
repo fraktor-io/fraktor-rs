@@ -22,9 +22,9 @@
 | [`crates_io_files.py`](crates_io_files.py) | モジュール | `crates-io.py` 向けの安全なファイル入出力（`O_NOFOLLOW` によるシンボリックリンク拒否）、マニフェスト記録、Cargo・Git サブプロセス呼び出しを提供する。 |
 | [`index.md`](index.md) / [`index.ja.md`](index.ja.md) | ドキュメント | `.github/` ディレクトリの概要（英語・日本語）。GitHub 上でリポジトリ直下の `README.md` を上書きしないよう、`README.md` ではなく `index.md` としている。 |
 | [`labeler.yml`](labeler.yml) | 設定 | 変更パスとラベルの対応を YAML の JSON 互換形式で定義する。[`workflows/labeler.yml`](workflows/labeler.yml)（PR 用）と [`workflows/issue-labeler.yml`](workflows/issue-labeler.yml)（Issue 用）がこのファイルを `main` から共有して読み、既存や同時追加のラベルを保ったまま不足分だけを追加する。 |
-| [`release-gate.py`](release-gate.py) | スクリプト | タグ付けや公開の前に、公開対象の全クレートのバージョンが一致することを確認する CLI。バージョン更新では、`update-lockfiles` がルートの `Cargo.lock` と、公開対象のクレートを記録している独立ワークスペースの `Cargo.lock` を書き換え、`verify-bump` がそれ以外の変更を拒否する。 |
+| [`release-gate.py`](release-gate.py) | スクリプト | タグ付けや公開の前に、公開対象の全クレートのバージョンが一致することを確認する CLI。バージョン更新では、`update-lockfiles` がルートの `Cargo.lock` と、公開対象のクレートを記録している独立ワークスペースの `Cargo.lock` を書き換え、`verify-bump` がそれ以外の変更を拒否する。`tag-candidates` は、push に含まれるコミットのうちルートの `Cargo.toml` を変更するものを、タグの検証のために列挙する。 |
 | [`release_gate_manifest.py`](release_gate_manifest.py) | モジュール | `release-gate.py` 向けの `Cargo.toml`・`Cargo.lock` 解析、バージョン更新の対象となるロックファイルの検出と書き換え、ロックファイル差分の検証、ワークスペースメタデータ検査を担う。 |
-| [`release_workspace.py`](release_workspace.py) | モジュール | Cargo のメタデータからリリースとパッケージ検査の対象を選び、`release-gate.py` 向けに Git のリビジョンのファイルを読む。 |
+| [`release_workspace.py`](release_workspace.py) | モジュール | Cargo のメタデータからリリースとパッケージ検査の対象を選び、`release-gate.py` 向けに Git のリビジョンのファイルと Cargo のメタデータ、push に含まれるコミットを読む。 |
 | [`scorecard.yml`](scorecard.yml) | 設定 | OpenSSF Scorecard v5.7.0 の Maintainer Annotations。メンテナが 1 人の間は `Code-Review` 検査を `not-applicable` として注記する。 |
 
 ## Issue テンプレート
