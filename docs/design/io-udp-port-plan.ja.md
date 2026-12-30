@@ -10,7 +10,7 @@
 
 ## クレートと公開 API
 
-以下のうち port、設定、純粋判定は Wave 1 で入れた形。ほかの型とシグネチャは実装案。共通契約の型名は #1756 の確定形に合わせる。`fraktor-actor` で利用者が使う port 実装を組み合わせ、kernel の拡張に渡す。
+以下のうち port、設定、純粋判定は Wave 1 で入れた形。Wave 2a で入れた形は [Wave 2a の実装結果](#wave-2a-の実装結果)にまとめ、ほかの節の案と違う場合はそちらを正とする。残りの型とシグネチャは実装案。共通契約の型名は #1756 の確定形に合わせる。`fraktor-actor` で利用者が使う port 実装を組み合わせ、kernel の拡張に渡す。
 
 | クレート | 配置と責務 | 公開する型 |
 |---|---|---|
@@ -80,7 +80,7 @@ UDP が共有 port に求める操作は `ChannelRegistration::arm(interest, tok
 
 ### ソケットオプションとホスト実装
 
-`UdpSocketOption` は `Inet(InetSocketOption)` と `Broadcast(bool)`。利用者が特定の OS のソケット向けに書くフックは、そのホストの transport に置く（2026-12-30、#3745）。creator の選択（`Inet.scala:93–108`）はまだ port に無く、[エスカレーション論点](#オーナー判断が要る論点とエスカレーション論点)に残る。`InetSocketOption` の `ReceiveBufferSize`、`ReuseAddress`、`ReusePort` は UDP の事前処理で適用する。原典の `SendBufferSize` と `TrafficClass` は共通の値だが TCP の `afterConnect(Socket)` にだけ実装がある。UDP で指定した場合は原典どおりソケットを変更しない。各適用段階では指定順を保つ。`SO_REUSEPORT` を備えない環境ではその指定に対して明示エラーを返す。`SO_BROADCAST` は明示値を送信に先立って適用する。 [Inet.scala:37–106, 110–171](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/Inet.scala#L37-L171) · [Udp.scala:199–208](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/Udp.scala#L199-L208)
+`UdpSocketOption` は `Inet(InetSocketOption)` と `Broadcast(bool)`。利用者が特定の OS のソケット向けに書くフックは、そのホストの transport に置く（2026-12-30、#3745）。利用者が書く creator（`Inet.scala:93–108`）も同じ決定に従い、ソケットは transport が作る。`InetSocketOption` の `ReceiveBufferSize`、`ReuseAddress`、`ReusePort` は UDP の事前処理で適用する。原典の `SendBufferSize` と `TrafficClass` は共通の値だが TCP の `afterConnect(Socket)` にだけ実装がある。UDP で指定した場合は原典どおりソケットを変更しない。各適用段階では指定順を保つ。`SO_REUSEPORT` を備えない環境ではその指定に対して明示エラーを返す。`SO_BROADCAST` は明示値を送信に先立って適用する。 [Inet.scala:37–106, 110–171](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/Inet.scala#L37-L171) · [Udp.scala:199–208](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/Udp.scala#L199-L208)
 
 | ソケット | 生成・事前オプション | 登録と事後オプション |
 |---|---|---|
@@ -138,7 +138,7 @@ creator は生成方式とアドレスファミリーを識別する値とし、
 
 数値アドレスはリゾルバーを呼ばずに使う。名前付きの非接続 `Send` ではキャッシュ成功なら送信する。このとき原典は保持する `Send` の宛先を解決済みのアドレスに置き換える（`WithUdpSend.scala:59–63`）。そのため、`Writable` の後の再試行でも送れずに失敗した場合の `CommandFailed` は、宛先を置き換えた `Send` を包む（同 `:96–101`）。解決の直後の初回の送信で例外が起きた場合だけは、元の `Send` を包む `CommandFailed` を返す（同 `:61–71`）。`Writable` の後の再試行は、この `try` の外で `doSend` を呼ぶ（同 `:83`）。そのため、再試行で起きた例外では `CommandFailed` を返さず、子の障害として扱われて子が止まる（`SelectionHandler.scala:341–345`）。既定はこの 3 つの経路に合わせ、Wave 5 でそれぞれの結果（`CommandFailed` が包む宛先、または子の停止）を確かめる。否定キャッシュ、または非同期解決が必要な場合はその `Send` を失敗させ、スロットを空にする。非同期の結果はリゾルバーがキャッシュし、別の `Send` で利用できる。接続型 `Connect` は、キャッシュが無ければ `Resolving` で一度だけ結果を待つ。成功で open する。connect に渡すアドレスは次の段落の論点の結論に従い、この PR では決めない。否定応答・期限切れで元の `Connect` とともに失敗する。結果を登録世代と解決要求 ID で照合し、停止済みの接続や別の要求を進めない。DNS クライアントの UDP ソケットは数値 peer で開くので、名前解決を待つ依存循環が生じない。
 
-原典の `UdpConnection.doConnect(address)` は解決済み `address` を引数に取るが、`channel.connect(remoteAddress)` に未解決の元アドレスを渡す（`UdpConnection.scala:82–88`）。解決済みアドレスを渡す挙動は原典実装と結果が変わりうるため、選択肢として独断採用せず[エスカレーション論点](#オーナー判断が要る論点とエスカレーション論点)として扱う。 [Dns.scala:38–45](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/Dns.scala#L38-L45) · [WithUdpSend.scala:55–81](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/WithUdpSend.scala#L55-L81) · [UdpConnection.scala:52–89](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/UdpConnection.scala#L52-L89)
+原典の `UdpConnection.doConnect(address)` は解決済み `address` を引数に取るが、`channel.connect(remoteAddress)` に未解決の元アドレスを渡す（`UdpConnection.scala:82–88`）。移植も同じにする（2026-12-30）。名前を引いた後、接続は `CommandFailed` で失敗する。 [Dns.scala:38–45](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/Dns.scala#L38-L45) · [WithUdpSend.scala:55–81](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/WithUdpSend.scala#L55-L81) · [UdpConnection.scala:52–89](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/UdpConnection.scala#L52-L89)
 
 ### 準備中・停止中の所有権
 
@@ -223,7 +223,6 @@ runtime の再生は本番の拡張、アクター、送受信、停止操作を
 
 **オーナー判断が要る論点**
 
-- **UDP ソケットの creator**：`Bind` と `SimpleSender` は、オプションの最初の `DatagramChannelCreator` を使い、利用者はその `create` を上書きできる（`Inet.scala:93–108`、`UdpListener.scala:47–52`、`UdpSender.scala:46–51`、`UdpIntegrationSpec.scala:125–131`）。要求が生成プロファイルを指定するか、ホストの transport が選ぶかを、Wave 2 の前に判断してもらう。Wave 1 の port にはこのオプションが無い。
 - **利用者定義のソケットオプションの表し方と互換の範囲**（2026-12-30 に決定、#3745。コマンドは標準のオプションを運び、生のソケットへのフックはそのホストの transport に置く）：原典は利用者が `SocketOption` / `SocketOptionV2` を定義し、`Bind` ごとに JVM のソケットへ任意の処理を行える（multicast の join を含む）。Rust で値の一覧にするか、adaptor が解釈する任意の処理を渡すか、どこまでを互換の対象にするか（根拠：`Inet.scala:37–77`・`ScalaUdpMulticast.scala:34–48`・`UdpIntegrationSpec.scala:109–131,145–173`／推奨：multicast の join を含め、`Bind` ごとの事前・事後の処理を渡せる経路は既定で持つ。表し方だけを判断してもらう。docs の multicast の試験は台帳で `do_not_port`（論点 20、オーナー決定）だが、同じ経路の受信試験を Wave 2 に置く）。
 - **OS 固有で再現できない原典ケースの除外・代替承認**：OS 差（WinSock の `WSAEMSGSIZE`・書き込み時 ICMP・`SO_REUSEPORT` 非対応 OS など）により実環境で再現できないケースが残った場合の扱い（根拠：`UdpIntegrationSpec.scala:54–178`・`UdpConnectedIntegrationSpec.scala:61–174`・`InetSocketOptionSpec.scala:59–81`／推奨案：13 件は原則すべて実ソケットと Port 契約試験で移植し、再現不能なケースのみ守る挙動・代替試験の `file:line`・未確認範囲を添えてケース単位の承認を求め、承認までは未完了として扱う）。
 
@@ -233,7 +232,6 @@ runtime の再生は本番の拡張、アクター、送受信、停止操作を
 - **`receive-throughput` の原典実コード差と `0` の扱い**：`reference.conf:1105–1108,1161–1164` の上限コメントに対し、実コードでは `UdpListener` が初回＋最大 `receive-throughput` 回（`0` 受理）、`UdpConnection` がカウンタで停止しない（根拠：`UdpListener.scala:103–116`・`UdpConnection.scala:132–140`）。
 - **`SuspendReading` の後に処理した `Readable` で読み取りが再開する点**：原典は停止フラグを持たず、`SuspendReading` の前に selector が送った `ChannelReadable` を停止の後に処理しても受信し、`finally` で `OP_READ` を付け直す。そのため `ResumeReading` なしに読み取りが再開する（根拠：`UdpListener.scala:85–87,115–120`・`UdpConnection.scala:105–107,139–147`・`SelectionHandler.scala:172–177,282–291`）。既定は原典どおりとし、停止中の通知を捨てるかは決めない。
 - **送信の例外で子が止まる点**：OS が送信を拒んだ例外（ファミリー上限の超過、接続型での ICMP エラーなど）で、原典は `CommandFailed` を返さず子を止める（根拠：`WithUdpSend.scala:79–81,86–115`・`UdpConnection.scala:150–167`・`SelectionHandler.scala:341–345`）。I/O の前の長さの判定や、`CommandFailed` を返して子を残す案はこの論点で扱い、既定は原典どおりとする。
-- **接続型 UDP の解決済みアドレスの扱い**：原典 `UdpConnection.doConnect(address)` が引数 `address` を使わず未解決の `remoteAddress` を `channel.connect` に渡す点と、解決済みアドレスを使う場合の互換扱い（根拠：`UdpConnection.scala:55–89`）。
 
 ## 実装 Wave と検証
 
@@ -248,6 +246,17 @@ runtime の再生は本番の拡張、アクター、送受信、停止操作を
 | 5. 名前解決の統合 | Wave 3 と #1758 のリゾルバー契約。kernel の名前付き UDP 経路、domain の解決遷移、Quint・再生・Lean の拡張、U2 / C1 / C2 | DNS 成功（接続型で connect に渡すアドレスはオーナー論点の結論に従う）、キャッシュで解決した非接続型の `Send` の 3 つの失敗の経路（再試行でも送れない、初回の例外、再試行の例外）の結果、未キャッシュの否定、否定キャッシュ、キャンセルと遅延応答を std の経路で確認 |
 | 6. 互換性の確認と台帳 | Wave 4 と 5。両 adaptor で同じ統合試験を実行し、`ledger/nodes.yaml` にケースと結果を反映 | 2 ノード 13 件の原典対応と全件通過を確かめる。残る差や ignore が無いノードを `green` にする |
 
+### Wave 2a の実装結果
+
+Wave 2、3、5 をそれぞれ二つに分ける。Wave 2a は、非接続型と接続型の両方の拡張の actor を、名前解決を含めて入れる。Wave 2b は、TCP と UDP で使う `std` の `IoSelector` と、UDP のソケット factory を入れる。
+
+- `UdpExtensionId` と `UdpConnectedExtensionId` は、設定と `UdpTransport` を受け取る。selector もこの transport が開く。`with_dns` は `DnsExtensionId` を加え、これがキャッシュと `/system/IO-DNS` のマネージャの生成手順を持つ。DNS を渡さない場合、名前は DNS が知らない名前と同じく失敗する。
+- コマンドとイベントは `udp::protocol` と `udp_connected::protocol` に置く。`CommandFailed` は失敗したメッセージのオブジェクトを持つ。キャッシュにある名前への `Send` が失敗したとき、2 回とも空きが無ければ名前の代わりにアドレスが入り、初回の例外なら元のままになる。
+- 送信の受け付けと試行は domain の `SendSlot` が決める。これが案の `UdpSendState` に代わり、`ReceiveBudget` が案の `UdpReadState` に代わる。ほかの状態は各 actor のフェーズで持ち、証明する純粋な判断は無い。
+- 名前への `Connect` は、名前を引いた後に失敗する（`UdpConnection.scala:55–89` と同じ）。ソケットを作れない `Bind` は listener を止め、要求元には何も届かない（`UdpListener.scala:47–53`）。`SimpleSender` は `CommandFailed` を返す（`UdpSender.scala:43–68`）。
+- 契約は、`crates/actor/kernel/specs/interface/udp_transfer_contract.qnt` と `crates/actor/bundle/tests/udp_transfer_mbt_test.rs`、`crates/actor/kernel/specs/interface/udp_connected_contract.qnt` と `crates/actor/bundle/tests/udp_connected_mbt_test.rs` の 2 組。負の対照はそれぞれ 7 つ。証明は `UdpSending`。
+- `udp_integration_spec.rs` と `udp_connected_integration_spec.rs` は、13 ケースをメモリ上のネットワークで移植した。台帳の 2 ノードは、Wave 2b が OS のソケットで実行するまで `unported` のままにする。U4 から U6 は利用者が書いたフックの呼び出し回数を数えるケースなので、メモリ上のネットワークでの移植は transport への要求の内容を確かめる。
+
 性能の受け入れは Wave 2 で非接続型、Wave 3 で接続型の実 loopback を計測する。固定サイズのバーストと低負荷の 1 往復を分けて、ターンごとの recv 回数、受信済みデータグラムあたりの wakeup、独立した actor への制御メッセージの待ち時間、チャネル停止後の残存タスク数を記録する。上限超過、interest 無しの反復通知、解放後のタスク残留は失敗。Wave 4 では同じトレースを Wave 3 の std と Tokio で比較する。ループバックの処理量やレイテンシーには実測前の合否値を置かない。
 
-実装着手時の合意点は #1756 の共通型とオプション適用順、バッチ上限の原典差、停止後の `Readable` の扱い、送信の例外（接続型の書き込み側 ICMP を含む）と解決済みアドレスの扱い、Tokio で記録が無いときの 1 回目の送信の手段。各実装 PR で対応する原典・RED・本番経路の再生を突き合わせる。
+実装着手時の合意点は #1756 の共通型とオプション適用順、バッチ上限の原典差、停止後の `Readable` の扱い、送信の例外（接続型の書き込み側 ICMP を含む）、Tokio で記録が無いときの 1 回目の送信の手段。各実装 PR で対応する原典・RED・本番経路の再生を突き合わせる。

@@ -10491,6 +10491,18 @@
     "exclude": "pending-issue:#61",
     "reason": "No kernel code calls these operations yet: cancelling an accept, ending the outgoing half of a connection, and reading a file for a write. Pull mode, half-closed connections and file writes come with the next parts of docs/design/io-tcp-port-plan.md, which move these rows to evidence."
   },
+  "io-udp-connected": {
+    "mbt": [
+      "actor-udp-connected"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/udp_connected_contract.qnt#pendingIsOpen",
+      "crates/actor/kernel/specs/interface/udp_connected_contract.qnt#onlyAnOpenConnectionReads",
+      "crates/actor/kernel/specs/interface/udp_connected_contract.qnt#nothingEmptyIsDelivered",
+      "crates/actor/kernel/specs/interface/udp_connected_contract.qnt#invariant"
+    ],
+    "scope": "The extension for UDP with one peer, with its real manager, selection handler and connection, on a network that the replay holds. The walks connect to an address and to a name, refuse a socket at each stage, read without a limit, meet an absent peer, suspend and resume, send with and without room, disconnect, and stop the handler. After each step the answers, the interests and the bytes equal the model."
+  },
   "io-udp-limits": {
     "lean": [
       "tools/lean/product/UdpLimits/Proofs.lean#new_refines",
@@ -10509,12 +10521,42 @@
     ],
     "scope": "The settings of UDP through UdpSettings::try_from: each range, the first setting that is refused, the channels of one selector, how often a batch of a listener and of a connection reads, and how much of a datagram a buffer carries. The proofs hold for every configuration, count and length."
   },
-  "io-udp-port-pending": {
-    "exclude": "pending-issue:#63",
-    "reason": "No host implements the UDP port yet, and no actor calls it. #63 adds the UDP actors with a deterministic transport and the standard host, and moves these rows to evidence."
+  "io-udp-sending": {
+    "lean": [
+      "tools/lean/product/UdpSending/Proofs.lean#offer_refines",
+      "tools/lean/product/UdpSending/Proofs.lean#tries_refine",
+      "tools/lean/product/UdpSending/Proofs.lean#connected_asks_once",
+      "tools/lean/product/UdpSending/Proofs.lean#attempted_frees",
+      "tools/lean/product/UdpSending/Proofs.lean#clear_forgets_the_retry"
+    ],
+    "mbt": [
+      "actor-udp-transfer",
+      "actor-udp-connected"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/udp_transfer_contract.qnt#invariant",
+      "crates/actor/kernel/specs/interface/udp_connected_contract.qnt#invariant"
+    ],
+    "scope": "Which datagram a socket takes, refuses or acknowledges, and how often it asks the host to take one. The proofs hold for every state of the slot and every number of answers of the host. The replays drive the slot through the actors."
   },
   "io-udp-settings-value": {
     "exclude": "pure-dto-accessor",
     "reason": "Fields and accessors of the settings of UDP that store one value each. The numbers are checked by io-udp-limits."
+  },
+  "io-udp-transfer": {
+    "mbt": [
+      "actor-udp-transfer"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/udp_transfer_contract.qnt#pendingIsOpen",
+      "crates/actor/kernel/specs/interface/udp_transfer_contract.qnt#onlyAListenerReads",
+      "crates/actor/kernel/specs/interface/udp_transfer_contract.qnt#batchIsLimited",
+      "crates/actor/kernel/specs/interface/udp_transfer_contract.qnt#invariant"
+    ],
+    "scope": "The UDP extension with its real manager, selection handler, listener and simple sender, and a DNS extension whose manager the walk answers for, on a network that the replay holds. The walks bind, ask for a sender, refuse a socket at each stage, read batches, suspend and resume, send to addresses and to names that DNS knows, does not know or has no address for, meet a host with and without room, unbind, and stop the handler. After each step the answers, the interests and the bytes equal the model. The order of the options and the IPv6 address of a name are not walked."
+  },
+  "io-udp-value": {
+    "exclude": "pure-dto-accessor",
+    "reason": "The commands and answers of UDP: builders that store one value each, and accessors. The replays of io-udp-transfer and io-udp-connected send the commands."
   }
 }

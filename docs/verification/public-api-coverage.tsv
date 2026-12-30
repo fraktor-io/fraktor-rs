@@ -343,6 +343,9 @@ pub const fn fraktor_actor_domain::io::udp::DatagramBuffer::bytes(self) -> u32	i
 pub const fn fraktor_actor_domain::io::udp::DatagramBuffer::carried(self, datagram: usize) -> usize	io-udp-limits
 pub const fn fraktor_actor_domain::io::udp::DatagramBuffer::new(bytes: u64) -> Option<Self>	io-udp-limits
 pub const fn fraktor_actor_domain::io::udp::ReceiveBudget::read_again(&mut self) -> bool	io-udp-limits
+pub const fn fraktor_actor_domain::io::udp::SendSlot::attempted(&mut self, is_sent: bool, has_retry: bool) -> Option<SendAttempt>	io-udp-sending
+pub const fn fraktor_actor_domain::io::udp::SendSlot::clear(&mut self)	io-udp-sending
+pub const fn fraktor_actor_domain::io::udp::SendSlot::offer(&mut self, is_empty: bool) -> SendOffer	io-udp-sending
 pub const fn fraktor_actor_domain::io::udp::UdpLimits::connection_budget(self) -> ReceiveBudget	io-udp-limits
 pub const fn fraktor_actor_domain::io::udp::UdpLimits::direct_buffer(self) -> DatagramBuffer	io-udp-limits
 pub const fn fraktor_actor_domain::io::udp::UdpLimits::direct_buffer_pool_limit(self) -> u32	io-udp-limits
@@ -629,6 +632,22 @@ pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Write::new(data: B
 pub const fn fraktor_actor_kernel::kernel::io::udp::UdpSettings::limits(&self) -> UdpLimits	io-udp-limits
 pub const fn fraktor_actor_kernel::kernel::io::udp::UdpSettings::trace_logging(&self) -> bool	io-udp-settings-value
 pub const fn fraktor_actor_kernel::kernel::io::udp::UdpSettingsError::key(self) -> &'static str	io-udp-limits
+pub const fn fraktor_actor_kernel::kernel::io::udp::protocol::Bind::handler(&self) -> &ActorRef	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp::protocol::Bind::local(&self) -> SocketAddr	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp::protocol::Bind::new(handler: ActorRef, local: SocketAddr) -> Self	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp::protocol::CommandFailed::command(&self) -> &Message	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp::protocol::Send::ack(&self) -> &SendAck	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp::protocol::Send::payload(&self) -> &ByteString	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp::protocol::Send::target(&self) -> &UdpEndpoint	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp::protocol::SimpleSender::new(options: Vec<UdpSocketOption>) -> Self	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::CommandFailed::command(&self) -> &Message	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Connect::handler(&self) -> &ActorRef	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Connect::local(&self) -> Option<SocketAddr>	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Connect::remote(&self) -> &UdpEndpoint	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Connect::with_local(mut self, local: SocketAddr) -> Self	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Send::ack(&self) -> &SendAck	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Send::new(payload: ByteString) -> Self	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Send::payload(&self) -> &ByteString	io-udp-value
 pub const fn fraktor_actor_kernel::kernel::message::MessageCast::type_name(&self) -> &'static str	serialize-messages-verification
 pub const fn fraktor_actor_kernel::kernel::pattern::AskStart::decide(recipient_terminated: bool, timeout_is_zero: bool) -> Self	ask-start
 pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::ack() -> Self	status-reply
@@ -3071,6 +3090,9 @@ pub enum fraktor_actor_domain::io::tcp::ResumeVerdict	io-tcp-decision
 pub enum fraktor_actor_domain::io::tcp::WriteProgress	io-tcp-decision
 pub enum fraktor_actor_domain::io::tcp::WriteVerdict	io-tcp-decision
 pub enum fraktor_actor_domain::io::udp::ReceiveBudget	io-udp-limits
+pub enum fraktor_actor_domain::io::udp::SendAttempt	io-udp-sending
+pub enum fraktor_actor_domain::io::udp::SendOffer	io-udp-sending
+pub enum fraktor_actor_domain::io::udp::SendSlot	io-udp-sending
 pub enum fraktor_actor_domain::io::udp::UdpSetting	io-udp-limits
 pub enum fraktor_actor_domain::pattern::AskAwaiter<W>	data-value
 pub enum fraktor_actor_domain::pattern::AskCompletionAction	ask-lifecycle
@@ -3177,6 +3199,12 @@ pub enum fraktor_actor_kernel::kernel::io::tcp::protocol::ConnectionClosed	io-tc
 pub enum fraktor_actor_kernel::kernel::io::tcp::protocol::TcpCommand	io-tcp-connection
 pub enum fraktor_actor_kernel::kernel::io::tcp::protocol::TcpEvent	io-tcp-connection
 pub enum fraktor_actor_kernel::kernel::io::tcp::protocol::WriteAck	io-tcp-connection
+pub enum fraktor_actor_kernel::kernel::io::udp::protocol::SendAck	io-udp-transfer
+pub enum fraktor_actor_kernel::kernel::io::udp::protocol::UdpCommand	io-udp-transfer
+pub enum fraktor_actor_kernel::kernel::io::udp::protocol::UdpEndpoint	io-udp-transfer
+pub enum fraktor_actor_kernel::kernel::io::udp::protocol::UdpEvent	io-udp-transfer
+pub enum fraktor_actor_kernel::kernel::io::udp_connected::protocol::UdpConnectedCommand	io-udp-connected
+pub enum fraktor_actor_kernel::kernel::io::udp_connected::protocol::UdpConnectedEvent	io-udp-connected
 pub enum fraktor_actor_kernel::kernel::pattern::AskError	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::pattern::AskStart	ask-start
 pub enum fraktor_actor_kernel::kernel::pattern::StatusAskError	gap-actor-time
@@ -3214,10 +3242,10 @@ pub enum fraktor_actor_port::io::options::TcpSocketOption	io-port-value
 pub enum fraktor_actor_port::io::requests::AcceptMode	io-port-value
 pub enum fraktor_actor_port::io::requests::CloseMode	io-port-value
 pub enum fraktor_actor_port::io::requests::Interest	io-port-value
-pub enum fraktor_actor_port::io::udp::UdpOpenRequest	io-udp-port-pending
+pub enum fraktor_actor_port::io::udp::UdpOpenRequest	io-udp-transfer
 pub enum fraktor_actor_port::io::udp::UdpSocketOption	io-port-value
-pub enum fraktor_actor_port::io::udp::outcomes::UdpRecvOutcome	io-udp-port-pending
-pub enum fraktor_actor_port::io::udp::outcomes::UdpSendOutcome	io-udp-port-pending
+pub enum fraktor_actor_port::io::udp::outcomes::UdpRecvOutcome	io-udp-transfer
+pub enum fraktor_actor_port::io::udp::outcomes::UdpSendOutcome	io-udp-transfer
 pub enum fraktor_actor_port::scheduler::TickOutcome	gap-ports
 pub enum fraktor_actor_port::shutdown_hook::ShutdownHookError	coordinated-shutdown-hooks
 pub enum fraktor_actor_port::supervision::RunOutcome	gap-ports
@@ -5106,6 +5134,9 @@ pub fn fraktor_actor_kernel::kernel::io::BufferPool::idle(&self) -> usize	io-buf
 pub fn fraktor_actor_kernel::kernel::io::BufferPool::new(buffer_size: usize, limit: usize, locks: &dyn LockFactory) -> Self	io-buffer-pool
 pub fn fraktor_actor_kernel::kernel::io::BufferPool::shutdown(&self)	io-buffer-pool
 pub fn fraktor_actor_kernel::kernel::io::IoExtension::manager_ref(&self) -> ActorRef	io-extension-manager
+pub fn fraktor_actor_kernel::kernel::io::dns::DnsExt::cached(&self, request: &Resolve) -> Option<Arc<Resolved>>	io-udp-transfer
+pub fn fraktor_actor_kernel::kernel::io::dns::DnsExt::resolve(&self, request: Resolve, asker: &ActorRef) -> Option<Arc<Resolved>>	io-udp-transfer
+pub fn fraktor_actor_kernel::kernel::io::dns::DnsExtensionId::new(cache: Arc<SimpleDnsCache>, resolver: Props) -> Self	io-udp-transfer
 pub fn fraktor_actor_kernel::kernel::io::dns::DomainName::as_str(&self) -> &str	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::DomainName::parse(reader: &mut WireReader<'_>) -> Result<Self, WireFormatError>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::Message::additional_records(&self) -> &[ResourceRecord]	gap-host-sync
@@ -5131,6 +5162,7 @@ pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::additional
 pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::name(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::new(name: impl Into<String>, records: Vec<ResourceRecord>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::records(&self) -> &[ResourceRecord]	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::socket_address(&self, port: u16) -> Option<SocketAddr>	io-udp-transfer
 pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::with_additional_records(mut self, additional_records: Vec<ResourceRecord>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::io::dns::resolver::AsyncDnsResolver::props<F>(settings: Arc<DnsSettingsValues>, cache: Arc<SimpleDnsCache>, client_factory: F, id_generator: Arc<dyn IdGenerator>) -> Props where F: Fn(&mut ActorContext<'_>, &[SocketAddr]) -> Vec<ActorRef> + Send + Sync + 'static	dns-resolution
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	dns-nameserver-address
@@ -5188,8 +5220,24 @@ pub fn fraktor_actor_kernel::kernel::io::tcp::protocol::Connect::new(remote: Soc
 pub fn fraktor_actor_kernel::kernel::io::tcp::protocol::Connect::with_options(mut self, options: SocketOptions) -> Self	io-tcp-value
 pub fn fraktor_actor_kernel::kernel::io::tcp::protocol::Write::with_ack(mut self, ack: WriteAck) -> Self	io-tcp-value
 pub fn fraktor_actor_kernel::kernel::io::tcp::protocol::WriteCommand::elements(&self) -> &[Write]	io-tcp-value
+pub fn fraktor_actor_kernel::kernel::io::udp::UdpExtensionId::new(settings: UdpSettings, transport: Box<dyn UdpTransport>) -> Self	io-udp-transfer
+pub fn fraktor_actor_kernel::kernel::io::udp::UdpExtensionId::with_dns(mut self, dns: DnsExtensionId) -> Self	io-udp-transfer
 pub fn fraktor_actor_kernel::kernel::io::udp::UdpSettings::management_dispatcher(&self) -> &str	io-udp-settings-value
 pub fn fraktor_actor_kernel::kernel::io::udp::UdpSettings::worker_dispatcher(&self) -> &str	io-udp-settings-value
+pub fn fraktor_actor_kernel::kernel::io::udp::protocol::Bind::options(&self) -> &[UdpSocketOption]	io-udp-value
+pub fn fraktor_actor_kernel::kernel::io::udp::protocol::Bind::with_options(mut self, options: Vec<UdpSocketOption>) -> Self	io-udp-value
+pub fn fraktor_actor_kernel::kernel::io::udp::protocol::Send::new(payload: ByteString, target: impl Into<UdpEndpoint>) -> Self	io-udp-value
+pub fn fraktor_actor_kernel::kernel::io::udp::protocol::Send::with_ack(mut self, ack: Message) -> Self	io-udp-value
+pub fn fraktor_actor_kernel::kernel::io::udp::protocol::Send::with_token(mut self, token: Message) -> Self	io-udp-value
+pub fn fraktor_actor_kernel::kernel::io::udp::protocol::SimpleSender::options(&self) -> &[UdpSocketOption]	io-udp-value
+pub fn fraktor_actor_kernel::kernel::io::udp::protocol::UdpEndpoint::named(host: impl Into<String>, port: u16) -> Self	io-udp-value
+pub fn fraktor_actor_kernel::kernel::io::udp_connected::UdpConnectedExtensionId::new(settings: UdpConnectedSettings, transport: Box<dyn UdpTransport>) -> Self	io-udp-connected
+pub fn fraktor_actor_kernel::kernel::io::udp_connected::UdpConnectedExtensionId::with_dns(mut self, dns: DnsExtensionId) -> Self	io-udp-connected
+pub fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Connect::new(handler: ActorRef, remote: impl Into<UdpEndpoint>) -> Self	io-udp-value
+pub fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Connect::options(&self) -> &[UdpSocketOption]	io-udp-value
+pub fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Connect::with_options(mut self, options: Vec<UdpSocketOption>) -> Self	io-udp-value
+pub fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Send::with_ack(mut self, ack: Message) -> Self	io-udp-value
+pub fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Send::with_token(mut self, token: Message) -> Self	io-udp-value
 pub fn fraktor_actor_kernel::kernel::message::Envelope::new(recipient: ActorRef, message: Message, sender: ActorRef) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::message::Message::consistent_hash_key(&self) -> Option<ConsistentHashKey>	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::display_text(&self) -> String	gap-data-types
@@ -10003,6 +10051,15 @@ pub fraktor_actor_domain::io::tcp::WriteVerdict::RefuseFull	io-tcp-decision
 pub fraktor_actor_domain::io::tcp::WriteVerdict::RefuseSuspended	io-tcp-decision
 pub fraktor_actor_domain::io::udp::ReceiveBudget::Connection	io-udp-limits
 pub fraktor_actor_domain::io::udp::ReceiveBudget::Listener { reads_left: i32 }	io-udp-limits
+pub fraktor_actor_domain::io::udp::SendAttempt::Done	io-udp-sending
+pub fraktor_actor_domain::io::udp::SendAttempt::Fail	io-udp-sending
+pub fraktor_actor_domain::io::udp::SendAttempt::TryLater	io-udp-sending
+pub fraktor_actor_domain::io::udp::SendOffer::Acknowledge	io-udp-sending
+pub fraktor_actor_domain::io::udp::SendOffer::Refuse	io-udp-sending
+pub fraktor_actor_domain::io::udp::SendOffer::Take	io-udp-sending
+pub fraktor_actor_domain::io::udp::SendSlot::Free	io-udp-sending
+pub fraktor_actor_domain::io::udp::SendSlot::Held	io-udp-sending
+pub fraktor_actor_domain::io::udp::SendSlot::Retried	io-udp-sending
 pub fraktor_actor_domain::io::udp::UdpLimitsConfig::direct_buffer_pool_limit: i32	io-udp-limits
 pub fraktor_actor_domain::io::udp::UdpLimitsConfig::direct_buffer_size: u64	io-udp-limits
 pub fraktor_actor_domain::io::udp::UdpLimitsConfig::max_channels: Option<i32>	io-udp-limits
@@ -10509,6 +10566,30 @@ pub fraktor_actor_kernel::kernel::io::udp::UdpSettingsConfig::limits: UdpLimitsC
 pub fraktor_actor_kernel::kernel::io::udp::UdpSettingsConfig::management_dispatcher: String	io-udp-settings-value
 pub fraktor_actor_kernel::kernel::io::udp::UdpSettingsConfig::trace_logging: bool	io-udp-settings-value
 pub fraktor_actor_kernel::kernel::io::udp::UdpSettingsConfig::worker_dispatcher: String	io-udp-settings-value
+pub fraktor_actor_kernel::kernel::io::udp::protocol::SendAck::Ack(Message)	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::SendAck::NoAck(Option<Message>)	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::UdpCommand::Bind(Bind)	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::UdpCommand::ResumeReading	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::UdpCommand::Send(Send)	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::UdpCommand::SimpleSender(SimpleSender)	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::UdpCommand::SuspendReading	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::UdpCommand::Unbind	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::UdpEndpoint::Address(SocketAddr)	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::UdpEndpoint::Named { host: String, port: u16 }	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::UdpEvent::Bound(SocketAddr)	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::UdpEvent::CommandFailed(CommandFailed)	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::UdpEvent::Received { data: ByteString, sender: SocketAddr }	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::UdpEvent::SimpleSenderReady	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp::protocol::UdpEvent::Unbound	io-udp-transfer
+pub fraktor_actor_kernel::kernel::io::udp_connected::protocol::UdpConnectedCommand::Connect(Connect)	io-udp-connected
+pub fraktor_actor_kernel::kernel::io::udp_connected::protocol::UdpConnectedCommand::Disconnect	io-udp-connected
+pub fraktor_actor_kernel::kernel::io::udp_connected::protocol::UdpConnectedCommand::ResumeReading	io-udp-connected
+pub fraktor_actor_kernel::kernel::io::udp_connected::protocol::UdpConnectedCommand::Send(Send)	io-udp-connected
+pub fraktor_actor_kernel::kernel::io::udp_connected::protocol::UdpConnectedCommand::SuspendReading	io-udp-connected
+pub fraktor_actor_kernel::kernel::io::udp_connected::protocol::UdpConnectedEvent::CommandFailed(CommandFailed)	io-udp-connected
+pub fraktor_actor_kernel::kernel::io::udp_connected::protocol::UdpConnectedEvent::Connected	io-udp-connected
+pub fraktor_actor_kernel::kernel::io::udp_connected::protocol::UdpConnectedEvent::Disconnected	io-udp-connected
+pub fraktor_actor_kernel::kernel::io::udp_connected::protocol::UdpConnectedEvent::Received(ByteString)	io-udp-connected
 pub fraktor_actor_kernel::kernel::pattern::AskError::AskTimedOut(AskTimeoutError)	data-value
 pub fraktor_actor_kernel::kernel::pattern::AskError::Failed(Arc<dyn Error + Send + Sync>)	gap-actor-time
 pub fraktor_actor_kernel::kernel::pattern::AskError::WaitTimedOut	gap-actor-time
@@ -10696,16 +10777,16 @@ pub fraktor_actor_port::io::requests::Interest::Write	io-port-value
 pub fraktor_actor_port::io::requests::ListenRequest::backlog: i32	io-port-value
 pub fraktor_actor_port::io::requests::ListenRequest::local: SocketAddr	io-port-value
 pub fraktor_actor_port::io::requests::ListenRequest::options: SocketOptions	io-port-value
-pub fraktor_actor_port::io::udp::UdpOpenRequest::Bind { local: SocketAddr, options: Vec<UdpSocketOption> }	io-udp-port-pending
-pub fraktor_actor_port::io::udp::UdpOpenRequest::Connect { remote: SocketAddr, local: Option<SocketAddr>, options: Vec<UdpSocketOption> }	io-udp-port-pending
-pub fraktor_actor_port::io::udp::UdpOpenRequest::SimpleSender { options: Vec<UdpSocketOption> }	io-udp-port-pending
+pub fraktor_actor_port::io::udp::UdpOpenRequest::Bind { local: SocketAddr, options: Vec<UdpSocketOption> }	io-udp-transfer
+pub fraktor_actor_port::io::udp::UdpOpenRequest::Connect { remote: SocketAddr, local: Option<SocketAddr>, options: Vec<UdpSocketOption> }	io-udp-connected
+pub fraktor_actor_port::io::udp::UdpOpenRequest::SimpleSender { options: Vec<UdpSocketOption> }	io-udp-transfer
 pub fraktor_actor_port::io::udp::UdpSocketOption::Broadcast(bool)	io-port-value
 pub fraktor_actor_port::io::udp::UdpSocketOption::Inet(InetSocketOption)	io-port-value
-pub fraktor_actor_port::io::udp::outcomes::UdpRecvOutcome::PeerUnreachable	io-udp-port-pending
-pub fraktor_actor_port::io::udp::outcomes::UdpRecvOutcome::Received { len: usize, peer: SocketAddr }	io-udp-port-pending
-pub fraktor_actor_port::io::udp::outcomes::UdpRecvOutcome::WouldBlock	io-udp-port-pending
-pub fraktor_actor_port::io::udp::outcomes::UdpSendOutcome::Sent	io-udp-port-pending
-pub fraktor_actor_port::io::udp::outcomes::UdpSendOutcome::WouldBlock	io-udp-port-pending
+pub fraktor_actor_port::io::udp::outcomes::UdpRecvOutcome::PeerUnreachable	io-udp-connected
+pub fraktor_actor_port::io::udp::outcomes::UdpRecvOutcome::Received { len: usize, peer: SocketAddr }	io-udp-transfer
+pub fraktor_actor_port::io::udp::outcomes::UdpRecvOutcome::WouldBlock	io-udp-transfer
+pub fraktor_actor_port::io::udp::outcomes::UdpSendOutcome::Sent	io-udp-transfer
+pub fraktor_actor_port::io::udp::outcomes::UdpSendOutcome::WouldBlock	io-udp-transfer
 pub fraktor_actor_port::scheduler::TickOutcome::Advanced	gap-ports
 pub fraktor_actor_port::scheduler::TickOutcome::Sleep(Duration)	gap-ports
 pub fraktor_actor_port::scheduler::TickOutcome::Stopped	gap-ports
@@ -13069,7 +13150,9 @@ pub mod fraktor_actor_kernel::kernel::io::selection_handler	namespace
 pub mod fraktor_actor_kernel::kernel::io::tcp	namespace
 pub mod fraktor_actor_kernel::kernel::io::tcp::protocol	namespace
 pub mod fraktor_actor_kernel::kernel::io::udp	namespace
+pub mod fraktor_actor_kernel::kernel::io::udp::protocol	io-udp-transfer
 pub mod fraktor_actor_kernel::kernel::io::udp_connected	namespace
+pub mod fraktor_actor_kernel::kernel::io::udp_connected::protocol	io-udp-connected
 pub mod fraktor_actor_kernel::kernel::message	namespace
 pub mod fraktor_actor_kernel::kernel::pattern	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::backoff	namespace
@@ -13769,6 +13852,8 @@ pub struct fraktor_actor_kernel::kernel::execution_context::SerializedSuspendabl
 pub struct fraktor_actor_kernel::kernel::io::BufferAllocationError	io-buffer-pool
 pub struct fraktor_actor_kernel::kernel::io::BufferLease	io-buffer-pool
 pub struct fraktor_actor_kernel::kernel::io::BufferPool	io-buffer-pool
+pub struct fraktor_actor_kernel::kernel::io::dns::DnsExt	io-udp-transfer
+pub struct fraktor_actor_kernel::kernel::io::dns::DnsExtensionId	io-udp-transfer
 pub struct fraktor_actor_kernel::kernel::io::dns::DomainName	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::Message	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::MessageFlags	gap-host-sync
@@ -13812,9 +13897,20 @@ pub struct fraktor_actor_kernel::kernel::io::tcp::protocol::Connect	io-tcp-value
 pub struct fraktor_actor_kernel::kernel::io::tcp::protocol::Register	io-tcp-value
 pub struct fraktor_actor_kernel::kernel::io::tcp::protocol::Write	io-tcp-value
 pub struct fraktor_actor_kernel::kernel::io::tcp::protocol::WriteCommand	io-tcp-value
+pub struct fraktor_actor_kernel::kernel::io::udp::UdpExt	io-udp-transfer
+pub struct fraktor_actor_kernel::kernel::io::udp::UdpExtensionId	io-udp-transfer
 pub struct fraktor_actor_kernel::kernel::io::udp::UdpSettings	io-udp-settings-value
 pub struct fraktor_actor_kernel::kernel::io::udp::UdpSettingsConfig	io-udp-settings-value
 pub struct fraktor_actor_kernel::kernel::io::udp::UdpSettingsError	io-udp-limits
+pub struct fraktor_actor_kernel::kernel::io::udp::protocol::Bind	io-udp-value
+pub struct fraktor_actor_kernel::kernel::io::udp::protocol::CommandFailed	io-udp-value
+pub struct fraktor_actor_kernel::kernel::io::udp::protocol::Send	io-udp-value
+pub struct fraktor_actor_kernel::kernel::io::udp::protocol::SimpleSender	io-udp-value
+pub struct fraktor_actor_kernel::kernel::io::udp_connected::UdpConnectedExt	io-udp-connected
+pub struct fraktor_actor_kernel::kernel::io::udp_connected::UdpConnectedExtensionId	io-udp-connected
+pub struct fraktor_actor_kernel::kernel::io::udp_connected::protocol::CommandFailed	io-udp-value
+pub struct fraktor_actor_kernel::kernel::io::udp_connected::protocol::Connect	io-udp-value
+pub struct fraktor_actor_kernel::kernel::io::udp_connected::protocol::Send	io-udp-value
 pub struct fraktor_actor_kernel::kernel::message::Envelope	gap-data-types
 pub struct fraktor_actor_kernel::kernel::message::Message	gap-data-types
 pub struct fraktor_actor_kernel::kernel::message::MessageCast	serialize-messages-verification
@@ -15139,8 +15235,8 @@ pub trait fraktor_actor_port::io::IoSelector: Send + Sync	io-tcp-connection
 pub trait fraktor_actor_port::io::TcpListenerChannel: Send + Sync	io-tcp-connection
 pub trait fraktor_actor_port::io::TcpStreamChannel: Send + Sync	io-tcp-connection
 pub trait fraktor_actor_port::io::TcpTransport: Send + Sync	io-tcp-connection
-pub trait fraktor_actor_port::io::udp::UdpSocketChannel: Send + Sync	io-udp-port-pending
-pub trait fraktor_actor_port::io::udp::UdpTransport: Send + Sync	io-udp-port-pending
+pub trait fraktor_actor_port::io::udp::UdpSocketChannel: Send + Sync	io-udp-transfer
+pub trait fraktor_actor_port::io::udp::UdpTransport: Send + Sync	io-udp-transfer
 pub trait fraktor_actor_port::scheduler::SchedulerTick: Send + Sync	gap-ports
 pub trait fraktor_actor_port::shutdown_hook::ShutdownHooks: Send + Sync	coordinated-shutdown-hooks
 pub trait fraktor_actor_port::supervision::FailureCatcher: Send + Sync	gap-ports
