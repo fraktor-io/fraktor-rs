@@ -1,0 +1,579 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2015-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Replays `specs/interface/sub_flow_group_by_contract.qnt` on `Source::group_by`,
+//! `Flow::group_by`, and `PortOps::group_by` (including `try_group_by`, `group_by_optional`,
+//! `merge_substreams`, `merge_substreams_with_parallelism`, `concat_substreams`, and `to`)
+//! through real running streams.
+
+use std::{
+  error::Error,
+  fmt,
+  num::NonZeroUsize,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
+};
+
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  dsl::{Flow, RunnableGraph, Sink, Source, SubFlow},
+  error::StreamError,
+  graph_ops::{GraphDsl, GraphFlow, GraphFragment, GraphStage},
+  io::IllegalArgumentError,
+  operators::{sink::ForeachSink, SinkStage},
+  shape::{Inlet, InletId, Outlet},
+  stage::{callback::AsyncCallback, CreateContext, InHandler, StageContext, StageLogic},
+  substream::TooManySubstreamsOpenError,
+  supervision::SupervisionDecider,
+  traversal::NotUsed,
+};
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
+use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
+  port_user::{Act, PortUser},
+  resting_system::RestingSystem,
+};
+
+const SPEC: &str = "specs/interface/sub_flow_group_by_contract.qnt";
+
+const ELEM_KEY0: u32 = 10;
+const ELEM_KEY1: u32 = 11;
+const ELEM_NULL_KEY: u32 = 90;
+const ELEM_KEY_ERROR: u32 = 99;
+
+const RUNS: &[(&str, usize)] = &[
+  ("mergeTwoGroupsTest", 5),
+  ("nullKeyFailsWithIllegalArgumentTest", 3),
+  ("keyErrorStopsAndResumesTest", 5),
+  ("maxSubstreamsZeroResumesTest", 3),
+  ("exceedingMaxSubstreamsFailsTest", 3),
+  ("closedSubstreamRecreationTest", 5),
+  ("closedSubstreamDropsWithoutRecreationTest", 5),
+  ("concatSubstreamsSequentialGroupsTest", 4),
+  ("sinkEachMaterializesPerSubstreamTest", 4),
+  ("downstreamCancelCancelsUpstreamTest", 2),
+];
+
+const MUTANTS: &[Mutant<'_>] = &[
+  Mutant {
+    name: "BugNullKeyIsDroppedWhenStopping",
+    run: "nullKeyFailsWithIllegalArgumentTest",
+    edits: &[("phase: FailedNullKey,", "phase: Open,")],
+    violates: ("openNeverCancelsUpstream", "sendNullKey"),
+    diverges: "nullKeyFailsWithIllegalArgumentTest step 2 SendNullKey.phase: expected {\"tag\":\"Open\"}, got {\"tag\":\"FailedNullKey\"}",
+  },
+  Mutant {
+    name: "BugExceedingBudgetAllowsExtraKey",
+    run: "exceedingMaxSubstreamsFailsTest",
+    edits: &[("    } else if (usedBudget(state) >= state.maxSubstreams) {\n      if (state.resuming) {\n        state' = {\n          maxSubstreams: state.maxSubstreams,\n          recreate: state.recreate,\n          subTake: state.subTake,\n          resuming: state.resuming,\n          mode: state.mode,\n          phase: Open,\n          sub0: state.sub0,\n          sub1: state.sub1,\n          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped + 1,\n          upstreamCancelled: false,\n        }\n      } else {\n        state' = {\n          maxSubstreams: state.maxSubstreams,\n          recreate: state.recreate,\n          subTake: state.subTake,\n          resuming: state.resuming,\n          mode: state.mode,\n          phase: FailedTooMany,\n          sub0: state.sub0,\n          sub1: state.sub1,\n          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped,\n          upstreamCancelled: true,\n        }\n      }\n    } else {\n      val nextSub1 =", "    } else if (false) {\n      state' = state\n    } else {\n      val nextSub1 =")],
+    violates: ("budgetRespected", "sendKey1"),
+    diverges: "exceedingMaxSubstreamsFailsTest step 2 SendKey1.count1: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugZeroMaxEmitsElement",
+    run: "maxSubstreamsZeroResumesTest",
+    edits: &[("          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped + 1,\n          upstreamCancelled: false,\n        }\n      } else {\n        state' = {\n          maxSubstreams: state.maxSubstreams,\n          recreate: state.recreate,\n          subTake: state.subTake,\n          resuming: state.resuming,\n          mode: state.mode,\n          phase: FailedTooMany,\n          sub0: state.sub0,\n          sub1: state.sub1,\n          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped,\n          upstreamCancelled: true,\n        }\n      }\n    } else {\n      val nextSub0 =", "          count0: state.count0 + 1,\n          count1: state.count1,\n          emitted: state.emitted + 1,\n          dropped: state.dropped,\n          upstreamCancelled: false,\n        }\n      } else {\n        state' = {\n          maxSubstreams: state.maxSubstreams,\n          recreate: state.recreate,\n          subTake: state.subTake,\n          resuming: state.resuming,\n          mode: state.mode,\n          phase: FailedTooMany,\n          sub0: state.sub0,\n          sub1: state.sub1,\n          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped,\n          upstreamCancelled: true,\n        }\n      }\n    } else {\n      val nextSub0 =")],
+    violates: ("zeroMaxNeverEmits", "sendKey0"),
+    diverges: "maxSubstreamsZeroResumesTest step 1 SendKey0.count0: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugClosedKeyRecreatesWhenDisallowed",
+    run: "closedSubstreamDropsWithoutRecreationTest",
+    edits: &[("else if (state.sub0 == Closed and not(state.recreate)) {", "else if (false) {")],
+    violates: ("closedSubstreamCappedWithoutRecreation", "sendKey0"),
+    diverges: "closedSubstreamDropsWithoutRecreationTest step 2 SendKey0.count0: expected 2, got 1",
+  },
+  Mutant {
+    name: "BugDownstreamCancelKeepsUpstream",
+    run: "downstreamCancelCancelsUpstreamTest",
+    edits: &[("phase: Cancelled,\n      sub0: state.sub0,\n      sub1: state.sub1,\n      count0: state.count0,\n      count1: state.count1,\n      emitted: state.emitted,\n      dropped: state.dropped,\n      upstreamCancelled: true,", "phase: Cancelled,\n      sub0: state.sub0,\n      sub1: state.sub1,\n      count0: state.count0,\n      count1: state.count1,\n      emitted: state.emitted,\n      dropped: state.dropped,\n      upstreamCancelled: false,")],
+    violates: ("failureCancelsUpstream", "downstreamCancel"),
+    diverges: "downstreamCancelCancelsUpstreamTest step 1 DownstreamCancel.upstreamCancelled: expected false, got true",
+  },
+];
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "tag")]
+enum Mode {
+  MergeAll,
+  ConcatOne,
+  SinkEach,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "tag")]
+enum Phase {
+  Open,
+  Completed,
+  FailedNullKey,
+  FailedKeyError,
+  FailedTooMany,
+  FailedUpstream,
+  Cancelled,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+struct Seen {
+  phase: Phase,
+  count0: usize,
+  count1: usize,
+  emitted: usize,
+  #[serde(rename = "upstreamCancelled")]
+  upstream_cancelled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct KeyFail;
+
+impl fmt::Display for KeyFail {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("key function failed")
+  }
+}
+
+impl Error for KeyFail {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct UpstreamBoom;
+
+impl fmt::Display for UpstreamBoom {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("upstream failed")
+  }
+}
+
+impl Error for UpstreamBoom {}
+
+#[derive(Clone, Copy)]
+enum Front {
+  Source,
+  Flow,
+  PortOps,
+}
+
+struct CountingSink {
+  count0: Arc<AtomicUsize>,
+  count1: Arc<AtomicUsize>,
+  emitted: Arc<AtomicUsize>,
+  end: Arc<Mutex<Option<Phase>>>,
+}
+
+impl CountingSink {
+  fn new() -> Self {
+    Self {
+      count0: Arc::new(AtomicUsize::new(0)),
+      count1: Arc::new(AtomicUsize::new(0)),
+      emitted: Arc::new(AtomicUsize::new(0)),
+      end: Arc::new(Mutex::new(None)),
+    }
+  }
+}
+
+struct CountingHandler {
+  count0: Arc<AtomicUsize>,
+  count1: Arc<AtomicUsize>,
+  emitted: Arc<AtomicUsize>,
+  end: Arc<Mutex<Option<Phase>>>,
+}
+
+impl InHandler for CountingHandler {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let elem = cx.grab::<u32>(InletId::new(0))?;
+    match elem {
+      | ELEM_KEY0 => {
+        self.count0.fetch_add(1, Ordering::SeqCst);
+      },
+      | ELEM_KEY1 => {
+        self.count1.fetch_add(1, Ordering::SeqCst);
+      },
+      | other => panic!("unexpected element {other}"),
+    }
+    self.emitted.fetch_add(1, Ordering::SeqCst);
+    cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+  }
+
+  fn on_upstream_finish(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    *self.end.lock().expect("end") = Some(Phase::Completed);
+    Ok(())
+  }
+
+  fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    let phase = if error.downcast_ref::<IllegalArgumentError>().is_some() {
+      Phase::FailedNullKey
+    } else if error.downcast_ref::<KeyFail>().is_some() {
+      Phase::FailedKeyError
+    } else if error.downcast_ref::<TooManySubstreamsOpenError>().is_some() {
+      Phase::FailedTooMany
+    } else {
+      Phase::FailedUpstream
+    };
+    *self.end.lock().expect("end") = Some(phase);
+    Ok(())
+  }
+}
+
+struct ForeachGraph(ForeachSink<u32>);
+
+impl GraphStage for ForeachGraph {
+  type Mat = NotUsed;
+  type Shape = Inlet<u32>;
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Inlet<u32> {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    _out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let (logic, _completion) = self.0.create_logic_and_materialized_value(in_connections[0], cx)?;
+    Ok((logic, NotUsed))
+  }
+}
+
+struct GroupedDriver {
+  system: RestingSystem,
+  threads: bool,
+  front: Front,
+  upstream: PortUser,
+  counting: CountingSink,
+  cancel_cb: Arc<Mutex<Option<AsyncCallback<()>>>>,
+  mode: Mode,
+  upstream_ended: Option<Phase>,
+}
+
+impl GroupedDriver {
+  fn new(front: Front, threads: bool) -> Self {
+    let system = if threads { RestingSystem::on_threads() } else { RestingSystem::on_this_thread() };
+    Self {
+      system,
+      threads,
+      front,
+      upstream: PortUser::default(),
+      counting: CountingSink::new(),
+      cancel_cb: Arc::new(Mutex::new(None)),
+      mode: Mode::MergeAll,
+      upstream_ended: None,
+    }
+  }
+
+  fn apply_subflow_ops<P>(mut sub: SubFlow<P, u32, u32>, sub_take: usize) -> SubFlow<P, u32, u32> {
+    sub = sub.named("groupSubFlow").add_attributes(Attributes::none()).with_attributes(Attributes::none());
+    sub = sub.map(|x| x);
+    if sub_take > 0 {
+      sub = sub.take(i64::try_from(sub_take).expect("take count"));
+    }
+    sub
+  }
+
+  fn make_counting_sink(&self) -> Sink<u32, NotUsed> {
+    let count0 = self.counting.count0.clone();
+    let count1 = self.counting.count1.clone();
+    let emitted = self.counting.emitted.clone();
+    let end = self.counting.end.clone();
+    let cancel_slot = self.cancel_cb.clone();
+    Sink::from_graph(GraphFragment::from_stage(CancelableCountingStage { count0, count1, emitted, end, cancel_slot }))
+  }
+
+  fn make_foreach_sink(&self) -> Sink<u32, NotUsed> {
+    let count0 = self.counting.count0.clone();
+    let count1 = self.counting.count1.clone();
+    let emitted = self.counting.emitted.clone();
+    let sink = ForeachSink::new(move |elem: u32| match elem {
+      | ELEM_KEY0 => {
+        count0.fetch_add(1, Ordering::SeqCst);
+        emitted.fetch_add(1, Ordering::SeqCst);
+      },
+      | ELEM_KEY1 => {
+        count1.fetch_add(1, Ordering::SeqCst);
+        emitted.fetch_add(1, Ordering::SeqCst);
+      },
+      | other => panic!("unexpected element {other}"),
+    });
+    Sink::from_graph(GraphFragment::from_stage(ForeachGraph(sink)))
+  }
+
+  fn begin(&mut self, max_substreams: usize, recreate: bool, sub_take: usize, resuming: bool, mode: Mode) {
+    self.mode = mode;
+    let source = Source::from_graph(GraphFragment::from_stage(
+      self.upstream.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0)),
+    ));
+    let attrs = if resuming {
+      Attributes::supervision_strategy(SupervisionDecider::resuming())
+    } else {
+      Attributes::supervision_strategy(SupervisionDecider::stopping())
+    };
+    let use_optional = max_substreams == 2 && !recreate && sub_take == 0 && !resuming && mode == Mode::MergeAll;
+    let use_try = resuming && max_substreams > 0;
+    let sink = self.make_counting_sink();
+    let foreach_sink = self.make_foreach_sink();
+
+    let runnable: RunnableGraph<NotUsed> = match self.front {
+      | Front::Source => {
+        let sub = if use_optional {
+          source.group_by_optional(max_substreams, |e| (*e != ELEM_NULL_KEY).then_some(*e % 2), recreate)
+        } else if use_try {
+          source.try_group_by(
+            max_substreams,
+            |e| if *e == ELEM_KEY_ERROR { Err(KeyFail) } else { Ok(*e % 2) },
+            recreate,
+          )
+        } else {
+          source.group_by(max_substreams, |e| *e % 2, recreate)
+        };
+        let sub = Self::apply_subflow_ops(sub, sub_take);
+        match mode {
+          | Mode::MergeAll => sub.merge_substreams().with_attributes(attrs).to(sink),
+          | Mode::ConcatOne => sub.concat_substreams().with_attributes(attrs).to(sink),
+          | Mode::SinkEach => sub.to(foreach_sink).with_attributes(attrs),
+        }
+      },
+      | Front::Flow => {
+        let flow = Flow::<u32, u32, NotUsed>::from_graph(GraphFlow::identity());
+        let sub = if use_optional {
+          flow.group_by_optional(max_substreams, |e| (*e != ELEM_NULL_KEY).then_some(*e % 2), recreate)
+        } else if use_try {
+          flow.try_group_by(max_substreams, |e| if *e == ELEM_KEY_ERROR { Err(KeyFail) } else { Ok(*e % 2) }, recreate)
+        } else {
+          flow.group_by(max_substreams, |e| *e % 2, recreate)
+        };
+        let sub = Self::apply_subflow_ops(sub, sub_take);
+        match mode {
+          | Mode::MergeAll => {
+            let merged =
+              sub.merge_substreams_with_parallelism(NonZeroUsize::new(4).expect("positive")).with_attributes(attrs);
+            source.via(merged).to(sink)
+          },
+          | Mode::ConcatOne => source.via(sub.concat_substreams().with_attributes(attrs)).to(sink),
+          | Mode::SinkEach => source.to(sub.to(foreach_sink).with_attributes(attrs)),
+        }
+      },
+      | Front::PortOps => {
+        let mut builder = GraphDsl::new();
+        let (src_out, src_mat) = source.graph().add_to(&mut builder).expect("add source");
+        let sink_in = if mode == Mode::SinkEach {
+          None
+        } else {
+          let (inlet, sink_mat) = sink.graph().add_to(&mut builder).expect("add sink");
+          builder.discard(sink_mat).expect("discard sink mat");
+          Some(inlet)
+        };
+        let port = builder.from(src_out);
+        let sub = if use_optional {
+          port.group_by_optional(max_substreams, |e| (*e != ELEM_NULL_KEY).then_some(*e % 2), recreate)
+        } else if use_try {
+          port.try_group_by(max_substreams, |e| if *e == ELEM_KEY_ERROR { Err(KeyFail) } else { Ok(*e % 2) }, recreate)
+        } else {
+          port.group_by(max_substreams, |e| *e % 2, recreate)
+        }
+        .expect("wire group_by");
+        let sub = Self::apply_subflow_ops(sub, sub_take);
+        match mode {
+          | Mode::MergeAll => {
+            let out = sub.merge_substreams().expect("merge substreams");
+            out.to(sink_in.expect("sink inlet")).expect("wire sink");
+          },
+          | Mode::ConcatOne => {
+            let out = sub.concat_substreams().expect("concat substreams");
+            out.to(sink_in.expect("sink inlet")).expect("wire sink");
+          },
+          | Mode::SinkEach => {
+            sub.to(foreach_sink).expect("wire sink each");
+          },
+        }
+        let closed = builder.build(src_mat).expect("build closed graph");
+        RunnableGraph::from_graph(closed).with_attributes(attrs)
+      },
+    };
+    runnable.run(&self.system.materializer).expect("a running graph");
+  }
+
+  fn seen(&self) -> Seen {
+    let upstream_cancelled = self.upstream.sight().output_end == Some("cancelled");
+    let phase = if self.mode == Mode::SinkEach {
+      self.upstream_ended.unwrap_or(Phase::Open)
+    } else {
+      self.counting.end.lock().expect("end").unwrap_or(Phase::Open)
+    };
+    Seen {
+      phase,
+      count0: self.counting.count0.load(Ordering::SeqCst),
+      count1: self.counting.count1.load(Ordering::SeqCst),
+      emitted: self.counting.emitted.load(Ordering::SeqCst),
+      upstream_cancelled,
+    }
+  }
+}
+
+struct CancelableCountingStage {
+  count0: Arc<AtomicUsize>,
+  count1: Arc<AtomicUsize>,
+  emitted: Arc<AtomicUsize>,
+  end: Arc<Mutex<Option<Phase>>>,
+  cancel_slot: Arc<Mutex<Option<AsyncCallback<()>>>>,
+}
+
+impl GraphStage for CancelableCountingStage {
+  type Mat = NotUsed;
+  type Shape = Inlet<u32>;
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Inlet<u32> {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    _out_connections: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let mut logic = StageLogic::new(in_connections, Vec::new());
+    logic.set_in_handler(
+      0,
+      Box::new(CountingHandler {
+        count0: self.count0.clone(),
+        count1: self.count1.clone(),
+        emitted: self.emitted.clone(),
+        end: self.end.clone(),
+      }),
+    );
+    logic.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+    let end = self.end.clone();
+    let cancel = logic.async_callback(move |cx, ()| {
+      *end.lock().expect("end") = Some(Phase::Cancelled);
+      cx.cancel(InletId::new(0), None);
+      Ok(())
+    });
+    *self.cancel_slot.lock().expect("cancel slot") = Some(cancel);
+    Ok((logic, NotUsed))
+  }
+}
+
+impl ReplayDriver for GroupedDriver {
+  type State = Seen;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["state"], nondet: &["lastAction"] }
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
+      | "Begin" => {
+        self.begin(
+          pick(step, "maxSubstreams"),
+          pick(step, "recreate"),
+          pick(step, "subTake"),
+          pick(step, "resuming"),
+          pick(step, "mode"),
+        );
+      },
+      | "SendKey0" => self.upstream.act(Act::Give(ELEM_KEY0)),
+      | "SendKey1" => self.upstream.act(Act::Give(ELEM_KEY1)),
+      | "SendNullKey" => self.upstream.act(Act::Give(ELEM_NULL_KEY)),
+      | "SendKeyError" => self.upstream.act(Act::Give(ELEM_KEY_ERROR)),
+      | "UpstreamComplete" => {
+        self.upstream_ended = Some(Phase::Completed);
+        self.upstream.act(Act::Complete);
+      },
+      | "UpstreamFail" => {
+        self.upstream_ended = Some(Phase::FailedUpstream);
+        self.upstream.act(Act::Fail(StreamError::from_error(UpstreamBoom)));
+      },
+      | "DownstreamCancel" => {
+        let cb = self.cancel_cb.lock().expect("cancel cb").clone().expect("sink materialized");
+        cb.invoke(());
+      },
+      | other => panic!("the driver does not know the action `{other}`"),
+    }
+    self.system.rest();
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.seen())
+  }
+}
+
+impl Driver for GroupedDriver {
+  type State = Seen;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<GroupedDriver> for Seen {
+  fn from_driver(driver: &GroupedDriver) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Drop for GroupedDriver {
+  fn drop(&mut self) {
+    assert_eq!(self.system.pooled_runs() > 0, self.threads, "the actors run where the test wants them to");
+  }
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn sub_flow_group_by_source_replays_the_runs() {
+  replay_mbt(SPEC, RUNS, || GroupedDriver::new(Front::Source, false));
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn sub_flow_group_by_flow_replays_the_runs_on_threads() {
+  replay_mbt(SPEC, RUNS, || GroupedDriver::new(Front::Flow, true));
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn sub_flow_group_by_port_ops_replays_the_runs() {
+  replay_mbt(SPEC, RUNS, || GroupedDriver::new(Front::PortOps, false));
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn sub_flow_group_by_rejects_the_mutants() {
+  assert_rejects_mutants(SPEC, MUTANTS, || GroupedDriver::new(Front::Source, false));
+}

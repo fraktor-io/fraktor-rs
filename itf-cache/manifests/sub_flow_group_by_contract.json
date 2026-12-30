@@ -1,0 +1,155 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "sub_flow_group_by_contract/closedSubstreamDropsWithoutRecreationTest": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/closedSubstreamDropsWithoutRecreationTest.itf.json",
+      "kind": "test",
+      "test": "closedSubstreamDropsWithoutRecreationTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "a0071e25e3f6c36edfa322d92607437e43a09735b22ed9264dcf822df593dbd5"
+    },
+    "sub_flow_group_by_contract/closedSubstreamRecreationTest": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/closedSubstreamRecreationTest.itf.json",
+      "kind": "test",
+      "test": "closedSubstreamRecreationTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "442b65f228d9ba55d3676fb2cca31aadb68541eadd069825ff222b03b0adc0ba"
+    },
+    "sub_flow_group_by_contract/concatSubstreamsSequentialGroupsTest": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/concatSubstreamsSequentialGroupsTest.itf.json",
+      "kind": "test",
+      "test": "concatSubstreamsSequentialGroupsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "fe3acff96800df8869a3ee1ea360360cce14449f4b2cc53ac307899fc1e12202"
+    },
+    "sub_flow_group_by_contract/downstreamCancelCancelsUpstreamTest": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/downstreamCancelCancelsUpstreamTest.itf.json",
+      "kind": "test",
+      "test": "downstreamCancelCancelsUpstreamTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "cc64c8cf2fbca5cfd47049135c0d00a5b91c1f3299a0071f33b23fb09dc197a8"
+    },
+    "sub_flow_group_by_contract/exceedingMaxSubstreamsFailsTest": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/exceedingMaxSubstreamsFailsTest.itf.json",
+      "kind": "test",
+      "test": "exceedingMaxSubstreamsFailsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "28a0c0ec1f6a365dfc953dd1e21c29889bd64283652946bf05e5b0415e1fe1e7"
+    },
+    "sub_flow_group_by_contract/keyErrorStopsAndResumesTest": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/keyErrorStopsAndResumesTest.itf.json",
+      "kind": "test",
+      "test": "keyErrorStopsAndResumesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "357f09c8e991354ad29ac8183ff2119b1d08494079dcf2aff1b335868e304227"
+    },
+    "sub_flow_group_by_contract/maxSubstreamsZeroResumesTest": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/maxSubstreamsZeroResumesTest.itf.json",
+      "kind": "test",
+      "test": "maxSubstreamsZeroResumesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "8e34fcbbcd3bd6f97f9031fb58e38a983274db27bd76ae9b58cf4a4c8c9cf738"
+    },
+    "sub_flow_group_by_contract/mergeTwoGroupsTest": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/mergeTwoGroupsTest.itf.json",
+      "kind": "test",
+      "test": "mergeTwoGroupsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "6e15cc1ce504448b1afa1c49fe5be278ba52288d5187526d43206b4c2d090b90"
+    },
+    "sub_flow_group_by_contract/mutant/BugClosedKeyRecreatesWhenDisallowed": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/mutant/BugClosedKeyRecreatesWhenDisallowed.itf.json",
+      "kind": "test",
+      "test": "closedSubstreamDropsWithoutRecreationTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "8e3c9c8ec427cda04b32c248f9436ae4ed1895fc842f9a26a3245ff8e82f3d07"
+    },
+    "sub_flow_group_by_contract/mutant/BugDownstreamCancelKeepsUpstream": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/mutant/BugDownstreamCancelKeepsUpstream.itf.json",
+      "kind": "test",
+      "test": "downstreamCancelCancelsUpstreamTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "54ff67c3c2bfc5e49d60be9079e5acb33b00ad8c3da061747c850d69926e1cc1"
+    },
+    "sub_flow_group_by_contract/mutant/BugExceedingBudgetAllowsExtraKey": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/mutant/BugExceedingBudgetAllowsExtraKey.itf.json",
+      "kind": "test",
+      "test": "exceedingMaxSubstreamsFailsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "cd9d0a728c98731b96e39832298630c7e7cb248fea8c4ee44468003afab87ea6"
+    },
+    "sub_flow_group_by_contract/mutant/BugNullKeyIsDroppedWhenStopping": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/mutant/BugNullKeyIsDroppedWhenStopping.itf.json",
+      "kind": "test",
+      "test": "nullKeyFailsWithIllegalArgumentTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "2f374fdf91cf1e70b5dfca4c67ca04eec5501102153c2013c9ec63d7ebdc462f"
+    },
+    "sub_flow_group_by_contract/mutant/BugZeroMaxEmitsElement": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/mutant/BugZeroMaxEmitsElement.itf.json",
+      "kind": "test",
+      "test": "maxSubstreamsZeroResumesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "7ead96f6223c7371ac47fe1408c5dadc29161aa2c4db090f4db5f7d7c678a710"
+    },
+    "sub_flow_group_by_contract/nullKeyFailsWithIllegalArgumentTest": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/nullKeyFailsWithIllegalArgumentTest.itf.json",
+      "kind": "test",
+      "test": "nullKeyFailsWithIllegalArgumentTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "1dc442716d49436665bbc360d51f3005f7117b01a2e9e0fdb1c4c05affe64d49"
+    },
+    "sub_flow_group_by_contract/sinkEachMaterializesPerSubstreamTest": {
+      "spec": "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt",
+      "trace": "itf-cache/traces/sub_flow_group_by_contract/sinkEachMaterializesPerSubstreamTest.itf.json",
+      "kind": "test",
+      "test": "sinkEachMaterializesPerSubstreamTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1da8a85dd1fbc3c7c14384d513ee5c97e73c76f8da8e5ac77b6bda7b125d1e58",
+      "itf_json_hash": "1fda5f30da4ca98aa117330dc9359f1812c7d0acc68a954c364a337c4423b13a"
+    }
+  }
+}
