@@ -21,6 +21,7 @@ use std::{
   fmt,
   sync::{Arc, Mutex},
   thread,
+  time::Duration,
 };
 
 use fraktor_stream_kernel::kernel::{
@@ -112,6 +113,15 @@ pub(crate) struct OperatorBench {
 impl OperatorBench {
   /// Starts a stream whose operator is `operator`, under `strategy`.
   pub(crate) fn start(threads: bool, strategy: Strategy, operator: Flow<u32, u32, NotUsed>) -> Self {
+    Self::try_start(threads, strategy, operator).expect("a running stream")
+  }
+
+  /// Like [`start`](Self::start) for an operator that may refuse to start.
+  pub(crate) fn try_start(
+    threads: bool,
+    strategy: Strategy,
+    operator: Flow<u32, u32, NotUsed>,
+  ) -> Result<Self, StreamError> {
     let mut system = if threads { RestingSystem::on_threads() } else { RestingSystem::on_this_thread() };
     let logs = system.log_records();
     let (sender, receiver) = (PortUser::default(), PortUser::default());
@@ -134,11 +144,15 @@ impl OperatorBench {
       .via(operator.add_attributes(Attributes::supervision_strategy(decider)))
       .via(recorded)
       .to(sink)
-      .run(&system.materializer)
-      .expect("a running stream");
+      .run(&system.materializer)?;
     let mut bench = Self { system, threads, logs, sender, receiver, sender_end: None, asks: 0, got };
     bench.system.rest();
-    bench
+    Ok(bench)
+  }
+
+  /// Lets the time `by` pass for the stream.
+  pub(crate) fn advance(&mut self, by: Duration) {
+    self.system.advance(by);
   }
 
   /// Plays one step of the spec behind `Start`; `element` is what `SenderGives` gives.

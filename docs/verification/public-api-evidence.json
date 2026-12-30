@@ -8932,6 +8932,22 @@
     ],
     "scope": "log of FlowWithContext and SourceWithContext logs the element of each pair without its context, or what extract makes of it, and passes the pair unchanged. The levels come from with_attributes, the logger from the materializer or the user, and the supervision strategy decides about a failed extract. The replays run every form of log and with_attributes."
   },
+  "stream-with-context-throttle": {
+    "lean": [
+      "tools/lean/product/StreamStage6/Proofs.lean#validate_ok_implies_valid_rate",
+      "tools/lean/product/StreamStage6/Proofs.lean#validate_rejects_non_positive_cost",
+      "tools/lean/product/StreamStage6/Proofs.lean#automatic_burst_at_least_one",
+      "tools/lean/product/StreamStage6/Proofs.lean#emit_when_no_delay"
+    ],
+    "mbt": [
+      "stream-with-context-throttle",
+      "stream-with-context-throttle-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/with_context_throttle_contract.qnt#invariant"
+    ],
+    "scope": "throttle of FlowWithContext and SourceWithContext limits the pairs, or the costs of their elements, with a token bucket and keeps each context with its element. Shaping holds a pair back until its tokens have come and the completion waits for it, and Enforcing fails above the rate. Invalid arguments are refused in the order of Pekko. The supervision strategy decides about a failed cost function, but not about a negative cost. The replays run every form of throttle, on FlowWithContext and on SourceWithContext, with cost functions that panic and that return an Err."
+  },
   "stream-with-context-propagation": {
     "mbt": [
       "stream-with-context-propagation"

@@ -150,6 +150,7 @@ mod unfold_resource_detached_cleanup_mbt_test;
 mod unzip_with_mbt_test;
 mod with_context_log_mbt_test;
 mod with_context_side_sink_mbt_test;
+mod with_context_throttle_mbt_test;
 mod zip_latest_with_mbt_test;
 mod zip_n_mbt_test;
 mod zip_with_mbt_test;
