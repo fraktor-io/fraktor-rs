@@ -5570,6 +5570,7 @@ pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::narrow<U: 'static>(&self
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::new(inner: Arc<dyn ActorRefImpl<T>>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::tell(&self, message: T)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::tell_erased<M: Send + 'static>(&self, message: M)	serialize-messages-verification
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::to_nothing(&self) -> ActorRef<Infallible>	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageError>	typed-try-tell
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::uid(&self) -> i32	gap-typed-runtime

@@ -43,6 +43,10 @@ impl<U: Send + 'static> ActorRefImpl<U> for AnyActorRef<U> {
     self.target.tell_boxed(ErasedMessage::new(message));
   }
 
+  fn tell_boxed(&self, message: ErasedMessage) {
+    self.target.tell_boxed(message);
+  }
+
   fn tell_any(&self, message: ErasedMessage) {
     self.target.tell_any(message);
   }

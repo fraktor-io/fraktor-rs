@@ -31,6 +31,9 @@ pub struct ErasedMessage {
 
 impl ErasedMessage {
   /// Captures the message type before erasing it.
+  ///
+  /// Of a `Box<dyn Any + Send>` it can only capture the name of the box. Whoever boxes a message
+  /// passes its own type here instead, as [`ActorRef::tell_erased`](crate::actor_ref::ActorRef::tell_erased) does.
   pub fn new<T: Send + 'static>(message: T) -> Self {
     Self { payload: ErasedContextView::<T>::erase_message(message), name: type_name::<T>() }
   }

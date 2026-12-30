@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::error::InvalidMessageError;
 
 use crate::internal::{
-  actor_ref::{ActorRefImpl, AnyActorRef, IgnoreRef, NarrowRef, NothingRef, UpcastRef},
+  actor_ref::{ActorRefImpl, AnyActorRef, ErasedMessage, IgnoreRef, NarrowRef, NothingRef, UpcastRef},
   adapter::classic::ClassicRef,
 };
 
@@ -152,6 +152,17 @@ impl<T: 'static> ActorRef<T> {
 }
 
 impl ActorRef<Box<dyn Any + Send>> {
+  /// Sends a message of any type to the actor in a box, with the name of its type.
+  ///
+  /// A `Box<dyn Any + Send>` given to [`tell`](Self::tell) does not say what its message is called.
+  /// [`serialize-messages`](fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_serialize_messages)
+  /// looks at that name, as Pekko looks at `getClass.getName`
+  /// (`actor/dungeon/Dispatch.scala:189-193`). It then knows only the messages whose types are
+  /// registered, and refuses all others.
+  pub fn tell_erased<M: Send + 'static>(&self, message: M) {
+    self.inner.tell_boxed(ErasedMessage::new(message));
+  }
+
   /// Returns a reference to the same actor that accepts `U`, and delivers
   /// each message boxed.
   ///

@@ -21,6 +21,7 @@
 //! `9fbd2283b1cf701c90a1223bf621942c191db61f`). A typed message of fraktor lies in an envelope that
 //! hands it out by value, and need not be `Clone`.
 
+use std::any::{type_name, Any};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
@@ -265,6 +266,43 @@ fn a_kept_message_that_cannot_be_cloned_is_unhandled_and_can_be_read() {
   fixture.system.guardian().unsafe_upcast::<Request>().tell(ORIGINAL);
   assert_eq!(fixture.received(), []);
   assert_eq!(unhandled.try_iter().collect::<Vec<_>>(), [Some(2), Some(2)]);
+}
+
+/// The settings that exempt the messages of this test by the names of their types.
+fn exempting_this_crate() -> ActorSystemSetup {
+  let prefix = type_name::<Request>().strip_suffix("Request").unwrap();
+  let settings = SerializationSettings::default().with_serialize_messages(true);
+  ActorSystemSetup::empty().with_setup(settings.with_no_verification_prefixes(&[prefix]))
+}
+
+#[test]
+fn a_boxed_message_keeps_the_name_that_exempts_it() {
+  let mut fixture = Fixture::<Request>::new(exempting_this_crate());
+  let boxed = fixture.system.guardian().unsafe_upcast::<Box<dyn Any + Send>>();
+  boxed.tell_erased(ORIGINAL);
+  assert_eq!(fixture.received(), [ORIGINAL]);
+}
+
+#[test]
+fn a_refused_boxed_message_is_reported_by_its_own_name() {
+  let settings = SerializationSettings::default().with_serialize_messages(true);
+  let mut fixture = Fixture::<Request>::new(ActorSystemSetup::empty().with_setup(settings));
+  let boxed = fixture.system.guardian().unsafe_upcast::<Box<dyn Any + Send>>();
+  boxed.tell_erased(ORIGINAL);
+  assert_eq!(fixture.received(), []);
+  let failures = fixture.failures(&fixture.system.guardian().classic_ref().unwrap());
+  let [failure] = failures.as_slice() else { panic!("one failure: {failures:?}") };
+  let name = type_name::<Request>();
+  assert!(failure.to_string().contains(&format!("message of type {name} for testing")), "{failure}");
+}
+
+/// The type of a message in a plain box is known, and its name is looked up.
+#[test]
+fn a_registered_message_in_a_plain_box_is_verified_by_its_registered_name() {
+  let mut fixture = Fixture::<Request>::new(of_requests(Answer::Reads(|| Message::new(DECODED))));
+  let boxed = fixture.system.guardian().unsafe_upcast::<Box<dyn Any + Send>>();
+  boxed.tell(Box::new(ORIGINAL));
+  assert_eq!(fixture.received(), [DECODED]);
 }
 
 #[test]

@@ -48,6 +48,10 @@ impl<T: Send + 'static> ActorRefImpl<T> for ClassicRef<T> {
     self.target.tell(CarriedMessage::new(message).into_message(), self.target.no_sender());
   }
 
+  fn tell_boxed(&self, message: ErasedMessage) {
+    message.deliver(&self.target);
+  }
+
   fn tell_any(&self, message: ErasedMessage) {
     message.deliver(&self.target);
   }
