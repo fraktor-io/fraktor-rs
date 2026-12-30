@@ -16,8 +16,9 @@
 
 //! Port of `stream-tests/.../scaladsl/FlowFilterSpec.scala`.
 //!
-//! The cases at `:74-95` and `:96-98` are open. Pekko's `Filter` pulls in `preStart` and holds one element until it
-//! is asked for (`Ops.scala:105-139`), but the stage of `FlowWithContext::filter` pulls only on demand.
+//! The cases at `:74-95` and `:96-98` are open. They need the stage of `Flow.filter` (`Flow.scala:1569`), which pulls
+//! in `preStart` and holds one element until it is asked for (`Ops.scala:105-139`). The other cases run
+//! `FlowWithContext::filter`, which pulls only on demand, as Pekko's does (`FlowWithContextOps.scala:215-216`).
 
 extern crate fraktor_actor;
 
