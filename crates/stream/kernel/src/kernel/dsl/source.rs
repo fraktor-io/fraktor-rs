@@ -35,7 +35,7 @@ use crate::kernel::{
   attributes::Attributes,
   boundary::{virtual_processor::VirtualProcessor, Publisher, Subscriber},
   error::StreamError,
-  graph_ops::{GraphFlow, GraphFragment},
+  graph_ops::{junction::JunctionConfigError, GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
   operators::{
     basic_sources_sinks::{MaybePromise, MaybeSource, NeverSource, SinkValue, TickSource},
@@ -571,6 +571,29 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
   #[must_use]
   pub fn zip_with_index(self) -> Source<(Out, i64), Mat> {
     self.via_stage(ZipWithIndexStage::new())
+  }
+
+  /// Emits `segment_size` elements of this source, then as many of each of `those` in turn, and starts
+  /// again (`Source.interleaveAll`, `Flow.scala:3470-3483`).
+  ///
+  /// An input that completes loses its turn. The stream completes with its last input, or with its first
+  /// one if `eager_close`, and fails with any of them. Without `those` this source stays as it is,
+  /// whatever `segment_size` is.
+  ///
+  /// # Errors
+  ///
+  /// Returns a [`JunctionConfigError`] if there are `those` and `segment_size` is zero, or if a number
+  /// exceeds `u32::MAX`.
+  pub fn interleave_all<Mat2: Send + 'static>(
+    self,
+    those: Vec<Source<Out, Mat2>>,
+    segment_size: usize,
+    eager_close: bool,
+  ) -> Result<Self, JunctionConfigError> {
+    if those.is_empty() {
+      return Ok(self);
+    }
+    Ok(self.via(Flow::interleaving(those, segment_size, eager_close)?))
   }
 
   /// Logs each element, completion, failure, and cancellation (`Source.log`).
