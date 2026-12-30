@@ -114,6 +114,7 @@ mod graph_wire_tap_spec;
 mod graph_zip_latest_spec;
 mod graph_zip_n_spec;
 mod graph_zip_spec;
+mod graph_zip_with_n_spec;
 mod head_sink_spec;
 mod hub_release_spec;
 mod hub_spec;
