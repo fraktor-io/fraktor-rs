@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Real-path `quint-connect` and cached ITF replays of `specs/impl/traversal_subscription_rollback_impl.qnt`
-//! over `StreamMaterializer`, `GraphDsl`, `RunnableGraph`, `ActorOutputBoundary`, and `VirtualPublisher`.
+//! over `StreamMaterializer`, `GraphDsl`, `RunnableGraph`, `ActorOutputBoundary`, and the publisher of `Sink::as_publisher`.
 
 use std::mem;
 use std::sync::{
@@ -26,7 +26,7 @@ use std::sync::{
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription, VirtualPublisher},
+  boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
   dsl::{RunnableGraph, Sink, Source},
   error::{MaterializerError, StreamError},
   graph_ops::GraphDsl,
@@ -208,7 +208,7 @@ enum MaterializeOutcome {
 }
 
 type DirectWire = (Arc<TrackedPublisher>, Arc<TrackedSubscriber>);
-type VirtualSlot = Arc<Mutex<Option<Arc<VirtualPublisher<i32>>>>>;
+type VirtualSlot = Arc<Mutex<Option<Arc<dyn Publisher<i32>>>>>;
 
 fn connect<M: Send + 'static>(builder: &mut GraphDsl, source: Source<i32>, sink: Sink<i32, M>) {
   let (out, left) = source.graph().add_to(builder).expect("add source");
@@ -385,9 +385,8 @@ impl RollbackDriver {
       assert!(slot.lock().unwrap().is_none(), "virtual publisher created before materialization");
       return SubStatus::Absent;
     }
-    let vp = slot.lock().unwrap().clone().expect("virtual publisher captured during visit");
+    assert!(slot.lock().unwrap().is_some(), "virtual publisher captured during visit");
     let Some(subscriber) = &self.late_subscriber else {
-      assert_eq!(vp.state_name(), "HasPublisher", "virtual publisher must hold registered publisher until subscribe");
       assert_eq!(publisher.subscribes(), 0, "underlying publisher must not subscribe before late subscriber arrives");
       assert_eq!(publisher.cancels(), 0, "unsubscribed publisher must not cancel");
       return SubStatus::AwaitingLate;

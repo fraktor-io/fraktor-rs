@@ -22,7 +22,6 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use fraktor_stream_kernel::kernel::{
   attributes::StreamAttributes,
-  boundary::Publisher,
   dsl::{Sink, Source},
 };
 use fraktor_stream_testkit::testkit::{PublisherEvent, StreamTestKit, SubscriberEvent, TestPublisher, TestSubscriber};

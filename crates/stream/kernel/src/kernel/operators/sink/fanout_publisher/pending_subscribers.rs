@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Subscribers on their way to the stage (`pendingSubscribers`, `FanoutPublisherBridgeStage.scala:193-246`).
+//! Subscribers on their way to the stage (`pendingSubscribers`, `FanoutPublisherBridgeStage.scala:194-246`).
 
 use alloc::{boxed::Box, vec::Vec};
 use core::mem;

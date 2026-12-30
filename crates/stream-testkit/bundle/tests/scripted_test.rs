@@ -32,7 +32,7 @@ use std::{
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  boundary::{Publisher, Subscription},
+  boundary::Subscription,
   dsl::{Flow, Sink, Source},
   traversal::NotUsed,
 };

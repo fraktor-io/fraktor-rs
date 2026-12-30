@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The subscription of one subscriber (`FanoutPublisherBridgeSubscription`, `FanoutPublisherBridgeStage.scala:171-184`).
+//! The subscription of one subscriber (`FanoutPublisherBridgeSubscription`, `FanoutPublisherBridgeStage.scala:173-184`).
 
 use super::stage_input::StageInput;
 use crate::kernel::{boundary::Subscription, error::StreamError, stage::callback::AsyncCallback};

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The registered subscribers, the newest first (`subscriptions`, `SubscriberManagement.scala:92-99`).
+//! The registered subscribers, the newest first (`subscriptions`, `SubscriberManagement.scala:100-101`).
 
 use alloc::{
   collections::{vec_deque::Iter, VecDeque},

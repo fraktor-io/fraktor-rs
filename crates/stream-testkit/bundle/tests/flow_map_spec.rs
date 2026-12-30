@@ -24,7 +24,6 @@ use std::ops::RangeInclusive;
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  boundary::Publisher,
   dsl::{Sink, Source},
   operators::MapStage,
 };

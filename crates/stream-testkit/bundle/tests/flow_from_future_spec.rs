@@ -132,7 +132,7 @@ fn published(promise: &TestPromise<i32>, mat: &StreamSystem) -> Arc<dyn Publishe
   let sender = promise.clone();
   let stage = FutureStage(FutureSource::new(move || sender.future()));
   let source = Source::from_graph(GraphFragment::from_stage(stage));
-  source.run_with(&Sink::as_fanout_publisher(), mat).expect("the stream runs")
+  source.run_with(&Sink::as_publisher(true), mat).expect("the stream runs")
 }
 
 /// A Flow based on a Future must: produce elements with multiple subscribers (`FlowFromFutureSpec.scala:79-95`).

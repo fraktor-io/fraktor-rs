@@ -8086,8 +8086,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::named(self, name: impl
 pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::run(&self, materializer: &StreamMaterializer) -> Result<M, StreamError>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
-pub fn fraktor_stream_kernel::kernel::dsl::Sink::as_fanout_publisher() -> Self	stream-fanout-publisher-sink
-pub fn fraktor_stream_kernel::kernel::dsl::Sink::as_publisher(fanout: bool) -> Self	gap-stream-dsl
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::as_publisher(fanout: bool) -> Self	stream-fanout-publisher-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::async_boundary(self) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::collection() -> Self	stream-seq-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::foreach_async<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Result<Self, StreamError> where Fut: Future<Output = Result<(), StreamError>> + Send + 'static	stream-foreach-async-sink

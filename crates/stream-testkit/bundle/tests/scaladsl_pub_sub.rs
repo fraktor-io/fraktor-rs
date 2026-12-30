@@ -35,7 +35,7 @@ use std::sync::{
 };
 
 use fraktor_stream_kernel::kernel::{
-  boundary::VirtualPublisher,
+  boundary::Publisher,
   dsl::{Flow, Sink, Source},
   error::StreamError,
   materializer::StreamMaterializer,
@@ -58,7 +58,7 @@ pub(crate) fn sum() -> Sink<i32, SinkValue<i32>> {
 
 /// `Source.fromPublisher(publisher).runFold(0)(_ + _)`.
 fn run_sum(
-  publisher: Arc<VirtualPublisher<i32>>,
+  publisher: Arc<dyn Publisher<i32>>,
   materializer: &StreamMaterializer,
 ) -> Result<SinkValue<i32>, StreamError> {
   Source::from_publisher(publisher).run_with(&sum(), materializer)

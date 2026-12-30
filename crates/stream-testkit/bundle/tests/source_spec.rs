@@ -24,7 +24,6 @@ use std::sync::{
 };
 
 use fraktor_stream_kernel::kernel::{
-  boundary::Publisher,
   dsl::{Sink, Source},
   error::{AdditionalSubscriberError, StreamError},
   interpreter::{Connection, GraphInterpreter},

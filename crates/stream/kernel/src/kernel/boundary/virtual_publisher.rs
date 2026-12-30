@@ -250,3 +250,10 @@ impl<T: Send + 'static> Publisher<T> for VirtualPublisher<T> {
     self.subscribe_inner(subscriber, false)
   }
 }
+
+/// The materializer keeps one reference to register the island output, the user gets the other one.
+impl<T: Send + 'static> Publisher<T> for Arc<VirtualPublisher<T>> {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) -> Result<(), StreamError> {
+    self.subscribe_inner(subscriber, false)
+  }
+}

@@ -29,7 +29,7 @@ use std::{fmt::Debug, sync::Arc, thread::sleep, time::Duration};
 use fraktor_stream_kernel::kernel::{
   async_map::map_async::MapAsyncStage,
   attributes::{Attributes, StreamAttributes, SubscriptionTimeoutMode},
-  boundary::{Publisher, Subscription},
+  boundary::Subscription,
   dsl::{Flow, Sink, Source},
   error::StreamError,
   graph_ops::{GraphFlow, GraphFragment},
@@ -171,7 +171,7 @@ impl StreamPuppet {
 }
 
 /// Runs `source` into `Sink.asPublisher(false)`, to which a manual probe subscribes.
-fn published<T: Send + 'static>(
+fn published<T: Clone + Send + 'static>(
   source: &Source<T>,
   materializer: &StreamMaterializer,
 ) -> (Arc<TestSubscriber<T>>, Arc<dyn Subscription>) {
