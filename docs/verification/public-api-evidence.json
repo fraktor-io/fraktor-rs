@@ -8836,6 +8836,21 @@
     ],
     "scope": "also_to and also_to_context hold the flow back for a slow side sink and end with it, wire_tap and wire_tap_context let it miss elements and go on without it, the sink gets the element or the context of each pair, and via_mat and map_materialized_value build the value of the flow, not that of the sink."
   },
+  "stream-unzip-with": {
+    "mbt": [
+      "stream-unzip-with",
+      "stream-unzip-with-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/unzip_with_contract.qnt#everyRunningOutputGetsTheElement",
+      "crates/stream/kernel/specs/interface/unzip_with_contract.qnt#asksOnceEveryRunningOutputPulled",
+      "crates/stream/kernel/specs/interface/unzip_with_contract.qnt#runsWhileAnOutputRuns",
+      "crates/stream/kernel/specs/interface/unzip_with_contract.qnt#theLastCauseGoesUpstream",
+      "crates/stream/kernel/specs/interface/unzip_with_contract.qnt#aFailedFunctionIsReportedOnce",
+      "crates/stream/kernel/specs/interface/unzip_with_contract.qnt#theEndOfTheSenderReachesTheOutputs"
+    ],
+    "scope": "UnzipWith asks its input once every running output pulled, and hands each of them its part of the element. It runs until the last output leaves, whose cause goes upstream. A failure of the function is logged once and fails the stage, whatever the decider says. ElementTuple and FanOutTupleShape name the outlets by their place in the tuple."
+  },
   "stream-zip-latest-with": {
     "lean": [
       "tools/lean/product/StreamDomain/LatestInputs.lean#stage_follows_the_contract",
@@ -8878,6 +8893,37 @@
       "crates/stream/kernel/specs/interface/zip_n_contract.qnt#invariant"
     ],
     "scope": "ZipN and ZipWithN take one element of each input for a row, in the order of the inputs, and ask an input again when its element has left. An input that completes without a waiting element ends the stream at once, and one that completes behind its element ends it after the row of that element. A failed zipper fails the stream under Stop only; Resume and Restart drop the row and keep the demand. Without an input every demand gets an empty row. The replays run ZipN::new, ZipWithN::new and ZipWithN::try_new, wired from and to the ports of their UniformFanInShape."
+  },
+  "stream-zip-with": {
+    "mbt": [
+      "stream-zip-with",
+      "stream-zip-with-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/zip_with_contract.qnt#pairsStayAligned",
+      "crates/stream/kernel/specs/interface/zip_with_contract.qnt#aFullPairIsServedAtOnce",
+      "crates/stream/kernel/specs/interface/zip_with_contract.qnt#everyDemandGetsOneElement",
+      "crates/stream/kernel/specs/interface/zip_with_contract.qnt#aWaitingInputIsNotAsked",
+      "crates/stream/kernel/specs/interface/zip_with_contract.qnt#completesWithAnExhaustedInput",
+      "crates/stream/kernel/specs/interface/zip_with_contract.qnt#completesBehindItsPairs",
+      "crates/stream/kernel/specs/interface/zip_with_contract.qnt#theDeciderIsObeyed",
+      "crates/stream/kernel/specs/interface/zip_with_contract.qnt#aFailureEndsTheStream",
+      "crates/stream/kernel/specs/interface/zip_with_contract.qnt#anEndedStageHasNoSender"
+    ],
+    "scope": "ZipWith hands one element of every input to the function once the output waits, emits the result, and asks every input again. A failure of the function obeys the decider: Stop fails the stream, Resume and Restart drop the elements and keep the demand. The stage completes with the first input that ends, behind its waiting element. ElementTuple and FanInTupleShape name the inlets by their place in the tuple."
+  },
+  "stream-zip-with-decision": {
+    "lean": [
+      "tools/lean/product/StreamDomain/ZipInputs.lean#calls_the_function_iff_demand_and_every_input",
+      "tools/lean/product/StreamDomain/ZipInputs.lean#calls_the_function_iff_pending_is_zero",
+      "tools/lean/product/StreamDomain/ZipInputs.lean#push_takes_one_from_pending",
+      "tools/lean/product/StreamDomain/ZipInputs.lean#pull_adds_every_input_to_pending",
+      "tools/lean/product/StreamDomain/ZipInputs.lean#result_uses_up_the_demand",
+      "tools/lean/product/StreamDomain/ZipInputs.lean#dropped_elements_leave_the_demand",
+      "tools/lean/product/StreamDomain/ZipInputs.lean#completes_with_an_input_without_element",
+      "tools/lean/product/StreamDomain/ZipInputs.lean#an_ended_input_still_has_its_element"
+    ],
+    "scope": "ZipInputs calls the function exactly when the output waits and an element of every input waits, which is when `pending` of Pekko is zero, and completes the stage without one more pull after an input ended."
   },
   "stream-zip-unzip-alignment": {
     "mbt": [

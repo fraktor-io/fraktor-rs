@@ -64,6 +64,8 @@ pub(crate) struct Sight {
   pub(crate) asked: bool,
   /// How its output ended: "cancelled" or, by itself, "ended".
   pub(crate) output_end: Option<&'static str>,
+  /// The cause with which its output was cancelled.
+  pub(crate) cancel_cause: Option<StreamError>,
   acts: Option<AsyncCallback<Act>>,
 }
 
@@ -167,9 +169,11 @@ impl OutHandler for PortUser {
   fn on_downstream_finish(
     &mut self,
     _cx: &mut StageContext<'_>,
-    _cause: Option<StreamError>,
+    cause: Option<StreamError>,
   ) -> Result<(), StreamError> {
-    self.sight().output_end = Some("cancelled");
+    let mut sight = self.sight();
+    sight.output_end = Some("cancelled");
+    sight.cancel_cause = cause;
     Ok(())
   }
 }
