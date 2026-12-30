@@ -26,7 +26,10 @@ mod stream_system;
 use std::{
   env,
   num::NonZeroUsize,
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+  },
   thread::sleep,
   time::{Duration, Instant},
 };
@@ -254,16 +257,21 @@ fn a_group_by_substream_is_named_with_its_number() {
 
 type Shared<T> = Arc<Mutex<Option<T>>>;
 
-/// Offers nothing, and keeps the cause with which its downstream cancels.
-struct KeepsCause(Shared<StreamError>);
+/// Offers nothing, records when its downstream first pulls, and keeps the cause with which its
+/// downstream cancels.
+struct KeepsCause {
+  pulled: Arc<AtomicBool>,
+  cause: Shared<StreamError>,
+}
 
 impl OutHandler for KeepsCause {
   fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.pulled.store(true, Ordering::Release);
     Ok(())
   }
 
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    *self.0.lock().expect("cause") = cause;
+    *self.cause.lock().expect("cause") = cause;
     cx.complete_stage();
     Ok(())
   }
@@ -278,19 +286,20 @@ impl SourceStage for KeepsCause {
     _: &CreateContext<'_>,
   ) -> Result<(StageLogic, NotUsed), StreamError> {
     let mut logic = StageLogic::new(vec![], vec![out_conn]);
-    logic.set_out_handler(0, Box::new(Self(self.0.clone())));
+    logic.set_out_handler(0, Box::new(Self { pulled: self.pulled.clone(), cause: self.cause.clone() }));
     Ok((logic, NotUsed))
   }
 }
 
-/// Runs a source that offers nothing into `sub`, and returns the slot for the cause of a cancellation.
-fn run_into_substream(sub: &SubSink<i32>, system: &StreamSystem) -> Shared<StreamError> {
+/// Runs a source that offers nothing into `sub`, returning its pull flag and cancellation slot.
+fn run_into_substream(sub: &SubSink<i32>, system: &StreamSystem) -> (Arc<AtomicBool>, Shared<StreamError>) {
+  let pulled = Arc::new(AtomicBool::new(false));
   let cause = Shared::default();
   let sink = Sink::from_graph(GraphFragment::from_stage(SinkOf(sub.clone())));
-  Source::from_graph(GraphFragment::from_stage(SourceOf(KeepsCause(cause.clone()))))
+  Source::from_graph(GraphFragment::from_stage(SourceOf(KeepsCause { pulled: pulled.clone(), cause: cause.clone() })))
     .run_with(&sink, system)
     .expect("the substream runs");
-  cause
+  (pulled, cause)
 }
 
 /// `SubSink`, `StreamOfStreams.scala:885-886`, with the names of `FlattenMerge` (`:215`) and of
@@ -319,8 +328,13 @@ fn the_sink_of_a_flattened_source_is_named_after_its_operator() {
     probe.request(1);
     let sub = await_some("the sink of the inner source", || handed_out.lock().expect("sink").take());
 
-    let first = run_into_substream(&sub, &system);
-    let second = run_into_substream(&sub, &system);
+    let (first_pulled, first) = run_into_substream(&sub, &system);
+    // `SubSink` binds `Status::Materialized` asynchronously in `pre_start`
+    // (`StreamOfStreams.scala:847-886`) and replays the pending `RequestOne` that `FlattenStage`
+    // scheduled on `probe.request(1)`. Wait for `first`'s pull before spawning `second` so
+    // `second` cannot overtake `first` and steal the binding.
+    await_some("the first materialization to bind", || first_pulled.load(Ordering::Acquire).then_some(()));
+    let (_second_pulled, second) = run_into_substream(&sub, &system);
     let error = await_some("the cancellation", || second.lock().expect("cause").take());
     assert!(error.downcast_ref::<SubstreamMaterializedTwiceError>().is_some(), "{error}");
     assert_eq!(error.to_string(), format!("Substream Sink({name}) cannot be materialized more than once"));
