@@ -67028,6 +67028,196 @@
       "max_samples": 1,
       "qnt_closure_hash": "cc211291c1f086ec725b6887003b3390eb04f8da39679922eeaddc4e8d291374",
       "itf_json_hash": "f792a94db3287565b8e741a37a5ec1c9e1262102c4354242f5493586027cb589"
+    },
+    "collect_first_while_contract/collectFirstEndsWithTheFirstAnswerTest": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/collectFirstEndsWithTheFirstAnswerTest.itf.json",
+      "kind": "test",
+      "test": "collectFirstEndsWithTheFirstAnswerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "11164e3811a0893b05371ceede02ff5b0db4475c3f41cbb6c44aae0721380f01"
+    },
+    "collect_first_while_contract/collectFirstOfAnEmptyStreamCompletesTest": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/collectFirstOfAnEmptyStreamCompletesTest.itf.json",
+      "kind": "test",
+      "test": "collectFirstOfAnEmptyStreamCompletesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "643a85f22901cbfd6c3986fb31e853742dfdfdecfc92c35e3e333a3a763d1071"
+    },
+    "collect_first_while_contract/collectFirstRestartSkipsTheFailedElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/collectFirstRestartSkipsTheFailedElementTest.itf.json",
+      "kind": "test",
+      "test": "collectFirstRestartSkipsTheFailedElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "aa632fb207b8203cea0f5cba8806305066116bd10b5cf12d084bf57d830b477c"
+    },
+    "collect_first_while_contract/collectFirstResumeSkipsTheFailedElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/collectFirstResumeSkipsTheFailedElementTest.itf.json",
+      "kind": "test",
+      "test": "collectFirstResumeSkipsTheFailedElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "72f0f98a05581b5e401d1cf77431c954bdb6312a86274848798f64c49dc7a58d"
+    },
+    "collect_first_while_contract/collectFirstStopFailsTheStreamTest": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/collectFirstStopFailsTheStreamTest.itf.json",
+      "kind": "test",
+      "test": "collectFirstStopFailsTheStreamTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "f882dcf5d307f02f7a049528ec19897486b47360781bde753a6643ef7fd1ba4c"
+    },
+    "collect_first_while_contract/collectFirstWithoutAnAnswerCompletesTest": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/collectFirstWithoutAnAnswerCompletesTest.itf.json",
+      "kind": "test",
+      "test": "collectFirstWithoutAnAnswerCompletesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "8442f39cff2303c6b58fc5bd15a6c9b8aaa558fb7dd356d41a0f92b06ed553fb"
+    },
+    "collect_first_while_contract/collectWhileEndsWithoutAnAnswerTest": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/collectWhileEndsWithoutAnAnswerTest.itf.json",
+      "kind": "test",
+      "test": "collectWhileEndsWithoutAnAnswerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "2cd0f09533b797b0ee0dc2183223ca6bdbe5fb0da9817653bb2e883d743c461a"
+    },
+    "collect_first_while_contract/collectWhileRestartSkipsTheFailedElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/collectWhileRestartSkipsTheFailedElementTest.itf.json",
+      "kind": "test",
+      "test": "collectWhileRestartSkipsTheFailedElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "5c197da126f9ea12b7f0705a3096902e9542bca6a2734903dbb70ad5fad257a9"
+    },
+    "collect_first_while_contract/collectWhileResumeCompletesBehindAFailedLastElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/collectWhileResumeCompletesBehindAFailedLastElementTest.itf.json",
+      "kind": "test",
+      "test": "collectWhileResumeCompletesBehindAFailedLastElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "acc63db706e4d9a44c1703f8ac0cbe4f01b880b719181137d9b54b61978e4a8e"
+    },
+    "collect_first_while_contract/collectWhileStopFailsTheStreamTest": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/collectWhileStopFailsTheStreamTest.itf.json",
+      "kind": "test",
+      "test": "collectWhileStopFailsTheStreamTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "a5000f22d9aaf3fef295f863076305fb32ae2abf18e8166516efcf0ca3b604fa"
+    },
+    "collect_first_while_contract/collectWhileWithoutAFirstAnswerEmitsNothingTest": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/collectWhileWithoutAFirstAnswerEmitsNothingTest.itf.json",
+      "kind": "test",
+      "test": "collectWhileWithoutAFirstAnswerEmitsNothingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "37627ffbfc49c902fb4be6674e3a57ed668774942be3bdeb9470fcf1e76067ef"
+    },
+    "collect_first_while_contract/mutant/BugCollectFirstEndsWithoutAnAnswer": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/mutant/BugCollectFirstEndsWithoutAnAnswer.itf.json",
+      "kind": "test",
+      "test": "collectFirstWithoutAnAnswerCompletesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "1cca1b429c74bc0d2ad45a08b89746454ec856de6f2a2ed54085773e9aa2cae4"
+    },
+    "collect_first_while_contract/mutant/BugCollectFirstGoesOnBehindAnAnswer": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/mutant/BugCollectFirstGoesOnBehindAnAnswer.itf.json",
+      "kind": "test",
+      "test": "collectFirstRestartSkipsTheFailedElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "df0b007e455c6338791a6774d658869847735f26087effbbf8de4590a7529443"
+    },
+    "collect_first_while_contract/mutant/BugCollectWhileEmitsTheElementWithoutAnAnswer": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/mutant/BugCollectWhileEmitsTheElementWithoutAnAnswer.itf.json",
+      "kind": "test",
+      "test": "collectWhileWithoutAFirstAnswerEmitsNothingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "1c959320c083bc6f3afcff06d24637e772401db7d852c27c4114c8e846ef16c8"
+    },
+    "collect_first_while_contract/mutant/BugCollectWhileGoesOnWithoutAnAnswer": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/mutant/BugCollectWhileGoesOnWithoutAnAnswer.itf.json",
+      "kind": "test",
+      "test": "collectWhileWithoutAFirstAnswerEmitsNothingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "cc8182e5c8a1c80a8380e375762b461f7579ccd0e461651968d882fc5ff9317a"
+    },
+    "collect_first_while_contract/mutant/BugRestartFailsTheStream": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/mutant/BugRestartFailsTheStream.itf.json",
+      "kind": "test",
+      "test": "collectWhileRestartSkipsTheFailedElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "bc3cf7a0dd6fc3db75fe6d398747ae96d1f8f2895c9490a542d731ded4cbbb35"
+    },
+    "collect_first_while_contract/mutant/BugResumeFailsTheStream": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/mutant/BugResumeFailsTheStream.itf.json",
+      "kind": "test",
+      "test": "collectWhileResumeCompletesBehindAFailedLastElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "12b8f0e825e874e73f9cb586fca1ebab903f159e6dbdd870ff3795193384153e"
+    },
+    "collect_first_while_contract/mutant/BugStopGoesOn": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/mutant/BugStopGoesOn.itf.json",
+      "kind": "test",
+      "test": "collectFirstStopFailsTheStreamTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "9af62c847557483b04ae6d8230a07b949712f7cfa3824d2ca754f2114f87ace7"
+    },
+    "collect_first_while_contract/mutant/BugTheElementPassesInsteadOfItsAnswer": {
+      "spec": "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt",
+      "trace": "itf-cache/traces/collect_first_while_contract/mutant/BugTheElementPassesInsteadOfItsAnswer.itf.json",
+      "kind": "test",
+      "test": "collectFirstEndsWithTheFirstAnswerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "38d7743230d8d6bfacab079fe58c1cd2a5184f1448804ffa893709036955bd22",
+      "itf_json_hash": "dac8ec602d65daf7e74fb53f090cabdb381d23cdaad19836c6cc8a2b443ac4bd"
     }
   }
 }
