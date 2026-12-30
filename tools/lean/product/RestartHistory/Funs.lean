@@ -19230,6 +19230,739 @@ impl_def io.tcp.write_verdict.WriteVerdict.Insts.CoreCmpEq : core.cmp.Eq
     io.tcp.write_verdict.WriteVerdict.Insts.CoreCmpEq
 }
 
+/-- [fraktor_actor_domain::io::udp::datagram_buffer::{impl core::clone::Clone for fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer}::clone]:
+    Source: 'crates/actor/domain/src/io/udp/datagram_buffer.rs', lines 24:9-24:14
+    Visibility: public -/
+def io.udp.datagram_buffer.DatagramBuffer.Insts.CoreCloneClone.clone
+  (self : io.udp.datagram_buffer.DatagramBuffer) :
+  Result io.udp.datagram_buffer.DatagramBuffer
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::datagram_buffer::{impl core::clone::Clone for fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer}]
+    Source: 'crates/actor/domain/src/io/udp/datagram_buffer.rs', lines 24:9-24:14 -/
+@[reducible]
+def io.udp.datagram_buffer.DatagramBuffer.Insts.CoreCloneClone :
+  core.clone.Clone io.udp.datagram_buffer.DatagramBuffer := {
+  clone := io.udp.datagram_buffer.DatagramBuffer.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::datagram_buffer::{impl core::marker::Copy for fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer}]
+    Source: 'crates/actor/domain/src/io/udp/datagram_buffer.rs', lines 24:16-24:20 -/
+@[reducible]
+def io.udp.datagram_buffer.DatagramBuffer.Insts.CoreMarkerCopy :
+  core.marker.Copy io.udp.datagram_buffer.DatagramBuffer := {
+  cloneInst := io.udp.datagram_buffer.DatagramBuffer.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::udp::datagram_buffer::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer}::fmt]:
+    Source: 'crates/actor/domain/src/io/udp/datagram_buffer.rs', lines 24:22-24:27
+    Visibility: public -/
+def io.udp.datagram_buffer.DatagramBuffer.Insts.CoreFmtDebug.fmt
+  (self : io.udp.datagram_buffer.DatagramBuffer) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) self
+  core.fmt.Formatter.debug_struct_field1_finish f (toStr "DatagramBuffer") dyn
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::datagram_buffer::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer}]
+    Source: 'crates/actor/domain/src/io/udp/datagram_buffer.rs', lines 24:22-24:27 -/
+@[reducible]
+def io.udp.datagram_buffer.DatagramBuffer.Insts.CoreFmtDebug : core.fmt.Debug
+  io.udp.datagram_buffer.DatagramBuffer := {
+  fmt := io.udp.datagram_buffer.DatagramBuffer.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::udp::datagram_buffer::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer> for fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer}::eq]:
+    Source: 'crates/actor/domain/src/io/udp/datagram_buffer.rs', lines 24:29-24:38
+    Visibility: public -/
+def
+  io.udp.datagram_buffer.DatagramBuffer.Insts.CoreCmpPartialEqDatagramBuffer.eq
+  (self : io.udp.datagram_buffer.DatagramBuffer)
+  (other : io.udp.datagram_buffer.DatagramBuffer) :
+  Result Bool
+  := do
+  ok (self = other)
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::datagram_buffer::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer> for fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer}]
+    Source: 'crates/actor/domain/src/io/udp/datagram_buffer.rs', lines 24:29-24:38 -/
+@[reducible]
+impl_def
+  io.udp.datagram_buffer.DatagramBuffer.Insts.CoreCmpPartialEqDatagramBuffer :
+  core.cmp.PartialEq io.udp.datagram_buffer.DatagramBuffer
+  io.udp.datagram_buffer.DatagramBuffer := {
+  eq :=
+    io.udp.datagram_buffer.DatagramBuffer.Insts.CoreCmpPartialEqDatagramBuffer.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.udp.datagram_buffer.DatagramBuffer.Insts.CoreCmpPartialEqDatagramBuffer
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::datagram_buffer::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer}]
+    Source: 'crates/actor/domain/src/io/udp/datagram_buffer.rs', lines 24:29-24:38 -/
+@[reducible]
+def io.udp.datagram_buffer.DatagramBuffer.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.udp.datagram_buffer.DatagramBuffer := {
+}
+
+/-- [fraktor_actor_domain::io::udp::datagram_buffer::{impl core::cmp::Eq for fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/udp/datagram_buffer.rs', lines 24:40-24:42
+    Visibility: public -/
+def io.udp.datagram_buffer.DatagramBuffer.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.udp.datagram_buffer.DatagramBuffer) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::datagram_buffer::{impl core::cmp::Eq for fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer}]
+    Source: 'crates/actor/domain/src/io/udp/datagram_buffer.rs', lines 24:40-24:42 -/
+@[reducible]
+def io.udp.datagram_buffer.DatagramBuffer.Insts.CoreCmpEq : core.cmp.Eq
+  io.udp.datagram_buffer.DatagramBuffer := {
+  partialEqInst :=
+    io.udp.datagram_buffer.DatagramBuffer.Insts.CoreCmpPartialEqDatagramBuffer
+  assert_fields_are_eq :=
+    io.udp.datagram_buffer.DatagramBuffer.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::udp::datagram_buffer::{fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer}::new]:
+    Source: 'crates/actor/domain/src/io/udp/datagram_buffer.rs', lines 32:2-38:3
+    Visibility: public -/
+def io.udp.datagram_buffer.DatagramBuffer.new
+  (bytes : Std.U64) :
+  Result (Option io.udp.datagram_buffer.DatagramBuffer)
+  := do
+  let i ← lift (IScalar.hcast .U64 core.num.I32.MAX)
+  if bytes < i
+  then let i1 ← lift (UScalar.cast .U32 bytes)
+       ok (some i1)
+  else ok none
+
+/-- [fraktor_actor_domain::io::udp::datagram_buffer::{fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer}::bytes]:
+    Source: 'crates/actor/domain/src/io/udp/datagram_buffer.rs', lines 42:2-44:3
+    Visibility: public -/
+def io.udp.datagram_buffer.DatagramBuffer.bytes
+  (self : io.udp.datagram_buffer.DatagramBuffer) : Result Std.U32 := do
+  ok self
+
+/-- [fraktor_actor_domain::io::udp::datagram_buffer::{fraktor_actor_domain::io::udp::datagram_buffer::DatagramBuffer}::carried]:
+    Source: 'crates/actor/domain/src/io/udp/datagram_buffer.rs', lines 51:2-58:3
+    Visibility: public -/
+def io.udp.datagram_buffer.DatagramBuffer.carried
+  (self : io.udp.datagram_buffer.DatagramBuffer) (datagram : Std.Usize) :
+  Result Std.Usize
+  := do
+  let room ← lift (UScalar.cast .Usize self)
+  if datagram < room
+  then ok datagram
+  else ok room
+
+/-- [fraktor_actor_domain::io::udp::receive_budget::{impl core::clone::Clone for fraktor_actor_domain::io::udp::receive_budget::ReceiveBudget}::clone]:
+    Source: 'crates/actor/domain/src/io/udp/receive_budget.rs', lines 27:9-27:14
+    Visibility: public -/
+def io.udp.receive_budget.ReceiveBudget.Insts.CoreCloneClone.clone
+  (self : io.udp.receive_budget.ReceiveBudget) :
+  Result io.udp.receive_budget.ReceiveBudget
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::receive_budget::{impl core::clone::Clone for fraktor_actor_domain::io::udp::receive_budget::ReceiveBudget}]
+    Source: 'crates/actor/domain/src/io/udp/receive_budget.rs', lines 27:9-27:14 -/
+@[reducible]
+def io.udp.receive_budget.ReceiveBudget.Insts.CoreCloneClone : core.clone.Clone
+  io.udp.receive_budget.ReceiveBudget := {
+  clone := io.udp.receive_budget.ReceiveBudget.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::receive_budget::{impl core::marker::Copy for fraktor_actor_domain::io::udp::receive_budget::ReceiveBudget}]
+    Source: 'crates/actor/domain/src/io/udp/receive_budget.rs', lines 27:16-27:20 -/
+@[reducible]
+def io.udp.receive_budget.ReceiveBudget.Insts.CoreMarkerCopy : core.marker.Copy
+  io.udp.receive_budget.ReceiveBudget := {
+  cloneInst := io.udp.receive_budget.ReceiveBudget.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::udp::receive_budget::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::receive_budget::ReceiveBudget}::fmt]:
+    Source: 'crates/actor/domain/src/io/udp/receive_budget.rs', lines 27:22-27:27
+    Visibility: public -/
+def io.udp.receive_budget.ReceiveBudget.Insts.CoreFmtDebug.fmt
+  (self : io.udp.receive_budget.ReceiveBudget) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.udp.receive_budget.ReceiveBudget.Listener __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugI32) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr
+      "Listener reads_left") __self_01
+  | io.udp.receive_budget.ReceiveBudget.Connection =>
+    core.fmt.Formatter.write_str f (toStr "Connection")
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::receive_budget::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::receive_budget::ReceiveBudget}]
+    Source: 'crates/actor/domain/src/io/udp/receive_budget.rs', lines 27:22-27:27 -/
+@[reducible]
+def io.udp.receive_budget.ReceiveBudget.Insts.CoreFmtDebug : core.fmt.Debug
+  io.udp.receive_budget.ReceiveBudget := {
+  fmt := io.udp.receive_budget.ReceiveBudget.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::udp::receive_budget::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::receive_budget::ReceiveBudget> for fraktor_actor_domain::io::udp::receive_budget::ReceiveBudget}::eq]:
+    Source: 'crates/actor/domain/src/io/udp/receive_budget.rs', lines 27:29-27:38
+    Visibility: public -/
+def io.udp.receive_budget.ReceiveBudget.Insts.CoreCmpPartialEqReceiveBudget.eq
+  (self : io.udp.receive_budget.ReceiveBudget)
+  (other : io.udp.receive_budget.ReceiveBudget) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | io.udp.receive_budget.ReceiveBudget.Listener __self_0 =>
+      match other with
+      | io.udp.receive_budget.ReceiveBudget.Listener __arg1_0 =>
+        lift (core.cmp.impls.PartialEqI32.eq __self_0 __arg1_0)
+      | io.udp.receive_budget.ReceiveBudget.Connection => ok true
+    | io.udp.receive_budget.ReceiveBudget.Connection => ok true
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::receive_budget::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::receive_budget::ReceiveBudget> for fraktor_actor_domain::io::udp::receive_budget::ReceiveBudget}]
+    Source: 'crates/actor/domain/src/io/udp/receive_budget.rs', lines 27:29-27:38 -/
+@[reducible]
+impl_def
+  io.udp.receive_budget.ReceiveBudget.Insts.CoreCmpPartialEqReceiveBudget :
+  core.cmp.PartialEq io.udp.receive_budget.ReceiveBudget
+  io.udp.receive_budget.ReceiveBudget := {
+  eq :=
+    io.udp.receive_budget.ReceiveBudget.Insts.CoreCmpPartialEqReceiveBudget.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.udp.receive_budget.ReceiveBudget.Insts.CoreCmpPartialEqReceiveBudget
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::receive_budget::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::udp::receive_budget::ReceiveBudget}]
+    Source: 'crates/actor/domain/src/io/udp/receive_budget.rs', lines 27:29-27:38 -/
+@[reducible]
+def io.udp.receive_budget.ReceiveBudget.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.udp.receive_budget.ReceiveBudget := {
+}
+
+/-- [fraktor_actor_domain::io::udp::receive_budget::{impl core::cmp::Eq for fraktor_actor_domain::io::udp::receive_budget::ReceiveBudget}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/udp/receive_budget.rs', lines 27:40-27:42
+    Visibility: public -/
+def io.udp.receive_budget.ReceiveBudget.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.udp.receive_budget.ReceiveBudget) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::receive_budget::{impl core::cmp::Eq for fraktor_actor_domain::io::udp::receive_budget::ReceiveBudget}]
+    Source: 'crates/actor/domain/src/io/udp/receive_budget.rs', lines 27:40-27:42 -/
+@[reducible]
+def io.udp.receive_budget.ReceiveBudget.Insts.CoreCmpEq : core.cmp.Eq
+  io.udp.receive_budget.ReceiveBudget := {
+  partialEqInst :=
+    io.udp.receive_budget.ReceiveBudget.Insts.CoreCmpPartialEqReceiveBudget
+  assert_fields_are_eq :=
+    io.udp.receive_budget.ReceiveBudget.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::udp::receive_budget::{fraktor_actor_domain::io::udp::receive_budget::ReceiveBudget}::read_again]:
+    Source: 'crates/actor/domain/src/io/udp/receive_budget.rs', lines 40:2-52:3
+    Visibility: public -/
+def io.udp.receive_budget.ReceiveBudget.read_again
+  (self : io.udp.receive_budget.ReceiveBudget) :
+  Result (Bool × io.udp.receive_budget.ReceiveBudget)
+  := do
+  match self with
+  | io.udp.receive_budget.ReceiveBudget.Listener reads_left =>
+    if reads_left > 0#i32
+    then
+      let reads_left1 ← reads_left - 1#i32
+      ok (true, io.udp.receive_budget.ReceiveBudget.Listener reads_left1)
+    else ok (false, self)
+  | io.udp.receive_budget.ReceiveBudget.Connection =>
+    ok (true, io.udp.receive_budget.ReceiveBudget.Connection)
+
+/-- [fraktor_actor_domain::io::udp::udp_limits::{impl core::clone::Clone for fraktor_actor_domain::io::udp::udp_limits::UdpLimits}::clone]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 28:9-28:14
+    Visibility: public -/
+def io.udp.udp_limits.UdpLimits.Insts.CoreCloneClone.clone
+  (self : io.udp.udp_limits.UdpLimits) :
+  Result io.udp.udp_limits.UdpLimits
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_limits::{impl core::clone::Clone for fraktor_actor_domain::io::udp::udp_limits::UdpLimits}]
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 28:9-28:14 -/
+@[reducible]
+def io.udp.udp_limits.UdpLimits.Insts.CoreCloneClone : core.clone.Clone
+  io.udp.udp_limits.UdpLimits := {
+  clone := io.udp.udp_limits.UdpLimits.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_limits::{impl core::marker::Copy for fraktor_actor_domain::io::udp::udp_limits::UdpLimits}]
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 28:16-28:20 -/
+@[reducible]
+def io.udp.udp_limits.UdpLimits.Insts.CoreMarkerCopy : core.marker.Copy
+  io.udp.udp_limits.UdpLimits := {
+  cloneInst := io.udp.udp_limits.UdpLimits.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::udp::udp_limits::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::udp_limits::UdpLimits}::fmt]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 28:22-28:27
+    Visibility: public -/
+def io.udp.udp_limits.UdpLimits.Insts.CoreFmtDebug.fmt
+  (self : io.udp.udp_limits.UdpLimits) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugU32 self.nr_of_selectors
+  let dyn1 :=
+    Dyn.mk _ (core.option.Option.Insts.CoreFmtDebug core.fmt.DebugU32)
+      self.max_channels_per_selector
+  let dyn2 := Dyn.mk _ core.fmt.DebugU32 self.selector_association_retries
+  let dyn3 :=
+    Dyn.mk _ io.udp.datagram_buffer.DatagramBuffer.Insts.CoreFmtDebug
+      self.direct_buffer
+  let dyn4 := Dyn.mk _ core.fmt.DebugU32 self.direct_buffer_pool_limit
+  let dyn5 :=
+    Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugI32) self.receive_throughput
+  let s :=
+    Array.to_slice (Array.make 6#usize [ dyn, dyn1, dyn2, dyn3, dyn4, dyn5 ])
+  core.fmt.Formatter.debug_struct_fields_finish f (toStr
+    "UdpLimits nr_of_selectors max_channels_per_selector selector_association_retries direct_buffer direct_buffer_pool_limit receive_throughput")
+    s
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_limits::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::udp_limits::UdpLimits}]
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 28:22-28:27 -/
+@[reducible]
+def io.udp.udp_limits.UdpLimits.Insts.CoreFmtDebug : core.fmt.Debug
+  io.udp.udp_limits.UdpLimits := {
+  fmt := io.udp.udp_limits.UdpLimits.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::udp::udp_limits::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::udp_limits::UdpLimits> for fraktor_actor_domain::io::udp::udp_limits::UdpLimits}::eq]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 28:29-28:38
+    Visibility: public -/
+def io.udp.udp_limits.UdpLimits.Insts.CoreCmpPartialEqUdpLimits.eq
+  (self : io.udp.udp_limits.UdpLimits) (other : io.udp.udp_limits.UdpLimits) :
+  Result Bool
+  := do
+  if self.nr_of_selectors = other.nr_of_selectors
+  then
+    if self.selector_association_retries = other.selector_association_retries
+    then
+      if self.direct_buffer_pool_limit = other.direct_buffer_pool_limit
+      then
+        if self.receive_throughput = other.receive_throughput
+        then
+          let b ←
+            core.option.Option.Insts.CoreCmpPartialEqOption.eq
+              core.cmp.PartialEqU32 self.max_channels_per_selector
+              other.max_channels_per_selector
+          if b
+          then
+            io.udp.datagram_buffer.DatagramBuffer.Insts.CoreCmpPartialEqDatagramBuffer.eq
+              self.direct_buffer other.direct_buffer
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_limits::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::udp_limits::UdpLimits> for fraktor_actor_domain::io::udp::udp_limits::UdpLimits}]
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 28:29-28:38 -/
+@[reducible]
+impl_def io.udp.udp_limits.UdpLimits.Insts.CoreCmpPartialEqUdpLimits :
+  core.cmp.PartialEq io.udp.udp_limits.UdpLimits io.udp.udp_limits.UdpLimits
+  := {
+  eq := io.udp.udp_limits.UdpLimits.Insts.CoreCmpPartialEqUdpLimits.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.udp.udp_limits.UdpLimits.Insts.CoreCmpPartialEqUdpLimits
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_limits::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::udp::udp_limits::UdpLimits}]
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 28:29-28:38 -/
+@[reducible]
+def io.udp.udp_limits.UdpLimits.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.udp.udp_limits.UdpLimits := {
+}
+
+/-- [fraktor_actor_domain::io::udp::udp_limits::{impl core::cmp::Eq for fraktor_actor_domain::io::udp::udp_limits::UdpLimits}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 28:40-28:42
+    Visibility: public -/
+def io.udp.udp_limits.UdpLimits.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.udp.udp_limits.UdpLimits) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_limits::{impl core::cmp::Eq for fraktor_actor_domain::io::udp::udp_limits::UdpLimits}]
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 28:40-28:42 -/
+@[reducible]
+def io.udp.udp_limits.UdpLimits.Insts.CoreCmpEq : core.cmp.Eq
+  io.udp.udp_limits.UdpLimits := {
+  partialEqInst := io.udp.udp_limits.UdpLimits.Insts.CoreCmpPartialEqUdpLimits
+  assert_fields_are_eq :=
+    io.udp.udp_limits.UdpLimits.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::udp::udp_limits::{fraktor_actor_domain::io::udp::udp_limits::UdpLimits}::new]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 47:2-81:3
+    Visibility: public -/
+def io.udp.udp_limits.UdpLimits.new
+  (config : io.udp.udp_limits_config.UdpLimitsConfig) :
+  Result (core.result.Result io.udp.udp_limits.UdpLimits
+    io.udp.udp_setting.UdpSetting)
+  := do
+  match config.max_channels with
+  | none =>
+    if config.selector_association_retries < 0#i32
+    then
+      ok (core.result.Result.Err
+        io.udp.udp_setting.UdpSetting.SelectorAssociationRetries)
+    else
+      if config.nr_of_selectors <= 0#i32
+      then
+        ok (core.result.Result.Err io.udp.udp_setting.UdpSetting.NrOfSelectors)
+      else
+        let o ←
+          io.udp.datagram_buffer.DatagramBuffer.new config.direct_buffer_size
+        match o with
+        | none =>
+          ok (core.result.Result.Err
+            io.udp.udp_setting.UdpSetting.DirectBufferSize)
+        | some direct_buffer =>
+          if config.direct_buffer_pool_limit < 0#i32
+          then
+            ok (core.result.Result.Err
+              io.udp.udp_setting.UdpSetting.DirectBufferPoolLimit)
+          else
+            let nr_of_selectors ←
+              lift (IScalar.hcast .U32 config.nr_of_selectors)
+            let i ←
+              lift (IScalar.hcast .U32 config.selector_association_retries)
+            let i1 ←
+              lift (IScalar.hcast .U32 config.direct_buffer_pool_limit)
+            ok (core.result.Result.Ok
+              {
+                nr_of_selectors,
+                max_channels_per_selector := none,
+                selector_association_retries := i,
+                direct_buffer,
+                direct_buffer_pool_limit := i1,
+                receive_throughput := config.receive_throughput
+              })
+  | some channels =>
+    if channels <= 0#i32
+    then ok (core.result.Result.Err io.udp.udp_setting.UdpSetting.MaxChannels)
+    else
+      if config.selector_association_retries < 0#i32
+      then
+        ok (core.result.Result.Err
+          io.udp.udp_setting.UdpSetting.SelectorAssociationRetries)
+      else
+        if config.nr_of_selectors <= 0#i32
+        then
+          ok (core.result.Result.Err
+            io.udp.udp_setting.UdpSetting.NrOfSelectors)
+        else
+          let o ←
+            io.udp.datagram_buffer.DatagramBuffer.new config.direct_buffer_size
+          match o with
+          | none =>
+            ok (core.result.Result.Err
+              io.udp.udp_setting.UdpSetting.DirectBufferSize)
+          | some direct_buffer =>
+            if config.direct_buffer_pool_limit < 0#i32
+            then
+              ok (core.result.Result.Err
+                io.udp.udp_setting.UdpSetting.DirectBufferPoolLimit)
+            else
+              let nr_of_selectors ←
+                lift (IScalar.hcast .U32 config.nr_of_selectors)
+              let i ← lift (IScalar.hcast .U32 channels)
+              let share ← i / nr_of_selectors
+              let i1 ← if share > 1#u32
+                         then ok share
+                         else ok 1#u32
+              let i2 ←
+                lift (IScalar.hcast .U32 config.selector_association_retries)
+              let i3 ←
+                lift (IScalar.hcast .U32 config.direct_buffer_pool_limit)
+              ok (core.result.Result.Ok
+                {
+                  nr_of_selectors,
+                  max_channels_per_selector := (some i1),
+                  selector_association_retries := i2,
+                  direct_buffer,
+                  direct_buffer_pool_limit := i3,
+                  receive_throughput := config.receive_throughput
+                })
+
+/-- [fraktor_actor_domain::io::udp::udp_limits::{fraktor_actor_domain::io::udp::udp_limits::UdpLimits}::nr_of_selectors]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 85:2-87:3
+    Visibility: public -/
+def io.udp.udp_limits.UdpLimits.impl.nr_of_selectors
+  (self : io.udp.udp_limits.UdpLimits) : Result Std.U32 := do
+  ok self.nr_of_selectors
+
+/-- [fraktor_actor_domain::io::udp::udp_limits::{fraktor_actor_domain::io::udp::udp_limits::UdpLimits}::max_channels_per_selector]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 91:2-93:3
+    Visibility: public -/
+def io.udp.udp_limits.UdpLimits.impl.max_channels_per_selector
+  (self : io.udp.udp_limits.UdpLimits) : Result (Option Std.U32) := do
+  ok self.max_channels_per_selector
+
+/-- [fraktor_actor_domain::io::udp::udp_limits::{fraktor_actor_domain::io::udp::udp_limits::UdpLimits}::selector_association_retries]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 97:2-99:3
+    Visibility: public -/
+def io.udp.udp_limits.UdpLimits.impl.selector_association_retries
+  (self : io.udp.udp_limits.UdpLimits) : Result Std.U32 := do
+  ok self.selector_association_retries
+
+/-- [fraktor_actor_domain::io::udp::udp_limits::{fraktor_actor_domain::io::udp::udp_limits::UdpLimits}::direct_buffer]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 103:2-105:3
+    Visibility: public -/
+def io.udp.udp_limits.UdpLimits.impl.direct_buffer
+  (self : io.udp.udp_limits.UdpLimits) :
+  Result io.udp.datagram_buffer.DatagramBuffer
+  := do
+  ok self.direct_buffer
+
+/-- [fraktor_actor_domain::io::udp::udp_limits::{fraktor_actor_domain::io::udp::udp_limits::UdpLimits}::direct_buffer_pool_limit]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 109:2-111:3
+    Visibility: public -/
+def io.udp.udp_limits.UdpLimits.impl.direct_buffer_pool_limit
+  (self : io.udp.udp_limits.UdpLimits) : Result Std.U32 := do
+  ok self.direct_buffer_pool_limit
+
+/-- [fraktor_actor_domain::io::udp::udp_limits::{fraktor_actor_domain::io::udp::udp_limits::UdpLimits}::listener_budget]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 115:2-117:3
+    Visibility: public -/
+def io.udp.udp_limits.UdpLimits.listener_budget
+  (self : io.udp.udp_limits.UdpLimits) :
+  Result io.udp.receive_budget.ReceiveBudget
+  := do
+  ok (io.udp.receive_budget.ReceiveBudget.Listener self.receive_throughput)
+
+/-- [fraktor_actor_domain::io::udp::udp_limits::{fraktor_actor_domain::io::udp::udp_limits::UdpLimits}::connection_budget]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 122:2-124:3
+    Visibility: public -/
+def io.udp.udp_limits.UdpLimits.connection_budget
+  (self : io.udp.udp_limits.UdpLimits) :
+  Result io.udp.receive_budget.ReceiveBudget
+  := do
+  ok io.udp.receive_budget.ReceiveBudget.Connection
+
+/-- [fraktor_actor_domain::io::udp::udp_limits_config::{impl core::clone::Clone for fraktor_actor_domain::io::udp::udp_limits_config::UdpLimitsConfig}::clone]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits_config.rs', lines 22:9-22:14
+    Visibility: public -/
+def io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreCloneClone.clone
+  (self : io.udp.udp_limits_config.UdpLimitsConfig) :
+  Result io.udp.udp_limits_config.UdpLimitsConfig
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_limits_config::{impl core::clone::Clone for fraktor_actor_domain::io::udp::udp_limits_config::UdpLimitsConfig}]
+    Source: 'crates/actor/domain/src/io/udp/udp_limits_config.rs', lines 22:9-22:14 -/
+@[reducible]
+def io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreCloneClone :
+  core.clone.Clone io.udp.udp_limits_config.UdpLimitsConfig := {
+  clone := io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_limits_config::{impl core::marker::Copy for fraktor_actor_domain::io::udp::udp_limits_config::UdpLimitsConfig}]
+    Source: 'crates/actor/domain/src/io/udp/udp_limits_config.rs', lines 22:16-22:20 -/
+@[reducible]
+def io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreMarkerCopy :
+  core.marker.Copy io.udp.udp_limits_config.UdpLimitsConfig := {
+  cloneInst := io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::udp::udp_limits_config::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::udp_limits_config::UdpLimitsConfig}::fmt]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits_config.rs', lines 22:22-22:27
+    Visibility: public -/
+def io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreFmtDebug.fmt
+  (self : io.udp.udp_limits_config.UdpLimitsConfig) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn :=
+    Dyn.mk _ (core.option.Option.Insts.CoreFmtDebug core.fmt.DebugI32)
+      self.max_channels
+  let dyn1 := Dyn.mk _ core.fmt.DebugI32 self.selector_association_retries
+  let dyn2 := Dyn.mk _ core.fmt.DebugI32 self.nr_of_selectors
+  let dyn3 := Dyn.mk _ core.fmt.DebugU64 self.direct_buffer_size
+  let dyn4 := Dyn.mk _ core.fmt.DebugI32 self.direct_buffer_pool_limit
+  let dyn5 :=
+    Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugI32) self.receive_throughput
+  let s :=
+    Array.to_slice (Array.make 6#usize [ dyn, dyn1, dyn2, dyn3, dyn4, dyn5 ])
+  core.fmt.Formatter.debug_struct_fields_finish f (toStr
+    "UdpLimitsConfig max_channels selector_association_retries nr_of_selectors direct_buffer_size direct_buffer_pool_limit receive_throughput")
+    s
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_limits_config::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::udp_limits_config::UdpLimitsConfig}]
+    Source: 'crates/actor/domain/src/io/udp/udp_limits_config.rs', lines 22:22-22:27 -/
+@[reducible]
+def io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreFmtDebug :
+  core.fmt.Debug io.udp.udp_limits_config.UdpLimitsConfig := {
+  fmt := io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::udp::udp_limits_config::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::udp_limits_config::UdpLimitsConfig> for fraktor_actor_domain::io::udp::udp_limits_config::UdpLimitsConfig}::eq]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits_config.rs', lines 22:29-22:38
+    Visibility: public -/
+def
+  io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreCmpPartialEqUdpLimitsConfig.eq
+  (self : io.udp.udp_limits_config.UdpLimitsConfig)
+  (other : io.udp.udp_limits_config.UdpLimitsConfig) :
+  Result Bool
+  := do
+  if self.selector_association_retries = other.selector_association_retries
+  then
+    if self.nr_of_selectors = other.nr_of_selectors
+    then
+      if self.direct_buffer_size = other.direct_buffer_size
+      then
+        if self.direct_buffer_pool_limit = other.direct_buffer_pool_limit
+        then
+          if self.receive_throughput = other.receive_throughput
+          then
+            core.option.Option.Insts.CoreCmpPartialEqOption.eq
+              core.cmp.PartialEqI32 self.max_channels other.max_channels
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_limits_config::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::udp_limits_config::UdpLimitsConfig> for fraktor_actor_domain::io::udp::udp_limits_config::UdpLimitsConfig}]
+    Source: 'crates/actor/domain/src/io/udp/udp_limits_config.rs', lines 22:29-22:38 -/
+@[reducible]
+impl_def
+  io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreCmpPartialEqUdpLimitsConfig
+  : core.cmp.PartialEq io.udp.udp_limits_config.UdpLimitsConfig
+  io.udp.udp_limits_config.UdpLimitsConfig := {
+  eq :=
+    io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreCmpPartialEqUdpLimitsConfig.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreCmpPartialEqUdpLimitsConfig
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_limits_config::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::udp::udp_limits_config::UdpLimitsConfig}]
+    Source: 'crates/actor/domain/src/io/udp/udp_limits_config.rs', lines 22:29-22:38 -/
+@[reducible]
+def
+  io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq io.udp.udp_limits_config.UdpLimitsConfig
+  := {
+}
+
+/-- [fraktor_actor_domain::io::udp::udp_limits_config::{impl core::cmp::Eq for fraktor_actor_domain::io::udp::udp_limits_config::UdpLimitsConfig}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/udp/udp_limits_config.rs', lines 22:40-22:42
+    Visibility: public -/
+def
+  io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.udp.udp_limits_config.UdpLimitsConfig) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_limits_config::{impl core::cmp::Eq for fraktor_actor_domain::io::udp::udp_limits_config::UdpLimitsConfig}]
+    Source: 'crates/actor/domain/src/io/udp/udp_limits_config.rs', lines 22:40-22:42 -/
+@[reducible]
+def io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreCmpEq : core.cmp.Eq
+  io.udp.udp_limits_config.UdpLimitsConfig := {
+  partialEqInst :=
+    io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreCmpPartialEqUdpLimitsConfig
+  assert_fields_are_eq :=
+    io.udp.udp_limits_config.UdpLimitsConfig.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::udp::udp_setting::{impl core::clone::Clone for fraktor_actor_domain::io::udp::udp_setting::UdpSetting}::clone]:
+    Source: 'crates/actor/domain/src/io/udp/udp_setting.rs', lines 22:9-22:14
+    Visibility: public -/
+def io.udp.udp_setting.UdpSetting.Insts.CoreCloneClone.clone
+  (self : io.udp.udp_setting.UdpSetting) :
+  Result io.udp.udp_setting.UdpSetting
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_setting::{impl core::clone::Clone for fraktor_actor_domain::io::udp::udp_setting::UdpSetting}]
+    Source: 'crates/actor/domain/src/io/udp/udp_setting.rs', lines 22:9-22:14 -/
+@[reducible]
+def io.udp.udp_setting.UdpSetting.Insts.CoreCloneClone : core.clone.Clone
+  io.udp.udp_setting.UdpSetting := {
+  clone := io.udp.udp_setting.UdpSetting.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_setting::{impl core::marker::Copy for fraktor_actor_domain::io::udp::udp_setting::UdpSetting}]
+    Source: 'crates/actor/domain/src/io/udp/udp_setting.rs', lines 22:16-22:20 -/
+@[reducible]
+def io.udp.udp_setting.UdpSetting.Insts.CoreMarkerCopy : core.marker.Copy
+  io.udp.udp_setting.UdpSetting := {
+  cloneInst := io.udp.udp_setting.UdpSetting.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::udp::udp_setting::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::udp_setting::UdpSetting> for fraktor_actor_domain::io::udp::udp_setting::UdpSetting}::eq]:
+    Source: 'crates/actor/domain/src/io/udp/udp_setting.rs', lines 22:22-22:31
+    Visibility: public -/
+def io.udp.udp_setting.UdpSetting.Insts.CoreCmpPartialEqUdpSetting.eq
+  (self : io.udp.udp_setting.UdpSetting)
+  (other : io.udp.udp_setting.UdpSetting) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_setting::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::udp_setting::UdpSetting> for fraktor_actor_domain::io::udp::udp_setting::UdpSetting}]
+    Source: 'crates/actor/domain/src/io/udp/udp_setting.rs', lines 22:22-22:31 -/
+@[reducible]
+impl_def io.udp.udp_setting.UdpSetting.Insts.CoreCmpPartialEqUdpSetting :
+  core.cmp.PartialEq io.udp.udp_setting.UdpSetting
+  io.udp.udp_setting.UdpSetting := {
+  eq := io.udp.udp_setting.UdpSetting.Insts.CoreCmpPartialEqUdpSetting.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.udp.udp_setting.UdpSetting.Insts.CoreCmpPartialEqUdpSetting
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_setting::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::udp::udp_setting::UdpSetting}]
+    Source: 'crates/actor/domain/src/io/udp/udp_setting.rs', lines 22:22-22:31 -/
+@[reducible]
+def io.udp.udp_setting.UdpSetting.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.udp.udp_setting.UdpSetting := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_setting::{impl core::cmp::Eq for fraktor_actor_domain::io::udp::udp_setting::UdpSetting}]
+    Source: 'crates/actor/domain/src/io/udp/udp_setting.rs', lines 22:33-22:35 -/
+@[reducible]
+impl_def io.udp.udp_setting.UdpSetting.Insts.CoreCmpEq : core.cmp.Eq
+  io.udp.udp_setting.UdpSetting := {
+  partialEqInst :=
+    io.udp.udp_setting.UdpSetting.Insts.CoreCmpPartialEqUdpSetting
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.udp.udp_setting.UdpSetting.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::udp::udp_setting::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::udp_setting::UdpSetting}::fmt]:
+    Source: 'crates/actor/domain/src/io/udp/udp_setting.rs', lines 37:2-45:3
+    Visibility: public -/
+def io.udp.udp_setting.UdpSetting.Insts.CoreFmtDebug.fmt
+  (self : io.udp.udp_setting.UdpSetting) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.udp.udp_setting.UdpSetting.MaxChannels =>
+    core.fmt.Formatter.write_str f (toStr "MaxChannels")
+  | io.udp.udp_setting.UdpSetting.SelectorAssociationRetries =>
+    core.fmt.Formatter.write_str f (toStr "SelectorAssociationRetries")
+  | io.udp.udp_setting.UdpSetting.NrOfSelectors =>
+    core.fmt.Formatter.write_str f (toStr "NrOfSelectors")
+  | io.udp.udp_setting.UdpSetting.DirectBufferSize =>
+    core.fmt.Formatter.write_str f (toStr "DirectBufferSize")
+  | io.udp.udp_setting.UdpSetting.DirectBufferPoolLimit =>
+    core.fmt.Formatter.write_str f (toStr "DirectBufferPoolLimit")
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::udp_setting::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::udp_setting::UdpSetting}]
+    Source: 'crates/actor/domain/src/io/udp/udp_setting.rs', lines 36:0-46:1 -/
+@[reducible]
+def io.udp.udp_setting.UdpSetting.Insts.CoreFmtDebug : core.fmt.Debug
+  io.udp.udp_setting.UdpSetting := {
+  fmt := io.udp.udp_setting.UdpSetting.Insts.CoreFmtDebug.fmt
+}
+
 /-- [fraktor_actor_domain::pattern::ask_awaiter::{impl core::cmp::PartialEq<fraktor_actor_domain::pattern::ask_awaiter::AskAwaiter<W>> for fraktor_actor_domain::pattern::ask_awaiter::AskAwaiter<W>}::eq]:
     Source: 'crates/actor/domain/src/pattern/ask_awaiter.rs', lines 31:9-31:18
     Visibility: public -/
