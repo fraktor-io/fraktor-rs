@@ -35180,10 +35180,11 @@ nodes:
     module: stream-tests
     class: FlowStatefulMapConcatSpec
     test_cases_approx: 4
-  status: red
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: "0 of 4 cases ported. FlowStatefulMapConcatSpec.scala:34-49, :51-74, :76-100 and :102-131 need Flow.statefulMapConcat (Flow.scala:1299-1300), which runs the supervised stage StatefulMapConcat (Ops.scala:2541) with a StatefulMapConcatAccumulator. fraktor-stream-kernel has none of them."
+    kind: ported
+    reason: "Ported all 4 upstream cases (FlowStatefulMapConcatSpec.scala:34-131) on Flow::stateful_map_concat, try_stateful_map_concat and stateful_map_concat_with. A function that throws in Pekko returns an error here."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -35192,12 +35193,12 @@ nodes:
     coverage: approx
   cases:
     total: 4
-    ported: 0
-    passing: 0
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_stateful_map_concat_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
   name: stream-tests:FlowStatefulMapSpec
