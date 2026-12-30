@@ -485,24 +485,6 @@ impl Resolver<'_> {
   }
 
   fn eval_substitution(&mut self, reference: Reference<'_>) -> Result<ResolvedSlot, ConfigError> {
-    if !self.is_in_replacing_object(reference.target().segments()) {
-      return self.eval_reference(reference);
-    }
-    // A field without a value does not hide the variable when the object around it has replaced another value.
-    let in_tree = self.eval_reference(Reference { optional: true, ..reference })?;
-    if matches!(in_tree, ResolvedSlot::Omitted) {
-      if let Some(variable) = self.read_env(reference, None)? {
-        return self.finish_substitution(ResolvedSlot::Value(variable), reference);
-      }
-    }
-    if reference.optional {
-      return Ok(in_tree);
-    }
-    self.eval_reference(reference)
-  }
-
-  /// Evaluates a reference that reads the environment only when its lookup finds nothing.
-  fn eval_reference(&mut self, reference: Reference<'_>) -> Result<ResolvedSlot, ConfigError> {
     let (target_path, optional) = (reference.target(), reference.optional);
     let visibility = self.visibility(target_path.segments(), self.chain.start());
     let place = visibility.looks_back_from();
@@ -523,7 +505,7 @@ impl Resolver<'_> {
       reference,
       around,
     )? {
-      return Ok(slot);
+      return self.finish_substitution(slot, reference);
     }
     let raw_target = match self.lookup(reference, &mut Vec::new())? {
       | Lookup::Tree(value) => Some(value),
@@ -532,7 +514,8 @@ impl Resolver<'_> {
       | end @ (Lookup::ClosesCycle | Lookup::LeadsBack(_)) => {
         let around = if let Lookup::LeadsBack(place) = end { Some(place) } else { None };
         let end = BackReference::behind(optional, false);
-        return self.end_back_reference(end, reference, around).map(|slot| slot.unwrap_or(ResolvedSlot::Omitted));
+        let slot = self.end_back_reference(end, reference, around)?.unwrap_or(ResolvedSlot::Omitted);
+        return self.finish_substitution(slot, reference);
       },
       | Lookup::NotAtInclude => {
         let path = reference.path_from_root()?;
@@ -554,7 +537,7 @@ impl Resolver<'_> {
         | Err(VisitError::Cycle) => {
           if optional {
             self.cut(target_id);
-            return Ok(ResolvedSlot::Omitted);
+            return self.finish_substitution(ResolvedSlot::Omitted, reference);
           }
           return Err(ConfigError::Cycle { chain: self.build_cycle_chain(target_id) });
         },
@@ -590,7 +573,9 @@ impl Resolver<'_> {
         }
         self.finish_substitution(slot, reference)
       },
-      | Err(ConfigError::Cycle { chain }) if optional && self.is_omitted_in(&chain) => Ok(ResolvedSlot::Omitted),
+      | Err(ConfigError::Cycle { chain }) if optional && self.is_omitted_in(&chain) => {
+        self.finish_substitution(ResolvedSlot::Omitted, reference)
+      },
       | Err(err) => Err(err),
     }
   }
@@ -694,12 +679,16 @@ impl Resolver<'_> {
         | CycleEnd::Fails => return Err(ConfigError::Cycle { chain: self.build_cycle_chain(target_id) }),
         | CycleEnd::Omitted => {
           self.cut(target_id);
+          if reference.optional {
+            return self.finish_substitution(ResolvedSlot::Omitted, reference);
+          }
           return Ok(ResolvedSlot::Omitted);
         },
         | CycleEnd::StaysWritten => self.cut(target_id),
       }
     }
-    self.finish_substitution(ResolvedSlot::Omitted, reference)
+    // The lookup already tried the environment with the active layer in scope.
+    self.finish_copy(ResolvedSlot::Omitted, CopiedReading::of_reference(reference.optional), reference)
   }
 
   /// Whether a reference to `path` reads the layers below a value that stands apart from its merge stack.
@@ -710,7 +699,14 @@ impl Resolver<'_> {
   }
 
   fn finish_substitution(&mut self, slot: ResolvedSlot, reference: Reference<'_>) -> Result<ResolvedSlot, ConfigError> {
-    self.finish_copy(slot, CopiedReading::of_reference(reference.optional), reference)
+    // A replacing object exposes an omitted child only after the original reference has passed the cycle checks.
+    let reading = CopiedReading::of_reference(reference.optional);
+    if matches!(slot, ResolvedSlot::Omitted) && self.is_in_replacing_object(reference.target().segments()) {
+      if let Some(variable) = self.read_env(reference, None)? {
+        return self.finish_copy(ResolvedSlot::Value(variable), reading, reference);
+      }
+    }
+    self.finish_copy(slot, reading, reference)
   }
 
   /// Hands on the value of the field that `reference` names. A copy that is left behind remembers its `reading`.
