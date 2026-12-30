@@ -53,20 +53,18 @@ impl OutputStream {
     self.send_data(ByteString::from_array(&[byte], 0, 1))
   }
 
-  /// Writes `length` bytes starting at `begin` from `array` (`write(b, off, len)`,
-  /// `OutputStreamSourceStage.scala:101-104`).
+  /// Writes up to `length` bytes starting at `begin` from `array` as one chunk (`write(b, off, len)`,
+  /// `OutputStreamSourceStage.scala:101-106`).
   ///
-  /// An empty slice or zero `length` succeeds immediately without emitting an element.
+  /// An empty `array` succeeds immediately without emitting an element. Of a range that is not wholly
+  /// within `array`, the part that is there is written (`ByteString.fromArray`, `ByteString.scala:3177-3185`).
+  /// If there is no such part, or `length` is zero, an empty chunk is written.
   ///
   /// # Errors
   ///
-  /// Returns [`io::ErrorKind::InvalidInput`] when `begin` and `length` do not fit within `array`,
-  /// or an [`io::Error`] when the write times out or the stream is closed or cancelled.
+  /// Returns an [`io::Error`] if the write times out or the stream is closed or cancelled.
   pub fn write_range(&mut self, array: &[u8], begin: usize, length: usize) -> io::Result<()> {
-    if begin > array.len() || length > array.len() - begin {
-      return Err(io::Error::new(io::ErrorKind::InvalidInput, "begin and length must fit within array"));
-    }
-    if length == 0 {
+    if array.is_empty() {
       return Ok(());
     }
     self.send_data(ByteString::from_array(array, begin, length))
@@ -106,10 +104,7 @@ impl OutputStream {
 
 impl Write for OutputStream {
   fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-    if buf.is_empty() {
-      return Ok(0);
-    }
-    self.send_data(ByteString::from_array(buf, 0, buf.len()))?;
+    self.write_range(buf, 0, buf.len())?;
     Ok(buf.len())
   }
 
