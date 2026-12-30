@@ -18,12 +18,18 @@
 
 mod datagram_buffer;
 mod receive_budget;
+mod send_attempt;
+mod send_offer;
+mod send_slot;
 mod udp_limits;
 mod udp_limits_config;
 mod udp_setting;
 
 pub use datagram_buffer::DatagramBuffer;
 pub use receive_budget::ReceiveBudget;
+pub use send_attempt::SendAttempt;
+pub use send_offer::SendOffer;
+pub use send_slot::SendSlot;
 pub use udp_limits::UdpLimits;
 pub use udp_limits_config::UdpLimitsConfig;
 pub use udp_setting::UdpSetting;
