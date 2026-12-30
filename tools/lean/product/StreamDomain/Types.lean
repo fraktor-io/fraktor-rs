@@ -252,6 +252,17 @@ inductive buffering.overflow_strategy_kind.OverflowStrategyKind where
 | Backpressure : buffering.overflow_strategy_kind.OverflowStrategyKind
 | Fail : buffering.overflow_strategy_kind.OverflowStrategyKind
 
+/-- [fraktor_stream_domain::buffering::filter_step::FilterStep]
+    Source: 'crates/stream/domain/src/buffering/filter_step.rs', lines 21:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive buffering.filter_step.FilterStep where
+| Wait : buffering.filter_step.FilterStep
+| Pull : buffering.filter_step.FilterStep
+| EmitAndPull : buffering.filter_step.FilterStep
+| EmitAndComplete : buffering.filter_step.FilterStep
+| Complete : buffering.filter_step.FilterStep
+
 /-- [fraktor_stream_domain::buffering::held_batch::HeldBatch]
     Source: 'crates/stream/domain/src/buffering/held_batch.rs', lines 25:0-31:1
     Visibility: public -/

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{HeldBatch, OverflowStrategyKind};
+use super::{FilterStep, HeldBatch, OverflowStrategyKind};
 
 #[test]
 fn an_actor_ref_source_refuses_only_the_backpressure_strategy() {
@@ -27,6 +27,26 @@ fn an_actor_ref_source_refuses_only_the_backpressure_strategy() {
   ];
   for (strategy, accepted) in verdicts {
     assert_eq!(strategy.fits_actor_ref_source(), accepted, "{strategy:?}");
+  }
+}
+
+#[test]
+fn a_filter_holds_an_element_only_without_demand() {
+  assert_eq!(FilterStep::on_push(true, false), FilterStep::Wait);
+  assert_eq!(FilterStep::on_push(true, true), FilterStep::EmitAndPull);
+  for demand in [false, true] {
+    assert_eq!(FilterStep::on_push(false, demand), FilterStep::Pull);
+  }
+}
+
+#[test]
+fn a_filter_completes_behind_the_held_element() {
+  assert_eq!(FilterStep::on_upstream_finish(true), FilterStep::Wait);
+  assert_eq!(FilterStep::on_pull(true, true), FilterStep::EmitAndComplete);
+  assert_eq!(FilterStep::on_upstream_finish(false), FilterStep::Complete);
+  assert_eq!(FilterStep::on_pull(true, false), FilterStep::EmitAndPull);
+  for finished in [false, true] {
+    assert_eq!(FilterStep::on_pull(false, finished), FilterStep::Wait);
   }
 }
 
