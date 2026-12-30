@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Reusable `Sink.takeLast` (`Sinks.scala:141-188`).
+//! Reusable `Sink.takeLast` (`Sinks.scala:141-184`), which `Sink.last` and `Sink.lastOption` run as well.
 
 use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 use core::marker::PhantomData;
@@ -27,18 +27,22 @@ use crate::kernel::{
   stage::{CreateContext, InHandler, StageContext, StageLogic},
 };
 
+/// What the materialized value makes of the retained elements.
+type Answer<T, M> = fn(Vec<T>) -> Result<M, StreamError>;
+
 /// Retains at most the last `n` elements of the stream and materializes them on completion.
 ///
 /// As in Pekko, the stage does not hear of an abrupt stop. If its actor stops while the upstream in the same
 /// island has not ended, the materialized value never completes. A publisher in front of the island fails it.
-pub struct TakeLastSink<T> {
+pub struct TakeLastSink<T, M = Vec<T>> {
   limit: usize,
+  answer: Answer<T, M>,
   _element: PhantomData<fn(T)>,
 }
 
-impl<T> Clone for TakeLastSink<T> {
+impl<T, M> Clone for TakeLastSink<T, M> {
   fn clone(&self) -> Self {
-    Self { limit: self.limit, _element: PhantomData }
+    Self { limit: self.limit, answer: self.answer, _element: PhantomData }
   }
 }
 
@@ -46,7 +50,14 @@ impl<T> TakeLastSink<T> {
   /// Creates a reusable `Sink.takeLast(limit)`.
   #[must_use]
   pub const fn new(limit: usize) -> Self {
-    Self { limit, _element: PhantomData }
+    Self { limit, answer: Ok, _element: PhantomData }
+  }
+}
+
+impl<T, M> TakeLastSink<T, M> {
+  /// Retains the last element, and maps it as `mapMaterializedValue` does (`Sink.scala:219-237`).
+  pub(crate) const fn of_one(answer: Answer<T, M>) -> Self {
+    Self { limit: 1, answer, _element: PhantomData }
   }
 
   /// Returns the maximum number of trailing elements retained.
@@ -56,13 +67,14 @@ impl<T> TakeLastSink<T> {
   }
 }
 
-struct TakeLastInHandler<T> {
+struct TakeLastInHandler<T, M> {
   limit: usize,
+  answer: Answer<T, M>,
   buffer: VecDeque<T>,
-  result: SinkValue<Vec<T>>,
+  result: SinkValue<M>,
 }
 
-impl<T: Send + 'static> InHandler for TakeLastInHandler<T> {
+impl<T: Send + 'static, M: Send + 'static> InHandler for TakeLastInHandler<T, M> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(InletId::new(0))?;
     if self.buffer.len() == self.limit {
@@ -74,7 +86,7 @@ impl<T: Send + 'static> InHandler for TakeLastInHandler<T> {
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let items: Vec<T> = self.buffer.drain(..).collect();
-    self.result.complete(Ok(items));
+    self.result.complete((self.answer)(items));
     cx.complete_stage();
     Ok(())
   }
@@ -87,8 +99,8 @@ impl<T: Send + 'static> InHandler for TakeLastInHandler<T> {
   }
 }
 
-impl<T: Send + 'static> SinkStage for TakeLastSink<T> {
-  type Mat = SinkValue<Vec<T>>;
+impl<T: Send + 'static, M: Send + 'static> SinkStage for TakeLastSink<T, M> {
+  type Mat = SinkValue<M>;
 
   fn create_logic_and_materialized_value(
     &self,
@@ -103,10 +115,9 @@ impl<T: Send + 'static> SinkStage for TakeLastSink<T> {
     logic.set_label("takeLastSink");
     logic.set_attributes(cx.inherited());
     logic.set_pre_start(|stage_cx| stage_cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
-    logic.set_in_handler(
-      0,
-      Box::new(TakeLastInHandler { limit: self.limit, buffer: VecDeque::new(), result: result.clone() }),
-    );
+    let handler =
+      TakeLastInHandler { limit: self.limit, answer: self.answer, buffer: VecDeque::new(), result: result.clone() };
+    logic.set_in_handler(0, Box::new(handler));
     Ok((logic, result))
   }
 }

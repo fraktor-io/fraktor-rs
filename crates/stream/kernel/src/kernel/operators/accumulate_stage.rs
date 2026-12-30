@@ -23,7 +23,7 @@ use fraktor_stream_domain::supervision::SupervisionOutcome;
 
 use super::{FlowStage, TypedFlowStage};
 use crate::kernel::{
-  error::StreamError,
+  error::{NoSuchElementError, StreamError},
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
@@ -225,7 +225,7 @@ impl<In: Send + 'static, Out: Send + 'static> AccumulateStage<In, Out> {
 }
 
 impl<T: Send + 'static> AccumulateStage<T, T> {
-  /// Uses the first input as the seed and fails if upstream completes empty.
+  /// Uses the first input as the seed, and fails with a [`NoSuchElementError`] if upstream completes empty.
   #[must_use]
   pub fn reduce(f: impl Fn(&mut T, T) + Send + Sync + 'static) -> Self {
     Self::try_reduce::<Infallible>(move |state, input| {
@@ -251,7 +251,9 @@ impl<T: Send + 'static> AccumulateStage<T, T> {
         }
         Ok((None, false))
       },
-      |state| state.map(Some).ok_or_else(|| StreamError::from_message("reduce over empty stream")),
+      |state| {
+        state.map(Some).ok_or_else(|| StreamError::from_error(NoSuchElementError::new("reduce over empty stream")))
+      },
       false,
     )
   }

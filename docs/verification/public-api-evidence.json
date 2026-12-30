@@ -7338,6 +7338,16 @@
     ],
     "scope": "The stage asks for one element when it starts and takes the result of the future afterwards, also when the future has completed before. It holds that element and the end of the upstream for the created sink, which runs in the island of the stage. A failed future, a failed materialization and an abrupt stop fail the materialized value. The created sink gets a failure of the upstream, and its cancellation cancels the upstream."
   },
+  "stream-last-reduce-sink": {
+    "mbt": [
+      "stream-last-reduce-sink",
+      "stream-last-reduce-sink-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/last_reduce_sink_contract.qnt#invariant"
+    ],
+    "scope": "Sink::last and Sink::last_option give the last element and Sink::reduce gives the reduction of all elements. Without an element last and reduce fail with a NoSuchElementError that names them, and last_option gives None. A failure of the upstream keeps its identity, and a failure of the reducing function stops, resumes, or restarts the reduction. An abrupt stop fails reduce and leaves last and last_option open."
+  },
   "stream-fanin-merge-variants-runtime": {
     "mbt": [
       "stream-fanin-merge-variants"
