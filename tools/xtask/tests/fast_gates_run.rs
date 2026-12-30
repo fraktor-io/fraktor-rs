@@ -66,8 +66,8 @@ fn negative_control_rejects_invalid_jobs_and_malformed_manifest_and_extra_args()
   assert!(stderr.contains("usage: xtask fast-gates-run"), "{stderr}");
 }
 
-#[test]
-fn cargo_tagged_subprocesses_never_overlap_in_parallel_cli() {
+/// Runs `labels` with four slots and fails when two of them are active at the same time.
+fn assert_never_overlap(labels: &[&str]) {
   let tmp = tempdir().unwrap();
   let active = tmp.path().join("active");
   let overlap = tmp.path().join("overlap");
@@ -78,15 +78,9 @@ fn cargo_tagged_subprocesses_never_overlap_in_parallel_cli() {
     "overlap.write_text('overlap', encoding='utf-8') if active.exists() else None; ",
     "active.write_text('1', encoding='utf-8'); ",
     "time.sleep(0.05); ",
-    "active.unlink()"
+    "active.unlink(missing_ok=True)"
   );
-  let cargo_labels = [
-    "xtask public-api-coverage",
-    "ledger-scala-cases reads pekko/ as the Python scanner did",
-    "scripts/check_test_time_factor.py",
-    "ledger/tools/verify_green_test.py",
-  ];
-  let manifest: String = cargo_labels
+  let manifest: String = labels
     .iter()
     .map(|label| format!("cargo-test\t{label}\tpython3\t-c\t{probe}\t{}\t{}\n", active.display(), overlap.display()))
     .collect();
@@ -94,7 +88,35 @@ fn cargo_tagged_subprocesses_never_overlap_in_parallel_cli() {
   let out = run_cli(&manifest, Some("4"), &[]);
   let stderr = String::from_utf8_lossy(&out.stderr);
   assert_eq!(out.status.code(), Some(0), "{stderr}");
-  assert!(!overlap.exists(), "cargo-tagged subprocesses ran concurrently");
+  assert!(!overlap.exists(), "two of these tasks ran at the same time: {labels:?}");
+}
+
+#[test]
+fn tasks_that_use_the_xtask_or_workspace_target_never_overlap_in_parallel_cli() {
+  assert_never_overlap(&[
+    "xtask mbt-replay-policy",
+    "ledger-scala-cases reads pekko/ as the Python scanner did",
+    "xtask tests that read ledger/nodes.yaml",
+    "ledger/tools/cargo_test_target_test.py",
+    "scripts/actor_internal_hook_test.py",
+    ".github/tests/test_release_gate.py",
+    ".github/tests/test_release_standalone_locks.py",
+    ".github/tests/test_release_workflow_shape.py",
+    "scripts/check_crate_packaging.py",
+    "scripts/check_crate_packaging_test.py",
+  ]);
+}
+
+/// Outside macOS these tasks wait for each other and not for the tasks of the test above, so the
+/// two groups never share a probe.
+#[test]
+fn tasks_that_build_syn_check_never_overlap_in_parallel_cli() {
+  assert_never_overlap(&[
+    "xtask public-api-coverage",
+    "ledger/tools/verify_green_test.py",
+    "scripts/check_test_time_factor.py",
+    "scripts/check_test_time_factor_test.py",
+  ]);
 }
 
 #[test]
