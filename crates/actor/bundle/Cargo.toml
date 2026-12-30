@@ -682,3 +682,8 @@ required-features = ["std"]
 name = "guardian_mailbox_acceptance_test"
 path = "tests/guardian_mailbox_acceptance_test.rs"
 required-features = ["std"]
+
+[[test]]
+name = "tokio_runtime_setup_test"
+path = "tests/tokio_runtime_setup_test.rs"
+required-features = ["tokio"]

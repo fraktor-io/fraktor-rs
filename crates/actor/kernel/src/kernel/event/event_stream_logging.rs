@@ -340,7 +340,7 @@ impl EventStream {
           return Duration::ZERO;
         }
       }
-      if !self.system().run_one() {
+      if !self.system().step_while_waiting() {
         break;
       }
     }
@@ -368,7 +368,7 @@ impl EventStream {
     let limit = WaitDeadline::At(started.saturating_add(timeout));
     let ask = logger.ask_with_timeout(InitializeLogger::new(self.bus.clone()), Timeout::new(timeout));
     let system = self.system();
-    let _completed = limit.drive(|| system.run_one(), || ask.is_completed());
+    let _completed = limit.drive(|| system.step_while_waiting(), || ask.is_completed());
     if limit.passed() {
       return Err(None);
     }

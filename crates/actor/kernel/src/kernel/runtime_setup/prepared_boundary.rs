@@ -35,13 +35,28 @@ mod tests;
 pub struct PreparedBoundary {
   boundary: Arc<dyn ShardBoundary>,
   setup: ActorSystemSetup,
+  runs_itself: bool,
 }
 
 impl PreparedBoundary {
   /// Runs the system on `boundary`, which no other system uses, and creates it
-  /// with `setup`.
+  /// with `setup`. The caller of the system may drive it.
   pub const fn new(boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self {
-    Self { boundary, setup }
+    Self { boundary, setup, runs_itself: false }
+  }
+
+  /// Leaves all the work of the system to the threads of its dispatchers and its
+  /// scheduler, as Pekko does (`Dispatcher.scala:146`). A caller cannot drive such
+  /// a system: [`run_until_idle`](crate::kernel::actor::actor_system::ActorSystem::run_until_idle)
+  /// and [`run_one`](crate::kernel::actor::actor_system::ActorSystem::run_one) panic.
+  ///
+  /// The boundary has to run the default dispatcher
+  /// ([`ShardBoundary::runs_default_dispatcher`]) and to bring threads. Otherwise
+  /// nobody runs the actors.
+  #[must_use]
+  pub const fn running_itself(mut self) -> Self {
+    self.runs_itself = true;
+    self
   }
 
   /// Finds what a new system runs on: `boundary` when the caller passed one, and
@@ -90,6 +105,11 @@ impl PreparedBoundary {
   /// Returns the boundary the system runs on.
   pub(crate) fn boundary(&self) -> &Arc<dyn ShardBoundary> {
     &self.boundary
+  }
+
+  /// Returns whether no caller may drive the system.
+  pub(crate) const fn runs_itself(&self) -> bool {
+    self.runs_itself
   }
 
   /// Returns the boundary and the setup of the system.

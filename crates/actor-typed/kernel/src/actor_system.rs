@@ -607,6 +607,12 @@ impl<T: Send + 'static> ActorSystem<T> {
   }
 
   /// Drives the underlying kernel system until no pending deliveries remain.
+  ///
+  /// # Panics
+  ///
+  /// Panics on a system whose runtime
+  /// [runs it](fraktor_actor_kernel::kernel::runtime_setup::PreparedBoundary::running_itself).
+  #[track_caller]
   pub fn run_until_idle(&mut self) {
     self.classic.run_until_idle();
   }

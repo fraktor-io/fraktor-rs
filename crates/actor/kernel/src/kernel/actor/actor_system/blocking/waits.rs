@@ -50,7 +50,9 @@ impl ActorSystem {
   /// completes, so `close` waits for the whole limit and fails.
   ///
   /// The original's dispatcher threads finish the termination while `close`
-  /// waits. Here the wait drives the system itself, one message at a time, so
+  /// waits, and so do those of a system whose runtime
+  /// [runs it](crate::kernel::runtime_setup::PreparedBoundary::running_itself).
+  /// Elsewhere the wait drives the system itself, one message at a time, so
   /// an end that `terminate()` does not finish, such as one whose termination
   /// hook answers later from another thread, is finished by the wait.
   /// Dropping the system only terminates it, as before.
@@ -65,7 +67,8 @@ impl ActorSystem {
       CoordinatedShutdownSettings::close_actor_system_timeout,
     );
     let future = self.terminate();
-    if WaitDeadline::after(limit).drive(|| self.run_one(), || future.is_completed()) {
+    let system = self.downgrade();
+    if WaitDeadline::after(limit).drive(|| system.step_while_waiting(), || future.is_completed()) {
       Ok(())
     } else {
       Err(TerminationWaitError::WaitTimedOut)

@@ -50,6 +50,8 @@ pub(crate) struct SystemPlatform {
   thread_spawner: Option<Arc<dyn ThreadSpawner>>,
   shutdown_hooks: Option<Arc<dyn ShutdownHooks>>,
   process_exit: Option<Arc<dyn ProcessExit>>,
+  /// Whether the runtime of the system leaves nothing for a caller to drive.
+  runs_itself: bool,
 }
 
 impl SystemPlatform {
@@ -67,7 +69,35 @@ impl SystemPlatform {
       thread_factory: MonitorableThreadFactory::new(name, threads),
       shutdown_hooks: boundary.as_ref().and_then(|boundary| boundary.shutdown_hooks()),
       process_exit: boundary.and_then(|boundary| boundary.process_exit()),
+      runs_itself: false,
     }
+  }
+
+  /// Notes whether the runtime of the system leaves nothing for a caller to drive.
+  pub(crate) fn with_runs_itself(mut self, runs_itself: bool) -> Self {
+    self.runs_itself = runs_itself;
+    self
+  }
+
+  /// Returns whether the runtime of the system leaves nothing for a caller to drive.
+  pub(crate) fn runs_itself(&self) -> bool {
+    self.runs_itself
+  }
+
+  /// Refuses a caller that drives a system whose threads run it. A silent return
+  /// would let a test go on before the work has run.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system runs itself.
+  #[track_caller]
+  pub(crate) fn assert_caller_drives(&self) {
+    assert!(
+      !self.runs_itself,
+      "the actor system {} runs on the threads of its runtime, so no caller drives it: wait for what it does \
+       instead, or create it with ManualRuntimeSetup to drive it by hand",
+      self.system_name
+    );
   }
 
   /// Attaches the system's uncaught failure handler to the platform's thread

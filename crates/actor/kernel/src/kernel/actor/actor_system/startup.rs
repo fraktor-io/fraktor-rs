@@ -305,12 +305,14 @@ impl ActorSystem {
     failure_catcher: Option<Arc<dyn FailureCatcher>>,
   ) -> Result<Self, ConfigurationError> {
     Self::require_valid_name(name);
+    let runs_itself = prepared.runs_itself();
     let (boundary, setup) = prepared.into_parts();
     let setup = setup.with_module_dispatchers();
     let fatal_error_settings = setup.get::<FatalErrorSettings>().copied().unwrap_or_default();
     let failure_catcher = failure_catcher.map(|catcher| Self::described(catcher, &setup));
     let boundary_weak = Arc::downgrade(&boundary);
-    let parts = SystemParts::new(name, &boundary, &setup, failure_catcher.clone());
+    let mut parts = SystemParts::new(name, &boundary, &setup, failure_catcher.clone());
+    parts.platform = parts.platform.with_runs_itself(runs_itself);
     // Pekko stops the scheduler when provider or later constructor work throws
     // (`ActorSystem.scala:1007-1011`). Once `Self` is built below, its `Drop`
     // owns teardown instead.
@@ -442,8 +444,11 @@ impl ActorSystem {
     // real actors whose initial `Create` and `Register` messages wait on
     // the manual dispatcher when no pool backs their dispatchers. Consume
     // them before the system is published so a manually driven system
-    // leaves no ready work behind (#256, #2446).
-    system.run_until_idle();
+    // leaves no ready work behind (#256, #2446). The pools of a system that runs
+    // itself take them, as in Pekko.
+    if !runs_itself {
+      system.drive_until_idle();
+    }
     Ok(system)
   }
 

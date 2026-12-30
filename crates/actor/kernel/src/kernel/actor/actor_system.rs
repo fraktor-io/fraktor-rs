@@ -572,7 +572,18 @@ impl ActorSystem {
   ///
   /// Where the scheduler has a thread of its own, that thread alone runs its
   /// work, as Pekko's timer thread does, and the call does not wait for it.
+  ///
+  /// # Panics
+  ///
+  /// Panics on a system whose runtime
+  /// [runs it](crate::kernel::runtime_setup::PreparedBoundary::running_itself).
+  #[track_caller]
   pub fn run_until_idle(&mut self) {
+    self.executor.platform().assert_caller_drives();
+    self.drive_until_idle();
+  }
+
+  fn drive_until_idle(&self) {
     self.executor.fire_due_tasks_around(|| self.drain_until_idle());
   }
 
@@ -582,10 +593,14 @@ impl ActorSystem {
   /// It takes the same step as [`WeakActorSystem::run_one`], which says what
   /// the step counts, the envelope it takes first, the scheduler work it
   /// runs, and the calling-thread actors it reaches.
+  ///
+  /// # Panics
+  ///
+  /// Panics as [`run_until_idle`](Self::run_until_idle) does.
+  #[track_caller]
   pub fn run_one(&mut self) -> bool {
-    self.executor.fire_due_tasks_in_turn();
-    self.executor.drain_internal_tasks();
-    WeakActorSystem::drive_one(&self.executor)
+    self.executor.platform().assert_caller_drives();
+    WeakActorSystem::take_turn(&self.executor)
   }
 
   /// Like [`Self::run_one`], except it does not fire due scheduler tasks on
