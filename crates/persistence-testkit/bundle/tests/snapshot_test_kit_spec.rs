@@ -101,8 +101,7 @@ impl PersistentActorBehavior for SnapshotActor {
 fn spec_with_snapshot_kit(name: &str) -> (FraktorSpec, SnapshotTestKit) {
   let setup = PersistenceTestKitPlugin::persistence_setup();
   let spec = FraktorSpec::with_setup(name, ActorSystemSetup::empty().with_setup(setup));
-  let settings = PersistenceTestKitSettings::new().with_assert_timeout(Duration::from_millis(300));
-  let kit = SnapshotTestKit::with_settings(spec.system(), settings).expect("snapshot testkit");
+  let kit = SnapshotTestKit::new(spec.system()).expect("snapshot testkit");
   (spec, kit)
 }
 
@@ -225,7 +224,7 @@ fn snapshot_persist_for_recovery_fail_read_and_custom_policy() {
 #[test]
 fn empty_plugin_id_observes_the_default_snapshot_store() {
   let (mut spec, _) = spec_with_snapshot_kit("EmptySnapshotPluginId");
-  let settings = PersistenceTestKitSettings::new().with_assert_timeout(Duration::from_millis(300));
+  let settings = PersistenceTestKitSettings::new();
   let mut kit = SnapshotTestKit::with_plugin_id(spec.system(), "", settings).expect("default snapshot kit");
   let actor = spawn_actor(&mut spec, "pid-default-snapshot", None);
 

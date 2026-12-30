@@ -114,8 +114,7 @@ impl PersistentActorBehavior for EchoPersistentActor {
 fn spec_with_testkit(name: &str) -> (FraktorSpec, PersistenceTestKit) {
   let setup = PersistenceTestKitPlugin::persistence_setup();
   let spec = FraktorSpec::with_setup(name, ActorSystemSetup::empty().with_setup(setup));
-  let settings = PersistenceTestKitSettings::new().with_assert_timeout(Duration::from_millis(300));
-  let kit = PersistenceTestKit::with_settings(spec.system(), settings).expect("persistence testkit");
+  let kit = PersistenceTestKit::new(spec.system()).expect("persistence testkit");
   (spec, kit)
 }
 
@@ -293,7 +292,7 @@ fn clear_operations_and_multiple_journals_are_isolated() {
     .with_plugin("journal-b", PersistenceTestKitPlugin::plugin_settings())
     .with_default_journal("journal-a");
   let mut spec = FraktorSpec::with_setup("MultipleJournals", ActorSystemSetup::empty().with_setup(setup));
-  let settings = PersistenceTestKitSettings::new().with_assert_timeout(Duration::from_millis(300));
+  let settings = PersistenceTestKitSettings::new();
   let mut kit_a = PersistenceTestKit::with_plugin_id(spec.system(), "journal-a", settings).expect("kit a");
   let mut kit_b = PersistenceTestKit::with_plugin_id(spec.system(), "journal-b", settings).expect("kit b");
 
@@ -333,7 +332,7 @@ fn clear_operations_and_multiple_journals_are_isolated() {
 #[test]
 fn empty_plugin_id_observes_the_default_journal() {
   let (mut spec, _) = spec_with_testkit("EmptyJournalPluginId");
-  let settings = PersistenceTestKitSettings::new().with_assert_timeout(Duration::from_millis(300));
+  let settings = PersistenceTestKitSettings::new();
   let mut kit = PersistenceTestKit::with_plugin_id(spec.system(), "", settings).expect("default journal kit");
   let actor = spawn_actor(&mut spec, "pid-default-journal", None);
 
