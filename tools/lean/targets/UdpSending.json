@@ -1,0 +1,35 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/io/udp/send_attempt.rs",
+    "crates/actor/domain/src/io/udp/send_offer.rs",
+    "crates/actor/domain/src/io/udp/send_slot.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/UdpSending.lean",
+    "tools/lean/product/UdpSending/*"
+  ],
+  "axioms_file": "product/UdpSending/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::io::udp::send_slot::SendSlot::offer,crate::io::udp::send_slot::SendSlot::attempted,crate::io::udp::send_slot::SendSlot::clear",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "UdpSending.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/UdpSending/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/UdpSending/Funs.lean"
+      }
+    ]
+  }
+}

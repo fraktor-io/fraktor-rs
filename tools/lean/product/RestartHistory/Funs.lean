@@ -19437,6 +19437,334 @@ def io.udp.receive_budget.ReceiveBudget.read_again
   | io.udp.receive_budget.ReceiveBudget.Connection =>
     ok (true, io.udp.receive_budget.ReceiveBudget.Connection)
 
+/-- [fraktor_actor_domain::io::udp::send_attempt::{impl core::clone::Clone for fraktor_actor_domain::io::udp::send_attempt::SendAttempt}::clone]:
+    Source: 'crates/actor/domain/src/io/udp/send_attempt.rs', lines 22:9-22:14
+    Visibility: public -/
+def io.udp.send_attempt.SendAttempt.Insts.CoreCloneClone.clone
+  (self : io.udp.send_attempt.SendAttempt) :
+  Result io.udp.send_attempt.SendAttempt
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_attempt::{impl core::clone::Clone for fraktor_actor_domain::io::udp::send_attempt::SendAttempt}]
+    Source: 'crates/actor/domain/src/io/udp/send_attempt.rs', lines 22:9-22:14 -/
+@[reducible]
+def io.udp.send_attempt.SendAttempt.Insts.CoreCloneClone : core.clone.Clone
+  io.udp.send_attempt.SendAttempt := {
+  clone := io.udp.send_attempt.SendAttempt.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_attempt::{impl core::marker::Copy for fraktor_actor_domain::io::udp::send_attempt::SendAttempt}]
+    Source: 'crates/actor/domain/src/io/udp/send_attempt.rs', lines 22:16-22:20 -/
+@[reducible]
+def io.udp.send_attempt.SendAttempt.Insts.CoreMarkerCopy : core.marker.Copy
+  io.udp.send_attempt.SendAttempt := {
+  cloneInst := io.udp.send_attempt.SendAttempt.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::udp::send_attempt::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::send_attempt::SendAttempt> for fraktor_actor_domain::io::udp::send_attempt::SendAttempt}::eq]:
+    Source: 'crates/actor/domain/src/io/udp/send_attempt.rs', lines 22:22-22:31
+    Visibility: public -/
+def io.udp.send_attempt.SendAttempt.Insts.CoreCmpPartialEqSendAttempt.eq
+  (self : io.udp.send_attempt.SendAttempt)
+  (other : io.udp.send_attempt.SendAttempt) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_attempt::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::send_attempt::SendAttempt> for fraktor_actor_domain::io::udp::send_attempt::SendAttempt}]
+    Source: 'crates/actor/domain/src/io/udp/send_attempt.rs', lines 22:22-22:31 -/
+@[reducible]
+impl_def io.udp.send_attempt.SendAttempt.Insts.CoreCmpPartialEqSendAttempt :
+  core.cmp.PartialEq io.udp.send_attempt.SendAttempt
+  io.udp.send_attempt.SendAttempt := {
+  eq := io.udp.send_attempt.SendAttempt.Insts.CoreCmpPartialEqSendAttempt.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.udp.send_attempt.SendAttempt.Insts.CoreCmpPartialEqSendAttempt
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_attempt::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::udp::send_attempt::SendAttempt}]
+    Source: 'crates/actor/domain/src/io/udp/send_attempt.rs', lines 22:22-22:31 -/
+@[reducible]
+def io.udp.send_attempt.SendAttempt.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.udp.send_attempt.SendAttempt := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_attempt::{impl core::cmp::Eq for fraktor_actor_domain::io::udp::send_attempt::SendAttempt}]
+    Source: 'crates/actor/domain/src/io/udp/send_attempt.rs', lines 22:33-22:35 -/
+@[reducible]
+impl_def io.udp.send_attempt.SendAttempt.Insts.CoreCmpEq : core.cmp.Eq
+  io.udp.send_attempt.SendAttempt := {
+  partialEqInst :=
+    io.udp.send_attempt.SendAttempt.Insts.CoreCmpPartialEqSendAttempt
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.udp.send_attempt.SendAttempt.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::udp::send_attempt::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::send_attempt::SendAttempt}::fmt]:
+    Source: 'crates/actor/domain/src/io/udp/send_attempt.rs', lines 33:2-39:3
+    Visibility: public -/
+def io.udp.send_attempt.SendAttempt.Insts.CoreFmtDebug.fmt
+  (self : io.udp.send_attempt.SendAttempt) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.udp.send_attempt.SendAttempt.Done =>
+    core.fmt.Formatter.write_str f (toStr "Done")
+  | io.udp.send_attempt.SendAttempt.TryLater =>
+    core.fmt.Formatter.write_str f (toStr "TryLater")
+  | io.udp.send_attempt.SendAttempt.Fail =>
+    core.fmt.Formatter.write_str f (toStr "Fail")
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_attempt::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::send_attempt::SendAttempt}]
+    Source: 'crates/actor/domain/src/io/udp/send_attempt.rs', lines 32:0-40:1 -/
+@[reducible]
+def io.udp.send_attempt.SendAttempt.Insts.CoreFmtDebug : core.fmt.Debug
+  io.udp.send_attempt.SendAttempt := {
+  fmt := io.udp.send_attempt.SendAttempt.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::udp::send_offer::{impl core::clone::Clone for fraktor_actor_domain::io::udp::send_offer::SendOffer}::clone]:
+    Source: 'crates/actor/domain/src/io/udp/send_offer.rs', lines 22:9-22:14
+    Visibility: public -/
+def io.udp.send_offer.SendOffer.Insts.CoreCloneClone.clone
+  (self : io.udp.send_offer.SendOffer) :
+  Result io.udp.send_offer.SendOffer
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_offer::{impl core::clone::Clone for fraktor_actor_domain::io::udp::send_offer::SendOffer}]
+    Source: 'crates/actor/domain/src/io/udp/send_offer.rs', lines 22:9-22:14 -/
+@[reducible]
+def io.udp.send_offer.SendOffer.Insts.CoreCloneClone : core.clone.Clone
+  io.udp.send_offer.SendOffer := {
+  clone := io.udp.send_offer.SendOffer.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_offer::{impl core::marker::Copy for fraktor_actor_domain::io::udp::send_offer::SendOffer}]
+    Source: 'crates/actor/domain/src/io/udp/send_offer.rs', lines 22:16-22:20 -/
+@[reducible]
+def io.udp.send_offer.SendOffer.Insts.CoreMarkerCopy : core.marker.Copy
+  io.udp.send_offer.SendOffer := {
+  cloneInst := io.udp.send_offer.SendOffer.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::udp::send_offer::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::send_offer::SendOffer> for fraktor_actor_domain::io::udp::send_offer::SendOffer}::eq]:
+    Source: 'crates/actor/domain/src/io/udp/send_offer.rs', lines 22:22-22:31
+    Visibility: public -/
+def io.udp.send_offer.SendOffer.Insts.CoreCmpPartialEqSendOffer.eq
+  (self : io.udp.send_offer.SendOffer) (other : io.udp.send_offer.SendOffer) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_offer::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::send_offer::SendOffer> for fraktor_actor_domain::io::udp::send_offer::SendOffer}]
+    Source: 'crates/actor/domain/src/io/udp/send_offer.rs', lines 22:22-22:31 -/
+@[reducible]
+impl_def io.udp.send_offer.SendOffer.Insts.CoreCmpPartialEqSendOffer :
+  core.cmp.PartialEq io.udp.send_offer.SendOffer io.udp.send_offer.SendOffer
+  := {
+  eq := io.udp.send_offer.SendOffer.Insts.CoreCmpPartialEqSendOffer.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.udp.send_offer.SendOffer.Insts.CoreCmpPartialEqSendOffer
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_offer::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::udp::send_offer::SendOffer}]
+    Source: 'crates/actor/domain/src/io/udp/send_offer.rs', lines 22:22-22:31 -/
+@[reducible]
+def io.udp.send_offer.SendOffer.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.udp.send_offer.SendOffer := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_offer::{impl core::cmp::Eq for fraktor_actor_domain::io::udp::send_offer::SendOffer}]
+    Source: 'crates/actor/domain/src/io/udp/send_offer.rs', lines 22:33-22:35 -/
+@[reducible]
+impl_def io.udp.send_offer.SendOffer.Insts.CoreCmpEq : core.cmp.Eq
+  io.udp.send_offer.SendOffer := {
+  partialEqInst := io.udp.send_offer.SendOffer.Insts.CoreCmpPartialEqSendOffer
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.udp.send_offer.SendOffer.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::udp::send_offer::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::send_offer::SendOffer}::fmt]:
+    Source: 'crates/actor/domain/src/io/udp/send_offer.rs', lines 33:2-39:3
+    Visibility: public -/
+def io.udp.send_offer.SendOffer.Insts.CoreFmtDebug.fmt
+  (self : io.udp.send_offer.SendOffer) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.udp.send_offer.SendOffer.Take =>
+    core.fmt.Formatter.write_str f (toStr "Take")
+  | io.udp.send_offer.SendOffer.Acknowledge =>
+    core.fmt.Formatter.write_str f (toStr "Acknowledge")
+  | io.udp.send_offer.SendOffer.Refuse =>
+    core.fmt.Formatter.write_str f (toStr "Refuse")
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_offer::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::send_offer::SendOffer}]
+    Source: 'crates/actor/domain/src/io/udp/send_offer.rs', lines 32:0-40:1 -/
+@[reducible]
+def io.udp.send_offer.SendOffer.Insts.CoreFmtDebug : core.fmt.Debug
+  io.udp.send_offer.SendOffer := {
+  fmt := io.udp.send_offer.SendOffer.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::udp::send_slot::{impl core::clone::Clone for fraktor_actor_domain::io::udp::send_slot::SendSlot}::clone]:
+    Source: 'crates/actor/domain/src/io/udp/send_slot.rs', lines 30:9-30:14
+    Visibility: public -/
+def io.udp.send_slot.SendSlot.Insts.CoreCloneClone.clone
+  (self : io.udp.send_slot.SendSlot) : Result io.udp.send_slot.SendSlot := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_slot::{impl core::clone::Clone for fraktor_actor_domain::io::udp::send_slot::SendSlot}]
+    Source: 'crates/actor/domain/src/io/udp/send_slot.rs', lines 30:9-30:14 -/
+@[reducible]
+def io.udp.send_slot.SendSlot.Insts.CoreCloneClone : core.clone.Clone
+  io.udp.send_slot.SendSlot := {
+  clone := io.udp.send_slot.SendSlot.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_slot::{impl core::marker::Copy for fraktor_actor_domain::io::udp::send_slot::SendSlot}]
+    Source: 'crates/actor/domain/src/io/udp/send_slot.rs', lines 30:16-30:20 -/
+@[reducible]
+def io.udp.send_slot.SendSlot.Insts.CoreMarkerCopy : core.marker.Copy
+  io.udp.send_slot.SendSlot := {
+  cloneInst := io.udp.send_slot.SendSlot.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::udp::send_slot::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::send_slot::SendSlot> for fraktor_actor_domain::io::udp::send_slot::SendSlot}::eq]:
+    Source: 'crates/actor/domain/src/io/udp/send_slot.rs', lines 30:22-30:31
+    Visibility: public -/
+def io.udp.send_slot.SendSlot.Insts.CoreCmpPartialEqSendSlot.eq
+  (self : io.udp.send_slot.SendSlot) (other : io.udp.send_slot.SendSlot) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_slot::{impl core::cmp::PartialEq<fraktor_actor_domain::io::udp::send_slot::SendSlot> for fraktor_actor_domain::io::udp::send_slot::SendSlot}]
+    Source: 'crates/actor/domain/src/io/udp/send_slot.rs', lines 30:22-30:31 -/
+@[reducible]
+impl_def io.udp.send_slot.SendSlot.Insts.CoreCmpPartialEqSendSlot :
+  core.cmp.PartialEq io.udp.send_slot.SendSlot io.udp.send_slot.SendSlot := {
+  eq := io.udp.send_slot.SendSlot.Insts.CoreCmpPartialEqSendSlot.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.udp.send_slot.SendSlot.Insts.CoreCmpPartialEqSendSlot
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_slot::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::udp::send_slot::SendSlot}]
+    Source: 'crates/actor/domain/src/io/udp/send_slot.rs', lines 30:22-30:31 -/
+@[reducible]
+def io.udp.send_slot.SendSlot.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.udp.send_slot.SendSlot := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_slot::{impl core::cmp::Eq for fraktor_actor_domain::io::udp::send_slot::SendSlot}]
+    Source: 'crates/actor/domain/src/io/udp/send_slot.rs', lines 30:33-30:35 -/
+@[reducible]
+impl_def io.udp.send_slot.SendSlot.Insts.CoreCmpEq : core.cmp.Eq
+  io.udp.send_slot.SendSlot := {
+  partialEqInst := io.udp.send_slot.SendSlot.Insts.CoreCmpPartialEqSendSlot
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.udp.send_slot.SendSlot.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::udp::send_slot::{fraktor_actor_domain::io::udp::send_slot::SendSlot}::offer]:
+    Source: 'crates/actor/domain/src/io/udp/send_slot.rs', lines 42:2-54:3
+    Visibility: public -/
+def io.udp.send_slot.SendSlot.offer
+  (self : io.udp.send_slot.SendSlot) (is_empty : Bool) :
+  Result (io.udp.send_offer.SendOffer × io.udp.send_slot.SendSlot)
+  := do
+  match self with
+  | io.udp.send_slot.SendSlot.Free =>
+    if is_empty
+    then
+      ok (io.udp.send_offer.SendOffer.Acknowledge,
+        io.udp.send_slot.SendSlot.Free)
+    else ok (io.udp.send_offer.SendOffer.Take, io.udp.send_slot.SendSlot.Held)
+  | io.udp.send_slot.SendSlot.Held =>
+    ok (io.udp.send_offer.SendOffer.Refuse, io.udp.send_slot.SendSlot.Held)
+  | io.udp.send_slot.SendSlot.Retried =>
+    ok (io.udp.send_offer.SendOffer.Refuse, io.udp.send_slot.SendSlot.Retried)
+
+/-- [fraktor_actor_domain::io::udp::send_slot::{fraktor_actor_domain::io::udp::send_slot::SendSlot}::attempted]:
+    Source: 'crates/actor/domain/src/io/udp/send_slot.rs', lines 61:2-73:3
+    Visibility: public -/
+def io.udp.send_slot.SendSlot.attempted
+  (self : io.udp.send_slot.SendSlot) (is_sent : Bool) (has_retry : Bool) :
+  Result ((Option io.udp.send_attempt.SendAttempt) ×
+    io.udp.send_slot.SendSlot)
+  := do
+  match self with
+  | io.udp.send_slot.SendSlot.Free => ok (none, io.udp.send_slot.SendSlot.Free)
+  | io.udp.send_slot.SendSlot.Held =>
+    if is_sent
+    then
+      if is_sent
+      then
+        ok (some io.udp.send_attempt.SendAttempt.Done,
+          io.udp.send_slot.SendSlot.Free)
+      else
+        ok (some io.udp.send_attempt.SendAttempt.Fail,
+          io.udp.send_slot.SendSlot.Free)
+    else
+      if has_retry
+      then
+        ok (some io.udp.send_attempt.SendAttempt.TryLater,
+          io.udp.send_slot.SendSlot.Retried)
+      else
+        if is_sent
+        then
+          ok (some io.udp.send_attempt.SendAttempt.Done,
+            io.udp.send_slot.SendSlot.Free)
+        else
+          ok (some io.udp.send_attempt.SendAttempt.Fail,
+            io.udp.send_slot.SendSlot.Free)
+  | io.udp.send_slot.SendSlot.Retried =>
+    if is_sent
+    then
+      ok (some io.udp.send_attempt.SendAttempt.Done,
+        io.udp.send_slot.SendSlot.Free)
+    else
+      ok (some io.udp.send_attempt.SendAttempt.Fail,
+        io.udp.send_slot.SendSlot.Free)
+
+/-- [fraktor_actor_domain::io::udp::send_slot::{fraktor_actor_domain::io::udp::send_slot::SendSlot}::clear]:
+    Source: 'crates/actor/domain/src/io/udp/send_slot.rs', lines 76:2-78:3
+    Visibility: public -/
+def io.udp.send_slot.SendSlot.clear
+  (self : io.udp.send_slot.SendSlot) : Result io.udp.send_slot.SendSlot := do
+  ok io.udp.send_slot.SendSlot.Free
+
+/-- [fraktor_actor_domain::io::udp::send_slot::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::send_slot::SendSlot}::fmt]:
+    Source: 'crates/actor/domain/src/io/udp/send_slot.rs', lines 82:2-88:3
+    Visibility: public -/
+def io.udp.send_slot.SendSlot.Insts.CoreFmtDebug.fmt
+  (self : io.udp.send_slot.SendSlot) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.udp.send_slot.SendSlot.Free =>
+    core.fmt.Formatter.write_str f (toStr "Free")
+  | io.udp.send_slot.SendSlot.Held =>
+    core.fmt.Formatter.write_str f (toStr "Held")
+  | io.udp.send_slot.SendSlot.Retried =>
+    core.fmt.Formatter.write_str f (toStr "Retried")
+
+/-- Trait implementation: [fraktor_actor_domain::io::udp::send_slot::{impl core::fmt::Debug for fraktor_actor_domain::io::udp::send_slot::SendSlot}]
+    Source: 'crates/actor/domain/src/io/udp/send_slot.rs', lines 81:0-89:1 -/
+@[reducible]
+def io.udp.send_slot.SendSlot.Insts.CoreFmtDebug : core.fmt.Debug
+  io.udp.send_slot.SendSlot := {
+  fmt := io.udp.send_slot.SendSlot.Insts.CoreFmtDebug.fmt
+}
+
 /-- [fraktor_actor_domain::io::udp::udp_limits::{impl core::clone::Clone for fraktor_actor_domain::io::udp::udp_limits::UdpLimits}::clone]:
     Source: 'crates/actor/domain/src/io/udp/udp_limits.rs', lines 28:9-28:14
     Visibility: public -/
