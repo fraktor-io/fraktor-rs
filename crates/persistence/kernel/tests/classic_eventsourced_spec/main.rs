@@ -226,16 +226,11 @@ struct SpecActor {
   log: Arc<Mutex<Vec<String>>>,
   dest: Option<ActorPath>,
   overflow: InternalStashOverflowStrategy,
-  internal_cap: Option<usize>,
 }
 
 impl PersistentActorBehavior for SpecActor {
   fn persistence_id(&self) -> &str {
     &self.pid
-  }
-
-  fn internal_stash_capacity(&self) -> Option<usize> {
-    self.internal_cap
   }
 
   fn internal_stash_overflow_strategy(&self) -> Option<InternalStashOverflowStrategy> {
@@ -342,7 +337,6 @@ fn classic_persist_persist_async_defer_and_delete_validation() {
     log: Arc::clone(&log_c),
     dest: None,
     overflow: InternalStashOverflowStrategy::ThrowOverflowException,
-    internal_cap: None,
   }));
   system.run_until_idle();
 
@@ -383,7 +377,6 @@ fn classic_at_least_once_delivery_recovers_and_delivers_after_replay() {
     log: Arc::clone(&log_c),
     dest: Some(dest_p.clone()),
     overflow: InternalStashOverflowStrategy::ThrowOverflowException,
-    internal_cap: None,
   }));
   system.run_until_idle();
 
@@ -409,7 +402,6 @@ fn classic_at_least_once_delivery_recovers_and_delivers_after_replay() {
     log: Arc::clone(&log2_c),
     dest: Some(dest_path.clone()),
     overflow: InternalStashOverflowStrategy::ThrowOverflowException,
-    internal_cap: None,
   }));
   system.run_until_idle();
   assert_eq!(*delivered.lock().expect("delivered"), vec!["del:1:m1".to_string()]);
@@ -752,7 +744,6 @@ fn classic_writer_uuid_is_a_new_random_uuid_for_each_incarnation() {
       log: Arc::default(),
       dest: None,
       overflow: InternalStashOverflowStrategy::ThrowOverflowException,
-      internal_cap: None,
     }));
     actor.tell(SpecMsg::Persist("e".into()), actor.no_sender());
   }
@@ -882,7 +873,6 @@ fn classic_snapshot_is_optional_true_falls_back_to_event_replay_on_load_failure(
       log: Arc::default(),
       dest: None,
       overflow: InternalStashOverflowStrategy::ThrowOverflowException,
-      internal_cap: None,
     }));
     seed.tell(SpecMsg::Persist("e1".into()), seed.no_sender());
     seed.tell(SpecMsg::Persist("e2".into()), seed.no_sender());
@@ -963,7 +953,6 @@ fn classic_snapshot_is_optional_false_fails_recovery_and_stops_actor_on_load_fai
       log: Arc::default(),
       dest: None,
       overflow: InternalStashOverflowStrategy::ThrowOverflowException,
-      internal_cap: None,
     }));
     seed.tell(SpecMsg::Persist("e1".into()), seed.no_sender());
     seed_system.run_until_idle();

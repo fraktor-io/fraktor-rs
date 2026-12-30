@@ -85,7 +85,6 @@ fn recovery_bounds_are_read_once_before_the_hooks_of_a_start_and_a_restart() {
     log: Arc::default(),
     dest: None,
     overflow: InternalStashOverflowStrategy::ThrowOverflowException,
-    internal_cap: None,
   }));
   for event in ["a", "b", "c"] {
     writer.tell(SpecMsg::Persist(event.into()), writer.no_sender());

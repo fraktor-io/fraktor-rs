@@ -62,13 +62,7 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
     Recovery::Default
   }
 
-  /// Optional capacity bound for the internal stash (`None` means unbounded, matching classic
-  /// Pekko `reference.conf:696-700`).
-  fn internal_stash_capacity(&self) -> Option<usize> {
-    None
-  }
-
-  /// Overflow strategy when the internal stash reaches [`Self::internal_stash_capacity`]
+  /// Overflow strategy when the internal stash reaches the stash capacity of the actor's mailbox
   /// (`Eventsourced.scala:222-235`). `None` uses the default that the actor system configures
   /// (`Persistence.scala:124-125,255-261`, `reference.conf:23`).
   fn internal_stash_overflow_strategy(&self) -> Option<InternalStashOverflowStrategy> {
