@@ -54,6 +54,8 @@ cargo run -p fraktor-examples --example smoke_hello
 ```sh
 cargo run -p fraktor-examples --example adaptor_std_hello
 cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio
+cargo run -p fraktor-examples --example typed_adaptor_std_hello
+cargo run -p fraktor-examples --example typed_adaptor_tokio_hello --features tokio
 ```
 
 `fraktor-actor-port` 自前実装サンプル:
@@ -306,8 +308,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 24 | `classic_custom_routing_logic` | カスタム `RoutingLogic`（`RedundancyRoutingLogic`）と `CustomRoutee` テスト | 上級 | classic | `docs/src/test/scala/docs/routing/CustomRouterDocSpec.scala` |
 | 25 | `classic_worker_pool` | ワーカープール（`Master` 内蔵 `Router` と `Terminated` 時の自動補充） | 中級 | classic | `docs/src/test/scala/docs/routing/RouterDocSpec.scala`（`#router-in-actor`） |
 | 26 | `classic_mini_rate_limiter` | ミニアプリ：rate limiter（`Limiter` アクターによるトークン補充・待機・拒否） | 応用 | classic | `docs/src/test/scala/docs/stream/cookbook/RecipeGlobalRateLimit.scala`（`#global-limiter-actor`） |
-| 27 | `adaptor_std_hello` | `fraktor-actor-adaptor-std` による同期入口（hello + `ask`） | 入門 | classic | Pekko 原典なし（fraktor の拡張） |
-| 28 | `adaptor_tokio_hello` | `fraktor-actor-adaptor-tokio` による Tokio 入口（hello + `async fn` の中で `ask` を `.await`、`--features tokio`） | 入門 | classic | Pekko 原典なし（fraktor の拡張） |
+| 27 | `adaptor_std_hello` | 既定の `std` ランタイムで動かす Classic `ActorSystem`（ランタイム指定なし、hello + `ask`） | 入門 | classic | Pekko 原典なし（fraktor の拡張） |
+| 28 | `adaptor_tokio_hello` | `TokioRuntimeSetup` を使う Classic `ActorSystem::create_with_setup`（hello + `async fn` の中で `ask` を `.await`、`--features tokio`） | 入門 | classic | Pekko 原典なし（fraktor の拡張） |
 | 29 | `typed_fsm_buncher` | Behavior 切り替え FSM（`Buncher`・明示 `Flush`） | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/FSMDocSpec.scala`（`#simple-events`, `#simple-state`, `#storing-state`） |
 | 30 | `typed_stash_buffer` | `Behaviors::with_stash`・`StashBuffer::stash` / `unstash_all`（`DataAccess`） | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/StashDocSpec.scala`（`#stashing`） |
 | 31 | `typed_lifecycle_watch` | 生存期間（`Behaviors::stopped`・`stop`・`watch`・`watch_with`・`Terminated` / `PostStop`） | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/GracefulStopDocSpec.scala`（`#master-actor`, `#worker-actor`, `#master-actor-watch`, `#master-actor-watchWith`） |
@@ -379,6 +381,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 97 | `stream_typed_actor_source_backpressure` | 完了・失敗・2 種類のあふれ戦略を示す `ActorSource::actor_ref` と、消費側が要求した分だけ送り、取り消しにも気づく供給アクターを使う `ActorSource::actor_ref_with_backpressure` | 中級 | stream | `stream-typed/src/test/scala/docs/org/apache/pekko/stream/typed/ActorSourceSinkExample.scala`（`#actor-source-ref`, `#actor-source-with-backpressure`） |
 | 98 | `stream_typed_actor_sink_ack` | `ActorSink::actor_ref` と、まとまりを保存し終えるまで確認応答を保留する、状態を持つ書き込みアクターを使う `ActorSink::actor_ref_with_backpressure` | 中級 | stream | `stream-typed/src/test/scala/docs/org/apache/pekko/stream/typed/ActorSourceSinkExample.scala`（`#actor-sink-ref`, `#actor-sink-ref-with-backpressure`） |
 | 99 | `stream_typed_pubsub_materializer` | 型付き `Topic` 上の `PubSub::source` と `PubSub::sink` を、`StreamTypedBundle` のシステム用とアクター用のマテリアライザーで動かし、それぞれが終わるときのストリームの扱いを示す | 中級 | stream | `stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala`, `stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala` |
+| 100 | `typed_adaptor_std_hello` | 既定の `std` ランタイムで `typed_adaptor_greeter` を動かす Typed `ActorSystem`（ランタイム指定なし、hello + `AskPattern::ask` + `when_terminated`） | 入門 | typed | Pekko 原典なし（fraktor の拡張） |
+| 101 | `typed_adaptor_tokio_hello` | `TokioRuntimeSetup` で同じ `typed_adaptor_greeter` ガーディアンを動かす Typed `ActorSystem::create_with_setup`（hello + `AskPattern::ask` と `when_terminated` の `.await`、`--features tokio`） | 入門 | typed | Pekko 原典なし（fraktor の拡張） |
 
 ### テスト例（`examples/tests/`）
 
