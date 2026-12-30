@@ -23,6 +23,7 @@
 mod flow_also_to_all_spec;
 mod flow_also_to_spec;
 mod flow_append_spec;
+mod flow_concat_all_lazy_spec;
 mod flow_drop_repeated_spec;
 mod flow_prepend_spec;
 mod flow_zip_all_spec;
