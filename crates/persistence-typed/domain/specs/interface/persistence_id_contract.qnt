@@ -13,10 +13,11 @@
 // spec: persistence-typed/src/test/scala/org/apache/pekko/persistence/typed/PersistenceIdSpec.scala:24-95
 // Differences: none.
 module persistence_id_contract {
-  // fraktor-added: texts that are joined, one of them blank and one with a default separator.
-  pure val INPUTS: Set[List[Part]] = Set([[]], [[LetterA]], [[Space]], [[LetterB, Hash]], [[LetterA], [LetterB]])
+  // fraktor-added: texts that are joined, one of them blank and one for each separator that a text can have.
+  pure val INPUTS: Set[List[Part]] = Set([[]], [[LetterA]], [[Space]], [[Hash]], [[LetterA], [LetterB]])
 
-  // fraktor-added: replica ids that are joined, one of them empty and one with a default separator.
+  // `ReplicationId` looks only for the default separator, so blanks and other separators are plain letters to it.
+  // fraktor-added: parts of a replication id, one of them empty and one with a default separator.
   pure val REPLICAS: Set[List[Part]] = Set([[]], [[LetterB]], [[LetterA], [LetterB]])
 
   // fraktor-added: identifiers with zero to three separators, and with empty parts at each place.
@@ -151,6 +152,13 @@ module persistence_id_contract {
     else if (replicaId.reserves(DefaultSeparator)) refusedFor(ReplicaIdRefused)
     else identifierOf([typeName[0], entityId[0], replicaId[0]])
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/ReplicationId.scala:61-63
+  pure def withReplica(replication: Replication, replicaId: List[Part]): State =
+    match replication {
+      | Replicated(parts) => replicaOf([parts.typeName], [parts.entityId], replicaId)
+      | NoReplication => initial
+    }
+
   // fraktor-added: no call has been made.
   action init: bool = all {
     state' = initial,
@@ -194,8 +202,8 @@ module persistence_id_contract {
 
   // fraktor-added: nondeterministic wrapper for joinReplica in step.
   action stepJoinReplica: bool = {
-    nondet typeName = INPUTS.oneOf()
-    nondet entityId = INPUTS.oneOf()
+    nondet typeName = REPLICAS.oneOf()
+    nondet entityId = REPLICAS.oneOf()
     nondet replicaId = REPLICAS.oneOf()
     joinReplica(typeName, entityId, replicaId)
   }
@@ -203,7 +211,7 @@ module persistence_id_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/ReplicationId.scala:61-63
   action changeReplica(replicaId: List[Part]): bool = all {
     state.replication != NoReplication,
-    state' = replicaOf([state.id[0]], [state.id[1]], replicaId),
+    state' = withReplica(state.replication, replicaId),
     lastAction' = ChangeReplica({ replicaId: replicaId }),
   }
 
@@ -213,11 +221,13 @@ module persistence_id_contract {
     changeReplica(replicaId)
   }
 
+  // The first three calls do not read `state`. From any state they reach what they reach from `initial`, so a walk
+  // makes one identifier and then changes its replica, and two steps reach every state.
   // fraktor-added: next-state relation over all calls.
   action step: bool = any {
-    stepJoinParts,
-    stepUniqueId,
-    stepJoinReplica,
+    all { lastAction == Init, stepJoinParts },
+    all { lastAction == Init, stepUniqueId },
+    all { lastAction == Init, stepJoinReplica },
     stepChangeReplica,
   }
 
