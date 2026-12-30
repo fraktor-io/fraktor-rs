@@ -115,7 +115,7 @@ impl Actor for DividerActor {
       let reply = if req.denominator == 0 {
         StatusReply::error_message("division by zero")
       } else {
-        StatusReply::success(req.numerator / req.denominator)
+        StatusReply::success(Message::new(req.numerator / req.denominator))
       };
       ctx.sender().tell(reply, ctx.self_ref());
     };

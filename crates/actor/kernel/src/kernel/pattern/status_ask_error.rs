@@ -29,7 +29,7 @@ pub enum StatusAskError {
   Ask(AskError),
   /// The recipient sent a failed status reply with this original error.
   Reply(Arc<dyn Error + Send + Sync>),
-  /// The recipient sent a message without a [status reply](super::StatusReply) envelope.
+  /// The recipient sent a message that is not a [`StatusReply<Message>`](super::StatusReply).
   UnexpectedReply,
 }
 

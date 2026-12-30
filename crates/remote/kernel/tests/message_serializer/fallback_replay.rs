@@ -98,7 +98,7 @@ fn message(class: &str) -> Message {
     | "Identify" => Message::new(Identify::new("id".to_owned())),
     | "Address" => Message::new(Address::new("pekko", "peer")),
     | "Optional" => Message::new(JavaOptional::empty()),
-    | "StatusReply" => Message::new(StatusReply::success("done".to_owned())),
+    | "StatusReply" => Message::new(StatusReply::success(Message::new("done".to_owned()))),
     | "ActorInitializationException" => Message::new(ActorInitializationError::from_parts(None, text(), None)),
     | "ActorKilledException" => Message::new(ActorKilledError::new(text())),
     | "InvalidActorNameException" => Message::new(InvalidActorNameError::invalid_name(text())),

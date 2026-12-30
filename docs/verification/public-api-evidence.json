@@ -6087,6 +6087,13 @@
     ],
     "scope": "1\u30012\u30013 \u306e\u9806\u306b\u683c\u7d0d\u3059\u308b\u3068 for_each \u306e\u30b3\u30fc\u30eb\u30d0\u30c3\u30af\u306f [1, 2, 3] \u306e\u9806\u306b\u547c\u3070\u308c\u308b\u3002unstash \u3067 1 \u4ef6\u3092\u8981\u6c42\u3059\u308b\u3068 Behavior \u304c 1 \u3092\u53d7\u3051\u53d6\u308a\u3001for_each \u3067\u89b3\u6e2c\u3059\u308b\u6b8b\u308a\u306f [2, 3] \u306b\u306a\u308b\u3002unstash_all \u3067 Behavior \u304c 2\u30013 \u306e\u9806\u306b\u53d7\u3051\u53d6\u308a\u3001\u30d0\u30c3\u30d5\u30a1\u306f\u7a7a\u306b\u306a\u308b\u3002\u5b9f ActorSystem \u3067 stash_buffer_replays_fifo \u304c\u7167\u5408\u3059\u308b\u3002\u5185\u90e8\u306e pop_front() \u3092 remove(0) \u306b\u66ff\u3048\u305f\u5bfe\u7167\u3067\u3082\u540c\u3058\u516c\u958b\u89b3\u6e2c\u3092\u5f97\u305f\uff08docs/design/srs-ears-gherkin-pilot.md \u306e\u300cStashBuffer \u306e\u516c\u958b\u89b3\u6e2c\u3068\u5bfe\u7167\u300d\uff09\u3002"
   },
+  "status-reply": {
+    "pbt": [
+      "crates/actor/bundle/tests/status_reply_spec.rs#a_reply_reads_back_as_the_result_it_was_made_from",
+      "crates/actor/bundle/tests/status_reply_spec.rs#ask_with_status_reports_a_reply_that_does_not_carry_a_message"
+    ],
+    "scope": "Every constructor of StatusReply over successes and failures, with and without text, read back through every accessor, into_result and flatten_status_future: the value, the kind of error and its type name equal those of the Result the reply was made from. A classic ask unwraps only StatusReply<Message> and reports every other type argument, the acknowledgement included."
+  },
   "std-runtime-setup": {
     "mbt": [
       "unattended-progress"

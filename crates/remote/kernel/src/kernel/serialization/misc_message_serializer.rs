@@ -423,13 +423,13 @@ impl MiscMessageSerializer {
         PayloadSupport::decode(&payload, cx).map(|value| Message::new(Status::success_message(value)))
       },
       | Self::STATUS_FAILURE => self.throwables().decode_status(&payload, cx).map(Message::new),
-      | Self::STATUS_REPLY_ACK => Ok(Message::new(StatusReply::ack())),
+      | Self::STATUS_REPLY_ACK => Ok(Message::new(StatusReply::success(Message::new(StatusReplyAck)))),
       | Self::STATUS_REPLY_SUCCESS => {
-        PayloadSupport::decode(&payload, cx).map(|value| Message::new(StatusReply::success_message(value)))
+        PayloadSupport::decode(&payload, cx).map(|value| Message::new(StatusReply::success(value)))
       },
       | Self::STATUS_REPLY_ERROR_MESSAGE => {
         let text = WireFields::new("StatusReplyErrorMessage", &payload).text(1, "errorMessage")?;
-        Ok(Message::new(StatusReply::error_message(text)))
+        Ok(Message::new(StatusReply::<Message>::error_message(text)))
       },
       | Self::STATUS_REPLY_ERROR_EXCEPTION => self.throwables().decode_status_reply(&payload, cx).map(Message::new),
       | Self::THROWABLE => self.throwables().decode(bytes, cx),

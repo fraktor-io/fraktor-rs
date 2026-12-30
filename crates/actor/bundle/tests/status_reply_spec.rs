@@ -43,6 +43,7 @@
 //! treated as Java's `null`. The type name is the compiler's rendering and is
 //! not a stable string, so the cases compare it with `type_name` itself.
 
+use core::any::{self, Any};
 use core::error::Error;
 use core::fmt;
 use core::future::Future;
@@ -86,12 +87,12 @@ impl fmt::Display for RuntimeException {
 
 impl Error for RuntimeException {}
 
-fn assert_success_woho(reply: &StatusReply) {
+fn assert_success_woho(reply: &StatusReply<&'static str>) {
   assert!(reply.is_success());
-  assert_eq!(reply.get_value().expect("successful reply").downcast_ref::<&'static str>(), Some(&"woho"));
+  assert_eq!(reply.get_value().expect("successful reply"), &"woho");
 }
 
-fn assert_text_error(reply: &StatusReply, message: &str) {
+fn assert_text_error(reply: &StatusReply<&'static str>, message: &str) {
   assert!(reply.is_error());
   let error = reply.get_error().expect("failed reply");
   assert_eq!(error.to_string(), message);
@@ -99,7 +100,7 @@ fn assert_text_error(reply: &StatusReply, message: &str) {
   assert!(error.downcast_ref::<ErrorMessage>().is_some(), "the error is an ErrorMessage");
 }
 
-fn assert_kept_test_error(reply: &StatusReply) {
+fn assert_kept_test_error(reply: &StatusReply<&'static str>) {
   assert!(reply.is_error());
   // `reply.getError should ===(TestException("boo"))`
   assert_eq!(reply.get_error().expect("failed reply").downcast_ref::<TestError>(), Some(&TestError("boo")));
@@ -108,7 +109,7 @@ fn assert_kept_test_error(reply: &StatusReply) {
 // pattern match success
 #[test]
 fn success_payload_downcasts_to_the_stored_string_type_and_rejects_int() {
-  let reply = StatusReply::success("woho!");
+  let reply = StatusReply::success(Message::new("woho!"));
   let message = StatusReply::match_reply(Some(&reply)).expect("present reply").expect("successful reply");
 
   assert!(message.downcast_ref::<i32>().is_none(), "a String payload must not match Int");
@@ -120,21 +121,19 @@ fn success_payload_downcasts_to_the_stored_string_type_and_rejects_int() {
 #[test]
 fn ack_success_payload_downcasts_to_the_ack_unit_struct() {
   let reply = StatusReply::ack();
-  let message = reply.get_value().expect("ack reply is a success");
-
-  assert_eq!(message.downcast_ref::<StatusReplyAck>(), Some(&StatusReplyAck));
+  assert_eq!(reply.get_value().expect("ack reply is a success"), &StatusReplyAck);
 }
 
 // not throw exception if null
 #[test]
 fn null_reply_is_neither_success_nor_error() {
-  assert!(StatusReply::match_reply(None).is_none(), "an absent reply must match neither outcome");
+  assert!(StatusReply::<Message>::match_reply(None).is_none(), "an absent reply must match neither outcome");
 }
 
 // pattern match error with text
 #[test]
 fn text_error_reply_carries_a_concrete_error_message() {
-  let reply = StatusReply::error_message("boho!");
+  let reply = StatusReply::<&str>::error_message("boho!");
 
   assert!(reply.is_error());
   assert!(!reply.is_success());
@@ -145,7 +144,7 @@ fn text_error_reply_carries_a_concrete_error_message() {
 // pattern match error with exception
 #[test]
 fn typed_error_reply_carries_the_original_exception() {
-  let reply = StatusReply::error(TestError("boho!"));
+  let reply = StatusReply::<&str>::error(TestError("boho!"));
 
   assert!(reply.is_error());
   assert!(!reply.is_success());
@@ -159,18 +158,18 @@ fn typed_error_reply_carries_the_original_exception() {
 // non-text error as `Error(<exception>)` and leaves the type to the exception's
 // own `toString`; `Throwable.toString` starts with the class name, as the
 // original's `TestException` does, but an exception may override it. The port
-// names the type itself: the reply's `Debug` (it has no `Display`, because a
-// success carries a type-erased `Message` that has no text) adds the error's
+// names the type itself: the reply's `Debug` (it has no `Display`, because the
+// value of a success, such as a type-erased `Message`, may have no text) adds the error's
 // type name in front of the error's own `Debug`. The error here prints only
 // its message, so the type name can come only from the reply.
 #[test]
 fn include_exception_type_in_to_string_for_non_text_error() {
-  let rendered = format!("{:?}", StatusReply::error(UnnamedTestError("boho!")));
+  let rendered = format!("{:?}", StatusReply::<&str>::error(UnnamedTestError("boho!")));
   assert!(rendered.contains("UnnamedTestError"), "rendered [{rendered}]");
   assert!(rendered.contains("boho!"), "rendered [{rendered}]");
 
   // A text error is rendered as its text, as Pekko's `Error(<message>)`.
-  let rendered = format!("{:?}", StatusReply::error_message("boho!"));
+  let rendered = format!("{:?}", StatusReply::<&str>::error_message("boho!"));
   assert_eq!(rendered, "Error(boho!)");
 }
 
@@ -196,23 +195,24 @@ impl Error for UnnamedTestError {}
 fn flatten_status_future_unwraps_value_ack_and_both_error_kinds() {
   let value = poll_ready(StatusReply::flatten_status_future(future::ready(Ok(StatusReply::success("woho")))))
     .expect("flattened success");
-  assert_eq!(value.downcast_ref::<&'static str>(), Some(&"woho"));
+  assert_eq!(value, "woho");
 
   let ack =
     poll_ready(StatusReply::flatten_status_future(future::ready(Ok(StatusReply::ack())))).expect("flattened ack");
-  assert_eq!(ack.downcast_ref::<StatusReplyAck>(), Some(&StatusReplyAck));
+  assert_eq!(ack, StatusReplyAck);
 
-  let text_error = poll_ready(StatusReply::flatten_status_future(future::ready(Ok(StatusReply::error_message("boo")))))
-    .expect_err("flattened text error");
+  let text_error =
+    poll_ready(StatusReply::flatten_status_future(future::ready(Ok(StatusReply::<&str>::error_message("boo")))))
+      .expect_err("flattened text error");
   assert_eq!(text_error.downcast_ref::<ErrorMessage>().expect("text error").to_string(), "boo");
 
   let typed_error =
-    poll_ready(StatusReply::flatten_status_future(future::ready(Ok(StatusReply::error(TestError("boo"))))))
+    poll_ready(StatusReply::flatten_status_future(future::ready(Ok(StatusReply::<&str>::error(TestError("boo"))))))
       .expect_err("flattened typed error");
   assert_eq!(typed_error.downcast_ref::<TestError>().expect("original error").to_string(), "boo");
 
   let delivery_error: Arc<dyn Error + Send + Sync> = Arc::new(TestError("delivery failed"));
-  let error = poll_ready(StatusReply::flatten_status_future(future::ready(Err(Arc::clone(&delivery_error)))))
+  let error = poll_ready(StatusReply::<&str>::flatten_status_future(future::ready(Err(Arc::clone(&delivery_error)))))
     .expect_err("the future failed before returning a reply");
   assert!(Arc::ptr_eq(&error, &delivery_error));
 }
@@ -220,7 +220,7 @@ fn flatten_status_future_unwraps_value_ack_and_both_error_kinds() {
 // askWithStatus unwrap success
 #[test]
 fn ask_with_status_unwraps_success_value() {
-  let result = ask_probe(StatusReply::success("woho"));
+  let result = ask_probe(StatusReply::success(Message::new("woho")));
 
   let value = result.expect("successful ask");
   assert_eq!(value.downcast_ref::<&'static str>(), Some(&"woho"));
@@ -229,7 +229,7 @@ fn ask_with_status_unwraps_success_value() {
 // askWithStatus unwrap Error with message
 #[test]
 fn ask_with_status_unwraps_text_error() {
-  let error = ask_probe(StatusReply::error_message("boho")).expect_err("text reply must fail the ask");
+  let error = ask_probe(StatusReply::<Message>::error_message("boho")).expect_err("text reply must fail the ask");
   let StatusAskError::Reply(error) = error else {
     panic!("expected a reply error, got {error:?}");
   };
@@ -239,11 +239,63 @@ fn ask_with_status_unwraps_text_error() {
 // askWithStatus unwrap Error with exception
 #[test]
 fn ask_with_status_unwraps_original_exception() {
-  let error = ask_probe(StatusReply::error(TestError("boho"))).expect_err("typed reply must fail the ask");
+  let error = ask_probe(StatusReply::<Message>::error(TestError("boho"))).expect_err("typed reply must fail the ask");
   let StatusAskError::Reply(error) = error else {
     panic!("expected a reply error, got {error:?}");
   };
   assert_eq!(error.downcast_ref::<TestError>().expect("original error").to_string(), "boho");
+}
+
+// The JVM erases the type argument of `StatusReply[T]`, so Pekko unwraps every
+// one of these replies. A classic ask here unwraps only `StatusReply<Message>`,
+// the documented contract of `ActorRef::ask_with_status`, and reports any other
+// reply instead of losing it.
+#[test]
+fn ask_with_status_reports_a_reply_that_does_not_carry_a_message() {
+  for result in [
+    ask_probe(StatusReply::success("woho")),
+    ask_probe(StatusReply::ack()),
+    ask_probe(StatusReply::<&str>::error_message("boho")),
+  ] {
+    assert!(matches!(result, Err(StatusAskError::UnexpectedReply)), "got {result:?}");
+  }
+}
+
+// Not an upstream case. Each constructor over each `Try` (`StatusReply.scala:90-175`),
+// read back through every accessor and through a flattened future.
+#[test]
+fn a_reply_reads_back_as_the_result_it_was_made_from() {
+  for result in [Ok("woho"), Ok(""), Err(TestError("boo")), Err(TestError(""))] {
+    let kept = result.as_ref().err().map(|error| error.0);
+    // `fromTry` keeps the text only, and names the type when there is none.
+    let text = kept.map(|text| if text.is_empty() { any::type_name::<TestError>() } else { text });
+    let made = result.as_ref().map_or_else(
+      |error| [StatusReply::error(TestError(error.0)), StatusReply::error_message(text.expect("a failure"))],
+      |value| [StatusReply::success(*value), StatusReply::success(*value)],
+    );
+    let value = result.as_ref().ok().copied();
+    let [with_error, with_text] = made;
+    for reply in
+      [with_error, StatusReply::from_result_keep_error(result.as_ref().copied().map_err(|error| TestError(error.0)))]
+    {
+      assert_outcome(&reply, value);
+      assert_eq!(reply.get_error().and_then(|error| error.downcast_ref::<TestError>()).map(|error| error.0), kept);
+      assert_eq!(reply.error_type(), kept.map(|_| any::type_name::<TestError>()));
+    }
+    for reply in [with_text, StatusReply::from_result(result)] {
+      assert_outcome(&reply, value);
+      assert_eq!(reply.get_error().and_then(|error| error.downcast_ref()).map(ErrorMessage::message), text);
+      assert_eq!(reply.error_type(), text.map(|_| any::type_name::<ErrorMessage>()));
+    }
+  }
+}
+
+fn assert_outcome(reply: &StatusReply<&'static str>, value: Option<&'static str>) {
+  assert_eq!((reply.is_success(), reply.is_error()), (value.is_some(), value.is_none()));
+  assert_eq!(reply.get_value().ok().copied(), value);
+  assert_eq!(StatusReply::match_reply(Some(reply)).expect("present reply").ok().copied(), value);
+  assert_eq!(reply.clone().into_result().ok(), value);
+  assert_eq!(poll_ready(StatusReply::flatten_status_future(future::ready(Ok(reply.clone())))).ok(), value);
 }
 
 // create from Try success
@@ -279,7 +331,7 @@ fn create_from_try_success_via_from_try_keep_exception() {
 fn create_from_try_failure_with_null_message() {
   let reply = StatusReply::from_result(Err::<&'static str, _>(RuntimeException));
   assert!(reply.is_error());
-  assert_eq!(reply.get_error().expect("failed reply").to_string(), core::any::type_name::<RuntimeException>());
+  assert_eq!(reply.get_error().expect("failed reply").to_string(), any::type_name::<RuntimeException>());
 }
 
 // create from Callable success
@@ -320,7 +372,7 @@ fn create_from_callable_failure_with_null_message() {
   let callable = || -> Result<&'static str, RuntimeException> { Err(RuntimeException) };
   let reply = StatusReply::from_result(callable());
   assert!(reply.is_error());
-  assert_eq!(reply.get_error().expect("failed reply").to_string(), core::any::type_name::<RuntimeException>());
+  assert_eq!(reply.get_error().expect("failed reply").to_string(), any::type_name::<RuntimeException>());
 }
 
 fn poll_ready<F: Future>(future: F) -> F::Output {
@@ -333,7 +385,7 @@ fn poll_ready<F: Future>(future: F) -> F::Output {
   }
 }
 
-fn ask_probe(reply: StatusReply) -> Result<Message, StatusAskError> {
+fn ask_probe(reply: impl Any + Send + Sync) -> Result<Message, StatusAskError> {
   let mut spec = FraktorSpec::new("StatusReplySpec");
   let mut probe = TestProbe::new(spec.system_mut());
   let result =

@@ -49,7 +49,7 @@ impl StatusAskFuture {
   /// Returns [`StatusAskError::Ask`] when the ask fails or `max` elapses first,
   /// [`StatusAskError::Reply`] with the error of a failed status reply, and
   /// [`StatusAskError::UnexpectedReply`] when the reply is not a
-  /// [`StatusReply`].
+  /// `StatusReply<Message>`.
   #[cfg(feature = "blocking-api")]
   pub fn try_await_result(&self, max: Duration) -> Result<Message, StatusAskError> {
     status_result(self.ask.try_await_result(max).map_err(StatusAskError::Ask)?)
@@ -67,11 +67,17 @@ impl Future for StatusAskFuture {
 /// The success value or the failure of the status reply `reply`.
 fn status_result(reply: Message) -> Result<Message, StatusAskError> {
   let status = reply.downcast_ref::<StatusReply>().ok_or(StatusAskError::UnexpectedReply)?;
-  status.result().map_err(StatusAskError::Reply)
+  status.clone().into_result().map_err(StatusAskError::Reply)
 }
 
 impl ActorRef {
   /// Sends a question using the classic ask path and expects a status reply.
+  ///
+  /// Mirrors `AskableActorRef.askWithStatus` (`AskSupport.scala:348-357`). The
+  /// recipient answers with a `StatusReply<Message>`, the default form of
+  /// [`StatusReply`]. The JVM erases the type argument, so Pekko accepts every
+  /// `StatusReply[T]` here; Rust keeps it, so a reply of any other `T`, such as
+  /// `StatusReply<u32>`, is a [`StatusAskError::UnexpectedReply`].
   pub fn ask_with_status(&self, message: impl Any + Send + Sync, timeout: Timeout) -> StatusAskFuture {
     StatusAskFuture { ask: self.ask_with_timeout(message, timeout) }
   }

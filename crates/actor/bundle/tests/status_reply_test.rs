@@ -54,14 +54,14 @@ fn success_reply_returns_value_and_rejects_error_access() {
 
   assert!(reply.is_success());
   assert!(!reply.is_error());
-  assert_eq!(reply.get_value().expect("successful reply"), "woho");
+  assert_eq!(reply.get_value().expect("successful reply"), &"woho");
   assert!(reply.get_error().is_none());
 }
 
 // failedReplyThrowsExceptionWhenGetValueIsCalled
 #[test]
 fn text_error_reply_returns_error_message_on_value_access() {
-  let reply = StatusReply::error_message("boho");
+  let reply = StatusReply::<&str>::error_message("boho");
 
   assert!(reply.is_error());
   assert!(!reply.is_success());
@@ -73,7 +73,7 @@ fn text_error_reply_returns_error_message_on_value_access() {
 // failedReplyThrowsOriginalExceptionWhenGetValueIsCalled
 #[test]
 fn typed_error_reply_returns_original_error_on_value_access() {
-  let reply = StatusReply::error(TestError("boho"));
+  let reply = StatusReply::<&str>::error(TestError("boho"));
 
   assert!(reply.is_error());
   assert!(!reply.is_success());
@@ -85,7 +85,7 @@ fn typed_error_reply_returns_original_error_on_value_access() {
 // askWithStatusSuccessReturnsValue
 #[test]
 fn ask_with_status_success_returns_value() {
-  let result = ask_probe(StatusReply::success("woho"));
+  let result = ask_probe(StatusReply::success(Message::new("woho")));
 
   assert_eq!(result.expect("successful ask"), "woho");
 }

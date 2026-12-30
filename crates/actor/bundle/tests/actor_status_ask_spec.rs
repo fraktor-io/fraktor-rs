@@ -402,7 +402,7 @@ fn ask_with_status_from_a_sender_names_it_when_it_expires() {
     &sender,
   );
   probe.expect_msg(&"request");
-  probe.last_message().sender().tell(StatusReply::success("pong"), spec.system().dead_letters());
+  probe.last_message().sender().tell(StatusReply::success(Message::new("pong")), spec.system().dead_letters());
 
   match expired.try_await_result(TestTimeFactor::from_env().dilated(ASK_TIMEOUT)) {
     | Err(StatusAskError::Ask(AskError::AskTimedOut(cause))) => {

@@ -55,7 +55,7 @@ impl SnapshotCollector {
       // The newest answer comes first, as Pekko prepends it (`:292`).
       let mut collected = mem::take(&mut self.collected);
       collected.reverse();
-      self.finish(StatusReply::success(StreamSupervisorReply::ChildrenSnapshots(collected)), context);
+      self.finish(StatusReply::success(Message::new(StreamSupervisorReply::ChildrenSnapshots(collected))), context);
     }
   }
 

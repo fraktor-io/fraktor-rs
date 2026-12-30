@@ -1,6 +1,6 @@
 api	profile
 pub async fn fraktor_actor_adaptor_tokio::TokioTickDriver::shutdown(&self) -> Result<(), Arc<JoinError>>	tokio-tick-driver
-pub async fn fraktor_actor_kernel::kernel::pattern::StatusReply::flatten_status_future(future: impl Future<Output = Result<Self, Arc<dyn Error + Send + Sync>>>) -> Result<Message, Arc<dyn Error + Send + Sync>>	gap-actor-time
+pub async fn fraktor_actor_kernel::kernel::pattern::StatusReply::flatten_status_future(future: impl Future<Output = Result<Self, Arc<dyn Error + Send + Sync>>>) -> Result<T, Arc<dyn Error + Send + Sync>>	status-reply
 pub async fn fraktor_actor_kernel::kernel::pattern::after<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> F::Output where F: Future, W: Future<Output = ()>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::retry<T, E, F>(attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize) -> Result<T, E> where F: Future<Output = Result<T, E>>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::retry_with<T, E, F, W>(mut attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize, mut should_retry: impl FnMut(&Result<T, E>) -> bool, mut wait_before_retry: impl FnMut(NonZeroUsize) -> W) -> Result<T, E> where F: Future<Output = Result<T, E>>, W: Future<Output = ()>	gap-actor-time
@@ -617,8 +617,9 @@ pub const fn fraktor_actor_kernel::kernel::io::udp::UdpSettings::trace_logging(&
 pub const fn fraktor_actor_kernel::kernel::io::udp::UdpSettingsError::key(self) -> &'static str	io-udp-limits
 pub const fn fraktor_actor_kernel::kernel::message::MessageCast::type_name(&self) -> &'static str	serialize-messages-verification
 pub const fn fraktor_actor_kernel::kernel::pattern::AskStart::decide(recipient_terminated: bool, timeout_is_zero: bool) -> Self	ask-start
+pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::ack() -> Self	status-reply
 pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::error_type(&self) -> Option<&'static str>	remote-actor-message-serializers
-pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::success_message(message: Message) -> Self	remote-actor-message-serializers
+pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::success(value: T) -> Self	status-reply
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreakerSettings::call_timeout(&self) -> Duration	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreakerSettings::exponential_backoff_factor(&self) -> f64	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreakerSettings::max_failures(&self) -> u32	data-value
@@ -5182,17 +5183,16 @@ pub fn fraktor_actor_kernel::kernel::pattern::PipeableFuture::pipe_to_selection(
 pub fn fraktor_actor_kernel::kernel::pattern::PipeableFuture::to(self, recipient: &ActorRef, sender: ActorRef) -> Self	classic-pipe-to-chain
 pub fn fraktor_actor_kernel::kernel::pattern::PipeableFuture::to_selection(self, recipient: &ActorSelection, sender: ActorRef) -> Self	classic-pipe-to-chain
 pub fn fraktor_actor_kernel::kernel::pattern::StatusAskFuture::try_await_result(&self, max: Duration) -> Result<Message, StatusAskError>	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::ack() -> Self	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::error<E: Error + Send + Sync + 'static>(error: E) -> Self	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::error_message(message: impl Into<String>) -> Self	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::from_result<T, E>(result: Result<T, E>) -> Self where T: Any + Send + Sync, E: Error	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::from_result_keep_error<T, E>(result: Result<T, E>) -> Self where T: Any + Send + Sync, E: Error + Send + Sync + 'static	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::get_error(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::get_value(&self) -> Result<&Message, &(dyn Error + Send + Sync + 'static)>	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::is_error(&self) -> bool	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::is_success(&self) -> bool	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::match_reply(reply: Option<&Self>) -> Option<Result<&Message, &(dyn Error + Send + Sync + 'static)>>	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::success(value: impl Any + Send + Sync) -> Self	gap-actor-time
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::error<E: Error + Send + Sync + 'static>(error: E) -> Self	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::error_message(message: impl Into<String>) -> Self	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::from_result<E: Error>(result: Result<T, E>) -> Self	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::from_result_keep_error<E: Error + Send + Sync + 'static>(result: Result<T, E>) -> Self	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::get_error(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::get_value(&self) -> Result<&T, &(dyn Error + Send + Sync + 'static)>	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::into_result(self) -> Result<T, Arc<dyn Error + Send + Sync>>	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::is_error(&self) -> bool	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::is_success(&self) -> bool	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::match_reply(reply: Option<&Self>) -> Option<Result<&T, &(dyn Error + Send + Sync + 'static)>>	status-reply
 pub fn fraktor_actor_kernel::kernel::pattern::UnsupportedRecipientError::recipient(&self) -> &str	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOpts::on_failure(child_props: Props, child_name: impl Into<String>, min_backoff: Duration, max_backoff: Duration, random_factor: f64) -> BackoffOnFailureOptions	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOpts::on_stop(child_props: Props, child_name: impl Into<String>, min_backoff: Duration, max_backoff: Duration, random_factor: f64) -> BackoffOnStopOptions	backoff-supervisor
@@ -13700,7 +13700,7 @@ pub struct fraktor_actor_kernel::kernel::pattern::GracefulStopFuture	gap-actor-t
 pub struct fraktor_actor_kernel::kernel::pattern::NonPositiveAskTimeoutError	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::pattern::PipeableFuture<T>	classic-pipe-to-chain
 pub struct fraktor_actor_kernel::kernel::pattern::StatusAskFuture	gap-actor-time
-pub struct fraktor_actor_kernel::kernel::pattern::StatusReply	gap-actor-time
+pub struct fraktor_actor_kernel::kernel::pattern::StatusReply<T = Message>	status-reply
 pub struct fraktor_actor_kernel::kernel::pattern::StatusReplyAck	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::pattern::UnsupportedRecipientError	data-value
 pub struct fraktor_actor_kernel::kernel::pattern::backoff::BackoffOpts	backoff-supervisor
