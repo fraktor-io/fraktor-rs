@@ -1,0 +1,1 @@
+"The `fraktor-config-*` crates moved to https://github.com/fraktor-io/config-rs and come from crates.io since 0.1.0. That repository keeps `crates/config/kernel/specs/interface/config_resolution_contract.qnt` and the replay `config-resolution-copies`."
