@@ -1,0 +1,38 @@
+{
+  "rust_paths": [
+    "crates/stream/domain/Cargo.toml",
+    "crates/stream/domain/src/lib.rs",
+    "crates/stream/domain/src/fanout_publisher.rs",
+    "crates/stream/domain/src/fanout_publisher/reader_step.rs",
+    "crates/stream/domain/src/fanout_publisher/upstream_demand.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/FanoutPublisher.lean",
+    "tools/lean/product/FanoutPublisher/*"
+  ],
+  "axioms_file": "product/FanoutPublisher/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/stream/domain",
+    "start_from": "crate::fanout_publisher::reader_step::ReaderStep::of,crate::fanout_publisher::upstream_demand::UpstreamDemand::new,crate::fanout_publisher::upstream_demand::UpstreamDemand::after_request,crate::fanout_publisher::upstream_demand::UpstreamDemand::after_element,crate::fanout_publisher::upstream_demand::UpstreamDemand::is_pending",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "FanoutPublisher.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/FanoutPublisher/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/FanoutPublisher/Funs.lean"
+      }
+    ]
+  }
+}
