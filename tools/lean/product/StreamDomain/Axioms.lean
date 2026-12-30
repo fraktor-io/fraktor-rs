@@ -145,6 +145,12 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.emitted_iff_first_or_distinct
 #print axioms StreamDomain.Proofs.only_restart_forgets
 #print axioms StreamDomain.Proofs.previous_element_follows_the_last_compared
+#print axioms StreamDomain.Proofs.emitted_iff_accepted_or_inclusive
+#print axioms StreamDomain.Proofs.completes_iff_refused
+#print axioms StreamDomain.Proofs.only_stop_fails
+#print axioms StreamDomain.Proofs.take_while_ended_stays
+#print axioms StreamDomain.Proofs.run_is_the_accepted_prefix
+#print axioms StreamDomain.Proofs.without_failures_the_directive_is_not_read
 #print axioms StreamDomain.Proofs.usize_max_val
 #print axioms StreamDomain.Proofs.readers_join_follows_the_model
 #print axioms StreamDomain.Proofs.readers_join_at_the_limit_is_unknown

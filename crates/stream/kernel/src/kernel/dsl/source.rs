@@ -18,7 +18,7 @@
 //! `SourceSpec.scala:56-64`).
 
 use alloc::{boxed::Box, string::String, vec::Vec};
-use core::{fmt, iter};
+use core::{error::Error, fmt, iter};
 
 use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher};
 use fraktor_stream_domain::graph_ops::PortName;
@@ -37,7 +37,7 @@ use crate::kernel::{
   operators::{
     basic_sources_sinks::{MaybePromise, MaybeSource, SinkValue},
     recover::RecoverSource,
-    LogStage, LogWithMarkerStage, SourceStage, TypedFlowStage,
+    LogStage, LogWithMarkerStage, SourceStage, TakeWhileStage, TypedFlowStage,
   },
   shape::{FlowShape, Outlet},
   substream::{sink::SubSink, source::SubSource},
@@ -328,6 +328,33 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     S::Out: Send + 'static,
   {
     self.via(Flow::from_graph(GraphFlow::from_flow_stage(stage)))
+  }
+
+  /// Emits elements while `p` holds and completes at the first one that it refuses, which is emitted
+  /// as well if `inclusive` (`Source.takeWhile`, `Flow.scala:1689-1731`).
+  ///
+  /// A panic of `p` goes through the supervision strategy.
+  #[must_use]
+  pub fn take_while(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static, inclusive: bool) -> Self {
+    self.via_stage(TakeWhileStage::new(p, inclusive))
+  }
+
+  /// Does what [`take_while`](Self::take_while) does with a predicate that may fail. The supervision
+  /// strategy decides about its `Err`, as about an exception thrown from `takeWhile`.
+  #[must_use]
+  pub fn try_take_while<E: Error + Send + Sync + 'static>(
+    self,
+    p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static,
+    inclusive: bool,
+  ) -> Self {
+    self.via_stage(TakeWhileStage::try_new(p, inclusive))
+  }
+
+  /// Emits elements up to and including the first one that satisfies `p`, and then completes
+  /// (`Source.takeUntil`, `Flow.scala:1708`).
+  #[must_use]
+  pub fn take_until(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self {
+    self.take_while(move |element| !p(element), true)
   }
 
   /// Logs each element, completion, failure, and cancellation (`Source.log`).

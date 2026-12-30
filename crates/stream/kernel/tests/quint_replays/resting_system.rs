@@ -26,6 +26,7 @@ use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::{configuration::SchedulerSettings, ActorSystem},
+    logging::{LogClass, LogPublisher},
     scheduler::{Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor},
     setup::{ActorSystemSetup, ClockSetup, SchedulerSetup},
   },
@@ -42,6 +43,7 @@ use fraktor_stream_kernel::kernel::{
 
 use super::{
   drive::{dilated, drive_until},
+  log_records::LogRecords,
   started_supervisor::await_supervisor,
 };
 
@@ -216,6 +218,16 @@ impl RestingSystem {
         return;
       }
     }
+  }
+
+  /// What the system logs from now on.
+  pub(crate) fn log_records(&mut self) -> LogRecords {
+    LogRecords::attach(&mut self.system)
+  }
+
+  /// The logger of a user, whose events have the source `source`.
+  pub(crate) fn logger(&self, source: &str) -> LogPublisher {
+    LogPublisher::new(&self.system.event_stream(), source, LogClass::new(0))
   }
 
   pub(crate) fn advance(&mut self, by: Duration) {

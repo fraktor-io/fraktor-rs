@@ -8,6 +8,7 @@ import StreamDomain.PreviousElement
 import StreamDomain.RingBufferReaders
 import StreamDomain.EmitQueue
 import StreamDomain.StagePanic
+import StreamDomain.TakeWhile
 import StreamDomain.TimeoutLength
 import StreamDomain.TimerNumbers
 import StreamDomain.VirtualProcessor

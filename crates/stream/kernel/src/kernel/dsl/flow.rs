@@ -18,7 +18,7 @@
 //! boundaries (`Flow.scala:529`).
 
 use alloc::{string::String, vec::Vec};
-use core::fmt;
+use core::{error::Error, fmt};
 
 use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher};
 
@@ -31,7 +31,7 @@ use crate::kernel::{
   error::{NeverMaterializedError, StreamError},
   graph_ops::{junction::Concat, GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
-  operators::{basic_sources_sinks::SinkValue, LogStage, LogWithMarkerStage, MapStage, TypedFlowStage},
+  operators::{basic_sources_sinks::SinkValue, LogStage, LogWithMarkerStage, MapStage, TakeWhileStage, TypedFlowStage},
   shape::{FlowShape, Inlet, Outlet},
   substream::{prefix_and_tail::FlatMapPrefixStage, sink::SubSink, source::SubSource},
   traversal::{Keep, NotUsed},
@@ -163,6 +163,33 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
     S::Out: Send + 'static,
   {
     self.via(Flow::from_graph(GraphFlow::from_flow_stage(stage)))
+  }
+
+  /// Emits elements while `p` holds and completes at the first one that it refuses, which is emitted
+  /// as well if `inclusive` (`Flow.takeWhile`, `Flow.scala:1689-1731`).
+  ///
+  /// A panic of `p` goes through the supervision strategy.
+  #[must_use]
+  pub fn take_while(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static, inclusive: bool) -> Self {
+    self.via_stage(TakeWhileStage::new(p, inclusive))
+  }
+
+  /// Does what [`take_while`](Self::take_while) does with a predicate that may fail. The supervision
+  /// strategy decides about its `Err`, as about an exception thrown from `takeWhile`.
+  #[must_use]
+  pub fn try_take_while<E: Error + Send + Sync + 'static>(
+    self,
+    p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static,
+    inclusive: bool,
+  ) -> Self {
+    self.via_stage(TakeWhileStage::try_new(p, inclusive))
+  }
+
+  /// Emits elements up to and including the first one that satisfies `p`, and then completes
+  /// (`Flow.takeUntil`, `Flow.scala:1708`).
+  #[must_use]
+  pub fn take_until(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self {
+    self.take_while(move |element| !p(element), true)
   }
 
   /// Transforms the materialized value of this flow (`Flow.mapMaterializedValue`).
