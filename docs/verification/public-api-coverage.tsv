@@ -3942,11 +3942,13 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::name(&self) -
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::parent(&self) -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::root(&self) -> &RootActorPath	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::to_serialization_format(&self) -> String	actor-address
+pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::to_serialization_format_with_address(&self, address: &Address) -> String	typed-actor-ref-resolver
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::to_string_with_address(&self, address: &Address) -> String	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::to_string_without_address(&self) -> String	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::validate_path_element(element: &str) -> Result<(), String>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::validate_path_element_in_path(element: &str, full_path: &str) -> Result<(), String>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::with_child(&self, child: &str) -> Self	gap-actor-config
+pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::with_uid(&self, uid: i32) -> Self	typed-actor-ref-resolver
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::RootActorPath::address(&self) -> &Address	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::RootActorPath::name(&self) -> &str	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::RootActorPath::new(address: Address) -> Self	gap-actor-config
@@ -4117,6 +4119,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::await
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::cached_adapter<A: Any + Send + Sync>(&self, create: impl FnOnce(ActorSystem) -> A) -> Result<Arc<A>, ExtensionError>	classic-cached-adapter
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::coordinated_shutdown(&self) -> Option<Arc<CoordinatedShutdown>>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dead_letters(&self) -> ActorRef	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::default_address(&self) -> Address	typed-actor-ref-resolver
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::describe_failure(&self, error: &ActorError) -> Option<ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dispatcher_execution_context(&self, id: &str) -> Result<Arc<dyn TaskExecutor>, ConfigurationError>	dispatcher-lifecycle
@@ -4144,6 +4147,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::regis
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_typed_extension_with<E: ExtensionId>(&self, id: &E, create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>) -> Result<Arc<E::Ext>, ExtensionError>	typed-extension-initialization
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::remove_function_ref(&self, parent: &ActorRef, target: &FunctionRef)	stream-stage-actor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::resolve_actor_ref(&self, path: &ActorPath) -> ActorRef	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::resolve_actor_ref_str(&self, path: &str) -> ActorRef	typed-actor-ref-resolver
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::run_one(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::run_one_checked(&self) -> Result<bool, ManualRuntimeRequired>	manual-runtime-setup
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::run_until_idle(&self)	gap-actor-executor
@@ -4160,6 +4164,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_a
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_run_one(&self) -> Option<bool>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_spawn_child(&self, parent: &ActorRef, props: Props, name: Option<&str>, strategy: SupervisorStrategy) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_spawn_test_actor(&self, supervisor: Option<&ActorRef>, props: Props, name: Option<&str>, handle: ActorHandle) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::typed_extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError>	typed-extensions
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::uid(&self) -> i64	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::unwatch(&self, watcher: &ActorRef, target: &ActorRef)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::unwatch_directly(&self, watcher: &ActorRef, target: &ActorRef)	test-actor-ref-watch

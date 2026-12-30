@@ -1571,6 +1571,10 @@ nodes:
   rust:
     crate: fraktor-actor-kernel
     test_file: crates/actor/kernel/tests/actor_path_spec.rs
+    tests_not_counted:
+    - test: to_serialization_format_with_address_appends_the_uid_and_spares_the_ignore_path
+      kind: auxiliary
+      reason: 'Added by #3757: the text of a path with a given address keeps the uid, and the ignore path keeps its own address (ActorPath.scala:415-436). Not an upstream case.'
   goal: G0a
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/ActorRefSpec.scala
@@ -8757,6 +8761,9 @@ nodes:
     - test: actor_ref_resolver_resolves_a_uid_fragment_written_in_bmp_decimal_digits
       kind: auxiliary
       reason: "Added by #311: a uid fragment in BMP decimal digits resolves through ActorPathUid::parse, as Java's Integer.parseInt reads them. Not an upstream case."
+    - test: a_reference_with_the_uid_of_another_incarnation_keeps_its_path
+      kind: auxiliary
+      reason: 'Added by #3757: a path whose uid belongs to a former actor resolves to an empty reference with that path (ActorRefProvider.scala:650-663). Not an upstream case.'
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/ActorRefSerializationSpec.scala
@@ -9966,6 +9973,10 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/actor-testkit-typed/bundle/tests/extensions_spec.rs
+    tests_not_counted:
+    - test: keep_the_extensions_of_the_classic_system_apart
+      kind: auxiliary
+      reason: 'Added by #3757: a type that is both a typed and a classic id names two extensions (ExtensionsImpl.scala:37). Not an upstream case.'
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/ExtensionsTest.java
