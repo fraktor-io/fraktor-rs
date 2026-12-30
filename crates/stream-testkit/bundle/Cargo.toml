@@ -60,3 +60,7 @@ path = "tests/bounded_source_queue_cause_test.rs"
 [[test]]
 name = "eager_future_sink_regression_test"
 path = "tests/eager_future_sink_regression_test.rs"
+
+[[test]]
+name = "flow_group_by_spec"
+path = "tests/flow_group_by_spec.rs"
