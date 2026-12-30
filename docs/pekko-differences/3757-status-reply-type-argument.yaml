@@ -1,0 +1,24 @@
+category: Language difference (Rust keeps the type argument that the JVM erases; approved by the owner on 2026-12-31)
+topic: A `StatusReply<T>` of a concrete type as a classic status reply and on the wire
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/pattern/StatusReply.scala:39`,
+  `actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:348-357`,
+  `remote/src/main/scala/org/apache/pekko/remote/serialization/MiscMessageSerializer.scala:62-64,488-495`
+current_behavior: >-
+  In Pekko `StatusReply[+T]` is one class at run time, because the JVM erases `T`. `askWithStatus` and
+  `MiscMessageSerializer` match on that class and take a reply of every `T`. Rust makes a type of its own out of
+  each `StatusReply<T>`. A `Message` tells only the `TypeId` of its payload, and there is no `TypeId` for
+  "`StatusReply` of any `T`". `StatusReply::from_message` therefore names the types that it knows:
+  `StatusReply<Message>`, the default form, and `StatusReply<StatusReplyAck>`, the type of `StatusReply::ack`.
+  `ActorRef::ask_with_status` and the serializer of remoting treat the two alike, with the same bytes. A reply of
+  any other `T`, such as `StatusReply<u32>`, successful or failed, ends the classic ask with
+  `StatusAskError::UnexpectedReply` and has no serializer (`NotSerializable`). It is never lost without a report.
+  A classic actor sends `StatusReply::success(Message::new(value))` instead. A typed ask in one system names its
+  `T` and is not concerned.
+  Contract of the bindings: `crates/remote/kernel/specs/interface/remote_serializer_fallback_contract.qnt`.
+issue: '#3757'
+resolution_plan: >-
+  None. Approved by the owner as a permanent difference (2026-12-31, #3757). The reason ends when Rust can match a
+  type-erased value on a generic type without its type argument. Then `StatusReply::from_message` takes every `T`,
+  and this entry and the `CAUTION` go.
+status: —

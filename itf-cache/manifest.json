@@ -37359,7 +37359,7 @@
       "max_samples": 100,
       "max_steps": 5,
       "mbt": true,
-      "qnt_closure_hash": "28ddd8573fd107d55c9ecbce20d09e3f61f010b1b4dece1a0d30830104e761a2",
+      "qnt_closure_hash": "86ee02ab31de48f4003981bc3d7af6d382103b7c9879b7afcbba7a17028e7b07",
       "itf_json_hash": "65283da57a74a7d3691c86656356fa7f898943b8cdc8ba1ba9461269ea02e40e"
     },
     "remote_serializer_fallback_contract/mutantStepNoneEndsTheSearch": {
@@ -37372,7 +37372,7 @@
       "max_samples": 100,
       "max_steps": 5,
       "mbt": true,
-      "qnt_closure_hash": "28ddd8573fd107d55c9ecbce20d09e3f61f010b1b4dece1a0d30830104e761a2",
+      "qnt_closure_hash": "86ee02ab31de48f4003981bc3d7af6d382103b7c9879b7afcbba7a17028e7b07",
       "itf_json_hash": "2425ed140d6e137a53aa7cccdeaeecfa5bad20fcfc360981a4ba9c8d4425e741"
     },
     "remote_serializer_fallback_contract/mutantStepNoneEndsTheSearchOfOthers": {
@@ -37385,7 +37385,7 @@
       "max_samples": 100,
       "max_steps": 5,
       "mbt": true,
-      "qnt_closure_hash": "28ddd8573fd107d55c9ecbce20d09e3f61f010b1b4dece1a0d30830104e761a2",
+      "qnt_closure_hash": "86ee02ab31de48f4003981bc3d7af6d382103b7c9879b7afcbba7a17028e7b07",
       "itf_json_hash": "1331a38113c64ea5df4c9c9d95faa3b344efbdc189bf7e4a6764ffdf61cc2f50"
     },
     "remote_serializer_fallback_contract/mutantStepEveryClassFallsBack": {
@@ -37398,7 +37398,7 @@
       "max_samples": 100,
       "max_steps": 5,
       "mbt": true,
-      "qnt_closure_hash": "28ddd8573fd107d55c9ecbce20d09e3f61f010b1b4dece1a0d30830104e761a2",
+      "qnt_closure_hash": "86ee02ab31de48f4003981bc3d7af6d382103b7c9879b7afcbba7a17028e7b07",
       "itf_json_hash": "5920b5d1e833b8c8ee80c2974c548c54d67598d530d70d96853027deaaeda87f"
     },
     "remote_serializer_fallback_contract/mutantStepNoneKeepsTheRow": {
@@ -37411,7 +37411,7 @@
       "max_samples": 100,
       "max_steps": 5,
       "mbt": true,
-      "qnt_closure_hash": "28ddd8573fd107d55c9ecbce20d09e3f61f010b1b4dece1a0d30830104e761a2",
+      "qnt_closure_hash": "86ee02ab31de48f4003981bc3d7af6d382103b7c9879b7afcbba7a17028e7b07",
       "itf_json_hash": "e08a57ab2f9396767296f42eea738bfbe6cdb58f91f49d4a1b038311ac28acd0"
     },
     "remote_serializer_fallback_contract/mutantStepSupertypeFirst": {
@@ -37424,7 +37424,7 @@
       "max_samples": 100,
       "max_steps": 5,
       "mbt": true,
-      "qnt_closure_hash": "28ddd8573fd107d55c9ecbce20d09e3f61f010b1b4dece1a0d30830104e761a2",
+      "qnt_closure_hash": "86ee02ab31de48f4003981bc3d7af6d382103b7c9879b7afcbba7a17028e7b07",
       "itf_json_hash": "c9798e8566b37c60f501e9bf5bfcd866be809c08b2c8ad02ae46ad3bedaf8d6c"
     },
     "remote_serializer_fallback_contract/mutantStepSerializableTakesFailures": {
@@ -37437,7 +37437,7 @@
       "max_samples": 100,
       "max_steps": 5,
       "mbt": true,
-      "qnt_closure_hash": "28ddd8573fd107d55c9ecbce20d09e3f61f010b1b4dece1a0d30830104e761a2",
+      "qnt_closure_hash": "86ee02ab31de48f4003981bc3d7af6d382103b7c9879b7afcbba7a17028e7b07",
       "itf_json_hash": "945c3b7890346700c3f53adebeb4ef277aadfff24d294d47c4173162ce504027"
     },
     "remote_serializer_fallback_contract/mutantStepThrowableHasNoRow": {
@@ -37450,7 +37450,7 @@
       "max_samples": 100,
       "max_steps": 5,
       "mbt": true,
-      "qnt_closure_hash": "28ddd8573fd107d55c9ecbce20d09e3f61f010b1b4dece1a0d30830104e761a2",
+      "qnt_closure_hash": "86ee02ab31de48f4003981bc3d7af6d382103b7c9879b7afcbba7a17028e7b07",
       "itf_json_hash": "c11fcc31a4e7bcd53e0ce5d8bfdd077715487e34f64227cb48667fc183027c35"
     },
     "remote_serializer_fallback_contract/mutantStepJavaWritesFailures": {
@@ -37463,7 +37463,7 @@
       "max_samples": 100,
       "max_steps": 5,
       "mbt": true,
-      "qnt_closure_hash": "28ddd8573fd107d55c9ecbce20d09e3f61f010b1b4dece1a0d30830104e761a2",
+      "qnt_closure_hash": "86ee02ab31de48f4003981bc3d7af6d382103b7c9879b7afcbba7a17028e7b07",
       "itf_json_hash": "c1ef2ac40a35fd39621090e0910bbeb2ce08abeaf82ff4b0ff2f2bcbd92a534b"
     },
     "remote_serializer_fallback_contract/mutantStepUnboundIsReplaced": {
@@ -37476,7 +37476,7 @@
       "max_samples": 100,
       "max_steps": 5,
       "mbt": true,
-      "qnt_closure_hash": "28ddd8573fd107d55c9ecbce20d09e3f61f010b1b4dece1a0d30830104e761a2",
+      "qnt_closure_hash": "86ee02ab31de48f4003981bc3d7af6d382103b7c9879b7afcbba7a17028e7b07",
       "itf_json_hash": "10da2eadbe55e4e3032ce6c9e12e0cd7118a8184c58287e1cc06da34f68096af"
     },
     "remote_serializer_fallback_contract/mutantStepJavaIsAnySerializer": {
@@ -37489,7 +37489,7 @@
       "max_samples": 100,
       "max_steps": 5,
       "mbt": true,
-      "qnt_closure_hash": "28ddd8573fd107d55c9ecbce20d09e3f61f010b1b4dece1a0d30830104e761a2",
+      "qnt_closure_hash": "86ee02ab31de48f4003981bc3d7af6d382103b7c9879b7afcbba7a17028e7b07",
       "itf_json_hash": "35b7aa420a877a19f1fa0393b733a12be11cd8f907311642aae92e7665345d78"
     },
     "remote_serializer_fallback_contract/mutantStepUnboundHasNoName": {
@@ -37502,7 +37502,7 @@
       "max_samples": 100,
       "max_steps": 5,
       "mbt": true,
-      "qnt_closure_hash": "28ddd8573fd107d55c9ecbce20d09e3f61f010b1b4dece1a0d30830104e761a2",
+      "qnt_closure_hash": "86ee02ab31de48f4003981bc3d7af6d382103b7c9879b7afcbba7a17028e7b07",
       "itf_json_hash": "550afc1b78c53c41e27ef9ff75c122409e51afa1cc70ad2acd01a7373d522840"
     },
     "remote_stream_connection_contract/mutantStepCloseOnCancel": {
