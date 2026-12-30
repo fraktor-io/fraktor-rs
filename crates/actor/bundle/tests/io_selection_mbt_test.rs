@@ -327,7 +327,7 @@ struct Telling {
 struct Handler {
   started: usize,
   workers: BTreeSet<usize>,
-  channels: BTreeMap<usize, Channel>,
+  channels: [Channel; 4],
   waiting: Vec<u32>,
   refusals: usize,
   places: usize,
@@ -361,20 +361,21 @@ struct Observed {
 
 impl From<Modelled> for Observed {
   fn from(Modelled { state }: Modelled) -> Self {
+    let channels = || (1..).zip(&state.channels);
     let in_phase = |phase| -> BTreeSet<usize> {
-      state.channels.iter().filter(|(_, channel)| channel.phase == phase).map(|(worker, _)| *worker).collect()
+      channels().filter(|(_, channel)| channel.phase == phase).map(|(worker, _)| worker).collect()
     };
     let (open, closing) = (in_phase(Phase::Open), in_phase(Phase::Closing));
-    let enabled = state.channels.iter().flat_map(|(worker, channel)| {
-      let read = channel.read.enabled.then_some((*worker, Interest::Read));
-      read.into_iter().chain(channel.write.enabled.then_some((*worker, Interest::Write)))
+    let enabled = channels().flat_map(|(worker, channel)| {
+      let read = channel.read.enabled.then_some((worker, Interest::Read));
+      read.into_iter().chain(channel.write.enabled.then_some((worker, Interest::Write)))
     });
-    let ran = state.channels.iter().filter(|(_, channel)| channel.and_then == AndThen::Ran);
+    let ran = channels().filter(|(_, channel)| channel.and_then == AndThen::Ran);
     Self {
       started: state.started,
       registrations: open.len() + closing.len(),
       enabled: enabled.collect(),
-      ran: ran.map(|(worker, _)| *worker).collect(),
+      ran: ran.map(|(worker, _)| worker).collect(),
       open,
       closing,
       workers: state.workers,
