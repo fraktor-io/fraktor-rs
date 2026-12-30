@@ -394,9 +394,6 @@ mbt-replays/optimal-size-exploring-resizer-reset-streak-start.json
 mbt-replays/optimal-size-exploring-resizer-skip-report-before-resize.json
 mbt-replays/optimal-size-exploring-resizer-wrong-optimize-step.json
 mbt-replays/optimal-size-exploring-resizer.json
-mbt-replays/parallel-executor-lifecycle-bug-complete-before-callbacks.json
-mbt-replays/parallel-executor-lifecycle-bug-finish-while-active.json
-mbt-replays/parallel-executor-lifecycle.json
 mbt-replays/pipe-to-and-forward-mutants.json
 mbt-replays/pipe-to-and-forward.json
 mbt-replays/pool-routee-supervision-custom-restart-escalates.json

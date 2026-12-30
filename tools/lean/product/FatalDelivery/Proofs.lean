@@ -1,16 +1,16 @@
 /-
 Proofs about `FatalDeliveryState`
 (`crates/actor/domain/src/executor/fatal_delivery_state.rs`, #1224, #2179),
-against the Spec translated from `crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt`:
+against the Spec translated from `crates/actor/kernel/specs/impl/parallel_executor_lifecycle_impl.qnt`:
 
-| `parallel_executor_lifecycle.qnt` | theorem |
+| `parallel_executor_lifecycle_impl.qnt` | theorem |
 |---|---|
 | `fatalRecordEscape` | `record_escape_refines`, `only_first_escape_captured` |
 | `fatalBeginHandling` | `begin_handling_refines`, `no_double_handling` |
 | `fatalRequestShutdown` | `request_shutdown_refines` |
 | `fatalBeginShutdown` | `begin_shutdown_refines` |
 | `fatalFinish` | `finish_refines` |
-| `fatalState == FATAL_SHUTDOWN_REQUESTED` | `is_shutdown_requested_refines` |
+| `fatal == ShutdownRequested` | `is_shutdown_requested_refines` |
 | full lifecycle cycle | `full_cycle_returns_to_idle` |
 -/
 import RestartHistory.Funs

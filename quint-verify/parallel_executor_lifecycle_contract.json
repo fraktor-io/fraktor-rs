@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt",
-  "main": "parallel_executor_lifecycle",
+  "main": "parallel_executor_lifecycle_contract",
   "invariant": "invariant",
   "max_steps": 5,
   "timeout_sec": 60,

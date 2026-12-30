@@ -1,9 +1,9 @@
 /-
 Proofs about `CallingThreadLockDecision::decide`
 (`crates/actor/domain/src/executor/calling_thread_lock_decision.rs`, #1224, #2179),
-against the Spec translated from `crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt`:
+against the Spec translated from `crates/actor/kernel/specs/impl/parallel_executor_lifecycle_impl.qnt`:
 
-| `parallel_executor_lifecycle.qnt` | theorem |
+| `parallel_executor_lifecycle_impl.qnt` | theorem |
 |---|---|
 | `decideCallingThreadLock` | `decide_refines` |
 | same-thread reentry non-deadlock | `reentry_never_blocks` |

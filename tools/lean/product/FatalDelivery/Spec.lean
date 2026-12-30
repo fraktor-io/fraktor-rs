@@ -1,12 +1,12 @@
 /-
 The fatal delivery state transition table translated from the Quint model
-`crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt` (#1224, #2179).
+`crates/actor/kernel/specs/impl/parallel_executor_lifecycle_impl.qnt` (#1224, #2179).
 
 What is translated:
 
-| `parallel_executor_lifecycle.qnt` | here |
+| `parallel_executor_lifecycle_impl.qnt` | here |
 |---|---|
-| `FATAL_IDLE` .. `FATAL_SHUTDOWN_REQUESTED` | `State` |
+| `Fatal` | `State` |
 | `fatalRecordEscape` | `recordEscape` |
 | `fatalBeginHandling` | `beginHandling` |
 | `fatalRequestShutdown` | `requestShutdown` |
@@ -16,7 +16,7 @@ What is translated:
 
 namespace FatalDelivery.Spec
 
-/-- The four fatal delivery states in `parallel_executor_lifecycle.qnt`. -/
+/-- The four fatal delivery states in `parallel_executor_lifecycle_impl.qnt`. -/
 inductive State where
   | idle
   | escaped
