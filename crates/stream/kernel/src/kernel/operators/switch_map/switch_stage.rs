@@ -37,8 +37,9 @@ const OUT: OutletId = OutletId::new(0);
 /// (`Flow.switchMap`, behind a `map` that creates the sources).
 ///
 /// The stage runs each source fused into its own island, beneath its own attributes. A source that
-/// cannot be materialized fails the stage. Upstream is never backpressured. The stage completes once
-/// upstream has finished and the last inner source has completed.
+/// cannot be materialized fails the stage. [`Source::empty`] only replaces the previous source and is
+/// not run. Upstream is never backpressured. The stage completes once upstream has finished and the last
+/// inner source has completed.
 pub struct SwitchStage<T, M = NotUsed> {
   source: PhantomData<fn() -> Source<T, M>>,
 }
@@ -153,7 +154,10 @@ impl<T: Send + 'static, M: Send + 'static> InHandler for Input<T, M> {
       switch.cancel_current();
       Ok(())
     })?;
-    self.switch_to(cx, source)?;
+    // The one value `Source.empty` is ignored (`Switch.scala:90-91`).
+    if !source.graph().is_empty_source() {
+      self.switch_to(cx, source)?;
+    }
     if !cx.has_been_pulled(IN) && !cx.is_closed_in(IN) {
       cx.pull(IN).map_err(StreamError::from_protocol)?;
     }

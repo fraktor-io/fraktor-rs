@@ -8000,6 +8000,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::Sink::named(self, name: impl Into<Str
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::with_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::async_boundary(self) -> Self	gap-stream-dsl
+pub fn fraktor_stream_kernel::kernel::dsl::Source::empty() -> Self	stream-switch-map
 pub fn fraktor_stream_kernel::kernel::dsl::Source::failed(error: StreamError) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Source::from_materializer(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + Send + Sync + 'static) -> Source<Out, SinkValue<Mat>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Source::from_publisher(publisher: Arc<dyn Publisher<Out>>) -> Self	gap-stream-dsl

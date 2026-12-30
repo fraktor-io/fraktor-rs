@@ -70,6 +70,9 @@
       ],
       "lines": 299
     },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala": {
+      "lines": 1426
+    },
     "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala": {
       "lines": 135
     }

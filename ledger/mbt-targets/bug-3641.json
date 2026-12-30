@@ -1,0 +1,18 @@
+{
+  "issue": 3641,
+  "behavior": "switchMap does not run Source.empty: the empty source only replaces the current one, and a stream whose main stream ends right behind it completes in the same step. A source that is made from Source.empty is run (Switch.scala:86-95, TraversalBuilder.scala:438-443)",
+  "spec": "crates/stream/kernel/specs/interface/switch_map_contract.qnt",
+  "module": "switch_map_contract",
+  "run": "emptySourceEndsTheStreamAtOnceTest",
+  "replay": "stream-switch-map",
+  "evidence": {
+    "operation": "Run SwitchStage behind the map that creates its sources, let the main stream give Source.empty, or a named copy of it, and end in the same step, on one thread and on the thread pools of the dispatchers",
+    "observation": "A callback that was queued in the island before that step sees the receiver completed behind Source.empty, and not yet completed behind the named copy, which has its turn later",
+    "pending": {
+      "quint": "Locally, quint test passes 30 runs, and eleven bug runs break the invariant; no CI run is recorded yet",
+      "reach": "Locally, the bodies of switch_map_replays_the_runs and switch_map_replays_the_runs_on_threads pass on cached and live traces; no CI run is recorded yet",
+      "rust": "Locally, the bodies of switch_map_rejects_the_mutants and switch_map_rejects_the_mutants_on_threads name the step and the field that differ; no CI run is recorded yet",
+      "before_fix": "Locally, with Source::empty and without the check in SwitchStage, the replay stopped at onlyAnEmptySourceTest step 1 MainPushEmptyLast.atOnce (expected true, got false), and the stage followed bugRunsTheEmptySourceTest to its end; no CI run is recorded"
+    }
+  }
+}

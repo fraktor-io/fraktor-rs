@@ -38,6 +38,8 @@ pub struct GraphFragment<S, M> {
   instance: Arc<()>,
   /// Creates the materialized value of the identity flow. Only `BidiFlow::identity` sets it.
   identity: Option<fn() -> M>,
+  /// Whether this is the graph of `Source.empty`. Only `Source::empty` sets it.
+  empty_source: bool,
 }
 
 impl<S: Shape, M> Clone for GraphFragment<S, M> {
@@ -47,15 +49,18 @@ impl<S: Shape, M> Clone for GraphFragment<S, M> {
       partial: self.partial.clone(),
       instance: self.instance.clone(),
       identity: self.identity,
+      empty_source: self.empty_source,
     }
   }
 }
 
 impl<S, M> PartialEq for GraphFragment<S, M> {
-  /// `BidiFlow.identity` is a single graph in Pekko (`BidiFlow.scala:237-240`), so all identities are
-  /// equal.
+  /// `BidiFlow.identity` and `Source.empty` are single graphs in Pekko (`BidiFlow.scala:237-240`,
+  /// `Source.scala:580-582`), so all identities are equal, and so are all empty sources.
   fn eq(&self, other: &Self) -> bool {
-    Arc::ptr_eq(&self.instance, &other.instance) || (self.identity.is_some() && other.identity.is_some())
+    Arc::ptr_eq(&self.instance, &other.instance)
+      || (self.identity.is_some() && other.identity.is_some())
+      || (self.empty_source && other.empty_source)
   }
 }
 
@@ -63,7 +68,7 @@ impl<S, M> Eq for GraphFragment<S, M> {}
 
 impl<S, M> GraphFragment<S, M> {
   fn from_parts(attributes: Attributes, partial: Result<PartialGraph<S, M>, GraphWiringError>) -> Self {
-    Self { attributes, partial, instance: Arc::new(()), identity: None }
+    Self { attributes, partial, instance: Arc::new(()), identity: None, empty_source: false }
   }
 
   /// Marks this fragment as the identity flow, whose materialized value is `value()`.
@@ -74,6 +79,17 @@ impl<S, M> GraphFragment<S, M> {
   /// Returns what creates the materialized value of this fragment if it is the identity flow.
   pub(super) const fn identity_value(&self) -> Option<fn() -> M> {
     self.identity
+  }
+
+  /// Marks this fragment as the graph of `Source.empty`.
+  pub(crate) fn into_empty_source(self) -> Self {
+    Self { empty_source: true, ..self }
+  }
+
+  /// Returns whether this fragment is the graph of `Source.empty` itself, and not one made from it
+  /// (`TraversalBuilder.isEmptySource`, `TraversalBuilder.scala:438-443`).
+  pub(crate) const fn is_empty_source(&self) -> bool {
+    self.empty_source
   }
 }
 

@@ -39636,7 +39636,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "#1888: traversal_builder_spec.rs has 26 of the 43 cases with the exact Pekko assertions, including the order of the visit. The 2 island cases (TraversalBuilderSpec.scala:415-453) need makeIsland(islandTag) (TraversalBuilder.scala:552, :682-683, :1419-1425) and the attributes of an island, which no public API offers. The 15 find cases (TraversalBuilderSpec.scala:495-648) need isEmptySource, getSingleSource, and getValuePresentedSource (TraversalBuilder.scala:438-443, :359-389, :396-433), which do not exist."
+    reason: "#1888: traversal_builder_spec.rs has 26 of the 43 cases with the exact Pekko assertions, including the order of the visit. The 2 island cases (TraversalBuilderSpec.scala:415-453) need makeIsland(islandTag) (TraversalBuilder.scala:552, :682-683, :1419-1425) and the attributes of an island, which no public API offers. The 15 find cases (TraversalBuilderSpec.scala:495-648) need isEmptySource, getSingleSource, and getValuePresentedSource (TraversalBuilder.scala:438-443, :359-389, :396-433). isEmptySource is not public, and crates/stream/kernel/src/kernel/dsl/source_test.rs checks it; the other two do not exist."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'stream-testkit']
     premise_flags: []

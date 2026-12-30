@@ -8306,7 +8306,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/switch_map_contract.qnt#invariant"
     ],
-    "scope": "Flow.switchMap's Switch stage, including switching to the latest inner source, cancelling the previous one, dropping what is under way from it, telling a source that waits for its element of a switch, a failure or a cancellation at once, failing with a source that cannot be materialized, and completing only after the last inner source."
+    "scope": "Flow.switchMap's Switch stage, including switching to the latest inner source, cancelling the previous one, dropping what is under way from it, telling a source that waits for its element of a switch, a failure or a cancellation at once, failing with a source that cannot be materialized, leaving out Source.empty but not a source made from it, and completing only after the last inner source."
   },
   "stream-system-materializer-guardian": {
     "mbt": [
