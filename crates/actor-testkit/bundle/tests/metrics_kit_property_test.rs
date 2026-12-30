@@ -527,7 +527,11 @@ fn p5_stop_succeeds_at_most_once_and_the_count_never_changes() {
               scope.spawn(move || timer.stop())
             })
             .collect();
-          handles.into_iter().map(|handle| handle.join().expect("stop does not panic")).collect()
+          let mut results = Vec::with_capacity(handles.len());
+          for handle in handles {
+            results.push(handle.join().expect("stop does not panic"));
+          }
+          results
         })
       };
 

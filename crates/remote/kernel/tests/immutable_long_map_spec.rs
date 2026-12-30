@@ -42,7 +42,7 @@ fn assert_entries(map: &ImmutableLongMap<&str>, expected_keys: &[i64], expected_
 fn have_no_entries_when_empty() {
   let empty: ImmutableLongMap<String> = ImmutableLongMap::empty();
   assert_eq!(empty.size(), 0);
-  assert!(empty.keys_iter().collect::<Vec<_>>().is_empty());
+  assert!(empty.keys_iter().next().is_none());
 }
 
 #[test]

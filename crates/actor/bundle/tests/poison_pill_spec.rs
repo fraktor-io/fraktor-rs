@@ -300,14 +300,13 @@ fn guardian_stops_on_poison_pill_and_ignores_string_literal() {
   system.run_until_idle();
 
   assert!(system.is_terminated());
-  let pills: Vec<SuppressedDeadLetter> = suppressed
+  let pills = suppressed
     .lock()
     .unwrap()
     .iter()
     .filter(|event| event.message().downcast_ref::<PoisonPill>() == Some(&PoisonPill))
-    .cloned()
-    .collect();
-  assert_eq!(pills.len(), 1, "PoisonPill to stopping /user must publish SuppressedDeadLetter once");
+    .count();
+  assert_eq!(pills, 1, "PoisonPill to stopping /user must publish SuppressedDeadLetter once");
 }
 
 fn timer_fsm(context: &mut ActorContext<'_>, received: Arc<Mutex<Vec<String>>>) -> Fsm<u8, ()> {

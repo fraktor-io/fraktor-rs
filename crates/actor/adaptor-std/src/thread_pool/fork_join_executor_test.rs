@@ -285,7 +285,9 @@ fn every_task_of_concurrent_bursts_runs_once() {
       })
     })
     .collect();
-  producers.into_iter().for_each(|producer| producer.join().unwrap());
+  for producer in producers {
+    producer.join().unwrap();
+  }
 
   let mut ran: Vec<_> = (0..8_000).map(|_| next(&received)).collect();
   ran.sort_unstable();
@@ -510,8 +512,9 @@ fn managed_blocking_avoids_deadlock_when_all_base_workers_block_on_pool_tasks() 
   let mut completed: Vec<_> = (0..2).map(|_| next(&done_rx)).collect();
   completed.sort_unstable();
   assert_eq!(completed, [0, 1]);
-  let helpers: Vec<_> = (0..2).map(|_| next(&child_rx)).collect();
-  assert_eq!(helpers.len(), 2);
+  let mut served: Vec<_> = (0..2).map(|_| next(&child_rx).0).collect();
+  served.sort_unstable();
+  assert_eq!(served, [0, 1]);
 }
 
 #[test]

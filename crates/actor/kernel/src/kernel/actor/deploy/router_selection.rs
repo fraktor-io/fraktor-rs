@@ -154,8 +154,7 @@ impl RouterSelection {
       | builtin => BUILTIN_ROUTER_MAPPINGS
         .iter()
         .find(|(selection, _, _)| selection == builtin)
-        .map(|(_, _, fqcn)| *fqcn)
-        .unwrap_or(NO_ROUTER_FQCN),
+        .map_or(NO_ROUTER_FQCN, |(_, _, fqcn)| *fqcn),
     }
   }
 }

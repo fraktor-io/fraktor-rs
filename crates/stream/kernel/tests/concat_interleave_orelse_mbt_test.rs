@@ -342,16 +342,11 @@ fn concat_interleave_orelse_rejects_broken_modes() {
     include_str!("concat_interleave_orelse_never_switch_segment_traces.json"),
   ] {
     for (run_name, rows) in &traces(fixture) {
-      let expected = EXPECTED_REJECTIONS
+      let &(_, step, field, expected, actual) = EXPECTED_REJECTIONS
         .iter()
         .find(|(name, ..)| name == run_name)
-        .map(|&(_, step, field, expected, actual)| Mismatch {
-          step,
-          field,
-          expected: expected.to_owned(),
-          actual: actual.to_owned(),
-        })
         .unwrap_or_else(|| panic!("{run_name}: no expected rejection recorded"));
+      let expected = Mismatch { step, field, expected: expected.to_owned(), actual: actual.to_owned() };
       assert_eq!(
         replay_run(rows).err(),
         Some(expected),

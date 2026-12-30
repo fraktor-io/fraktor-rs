@@ -124,8 +124,7 @@ fn demo_custom_reason_shutdown(out: &mut dyn Write) -> io::Result<()> {
   drive_until(&mut system, |sys| done.is_completed() && sys.when_terminated().is_completed())?;
 
   let run_ok = matches!(done.result(), Some(Ok(())));
-  let reason_label =
-    shutdown.shutdown_reason().map(|reason| format!("{reason:?}")).unwrap_or_else(|| String::from("None"));
+  let reason_label = shutdown.shutdown_reason().map_or_else(|| String::from("None"), |reason| format!("{reason:?}"));
 
   writeln!(out, "[custom_reason_shutdown]")?;
   writeln!(out, "  cancelled_ok={cancelled_ok}")?;
@@ -165,8 +164,7 @@ fn demo_system_terminate_shutdown(out: &mut dyn Write) -> io::Result<()> {
   let terminated = system.terminate();
   drive_until(&mut system, |_| terminated.is_completed())?;
 
-  let reason_label =
-    shutdown.shutdown_reason().map(|reason| format!("{reason:?}")).unwrap_or_else(|| String::from("None"));
+  let reason_label = shutdown.shutdown_reason().map_or_else(|| String::from("None"), |reason| format!("{reason:?}"));
 
   writeln!(out, "[system_terminate_shutdown]")?;
   if let Ok(entries) = log.lock() {

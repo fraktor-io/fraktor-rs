@@ -18,6 +18,7 @@
 //! whose dispatchers have threads of their own.
 
 use std::{
+  collections::BTreeSet,
   io,
   sync::mpsc::{self, Receiver, Sender},
   thread,
@@ -324,10 +325,10 @@ fn context_execution_context_rejects_each_mutant() {
   ];
   for (mutant, ways) in expected {
     let found = replay(mutant).divergences;
-    let all: Vec<Divergence> = ways
+    let all: BTreeSet<Divergence> = ways
       .iter()
       .map(|(action, fields)| ((*action).to_owned(), fields.iter().map(|field| (*field).to_owned()).collect()))
       .collect();
-    assert_eq!(found, all.into_iter().collect(), "`{mutant}` parts from the actor where its broken rule shows");
+    assert_eq!(found, all, "`{mutant}` parts from the actor where its broken rule shows");
   }
 }

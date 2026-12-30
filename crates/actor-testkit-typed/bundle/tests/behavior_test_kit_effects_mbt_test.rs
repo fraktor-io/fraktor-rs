@@ -167,11 +167,11 @@ impl Replay {
 
   fn child_name(&self, reference: &ActorRef<Infallible>) -> String {
     let children = self.children.lock().unwrap();
-    children
+    let (name, _) = children
       .iter()
       .find(|(_, child)| *child == reference)
-      .map(|(name, _)| name.clone())
-      .unwrap_or_else(|| panic!("an effect names an unknown child {reference:?}"))
+      .unwrap_or_else(|| panic!("an effect names an unknown child {reference:?}"));
+    name.clone()
   }
 
   fn step(&mut self, action: &str) -> Observed {
@@ -230,12 +230,11 @@ fn assert_rejected(json: &str, positive: &str, steps: &[&str]) {
   for (run, rows) in runs(json) {
     let positive_rows = positive_runs.get(&run).unwrap_or_else(|| panic!("{run}: missing original run"));
     assert_eq!(rows.len(), positive_rows.len(), "{run}: trace length changed");
-    let (index, original) = rows
+    let (index, (_, original)) = rows
       .iter()
       .zip(positive_rows)
       .enumerate()
       .find(|(_, (mutant, original))| mutant.state != original.state)
-      .map(|(index, (_, original))| (index, original))
       .unwrap_or_else(|| panic!("{run}: mutant trace matches original"));
     assert!(steps.contains(&original.action.as_str()), "{run}: mutant first differs at {}", original.action);
     let Err(divergence) = replay(&rows) else {

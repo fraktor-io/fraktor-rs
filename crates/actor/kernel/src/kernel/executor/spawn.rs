@@ -886,8 +886,7 @@ impl SharedTables {
       .owns(parent)
       .then(|| parent.children_hub())
       .flatten()
-      .map(|hub| hub.next_child_name())
-      .unwrap_or_else(|| super::child_names::ChildNames::child_name(0));
+      .map_or_else(|| super::child_names::ChildNames::child_name(0), |hub| hub.next_child_name());
     parent.path().child(name)
   }
 }

@@ -496,12 +496,15 @@ fn r9_down_user_guardian_replies_none_without_dead_letter() {
   assert_eq!(recorded_replies[0].1.actor_ref(), None);
 
   let dead_guard = dead_events.lock().unwrap();
-  let identify_dead_letters: Vec<&DeadLetter> = dead_guard.iter().filter(|e| e.message().is::<Identify>()).collect();
-  assert!(identify_dead_letters.is_empty(), "Identify to down /user must not publish DeadLetter");
+  assert!(
+    !dead_guard.iter().any(|e| e.message().is::<Identify>()),
+    "Identify to down /user must not publish DeadLetter"
+  );
   let suppressed_guard = suppressed_events.lock().unwrap();
-  let identify_suppressed: Vec<&SuppressedDeadLetter> =
-    suppressed_guard.iter().filter(|e| e.message().is::<Identify>()).collect();
-  assert!(identify_suppressed.is_empty(), "Identify to down /user must not publish SuppressedDeadLetter");
+  assert!(
+    !suppressed_guard.iter().any(|e| e.message().is::<Identify>()),
+    "Identify to down /user must not publish SuppressedDeadLetter"
+  );
   drop(recorded_replies);
   drop(dead_guard);
   drop(suppressed_guard);

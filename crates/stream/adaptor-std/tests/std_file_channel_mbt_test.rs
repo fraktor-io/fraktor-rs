@@ -137,7 +137,7 @@ fn replay(json: &str) -> Result<(), String> {
     let mut channel = Channel::open(&steps[0].action);
     for (index, step) in steps.iter().enumerate() {
       let result = if index == 0 {
-        channel.port.write_all(&[]).map(|()| "opened".into()).unwrap_or_else(outcome)
+        channel.port.write_all(&[]).map_or_else(outcome, |()| "opened".into())
       } else {
         apply(&mut channel.port, &step.action).unwrap_or_else(outcome)
       };

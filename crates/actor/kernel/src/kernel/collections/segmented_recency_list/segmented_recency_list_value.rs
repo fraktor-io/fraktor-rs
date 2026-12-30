@@ -197,7 +197,11 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
     }
     let excess = self.limits.excess_over_total(self.len());
     let sequences: Vec<u64> = self.segments[0].keys().take(excess).copied().collect();
-    sequences.into_iter().filter_map(|sequence| self.remove_placed(0, sequence)).collect()
+    let mut removed = Vec::with_capacity(sequences.len());
+    for sequence in sequences {
+      removed.extend(self.remove_placed(0, sequence));
+    }
+    removed
   }
 
   /// Removes the values, from any segment, last updated earlier than
@@ -224,11 +228,13 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
       .take_while(|stamped| stamped.timestamp < earliest_kept)
       .map(|stamped| stamped.value.clone())
       .collect();
-    let removed = expired.into_iter().filter_map(|value| {
-      let node = self.nodes.get(&value).copied()?;
-      self.remove_placed(node.level, node.sequence)
-    });
-    Ok(removed.collect())
+    let mut removed = Vec::with_capacity(expired.len());
+    for value in expired {
+      if let Some(node) = self.nodes.get(&value).copied() {
+        removed.extend(self.remove_placed(node.level, node.sequence));
+      }
+    }
+    Ok(removed)
   }
 
   /// Replaces the segment limits. The list applies them on the next removal

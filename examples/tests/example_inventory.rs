@@ -63,11 +63,11 @@ pub(crate) fn registered_examples(manifest: &str) -> Vec<(String, String)> {
     .map(|section| {
       let entry = section.split("\n[").next().unwrap_or(section);
       let value = |key: &str| {
-        entry
+        let value = entry
           .lines()
           .find_map(|line| line.trim().strip_prefix(key)?.trim_start().strip_prefix('='))
-          .map(|value| value.trim().trim_matches('"').to_string())
-          .unwrap_or_else(|| panic!("an [[example]] entry has no `{key}`:{entry}"))
+          .unwrap_or_else(|| panic!("an [[example]] entry has no `{key}`:{entry}"));
+        value.trim().trim_matches('"').to_string()
       };
       (value("name"), value("path"))
     })

@@ -111,7 +111,7 @@ fn dilated(duration: Duration) -> Duration {
 fn temp_name_prefix_of(replier: &ActorRef) -> String {
   let path = replier.path();
   let name = path.name();
-  name.split_once('$').map(|(prefix, _)| prefix).unwrap_or(name).to_string()
+  name.split_once('$').map_or(name, |(prefix, _)| prefix).to_string()
 }
 
 struct Replay {

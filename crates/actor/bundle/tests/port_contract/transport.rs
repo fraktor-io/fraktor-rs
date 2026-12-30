@@ -121,8 +121,10 @@ fn two_waiting_polls_each_take_one_of_two_posts<T: Transport<u32> + 'static>(new
 
   transport.post(1);
   transport.post(2);
-  let mut taken: Vec<_> =
-    waiters.into_iter().map(|waiter| waiter.join().expect("the waiting thread does not panic")).collect();
+  let mut taken = Vec::with_capacity(waiters.len());
+  for waiter in waiters {
+    taken.push(waiter.join().expect("the waiting thread does not panic"));
+  }
   taken.sort_unstable();
 
   assert_eq!(taken, [Some(1), Some(2)], "each waiting poll takes one value");

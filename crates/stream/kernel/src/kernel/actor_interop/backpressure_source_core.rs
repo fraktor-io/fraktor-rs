@@ -109,7 +109,7 @@ impl<T: Any + Send + Sync + Clone> BackpressureSourceCore<T> {
     if step.push_and_ack {
       if let Some((ack_to, element)) = self.element.take() {
         cx.push_any(OUT, element.into_erased()).map_err(StreamError::from_protocol)?;
-        let ack_sender = cx.stage_actor().map(StageActor::actor_ref).unwrap_or_else(|| ack_to.no_sender());
+        let ack_sender = cx.stage_actor().map_or_else(|| ack_to.no_sender(), StageActor::actor_ref);
         ack_to.tell(self.ack_message.clone(), ack_sender);
       }
     }

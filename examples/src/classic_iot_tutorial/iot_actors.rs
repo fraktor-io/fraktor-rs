@@ -333,8 +333,8 @@ impl DeviceGroupQueryActor {
 impl Actor for DeviceGroupQueryActor {
   fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
     ctx.timers().start_single_timer(COLLECTION_TIMEOUT_KEY, Message::new(CollectionTimeout), self.timeout)?;
-    for device in self.pending.values().cloned().collect::<Vec<_>>() {
-      ctx.watch(&device)?;
+    for device in self.pending.values() {
+      ctx.watch(device)?;
       device.tell(DeviceMessage::ReadTemperature { request_id: 0 }, ctx.self_ref());
     }
     Ok(())

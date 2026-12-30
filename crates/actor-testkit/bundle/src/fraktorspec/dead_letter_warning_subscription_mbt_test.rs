@@ -187,7 +187,7 @@ impl World {
   }
 
   fn publish_log_event(&mut self, kind: EventKind) {
-    let before = self.active_filter_id.map(|id| self.registry.matched(id)).unwrap_or(0);
+    let before = self.active_filter_id.map_or(0, |id| self.registry.matched(id));
     let source = FILTER_SOURCE.to_string();
     let stream = self.spec.system().event_stream();
     match kind {
@@ -213,7 +213,7 @@ impl World {
         stream.publish(event);
       },
     }
-    let after = self.active_filter_id.map(|id| self.registry.matched(id)).unwrap_or(0);
+    let after = self.active_filter_id.map_or(0, |id| self.registry.matched(id));
     let matched = after > before;
     self.last_event = kind;
     self.last_matched = matched;

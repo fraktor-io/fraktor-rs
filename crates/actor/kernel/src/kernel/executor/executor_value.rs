@@ -4020,7 +4020,7 @@ impl SharedTables {
     queued_backlog: usize,
   ) -> (Vec<Envelope>, Vec<Envelope>) {
     let (mailbox_capacity, _) = capacities;
-    let room = mailbox_capacity.bound().map(|bound| bound.saturating_sub(queued_backlog)).unwrap_or(usize::MAX);
+    let room = mailbox_capacity.bound().map_or(usize::MAX, |bound| bound.saturating_sub(queued_backlog));
     let total = stash.len();
     let mut envelopes = stash.into_iter().map(|(_, envelope)| envelope);
     if total > room {
@@ -5512,7 +5512,7 @@ impl SharedTables {
   /// `table_parent` is made from.
   fn decision_inputs(&self, table_parent: &ActorRef, failure: &Failure, parent_not_top: bool) -> DecisionInputs {
     let (governing, spawn_strategy) = if self.owns(table_parent) {
-      table_parent.children_hub().map(|hub| hub.decision_strategies(&failure.child)).unwrap_or((None, None))
+      table_parent.children_hub().map_or((None, None), |hub| hub.decision_strategies(&failure.child))
     } else {
       (None, None)
     };

@@ -110,7 +110,7 @@ fn demo_unit_test_logic(dead_letters: &ActorRef, out: &mut dyn Write) -> io::Res
     let msg = Message::new(String::from("msg"));
     let selected = logic.select(&msg, &routees);
     selected.send(msg, dead_letters.clone());
-    let batch: Vec<usize> = log.lock().map(|mut entries| mem::take(&mut *entries)).unwrap_or_default();
+    let batch: Vec<usize> = log.lock().map_or_else(|_| Vec::new(), |mut entries| mem::take(&mut *entries));
     writeln!(out, "unit_test_round_{round}: {batch:?}")?;
   }
   Ok(())
