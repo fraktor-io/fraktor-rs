@@ -1,0 +1,19 @@
+{
+  "issue": 63,
+  "tracking_issue": 63,
+  "behavior": "A UDP socket with one peer sends only when the host has room and asks it once. It reads until nothing is left, survives an absent peer, and closes at once when it is told to disconnect. A connect to a name looks the name up and then fails",
+  "spec": "crates/actor/kernel/specs/interface/udp_connected_contract.qnt",
+  "module": "udp_connected_contract",
+  "run": "oneTryTest",
+  "replay": "actor-udp-connected",
+  "evidence": {
+    "operation": "Run the extension for UDP with one peer with its real actors in an actor system that the test drives, on a network that opens, reads, takes and closes only when the walk says so",
+    "observation": "After each step, the answers with their receivers, the phase of the socket at the network, the interests that are asked for, the datagrams that wait and the bytes that were sent equal the model. At the end of each walk nobody but the test holds the network",
+    "pending": {
+      "quint": "Locally, quint test passes the 14 runs, and the invariant holds in 2,000 random walks of 30 steps; no CI run is recorded yet",
+      "reach": "Locally, udp_connected_matches_cached_walks passes on cached walks that take each action; no CI run is recorded yet",
+      "rust": "Locally, udp_connected_rejects_each_cached_mutant stops at each of the seven mutants and at no other step; no CI run is recorded yet",
+      "before_fix": "The actors are new, so there is no earlier behavior to compare with"
+    }
+  }
+}

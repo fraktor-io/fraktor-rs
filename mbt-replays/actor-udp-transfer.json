@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/udp_transfer_contract.qnt",
+  "source": "crates/actor/bundle/tests/udp_transfer_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "udp_transfer_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "actor-udp-transfer-mutants"
+  ],
+  "test": "udp_transfer_matches_quint_spec"
+}
