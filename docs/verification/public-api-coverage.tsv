@@ -50,6 +50,8 @@ pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutorFacto
 pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutorFactory::new(config: AffinityPoolConfig) -> Self	std-affinity-pool
 pub const fn fraktor_actor_adaptor_std::affinity_pool::FairDistributionHashCache::threshold(&self) -> usize	std-affinity-pool
 pub const fn fraktor_actor_adaptor_std::affinity_pool::ThrowOnOverflowRejectionHandler::new() -> Self	std-affinity-pool
+pub const fn fraktor_actor_adaptor_std::io::tcp::StdTcpTransport::new() -> Self	std-io-tcp
+pub const fn fraktor_actor_adaptor_std::io::udp::StdUdpTransport::new() -> Self	std-io-selector
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::keep_alive_time(self) -> Duration	std-fork-join-executor
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::max_pool_size(self) -> NonZeroUsize	std-fork-join-blocking
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::minimum_runnable(self) -> usize	std-fork-join-blocking
@@ -13244,6 +13246,9 @@ pub mod fraktor_actor_adaptor_std::affinity_pool	std-affinity-pool
 pub mod fraktor_actor_adaptor_std::condvar	namespace
 pub mod fraktor_actor_adaptor_std::dns	namespace
 pub mod fraktor_actor_adaptor_std::id	namespace
+pub mod fraktor_actor_adaptor_std::io	namespace
+pub mod fraktor_actor_adaptor_std::io::tcp	namespace
+pub mod fraktor_actor_adaptor_std::io::udp	namespace
 pub mod fraktor_actor_adaptor_std::shutdown_hooks	namespace
 pub mod fraktor_actor_adaptor_std::thread_pool	namespace
 pub mod fraktor_actor_adaptor_std::tracing_callsites	namespace
@@ -13758,6 +13763,8 @@ pub struct fraktor_actor_adaptor_std::condvar::CondvarSignalFactory	std-condvar-
 pub struct fraktor_actor_adaptor_std::dns::SystemHostDnsConfiguration	gap-host-sync
 pub struct fraktor_actor_adaptor_std::dns::UnsupportedHostDnsPlatformError	gap-host-sync
 pub struct fraktor_actor_adaptor_std::id::RandomIdGenerator	gap-host-sync
+pub struct fraktor_actor_adaptor_std::io::tcp::StdTcpTransport	std-io-tcp
+pub struct fraktor_actor_adaptor_std::io::udp::StdUdpTransport	std-io-selector
 pub struct fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks	coordinated-shutdown-hooks
 pub struct fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig	std-fork-join-executor
 pub struct fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutor	std-fork-join-executor

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt",
+  "source": "crates/actor/adaptor-std/tests/std_io/selector_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor-adaptor-std",
+  "target": "std_io_test",
+  "job": "quint",
+  "step": "Std adaptor MBT",
+  "test": "std_io::selector_mbt_test::std_io_selector_rejects_each_mutant"
+}
