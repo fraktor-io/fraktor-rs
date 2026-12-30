@@ -185,9 +185,11 @@ impl Replays {
       let no_sender = receiver.no_sender();
       let events = (to > 0 && range.from <= to).then(|| reader.replay(EventRange { to, ..range }, receiver, no_sender));
       drop(reader);
-      if let Some(events) = events {
-        // The circuit breaker cannot protect a replay, which takes as long as it has events.
-        start(guard, events, on).await?;
+      // The circuit breaker cannot protect a replay, which takes as long as it has events.
+      // The plugin's future is not `Send` on every target, so it is started before this one waits.
+      let started = events.map(|events| start(guard, events, on));
+      if let Some(started) = started {
+        started.await?;
       }
       Ok(highest)
     };
