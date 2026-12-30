@@ -292,6 +292,11 @@ path = "tests/tcp_push_mode_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "tcp_std_transport_test"
+path = "tests/tcp_std_transport_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "tcp_connection_mbt_test"
 path = "tests/tcp_connection_mbt_test.rs"
 required-features = ["std"]
