@@ -15,6 +15,6 @@
   },
   "//overrides": "tar は修正済みの 8 に寄せる（#782）。aislop@0.24.1 は tar 依存を外したが、@informalsystems/quint はまだ tar@^7 を要求する。Quint の download.js は tar 8 の extract を stream として使うので、patches/ で await tar.extract({ file }) に直している。Quint が tar 8 に移ったら、この overrides と patches/ を外す（#809）。",
   "overrides": {
-    "tar": "^8.0.2"
+    "tar": "^8.1.5"
   }
 }
