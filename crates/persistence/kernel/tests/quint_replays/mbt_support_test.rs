@@ -288,6 +288,15 @@ where
   }
 }
 
+/// Replays the cached walks through `step`, whatever `FRAKTOR_MBT_MODE` says.
+pub(crate) fn run_cached_mbt<D>(spec: &str, step: &str, driver: D) -> Result<usize, String>
+where
+  D: ReplayDriver,
+  D::State: Serialize + DeserializeOwned,
+{
+  replay(walk_cache_key(step), Trace::Cached(cache_prefix_for(spec)), driver)
+}
+
 /// `source` of `spec` with each of `edits` made, which has to name one place.
 fn edited(spec: &str, source: &str, edits: &[(&str, &str)]) -> String {
   edits.iter().fold(source.to_owned(), |edited, (before, after)| {

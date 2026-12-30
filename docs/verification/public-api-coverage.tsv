@@ -1091,6 +1091,7 @@ pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolic
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::new(redeliver_interval: u64, burst_limit: u64, warn_after_attempts: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::warns_at(self, attempt: u64) -> bool	persistence-redelivery
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::within_burst(self, redelivered: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_domain::at_least_once_delivery::is_wildcard_selection(path_string: &[u8]) -> bool	persistence-delivery-window
 pub const fn fraktor_persistence_domain::effector::EffectorPhase::classic_stash_capacity(limit: i64) -> Option<u64>	persistence-stash-capacity
 pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_command(self, stashed: u64, stash_capacity: u64) -> CommandDecision	persistence-effector-phase
 pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_command_with_backlog(self, stashed: u64, stash_capacity: Option<u64>) -> CommandDecision	persistence-stash-capacity
@@ -4057,6 +4058,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::for
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::from_elements<I, S>(anchor: ActorRef, elements: I) -> Self where I: IntoIterator<Item = S>, S: AsRef<str>	classic-actor-selection-forward-and-elements
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::from_path(anchor: ActorRef, path: &str) -> Self	classic-actor-selection-delivery
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::path(&self) -> ActorPath	classic-actor-selection-delivery
+pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::path_string(&self) -> String	persistence-at-least-once-destination
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::resolve_one(&self, timeout: Timeout) -> ResolveOneFuture	classic-actor-selection-ask
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::tell<M: Any + Send + Sync>(&self, message: M, sender: ActorRef)	classic-actor-selection-delivery
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::to_serialization_format(&self) -> String	classic-actor-selection-forward-and-elements
@@ -4182,6 +4184,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::recei
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_dead_letter_suppression<T: Any + DeadLetterSuppression>(&self)	dead-letter-routing
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_extension_then<E: ExtensionId, S: Send + 'static>(&self, id: &E, state: S, create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>, on_complete: impl FnOnce(S, ExtensionOutcome<E>) + Send + 'static) -> Option<(S, ExtensionOutcome<E>)>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_extension_with<E: ExtensionId>(&self, id: &E, create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_not_influence_receive_timeout<T: Any + NotInfluenceReceiveTimeout>(&self)	persistence-at-least-once-destination
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_on_termination<F>(&self, callback: F) -> Result<(), RejectedExecutionError> where F: FnOnce() + Send + 'static	termination-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_typed_extension_with<E: ExtensionId>(&self, id: &E, create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>) -> Result<Arc<E::Ext>, ExtensionError>	typed-extension-initialization
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::remove_function_ref(&self, parent: &ActorRef, target: &FunctionRef)	stream-stage-actor
@@ -6442,6 +6445,7 @@ pub fn fraktor_persistence_kernel::classic::CommandContext::delete_messages(&sel
 pub fn fraktor_persistence_kernel::classic::CommandContext::delete_snapshot(&self, sequence_nr: u64)	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::CommandContext::delete_snapshots(&self, criteria: SnapshotSelectionCriteria)	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::CommandContext::deliver(&mut self, destination: ActorPath, build_message: impl FnOnce(u64) -> Message) -> Result<(), DeliveryError>	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::CommandContext::deliver_to_selection(&mut self, selection: &ActorSelection, build_message: impl FnOnce(u64) -> Message) -> Result<(), DeliveryError>	persistence-at-least-once-destination
 pub fn fraktor_persistence_kernel::classic::CommandContext::get_delivery_snapshot(&self) -> Option<DeliverySnapshot<ActorPath, Message>>	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::CommandContext::number_of_unconfirmed(&self) -> u64	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::CommandContext::persist<F>(&mut self, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-eventsourced
@@ -6477,6 +6481,7 @@ pub fn fraktor_persistence_kernel::classic::RecoveryContext::confirm_delivery(&m
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::defer<F>(&mut self, behavior: &mut B, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::defer_async<F>(&mut self, behavior: &mut B, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::deliver(&mut self, destination: ActorPath, build_message: impl FnOnce(u64) -> Message) -> Result<(), DeliveryError>	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::deliver_to_selection(&mut self, selection: &ActorSelection, build_message: impl FnOnce(u64) -> Message) -> Result<(), DeliveryError>	persistence-at-least-once-destination
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::get_delivery_snapshot(&self) -> Option<DeliverySnapshot<ActorPath, Message>>	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::number_of_unconfirmed(&self) -> u64	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::persist<F>(&mut self, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-context-operations
@@ -11003,7 +11008,9 @@ pub fraktor_persistence_kernel::classic::RecoveryTimedOutError::Event { timeout:
 pub fraktor_persistence_kernel::classic::RecoveryTimedOutError::Snapshot { timeout: Duration }	persistence-classic-failure-hooks
 pub fraktor_persistence_kernel::classic::UnconfirmedWarning::unconfirmed_deliveries: Vec<UnconfirmedDelivery<ActorPath, Message>>	data-value
 pub fraktor_persistence_kernel::delivery::DeliveryError::DeliveryIdExhausted	data-value
+pub fraktor_persistence_kernel::delivery::DeliveryError::MalformedSelection	data-value
 pub fraktor_persistence_kernel::delivery::DeliveryError::MaxUnconfirmedExceeded { max_unconfirmed: u64 }	data-value
+pub fraktor_persistence_kernel::delivery::DeliveryError::WildcardSelection	data-value
 pub fraktor_persistence_kernel::delivery::DeliverySnapshot::current_delivery_id: u64	data-value
 pub fraktor_persistence_kernel::delivery::DeliverySnapshot::unconfirmed_deliveries: Vec<UnconfirmedDelivery<D, M>>	data-value
 pub fraktor_persistence_kernel::delivery::RedeliveryTick::redeliveries: Vec<UnconfirmedDelivery<D, M>>	data-value
