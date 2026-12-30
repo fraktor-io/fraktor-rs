@@ -24,13 +24,17 @@ use alloc::{
 use fraktor_config_kernel::{Config, ConfigError};
 use fraktor_persistence_kernel::{
   classic::{AtLeastOnceDeliveryConfig, InternalStashOverflowStrategy},
-  extension::PersistenceSetup,
+  extension::{PersistenceSetup, PluginSettings},
+  journal::inmem::{InmemJournal, InmemJournalSettings},
 };
 
 use super::{
   plugin_config_resolver::{read_non_negative_u64, read_non_negative_usize},
   PersistenceConfigError, PersistenceSetupOverrides, PluginConfigResolver,
 };
+
+/// The section of the in-memory journal (`reference.conf:262`). [`InmemJournal::PLUGIN_ID`] gets the same settings.
+const INMEM_JOURNAL_PATH: &str = "fraktor.persistence.journal.inmem";
 
 /// Maps a parsed HOCON [`Config`] under `fraktor.persistence.*` into [`PersistenceSetup`].
 ///
@@ -116,6 +120,8 @@ impl PersistenceSetupConfigExt for PersistenceSetup {
       | None => section.get_duration("state-plugin-fallback.recovery-timeout")?,
     };
 
+    let inmem_journal = read_inmem_journal(&merged)?;
+
     let mut setup = Self::new()
       .with_max_concurrent_recoveries(max_concurrent_recoveries)
       .with_default_internal_stash_overflow_strategy(stash_strategy)
@@ -126,7 +132,9 @@ impl PersistenceSetupConfigExt for PersistenceSetup {
       .with_publish_plugin_commands(publish_plugin_commands)
       .with_at_least_once_delivery(at_least_once_delivery)
       .with_default_state_store(&state_plugin)
-      .with_state_recovery_timeout(state_recovery_timeout);
+      .with_state_recovery_timeout(state_recovery_timeout)
+      .with_plugin(InmemJournal::PLUGIN_ID, inmem_journal.clone())
+      .with_plugin(INMEM_JOURNAL_PATH, inmem_journal);
 
     for (path, settings) in &overrides.plugins {
       setup = setup.with_plugin(path, settings.clone());
@@ -144,6 +152,16 @@ fn parse_stash_overflow_strategy(raw: &str) -> Result<InternalStashOverflowStrat
       reason: format!("unknown stash overflow strategy [{other}]"),
     }),
   }
+}
+
+fn read_inmem_journal(merged: &Config) -> Result<PluginSettings, PersistenceConfigError> {
+  let section = merged.get_config(INMEM_JOURNAL_PATH)?;
+  let settings = InmemJournalSettings::new()
+    .with_test_serialization(section.get_bool("test-serialization")?)
+    .with_delay_writes(section.get_duration("delay-writes")?);
+  PluginConfigResolver::journal_plugin_settings(merged, INMEM_JOURNAL_PATH, None, move |_, _| {
+    Ok(InmemJournal::props(settings))
+  })
 }
 
 fn read_at_least_once_delivery(section: &Config) -> Result<AtLeastOnceDeliveryConfig, PersistenceConfigError> {
