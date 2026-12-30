@@ -33,12 +33,12 @@ use crate::stream_system::StreamSystem;
 
 /// `StreamSpec("pekko.stream.materializer.initial-input-buffer-size = 2")` (`FlowAlsoToAllSpec.scala:20-22`).
 /// The maximum stays at the 16 of `reference.conf:18`.
-fn stream_system() -> StreamSystem {
+pub(super) fn stream_system() -> StreamSystem {
   StreamSystem::with_attributes(Attributes::input_buffer(2, 16).expect("a valid input buffer"))
 }
 
 /// `TestSink[Int]().preMaterialize()`.
-fn pre_materialized() -> (Arc<TestSubscriber<i32>>, Sink<i32, NotUsed>) {
+pub(super) fn pre_materialized() -> (Arc<TestSubscriber<i32>>, Sink<i32, NotUsed>) {
   let probe = TestSubscriber::probe();
   let sink = Sink::from_subscriber(probe.clone());
   (probe, sink)

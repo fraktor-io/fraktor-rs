@@ -21,6 +21,7 @@
 //! wires the same graph that the method builds in `Flow.scala`.
 
 mod flow_also_to_all_spec;
+mod flow_also_to_spec;
 mod flow_append_spec;
 mod flow_drop_repeated_spec;
 mod flow_prepend_spec;
