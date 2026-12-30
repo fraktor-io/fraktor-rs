@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{
-    junction::{Broadcast, Interleave, JunctionConfigError, MergePrioritized, Partition},
+    junction::{Broadcast, Interleave, JunctionConfigError, MergePreferred, MergePrioritized, Partition},
     GraphDsl, GraphStage,
   },
   shape::{Inlet, InletId, Outlet, OutletId},
@@ -180,4 +180,17 @@ fn build_partial_rejects_an_exposed_port_that_is_also_wired() {
   let root = b.not_used();
   let error = b.build_partial(source, root).err().unwrap();
   assert_eq!(error.to_string(), "[Source.out] is already connected");
+}
+
+/// The secondary inlets have a number even if there is only one (`UniformFanInShape.scala`, `Graph.scala:191-198`).
+#[test]
+fn merge_preferred_names_its_ports_as_pekko_does() {
+  let names = |secondary_ports: usize| {
+    let merge = MergePreferred::<i64>::new(secondary_ports, false).unwrap();
+    let inlets: Vec<String> = (0..merge.inlet_count()).map(|port| merge.inlet_name(port).to_string()).collect();
+    (inlets.join(" "), merge.outlet_name(0).to_string())
+  };
+  let out = || "MergePreferred.out".to_string();
+  assert_eq!(names(1), ("MergePreferred.in0 MergePreferred.preferred".to_string(), out()));
+  assert_eq!(names(2), ("MergePreferred.in0 MergePreferred.in1 MergePreferred.preferred".to_string(), out()));
 }
