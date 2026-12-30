@@ -181,7 +181,7 @@ module udp_connected_contract {
   // A batch reads until a read gets no bytes. The connection reads again whatever it was told before.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/UdpConnection.scala:131-148
   pure def withBatch(s: State): State = {
-    pure val batch = s.inbox.foldl({ isDone: false, left: [], told: [] }, withRead)
+    pure val batch = s.inbox.foldl({ isDone: false, left: [], told: [] }, (acc, arrival) => withRead(acc, arrival))
     { ...s, inbox: batch.left, isReading: true, told: batch.told }
   }
 
