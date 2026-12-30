@@ -1429,6 +1429,7 @@ fn read_reference(hocon: &str, env: &SetVariables, path: &str) -> String {
   let config = Config::parse_str(hocon).unwrap_or_else(|e| panic!("parse `{hocon}` failed: {e}"));
   let resolved = match config.resolve_with_env(ResolveOptions::default(), env) {
     | Ok(resolved) => resolved,
+    | Err(ConfigError::Cycle { .. }) => return "cycle".to_owned(),
     | Err(ConfigError::UnresolvedSubstitution { .. }) => return "unresolved".to_owned(),
     | Err(ConfigError::WrongType { .. }) => return "wrongType".to_owned(),
     | Err(other) => panic!("unexpected error for `{hocon}`: {other:?}"),
@@ -1475,6 +1476,7 @@ fn environment_document(tree: &str) -> (&'static str, &'static str) {
     | "layerSibling" => ("p.c = ${?unset}\np.d = ${?unset}\np.d = ${?p.c}\nr = R", "p.c"),
     | "copied" => ("p = ${q}\nq.c = ${?unset}\nr = R", "p.c"),
     | "replaced" => ("n = 9\nn.k = ${?unset}\nr = R", "n.k"),
+    | "requiredSelf" => ("g = 9\ng.c = ${g.c}\nr = R", "g.c"),
     | "early" => ("n.k = ${?unset}\na = ${?n}\nr = R", "n.k"),
     | "pendingLayer" => ("n.k = ${?unset}\nr = ${?unset}\nr = R", "n.k"),
     | other => panic!("unexpected tree `{other}`"),
@@ -1602,12 +1604,33 @@ fn config_resolution_matches_nested_omissions() {
     ("layerSibling", &visible),
     ("copied", &visible),
     ("replaced", &visible),
+    ("requiredSelf", &["cycle"]),
     ("early", &visible),
     ("pendingLayer", &hidden),
   ] {
     let of_tree: Vec<_> = seen.iter().filter(|(name, _)| name == tree).map(|(_, outcome)| outcome.as_str()).collect();
     assert_eq!(of_tree, outcomes, "{tree}");
   }
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_env_masks_cycle() {
+  run_mbt(
+    SPEC,
+    omission_walks("initEnvMasksCycle"),
+    "config_resolution_mbt_test::config_resolution_rejects_env_masks_cycle",
+    |traces| {
+      let mismatch = replay_environment_traces(traces).expect_err("the variable masked a required cycle");
+      let state = &extract_states(&traces[mismatch.trace_index])[mismatch.step_index];
+      let reference = field_str_map(state, "reference");
+      assert_eq!((mismatch.action.as_str(), mismatch.field), ("stepOmissions", "reference"), "{mismatch:?}");
+      assert_eq!(reference["name"], "requiredSelf", "{mismatch:?}");
+      assert_eq!(reference["start"], "name", "{mismatch:?}");
+      assert_eq!(mismatch.expected, "variable", "{mismatch:?}");
+      assert_eq!(mismatch.actual, "cycle", "{mismatch:?}");
+    },
+  );
 }
 
 /// Asserts that a walk of the mutant diverges at a document of `trees`, where the mutant hides a variable that the kernel

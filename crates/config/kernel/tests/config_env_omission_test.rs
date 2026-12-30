@@ -2,8 +2,8 @@
 
 //! The variable of a nested field that comes to nothing (#3527).
 //!
-//! `HOCON.md:893-915` leaves open when such a field still hides the variable of its name. The expected values were
-//! observed on the published `com.typesafe:config:1.4.9`, which these documents of our own ran on. In all of them `g.c`
+//! `HOCON.md:893-915` leaves open when such a field still hides the variable of its name. Except for the required
+//! cycle below, the expected values were observed on the published `com.typesafe:config:1.4.9`. The field `g.c`
 //! is read by fields that are resolved before `g`, as `a` and `b`, or after it, as `h`, `i` and `m`.
 
 use std::collections::BTreeMap;
@@ -142,6 +142,15 @@ fn an_omission_from_a_merge_layer_is_not_the_one_of_the_next_reader() {
     // A value stays, although the variable is visible by now.
     ("g.c = ${?unset}, a = ${?m}, a = ${?unset}, m = ${?g.c}x", r#"{"a":"x","g":{},"m":"x"}"#),
   ]);
+}
+
+/// `HOCON.md:714-717,849-853` permits only an optional reference to omit a cycle. The 1.4.9 jar reads `GC` here.
+#[test]
+fn a_required_self_reference_in_a_replacing_object_cannot_read_its_variable() {
+  match resolve("g = 9, g.c = ${g.c}") {
+    | Err(ConfigError::Cycle { chain }) => assert_eq!(chain, ["g.c", "g.c"]),
+    | other => panic!("expected a cycle at g.c, got {other:?}"),
+  }
 }
 
 #[test]
