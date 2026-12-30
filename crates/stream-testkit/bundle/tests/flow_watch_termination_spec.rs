@@ -18,10 +18,6 @@
 //!
 //! `TestSource` is a source of a `TestPublisher::probe`. The original pipes the future of "complete future for graph"
 //! to `testActor`; the test looks at the future itself for the same time.
-//!
-//! The case at `:78-85` is open. It shuts the materializer down before the island subscribes to its publisher, and
-//! `RetainedPublisher` then fails the stream with `MaterializerError::ShutDown`. Pekko starts the shell and aborts it
-//! with `AbruptTerminationException` (`ActorGraphInterpreter.scala:1074-1080`).
 
 extern crate fraktor_actor;
 
@@ -29,7 +25,7 @@ use std::{error::Error, fmt, sync::Arc, thread::sleep, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Sink, Source},
-  error::StreamError,
+  error::{AbruptTerminationError, StreamError},
   flow_control::monitor::{WatchTerminationFlow, WatchTerminationFuture},
   graph_ops::GraphFlow,
   traversal::Keep,
@@ -137,4 +133,19 @@ fn complete_future_for_graph() {
   outcome(&future).expect("the watched part completes");
 
   sink_probe.expect_next_n_elements(2..=5).expect_complete();
+}
+
+/// `FlowWatchTerminationSpec.scala:78-85`.
+#[test]
+fn fail_future_when_stream_abruptly_terminated() {
+  let mat = StreamSystem::start();
+  let future = Source::from_publisher(TestPublisher::<i32>::probe())
+    .via_mat(watch_termination(), Keep::right)
+    .to(Sink::ignore())
+    .run(&mat)
+    .expect("the stream runs");
+  mat.shutdown();
+
+  let error = outcome(&future).expect_err("the stream fails");
+  assert!(error.downcast_ref::<AbruptTerminationError>().is_some(), "unexpected error: {error:?}");
 }
