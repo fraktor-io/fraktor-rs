@@ -16,8 +16,8 @@
 
 //! Reusable stream `Sink` blueprint (`Sink.asPublisher`, `Sink.fromSubscriber`).
 
-use alloc::{boxed::Box, string::String};
-use core::time::Duration;
+use alloc::{boxed::Box, string::String, vec::Vec};
+use core::{convert::Infallible, error::Error, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
   logging::{LogClass, LogPublisher},
@@ -28,18 +28,18 @@ use fraktor_stream_domain::graph_ops::PortName;
 use super::{
   setup_stage::{SetupStage, SETUP},
   sink_stage_graph::SinkStageGraph,
-  Source,
+  Flow, Source,
 };
 use crate::kernel::{
   attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
   boundary::{Publisher, Subscriber, VirtualPublisher},
-  error::StreamError,
-  graph_ops::GraphFragment,
+  error::{NoSuchElementError, StreamError},
+  graph_ops::{GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
   operators::{
-    basic_sources_sinks::SinkValue,
+    basic_sources_sinks::{HeadSink, SinkValue, TakeLastSink},
     sink::{ForeachSink, SinkCompletion},
-    SinkStage,
+    AccumulateStage, SinkStage,
   },
   shape::Inlet,
   stage::CreateContext,
@@ -122,6 +122,54 @@ impl<In: Send + 'static> Sink<In, SinkCompletion> {
   #[must_use]
   pub fn ignore() -> Self {
     Self::from_stage(ForeachSink::new(drop::<In>))
+  }
+}
+
+impl<In: Send + 'static> Sink<In, SinkValue<In>> {
+  /// Materializes the last element (`Sink.last`, `Sink.scala:219-224`).
+  ///
+  /// The value fails with a [`NoSuchElementError`] if the stream completes without an element, and with the
+  /// error of the stream if it fails. See also [`last_option`](Sink::last_option).
+  #[must_use]
+  pub fn last() -> Self {
+    let last = TakeLastSink::of_one(|mut elements: Vec<In>| {
+      elements.pop().ok_or_else(|| StreamError::from_error(NoSuchElementError::new("last of empty stream")))
+    });
+    Self::from_stage(last).with_attributes(Attributes::name("lastSink"))
+  }
+
+  /// Materializes the reduction of all elements, which starts with the first one (`Sink.reduce`,
+  /// `Sink.scala:552-553`). `f` updates its first argument in place.
+  ///
+  /// The value fails with a [`NoSuchElementError`] if the stream completes without an element.
+  #[must_use]
+  pub fn reduce(f: impl Fn(&mut In, In) + Send + Sync + 'static) -> Self {
+    Self::try_reduce::<Infallible>(move |reduced, element| {
+      f(reduced, element);
+      Ok(())
+    })
+  }
+
+  /// Like [`reduce`](Self::reduce), supervising errors from `f` as
+  /// [`AccumulateStage::try_reduce`] does.
+  #[must_use]
+  pub fn try_reduce<E: Error + Send + Sync + 'static>(
+    f: impl Fn(&mut In, In) -> Result<(), E> + Send + Sync + 'static,
+  ) -> Self {
+    let head = Self::from_stage(HeadSink::new()).with_attributes(Attributes::name("headSink"));
+    Flow::from_graph(GraphFlow::from_flow_stage(AccumulateStage::try_reduce(f)))
+      .to_mat(head, Keep::right)
+      .named("reduceSink")
+  }
+}
+
+impl<In: Send + 'static> Sink<In, SinkValue<Option<In>>> {
+  /// Materializes the last element, or `None` if the stream completes without one (`Sink.lastOption`,
+  /// `Sink.scala:233-237`). The value fails with the error of the stream if it fails.
+  #[must_use]
+  pub fn last_option() -> Self {
+    Self::from_stage(TakeLastSink::of_one(|mut elements: Vec<In>| Ok(elements.pop())))
+      .with_attributes(Attributes::name("lastOptionSink"))
   }
 }
 

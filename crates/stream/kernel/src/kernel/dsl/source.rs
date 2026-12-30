@@ -308,6 +308,19 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     self.clone().to_mat(sink.clone(), Keep::right).run(materializer)
   }
 
+  /// Runs this source with [`Sink::reduce`] (`Source.runReduce`, `Source.scala:201-202`).
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`StreamError`] of [`RunnableGraph::run`].
+  pub fn run_reduce(
+    &self,
+    f: impl Fn(&mut Out, Out) + Send + Sync + 'static,
+    materializer: &StreamMaterializer,
+  ) -> Result<SinkValue<Out>, StreamError> {
+    self.run_with(&Sink::reduce(f), materializer)
+  }
+
   /// Appends a [`TypedFlowStage`] and keeps the materialized value of this source.
   #[must_use]
   pub fn via_stage<S: TypedFlowStage<In = Out>>(self, stage: S) -> Source<S::Out, Mat>

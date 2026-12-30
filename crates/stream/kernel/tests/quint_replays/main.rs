@@ -54,6 +54,7 @@ mod io_tls_mbt_test;
 mod io_tls_session_test;
 mod io_tls_threads_test;
 mod kill_switch_bidi_mbt_test;
+mod last_reduce_sink_mbt_test;
 mod lazy_source_mbt_test;
 mod linear_transform_fold_mbt_test;
 mod log_records;
