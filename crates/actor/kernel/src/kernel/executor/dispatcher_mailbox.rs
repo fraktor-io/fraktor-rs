@@ -843,13 +843,14 @@ impl SharedTables {
       | _ => None,
     };
     let (queue, unstarted) = if attached {
-      let unstarted = Arc::new(match (&team, &custom) {
+      let unstarted = match (&team, &custom) {
         | (Some(team), _) => UnstartedQueue::shared(Arc::clone(team.queue()), &*self.locks),
         | (None, Some(custom)) => UnstartedQueue::custom(Arc::clone(custom), &*self.locks),
         | (None, None) => {
           UnstartedQueue::new(self.kernel_queue(kind, bounded_capacity, push_timeout, calling_thread), &*self.locks)
         },
-      });
+      };
+      let unstarted = Arc::new(unstarted.with_push_timeout(self.unstarted_push_timeout));
       (boxed_queue(Arc::clone(&unstarted)), Some(unstarted))
     } else {
       let queue = match (&team, &custom) {

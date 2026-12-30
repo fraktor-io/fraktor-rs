@@ -49,11 +49,6 @@ use fraktor_actor_domain::actor::Address;
 mod unstarted_queue_sentinel_mbt_test;
 
 impl UnstartedQueue {
-  pub(crate) fn with_push_timeout(mut self, timeout: Duration) -> Self {
-    self.push_timeout = timeout;
-    self
-  }
-
   pub(crate) fn without_blocking_host(mut self) -> Self {
     self.can_block = false;
     self
