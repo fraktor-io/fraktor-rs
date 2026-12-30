@@ -289,18 +289,6 @@ name = "quint_replays"
 path = "tests/quint_replays/main.rs"
 
 # A binary links its default runtimes, so each number of them needs one of its own.
-[[test]]
-name = "actor_system_creation_no_default"
-path = "tests/quint_replays/actor_system_creation_no_default.rs"
-
-[[test]]
-name = "actor_system_creation_one_default"
-path = "tests/quint_replays/actor_system_creation_one_default.rs"
-
-[[test]]
-name = "actor_system_creation_two_defaults"
-path = "tests/quint_replays/actor_system_creation_two_defaults.rs"
-
 [lints]
 workspace = true
 
@@ -316,8 +304,6 @@ regex-lite = "=0.1.9"
 [dev-dependencies]
 fraktor-actor = { workspace = true, features = ["tokio"] }
 fraktor-testkit-itf = { workspace = true }
-# Registers default runtimes, as the kernel's `DEFAULT_RUNTIMES` documents it.
-linkme = "=0.3.38"
 quint-connect = "0.1.2"
 tempfile = "3"
 serde = { version = "1.0", features = ["derive"] }

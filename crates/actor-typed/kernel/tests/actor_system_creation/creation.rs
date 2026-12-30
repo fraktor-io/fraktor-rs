@@ -19,16 +19,24 @@
 //! The caller of a walk keeps one set of setups, and changes it or creates a
 //! classic or a typed system from it. The boundary that the new system posts to
 //! tells which runtime it took.
+//!
+//! `fraktor-actor` registers a default runtime and defines the execution host. These
+//! replays choose the number of defaults, so they are tests of a crate that does not use
+//! `fraktor-actor`, and have a host and a boundary of their own.
 
 use std::{
-  collections::BTreeSet,
+  any::Any,
+  collections::{BTreeSet, VecDeque},
   io,
   panic::{self, AssertUnwindSafe},
   result::Result as StdResult,
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, Mutex,
+  },
+  time::Duration,
 };
 
-use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::ActorSystem as ClassicActorSystem,
@@ -37,8 +45,10 @@ use fraktor_actor_kernel::kernel::{
     ClassicActorSystemProvider,
   },
   executor::ShardBoundary,
+  message::Envelope,
   runtime_setup::{BoundaryRuntimeSetup, PreparedBoundary, RuntimeSource, DEFAULT_RUNTIMES},
 };
+use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 use fraktor_actor_typed_kernel::{
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors},
@@ -50,12 +60,63 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 const NAME: &str = "ActorSystemCreation";
 
+struct Host;
+
+impl ExecutionHost for Host {
+  fn catch(&self, body: &mut dyn FnMut()) -> StdResult<(), PanicPayload> {
+    panic::catch_unwind(AssertUnwindSafe(body))
+  }
+
+  fn resume(&self, payload: Box<dyn Any + Send>) -> ! {
+    panic::resume_unwind(payload)
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    None
+  }
+
+  fn random_u64(&self) -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+  }
+}
+
+define_execution_host!(Host);
+
+/// A mailbox that only the caller empties, and a clock that stands still.
+#[derive(Default)]
+struct Queue(Mutex<VecDeque<Envelope>>);
+
+impl ShardBoundary for Queue {
+  fn post(&self, envelope: Envelope) {
+    self.0.lock().unwrap().push_back(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.0.lock().unwrap().pop_front()
+  }
+
+  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
+    self.poll()
+  }
+
+  fn has_pending(&self) -> bool {
+    !self.0.lock().unwrap().is_empty()
+  }
+
+  fn close(&self) {}
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    Some(Duration::ZERO)
+  }
+}
+
 /// Every boundary that the replay made, and what it is for. It stays here, so no
 /// two of them ever have the same address.
 static BOUNDARIES: Mutex<Vec<(Arc<dyn ShardBoundary>, Place)>> = Mutex::new(Vec::new());
 
 fn boundary_for(place: Place) -> Arc<dyn ShardBoundary> {
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(ChannelBoundary::new());
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(Queue::default());
   BOUNDARIES.lock().unwrap().push((Arc::clone(&boundary), place));
   boundary
 }
