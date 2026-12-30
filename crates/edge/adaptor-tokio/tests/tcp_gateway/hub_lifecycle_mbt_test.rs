@@ -17,11 +17,15 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor::adaptor::{spawn_system, std_dispatcher_prerequisites, SpawnedActorSystem};
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, TokioRuntimeSetup};
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef, actor_system::configuration::LoggingSettings, logging::LogLevel, setup::ActorSystemSetup,
-    supervision::ActorError, Actor, ActorContext, Props,
+    actor_ref::ActorRef,
+    actor_system::{configuration::LoggingSettings, ActorSystem},
+    logging::LogLevel,
+    setup::ActorSystemSetup,
+    supervision::ActorError,
+    Actor, ActorContext, Props,
   },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   message::Message,
@@ -47,6 +51,7 @@ use tokio::{
 };
 
 use crate::{
+  fixtures::end_system,
   raw_device::RawDevice,
   replay::{agreed_actions, assert_every_divergence, for_each_mutant, Divergence, LoggedDriver, SharedLog, SEED},
   test_time::{dilated, within_deadline},
@@ -190,7 +195,7 @@ struct Observed {
 }
 
 struct Scene {
-  system: SpawnedActorSystem,
+  system: ActorSystem,
   hub: ActorRef,
   listener: ActorRef,
   address: SocketAddr,
@@ -221,16 +226,16 @@ impl Scene {
     let setup = ActorSystemSetup::empty()
       .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
       .with_setup(std_dispatcher_prerequisites())
-      .with_setup(dispatchers);
-    let (system, (hub, listener)) = spawn_system(&runtime.clone(), "hub-lifecycle", setup, |system| {
-      let listener = system.actor_of(Props::new(Listener::default).with_dispatcher(INTERNAL_DISPATCHER_ID));
-      let hub = TokioEdgeHub::new(runtime, EdgeProfile::constrained(), EdgeOfflinePolicy::DropNewest, listener.clone())
-        .with_tcp_listener(socket)
-        .with_disconnect_policy(policy)
-        .with_event_listener(listener.clone())
-        .with_authenticator(|_| EdgeDeviceId::new(DEVICE));
-      (system.actor_of(hub.into_props().with_dispatcher(HUB_DISPATCHER)), listener)
-    });
+      .with_setup(dispatchers)
+      .with_setup(TokioRuntimeSetup::current());
+    let mut system = ActorSystem::create_with_setup("hub-lifecycle", setup).expect("the system starts");
+    let listener = system.actor_of(Props::new(Listener::default).with_dispatcher(INTERNAL_DISPATCHER_ID));
+    let hub = TokioEdgeHub::new(runtime, EdgeProfile::constrained(), EdgeOfflinePolicy::DropNewest, listener.clone())
+      .with_tcp_listener(socket)
+      .with_disconnect_policy(policy)
+      .with_event_listener(listener.clone())
+      .with_authenticator(|_| EdgeDeviceId::new(DEVICE));
+    let hub = system.actor_of(hub.into_props().with_dispatcher(HUB_DISPATCHER));
     let mut scene = Self {
       system,
       hub,
@@ -367,8 +372,7 @@ impl Scene {
 
   async fn shutdown(self) {
     self.proxies.release();
-    let ended = within_deadline("the actor system to stop", self.system.shutdown()).await;
-    assert!(ended.is_ok(), "the actor system stops cleanly");
+    end_system(&self.system).await;
   }
 }
 

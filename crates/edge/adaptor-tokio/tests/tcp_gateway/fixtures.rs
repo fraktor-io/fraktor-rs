@@ -4,6 +4,7 @@
 
 use std::{io::ErrorKind, net::SocketAddr, sync::Arc, time::Duration};
 
+use fraktor_actor::adaptor::TokioRuntimeSetup;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -219,8 +220,16 @@ impl Actor for WatchCollector {
   }
 }
 
-pub(crate) fn silent_setup() -> ActorSystemSetup {
-  ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+/// Starts a system without log output on the runtime of the caller.
+pub(crate) fn start_silent_system(name: &str) -> ActorSystem {
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(TokioRuntimeSetup::current());
+  ActorSystem::create_with_setup(name, setup).expect("the system starts")
+}
+
+pub(crate) async fn end_system(system: &ActorSystem) {
+  within_deadline("the actor system to stop", system.terminate()).await;
 }
 
 pub(crate) async fn connect_tls(

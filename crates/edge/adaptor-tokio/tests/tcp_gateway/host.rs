@@ -4,16 +4,10 @@
 
 use std::{future::Future, net::SocketAddr, time::Duration};
 
-use fraktor_actor::adaptor::{spawn_system, SpawnedActorSystem};
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef,
-    actor_system::{configuration::LoggingSettings, ActorSystem},
-    dead_letter::DeadLetter,
-    logging::LogLevel,
-    setup::ActorSystemSetup,
-    supervision::ActorError,
-    Actor, ActorContext, PoisonPill, Props,
+    actor_ref::ActorRef, actor_system::ActorSystem, dead_letter::DeadLetter, supervision::ActorError, Actor,
+    ActorContext, PoisonPill, Props,
   },
   event::EventClass,
   message::Message,
@@ -33,7 +27,10 @@ use tokio::{
   time::sleep,
 };
 
-use crate::test_time::{dilated, within_deadline};
+use crate::{
+  fixtures::{end_system, start_silent_system},
+  test_time::{dilated, within_deadline},
+};
 
 /// Name under which the hub of [`Host::start_hub`] knows every device.
 const DEVICE: &str = "device";
@@ -64,7 +61,7 @@ fn ask_timeout() -> Timeout {
 
 pub(crate) struct Host {
   pub(crate) address: SocketAddr,
-  system: SpawnedActorSystem,
+  system: ActorSystem,
   /// Recipe of the gateway, which may outlive it.
   _recipe: Props,
   gateway: ActorRef,
@@ -96,15 +93,12 @@ impl Host {
   async fn start_actor(name: &str, recipe: impl FnOnce(TcpListener, ActorRef) -> Props) -> Self {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let address = listener.local_addr().expect("address");
-    let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-    let (system, (recipe, gateway, receiver, messages, dead_letters)) =
-      spawn_system(&Handle::current(), name, setup, |system| {
-        let (receiver, messages) = Collector::spawn(system);
-        let (listener_of_losses, dead_letters) = Collector::spawn(system);
-        system.event_stream().subscribe(Some(listener_of_losses), EventClass::of::<DeadLetter>());
-        let recipe = recipe(listener, receiver.clone());
-        (recipe.clone(), system.actor_of(recipe), receiver, messages, dead_letters)
-      });
+    let mut system = start_silent_system(name);
+    let (receiver, messages) = Collector::spawn(&mut system);
+    let (listener_of_losses, dead_letters) = Collector::spawn(&mut system);
+    system.event_stream().subscribe(Some(listener_of_losses), EventClass::of::<DeadLetter>());
+    let recipe = recipe(listener, receiver.clone());
+    let gateway = system.actor_of(recipe.clone());
     Self { address, system, _recipe: recipe, gateway, receiver, messages, dead_letters }
   }
 
@@ -183,7 +177,6 @@ impl Host {
   }
 
   pub(crate) async fn shutdown(self) {
-    let terminated = within_deadline("the actor system to stop", self.system.shutdown()).await;
-    assert!(terminated.is_ok(), "the actor system stops cleanly");
+    end_system(&self.system).await;
   }
 }

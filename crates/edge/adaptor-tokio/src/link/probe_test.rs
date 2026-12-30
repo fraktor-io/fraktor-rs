@@ -2,18 +2,19 @@
 
 //! Actor that shows a test what the connection tasks tell the gateway actor.
 
-use fraktor_actor::adaptor::{spawn_system, SpawnedActorSystem};
+use fraktor_actor::adaptor::TokioRuntimeSetup;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef, actor_system::configuration::LoggingSettings, logging::LogLevel, setup::ActorSystemSetup,
-    supervision::ActorError, Actor, ActorContext, Props,
+    actor_ref::ActorRef,
+    actor_system::{configuration::LoggingSettings, ActorSystem},
+    logging::LogLevel,
+    setup::ActorSystemSetup,
+    supervision::ActorError,
+    Actor, ActorContext, Props,
   },
   message::Message,
 };
-use tokio::{
-  runtime::Handle,
-  sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender},
-};
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
 use super::{LinkEvent, LinkWaker, SystemEnd};
 
@@ -34,17 +35,18 @@ pub(crate) struct Probe {
   actor: ActorRef,
   events: UnboundedReceiver<Option<LinkEvent>>,
   end: SystemEnd,
-  system: SpawnedActorSystem,
+  system: ActorSystem,
 }
 
 impl Probe {
   pub(crate) fn start(name: &str) -> Self {
     let (sender, events) = unbounded_channel();
-    let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-    let (system, (actor, end)) = spawn_system(&Handle::current(), name, setup, |system| {
-      let end = SystemEnd::of(&system.downgrade()).expect("the system runs");
-      (system.actor_of(Props::new(move || Forwarder(sender.clone()))), end)
-    });
+    let setup = ActorSystemSetup::empty()
+      .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+      .with_setup(TokioRuntimeSetup::current());
+    let mut system = ActorSystem::create_with_setup(name, setup).expect("the system starts");
+    let end = SystemEnd::of(&system.downgrade()).expect("the system runs");
+    let actor = system.actor_of(Props::new(move || Forwarder(sender.clone())));
     Self { actor, events, end, system }
   }
 
@@ -76,6 +78,6 @@ impl Probe {
   }
 
   pub(crate) async fn stop(self) {
-    assert!(self.system.shutdown().await.is_ok(), "the actor system stops cleanly");
+    self.system.terminate().await;
   }
 }
