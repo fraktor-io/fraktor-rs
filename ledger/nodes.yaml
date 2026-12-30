@@ -34077,10 +34077,10 @@ nodes:
     module: stream-tests
     class: FlowInterleaveAllSpec
     test_cases_approx: 7
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "All 7 cases (FlowInterleaveAllSpec.scala:30-125) run on stream actors through Source::interleave_all. The last one prints in the original, so the port expects the text of its comment."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -34088,14 +34088,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_merge_lazy/flow_interleave_all_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala
   name: stream-tests:FlowInterleaveSpec
   kind: test
