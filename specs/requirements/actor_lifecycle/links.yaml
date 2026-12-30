@@ -200,8 +200,8 @@ scenarios:
     - termination_callback_end_contract::postTerminationRegistrationRejected
     - termination_callback_end_contract::callbackFailureReportedOnceAndReturns
     - system_termination_contract::runsTheCallbacksAtTheEnd
-    - system_termination_contract::refusesCallbacksFromTheEndOn
-    - system_termination_contract::dropsWhatItRefuses
+    - system_termination_contract::refusesCallbacksOfCallbacks
+    - system_termination_contract::contractKept
     quint_actions:
     - termination_callback_end_contract::registerCb1
     - termination_callback_end_contract::registerCb2
@@ -365,7 +365,7 @@ scenarios:
     quint_invariants:
     - system_termination_contract::endsInOrder
     - system_termination_contract::runsEveryPostStop
-    - system_termination_contract::stopsFromBelow
+    - system_termination_contract::contractKept
     - system_termination_contract::tellsEachHookOnce
     - system_termination_contract::waitsOnlyForLivingHooks
     - system_termination_contract::waitsForEveryHook
@@ -1282,7 +1282,7 @@ negative_control_runs:
     ears_ids:
     - EARS-LC-004
     breaks:
-    - system_termination_contract::refusesCallbacksFromTheEndOn
+    - system_termination_contract::refusesCallbacksOfCallbacks
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
@@ -1292,7 +1292,7 @@ negative_control_runs:
     ears_ids:
     - EARS-LC-004
     breaks:
-    - system_termination_contract::dropsWhatItRefuses
+    - system_termination_contract::contractKept
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json
@@ -1312,7 +1312,7 @@ negative_control_runs:
     ears_ids:
     - EARS-LC-024
     breaks:
-    - system_termination_contract::refusesCallbacksFromTheEndOn
+    - system_termination_contract::contractKept
     mbt_replays:
     - mbt-replays/system-termination-mutants.json
     - mbt-replays/system-termination-threads-mutants.json

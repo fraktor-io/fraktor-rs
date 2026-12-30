@@ -44,7 +44,51 @@
 //
 // Not modelled: the coordinated shutdown, which `terminate` runs first, the events of
 // a failure, a callback that fails, and a system that is dropped.
+//
+// `system_termination_rules` says what a user sees and what holds for it in itself.
+// `system_termination` is the model. It also knows what has been asked of the system,
+// and its invariant says how the end answers that.
+module system_termination_rules {
+  // What a user sees of the system after a step.
+  type Observation = {
+    log: List[str],
+    stopped: Set[str],
+    told: str -> int,
+    unhandled: int,
+    refused: int,
+    dropped: int,
+    outcome: str,
+  }
+
+  pure val HOOKS = Set("hookA", "hookB")
+
+  pure def logged(log: List[str], entry: str): bool = log.indices().exists(i => log[i] == entry)
+
+  // Both guardians stop before `/`, and everybody below a guardian before it.
+  pure def stopsFromBelow(seen: Observation): bool = and {
+    seen.stopped.contains("root") implies Set("user", "system").subseteq(seen.stopped),
+    seen.stopped.contains("system") implies HOOKS.union(Set("daemon")).subseteq(seen.stopped),
+    seen.stopped.contains("user") implies seen.stopped.contains("parent"),
+    seen.stopped.contains("parent") implies seen.stopped.contains("leaf"),
+  }
+
+  // No callback is refused before the end.
+  pure def refusesOnlyAfterTheEnd(seen: Observation): bool = seen.refused > 0 implies seen.outcome == "ok"
+
+  pure def dropsWhatItRefuses(seen: Observation): bool = seen.dropped == seen.refused
+
+  pure def contractHolds(seen: Observation): bool = and {
+    stopsFromBelow(seen),
+    // `whenTerminated` is seen to complete exactly when the end has completed.
+    logged(seen.log, "whenTerminated") == (seen.outcome == "ok"),
+    refusesOnlyAfterTheEnd(seen),
+    dropsWhatItRefuses(seen),
+  }
+}
+
 module system_termination {
+  import system_termination_rules.*
+
   // What happens at a step, for the replay (`mbt::actionTaken` as a sum type).
   type Input =
     // The system runs. It has the top-level actor `parent` with its child `leaf`, and
@@ -103,7 +147,6 @@ module system_termination {
   var now: State
   var input: Input
 
-  pure val HOOKS = Set("hookA", "hookB")
   pure val ACTORS = Set("leaf", "parent", "daemon")
 
   // Somebody calls `terminate`, or tells a guardian a `Kill` or a `PoisonPill`.
@@ -309,8 +352,18 @@ module system_termination {
     idle,
   }
 
+  // What a user sees of `now`.
+  val seen: Observation = {
+    log: now.log,
+    stopped: now.stopped,
+    told: now.told,
+    unhandled: now.unhandled,
+    refused: now.refused,
+    dropped: now.dropped,
+    outcome: now.outcome,
+  }
+
   val entries: Set[int] = now.log.indices()
-  pure def logged(log: List[str], entry: str): bool = log.indices().exists(i => log[i] == entry)
 
   // The place of an entry among those of the end. The branch of the guardian that went
   // first stops first. Then the callbacks run, the last one first.
@@ -335,13 +388,6 @@ module system_termination {
     now.stopped.contains("parent") implies logged(now.log, "parent"),
     now.stopped.contains("daemon") implies (logged(now.log, "daemon") or now.first == "/"),
   }
-  // Both guardians stop before `/`, and everybody below a guardian before it.
-  val stopsFromBelow = and {
-    now.stopped.contains("root") implies Set("user", "system").subseteq(now.stopped),
-    now.stopped.contains("system") implies HOOKS.union(Set("daemon")).subseteq(now.stopped),
-    now.stopped.contains("user") implies now.stopped.contains("parent"),
-    now.stopped.contains("parent") implies now.stopped.contains("leaf"),
-  }
   val tellsEachHookOnce =
     HOOKS.forall(hook => now.told.get(hook) == (if (now.toTell.contains(hook)) 1 else 0))
   // `/system` waits for hooks that can still answer, and for nobody else.
@@ -365,25 +411,21 @@ module system_termination {
     now.callbackCount >= 1 implies (logged(now.log, "first") == (now.outcome == "ok")),
     now.callbackCount >= 2 implies (logged(now.log, "second") == (now.outcome == "ok")),
     now.callbackCount >= 3 implies (logged(now.log, "third") == (now.outcome == "ok")),
-    logged(now.log, "whenTerminated") == (now.outcome == "ok"),
   }
-  val refusesCallbacksFromTheEndOn = and {
-    now.refused > 0 implies now.outcome == "ok",
-    now.outcome == "ok" implies now.refused >= now.registeringCallbacks,
-  }
-  val dropsWhatItRefuses = now.dropped == now.refused
+  val refusesCallbacksOfCallbacks =
+    now.outcome == "ok" implies now.refused >= now.registeringCallbacks
+  val contractKept = contractHolds(seen)
   val invariant = and {
+    contractKept,
     endsInOrder,
     runsEveryPostStop,
-    stopsFromBelow,
     tellsEachHookOnce,
     waitsOnlyForLivingHooks,
     waitsForEveryHook,
     keepsItsActorsWhileItWaits,
     completesUnlessTheRootHasFailed,
     runsTheCallbacksAtTheEnd,
-    refusesCallbacksFromTheEndOn,
-    dropsWhatItRefuses,
+    refusesCallbacksOfCallbacks,
   }
 
   run callbacksRunInReverseTest =
@@ -633,7 +675,7 @@ module system_termination {
     init
       .then(registerCallback(true))
       .then(endWrongly("terminate", { ...endBy(now, "terminate"), refused: 0, dropped: 0 }))
-      .expect(not(refusesCallbacksFromTheEndOn) and not(invariant))
+      .expect(not(refusesCallbacksOfCallbacks) and not(invariant))
 
   // The refused callback calls the system back when it is dropped, and hangs
   // (`ledger/mbt-targets/bug-1414.json`).
@@ -641,7 +683,7 @@ module system_termination {
     init
       .then(end("terminate"))
       .then(take(RegisterCallback({ registers: false }), { ...now, refused: 1 }))
-      .expect(not(dropsWhatItRefuses) and not(invariant))
+      .expect(not(dropsWhatItRefuses(seen)) and not(invariant))
 
   // The end completes although `/` has failed (#2688).
   run bugTheEndCompletesAfterAFailureOfTheRootTest =
@@ -655,7 +697,7 @@ module system_termination {
     init
       .then(end("killRoot"))
       .then(take(RegisterCallback({ registers: false }), { ...now, refused: 1, dropped: 1 }))
-      .expect(not(refusesCallbacksFromTheEndOn) and not(invariant))
+      .expect(not(refusesOnlyAfterTheEnd(seen)) and not(invariant))
 
   // A `PoisonPill` for `/` counts as its failure.
   run bugAStoppedRootNeverCompletesTheEndTest =
@@ -676,6 +718,7 @@ module system_termination {
 //
 // The places of Pekko v2.0.0 for the parts of the shape are those at the head of this file.
 module system_termination_induction {
+  import system_termination_rules.*
   import system_termination as termination
 
   // Whether the state is still the freely chosen one.
@@ -714,10 +757,10 @@ module system_termination_induction {
   // The entries of `log` after `before`, up to the callbacks.
   pure def stopsAfter(s: termination::State, before: List[str]): List[str] = {
     val users =
-      if (termination::logged(before, "parent")) []
-      else if (termination::logged(before, "leaf")) ["parent"]
+      if (logged(before, "parent")) []
+      else if (logged(before, "leaf")) ["parent"]
       else ["leaf", "parent"]
-    val daemon = if (termination::logged(before, "daemon")) [] else ["daemon"]
+    val daemon = if (logged(before, "daemon")) [] else ["daemon"]
     if (s.first == "") []
     else if (s.first == "/") users
     else if (s.first == "/system") daemon.concat(users)
@@ -737,10 +780,10 @@ module system_termination_induction {
       log: if (isComplete) stops.concat(termination::callbackTail(s.callbackCount)) else stops,
       stopped:
         if (hasEnded(s)) Set("leaf", "parent", "user", "daemon", "hookA", "hookB", "system", "root")
-        else s.stopped.intersect(termination::HOOKS)
-          .union(termination::ACTORS.filter(actor => termination::logged(before, actor)))
+        else s.stopped.intersect(HOOKS)
+          .union(termination::ACTORS.filter(actor => logged(before, actor)))
           .union(if (s.first == "") Set() else Set("leaf", "parent", "user")),
-      told: termination::HOOKS.mapBy(hook => if (s.toTell.contains(hook)) 1 else 0),
+      told: HOOKS.mapBy(hook => if (s.toTell.contains(hook)) 1 else 0),
       dropped: s.refused,
       outcome: if (isComplete) "ok" else "",
       begun: if (s.first == "") 0 else before.length(),
@@ -750,8 +793,8 @@ module system_termination_induction {
   // Which free fields go together. `anywhere` gives each state with these values.
   pure def fieldsAgree(s: termination::State): bool = and {
     Set("", "/user", "/system", "/").contains(s.first),
-    s.hooks.subseteq(termination::HOOKS),
-    s.toTell.subseteq(termination::HOOKS),
+    s.hooks.subseteq(HOOKS),
+    s.toTell.subseteq(HOOKS),
     s.unhandled >= 0 and s.unhandled <= 3,
     s.callbackCount <= 3,
     s.registeringCallbacks >= 0 and s.registeringCallbacks <= s.callbackCount,
@@ -791,9 +834,9 @@ module system_termination_induction {
     nondet before = BEFORE_THE_END.oneOf()
     nondet first = Set("", "/user", "/system", "/").oneOf()
     nondet ended = Bool.oneOf()
-    nondet stoppedHooks = termination::HOOKS.powerset().oneOf()
-    nondet hooks = termination::HOOKS.powerset().oneOf()
-    nondet toTell = termination::HOOKS.powerset().oneOf()
+    nondet stoppedHooks = HOOKS.powerset().oneOf()
+    nondet hooks = HOOKS.powerset().oneOf()
+    nondet toTell = HOOKS.powerset().oneOf()
     nondet unhandled = 0.to(3).oneOf()
     nondet callbackCount = 0.to(3).oneOf()
     nondet registeringCallbacks = 0.to(3).oneOf()
@@ -802,7 +845,7 @@ module system_termination_induction {
     nondet rootFailed = Bool.oneOf()
     val free = {
       // `completed` sets these five and the rest of `stopped`.
-      log: [], told: termination::HOOKS.mapBy(hook => 0), dropped: 0, outcome: "", begun: 0,
+      log: [], told: HOOKS.mapBy(hook => 0), dropped: 0, outcome: "", begun: 0,
       stopped: if (ended) Set("system") else stoppedHooks,
       first: first, hooks: hooks, toTell: toTell, unhandled: unhandled, callbackCount: callbackCount,
       registeringCallbacks: registeringCallbacks, refused: refused, forced: forced, rootFailed: rootFailed,

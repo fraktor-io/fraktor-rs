@@ -35,6 +35,7 @@ use quint_connect::{
 use serde::Deserialize;
 
 const SPEC: &str = "specs/boundary/embassy_host_signal_boundary.qnt";
+const MAIN: &str = "embassy_host_signal";
 const SEED: &str = "0x2063";
 const SAMPLES: usize = 80;
 /// Few walks drop a registered wait and then raise the signal, so the mutants need more of them.
@@ -364,7 +365,7 @@ fn embassy_host_signal_matches_quint_spec() {
     test_name: String::from("embassy_host_signal_matches_quint_spec"),
     gen_config: RunConfig {
       spec: String::from(SPEC),
-      main: None,
+      main: Some(String::from(MAIN)),
       init: Some(String::from("init")),
       step: Some(String::from("step")),
       max_samples: Some(SAMPLES),
@@ -537,7 +538,7 @@ fn embassy_host_signal_rejects_each_mutant() {
       test_name: format!("embassy_host_signal_mutant_{}", mutant.name),
       gen_config: RunConfig {
         spec: String::from(SPEC),
-        main: None,
+        main: Some(String::from(MAIN)),
         init: Some(String::from(mutant.init_action)),
         step: Some(String::from("step")),
         max_samples: Some(MUTANT_SAMPLES),
