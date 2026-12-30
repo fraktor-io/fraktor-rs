@@ -14,11 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Delivery ids, the unconfirmed cap, and redelivery timing of at-least-once delivery
-//! (`AtLeastOnceDelivery.scala:263-346`).
+//! Delivery ids, the unconfirmed cap, the refused destinations, and redelivery timing of
+//! at-least-once delivery (`AtLeastOnceDelivery.scala:263-346`).
 
 mod delivery_window;
 mod redelivery_policy;
+mod wildcard_selection;
 
 #[cfg(test)]
 #[path = "at_least_once_delivery_test.rs"]
@@ -26,3 +27,4 @@ mod tests;
 
 pub use delivery_window::DeliveryWindow;
 pub use redelivery_policy::RedeliveryPolicy;
+pub use wildcard_selection::is_wildcard_selection;

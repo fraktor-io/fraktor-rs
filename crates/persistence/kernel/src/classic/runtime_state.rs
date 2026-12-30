@@ -34,6 +34,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_ref::ActorRef,
+    actor_selection::ActorSelection,
     dead_letter::DeadLetter,
     dispatch_settings::CapacityLimit,
     error::{StashError, StashOverflowError},
@@ -46,6 +47,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_port::execution_host;
 use fraktor_persistence_domain::{
+  at_least_once_delivery::is_wildcard_selection,
   effector::{CommandDecision, EventsourcedMode},
   event_sourcing::{Recovery, SnapshotSelectionCriteria},
 };
@@ -487,6 +489,21 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       self.start_redeliver_task(context);
     }
     Ok(())
+  }
+
+  /// Delivers to the path that `selection` stands for (`AtLeastOnceDelivery.scala:293-301`).
+  pub(super) fn deliver_to_selection(
+    &mut self,
+    context: &ActorContext<'_>,
+    selection: &ActorSelection,
+    build_message: impl FnOnce(u64) -> Message,
+  ) -> Result<(), DeliveryError> {
+    if is_wildcard_selection(selection.path_string().as_bytes()) {
+      return Err(DeliveryError::WildcardSelection);
+    }
+    let destination =
+      ActorPath::from_string(&selection.to_serialization_format()).ok_or(DeliveryError::MalformedSelection)?;
+    self.deliver(context, destination, build_message)
   }
 
   pub(super) fn confirm_delivery(&mut self, delivery_id: u64) -> bool {

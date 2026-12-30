@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{DeliveryWindow, RedeliveryPolicy};
+use super::{is_wildcard_selection, DeliveryWindow, RedeliveryPolicy};
 
 #[test]
 fn delivery_ids_start_at_one_and_increase_by_one() {
@@ -81,4 +81,14 @@ fn a_window_restored_above_a_lowered_cap_delivers_after_enough_confirms() {
   assert_eq!(full.deliver(), None);
   let below = full.confirm(5, true).expect("second confirm");
   assert_eq!(below.deliver().map(DeliveryWindow::last_delivery_id), Some(6));
+}
+
+#[test]
+fn a_star_anywhere_makes_a_selection_a_wildcard() {
+  for path in ["*", "/*", "/user/*", "/user/a*b/c", "/../*", "/user/\u{e9}*"] {
+    assert!(is_wildcard_selection(path.as_bytes()), "{path}");
+  }
+  for path in ["", "/", "/user/a", "/../b", "/user/a?", "/user/\u{e9}\u{ff0a}"] {
+    assert!(!is_wildcard_selection(path.as_bytes()), "{path}");
+  }
 }
