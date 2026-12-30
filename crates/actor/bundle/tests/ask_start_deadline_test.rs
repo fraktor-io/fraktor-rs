@@ -235,17 +235,17 @@ fn a_reply_that_meets_the_timeout_ends_the_ask_once() {
 
 #[cfg(feature = "tokio")]
 mod on_tokio {
-  use super::{assert_timed_out, dilated, Asked, LONG, PAST_TIMEOUT, TIMEOUT};
-  use fraktor_actor::adaptor::spawn_system;
-  use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+  use super::{assert_timed_out, dilated, ActorSystem, Asked, LONG, PAST_TIMEOUT, TIMEOUT};
+  use fraktor_actor::adaptor::TokioRuntimeSetup;
   use tokio::runtime::Builder;
   use tokio::time::{sleep, timeout};
 
   #[test]
   fn an_ask_nobody_polls_times_out_on_tokio() {
     let runtime = Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a tokio runtime");
-    let (spawned, asked) =
-      spawn_system(runtime.handle(), "ask-start-deadline-tokio", ActorSystemSetup::empty(), Asked::new);
+    let setup = TokioRuntimeSetup::new(runtime.handle().clone());
+    let mut system = ActorSystem::create_with_setup("ask-start-deadline-tokio", setup).expect("the system starts");
+    let asked = Asked::new(&mut system);
     runtime.block_on(async {
       let future = asked.ask(dilated(TIMEOUT));
       let address = asked.address();
@@ -254,7 +254,7 @@ mod on_tokio {
       let outcome = timeout(dilated(LONG), future).await.expect("the ask has ended");
       assert_timed_out(&outcome);
       assert_eq!(asked.letters(1), 1, "the late reply is one dead letter");
-      spawned.shutdown().await.expect("the driver joined");
+      timeout(dilated(LONG), system.terminate()).await.expect("the system ends within the limit");
     });
   }
 }

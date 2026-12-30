@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The default dispatcher that `spawn_system` gives a system (#2298).
+//! The default dispatcher that `TokioRuntimeSetup` gives a system (#2298).
 //!
 //! `pekko.actor.default-dispatcher` runs its actors on a pool of threads
 //! without any setting (`reference.conf:388-400, 478-486`).
@@ -30,11 +30,12 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor::adaptor::{spawn_system, std_dispatcher_prerequisites, SpawnedActorSystem};
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, TokioRuntimeSetup};
 use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    dispatch_settings::DispatchSettings, setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext, Props,
+    actor_system::ActorSystem, dispatch_settings::DispatchSettings, setup::ActorSystemSetup, supervision::ActorError,
+    Actor, ActorContext, Props,
   },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
@@ -58,9 +59,15 @@ fn runtime_with(workers: usize) -> Runtime {
   Builder::new_multi_thread().worker_threads(workers).enable_time().build().expect("a runtime")
 }
 
-fn end(runtime: &Runtime, running: SpawnedActorSystem) {
-  let ended = runtime.block_on(async { timeout(limit(), running.shutdown()).await });
-  ended.expect("the system ends within the limit").expect("the driver joins");
+/// Starts a system on `runtime` that nobody drives.
+fn start(runtime: &Runtime, name: &str, setup: ActorSystemSetup) -> ActorSystem {
+  let setup = setup.with_setup(TokioRuntimeSetup::new(runtime.handle().clone()));
+  ActorSystem::create_with_setup(name, setup).expect("the system starts")
+}
+
+fn end(runtime: &Runtime, system: &ActorSystem) {
+  let ended = runtime.block_on(async { timeout(limit(), system.terminate()).await });
+  ended.expect("the system ends within the limit");
 }
 
 /// Tells its peer that it is inside `receive`, and waits there for the same from its peer.
@@ -103,24 +110,17 @@ fn two_actors_are_inside_receive_at_the_same_time() {
     let (second_entered, second) = channel();
     let (met, meetings) = channel();
     let peers = [(first_entered, second), (second_entered, first)];
-    let (running, (actors, sender)) =
-      spawn_system(runtime.handle(), "TokioConcurrent", ActorSystemSetup::empty(), |system| {
-        let actors = peers.map(|(entered, peer)| {
-          let (peer, met) = (Arc::new(Mutex::new(peer)), met.clone());
-          system.actor_of(Props::new(move || Meets {
-            entered: entered.clone(),
-            peer: Arc::clone(&peer),
-            met: met.clone(),
-          }))
-        });
-        (actors, system.dead_letters())
-      });
+    let mut system = start(&runtime, "TokioConcurrent", ActorSystemSetup::empty());
+    let actors = peers.map(|(entered, peer)| {
+      let (peer, met) = (Arc::new(Mutex::new(peer)), met.clone());
+      system.actor_of(Props::new(move || Meets { entered: entered.clone(), peer: Arc::clone(&peer), met: met.clone() }))
+    });
 
-    actors.iter().for_each(|actor| actor.tell((), sender.clone()));
+    actors.iter().for_each(|actor| actor.tell((), system.dead_letters()));
 
     // The actors wait for each other one after the other when only one of them runs at a time.
     let met = answers_of(&runtime, meetings, 2);
-    end(&runtime, running);
+    end(&runtime, &system);
     assert_eq!(met, [true, true], "{workers} workers: each actor sees the other one inside receive");
   }
 }
@@ -141,53 +141,59 @@ fn an_actor_spawns_tasks_on_the_runtime() {
   for workers in [0, 1, 2] {
     let runtime = runtime_of(workers);
     let (answer, answers) = channel();
-    let (running, (actor, sender)) =
-      spawn_system(runtime.handle(), "TokioSpawns", ActorSystemSetup::empty(), |system| {
-        (system.actor_of(Props::new(move || SpawnsTask(answer.clone()))), system.dead_letters())
-      });
-    (0..MESSAGES).for_each(|_| actor.tell((), sender.clone()));
+    let mut system = start(&runtime, "TokioSpawns", ActorSystemSetup::empty());
+    let actor = system.actor_of(Props::new(move || SpawnsTask(answer.clone())));
+    (0..MESSAGES).for_each(|_| actor.tell((), system.dead_letters()));
     let answered = answers_of(&runtime, answers, MESSAGES).len();
-    end(&runtime, running);
+    end(&runtime, &system);
     assert_eq!(answered, MESSAGES, "{workers} workers: the runtime runs what the actor spawns");
   }
 }
 
-/// Says which thread stops it.
-struct StopsOn(Sender<String>);
+/// Says that it has started, and which thread stops it.
+struct StopsOn {
+  started: Sender<()>,
+  stopped: Sender<String>,
+}
 
 impl Actor for StopsOn {
+  fn pre_start(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.started.send(()).expect("the test listens");
+    Ok(())
+  }
+
   fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     Ok(())
   }
 
   fn post_stop(&mut self) -> Result<(), ActorError> {
-    self.0.send(thread::current().name().unwrap_or_default().to_string()).expect("the test listens");
+    self.stopped.send(thread::current().name().unwrap_or_default().to_string()).expect("the test listens");
     Ok(())
   }
 }
 
-/// The end of the runtime drops the system. The threads of its dispatchers, and not the one that
-/// ends the runtime, then stop the actors.
+/// The threads of its dispatchers, and not the one that drops the system, stop the actors, also when
+/// their runtime is gone.
 #[test]
 fn the_actors_stop_when_the_runtime_ends_before_the_system() {
   for workers in [0, 1, 2] {
     let runtime = runtime_of(workers);
     let (stopped, stops) = channel();
-    let (running, ()) = spawn_system(runtime.handle(), "TokioEndsFirst", ActorSystemSetup::empty(), |system| {
-      for _ in 0..MESSAGES {
-        let stopped = stopped.clone();
-        drop(system.actor_of(Props::new(move || StopsOn(stopped.clone()))));
-      }
-      system.run_until_idle();
-    });
+    let (started, starts) = channel();
+    let mut system = start(&runtime, "TokioEndsFirst", ActorSystemSetup::empty());
+    for _ in 0..MESSAGES {
+      let (started, stopped) = (started.clone(), stopped.clone());
+      drop(system.actor_of(Props::new(move || StopsOn { started: started.clone(), stopped: stopped.clone() })));
+    }
+    (0..MESSAGES).for_each(|_| starts.recv_timeout(limit()).expect("each actor starts"));
     drop(runtime);
+    drop(system);
     let threads: Vec<_> = (0..MESSAGES).map(|_| stops.recv_timeout(limit()).expect("each actor stops")).collect();
     assert!(stops.try_recv().is_err(), "{workers} workers: an actor stops once");
     if workers < 2 {
       let own = "TokioEndsFirst-pekko.actor.default-dispatcher-";
       assert!(threads.iter().all(|name| name.starts_with(own)), "{workers} workers: {threads:?}");
     }
-    drop(running);
   }
 }
 
@@ -223,23 +229,21 @@ fn an_actor_goes_on_while_another_one_blocks_its_worker() {
   let (release, released) = channel();
   let released = Arc::new(Mutex::new(released));
   let (answer, answers) = channel();
-  let (running, (blocking, answering, sender)) =
-    spawn_system(runtime.handle(), "TokioBlocked", ActorSystemSetup::empty(), |system| {
-      let blocking =
-        system.actor_of(Props::new(move || Blocks { entered: entered.clone(), release: Arc::clone(&released) }));
-      (blocking, system.actor_of(Props::new(move || Answers(answer.clone()))), system.dead_letters())
-    });
+  let mut system = start(&runtime, "TokioBlocked", ActorSystemSetup::empty());
+  let blocking =
+    system.actor_of(Props::new(move || Blocks { entered: entered.clone(), release: Arc::clone(&released) }));
+  let answering = system.actor_of(Props::new(move || Answers(answer.clone())));
 
-  blocking.tell((), sender.clone());
+  blocking.tell((), system.dead_letters());
   blocked.recv_timeout(limit()).expect("the blocking actor starts");
   let answered = (0..MESSAGES)
     .take_while(|_| {
-      answering.tell((), sender.clone());
+      answering.tell((), system.dead_letters());
       answers.recv_timeout(limit()).is_ok()
     })
     .count();
   release.send(()).expect("the blocking actor waits");
-  end(&runtime, running);
+  end(&runtime, &system);
   assert_eq!(answered, MESSAGES, "the other actor answers each message while one blocks");
 }
 
@@ -252,23 +256,20 @@ struct Place {
 
 fn place_of(runtime: &Runtime, name: &str, setup: ActorSystemSetup, dispatcher: &str) -> Place {
   let (answer, answers) = channel();
-  let (running, (actor, sender, throughput)) = spawn_system(runtime.handle(), name, setup, |system| {
-    let actor = system.actor_of(Props::new(move || Answers(answer.clone())).with_dispatcher(dispatcher));
-    let throughput = system.lookup_dispatcher(dispatcher).expect("a configured dispatcher").throughput().messages();
-    (actor, system.dead_letters(), throughput)
-  });
+  let mut system = start(runtime, name, setup);
+  let actor = system.actor_of(Props::new(move || Answers(answer.clone())).with_dispatcher(dispatcher));
+  let throughput = system.lookup_dispatcher(dispatcher).expect("a configured dispatcher").throughput().messages();
   let (threads, tasks) = (0..MESSAGES)
     .map(|_| {
-      actor.tell((), sender.clone());
+      actor.tell((), system.dead_letters());
       answers.recv_timeout(limit()).expect("the actor answers")
     })
     .unzip();
-  end(runtime, running);
+  end(runtime, &system);
   Place { threads, tasks, throughput }
 }
 
-/// Each worker of an executor is one task for as long as it lives. The driver of a system takes a new
-/// task for each turn.
+/// Each worker of an executor is one task for as long as it lives.
 fn assert_on_workers(place: &Place, workers: usize, case: &str) {
   assert!(!place.tasks.contains(&None), "{case}: outside the runtime, on {:?}", place.threads);
   assert!(place.tasks.len() <= workers, "{case}: {} tasks for {workers} workers", place.tasks.len());
@@ -328,24 +329,21 @@ fn a_blocking_actor_leaves_the_only_worker_of_a_runtime_free() {
     let (entered, blocked) = channel();
     let (release, released) = channel();
     let released = Arc::new(Mutex::new(released));
-    let (running, (actor, sender)) =
-      spawn_system(runtime.handle(), "TokioOnlyWorker", ActorSystemSetup::empty(), |system| {
-        let actor =
-          system.actor_of(Props::new(move || Blocks { entered: entered.clone(), release: Arc::clone(&released) }));
-        (actor, system.dead_letters())
-      });
+    let mut system = start(&runtime, "TokioOnlyWorker", ActorSystemSetup::empty());
+    let actor =
+      system.actor_of(Props::new(move || Blocks { entered: entered.clone(), release: Arc::clone(&released) }));
 
-    // The current-thread runtime runs the driver only inside `block_on`.
+    // The current-thread runtime runs tasks only inside `block_on`.
     let (ran, runs) = channel();
     let free = runtime.block_on(async {
-      actor.tell((), sender);
+      actor.tell((), system.dead_letters());
       let blocked = task::spawn_blocking(move || blocked.recv_timeout(limit()));
       blocked.await.expect("the wait does not panic").expect("the actor starts");
       drop(task::spawn(async move { ran.send(()).expect("the test listens") }));
       task::spawn_blocking(move || runs.recv_timeout(limit()).is_ok()).await.expect("the wait does not panic")
     });
     release.send(()).expect("the actor waits");
-    end(&runtime, running);
+    end(&runtime, &system);
     assert!(free, "the worker runs other tasks while the actor blocks");
   }
 }

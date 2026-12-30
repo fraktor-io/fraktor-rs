@@ -299,21 +299,20 @@ fn observer_timeout_returns_without_waiting_for_blocking_piped_function_ref() {
 
 #[cfg(feature = "tokio")]
 mod on_tokio {
-  use fraktor_actor::adaptor::spawn_system;
+  use fraktor_actor::adaptor::TokioRuntimeSetup;
   use tokio::runtime::Builder;
   use tokio::time::timeout;
 
   use super::{
-    dilated, echo_actor_props, ActorSystemSetup, AskError, Duration, Instant, Props, Silent, Timeout, DEADLINE, WAIT,
+    dilated, echo_actor_props, ActorSystem, AskError, Duration, Instant, Props, Silent, Timeout, DEADLINE, WAIT,
   };
 
   #[test]
   fn an_ask_awaited_in_a_tokio_task_resolves_to_the_reply_or_its_timeout() {
     let runtime = Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a tokio runtime");
-    let (spawned, (echo, silent)) =
-      spawn_system(runtime.handle(), "ask-await-tokio", ActorSystemSetup::empty(), |system| {
-        (system.actor_of(echo_actor_props()), system.actor_of(Props::new(|| Silent)))
-      });
+    let setup = TokioRuntimeSetup::new(runtime.handle().clone());
+    let mut system = ActorSystem::create_with_setup("ask-await-tokio", setup).expect("the system starts");
+    let (echo, silent) = (system.actor_of(echo_actor_props()), system.actor_of(Props::new(|| Silent)));
 
     runtime.block_on(async {
       let reply = timeout(dilated(WAIT), echo.ask("ping"))
@@ -334,7 +333,7 @@ mod on_tokio {
       let pending = timeout(dilated(Duration::from_millis(50)), silent.ask("ping")).await;
       assert!(pending.is_err(), "an ask without a deadline stays pending");
 
-      spawned.shutdown().await.expect("the driver joined");
+      timeout(dilated(WAIT), system.terminate()).await.expect("the system ends within the limit");
     });
   }
 }

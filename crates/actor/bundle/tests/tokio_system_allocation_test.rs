@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What a run of a mailbox allocates in a system that `spawn_system` starts (#2298).
+//! What a run of a mailbox allocates in a system that `TokioRuntimeSetup` starts (#2298).
 //!
 //! The binary has one test, because its allocator counts what all threads allocate.
 
@@ -29,10 +29,10 @@ use std::{
   time::Instant,
 };
 
-use fraktor_actor::adaptor::spawn_system;
+use fraktor_actor::adaptor::TokioRuntimeSetup;
 use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::{
-  actor::{setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext, Props},
+  actor::{actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext, Props},
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
 };
@@ -117,13 +117,15 @@ fn limit() -> Duration {
 /// which the Tokio workers spawn an empty task to wake one another.
 fn allocations(name: &str, setup: ActorSystemSetup, handle: &Handle) -> usize {
   let test = thread::current();
-  let (running, (actors, sender)) = spawn_system(handle, name, setup, |system| {
-    let counts = |_| {
+  let setup = setup.with_setup(TokioRuntimeSetup::new(handle.clone()));
+  let mut system = ActorSystem::create_with_setup(name, setup).expect("the system starts");
+  let actors: Vec<_> = (0..RUNS)
+    .map(|_| {
       let test = test.clone();
       system.actor_of(Props::new(move || Counts(test.clone())))
-    };
-    ((0..RUNS).map(counts).collect::<Vec<_>>(), system.dead_letters())
-  });
+    })
+    .collect();
+  let sender = system.dead_letters();
   // Reading the time factor allocates when its variable is set, so it stays out of the count.
   let limit = limit();
   let repetition = || {
@@ -140,10 +142,7 @@ fn allocations(name: &str, setup: ActorSystemSetup, handle: &Handle) -> usize {
     ALLOCATIONS.load(Ordering::SeqCst) - before
   };
   let fewest = (0..REPETITIONS).map(|_| repetition()).min().expect("a repetition");
-  handle
-    .block_on(async { timeout(limit, running.shutdown()).await })
-    .expect("the system ends within the limit")
-    .expect("the driver joins");
+  handle.block_on(async { timeout(limit, system.terminate()).await }).expect("the system ends within the limit");
   fewest
 }
 
