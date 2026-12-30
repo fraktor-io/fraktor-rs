@@ -19,10 +19,8 @@
 //! `Source.empty` is an empty `Source::from_vec`. `Sink.head` and `Sink.fold` are built from their
 //! stages as `Sink.scala` builds them, because the DSL has no function for them.
 //!
-//! Six cases are not here, because `Sink::from_materializer` and the setup stages differ from Pekko:
-//! a panic while the created graph materializes (`:115-124`, `:215-224`, `:311-318`) and a nested
-//! `Sink.fromMaterializer` on an empty source (`:264-274`, `:276-286`, `:288-300`). See
-//! `ledger/nodes.yaml`.
+//! A function that throws in `mapMaterializedValue` panics here. The stream error keeps the message
+//! of the panic, so these cases compare the message of the cause, not its identity.
 
 extern crate fraktor_actor;
 
@@ -163,6 +161,14 @@ fn folded<T: Clone + Send + 'static>(sink: &Sink<i32, SinkValue<SinkValue<T>>>) 
   await_value(&created.expect("the created sink materializes")).expect("a folded value")
 }
 
+/// `Source.empty.runWith(sink).flatten.flatten.futureValue`.
+fn folded_when_nested<T: Clone + Send + 'static>(sink: &Sink<i32, SinkValue<SinkValue<SinkValue<T>>>>) -> T {
+  let mat = StreamSystem::start();
+  let outer = await_value(&empty().run_with(sink, &mat).expect("the stream runs"));
+  let inner = await_value(&outer.expect("the outer sink materializes"));
+  await_value(&inner.expect("the inner sink materializes")).expect("a folded value")
+}
+
 /// Runs `source` into `Sink.head` and returns the errors of both materialized values.
 fn failures_of<Out: Clone + Send + 'static, M: Clone + Send + 'static>(
   source: Source<Out, SinkValue<M>>,
@@ -243,6 +249,14 @@ fn source_from_materializer_handles_a_factory_failure() {
   let (materialized, completion) = failures_of(source);
   assert!(materialized.same_instance(&error), "{materialized}");
   assert!(completion.same_instance(&error), "{completion}");
+}
+
+/// `FromMaterializationSpec.scala:115-124`.
+#[test]
+fn source_from_materializer_handles_a_materialization_failure() {
+  let source = Source::from_materializer(|_, _| Ok(empty().map_materialized_value(|_| -> NotUsed { panic!("boom") })));
+  let (materialized, completion) = failures_of(source);
+  assert_eq!((materialized.to_string(), completion.to_string()), ("boom".into(), "boom".into()));
 }
 
 /// `SetupStage.scala:108`: a failure of the created source reaches downstream.
@@ -329,6 +343,16 @@ fn flow_from_materializer_handles_a_factory_failure() {
   assert!(completion.same_instance(&error), "{completion}");
 }
 
+/// `FromMaterializationSpec.scala:215-224`.
+#[test]
+fn flow_from_materializer_handles_a_materialization_failure() {
+  let flow = Flow::from_materializer(|_, _| {
+    Ok(Flow::from_function(|x: i32| x).map_materialized_value(|_| -> NotUsed { panic!("boom") }))
+  });
+  let (materialized, completion) = failures_of(empty().via_mat(flow, Keep::right));
+  assert_eq!((materialized.to_string(), completion.to_string()), ("boom".into(), "boom".into()));
+}
+
 /// `SetupStage.scala:63-67`: the elements of the outer stream pass through the created flow.
 #[test]
 fn flow_from_materializer_runs_the_created_flow_and_propagates_its_value() {
@@ -371,6 +395,36 @@ fn sink_from_materializer_propagates_attributes() {
   assert_eq!(folded(&sink).as_deref(), Some("my-name-setup"));
 }
 
+/// `FromMaterializationSpec.scala:264-274`.
+#[test]
+fn sink_from_materializer_propagates_attributes_when_nested() {
+  let sink =
+    Sink::from_materializer(|_, _| Ok(Sink::from_materializer(|_, attr| Ok(fold_keep_left(attr.name_lifted())))))
+      .named(ME);
+  assert_eq!(folded_when_nested(&sink).as_deref(), Some("my-name-setup-setup"));
+}
+
+/// `FromMaterializationSpec.scala:276-286`.
+#[test]
+fn sink_from_materializer_preserves_attributes_of_the_inner_sink() {
+  let sink = Sink::from_materializer(|_, _| {
+    let inner = Sink::from_materializer(|_, attr| Ok(fold_keep_left(attr.get::<MyAttribute>().cloned())));
+    Ok(inner.add_attributes(Attributes::from_attribute(MyAttribute)))
+  });
+  assert_eq!(folded_when_nested(&sink), Some(MyAttribute));
+}
+
+/// `FromMaterializationSpec.scala:288-300`.
+#[test]
+fn sink_from_materializer_gives_priority_to_attributes_of_the_inner_sink() {
+  let sink = Sink::from_materializer(|_, _| {
+    let inner = Sink::from_materializer(|_, attr| Ok(fold_keep_left(attr.get::<Whatever>().cloned())));
+    Ok(inner.add_attributes(Attributes::from_attribute(Whatever("inner"))))
+  })
+  .add_attributes(Attributes::from_attribute(Whatever("outer")));
+  assert_eq!(folded_when_nested(&sink), Some(Whatever("inner")));
+}
+
 /// `FromMaterializationSpec.scala:302-309`.
 #[test]
 fn sink_from_materializer_handles_a_factory_failure() {
@@ -381,6 +435,17 @@ fn sink_from_materializer_handles_a_factory_failure() {
   let value = empty().run_with(&sink, &mat).expect("the stream runs");
   let failure = await_value(&value).expect_err("no sink was created");
   assert!(failure.same_instance(&error), "{failure}");
+}
+
+/// `FromMaterializationSpec.scala:311-318`.
+#[test]
+fn sink_from_materializer_handles_a_materialization_failure() {
+  let mat = StreamSystem::start();
+  let sink = Sink::<i32, _>::from_materializer(|_, _| {
+    Ok(Sink::ignore().map_materialized_value(|_| -> NotUsed { panic!("boom") }))
+  });
+  let value = empty().run_with(&sink, &mat).expect("the stream runs");
+  assert_eq!(await_value(&value).expect_err("no sink was materialized").to_string(), "boom");
 }
 
 /// `Sink.scala:167`: the elements of the outer stream reach the created sink.

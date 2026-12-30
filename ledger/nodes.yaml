@@ -36013,10 +36013,10 @@ nodes:
     module: stream-tests
     class: FromMaterializationSpec
     test_cases_approx: 27
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "21 of 27 cases run on a real materializer. Two gaps in production code block the other 6. (1) FromMaterializationSpec.scala:115-124, 215-224 and 311-318: SetupStage.scala:71-84 and 115-126 catch a failure while the created graph materializes and fail the materialized value with it; run_created_graph (crates/stream/kernel/src/kernel/dsl/setup_stage.rs) does not catch a panic there, so the value fails with AbruptStageTerminationError. (2) FromMaterializationSpec.scala:264-274, 276-286 and 288-300: Sink.scala:167-174 builds Sink.fromMaterializer from Flow.fromMaterializer, whose open outlet keeps the island running; Sink::from_materializer (crates/stream/kernel/src/kernel/dsl/sink.rs) uses a stage with no outlet, so an empty source stops the island before a nested sink starts, and the innermost value never completes."
+    kind: ported
+    reason: "All 27 cases (FromMaterializationSpec.scala:28-318) run on a real materializer. Source and Flow.fromMaterializer run the setup stages (SetupStage.scala:34-128), and Sink.fromMaterializer is Flow.fromMaterializer into Sink.head (Sink.scala:167-174). In the cases of a materialization failure (:115-124, :215-224, :311-318) the function panics, and the stream error keeps its message."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -36025,8 +36025,8 @@ nodes:
     coverage: approx
   cases:
     total: 27
-    ported: 21
-    passing: 21
+    ported: 27
+    passing: 27
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -36042,6 +36042,7 @@ nodes:
       kind: auxiliary
       reason: "#2789: Sink.scala:167-174: elements reach the created sink; the original cases use an empty source."
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
   name: stream-tests:FusingSpec
   kind: test
