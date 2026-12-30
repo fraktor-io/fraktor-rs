@@ -288,6 +288,21 @@ fn signals_no_second_end_when_the_end_in_the_handshake_fails() {
   }
 }
 
+/// `tryCancel` throws when the publisher cannot be cancelled (`ReactiveStreamsCompliance.scala:140-150`), so
+/// `StreamLayout.scala:252` does not run. The caller gets that failure, and the subscriber gets no `onError`.
+#[test]
+fn tells_only_the_caller_when_the_cancellation_after_a_failed_handshake_fails() {
+  for publisher_first in [false, true] {
+    let log = Log::default();
+    let processor = VirtualProcessor::new();
+    let consumer = Consumer::new(&log).in_handshake(|_| Err(failure("no thanks")));
+    let error = meet(&processor, consumer, Arc::new(Stuck(log.clone())), publisher_first).unwrap_err();
+    assert_eq!(error.to_string(), "stuck");
+    processor.on_error(failure("late")).unwrap();
+    assert_eq!(taken(&log), ["onSubscribe", "subscribed", "cancel"], "publisher first: {publisher_first}");
+  }
+}
+
 #[test]
 fn tells_only_the_caller_when_the_cancellation_of_a_subscriber_that_left_fails() {
   for publisher_first in [false, true] {
