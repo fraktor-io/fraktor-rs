@@ -17,7 +17,7 @@
 //! What the junction specs share: sources and sinks of a `GraphDsl`, and the publishers and probe
 //! methods of `StreamTestKit.scala` that the testkit does not have.
 
-use std::sync::Arc;
+use std::{error::Error, fmt, sync::Arc};
 
 use fraktor_stream_kernel::kernel::{
   boundary::{Publisher, Subscriber, Subscription},
@@ -134,5 +134,30 @@ impl<T: Send + 'static> Publisher<T> for EndingPublisher {
         subscriber.on_subscribe(Arc::new(EndOnRequest { subscriber: subscriber.clone(), error: error.clone() }))
       },
     }
+  }
+}
+
+/// `java.lang.ArithmeticException` with the message of an integer division by zero.
+#[derive(Debug)]
+pub(crate) struct ArithmeticError;
+
+impl fmt::Display for ArithmeticError {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("/ by zero")
+  }
+}
+
+impl Error for ArithmeticError {}
+
+impl ArithmeticError {
+  /// `dividend / divisor`, which throws in Scala.
+  pub(crate) fn divide(dividend: i32, divisor: i32) -> Result<i32, Self> {
+    dividend.checked_div(divisor).ok_or(Self)
+  }
+
+  /// `case a: java.lang.ArithmeticException => a.getMessage should be("/ by zero")`.
+  pub(crate) fn assert_is(error: &StreamError) {
+    let message = error.downcast_ref::<Self>().map(ToString::to_string);
+    assert_eq!(message.as_deref(), Some("/ by zero"), "unexpected error: {error}");
   }
 }
