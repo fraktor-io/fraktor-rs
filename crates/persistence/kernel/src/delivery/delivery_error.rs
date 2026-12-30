@@ -38,7 +38,7 @@ impl fmt::Display for DeliveryError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
       | Self::MaxUnconfirmedExceeded { max_unconfirmed } => {
-        write!(f, "max unconfirmed deliveries exceeded: {max_unconfirmed}")
+        write!(f, "Too many unconfirmed messages, maximum allowed is [{max_unconfirmed}]")
       },
       | Self::DeliveryIdExhausted => write!(f, "delivery id space exhausted"),
       // `AtLeastOnceDelivery.scala:295-299`, with the prefix of `require`.
