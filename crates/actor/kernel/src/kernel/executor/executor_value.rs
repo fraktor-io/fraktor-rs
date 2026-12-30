@@ -89,6 +89,8 @@ use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
 use crate::kernel::actor::actor_system::configuration::UnstartedPushTimeout;
 use crate::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings;
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
+use crate::kernel::actor::system_driver::DriverAttachError;
+use crate::kernel::runtime_setup::ManualRuntimeRequired;
 use crate::kernel::actor::actor_system::RejectedExecutionError;
 use crate::kernel::actor::actor_system::SystemParts;
 use crate::kernel::actor::actor_system::SystemPlatform;
@@ -449,11 +451,18 @@ pub(super) struct ExecutorState {
   deferred_completion_contexts: BTreeMap<usize, usize>,
   system_termination_callbacks: SystemTerminationCallbacks,
   /// Keeps the runtime and `CoordinatedShutdown` alive when `ActorSystem::drop`
-  /// hands termination over to background threads.
+  /// hands termination over to background threads or an attached `SystemDriver`.
   self_keep_alive: Option<(Arc<Executor>, Arc<dyn ExtensionRegistry>)>,
   /// Set once termination completion or forced release drops `self_keep_alive`
   /// so a concurrent `keep_alive_until_terminated` cannot store a new handle.
   keep_alive_closed: bool,
+  /// Whether a `SystemDriver` is currently attached.
+  driver_attached: bool,
+  /// Whether `self_keep_alive` is currently owned by the attached `SystemDriver`.
+  driver_owns_keep_alive: bool,
+  /// Active public manual drive turns (`run_one` / `run_until_idle`), excluding
+  /// concurrent driver attachment.
+  manual_drive_depth: usize,
   boundary_close_attempted: bool,
   scheduler_stopped: bool,
   abandoned: bool,
@@ -616,6 +625,9 @@ pub(crate) struct SharedTables {
   /// Set if the default dispatcher executor rejected the termination callbacks
   /// task twice (`Dispatcher.scala:103-118`, design §4.4).
   callbacks_rejected: AtomicBool,
+  /// Set once forced release or completion closes the system without completing
+  /// `when_terminated`, so an attached `SystemDriver` observes `DriveEnd::Released`.
+  released_without_completion: AtomicBool,
   fatal_error_settings: FatalErrorSettings,
   platform: SystemPlatform,
   coordinated_shutdown_settings: Option<CoordinatedShutdownSettings>,
@@ -771,6 +783,9 @@ impl Executor {
       system_termination_callbacks: SystemTerminationCallbacks::new(),
       self_keep_alive: None,
       keep_alive_closed: false,
+      driver_attached: false,
+      driver_owns_keep_alive: false,
+      manual_drive_depth: 0,
       boundary_close_attempted: false,
       scheduler_stopped: false,
       abandoned: false,
@@ -870,6 +885,7 @@ impl Executor {
         #[cfg(feature = "test-support")]
         has_ids_drawn_ahead: AtomicBool::new(false),
         callbacks_rejected: AtomicBool::new(false),
+        released_without_completion: AtomicBool::new(false),
         fatal_error_settings,
         platform,
         coordinated_shutdown_settings,
@@ -2085,6 +2101,82 @@ impl SharedTables {
   /// Returns whether `when_terminated` has completed.
   pub(crate) fn termination_completed(&self) -> bool {
     self.termination.is_completed()
+  }
+
+  /// Returns whether the system was forcibly released without completing
+  /// `when_terminated` (for example after a failure of `/`).
+  pub(crate) fn is_released_without_completion(&self) -> bool {
+    self.released_without_completion.load(Ordering::Acquire)
+  }
+
+  /// Wakes an attached driver or waiting caller through the boundary signal.
+  pub(crate) fn wake_driver(&self) {
+    if let Some(arrivals) = &self.arrivals {
+      arrivals.wake();
+    }
+  }
+
+  /// Returns whether the scheduler stopped at its catch-up tick budget and
+  /// still has ticks due.
+  pub(crate) fn scheduler_is_catching_up(&self) -> bool {
+    self.scheduler.is_catching_up()
+  }
+
+  /// Returns the earliest pending timer or scheduler deadline, without running
+  /// any work.
+  pub(crate) fn next_async_wait(&self) -> Option<Duration> {
+    let timer = self.time_until_next_timer();
+    timer.into_iter().chain(self.scheduler.time_until_next_tick()).min()
+  }
+
+  /// Attaches a `SystemDriver` under `self.inner`, refusing a second driver,
+  /// a self-running system, or an active manual drive turn.
+  pub(crate) fn attach_driver(&self) -> Result<(), DriverAttachError> {
+    self.inner.with(|s| {
+      if self.platform.runs_itself() {
+        return Err(DriverAttachError::RunsItself);
+      }
+      if s.driver_attached {
+        return Err(DriverAttachError::AlreadyAttached);
+      }
+      if s.manual_drive_depth > 0 {
+        return Err(DriverAttachError::ManualDriveInProgress);
+      }
+      s.driver_attached = true;
+      Ok(())
+    })
+  }
+
+  /// Detaches the `SystemDriver` and takes any `self_keep_alive` reference
+  /// transferred to it, in one critical section of `self.inner` (design §5.3).
+  pub(crate) fn detach_driver(&self) -> Option<(Arc<Executor>, Arc<dyn ExtensionRegistry>)> {
+    self.inner.with(|s| {
+      s.driver_attached = false;
+      if s.driver_owns_keep_alive {
+        s.driver_owns_keep_alive = false;
+        s.self_keep_alive.take()
+      } else {
+        None
+      }
+    })
+  }
+
+  /// Returns whether a `SystemDriver` is currently attached.
+  pub(crate) fn is_driver_attached(&self) -> bool {
+    self.inner.with(|s| s.driver_attached)
+  }
+
+  /// Enters a public manual drive turn (`run_one` / `run_until_idle`),
+  /// refusing systems that run themselves or have an attached `SystemDriver`,
+  /// and excluding concurrent driver attachment until the guard drops.
+  pub(crate) fn enter_manual_drive(&self) -> Result<ManualDriveGuard<'_>, ManualRuntimeRequired> {
+    self.inner.with(|s| {
+      if self.platform.runs_itself() || s.driver_attached {
+        return Err(ManualRuntimeRequired::new(String::from(self.platform.system_name())));
+      }
+      s.manual_drive_depth += 1;
+      Ok(ManualDriveGuard { shared: self })
+    })
   }
 
   /// Returns whether all three guardians and the default dispatcher run on
@@ -5145,6 +5237,7 @@ impl SharedTables {
   pub(crate) fn clear_self_keep_alive(&self) {
     let keep_alive = self.inner.with(|s| {
       s.keep_alive_closed = true;
+      s.driver_owns_keep_alive = false;
       s.self_keep_alive.take()
     });
     if let Some((executor, extensions)) = keep_alive {
@@ -6488,6 +6581,44 @@ impl Executor {
     })
   }
 
+  /// Atomically checks whether a `SystemDriver` is attached and, if so, stores
+  /// `self_keep_alive` for it in one critical section of `self.inner` (design §5.3).
+  ///
+  /// Returns `Ok(())` when a driver was attached (or termination already closed
+  /// `self_keep_alive` while the driver was attached), and `Err(extensions)`
+  /// when no driver is attached. Drops no external object while holding `self.inner`.
+  pub(crate) fn try_hand_over_to_driver(
+    this: &Arc<Executor>,
+    extensions: Arc<dyn ExtensionRegistry>,
+  ) -> Result<(), Arc<dyn ExtensionRegistry>> {
+    let (attached, to_drop) = this.inner.with(|s| {
+      if !s.driver_attached {
+        return (false, Some((None, extensions)));
+      }
+      if s.keep_alive_closed {
+        return (true, Some((None, extensions)));
+      }
+      s.driver_owns_keep_alive = true;
+      let old = s
+        .self_keep_alive
+        .replace((Arc::clone(this), extensions))
+        .map(|(old_executor, old_extensions)| (Some(old_executor), old_extensions));
+      (true, old)
+    });
+    if attached {
+      if let Some((old_executor, old_extensions)) = to_drop {
+        drop(old_extensions);
+        drop(old_executor);
+      }
+      Ok(())
+    } else {
+      let Some((_, extensions)) = to_drop else {
+        unreachable!("unattached branch returns extensions");
+      };
+      Err(extensions)
+    }
+  }
+
   /// Keeps `this` and `extensions` alive until background termination completes
   /// and `CompleteTerminationOnDrop` / `ForceReleaseOnDrop` clears them.
   pub(crate) fn keep_alive_until_terminated(this: &Arc<Executor>, extensions: Arc<dyn ExtensionRegistry>) {
@@ -6715,9 +6846,14 @@ impl Drop for CompleteTerminationOnDrop<'_> {
       for waker in wakers {
         execution_host::ignore_unwind(|| waker.wake());
       }
+    } else {
+      self.shared.released_without_completion.store(true, Ordering::Release);
     }
     self.shared.reservations.wake();
     self.shared.clear_self_keep_alive();
+    if !self.complete_future {
+      execution_host::ignore_unwind(|| self.shared.wake_driver());
+    }
   }
 }
 
@@ -6736,7 +6872,25 @@ impl Drop for ForceReleaseOnDrop<'_> {
       .complete_future
       .then(|| (self.shared.termination.clone(), Terminated::new(self.shared.root_guardian.clone(), true, true)));
     self.shared.reservations.arm_completion(completion);
+    if !self.complete_future {
+      self.shared.released_without_completion.store(true, Ordering::Release);
+    }
     self.shared.clear_self_keep_alive();
+    execution_host::ignore_unwind(|| self.shared.wake_driver());
+  }
+}
+
+/// Guard tracking an active public manual drive turn so a `SystemDriver`
+/// cannot attach concurrently with `run_one` or `run_until_idle`.
+pub(crate) struct ManualDriveGuard<'a> {
+  shared: &'a SharedTables,
+}
+
+impl Drop for ManualDriveGuard<'_> {
+  fn drop(&mut self) {
+    self.shared.inner.with(|s| {
+      s.manual_drive_depth = s.manual_drive_depth.saturating_sub(1);
+    });
   }
 }
 

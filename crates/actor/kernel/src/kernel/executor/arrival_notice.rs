@@ -47,6 +47,12 @@ impl ArrivalNotice {
     self.signal.notify();
   }
 
+  /// Wakes an attached driver or waiting caller without counting a function
+  /// reference delivery.
+  pub(crate) fn wake(&self) {
+    self.signal.notify();
+  }
+
   /// Returns how many messages function references have handled.
   ///
   /// The count wraps around at the width of a pointer, so a caller may only

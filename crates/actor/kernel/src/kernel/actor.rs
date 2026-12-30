@@ -52,6 +52,7 @@ pub mod setup;
 mod shared_trampoline;
 mod status;
 pub mod supervision;
+pub mod system_driver;
 pub mod system_guardian;
 mod terminated;
 #[cfg(feature = "test-support")]

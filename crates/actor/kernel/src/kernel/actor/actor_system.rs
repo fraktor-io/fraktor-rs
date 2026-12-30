@@ -84,6 +84,7 @@ use crate::kernel::actor::scheduler::Scheduler;
 use crate::kernel::actor::scheduler::SystemScheduler;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::system_driver::DriverAttachError;
 use crate::kernel::actor::Dropped;
 use crate::kernel::actor::FunctionRef;
 use crate::kernel::actor::Props;
@@ -95,6 +96,7 @@ use crate::kernel::execution_host;
 use crate::kernel::executor::Executor;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Message;
+use crate::kernel::runtime_setup::ManualRuntimeRequired;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
 
@@ -592,11 +594,29 @@ impl ActorSystem {
   /// # Panics
   ///
   /// Panics on a system whose runtime
-  /// [runs it](crate::kernel::runtime_setup::PreparedBoundary::running_itself).
+  /// [runs it](crate::kernel::runtime_setup::PreparedBoundary::running_itself)
+  /// or that has an attached
+  /// [`SystemDriver`](crate::kernel::actor::system_driver::SystemDriver).
   #[track_caller]
   pub fn run_until_idle(&mut self) {
-    self.executor.platform().assert_caller_drives();
+    if let Err(refusal) = self.run_until_idle_checked() {
+      panic!("{refusal}");
+    }
+  }
+
+  /// Runs every ready mailbox and boundary message until nothing is left,
+  /// returning an error instead of panicking when the system is not
+  /// caller-driven.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ManualRuntimeRequired`] without running any work when the
+  /// system runs on its own threads or has an attached
+  /// [`SystemDriver`](crate::kernel::actor::system_driver::SystemDriver).
+  pub fn run_until_idle_checked(&mut self) -> Result<(), ManualRuntimeRequired> {
+    let _manual = self.executor.enter_manual_drive()?;
     self.drive_until_idle();
+    Ok(())
   }
 
   fn drive_until_idle(&self) {
@@ -615,8 +635,27 @@ impl ActorSystem {
   /// Panics as [`run_until_idle`](Self::run_until_idle) does.
   #[track_caller]
   pub fn run_one(&mut self) -> bool {
-    self.executor.platform().assert_caller_drives();
-    WeakActorSystem::take_turn(&self.executor)
+    match self.run_one_checked() {
+      | Ok(delivered) => delivered,
+      | Err(refusal) => panic!("{refusal}"),
+    }
+  }
+
+  /// Delivers at most one message of the manually driven dispatcher, returning
+  /// an error instead of panicking when the system is not caller-driven.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ManualRuntimeRequired`] without running any work when the
+  /// system runs on its own threads or has an attached
+  /// [`SystemDriver`](crate::kernel::actor::system_driver::SystemDriver).
+  pub fn run_one_checked(&mut self) -> Result<bool, ManualRuntimeRequired> {
+    let _manual = self.executor.enter_manual_drive()?;
+    Ok(WeakActorSystem::take_turn(&self.executor))
+  }
+
+  pub(crate) fn attach_driver(&self) -> Result<(), DriverAttachError> {
+    self.executor.attach_driver()
   }
 
   /// Like [`Self::run_one`], except it does not fire due scheduler tasks on
