@@ -1,0 +1,19 @@
+{
+  "issue": 1756,
+  "tracking_issue": 1756,
+  "behavior": "A buffer pool leases the buffer that was released last, or a new one. It keeps released buffers up to its limit and frees the others. A refused allocation leaves no lease, and a pool that has ended keeps nothing",
+  "spec": "crates/actor/kernel/specs/interface/io_buffer_pool_contract.qnt",
+  "module": "io_buffer_pool_contract",
+  "run": "lastReleasedIsReusedFirstTest",
+  "replay": "actor-io-buffer-pool",
+  "evidence": {
+    "operation": "Acquire, release, drop and shut down with a real `BufferPool` in a binary whose global allocator counts the buffers and whose lock factory says when the lock of the pool is held",
+    "observation": "After each step, the buffer that a lease got or gave back, the buffers that were allocated and freed, and the numbers of idle buffers and leases equal the model. No buffer is allocated or freed under the lock",
+    "pending": {
+      "quint": "Locally, quint test passes the 9 runs; no CI run is recorded yet",
+      "reach": "Locally, io_buffer_pool_matches_cached_walks passes on 40 cached walks that take each action, and passed 20 times in a row; no CI run is recorded yet",
+      "rust": "Locally, io_buffer_pool_rejects_each_cached_mutant stops at each of the four mutants, on the freed and idle buffers, the number of leases, or the buffer that was reused; no CI run is recorded yet",
+      "before_fix": "The buffer pool is new, so there is no earlier behavior to compare with"
+    }
+  }
+}
