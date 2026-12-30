@@ -23,10 +23,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem as ClassicAct
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
 
-use crate::{
-  actor_ref::ActorRef, actor_system::ActorSystem, adapter::PropsAdapter, behavior::Behavior,
-  internal::adapter::classic::ClassicRef, props::Props,
-};
+use crate::{actor_ref::ActorRef, actor_system::ActorSystem, adapter::PropsAdapter, behavior::Behavior, props::Props};
 
 /// Adapts a classic actor system and spawns typed actors in it.
 ///
@@ -109,7 +106,7 @@ impl ClassicActorSystemOps for ClassicActorSystem {
 
   fn spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T> {
     let child = self.actor_of(PropsAdapter::props(behavior, props));
-    ActorRef::new(Arc::new(ClassicRef::new(child)))
+    ActorRef::from_classic(child)
   }
 
   fn spawn<T: Clone + Send + Sync + 'static>(
@@ -119,6 +116,6 @@ impl ClassicActorSystemOps for ClassicActorSystem {
     props: &Props,
   ) -> Result<ActorRef<T>, ActorCreationError> {
     let child = self.try_actor_of(PropsAdapter::props(behavior, props), Some(name))?;
-    Ok(ActorRef::new(Arc::new(ClassicRef::new(child))))
+    Ok(ActorRef::from_classic(child))
   }
 }

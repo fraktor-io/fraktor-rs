@@ -16,12 +16,11 @@
 
 //! A dropped-message event carrying a typed or classic message.
 
-use alloc::boxed::Box;
-use core::{any::Any, fmt};
+use core::fmt;
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef as ClassicActorRef, Dropped as ClassicDropped};
 
-use crate::internal::adapter::{carried::CarriedMessage, carried::LentMessage};
+use crate::internal::adapter::carried::{CarriedMessage, ErasedCarriedMessage, LentMessage};
 
 /// A message an actor discarded, observed on the system event stream, with
 /// typed payload inspection.
@@ -84,11 +83,11 @@ impl Dropped {
       return Some(f(direct));
     }
     if let Some(carried) = raw.downcast_ref::<CarriedMessage<T>>() {
-      let lent = LentMessage::lend(carried);
+      let lent = LentMessage::lend_carrying::<T>(carried)?;
       return lent.message().map(f);
     }
-    let boxed = raw.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>()?;
-    let lent = LentMessage::lend_carrying::<T>(boxed)?;
+    let boxed = raw.downcast_ref::<ErasedCarriedMessage>()?;
+    let lent = boxed.lend_for::<T>()?;
     lent.view::<T>().map(f)
   }
 }

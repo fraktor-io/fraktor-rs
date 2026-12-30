@@ -43,8 +43,7 @@ use crate::{
   internal::{
     adapter::{
       actor::{ActorAdapterState, ActorContextAdapter, ComposedStoppingBehavior, TypeMismatchMessage},
-      carried::CarriedMessage,
-      classic::ClassicRef,
+      carried::{CarriedMessage, ErasedCarriedMessage},
       guardian::GuardianStartupBehavior,
       logger::KernelActorLogger,
       AdaptMessage, AdaptWithRegisteredMessageAdapter, ErasedWatchMessage,
@@ -86,7 +85,6 @@ use crate::{
 /// `ActorAdapter.aroundReceive` (`ActorAdapter.scala:119-121`).
 pub(crate) struct ActorAdapter<T: 'static> {
   behavior: Behavior<T>,
-  post_stop_callback: Option<Arc<dyn Fn() + Send + Sync>>,
   state: ActorAdapterState<T>,
   classic_message: Option<fn(&Message) -> Option<T>>,
   rethrow_typed_failure: bool,
@@ -111,7 +109,6 @@ impl<T: Send + 'static> ActorAdapter<T> {
   ) -> Props {
     Props::with_context(move |_classic: &mut ClassicActorContext<'_>| Self {
       behavior: make_behavior(),
-      post_stop_callback: None,
       state: ActorAdapterState::new(),
       classic_message,
       rethrow_typed_failure,
@@ -282,19 +279,20 @@ impl<T: Send + 'static> ActorAdapter<T> {
   }
 
   fn adapt_and_handle(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if let Some(carried) = message.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>() {
+    if let Some(carried) = message.downcast_ref::<ErasedCarriedMessage>() {
       let Some(payload) = carried.take() else {
-        Self::report_kept(classic, carried, &message);
+        Self::report_kept(classic, carried.as_carried(), &message);
         return Ok(());
       };
       let message_type = (*payload).type_id();
-      let adapter = self
-        .state
-        .message_adapters
-        .iter()
-        .find(|(ty, _)| *ty == message_type)
-        .or_else(|| self.state.message_adapters.iter().find(|(ty, _)| *ty == TypeId::of::<Box<dyn Any + Send>>()))
-        .map(|(_, f)| Arc::clone(f));
+      let adapter = self.state.cold().and_then(|cold| {
+        cold
+          .message_adapters
+          .iter()
+          .find(|(ty, _)| *ty == message_type)
+          .or_else(|| cold.message_adapters.iter().find(|(ty, _)| *ty == TypeId::of::<Box<dyn Any + Send>>()))
+          .map(|(_, f)| Arc::clone(f))
+      });
       if let Some(adapt) = adapter {
         self.with_safely_adapted(classic, move || adapt(payload), Self::interpret_any_message)?;
       } else {
@@ -302,9 +300,13 @@ impl<T: Send + 'static> ActorAdapter<T> {
       }
       return Ok(());
     }
+    let Some(cold) = self.state.cold() else {
+      classic.unhandled(message);
+      return Ok(());
+    };
     let mut pending = Some(message);
-    for (ty, f) in &self.state.message_adapters {
-      let Some((_, extract)) = self.state.message_adapter_extractors.iter().find(|(ety, _)| ety == ty) else {
+    for (ty, f) in &cold.message_adapters {
+      let Some((_, extract)) = cold.message_adapter_extractors.iter().find(|(ety, _)| ety == ty) else {
         continue;
       };
       let current = pending.take().expect("pending message stays present while unmatched");
@@ -460,7 +462,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// Mirrors `ctx.cancelAllTimers()` in `ActorAdapter.preRestart` and
   /// `ActorAdapter.postStop`.
   fn cancel_timers(&self) {
-    if let Some(timers) = &self.state.timers {
+    if let Some(timers) = self.state.cold().and_then(|cold| cold.timers.as_ref()) {
       timers.cancel_every_timer();
     }
   }
@@ -469,11 +471,13 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// none, so it asks first instead of dropping what is not there.
   #[inline]
   fn clear_behavior_on_failure(&mut self) {
-    if self.state.on_failure.is_some() {
-      self.state.on_failure = None;
-    }
-    if !self.state.nested_on_failure.is_empty() {
-      self.state.nested_on_failure.clear();
+    if let Some(cold) = self.state.cold_mut() {
+      if cold.on_failure.is_some() {
+        cold.on_failure = None;
+      }
+      if !cold.nested_on_failure.is_empty() {
+        cold.nested_on_failure.clear();
+      }
     }
   }
 
@@ -481,18 +485,17 @@ impl<T: Send + 'static> ActorAdapter<T> {
   ///
   /// Mirrors `ActorAdapter.handleUnstashException`.
   fn install_behavior_on_failure(&mut self) {
-    self.state.nested_on_failure.clear();
-    if let Some(failed) = self.state.on_failure.take() {
-      self.behavior = failed;
+    if let Some(cold) = self.state.cold_mut() {
+      cold.nested_on_failure.clear();
+      if let Some(failed) = cold.on_failure.take() {
+        self.behavior = failed;
+      }
     }
   }
 
-  fn terminated(&self, terminated: &ClassicTerminated) -> Signal {
-    let actor_ref: ActorRef<Infallible> = ActorRef::new(Arc::new(ClassicRef::new(terminated.target().clone())));
-    let cause = {
-      let mut failures = self.state.child_failures.lock();
-      failures.iter().position(|(child, _)| child == terminated.target()).map(|idx| failures.swap_remove(idx).1)
-    };
+  fn terminated(classic: &mut ClassicActorContext<'_>, terminated: &ClassicTerminated) -> Signal {
+    let actor_ref: ActorRef<Infallible> = ActorRef::from_classic(terminated.target().clone());
+    let cause = classic.take_child_failure(terminated.target());
     if let Some(cause) = cause {
       Signal::ChildFailed(ChildFailed::new(&actor_ref, cause))
     } else {
@@ -507,7 +510,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
   #[inline(never)]
   fn receive_other(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(terminated) = message.downcast_ref::<ClassicTerminated>() {
-      let signal = self.terminated(terminated);
+      let signal = Self::terminated(classic, terminated);
       self.handle_signal(classic, &signal)?;
     } else if let Some(signal) = message.downcast_ref::<SupervisorSignal>() {
       self.handle_supervisor_signal(classic, *signal)?;
@@ -515,8 +518,9 @@ impl<T: Send + 'static> ActorAdapter<T> {
       // Mirrors `ActorAdapter.handleMessage` (`ActorAdapter.scala:136`), which
       // asks the timers with `ctx.log` before the behavior sees a `TimerMsg`
       // and drops one they no longer stand for.
-      let log = self.state.logger.get_or_init(|| KernelActorLogger::from_classic(classic));
-      let payload = match self.state.timers.as_ref() {
+      let cold = self.state.ensure_cold();
+      let log = cold.logger.get_or_init(|| Box::new(KernelActorLogger::from_classic(classic))).as_ref();
+      let payload = match cold.timers.as_ref() {
         | Some(timers) => timers.intercept(log, timer),
         | None => {
           if log.is_enabled(LogLevel::Debug) {
@@ -537,7 +541,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
       // Mirrors `ActorAdapter.aroundReceive` (`ActorAdapter.scala:102-107`):
       // the message is read when the timeout is handled, and a timeout that
       // was already queued when the behavior cancelled it is dropped.
-      if let Some(payload) = self.state.receive_timeout_message.clone() {
+      if let Some(payload) = self.state.cold().and_then(|cold| cold.receive_timeout_message.clone()) {
         self.handle_any_message(classic, payload.into_boxed())?;
       }
     } else if let Some(adapt) = message.downcast_ref::<AdaptMessage<T>>() {
@@ -556,13 +560,13 @@ impl<T: Send + 'static> ActorAdapter<T> {
       }
     } else if let Some(carried) = message.downcast_ref::<CarriedMessage<PoisonPill>>() {
       self.handle_poison_pill(classic, carried)?;
-    } else if let Some(carried) = message.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>() {
+    } else if let Some(carried) = message.downcast_ref::<ErasedCarriedMessage>() {
       if carried.carries::<PoisonPill>() {
-        self.handle_poison_pill(classic, carried)?;
+        self.handle_poison_pill(classic, carried.as_carried())?;
       } else if let Some(payload) = carried.take() {
         self.handle_any_message(classic, payload)?;
       } else {
-        Self::report_kept(classic, carried, &message);
+        Self::report_kept(classic, carried.as_carried(), &message);
       }
     } else if let Some(watch_msg) = message.downcast_ref::<ErasedWatchMessage>() {
       // A `watchWith` message reaches `aroundReceive` raw, so a PoisonPill there is a signal.
@@ -616,7 +620,7 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
       // parent (`ActorAdapter.scala:303-311`): the parent sees `Terminated`.
       if let Some(callback) = self.behavior.post_stop_callback() {
         // Runs once, after `forget`, instead of when `PostStop` is interpreted.
-        self.post_stop_callback = Some(callback);
+        self.state.ensure_cold_mut().post_stop_callback = Some(callback);
         self.behavior = Behaviors::stopped();
       }
       classic.stop(&classic.self_ref());
@@ -629,9 +633,22 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
   /// Mirrors `ActorAdapter.aroundReceive`. A typed message is tried first:
   /// every other kind of input is a type of its own, so the order in which
   /// the kinds are tried does not change which branch takes an input.
-  fn receive(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, classic: &mut ClassicActorContext<'_>, mut message: Message) -> Result<(), ActorError> {
+    if let Some(carried) = message.downcast_mut::<CarriedMessage<T>>() {
+      if CarriedMessage::<T>::carries::<PoisonPill>() {
+        return self.handle_poison_pill(classic, carried);
+      }
+      let mut slot = carried.take_unique();
+      if slot.is_none() {
+        if let Some(shared) = message.downcast_ref::<CarriedMessage<T>>() {
+          Self::report_kept(classic, shared, &message);
+        }
+        return Ok(());
+      }
+      return self.handle_message(classic, &mut slot);
+    }
     if let Some(carried) = message.downcast_ref::<CarriedMessage<T>>() {
-      if carried.carries::<PoisonPill>() {
+      if CarriedMessage::<T>::carries::<PoisonPill>() {
         return self.handle_poison_pill(classic, carried);
       }
       let mut slot = carried.take();
@@ -677,13 +694,14 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
     };
     self.behavior = Behaviors::stopped();
     // `ComposedStoppingBehavior` runs the callback only after a successful `PostStop`.
-    if let (Ok(_), Some(callback)) = (&result, self.post_stop_callback.take()) {
+    let callback = self.state.cold_mut().and_then(|cold| cold.post_stop_callback.take());
+    if let (Ok(_), Some(callback)) = (&result, callback) {
       callback();
     }
     result.map(|_| ())
   }
 
   fn supervisor_strategy(&self) -> SupervisorStrategy {
-    self.state.supervisor_strategy()
+    ActorAdapterState::<T>::supervisor_strategy()
   }
 }

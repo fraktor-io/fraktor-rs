@@ -17,9 +17,11 @@
 //! Typed references to actors of the kernel.
 
 mod actor_ref;
+mod erased_handle_ref;
 mod erased_ref;
 mod message_ref;
 
-pub(crate) use actor_ref::ClassicRef;
+pub(crate) use actor_ref::{tell_carried, ClassicRef};
+pub(crate) use erased_handle_ref::ErasedClassicHandleRef;
 pub(crate) use erased_ref::ErasedClassicRef;
 pub(crate) use message_ref::ClassicMessageRef;

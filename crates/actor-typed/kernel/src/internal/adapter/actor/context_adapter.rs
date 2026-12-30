@@ -59,9 +59,11 @@ use crate::{
   internal::{
     actor_ref::ErasedMessage,
     adapter::{
-      actor::ActorAdapterState, carried::CarriedMessage, classic::ClassicRef, classic::ErasedClassicRef,
-      logger::KernelActorLogger, AdaptMessage, AdaptWithRegisteredMessageAdapter, ErasedWatchMessage,
-      KernelActorSystemView,
+      actor::ActorAdapterState,
+      carried::{CarriedMessage, ErasedCarriedMessage},
+      classic::ErasedClassicRef,
+      logger::KernelActorLogger,
+      AdaptMessage, AdaptWithRegisteredMessageAdapter, ErasedWatchMessage, KernelActorSystemView,
     },
     context::erased::{ErasedActorContext, ErasedTimerSchedulerView},
     supervision::SupervisorSignal,
@@ -154,13 +156,17 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
   fn system_view(&self) -> &dyn ActorSystemView {
     self
       .state
+      .ensure_cold()
       .system
-      .get_or_init(|| KernelActorSystemView::new(self.classic.self_ref().path().root().clone(), self.classic.system()))
+      .get_or_init(|| {
+        Box::new(KernelActorSystemView::new(self.classic.self_ref().path().root().clone(), self.classic.system()))
+      })
+      .as_ref()
   }
 
   /// Returns the typed reference to the actor the kernel names `target`.
   fn typed_ref<U: Send + 'static>(target: ClassicActorRef) -> ActorRef<U> {
-    ActorRef::new(Arc::new(ClassicRef::new(target)))
+    ActorRef::from_classic(target)
   }
 
   /// Returns the kernel's reference to `other`.
@@ -177,11 +183,12 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
   }
 
   fn ensure_timers(&mut self) -> Arc<ActorTimers<ErasedTimerPayload>> {
-    match &self.state.timers {
+    let cold = self.state.ensure_cold_mut();
+    match &cold.timers {
       | Some(timers) => Arc::clone(timers),
       | None => {
         let timers = Arc::new(ActorTimers::new(self.classic.self_ref(), self.classic.scheduler()));
-        self.state.timers = Some(Arc::clone(&timers));
+        cold.timers = Some(Arc::clone(&timers));
         timers
       },
     }
@@ -190,7 +197,7 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
 
 impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   fn self_ref(&self) -> ActorRef<T> {
-    self.state.self_ref.get_or_init(|| Self::typed_ref(self.classic.self_ref())).clone()
+    Self::typed_ref(self.classic.self_ref())
   }
 
   fn system(&self) -> &dyn ActorSystemView {
@@ -348,18 +355,19 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   /// Mirrors `ActorContextImpl.log`, whose `loggingContext` makes the logger
   /// the first time it is asked for.
   fn log(&self) -> &dyn ActorLogger {
-    self.state.logger.get_or_init(|| KernelActorLogger::from_classic(self.classic))
+    self.state.ensure_cold().logger.get_or_init(|| Box::new(KernelActorLogger::from_classic(self.classic))).as_ref()
   }
 
   /// Mirrors `ActorContextImpl.setLoggerName`, which makes the logger first
   /// when no one has asked for it yet.
   fn set_logger_name(&mut self, name: &str) {
-    match self.state.logger.get_mut() {
+    let cold = self.state.ensure_cold_mut();
+    match cold.logger.get_mut() {
       | Some(logger) => logger.set_logger_name(name),
       | None => {
-        let mut logger = KernelActorLogger::from_classic(self.classic);
+        let mut logger = Box::new(KernelActorLogger::from_classic(self.classic));
         logger.set_logger_name(name);
-        self.state.logger = OnceCell::from(logger);
+        cold.logger = OnceCell::from(logger);
       },
     }
   }
@@ -381,29 +389,33 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   }
 
   fn keep_behavior_on_failure(&mut self, behavior: &Behavior<T>) -> bool {
-    if self.state.on_failure.is_some() {
+    let cold = self.state.ensure_cold_mut();
+    if cold.on_failure.is_some() {
       return false;
     }
-    self.state.on_failure = Some(behavior.clone());
+    cold.on_failure = Some(behavior.clone());
     true
   }
 
   fn forget_behavior_on_failure(&mut self) {
-    self.state.on_failure = None;
-    self.state.nested_on_failure.clear();
+    if let Some(cold) = self.state.cold_mut() {
+      cold.on_failure = None;
+      cold.nested_on_failure.clear();
+    }
   }
 
   fn take_behavior_on_failure(&mut self) -> Option<Behavior<T>> {
-    self.state.nested_on_failure.clear();
-    self.state.on_failure.take()
+    let cold = self.state.cold_mut()?;
+    cold.nested_on_failure.clear();
+    cold.on_failure.take()
   }
 
   fn effector_scope(&mut self) -> Option<&mut EffectorScope> {
-    Some(&mut self.state.effector_scope)
+    Some(&mut self.state.ensure_cold_mut().effector_scope)
   }
 
   fn cancel_all_timers(&mut self) {
-    if let Some(timers) = &self.state.timers {
+    if let Some(timers) = self.state.cold().and_then(|cold| cold.timers.as_ref()) {
       timers.cancel_every_timer();
     }
   }
@@ -498,7 +510,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
 impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
   fn self_ref(&self) -> ActorRef<Box<dyn Any + Send>> {
     let make = || ActorRef::new(Arc::new(ErasedClassicRef::spawned(self.classic.self_ref(), ErasedMessage::deliver)));
-    self.state.erased_self_ref.get_or_init(make).clone()
+    self.state.ensure_cold().erased_self_ref.get_or_init(make).clone()
   }
 
   fn self_message_type(&self) -> Option<TypeId> {
@@ -606,14 +618,16 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     message: Arc<dyn Any + Send + Sync>,
     clone_message: fn(&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>,
   ) {
-    self.state.receive_timeout_message = Some(ErasedTimerPayload::new(message, clone_message));
+    self.state.ensure_cold_mut().receive_timeout_message = Some(ErasedTimerPayload::new(message, clone_message));
     self.classic.set_receive_timeout(ReceiveTimeoutSetting::Finite(timeout));
   }
 
   /// Mirrors `ActorContextAdapter.cancelReceiveTimeout`
   /// (`ActorContextAdapter.scala:132-137`).
   fn cancel_receive_timeout(&mut self) {
-    self.state.receive_timeout_message = None;
+    if let Some(cold) = self.state.cold_mut() {
+      cold.receive_timeout_message = None;
+    }
     self.classic.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
   }
 
@@ -649,7 +663,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
   ) -> ActorRef<Box<dyn Any + Send>> {
     let self_classic = self.classic.self_ref();
     let func_ref = self.classic.add_function_ref_with_name(name.unwrap_or(""), move |_sender, msg| {
-      let payload: Option<Box<dyn Any + Send>> = match msg.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>() {
+      let payload: Option<Box<dyn Any + Send>> = match msg.downcast_ref::<ErasedCarriedMessage>() {
         | Some(carried) => carried.take(),
         | None => Some(Box::new(msg)),
       };
@@ -667,9 +681,10 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     _message_type_name: &'static str,
     adapt: ErasedMessageAdapter<Box<dyn Any + Send>>,
   ) -> ActorRef<Box<dyn Any + Send>> {
-    self.state.message_adapters.retain(|(ty, _)| *ty != message_type);
-    self.state.message_adapters.insert(0, (message_type, adapt));
-    if let Some(existing) = self.state.message_adapter_ref.as_ref() {
+    let cold = self.state.ensure_cold_mut();
+    cold.message_adapters.retain(|(ty, _)| *ty != message_type);
+    cold.message_adapters.insert(0, (message_type, adapt));
+    if let Some(existing) = cold.message_adapter_ref.as_ref() {
       return existing.clone();
     }
     let self_classic = self.classic.self_ref();
@@ -677,7 +692,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
       self_classic.tell(AdaptWithRegisteredMessageAdapter::new(msg), self_classic.no_sender());
     });
     let created = ActorRef::new(Arc::new(ErasedClassicRef::new(func_ref.as_actor_ref(), ErasedMessage::deliver)));
-    self.state.message_adapter_ref = Some(created.clone());
+    self.state.ensure_cold_mut().message_adapter_ref = Some(created.clone());
     created
   }
 
@@ -686,8 +701,9 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     message_type: TypeId,
     extract: fn(Message) -> Result<Box<dyn Any + Send>, Message>,
   ) {
-    self.state.message_adapter_extractors.retain(|(ty, _)| *ty != message_type);
-    self.state.message_adapter_extractors.push((message_type, extract));
+    let cold = self.state.ensure_cold_mut();
+    cold.message_adapter_extractors.retain(|(ty, _)| *ty != message_type);
+    cold.message_adapter_extractors.push((message_type, extract));
   }
 
   fn ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>) {
@@ -719,7 +735,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
       .classic_ref()
       .and_then(|recipient| recipient.provider_dead_letters())
       .unwrap_or_else(|| self.classic.dead_letters());
-    let reply_to = ActorRef::new(Arc::new(ClassicRef::new(dead)));
+    let reply_to = ActorRef::from_classic(dead);
     drop(request.create(reply_to)());
     outcome_to_self(Err(failure));
   }
@@ -763,7 +779,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
       | Err(_) => false,
     };
     if kept_outer {
-      self.state.nested_on_failure = nested_layers;
+      self.state.ensure_cold_mut().nested_on_failure = nested_layers;
       true
     } else {
       false
@@ -786,14 +802,14 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     expected_type: TypeId,
     expected_depth: usize,
   ) -> Option<Box<dyn Any + Send>> {
-    let index = self
-      .state
+    let cold = self.state.cold_mut()?;
+    let index = cold
       .nested_on_failure
       .iter()
       .position(|(depth, b)| *depth == expected_depth && (**b).type_id() == expected_type)?;
-    let (_, matched) = self.state.nested_on_failure.swap_remove(index);
-    self.state.nested_on_failure.clear();
-    self.state.on_failure = None;
+    let (_, matched) = cold.nested_on_failure.swap_remove(index);
+    cold.nested_on_failure.clear();
+    cold.on_failure = None;
     Some(matched)
   }
 

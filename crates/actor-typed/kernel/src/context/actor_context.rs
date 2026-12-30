@@ -43,7 +43,7 @@ use crate::{
   behavior::{Behavior, PartialReceive, Signal},
   context::{AskRequest, ChildBehavior, EffectorScope, PipeToSelfRequest, PipedFailure, ScheduleOncePayload},
   internal::{
-    adapter::carried::CarriedMessage,
+    adapter::carried::{CarriedMessage, ErasedCarriedMessage},
     context::{erased::ErasedActorContext, TypedScheduleOncePayload},
     supervision::SupervisorSignal,
   },
@@ -638,6 +638,11 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   }
 
   fn take_carried_adapter_input<U: Send + 'static>(message: Message) -> Result<Box<dyn Any + Send>, Message> {
+    if TypeId::of::<U>() == TypeId::of::<Box<dyn Any + Send>>() {
+      if let Some(carried) = message.downcast_ref::<ErasedCarriedMessage>() {
+        return carried.take().ok_or(message);
+      }
+    }
     if let Some(carried) = message.downcast_ref::<CarriedMessage<U>>() {
       return carried.take().map(|value| Box::new(value) as Box<dyn Any + Send>).ok_or(message);
     }

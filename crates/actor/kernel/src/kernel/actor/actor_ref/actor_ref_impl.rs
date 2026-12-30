@@ -433,6 +433,12 @@ impl ActorRef {
     self.identity().path.clone()
   }
 
+  /// Borrows the path of the actor without cloning its inner reference count.
+  #[doc(hidden)]
+  pub fn path_ref(&self) -> &ActorPath {
+    &self.identity().path
+  }
+
   /// Returns whether this handle's mailbox is already closed, as a stopped
   /// actor's is. A handle that runs a function has no mailbox to close.
   pub(crate) fn mailbox_is_closed(&self) -> bool {
@@ -982,7 +988,7 @@ static IGNORE_REF: Once<ActorRef> = Once::new();
 /// is asked.
 static NO_SENDER_CORE: Once<ActorRefCore> = Once::new();
 
-fn no_sender_core() -> &'static ActorRefCore {
+pub(super) fn no_sender_core() -> &'static ActorRefCore {
   NO_SENDER_CORE.call_once(|| {
     let path = RootActorPath::new(Address::new("fraktor", "local")).with_child("temp").with_child("no-sender");
     let identity = ActorRefIdentity { kind: ActorRefKind::NoSender, ..ActorRefIdentity::new(next_actor_id(), 0, path) };

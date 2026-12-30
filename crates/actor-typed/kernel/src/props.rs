@@ -135,8 +135,19 @@ impl Props {
     self.prepend(PropsEntry::Tags(tags))
   }
 
-  fn kinds(&self) -> Vec<PropsEntryKind> {
-    self.entries.iter().map(PropsEntry::kind).collect()
+  fn first_index_of_kind(&self, target: PropsEntryKind) -> Option<usize> {
+    if self.entries.is_empty() {
+      return None;
+    }
+    if self.entries.len() <= 8 {
+      let mut kinds = [PropsEntryKind::Dispatcher; 8];
+      for (slot, entry) in kinds.iter_mut().zip(&self.entries) {
+        *slot = entry.kind();
+      }
+      return PropsLookup::first_index_of(&kinds[..self.entries.len()], target);
+    }
+    let kinds: Vec<PropsEntryKind> = self.entries.iter().map(PropsEntry::kind).collect();
+    PropsLookup::first_index_of(&kinds, target)
   }
 
   /// Returns the first [`DispatcherSelector`] in the chain, or `None` when
@@ -145,8 +156,7 @@ impl Props {
   /// Mirrors `Props.firstOrElse[DispatcherSelector]`.
   #[must_use]
   pub fn first_dispatcher(&self) -> Option<&DispatcherSelector> {
-    let kinds = self.kinds();
-    let idx = PropsLookup::first_index_of(&kinds, PropsEntryKind::Dispatcher)?;
+    let idx = self.first_index_of_kind(PropsEntryKind::Dispatcher)?;
     match &self.entries[idx] {
       | PropsEntry::Dispatcher(selector) => Some(selector),
       | PropsEntry::Mailbox(_) | PropsEntry::Tags(_) => None,
@@ -193,8 +203,7 @@ impl Props {
   /// Mirrors `Props.firstOrElse[MailboxSelector]`.
   #[must_use]
   pub fn first_mailbox(&self) -> Option<&MailboxSelector> {
-    let kinds = self.kinds();
-    let idx = PropsLookup::first_index_of(&kinds, PropsEntryKind::Mailbox)?;
+    let idx = self.first_index_of_kind(PropsEntryKind::Mailbox)?;
     match &self.entries[idx] {
       | PropsEntry::Mailbox(selector) => Some(selector),
       | PropsEntry::Dispatcher(_) | PropsEntry::Tags(_) => None,
@@ -238,7 +247,7 @@ impl Props {
   /// Mirrors `Props.firstOrElse[ActorTags]`.
   #[must_use]
   pub fn first_tags(&self) -> Option<&ActorTags> {
-    let idx = PropsLookup::first_index_of(&self.kinds(), PropsEntryKind::Tags)?;
+    let idx = self.first_index_of_kind(PropsEntryKind::Tags)?;
     match &self.entries[idx] {
       | PropsEntry::Tags(tags) => Some(tags),
       | PropsEntry::Dispatcher(_) | PropsEntry::Mailbox(_) => None,

@@ -46,11 +46,16 @@ impl<'a, T: 'static> LentMessage<'a, T> {
     Self { envelope, message: envelope.lend_out() }
   }
 
+  /// Wraps a message already marked as `CarriedSlot::Lent` in `envelope`.
+  pub(super) const fn from_lent(envelope: &'a CarriedMessage<T>, message: Held<T>) -> Self {
+    Self { envelope, message: Some(message) }
+  }
+
   /// Lends the message of `envelope` when it is a `U`, waiting while
   /// another reader has it out, and returns `None` at once, without
   /// lending or waiting, when it is not.
   pub(crate) fn lend_carrying<U: 'static>(envelope: &'a CarriedMessage<T>) -> Option<Self> {
-    envelope.carries::<U>().then(|| Self::lend(envelope))
+    CarriedMessage::<T>::carries::<U>().then(|| Self::lend(envelope))
   }
 
   /// Lends the messages of two different envelopes, the envelope at the lower

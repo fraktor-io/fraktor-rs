@@ -16,7 +16,7 @@
 
 //! The constructors of behaviors.
 
-use alloc::{boxed::Box, collections::BTreeMap, string::String, sync::Arc};
+use alloc::{collections::BTreeMap, string::String, sync::Arc};
 use core::fmt;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -265,7 +265,8 @@ impl Behaviors {
     T: 'static,
     F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
   {
-    Behavior::receive(ReceiveBehavior::total(on_message, None))
+    let signal = None::<fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError>>;
+    Behavior::receive(ReceiveBehavior::total(on_message, signal))
   }
 
   /// Returns a behavior that hands each message, with the context, to
@@ -299,7 +300,7 @@ impl Behaviors {
     F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
     G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
   {
-    Behavior::receive(ReceiveBehavior::total(on_message, Some(Box::new(on_signal))))
+    Behavior::receive(ReceiveBehavior::total(on_message, Some(on_signal)))
   }
 
   /// Returns a behavior that reacts to signals only: it keeps itself for

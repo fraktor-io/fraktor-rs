@@ -52,7 +52,7 @@ use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   adapter::{classic::ClassicActorSystemOps, PropsAdapter},
-  internal::{adapter::classic::ClassicRef, receptionist::LocalReceptionist},
+  internal::receptionist::LocalReceptionist,
   props::Props,
   receptionist::id::ReceptionistId,
 };
@@ -170,7 +170,7 @@ impl Receptionist {
     let actor = system
       .system_actor_of(props, "localReceptionist")
       .map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))?;
-    Ok(Self::new(ActorRef::new(Arc::new(ClassicRef::new(actor)))))
+    Ok(Self::new(ActorRef::from_classic(actor)))
   }
 
   /// Returns the actor that handles this system's receptionist commands.

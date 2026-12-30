@@ -16,83 +16,94 @@
 
 //! The behavior that `Behaviors::receive` builds.
 
-use alloc::boxed::Box;
-use core::any::Any;
+use alloc::{boxed::Box, sync::Arc};
+use core::{any::Any, marker::PhantomData};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
   behavior::{Behavior, ExtensibleBehavior, PartialReceive, Signal},
   context::ActorContext,
-  internal::adapter::actor::TypeMismatchMessage,
+  internal::{adapter::actor::TypeMismatchMessage, behavior::ErasedReceiveBehavior},
 };
-
-/// Handles the message in the slot with the given function, which puts it back
-/// into the slot when it does not take it.
-type OnMessage<T> =
-  Box<dyn Fn(&mut dyn ActorContext<T>, &mut Option<T>) -> Result<Behavior<T>, ActorError> + Send + Sync>;
-
-/// Handles a signal with the given function.
-type OnSignal<T> = Box<dyn Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync>;
 
 /// A behavior that hands each message to a function, and each signal to
 /// another one or, without it, leaves every signal unhandled. A message the
 /// function gives back is left unhandled.
 ///
+/// Stores both handler closures inline so `Behavior::receive` allocates a
+/// single `Arc<dyn ErasedReceiveBehavior<T>>` with no inner `Box` indirection.
+///
 /// Mirrors `BehaviorImpl.ReceiveBehavior` and `ReceiveMessageBehavior`, whose
 /// `onSignal` defaults to `unhandledSignal` (`BehaviorImpl.scala:73-76`): a
 /// [`Signal::MessageAdaptionFailure`] the behavior leaves unhandled fails it
 /// with the cause, so its supervision handles the failure.
-pub(crate) struct ReceiveBehavior<T: 'static> {
-  on_message: OnMessage<T>,
-  on_signal: Option<OnSignal<T>>,
+pub(crate) struct ReceiveBehavior<T: 'static, F, G> {
+  on_message: F,
+  on_signal: Option<G>,
+  _message: PhantomData<fn(T)>,
 }
 
-impl<T: 'static> ReceiveBehavior<T> {
+impl<T: 'static, F, G> ReceiveBehavior<T, F, G>
+where
+  F: Fn(&mut dyn ActorContext<T>, &mut Option<T>) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+{
+  /// Builds a receive behavior directly from an in-place message handler and
+  /// an optional signal handler.
+  pub(crate) const fn new(on_message: F, on_signal: Option<G>) -> Self {
+    Self { on_message, on_signal, _message: PhantomData }
+  }
+}
+
+impl<T: 'static> ReceiveBehavior<T, (), ()> {
   /// Hands every message to `on_message`, which takes it for good.
-  pub(crate) fn total(
-    on_message: impl Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
-    on_signal: Option<OnSignal<T>>,
-  ) -> Self {
-    let on_message = move |ctx: &mut dyn ActorContext<T>, slot: &mut Option<T>| on_message(ctx, Self::take(slot));
-    Self { on_message: Box::new(on_message), on_signal }
+  pub(crate) fn total<F, G>(on_message: F, on_signal: Option<G>) -> Arc<dyn ErasedReceiveBehavior<T>>
+  where
+    F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+    G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  {
+    Arc::new(ReceiveBehavior::new(
+      move |ctx: &mut dyn ActorContext<T>, slot: &mut Option<T>| on_message(ctx, Self::take(slot)),
+      on_signal,
+    ))
   }
 
   /// Hands every message to `on_message`, which may give it back unhandled.
-  pub(crate) fn partial(
-    on_message: impl Fn(&mut dyn ActorContext<T>, T) -> Result<PartialReceive<T>, ActorError> + Send + Sync + 'static,
-  ) -> Self {
-    let on_message = move |ctx: &mut dyn ActorContext<T>, slot: &mut Option<T>| {
-      Ok(on_message(ctx, Self::take(slot))?.into_behavior_returning(slot))
-    };
-    Self { on_message: Box::new(on_message), on_signal: None }
+  pub(crate) fn partial<F>(on_message: F) -> Arc<dyn ErasedReceiveBehavior<T>>
+  where
+    F: Fn(&mut dyn ActorContext<T>, T) -> Result<PartialReceive<T>, ActorError> + Send + Sync + 'static,
+  {
+    let signal = None::<fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError>>;
+    Arc::new(ReceiveBehavior::new(
+      move |ctx: &mut dyn ActorContext<T>, slot: &mut Option<T>| {
+        Ok(on_message(ctx, Self::take(slot))?.into_behavior_returning(slot))
+      },
+      signal,
+    ))
   }
 
   /// Takes the message that the interpreter has put into `slot`.
+  #[inline]
   fn take(slot: &mut Option<T>) -> T {
     slot.take().expect("a behavior is handed a message")
   }
+}
 
-  /// Hands the message in `slot` to the function. A message that the function
-  /// gives back is in `slot` again, and the answer is `unhandled`.
-  pub(crate) fn receive_in_place(
-    &self,
-    ctx: &mut dyn ActorContext<T>,
-    slot: &mut Option<T>,
-  ) -> Result<Behavior<T>, ActorError> {
+impl<T: 'static, F, G> ErasedReceiveBehavior<T> for ReceiveBehavior<T, F, G>
+where
+  F: Fn(&mut dyn ActorContext<T>, &mut Option<T>) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+{
+  fn receive_in_place(&self, ctx: &mut dyn ActorContext<T>, slot: &mut Option<T>) -> Result<Behavior<T>, ActorError> {
     (self.on_message)(ctx, slot)
   }
 
-  /// Downcasts a type-erased `message` to `T` and hands it to the function,
-  /// returning any declined payload without collapsing it to `unhandled`.
-  pub(crate) fn receive_any_partial(
+  fn receive_any_partial(
     &self,
     ctx: &mut dyn ActorContext<T>,
     message: Box<dyn Any + Send>,
-  ) -> Result<PartialReceive<T>, ActorError>
-  where
-    T: Send + 'static,
-  {
+  ) -> Result<PartialReceive<T>, ActorError> {
     let typed = TypeMismatchMessage::typed_message::<T>(message)?;
     let mut slot = Some(typed);
     let next = self.receive_in_place(ctx, &mut slot)?;
@@ -100,7 +111,11 @@ impl<T: 'static> ReceiveBehavior<T> {
   }
 }
 
-impl<T: 'static> ExtensibleBehavior<T> for ReceiveBehavior<T> {
+impl<T: 'static, F, G> ExtensibleBehavior<T> for ReceiveBehavior<T, F, G>
+where
+  F: Fn(&mut dyn ActorContext<T>, &mut Option<T>) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+{
   fn receive(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<Behavior<T>, ActorError> {
     self.receive_in_place(ctx, &mut Some(message))
   }

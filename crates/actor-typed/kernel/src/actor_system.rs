@@ -54,7 +54,7 @@ use crate::{
   eventstream::{EventStream, EventStreamCommand},
   extension::{ExtensionId, ExtensionSetup, TypedExtension, TypedExtensionId, TypedExtensionsSetup},
   internal::{
-    adapter::{actor::ActorAdapter, classic::ClassicRef, guardian::GuardianStart, logger::SystemActorLogger},
+    adapter::{actor::ActorAdapter, guardian::GuardianStart, logger::SystemActorLogger},
     receptionist::ServiceKeySerializer,
     MiscMessageSerializer,
   },
@@ -332,7 +332,7 @@ impl<T: Send + 'static> ActorSystem<T> {
   }
 
   pub(crate) fn from_classic(classic: ClassicActorSystem) -> Self {
-    let guardian = ActorRef::new(Arc::new(ClassicRef::new(classic.guardian())));
+    let guardian = ActorRef::from_classic(classic.guardian());
     let scheduler = classic.scheduler().to_typed();
     let logger: Arc<dyn ActorLogger + Send + Sync> = Arc::new(SystemActorLogger::from_classic(&classic));
     Self { classic, guardian, scheduler, logger }
@@ -501,7 +501,7 @@ impl<T: Send + 'static> ActorSystem<T> {
   ) -> Result<ActorRef<U>, ActorCreationError> {
     let system = self.classic.downgrade();
     let actor = system.system_actor_of(PropsAdapter::system_actor_props(behavior), name)?;
-    Ok(ActorRef::new(Arc::new(ClassicRef::new(actor))))
+    Ok(ActorRef::from_classic(actor))
   }
 
   /// Asks the system to terminate, and returns the future that completes
@@ -556,7 +556,7 @@ impl<T: Send + 'static> ActorSystem<T> {
   /// Mirrors `ActorSystem.deadLetters`.
   pub fn dead_letters<U: Send + 'static>(&self) -> ActorRef<U> {
     let dead = self.classic.dead_letters();
-    ActorRef::new(Arc::new(ClassicRef::new(dead)))
+    ActorRef::from_classic(dead)
   }
 
   /// Returns an actor reference that ignores all incoming messages.

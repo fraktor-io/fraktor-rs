@@ -39,6 +39,10 @@ use core::fmt;
 /// Decides the directive for a failing child with kernel supervision facts.
 type ContextDecider = dyn Fn(SupervisionContext, &ActorRef, &FailureCause) -> Directive + Send + Sync;
 
+/// Stateless decider that also returns an optional failure cause to record for
+/// a watched child on the supervising cell.
+type RecordingContextDecider = fn(SupervisionContext, &ActorRef, &FailureCause) -> (Directive, Option<FailureCause>);
+
 /// Notified once a child of the strategy's owner has terminated.
 ///
 /// Mirrors `SupervisorStrategy.handleChildTerminated(context, child,
@@ -129,6 +133,10 @@ enum Policy {
   /// Stop every failure that is an `Exception`, and escalate any other, as
   /// `SupervisorStrategy.stoppingStrategy` does.
   StopAlways,
+  /// Stateless stopping policy carrying a function-pointer recording decider
+  /// and log filter inline inside `Policy`'s existing union footprint (zero
+  /// heap allocations and zero size growth on `SupervisorStrategy`).
+  StopWithFn { decider: RecordingContextDecider, log_filter: fn(&FailureCause) -> bool },
   /// Restart a failure until `max_retries` requests are used, and stop when
   /// they run out.
   ///
@@ -205,6 +213,24 @@ impl SupervisorStrategy {
       policy: Policy::StopAlways,
       decider: None,
       decider_custom: false,
+      child_terminated: None,
+      logging_enabled: true,
+      log_filter: None,
+    }
+  }
+
+  /// Returns a stopping strategy backed by stateless function pointers for
+  /// child-failure recording and log filtering, performing zero heap
+  /// allocations and adding zero bytes to `SupervisorStrategy`.
+  #[doc(hidden)]
+  pub const fn stopping_strategy_with_fn(
+    decider: fn(SupervisionContext, &ActorRef, &FailureCause) -> (Directive, Option<FailureCause>),
+    log_filter: fn(&FailureCause) -> bool,
+  ) -> Self {
+    Self {
+      policy: Policy::StopWithFn { decider, log_filter },
+      decider: None,
+      decider_custom: true,
       child_terminated: None,
       logging_enabled: true,
       log_filter: None,
@@ -348,7 +374,7 @@ impl SupervisorStrategy {
           | None => Some((max_retries, None)),
         }
       },
-      | Policy::RestartAlways | Policy::StopAlways => None,
+      | Policy::RestartAlways | Policy::StopAlways | Policy::StopWithFn { .. } => None,
     }
   }
 
@@ -450,7 +476,7 @@ impl SupervisorStrategy {
 
   /// Returns whether a per-failure logging filter is installed.
   pub(crate) fn has_log_filter(&self) -> bool {
-    self.log_filter.is_some()
+    self.log_filter.is_some() || matches!(self.policy, Policy::StopWithFn { .. })
   }
 
   /// Returns whether this strategy should log `cause`.
@@ -458,7 +484,13 @@ impl SupervisorStrategy {
     if !self.logging_enabled {
       return false;
     }
-    self.log_filter.as_ref().is_none_or(|filter| filter(cause))
+    if let Some(filter) = &self.log_filter {
+      return filter(cause);
+    }
+    if let Policy::StopWithFn { log_filter, .. } = self.policy {
+      return log_filter(cause);
+    }
+    true
   }
 
   /// Returns whether `other` equals this strategy as Pekko's strategies
@@ -477,7 +509,7 @@ impl SupervisorStrategy {
   /// The family, the count and the range that Pekko's case-class equality reads.
   fn pekko_parameters(&self) -> (bool, Option<u32>, Option<Duration>) {
     match self.policy {
-      | Policy::RestartAlways | Policy::StopAlways => (false, None, None),
+      | Policy::RestartAlways | Policy::StopAlways | Policy::StopWithFn { .. } => (false, None, None),
       | Policy::OneForOne { max_retries, window, .. } => (false, max_retries.maximum(), window.duration()),
       | Policy::AllForOne { max_retries, window } => (true, max_retries.maximum(), window.duration()),
     }
@@ -500,7 +532,7 @@ impl SupervisorStrategy {
         self.keep_decider(Self::default_decider);
         Policy::OneForOne { max_retries, window: RestartWindow::Unbounded, restart_initialization_failures: false }
       },
-      | Policy::StopAlways => {
+      | Policy::StopAlways | Policy::StopWithFn { .. } => {
         self.keep_decider(|_child, cause| match cause.kind() {
           | FailureKind::NonException => Directive::Escalate,
           | _ => Directive::Stop,
@@ -522,6 +554,11 @@ impl SupervisorStrategy {
   pub(crate) fn with_observers_of(mut self, other: &Self) -> Self {
     self.logging_enabled = other.logging_enabled;
     self.log_filter = other.log_filter.clone();
+    if self.log_filter.is_none() {
+      if let Policy::StopWithFn { log_filter, .. } = other.policy {
+        self.log_filter = Some(Arc::from(Box::new(log_filter) as Box<LogFilter>));
+      }
+    }
     self.child_terminated = other.child_terminated.clone();
     self
   }
@@ -546,7 +583,7 @@ impl SupervisorStrategy {
   pub(crate) fn max_nr_of_retries(&self) -> Option<u32> {
     match self.policy {
       | Policy::OneForOne { max_retries, .. } | Policy::AllForOne { max_retries, .. } => max_retries.maximum(),
-      | Policy::RestartAlways | Policy::StopAlways => None,
+      | Policy::RestartAlways | Policy::StopAlways | Policy::StopWithFn { .. } => None,
     }
   }
 
@@ -554,7 +591,7 @@ impl SupervisorStrategy {
   pub(crate) fn within_time_range(&self) -> Option<Duration> {
     match self.policy {
       | Policy::OneForOne { window, .. } | Policy::AllForOne { window, .. } => window.duration(),
-      | Policy::RestartAlways | Policy::StopAlways => None,
+      | Policy::RestartAlways | Policy::StopAlways | Policy::StopWithFn { .. } => None,
     }
   }
 
@@ -567,7 +604,7 @@ impl SupervisorStrategy {
   pub(crate) fn decide(&self, failure: FailureKind) -> Directive {
     let policy = match self.policy {
       | Policy::RestartAlways => SupervisionPolicy::Default,
-      | Policy::StopAlways => SupervisionPolicy::StopAlways,
+      | Policy::StopAlways | Policy::StopWithFn { .. } => SupervisionPolicy::StopAlways,
       | Policy::AllForOne { .. } => SupervisionPolicy::AllForOne,
       | Policy::OneForOne { restart_initialization_failures, .. } => {
         SupervisionPolicy::OneForOne { restart_initialization_failures }
@@ -590,10 +627,24 @@ impl SupervisorStrategy {
     child: &ActorRef,
     cause: &FailureCause,
   ) -> Directive {
-    let Some(decider) = &self.decider else {
-      return self.decide(cause.kind());
-    };
-    decider(context, child, cause)
+    self.decide_for_child_with_context_recording(context, child, cause).0
+  }
+
+  /// Like [`Self::decide_for_child_with_context`], returning any failure cause
+  /// that a recording decider chose to record for a watched child.
+  pub(crate) fn decide_for_child_with_context_recording(
+    &self,
+    context: SupervisionContext,
+    child: &ActorRef,
+    cause: &FailureCause,
+  ) -> (Directive, Option<FailureCause>) {
+    if let Some(decider) = &self.decider {
+      return (decider(context, child, cause), None);
+    }
+    if let Policy::StopWithFn { decider, .. } = self.policy {
+      return decider(context, child, cause);
+    }
+    (self.decide(cause.kind()), None)
   }
 
   /// Runs the child-terminated hook, if one is installed.
@@ -618,7 +669,7 @@ impl fmt::Debug for SupervisorStrategy {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self.policy {
       | Policy::RestartAlways => formatter.write_str("SupervisorStrategy::RestartAlways"),
-      | Policy::StopAlways => formatter.write_str("SupervisorStrategy::StopAlways"),
+      | Policy::StopAlways | Policy::StopWithFn { .. } => formatter.write_str("SupervisorStrategy::StopAlways"),
       | Policy::OneForOne { max_retries, window, restart_initialization_failures } => formatter
         .debug_struct("SupervisorStrategy::OneForOne")
         .field("max_retries", &max_retries)

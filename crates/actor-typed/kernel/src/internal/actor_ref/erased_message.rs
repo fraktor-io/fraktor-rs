@@ -21,7 +21,7 @@ use core::any::{type_name, Any};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 
-use crate::internal::{adapter::carried::CarriedMessage, context::erased::ErasedContextView};
+use crate::internal::{adapter::carried::ErasedCarriedMessage, context::erased::ErasedContextView};
 
 /// A message and the Rust type name that `dyn Any` cannot recover after boxing.
 pub struct ErasedMessage {
@@ -44,6 +44,6 @@ impl ErasedMessage {
   }
 
   pub(crate) fn deliver(self, target: &ClassicActorRef) {
-    target.tell(CarriedMessage::erased(self.payload, self.name).into_message(), target.no_sender());
+    target.tell(ErasedCarriedMessage::erased(self.payload, self.name).into_message(), target.no_sender());
   }
 }

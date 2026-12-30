@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::actor::{
 use crate::{
   actor_ref::ActorRef,
   eventstream::{CommandKind, EventStreamAdapter, EventStreamCommand, Subscription},
-  internal::adapter::{carried::CarriedMessage, classic::ClassicRef},
+  internal::adapter::carried::CarriedMessage,
 };
 
 /// The typed front of a system's event stream.
@@ -73,7 +73,7 @@ impl EventStream {
     let actor = system
       .system_actor_of(EventStreamAdapter::props(), "eventstream")
       .map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))?;
-    Ok(Self { actor: ActorRef::new(Arc::new(ClassicRef::new(actor))) })
+    Ok(Self { actor: ActorRef::from_classic(actor) })
   }
 
   /// Returns the actor that handles this system's event stream commands.

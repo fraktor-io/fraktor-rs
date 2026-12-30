@@ -21,6 +21,7 @@
 //! `org.apache.pekko.actor.typed.internal.adapter`.
 
 mod adapter;
+mod adapter_cold_state;
 mod adapter_state;
 mod composed_stopping_behavior;
 mod composed_stopping_error;
@@ -28,6 +29,7 @@ mod context_adapter;
 mod type_mismatch_message;
 
 pub(crate) use adapter::ActorAdapter;
+pub(crate) use adapter_cold_state::ActorAdapterColdState;
 pub(crate) use adapter_state::ActorAdapterState;
 pub(crate) use composed_stopping_behavior::ComposedStoppingBehavior;
 pub(crate) use context_adapter::ActorContextAdapter;

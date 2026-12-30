@@ -45,6 +45,43 @@ use crate::kernel::routing::router_config::GroupRouterConfig;
 use crate::kernel::routing::router_config::RouterConfig;
 type ActorFactory = Arc<dyn Fn(&mut ActorContext<'_>) -> Box<dyn Actor> + Send + Sync>;
 
+/// Built-in static mailbox identifier stored inline in `Props` padding bytes so
+/// default typed props allocate no `Arc<str>` and add zero bytes to `Props`.
+#[derive(Clone, Copy)]
+enum BuiltinMailbox {
+  None,
+  TypedDefault,
+}
+
+impl BuiltinMailbox {
+  const TYPED_DEFAULT_ID: &str = "pekko.actor.typed.default-mailbox";
+
+  const fn as_str(self) -> Option<&'static str> {
+    match self {
+      | Self::None => None,
+      | Self::TypedDefault => Some(Self::TYPED_DEFAULT_ID),
+    }
+  }
+}
+
+/// Built-in static dispatcher identifier stored inline in `Props` padding bytes.
+#[derive(Clone, Copy)]
+enum BuiltinDispatcher {
+  None,
+  SameAsParent,
+}
+
+impl BuiltinDispatcher {
+  const SAME_AS_PARENT_ID: &str = "..";
+
+  const fn as_str(self) -> Option<&'static str> {
+    match self {
+      | Self::None => None,
+      | Self::SameAsParent => Some(Self::SAME_AS_PARENT_ID),
+    }
+  }
+}
+
 /// A recipe that creates an actor when the system is asked to start it.
 ///
 /// Mirrors `org.apache.pekko.actor.Props`, which packages a factory, the actor
@@ -60,6 +97,8 @@ pub struct Props {
   actor_log_class: ActorLogClass,
   actor_kind: ActorKind,
   has_delivery_hooks: bool,
+  builtin_dispatcher: BuiltinDispatcher,
+  builtin_mailbox: BuiltinMailbox,
   mailbox_requirement: Option<Arc<MailboxRequirement>>,
   dispatcher: Option<Arc<str>>,
   mailbox: Option<Arc<str>>,
@@ -265,6 +304,8 @@ impl Props {
       actor_log_class: ActorLogClass::of::<A>(),
       actor_kind: ActorKind::Classic,
       has_delivery_hooks: false,
+      builtin_dispatcher: BuiltinDispatcher::None,
+      builtin_mailbox: BuiltinMailbox::None,
       mailbox_requirement: A::mailbox_requirement().map(Arc::new),
       dispatcher: None,
       mailbox: None,
@@ -308,7 +349,13 @@ impl Props {
   /// and the resolved definition decides the actor's stash and mailbox
   /// capacities.
   pub fn with_dispatcher(mut self, name: &str) -> Self {
-    self.dispatcher = Some(Arc::from(name));
+    if name == BuiltinDispatcher::SAME_AS_PARENT_ID {
+      self.dispatcher = None;
+      self.builtin_dispatcher = BuiltinDispatcher::SameAsParent;
+    } else {
+      self.dispatcher = Some(Arc::from(name));
+      self.builtin_dispatcher = BuiltinDispatcher::None;
+    }
     self
   }
 
@@ -316,7 +363,7 @@ impl Props {
   ///
   /// Mirrors `Props.dispatcher`, narrowed to the name record this port keeps.
   pub fn dispatcher(&self) -> Option<&str> {
-    self.dispatcher.as_deref()
+    self.dispatcher.as_deref().or_else(|| self.builtin_dispatcher.as_str())
   }
 
   /// Records the name of the mailbox the actor should use.
@@ -331,7 +378,13 @@ impl Props {
   /// capacity can fall back to the dispatcher's definition.
   /// A router uses this mailbox for its head and, for a pool, its routees.
   pub fn with_mailbox(mut self, name: &str) -> Self {
-    self.mailbox = Some(Arc::from(name));
+    if name == BuiltinMailbox::TYPED_DEFAULT_ID {
+      self.mailbox = None;
+      self.builtin_mailbox = BuiltinMailbox::TypedDefault;
+    } else {
+      self.mailbox = Some(Arc::from(name));
+      self.builtin_mailbox = BuiltinMailbox::None;
+    }
     self
   }
 
@@ -339,7 +392,7 @@ impl Props {
   ///
   /// Mirrors `Props.mailbox`, narrowed to the name record this port keeps.
   pub fn mailbox(&self) -> Option<&str> {
-    self.mailbox.as_deref()
+    self.mailbox.as_deref().or_else(|| self.builtin_mailbox.as_str())
   }
 
   /// Records the actor tags attached to this recipe's deployment.
@@ -461,12 +514,12 @@ impl Props {
 
   /// The dispatcher name this recipe records, as a deployment setting.
   pub(crate) fn dispatcher_setting(&self) -> DeploySetting<String> {
-    self.dispatcher.as_deref().map_or(DeploySetting::NotGiven, |name| DeploySetting::Given(String::from(name)))
+    self.dispatcher().map_or(DeploySetting::NotGiven, |name| DeploySetting::Given(String::from(name)))
   }
 
   /// The mailbox name this recipe records, as a deployment setting.
   pub(crate) fn mailbox_setting(&self) -> DeploySetting<String> {
-    self.mailbox.as_deref().map_or(DeploySetting::NotGiven, |name| DeploySetting::Given(String::from(name)))
+    self.mailbox().map_or(DeploySetting::NotGiven, |name| DeploySetting::Given(String::from(name)))
   }
 
   pub(crate) fn deploy_section(&self) -> DeploymentSection {
@@ -532,8 +585,16 @@ impl Props {
   /// [`with_deploy`](Self::with_deploy) layers the two instead.
   #[must_use]
   pub fn with_replaced_deploy(mut self, deploy: &Deploy) -> Self {
-    self.dispatcher = deploy.dispatcher.clone().name().given().map(|name| Arc::from(name.as_str()));
-    self.mailbox = deploy.mailbox.clone().name().given().map(|name| Arc::from(name.as_str()));
+    self.dispatcher = None;
+    self.builtin_dispatcher = BuiltinDispatcher::None;
+    if let Some(name) = deploy.dispatcher.clone().name().given() {
+      self = self.with_dispatcher(name.as_str());
+    }
+    self.mailbox = None;
+    self.builtin_mailbox = BuiltinMailbox::None;
+    if let Some(name) = deploy.mailbox.clone().name().given() {
+      self = self.with_mailbox(name.as_str());
+    }
     self
       .with_deployed_router(deploy.router.clone())
       .with_placement(&deploy.path, deploy.scope.clone(), deploy.section.clone())
@@ -556,6 +617,7 @@ impl Props {
     A: Actor + 'static,
   {
     let mut head = Self::new(factory).with_dispatcher(dispatcher);
+    head.builtin_mailbox = self.builtin_mailbox;
     head.mailbox.clone_from(&self.mailbox);
     head.deploy_path.clone_from(&self.deploy_path);
     head.scope.clone_from(&self.scope);
@@ -602,6 +664,8 @@ impl Props {
       actor_log_class: self.actor_log_class,
       actor_kind: self.actor_kind,
       has_delivery_hooks: self.has_delivery_hooks,
+      builtin_dispatcher: self.builtin_dispatcher,
+      builtin_mailbox: self.builtin_mailbox,
       mailbox_requirement: self.mailbox_requirement.clone(),
       dispatcher: self.dispatcher.clone(),
       mailbox: self.mailbox.clone(),
@@ -635,6 +699,8 @@ impl Clone for Props {
       actor_log_class: self.actor_log_class,
       actor_kind: self.actor_kind,
       has_delivery_hooks: self.has_delivery_hooks,
+      builtin_dispatcher: self.builtin_dispatcher,
+      builtin_mailbox: self.builtin_mailbox,
       mailbox_requirement: self.mailbox_requirement.clone(),
       dispatcher: self.dispatcher.clone(),
       mailbox: self.mailbox.clone(),
