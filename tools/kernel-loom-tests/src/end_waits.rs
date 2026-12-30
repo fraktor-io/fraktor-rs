@@ -24,7 +24,7 @@ use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::WakeSignal;
 use loom::thread;
 
-use crate::atomics::{AtomicBool, AtomicUsize, Ordering};
+use crate::atomics::{AtomicBool, Ordering};
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
@@ -49,28 +49,6 @@ pub fn the_last_work_ends() {
   system.wait_until(|| system.reservations.live() == 0);
 
   worker.join().expect("the worker");
-}
-
-/// Another thread posts at the boundary, and then looks for a sleeper as
-/// `BoundaryGate::post` does. The boundary counts its envelopes with the
-/// weakest order there is, because the platform makes it.
-pub fn a_post_reaches_the_boundary() {
-  let system = System::with_work(0);
-  let posted = Arc::new(AtomicUsize::new(0));
-  assert_eq!(posted.load(Ordering::Relaxed), 0);
-  let sender = {
-    let (system, posted) = (system.clone(), Arc::clone(&posted));
-    thread::spawn(move || {
-      posted.fetch_add(1, Ordering::Relaxed);
-      if system.attention.has_sleepers_after_a_post() {
-        system.reservations.wake();
-      }
-    })
-  };
-
-  system.wait_until(|| posted.load(Ordering::Relaxed) > 0);
-
-  sender.join().expect("the sender");
 }
 
 /// A call into the system lets go of the boundary it has polled, while the

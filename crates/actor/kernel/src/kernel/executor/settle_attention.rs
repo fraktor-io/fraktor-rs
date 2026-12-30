@@ -16,8 +16,9 @@
 
 use portable_atomic::{fence, AtomicBool, Ordering};
 
-/// Whether a caller sleeps until the end of the system has moved on, readable
-/// without taking a lock.
+/// Two facts about the end of a system, readable without taking a lock:
+/// whether a caller sleeps until the end has moved on, and whether somebody
+/// told the system to end. Neither flag follows from the other.
 ///
 /// The caller raises its flag and then looks for what it waits for, and a
 /// context makes its change and then reads the flag. One of them has to see
@@ -25,10 +26,12 @@ use portable_atomic::{fence, AtomicBool, Ordering};
 /// that both the change and the look take gives that. Without one, only the
 /// one order of all `SeqCst` accesses and fences does: the caller's fence
 /// follows its flag ([`set_sleepers`](Self::set_sleepers)), and the context
-/// makes its change with a `SeqCst` access, or puts a fence behind it
-/// ([`has_sleepers_after_a_post`](Self::has_sleepers_after_a_post)).
+/// makes its change with a `SeqCst` access.
 pub(crate) struct SettleAttention {
+  /// Whether a caller sleeps until the end has moved on. It falls again when
+  /// the last such caller has taken its signal back.
   sleepers: AtomicBool,
+  /// Whether somebody told the system to end. It never falls.
   end: AtomicBool,
 }
 
@@ -66,14 +69,5 @@ impl SettleAttention {
   /// caller's look takes, or with a `SeqCst` access.
   pub(crate) fn has_sleepers(&self) -> bool {
     self.sleepers.load(Ordering::SeqCst)
-  }
-
-  /// Returns what [`has_sleepers`](Self::has_sleepers) does, for a context
-  /// that has posted an envelope at the boundary. The platform makes the
-  /// boundary, so the kernel does not know with which memory order the post
-  /// and the look for it access it.
-  pub(crate) fn has_sleepers_after_a_post(&self) -> bool {
-    fence(Ordering::SeqCst);
-    self.has_sleepers()
   }
 }

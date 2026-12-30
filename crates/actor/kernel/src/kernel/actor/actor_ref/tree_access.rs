@@ -39,7 +39,6 @@ impl ActorRef {
         let routed = RoutedBoundary {
           boundary: Arc::clone(&routed.boundary),
           system_route: Arc::clone(&routed.system_route),
-          gate: routed.gate.clone(),
           owner: Some(tables),
           parent_key: routed.parent_key,
           parent: routed.parent.clone(),
@@ -57,7 +56,6 @@ impl ActorRef {
         let routed = RoutedBoundary {
           boundary: Arc::clone(&routed.boundary),
           system_route: Arc::clone(&routed.system_route),
-          gate: routed.gate.clone(),
           owner: routed.owner.clone(),
           parent_key: routed.parent_key,
           parent: routed.parent.clone(),
@@ -90,7 +88,6 @@ impl ActorRef {
       | Endpoint::RoutedBoundary(routed) => RoutedBoundary {
         boundary: Arc::clone(&routed.boundary),
         system_route: Arc::clone(&routed.system_route),
-        gate: routed.gate.clone(),
         owner: routed.owner.clone(),
         parent_key: Some(parent.key()),
         parent: Some(parent.downgrade()),

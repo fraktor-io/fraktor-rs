@@ -23,8 +23,6 @@ define_execution_host!(QuietHost);
 type Model = (&'static str, Option<usize>, fn());
 
 const THE_LAST_WORK_ENDS: Model = ("the_last_work_ends", None, end_waits::the_last_work_ends);
-const A_POST_REACHES_THE_BOUNDARY: Model =
-  ("a_post_reaches_the_boundary", None, end_waits::a_post_reaches_the_boundary);
 const A_CALL_ENDS_BESIDE_THE_LAST_WORK: Model =
   ("a_call_ends_beside_the_last_work", Some(4), end_waits::a_call_ends_beside_the_last_work);
 const THE_END_COMPLETES_BESIDE_THE_LAST_WORK: Model =
@@ -52,7 +50,6 @@ fn failure_of((name, preemptions, model): Model, left_out: LeftOut) -> Option<St
 fn a_caller_that_goes_to_sleep_hears_of_every_change() {
   for model in [
     THE_LAST_WORK_ENDS,
-    A_POST_REACHES_THE_BOUNDARY,
     A_CALL_ENDS_BESIDE_THE_LAST_WORK,
     THE_END_COMPLETES_BESIDE_THE_LAST_WORK,
     THE_END_CLOSES_WITHOUT_A_COMPLETION_BESIDE_THE_LAST_WORK,
@@ -73,7 +70,7 @@ fn loom_finds_the_caller_that_nobody_wakes_without_one_order_of_all_seq_cst_acce
 
 #[test]
 fn loom_finds_the_caller_that_nobody_wakes_without_the_fences() {
-  for model in [THE_LAST_WORK_ENDS, A_POST_REACHES_THE_BOUNDARY, A_CALL_ENDS_BESIDE_THE_LAST_WORK] {
+  for model in [THE_LAST_WORK_ENDS, A_CALL_ENDS_BESIDE_THE_LAST_WORK] {
     let failure = failure_of(model, LeftOut::Fences);
 
     let message = failure.expect("loom finds the order in which neither side sees the other");

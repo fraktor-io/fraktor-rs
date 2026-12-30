@@ -541,7 +541,8 @@ impl Replay {
     let actor = self.system.sender.clone();
     let envelope = Envelope::new(actor.clone(), Message::new("listed"), actor.no_sender());
     self.call_system(c, None, move |system| {
-      assert!(system.deliver_on_pool(envelope).is_none(), "the list takes the envelope");
+      let taken = system.manual.follow_up(system.manual.queue_envelope(envelope));
+      assert!(taken.is_ok(), "the list takes the envelope");
     })?;
     self.refuse_ticket(c)
   }

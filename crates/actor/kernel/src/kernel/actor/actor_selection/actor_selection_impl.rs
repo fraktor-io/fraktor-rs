@@ -171,7 +171,7 @@ impl ActorSelection {
     match anchor.system_tables() {
       | Some(tables) => tables.anchored_selection(anchor, elements),
       | None => Self::new(
-        BoundaryGate::closed(),
+        BoundaryGate::detached(),
         anchor.clone(),
         anchor.clone(),
         ActorPath::new(anchor.path().root().clone(), elements),

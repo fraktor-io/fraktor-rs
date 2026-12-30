@@ -129,7 +129,6 @@ after that.
 | the end becomes complete | `ReservationTracker::arm_completion` |
 | a call into the system ends, and no work is live | `WakeWaiters` |
 | a timer becomes the first one that is due | `WakeWaiters` |
-| a message for a guardian comes to the boundary | `BoundaryGate::post` |
 | a task comes that the caller can run | `ManualExecutor::dispatch`, `finish_turn`, `return_run`, `notify` |
 | the end takes the runs out of their mailboxes and puts them into the list | `SharedTables::leave_gathered` |
 | an internal task comes or ends, or a termination callback ends | `InternalTaskExecutor::execute`, `leave` |
@@ -184,7 +183,7 @@ of the count (`ReservationTracker::live`) is `SeqCst` as well.
 
 A drive of the end meets the context whose work it finds in the same way. The drive
 raises the flag of the end, and then reads the count. The context gives its place in
-the count back, and then reads the flag (`SettleAttention::needs_settle`,
+the count back, and then reads the flag (`SettleAttention::is_end_raised`,
 `ReservationTracker::end_is_left_alone`). All of these are `SeqCst` accesses. So the
 drive does not find the context, or the context finds the end.
 
@@ -234,7 +233,7 @@ code of Pekko that it follows and each deliberate change.
 | `tail` | `WakeWaiters` |
 | `look1` to `look4` | `Executor::pool_drain_decision` |
 | `registers`, `asleep`, `wakes` | `EndWait::look`, `EndWait::run` |
-| `posts` | `BoundaryGate::post`, or `ShardBoundary::post` of a transport |
+| `posts` | `ShardBoundary::post` of a transport |
 | `keeps`, `handsBack` | a scheduler that keeps a run for a while. No code does that yet. |
 
 `live` of the model is the count of `ReservationTracker`, `list` the queue of
@@ -308,7 +307,6 @@ goes to sleep, and with a drive of the end beside a context whose work it finds.
 | Model | Threads | Orders that loom tries |
 | --- | --- | --- |
 | `the_last_work_ends` | 2 | 96 |
-| `a_post_reaches_the_boundary` | 2 | 230 |
 | `a_call_ends_beside_the_last_work` | 3 | 18,448, with at most four switches |
 | `the_end_completes_beside_the_last_work` | 3 | 12,700, with at most four switches |
 | `a_run_ends_beside_a_drive` | 2 | 15 |

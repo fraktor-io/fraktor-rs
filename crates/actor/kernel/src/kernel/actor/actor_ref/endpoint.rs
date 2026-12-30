@@ -25,22 +25,19 @@ use crate::kernel::executor::ActorCell;
 use crate::kernel::executor::BoundaryGate;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::executor::SharedTables;
-use crate::kernel::message::Envelope;
 use crate::kernel::routing::routed_endpoint::RoutedEndpoint;
 use crate::kernel::sync::{Arc, Weak};
 
 /// System-message handler attached to a boundary-backed handle (function
-/// reference, guardian, or temporary ask replier).
+/// reference or temporary ask replier).
 pub(crate) type SystemRoute = Arc<dyn Fn(SystemMessage, ActorRef) + Send + Sync>;
 
-/// A shard boundary paired with a system-message route (function references,
-/// guardians, and temporary ask repliers).
+/// A shard boundary of a handle's own paired with a system-message route
+/// (function references and temporary ask repliers). The guardians have a cell
+/// and a mailbox, as in Pekko (`ActorRefProvider.scala:541-606`).
 pub(crate) struct RoutedBoundary {
   pub(crate) boundary: Arc<dyn ShardBoundary>,
   pub(crate) system_route: SystemRoute,
-  /// The system's gate, when the boundary is the one the system was created
-  /// with (a guardian).
-  pub(crate) gate: Option<BoundaryGate>,
   /// The tables of the system that created the handle, when it is a function
   /// reference of that system.
   pub(crate) owner: Option<Weak<SharedTables>>,
@@ -52,17 +49,6 @@ pub(crate) struct RoutedBoundary {
   pub(crate) parent: Option<WeakActorRef>,
   /// Per-`FunctionRef` watch and liveness state, present on function references.
   pub(crate) function_ref: Option<Arc<FunctionRefState>>,
-}
-
-impl RoutedBoundary {
-  /// Posts `envelope` to the boundary, through the system's gate when the
-  /// handle has one.
-  pub(crate) fn post(&self, envelope: Envelope) {
-    match &self.gate {
-      | Some(gate) => gate.post(&*self.boundary, envelope),
-      | None => self.boundary.post(envelope),
-    }
-  }
 }
 
 /// The gate of a system: the endpoint of a path that resolved to no actor.
@@ -100,8 +86,8 @@ pub(crate) enum Endpoint {
   /// The gate of the system without a system-message route: a path that
   /// resolved to no actor.
   GatedBoundary(Arc<GatedBoundary>),
-  /// A shard boundary with a system-message route: a function reference, a
-  /// guardian, or a temporary ask replier.
+  /// A shard boundary with a system-message route: a function reference or a
+  /// temporary ask replier.
   RoutedBoundary(Arc<RoutedBoundary>),
   /// The dead letters boundary, with a weak link to its system's deadlines.
   DeadLetters(Arc<DeadLettersEndpoint>),
@@ -133,15 +119,6 @@ impl Endpoint {
     }
   }
 
-  /// Returns the system's gate this endpoint posts through, when it has one.
-  pub(crate) fn gate(&self) -> Option<&BoundaryGate> {
-    match self {
-      | Self::GatedBoundary(gated) => Some(&gated.gate),
-      | Self::RoutedBoundary(routed) => routed.gate.as_ref(),
-      | Self::Mailbox(_) | Self::Boundary(_) | Self::DeadLetters(_) | Self::Routed(_) | Self::Remote(_) => None,
-    }
-  }
-
   /// Returns whether `self` and `other` send to the same place.
   pub(crate) fn same_as(&self, other: &Self) -> bool {
     match (self, other) {
@@ -162,9 +139,8 @@ impl Endpoint {
       | Self::Routed(routed) => routed.head_mailbox().executor().and_then(|executor| executor.dead_letters()),
       | Self::DeadLetters(_) => Some(self_ref.clone()),
       | Self::GatedBoundary(gated) => gated.gate.dead_letters(),
-      | Self::RoutedBoundary(routed) => routed.gate.as_ref().and_then(BoundaryGate::dead_letters),
       | Self::Remote(remote) => remote.owner.upgrade().map(|tables| tables.dead_letters()),
-      | Self::Boundary(_) => None,
+      | Self::Boundary(_) | Self::RoutedBoundary(_) => None,
     }
   }
 
@@ -173,10 +149,7 @@ impl Endpoint {
     match self {
       | Self::Mailbox(mailbox) => mailbox.executor()?.system_tables(),
       | Self::GatedBoundary(gated) => gated.gate.system_tables(),
-      | Self::RoutedBoundary(routed) => match &routed.gate {
-        | Some(gate) => gate.system_tables(),
-        | None => routed.owner.as_ref()?.upgrade(),
-      },
+      | Self::RoutedBoundary(routed) => routed.owner.as_ref()?.upgrade(),
       | Self::DeadLetters(dead_letters) => dead_letters.owner.get()?.upgrade(),
       | Self::Routed(routed) => routed.head_mailbox().executor()?.system_tables(),
       | Self::Remote(remote) => remote.owner.upgrade(),
@@ -190,13 +163,12 @@ impl Endpoint {
     match self {
       | Self::Mailbox(mailbox) => mailbox.executor().and_then(|executor| executor.wait_drivers()),
       | Self::GatedBoundary(gated) => gated.gate.wait_drivers(),
-      | Self::RoutedBoundary(routed) => routed.gate.as_ref().and_then(BoundaryGate::wait_drivers),
       | Self::DeadLetters(dead_letters) => {
         dead_letters.owner.get().and_then(Weak::upgrade).map(|tables| tables.wait_drivers())
       },
       | Self::Routed(routed) => routed.head_mailbox().executor().and_then(|executor| executor.wait_drivers()),
       | Self::Remote(remote) => remote.owner.upgrade().map(|tables| tables.wait_drivers()),
-      | Self::Boundary(_) => None,
+      | Self::Boundary(_) | Self::RoutedBoundary(_) => None,
     }
   }
 
