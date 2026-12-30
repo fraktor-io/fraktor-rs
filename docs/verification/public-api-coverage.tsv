@@ -8262,7 +8262,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::add_mat_with_attribut
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::add_partial<S: Shape, M: Send + 'static>(&mut self, graph: &PartialGraph<S, M>) -> (S, Mat<M>)	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::add_partial_with_attributes<S: Shape, M: Send + 'static>(&mut self, graph: &PartialGraph<S, M>, inherited: &Attributes) -> (S, Mat<M>)	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::add_with_attributes<G: GraphStage>(&mut self, stage: impl Into<StageRef<G>>, attributes: Attributes) -> G::Shape	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::add_with_detached_inputs<T, G>(&mut self, stage: impl Into<StageRef<G>>) -> Result<UniformFanInShape<T>, GraphWiringError> where T: Send + 'static, G: GraphStage<Shape = UniformFanInShape<T>>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::add_with_detached_inputs<T, O, G>(&mut self, stage: impl Into<StageRef<G>>) -> Result<UniformFanInShape<T, O>, GraphWiringError> where T: Send + 'static, G: GraphStage<Shape = UniformFanInShape<T, O>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::build<M: Send + 'static>(mut self, root: Mat<M>) -> Result<ClosedGraph<M>, GraphWiringError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::build_closed(mut self) -> Result<ClosedGraph<NotUsed>, GraphWiringError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::build_partial<S: Shape, M: Send + 'static>(mut self, shape: S, root: Mat<M>) -> Result<PartialGraph<S, M>, GraphWiringError>	stream-blueprint-reuse

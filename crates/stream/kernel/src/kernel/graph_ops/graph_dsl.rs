@@ -183,18 +183,20 @@ impl GraphDsl {
   }
 
   /// Adds a fan-in `stage` with a [`Detacher`] in front of every inlet and returns the shape whose
-  /// inlets are the detachers' inlets (`GraphStages.withDetachedInputs`).
+  /// inlets are the detachers' inlets (`GraphStages.withDetachedInputs`, `GraphStages.scala:538-548`).
+  ///
+  /// The outlet keeps its element type `O`, which may differ from the element type `T` of the inlets.
   ///
   /// # Errors
   ///
   /// Returns [`GraphWiringError`] if connecting the detachers fails.
-  pub fn add_with_detached_inputs<T, G>(
+  pub fn add_with_detached_inputs<T, O, G>(
     &mut self,
     stage: impl Into<StageRef<G>>,
-  ) -> Result<UniformFanInShape<T>, GraphWiringError>
+  ) -> Result<UniformFanInShape<T, O>, GraphWiringError>
   where
     T: Send + 'static,
-    G: GraphStage<Shape = UniformFanInShape<T>>,
+    G: GraphStage<Shape = UniformFanInShape<T, O>>,
   {
     let inner = self.add(stage);
     let mut inlets = Vec::with_capacity(inner.inlets().len());
