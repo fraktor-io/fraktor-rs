@@ -41,6 +41,10 @@ impl<T: 'static, U: Send + 'static> ActorRefImpl<U> for UpcastRef<T, U> {
     self.inner.tell_any(ErasedMessage::new(message));
   }
 
+  fn tell_boxed(&self, message: ErasedMessage) {
+    self.inner.tell_any(message);
+  }
+
   fn tell_any(&self, message: ErasedMessage) {
     self.inner.tell_any(message);
   }
