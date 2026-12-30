@@ -17,11 +17,13 @@
 
 #[cfg(not(feature = "std"))]
 mod support {
-  mod idle_scheduler;
+  mod held_scheduler;
 
-  pub(super) use idle_scheduler::IdleScheduler;
+  pub(super) use held_scheduler::HeldScheduler;
 }
 
+#[cfg(not(feature = "std"))]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 #[cfg(not(feature = "std"))]
 use std::time::Duration;
@@ -29,8 +31,6 @@ use std::time::Duration;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 #[cfg(not(feature = "std"))]
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-#[cfg(not(feature = "std"))]
-use fraktor_stream_kernel::kernel::stage::CancellationStrategy;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   boundary::{Publisher, Subscriber, Subscription},
@@ -42,9 +42,11 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, MaterializationEnv},
   stage_actor::StreamSupervisor,
 };
+#[cfg(not(feature = "std"))]
+use fraktor_stream_kernel::kernel::{boundary::ActorOutputBoundary, stage::CancellationStrategy};
 use no_std_reentry_verify::system;
 #[cfg(not(feature = "std"))]
-use support::IdleScheduler;
+use support::HeldScheduler;
 
 /// The signals of a stream as text.
 #[derive(Default)]
@@ -165,15 +167,74 @@ impl ShardBoundary for ClocklessBoundary {
   fn close(&self) {}
 }
 
-/// Only a clock can end `CancellationStrategy::AfterDelay`, and this host has none.
+/// Retains its downstream subscription so a test can cancel it directly.
+#[cfg(not(feature = "std"))]
+#[derive(Default)]
+struct SubscriptionHolder(Mutex<Option<Arc<dyn Subscription>>>);
+
+#[cfg(not(feature = "std"))]
+impl Subscriber<i32> for SubscriptionHolder {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    *self.0.lock().expect("lock") = Some(subscription.clone());
+    subscription.request(1)
+  }
+
+  fn on_next(&self, _element: i32) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn on_error(&self, _error: StreamError) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+/// `CancellationStrategy::AfterDelay` schedules its deferred cancellation task on the system's
+/// `Scheduler` (`GraphStage.scala:775-789`), so it materializes and runs on a `no_std` host
+/// without a platform clock.
 #[cfg(not(feature = "std"))]
 #[test]
-fn a_delayed_cancellation_needs_a_clock() {
-  let actor_system = ActorSystem::with_setup("StreamNoClock", Arc::new(ClocklessBoundary), IdleScheduler::setup());
-  let delayed = CancellationStrategy::after_delay(Duration::from_secs(1), CancellationStrategy::CompleteStage);
-  let error = Source::from_vec(vec![1_i32])
+fn a_delayed_cancellation_runs_on_the_scheduler_without_a_clock() {
+  let scheduler = HeldScheduler::default();
+  let mut actor_system = ActorSystem::with_setup("StreamNoClock", Arc::new(ClocklessBoundary), scheduler.setup());
+  let supervisor = StreamSupervisor::start(&actor_system).expect("stream supervisor");
+  assert!(supervisor.clock().is_none(), "ClocklessBoundary provides no platform clock");
+  let mat = StreamMaterializer::defaults().with_supervisor(&supervisor);
+
+  let upstream = ActorOutputBoundary::<i32>::new();
+  let cancels = Arc::new(AtomicUsize::new(0));
+  let observed = Arc::clone(&cancels);
+  upstream.set_signal_hooks(
+    Arc::new(|_| {}),
+    Arc::new(move || {
+      observed.fetch_add(1, Ordering::SeqCst);
+    }),
+  );
+
+  let delay = Duration::from_secs(1);
+  let delayed = CancellationStrategy::after_delay(delay, CancellationStrategy::CompleteStage);
+  let holder = Arc::new(SubscriptionHolder::default());
+  Source::from_publisher(upstream)
+    .via(Flow::from_function(|n| n))
     .with_attributes(Attributes::cancellation_strategy(delayed))
-    .run_with(&Sink::from_subscriber(Arc::new(Seen::default())), &materializer(&actor_system))
-    .expect_err("no clock ends the delay");
-  assert!(error.to_string().contains("AfterDelay"), "{error}");
+    .run_with(&Sink::from_subscriber(holder.clone()), &mat)
+    .expect("AfterDelay materializes using the system scheduler without a platform clock");
+
+  actor_system.run_until_idle();
+  let subscription = holder.0.lock().expect("lock").clone().expect("downstream subscription");
+  assert_eq!(scheduler.live(delay), 0);
+  assert_eq!(cancels.load(Ordering::SeqCst), 0);
+
+  subscription.cancel().expect("cancel downstream");
+  actor_system.run_until_idle();
+  assert_eq!(scheduler.live(delay), 1, "AfterDelay schedules one task on the system scheduler");
+  assert_eq!(cancels.load(Ordering::SeqCst), 0, "upstream stays open until the delayed cancellation task fires");
+
+  scheduler.run(delay);
+  actor_system.run_until_idle();
+  assert_eq!(cancels.load(Ordering::SeqCst), 1, "firing the scheduled task cancels upstream");
+  assert_eq!(scheduler.live(delay), 0, "no delayed cancellation task remains");
 }
