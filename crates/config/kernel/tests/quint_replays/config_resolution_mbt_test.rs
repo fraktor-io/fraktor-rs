@@ -2,7 +2,8 @@
 
 //! Dual-mode (`live` / `cache`) Quint MBT replay of `config_resolution_contract.qnt` against
 //! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501, #3512, #3513, #3531, #3541,
-//! #3568), partial resolves (#3178), and the fallback to an in-memory environment (#1018).
+//! #3568), partial resolves (#3178), and the fallback to an in-memory environment (#1018,
+//! #3527).
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -67,6 +68,10 @@ const fn copy_walks(init: &'static str) -> Walks {
 
 const fn environment_walks(init: &'static str) -> Walks {
   Walks { main: "config_resolution", init, step: "stepEnvironment", samples: LIST_SAMPLES }
+}
+
+const fn omission_walks(init: &'static str) -> Walks {
+  Walks { main: "config_resolution", init, step: "stepOmissions", samples: LIST_SAMPLES }
 }
 
 const fn whole_value_walks(init: &'static str) -> Walks {
@@ -1428,7 +1433,12 @@ fn read_reference(hocon: &str, env: &SetVariables, path: &str) -> String {
     | Err(ConfigError::WrongType { .. }) => return "wrongType".to_owned(),
     | Err(other) => panic!("unexpected error for `{hocon}`: {other:?}"),
   };
-  let Some(value) = resolved.root().get("r") else {
+  let value = match resolved.root().get("r") {
+    // `r = [R]`
+    | Some(ConfigValue::List(items, _)) if hocon.contains("r = [") => items.first(),
+    | value => value,
+  };
+  let Some(value) = value else {
     return "missing".to_owned();
   };
   let rendered = value.to_string();
@@ -1445,7 +1455,33 @@ fn read_reference(hocon: &str, env: &SetVariables, path: &str) -> String {
   name.unwrap_or(rendered)
 }
 
-/// Resolves the document of every `stepEnvironment` step, and returns every pair of a tree and what was read.
+/// The document that the spec names `tree`, with `R` for the reference of the reader `r`, and the path of the reference.
+fn environment_document(tree: &str) -> (&'static str, &'static str) {
+  match tree {
+    | "absent" => ("r = R", "n"),
+    | "value" => ("n = tree\nr = R", "n"),
+    | "null" => ("n = null\nr = R", "n"),
+    | "omitted" => ("n = ${?unset}\nr = R", "n"),
+    | "nullParent" => ("n = null\nr = R", "n.k"),
+    | "nestedOmitted" => ("p.c = ${?unset}\nr = R", "p.c"),
+    | "pending" => ("n.k = ${?unset}\nr = R", "n.k"),
+    | "self" => ("p.c = ${?p.c}\nr = R", "p.c"),
+    | "ownAppend" => ("p.c = ${?p.c} [1]\np = ${p}\nr = R", "p.c"),
+    | "quoted" => ("r = R", "p.c"),
+    | "sibling" => ("p.c = ${?unset}\np.d = ${?p.c}\nr = R", "p.c"),
+    | "siblingLayer" => ("p.c = ${?unset}\np.d = ${?p.c}\nr = ${?unset}\nr = R", "p.c"),
+    | "siblingList" => ("p.c = ${?unset}\np.d = ${?p.c}\nr = ${?unset}\nr = [R]", "p.c"),
+    | "siblingThrough" => ("p.c = ${?unset}\np.d = ${?p.c}\nr = ${?m}\nr = ${?unset}\nm = R", "p.c"),
+    | "layerSibling" => ("p.c = ${?unset}\np.d = ${?unset}\np.d = ${?p.c}\nr = R", "p.c"),
+    | "copied" => ("p = ${q}\nq.c = ${?unset}\nr = R", "p.c"),
+    | "replaced" => ("n = 9\nn.k = ${?unset}\nr = R", "n.k"),
+    | "early" => ("n.k = ${?unset}\na = ${?n}\nr = R", "n.k"),
+    | "pendingLayer" => ("n.k = ${?unset}\nr = ${?unset}\nr = R", "n.k"),
+    | other => panic!("unexpected tree `{other}`"),
+  }
+}
+
+/// Resolves the document of every `runEnvironment` step, and returns every pair of a tree and what was read.
 fn replay_environment_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String, String)>, Mismatch> {
   let mut seen = BTreeSet::new();
   for (trace_index, trace) in traces.iter().enumerate() {
@@ -1455,19 +1491,7 @@ fn replay_environment_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String,
         continue;
       }
       let reference = field_str_map(state, "reference");
-      let (field, path) = match reference["name"].as_str() {
-        | "absent" => ("", "n"),
-        | "value" => ("n = tree\n", "n"),
-        | "null" => ("n = null\n", "n"),
-        | "omitted" => ("n = ${?unset}\n", "n"),
-        | "nullParent" => ("n = null\n", "n.k"),
-        | "nestedOmitted" => ("p.c = ${?unset}\n", "p.c"),
-        | "pending" => ("n.k = ${?unset}\n", "n.k"),
-        | "self" => ("p.c = ${?p.c}\n", "p.c"),
-        | "ownAppend" => ("p.c = ${?p.c} [1]\np = ${p}\n", "p.c"),
-        | "quoted" => ("", "p.c"),
-        | other => panic!("unexpected tree `{other}`"),
-      };
+      let (document, path) = environment_document(&reference["name"]);
       let (mark, suffix) = match reference["kind"].as_str() {
         | "req" => ("", ""),
         | "opt" => ("?", ""),
@@ -1477,7 +1501,8 @@ fn replay_environment_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String,
       };
       let env = SetVariables::of(&reference["start"], path);
       let key = if reference["name"] == "quoted" { r#""p.c""# } else { path };
-      let actual = read_reference(&format!("{field}r = ${{{mark}{key}{suffix}}}"), &env, path);
+      let hocon = document.replace('R', &format!("${{{mark}{key}{suffix}}}"));
+      let actual = read_reference(&hocon, &env, path);
       if actual != reference["outcome"] {
         return Err(Mismatch {
           trace_index,
@@ -1555,6 +1580,96 @@ fn config_resolution_rejects_omission_hides_env() {
   assert_eq!((mismatch.action.as_str(), mismatch.field), ("stepEnvironment", "reference"));
   assert!(matches!(mismatch.expected.as_str(), "missing" | "unresolved"), "wrong omission {mismatch:?}");
   assert!(matches!(mismatch.actual.as_str(), "variable" | "object"), "missing fallback {mismatch:?}");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_matches_nested_omissions() {
+  let seen = run_mbt(
+    SPEC,
+    omission_walks("init"),
+    "config_resolution_mbt_test::config_resolution_matches_nested_omissions",
+    replay_environment_traces,
+  )
+  .expect("a nested field without a value must hide its variable as the first reader of the path found it");
+  let hidden = ["missing", "unresolved"];
+  let visible = ["missing", "object", "unresolved", "variable"];
+  for (tree, outcomes) in [
+    ("sibling", &hidden[..]),
+    ("siblingLayer", &visible),
+    ("siblingList", &hidden),
+    ("siblingThrough", &visible),
+    ("layerSibling", &visible),
+    ("copied", &visible),
+    ("replaced", &visible),
+    ("early", &visible),
+    ("pendingLayer", &hidden),
+  ] {
+    let of_tree: Vec<_> = seen.iter().filter(|(name, _)| name == tree).map(|(_, outcome)| outcome.as_str()).collect();
+    assert_eq!(of_tree, outcomes, "{tree}");
+  }
+}
+
+/// Asserts that a walk of the mutant diverges at a document of `trees`, where the mutant hides a variable that the kernel
+/// reads, or reads one that the kernel hides.
+fn assert_omission_diverges(init: &'static str, test: &'static str, trees: &[&str], mutant_hides: bool) {
+  let (tree, mismatch) = run_mbt(SPEC, omission_walks(init), test, |traces| {
+    let mismatch = replay_environment_traces(traces)
+      .expect_err("the mutant decided differently whether a nested field hides its variable");
+    let state = &extract_states(&traces[mismatch.trace_index])[mismatch.step_index];
+    (field_str_map(state, "reference")["name"].clone(), mismatch)
+  });
+  assert!(trees.contains(&tree.as_str()), "the mutant changes no `{tree}`: {mismatch:?}");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("stepOmissions", "reference"), "{mismatch:?}");
+  let (hidden, visible) =
+    if mutant_hides { (&mismatch.expected, &mismatch.actual) } else { (&mismatch.actual, &mismatch.expected) };
+  assert!(matches!(hidden.as_str(), "missing" | "unresolved"), "no omission: {mismatch:?}");
+  assert!(matches!(visible.as_str(), "variable" | "object"), "no variable: {mismatch:?}");
+}
+
+/// The rule of the kernel before #3527.
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_omission_sticks() {
+  assert_omission_diverges(
+    "initOmissionSticks",
+    "config_resolution_mbt_test::config_resolution_rejects_omission_sticks",
+    &["siblingLayer", "siblingThrough", "layerSibling", "copied", "replaced"],
+    true,
+  );
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_first_reader_forgotten() {
+  assert_omission_diverges(
+    "initFirstReaderForgotten",
+    "config_resolution_mbt_test::config_resolution_rejects_first_reader_forgotten",
+    &["sibling", "siblingList"],
+    false,
+  );
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_replaced_object_hides() {
+  assert_omission_diverges(
+    "initReplacedObjectHides",
+    "config_resolution_mbt_test::config_resolution_rejects_replaced_object_hides",
+    &["replaced"],
+    true,
+  );
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_layer_list_apart() {
+  assert_omission_diverges(
+    "initLayerListApart",
+    "config_resolution_mbt_test::config_resolution_rejects_layer_list_apart",
+    &["siblingList"],
+    false,
+  );
 }
 
 /// The document that the spec names `name`, and the field that a reader reads in it.

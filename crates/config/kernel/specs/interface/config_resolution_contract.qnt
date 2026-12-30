@@ -73,6 +73,12 @@
 //   still holds the definition keeps that binding, including a self-reference. With reader `r`, the
 //   jar visits `p` before `r` and `n` after it. With reader `a`, the order of `p` and `a` reverses
 //   as the root grows from 12 to 13 fields.
+// - `HOCON.md:893-915` leaves open when a nested field that comes to nothing stops hiding its variable (#3527). On the
+//   published 1.4.9 jar, the object around the field no longer has it once it is resolved, wherever the object came
+//   from, and the first reader of the path settles the answer for the later ones. A reference that is an operand of a
+//   merge layer, and all that it leads to, neither settles the path nor obeys it, but a list written in the layer does.
+//   An object that replaced another value never hides a variable that way. The jar gives the same values for every
+//   document of `OMISSIONS`.
 //
 // `x` is a field that is built by appending, and `y = [8], y = ${?x} [9]` reads it.
 // `y` has a layer of its own, so a reference through it crosses two merge stacks.
@@ -101,7 +107,7 @@ module config_resolution {
   // one of `COPIES`, `start` is the field that reads `a.x`, or "" without such a field, and `outcome` is "value" or
   // "cycle". For `runWholeValue`, `name` is one of `WHOLE_VALUES`, `start` is the field that reads the value, or "", and
   // `outcome` is "value", "wrongType" or "cycle".
-  // For `runEnvironment`, `name` is one of `TREES`, `start` one of `VARIABLES`, and `kind` one of `FORMS`.
+  // For `runEnvironment`, `name` is one of `TREES` or `OMISSIONS`, `start` one of `VARIABLES`, and `kind` one of `FORMS`.
   var reference: str -> str
   // The layers of `x`, the lowest first: "base" is `x = [n]`, "append" is `x += n`, and
   // "through" is `x = ${?y} [n]`, where `n` is the place of the layer from 1 on.
@@ -445,6 +451,19 @@ module config_resolution {
 
   // Mutant 28: the optional entry lookup hides a cycle at a required operand of the concatenation.
   action initEntryDropsRequired = initWith("entryDropsRequired", "edit")
+
+  // Mutant 29: an omitted child blocks every later reference once anything has evaluated it, in whatever place. This is
+  // what the kernel did before #3527.
+  action initOmissionSticks = initWith("omissionSticks", "edit")
+
+  // Mutant 30: a reference does not learn what the first reader of its path was told.
+  action initFirstReaderForgotten = initWith("firstReaderForgotten", "edit")
+
+  // Mutant 31: an object that replaced another value hides the variable of a child without a value.
+  action initReplacedObjectHides = initWith("replacedObjectHides", "edit")
+
+  // Mutant 32: a list in a merge layer takes no part either, like a reference that stands in the layer itself.
+  action initLayerListApart = initWith("layerListApart", "edit")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -1137,6 +1156,19 @@ module config_resolution {
   // definition of p.c, and `p = ${p}` stands above it, so a lookup finds a copy of the append.
   pure val TREES: Set[str] = Set("absent", "value", "null", "omitted", "nullParent", "nestedOmitted", "pending", "self", "quoted",
     "ownAppend")
+  // The documents in which a nested field without a value is evaluated before the reference `R` reads it. `p` is resolved
+  // before `r`, and `n` after it.
+  // - "sibling": `p.c = ${?unset}, p.d = ${?p.c}, r = R`
+  // - "siblingLayer": `r = ${?unset}, r = R` instead, after the same `p`
+  // - "siblingList": `r = ${?unset}, r = [R]` instead, and the element is what the reference reads
+  // - "siblingThrough": `r = ${?m}, r = ${?unset}, m = R` instead
+  // - "layerSibling": `p.c = ${?unset}, p.d = ${?unset}, p.d = ${?p.c}, r = R`
+  // - "copied": `p = ${q}, q.c = ${?unset}, r = R`
+  // - "replaced": `n = 9, n.k = ${?unset}, r = R`
+  // - "early": `n.k = ${?unset}, a = ${?n}, r = R`, where `a` needs the whole of `n`
+  // - "pendingLayer": `n.k = ${?unset}, r = ${?unset}, r = R`
+  pure val OMISSIONS: Set[str] = Set("sibling", "siblingLayer", "siblingList", "siblingThrough", "layerSibling", "copied",
+    "replaced", "early", "pendingLayer")
   // The variables that are set: none, the name itself, the name and one below it, or the elements 0 and 1, 0 and 2, or
   // 1 alone of a list.
   pure val VARIABLES: Set[str] = Set("none", "name", "nested", "list", "gap", "noFirst")
@@ -1149,12 +1181,32 @@ module config_resolution {
       if (isPath) "" else if (vars == "list") "elements01" else if (vars == "gap") "element0" else ""
     } else if (vars == "name") "variable" else if (vars == "nested") "object" else ""
 
+  // Whether the object around the field is resolved when `R` is read, so that it no longer has the field.
+  pure def isResolvedAround(tree: str): bool =
+    tree.in(Set("nestedOmitted", "sibling", "siblingLayer", "siblingList", "siblingThrough", "layerSibling", "copied", "early"))
+
+  // Whether an earlier reader outside every merge layer found the field without a value in an unresolved object.
+  pure def isSettledAsHidden(tree: str): bool =
+    tree.in(Set("sibling", "siblingLayer", "siblingList", "siblingThrough"))
+
+  // Whether `R` is an operand of a merge layer, or a layer leads to it. An element of a list in the layer is neither.
+  pure def standsApart(tree: str, r: str): bool =
+    tree.in(Set("siblingLayer", "siblingThrough", "pendingLayer")) or (r == "layerListApart" and tree == "siblingList")
+
+  // Whether a nested field without a value lets `R` read the variable.
+  pure def exposesVariable(tree: str, r: str): bool =
+    if (r == "omissionHidesEnv") false
+    else if (r == "omissionSticks") tree.in(Set("nestedOmitted", "early"))
+    else if (tree == "replaced") r != "replacedObjectHides"
+    else if (isSettledAsHidden(tree) and not(standsApart(tree, r)) and r != "firstReaderForgotten") false
+    else isResolvedAround(tree)
+
   pure def readReference(tree: str, vars: str, form: str, r: str): str = {
-    val path = tree.in(Set("nullParent", "nestedOmitted", "pending", "self", "ownAppend"))
+    val isOmission = tree == "nestedOmitted" or tree.in(OMISSIONS)
+    val path = isOmission or tree.in(Set("nullParent", "pending", "self", "ownAppend"))
     val found = if (tree == "quoted") "" else variableValue(vars, form.in(Set("reqList", "optList")), path)
     val bound = tree.in(Set("value", "null", "omitted", "pending", "self", "ownAppend"))
-    val isHidden = (bound and not(r == "envShadowsTree" and found != "")) or
-      (r == "omissionHidesEnv" and tree == "nestedOmitted")
+    val isHidden = if (isOmission) not(exposesVariable(tree, r)) else bound and not(r == "envShadowsTree" and found != "")
     if (isHidden and tree.in(Set("value", "null", "ownAppend"))) tree
     else if (not(isHidden) and found != "") found
     else if (form.in(Set("opt", "optList"))) "missing"
@@ -1187,23 +1239,42 @@ module config_resolution {
     runEnvironment(container, start, refKind)
   }
 
+  action stepOmissions = {
+    nondet container = oneOf(OMISSIONS)
+    nondet start = oneOf(VARIABLES)
+    nondet refKind = oneOf(FORMS)
+    runEnvironment(container, start, refKind)
+  }
+
+  action runAnyEnvironment = {
+    nondet container = oneOf(TREES.union(OMISSIONS))
+    nondet start = oneOf(VARIABLES)
+    nondet refKind = oneOf(FORMS)
+    runEnvironment(container, start, refKind)
+  }
+
   // A lookup bound to a definition keeps its value or omission even after its parent resolves.
   val treeHidesEnv: bool = phase == "environment" implies and {
     reference.get("name").in(Set("value", "null", "ownAppend")) implies reference.get("outcome") == reference.get("name"),
-    reference.get("name").in(Set("omitted", "pending", "self")) implies
+    // A nested field hides its variable in an object that is not resolved, and for all who obey its first reader.
+    reference.get("name").in(Set("omitted", "pending", "self", "pendingLayer", "sibling", "siblingList")) implies
       reference.get("outcome").in(Set("missing", "unresolved")),
   }
+
+  // The trees in which nothing hides the variable of the path `p.c` or `n.k`.
+  pure val EXPOSING: Set[str] =
+    Set("nullParent", "nestedOmitted", "siblingLayer", "siblingThrough", "layerSibling", "copied", "replaced", "early")
 
   // A literal dot in a key cannot name a variable. An index suffix cannot expand a path.
   val envNameEligible: bool = phase == "environment" implies and {
     (reference.get("name") == "quoted" or
-      (reference.get("name").in(Set("nullParent", "nestedOmitted")) and reference.get("kind").in(Set("reqList", "optList"))))
+      (reference.get("name").in(EXPOSING) and reference.get("kind").in(Set("reqList", "optList"))))
       implies reference.get("outcome").in(Set("missing", "unresolved")),
   }
 
-  // Without a definition in the tree, `${n}` is the variable `n`, or the object of the variables below `n`.
+  // Without a definition in the tree that hides it, `${n}` is the variable `n`, or the object of the variables below `n`.
   val envFillsMissing: bool =
-    (phase == "environment" and reference.get("name").in(Set("absent", "nullParent", "nestedOmitted"))) implies and {
+    (phase == "environment" and (reference.get("name") == "absent" or reference.get("name").in(EXPOSING))) implies and {
       (reference.get("outcome") == "variable")
         == (reference.get("start") == "name" and reference.get("kind").in(Set("req", "opt"))),
       (reference.get("outcome") == "object")
@@ -1670,6 +1741,42 @@ module config_resolution {
     initOmissionHidesEnv.then(runEnvironment("nestedOmitted", "name", "opt"))
       .expect(not(envFillsMissing) and reference.get("outcome") == "missing")
 
+  run nestedOmissionTest =
+    init.then(runEnvironment("sibling", "name", "opt"))
+      .expect(reference.get("outcome") == "missing" and invariant)
+      .then(runEnvironment("siblingLayer", "name", "req"))
+      .expect(reference.get("outcome") == "variable" and invariant)
+      .then(runEnvironment("siblingList", "nested", "req"))
+      .expect(reference.get("outcome") == "unresolved" and invariant)
+      .then(runEnvironment("siblingThrough", "nested", "opt"))
+      .expect(reference.get("outcome") == "object" and invariant)
+      .then(runEnvironment("layerSibling", "name", "opt"))
+      .expect(reference.get("outcome") == "variable" and invariant)
+      .then(runEnvironment("copied", "name", "req"))
+      .expect(reference.get("outcome") == "variable" and invariant)
+      .then(runEnvironment("replaced", "name", "opt"))
+      .expect(reference.get("outcome") == "variable" and invariant)
+      .then(runEnvironment("early", "name", "opt"))
+      .expect(reference.get("outcome") == "variable" and invariant)
+      .then(runEnvironment("pendingLayer", "name", "opt"))
+      .expect(reference.get("outcome") == "missing" and invariant)
+
+  run bugOmissionSticksTest =
+    initOmissionSticks.then(runEnvironment("siblingLayer", "name", "opt"))
+      .expect(not(envFillsMissing) and reference.get("outcome") == "missing")
+
+  run bugFirstReaderForgottenTest =
+    initFirstReaderForgotten.then(runEnvironment("sibling", "name", "opt"))
+      .expect(not(treeHidesEnv) and reference.get("outcome") == "variable")
+
+  run bugReplacedObjectHidesTest =
+    initReplacedObjectHides.then(runEnvironment("replaced", "name", "req"))
+      .expect(not(envFillsMissing) and reference.get("outcome") == "unresolved")
+
+  run bugLayerListApartTest =
+    initLayerListApart.then(runEnvironment("siblingList", "name", "opt"))
+      .expect(not(treeHidesEnv) and reference.get("outcome") == "variable")
+
   run treeHidesEnvTest =
     init.then(runEnvironment("value", "name", "req"))
       .expect(reference.get("outcome") == "value" and invariant)
@@ -2001,7 +2108,7 @@ module config_resolution_induction {
   action init = any { model::init, anyDocument }
   action step = any {
     model::step, model::runObject, model::runAnyList, model::runAnyPath, model::runAnyEntry,
-    model::runAnyStacks, model::runConflictingAppend, model::runAnyCopies, model::stepEnvironment,
+    model::runAnyStacks, model::runConflictingAppend, model::runAnyCopies, model::runAnyEnvironment,
     model::runAnyWholeValue,
   }
 
