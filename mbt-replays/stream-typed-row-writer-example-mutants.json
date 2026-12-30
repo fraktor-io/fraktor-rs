@@ -1,0 +1,17 @@
+{
+  "spec": "crates/stream-typed/kernel/specs/impl/stream_typed_row_writer_example_impl.qnt",
+  "source": "examples/tests/stream_typed_actor_sink_ack_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-examples",
+  "target_files": [
+    "examples/src/stream_typed_actor_sink_ack.rs",
+    "examples/src/stream_typed_actor_sink_ack/row_batch.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-examples",
+  "target": "stream_typed_actor_sink_ack_mbt_test",
+  "test": "the_writer_rejects_each_mutant",
+  "job": "quint",
+  "step": "Examples MBT"
+}

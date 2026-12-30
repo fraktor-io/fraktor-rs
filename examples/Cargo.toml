@@ -32,6 +32,10 @@ name = "stream_tcp_echo_mbt_test"
 path = "tests/stream_tcp_echo_mbt_test.rs"
 
 [[test]]
+name = "stream_typed_actor_sink_ack_mbt_test"
+path = "tests/stream_typed_actor_sink_ack_mbt_test.rs"
+
+[[test]]
 name = "typed_aggregator_test"
 path = "tests/typed_aggregator_test.rs"
 

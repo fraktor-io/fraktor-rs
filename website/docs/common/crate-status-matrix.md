@@ -14,7 +14,7 @@ English | [日本語](crate-status-matrix.ja.md)
 |:---|---|---|---|---|---|---|
 | [actor](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/actor) | L3 Usable | 88% (153 / 173) | 1544 | 199 / 376 | 79 | 36 |
 | [actor-typed](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/actor-typed) | L3 Usable | 100% (113 / 113) | 630 | 67 / 82 | 12 | 38 |
-| [stream-typed](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/stream-typed) | L3 Usable | 100% (5 / 5) | 43 | 1 / 1 | 0 | 5 |
+| [stream-typed](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/stream-typed) | L3 Usable | 100% (5 / 5) | 43 | 1 / 3 | 0 | 5 |
 | [coordination](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/coordination) | L2 Beta | 100% (3 / 3) | 12 | 1 / 4 | 2 | 1 |
 | [edge](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/edge) | L2 Beta | n/a (0 / 0) | 0 | 7 / 9 | 1 | 1 |
 | [persistence-typed](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/persistence-typed) | L2 Beta | 25% (19 / 74) | 126 | 13 / 17 | 5 | 2 |
@@ -33,7 +33,7 @@ English | [日本語](crate-status-matrix.ja.md)
 | [cluster-sharding](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/cluster-sharding) | L1 Domain-only | 0% (0 / 71) | 0 | 3 / 3 | 1 | 0 |
 | [distributed-data](https://github.com/fraktor-io/fraktor-rs/tree/main/crates/distributed-data) | L1 Domain-only | 0% (0 / 23) | 0 | 4 / 4 | 1 | 0 |
 | Other | - | 0% (0 / 16) | 0 | 0 / 0 | 2 | 0 |
-| **Total** | - | 41% (463 / 1124) | 4251 | 548 / 801 | 144 | 98 |
+| **Total** | - | 41% (463 / 1124) | 4251 | 548 / 803 | 144 | 98 |
 
 Green suites and passing cases come from the [reference suites](#reference-suites). Quint specs are interface specs / all specs. Lean 4 is the number of proof targets.
 
