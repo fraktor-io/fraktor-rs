@@ -105,7 +105,6 @@ impl SharedTables {
       actor.mailbox,
       actor.pool,
       actor.child_names_after,
-      false,
       #[cfg(feature = "test-support")]
       strategy,
     );

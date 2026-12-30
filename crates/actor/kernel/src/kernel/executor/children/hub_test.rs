@@ -73,6 +73,12 @@ impl ChildrenHub {
     }
   }
 
+  /// Makes the child of `record` a child of this parent, name and all.
+  pub(in super::super::super) fn adopt(self: &Arc<Self>, record: ChildRecord, default_strategy: &SupervisorStrategy) {
+    let reserved = self.reserve_child(record.child.path()).expect("the name is free");
+    assert!(self.commit_reserved_child(reserved, record, default_strategy, true).is_ok(), "the parent takes the child");
+  }
+
   /// Returns whether this parent has an opened strategy entry.
   pub(in super::super::super) fn has_strategy(&self) -> bool {
     self.state.with(|state| state.strategy.is_some())
@@ -136,10 +142,10 @@ fn children_are_listed_by_name_and_separated_from_function_refs() {
   let c = handle_at(parent_path.with_child("c"));
   let a = handle_at(parent_path.with_child("a"));
 
-  hub.insert_direct(record_of(&b), &strategy);
+  hub.adopt(record_of(&b), &strategy);
   assert!(hub.add_function_ref(fn_ref.clone()).is_ok());
-  hub.insert_direct(record_of(&c), &strategy);
-  hub.insert_direct(record_of(&a), &strategy);
+  hub.adopt(record_of(&c), &strategy);
+  hub.adopt(record_of(&a), &strategy);
 
   assert_eq!(hub.children(), [a.clone(), b, c]);
   assert_eq!(hub.child("ab"), None, "a function reference is not a cell child");
@@ -200,7 +206,7 @@ fn a_terminating_or_terminated_hub_refuses_new_reservations() {
   let parent_path = root_path("HubTerm");
   let strategy = SupervisorStrategy::default_strategy();
   let child = handle_at(parent_path.with_child("c"));
-  hub.insert_direct(record_of(&child), &strategy);
+  hub.adopt(record_of(&child), &strategy);
 
   let (started, unstarted) = hub.begin_stop_children(WaitReason::Termination);
   assert_eq!(started, slice::from_ref(&child));
@@ -242,7 +248,7 @@ fn begin_stop_children_sets_termination_without_strategy_and_terminates_on_last_
   let hub_with_child = Arc::new(ChildrenHub::new(&SpinLockFactory));
   let strategy = SupervisorStrategy::default_strategy();
   let child = handle_at(parent_path.with_child("c"));
-  hub_with_child.insert_direct(record_of(&child), &strategy);
+  hub_with_child.adopt(record_of(&child), &strategy);
   drop(hub_with_child.begin_stop_children(WaitReason::Termination));
   assert!(hub_with_child.is_terminating());
   drop(hub_with_child.begin_stop_children(WaitReason::Creation));
@@ -520,7 +526,7 @@ fn panicking_guardian_strategy_drop_does_not_skip_child_teardown_on_forced_shutd
   let hub = Arc::new(ChildrenHub::with_strategy(&SpinLockFactory, strategy.clone()));
   let parent_path = root_path("HubDropPanic");
   let child_ref = handle_at(parent_path.with_child("child"));
-  hub.insert_direct(record_of(&child_ref), &SupervisorStrategy::default_strategy());
+  hub.adopt(record_of(&child_ref), &SupervisorStrategy::default_strategy());
   // Release the test's own clone so the hub holds the last strong reference.
   drop(strategy);
   armed.store(true, Ordering::SeqCst);

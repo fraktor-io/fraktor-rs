@@ -51,7 +51,7 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use super::{
   boundary_gate::BoundaryGate,
   cell::{AllForOneChildren, CellActivity, CellFrame, CreationFailure, Registration, SupervisionSends, Watching},
-  children::{ActorNode, ChildRecord, ChildrenHub, DeferredDrops, WaitReason},
+  children::{ActorNode, ChildRecord, ChildrenHub, DeferredDrops, ReservedName, WaitReason},
   dispatcher_execution_context::{DispatcherExecutionContext, DISPATCHER_LOG_SOURCE},
   dispatcher_mailbox::{
     resolve_throughput_deadline, BuiltMailbox, ConfiguredDispatcher, DefaultExecutorFallback, DispatcherInstance,
@@ -460,7 +460,11 @@ pub(super) struct ExecutorState {
   boundary_close_attempted: bool,
   scheduler_stopped: bool,
   abandoned: bool,
-  pub(super) dead_letter_listener: Option<ActorRef>,
+  /// The listener that dead letters are logged by. `/system` owns the actor, so
+  /// nothing here keeps it once `/system` has let it go.
+  pub(super) dead_letter_listener: Option<WeakActorRef>,
+  /// How many dead letter listeners this system has started.
+  pub(super) dead_letter_listeners: usize,
   /// Whether the end of the system stops the listener before `/user`, which it
   /// does unless dead letters are logged during shutdown (`ActorSystem.scala:1146`).
   pub(super) dead_letter_listener_stops_first: bool,
@@ -772,6 +776,7 @@ impl Executor {
       scheduler_stopped: false,
       abandoned: false,
       dead_letter_listener: None,
+      dead_letter_listeners: 0,
       dead_letter_listener_stops_first: true,
       dispatch_settings: DispatchSettings::default(),
       scheduler_tick_duration: scheduler.tick_duration(),
@@ -1527,19 +1532,21 @@ impl SharedTables {
     self.root_children = Arc::clone(&root_hub);
     self.root_guardian = root_ref.clone();
 
+    let user_name = self.reserve_guardian(&root_hub, "user");
     let (user_ref, user_node) = match guardian {
       | Some(props) => self.install_provided_user_guardian(props, &root_ref, &root_strategy),
       | None => self.install_builtin_user_guardian(&root_ref, &root_strategy),
     };
-    Self::enter_root(&root_hub, &user_ref, &user_node, &root_strategy);
+    Self::enter_root(user_name, &user_ref, &user_node);
     self.user_children = Arc::clone(user_node.children());
     self.user_guardian = user_ref.clone();
 
     // `/system` (`SystemGuardian`, `ActorRefProvider.scala:593-606`).
+    let system_name = self.reserve_guardian(&root_hub, "system");
     let system_props = Props::new(move || SystemGuardianActor::new(user_ref.clone()));
     let (system_ref, system_node) = self.install_builtin_guardian("system", system_props, &root_ref, &root_strategy);
     system_node.children().replace_strategy(SupervisorStrategy::default_strategy());
-    Self::enter_root(&root_hub, &system_ref, &system_node, &root_strategy);
+    Self::enter_root(system_name, &system_ref, &system_node);
     self.system_children = Arc::clone(system_node.children());
     self.system_guardian = system_ref;
   }
@@ -1652,7 +1659,6 @@ impl SharedTables {
       mailbox,
       None,
       0,
-      false,
       #[cfg(feature = "test-support")]
       strategy,
     );
@@ -1660,13 +1666,17 @@ impl SharedTables {
     node
   }
 
-  /// Makes `guardian` a child of `/`.
-  fn enter_root(root: &ChildrenHub, guardian: &ActorRef, node: &ActorNode, strategy: &SupervisorStrategy) {
+  /// Reserves `name` below `/` before the cell of the guardian is built
+  /// (`cell.reserveChild`, `ActorRefProvider.scala:567`, `:595`).
+  fn reserve_guardian(&self, root: &Arc<ChildrenHub>, name: &str) -> ReservedName {
+    root.reserve_child(self.root.with_child(name)).unwrap_or_else(|refusal| panic!("/ refuses /{name}: {refusal:?}"))
+  }
+
+  /// Makes `guardian` the child of `/` that `name` is reserved for
+  /// (`cell.initChild`, `ActorRefProvider.scala:588`, `:603`).
+  fn enter_root(name: ReservedName, guardian: &ActorRef, node: &ActorNode) {
     let _entered = node.mark_entered_parent();
-    root.insert_direct(
-      ChildRecord { child: guardian.clone(), history: RestartHistory::new(), spawn_strategy: None },
-      strategy,
-    );
+    name.init_child(ChildRecord { child: guardian.clone(), history: RestartHistory::new(), spawn_strategy: None });
   }
 
   /// Starts `/`, `/user`, and `/system` and wires `/system` watching `/user`
@@ -1902,12 +1912,6 @@ impl SharedTables {
     let uid_matches = |reference: &ActorRef| expected_uid == 0 || reference.uid() == expected_uid;
     if let Some(guardian) = self.guardian_for_path(path).filter(uid_matches) {
       return guardian;
-    }
-    let listener = self.inner.with(|s| s.dead_letter_listener.clone());
-    if let Some(listener) =
-      listener.filter(|listener| listener.has_path(path) && self.is_live(listener) && uid_matches(listener))
-    {
-      return listener;
     }
     if let Some(reference) = self.resolve_path_in_tree(path, UidSelector::from_raw(expected_uid)) {
       return reference;
@@ -3813,16 +3817,6 @@ impl SharedTables {
       Self::wake_teammate(mailbox);
     }
     target.clear_routed_routees();
-    if target.actor_node().is_some_and(|node| node.is_dead_letter_listener()) {
-      let cleared_listener = self.inner.with(|s| {
-        if s.dead_letter_listener.as_ref() == Some(target) {
-          s.dead_letter_listener.take()
-        } else {
-          None
-        }
-      });
-      drop(cleared_listener);
-    }
     if !function_refs_closed {
       self.close_and_stop_function_refs_of(target);
     }
@@ -3901,16 +3895,6 @@ impl SharedTables {
         false
       },
     };
-    if target.actor_node().is_some_and(|node| node.is_dead_letter_listener()) {
-      let cleared_listener = self.inner.with(|s| {
-        if s.dead_letter_listener.as_ref() == Some(target) {
-          s.dead_letter_listener.take()
-        } else {
-          None
-        }
-      });
-      drop(cleared_listener);
-    }
     #[cfg(feature = "test-support")]
     if let Some(handle) = _cell.handle() {
       handle.mark_terminated();
@@ -5131,7 +5115,7 @@ impl SharedTables {
     }
     let listener = self.inner.with(|s| {
       let first = if s.dead_letter_listener_stops_first { s.dead_letter_listener.take() } else { None };
-      first.map(|listener| (listener, s.event_stream.clone()))
+      first.and_then(|listener| listener.upgrade()).map(|listener| (listener, s.event_stream.clone()))
     });
     if let Some((listener, stream)) = listener {
       if let Some(stream) = stream {

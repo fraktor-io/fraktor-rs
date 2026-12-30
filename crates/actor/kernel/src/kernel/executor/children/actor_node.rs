@@ -42,7 +42,6 @@ pub(crate) struct ActorNode {
   actor_kind: ActorKind,
   tags: BTreeSet<String>,
   dispatcher_id: Option<String>,
-  is_dead_letter_listener: bool,
   parent: WeakActorRef,
   /// What the cell shares, the actors that it watches among it. It goes with the cell.
   activity: Weak<CellActivity>,
@@ -78,7 +77,6 @@ impl ActorNode {
     actor_kind: ActorKind,
     tags: BTreeSet<String>,
     dispatcher_id: Option<String>,
-    is_dead_letter_listener: bool,
     parent: WeakActorRef,
     activity: Weak<CellActivity>,
     deferred_pool: Option<Box<PoolPlan>>,
@@ -90,7 +88,6 @@ impl ActorNode {
       actor_kind,
       tags,
       dispatcher_id,
-      is_dead_letter_listener,
       parent,
       activity,
       active: AtomicBool::new(false),
@@ -120,11 +117,6 @@ impl ActorNode {
   /// Returns this actor's configured dispatcher id, if explicitly set.
   pub(in super::super) fn dispatcher_id(&self) -> Option<&str> {
     self.dispatcher_id.as_deref()
-  }
-
-  /// Returns whether this actor is the system's dead letter listener.
-  pub(in super::super) const fn is_dead_letter_listener(&self) -> bool {
-    self.is_dead_letter_listener
   }
 
   /// Records that the start of this actor failed.

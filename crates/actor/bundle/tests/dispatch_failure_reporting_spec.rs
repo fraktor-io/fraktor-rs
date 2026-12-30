@@ -356,7 +356,18 @@ fn pooled_system_with(dispatchers: Dispatchers, failed: Directive, logging: Logg
       SupervisorStrategy::one_for_one(10).with_decider(move |_, _| failed)
     }))
     .with_setup(dispatchers);
-  ActorSystem::with_setup("DispatchFailureReportingSpec", Arc::new(ChannelBoundary::new()), setup)
+  let system = ActorSystem::with_setup("DispatchFailureReportingSpec", Arc::new(ChannelBoundary::new()), setup);
+  await_system_children(&system);
+  system
+}
+
+/// Waits until `/system` has started the children that the start of the system gave
+/// it. It starts them on its own dispatcher (`ActorCell.scala:711-733`), so the dead
+/// letter listener may reach the default dispatcher after the constructor has
+/// returned, and an executor that rejects by then fails `/system`.
+fn await_system_children(system: &ActorSystem) {
+  let answer = system.system_guardian().ask(Identify::new(None::<()>));
+  answer.try_await_result(TestTimeFactor::from_env().dilated(WAIT_LIMIT)).expect("`/system` answers");
 }
 
 /// The system of the original: its default dispatcher can reject.

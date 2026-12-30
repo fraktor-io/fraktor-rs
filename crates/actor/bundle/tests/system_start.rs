@@ -320,20 +320,26 @@ fn termination_with_pending_mail_emits_no_dead_letter_logs() {
   assert!(!logs.0.lock().unwrap().iter().any(|s| s.contains("dead letters encountered")));
 }
 
+/// `/system` reserves the name of every child, the listener's too (`ActorSystem.scala:1100`,
+/// `ActorRefProvider.scala:602-606`), and keeps it until it has handled the child's end
+/// (`dungeon/Children.scala:132-146`). So a listener that replaces another gets a name of
+/// its own, and `/system` still knows the first one.
 #[test]
-fn replacement_listener_resolves_at_the_same_system_path() {
+fn replacement_listener_gets_a_name_of_its_own_below_system() {
   let mut spec = FraktorSpec::new("ReplacementListenerPath");
   let system = spec.system_mut();
-  let uri = "fraktor://ReplacementListenerPath/system/deadLetterListener";
-  let path = ActorPath::from_string(uri).unwrap();
-  let original = system.resolve_actor_ref(&path);
-  let replacement = system.start_dead_letter_listener(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None));
-  assert_eq!(replacement.path().to_string(), uri);
-  assert_ne!(original, replacement);
-  assert_eq!(system.resolve_actor_ref(&path), replacement);
-  assert_eq!(system.resolve_actor_ref(&path), replacement);
+  let path_of =
+    |name: &str| ActorPath::from_string(&format!("fraktor://ReplacementListenerPath/system/{name}")).unwrap();
+  let original = system.resolve_actor_ref(&path_of("deadLetterListener"));
 
-  let legacy = ActorPath::from_string("fraktor://ReplacementListenerPath/system/DeadLetterListener").unwrap();
+  let replacement = system.start_dead_letter_listener(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None));
+
+  assert_ne!(original, replacement);
+  assert_eq!(replacement.path().to_string(), path_of("deadLetterListener-2").to_string());
+  assert_eq!(system.resolve_actor_ref(&path_of("deadLetterListener-2")), replacement);
+  assert_eq!(system.resolve_actor_ref(&path_of("deadLetterListener")), original, "/system lost its first child");
+
+  let legacy = path_of("DeadLetterListener");
   assert_ne!(system.resolve_actor_ref(&legacy), system.resolve_actor_ref(&legacy), "{legacy} must be unregistered");
 }
 

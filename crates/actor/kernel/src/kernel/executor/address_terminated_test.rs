@@ -117,7 +117,7 @@ fn the_name_of_a_child_on_a_dead_node_becomes_free() {
   let child = decoded(ON_NODE);
   let record = ChildRecord { child: child.clone(), history: RestartHistory::new(), spawn_strategy: None };
   let hub = parent.children_hub().expect("an actor has children");
-  hub.insert_direct(record, &SupervisorStrategy::default_strategy());
+  hub.adopt(record, &SupervisorStrategy::default_strategy());
   watch(&executor, &parent, &child);
   let spawn = |context: &mut ActorContext<'_>| context.actor_of(Props::empty(), "worker").is_ok();
   executor.in_context_of(&parent, |context| assert!(!spawn(context), "the child has its name"));

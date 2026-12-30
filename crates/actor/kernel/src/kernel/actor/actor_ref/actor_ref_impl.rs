@@ -753,11 +753,6 @@ impl ActorRef {
     self.endpoint().boundary_ref()
   }
 
-  /// Returns whether the actor's path is `path`, without copying it.
-  pub(crate) fn has_path(&self, path: &ActorPath) -> bool {
-    self.identity().path == *path
-  }
-
   /// Returns whether the path of the actor is on the node at `address`.
   pub(crate) fn is_at(&self, address: &Address) -> bool {
     self.identity().path.root().address() == address

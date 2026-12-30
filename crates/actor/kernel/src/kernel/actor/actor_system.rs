@@ -529,6 +529,15 @@ impl ActorSystem {
   /// stopped first, as Pekko's listener unsubscribes itself in
   /// `postStop`. The port has no configuration layer for the two
   /// settings, so the caller hands them in as a value.
+  ///
+  /// The first listener is `/system/deadLetterListener`. `/system` keeps that name
+  /// until it has handled the end of the actor (`dungeon/Children.scala:132-146`),
+  /// so the ones that replace it are `deadLetterListener-2` and so on.
+  ///
+  /// # Panics
+  ///
+  /// Panics while `/system` stops and once the system has ended, because `/system`
+  /// takes no child then.
   pub fn start_dead_letter_listener(&mut self, settings: DeadLetterSettings) -> ActorRef {
     // The subscription is made here, after the executor lock is
     // released: subscribing registers the listener with the unsubscriber,
@@ -543,7 +552,8 @@ impl ActorSystem {
       self.event_stream.unsubscribe_all(Some(previous.clone()));
       Executor::lend(&self.executor, |executor| executor.stop(&previous));
     }
-    let listener = Executor::lend(&self.executor, |executor| executor.start_dead_letter_listener(settings));
+    let listener = Executor::lend(&self.executor, |executor| executor.start_dead_letter_listener(settings))
+      .unwrap_or_else(|error| panic!("{error}"));
     if limit != DeadLetterLogLimit::Off {
       self.event_stream.subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>());
       self.event_stream.subscribe(Some(listener.clone()), EventClass::of::<Dropped>());

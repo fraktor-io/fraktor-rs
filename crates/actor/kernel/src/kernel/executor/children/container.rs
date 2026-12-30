@@ -240,24 +240,6 @@ impl ChildrenState {
     self.init_child(child) || self.by_name.contains_key(child.path().name())
   }
 
-  /// Inserts a visible child directly without a prior reservation (used only
-  /// for built-in system startup actors).
-  pub(super) fn insert_direct(&mut self, record: ChildRecord) -> Option<ChildStats> {
-    let key = ElementName::of(record.child.path());
-    let displaced = self.by_name.insert(key, ChildStats::Child(record));
-    self.live_children += 1;
-    self.installed_children += 1;
-    if let Some(prev) = &displaced {
-      if prev.visible_child().is_some() {
-        self.live_children -= 1;
-      }
-      if prev.record().is_some() {
-        self.installed_children -= 1;
-      }
-    }
-    displaced
-  }
-
   /// Marks `child` as dying if it is installed (`Children.scala:192-194`).
   pub(super) fn mark_dying(&mut self, child: &ActorRef) {
     if self.holds(child) {
