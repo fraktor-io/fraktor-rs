@@ -15,8 +15,9 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `../kernel/specs/boundary/unattended_progress_boundary.qnt` on systems that
-//! `TokioRuntimeSetup` starts on real runtimes with one and with four workers. No caller
-//! drives a system, and no task of a runtime does.
+//! `TokioRuntimeSetup` starts on real runtimes with one and with four workers, and on systems
+//! that `StdRuntimeSetup` starts on threads of their own. No caller drives a system, and no
+//! task of a runtime does. A build without the feature `tokio` replays the latter alone.
 //!
 //! Every compared value is noted by the actors, the asks and the callbacks themselves.
 
@@ -24,7 +25,7 @@ mod support {
   mod replay_trail;
   mod unattended_system;
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
-  pub(super) use unattended_system::{Ender, Subject, UnattendedSystem, Work, Workers};
+  pub(super) use unattended_system::{Ender, Home, Subject, UnattendedSystem, Work, Workers};
 }
 
 use std::cell::RefCell;
@@ -40,7 +41,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 use support::{
-  differences_after, Compared, Differences, Ender, Fields, Subject, Trail, UnattendedSystem, Work, Workers,
+  differences_after, Compared, Differences, Ender, Fields, Home, Subject, Trail, UnattendedSystem, Work, Workers,
 };
 
 const SPEC: &str = "../kernel/specs/boundary/unattended_progress_boundary.qnt";
@@ -210,8 +211,8 @@ fn follows_the_model(mode: ReplayMode, subject: Subject) {
   }
 }
 
-fn rejects_each_mutant(mode: ReplayMode) {
-  let replay = |mutant: &str| replay(mode, Subject::Product, &format!("mutantStep{mutant}")).0;
+fn rejects_each_mutant(mode: ReplayMode, subject: Subject) {
+  let replay = |mutant: &str| replay(mode, subject, &format!("mutantStep{mutant}")).0;
 
   for (mutant, found) in
     [("EndWaitsForACaller", ("completed", "false", "true")), ("CallbacksInOrder", ("ran", "[1, 2]", "[2, 1]"))]
@@ -238,10 +239,10 @@ fn rejects_each_mutant(mode: ReplayMode) {
 
 /// The boundary of the test differs from one that keeps the model in the answer of
 /// `runs_default_dispatcher` alone.
-fn rejects_a_default_dispatcher_that_waits_for_a_caller(mode: ReplayMode) {
-  follows_the_model(mode, Subject::RunsDefaultDispatcher(true));
+fn rejects_a_default_dispatcher_that_waits_for_a_caller(mode: ReplayMode, home: Home) {
+  follows_the_model(mode, Subject::RunsDefaultDispatcher(home, true));
 
-  let (differences, _) = replay(mode, Subject::RunsDefaultDispatcher(false), "step");
+  let (differences, _) = replay(mode, Subject::RunsDefaultDispatcher(home, false), "step");
   assert_eq!(differences.keys().collect::<Vec<_>>(), ["awaitWork"], "the first wait misses its work: {differences:?}");
   let handled: Vec<_> = differences["awaitWork"].iter().filter(|(field, ..)| *field == "handled").collect();
   assert!(!handled.is_empty(), "a walk sends messages");
@@ -257,32 +258,44 @@ fn mode() -> ReplayMode {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn unattended_progress_matches_quint_spec() {
-  follows_the_model(mode(), Subject::Product);
+  for &home in Home::ALL {
+    follows_the_model(mode(), Subject::Product(home));
+  }
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn unattended_progress_rejects_each_mutant() {
-  rejects_each_mutant(mode());
+  for &home in Home::ALL {
+    rejects_each_mutant(mode(), Subject::Product(home));
+  }
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn unattended_progress_rejects_a_default_dispatcher_that_waits_for_a_caller() {
-  rejects_a_default_dispatcher_that_waits_for_a_caller(mode());
+  for &home in Home::ALL {
+    rejects_a_default_dispatcher_that_waits_for_a_caller(mode(), home);
+  }
 }
 
 #[test]
 fn unattended_progress_matches_the_cached_walks() {
-  follows_the_model(ReplayMode::Cache, Subject::Product);
+  for &home in Home::ALL {
+    follows_the_model(ReplayMode::Cache, Subject::Product(home));
+  }
 }
 
 #[test]
 fn unattended_progress_rejects_the_cached_mutants() {
-  rejects_each_mutant(ReplayMode::Cache);
+  for &home in Home::ALL {
+    rejects_each_mutant(ReplayMode::Cache, Subject::Product(home));
+  }
 }
 
 #[test]
 fn unattended_progress_rejects_a_waiting_default_dispatcher_on_the_cached_walks() {
-  rejects_a_default_dispatcher_that_waits_for_a_caller(ReplayMode::Cache);
+  for &home in Home::ALL {
+    rejects_a_default_dispatcher_that_waits_for_a_caller(ReplayMode::Cache, home);
+  }
 }

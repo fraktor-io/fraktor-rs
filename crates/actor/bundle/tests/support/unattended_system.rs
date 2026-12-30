@@ -14,15 +14,21 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Real systems on Tokio that take the steps of `unattended_progress_boundary.qnt`.
+//! Real systems on Tokio and on threads of their own that take the steps of
+//! `unattended_progress_boundary.qnt`.
 //! Nothing here drives a system: it tells, asks, and waits for what the actors note.
 
+use std::fmt;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary, TokioRuntimeSetup};
+#[cfg(feature = "tokio")]
+use fraktor_actor::adaptor::TokioRuntimeSetup;
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary, StdRuntimeSetup};
+use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
+#[cfg(feature = "tokio")]
 use fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture;
@@ -43,7 +49,8 @@ use fraktor_actor_port::thread::ThreadSpawner;
 use fraktor_actor_port::{DispatcherExecutorFactory, WakeSignal};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;
-use tokio::runtime::{Builder, Handle, Runtime};
+#[cfg(feature = "tokio")]
+use tokio::runtime::{Builder, Runtime};
 
 /// How long an actor waits for a message, and an ask for its answer.
 const SHORT: Duration = Duration::from_millis(5);
@@ -68,50 +75,104 @@ pub enum Ender {
   InReceive,
 }
 
-/// Which system a replay starts, and how long it waits for one.
+impl Workers {
+  #[cfg(feature = "tokio")]
+  fn runtime(self) -> Runtime {
+    match self {
+      | Self::CurrentThread => Builder::new_current_thread().build(),
+      | Self::OneWorker => Builder::new_multi_thread().worker_threads(1).build(),
+      | Self::FourWorkers => Builder::new_multi_thread().worker_threads(4).build(),
+    }
+    .expect("a runtime")
+  }
+}
+
+/// Whose threads run the system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Home {
+  /// The runtime that the walk picks.
+  #[cfg(feature = "tokio")]
+  Tokio,
+  /// Threads of the system itself. No walk names a number of these, so the pick says nothing.
+  Std,
+}
+
+impl Home {
+  pub const ALL: &[Self] = &[
+    #[cfg(feature = "tokio")]
+    Self::Tokio,
+    Self::Std,
+  ];
+}
+
+/// Which system a replay starts on a home, and how long it waits for one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subject {
-  /// The system of [`TokioRuntimeSetup`].
-  Product,
+  /// The system of the runtime setup of the product.
+  Product(Home),
   /// A system on a boundary of the test that answers so to `runs_default_dispatcher`.
-  RunsDefaultDispatcher(bool),
+  RunsDefaultDispatcher(Home, bool),
 }
 
 impl Subject {
   /// Far less than what a caller would wait. A flawed system misses every wait for good, so it gets little time.
   fn limit(self) -> Duration {
     dilated(match self {
-      | Self::RunsDefaultDispatcher(false) => Duration::from_millis(20),
+      | Self::RunsDefaultDispatcher(_, false) => Duration::from_millis(20),
       | _ => Duration::from_secs(20),
     })
   }
 
-  fn start(self, handle: &Handle) -> Result<ActorSystem, ConfigurationError> {
-    const NAME: &str = "Unattended";
+  /// The setup that brings the runtime, with what has to outlive the system.
+  fn setup(
+    self,
+    #[cfg_attr(not(feature = "tokio"), expect(unused_variables))] workers: Workers,
+  ) -> (ActorSystemSetup, Option<Host>) {
     match self {
-      | Self::Product => ActorSystem::create_with_setup(NAME, TokioRuntimeSetup::new(handle.clone())),
-      | Self::RunsDefaultDispatcher(runs) => {
+      #[cfg(feature = "tokio")]
+      | Self::Product(Home::Tokio) => {
+        let runtime = workers.runtime();
+        (TokioRuntimeSetup::new(runtime.handle().clone()).into(), Some(runtime))
+      },
+      | Self::Product(Home::Std) => (StdRuntimeSetup.into(), None),
+      | Self::RunsDefaultDispatcher(home, runs) => {
+        let (pool, host): (Arc<dyn DispatcherExecutorFactory>, _) = match home {
+          #[cfg(feature = "tokio")]
+          | Home::Tokio => {
+            let runtime = workers.runtime();
+            (Arc::new(TokioDispatcherExecutorFactory::for_default_dispatcher(runtime.handle())), Some(runtime))
+          },
+          | Home::Std => (Arc::new(ForkJoinExecutorFactory::default_dispatcher()), None),
+        };
         // The start waits for its loggers, so they stay off the dispatcher in question.
         let loggers = LoggersSetup::defaults().with_loggers_dispatcher(INTERNAL_DISPATCHER_ID);
-        ActorSystem::create_with_setup(NAME, OnTestBoundary { handle: handle.clone(), runs }.and(loggers))
+        (OnTestBoundary { pool, runs }.and(loggers), host)
       },
     }
   }
 }
 
-#[derive(Debug)]
+/// The Tokio runtime that a system runs on.
+#[cfg(feature = "tokio")]
+type Host = Runtime;
+/// Nothing outlives a system here.
+#[cfg(not(feature = "tokio"))]
+type Host = ();
+
 struct OnTestBoundary {
-  handle: Handle,
+  pool: Arc<dyn DispatcherExecutorFactory>,
   runs: bool,
+}
+
+impl fmt::Debug for OnTestBoundary {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.debug_struct("OnTestBoundary").field("runs", &self.runs).finish_non_exhaustive()
+  }
 }
 
 impl RuntimeSource for OnTestBoundary {
   fn prepare(&self, setup: ActorSystemSetup) -> Result<PreparedBoundary, ConfigurationError> {
-    let boundary = TestBoundary {
-      channel: ChannelBoundary::new(),
-      workers: TokioDispatcherExecutorFactory::for_default_dispatcher(&self.handle),
-      runs: self.runs,
-    };
+    let boundary = TestBoundary { channel: ChannelBoundary::new(), pool: Arc::clone(&self.pool), runs: self.runs };
     let setup = setup.with_setup(std_dispatcher_prerequisites());
     Ok(PreparedBoundary::new(Arc::new(boundary), setup).running_itself())
   }
@@ -123,10 +184,10 @@ impl Setup for OnTestBoundary {
   }
 }
 
-/// Offers the executors of Tokio, and may refuse to run the default dispatcher on them.
+/// Offers `pool` for the default dispatcher, and may refuse to run it there.
 struct TestBoundary {
   channel: ChannelBoundary,
-  workers: TokioDispatcherExecutorFactory,
+  pool: Arc<dyn DispatcherExecutorFactory>,
   runs: bool,
 }
 
@@ -140,7 +201,7 @@ impl ShardBoundary for TestBoundary {
   }
 
   fn default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
-    Some(Arc::new(self.workers.clone()))
+    Some(Arc::clone(&self.pool))
   }
 
   fn runs_default_dispatcher(&self) -> bool {
@@ -269,7 +330,7 @@ impl Actor for Worker {
 
 /// A system that nobody drives, with the runtime that it runs on.
 pub struct UnattendedSystem {
-  // The system goes before the runtime.
+  // The system goes before its host.
   system: ActorSystem,
   worker: ActorRef,
   end: TerminationFuture,
@@ -280,18 +341,13 @@ pub struct UnattendedSystem {
   /// What the last wait found.
   pub seen: Work,
   limit: Duration,
-  _runtime: Runtime,
+  _host: Option<Host>,
 }
 
 impl UnattendedSystem {
   pub fn start(subject: Subject, workers: Workers) -> Self {
-    let runtime = match workers {
-      | Workers::CurrentThread => Builder::new_current_thread().build(),
-      | Workers::OneWorker => Builder::new_multi_thread().worker_threads(1).build(),
-      | Workers::FourWorkers => Builder::new_multi_thread().worker_threads(4).build(),
-    }
-    .expect("a runtime");
-    let mut system = subject.start(runtime.handle()).expect("the system starts");
+    let (setup, host) = subject.setup(workers);
+    let mut system = ActorSystem::create_with_setup("Unattended", setup).expect("the system starts");
     let notes = Arc::default();
     Self {
       worker: system.actor_of(Worker::props(&notes, false)),
@@ -302,7 +358,7 @@ impl UnattendedSystem {
       registered: 0,
       seen: Work::default(),
       limit: subject.limit(),
-      _runtime: runtime,
+      _host: host,
     }
   }
 
