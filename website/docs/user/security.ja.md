@@ -45,7 +45,6 @@ let stage = TlsStage::new(TlsClosing::EagerClose, || -> Result<Box<dyn TlsEngine
 - `actor_path_and_byte_string` は `ActorPath::from_string`（`crates/actor/kernel/src/kernel/actor/actor_path/actor_path_impl.rs`）と `ByteString::{decode_string, decode_base64}` を検査します。
 - `stream_json_framing` は `fraktor_stream_kernel::kernel::framing::JsonObjectParser`（`crates/stream/kernel/src/kernel/framing/json_object_parser.rs`）を検査します。
 - `stream_inflate` は `fraktor_stream_kernel::kernel::compression::InflateDecoderStep`（`crates/stream/kernel/src/kernel/compression/inflate_decoder_step.rs`）を `fraktor_stream_adaptor_deflate::MinizInflater`（`crates/stream/adaptor-deflate/src/miniz_inflater.rs`）で動かして検査します。
-- `config_parse` は `fraktor_config_kernel::Config::parse_str_with_budget` と `ConfigValue::parse_str_with_budget` を検査します。
 
 各ファズターゲットは、独自の入力サイズ上限を超える入力を捨てます。上限と、`JsonObjectParser` が `poll` のたびにオブジェクト長の上限を数え直すためチャンクをまたぐオブジェクトが上限より長くなりうることについては、ファジングガイドに書いています。
 

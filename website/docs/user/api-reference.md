@@ -110,6 +110,8 @@ keep shutdown waiting. The `new` and `plugin_settings` constructors that take a
 
 ### Configuration
 
+The `fraktor-config-*` crates are developed in [config-rs](https://github.com/fraktor-io/config-rs) and come from crates.io.
+
 | Crate | Environment | Public API |
 | :--- | :--- | :--- |
 | `fraktor-config-port` | `no_std` + `alloc` | `ConfigSource`, `EnvError`, `EnvProvider`, `IncludeError`, `IncludeKind`, `IncludeOutcome`, `IncludeRequest`, `IncludeResolver`, `SourceSyntax` |

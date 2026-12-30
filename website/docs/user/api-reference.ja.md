@@ -111,6 +111,8 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 ### 設定
 
+`fraktor-config-*` クレートは [config-rs](https://github.com/fraktor-io/config-rs) で開発しており、crates.io から取得します。
+
 | クレート | 実行環境 | 公開 API |
 | :--- | :--- | :--- |
 | `fraktor-config-port` | `no_std` + `alloc` | `ConfigSource`、`EnvError`、`EnvProvider`、`IncludeError`、`IncludeKind`、`IncludeOutcome`、`IncludeRequest`、`IncludeResolver`、`SourceSyntax` |

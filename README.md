@@ -29,7 +29,7 @@ See [GitHub Actions](https://github.com/fraktor-io/fraktor-rs/actions) for all w
 - **Reactive streams.** `crates/stream` and `crates/stream-typed` provide a `no_std` reactive stream execution kernel, typed materialization, `std`/Tokio I/O adaptors, deflate/gzip and zstd codecs, and deterministic stream test probes.
 - **Sans-IO remoting and edge connectivity.** `crates/remote` implements sans-IO Artery remoting with `std`/Tokio adaptors and deterministic fakes in `crates/remote-testkit`. `crates/edge` adds a `no_std` edge client bridge and a Tokio TCP/TLS/WebSocket gateway proxy.
 - **Persistence and event sourcing.** `crates/persistence`, `crates/persistence-typed`, `crates/persistence-query`, `crates/persistence-testkit`, and `crates/persistence-tck` define a `no_std` sans-IO plugin SPI, classic and typed event sourcing, demand-driven query sources, in-memory test plugins, and reusable plugin conformance suites (TCK).
-- **Configuration and coordination.** `crates/config` provides a `no_std` HOCON/JSON configuration kernel with `std` file and environment adaptors. `crates/coordination` provides lease-based coordination so at most one owner holds a named resource at a time.
+- **Configuration and coordination.** HOCON and JSON settings are read with the `no_std` [`fraktor-config-*`](https://github.com/fraktor-io/config-rs) crates, which are developed in their own repository. `crates/coordination` provides lease-based coordination so at most one owner holds a named resource at a time.
 - **Cluster roadmap (domain layer in progress).** `crates/cluster`, `crates/cluster-sharding`, and `crates/distributed-data` already host the pure `no_std` membership, sharding, and CRDT domain models; runtime and networking crates are planned next.
 - **Formal verification and static architecture gates.** Protocols are specified in Quint (`.qnt`) and replayed against Rust through 1:1 model-based tests (MBT). Pure domain logic across all 12 `*-domain` crates is verified in Lean 4 via Aeneas. `tools/syn-check` enforces structural rules without suppressions, and daily `cargo-fuzz` targets in [fuzz/](fuzz/README.md) exercise untrusted-input parsers and codecs.
 
@@ -145,7 +145,6 @@ Library crates live at `crates/<group>/<role>` (for example, `crates/actor-typed
 | [persistence-query](crates/persistence-query/README.md) | Demand-driven persistence query sources | `bundle` |
 | [persistence-testkit](crates/persistence-testkit/README.md) | In-memory persistence plugins and fault-injection hooks | `bundle` |
 | [persistence-tck](crates/persistence-tck/README.md) | Reusable conformance suites (TCK) for third-party persistence plugins | `bundle` |
-| [config](crates/config/README.md) | Sans-IO HOCON and JSON configuration kernel, ports, domain, and `std` adaptor | `domain`, `port`, `kernel`, `adaptor-std` |
 | [coordination](crates/coordination/README.md) | Leases ensuring at most one owner per named resource | `domain`, `bundle` |
 | [edge](crates/edge/README.md) | `no_std` edge client bridge and Tokio TCP/TLS/WebSocket gateway proxy | `domain`, `port`, `kernel`, `adaptor-tokio`, `bundle` |
 | [cluster](crates/cluster/README.md) | Cluster membership value objects and decision logic (runtime crates planned) | `domain` |

@@ -91,6 +91,8 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 
 ### Configuration
 
+The `fraktor-config-*` crates are developed in [config-rs](https://github.com/fraktor-io/config-rs) and come from crates.io.
+
 | Crate | Role | Environment |
 |:---|:---|:---|
 | `fraktor-config-port` | Port traits for include resolution (`IncludeResolver`) and environment reads (`EnvProvider`) | `no_std` + `alloc` |

@@ -3,6 +3,8 @@
 
 [English](README.md) | 日本語
 
+> **クレートの場所。** `fraktor-config-*` のクレートは [`fraktor-io/config-rs`](https://github.com/fraktor-io/config-rs) へ移り、0.1.0 から crates.io で取得する。この文書が挙げる `crates/config/` 以下のパスと、`Config*` の Lean ターゲット、`config-*` の再生、`config_*` の仕様とファズターゲットは、そのリポジトリにある。
+
 順方向仕様は、要求を Apache Pekko 以外の上流ライブラリへ結ぶ。いまの対象は `fraktor-config-*` 系（#974）で、上流は Lightbend `config` v1.4.9 である。Pekko v2.0.0 へ結ぶ逆方向の下書きは `specs/requirements/` に残す。領域と要求は [Config の順方向仕様の計画](../../docs/design/config-forward-specs.md) にあり、この木の置き場所は [Config の設計](../../docs/design/config-hocon-architecture.ja.md) の 9.3 節で決めている。
 
 ## 構成
