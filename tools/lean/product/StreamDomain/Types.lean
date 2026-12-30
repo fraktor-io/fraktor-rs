@@ -461,6 +461,32 @@ inductive framing.outer_byte_class.OuterByteClass where
 | Skip : framing.outer_byte_class.OuterByteClass
 | ObjectStart : framing.outer_byte_class.OuterByteClass
 
+/-- [fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::ZipDemand]
+    Source: 'crates/stream/domain/src/graph_ops/zip_with_n/zip_demand.rs', lines 27:0-31:1
+    Visibility: public -/
+structure graph_ops.zip_with_n.zip_demand.ZipDemand where
+  input_ports : Std.I64
+  pending : Std.I64
+  will_shut_down : Bool
+
+/-- [fraktor_stream_domain::graph_ops::zip_with_n::zip_follow_up::ZipFollowUp]
+    Source: 'crates/stream/domain/src/graph_ops/zip_with_n/zip_follow_up.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive graph_ops.zip_with_n.zip_follow_up.ZipFollowUp where
+| PullAll : graph_ops.zip_with_n.zip_follow_up.ZipFollowUp
+| CompleteStage : graph_ops.zip_with_n.zip_follow_up.ZipFollowUp
+| FailStage : graph_ops.zip_with_n.zip_follow_up.ZipFollowUp
+
+/-- [fraktor_stream_domain::supervision::supervision_outcome::SupervisionOutcome]
+    Source: 'crates/stream/domain/src/supervision/supervision_outcome.rs', lines 23:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive supervision.supervision_outcome.SupervisionOutcome where
+| DropAndPull : supervision.supervision_outcome.SupervisionOutcome
+| ResetAndPull : supervision.supervision_outcome.SupervisionOutcome
+| FailStage : supervision.supervision_outcome.SupervisionOutcome
+
 /-- [fraktor_stream_domain::interpreter::chase_budget::ChaseBudget]
     Source: 'crates/stream/domain/src/interpreter/chase_budget.rs', lines 21:0-26:1
     Visibility: public -/
@@ -587,15 +613,6 @@ inductive lifecycle.take_while_step.TakeWhileStep where
 structure operators.limit_budget.LimitBudget where
   max : Std.I64
   left : Std.I64
-
-/-- [fraktor_stream_domain::supervision::supervision_outcome::SupervisionOutcome]
-    Source: 'crates/stream/domain/src/supervision/supervision_outcome.rs', lines 23:0-30:1
-    Visibility: public -/
-@[discriminant isize]
-inductive supervision.supervision_outcome.SupervisionOutcome where
-| DropAndPull : supervision.supervision_outcome.SupervisionOutcome
-| ResetAndPull : supervision.supervision_outcome.SupervisionOutcome
-| FailStage : supervision.supervision_outcome.SupervisionOutcome
 
 /-- [fraktor_stream_domain::operators::map_concat_step::MapConcatStep]
     Source: 'crates/stream/domain/src/operators/map_concat_step.rs', lines 23:0-34:1

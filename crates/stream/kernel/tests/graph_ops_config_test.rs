@@ -20,10 +20,12 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_stream_domain::graph_ops::GraphWiringError;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{
     junction::{Broadcast, Interleave, JunctionConfigError, MergePreferred, MergePrioritized, Partition},
+    zip_unzip::{ZipN, ZipWithN},
     GraphDsl, GraphStage,
   },
   shape::{Inlet, InletId, Outlet, OutletId},
@@ -139,6 +141,37 @@ fn interleave_rejects_counts_beyond_its_cursor() {
     Some(JunctionConfigError::SegmentSizeTooLarge(too_long))
   );
   assert_eq!(Interleave::<i64>::new(too_long, 1, false).err(), Some(JunctionConfigError::TooManyPorts(too_long)));
+}
+
+/// `UniformFanInShape(0)` is a shape of Pekko too (`UniformFanInShape.scala:29-45`).
+#[test]
+fn zip_n_accepts_no_input_and_rejects_more_than_its_counter_holds() {
+  assert_eq!(ZipN::<i64>::new(0).unwrap().inlet_count(), 0);
+  assert_eq!(ZipWithN::new(0, |row: Vec<i64>| row.len()).unwrap().inlet_count(), 0);
+  let too_many = usize::try_from(u64::from(u32::MAX) + 1).unwrap();
+  let rejected = Some(JunctionConfigError::TooManyPorts(too_many));
+  assert_eq!(ZipN::<i64>::new(too_many).err(), rejected);
+  assert_eq!(ZipWithN::new(too_many, |row: Vec<i64>| row.len()).err(), rejected);
+}
+
+/// `UniformFanInShape(n)` names the ports (`UniformFanInShape.scala:32-34`).
+#[test]
+fn zip_n_names_its_ports_after_the_shape() {
+  let zip = ZipN::<i64>::new(2).unwrap();
+  assert_eq!(zip.inlet_name(1).to_string(), "UniformFanIn.in1");
+  assert_eq!(zip.outlet_name(0).to_string(), "UniformFanIn.out");
+}
+
+#[test]
+fn the_arrows_reach_a_fan_in_that_changes_the_element_type() {
+  let mut b = GraphDsl::new();
+  let sources = [b.add(SourceStage), b.add(SourceStage), b.add(SourceStage)];
+  let rows = b.add(ZipN::<i64>::new(2).unwrap());
+  let outer = b.add(ZipN::<Vec<i64>>::new(1).unwrap());
+  b.to(outer.in_port(0)).from_fan_in(&rows).unwrap().from(sources[0]).unwrap();
+  assert_eq!(b.from(sources[1]).to_fan_in(&rows).unwrap(), rows.in_port(1));
+  let error = b.connect_to_fan_in(sources[2], &rows).unwrap_err();
+  assert!(matches!(error, GraphWiringError::NoFreeInlet(_)), "{error}");
 }
 
 #[test]

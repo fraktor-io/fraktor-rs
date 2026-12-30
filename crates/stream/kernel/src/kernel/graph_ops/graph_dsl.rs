@@ -467,10 +467,10 @@ impl GraphDsl {
   ///
   /// Returns [`GraphWiringError::NoFreeInlet`] if every inlet of `junction` is wired, and otherwise
   /// what [`connect`](Self::connect) returns. The builder accepts further wiring.
-  pub fn connect_to_fan_in<T>(
+  pub fn connect_to_fan_in<T, O>(
     &mut self,
     from: Outlet<T>,
-    junction: &UniformFanInShape<T>,
+    junction: &UniformFanInShape<T, O>,
   ) -> Result<Inlet<T>, GraphWiringError> {
     let inlet = self.free_inlet(junction)?;
     self.connect(from, inlet).map(|()| inlet)
@@ -493,7 +493,7 @@ impl GraphDsl {
   }
 
   /// Returns the lowest free inlet of `junction` (`findIn`, `Graph.scala:1838-1843`).
-  pub(super) fn free_inlet<T>(&self, junction: &UniformFanInShape<T>) -> Result<Inlet<T>, GraphWiringError> {
+  pub(super) fn free_inlet<T, O>(&self, junction: &UniformFanInShape<T, O>) -> Result<Inlet<T>, GraphWiringError> {
     let mut search = FreePortSearch::new();
     for (index, inlet) in junction.inlets().iter().enumerate() {
       self.check_inlet_bounds(inlet.stage(), inlet.port())?;
