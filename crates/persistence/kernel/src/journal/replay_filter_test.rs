@@ -83,12 +83,16 @@ struct Spec {
 
 impl Spec {
   fn new(mode: ReplayFilterMode, window_size: usize) -> Self {
+    Self::with_debug(mode, window_size, false)
+  }
+
+  fn with_debug(mode: ReplayFilterMode, window_size: usize, debug: bool) -> Self {
     let mut spec = FraktorSpec::new("ReplayFilterSpec");
     let settings = ReplayFilterSettings::new()
       .with_mode(mode)
       .with_window_size(window_size)
       .with_max_old_writers(10)
-      .with_debug(true);
+      .with_debug(debug);
     let props = ReplayFilter::props(spec.test_actor(), settings, None).expect("the recipe of the filter");
     let filter = spec.system_mut().actor_of(props);
     Self { spec, filter }
@@ -176,7 +180,7 @@ fn repair_passes_on_all_replayed_messages_and_then_stops() {
 // writer id was given, but now is) and then stop
 #[test]
 fn repair_passes_on_all_replayed_messages_when_writer_ids_begin_later() {
-  let mut spec = Spec::new(RepairByDiscardOld, 2);
+  let mut spec = Spec::with_debug(RepairByDiscardOld, 2, true);
   let events = [(13, NO_WRITER), (14, NO_WRITER), (15, A)];
   spec.replay(&events);
   spec.expect_all(&events);
@@ -223,7 +227,7 @@ fn fail_keeps_its_buffer_and_writer_state_across_bounded_replay_batches() {
   journal.send(&spec.filter, replayed((13, A)));
   journal.send(&spec.filter, replayed((14, B)));
   journal.send(&spec.filter, ready.clone());
-  // The end of the batch passes the events that the filter holds back.
+  // The marker overtakes the two events, which the filter still holds back.
   spec.expect(&ready);
 
   let filter = spec.filter.clone();
@@ -268,7 +272,7 @@ fn warn_warns_about_messages_from_several_old_writers() {
   warns(Warn, 3, &SEVERAL_WRITERS, &SEVERAL_WRITERS);
 }
 
-// Not in the specification of Pekko: `ReplayFilter.scala:31-41,85-89,92-103`.
+// Not in the specification of Pekko: `ReplayFilter.scala:40-42,85-89,92-103`.
 
 #[test]
 fn a_full_window_lets_the_oldest_event_go_when_the_next_one_arrives() {

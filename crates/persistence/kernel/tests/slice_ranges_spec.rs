@@ -16,8 +16,12 @@
 
 //! Port of Apache Pekko v2.0.0
 //! `persistence/src/test/scala/org/apache/pekko/persistence/SliceRangesSpec.scala`.
+//!
+//! All five cases are ported here. The test without a case name pins the refused numbers of ranges
+//! (`Persistence.scala:479-482`).
 
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_port::execution_host;
 use fraktor_persistence_kernel::extension::{Persistence, PersistenceSetup, SliceRangeError};
 use fraktor_testkit::fraktorspec::FraktorSpec;
 
@@ -51,7 +55,9 @@ fn persistence_slices_are_deterministic_from_persistence_id() {
 fn persistence_slices_are_within_number_of_slices() {
   let spec = persistence_spec();
   let persistence = Persistence::get(&spec.system().downgrade()).expect("persistence extension");
+  let random = format!("pid-{:016x}{:016x}", execution_host().random_u64(), execution_host().random_u64());
   let samples = [
+    random.as_str(),
     "",
     "pid-0",
     "pid-999999999999999",
@@ -71,6 +77,7 @@ fn persistence_slices_create_ranges() {
   let spec = persistence_spec();
   let persistence = Persistence::get(&spec.system().downgrade()).expect("persistence extension");
   assert_eq!(persistence.slice_ranges(4).expect("4 ranges"), vec![0..=255, 256..=511, 512..=767, 768..=1023]);
+  assert_eq!(persistence.slice_ranges(1).expect("1 range"), vec![0..=1023]);
   // Every accepted number of ranges covers all slices once, in order, with ranges of the same size.
   for number_of_ranges in [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024] {
     let ranges = persistence.slice_ranges(number_of_ranges).expect("valid number of ranges");
@@ -80,6 +87,17 @@ fn persistence_slices_create_ranges() {
     let slices: Vec<usize> = ranges.into_iter().flatten().collect();
     assert_eq!(slices, (0..persistence.number_of_slices()).collect::<Vec<_>>(), "{number_of_ranges} ranges");
   }
+}
+
+// Persistence slices must: create ranges for Java
+#[test]
+fn persistence_slices_create_ranges_as_pairs_of_bounds() {
+  let spec = persistence_spec();
+  let persistence = Persistence::get(&spec.system().downgrade()).expect("persistence extension");
+  // `getSliceRanges` gives a `Pair` of the two bounds, both of which belong to the range.
+  let ranges = persistence.slice_ranges(4).expect("4 ranges");
+  let pairs: Vec<(usize, usize)> = ranges.iter().map(|range| (*range.start(), *range.end())).collect();
+  assert_eq!(pairs, [(0, 255), (256, 511), (512, 767), (768, 1023)]);
 }
 
 #[test]
