@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The judgments on the shared parts of the I/O extensions: buffers, capacity, registrations and socket options.
+//! The judgments on the shared parts of the I/O extensions: buffers, capacity, registrations, socket options and TCP.
 
 mod buffer_pool_state;
 mod buffer_return;
@@ -29,6 +29,7 @@ mod selector_capacity;
 mod socket_buffer_size;
 mod socket_option_kind;
 mod socket_option_phase;
+pub mod tcp;
 
 pub use buffer_pool_state::BufferPoolState;
 pub use buffer_return::BufferReturn;
