@@ -132,13 +132,13 @@ selector にはアクターの強参照を持たせない。kernel で `WeakActo
 | --- | --- |
 | push の listener | 初期 `batch_accept_limit`。最初の accept を `Wait`、同じバッチの続きは `Try` で要求する。バッチを使い切るか `WouldBlock` になったら既定値に戻して待機する |
 | pull の listener | 初期 0。`ResumeAccepting(n)` は残量を `max(n, 0)` に置き換える。成功した accept ごとに 1 減り、adopt の容量拒否でも返却しない。`WouldBlock` は残量を保存する。`ResumeAccepting` は加算しない |
-| accept 要求が処理中の `ResumeAccepting`、`Unbind` | 進行中の accept は 1 件まで。置換後に actor が受け取った成功は現在の残量から消費する。残量 0 への置換または unbind で待機を取り消し、すでに accept 済みの結果が届いた場合は閉じる。原典の同期 accept にない競合として順序を Quint と MBT で固定する |
+| accept 要求が処理中の `ResumeAccepting`、`Unbind` | 進行中の accept は 1 件まで。置換後に actor が受け取った成功は現在の残量から消費する。残量 0 への置換で待機を取り消す。すでに accept 済みの接続が届いた場合は、原典で backlog に残るのと同じく次の残量を待ち、listener と一緒に閉じる。unbind では待っている接続をすべて閉じる。原典の同期 accept にない競合として順序を Quint と MBT で固定する |
 | 登録前の `ResumeReading` と `SuspendReading` | pull では停止フラグを外すか立てる（初期値は停止。何度送っても積み上がらない）。`Register` までは read しない。`Register` の時点で停止していなければ 1 回 read する。push では登録時に停止フラグを外して read を開始する（`TcpConnection.scala:53,84–97`） |
 | 登録後で停止していない read | `min(buffer_size, remaining_budget)` バイトまで読み、正の結果ごとに `Received` を送る。push では満杯の読み取りが続けば同じターンの予算まで読む。短い結果または `WouldBlock` で待機し、予算を使い切れば自己メッセージで次のターンに譲る |
 | pull の 1 回の read（`ResumeReading`、または停止していないときの `Ready(Read)`） | 1 回だけ読む。満杯または短い正の read は `Received` を 1 件送り、新しく予約しない。それより前の `WouldBlock` で立てた read の予約は取り消さず、その通知を処理したときに停止していなければもう一度 1 回読む。最初の `ResumeReading` が `WouldBlock`、次の `ResumeReading` がデータを読んだ場合も、次のデータは追加の `ResumeReading` なしに通知で届く。`WouldBlock` と偽の ready は read を予約する。予約が外れるのは通知を送ったときと `SuspendReading` だけ。EOF で半閉鎖へ遷移する。`ResumeReading` は受けるたびに直ちに 1 回読み、後のための回数を積み上げない（`TcpConnection.scala:249–256,263–296`、`SelectionHandler.scala:168–177`） |
 | `SuspendReading` と進行中の通知 | 停止フラグを立て、read の予約を解除する。停止中に処理する `Ready(Read)` は syscall を起こさない（`TcpConnectionSpec.scala:363`）。解除の前に送られた通知を `ResumeReading` の後に処理した場合は、停止していないので原典と同じく 1 回読む。同じ世代の `Ready(Read)` は番号の新旧で捨てず、処理時点の停止フラグで判定する。read 自体はアクターの受信ターン内なので、古い通知に読み取り済みデータが付いてくる経路を作らない |
 
-accept の処理中に `ResumeAccepting(0)` に置換した場合のソケット破棄は Rust 固有の競合である。W3 の契約試験で、追加の accept を起こさず資源を回収することを確認する。`ResumeAccepting` が push の listener に来た場合も原典は一時的にバッチを上書きし、次の accept ターンの後に既定バッチへ戻る。[`TcpListener.scala:64–75,104–152`][listener-accept]、[`TcpConnection.scala:74–96,249–306`][connection-read]
+`ResumeAccepting(0)` の後に accept 済みのソケットが届くのは Rust 固有の競合である。listener が受け取るまでホストがソケットを保持するので、残量のない接続が利用者に見えることはなく、原典なら backlog に残る接続をクライアントが失うこともない。W3 の契約でこの 2 つと、listener が終わるときの資源の回収を確認する。`ResumeAccepting` が push の listener に来た場合も原典は一時的にバッチを上書きし、次の accept ターンの後に既定バッチへ戻る。[`TcpListener.scala:64–75,104–152`][listener-accept]、[`TcpConnection.scala:74–96,249–306`][connection-read]
 
 ### 1 個の保留書き込みと ACK
 
@@ -184,11 +184,11 @@ kernel-domain には Rust の値と、その値を受け取って次の状態・
 | W1 `BufferPoolState` | `acquire` で再利用か新規割当を一意に選ぶ。失敗した新規割当は計数を元に戻す。`release` で `cached ≤ limit` を保存する。空・満杯・上限 0 でも不足やオーバーフローが起きない。貸出から返却まで個数が保存され、破棄で対応する分だけ減る |
 | W2 `ConnectionPhase` | `Connected` の後にだけ `Register` を受理する。成功、失敗、期限のどれかに確定した世代で二重に確定しない。終端状態に書き込み処理を戻さない |
 | W2 `WriteState` | 保留は高々 1 件。`accepted + remaining = length` を保ち、進捗が範囲内で単調。完了した要素だけ ACK を一度許可し、`NoAck`・拒否・abort には成功 ACK を出さない。未処理の要素を飛ばさない。`ResumeWriting` は一人だけ待機し、空のときだけ `WritingResumed` を決める |
-| W3 `AcceptCredit`、`ReadState` | accept 残量は置換した値以下。成功時に 1 減り、`WouldBlock` で保存。`ReadState` は停止フラグと read の予約の有無を持つ。read を試せるのは登録後で停止していないときに限る。pull では `WouldBlock` だけが予約を立て、正の read は予約を立てず既存の予約も消さない。予約が外れるのは通知と `SuspendReading` だけ。停止中に処理した `Ready(Read)` は無効果 |
+| W3 `AcceptCredit`、`ReadGate`、`ReadBudget` | accept 残量は置換した値以下。成功時に 1 減り、`WouldBlock` で保存。`ReadGate` はモードと停止フラグを持ち、`ReadBudget` は 1 回の read の次を決め、read の予約は登録が持つ。read を試せるのは登録後で停止していないときに限る。pull では `WouldBlock` だけが予約を立て、正の read は予約を立てず既存の予約も消さない。予約が外れるのは通知と `SuspendReading` だけ。停止中に処理した `Ready(Read)` は無効果 |
 | W3 `HalfClose` | 出力 shutdown は排出後。EOF が先に来た場合と後に来た場合の終端条件を示す。keep-open で read が終わっても write は許可。abort は残りの送信を打ち切り、一つの世代で終端の確定は一度だけ |
 | W6 ファイル範囲と write の進捗 | `offset + remaining` は検証済み範囲内。chunk 完了とソケットへの書き込み完了を区別し、部分送信、失敗、古い操作番号で ACK を早く出さない |
 
-追加した純粋判定はその Wave の PR で `tools/lean/targets/<Name>.json` に 1 ターゲット 1 ファイルで登録する（`tools/lean/lakefile.lean` と `.github/workflows/lean-verify.yml` は編集しない）。予定ターゲットは `IoSelection`、`IoBufferPool`、`TcpConnection`、`TcpPull`、`TcpHalfClose`、`TcpWritePath`。抽出再生成との差分がなく、`lake build` に `sorry` が 0 件、`Axioms.lean` の `#print axioms` に `sorryAx` と追加公理が 0 件で合格とする。この検査には `tools/lean/scripts/build.sh` を通す。OS の通知配送、Future の取消し、`Drop` の実行と actor の寿命は Quint と MBT で扱う。[Lean 4 / Aeneas ガイド][lean-guide]、[`scripts/check_pr.sh:59–151`][full-check]
+追加した純粋判定はその Wave の PR で `tools/lean/targets/<Name>.json` に 1 ターゲット 1 ファイルで登録する（`tools/lean/lakefile.lean` と `.github/workflows/lean-verify.yml` は編集しない）。予定ターゲットは `IoSelection`、`IoBufferPool`、`TcpConnection`（pull を含む）、`TcpHalfClose`、`TcpWritePath`。抽出再生成との差分がなく、`lake build` に `sorry` が 0 件、`Axioms.lean` の `#print axioms` に `sorryAx` と追加公理が 0 件で合格とする。この検査には `tools/lean/scripts/build.sh` を通す。OS の通知配送、Future の取消し、`Drop` の実行と actor の寿命は Quint と MBT で扱う。[Lean 4 / Aeneas ガイド][lean-guide]、[`scripts/check_pr.sh:59–151`][full-check]
 
 ### Quint の action を本番の入口に 1 対 1 で接続する
 
@@ -199,7 +199,8 @@ Pekko 相当の action はタグの実装と Spec から書き、各 action に�
 | W1 `io_selection` → `io_selection_mbt_test` | `reserve, ready, disarm, cancel, closed, ownerStops, lateReady`。本番 `SelectionHandler` の受信と Port の要求、世代、枠、通知数 | selector 2、各 2 枠、世代 2、再試行 2。解除を無視する変異を旧 `ready` 後の再通知で検出 |
 | W1 `io_buffer_pool` → `io_buffer_pool_mbt_test` | `acquire, allocateFails, release, drop, shutdown`。本番 `BufferPool` と lease の手渡し、貸出・再利用・破棄数 | 上限 0～2、lease 3。満杯時に cache する変異を最後の `release` で検出 |
 | W2 `tcp_connection` → `tcp_connection_mbt_test` | `bind, connect, accept, connected, register, timeout, write, writeReady, resumeWriting, close, abort, error, terminated`。本番 `IO(Tcp)` 相当の manager と子にメッセージを送り、保留・書き込み位置・送信者・イベントを照合 | 接続 2、writer 2、compound 3 要素、要素 0～3 byte、再試行 2。短い write で早く ACK する変異を `writeReady` で検出 |
-| W3 `tcp_pull_half_close` → `tcp_pull_half_close_mbt_test` | `resumeAccepting, accept, suspendReading, resumeReading, readable, eof, confirmedClose, localFin, peerFin, cancelled`。本番 listener の残量と connection の read の予約・子の生成・socket shutdown・通知を照合 | listener 1、接続 2、accept 残量 0～2、read 0～3 byte。正の read で残った read の予約を取り消す変異と FIN 後に EOF を待たない変異を、それぞれ 2 回目の resume の後の `readable` と `localFin` で検出 |
+| W3 `tcp_pull_mode` → `tcp_pull_mode_mbt_test` | `arrive, resumeAccepting, acceptBreaks, unbind, register, resumeReading, suspendReading, peerSends, peerCloses` と、コマンドがホストの通知を追い越す順序。処理中の accept、待っている接続・動いている接続・閉じた接続、read の予約、未読のバイト数、通知を照合 | listener 1、枠 1～2、accept 残量 -1～3、未読 0～3 byte。残量を足す変異、残量と一緒に接続を失う変異、要求なしに読み続ける変異など 6 種 |
+| `tcp_half_close` → `tcp_half_close_mbt_test` | `eof, confirmedClose, localFin, peerFin`。socket shutdown と通知を照合 | FIN 後に EOF を待たない変異を `localFin` で検出 |
 | W4 `std_tcp_selector` → `std_tcp_selector_mbt_test` | `add, arm, wake, dispatch, delete, completed, dropOwner`。std の本番 selector を起動し、待機だけを制御するテスト Port またはループバックから通知と OS ハンドルの寿命を照合 | 登録 2、read/write 各 1 待機、通知の再入 1 回。解除前に close 済みを送る変異を `completed` で検出 |
 | W5 `tokio_tcp_bridge` → `tokio_tcp_bridge_mbt_test` | `spawn, poll, cancel, dropBeforePoll, deliver, stopRuntime`。実 Tokio runtime で本番ブリッジを動かし、起動、完了・取消しと資源の回収を照合 | 接続 2、操作種別ごとに 1 task、世代 2。未ポーリングの task で終了通知を失う変異を `dropBeforePoll` で検出 |
 | W6 `tcp_write_path` → `tcp_write_path_mbt_test` | `startFile, readChunk, partialWrite, complete, fail, abort, lateFileDone`。本番 `TcpConnection` のファイル処理、元の write と ACK、close 後の資源を照合 | ファイル 1、chunk 2、残量 0～3 byte、世代 2。終了後の ACK を `lateFileDone` で検出 |
@@ -350,13 +351,15 @@ done
 - [ ] W1 の後。対象は kernel の manager・listener・incoming・outgoing・共通 connection、TCP の公開コマンド、確立と書き込みの判定、対応する Spec と MBT。起動は明示注入した transport を使う。
 - [ ] `IO(Tcp)` 相当から bind、connect、accept、register し、双方向の Write と ACK、close、abort、unbind を試験 Port の実アクターで通す。4 枠目まで成功し、次の bind と connect が元のコマンドを返すことを確認する。混雑時に同時に保持する write は 1 件まで。出力は byte 単位で照合する。
 - [ ] `cargo test -p fraktor-actor --test capacity_limit_spec --test tcp_push_mode_test --test tcp_connection_mbt_test`、`bash tools/lean/scripts/build.sh check TcpConnection`。
-- 実装結果：`CapacityLimitSpec` は `green`。`TcpListenerSpec` と `TcpConnectionSpec` は pull と半閉鎖も扱うため、W3 まで `unported` のまま。`Connect` が受け取るのは数値の `SocketAddr` だけで、ホスト名は DNS の名前解決と一緒に入れる。accept したソケットは 1 回だけ取り出せるハンドルで connection アクターへ渡し、使われなかったハンドルはソケットを閉じる。
+- 実装結果：`CapacityLimitSpec` は `green`。`TcpListenerSpec` は W3 から `green`。`TcpConnectionSpec` は半閉鎖も扱うため `unported` のまま。`Connect` が受け取るのは数値の `SocketAddr` だけで、ホスト名は DNS の名前解決と一緒に入れる。accept したソケットは 1 回だけ取り出せるハンドルで connection アクターへ渡し、使われなかったハンドルはソケットを閉じる。
 
 ### W3 Pull Mode と半閉鎖
 
-- [ ] W2 の後。対象は既存 listener と connection の pull、read suspend、半閉鎖、関連する domain、Spec と MBT。`ReadState` と `HalfClose` をアクターの公開コマンドから通す。
+- [x] W2 の後。既存 listener と connection の pull、read suspend、関連する domain、Spec と MBT。`AcceptCredit` と `ReadGate` をアクターの公開コマンドから通す。
+- [ ] 半閉鎖。`ConfirmedClose`、`keepOpenOnPeerClosed` と `HalfClose` をアクターの公開コマンドから通す。これを必要とする `TcpConnectionSpec` と一緒に入れる。
+- 実装結果：`TcpListenerSpec` と `TcpIntegrationSpec` は、試験用のメモリ上のネットワークで `green`。統合試験の両側は 1 つのアクターシステムで動く。同じケースを W4 と W5 のアダプタで loopback でも流す。
 - [ ] push と pull で同じバイト列を送り、pull では `ResumeReading` と処理した `Ready(Read)` の 1 回ごとに `Received` が高々 1 件とし、最初の `ResumeReading` が `WouldBlock`、次の `ResumeReading` がデータを読んだ後に、次のデータが追加の `ResumeReading` なしに届くこと（原典の順序）を試験 Port で確認する。残量 0 の listener で accept 要求は 0 件とする。先に FIN を送る側を入れ替え、排出後で peer EOF より前の `ConfirmedClosed` は 0 件であることを確認する。
-- [ ] `cargo test -p fraktor-actor --test tcp_connection_spec --test tcp_listener_spec --test tcp_pull_half_close_mbt_test`、`bash tools/lean/scripts/build.sh lake build TcpPull TcpHalfClose`。
+- [ ] `cargo test -p fraktor-actor --test tcp_connection_spec --test tcp_listener_spec --test tcp_integration_spec --test tcp_pull_mode_mbt_test --test tcp_half_close_mbt_test`、`bash tools/lean/scripts/build.sh lake build TcpConnection TcpHalfClose`。
 
 ### W4 std のホスト実装
 
