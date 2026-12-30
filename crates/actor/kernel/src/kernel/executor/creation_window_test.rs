@@ -540,9 +540,10 @@ fn a_guardian_that_its_dispatcher_cannot_start_is_never_created() {
   let (boundary, locks) = (Arc::new(ChannelBoundary::new()), Arc::new(StdLockFactory));
   let executor = executor_not_started(Some(guardian), "GuardianWithoutThread", &boundary, setup, locks);
   let no_thread = || std_panic::resume_unwind(Box::new("the pool has no thread"));
-  pool.next.lock().unwrap().push_back(Handling::Call(Box::new(no_thread)));
+  // The pool runs `/` too, which starts before `/user`.
+  pool.next.lock().unwrap().extend([Handling::Keep, Handling::Call(Box::new(no_thread))]);
 
-  let started = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| executor.start_user_guardian()));
+  let started = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| executor.start_guardians()));
 
   assert!(started.is_err(), "the panic reaches whoever starts the system");
   let guardian_mailbox = executor.mailbox_of(executor.user_guardian()).expect("guardian mailbox exists");

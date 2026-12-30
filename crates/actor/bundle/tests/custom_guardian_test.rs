@@ -451,9 +451,9 @@ impl Actor for Ticking {
   }
 }
 
-// Pekko starts the guardian on its dispatcher, apart from building the system,
-// so a guardian that always has work left does not keep `with_guardian` from
-// returning.
+// Pekko starts the guardian on its dispatcher before the rest of the system
+// (`ActorRefProvider.scala:620-627`), so a guardian that always has work left does
+// not keep `with_guardian` from returning.
 #[test]
 fn with_guardian_returns_for_a_guardian_that_always_has_work() {
   let ticks = Arc::new(Mutex::new(0));
@@ -467,12 +467,11 @@ fn with_guardian_returns_for_a_guardian_that_always_has_work() {
     ActorSystemSetup::empty(),
     props,
   );
-  assert_eq!(*ticks.lock().expect("ticks lock"), 0, "the guardian has not run while the system was built");
-
+  let ticks_at_start = *ticks.lock().expect("ticks lock");
   for _ in 0..4 {
     system.run_one();
   }
-  assert!(*ticks.lock().expect("ticks lock") > 0, "the guardian runs once the system is driven");
+  assert!(*ticks.lock().expect("ticks lock") > ticks_at_start, "the guardian goes on when the system is driven");
 
   system.terminate();
   system.run_until_idle();
@@ -651,7 +650,7 @@ impl Actor for RecordingGuardian {
 }
 
 #[test]
-fn a_caller_driven_guardian_stays_deferred_when_messaged_during_preparation() {
+fn a_caller_driven_guardian_starts_before_the_preparation_messages_it() {
   let log = Log::default();
   let guardian_log = log.clone();
   let setup = ActorSystemSetup::empty().with_setup(ExtensionPreparation::new::<PreparationExtId>(|system| {
@@ -666,10 +665,7 @@ fn a_caller_driven_guardian_stays_deferred_when_messaged_during_preparation() {
     Props::new(move || RecordingGuardian { log: guardian_log.clone() }),
   );
 
-  assert!(
-    log.entries().is_empty(),
-    "caller-driven guardian must not run during construction even when messaged in preparation"
-  );
+  assert_eq!(log.entries().first().map(String::as_str), Some("guardian:pre_start"), "the start runs the guardian");
 
   system.run_until_idle();
   assert_eq!(log.entries(), ["guardian:pre_start", "early"]);

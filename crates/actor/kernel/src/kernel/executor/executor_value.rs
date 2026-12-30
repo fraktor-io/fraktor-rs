@@ -1684,53 +1684,24 @@ impl SharedTables {
   /// (`ActorRefProvider.scala:620-628`).
   pub(crate) fn start_guardians(&self) {
     self.start_guardian_actor(&self.root_guardian);
-    if self.has_provided_user_guardian() {
-      self.start_user_guardian();
-    } else {
-      self.start_guardian_actor(&self.user_guardian);
-    }
+    self.start_guardian_actor(&self.user_guardian);
     self.start_guardian_actor(&self.system_guardian);
     self.watch(&self.system_guardian, &self.user_guardian);
     self.watch(&self.root_guardian, &self.system_guardian);
   }
 
+  /// Starts `guardian` as the last step of its creation (`ref.start()`,
+  /// `ActorRefProvider.scala:589`). From here on it handles what it is sent, so it can
+  /// also be stopped if the rest of the start fails.
   fn start_guardian_actor(&self, guardian: &ActorRef) {
-    if let Some(mailbox) = self.mailbox_of(guardian) {
-      Self::start_provided_guardian(&mailbox);
-    }
-  }
-
-  /// Starts the guardian the system was given, as the last step of its creation
-  /// in Pekko (`ref.start()`, `ActorRefProvider.scala:589`). From here on it
-  /// handles what it is sent, so it can also be stopped if the rest of the start
-  /// fails. Does nothing for the built-in guardian.
-  pub(crate) fn start_user_guardian(&self) {
-    if let Some(mailbox) = self.provided_guardian_mailbox().filter(|mailbox| mailbox.pool_slot().is_some()) {
-      Self::start_provided_guardian(&mailbox);
-    }
-  }
-
-  /// Gives the guardian to the callers that drive the system, if no executor runs
-  /// it. The caller that builds the system drives it too, for its loggers, and
-  /// would not come back from a guardian that always has work. So the guardian
-  /// gets its first turn when the system has been built (or when startup fails
-  /// and stops it).
-  pub(crate) fn offer_user_guardian(&self) {
-    if let Some(mailbox) = self.provided_guardian_mailbox().filter(|mailbox| mailbox.pool_slot().is_none()) {
-      Self::start_provided_guardian(&mailbox);
-    }
-  }
-
-  fn start_provided_guardian(mailbox: &Arc<Mailbox<ActorCell>>) {
+    let Some(mailbox) = self.mailbox_of(guardian) else {
+      return;
+    };
     let _start_guard = mailbox.hold_calling_start();
     if mailbox.point() {
       mailbox.observer.notify_registered();
-      Mailbox::attach(mailbox);
+      Mailbox::attach(&mailbox);
     }
-  }
-
-  fn provided_guardian_mailbox(&self) -> Option<Arc<Mailbox<ActorCell>>> {
-    self.has_provided_user_guardian().then(|| self.mailbox_of(self.user_guardian())).flatten()
   }
 
   /// Returns the failure catcher the system started with.
@@ -4452,6 +4423,24 @@ impl SharedTables {
     }
   }
 
+  /// Runs what is ready on the hand-driven dispatchers until nothing is left, but
+  /// makes `max_runs` runs of at most one normal message each. So an actor that always
+  /// has work, such as a guardian of the user, does not hold the caller.
+  pub(crate) fn drive_at_most(&self, max_runs: usize) {
+    for _ in 0..max_runs {
+      self.fire_due_tasks();
+      self.fire_due_timers();
+      let polled = self.take_one_from_boundary();
+      match ManualExecutor::pop(&self.manual) {
+        | Some(task) => {
+          self.run_task(task, Some(Throughput::new(1)));
+        },
+        | None if polled || self.scheduler.needs_drive() => {},
+        | None => return,
+      }
+    }
+  }
+
   /// Runs what [`drain_manual_system_work`](Self::drain_manual_system_work) runs until
   /// `actor` has its cell, for a caller that needs the cell and may be the only one that
   /// drives the system (#2773). Returns whether it has one.
@@ -5104,8 +5093,8 @@ impl SharedTables {
   ///
   /// Mirrors Pekko's `ActorSystemImpl.finalTerminate` (`ActorSystem.scala:1143-1148`):
   /// marks the system as told to end, unsubscribes and stops the dead-letter listener if
-  /// still registered and dead letters are not logged during shutdown, ensures an unstarted
-  /// user guardian is offered, and sends `Terminate` to `/user`. Termination then cascades through `/user` ->
+  /// still registered and dead letters are not logged during shutdown, and sends
+  /// `Terminate` to `/user`. Termination then cascades through `/user` ->
   /// `/system` (hooks + loggers) -> `/` -> `BubbleWalker` -> termination
   /// callbacks on the default dispatcher -> scheduler close -> `when_terminated`.
   pub(crate) fn begin_termination(&self) {
@@ -5123,7 +5112,6 @@ impl SharedTables {
       }
       self.stop(&listener);
     }
-    self.offer_user_guardian();
     self.stop(self.user_guardian());
   }
 
