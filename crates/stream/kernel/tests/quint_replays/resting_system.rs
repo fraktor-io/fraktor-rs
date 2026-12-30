@@ -235,11 +235,6 @@ impl RestingSystem {
     self.rest();
   }
 
-  /// Records what the system logs from now on.
-  pub(crate) fn log_records(&mut self) -> LogRecords {
-    LogRecords::attach(&mut self.system)
-  }
-
   /// How many mailbox runs the thread pools have taken.
   pub(crate) fn pooled_runs(&self) -> usize {
     self.runs.settled()
