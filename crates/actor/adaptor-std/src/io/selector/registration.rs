@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! A socket at its selector, with the requests that have not ended.
+
+use std::net::SocketAddr;
+
+use fraktor_actor_port::io::ids::OperationId;
+use fraktor_actor_port::io::options::SocketOptions;
+use fraktor_actor_port::io::IoEvent;
+
+use super::{Connecting, SocketCell};
+use crate::io::sys::Readiness;
+
+/// A socket at its selector, with the requests that have not ended.
+pub struct Registration {
+  pub socket: SocketCell,
+  /// What the selector posts once it has the socket.
+  pub started: Option<IoEvent>,
+  pub connecting: Option<Connecting>,
+  pub accept: Option<OperationId>,
+  /// How many connections the listener has accepted.
+  pub accepted: u64,
+  pub read: Option<OperationId>,
+  pub write: Option<OperationId>,
+}
+
+impl Registration {
+  /// A socket that is ready for use, as `started` tells.
+  pub const fn started(socket: SocketCell, started: IoEvent) -> Self {
+    Self { socket, started: Some(started), connecting: None, accept: None, accepted: 0, read: None, write: None }
+  }
+
+  /// A socket that is still to be connected.
+  pub const fn connecting(socket: SocketCell, op: OperationId, remote: SocketAddr, options: SocketOptions) -> Self {
+    let connecting = Some(Connecting { op: Some(op), remote, options });
+    Self { socket, started: None, connecting, accept: None, accepted: 0, read: None, write: None }
+  }
+
+  /// What the operating system is asked to wait for. A socket without a request is left out of the wait,
+  /// because a closed peer would end each wait at once.
+  pub fn waits(&self) -> Readiness {
+    match &self.connecting {
+      | Some(connecting) => Readiness { read: false, write: connecting.op.is_some() },
+      | None => Readiness { read: self.accept.or(self.read).is_some(), write: self.write.is_some() },
+    }
+  }
+}

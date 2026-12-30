@@ -29,6 +29,8 @@ fraktor-actor-port = { workspace = true }
 getrandom = "0.3"
 # The deflate codec of `Decompression.gunzip`. J7 approval (2026-12-30, #65).
 miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-alloc"] }
+# The sockets of `io`, with the options that `std::net` has no setter for. `all` adds `SO_REUSEPORT`.
+socket2 = { version = "0.6", default-features = false, features = ["all"] }
 # 0.1.36 is the first release with `FieldSet::value_set_all`, which takes the
 # values of a field set whose length is known only at run time (#1219).
 tracing-core = { version = "0.1.36", default-features = false, features = ["std"], optional = true }

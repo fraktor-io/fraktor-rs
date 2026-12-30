@@ -32,6 +32,7 @@ mod channel_boundary;
 pub mod condvar;
 pub mod dns;
 pub mod id;
+pub mod io;
 mod miniz_gzip_inflater;
 mod process_user;
 mod retry_jitter;
