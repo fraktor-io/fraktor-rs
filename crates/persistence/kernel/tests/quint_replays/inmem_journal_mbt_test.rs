@@ -17,6 +17,7 @@
 //! Replays `inmem_journal_contract.qnt` against the journal actor of the [`InmemJournal`].
 
 use std::{
+  collections::HashMap,
   mem,
   sync::{Arc, Mutex},
 };
@@ -211,6 +212,8 @@ struct World {
   journal: ActorRef,
   listener: ActorRef,
   messages: Messages,
+  /// The number of the last event of each persistence id that the journal has published.
+  written: HashMap<String, u64>,
   seen: Seen,
 }
 
@@ -236,15 +239,12 @@ impl World {
     let persistence = Persistence::get(&system.downgrade()).expect("the extension");
     let journal = persistence.journal_for(InmemJournal::PLUGIN_ID).expect("the in-memory journal");
     system.run_until_idle();
-    Self { system, journal, listener, messages, seen: Seen::default() }
+    Self { system, journal, listener, messages, written: HashMap::new(), seen: Seen::default() }
   }
 
   /// The number that the next event of `id` gets, as a persistent actor knows it.
   fn next_number(&self, id: &str) -> u64 {
-    let written = self.seen.published.iter().filter(
-      |operation| matches!(operation, Operation::Wrote { persistence_id, .. } if persistence_id.as_str() == id),
-    );
-    u64::try_from(written.count()).expect("a small number") + 1
+    self.written.get(id).map_or(1, |last| last + 1)
   }
 
   fn write(&mut self, id: &str, kinds: &[Kind]) {
@@ -273,13 +273,18 @@ impl World {
 
   /// Sends `request` to the journal and notes everything that comes of it.
   fn ask<M: Send + Sync + 'static>(&mut self, request: M) {
+    self.seen.published.clear();
     self.journal.tell(request, self.listener.clone());
     self.system.run_until_idle();
     let mut events = Vec::new();
     let answers = mem::take(&mut *self.messages.lock().expect("the messages"));
     for message in answers {
       if let Some(operation) = message.downcast_ref::<InmemJournalOperation>() {
-        self.seen.published.push(published(operation));
+        let operation = published(operation);
+        if let Operation::Wrote { persistence_id, number, .. } = &operation {
+          self.written.insert(persistence_id.clone(), *number);
+        }
+        self.seen.published.push(operation);
       } else if let Some(response) = message.downcast_ref::<WriteResponse>() {
         match response {
           | WriteResponse::WriteMessageSuccess { persistent, .. } => {
@@ -422,10 +427,7 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "BugWriteIsNotPublished",
     run: "publishWritesTest",
-    edits: &[(
-      "published: s.published.append(Wrote({ persistenceId: id, number: number, event: event })),",
-      "published: s.published,",
-    )],
+    edits: &[("publishedWrite(kept, id, number, event)", "kept")],
     violates: ("everyStoredEventIsPublished", "write"),
     diverges: r#"publishWritesTest step 1 Write.published: expected [], got [{"tag":"Wrote","value":{"event":{"tag":"Readable"},"number":1,"persistenceId":"p1"}}]"#,
   },
@@ -453,24 +455,21 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "BugDeletionPublishesTheRequest",
     run: "deletionStopsAtTheHighestTest",
-    edits: &[(
-      "append(Removed({ persistenceId: id, upTo: last }))",
-      "append(Removed({ persistenceId: id, upTo: upTo }))",
-    )],
+    edits: &[("publishedDelete(kept, id, last)", "publishedDelete(kept, id, upTo)")],
     violates: ("deletionsStopAtTheHighest", "deleteUpTo"),
-    diverges: r#"deletionStopsAtTheHighestTest step 2 Delete.published: expected [{"tag":"Wrote","value":{"event":{"tag":"Readable"},"number":1,"persistenceId":"p1"}},{"tag":"Removed","value":{"persistenceId":"p1","upTo":9}}], got [{"tag":"Wrote","value":{"event":{"tag":"Readable"},"number":1,"persistenceId":"p1"}},{"tag":"Removed","value":{"persistenceId":"p1","upTo":1}}]"#,
+    diverges: r#"deletionStopsAtTheHighestTest step 2 Delete.published: expected [{"tag":"Removed","value":{"persistenceId":"p1","upTo":9}}], got [{"tag":"Removed","value":{"persistenceId":"p1","upTo":1}}]"#,
   },
   Mutant {
     name: "BugDeletionKeepsTheLast",
     run: "publishDeletesTest",
-    edits: &[("select(e => e.number > last)", "select(e => e.number >= last)")],
+    edits: &[("place._2 <= last", "place._2 < last")],
     violates: ("deletedEventsAreGone", "deleteUpTo"),
     diverges: r#"publishDeletesTest step 5 Replay.answer: expected {"tag":"Replayed","value":{"highest":3,"persistenceId":"p2","shown":[{"event":{"tag":"Readable"},"number":2},{"event":{"tag":"Readable"},"number":3}]}}, got {"tag":"Replayed","value":{"highest":3,"persistenceId":"p2","shown":[{"event":{"tag":"Readable"},"number":3}]}}"#,
   },
   Mutant {
     name: "BugReplayIgnoresItsLimit",
     run: "replayKeepsItsBoundsTest",
-    edits: &[("shown.slice(0, smaller(max, shown.length()))", "shown")],
+    edits: &[(" and found.length() < max", "")],
     violates: ("replaysKeepTheirBounds", "replay"),
     diverges: r#"replayKeepsItsBoundsTest step 4 Replay.answer: expected {"tag":"Replayed","value":{"highest":3,"persistenceId":"p1","shown":[{"event":{"tag":"Unregistered"},"number":2},{"event":{"tag":"Readable"},"number":3}]}}, got {"tag":"Replayed","value":{"highest":3,"persistenceId":"p1","shown":[{"event":{"tag":"Unregistered"},"number":2}]}}"#,
   },
