@@ -32,6 +32,13 @@ pub enum TcpCommand {
   Register(Register),
   /// Asks a listener to stop. The connections that it accepted stay.
   Unbind,
+  /// Asks a listener in pull mode to accept up to this many connections. The number takes the place of the one
+  /// that is left, and one that is not positive stands for none.
+  ResumeAccepting(i32),
+  /// Asks a connection to hand on no more bytes, until somebody sends [`ResumeReading`](Self::ResumeReading).
+  SuspendReading,
+  /// Asks a connection to read again. In pull mode, each of these asks for one [`Received`](super::TcpEvent).
+  ResumeReading,
   /// Asks a connection to send bytes.
   Write(WriteCommand),
   /// Asks a connection that refused a write to take writes again. The sender gets

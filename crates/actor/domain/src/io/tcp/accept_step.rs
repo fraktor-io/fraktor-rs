@@ -14,13 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! How a listener goes on after it accepted a connection.
+//! What a listener does next about its connections.
 
-/// How a listener goes on after it accepted a connection.
+/// What a listener does next about its connections.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcceptStep {
-  /// Takes one more connection in this turn, if one is there.
+  /// Starts the connection that the host has accepted.
+  Take,
+  /// Asks for one more connection in this turn, if one is there.
   Try,
-  /// Waits for the next connection.
+  /// Asks for the next connection, and waits for it.
   Wait,
+  /// Takes the request back that waits.
+  Cancel,
 }

@@ -23,4 +23,6 @@ pub enum ReadStep {
   Again,
   /// Waits until bytes are there.
   Wait,
+  /// Waits until somebody asks for more.
+  Stop,
 }

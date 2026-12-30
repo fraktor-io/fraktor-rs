@@ -50,7 +50,7 @@ impl TcpIncomingConnection {
     let (shared, registry) = (Arc::clone(shared), registry.clone());
     let (socket, bind) = (socket.clone(), bind.clone());
     Props::new(move || Self {
-      connection: TcpConnection::new(Arc::clone(&shared), bind.handler().clone()),
+      connection: TcpConnection::new(Arc::clone(&shared), bind.handler().clone(), bind.pull_mode()),
       registry: registry.clone(),
       socket: socket.clone(),
       bind: bind.clone(),

@@ -14,21 +14,19 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Unit tests for [`AcceptBatch`](super::AcceptBatch).
+//! Unit tests for [`ReadGate`](super::ReadGate).
 
-use crate::io::tcp::{AcceptBatch, AcceptStep};
-
-#[test]
-fn a_turn_takes_as_many_connections_as_the_limit() {
-  let mut batch = AcceptBatch::new(2);
-  let steps = [(); 4].map(|()| batch.accepted());
-  assert_eq!(steps, [AcceptStep::Try, AcceptStep::Wait, AcceptStep::Try, AcceptStep::Wait]);
-}
+use crate::io::tcp::ReadGate;
 
 #[test]
-fn a_turn_that_ends_early_gives_the_next_one_the_full_limit() {
-  let mut batch = AcceptBatch::new(3);
-  assert_eq!(batch.accepted(), AcceptStep::Try);
-  batch.end_turn();
-  assert_eq!(batch, AcceptBatch::new(3));
+fn only_push_mode_forgets_a_suspension_at_the_registration() {
+  for is_pull in [false, true] {
+    let mut gate = ReadGate::new(is_pull);
+    assert_eq!((gate.is_open(), gate.reads_on()), (!is_pull, !is_pull));
+    gate.suspend();
+    assert_eq!(gate.register(), !is_pull);
+    gate.resume();
+    assert!(gate.register());
+    assert!(gate.is_open());
+  }
 }

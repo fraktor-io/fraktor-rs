@@ -1,7 +1,7 @@
 /-
-How a TCP connection reads, writes and ends, translated from the Quint contract
-`crates/actor/kernel/specs/interface/tcp_connection_contract.qnt`, which cites Pekko v2.0.0 at each
-declaration. Counts are natural numbers here, so none wraps around. `io/` is
+How a TCP connection reads, writes and ends, and how a listener accepts, translated from the Quint contracts
+`tcp_connection_contract.qnt` and `tcp_pull_mode_contract.qnt` in `crates/actor/kernel/specs/interface/`,
+which cite Pekko v2.0.0 at each declaration. Counts are natural numbers here, so none wraps around. `io/` is
 `actor/src/main/scala/org/apache/pekko/io/`.
 -/
 
@@ -80,22 +80,78 @@ def Resumes (w : Writing) (answer : ResumeAnswer) (after : Writing) : Prop :=
   (IsPending w → w.hasWaiter = false → answer = .later ∧ after.hasWaiter = true) ∧
   (IsPending w → w.hasWaiter = true → answer = .refuse ∧ after.hasWaiter = true)
 
-/-- What follows a part that was read (`io/TcpConnection.scala:275-290`). -/
+/-- What follows a part that was read: another part, the interest in `OP_READ`, or nothing before the next
+`ResumeReading` (`io/TcpConnection.scala:275-300`). -/
 inductive ReadAnswer where
   | again
   | wait
+  | stop
 
 /-- `maxBufferSpace` (`io/TcpConnection.scala:268`). -/
 def space (buffer left : Nat) : Nat := Nat.min buffer left
 
-/-- `innerRead` in push mode: a part that fills its space is followed by another one while the limit is not
-used up (`io/TcpConnection.scala:265-290`). -/
-def Reads (buffer left bytes : Nat) (answer : ReadAnswer) (after : Nat) : Prop :=
-  (0 < left ∧ bytes = space buffer left → answer = .again ∧ after + bytes = left) ∧
-  (¬ (0 < left ∧ bytes = space buffer left) → answer = .wait ∧ after = left)
+/-- `innerRead`, and `drained` and `pulled` of the contracts. In push mode, a part that fills its space is
+followed by another one while the limit is not used up. In pull mode, one part ends the turn, and the
+connection asks for more only when nothing was there (`io/TcpConnection.scala:265-300`). -/
+def Reads (isPull : Prop) (buffer left bytes : Nat) (answer : ReadAnswer) (after : Nat) : Prop :=
+  (0 < left ∧ bytes = space buffer left →
+    (¬ isPull → answer = .again) ∧ (isPull → answer = .stop) ∧ after + bytes = left) ∧
+  (¬ (0 < left ∧ bytes = space buffer left) →
+    (isPull ∧ 0 < bytes → answer = .stop) ∧ (¬ (isPull ∧ 0 < bytes) → answer = .wait) ∧ after = left)
 
-/-- `count` connections were accepted in this turn, of `limit` at most
-(`acceptAllPending`, `io/TcpListener.scala:135-152`). -/
-def InTurn (limit left count : Nat) : Prop := left + count = limit ∧ (count = 0 ∨ 0 < left)
+/-- `pullMode` and `readingSuspended` (`io/TcpConnection.scala:53`). -/
+structure Reading where
+  isPull : Bool
+  isSuspended : Bool
+
+/-- `registered`: a connection in push mode reads whatever it heard before, and one in pull mode only when
+somebody has resumed it (`io/TcpConnection.scala:88-97`). -/
+def ReadsAtRegistration (r : Reading) : Prop := r.isPull = true → r.isSuspended = false
+
+/-- Where the listener is with the one request that the host can have. In Pekko, the interest in `OP_ACCEPT`
+and a run of `acceptAllPending` take these places (`io/TcpListener.scala:104-111,135-152`). -/
+inductive Turn where
+  | idle
+  | asked
+  | cancelling
+  | arrived
+  | taking
+
+/-- `acceptLimit` (`io/TcpListener.scala:64`). `batch` has `batch-accept-limit` in push mode. -/
+structure Accepting where
+  batch : Option Nat
+  left : Nat
+  turn : Turn
+
+/-- The connections that the listener may accept now. In push mode, a turn that has nothing left is followed
+by one that accepts at least one (`io/TcpListener.scala:135-152`). -/
+def available (a : Accepting) : Nat :=
+  match a.batch with
+  | none => a.left
+  | some limit => if a.left = 0 then Nat.max 1 limit else a.left
+
+/-- What a listener does next. -/
+inductive AcceptAnswer where
+  | take
+  | try
+  | wait
+  | cancel
+
+/-- `accepting`: a listener takes a connection, and asks for one, exactly when `available` has a place for it.
+It has one request at the host at most, and takes it back when no place is left
+(`io/TcpListener.scala:104-111,135-152`). -/
+def Advances (a : Accepting) (answer : Option AcceptAnswer) (after : Accepting) : Prop :=
+  after.batch = a.batch ∧
+  (a.turn = .cancelling → answer = none ∧ after = a) ∧
+  (a.turn = .asked → 0 < available a → answer = none ∧ after = a) ∧
+  (a.turn = .asked → available a = 0 → answer = some .cancel ∧ after = { a with turn := .cancelling }) ∧
+  (a.turn = .arrived → 0 < available a →
+    answer = some .take ∧ after.turn = .taking ∧ after.left + 1 = available a) ∧
+  (a.turn = .arrived → available a = 0 → answer = none ∧ after = a) ∧
+  (a.turn = .taking → 0 < a.left → answer = some .try ∧ after = { a with turn := .asked }) ∧
+  (a.turn = .idle ∨ a.turn = .taking ∧ a.left = 0 → 0 < available a →
+    answer = some .wait ∧ after = { a with turn := .asked, left := available a }) ∧
+  (a.turn = .idle ∨ a.turn = .taking ∧ a.left = 0 → available a = 0 →
+    answer = none ∧ after = { a with turn := .idle })
 
 end TcpConnection.Spec

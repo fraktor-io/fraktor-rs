@@ -22,11 +22,12 @@ use super::ReadStep;
 #[path = "read_budget_test.rs"]
 mod tests;
 
-/// How many bytes a connection in push mode reads in one turn.
+/// How many bytes a connection reads in one turn. In pull mode, a turn has one part.
 ///
 /// Mirrors `innerRead` of `TcpConnection`, with `direct-buffer-size` and `max-received-message-size`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadBudget {
+  is_pull: bool,
   buffer: u32,
   left: u32,
 }
@@ -34,11 +35,11 @@ pub struct ReadBudget {
 impl ReadBudget {
   /// A turn of up to `limit` bytes, which are read in parts of up to `buffer` bytes.
   #[must_use]
-  pub const fn new(buffer: u32, limit: u32) -> Self {
-    Self { buffer, left: limit }
+  pub const fn new(is_pull: bool, buffer: u32, limit: u32) -> Self {
+    Self { is_pull, buffer, left: limit }
   }
 
-  /// The size of the next part, or `None` when the turn is over and the next turn goes on.
+  /// The size of the next part, or `None` when the turn has used its limit.
   #[must_use]
   pub const fn space(&self) -> Option<u32> {
     if self.left == 0 {
@@ -55,8 +56,13 @@ impl ReadBudget {
     match self.space() {
       | Some(space) if bytes == space => {
         self.left -= space;
-        ReadStep::Again
+        if self.is_pull {
+          ReadStep::Stop
+        } else {
+          ReadStep::Again
+        }
       },
+      | _ if self.is_pull && bytes > 0 => ReadStep::Stop,
       | _ => ReadStep::Wait,
     }
   }

@@ -22,7 +22,7 @@ use fraktor_actor_port::io::options::SocketOptions;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 
-/// Asks the manager to listen for connections in push mode.
+/// Asks the manager to listen for connections.
 ///
 /// Mirrors `Tcp.Bind`. The commander gets [`Bound`](super::TcpEvent::Bound) from the listener, or
 /// [`CommandFailed`](super::TcpEvent::CommandFailed). The handler gets
@@ -33,13 +33,14 @@ pub struct Bind {
   local: SocketAddr,
   backlog: i32,
   options: SocketOptions,
+  pull_mode: bool,
 }
 
 impl Bind {
   /// Listens at `local` for connections that `handler` hears of. The host chooses a port for the port 0.
   #[must_use]
   pub fn new(handler: ActorRef, local: SocketAddr) -> Self {
-    Self { handler, local, backlog: 100, options: SocketOptions::default() }
+    Self { handler, local, backlog: 100, options: SocketOptions::default(), pull_mode: false }
   }
 
   /// Sets how many connections may wait to be accepted. The default is 100.
@@ -53,6 +54,15 @@ impl Bind {
   #[must_use]
   pub fn with_options(mut self, options: SocketOptions) -> Self {
     self.options = options;
+    self
+  }
+
+  /// Sets whether the listener accepts only what [`ResumeAccepting`](super::TcpCommand::ResumeAccepting) asks
+  /// for, and each connection reads only after [`ResumeReading`](super::TcpCommand::ResumeReading). The default
+  /// is `false`.
+  #[must_use]
+  pub const fn with_pull_mode(mut self, enabled: bool) -> Self {
+    self.pull_mode = enabled;
     self
   }
 
@@ -78,5 +88,11 @@ impl Bind {
   #[must_use]
   pub const fn options(&self) -> &SocketOptions {
     &self.options
+  }
+
+  /// Whether the listener and its connections wait until somebody asks for more.
+  #[must_use]
+  pub const fn pull_mode(&self) -> bool {
+    self.pull_mode
   }
 }
