@@ -180,3 +180,16 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.HeldBatch.no_element_is_lost
 #print axioms StreamDomain.Proofs.HeldBatch.fed_keeps_one_batch
 #print axioms StreamDomain.Proofs.HeldBatch.at_most_one_batch_waits
+#print axioms StreamDomain.Proofs.VirtualProcessor.one_handshake_and_one_end
+#print axioms StreamDomain.Proofs.VirtualProcessor.the_side_that_comes_second_connects
+#print axioms StreamDomain.Proofs.VirtualProcessor.the_end_waits_for_the_subscriber
+#print axioms StreamDomain.Proofs.VirtualProcessor.one_publisher_and_one_subscriber_stay
+#print axioms StreamDomain.Proofs.VirtualProcessor.an_element_passes_iff_a_subscriber_is_connected
+#print axioms StreamDomain.Proofs.VirtualProcessor.an_early_element_is_refused_once
+#print axioms StreamDomain.Proofs.VirtualProcessor.nothing_follows_the_end
+#print axioms StreamDomain.Proofs.VirtualProcessor.demand_waits_for_the_handshake
+#print axioms StreamDomain.Proofs.VirtualProcessor.an_open_gate_passes_each_request
+#print axioms StreamDomain.Proofs.VirtualProcessor.step_spends
+#print axioms StreamDomain.Proofs.VirtualProcessor.run_spends
+#print axioms StreamDomain.Proofs.VirtualProcessor.wrapping_add_is_bmod
+#print axioms StreamDomain.Proofs.VirtualProcessor.buffered

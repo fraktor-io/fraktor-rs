@@ -10,3 +10,4 @@ import StreamDomain.EmitQueue
 import StreamDomain.StagePanic
 import StreamDomain.TimeoutLength
 import StreamDomain.TimerNumbers
+import StreamDomain.VirtualProcessor

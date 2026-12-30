@@ -359,6 +359,393 @@ def boundary.input_buffer_config.InputBufferConfig.validate
             boundary.input_buffer_error.InputBufferError.InitialExceedsMax)
         else ok (core.result.Result.Ok { initial, max })
 
+/-- [fraktor_stream_domain::boundary::virtual_processor::demand_gate::{fraktor_stream_domain::boundary::virtual_processor::demand_gate::DemandGate}::new]:
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/demand_gate.rs', lines 32:2-34:3
+    Visibility: public -/
+def boundary.virtual_processor.demand_gate.DemandGate.new
+  : Result boundary.virtual_processor.demand_gate.DemandGate := do
+  ok (boundary.virtual_processor.demand_gate.DemandGate.Buffering 0#i64)
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::demand_gate::{fraktor_stream_domain::boundary::virtual_processor::demand_gate::DemandGate}::request]:
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/demand_gate.rs', lines 40:2-45:3
+    Visibility: public -/
+def boundary.virtual_processor.demand_gate.DemandGate.request
+  (self : boundary.virtual_processor.demand_gate.DemandGate) (n : Std.I64) :
+  Result (boundary.virtual_processor.demand_gate.DemandGate × Std.I64)
+  := do
+  match self with
+  | boundary.virtual_processor.demand_gate.DemandGate.Buffering demand =>
+    let i ← lift (core.num.I64.wrapping_add demand n)
+    ok (boundary.virtual_processor.demand_gate.DemandGate.Buffering i, 0#i64)
+  | boundary.virtual_processor.demand_gate.DemandGate.PassThrough =>
+    ok (boundary.virtual_processor.demand_gate.DemandGate.PassThrough, n)
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::demand_gate::{fraktor_stream_domain::boundary::virtual_processor::demand_gate::DemandGate}::open]:
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/demand_gate.rs', lines 50:2-55:3
+    Visibility: public -/
+def boundary.virtual_processor.demand_gate.DemandGate.open
+  (self : boundary.virtual_processor.demand_gate.DemandGate) :
+  Result (boundary.virtual_processor.demand_gate.DemandGate × Std.I64)
+  := do
+  match self with
+  | boundary.virtual_processor.demand_gate.DemandGate.Buffering demand =>
+    if demand > 0#i64
+    then
+      ok (boundary.virtual_processor.demand_gate.DemandGate.PassThrough,
+        demand)
+    else
+      ok (boundary.virtual_processor.demand_gate.DemandGate.PassThrough, 0#i64)
+  | boundary.virtual_processor.demand_gate.DemandGate.PassThrough =>
+    ok (boundary.virtual_processor.demand_gate.DemandGate.PassThrough, 0#i64)
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::virtual_processor_phase::{fraktor_stream_domain::boundary::virtual_processor::virtual_processor_phase::VirtualProcessorPhase}::subscribe]:
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/virtual_processor_phase.rs', lines 45:2-54:3
+    Visibility: public -/
+def
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.subscribe
+  (self :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase) :
+  Result
+    (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+    × boundary.virtual_processor.subscriber_arrival.SubscriberArrival)
+  := do
+  match self with
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Vacant
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriberWaits,
+      boundary.virtual_processor.subscriber_arrival.SubscriberArrival.Keep)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriberWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriberWaits,
+      boundary.virtual_processor.subscriber_arrival.SubscriberArrival.Reject)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriptionWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Establishing,
+      boundary.virtual_processor.subscriber_arrival.SubscriberArrival.Establish)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert,
+      boundary.virtual_processor.subscriber_arrival.SubscriberArrival.End)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Establishing
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Establishing,
+      boundary.virtual_processor.subscriber_arrival.SubscriberArrival.Reject)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EstablishingEnded
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EstablishingEnded,
+      boundary.virtual_processor.subscriber_arrival.SubscriberArrival.Reject)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Both
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Both,
+      boundary.virtual_processor.subscriber_arrival.SubscriberArrival.Reject)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert,
+      boundary.virtual_processor.subscriber_arrival.SubscriberArrival.Reject)
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::virtual_processor_phase::{fraktor_stream_domain::boundary::virtual_processor::virtual_processor_phase::VirtualProcessorPhase}::on_subscribe]:
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/virtual_processor_phase.rs', lines 58:2-69:3
+    Visibility: public -/
+def
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.on_subscribe
+  (self :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase) :
+  Result
+    (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+    × boundary.virtual_processor.subscription_arrival.SubscriptionArrival)
+  := do
+  match self with
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Vacant
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriptionWaits,
+      boundary.virtual_processor.subscription_arrival.SubscriptionArrival.Keep)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriberWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Establishing,
+      boundary.virtual_processor.subscription_arrival.SubscriptionArrival.Establish)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriptionWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriptionWaits,
+      boundary.virtual_processor.subscription_arrival.SubscriptionArrival.Cancel)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits,
+      boundary.virtual_processor.subscription_arrival.SubscriptionArrival.Cancel)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Establishing
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Establishing,
+      boundary.virtual_processor.subscription_arrival.SubscriptionArrival.Cancel)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EstablishingEnded
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EstablishingEnded,
+      boundary.virtual_processor.subscription_arrival.SubscriptionArrival.Cancel)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Both
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Both,
+      boundary.virtual_processor.subscription_arrival.SubscriptionArrival.Cancel)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert,
+      boundary.virtual_processor.subscription_arrival.SubscriptionArrival.Cancel)
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::virtual_processor_phase::{fraktor_stream_domain::boundary::virtual_processor::virtual_processor_phase::VirtualProcessorPhase}::established]:
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/virtual_processor_phase.rs', lines 76:2-84:3
+    Visibility: public -/
+def
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.established
+  (self :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase) :
+  Result
+    (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+    × boundary.virtual_processor.establishment.Establishment)
+  := do
+  match self with
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Vacant
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Vacant,
+      boundary.virtual_processor.establishment.Establishment.Cancel)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriberWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriberWaits,
+      boundary.virtual_processor.establishment.Establishment.Cancel)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriptionWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriptionWaits,
+      boundary.virtual_processor.establishment.Establishment.Cancel)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits,
+      boundary.virtual_processor.establishment.Establishment.Cancel)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Establishing
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Both,
+      boundary.virtual_processor.establishment.Establishment.Open)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EstablishingEnded
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EstablishingEnded,
+      boundary.virtual_processor.establishment.Establishment.End)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Both
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Both,
+      boundary.virtual_processor.establishment.Establishment.Cancel)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert,
+      boundary.virtual_processor.establishment.Establishment.Cancel)
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::virtual_processor_phase::{fraktor_stream_domain::boundary::virtual_processor::virtual_processor_phase::VirtualProcessorPhase}::on_end]:
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/virtual_processor_phase.rs', lines 88:2-96:3
+    Visibility: public -/
+def
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.on_end
+  (self :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase) :
+  Result
+    (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+    × boundary.virtual_processor.end_arrival.EndArrival)
+  := do
+  match self with
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Vacant
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits,
+      boundary.virtual_processor.end_arrival.EndArrival.Keep)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriberWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert,
+      boundary.virtual_processor.end_arrival.EndArrival.ForwardUnsubscribed)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriptionWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits,
+      boundary.virtual_processor.end_arrival.EndArrival.Keep)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits,
+      boundary.virtual_processor.end_arrival.EndArrival.Ignore)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Establishing
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EstablishingEnded,
+      boundary.virtual_processor.end_arrival.EndArrival.Keep)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EstablishingEnded
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EstablishingEnded,
+      boundary.virtual_processor.end_arrival.EndArrival.Ignore)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Both
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert,
+      boundary.virtual_processor.end_arrival.EndArrival.Forward)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert,
+      boundary.virtual_processor.end_arrival.EndArrival.Ignore)
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::virtual_processor_phase::{fraktor_stream_domain::boundary::virtual_processor::virtual_processor_phase::VirtualProcessorPhase}::on_next]:
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/virtual_processor_phase.rs', lines 100:2-107:3
+    Visibility: public -/
+def
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.on_next
+  (self :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase) :
+  Result
+    (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+    × boundary.virtual_processor.element_arrival.ElementArrival)
+  := do
+  match self with
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Vacant
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits,
+      boundary.virtual_processor.element_arrival.ElementArrival.RefuseAndKeep)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriberWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert,
+      boundary.virtual_processor.element_arrival.ElementArrival.RefuseAndTell)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriptionWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits,
+      boundary.virtual_processor.element_arrival.ElementArrival.RefuseAndKeep)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits,
+      boundary.virtual_processor.element_arrival.ElementArrival.Ignore)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Establishing
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Establishing,
+      boundary.virtual_processor.element_arrival.ElementArrival.Forward)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EstablishingEnded
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EstablishingEnded,
+      boundary.virtual_processor.element_arrival.ElementArrival.Forward)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Both
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Both,
+      boundary.virtual_processor.element_arrival.ElementArrival.Forward)
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert
+    =>
+    ok
+      (boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert,
+      boundary.virtual_processor.element_arrival.ElementArrival.Ignore)
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::virtual_processor_phase::{fraktor_stream_domain::boundary::virtual_processor::virtual_processor_phase::VirtualProcessorPhase}::has_actual_subscriber]:
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/virtual_processor_phase.rs', lines 112:2-114:3
+    Visibility: public -/
+def
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.has_actual_subscriber
+  (self :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase) :
+  Result Bool
+  := do
+  match self with
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Vacant
+    =>
+    ok false
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriberWaits
+    =>
+    ok false
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.SubscriptionWaits
+    =>
+    ok false
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EndWaits
+    =>
+    ok false
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Establishing
+    =>
+    ok true
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.EstablishingEnded
+    =>
+    ok true
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Both
+    =>
+    ok true
+  |
+    boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase.Inert
+    =>
+    ok false
+
 /-- [fraktor_stream_domain::buffer::buffer_selection::{fraktor_stream_domain::buffer::buffer_selection::BufferSelection}::FIXED_QUEUE_SIZE]
     Source: 'crates/stream/domain/src/buffer/buffer_selection.rs', lines 27:2-27:40
     Visibility: public -/

@@ -22,12 +22,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
-use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
-  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
-  executor::ShardBoundary,
-};
 use fraktor_stream_kernel::kernel::{
   boundary::{NoopSubscription, Publisher, Subscriber},
   dsl::{Flow, Sink, Source},
@@ -41,7 +35,6 @@ use fraktor_stream_kernel::kernel::{
   },
   shape::Inlet,
   stage::{CreateContext, StageLogic},
-  stage_actor::StreamSupervisor,
   traversal::Keep,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
@@ -49,11 +42,8 @@ use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-  drive::drive_until,
-  gated_executor::GatedExecutor,
+  held_threads::Host,
   mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
-  resting_system::RestingSystem,
-  started_supervisor::await_supervisor,
 };
 
 const SPEC: &str = "specs/interface/materializer_shutdown_race_contract.qnt";
@@ -243,72 +233,6 @@ fn run(operator: Operator, source: Source<i32>, materializer: &StreamMaterialize
   }
 }
 
-/// A system whose stream actors run on the threads of a dispatcher that is held between two steps.
-struct HeldThreads {
-  system: ActorSystem,
-  gate: GatedExecutor,
-  materializer: StreamMaterializer,
-}
-
-impl HeldThreads {
-  fn start() -> Self {
-    let gate = GatedExecutor::new();
-    let internal = ChannelBoundary::new().internal_dispatcher_executor_factory().expect("std has threads");
-    let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(gate.clone()), Throughput::new(5))
-      .with_executor(INTERNAL_DISPATCHER_ID, internal, Throughput::new(5));
-    let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
-    let mut system = ActorSystem::with_setup("HeldThreads", Arc::new(ChannelBoundary::new()), setup);
-    let supervisor = StreamSupervisor::start(&system).expect("supervisor");
-    let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
-    await_supervisor(&mut system, &materializer);
-    let held = Self { system, gate, materializer };
-    held.run_actors();
-    held
-  }
-
-  /// Lets the threads run until the actors have nothing left to do, and holds them again. A run that is
-  /// held when all earlier ones have ended is new work.
-  fn run_actors(&self) {
-    self.gate.release();
-    self.gate.hold();
-    while self.gate.held_runs() > 0 {
-      self.gate.release();
-      self.gate.hold();
-    }
-  }
-}
-
-impl Drop for HeldThreads {
-  fn drop(&mut self) {
-    self.gate.release();
-    self.materializer.shutdown();
-    drop(self.system.terminate());
-    drive_until(&mut self.system, ActorSystem::is_terminated);
-  }
-}
-
-enum Host {
-  ThisThread(RestingSystem),
-  Threads(HeldThreads),
-}
-
-impl Host {
-  const fn materializer(&self) -> &StreamMaterializer {
-    match self {
-      | Self::ThisThread(resting) => &resting.materializer,
-      | Self::Threads(held) => &held.materializer,
-    }
-  }
-
-  fn run_actors(&mut self) {
-    match self {
-      | Self::ThisThread(resting) => resting.rest(),
-      | Self::Threads(held) => held.run_actors(),
-    }
-  }
-}
-
 struct Raced {
   host: Host,
   publisher: Arc<KeptSubscriber>,
@@ -321,11 +245,11 @@ impl Raced {
   }
 
   fn on_this_thread() -> Self {
-    Self::on(Host::ThisThread(RestingSystem::on_this_thread()))
+    Self::on(Host::on_this_thread())
   }
 
   fn on_threads() -> Self {
-    Self::on(Host::Threads(HeldThreads::start()))
+    Self::on(Host::on_threads())
   }
 
   fn subscriber(&self) -> Option<Arc<dyn Subscriber<i32>>> {
@@ -349,8 +273,8 @@ impl ReplayDriver for Raced {
           let refused = Value::Refused(Reason::of(&error));
           Box::new(move || refused)
         });
-        if let (Host::Threads(held), Value::Open) = (&self.host, (self.look)()) {
-          assert!(held.gate.held_runs() > 0, "the start of the island waits for its thread");
+        if (self.look)() == Value::Open {
+          self.host.assert_start_waits();
         }
       },
       | "IslandRuns" => self.host.run_actors(),

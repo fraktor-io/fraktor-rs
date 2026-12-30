@@ -29,6 +29,7 @@ mod null_element_error;
 mod spec_violation_error;
 mod stream_detached_error;
 mod stream_error;
+mod subscriber_threw_error;
 mod subscription_timeout_error;
 mod watched_actor_terminated_error;
 
@@ -45,5 +46,6 @@ pub use null_element_error::NullElementError;
 pub use spec_violation_error::SpecViolationError;
 pub use stream_detached_error::StreamDetachedError;
 pub use stream_error::StreamError;
+pub use subscriber_threw_error::SubscriberThrewError;
 pub use subscription_timeout_error::SubscriptionTimeoutError;
 pub use watched_actor_terminated_error::WatchedActorTerminatedError;

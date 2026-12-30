@@ -2050,6 +2050,15 @@ pub const fn fraktor_stream_domain::boundary::OutputBatchPolicy::needs_flush_bef
 pub const fn fraktor_stream_domain::boundary::OutputBatchPolicy::next_len_after_enqueue(buffered_len: u32) -> u32	stream-output-batch-policy
 pub const fn fraktor_stream_domain::boundary::OutputBatchPolicy::sends_immediately(unbatched_input: bool) -> bool	stream-unbatched-input-boundary
 pub const fn fraktor_stream_domain::boundary::OutputBatchPolicy::should_batch(unbatched_input: bool) -> bool	stream-unbatched-input-boundary
+pub const fn fraktor_stream_domain::boundary::virtual_processor::DemandGate::new() -> Self	stream-source-as-subscriber
+pub const fn fraktor_stream_domain::boundary::virtual_processor::DemandGate::open(self) -> (Self, i64)	stream-source-as-subscriber
+pub const fn fraktor_stream_domain::boundary::virtual_processor::DemandGate::request(self, n: i64) -> (Self, i64)	stream-source-as-subscriber
+pub const fn fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::established(self) -> (Self, Establishment)	stream-source-as-subscriber
+pub const fn fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::has_actual_subscriber(self) -> bool	stream-source-as-subscriber
+pub const fn fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::on_end(self) -> (Self, EndArrival)	stream-source-as-subscriber
+pub const fn fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::on_next(self) -> (Self, ElementArrival)	stream-source-as-subscriber
+pub const fn fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::on_subscribe(self) -> (Self, SubscriptionArrival)	stream-source-as-subscriber
+pub const fn fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::subscribe(self) -> (Self, SubscriberArrival)	stream-source-as-subscriber
 pub const fn fraktor_stream_domain::buffer::BufferSelection::select(size: u32, max_fixed_buffer_size: u32) -> Option<BufferAllocationKind>	stream-buffer-selection
 pub const fn fraktor_stream_domain::buffer::ModuloRebase::compute_shift(threshold: u64, capacity: u64) -> Option<u64>	gap-stream-domain
 pub const fn fraktor_stream_domain::buffer::ModuloRebase::rebase_indices(read_idx: u64, write_idx: u64, shift: u64) -> Option<Self>	gap-stream-domain
@@ -2380,6 +2389,8 @@ pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::capacity
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::new(capacity: u32) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::cause(&self) -> Option<&StreamError>	stream-substream-prefix-tail
 pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::new(cause: Option<StreamError>) -> Self	stream-lazy-future-unfold
+pub const fn fraktor_stream_kernel::kernel::error::SubscriberThrewError::cause(&self) -> &StreamError	stored-value
+pub const fn fraktor_stream_kernel::kernel::error::SubscriberThrewError::new(cause: StreamError) -> Self	data-value
 pub const fn fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError::target(&self) -> &ActorRef	stream-ask-watch
 pub const fn fraktor_stream_kernel::kernel::flow_control::KillSwitches::single<T: Send + 'static>() -> UniqueKillSwitchFlow<T>	stream-blueprint-reuse
 pub const fn fraktor_stream_kernel::kernel::flow_control::KillSwitches::single_bidi<T1: Send + 'static, T2: Send + 'static>() -> UniqueKillSwitchBidi<T1, T2>	stream-kill-switch
@@ -3461,6 +3472,13 @@ pub enum fraktor_stream_domain::boundary::BoundaryDemandError	gap-stream-domain
 pub enum fraktor_stream_domain::boundary::BoundarySubscriber	stream-materializer-shutdown-race
 pub enum fraktor_stream_domain::boundary::InputBufferError	gap-stream-domain
 pub enum fraktor_stream_domain::boundary::OutputBatchFlushKind	stream-output-batch-policy
+pub enum fraktor_stream_domain::boundary::virtual_processor::DemandGate	stream-source-as-subscriber
+pub enum fraktor_stream_domain::boundary::virtual_processor::ElementArrival	stream-source-as-subscriber
+pub enum fraktor_stream_domain::boundary::virtual_processor::EndArrival	stream-source-as-subscriber
+pub enum fraktor_stream_domain::boundary::virtual_processor::Establishment	stream-source-as-subscriber
+pub enum fraktor_stream_domain::boundary::virtual_processor::SubscriberArrival	stream-source-as-subscriber
+pub enum fraktor_stream_domain::boundary::virtual_processor::SubscriptionArrival	stream-source-as-subscriber
+pub enum fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase	stream-source-as-subscriber
 pub enum fraktor_stream_domain::buffer::BufferAllocationKind	gap-stream-domain
 pub enum fraktor_stream_domain::buffer::ReadersAtReadIx	stream-ring-buffer-reader-count
 pub enum fraktor_stream_domain::buffering::BatchStep	gap-stream-domain
@@ -8184,6 +8202,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::Sink::map_materialized_value<Mat2: Se
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::with_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Source::as_subscriber() -> Self	stream-source-as-subscriber
 pub fn fraktor_stream_kernel::kernel::dsl::Source::async_boundary(self) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Source::empty() -> Self	stream-switch-map
 pub fn fraktor_stream_kernel::kernel::dsl::Source::failed(error: StreamError) -> Self	gap-stream-dsl
@@ -12383,6 +12402,34 @@ pub fraktor_stream_domain::boundary::InputBufferError::MaxMustBePowerOfTwo	gap-s
 pub fraktor_stream_domain::boundary::OutputBatchFlushKind::Batch	stream-output-batch-policy
 pub fraktor_stream_domain::boundary::OutputBatchFlushKind::None	stream-output-batch-policy
 pub fraktor_stream_domain::boundary::OutputBatchFlushKind::Single	stream-output-batch-policy
+pub fraktor_stream_domain::boundary::virtual_processor::DemandGate::Buffering(i64)	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::DemandGate::PassThrough	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::ElementArrival::Forward	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::ElementArrival::Ignore	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::ElementArrival::RefuseAndKeep	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::ElementArrival::RefuseAndTell	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::EndArrival::Forward	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::EndArrival::ForwardUnsubscribed	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::EndArrival::Ignore	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::EndArrival::Keep	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::Establishment::Cancel	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::Establishment::End	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::Establishment::Open	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::SubscriberArrival::End	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::SubscriberArrival::Establish	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::SubscriberArrival::Keep	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::SubscriberArrival::Reject	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::SubscriptionArrival::Cancel	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::SubscriptionArrival::Establish	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::SubscriptionArrival::Keep	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::Both	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::EndWaits	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::Establishing	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::EstablishingEnded	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::Inert	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::SubscriberWaits	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::SubscriptionWaits	stream-source-as-subscriber
+pub fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase::Vacant	stream-source-as-subscriber
 pub fraktor_stream_domain::buffer::BufferAllocationKind::Bounded	gap-stream-domain
 pub fraktor_stream_domain::buffer::BufferAllocationKind::ModuloFixed	gap-stream-domain
 pub fraktor_stream_domain::buffer::BufferAllocationKind::PowerOfTwoFixed	gap-stream-domain
@@ -13252,6 +13299,7 @@ pub mod fraktor_stream_domain::async_slots	namespace
 pub mod fraktor_stream_domain::async_time	namespace
 pub mod fraktor_stream_domain::attributes	namespace
 pub mod fraktor_stream_domain::boundary	namespace
+pub mod fraktor_stream_domain::boundary::virtual_processor	stream-source-as-subscriber
 pub mod fraktor_stream_domain::buffer	namespace
 pub mod fraktor_stream_domain::buffering	namespace
 pub mod fraktor_stream_domain::byte_string_parser	namespace
@@ -14671,6 +14719,7 @@ pub struct fraktor_stream_kernel::kernel::error::NullElementError	stream-supervi
 pub struct fraktor_stream_kernel::kernel::error::SpecViolationError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::StreamDetachedError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::StreamError	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::error::SubscriberThrewError	data-value
 pub struct fraktor_stream_kernel::kernel::error::SubscriptionTimeoutError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError	stream-ask-watch
 pub struct fraktor_stream_kernel::kernel::flow_control::KillSwitches	stream-kill-switch

@@ -91,6 +91,87 @@ inductive boundary.input_buffer_error.InputBufferError where
 | MaxMustBePowerOfTwo : boundary.input_buffer_error.InputBufferError
 | InitialExceedsMax : boundary.input_buffer_error.InputBufferError
 
+/-- [fraktor_stream_domain::boundary::virtual_processor::demand_gate::DemandGate]
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/demand_gate.rs', lines 22:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive boundary.virtual_processor.demand_gate.DemandGate where
+| Buffering : Std.I64 → boundary.virtual_processor.demand_gate.DemandGate
+| PassThrough : boundary.virtual_processor.demand_gate.DemandGate
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::element_arrival::ElementArrival]
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/element_arrival.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive boundary.virtual_processor.element_arrival.ElementArrival where
+| Forward : boundary.virtual_processor.element_arrival.ElementArrival
+| RefuseAndKeep : boundary.virtual_processor.element_arrival.ElementArrival
+| RefuseAndTell : boundary.virtual_processor.element_arrival.ElementArrival
+| Ignore : boundary.virtual_processor.element_arrival.ElementArrival
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::end_arrival::EndArrival]
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/end_arrival.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive boundary.virtual_processor.end_arrival.EndArrival where
+| Keep : boundary.virtual_processor.end_arrival.EndArrival
+| Forward : boundary.virtual_processor.end_arrival.EndArrival
+| ForwardUnsubscribed : boundary.virtual_processor.end_arrival.EndArrival
+| Ignore : boundary.virtual_processor.end_arrival.EndArrival
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::establishment::Establishment]
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/establishment.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive boundary.virtual_processor.establishment.Establishment where
+| Open : boundary.virtual_processor.establishment.Establishment
+| End : boundary.virtual_processor.establishment.Establishment
+| Cancel : boundary.virtual_processor.establishment.Establishment
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::subscriber_arrival::SubscriberArrival]
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/subscriber_arrival.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive boundary.virtual_processor.subscriber_arrival.SubscriberArrival where
+| Keep : boundary.virtual_processor.subscriber_arrival.SubscriberArrival
+| Establish : boundary.virtual_processor.subscriber_arrival.SubscriberArrival
+| End : boundary.virtual_processor.subscriber_arrival.SubscriberArrival
+| Reject : boundary.virtual_processor.subscriber_arrival.SubscriberArrival
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::subscription_arrival::SubscriptionArrival]
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/subscription_arrival.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive boundary.virtual_processor.subscription_arrival.SubscriptionArrival
+  where
+| Keep : boundary.virtual_processor.subscription_arrival.SubscriptionArrival
+| Establish :
+  boundary.virtual_processor.subscription_arrival.SubscriptionArrival
+| Cancel : boundary.virtual_processor.subscription_arrival.SubscriptionArrival
+
+/-- [fraktor_stream_domain::boundary::virtual_processor::virtual_processor_phase::VirtualProcessorPhase]
+    Source: 'crates/stream/domain/src/boundary/virtual_processor/virtual_processor_phase.rs', lines 23:0-40:1
+    Visibility: public -/
+@[discriminant isize]
+inductive boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+  where
+| Vacant :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+| SubscriberWaits :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+| SubscriptionWaits :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+| EndWaits :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+| Establishing :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+| EstablishingEnded :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+| Both :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+| Inert :
+  boundary.virtual_processor.virtual_processor_phase.VirtualProcessorPhase
+
 /-- [fraktor_stream_domain::buffer::buffer_allocation_kind::BufferAllocationKind]
     Source: 'crates/stream/domain/src/buffer/buffer_allocation_kind.rs', lines 21:0-28:1
     Visibility: public -/

@@ -36,6 +36,7 @@ mod subscription;
 mod typed_publisher;
 mod upstream_boundary_event;
 mod upstream_link;
+pub(crate) mod virtual_processor;
 mod virtual_publisher;
 
 pub use actor_output_boundary::ActorOutputBoundary;

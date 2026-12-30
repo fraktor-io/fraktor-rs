@@ -24,6 +24,7 @@ mod input_buffer_config;
 mod input_buffer_error;
 mod output_batch_flush_kind;
 mod output_batch_policy;
+pub mod virtual_processor;
 
 #[cfg(test)]
 #[path = "boundary_test.rs"]
