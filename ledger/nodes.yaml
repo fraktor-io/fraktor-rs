@@ -33851,10 +33851,10 @@ nodes:
     module: stream-tests
     class: FlowFromFutureSpec
     test_cases_approx: 7
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "5 of 7 cases are ported (FlowFromFutureSpec.scala:30, 40, 47, 54, 67). Lines 79 and 97 need Sink.asPublisher(true), which does not exist yet."
+    kind: ported
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -33863,8 +33863,8 @@ nodes:
     coverage: approx
   cases:
     total: 7
-    ported: 5
-    passing: 5
+    ported: 7
+    passing: 7
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -33875,8 +33875,9 @@ nodes:
       reason: "Checks the callback path for delayed failure in addition to the already failed cases (#75)."
     - test: cancellation_discards_late_success
       kind: auxiliary
-      reason: "Covers cancellation without the second subscriber used by FlowFromFutureSpec.scala:97 (#75)."
+      reason: "Cancels the only subscriber; FlowFromFutureSpec.scala:97-110 cancels one of two (#75)."
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
   name: stream-tests:FlowFutureFlowSpec
   kind: test
@@ -35444,7 +35445,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 6B-1（#1893）で原典 28 件のうち 27 件を仮想時計の AsyncTimeProbe で flow_throttle_spec.rs に移植し通過。work for real scenario with automatic burst size の 1 件は原典の上限が JVM の Thread.sleep の超過に頼るため補助試験として tests_not_counted に置く。"
+    reason: "段 6B-1（#1893）で原典 28 件のうち 27 件を仮想時計の AsyncTimeProbe で flow_throttle_spec.rs に移植し通過。work for real scenario with automatic burst size の 1 件は、原典の上限 350/s が実時間のタイマーの間隔と位相に左右され、throttle の契約からは導けないため補助試験として tests_not_counted に置く。"
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: ['thread-sleep', 'random', 'nano-time']
@@ -35462,7 +35463,7 @@ nodes:
     tests_not_counted:
     - test: throttle_for_various_cost_elements_must_work_for_real_scenario_with_automatic_burst_size
       kind: auxiliary
-      reason: "原典 FlowThrottleSpec.scala:405-470 の TimingTest。上限 350/s は JVM の Thread.sleep(5) の超過で守られる値で、仮想時計では自動バースト 30 トークンが 500 ms 窓に入り 360/s になる。上限に +62/s を足した補助試験として置き、移植済みに数えない（#1893）。"
+      reason: "原典 FlowThrottleSpec.scala:405-470 の TimingTest。3 秒から 3.5 秒の窓には自動バースト 30 トークンが入りうるため、300/s の throttle でも約 360/s まで出る（仮想時計での計算値。Pekko の実測ではない）。上限 350/s を守れるかは Thread.sleep(5) の超過だけでなくタイマーの間隔と位相で決まり、実時間で移植しても結果が安定しない。上限に +62/s を足した補助試験として置き、移植済みに数えない（#1893）。"
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/FlowThrottleTest.java
   name: stream-tests:FlowThrottleTest
@@ -38010,7 +38011,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "4 of 5 cases run on live stream actors (L31-46, L48-60, L77-96, L98-140, #2789). L62-75 needs a TLS actor."
+    reason: "4 of 5 cases run on live stream actors (L31-46, L48-60, L77-96, L98-140, #2789). L62-75 needs Tcp.outgoingConnectionWithTls and the TLS actor behind it, which do not exist yet."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'await-assert', 'stream-testkit']
     premise_flags: ['thread-sleep']
