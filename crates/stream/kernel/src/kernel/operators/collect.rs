@@ -14,10 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The supervised partial function of the `collect` operators (`Ops.scala:245-266`).
+//! The operators `collectFirst` and `collectWhile` (`impl/fusing/CollectFirst.scala`,
+//! `impl/fusing/CollectWhile.scala`), and the supervised partial function that they share with `collect`.
 
+mod collect_first_stage;
+mod collect_while_stage;
 mod partial_function;
 mod supervised_partial;
 
+pub(crate) use collect_first_stage::CollectFirstStage;
+pub(crate) use collect_while_stage::CollectWhileStage;
 pub(crate) use partial_function::PartialFunction;
 pub(crate) use supervised_partial::SupervisedPartial;

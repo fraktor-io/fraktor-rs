@@ -26,6 +26,7 @@ mod blocking_io_dispatcher_mbt_test;
 mod boundary_stages;
 mod bounded_queue_mbt_test;
 mod broadcast_hub_mbt_test;
+mod collect_first_while_mbt_test;
 mod compare_test;
 mod connection_cell_mbt_test;
 mod drive;

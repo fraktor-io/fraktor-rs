@@ -7225,6 +7225,17 @@
     ],
     "scope": "The first element gets index zero, each next one gets the index after it, and behind the largest Long comes the smallest one."
   },
+  "stream-collect-first-while": {
+    "mbt": [
+      "stream-collect-first-while",
+      "stream-collect-first-while-threads",
+      "stream-collect-first-while-errors"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/collect_first_while_contract.qnt#invariant"
+    ],
+    "scope": "collectFirst skips the elements that the partial function is not defined for, and completes together with its first answer. collectWhile emits every answer, and completes at the first element without one, emitting nothing for it. Both cancel the sender then. A failed function fails the stream under Stop only; Resume and Restart drop the element and ask for the next one. The replays run Flow::collect_first and Flow::collect_while on this thread and on thread pools, and their try_ forms, whose function returns an error instead of a panic. The methods of Source and PortOps attach the same stages, and fraktor-stream-testkit runs them on stream actors (the ported specs and flow_ops_test.rs)."
+  },
   "stream-element-selection": {
     "mbt": [
       "stream-element-selection",

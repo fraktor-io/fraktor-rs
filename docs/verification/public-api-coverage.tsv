@@ -8027,6 +8027,8 @@ pub fn fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdDecompresso
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::async_boundary(self) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::collect<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Flow<In, Next, Mat>	stream-element-selection
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::collect_first<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Flow<In, Next, Mat>	stream-collect-first-while
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::collect_while<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Flow<In, Next, Mat>	stream-collect-first-while
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::drop(self, count: i64) -> Self	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::filter(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self	stream-filter
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::filter_not(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self	stream-filter
@@ -8056,6 +8058,8 @@ pub fn fraktor_stream_kernel::kernel::dsl::Flow::take_until(self, p: impl Fn(&Ou
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::take_while(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static, inclusive: bool) -> Self	stream-take-while
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::to_mat<Mat2: Send + 'static, Mat3: Send + 'static>(self, sink: Sink<Out, Mat2>, combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static) -> Sink<In, Mat3>	remote-outbound-streams
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_collect<Next: Send + 'static, E>(self, partial: impl Fn(Out) -> Result<Option<Next>, E> + Send + Sync + 'static) -> Flow<In, Next, Mat> where E: Error + Send + Sync + 'static	stream-element-selection
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_collect_first<Next: Send + 'static, E>(self, partial: impl Fn(Out) -> Result<Option<Next>, E> + Send + Sync + 'static) -> Flow<In, Next, Mat> where E: Error + Send + Sync + 'static	stream-collect-first-while
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_collect_while<Next: Send + 'static, E>(self, partial: impl Fn(Out) -> Result<Option<Next>, E> + Send + Sync + 'static) -> Flow<In, Next, Mat> where E: Error + Send + Sync + 'static	stream-collect-first-while
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_filter<E>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-filter
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_filter_not<E>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-filter
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::try_limit_weighted<E>(self, max: i64, cost: impl Fn(&Out) -> Result<i64, E> + Send + Sync + 'static) -> Flow<In, Out, Mat> where E: Error + Send + Sync + 'static	stream-limit-weighted
@@ -8096,6 +8100,8 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::add_attributes(self, attribut
 pub fn fraktor_stream_kernel::kernel::dsl::Source::as_subscriber() -> Self	stream-source-as-subscriber
 pub fn fraktor_stream_kernel::kernel::dsl::Source::async_boundary(self) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Source::collect<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Source<Next, Mat>	stream-element-selection
+pub fn fraktor_stream_kernel::kernel::dsl::Source::collect_first<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Source<Next, Mat>	stream-collect-first-while
+pub fn fraktor_stream_kernel::kernel::dsl::Source::collect_while<Next: Send + 'static>(self, partial: impl Fn(Out) -> Option<Next> + Send + Sync + 'static) -> Source<Next, Mat>	stream-collect-first-while
 pub fn fraktor_stream_kernel::kernel::dsl::Source::drop(self, count: i64) -> Self	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::Source::empty() -> Self	stream-switch-map
 pub fn fraktor_stream_kernel::kernel::dsl::Source::failed(error: StreamError) -> Self	gap-stream-dsl
@@ -8133,6 +8139,8 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::tick(initial_delay: Duration,
 pub fn fraktor_stream_kernel::kernel::dsl::Source::to<Mat2: Send + 'static>(self, sink: Sink<Out, Mat2>) -> RunnableGraph<Mat>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::to_mat<Mat2: Send + 'static, Mat3: Send + 'static>(self, sink: Sink<Out, Mat2>, combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static) -> RunnableGraph<Mat3>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::try_collect<Next: Send + 'static, E>(self, partial: impl Fn(Out) -> Result<Option<Next>, E> + Send + Sync + 'static) -> Source<Next, Mat> where E: Error + Send + Sync + 'static	stream-element-selection
+pub fn fraktor_stream_kernel::kernel::dsl::Source::try_collect_first<Next: Send + 'static, E>(self, partial: impl Fn(Out) -> Result<Option<Next>, E> + Send + Sync + 'static) -> Source<Next, Mat> where E: Error + Send + Sync + 'static	stream-collect-first-while
+pub fn fraktor_stream_kernel::kernel::dsl::Source::try_collect_while<Next: Send + 'static, E>(self, partial: impl Fn(Out) -> Result<Option<Next>, E> + Send + Sync + 'static) -> Source<Next, Mat> where E: Error + Send + Sync + 'static	stream-collect-first-while
 pub fn fraktor_stream_kernel::kernel::dsl::Source::try_filter<E>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-filter
 pub fn fraktor_stream_kernel::kernel::dsl::Source::try_filter_not<E>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-filter
 pub fn fraktor_stream_kernel::kernel::dsl::Source::try_limit_weighted<E>(self, max: i64, cost: impl Fn(&Out) -> Result<i64, E> + Send + Sync + 'static) -> Source<Out, Mat> where E: Error + Send + Sync + 'static	stream-limit-weighted
@@ -8322,6 +8330,8 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::outlet_count(&sel
 pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::stage_count(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::with_attributes(mut self, attributes: Attributes) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::collect<Next: Send + 'static>(self, partial: impl Fn(T) -> Option<Next> + Send + Sync + 'static) -> Result<PortOps<'a, Next>, GraphWiringError>	stream-element-selection
+pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::collect_first<Next: Send + 'static>(self, partial: impl Fn(T) -> Option<Next> + Send + Sync + 'static) -> Result<PortOps<'a, Next>, GraphWiringError>	stream-collect-first-while
+pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::collect_while<Next: Send + 'static>(self, partial: impl Fn(T) -> Option<Next> + Send + Sync + 'static) -> Result<PortOps<'a, Next>, GraphWiringError>	stream-collect-first-while
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::drop(self, count: i64) -> Result<Self, GraphWiringError>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::limit(self, max: i64) -> Result<Self, GraphWiringError>	stream-limit-weighted
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::limit_weighted(self, max: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static) -> Result<Self, GraphWiringError>	stream-limit-weighted
@@ -8333,6 +8343,8 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::take_while(self, p: im
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::to(self, inlet: Inlet<T>) -> Result<(), GraphWiringError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::to_fan_in<O>(self, junction: &UniformFanInShape<T, O>) -> Result<Inlet<T>, GraphWiringError>	stream-graph-dsl-topology
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::try_collect<Next: Send + 'static, E>(self, partial: impl Fn(T) -> Result<Option<Next>, E> + Send + Sync + 'static) -> Result<PortOps<'a, Next>, GraphWiringError> where E: Error + Send + Sync + 'static	stream-element-selection
+pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::try_collect_first<Next: Send + 'static, E>(self, partial: impl Fn(T) -> Result<Option<Next>, E> + Send + Sync + 'static) -> Result<PortOps<'a, Next>, GraphWiringError> where E: Error + Send + Sync + 'static	stream-collect-first-while
+pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::try_collect_while<Next: Send + 'static, E>(self, partial: impl Fn(T) -> Result<Option<Next>, E> + Send + Sync + 'static) -> Result<PortOps<'a, Next>, GraphWiringError> where E: Error + Send + Sync + 'static	stream-collect-first-while
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::try_limit_weighted<E>(self, max: i64, cost: impl Fn(&T) -> Result<i64, E> + Send + Sync + 'static) -> Result<Self, GraphWiringError> where E: Error + Send + Sync + 'static	stream-limit-weighted
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::try_map_concat<O: Send + 'static, It, E>(self, f: impl Fn(T) -> Result<It, E> + Send + Sync + 'static) -> Result<PortOps<'a, O>, GraphWiringError> where It: IntoIterator<Item = Result<O, E>> + 'static, It::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-map-concat
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::via<O>(self, flow: &FlowShape<T, O>) -> Result<PortOps<'a, O>, GraphWiringError>	stream-graph-fragment-composition

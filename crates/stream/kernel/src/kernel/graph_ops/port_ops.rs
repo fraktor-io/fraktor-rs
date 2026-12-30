@@ -25,6 +25,7 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   operators::{
+    collect::{CollectFirstStage, CollectWhileStage},
     flatten::MapConcatStage,
     ops::{CollectStage, DropStage, TakeStage},
     stateful_map_concat::StatefulMapConcatStage,
@@ -227,6 +228,66 @@ impl<'a, T: Send + 'static> PortOps<'a, T> {
     E: Error + Send + Sync + 'static,
   {
     self.append(CollectStage::new(move |element| partial(element).map_err(StreamError::from_error)))
+  }
+
+  /// Emits the first `Some` that `partial` answers and completes with it, which cancels the upstream
+  /// (`collectFirst`, `Flow.scala:1783`). Elements before it are skipped.
+  ///
+  /// The supervision strategy decides about a panic of `partial`: `Stop` fails the stream, and `Resume` and
+  /// `Restart` skip the element (`CollectFirst.scala:61-70`). See also [`try_collect_first`](Self::try_collect_first).
+  ///
+  /// # Errors
+  /// Returns a wiring error if either port is unknown or already connected.
+  pub fn collect_first<Next: Send + 'static>(
+    self,
+    partial: impl Fn(T) -> Option<Next> + Send + Sync + 'static,
+  ) -> Result<PortOps<'a, Next>, GraphWiringError> {
+    self.append(CollectFirstStage::new(move |element| Ok(partial(element))))
+  }
+
+  /// Like [`collect_first`](Self::collect_first), with a function that may fail. The supervision strategy decides
+  /// about its error as about a panic, also where a panic cannot be caught.
+  ///
+  /// # Errors
+  /// Returns a wiring error if either port is unknown or already connected.
+  pub fn try_collect_first<Next: Send + 'static, E>(
+    self,
+    partial: impl Fn(T) -> Result<Option<Next>, E> + Send + Sync + 'static,
+  ) -> Result<PortOps<'a, Next>, GraphWiringError>
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    self.append(CollectFirstStage::new(move |element| partial(element).map_err(StreamError::from_error)))
+  }
+
+  /// Emits what `partial` answers `Some` for, and completes at the first `None`, which cancels the upstream
+  /// (`collectWhile`, `Flow.scala:1804`). Nothing is emitted for that element.
+  ///
+  /// The supervision strategy decides about a panic of `partial`: `Stop` fails the stream, and `Resume` and
+  /// `Restart` skip the element (`CollectWhile.scala:59-68`). See also [`try_collect_while`](Self::try_collect_while).
+  ///
+  /// # Errors
+  /// Returns a wiring error if either port is unknown or already connected.
+  pub fn collect_while<Next: Send + 'static>(
+    self,
+    partial: impl Fn(T) -> Option<Next> + Send + Sync + 'static,
+  ) -> Result<PortOps<'a, Next>, GraphWiringError> {
+    self.append(CollectWhileStage::new(move |element| Ok(partial(element))))
+  }
+
+  /// Like [`collect_while`](Self::collect_while), with a function that may fail. The supervision strategy decides
+  /// about its error as about a panic, also where a panic cannot be caught.
+  ///
+  /// # Errors
+  /// Returns a wiring error if either port is unknown or already connected.
+  pub fn try_collect_while<Next: Send + 'static, E>(
+    self,
+    partial: impl Fn(T) -> Result<Option<Next>, E> + Send + Sync + 'static,
+  ) -> Result<PortOps<'a, Next>, GraphWiringError>
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    self.append(CollectWhileStage::new(move |element| partial(element).map_err(StreamError::from_error)))
   }
 
   /// Drops the first `count` elements, none for a count of zero or less (`drop`, `Flow.scala:2344`).
