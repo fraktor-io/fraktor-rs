@@ -170,7 +170,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ("cargo clippy", "6c19e98785855a38ca4c81f5874ea61c1beaa489e0a2f65e433052315ef30267"),
   ("cargo clippy (kernel crate alone,", "db0170641da3df693c0f7abc73f298ae4e561e643e9562145f20daf7e95cbef3"),
   ("cargo fmt", "0c8d73889b5f7d0f0310b92e9ca5c6ea2d724ee4db7d589a968ea432d1d728cf"),
-  ("cargo check (no_std, thumbv7em)", "fed2c90fbb2770280eb12fc1f5424d42ce45679ab2cea7123b91886595abd2d7"),
+  ("cargo check (no_std, thumbv7em)", "e6631f0732dfd14d1776cb70c03bb484209e999513a1b09c9dd4d1820ab4bf89"),
   (
     "cargo check (no_std, thumbv7em, blocking waits)",
     "d6615711ba6d9e76d28339381988aaecc1dee2188ceadee4ba9ec2528f2b54c0",

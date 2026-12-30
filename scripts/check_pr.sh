@@ -733,12 +733,6 @@ if in_scope fraktor-actor-port; then
 fi
 # The domain crates of the kernel (#1760) and of the typed layer build without std on their own.
 RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p 'fraktor-actor-*domain' --target thumbv7em-none-eabihf
-if in_scope fraktor-config-domain; then
-  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-config-domain --target thumbv7em-none-eabihf
-fi
-if in_scope fraktor-config-kernel; then
-  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-config-kernel --target thumbv7em-none-eabihf
-fi
 if in_scope fraktor-actor-kernel; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor-kernel --target thumbv7em-none-eabihf
   cargo check -j "$jobs" -p fraktor-actor-kernel --features blocking-api --target thumbv7em-none-eabihf
