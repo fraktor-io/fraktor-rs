@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/system_start_contract.qnt",
+  "source": "crates/actor/bundle/tests/system_start_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "actor-system-start-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "system_start_mbt_test",
+  "test": "a_start_runs_the_guardians_before_the_loggers_mbt",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}
