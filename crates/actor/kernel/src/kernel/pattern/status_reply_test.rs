@@ -27,7 +27,7 @@ use crate::kernel::pattern::{ErrorMessage, StatusReplyAck};
 use crate::kernel::sync::Arc;
 
 // An error whose `Debug` and `Display` print only the message.
-use core::any;
+use core::any::{self, TypeId};
 #[derive(PartialEq)]
 struct Unnamed(&'static str);
 
@@ -145,18 +145,46 @@ fn a_message_holds_a_reply_of_a_message_or_an_acknowledgement() {
 }
 
 #[test]
-fn a_copy_of_an_acknowledgement_has_the_type_of_the_original() {
-  let ack = Message::new(StatusReply::ack());
-  let copy = |sent: &Message, read: StatusReply| StatusReply::with_type_of(sent, Message::new(read));
-  let of_ack = |message: &Message| message.downcast_ref::<StatusReply<StatusReplyAck>>().cloned();
+fn an_acknowledgement_takes_the_type_that_its_receiver_names() {
+  type Ack = StatusReply<StatusReplyAck>;
+  let to_ack = |message| StatusReply::retyped(TypeId::of::<Ack>(), message);
+  let to_default = |message| StatusReply::retyped(TypeId::of::<StatusReply>(), message);
+  let default = || Message::new(StatusReply::success(Message::new(StatusReplyAck)));
 
-  let value = StatusReply::success(Message::new(StatusReplyAck));
-  assert_eq!(of_ack(&copy(&ack, value.clone())).and_then(|reply| reply.into_result().ok()), Some(StatusReplyAck));
-  let failed = of_ack(&copy(&ack, StatusReply::error(Unnamed("boo")))).expect("the type of the original");
+  for message in [default(), Message::new(StatusReply::ack())] {
+    assert!(to_ack(message.clone()).downcast_ref::<Ack>().is_some_and(StatusReply::is_success));
+    let reply = to_default(message).try_into_inner::<StatusReply>().expect("the default form");
+    assert!(reply.get_value().is_ok_and(|value| value.is::<StatusReplyAck>()));
+  }
+  let failed = to_ack(Message::new(StatusReply::<Message>::error(Unnamed("boo"))));
+  let failed = failed.downcast_ref::<Ack>().expect("the type of the receiver");
   assert_eq!(failed.get_error().and_then(|error| error.downcast_ref()), Some(&Unnamed("boo")));
   assert_eq!(failed.error_type(), Some(any::type_name::<Unnamed>()));
 
-  // Another value is no copy of an acknowledgement, and another original keeps the default form.
-  assert!(copy(&ack, StatusReply::success(Message::new(42_u32))).is::<StatusReply>());
-  assert!(copy(&Message::new(value.clone()), value).is::<StatusReply>());
+  // Another value is no acknowledgement, and another receiver gets what was sent.
+  assert!(to_ack(Message::new(StatusReply::success(Message::new(42_u32)))).is::<StatusReply>());
+  assert!(to_ack(Message::new(42_u32)).is::<u32>());
+  assert!(StatusReply::retyped(TypeId::of::<u32>(), default()).is::<StatusReply>());
+}
+
+#[test]
+fn a_receiver_that_names_the_value_takes_it_out_of_its_message() {
+  let sent = || Message::new(StatusReply::success(Message::new(42_u32)));
+  let read = |message: &Message| StatusReply::<u32>::typed_from_message(message).map(StatusReply::into_result);
+  assert!(matches!(read(&sent()), Some(Ok(42))));
+  assert!(matches!(read(&Message::new(StatusReply::success(42_u32))), Some(Ok(42))));
+  assert!(read(&Message::new(StatusReply::success(Message::new("woho")))).is_none());
+  assert!(read(&Message::new(42_u32)).is_none());
+
+  assert!(matches!(StatusReply::<u32>::try_from_message(sent()).map(StatusReply::into_result), Ok(Ok(42))));
+  let shared = sent();
+  let refused = StatusReply::<u32>::try_from_message(shared.clone()).expect_err("others hold the value");
+  assert!(matches!(read(&refused), Some(Ok(42))), "the refused message keeps its value");
+
+  let failed = Message::new(StatusReply::<Message>::error(Unnamed("boo")));
+  for reply in [StatusReply::typed_from_message(&failed), StatusReply::<u32>::try_from_message(failed.clone()).ok()] {
+    let reply = reply.expect("a failed reply has no value to cast");
+    assert_eq!(reply.get_error().and_then(|error| error.downcast_ref()), Some(&Unnamed("boo")));
+    assert_eq!(reply.error_type(), Some(any::type_name::<Unnamed>()));
+  }
 }

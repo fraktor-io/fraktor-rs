@@ -18,11 +18,10 @@
 
 use alloc::{boxed::Box, format, sync::Arc};
 use core::{
-  any,
+  any::{self, TypeId},
   error::Error,
   fmt,
   future::Future,
-  marker::PhantomData,
   pin::Pin,
   task::{Context, Poll},
   time::Duration,
@@ -30,7 +29,7 @@ use core::{
 
 use fraktor_actor_kernel::kernel::{
   message::Message,
-  pattern::{AskError, AskFuture, ErrorMessage},
+  pattern::{AskError, AskFuture, ErrorMessage, StatusReply},
 };
 
 use crate::internal::adapter::{carried::CarriedMessage, carried::LentMessage};
@@ -40,12 +39,13 @@ use crate::internal::adapter::{carried::CarriedMessage, carried::LentMessage};
 /// Mirrors the `Future[Res]` returned by `AskPattern.Askable.ask` (`AskPattern.scala:118-128`).
 pub struct TypedAskFuture<Res> {
   ask: AskFuture,
-  _response: PhantomData<fn() -> Res>,
+  read_raw: fn(&Message) -> Option<Res>,
 }
 
 impl<Res> TypedAskFuture<Res> {
-  pub(crate) const fn new(ask: AskFuture) -> Self {
-    Self { ask, _response: PhantomData }
+  /// An ask that reads a reply without a typed envelope with `read_raw`. A classic actor and remoting send one.
+  pub(crate) const fn new(ask: AskFuture, read_raw: fn(&Message) -> Option<Res>) -> Self {
+    Self { ask, read_raw }
   }
 
   /// Returns whether the ask has completed with a reply, a failure, or a timeout.
@@ -61,7 +61,7 @@ impl<Res: Clone + Send + 'static> TypedAskFuture<Res> {
   ///
   /// Returns [`AskError::WaitTimedOut`], [`AskError::AskTimedOut`], or [`AskError::Failed`].
   pub fn try_await_result(&self, max: Duration) -> Result<Res, AskError> {
-    extract_reply(&self.ask.try_await_result(max)?)
+    extract_reply(&self.ask.try_await_result(max)?, self.read_raw)
   }
 
   /// Waits up to `max` for the typed reply and panics on timeout or failure.
@@ -83,7 +83,8 @@ impl<Res: Clone + Send + 'static> Future for TypedAskFuture<Res> {
   type Output = Result<Res, AskError>;
 
   fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-    Pin::new(&mut self.ask).poll(cx).map(|result| result.and_then(|message| extract_reply(&message)))
+    let read_raw = self.read_raw;
+    Pin::new(&mut self.ask).poll(cx).map(|result| result.and_then(|message| extract_reply(&message, read_raw)))
   }
 }
 
@@ -93,10 +94,18 @@ impl<Res> fmt::Debug for TypedAskFuture<Res> {
   }
 }
 
-fn extract_reply<Res: Clone + Send + 'static>(message: &Message) -> Result<Res, AskError> {
+/// Reads a reply of any protocol, and an acknowledgement in either of its two types.
+pub(crate) fn read_raw_reply<Res: Clone + 'static>(message: &Message) -> Option<Res> {
+  StatusReply::retyped(TypeId::of::<Res>(), message.clone()).downcast_ref::<Res>().cloned()
+}
+
+fn extract_reply<Res: Clone + Send + 'static>(
+  message: &Message,
+  read_raw: fn(&Message) -> Option<Res>,
+) -> Result<Res, AskError> {
   let typed =
     message.downcast_ref::<CarriedMessage<Res>>().and_then(|envelope| LentMessage::lend(envelope).message().cloned());
-  typed.or_else(|| message.downcast_ref::<Res>().cloned()).ok_or_else(|| {
+  typed.or_else(|| read_raw(message)).ok_or_else(|| {
     let err: Box<dyn Error + Send + Sync> = Box::new(ErrorMessage::new(format!(
       "unexpected ask reply type: expected {}, got {}",
       any::type_name::<Res>(),

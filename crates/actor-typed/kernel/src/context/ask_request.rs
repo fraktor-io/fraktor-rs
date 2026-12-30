@@ -24,7 +24,10 @@ use core::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{message::Message, pattern::ErrorMessage};
+use fraktor_actor_kernel::kernel::{
+  message::Message,
+  pattern::{ErrorMessage, StatusReply},
+};
 
 use crate::{actor_ref::ActorRef, context::SentAsk, internal::adapter::carried::CarriedMessage};
 
@@ -54,7 +57,16 @@ fn take_carried_reply<Res: Send + 'static>(message: Message) -> Result<Box<dyn A
   if let Some(carried) = message.downcast_ref::<CarriedMessage<Res>>() {
     return carried.take().map(|value| Box::new(value) as Box<dyn Any + Send>).ok_or(message);
   }
+  let message = StatusReply::retyped(TypeId::of::<Res>(), message);
   message.try_into_inner::<Res>().map(|value| Box::new(value) as Box<dyn Any + Send>)
+}
+
+/// Extracts a status reply as [`take_carried_reply`] does, and takes a `Res` out of the
+/// `StatusReply<Message>` that a classic actor or remoting sends.
+fn take_status_reply<Res: Send + 'static>(message: Message) -> Result<Box<dyn Any + Send>, Message> {
+  take_carried_reply::<StatusReply<Res>>(message).or_else(|message| {
+    StatusReply::<Res>::try_from_message(message).map(|reply| Box::new(reply) as Box<dyn Any + Send>)
+  })
 }
 
 /// Erased ask response mapper. Its failure is whatever failed the ask, as in
@@ -134,6 +146,17 @@ impl<T: 'static> AskRequest<T> {
       create_request,
       map_response: mapper,
     }
+  }
+
+  /// Erases an ask that expects a [`StatusReply<Res>`] and gives `map_response` its value or its error.
+  pub(crate) fn with_status<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(
+    target: &ActorRef<Req>,
+    response_timeout: Duration,
+    create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req + Send + 'static,
+    map_response: impl Fn(Result<Res, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync + 'static,
+  ) -> Self {
+    let unwrap = move |reply: Result<StatusReply<Res>, _>| map_response(reply.and_then(StatusReply::into_result));
+    Self { take_reply: take_status_reply::<Res>, ..Self::new(target, response_timeout, create_request, unwrap) }
   }
 
   /// Returns the target actor reference with its message type erased.

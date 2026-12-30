@@ -6091,9 +6091,11 @@
     "pbt": [
       "crates/actor/bundle/tests/status_reply_spec.rs#a_reply_reads_back_as_the_result_it_was_made_from",
       "crates/actor/bundle/tests/status_reply_spec.rs#ask_with_status_unwraps_an_acknowledgement",
-      "crates/actor/bundle/tests/status_reply_spec.rs#ask_with_status_reports_a_reply_of_another_type"
+      "crates/actor/bundle/tests/status_reply_spec.rs#ask_with_status_reports_a_reply_of_another_type",
+      "crates/actor/kernel/src/kernel/pattern/status_reply_test.rs#an_acknowledgement_takes_the_type_that_its_receiver_names",
+      "crates/actor/kernel/src/kernel/pattern/status_reply_test.rs#a_receiver_that_names_the_value_takes_it_out_of_its_message"
     ],
-    "scope": "Every constructor of StatusReply over successes and failures, with and without text, read back through every accessor, into_result and flatten_status_future: the value, the kind of error and its type name equal those of the Result the reply was made from. A classic ask unwraps a StatusReply<Message> and the acknowledgement of StatusReply::ack, and reports every other type argument."
+    "scope": "Every constructor of StatusReply over successes and failures, with and without text, read back through every accessor, into_result and flatten_status_future. The value is the one of the Result. error and from_result_keep_error keep the error of the Result and its type name. error_message and from_result carry an ErrorMessage with its text, or with the name of its type when the text is empty. A flattened future fails with the error that the reply carries, which the test compares by value and by identity. An acknowledgement takes the type that its receiver names, also when it comes over the wire. A classic ask unwraps a StatusReply<Message> and the acknowledgement of StatusReply::ack, and reports every other type argument."
   },
   "std-runtime-setup": {
     "mbt": [

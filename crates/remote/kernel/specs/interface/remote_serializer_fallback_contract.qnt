@@ -29,7 +29,8 @@
 // CAUTION (2026-12-31, #3757): the JVM erases the type argument of `StatusReply[T]`, so in Pekko the row of the
 // class covers a reply of every `T`. Rust makes a type of its own out of each `StatusReply<T>`. The row covers
 // `StatusReply<Message>`, the default form, and `StatusReply<StatusReplyAck>`, the type of `StatusReply::ack`. A
-// reply of any other `T` has no serializer, whatever the settings say. This model has no such reply.
+// reply of any other `T` has no row in the built-in bindings of remoting, whatever the settings of this model say.
+// An application can register its own serializer for such a type (`SerializationSetup`). This model has no such reply.
 // Recorded in `docs/pekko-differences/3757-status-reply-type-argument.yaml`.
 module remote_serializer_fallback_contract {
   // fraktor-added: a system without settings.

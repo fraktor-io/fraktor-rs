@@ -27,14 +27,14 @@ use core::{
 
 use fraktor_actor_kernel::kernel::{
   actor::scheduler::ScheduleError,
-  pattern::{AskError, StatusReply},
+  pattern::{AskError, AskFuture, StatusReply},
   timing::timeout::Timeout,
 };
 
 use crate::{
   actor_ref::ActorRef,
   internal::adapter::classic::ClassicRef,
-  pattern::{TypedAskFuture, TypedStatusAskFuture},
+  pattern::{typed_ask_future::read_raw_reply, TypedAskFuture, TypedStatusAskFuture},
   scheduler::Scheduler,
 };
 
@@ -66,6 +66,15 @@ impl AskPattern {
     _scheduler: &dyn Scheduler,
     create_request: impl FnOnce(ActorRef<Res>) -> Req,
   ) -> TypedAskFuture<Res> {
+    TypedAskFuture::new(Self::ask_classic(target, timeout, create_request), read_raw_reply)
+  }
+
+  /// Mirrors `AskPattern.askClassic` (`AskPattern.scala:144-183`).
+  fn ask_classic<Req: 'static, Res: Clone + Send + 'static>(
+    target: &ActorRef<Req>,
+    timeout: Duration,
+    create_request: impl FnOnce(ActorRef<Res>) -> Req,
+  ) -> AskFuture {
     let classic_target = target.classic_ref().unwrap_or_else(|| {
       panic!("AskPattern only supports references backed by a kernel actor, got [{}]", target.path())
     });
@@ -86,13 +95,15 @@ impl AskPattern {
         assert!(!cause.is::<ScheduleError>(), "{cause}");
       }
     }
-    TypedAskFuture::new(ask)
+    ask
   }
 
   /// Sends a request expecting a [`StatusReply<Res>`], unwrapping success values and
   /// propagating error replies or timeouts through [`TypedStatusAskFuture<Res>`].
   ///
   /// Each read clones the reply so that later waits can observe the same result.
+  /// A `StatusReply<Message>` whose value is a `Res`, which a classic actor or
+  /// remoting sends, is read as the `StatusReply<Res>` that it stands for.
   ///
   /// Mirrors `AskPattern.Askable.askWithStatus` (`AskPattern.scala:136-138`).
   ///
@@ -103,9 +114,10 @@ impl AskPattern {
   pub fn ask_with_status<Req: 'static, Res: Clone + Send + 'static>(
     target: &ActorRef<Req>,
     timeout: Duration,
-    scheduler: &dyn Scheduler,
+    _scheduler: &dyn Scheduler,
     create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req,
   ) -> TypedStatusAskFuture<Res> {
-    TypedStatusAskFuture::new(Self::ask(target, timeout, scheduler, create_request))
+    let ask = Self::ask_classic(target, timeout, create_request);
+    TypedStatusAskFuture::new(TypedAskFuture::new(ask, StatusReply::typed_from_message))
   }
 }

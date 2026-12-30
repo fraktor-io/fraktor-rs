@@ -26,7 +26,7 @@ use crate::kernel::message::Message;
 use crate::kernel::pattern::{ErrorMessage, StatusReplyAck};
 use crate::kernel::sync::Arc;
 
-use core::any;
+use core::any::{self, TypeId};
 
 #[cfg(test)]
 #[path = "status_reply_test.rs"]
@@ -202,21 +202,61 @@ impl StatusReply {
     })
   }
 
-  /// Returns `read`, which a serializer made from the bytes of `sent`, with the type of `sent`.
+  /// Returns `message` with the reply type `target`, if it is the same status reply in the other of
+  /// the two types that [`from_message`](Self::from_message) knows.
   ///
-  /// The bytes of an acknowledgement do not tell its Rust type, and a serializer answers with the
-  /// default form. The typed actor that `sent` is for takes no other type than its own.
-  pub(crate) fn with_type_of(sent: &Message, read: Message) -> Message {
-    if !sent.is::<StatusReply<StatusReplyAck>>() {
-      return read;
+  /// The bytes of an acknowledgement do not tell its Rust type, and a classic actor may answer with
+  /// either type, but a typed receiver takes no other type than its own. Any other `target`, and a
+  /// reply whose value is no acknowledgement, leave `message` as it is.
+  pub fn retyped(target: TypeId, message: Message) -> Message {
+    if target == message.payload_type_id() {
+      message
+    } else if target == TypeId::of::<Self>() {
+      Self::from_message(&message).map_or(message, Message::new)
+    } else if target == TypeId::of::<StatusReply<StatusReplyAck>>() {
+      StatusReply::<StatusReplyAck>::typed_from_message(&message).map_or(message, Message::new)
+    } else {
+      message
     }
-    let result = match read.downcast_ref::<Self>().map(|reply| &reply.result) {
-      | Some(Ok(value)) if value.is::<StatusReplyAck>() => Ok(StatusReplyAck),
-      | Some(Err(error)) => Err(error.clone()),
-      | _ => return read,
-    };
-    let error_type = read.downcast_ref::<Self>().and_then(Self::error_type);
-    Message::new(StatusReply { result, error_type })
+  }
+
+  /// Takes the value out of its message with `cast`, or returns this reply when `cast` cannot.
+  fn try_cast<T>(self, cast: impl FnOnce(Message) -> Result<T, Message>) -> Result<StatusReply<T>, Self> {
+    match self.result {
+      | Ok(value) => cast(value).map(StatusReply::success).map_err(Self::success),
+      | Err(error) => Ok(StatusReply { result: Err(error), error_type: self.error_type }),
+    }
+  }
+}
+
+impl<T: Clone + 'static> StatusReply<T> {
+  /// Returns the status reply that `message` is, for a receiver that knows the type `T` of the value.
+  ///
+  /// `message` can hold a `StatusReply<T>`, or a `StatusReply<Message>` that is failed or has a `T`
+  /// in its [`Message`]. A classic actor and the remote serializer give the second one.
+  pub fn typed_from_message(message: &Message) -> Option<Self> {
+    message.downcast_ref::<Self>().cloned().or_else(|| {
+      let reply = message.downcast_ref::<StatusReply>()?.clone();
+      reply.try_cast(|value| value.downcast_ref::<T>().cloned().ok_or(value)).ok()
+    })
+  }
+}
+
+impl<T: 'static> StatusReply<T> {
+  /// Takes the status reply out of `message`, as [`typed_from_message`](Self::typed_from_message)
+  /// does, for a value that cannot be cloned.
+  ///
+  /// # Errors
+  ///
+  /// Returns the message when it is no such reply, or when others hold the value too.
+  pub fn try_from_message(message: Message) -> Result<Self, Message> {
+    message.try_into_inner::<Self>().or_else(|message| {
+      let reply = match message.try_into_inner::<StatusReply>() {
+        | Ok(reply) => reply,
+        | Err(shared) => shared.downcast_ref::<StatusReply>().cloned().ok_or(shared)?,
+      };
+      reply.try_cast(Message::try_into_inner).map_err(Message::new)
+    })
   }
 }
 

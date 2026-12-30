@@ -30,7 +30,8 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::error::IllegalStateError;
 use fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider;
 use fraktor_actor_kernel::kernel::actor::Status;
-use fraktor_actor_kernel::kernel::pattern::{ErrorMessage, StatusReply};
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::pattern::{ErrorMessage, StatusReply, StatusReplyAck};
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors};
 use fraktor_stream_kernel::kernel::{
@@ -261,6 +262,34 @@ fn unwrap_status_error() {
 #[test]
 fn unwrap_status_error_with_context() {
   assert_eq!(ERROR.contextual.as_ref().unwrap_err(), "error!!!hello");
+}
+
+// A classic actor and remoting answer with the default form, whose value is in a `Message`. Pekko erases the
+// type argument (`StatusReply.scala:39`), so `ActorFlow.scala:151-164` takes every status reply.
+#[test]
+fn a_classic_status_reply_is_unwrapped_as_a_typed_one() {
+  fn answer<M: 'static>(to: &ActorRef<M>, reply: StatusReply) {
+    let to = to.classic_ref().expect("a classic reference");
+    to.tell(Message::new(reply), to.no_sender());
+  }
+  let mut kit = ActorTestKit::new("ActorFlowClassicStatus");
+  let texts = kit.spawn(Behaviors::receive_message(|StatusAsk(s, to): StatusAsk| {
+    answer(&to, StatusReply::success(Message::new(format!("{s}!!!"))));
+    Behaviors::same()
+  }));
+  let flow = ActorFlow::ask_with_status(2, &texts, timeout(), StatusAsk).unwrap();
+  assert_eq!(collect(&kit, vec!["hello".to_owned(); 3], flow, || {}).unwrap(), vec!["hello!!!"; 3]);
+  let flow = ActorFlow::ask_with_status_and_context(2, &texts, timeout(), StatusAsk).unwrap();
+  assert_eq!(collect(&kit, indexed_inputs(), flow, || {}).unwrap(), indexed_outputs());
+
+  let acks = kit.spawn(Behaviors::receive_message(|to: ActorRef<StatusReply<StatusReplyAck>>| {
+    answer(&to, StatusReply::success(Message::new(StatusReplyAck)));
+    Behaviors::same()
+  }));
+  let flow = ActorFlow::ask(2, &acks, timeout(), |_: u32, to| to).unwrap();
+  let replies = collect(&kit, vec![1, 2], flow, || {}).unwrap();
+  assert_eq!(replies.iter().filter(|reply| reply.is_success()).count(), 2);
+  kit.shutdown_test_kit();
 }
 
 #[test]

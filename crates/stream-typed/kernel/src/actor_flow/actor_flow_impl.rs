@@ -16,8 +16,10 @@
 
 use super::ActorFlow;
 use alloc::string::ToString;
+use core::any::TypeId;
 
 use fraktor_actor_kernel::kernel::{
+  message::Message,
   pattern::{AskError, StatusReply},
   routing::TimeoutError,
   timing::timeout::Timeout,
@@ -34,6 +36,20 @@ use fraktor_stream_kernel::kernel::{
 
 type ContextFlow<I, A, C> = GraphFlow<(I, C), (A, C), NotUsed>;
 
+/// Reads a reply, or an acknowledgement in the other of its two types.
+fn read_reply<A: Clone + 'static>(reply: Message) -> Option<A> {
+  let shared = match StatusReply::retyped(TypeId::of::<A>(), reply).try_into_inner::<A>() {
+    | Ok(answer) => return Some(answer),
+    | Err(shared) => shared,
+  };
+  shared.downcast_ref::<A>().cloned()
+}
+
+/// Reads a status reply, or takes an `A` out of the `StatusReply<Message>` of a classic actor or remoting.
+fn read_status_reply<A: Clone + 'static>(reply: Message) -> Option<StatusReply<A>> {
+  StatusReply::try_from_message(reply).or_else(|shared| StatusReply::typed_from_message(&shared).ok_or(shared)).ok()
+}
+
 impl ActorFlow {
   /// Asks at most `parallelism` questions at once and emits replies in input order.
   /// Use 2 for Pekko's default parallelism.
@@ -48,7 +64,7 @@ impl ActorFlow {
     timeout: Timeout,
     make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static,
   ) -> Result<GraphFlow<I, A, NotUsed>, StreamError> {
-    Self::ordered(parallelism, target, timeout, make_message, |input| (input, ()), |answer, ()| answer)
+    Self::ordered(parallelism, target, timeout, make_message, |input| (input, ()), |reply, ()| read_reply(reply))
   }
 
   /// Carries each context alongside its ask without sending it to the actor.
@@ -68,7 +84,7 @@ impl ActorFlow {
     timeout: Timeout,
     make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static,
   ) -> Result<ContextFlow<I, A, C>, StreamError> {
-    Self::ordered(parallelism, target, timeout, make_message, |pair| pair, |answer, ctx| (answer, ctx))
+    Self::ordered(parallelism, target, timeout, make_message, |pair| pair, |reply, ctx| Some((read_reply(reply)?, ctx)))
   }
 
   /// Unwraps status replies at the ordered head, supervising errors there.
@@ -83,7 +99,8 @@ impl ActorFlow {
     timeout: Timeout,
     make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static,
   ) -> Result<GraphFlow<I, A, NotUsed>, StreamError> {
-    let ask = Self::ask(parallelism, target, timeout, make_message)?;
+    let read = |reply, ()| read_status_reply(reply);
+    let ask = Self::ordered(parallelism, target, timeout, make_message, |input| (input, ()), read)?;
     let unwrap = MapStage::try_new(|reply: StatusReply<A>| reply.into_result().map_err(StreamError::from_shared));
     Ok(ask.via(GraphFlow::from_flow_stage(unwrap)))
   }
@@ -105,7 +122,8 @@ impl ActorFlow {
     timeout: Timeout,
     make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static,
   ) -> Result<ContextFlow<I, A, C>, StreamError> {
-    let ask = Self::ask_with_context(parallelism, target, timeout, make_message)?;
+    let read = |reply, ctx| Some((read_status_reply(reply)?, ctx));
+    let ask = Self::ordered(parallelism, target, timeout, make_message, |pair| pair, read)?;
     let unwrap = MapStage::try_new(|(reply, ctx): (StatusReply<A>, C)| {
       reply.into_result().map(|answer| (answer, ctx)).map_err(StreamError::from_shared)
     });
@@ -125,7 +143,7 @@ impl ActorFlow {
     timeout: Timeout,
     make: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static,
     split: fn(T) -> (I, C),
-    output: fn(A, C) -> O,
+    output: fn(Message, C) -> Option<O>,
   ) -> Result<GraphFlow<T, O, NotUsed>, StreamError> {
     let actor =
       target.classic_ref().ok_or_else(|| StreamError::from_message("ActorFlow requires a classic actor address"))?;
@@ -139,13 +157,7 @@ impl ActorFlow {
           | AskError::Failed(cause) => StreamError::from_shared(cause),
           | other => StreamError::from_error(other),
         })?;
-        let answer = reply.try_into_inner::<A>().or_else(|shared| {
-          shared
-            .downcast_ref::<A>()
-            .cloned()
-            .ok_or_else(|| StreamError::from_message("unexpected ActorFlow reply type"))
-        })?;
-        Ok(output(answer, context))
+        output(reply, context).ok_or_else(|| StreamError::from_message("unexpected ActorFlow reply type"))
       })
     })?;
     let errors = MapErrorStage::<O>::new(|err| {
