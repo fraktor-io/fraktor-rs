@@ -67,6 +67,7 @@ mod delivery_defaults_test;
 mod panicking_callbacks_test;
 mod persist_all_test;
 mod recovery_bounds_test;
+mod rejection_hook_test;
 mod stash_overflow_default_test;
 mod typed_failures_test;
 
