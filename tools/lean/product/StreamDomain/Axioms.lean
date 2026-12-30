@@ -246,3 +246,8 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.GroupWeight.an_element_is_answered_by_the_gathered_weight
 #print axioms StreamDomain.Proofs.GroupWeight.walk_follows_the_gathered_weight
 #print axioms StreamDomain.Proofs.GroupWeight.the_elements_are_grouped_as_specified
+#print axioms StreamDomain.Proofs.a_demand_drains_the_iterator
+#print axioms StreamDomain.Proofs.the_end_is_reached_once_nothing_is_left
+#print axioms StreamDomain.Proofs.a_demand_reaches_an_open_upstream
+#print axioms StreamDomain.Proofs.only_a_stop_fails
+#print axioms StreamDomain.Proofs.only_a_restart_before_the_end_forgets

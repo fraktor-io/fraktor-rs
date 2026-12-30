@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! An iterator that tells whether it has a next element (`Iterator.hasNext`).
+
+use super::StatefulMapConcatElements;
+use crate::kernel::error::StreamError;
+
+/// Elements with an answer to `hasNext`.
+///
+/// The bounds of the iterator answer first, so an element that is certain to come is not computed before
+/// it is asked for. Only if they leave it open, the next element is computed and kept.
+pub(crate) struct LookAhead<Out> {
+  elements: StatefulMapConcatElements<Out>,
+  peeked: Option<Result<Out, StreamError>>,
+}
+
+impl<Out> LookAhead<Out> {
+  pub(crate) const fn new(elements: StatefulMapConcatElements<Out>) -> Self {
+    Self { elements, peeked: None }
+  }
+
+  /// Returns whether there is another element. An element that is an error counts, as it fails only when
+  /// it is taken; a panic of the iterator is the error of this call.
+  pub(crate) fn has_next(&mut self) -> Result<bool, StreamError> {
+    if self.peeked.is_some() {
+      return Ok(true);
+    }
+    match StreamError::catching(|| self.elements.size_hint())? {
+      | (_, Some(0)) => Ok(false),
+      | (0, _) => {
+        self.peeked = StreamError::catching(|| self.elements.next())?;
+        Ok(self.peeked.is_some())
+      },
+      | _ => Ok(true),
+    }
+  }
+
+  /// Takes the next element.
+  pub(crate) fn next(&mut self) -> Result<Out, StreamError> {
+    match self.peeked.take() {
+      | Some(element) => element,
+      | None => StreamError::catching(|| self.elements.next())?
+        .ok_or_else(|| StreamError::from_message("next on empty iterator"))?,
+    }
+  }
+}

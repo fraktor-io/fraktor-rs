@@ -36,6 +36,7 @@ use crate::kernel::{
     filter::FilterStage,
     flatten::MapConcatStage,
     ops::{CollectStage, DropStage, TakeStage},
+    stateful_map_concat::{StatefulMapConcatAccumulator, StatefulMapConcatStage},
     windowing::LimitWeightedStage,
     zip_with_index::ZipWithIndexStage,
     LogStage, LogWithMarkerStage, MapStage, TakeWhileStage, TypedFlowStage,
@@ -339,6 +340,50 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
   #[must_use]
   pub fn zip_with_index(self) -> Flow<In, (Out, i64), Mat> {
     self.via_stage(ZipWithIndexStage::new())
+  }
+
+  /// Turns each element into any number of elements with a state of its own (`Flow.statefulMapConcat`,
+  /// `Flow.scala:1299`): `create` returns a function with fresh state for every materialization.
+  ///
+  /// A panic of the function is supervised: `Resume` drops the element, and `Restart` also calls `create`
+  /// again.
+  #[must_use]
+  pub fn stateful_map_concat<Next, F, I>(self, create: impl Fn() -> F + Send + Sync + 'static) -> Flow<In, Next, Mat>
+  where
+    Next: Send + 'static,
+    F: FnMut(Out) -> I + Send + 'static,
+    I: IntoIterator<Item = Next>,
+    I::IntoIter: Send + 'static,
+  {
+    self.via_stage(StatefulMapConcatStage::new(create))
+  }
+
+  /// Like [`stateful_map_concat`](Self::stateful_map_concat), also supervising the errors that the function
+  /// or its elements return.
+  #[must_use]
+  pub fn try_stateful_map_concat<Next, F, I, E>(
+    self,
+    create: impl Fn() -> F + Send + Sync + 'static,
+  ) -> Flow<In, Next, Mat>
+  where
+    Next: Send + 'static,
+    F: FnMut(Out) -> Result<I, E> + Send + 'static,
+    I: IntoIterator<Item = Result<Next, E>>,
+    I::IntoIter: Send + 'static,
+    E: Error + Send + Sync + 'static,
+  {
+    self.via_stage(StatefulMapConcatStage::try_new(create))
+  }
+
+  /// Like [`stateful_map_concat`](Self::stateful_map_concat), with an accumulator that can also emit
+  /// elements once the upstream has completed (`StatefulMapConcatAccumulatorFactory`).
+  #[must_use]
+  pub fn stateful_map_concat_with<Next, A>(self, factory: impl Fn() -> A + Send + Sync + 'static) -> Flow<In, Next, Mat>
+  where
+    Next: Send + 'static,
+    A: StatefulMapConcatAccumulator<Out, Next> + 'static,
+  {
+    self.via_stage(StatefulMapConcatStage::with_accumulator(factory))
   }
 
   /// Transforms the materialized value of this flow (`Flow.mapMaterializedValue`).

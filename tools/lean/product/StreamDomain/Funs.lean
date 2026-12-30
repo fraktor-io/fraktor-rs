@@ -3251,6 +3251,92 @@ def port.port_state.PortState.deliver_complete_or_fail
       else ok none
   else ok none
 
+/-- [fraktor_stream_domain::stateful_map_concat::stateful_map_concat_recovery::{fraktor_stream_domain::stateful_map_concat::stateful_map_concat_recovery::StatefulMapConcatRecovery}::resolve]:
+    Source: 'crates/stream/domain/src/stateful_map_concat/stateful_map_concat_recovery.rs', lines 37:2-44:3
+    Visibility: public -/
+def
+  stateful_map_concat.stateful_map_concat_recovery.StatefulMapConcatRecovery.resolve
+  (directive : supervision.supervision_directive.SupervisionDirective)
+  (upstream_ended : Bool) :
+  Result
+    stateful_map_concat.stateful_map_concat_recovery.StatefulMapConcatRecovery
+  := do
+  match directive with
+  | supervision.supervision_directive.SupervisionDirective.Stop =>
+    ok
+      stateful_map_concat.stateful_map_concat_recovery.StatefulMapConcatRecovery.Fail
+  | supervision.supervision_directive.SupervisionDirective.Resume =>
+    if upstream_ended
+    then
+      ok
+        stateful_map_concat.stateful_map_concat_recovery.StatefulMapConcatRecovery.Finish
+    else
+      ok
+        stateful_map_concat.stateful_map_concat_recovery.StatefulMapConcatRecovery.Resume
+  | supervision.supervision_directive.SupervisionDirective.Restart =>
+    if upstream_ended
+    then
+      ok
+        stateful_map_concat.stateful_map_concat_recovery.StatefulMapConcatRecovery.Finish
+    else
+      ok
+        stateful_map_concat.stateful_map_concat_recovery.StatefulMapConcatRecovery.Restart
+
+/-- [fraktor_stream_domain::stateful_map_concat::stateful_map_concat_step::{fraktor_stream_domain::stateful_map_concat::stateful_map_concat_step::StatefulMapConcatStep}::on_demand]:
+    Source: 'crates/stream/domain/src/stateful_map_concat/stateful_map_concat_step.rs', lines 35:2-41:3
+    Visibility: public -/
+def
+  stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep.on_demand
+  (has_next : Bool) (upstream_ended : Bool) :
+  Result stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep
+  := do
+  if has_next
+  then
+    ok stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep.Push
+  else
+    if upstream_ended
+    then
+      ok
+        stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep.Finish
+    else
+      ok
+        stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep.Pull
+
+/-- [fraktor_stream_domain::stateful_map_concat::stateful_map_concat_step::{fraktor_stream_domain::stateful_map_concat::stateful_map_concat_step::StatefulMapConcatStep}::after_push]:
+    Source: 'crates/stream/domain/src/stateful_map_concat/stateful_map_concat_step.rs', lines 45:2-51:3
+    Visibility: public -/
+def
+  stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep.after_push
+  (has_next : Bool) (upstream_ended : Bool) :
+  Result stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep
+  := do
+  if upstream_ended
+  then
+    if has_next
+    then
+      ok
+        stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep.Wait
+    else
+      ok
+        stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep.Finish
+  else
+    ok stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep.Wait
+
+/-- [fraktor_stream_domain::stateful_map_concat::stateful_map_concat_step::{fraktor_stream_domain::stateful_map_concat::stateful_map_concat_step::StatefulMapConcatStep}::on_upstream_finish]:
+    Source: 'crates/stream/domain/src/stateful_map_concat/stateful_map_concat_step.rs', lines 55:2-61:3
+    Visibility: public -/
+def
+  stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep.on_upstream_finish
+  (has_next : Bool) :
+  Result stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep
+  := do
+  if has_next
+  then
+    ok stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep.Wait
+  else
+    ok
+      stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep.Finish
+
 /-- [fraktor_stream_domain::substream::source_sink_end::{fraktor_stream_domain::substream::source_sink_end::SourceSinkEnd}::of_upstream]:
     Source: 'crates/stream/domain/src/substream/source_sink_end.rs', lines 37:2-43:3
     Visibility: public -/

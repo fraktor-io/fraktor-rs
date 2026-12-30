@@ -42,6 +42,7 @@ mod shared_core_guard;
 pub mod sink;
 mod sink_stage;
 mod source_stage;
+pub mod stateful_map_concat;
 pub mod switch_map;
 mod take_while_stage;
 mod typed_flow_stage;

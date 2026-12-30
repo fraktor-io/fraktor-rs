@@ -42,6 +42,7 @@ pub mod interpreter;
 pub mod lifecycle;
 pub mod operators;
 pub mod port;
+pub mod stateful_map_concat;
 pub mod substream;
 pub mod supervision;
 pub mod tcp;

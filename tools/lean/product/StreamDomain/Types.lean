@@ -674,6 +674,41 @@ inductive port.port_event.PortEvent where
 | PushThenClose : port.port_event.PortEvent
 | NoEvent : port.port_event.PortEvent
 
+/-- [fraktor_stream_domain::stateful_map_concat::stateful_map_concat_recovery::StatefulMapConcatRecovery]
+    Source: 'crates/stream/domain/src/stateful_map_concat/stateful_map_concat_recovery.rs', lines 23:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive stateful_map_concat.stateful_map_concat_recovery.StatefulMapConcatRecovery
+  where
+| Fail :
+  stateful_map_concat.stateful_map_concat_recovery.StatefulMapConcatRecovery
+| Finish :
+  stateful_map_concat.stateful_map_concat_recovery.StatefulMapConcatRecovery
+| Resume :
+  stateful_map_concat.stateful_map_concat_recovery.StatefulMapConcatRecovery
+| Restart :
+  stateful_map_concat.stateful_map_concat_recovery.StatefulMapConcatRecovery
+
+/-- [fraktor_stream_domain::supervision::supervision_directive::SupervisionDirective]
+    Source: 'crates/stream/domain/src/supervision/supervision_directive.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive supervision.supervision_directive.SupervisionDirective where
+| Stop : supervision.supervision_directive.SupervisionDirective
+| Resume : supervision.supervision_directive.SupervisionDirective
+| Restart : supervision.supervision_directive.SupervisionDirective
+
+/-- [fraktor_stream_domain::stateful_map_concat::stateful_map_concat_step::StatefulMapConcatStep]
+    Source: 'crates/stream/domain/src/stateful_map_concat/stateful_map_concat_step.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep
+  where
+| Push : stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep
+| Pull : stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep
+| Finish : stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep
+| Wait : stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep
+
 /-- [fraktor_stream_domain::substream::source_sink_end::SourceSinkEnd]
     Source: 'crates/stream/domain/src/substream/source_sink_end.rs', lines 27:0-32:1
     Visibility: public -/
@@ -703,15 +738,6 @@ structure substream.source_sink_state.SourceSinkState where
 inductive substream.split_failure.SplitFailure where
 | FailStage : substream.split_failure.SplitFailure
 | DropElement : substream.split_failure.SplitFailure
-
-/-- [fraktor_stream_domain::supervision::supervision_directive::SupervisionDirective]
-    Source: 'crates/stream/domain/src/supervision/supervision_directive.rs', lines 21:0-28:1
-    Visibility: public -/
-@[discriminant isize]
-inductive supervision.supervision_directive.SupervisionDirective where
-| Stop : supervision.supervision_directive.SupervisionDirective
-| Resume : supervision.supervision_directive.SupervisionDirective
-| Restart : supervision.supervision_directive.SupervisionDirective
 
 /-- [fraktor_stream_domain::substream::split_handover::SplitHandover]
     Source: 'crates/stream/domain/src/substream/split_handover.rs', lines 21:0-30:1

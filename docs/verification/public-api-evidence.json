@@ -8108,6 +8108,23 @@
     ],
     "scope": "StageTimers and TimerCadence reject nonpositive fixed-delay and fixed-rate periods, preserve scheduled phase for fixed rate, start fixed delay at delivery, and discard superseded callbacks for the same key."
   },
+  "stream-stateful-map-concat": {
+    "lean": [
+      "tools/lean/product/StreamDomain/StatefulMapConcat.lean#a_demand_drains_the_iterator",
+      "tools/lean/product/StreamDomain/StatefulMapConcat.lean#the_end_is_reached_once_nothing_is_left",
+      "tools/lean/product/StreamDomain/StatefulMapConcat.lean#a_demand_reaches_an_open_upstream",
+      "tools/lean/product/StreamDomain/StatefulMapConcat.lean#only_a_stop_fails",
+      "tools/lean/product/StreamDomain/StatefulMapConcat.lean#only_a_restart_before_the_end_forgets"
+    ],
+    "mbt": [
+      "stream-stateful-map-concat",
+      "stream-stateful-map-concat-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stateful_map_concat_contract.qnt#invariant"
+    ],
+    "scope": "Each materialization has a function or accumulator of its own. It turns an element into any number of elements, one for each demand, and an accumulator may emit more once the upstream has completed. The supervision strategy decides about an error: Resume keeps the state, Restart makes a new one, and Stop fails the stage."
+  },
   "stream-std-blocking-byte-sink": {
     "mbt": [
       "stream-std-blocking-byte-sink"
