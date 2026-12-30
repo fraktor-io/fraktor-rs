@@ -138,7 +138,7 @@ inductive async_time.timer_cadence.TimerCadence where
 | FixedRate : Std.I64 → async_time.timer_cadence.TimerCadence
 
 /-- [fraktor_stream_domain::async_time::timer_slot::TimerSlot]
-    Source: 'crates/stream/domain/src/async_time/timer_slot.rs', lines 27:0-31:1
+    Source: 'crates/stream/domain/src/async_time/timer_slot.rs', lines 31:0-35:1
     Visibility: public -/
 structure async_time.timer_slot.TimerSlot where
   generation : Std.U64

@@ -16,6 +16,10 @@
 
 //! Generation of one timer key of a `TimerGraphStageLogic` (`GraphStage.scala:1952-2102`).
 
+#[cfg(test)]
+#[path = "timer_slot_test.rs"]
+mod tests;
+
 /// The state of one timer key: the last issued generation, the active one, and whether
 /// the active timer repeats.
 ///
@@ -57,6 +61,16 @@ impl TimerSlot {
     self.active != 0
   }
 
+  /// Returns whether `generation` is the currently active timer of this key
+  /// (`GraphStage.scala:1955,1966-1975`).
+  ///
+  /// Generation `0` marks an inactive slot, so an inactive slot is never current for any
+  /// generation, including `0`.
+  #[must_use]
+  pub const fn is_current(self, generation: u64) -> bool {
+    self.active != 0 && self.active == generation
+  }
+
   /// Returns the generation of the active timer, `0` when none is active.
   #[must_use]
   pub const fn active_generation(self) -> u64 {
@@ -75,7 +89,7 @@ impl TimerSlot {
   /// Only the active generation fires; a once-timer is removed when it fires.
   #[must_use]
   pub const fn deliver(self, generation: u64) -> (Self, bool) {
-    if self.active != 0 && self.active == generation {
+    if self.is_current(generation) {
       if self.repeating {
         (self, true)
       } else {
