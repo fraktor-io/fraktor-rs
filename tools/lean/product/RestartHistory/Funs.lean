@@ -4191,6 +4191,217 @@ def actor_system.runtime_choice.RuntimeChoice.decide
       | _ =>
         ok actor_system.runtime_choice.RuntimeChoice.RefuseAmbiguousDefault
 
+/-- [fraktor_actor_domain::actor_system::scheduler_thread_decision::{impl core::clone::Clone for fraktor_actor_domain::actor_system::scheduler_thread_decision::SchedulerThreadDecision}::clone]:
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_decision.rs', lines 23:9-23:14
+    Visibility: public -/
+def
+  actor_system.scheduler_thread_decision.SchedulerThreadDecision.Insts.CoreCloneClone.clone
+  (self : actor_system.scheduler_thread_decision.SchedulerThreadDecision) :
+  Result actor_system.scheduler_thread_decision.SchedulerThreadDecision
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::scheduler_thread_decision::{impl core::clone::Clone for fraktor_actor_domain::actor_system::scheduler_thread_decision::SchedulerThreadDecision}]
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_decision.rs', lines 23:9-23:14 -/
+@[reducible]
+def
+  actor_system.scheduler_thread_decision.SchedulerThreadDecision.Insts.CoreCloneClone
+  : core.clone.Clone
+  actor_system.scheduler_thread_decision.SchedulerThreadDecision := {
+  clone :=
+    actor_system.scheduler_thread_decision.SchedulerThreadDecision.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::scheduler_thread_decision::{impl core::marker::Copy for fraktor_actor_domain::actor_system::scheduler_thread_decision::SchedulerThreadDecision}]
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_decision.rs', lines 23:16-23:20 -/
+@[reducible]
+def
+  actor_system.scheduler_thread_decision.SchedulerThreadDecision.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  actor_system.scheduler_thread_decision.SchedulerThreadDecision := {
+  cloneInst :=
+    actor_system.scheduler_thread_decision.SchedulerThreadDecision.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::actor_system::scheduler_thread_decision::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::scheduler_thread_decision::SchedulerThreadDecision> for fraktor_actor_domain::actor_system::scheduler_thread_decision::SchedulerThreadDecision}::eq]:
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_decision.rs', lines 23:22-23:31
+    Visibility: public -/
+def
+  actor_system.scheduler_thread_decision.SchedulerThreadDecision.Insts.CoreCmpPartialEqSchedulerThreadDecision.eq
+  (self : actor_system.scheduler_thread_decision.SchedulerThreadDecision)
+  (other : actor_system.scheduler_thread_decision.SchedulerThreadDecision) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::scheduler_thread_decision::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::scheduler_thread_decision::SchedulerThreadDecision> for fraktor_actor_domain::actor_system::scheduler_thread_decision::SchedulerThreadDecision}]
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_decision.rs', lines 23:22-23:31 -/
+@[reducible]
+impl_def
+  actor_system.scheduler_thread_decision.SchedulerThreadDecision.Insts.CoreCmpPartialEqSchedulerThreadDecision
+  : core.cmp.PartialEq
+  actor_system.scheduler_thread_decision.SchedulerThreadDecision
+  actor_system.scheduler_thread_decision.SchedulerThreadDecision := {
+  eq :=
+    actor_system.scheduler_thread_decision.SchedulerThreadDecision.Insts.CoreCmpPartialEqSchedulerThreadDecision.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor_system.scheduler_thread_decision.SchedulerThreadDecision.Insts.CoreCmpPartialEqSchedulerThreadDecision
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::scheduler_thread_decision::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::actor_system::scheduler_thread_decision::SchedulerThreadDecision}]
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_decision.rs', lines 23:22-23:31 -/
+@[reducible]
+def
+  actor_system.scheduler_thread_decision.SchedulerThreadDecision.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor_system.scheduler_thread_decision.SchedulerThreadDecision := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::scheduler_thread_decision::{impl core::cmp::Eq for fraktor_actor_domain::actor_system::scheduler_thread_decision::SchedulerThreadDecision}]
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_decision.rs', lines 23:33-23:35 -/
+@[reducible]
+impl_def
+  actor_system.scheduler_thread_decision.SchedulerThreadDecision.Insts.CoreCmpEq
+  : core.cmp.Eq actor_system.scheduler_thread_decision.SchedulerThreadDecision
+  := {
+  partialEqInst :=
+    actor_system.scheduler_thread_decision.SchedulerThreadDecision.Insts.CoreCmpPartialEqSchedulerThreadDecision
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor_system.scheduler_thread_decision.SchedulerThreadDecision.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::actor_system::scheduler_thread_decision::{fraktor_actor_domain::actor_system::scheduler_thread_decision::SchedulerThreadDecision}::decide]:
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_decision.rs', lines 41:2-51:3
+    Visibility: public -/
+def actor_system.scheduler_thread_decision.SchedulerThreadDecision.decide
+  (input : actor_system.scheduler_thread_input.SchedulerThreadInput) :
+  Result actor_system.scheduler_thread_decision.SchedulerThreadDecision
+  := do
+  if input.platform_has_threads
+  then
+    if input.caller_keeps_time
+    then
+      ok
+        actor_system.scheduler_thread_decision.SchedulerThreadDecision.LeaveToCaller
+    else
+      let follows_platform_clock ←
+        if input.platform_has_clock
+        then ok (¬ input.has_custom_clock)
+        else ok false
+      if input.has_signals
+      then
+        ok actor_system.scheduler_thread_decision.SchedulerThreadDecision.Start
+      else
+        if follows_platform_clock
+        then
+          ok
+            actor_system.scheduler_thread_decision.SchedulerThreadDecision.Start
+        else
+          ok
+            actor_system.scheduler_thread_decision.SchedulerThreadDecision.LeaveToCaller
+  else
+    ok
+      actor_system.scheduler_thread_decision.SchedulerThreadDecision.LeaveToCaller
+
+/-- [fraktor_actor_domain::actor_system::scheduler_thread_input::{impl core::clone::Clone for fraktor_actor_domain::actor_system::scheduler_thread_input::SchedulerThreadInput}::clone]:
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_input.rs', lines 20:9-20:14
+    Visibility: public -/
+def
+  actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreCloneClone.clone
+  (self : actor_system.scheduler_thread_input.SchedulerThreadInput) :
+  Result actor_system.scheduler_thread_input.SchedulerThreadInput
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::scheduler_thread_input::{impl core::clone::Clone for fraktor_actor_domain::actor_system::scheduler_thread_input::SchedulerThreadInput}]
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_input.rs', lines 20:9-20:14 -/
+@[reducible]
+def
+  actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreCloneClone
+  : core.clone.Clone actor_system.scheduler_thread_input.SchedulerThreadInput
+  := {
+  clone :=
+    actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::scheduler_thread_input::{impl core::marker::Copy for fraktor_actor_domain::actor_system::scheduler_thread_input::SchedulerThreadInput}]
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_input.rs', lines 20:16-20:20 -/
+@[reducible]
+def
+  actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreMarkerCopy
+  : core.marker.Copy actor_system.scheduler_thread_input.SchedulerThreadInput
+  := {
+  cloneInst :=
+    actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::actor_system::scheduler_thread_input::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::scheduler_thread_input::SchedulerThreadInput> for fraktor_actor_domain::actor_system::scheduler_thread_input::SchedulerThreadInput}::eq]:
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_input.rs', lines 20:22-20:31
+    Visibility: public -/
+def
+  actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreCmpPartialEqSchedulerThreadInput.eq
+  (self : actor_system.scheduler_thread_input.SchedulerThreadInput)
+  (other : actor_system.scheduler_thread_input.SchedulerThreadInput) :
+  Result Bool
+  := do
+  if self.platform_has_threads = other.platform_has_threads
+  then
+    if self.caller_keeps_time = other.caller_keeps_time
+    then
+      if self.has_signals = other.has_signals
+      then
+        if self.has_custom_clock = other.has_custom_clock
+        then ok (self.platform_has_clock = other.platform_has_clock)
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::scheduler_thread_input::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::scheduler_thread_input::SchedulerThreadInput> for fraktor_actor_domain::actor_system::scheduler_thread_input::SchedulerThreadInput}]
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_input.rs', lines 20:22-20:31 -/
+@[reducible]
+impl_def
+  actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreCmpPartialEqSchedulerThreadInput
+  : core.cmp.PartialEq actor_system.scheduler_thread_input.SchedulerThreadInput
+  actor_system.scheduler_thread_input.SchedulerThreadInput := {
+  eq :=
+    actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreCmpPartialEqSchedulerThreadInput.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreCmpPartialEqSchedulerThreadInput
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::scheduler_thread_input::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::actor_system::scheduler_thread_input::SchedulerThreadInput}]
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_input.rs', lines 20:22-20:31 -/
+@[reducible]
+def
+  actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor_system.scheduler_thread_input.SchedulerThreadInput := {
+}
+
+/-- [fraktor_actor_domain::actor_system::scheduler_thread_input::{impl core::cmp::Eq for fraktor_actor_domain::actor_system::scheduler_thread_input::SchedulerThreadInput}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_input.rs', lines 20:33-20:35
+    Visibility: public -/
+def
+  actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : actor_system.scheduler_thread_input.SchedulerThreadInput) :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::scheduler_thread_input::{impl core::cmp::Eq for fraktor_actor_domain::actor_system::scheduler_thread_input::SchedulerThreadInput}]
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_input.rs', lines 20:33-20:35 -/
+@[reducible]
+def actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreCmpEq :
+  core.cmp.Eq actor_system.scheduler_thread_input.SchedulerThreadInput := {
+  partialEqInst :=
+    actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreCmpPartialEqSchedulerThreadInput
+  assert_fields_are_eq :=
+    actor_system.scheduler_thread_input.SchedulerThreadInput.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
 /-- [fraktor_actor_domain::actor_system::system_drop_decision::{impl core::clone::Clone for fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision}::clone]:
     Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 22:9-22:14
     Visibility: public -/

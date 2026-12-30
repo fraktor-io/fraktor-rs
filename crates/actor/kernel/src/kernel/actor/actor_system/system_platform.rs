@@ -21,11 +21,14 @@ use alloc::string::String;
 use core::time::Duration;
 
 use crate::kernel::actor::logging::LogPublisher;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
+use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::event::EventStreamBus;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::runtime_setup::ManualRuntimeRequired;
 use crate::kernel::sync::{Arc, Weak};
+use fraktor_actor_domain::actor_system::{SchedulerThreadDecision, SchedulerThreadInput};
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::{ThreadFactory, ThreadSpawner};
@@ -90,9 +93,19 @@ impl SystemPlatform {
     self
   }
 
-  /// Returns whether only the caller moves the schedulers of the system.
-  pub(crate) fn caller_keeps_time(&self) -> bool {
-    self.caller_keeps_time
+  /// Decides whether a scheduler of the system, whose setup is `setup`, has a thread.
+  ///
+  /// The one of the system and the dedicated one of an extension go by the same rule,
+  /// as `Cluster.scheduler` makes its own like the one of the system
+  /// (`Cluster.scala:168-187`).
+  pub(crate) fn scheduler_thread(&self, setup: &ActorSystemSetup) -> SchedulerThreadDecision {
+    SchedulerThreadDecision::decide(SchedulerThreadInput {
+      platform_has_threads: self.thread_factory.has_threads(),
+      caller_keeps_time: self.caller_keeps_time,
+      has_signals: setup.get::<DispatcherPrerequisites>().is_some(),
+      has_custom_clock: setup.get::<ClockSetup>().is_some(),
+      platform_has_clock: self.has_clock(),
+    })
   }
 
   /// Returns whether the runtime of the system leaves nothing for a caller to drive.

@@ -1,0 +1,9 @@
+import SchedulerThreadDecision
+#print axioms SchedulerThreadDecision.Proofs.wakes_iff
+#print axioms SchedulerThreadDecision.Proofs.decides_one
+#print axioms SchedulerThreadDecision.Proofs.start_iff
+#print axioms SchedulerThreadDecision.Proofs.leave_iff
+#print axioms SchedulerThreadDecision.Proofs.caller_keeps_time_outranks_all
+#print axioms SchedulerThreadDecision.Proofs.platform_clock_starts
+#print axioms SchedulerThreadDecision.Proofs.signals_start_by_any_clock
+#print axioms SchedulerThreadDecision.Proofs.custom_clock_needs_signals

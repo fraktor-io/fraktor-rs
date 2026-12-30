@@ -329,6 +329,25 @@ inductive actor_system.runtime_choice.RuntimeChoice where
 | RefuseBoth : actor_system.runtime_choice.RuntimeChoice
 | RefuseAmbiguousDefault : actor_system.runtime_choice.RuntimeChoice
 
+/-- [fraktor_actor_domain::actor_system::scheduler_thread_decision::SchedulerThreadDecision]
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_decision.rs', lines 24:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor_system.scheduler_thread_decision.SchedulerThreadDecision where
+| Start : actor_system.scheduler_thread_decision.SchedulerThreadDecision
+| LeaveToCaller :
+  actor_system.scheduler_thread_decision.SchedulerThreadDecision
+
+/-- [fraktor_actor_domain::actor_system::scheduler_thread_input::SchedulerThreadInput]
+    Source: 'crates/actor/domain/src/actor_system/scheduler_thread_input.rs', lines 21:0-32:1
+    Visibility: public -/
+structure actor_system.scheduler_thread_input.SchedulerThreadInput where
+  platform_has_threads : Bool
+  caller_keeps_time : Bool
+  has_signals : Bool
+  has_custom_clock : Bool
+  platform_has_clock : Bool
+
 /-- [fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision]
     Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 23:0-35:1
     Visibility: public -/
