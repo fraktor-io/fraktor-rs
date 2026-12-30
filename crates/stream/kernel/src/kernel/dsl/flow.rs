@@ -31,6 +31,7 @@ use crate::kernel::{
   error::{NeverMaterializedError, StreamError},
   graph_ops::{
     junction::{Concat, Interleave, JunctionConfigError},
+    zip_unzip::latest_with::ZipLatestWith,
     GraphFlow, GraphFragment,
   },
   materializer::StreamMaterializer,
@@ -492,6 +493,70 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
     Ok(self.via(Flow::interleaving(those, segment_size, eager_close)?))
   }
 
+  /// Combines each new element of this flow or of `that` with the latest element of the other one
+  /// (`zipLatestWith`, `Flow.scala:3341-3363`).
+  ///
+  /// Nothing is emitted before both have given an element. The stream completes with either of them if
+  /// `eager_complete`, which is the default of Pekko, and otherwise with the last one. It also completes
+  /// when one of them completes without an element. It fails with either of them, and when `combine`
+  /// panics, whatever the supervision strategy is.
+  #[must_use]
+  pub fn zip_latest_with<Out2, Out3, Mat2>(
+    self,
+    that: Source<Out2, Mat2>,
+    eager_complete: bool,
+    combine: impl Fn(Out, Out2) -> Out3 + Send + Sync + 'static,
+  ) -> Flow<In, Out3, Mat>
+  where
+    Out: Clone,
+    Out2: Clone + Send + 'static,
+    Out3: Send + 'static,
+    Mat2: Send + 'static,
+  {
+    self.zip_latest_with_mat(that, eager_complete, combine, Keep::left)
+  }
+
+  /// Like [`zip_latest_with`](Self::zip_latest_with), with a `combine` that may return an error, which fails
+  /// the stream like a panic.
+  #[must_use]
+  pub fn try_zip_latest_with<Out2, Out3, Mat2, E>(
+    self,
+    that: Source<Out2, Mat2>,
+    eager_complete: bool,
+    combine: impl Fn(Out, Out2) -> Result<Out3, E> + Send + Sync + 'static,
+  ) -> Flow<In, Out3, Mat>
+  where
+    Out: Clone,
+    Out2: Clone + Send + 'static,
+    Out3: Send + 'static,
+    Mat2: Send + 'static,
+    E: Error + Send + Sync + 'static,
+  {
+    let junction = ZipLatestWith::try_new(move |(left, right)| combine(left, right), eager_complete);
+    self.via(Flow::zipping_latest(junction, that))
+  }
+
+  /// Like [`zip_latest_with`](Self::zip_latest_with), and combines both materialized values with `mat`
+  /// (`zipLatestWithMat`, `Flow.scala:4239-4254`).
+  #[must_use]
+  pub fn zip_latest_with_mat<Out2, Out3, Mat2, Mat3>(
+    self,
+    that: Source<Out2, Mat2>,
+    eager_complete: bool,
+    combine: impl Fn(Out, Out2) -> Out3 + Send + Sync + 'static,
+    mat: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static,
+  ) -> Flow<In, Out3, Mat3>
+  where
+    Out: Clone,
+    Out2: Clone + Send + 'static,
+    Out3: Send + 'static,
+    Mat2: Send + 'static,
+    Mat3: Send + 'static,
+  {
+    let junction = ZipLatestWith::new(move |(left, right)| combine(left, right), eager_complete);
+    self.via_mat(Flow::zipping_latest(junction, that), mat)
+  }
+
   /// Transforms the materialized value of this flow (`Flow.mapMaterializedValue`).
   #[must_use]
   pub fn map_materialized_value<Mat2: Send + 'static>(
@@ -540,6 +605,25 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
 
   pub(crate) fn into_graph(self) -> GraphFlow<In, Out, Mat> {
     self.graph
+  }
+
+  /// `zipLatestWithGraph` (`Flow.scala:3369-3376`): `that` takes the second inlet of `junction` and gives the
+  /// materialized value.
+  pub(crate) fn zipping_latest<That: Clone + Send + 'static>(
+    junction: ZipLatestWith<(In, That), Out>,
+    that: Source<That, Mat>,
+  ) -> Self
+  where
+    In: Clone,
+  {
+    let graph = GraphFragment::new(move |builder| {
+      let (outlet, value) = that.graph().add_to(builder)?;
+      let zip = builder.add(junction);
+      let (first, second) = zip.inlets();
+      builder.connect(outlet, second)?;
+      Ok((FlowShape::new(first, zip.out()), value))
+    });
+    Self { graph }
   }
 }
 
