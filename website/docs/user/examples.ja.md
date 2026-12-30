@@ -136,7 +136,7 @@ cargo test -p fraktor-examples
 | サンプル | 内容 | 実行コマンド |
 | :--- | :--- | :--- |
 | `adaptor_std_hello` | 標準ライブラリアダプター（`fraktor-actor-adaptor-std`）での `tell` と同期 `ask` | `cargo run -p fraktor-examples --example adaptor_std_hello` |
-| `adaptor_tokio_hello` | Tokio アダプター（`fraktor-actor-adaptor-tokio`）での `spawn_system` と非同期 `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
+| `adaptor_tokio_hello` | Tokio アダプター（`fraktor-actor-adaptor-tokio`）での `TokioRuntimeSetup` と非同期 `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
 | `custom_port_minimal` | 仮想クロックと手動駆動ループによる独自 `fraktor-actor-port` 実装 | `cargo run -p fraktor-examples --example custom_port_minimal` |
 
 ## `no_std` ライブラリの確認

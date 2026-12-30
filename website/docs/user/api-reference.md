@@ -8,7 +8,7 @@ This page lists the workspace crates, their `no_std` compatibility, and their pr
 
 The [published rustdoc](https://docs.fraktor.io/api/) covers the crates listed on this page, except `fraktor-testkit-pbt`. It is built from `main` once a day.
 
-To build it yourself, run this command at the repository root. It includes `spawn_system`, `SpawnedActorSystem`, and `TracingLogger` in `fraktor_actor::adaptor`, both transport bundles in `fraktor_remote`, both bundles in `fraktor_persistence`, and the `client` and `gateway` entry points in `fraktor_edge`.
+To build it yourself, run this command at the repository root. It includes `TokioRuntimeSetup` and `TracingLogger` in `fraktor_actor::adaptor`, both transport bundles in `fraktor_remote`, both bundles in `fraktor_persistence`, and the `client` and `gateway` entry points in `fraktor_edge`.
 
 ```sh
 cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tracing,fraktor-remote/tokio,fraktor-persistence/tokio,fraktor-edge/client,fraktor-edge/gateway,fraktor-actor-adaptor-embassy/embassy-time --open
@@ -46,7 +46,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | Crate | `std` / runtime | Role |
 | :--- | :--- | :--- |
 | `fraktor-actor` | Optional (`std` default, `tokio`, `tracing`, `wasm`, and `embassy` optional) | Bundle crate that exposes `adaptor` and links one `ExecutionHost` (`links = "fraktor_actor_execution_host"`) |
-| `fraktor-actor-typed` | Optional (`std` default, `tokio`, `tracing`, `wasm`, and `embassy` optional) | `TypedActorBundle` (`create`, `create_with_setup`; with `tokio`, also `spawn_on_tokio`) |
+| `fraktor-actor-typed` | Optional (`std` default, `tokio`, `tracing`, `wasm`, and `embassy` optional) | `TypedActorBundle` (`create`, `create_with_setup`) |
 | `fraktor-actor-adaptor-std` | `std` | Standard-library port implementations (`StdExecutionHost`, `SystemClock`, `ChannelBoundary`) |
 | `fraktor-actor-adaptor-tokio` | Tokio | Tokio runtime integration (`TokioClock`, `TokioSpawner`, `TokioChannel`) |
 | `fraktor-actor-adaptor-wasm` | Single-threaded Wasm | Browser and Node event loop integration (`WasmExecutionHost`, `Host`, `Driver`) |

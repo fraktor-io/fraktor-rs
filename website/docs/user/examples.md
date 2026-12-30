@@ -136,7 +136,7 @@ cargo test -p fraktor-examples
 | Example | Topic | Command |
 | :--- | :--- | :--- |
 | `adaptor_std_hello` | Standard-library adaptor (`fraktor-actor-adaptor-std`) with `tell` and synchronous `ask` | `cargo run -p fraktor-examples --example adaptor_std_hello` |
-| `adaptor_tokio_hello` | Tokio adaptor (`fraktor-actor-adaptor-tokio`) with `spawn_system` and async `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
+| `adaptor_tokio_hello` | Tokio adaptor (`fraktor-actor-adaptor-tokio`) with `TokioRuntimeSetup` and async `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
 | `custom_port_minimal` | Custom `fraktor-actor-port` virtual clock and manual drive loop | `cargo run -p fraktor-examples --example custom_port_minimal` |
 
 ## Check the `no_std` library

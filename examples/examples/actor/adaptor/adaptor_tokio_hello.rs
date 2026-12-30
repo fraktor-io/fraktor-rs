@@ -5,7 +5,7 @@
 //! No Pekko upstream equivalent (fraktor extension).
 //!
 //! Teaches:
-//! - Driving a classic `ActorSystem` on a Tokio runtime via `fraktor_actor::adaptor::spawn_system`
+//! - Starting a classic `ActorSystem` on a Tokio runtime with `create_with_setup` and `TokioRuntimeSetup`
 //! - Reusing `AdaptorGreeterActor` identically across `std` and `tokio` adaptors
 //! - Calling `tell` and awaiting an `ask` reply inside an `async fn` with `.await`, bounded by `tokio::time::timeout`
 //!
@@ -17,9 +17,9 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor::adaptor::spawn_system;
+use fraktor_actor::adaptor::TokioRuntimeSetup;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::{configuration::LoggingSettings, ActorSystem};
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_examples::{
@@ -44,20 +44,21 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
     .build()
     .map_err(|err| io::Error::other(format!("failed to build tokio runtime: {err}")))?;
 
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-  let (running, (greeter, dead_letters)) = spawn_system(executor.handle(), "adaptor-tokio-hello", setup, |system| {
-    (system.actor_of(AdaptorGreeterActor::props()), system.dead_letters())
-  });
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(TokioRuntimeSetup::new(executor.handle().clone()));
+  let mut system = ActorSystem::create_with_setup("adaptor-tokio-hello", setup)
+    .map_err(|err| io::Error::other(format!("failed to start the actor system: {err}")))?;
+  let greeter = system.actor_of(AdaptorGreeterActor::props());
 
   let outcome = executor.block_on(async {
-    greeter.tell(GreeterCommand::RecordHello("fraktor".to_string()), dead_letters);
+    greeter.tell(GreeterCommand::RecordHello("fraktor".to_string()), system.dead_letters());
     let ask_result = ask_greeting(greeter, "fraktor".to_string()).await;
-    let shutdown_result = timeout(OPERATION_TIMEOUT, running.shutdown())
+    let termination = timeout(OPERATION_TIMEOUT, system.terminate())
       .await
-      .map_err(|_| io::Error::other("tokio actor system shutdown timed out"))
-      .and_then(|joined| joined.map_err(|err| io::Error::other(format!("tokio driver join failed: {err}"))));
+      .map_err(|_| io::Error::other("tokio actor system termination timed out"));
     let reply = ask_result?;
-    shutdown_result?;
+    termination?;
     Ok::<_, io::Error>(reply)
   });
   executor.shutdown_timeout(OPERATION_TIMEOUT);
