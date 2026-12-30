@@ -109,6 +109,7 @@ pub const fn fraktor_actor_domain::actor::WheelTurn::free() -> Self	scheduler-wh
 pub const fn fraktor_actor_domain::actor::WheelTurn::goes_on(&self) -> bool	scheduler-wheel-turn
 pub const fn fraktor_actor_domain::actor::WheelTurn::is_free(&self) -> bool	scheduler-wheel-turn
 pub const fn fraktor_actor_domain::actor::WheelTurn::taken_by(self, context: usize) -> Self	scheduler-wheel-turn
+pub const fn fraktor_actor_domain::actor::actor_path::ActorPathParts::ignore() -> Self	actor-path-address
 pub const fn fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState::is_walking(self) -> bool	bubble-walker
 pub const fn fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState::receive(self, kind: ClosedSystemMessageKind) -> (Self, BubbleWalkerAction)	bubble-walker
 pub const fn fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::transition(self, event: SystemGuardianEvent) -> (Self, SystemGuardianAction)	system-guardian-hooks
@@ -2998,6 +2999,7 @@ pub enum fraktor_actor_domain::actor::SettingRetention	deploy-setting-retention
 pub enum fraktor_actor_domain::actor::SettingShadowing	deploy-setting-shadowing
 pub enum fraktor_actor_domain::actor::SettingShape	deploy-setting-shadowing
 pub enum fraktor_actor_domain::actor::SystemTerminateDecision	coordinated-shutdown-process-exit
+pub enum fraktor_actor_domain::actor::actor_path::ActorPathAddressDecision	actor-path-address
 pub enum fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerAction	bubble-walker
 pub enum fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState	bubble-walker
 pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianAction	system-guardian-hooks
@@ -3822,6 +3824,8 @@ pub fn fraktor_actor_domain::actor::Address::with_optional_host_port(protocol: &
 pub fn fraktor_actor_domain::actor::DeploySetting::name(self) -> Self	deploy-setting
 pub fn fraktor_actor_domain::actor::DeploySetting::with_fallback(self, fallback: Self) -> Self	deploy-setting
 pub fn fraktor_actor_domain::actor::DeploySetting::with_fallback_nested(self, fallback: Self, layer: impl FnOnce(T, T) -> T) -> Self	deploy-setting
+pub fn fraktor_actor_domain::actor::actor_path::ActorPathParts::address_decision(&self) -> ActorPathAddressDecision	actor-path-address
+pub fn fraktor_actor_domain::actor::actor_path::ActorPathParts::is_ignore_path(&self) -> bool	actor-path-address
 pub fn fraktor_actor_domain::collections::MessageMismatch::all_of<M, E>(expected: &[E], received: &[M], equal: &impl Fn(&M, &E) -> bool) -> Option<Self>	testkit-message-match
 pub fn fraktor_actor_domain::collections::MessageMismatch::any_of<M, E>(message: &M, expected: &[E], equal: &impl Fn(&M, &E) -> bool) -> bool	testkit-message-match
 pub fn fraktor_actor_domain::dispatch::CreationJoin::of(owner: Option<usize>, caller: Option<usize>, can_block: bool) -> Self	dispatcher-creation-join
@@ -9814,6 +9818,15 @@ pub fraktor_actor_domain::actor::SystemTerminateDecision::DoNothing	coordinated-
 pub fraktor_actor_domain::actor::SystemTerminateDecision::ExitImmediately	coordinated-shutdown-process-exit
 pub fraktor_actor_domain::actor::SystemTerminateDecision::TerminateAndExit	coordinated-shutdown-process-exit
 pub fraktor_actor_domain::actor::SystemTerminateDecision::TerminateOnly	coordinated-shutdown-process-exit
+pub fraktor_actor_domain::actor::actor_path::ActorPathAddressDecision::KeepOwnAddress	actor-path-address
+pub fraktor_actor_domain::actor::actor_path::ActorPathAddressDecision::ReplaceAddress	actor-path-address
+pub fraktor_actor_domain::actor::actor_path::ActorPathParts::depth: usize	actor-path-address
+pub fraktor_actor_domain::actor::actor_path::ActorPathParts::host: Option<&'a str>	actor-path-address
+pub fraktor_actor_domain::actor::actor_path::ActorPathParts::name: &'a str	actor-path-address
+pub fraktor_actor_domain::actor::actor_path::ActorPathParts::port: Option<u16>	actor-path-address
+pub fraktor_actor_domain::actor::actor_path::ActorPathParts::protocol: &'a str	actor-path-address
+pub fraktor_actor_domain::actor::actor_path::ActorPathParts::root_name: &'a str	actor-path-address
+pub fraktor_actor_domain::actor::actor_path::ActorPathParts::system: &'a str	actor-path-address
 pub fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerAction::CompleteTermination	bubble-walker
 pub fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerAction::Ignore	bubble-walker
 pub fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerAction::ReportUnexpected	bubble-walker
@@ -13260,6 +13273,7 @@ pub mod fraktor_actor_adaptor_std::thread_pool	namespace
 pub mod fraktor_actor_adaptor_std::tracing_callsites	namespace
 pub mod fraktor_actor_adaptor_tokio::dispatcher	namespace
 pub mod fraktor_actor_domain::actor	namespace
+pub mod fraktor_actor_domain::actor::actor_path	namespace
 pub mod fraktor_actor_domain::actor::actor_ref_provider	namespace
 pub mod fraktor_actor_domain::actor::dead_letter	namespace
 pub mod fraktor_actor_domain::actor::number_setting	namespace
@@ -13781,6 +13795,7 @@ pub struct fraktor_actor_domain::actor::CatchUpTurn	scheduler-catch-up-budget
 pub struct fraktor_actor_domain::actor::ShutdownHookPolicy	coordinated-shutdown-hook-policy
 pub struct fraktor_actor_domain::actor::WheelSlot	scheduler-clock-read
 pub struct fraktor_actor_domain::actor::WheelTurn	scheduler-wheel-turn
+pub struct fraktor_actor_domain::actor::actor_path::ActorPathParts<'a>	actor-path-address
 pub struct fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy	dead-letters-during-shutdown
 pub struct fraktor_actor_domain::actor_system::SystemDropInput	system-drop-decision
 pub struct fraktor_actor_domain::collections::MessageMismatch	testkit-message-match

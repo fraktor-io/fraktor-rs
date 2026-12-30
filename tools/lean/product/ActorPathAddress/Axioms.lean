@@ -1,0 +1,10 @@
+import ActorPathAddress
+
+#print axioms ActorPathAddress.Proofs.is_ignore_path_iff
+#print axioms ActorPathAddress.Proofs.keeps_own_address_iff
+#print axioms ActorPathAddress.Proofs.same_as_ignore_iff
+#print axioms ActorPathAddress.Proofs.is_ignore_path_refines
+#print axioms ActorPathAddress.Proofs.address_decision_refines
+#print axioms ActorPathAddress.Proofs.ignore_stays_itself
+#print axioms ActorPathAddress.Proofs.refutes_mutant_ignore_is_readdressed
+#print axioms ActorPathAddress.Proofs.refutes_mutant_name_alone

@@ -196,6 +196,219 @@ def alloc.string.String.Insts.CoreOpsDerefDerefStr : core.ops.deref.Deref
   deref := alloc.string.String.Insts.CoreOpsDerefDerefStr.deref
 }
 
+/-- [fraktor_actor_domain::actor::actor_path::actor_path_address_decision::{impl core::clone::Clone for fraktor_actor_domain::actor::actor_path::actor_path_address_decision::ActorPathAddressDecision}::clone]:
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_address_decision.rs', lines 20:9-20:14
+    Visibility: public -/
+def
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreCloneClone.clone
+  (self :
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision) :
+  Result actor.actor_path.actor_path_address_decision.ActorPathAddressDecision
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor::actor_path::actor_path_address_decision::{impl core::clone::Clone for fraktor_actor_domain::actor::actor_path::actor_path_address_decision::ActorPathAddressDecision}]
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_address_decision.rs', lines 20:9-20:14 -/
+@[reducible]
+def
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreCloneClone
+  : core.clone.Clone
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision := {
+  clone :=
+    actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor::actor_path::actor_path_address_decision::{impl core::marker::Copy for fraktor_actor_domain::actor::actor_path::actor_path_address_decision::ActorPathAddressDecision}]
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_address_decision.rs', lines 20:16-20:20 -/
+@[reducible]
+def
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision := {
+  cloneInst :=
+    actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::actor::actor_path::actor_path_address_decision::{impl core::fmt::Debug for fraktor_actor_domain::actor::actor_path::actor_path_address_decision::ActorPathAddressDecision}::fmt]:
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_address_decision.rs', lines 20:22-20:27
+    Visibility: public -/
+def
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreFmtDebug.fmt
+  (self :
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  |
+    actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.KeepOwnAddress
+    =>
+    core.fmt.Formatter.write_str f (toStr "KeepOwnAddress")
+  |
+    actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.ReplaceAddress
+    =>
+    core.fmt.Formatter.write_str f (toStr "ReplaceAddress")
+
+/-- Trait implementation: [fraktor_actor_domain::actor::actor_path::actor_path_address_decision::{impl core::fmt::Debug for fraktor_actor_domain::actor::actor_path::actor_path_address_decision::ActorPathAddressDecision}]
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_address_decision.rs', lines 20:22-20:27 -/
+@[reducible]
+def
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreFmtDebug
+  : core.fmt.Debug
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision := {
+  fmt :=
+    actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::actor::actor_path::actor_path_address_decision::{impl core::cmp::PartialEq<fraktor_actor_domain::actor::actor_path::actor_path_address_decision::ActorPathAddressDecision> for fraktor_actor_domain::actor::actor_path::actor_path_address_decision::ActorPathAddressDecision}::eq]:
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_address_decision.rs', lines 20:29-20:38
+    Visibility: public -/
+def
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreCmpPartialEqActorPathAddressDecision.eq
+  (self :
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision)
+  (other :
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::actor::actor_path::actor_path_address_decision::{impl core::cmp::PartialEq<fraktor_actor_domain::actor::actor_path::actor_path_address_decision::ActorPathAddressDecision> for fraktor_actor_domain::actor::actor_path::actor_path_address_decision::ActorPathAddressDecision}]
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_address_decision.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreCmpPartialEqActorPathAddressDecision
+  : core.cmp.PartialEq
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision := {
+  eq :=
+    actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreCmpPartialEqActorPathAddressDecision.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreCmpPartialEqActorPathAddressDecision
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor::actor_path::actor_path_address_decision::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::actor::actor_path::actor_path_address_decision::ActorPathAddressDecision}]
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_address_decision.rs', lines 20:29-20:38 -/
+@[reducible]
+def
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor::actor_path::actor_path_address_decision::{impl core::cmp::Eq for fraktor_actor_domain::actor::actor_path::actor_path_address_decision::ActorPathAddressDecision}]
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_address_decision.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreCmpEq
+  : core.cmp.Eq
+  actor.actor_path.actor_path_address_decision.ActorPathAddressDecision := {
+  partialEqInst :=
+    actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreCmpPartialEqActorPathAddressDecision
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::actor::actor_path::actor_path_parts::{impl core::clone::Clone for fraktor_actor_domain::actor::actor_path::actor_path_parts::ActorPathParts<'a>}::clone]:
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_parts.rs', lines 29:9-29:14
+    Visibility: public -/
+def actor.actor_path.actor_path_parts.ActorPathParts.Insts.CoreCloneClone.clone
+  (self : actor.actor_path.actor_path_parts.ActorPathParts) :
+  Result actor.actor_path.actor_path_parts.ActorPathParts
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor::actor_path::actor_path_parts::{impl core::clone::Clone for fraktor_actor_domain::actor::actor_path::actor_path_parts::ActorPathParts<'a>}]
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_parts.rs', lines 29:9-29:14 -/
+@[reducible]
+def actor.actor_path.actor_path_parts.ActorPathParts.Insts.CoreCloneClone :
+  core.clone.Clone actor.actor_path.actor_path_parts.ActorPathParts := {
+  clone :=
+    actor.actor_path.actor_path_parts.ActorPathParts.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor::actor_path::actor_path_parts::{impl core::marker::Copy for fraktor_actor_domain::actor::actor_path::actor_path_parts::ActorPathParts<'a>}]
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_parts.rs', lines 29:16-29:20 -/
+@[reducible]
+def actor.actor_path.actor_path_parts.ActorPathParts.Insts.CoreMarkerCopy :
+  core.marker.Copy actor.actor_path.actor_path_parts.ActorPathParts := {
+  cloneInst :=
+    actor.actor_path.actor_path_parts.ActorPathParts.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::actor::actor_path::actor_path_parts::{fraktor_actor_domain::actor::actor_path::actor_path_parts::ActorPathParts<'_0>}::ignore]:
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_parts.rs', lines 51:2-53:3
+    Visibility: public -/
+def actor.actor_path.actor_path_parts.ActorPathParts.ignore
+  : Result actor.actor_path.actor_path_parts.ActorPathParts := do
+  ok
+    {
+      depth := 1#usize,
+      «name» := (toStr "ignore"),
+      root_name := (toStr "/"),
+      protocol := (toStr "fraktor"),
+      system := (toStr "local"),
+      host := none,
+      port := none
+    }
+
+/-- [fraktor_actor_domain::actor::actor_path::actor_path_parts::{fraktor_actor_domain::actor::actor_path::actor_path_parts::ActorPathParts<'_0>}::is_ignore_path]:
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_parts.rs', lines 58:2-67:3
+    Visibility: public -/
+def actor.actor_path.actor_path_parts.ActorPathParts.is_ignore_path
+  (self : actor.actor_path.actor_path_parts.ActorPathParts) : Result Bool := do
+  let ignore ← actor.actor_path.actor_path_parts.ActorPathParts.ignore
+  if self.depth = ignore.depth
+  then
+    let b ← Str.Insts.CoreCmpPartialEqStr.eq self.name ignore.name
+    if b
+    then
+      let b1 ←
+        Str.Insts.CoreCmpPartialEqStr.eq self.root_name ignore.root_name
+      if b1
+      then
+        let b2 ←
+          Str.Insts.CoreCmpPartialEqStr.eq self.protocol ignore.protocol
+        if b2
+        then
+          let b3 ← Str.Insts.CoreCmpPartialEqStr.eq self.system ignore.system
+          if b3
+          then
+            let b4 := core.option.Option.is_none self.host
+            if b4
+            then ok (core.option.Option.is_none self.port)
+            else ok false
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [fraktor_actor_domain::actor::actor_path::actor_path_parts::{fraktor_actor_domain::actor::actor_path::actor_path_parts::ActorPathParts<'_0>}::address_decision]:
+    Source: 'crates/actor/domain/src/actor/actor_path/actor_path_parts.rs', lines 72:2-78:3
+    Visibility: public -/
+def actor.actor_path.actor_path_parts.ActorPathParts.address_decision
+  (self : actor.actor_path.actor_path_parts.ActorPathParts) :
+  Result actor.actor_path.actor_path_address_decision.ActorPathAddressDecision
+  := do
+  let b ←
+    actor.actor_path.actor_path_parts.ActorPathParts.is_ignore_path self
+  if b
+  then
+    ok
+      actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.KeepOwnAddress
+  else
+    let b1 := core.option.Option.is_some self.host
+    if b1
+    then
+      ok
+        actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.KeepOwnAddress
+    else
+      ok
+        actor.actor_path.actor_path_address_decision.ActorPathAddressDecision.ReplaceAddress
+
 /-- [fraktor_actor_domain::actor::actor_path_uid::BMP_DECIMAL_DIGIT_ZEROS]
     Source: 'crates/actor/domain/src/actor/actor_path_uid.rs', lines 27:0-31:2 -/
 @[global_simps, irreducible]

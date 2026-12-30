@@ -32,15 +32,15 @@ use core::mem;
 use crate::kernel::actor::actor_path::root_actor_path::RootActorPath;
 use crate::kernel::actor::address::{ActorPathExtractor, AddressDisplay};
 use crate::kernel::sync::Arc;
+use fraktor_actor_domain::actor::actor_path::{ActorPathAddressDecision, ActorPathParts};
 use fraktor_actor_domain::actor::{ActorPathUid, Address};
 
 #[cfg(test)]
 #[path = "actor_path_impl_test.rs"]
 mod tests;
+
 /// The special symbols that may appear inside an actor path element.
 const VALID_SYMBOLS: &str = "-_.*$+:@&=,!~';";
-
-const IGNORE_NAME: &str = "ignore";
 
 pub(super) enum PathNode {
   Root(RootActorPath),
@@ -348,12 +348,22 @@ impl ActorPath {
   ///
   /// Mirrors `IgnoreActorRef.path` (`ActorRef.scala:513-518`).
   pub(crate) fn of_ignore_ref() -> Self {
-    Self::from_root(RootActorPath::new(Address::new("fraktor", "local"))).child(IGNORE_NAME.to_string())
+    let ignore = ActorPathParts::ignore();
+    Self::from_root(RootActorPath::new(Address::new(ignore.protocol, ignore.system))).child(ignore.name.to_string())
   }
 
-  /// Mirrors `IgnoreActorRef.isIgnoreRefPath` (`ActorRef.scala:531-532`).
-  fn is_ignore_path(&self) -> bool {
-    self.depth() == 1 && self.name() == IGNORE_NAME && *self == Self::of_ignore_ref()
+  fn parts(&self) -> ActorPathParts<'_> {
+    let root = self.root();
+    let address = root.address();
+    ActorPathParts {
+      depth: self.depth(),
+      name: self.name(),
+      root_name: root.name(),
+      protocol: address.protocol(),
+      system: address.system(),
+      host: address.host(),
+      port: address.port(),
+    }
   }
 
   /// Returns this path with `uid` at its last element. A root path has no
@@ -387,10 +397,11 @@ impl ActorPath {
   /// path already carries a host or is the one of the reference that ignores
   /// its messages (`ActorPath.scala:415-424`).
   pub fn to_string_with_address(&self, address: &Address) -> String {
-    if self.root().address().host().is_some() || self.is_ignore_path() {
-      self.to_string()
-    } else {
-      format!("{}{}{}", AddressDisplay::new(address), self.root().name(), self.element_names().join("/"))
+    match self.parts().address_decision() {
+      | ActorPathAddressDecision::KeepOwnAddress => self.to_string(),
+      | ActorPathAddressDecision::ReplaceAddress => {
+        format!("{}{}{}", AddressDisplay::new(address), self.root().name(), self.element_names().join("/"))
+      },
     }
   }
 }

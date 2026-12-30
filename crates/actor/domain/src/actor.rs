@@ -16,6 +16,7 @@
 
 //! Value objects of the actor system and its paths.
 
+pub mod actor_path;
 mod actor_path_uid;
 pub mod actor_ref_provider;
 mod address;

@@ -267,6 +267,10 @@ fn to_serialization_format_with_address_appends_the_uid_and_spares_the_ignore_pa
   let ignore = RootActorPath::new(address("fraktor", "local")).with_child("ignore");
   assert_eq!(ignore.to_serialization_format_with_address(&default), ignore.to_string());
   assert_eq!(ignore.to_string_with_address(&default), ignore.to_string());
+  assert_eq!(ignore.with_uid(9).to_string_with_address(&default), ignore.to_string());
+  assert_eq!(ignore.with_child("ignore").to_string_with_address(&default), "pekko://mysys@aaa:7355/ignore/ignore");
+  let elsewhere = RootActorPath::new(address("fraktor", "mysys")).with_child("ignore");
+  assert_eq!(elsewhere.to_string_with_address(&default), "pekko://mysys@aaa:7355/ignore");
 
   let root = ActorPath::from_root(RootActorPath::new(address("pekko", "mysys")));
   assert_eq!(root.with_uid(5).to_serialization_format_with_address(&default), "pekko://mysys@aaa:7355/");

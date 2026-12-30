@@ -95,6 +95,26 @@
     ],
     "scope": "WeakActorSystem::try_add_function_ref gives an actor a function reference only once the actor has its cell, and refuses with the reason in a FunctionRefError otherwise. An actor that never starts owns none, and the references of an actor end with it. WeakActorSystem::drive_until_started runs what gives an actor its cell on a host where only the caller can, and is tested through the stream supervisor (#2773)."
   },
+  "actor-path-address": {
+    "lean": [
+      "tools/lean/product/ActorPathAddress/Proofs.lean#is_ignore_path_iff",
+      "tools/lean/product/ActorPathAddress/Proofs.lean#keeps_own_address_iff",
+      "tools/lean/product/ActorPathAddress/Proofs.lean#same_as_ignore_iff",
+      "tools/lean/product/ActorPathAddress/Proofs.lean#is_ignore_path_refines",
+      "tools/lean/product/ActorPathAddress/Proofs.lean#address_decision_refines",
+      "tools/lean/product/ActorPathAddress/Proofs.lean#ignore_stays_itself",
+      "tools/lean/product/ActorPathAddress/Proofs.lean#refutes_mutant_ignore_is_readdressed",
+      "tools/lean/product/ActorPathAddress/Proofs.lean#refutes_mutant_name_alone"
+    ],
+    "mbt": [
+      "typed-actor-ref-resolver"
+    ],
+    "quint": [
+      "crates/actor-typed/kernel/specs/interface/typed_actor_ref_resolver_contract.qnt#ignoreStaysItself",
+      "crates/actor-typed/kernel/specs/interface/typed_actor_ref_resolver_contract.qnt#writtenBySystemOfActor"
+    ],
+    "scope": "Whether the text of an actor path keeps the address of the path when another address is given. The path of the ignore reference and a path with a host keep it. The Lean proofs hold for every value of the parts, and for every path the chosen text is the one of ActorPath.toStringWithAddress. The replay writes references through the resolver of real systems."
+  },
   "actor-protocol-override": {
     "mbt": [
       "actor-protocol-override"
