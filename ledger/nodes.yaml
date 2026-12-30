@@ -7508,9 +7508,12 @@ nodes:
     - test: a_reply_reads_back_as_the_result_it_was_made_from
       kind: auxiliary
       reason: 'Reads every constructor of the shared StatusReply back through every accessor, as evidence for its public API (#3757). Not an upstream case.'
-    - test: ask_with_status_reports_a_reply_that_does_not_carry_a_message
+    - test: ask_with_status_unwraps_an_acknowledgement
       kind: auxiliary
-      reason: 'Pins which replies the classic ask unwraps: only StatusReply<Message>, because Rust keeps the type argument that the JVM erases (#3757). Not an upstream case.'
+      reason: 'StatusReply.ack() has a Rust type of its own, and the classic ask unwraps it as the reply of a Message (StatusReply.scala:80-85, AskSupport.scala:348-357, #3757). Not an upstream case.'
+    - test: ask_with_status_reports_a_reply_of_another_type
+      kind: auxiliary
+      reason: 'Pins the recorded difference of docs/pekko-differences/3757-status-reply-type-argument.yaml: Rust keeps the type argument that the JVM erases (#3757). Not an upstream case.'
   goal: G0issue105
   verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java
@@ -28109,6 +28112,12 @@ nodes:
     - test: status_and_status_reply
       kind: auxiliary
       reason: 'The Status and StatusReply scenarios of lines 100-150 (#2803).'
+    - test: an_acknowledgement_crosses_the_wire_as_the_reply_of_a_message_does
+      kind: auxiliary
+      reason: 'The StatusReply.Ack scenario of line 149 for the Rust type of StatusReply::ack, and MiscMessageSerializer.scala:62-64,488-495 (#3757).'
+    - test: a_reply_of_another_type_has_no_serializer
+      kind: auxiliary
+      reason: 'Pins the recorded difference of docs/pekko-differences/3757-status-reply-type-argument.yaml (#3757).'
     - test: addresses
       kind: auxiliary
       reason: 'The Address and UniqueAddress scenarios of lines 100-150, and MiscMessageSerializer.scala:190,201 (#2803).'

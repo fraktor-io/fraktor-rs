@@ -40,16 +40,22 @@ mod tests;
 ///
 /// A typed actor answers with the type its protocol names, such as
 /// `StatusReply<Cookies>`. A classic actor answers with `StatusReply<Message>`,
-/// the default: a classic reference erases the type of what it is told, so
+/// the default, or with [`StatusReply::ack`]. A classic reference erases the
+/// type of what it is told, so
 /// [`ActorRef::ask_with_status`](crate::kernel::actor::actor_ref::ActorRef::ask_with_status)
-/// and the remote serializer recognize no other `T`. The default does not
-/// steer type inference, so a classic actor wraps the value itself:
+/// and the remote serializer recognize these two types and no other `T`
+/// (see [`from_message`](Self::from_message)). The default does not steer type
+/// inference, so a classic actor wraps any other value itself:
 ///
 /// ```
 /// use fraktor_actor_kernel::kernel::{message::Message, pattern::StatusReply};
 ///
 /// let reply: StatusReply = StatusReply::success(Message::new(42_u32));
 /// # assert!(reply.is_success());
+/// assert!(StatusReply::from_message(&Message::new(reply)).is_some());
+/// assert!(StatusReply::from_message(&Message::new(StatusReply::ack())).is_some());
+/// // The type argument is `u32`, not `Message`.
+/// assert!(StatusReply::from_message(&Message::new(StatusReply::success(42_u32))).is_none());
 /// ```
 ///
 /// Its `Debug` is the reply's rendering: `Success(<value>)`, `Error(<text>)` for
@@ -182,12 +188,44 @@ impl<T> StatusReply<T> {
   }
 }
 
+impl StatusReply {
+  /// Returns the status reply that `message` is, with its value as a [`Message`].
+  ///
+  /// `message` can hold a `StatusReply<Message>` or a `StatusReply<StatusReplyAck>`,
+  /// the type of [`StatusReply::ack`]. The JVM erases the type argument, so
+  /// Pekko recognizes a `StatusReply[T]` of every `T`. Rust keeps it, so a reply
+  /// of any other `T`, such as `StatusReply<u32>`, gives `None`.
+  pub fn from_message(message: &Message) -> Option<Self> {
+    message.downcast_ref::<Self>().cloned().or_else(|| {
+      let StatusReply { result, error_type } = message.downcast_ref::<StatusReply<StatusReplyAck>>()?.clone();
+      Some(Self { result: result.map(Message::new), error_type })
+    })
+  }
+
+  /// Returns `read`, which a serializer made from the bytes of `sent`, with the type of `sent`.
+  ///
+  /// The bytes of an acknowledgement do not tell its Rust type, and a serializer answers with the
+  /// default form. The typed actor that `sent` is for takes no other type than its own.
+  pub(crate) fn with_type_of(sent: &Message, read: Message) -> Message {
+    if !sent.is::<StatusReply<StatusReplyAck>>() {
+      return read;
+    }
+    let result = match read.downcast_ref::<Self>().map(|reply| &reply.result) {
+      | Some(Ok(value)) if value.is::<StatusReplyAck>() => Ok(StatusReplyAck),
+      | Some(Err(error)) => Err(error.clone()),
+      | _ => return read,
+    };
+    let error_type = read.downcast_ref::<Self>().and_then(Self::error_type);
+    Message::new(StatusReply { result, error_type })
+  }
+}
+
 impl StatusReply<StatusReplyAck> {
   /// Creates a successful reply carrying the [StatusReplyAck] acknowledgement.
   ///
-  /// Mirrors `StatusReply.ack` (`StatusReply.scala:80-85`). A classic actor
-  /// answers with `StatusReply::success(Message::new(StatusReplyAck))`
-  /// instead; see the type's documentation.
+  /// Mirrors `StatusReply.ack` (`StatusReply.scala:80-85`). Classic and typed
+  /// actors answer with it alike: the classic ask and the remote serializer
+  /// treat it as `StatusReply::success(Message::new(StatusReplyAck))`.
   pub const fn ack() -> Self {
     Self::success(StatusReplyAck)
   }

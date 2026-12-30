@@ -256,6 +256,46 @@ fn status_and_status_reply() {
   assert_replaced(error.downcast_ref::<ThrowableNotSerializableError>().expect("the replacement"), "boho!");
 }
 
+/// `StatusReply.ack` returns `StatusReply.Ack` (`StatusReply.scala:80-85`), which crosses the wire without
+/// content (`MiscMessageSerializer.scala:62,488`). Its Rust type is not that of the other replies.
+#[test]
+fn an_acknowledgement_crosses_the_wire_as_the_reply_of_a_message_does() {
+  let fixture = Fixture::new();
+  let written = |message: Message| {
+    let written = fixture.serialize(NAME, &message);
+    (written.serializer_id().value(), written.manifest().to_owned(), written.message().to_vec())
+  };
+  let by_message = |reply: StatusReply| written(Message::new(reply));
+  let by_ack = |reply: StatusReply<StatusReplyAck>| written(Message::new(reply));
+
+  let ack = by_ack(StatusReply::ack());
+  assert_eq!(ack, (16, "SA".to_owned(), Vec::new()));
+  assert_eq!(ack, by_message(StatusReply::success(Message::new(StatusReplyAck))));
+  assert_eq!(by_ack(StatusReply::error_message("boho!")), by_message(StatusReply::error_message("boho!")));
+  assert_eq!(by_ack(StatusReply::error(TestError("boho!"))), by_message(StatusReply::error(TestError("boho!"))));
+
+  let read = read_back(&fixture, "SA", &Message::new(StatusReply::ack()));
+  let value = StatusReply::from_message(&read).and_then(|reply| reply.into_result().ok()).expect("a success");
+  assert!(value.is::<StatusReplyAck>());
+}
+
+/// Recorded in `docs/pekko-differences/3757-status-reply-type-argument.yaml`.
+#[test]
+fn a_reply_of_another_type_has_no_serializer() {
+  let fixture = Fixture::new();
+  let serializer = MiscMessageSerializer::new(fixture.system.downgrade(), MiscMessageSerializer::DEFAULT_ID, None);
+  for reply in [StatusReply::success(42_u32), StatusReply::error_message("boho!")] {
+    let message = Message::new(reply);
+    let error = fixture.serialization.find_serializer_for(&message).err().expect("no binding");
+    assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
+    let refused = [serializer.try_manifest(&message).err(), serializer.to_binary(&message).err()];
+    assert_eq!(
+      refused.map(|error| error.map(|error| error.kind())),
+      [Some(SerializationErrorKind::IllegalArgument); 2]
+    );
+  }
+}
+
 #[test]
 fn addresses() {
   let fixture = Fixture::new();

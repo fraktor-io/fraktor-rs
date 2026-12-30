@@ -246,16 +246,33 @@ fn ask_with_status_unwraps_original_exception() {
   assert_eq!(error.downcast_ref::<TestError>().expect("original error").to_string(), "boho");
 }
 
-// The JVM erases the type argument of `StatusReply[T]`, so Pekko unwraps every
-// one of these replies. A classic ask here unwraps only `StatusReply<Message>`,
-// the documented contract of `ActorRef::ask_with_status`, and reports any other
-// reply instead of losing it.
+// `StatusReply.ack()` is a `StatusReply<StatusReplyAck>`, and the classic ask treats it as
+// the same reply in the default form (`StatusReply.scala:80-85`, `AskSupport.scala:348-357`).
 #[test]
-fn ask_with_status_reports_a_reply_that_does_not_carry_a_message() {
+fn ask_with_status_unwraps_an_acknowledgement() {
+  for result in [ask_probe(StatusReply::ack()), ask_probe(StatusReply::success(Message::new(StatusReplyAck)))] {
+    assert_eq!(result.expect("successful ask").downcast_ref::<StatusReplyAck>(), Some(&StatusReplyAck));
+  }
+
+  let text = ask_probe(StatusReply::<StatusReplyAck>::error_message("boho"));
+  let Err(StatusAskError::Reply(error)) = text else { panic!("expected a reply error, got {text:?}") };
+  assert_eq!(error.downcast_ref::<ErrorMessage>().expect("text error").to_string(), "boho");
+
+  let kept = ask_probe(StatusReply::<StatusReplyAck>::error(TestError("boho")));
+  let Err(StatusAskError::Reply(error)) = kept else { panic!("expected a reply error, got {kept:?}") };
+  assert_eq!(error.downcast_ref::<TestError>(), Some(&TestError("boho")));
+}
+
+// The JVM erases the type argument of `StatusReply[T]`, so Pekko unwraps every
+// one of these replies. Rust keeps it, so a classic ask reports a reply of any
+// type but `StatusReply<Message>` and `StatusReply<StatusReplyAck>` instead of
+// losing it (docs/pekko-differences/3757-status-reply-type-argument.yaml).
+#[test]
+fn ask_with_status_reports_a_reply_of_another_type() {
   for result in [
+    ask_probe(StatusReply::success(42_u32)),
     ask_probe(StatusReply::success("woho")),
-    ask_probe(StatusReply::ack()),
-    ask_probe(StatusReply::<&str>::error_message("boho")),
+    ask_probe(StatusReply::<u32>::error_message("boho")),
   ] {
     assert!(matches!(result, Err(StatusAskError::UnexpectedReply)), "got {result:?}");
   }

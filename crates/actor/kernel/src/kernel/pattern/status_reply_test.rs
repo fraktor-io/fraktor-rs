@@ -119,3 +119,44 @@ fn a_kept_error_renders_through_its_own_debug_and_never_its_display() {
     assert!(!rendered.contains("example-sensitive-value"), "rendered [{rendered}]");
   }
 }
+
+#[test]
+fn a_message_holds_a_reply_of_a_message_or_an_acknowledgement() {
+  let read = |message: Message| StatusReply::from_message(&message);
+  for message in [Message::new(StatusReply::ack()), Message::new(StatusReply::success(Message::new(StatusReplyAck)))] {
+    let value = read(message).and_then(|reply| reply.into_result().ok()).expect("a success");
+    assert_eq!(value.downcast_ref::<StatusReplyAck>(), Some(&StatusReplyAck));
+  }
+  for message in [
+    Message::new(StatusReply::<Message>::error(Unnamed("boo"))),
+    Message::new(StatusReply::<StatusReplyAck>::error(Unnamed("boo"))),
+  ] {
+    let reply = read(message).expect("a status reply");
+    assert_eq!(reply.error_type(), Some(any::type_name::<Unnamed>()));
+    assert_eq!(reply.get_error().and_then(|error| error.downcast_ref()), Some(&Unnamed("boo")));
+  }
+  for message in [
+    Message::new(StatusReply::success(42_u32)),
+    Message::new(StatusReply::<u32>::error_message("boo")),
+    Message::new(StatusReplyAck),
+  ] {
+    assert!(read(message).is_none());
+  }
+}
+
+#[test]
+fn a_copy_of_an_acknowledgement_has_the_type_of_the_original() {
+  let ack = Message::new(StatusReply::ack());
+  let copy = |sent: &Message, read: StatusReply| StatusReply::with_type_of(sent, Message::new(read));
+  let of_ack = |message: &Message| message.downcast_ref::<StatusReply<StatusReplyAck>>().cloned();
+
+  let value = StatusReply::success(Message::new(StatusReplyAck));
+  assert_eq!(of_ack(&copy(&ack, value.clone())).and_then(|reply| reply.into_result().ok()), Some(StatusReplyAck));
+  let failed = of_ack(&copy(&ack, StatusReply::error(Unnamed("boo")))).expect("the type of the original");
+  assert_eq!(failed.get_error().and_then(|error| error.downcast_ref()), Some(&Unnamed("boo")));
+  assert_eq!(failed.error_type(), Some(any::type_name::<Unnamed>()));
+
+  // Another value is no copy of an acknowledgement, and another original keeps the default form.
+  assert!(copy(&ack, StatusReply::success(Message::new(42_u32))).is::<StatusReply>());
+  assert!(copy(&Message::new(value.clone()), value).is::<StatusReply>());
+}

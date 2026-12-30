@@ -228,7 +228,15 @@ impl Harness {
   }
 
   fn look_up(&mut self, class: &str) {
-    self.answer = match self.serialization.find_serializer_for(&message(class)) {
+    self.answer = self.found_for(&message(class));
+    if class == "StatusReply" {
+      // The spec has one class, as Pekko does. The acknowledgement has a Rust type of its own.
+      assert_eq!(self.found_for(&Message::new(StatusReply::ack())), self.answer);
+    }
+  }
+
+  fn found_for(&self, message: &Message) -> Value {
+    match self.serialization.find_serializer_for(message) {
       | Ok(serializer) => json!({ "tag": "Found", "value": variant(match serializer.class_name() {
         | "org.apache.pekko.serialization.DisabledJavaSerializer" => "Java",
         | "org.apache.pekko.serialization.ByteArraySerializer" => "Bytes",
@@ -239,7 +247,7 @@ impl Harness {
         assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
         variant("NotSerializable")
       },
-    };
+    }
   }
 
   /// Sends a `Status.Failure` through its bytes. Its serializer is asked by its identifier, because the settings
