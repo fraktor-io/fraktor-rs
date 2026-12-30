@@ -2021,6 +2021,12 @@ pub const fn fraktor_stream_domain::async_time::ThrottleRate::effective_maximum_
 pub const fn fraktor_stream_domain::async_time::ThrottleRate::mode(self) -> ThrottleMode	gap-stream-domain
 pub const fn fraktor_stream_domain::async_time::ThrottleRate::nanos_between_tokens(self) -> i64	gap-stream-domain
 pub const fn fraktor_stream_domain::async_time::ThrottleRate::per_nanos(self) -> i64	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::TickSourceCancel::is_accepted(self) -> bool	stream-tick-source
+pub const fn fraktor_stream_domain::async_time::TickSourceState::cancel(self) -> (Self, TickSourceCancel)	stream-tick-source
+pub const fn fraktor_stream_domain::async_time::TickSourceState::delivers_tick(self, demanded: bool) -> bool	stream-tick-source
+pub const fn fraktor_stream_domain::async_time::TickSourceState::is_cancelled(self) -> bool	stream-tick-source
+pub const fn fraktor_stream_domain::async_time::TickSourceState::new() -> Self	stream-tick-source
+pub const fn fraktor_stream_domain::async_time::TickSourceState::start(self) -> (Self, TickSourceStart)	stream-tick-source
 pub const fn fraktor_stream_domain::async_time::TimeoutCheckInterval::of(timeout_nanos: i64) -> i64	gap-stream-domain
 pub const fn fraktor_stream_domain::async_time::TimerCadence::clamp_interval(interval_nanos: i64) -> i64	stream-stage-timer-cadence
 pub const fn fraktor_stream_domain::async_time::TimerCadence::fixed_delay(interval_nanos: i64) -> Self	stream-stage-timer-cadence
@@ -2251,6 +2257,10 @@ pub const fn fraktor_stream_domain::port::PortChaseState::new() -> Self	gap-stre
 pub const fn fraktor_stream_domain::port::PortState::new() -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::new(materialized: bool, prefix_left: usize, input_pulled: bool) -> Self	stream-flat-map-prefix-cancel
 pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::on_downstream_finish(self, policy: NestedCancelPolicy) -> FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
+pub const fn fraktor_stream_domain::substream::SourceSinkEnd::of_upstream(source_closed: bool) -> Self	stream-source-sink
+pub const fn fraktor_stream_domain::substream::SourceSinkState::cancels_upstream(upstream_closed: bool) -> bool	stream-source-sink
+pub const fn fraktor_stream_domain::substream::SourceSinkState::new() -> Self	stream-source-sink
+pub const fn fraktor_stream_domain::substream::SourceSinkState::pull(self) -> (Self, SourceSinkPull)	stream-source-sink
 pub const fn fraktor_stream_domain::substream::SplitFailure::decide(directive: Option<SupervisionDirective>) -> Self	stream-split-handover
 pub const fn fraktor_stream_domain::substream::SplitHandover::decide(out_closed: bool, out_available: bool, holds_first: bool) -> Self	stream-split-handover
 pub const fn fraktor_stream_domain::substream::TimeoutLength::is_singular(&self) -> bool	stream-timeout-length
@@ -3460,6 +3470,8 @@ pub enum fraktor_stream_domain::async_time::KeepAliveDecision	gap-stream-domain
 pub enum fraktor_stream_domain::async_time::ThrottleDecision	gap-stream-domain
 pub enum fraktor_stream_domain::async_time::ThrottleMode	gap-stream-domain
 pub enum fraktor_stream_domain::async_time::ThrottleRateError	gap-stream-domain
+pub enum fraktor_stream_domain::async_time::TickSourceCancel	stream-tick-source
+pub enum fraktor_stream_domain::async_time::TickSourceStart	stream-tick-source
 pub enum fraktor_stream_domain::async_time::TimerCadence	stream-stage-timer-cadence
 pub enum fraktor_stream_domain::async_time::WrappedStreamEnd	data-value
 pub enum fraktor_stream_domain::attributes::AttributeKind	gap-stream-domain
@@ -3511,6 +3523,8 @@ pub enum fraktor_stream_domain::port::PortPhase	stream-port-protocol
 pub enum fraktor_stream_domain::port::PortProtocolError	gap-stream-domain
 pub enum fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
 pub enum fraktor_stream_domain::substream::NestedCancelPolicy	stream-flat-map-prefix-cancel
+pub enum fraktor_stream_domain::substream::SourceSinkEnd	stream-source-sink
+pub enum fraktor_stream_domain::substream::SourceSinkPull	stream-source-sink
 pub enum fraktor_stream_domain::substream::SplitFailure	stream-split-handover
 pub enum fraktor_stream_domain::substream::SplitHandover	stream-split-handover
 pub enum fraktor_stream_domain::substream::TimeoutUnit	stream-timeout-length
@@ -8035,6 +8049,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::Sink::last_option() -> Self	stream-la
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::map_materialized_value<Mat2: Send + 'static>(self, map: impl Fn(Mat) -> Mat2 + Send + Sync + 'static) -> Sink<In, Mat2>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::reduce(f: impl Fn(&mut In, In) + Send + Sync + 'static) -> Self	stream-last-reduce-sink
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::source() -> Self	stream-source-sink-runtime
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::try_reduce<E: Error + Send + Sync + 'static>(f: impl Fn(&mut In, In) -> Result<(), E> + Send + Sync + 'static) -> Self	stream-last-reduce-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::with_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
@@ -8068,6 +8083,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::run_with<Mat2: Send + 'static
 pub fn fraktor_stream_kernel::kernel::dsl::Source::single(element: Out) -> Self where Out: Clone + Sync	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Source::take_until(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static) -> Self	stream-take-while
 pub fn fraktor_stream_kernel::kernel::dsl::Source::take_while(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static, inclusive: bool) -> Self	stream-take-while
+pub fn fraktor_stream_kernel::kernel::dsl::Source::tick(initial_delay: Duration, interval: Duration, tick: Out) -> Self	stream-tick-source-runtime
 pub fn fraktor_stream_kernel::kernel::dsl::Source::to<Mat2: Send + 'static>(self, sink: Sink<Out, Mat2>) -> RunnableGraph<Mat>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::to_mat<Mat2: Send + 'static, Mat3: Send + 'static>(self, sink: Sink<Out, Mat2>, combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static) -> RunnableGraph<Mat3>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::try_filter<E>(self, p: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-filter
@@ -8689,7 +8705,7 @@ pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::comple
 pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::fail(&self, error: StreamError)	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::is_available(&self) -> bool	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::is_closed(&self) -> bool	stream-substream-lifecycle
-pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::new(cx: &mut StageContext<'_>, name: impl Into<Cow<'static, str>>, mut handler: impl SubSourceOutletHandler<T> + 'static) -> Self	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::new(cx: &mut StageContext<'_>, name: impl Into<Cow<'static, str>>, handler: impl SubSourceOutletHandler<T> + 'static) -> Self	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::push(&self, element: T) -> Result<(), StreamError>	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::source(&self) -> SubSource<T>	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::timeout(&self, after: Duration)	stream-substream-lifecycle
@@ -12152,6 +12168,11 @@ pub fraktor_stream_domain::async_time::ThrottleRateError::CostMustBePositive	gap
 pub fraktor_stream_domain::async_time::ThrottleRateError::NegativeBurstInEnforcingMode	gap-stream-domain
 pub fraktor_stream_domain::async_time::ThrottleRateError::PerMustBePositive	gap-stream-domain
 pub fraktor_stream_domain::async_time::ThrottleRateError::RateTooHigh	gap-stream-domain
+pub fraktor_stream_domain::async_time::TickSourceCancel::AcceptedBeforeStart	stream-tick-source
+pub fraktor_stream_domain::async_time::TickSourceCancel::AcceptedWhileRunning	stream-tick-source
+pub fraktor_stream_domain::async_time::TickSourceCancel::Refused	stream-tick-source
+pub fraktor_stream_domain::async_time::TickSourceStart::Complete	stream-tick-source
+pub fraktor_stream_domain::async_time::TickSourceStart::Run	stream-tick-source
 pub fraktor_stream_domain::async_time::TimerCadence::FixedDelay { interval_nanos: i64 }	stream-stage-timer-cadence
 pub fraktor_stream_domain::async_time::TimerCadence::FixedRate { interval_nanos: i64 }	stream-stage-timer-cadence
 pub fraktor_stream_domain::async_time::TimerCadence::Once	stream-stage-timer-cadence
@@ -12400,6 +12421,10 @@ pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::DeferAndPul
 pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::FailNeverMaterializedAndCancel	stream-flat-map-prefix-cancel
 pub fraktor_stream_domain::substream::NestedCancelPolicy::EagerCancellation	stream-flat-map-prefix-cancel
 pub fraktor_stream_domain::substream::NestedCancelPolicy::PropagateToNested	stream-flat-map-prefix-cancel
+pub fraktor_stream_domain::substream::SourceSinkEnd::StageAlone	stream-source-sink
+pub fraktor_stream_domain::substream::SourceSinkEnd::ThroughSource	stream-source-sink
+pub fraktor_stream_domain::substream::SourceSinkPull::First	stream-source-sink
+pub fraktor_stream_domain::substream::SourceSinkPull::Later	stream-source-sink
 pub fraktor_stream_domain::substream::SplitFailure::DropElement	stream-split-handover
 pub fraktor_stream_domain::substream::SplitFailure::FailStage	stream-split-handover
 pub fraktor_stream_domain::substream::SplitHandover::CompleteStage	stream-split-handover
@@ -14365,6 +14390,7 @@ pub struct fraktor_stream_domain::async_time::RestartLogLevels	data-value
 pub struct fraktor_stream_domain::async_time::RestartWindow	gap-stream-domain
 pub struct fraktor_stream_domain::async_time::RetryBudget	gap-stream-domain
 pub struct fraktor_stream_domain::async_time::ThrottleRate	gap-stream-domain
+pub struct fraktor_stream_domain::async_time::TickSourceState	stream-tick-source
 pub struct fraktor_stream_domain::async_time::TimeoutCheckInterval	gap-stream-domain
 pub struct fraktor_stream_domain::async_time::TimerSlot	gap-stream-domain
 pub struct fraktor_stream_domain::attributes::AttributeEntry	gap-stream-domain
@@ -14424,6 +14450,7 @@ pub struct fraktor_stream_domain::port::PortState	gap-stream-domain
 pub struct fraktor_stream_domain::port::transitions::PortChaseTransition	data-value
 pub struct fraktor_stream_domain::port::transitions::PortTransition	data-value
 pub struct fraktor_stream_domain::substream::FlatMapPrefixCancel	stream-flat-map-prefix-cancel
+pub struct fraktor_stream_domain::substream::SourceSinkState	stream-source-sink
 pub struct fraktor_stream_domain::substream::TimeoutLength	stream-timeout-length
 pub struct fraktor_stream_domain::substream::TimerNumbers	data-value
 pub struct fraktor_stream_domain::supervision::PreviousElement<T>	stream-drop-repeated

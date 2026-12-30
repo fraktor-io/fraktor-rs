@@ -20,7 +20,8 @@
 //! the timer generation of `TimerGraphStageLogic` (`GraphStage.scala`), the deadlines of
 //! the timeout operators (`Timers.scala`), the restart backoff, window and
 //! conditions of `RestartWithBackoffLogic` (`RestartFlow.scala`) and the retry budget of
-//! `RetryFlowCoordinator` (`RetryFlowCoordinator.scala`).
+//! `RetryFlowCoordinator` (`RetryFlowCoordinator.scala`), and the start and the cancellation of
+//! `TickSource` (`GraphStages.scala`).
 
 mod backoff_delay;
 mod backpressure_deadline;
@@ -34,6 +35,9 @@ mod throttle_decision;
 mod throttle_mode;
 mod throttle_rate;
 mod throttle_rate_error;
+mod tick_source_cancel;
+mod tick_source_start;
+mod tick_source_state;
 mod timeout_check_interval;
 mod timer_cadence;
 mod timer_slot;
@@ -51,6 +55,9 @@ pub use throttle_decision::ThrottleDecision;
 pub use throttle_mode::ThrottleMode;
 pub use throttle_rate::ThrottleRate;
 pub use throttle_rate_error::ThrottleRateError;
+pub use tick_source_cancel::TickSourceCancel;
+pub use tick_source_start::TickSourceStart;
+pub use tick_source_state::TickSourceState;
 pub use timeout_check_interval::TimeoutCheckInterval;
 pub use timer_cadence::TimerCadence;
 pub use timer_slot::TimerSlot;

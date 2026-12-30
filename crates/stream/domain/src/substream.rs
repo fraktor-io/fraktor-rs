@@ -14,11 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure state of the substream stages (`StreamOfStreams.scala`, `FlatMapPrefix.scala`).
+//! Pure state of the substream stages (`StreamOfStreams.scala`, `FlatMapPrefix.scala`,
+//! `SourceSink.scala`).
 
 mod flat_map_prefix_cancel;
 mod flat_map_prefix_downstream_action;
 mod nested_cancel_policy;
+mod source_sink_end;
+mod source_sink_pull;
+mod source_sink_state;
 mod split_failure;
 mod split_handover;
 mod timeout_length;
@@ -32,6 +36,9 @@ mod tests;
 pub use flat_map_prefix_cancel::FlatMapPrefixCancel;
 pub use flat_map_prefix_downstream_action::FlatMapPrefixDownstreamAction;
 pub use nested_cancel_policy::NestedCancelPolicy;
+pub use source_sink_end::SourceSinkEnd;
+pub use source_sink_pull::SourceSinkPull;
+pub use source_sink_state::SourceSinkState;
 pub use split_failure::SplitFailure;
 pub use split_handover::SplitHandover;
 pub use timeout_length::TimeoutLength;

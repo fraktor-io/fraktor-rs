@@ -20,6 +20,30 @@ set_option maxRecDepth 2048
 
 namespace fraktor_stream_domain
 
+/-- [fraktor_stream_domain::async_time::tick_source_cancel::TickSourceCancel]
+    Source: 'crates/stream/domain/src/async_time/tick_source_cancel.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive async_time.tick_source_cancel.TickSourceCancel where
+| Refused : async_time.tick_source_cancel.TickSourceCancel
+| AcceptedBeforeStart : async_time.tick_source_cancel.TickSourceCancel
+| AcceptedWhileRunning : async_time.tick_source_cancel.TickSourceCancel
+
+/-- [fraktor_stream_domain::async_time::tick_source_start::TickSourceStart]
+    Source: 'crates/stream/domain/src/async_time/tick_source_start.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive async_time.tick_source_start.TickSourceStart where
+| Run : async_time.tick_source_start.TickSourceStart
+| Complete : async_time.tick_source_start.TickSourceStart
+
+/-- [fraktor_stream_domain::async_time::tick_source_state::TickSourceState]
+    Source: 'crates/stream/domain/src/async_time/tick_source_state.rs', lines 30:0-33:1
+    Visibility: public -/
+structure async_time.tick_source_state.TickSourceState where
+  started : Bool
+  cancelled : Bool
+
 /-- [fraktor_stream_domain::attributes::attribute_kind::AttributeKind]
     Source: 'crates/stream/domain/src/attributes/attribute_kind.rs', lines 21:0-42:1
     Visibility: public -/
@@ -621,6 +645,28 @@ inductive port.port_event.PortEvent where
 | Fail : port.port_event.PortEvent
 | PushThenClose : port.port_event.PortEvent
 | NoEvent : port.port_event.PortEvent
+
+/-- [fraktor_stream_domain::substream::source_sink_end::SourceSinkEnd]
+    Source: 'crates/stream/domain/src/substream/source_sink_end.rs', lines 27:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive substream.source_sink_end.SourceSinkEnd where
+| ThroughSource : substream.source_sink_end.SourceSinkEnd
+| StageAlone : substream.source_sink_end.SourceSinkEnd
+
+/-- [fraktor_stream_domain::substream::source_sink_pull::SourceSinkPull]
+    Source: 'crates/stream/domain/src/substream/source_sink_pull.rs', lines 27:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive substream.source_sink_pull.SourceSinkPull where
+| First : substream.source_sink_pull.SourceSinkPull
+| Later : substream.source_sink_pull.SourceSinkPull
+
+/-- [fraktor_stream_domain::substream::source_sink_state::SourceSinkState]
+    Source: 'crates/stream/domain/src/substream/source_sink_state.rs', lines 29:0-31:1
+    Visibility: public -/
+structure substream.source_sink_state.SourceSinkState where
+  pulled : Bool
 
 /-- [fraktor_stream_domain::substream::split_failure::SplitFailure]
     Source: 'crates/stream/domain/src/substream/split_failure.rs', lines 23:0-28:1

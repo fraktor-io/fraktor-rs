@@ -18,7 +18,10 @@
 use super::{sub_source::Feed, SubSource, SubSourceOutletHandler};
 use crate::kernel::{
   error::StreamError,
-  stage::{callback::SubstreamPort, StageContext},
+  stage::{
+    callback::{AsyncCallback, CallbackHandler, SubstreamPort},
+    StageContext, StageLogic,
+  },
   substream::sink::SubSinkCommand,
   sync::{Arc, LockCell},
 };
@@ -53,9 +56,29 @@ impl<T: Send + 'static> SubSourceOutlet<T> {
   pub fn new(
     cx: &mut StageContext<'_>,
     name: impl Into<Cow<'static, str>>,
-    mut handler: impl SubSourceOutletHandler<T> + 'static,
+    handler: impl SubSourceOutletHandler<T> + 'static,
   ) -> Self {
-    let name = name.into();
+    let (dispatch, port) = Self::wire(name.into(), handler);
+    cx.substream(dispatch, port)
+  }
+
+  /// Creates an outlet while its stage is materialized (`new SubSourceOutlet` in the constructor of the logic,
+  /// `SourceSink.scala:58`). The materialized value can hold its source. A command that comes before the stage starts
+  /// waits for the start.
+  pub(crate) fn before_start(
+    logic: &mut StageLogic,
+    name: impl Into<Cow<'static, str>>,
+    handler: impl SubSourceOutletHandler<T> + 'static,
+  ) -> Self {
+    let (dispatch, port) = Self::wire(name.into(), handler);
+    logic.substream(dispatch, port)
+  }
+
+  /// Returns what runs the commands of the source, and what makes the outlet from the callback of that.
+  fn wire(
+    name: Cow<'static, str>,
+    mut handler: impl SubSourceOutletHandler<T> + 'static,
+  ) -> (CallbackHandler<SubSinkCommand>, impl FnOnce(AsyncCallback<SubSinkCommand>) -> Self) {
     let slot = Arc::new(LockCell::new(None::<Self>));
     let shared = slot.clone();
     let dispatch = move |cx: &mut StageContext<'_>, command: SubSinkCommand| {
@@ -82,11 +105,12 @@ impl<T: Send + 'static> SubSourceOutlet<T> {
       }
       outcome
     };
-    cx.substream(Box::new(dispatch), |callback| {
+    let port = move |callback| {
       let outlet = Self { flags: Arc::new(LockCell::new(Flags::default())), feed: Feed::new(name, callback) };
       slot.with(|slot| *slot = Some(outlet.clone()));
       outlet
-    })
+    };
+    (Box::new(dispatch), port)
   }
 
   /// Returns the source this outlet feeds; materialize it once.

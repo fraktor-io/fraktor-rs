@@ -7941,6 +7941,28 @@
     ],
     "scope": "How splitWhen and splitAfter hand a substream over and who decides about a failed predicate, for every directive and every state of out: a failure without a substream ends the stage and only Resume drops an element, a closed out completes the stage, and a substream is pushed only on demand. The empty substream behind a Source.single waits for the next pull of out and for no element."
   },
+  "stream-source-sink": {
+    "lean": [
+      "tools/lean/product/StreamDomain/SourceSink.lean#pulled_source_has_later_pulls_only",
+      "tools/lean/product/StreamDomain/SourceSink.lean#the_first_pull_alone_stops_the_timer",
+      "tools/lean/product/StreamDomain/SourceSink.lean#the_end_goes_through_an_open_source",
+      "tools/lean/product/StreamDomain/SourceSink.lean#a_leaver_cancels_an_open_upstream"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/source_sink_contract.qnt#invariant"
+    ],
+    "scope": "Of any number of pulls of the source that Sink.source materializes, the first alone stops the subscription timer. The end of the upstream goes through the source while it is open, and a receiver that leaves cancels the stage while the upstream is there."
+  },
+  "stream-source-sink-runtime": {
+    "mbt": [
+      "stream-source-sink",
+      "stream-source-sink-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/source_sink_contract.qnt#invariant"
+    ],
+    "scope": "Sink::source asks the upstream only when the receiver of the materialized source asks. An end on either side reaches the other one, also when the receiver comes later. A second receiver is refused. The subscription timeout closes a source without a receiver, logs a warning, or does nothing, as its mode says."
+  },
   "stream-stage-actor": {
     "lean": [
       "tools/lean/product/StreamStage9/Proofs.lean#only_idle_tell_schedules_drain",
@@ -8219,6 +8241,30 @@
       "crates/stream/kernel/specs/interface/throttle_token_bucket_contract.qnt#invariant"
     ],
     "scope": "The throttle operator in shaping and enforcing modes, driven on the real GraphInterpreter with a resuming supervision decider: the token bucket stays within its burst, an enforcing throttle fails on a deficit instead of delaying, upstream completion waits for the delayed element, and resuming a failed cost function keeps the bucket."
+  },
+  "stream-tick-source": {
+    "lean": [
+      "tools/lean/product/StreamDomain/TickSource.lean#new_source_waits_for_its_start",
+      "tools/lean/product/StreamDomain/TickSource.lean#walk_tells_the_holder_and_the_receiver",
+      "tools/lean/product/StreamDomain/TickSource.lean#only_the_first_cancellation_completes",
+      "tools/lean/product/StreamDomain/TickSource.lean#next_answers",
+      "tools/lean/product/StreamDomain/TickSource.lean#walk_goes_on",
+      "tools/lean/product/StreamDomain/TickSource.lean#a_cancelled_source_completes_once"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/tick_source_contract.qnt#invariant"
+    ],
+    "scope": "Whatever the order of the start, the cancellations and the ticks is, one cancellation at most is accepted, a cancelled source that starts completes exactly once, and exactly the demanded ticks before the first cancellation are pushed."
+  },
+  "stream-tick-source-runtime": {
+    "mbt": [
+      "stream-tick-source",
+      "stream-tick-source-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/tick_source_contract.qnt#invariant"
+    ],
+    "scope": "Source::tick gives the first tick after the initial delay and each later one after the interval. A tick without a demand is lost. The first call of cancel on the materialized value completes the stream, also before its start, and a receiver that leaves does not count as a cancellation."
   },
   "stream-time-window": {
     "mbt": [

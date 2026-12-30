@@ -21,6 +21,80 @@ set_option maxRecDepth 2048
 
 namespace fraktor_stream_domain
 
+/-- [fraktor_stream_domain::async_time::tick_source_cancel::{fraktor_stream_domain::async_time::tick_source_cancel::TickSourceCancel}::is_accepted]:
+    Source: 'crates/stream/domain/src/async_time/tick_source_cancel.rs', lines 33:2-35:3
+    Visibility: public -/
+def async_time.tick_source_cancel.TickSourceCancel.is_accepted
+  (self : async_time.tick_source_cancel.TickSourceCancel) : Result Bool := do
+  let b ←
+    match self with
+    | async_time.tick_source_cancel.TickSourceCancel.Refused => ok true
+    | async_time.tick_source_cancel.TickSourceCancel.AcceptedBeforeStart =>
+      ok false
+    | async_time.tick_source_cancel.TickSourceCancel.AcceptedWhileRunning =>
+      ok false
+  ok (¬ b)
+
+/-- [fraktor_stream_domain::async_time::tick_source_state::{fraktor_stream_domain::async_time::tick_source_state::TickSourceState}::new]:
+    Source: 'crates/stream/domain/src/async_time/tick_source_state.rs', lines 38:2-40:3
+    Visibility: public -/
+def async_time.tick_source_state.TickSourceState.new
+  : Result async_time.tick_source_state.TickSourceState := do
+  ok { started := false, cancelled := false }
+
+/-- [fraktor_stream_domain::async_time::tick_source_state::{fraktor_stream_domain::async_time::tick_source_state::TickSourceState}::start]:
+    Source: 'crates/stream/domain/src/async_time/tick_source_state.rs', lines 44:2-47:3
+    Visibility: public -/
+def async_time.tick_source_state.TickSourceState.start
+  (self : async_time.tick_source_state.TickSourceState) :
+  Result (async_time.tick_source_state.TickSourceState ×
+    async_time.tick_source_start.TickSourceStart)
+  := do
+  if self.cancelled
+  then
+    ok ({ self with started := true },
+      async_time.tick_source_start.TickSourceStart.Complete)
+  else
+    ok ({ self with started := true },
+      async_time.tick_source_start.TickSourceStart.Run)
+
+/-- [fraktor_stream_domain::async_time::tick_source_state::{fraktor_stream_domain::async_time::tick_source_state::TickSourceState}::cancel]:
+    Source: 'crates/stream/domain/src/async_time/tick_source_state.rs', lines 51:2-60:3
+    Visibility: public -/
+def async_time.tick_source_state.TickSourceState.cancel
+  (self : async_time.tick_source_state.TickSourceState) :
+  Result (async_time.tick_source_state.TickSourceState ×
+    async_time.tick_source_cancel.TickSourceCancel)
+  := do
+  if self.cancelled
+  then ok (self, async_time.tick_source_cancel.TickSourceCancel.Refused)
+  else
+    if self.started
+    then
+      ok ({ self with cancelled := true },
+        async_time.tick_source_cancel.TickSourceCancel.AcceptedWhileRunning)
+    else
+      ok ({ self with cancelled := true },
+        async_time.tick_source_cancel.TickSourceCancel.AcceptedBeforeStart)
+
+/-- [fraktor_stream_domain::async_time::tick_source_state::{fraktor_stream_domain::async_time::tick_source_state::TickSourceState}::is_cancelled]:
+    Source: 'crates/stream/domain/src/async_time/tick_source_state.rs', lines 64:2-66:3
+    Visibility: public -/
+def async_time.tick_source_state.TickSourceState.is_cancelled
+  (self : async_time.tick_source_state.TickSourceState) : Result Bool := do
+  ok self.cancelled
+
+/-- [fraktor_stream_domain::async_time::tick_source_state::{fraktor_stream_domain::async_time::tick_source_state::TickSourceState}::delivers_tick]:
+    Source: 'crates/stream/domain/src/async_time/tick_source_state.rs', lines 70:2-72:3
+    Visibility: public -/
+def async_time.tick_source_state.TickSourceState.delivers_tick
+  (self : async_time.tick_source_state.TickSourceState) (demanded : Bool) :
+  Result Bool
+  := do
+  if demanded
+  then ok (¬ self.cancelled)
+  else ok false
+
 /-- [fraktor_stream_domain::attributes::attribute_entry::{fraktor_stream_domain::attributes::attribute_entry::AttributeEntry}::new]:
     Source: 'crates/stream/domain/src/attributes/attribute_entry.rs', lines 33:2-35:3
     Visibility: public -/
@@ -3105,6 +3179,41 @@ def port.port_state.PortState.deliver_complete_or_fail
           })
       else ok none
   else ok none
+
+/-- [fraktor_stream_domain::substream::source_sink_end::{fraktor_stream_domain::substream::source_sink_end::SourceSinkEnd}::of_upstream]:
+    Source: 'crates/stream/domain/src/substream/source_sink_end.rs', lines 37:2-43:3
+    Visibility: public -/
+def substream.source_sink_end.SourceSinkEnd.of_upstream
+  (source_closed : Bool) : Result substream.source_sink_end.SourceSinkEnd := do
+  if source_closed
+  then ok substream.source_sink_end.SourceSinkEnd.StageAlone
+  else ok substream.source_sink_end.SourceSinkEnd.ThroughSource
+
+/-- [fraktor_stream_domain::substream::source_sink_state::{fraktor_stream_domain::substream::source_sink_state::SourceSinkState}::new]:
+    Source: 'crates/stream/domain/src/substream/source_sink_state.rs', lines 36:2-38:3
+    Visibility: public -/
+def substream.source_sink_state.SourceSinkState.new
+  : Result substream.source_sink_state.SourceSinkState := do
+  ok { pulled := false }
+
+/-- [fraktor_stream_domain::substream::source_sink_state::{fraktor_stream_domain::substream::source_sink_state::SourceSinkState}::pull]:
+    Source: 'crates/stream/domain/src/substream/source_sink_state.rs', lines 42:2-45:3
+    Visibility: public -/
+def substream.source_sink_state.SourceSinkState.pull
+  (self : substream.source_sink_state.SourceSinkState) :
+  Result (substream.source_sink_state.SourceSinkState ×
+    substream.source_sink_pull.SourceSinkPull)
+  := do
+  if self.pulled
+  then ok ({ pulled := true }, substream.source_sink_pull.SourceSinkPull.Later)
+  else ok ({ pulled := true }, substream.source_sink_pull.SourceSinkPull.First)
+
+/-- [fraktor_stream_domain::substream::source_sink_state::{fraktor_stream_domain::substream::source_sink_state::SourceSinkState}::cancels_upstream]:
+    Source: 'crates/stream/domain/src/substream/source_sink_state.rs', lines 50:2-52:3
+    Visibility: public -/
+def substream.source_sink_state.SourceSinkState.cancels_upstream
+  (upstream_closed : Bool) : Result Bool := do
+  ok (¬ upstream_closed)
 
 /-- [fraktor_stream_domain::substream::split_failure::{fraktor_stream_domain::substream::split_failure::SplitFailure}::decide]:
     Source: 'crates/stream/domain/src/substream/split_failure.rs', lines 36:2-41:3

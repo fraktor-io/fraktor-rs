@@ -1,0 +1,16 @@
+{
+  "spec": "crates/stream/kernel/specs/interface/source_sink_contract.qnt",
+  "source": "crates/stream/kernel/tests/quint_replays/source_sink_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "stream-source-sink-mutants"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "source_sink_mbt_test::source_sink_replays_the_runs_on_threads"
+}

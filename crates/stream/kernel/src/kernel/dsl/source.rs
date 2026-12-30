@@ -18,9 +18,12 @@
 //! `SourceSpec.scala:56-64`).
 
 use alloc::{boxed::Box, string::String, vec::Vec};
-use core::{error::Error, fmt, iter};
+use core::{error::Error, fmt, iter, time::Duration};
 
-use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher};
+use fraktor_actor_kernel::kernel::actor::{
+  logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher},
+  scheduler::Cancellable,
+};
 use fraktor_stream_domain::graph_ops::PortName;
 
 use super::{
@@ -35,7 +38,7 @@ use crate::kernel::{
   graph_ops::{GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
   operators::{
-    basic_sources_sinks::{MaybePromise, MaybeSource, NeverSource, SinkValue},
+    basic_sources_sinks::{MaybePromise, MaybeSource, NeverSource, SinkValue, TickSource},
     filter::FilterStage,
     flatten::MapConcatStage,
     recover::RecoverSource,
@@ -177,6 +180,20 @@ impl<Out: Send + 'static> Source<Out, MaybePromise<Out>> {
   #[must_use]
   pub fn maybe() -> Self {
     Self::from_stage("maybeSource", MaybeSource::new())
+  }
+}
+
+impl<Out: Clone + Send + Sync + 'static> Source<Out, Arc<dyn Cancellable>> {
+  /// Emits `tick` after `initial_delay` and then again `interval` after each tick (`Source.tick`,
+  /// `Source.scala:472`).
+  ///
+  /// A tick that meets no demand is lost. A later demand waits for the next tick.
+  ///
+  /// The materialized [`Cancellable`] completes the stream. It answers `true` to the first cancellation only, also
+  /// when the stream has ended before.
+  #[must_use]
+  pub fn tick(initial_delay: Duration, interval: Duration, tick: Out) -> Self {
+    Self::from_stage("TickSource", TickSource::new(initial_delay, interval, tick))
   }
 }
 

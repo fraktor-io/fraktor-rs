@@ -43,7 +43,7 @@ use crate::kernel::{
   },
   shape::Inlet,
   stage::CreateContext,
-  substream::{sink::SubSink, source::SubSource},
+  substream::{sink::SubSink, source::SubSource, SourceSink},
   sync::Arc,
   traversal::{Keep, NotUsed, SinkModule},
 };
@@ -170,6 +170,21 @@ impl<In: Send + 'static> Sink<In, SinkValue<Option<In>>> {
   pub fn last_option() -> Self {
     Self::from_stage(TakeLastSink::of_one(|mut elements: Vec<In>| Ok(elements.pop())))
       .with_attributes(Attributes::name("lastOptionSink"))
+  }
+}
+
+impl<In: Send + 'static> Sink<In, Source<In>> {
+  /// Materializes a [`Source`] of the elements that this sink receives (`Sink.source`, `Sink.scala:322`).
+  ///
+  /// The source is a live view of the stream and has one receiver. A second materialization of it fails. The source
+  /// asks for no element before its receiver does.
+  ///
+  /// The [`SubscriptionTimeoutAttribute`] says what happens to a source that nobody runs. By default the stream is
+  /// cancelled, and a later receiver gets a
+  /// [`SubscriptionTimeoutError`](crate::kernel::error::SubscriptionTimeoutError).
+  #[must_use]
+  pub fn source() -> Self {
+    Self::from_graph(GraphFragment::from_stage(SourceSink::new()))
   }
 }
 

@@ -19,7 +19,7 @@ extern crate std;
 use core::time::Duration;
 use std::string::ToString;
 
-use super::{SplitFailure, SplitHandover, TimeoutLength, TimerNumbers};
+use super::{SourceSinkEnd, SourceSinkPull, SourceSinkState, SplitFailure, SplitHandover, TimeoutLength, TimerNumbers};
 use crate::supervision::SupervisionDirective;
 
 #[test]
@@ -103,4 +103,20 @@ fn a_substream_is_pushed_only_to_an_open_outlet_with_demand() {
   }
   assert_eq!(SplitHandover::decide(false, true, true), SplitHandover::PushSubstream);
   assert_eq!(SplitHandover::decide(false, true, false), SplitHandover::PullElement);
+}
+
+#[test]
+fn only_the_first_pull_of_a_source_sink_stops_its_timer() {
+  let (pulled, first) = SourceSinkState::default().pull();
+  assert_eq!(first, SourceSinkPull::First);
+  let (unchanged, second) = pulled.pull();
+  assert_eq!(second, SourceSinkPull::Later);
+  assert_eq!(unchanged, pulled);
+  assert_ne!(pulled, SourceSinkState::new());
+}
+
+#[test]
+fn the_end_of_an_upstream_goes_through_a_source_that_is_open() {
+  assert_eq!([false, true].map(SourceSinkEnd::of_upstream), [SourceSinkEnd::ThroughSource, SourceSinkEnd::StageAlone]);
+  assert_eq!([false, true].map(SourceSinkState::cancels_upstream), [true, false]);
 }

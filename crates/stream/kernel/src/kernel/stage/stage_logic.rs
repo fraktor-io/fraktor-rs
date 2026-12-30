@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, logging::LogLevel
 use fraktor_stream_domain::lifecycle::{EmittingLifecycleState, ShutdownCounter};
 
 use super::{
-  callback::{AsyncCallback, StageAsync, StageSharedEnv},
+  callback::{AsyncCallback, CallbackHandler, StageAsync, StageSharedEnv, SubstreamPort},
   deferred_cancel::DeferredCancel,
   AsyncBinding, CancellationStrategy, EmitQueue, InHandler, InOutHandler, InletHandler, OutHandler, OutletHandler,
   PortSlots, StageContext,
@@ -144,6 +144,16 @@ impl StageLogic {
     handler: impl FnMut(&mut StageContext<'_>, T) -> Result<(), StreamError> + Send + 'static,
   ) -> AsyncCallback<T> {
     self.async_parts.callback(Box::new(handler))
+  }
+
+  /// Creates a substream port while the stage is materialized, as the constructor of a `GraphStageLogic` does. What
+  /// its source or sink sends before the stage starts waits for the start.
+  pub(crate) fn substream<T, P>(&mut self, handler: CallbackHandler<T>, port: impl FnOnce(AsyncCallback<T>) -> P) -> P
+  where
+    T: Send + 'static,
+    P: SubstreamPort + Clone + 'static,
+  {
+    self.async_parts.substream(handler, port)
   }
 
   /// Names the stage actor this stage creates (`stageActorName`); the empty default makes the

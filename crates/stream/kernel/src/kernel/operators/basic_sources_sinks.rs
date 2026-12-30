@@ -24,6 +24,7 @@ mod never_sink;
 mod never_source;
 mod sink_value;
 mod take_last_sink;
+mod tick_source;
 
 pub use head_option_sink::HeadOptionSink;
 pub use head_sink::HeadSink;
@@ -33,3 +34,4 @@ pub use never_sink::NeverSink;
 pub use never_source::NeverSource;
 pub use sink_value::SinkValue;
 pub use take_last_sink::TakeLastSink;
+pub(crate) use tick_source::TickSource;
