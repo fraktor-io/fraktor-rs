@@ -86,7 +86,7 @@ module fanout_publisher_sink_contract {
     publisher: Accepting, warns: warns, everSubscribed: false,
   }
 
-  // fraktor-added: swaps the two symmetric subscriber slots so one transition helper serves both.
+  // fraktor-added: swaps the two symmetric subscriber slots for rare deep-step helpers.
   pure def swap(s: State): State = {
     sender: s.sender,
     asked: s.asked,
@@ -149,27 +149,35 @@ module fanout_publisher_sink_contract {
     last: if (newAt > oldAt) newAt else seen.last,
   }
 
+  // Phase seen by a subscriber joining `pub`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:235-252
+  pure def joinPhase(pub: Publisher): Phase =
+    if (pub == Accepting or pub == Draining) Reading
+    else if (pub == ClosedByCompletion) GotCompletion
+    else if (pub == ClosedByFailure) GotFailure
+    else if (pub == ClosedByLeaving) GotShutdown
+    else GotTimeout
+
+  // Cursor start position for a live subscriber joining `s`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:235-252
+  pure def joinStartAt(s: State): int = {
+    val startAt = oldest(s)
+    if (s.publisher == Draining) startAt else startAt
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:235-252
   pure def joinedFirst(s: State): State = {
     val pub = s.publisher
-    val startAt = oldest(s)
-    val joinAt = if (pub == Draining) startAt else startAt
     val isLive = pub == Accepting or pub == Draining
-    val nextPhase =
-      if (isLive) Reading
-      else if (pub == ClosedByCompletion) GotCompletion
-      else if (pub == ClosedByFailure) GotFailure
-      else if (pub == ClosedByLeaving) GotShutdown
-      else GotTimeout
     {
       sender: s.sender,
       asked: s.asked,
-      first: { phase: nextPhase, got: 0, last: 0 },
+      first: { phase: joinPhase(pub), got: 0, last: 0 },
       second: s.second,
       given: s.given,
       written: s.written,
       wanted: s.wanted,
-      firstCursor: if (isLive) { at: joinAt, demand: 0 } else s.firstCursor,
+      firstCursor: if (isLive) { at: joinStartAt(s), demand: 0 } else s.firstCursor,
       secondCursor: s.secondCursor,
       publisher: pub,
       warns: s.warns,
@@ -177,10 +185,151 @@ module fanout_publisher_sink_contract {
     }
   }
 
-  // Next state after `First` requests `elements` and the graph rests.
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:114-221
-  pure def requestedFirst(s: State, elements: int): State = {
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:235-252
+  pure def joinedSecond(s: State): State = {
     val pub = s.publisher
+    val isLive = pub == Accepting or pub == Draining
+    {
+      sender: s.sender,
+      asked: s.asked,
+      first: s.first,
+      second: { phase: joinPhase(pub), got: 0, last: 0 },
+      given: s.given,
+      written: s.written,
+      wanted: s.wanted,
+      firstCursor: s.firstCursor,
+      secondCursor: if (isLive) { at: joinStartAt(s), demand: 0 } else s.secondCursor,
+      publisher: pub,
+      warns: s.warns,
+      everSubscribed: if (pub == Accepting) true else s.everSubscribed,
+    }
+  }
+
+  // Next state after `First` requests `elements` while the publisher is `Draining`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:114-159
+  pure def requestedDrainingFirst(s: State, elements: int): State = {
+    val wr = s.written
+    val fc = s.firstCursor
+    val fEnd = fc.at + fc.demand + elements
+    val fAt = if (fEnd < wr) fEnd else wr
+    val fDem = if (fEnd > wr) fEnd - wr else 0
+    val fDone = fAt == wr
+    {
+      sender: s.sender,
+      asked: false,
+      first: advanceSeen(s.first, fc.at, fAt, fDone),
+      second: s.second,
+      given: s.given,
+      written: wr,
+      wanted: s.wanted,
+      firstCursor: { at: fAt, demand: fDem },
+      secondCursor: s.secondCursor,
+      publisher: if (fDone and s.second.phase != Reading) ClosedByLeaving else Draining,
+      warns: s.warns,
+      everSubscribed: s.everSubscribed,
+    }
+  }
+
+  // Next state after `First` requests `elements` when no element waits in the boundary.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:114-173
+  pure def requestedNoDrainFirst(s: State, elements: int): State = {
+    val wr = s.written
+    val fc = s.firstCursor
+    val sc = s.secondCursor
+    val sReads = s.second.phase == Reading
+    val fEnd = fc.at + fc.demand + elements
+    val fAt = if (fEnd < wr) fEnd else wr
+    val fDem = if (fEnd > wr) fEnd - wr else 0
+    val oldestAt = if (sReads and sc.at < fAt) sc.at else fAt
+    val hiDem = if (sReads and sc.demand > fDem) sc.demand else fDem
+    {
+      sender: s.sender,
+      asked: s.sender == Sending,
+      first: advanceSeen(s.first, fc.at, fAt, false),
+      second: s.second,
+      given: s.given,
+      written: wr,
+      wanted: nextWanted(Accepting, s.wanted, hiDem, bufferRoom(wr, oldestAt)),
+      firstCursor: { at: fAt, demand: fDem },
+      secondCursor: sc,
+      publisher: Accepting,
+      warns: s.warns,
+      everSubscribed: s.everSubscribed,
+    }
+  }
+
+  // Next state after `Second` requests `elements` when no element waits in the boundary.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:114-173
+  pure def requestedNoDrainSecond(s: State, elements: int): State = {
+    val wr = s.written
+    val fc = s.firstCursor
+    val sc = s.secondCursor
+    val fReads = s.first.phase == Reading
+    val sEnd = sc.at + sc.demand + elements
+    val sAt = if (sEnd < wr) sEnd else wr
+    val sDem = if (sEnd > wr) sEnd - wr else 0
+    val oldestAt = if (fReads and fc.at < sAt) fc.at else sAt
+    val hiDem = if (fReads and fc.demand > sDem) fc.demand else sDem
+    {
+      sender: s.sender,
+      asked: s.sender == Sending,
+      first: s.first,
+      second: advanceSeen(s.second, sc.at, sAt, false),
+      given: s.given,
+      written: wr,
+      wanted: nextWanted(Accepting, s.wanted, hiDem, bufferRoom(wr, oldestAt)),
+      firstCursor: fc,
+      secondCursor: { at: sAt, demand: sDem },
+      publisher: Accepting,
+      warns: s.warns,
+      everSubscribed: s.everSubscribed,
+    }
+  }
+
+  // Next state after `First` requests `elements` alone with elements waiting in the boundary.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:114-221
+  pure def requestedDrainFirstAlone(s: State, elements: int): State = {
+    val snd = s.sender
+    val gv = s.given
+    val wr = s.written
+    val wtd = s.wanted
+    val f = s.first
+    val fc = s.firstCursor
+    val fEnd = fc.at + fc.demand + elements
+    val fAt0 = if (fEnd < wr) fEnd else wr
+    val fDem0 = if (fEnd > wr) fEnd - wr else 0
+    val avail = gv - wr
+    val room0 = bufferRoom(wr, fAt0)
+    val target = if (wtd > fDem0) wtd else fDem0
+    val wantDrain = if (wtd == 0 and (fDem0 <= 0 or room0 <= 0)) 0 else target
+    val drain = if (avail < wantDrain) avail else wantDrain
+    val w2 = wr + drain
+    val fAt = if (fEnd < w2) fEnd else w2
+    val fDem = if (fEnd > w2) fEnd - w2 else 0
+    val fullDrain = drain > 0 and w2 == gv
+    val finishes = fullDrain and snd == Finished
+    val fDone = finishes and doneReading(f, fAt, fDem, w2)
+    val baseWanted = if (wtd > drain) wtd - drain else 0
+    {
+      sender: snd,
+      asked: snd == Sending and gv - w2 < BOUNDARIES * MAX_BUFFER,
+      first: advanceSeen(f, fc.at, fAt, fDone),
+      second: s.second,
+      given: gv,
+      written: w2,
+      wanted: if (drain > 0 and not(fullDrain)) 0
+        else nextWanted(Accepting, baseWanted, fDem, bufferRoom(w2, fAt)),
+      firstCursor: { at: fAt, demand: fDem },
+      secondCursor: s.secondCursor,
+      publisher: if (not(finishes)) Accepting else if (not(fDone)) Draining else ClosedByCompletion,
+      warns: s.warns,
+      everSubscribed: s.everSubscribed,
+    }
+  }
+
+  // Next state after `First` requests `elements` while `Second` also reads and elements wait in the boundary.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:114-221
+  pure def requestedDrainFirstBoth(s: State, elements: int): State = {
     val snd = s.sender
     val gv = s.given
     val wr = s.written
@@ -189,49 +338,45 @@ module fanout_publisher_sink_contract {
     val sec = s.second
     val fc = s.firstCursor
     val sc = s.secondCursor
-    val isDraining = pub == Draining
-    val sReads = sec.phase == Reading
     val fEnd = fc.at + fc.demand + elements
     val sEnd = sc.at + sc.demand
     val fAt0 = if (fEnd < wr) fEnd else wr
     val fDem0 = if (fEnd > wr) fEnd - wr else 0
-    val oldest0 = if (sReads and sc.at < fAt0) sc.at else fAt0
-    val hiDem0 = if (sReads and sc.demand > fDem0) sc.demand else fDem0
+    val oldest0 = if (sc.at < fAt0) sc.at else fAt0
+    val hiDem0 = if (sc.demand > fDem0) sc.demand else fDem0
     val avail = gv - wr
-    val endOldest = if (sReads and sEnd < fEnd) sEnd else fEnd
+    val endOldest = if (sEnd < fEnd) sEnd else fEnd
     val room0 = bufferRoom(wr, oldest0)
     val roomLimit = MAX_BUFFER + endOldest - wr
     val cap = if (hiDem0 < roomLimit) hiDem0 else roomLimit
     val target = if (wtd > cap) wtd else cap
     val wantDrain = if (wtd == 0 and (hiDem0 <= 0 or room0 <= 0)) 0 else if (target > 0) target else 0
-    val drain = if (pub != Accepting or avail <= 0) 0 else if (avail < wantDrain) avail else wantDrain
+    val drain = if (avail < wantDrain) avail else wantDrain
     val w2 = wr + drain
     val fAt = if (fEnd < w2) fEnd else w2
     val fDem = if (fEnd > w2) fEnd - w2 else 0
-    val sMoves = sReads and drain > 0
-    val sAt = if (not(sMoves)) sc.at else if (sEnd < w2) sEnd else w2
-    val sDem = if (not(sMoves)) sc.demand else if (sEnd > w2) sEnd - w2 else 0
+    val sAt = if (drain == 0) sc.at else if (sEnd < w2) sEnd else w2
+    val sDem = if (drain == 0) sc.demand else if (sEnd > w2) sEnd - w2 else 0
     val fullDrain = drain > 0 and w2 == gv
     val finishes = fullDrain and snd == Finished
-    val fDone = if (isDraining) fAt == wr else (finishes and doneReading(f, fAt, fDem, w2))
+    val fDone = finishes and doneReading(f, fAt, fDem, w2)
     val sDone = finishes and doneReading(sec, sAt, sDem, w2)
-    val oldest2 = if (sReads and sAt < fAt) sAt else fAt
-    val hiDem2 = if (sReads and sDem > fDem) sDem else fDem
+    val oldest2 = if (sAt < fAt) sAt else fAt
+    val hiDem2 = if (sDem > fDem) sDem else fDem
     val baseWanted = if (wtd > drain) wtd - drain else 0
     {
       sender: snd,
-      asked: not(isDraining) and snd == Sending and gv - w2 < BOUNDARIES * MAX_BUFFER,
+      asked: snd == Sending and gv - w2 < BOUNDARIES * MAX_BUFFER,
       first: advanceSeen(f, fc.at, fAt, fDone),
-      second: if (sMoves) advanceSeen(sec, sc.at, sAt, sDone) else sec,
+      second: if (drain > 0) advanceSeen(sec, sc.at, sAt, sDone) else sec,
       given: gv,
       written: w2,
       wanted: if (drain > 0 and not(fullDrain)) 0
-        else nextWanted(pub, baseWanted, hiDem2, bufferRoom(w2, oldest2)),
+        else nextWanted(Accepting, baseWanted, hiDem2, bufferRoom(w2, oldest2)),
       firstCursor: { at: fAt, demand: fDem },
-      secondCursor: if (sMoves) { at: sAt, demand: sDem } else sc,
-      publisher: if (isDraining) (if (fDone and not(sReads)) ClosedByLeaving else Draining)
-        else if (not(finishes)) pub
-        else if (not(fDone) or (sReads and not(sDone))) Draining
+      secondCursor: if (drain > 0) { at: sAt, demand: sDem } else sc,
+      publisher: if (not(finishes)) Accepting
+        else if (not(fDone) or not(sDone)) Draining
         else ClosedByCompletion,
       warns: s.warns,
       everSubscribed: s.everSubscribed,
@@ -243,10 +388,64 @@ module fanout_publisher_sink_contract {
   pure def wantedAfterLeave(publisher: Publisher, wanted: int, written: int, otherCursor: Cursor): int =
     nextWanted(publisher, wanted, otherCursor.demand, bufferRoom(written, otherCursor.at))
 
-  // Next state after `First` leaves with `phase` and the graph rests.
+  // Whether leaving cancels the sender because the last reader has left.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:262-280
-  pure def leftFirst(s: State, phase: Phase): State = {
+  pure def shouldCancelOnLeave(closes: bool, snd: Sender): bool =
+    closes and snd == Sending
+
+  // Next state after `First` leaves with `phase` when no buffered elements can drain.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:262-280
+  pure def leftNoDrainFirst(s: State, phase: Phase): State = {
     val pub = s.publisher
+    val snd = s.sender
+    val f = s.first
+    val closes = s.second.phase != Reading
+    val cancels = shouldCancelOnLeave(closes, snd)
+    {
+      sender: if (cancels) Cancelled else snd,
+      asked: if (closes) (if (cancels) false else s.asked)
+        else (snd == Sending and s.given - s.written < BOUNDARIES * MAX_BUFFER),
+      first: { phase: phase, got: f.got, last: f.last },
+      second: s.second,
+      given: s.given,
+      written: s.written,
+      wanted: if (closes) s.wanted else wantedAfterLeave(pub, s.wanted, s.written, s.secondCursor),
+      firstCursor: s.firstCursor,
+      secondCursor: s.secondCursor,
+      publisher: if (closes) ClosedByLeaving else pub,
+      warns: s.warns,
+      everSubscribed: s.everSubscribed,
+    }
+  }
+
+  // Next state after `Second` leaves with `phase` when no buffered elements can drain.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:262-280
+  pure def leftNoDrainSecond(s: State, phase: Phase): State = {
+    val pub = s.publisher
+    val snd = s.sender
+    val sec = s.second
+    val closes = s.first.phase != Reading
+    val cancels = shouldCancelOnLeave(closes, snd)
+    {
+      sender: if (cancels) Cancelled else snd,
+      asked: if (closes) (if (cancels) false else s.asked)
+        else (snd == Sending and s.given - s.written < BOUNDARIES * MAX_BUFFER),
+      first: s.first,
+      second: { phase: phase, got: sec.got, last: sec.last },
+      given: s.given,
+      written: s.written,
+      wanted: if (closes) s.wanted else wantedAfterLeave(pub, s.wanted, s.written, s.firstCursor),
+      firstCursor: s.firstCursor,
+      secondCursor: s.secondCursor,
+      publisher: if (closes) ClosedByLeaving else pub,
+      warns: s.warns,
+      everSubscribed: s.everSubscribed,
+    }
+  }
+
+  // Next state after `First` leaves with `phase` while `Second` reads and elements wait in the boundary.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:262-280
+  pure def leftDrainFirst(s: State, phase: Phase): State = {
     val snd = s.sender
     val gv = s.given
     val wr = s.written
@@ -254,16 +453,11 @@ module fanout_publisher_sink_contract {
     val f = s.first
     val sec = s.second
     val sc = s.secondCursor
-    val leftSeen = { phase: phase, got: f.got, last: f.last }
-    val closes = sec.phase != Reading
-    val cancels = closes and snd == Sending
     val otherEnd = sc.at + sc.demand
-    val w1 = wantedAfterLeave(pub, wtd, wr, sc)
+    val w1 = wantedAfterLeave(Accepting, wtd, wr, sc)
     val avail = gv - wr
     val target = if (wtd > sc.demand) wtd else sc.demand
-    val drain =
-      if (closes or pub != Accepting or avail <= 0 or w1 == 0) 0
-      else if (avail < target) avail else target
+    val drain = if (w1 == 0) 0 else if (avail < target) avail else target
     val w2 = wr + drain
     val otherAt = if (drain == 0) sc.at else if (otherEnd < w2) otherEnd else w2
     val otherDem = if (drain == 0) sc.demand else if (otherEnd > w2) otherEnd - w2 else 0
@@ -272,21 +466,18 @@ module fanout_publisher_sink_contract {
     val otherDone = finishes and doneReading(sec, otherAt, otherDem, w2)
     val baseWanted = if (wtd > drain) wtd - drain else 0
     {
-      sender: if (cancels) Cancelled else snd,
-      asked: if (closes) (if (cancels) false else s.asked)
-        else (snd == Sending and gv - w2 < BOUNDARIES * MAX_BUFFER),
-      first: leftSeen,
+      sender: snd,
+      asked: snd == Sending and gv - w2 < BOUNDARIES * MAX_BUFFER,
+      first: { phase: phase, got: f.got, last: f.last },
       second: if (drain > 0) advanceSeen(sec, sc.at, otherAt, otherDone) else sec,
       given: gv,
       written: w2,
-      wanted: if (closes) wtd
-        else if (drain == 0) w1
+      wanted: if (drain == 0) w1
         else if (fullDrain) nextWanted(Accepting, baseWanted, otherDem, bufferRoom(w2, otherAt))
         else 0,
       firstCursor: s.firstCursor,
       secondCursor: if (drain > 0) { at: otherAt, demand: otherDem } else sc,
-      publisher: if (closes) ClosedByLeaving
-        else if (not(finishes)) pub
+      publisher: if (not(finishes)) Accepting
         else if (otherDone) ClosedByCompletion
         else Draining,
       warns: s.warns,
@@ -294,23 +485,39 @@ module fanout_publisher_sink_contract {
     }
   }
 
-  // Next state after the sender emits one element and the graph rests.
+  // Next state after the sender emits one element into the boundary without the stage pulling it.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:178-199
-  pure def givenAndRested(s: State): State = {
-    val pub = s.publisher
+  pure def givenBuffered(s: State): State = {
     val gv1 = s.given + 1
-    val wr = s.written
-    val wtd = s.wanted
+    {
+      sender: s.sender,
+      asked: gv1 - s.written < BOUNDARIES * MAX_BUFFER,
+      first: s.first,
+      second: s.second,
+      given: gv1,
+      written: s.written,
+      wanted: s.wanted,
+      firstCursor: s.firstCursor,
+      secondCursor: s.secondCursor,
+      publisher: s.publisher,
+      warns: s.warns,
+      everSubscribed: s.everSubscribed,
+    }
+  }
+
+  // Next state after the sender emits one element that the stage writes immediately.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:178-199
+  pure def givenDelivered(s: State): State = {
+    val gv1 = s.given + 1
+    val w2 = s.written + 1
     val f = s.first
     val sec = s.second
     val fc = s.firstCursor
     val sc = s.secondCursor
-    val takes = pub == Accepting and wtd > 0
-    val w2 = if (takes) wr + 1 else wr
     val fReads = f.phase == Reading
     val sReads = sec.phase == Reading
-    val fGets = takes and fReads and fc.demand > 0
-    val sGets = takes and sReads and sc.demand > 0
+    val fGets = fReads and fc.demand > 0
+    val sGets = sReads and sc.demand > 0
     val fAt = if (fGets) fc.at + 1 else fc.at
     val sAt = if (sGets) sc.at + 1 else sc.at
     val fDem = if (fGets) fc.demand - 1 else fc.demand
@@ -328,10 +535,10 @@ module fanout_publisher_sink_contract {
       second: if (sGets) { phase: sec.phase, got: sec.got + 1, last: sAt } else sec,
       given: gv1,
       written: w2,
-      wanted: if (takes) nextWanted(Accepting, wtd - 1, hiDem, bufferRoom(w2, oldestAt)) else wtd,
+      wanted: nextWanted(Accepting, s.wanted - 1, hiDem, bufferRoom(w2, oldestAt)),
       firstCursor: { at: fAt, demand: fDem },
       secondCursor: { at: sAt, demand: sDem },
-      publisher: pub,
+      publisher: Accepting,
       warns: s.warns,
       everSubscribed: s.everSubscribed,
     }
@@ -392,25 +599,33 @@ module fanout_publisher_sink_contract {
     }
   }
 
+  // Whether the subscription timeout cancels the unused publisher.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:97-113
+  pure def canTimeOut(s: State): bool =
+    s.publisher == Accepting and not(s.everSubscribed) and not(s.warns)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:97-113
+  pure def timedOutNow(s: State): State = {
+    val snd = s.sender
+    {
+      sender: if (snd == Sending) Cancelled else snd,
+      asked: if (snd == Sending) false else s.asked,
+      first: s.first,
+      second: s.second,
+      given: s.given,
+      written: s.written,
+      wanted: s.wanted,
+      firstCursor: s.firstCursor,
+      secondCursor: s.secondCursor,
+      publisher: ClosedByTimeout,
+      warns: s.warns,
+      everSubscribed: s.everSubscribed,
+    }
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:97-113
   pure def timedOut(s: State): State =
-    if (s.publisher == Accepting and not(s.everSubscribed) and not(s.warns)) {
-      val snd = s.sender
-      {
-        sender: if (snd == Sending) Cancelled else snd,
-        asked: if (snd == Sending) false else s.asked,
-        first: s.first,
-        second: s.second,
-        given: s.given,
-        written: s.written,
-        wanted: s.wanted,
-        firstCursor: s.firstCursor,
-        secondCursor: s.secondCursor,
-        publisher: ClosedByTimeout,
-        warns: s.warns,
-        everSubscribed: s.everSubscribed,
-      }
-    } else s
+    if (canTimeOut(s)) timedOutNow(s) else s
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:307-309
   action begin(warns: bool): bool = all { state' = initial(warns), lastAction' = Begin({ warns: warns }) }
@@ -422,87 +637,223 @@ module fanout_publisher_sink_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:199-210
-  action subscribeFirst: bool = all {
+  action subscribeFirstStep: bool = all {
     state.first.phase != Reading,
+    state.publisher == Accepting or state.publisher == Draining or state.first.phase == Absent,
     state' = joinedFirst(state), lastAction' = Subscribe({ who: First }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:199-210
-  action subscribeSecond: bool = all {
+  action subscribeSecondStep: bool = all {
+    state.first.phase != Absent,
     state.second.phase != Reading,
-    state' = swap(joinedFirst(swap(state))), lastAction' = Subscribe({ who: Second }),
+    state.publisher == Accepting or state.publisher == Draining or state.second.phase == Absent,
+    state' = joinedSecond(state), lastAction' = Subscribe({ who: Second }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:199-210
-  action subscribe(who: Who): bool =
-    if (who == First) subscribeFirst else subscribeSecond
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:179-180
-  action requestFirst(elements: int): bool = all {
-    state.first.phase == Reading, state.firstCursor.demand + elements <= MAX_DEMAND,
-    state' = requestedFirst(state, elements), lastAction' = Request({ who: First, elements: elements }),
+  action subscribe(who: Who): bool = all {
+    (if (who == First) state.first.phase else state.second.phase) != Reading,
+    state' = if (who == First) joinedFirst(state) else joinedSecond(state),
+    lastAction' = Subscribe({ who: who }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:179-180
-  action requestSecond(elements: int): bool = all {
-    state.second.phase == Reading, state.secondCursor.demand + elements <= MAX_DEMAND,
-    state' = swap(requestedFirst(swap(state), elements)), lastAction' = Request({ who: Second, elements: elements }),
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:179-180
-  action request(who: Who, elements: int): bool =
-    if (who == First) requestFirst(elements) else requestSecond(elements)
-
-  // fraktor-added: `First` asks for one element or for more than the buffer holds.
-  action requestSomeFirst: bool = {
+  action requestNoDrainFirst: bool = {
     nondet elements = Set(1, 3).oneOf()
-    requestFirst(elements)
+    all {
+      state.first.phase == Reading,
+      state.publisher == Accepting,
+      state.given == state.written,
+      state.firstCursor.demand + elements <= MAX_DEMAND,
+      state' = requestedNoDrainFirst(state, elements),
+      lastAction' = Request({ who: First, elements: elements }),
+    }
   }
 
-  // fraktor-added: `Second` asks for one element or for more than the buffer holds.
-  action requestSomeSecond: bool = {
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:179-180
+  action requestNoDrainSecond: bool = {
     nondet elements = Set(1, 3).oneOf()
-    requestSecond(elements)
+    all {
+      state.second.phase == Reading,
+      state.publisher == Accepting,
+      state.given == state.written,
+      state.secondCursor.demand + elements <= MAX_DEMAND,
+      state' = requestedNoDrainSecond(state, elements),
+      lastAction' = Request({ who: Second, elements: elements }),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:179-180
+  action requestDrainFirstAlone: bool = {
+    nondet elements = Set(1, 3).oneOf()
+    all {
+      state.first.phase == Reading,
+      state.second.phase != Reading,
+      state.publisher == Accepting,
+      state.given > state.written,
+      state.firstCursor.demand + elements <= MAX_DEMAND,
+      state' = requestedDrainFirstAlone(state, elements),
+      lastAction' = Request({ who: First, elements: elements }),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:179-180
+  action requestDrainFirstBoth: bool = {
+    nondet elements = Set(1, 3).oneOf()
+    all {
+      state.first.phase == Reading,
+      state.second.phase == Reading,
+      state.publisher == Accepting,
+      state.given > state.written,
+      state.firstCursor.demand + elements <= MAX_DEMAND,
+      state' = requestedDrainFirstBoth(state, elements),
+      lastAction' = Request({ who: First, elements: elements }),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:179-180
+  action requestDrainSecond: bool = {
+    nondet elements = Set(1, 3).oneOf()
+    all {
+      state.second.phase == Reading,
+      state.publisher == Accepting,
+      state.given > state.written,
+      state.secondCursor.demand + elements <= MAX_DEMAND,
+      state' = if (state.first.phase == Reading)
+        swap(requestedDrainFirstBoth(swap(state), elements))
+      else swap(requestedDrainFirstAlone(swap(state), elements)),
+      lastAction' = Request({ who: Second, elements: elements }),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:179-180
+  action requestDrainingFirst: bool = {
+    nondet elements = Set(1, 3).oneOf()
+    all {
+      state.first.phase == Reading,
+      state.publisher == Draining,
+      state.firstCursor.demand + elements <= MAX_DEMAND,
+      state' = requestedDrainingFirst(state, elements),
+      lastAction' = Request({ who: First, elements: elements }),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:179-180
+  action requestDrainingSecond: bool = {
+    nondet elements = Set(1, 3).oneOf()
+    all {
+      state.second.phase == Reading,
+      state.publisher == Draining,
+      state.secondCursor.demand + elements <= MAX_DEMAND,
+      state' = swap(requestedDrainingFirst(swap(state), elements)),
+      lastAction' = Request({ who: Second, elements: elements }),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:179-180
+  action request(who: Who, elements: int): bool = all {
+    (if (who == First) state.first.phase else state.second.phase) == Reading,
+    (if (who == First) state.firstCursor.demand else state.secondCursor.demand) + elements <= MAX_DEMAND,
+    state' = if (who == First) (
+      if (state.publisher == Draining) requestedDrainingFirst(state, elements)
+      else if (state.publisher == Accepting and state.given > state.written) (
+        if (state.second.phase == Reading) requestedDrainFirstBoth(state, elements)
+        else requestedDrainFirstAlone(state, elements)
+      )
+      else requestedNoDrainFirst(state, elements)
+    ) else (
+      if (state.publisher == Draining) swap(requestedDrainingFirst(swap(state), elements))
+      else if (state.publisher == Accepting and state.given > state.written) (
+        if (state.first.phase == Reading) swap(requestedDrainFirstBoth(swap(state), elements))
+        else swap(requestedDrainFirstAlone(swap(state), elements))
+      )
+      else requestedNoDrainSecond(state, elements)
+    ),
+    lastAction' = Request({ who: who, elements: elements }),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:182-183
+  action leaveNoDrainFirst: bool = all {
+    state.first.phase == Reading,
+    state.second.phase != Reading or state.publisher != Accepting or state.given == state.written,
+    state' = leftNoDrainFirst(state, Gone), lastAction' = Leave({ who: First }),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:182-183
+  action leaveNoDrainSecond: bool = all {
+    state.second.phase == Reading,
+    state.first.phase != Reading or state.publisher != Accepting or state.given == state.written,
+    state' = leftNoDrainSecond(state, Gone), lastAction' = Leave({ who: Second }),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:182-183
+  action leaveDrainFirst: bool = all {
+    state.first.phase == Reading,
+    state.second.phase == Reading,
+    state.publisher == Accepting,
+    state.given > state.written,
+    state' = leftDrainFirst(state, Gone), lastAction' = Leave({ who: First }),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:182-183
+  action leaveDrainSecond: bool = all {
+    state.second.phase == Reading,
+    state.first.phase == Reading,
+    state.publisher == Accepting,
+    state.given > state.written,
+    state' = swap(leftDrainFirst(swap(state), Gone)), lastAction' = Leave({ who: Second }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:118-120
   action requestNothing(who: Who): bool = all {
     (if (who == First) state.first.phase else state.second.phase) == Reading,
-    state' = if (who == First) leftFirst(state, GotRefusal) else swap(leftFirst(swap(state), GotRefusal)),
+    state' = if (who == First) (
+      if (state.second.phase == Reading and state.publisher == Accepting and state.given > state.written)
+        leftDrainFirst(state, GotRefusal)
+      else leftNoDrainFirst(state, GotRefusal)
+    ) else (
+      if (state.first.phase == Reading and state.publisher == Accepting and state.given > state.written)
+        swap(leftDrainFirst(swap(state), GotRefusal))
+      else leftNoDrainSecond(state, GotRefusal)
+    ),
     lastAction' = RequestNothing({ who: who }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:182-183
   action leave(who: Who): bool = all {
     (if (who == First) state.first.phase else state.second.phase) == Reading,
-    state' = if (who == First) leftFirst(state, Gone) else swap(leftFirst(swap(state), Gone)),
+    state' = if (who == First) (
+      if (state.second.phase == Reading and state.publisher == Accepting and state.given > state.written)
+        leftDrainFirst(state, Gone)
+      else leftNoDrainFirst(state, Gone)
+    ) else (
+      if (state.first.phase == Reading and state.publisher == Accepting and state.given > state.written)
+        swap(leftDrainFirst(swap(state), Gone))
+      else leftNoDrainSecond(state, Gone)
+    ),
     lastAction' = Leave({ who: who }),
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:182-183
-  action firstLeaves: bool = {
-    nondet refused = Set(true, false).oneOf()
-    all {
-      state.first.phase == Reading,
-      state' = leftFirst(state, if (refused) GotRefusal else Gone),
-      lastAction' = if (refused) RequestNothing({ who: First }) else Leave({ who: First }),
-    }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:135-141
+  action senderBuffers: bool = all {
+    state.asked, state.given < MAX_GIVEN,
+    state.publisher != Accepting or state.wanted == 0,
+    state' = givenBuffered(state), lastAction' = SenderGives,
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:182-183
-  action secondLeaves: bool = {
-    nondet refused = Set(true, false).oneOf()
-    all {
-      state.second.phase == Reading,
-      state' = swap(leftFirst(swap(state), if (refused) GotRefusal else Gone)),
-      lastAction' = if (refused) RequestNothing({ who: Second }) else Leave({ who: Second }),
-    }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:135-141
+  action senderDelivers: bool = all {
+    state.asked, state.given < MAX_GIVEN,
+    state.publisher == Accepting, state.wanted > 0,
+    state' = givenDelivered(state), lastAction' = SenderGives,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:135-141
   action senderGives: bool = all {
     state.asked, state.given < MAX_GIVEN,
-    state' = givenAndRested(state), lastAction' = SenderGives,
+    state' = if (state.publisher == Accepting and state.wanted > 0) givenDelivered(state) else givenBuffered(state),
+    lastAction' = SenderGives,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:143-144
@@ -519,20 +870,35 @@ module fanout_publisher_sink_contract {
 
   // The clock passes the subscription timeout.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:92-113
+  action waitLongStep: bool = all {
+    canTimeOut(state),
+    state' = timedOutNow(state), lastAction' = WaitLong,
+  }
+
+  // The clock passes the subscription timeout.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:92-113
   action waitLong: bool = all { state' = timedOut(state), lastAction' = WaitLong }
 
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
-    subscribeFirst,
-    subscribeSecond,
-    requestSomeFirst,
-    requestSomeSecond,
-    firstLeaves,
-    secondLeaves,
-    senderGives,
+    subscribeFirstStep,
+    subscribeSecondStep,
+    requestNoDrainFirst,
+    requestNoDrainSecond,
+    requestDrainFirstAlone,
+    requestDrainFirstBoth,
+    requestDrainSecond,
+    requestDrainingFirst,
+    requestDrainingSecond,
+    leaveNoDrainFirst,
+    leaveNoDrainSecond,
+    leaveDrainFirst,
+    leaveDrainSecond,
+    senderBuffers,
+    senderDelivers,
     senderFinishes,
     senderFails,
-    waitLong,
+    waitLongStep,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:98-123

@@ -66,7 +66,7 @@ const MUTANTS: &[Mutant<'_>] = &[
     name: "BugTheSlowestHoldsNobodyBack",
     run: "theSlowestHoldsTheFastestBackTest",
     edits: &[("MAX_BUFFER - (written - oldestAt)\n", "MAX_BUFFER\n")],
-    violates: ("theBufferHasRoomForWhatIsWanted", "requestSomeFirst"),
+    violates: ("theBufferHasRoomForWhatIsWanted", "requestDrainSecond"),
     diverges: r#"theSlowestHoldsTheFastestBackTest step 6 SenderGives.first: expected {"got":3,"last":3,"phase":{"tag":"Reading"}}, got {"got":2,"last":2,"phase":{"tag":"Reading"}}"#,
   },
   Mutant {
@@ -76,14 +76,14 @@ const MUTANTS: &[Mutant<'_>] = &[
       "nextWanted(publisher, wanted, otherCursor.demand, bufferRoom(written, otherCursor.at))",
       "wanted",
     )],
-    violates: ("theStageWantsWhatIsMissing", "secondLeaves"),
+    violates: ("theStageWantsWhatIsMissing", "leaveNoDrainFirst"),
     diverges: r#"theSlowestHoldsTheFastestBackTest step 10 Leave.first: expected {"got":3,"last":3,"phase":{"tag":"Reading"}}, got {"got":4,"last":4,"phase":{"tag":"Reading"}}"#,
   },
   Mutant {
     name: "BugALateSubscriberMissesTheRest",
     run: "aSubscriberJoinsTheRestTest",
-    edits: &[("if (pub == Draining) startAt else startAt", "if (pub == Draining) s.written else startAt")],
-    violates: ("whoStaysToTheEndHasSomethingToRead", "subscribeFirst"),
+    edits: &[("if (s.publisher == Draining) startAt else startAt", "if (s.publisher == Draining) s.written else startAt")],
+    violates: ("whoStaysToTheEndHasSomethingToRead", "subscribeSecondStep"),
     diverges: r#"aSubscriberJoinsTheRestTest step 7 Request.first: expected {"got":0,"last":0,"phase":{"tag":"GotCompletion"}}, got {"got":1,"last":1,"phase":{"tag":"GotCompletion"}}"#,
   },
   Mutant {
@@ -104,14 +104,14 @@ const MUTANTS: &[Mutant<'_>] = &[
       // The second subscriber has completed then, and cannot ask.
       ("\n    .then(request(Second, 3)).expect(state.second.last == 1 and state.second.phase == GotCompletion and invariant)", ""),
     ],
-    violates: ("aCompletedSubscriberHasEverything", "senderFinishes"),
+    violates: ("aCompletedSubscriberHasEverything", "requestDrainSecond"),
     diverges: r#"everySubscriberGetsTheElementTest step 5 SenderFinishes.second: expected {"got":0,"last":0,"phase":{"tag":"GotCompletion"}}, got {"got":0,"last":0,"phase":{"tag":"Reading"}}"#,
   },
   Mutant {
     name: "BugTheLastToLeaveKeepsTheSender",
     run: "theLastToLeaveCancelsTest",
-    edits: &[("val cancels = closes and snd == Sending", "val cancels = false")],
-    violates: ("theLastToLeaveCancelsTheSender", "firstLeaves"),
+    edits: &[("closes and snd == Sending", "false")],
+    violates: ("theLastToLeaveCancelsTheSender", "leaveNoDrainFirst"),
     diverges: "theLastToLeaveCancelsTest step 4 Leave.asked: expected true, got false",
   },
   Mutant {
@@ -132,7 +132,7 @@ const MUTANTS: &[Mutant<'_>] = &[
       // The sender has been cancelled then, and cannot give.
       (".then(waitLong).then(request(First, 1)).then(senderGives)\n", ".then(waitLong)\n"),
     ],
-    violates: ("onlyAnUnusedPublisherTimesOut", "waitLong"),
+    violates: ("onlyAnUnusedPublisherTimesOut", "waitLongStep"),
     diverges: "aUsedPublisherDoesNotTimeOutTest step 2 WaitLong.asked: expected false, got true",
   },
   Mutant {
@@ -143,7 +143,7 @@ const MUTANTS: &[Mutant<'_>] = &[
       // The publisher has shut down then, and its subscriber cannot ask.
       (".then(waitLong).then(subscribe(First)).then(request(First, 1)).then(senderGives)", ".then(waitLong)"),
     ],
-    violates: ("onlyAnUnusedPublisherTimesOut", "waitLong"),
+    violates: ("onlyAnUnusedPublisherTimesOut", "waitLongStep"),
     diverges: "aWarningKeepsThePublisherTest step 1 WaitLong.asked: expected false, got true",
   },
 ];
