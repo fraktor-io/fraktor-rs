@@ -35,7 +35,7 @@ use crate::kernel::{
   attributes::Attributes,
   boundary::{virtual_processor::VirtualProcessor, Publisher, Subscriber},
   error::StreamError,
-  graph_ops::{junction::JunctionConfigError, GraphFlow, GraphFragment},
+  graph_ops::{junction::JunctionConfigError, zip_unzip::latest_with::ZipLatestWith, GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
   operators::{
     basic_sources_sinks::{MaybePromise, MaybeSource, NeverSource, SinkValue, TickSource},
@@ -674,6 +674,70 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
       return Ok(self);
     }
     Ok(self.via(Flow::interleaving(those, segment_size, eager_close)?))
+  }
+
+  /// Combines each new element of this source or of `that` with the latest element of the other one
+  /// (`zipLatestWith`, `Flow.scala:3341-3363`).
+  ///
+  /// Nothing is emitted before both have given an element. The stream completes with either of them if
+  /// `eager_complete`, which is the default of Pekko, and otherwise with the last one. It also completes
+  /// when one of them completes without an element. It fails with either of them, and when `combine`
+  /// panics, whatever the supervision strategy is.
+  #[must_use]
+  pub fn zip_latest_with<Out2, Out3, Mat2>(
+    self,
+    that: Source<Out2, Mat2>,
+    eager_complete: bool,
+    combine: impl Fn(Out, Out2) -> Out3 + Send + Sync + 'static,
+  ) -> Source<Out3, Mat>
+  where
+    Out: Clone,
+    Out2: Clone + Send + 'static,
+    Out3: Send + 'static,
+    Mat2: Send + 'static,
+  {
+    self.zip_latest_with_mat(that, eager_complete, combine, Keep::left)
+  }
+
+  /// Like [`zip_latest_with`](Self::zip_latest_with), with a `combine` that may return an error, which fails
+  /// the stream like a panic.
+  #[must_use]
+  pub fn try_zip_latest_with<Out2, Out3, Mat2, E>(
+    self,
+    that: Source<Out2, Mat2>,
+    eager_complete: bool,
+    combine: impl Fn(Out, Out2) -> Result<Out3, E> + Send + Sync + 'static,
+  ) -> Source<Out3, Mat>
+  where
+    Out: Clone,
+    Out2: Clone + Send + 'static,
+    Out3: Send + 'static,
+    Mat2: Send + 'static,
+    E: Error + Send + Sync + 'static,
+  {
+    let junction = ZipLatestWith::try_new(move |(left, right)| combine(left, right), eager_complete);
+    self.via(Flow::zipping_latest(junction, that))
+  }
+
+  /// Like [`zip_latest_with`](Self::zip_latest_with), and combines both materialized values with `mat`
+  /// (`zipLatestWithMat`, `Flow.scala:4239-4254`).
+  #[must_use]
+  pub fn zip_latest_with_mat<Out2, Out3, Mat2, Mat3>(
+    self,
+    that: Source<Out2, Mat2>,
+    eager_complete: bool,
+    combine: impl Fn(Out, Out2) -> Out3 + Send + Sync + 'static,
+    mat: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static,
+  ) -> Source<Out3, Mat3>
+  where
+    Out: Clone,
+    Out2: Clone + Send + 'static,
+    Out3: Send + 'static,
+    Mat2: Send + 'static,
+    Mat3: Send + 'static,
+  {
+    let junction = ZipLatestWith::new(move |(left, right)| combine(left, right), eager_complete);
+    self.via_mat(Flow::zipping_latest(junction, that), mat)
   }
 
   /// Logs each element, completion, failure, and cancellation (`Source.log`).

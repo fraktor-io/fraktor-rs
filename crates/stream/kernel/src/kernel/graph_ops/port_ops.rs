@@ -20,10 +20,10 @@ use core::{error::Error, num::NonZeroUsize};
 
 use fraktor_stream_domain::graph_ops::GraphWiringError;
 
-use super::{GraphDsl, GraphFlow, TypedFlow};
+use super::{zip_unzip::latest_with::ZipLatestWith, GraphDsl, GraphFlow, TypedFlow};
 use crate::kernel::{
   attributes::Attributes,
-  dsl::Source,
+  dsl::{Flow, Source},
   error::StreamError,
   operators::{
     collect::{CollectFirstStage, CollectWhileStage},
@@ -344,6 +344,63 @@ impl<'a, T: Send + 'static> PortOps<'a, T> {
   /// Returns a wiring error if either port is unknown or already connected.
   pub fn zip_with_index(self) -> Result<PortOps<'a, (T, i64)>, GraphWiringError> {
     self.append(ZipWithIndexStage::new())
+  }
+
+  /// Combines each new element of the outlet or of `that` with the latest element of the other one
+  /// (`zipLatestWith`, `Flow.scala:3341-3363`), as [`Flow::zip_latest_with`] does.
+  ///
+  /// # Errors
+  /// Returns a wiring error if a port is unknown or already connected.
+  pub fn zip_latest_with<T2, O, M>(
+    self,
+    that: Source<T2, M>,
+    eager_complete: bool,
+    combine: impl Fn(T, T2) -> O + Send + Sync + 'static,
+  ) -> Result<PortOps<'a, O>, GraphWiringError>
+  where
+    T: Clone + Send + 'static,
+    T2: Clone + Send + 'static,
+    O: Send + 'static,
+    M: Send + 'static,
+  {
+    self.zip_latest(ZipLatestWith::new(move |(left, right)| combine(left, right), eager_complete), that)
+  }
+
+  /// Like [`zip_latest_with`](Self::zip_latest_with), with a `combine` that may return an error, which fails
+  /// the stream like a panic.
+  ///
+  /// # Errors
+  /// Returns a wiring error if a port is unknown or already connected.
+  pub fn try_zip_latest_with<T2, O, M, E>(
+    self,
+    that: Source<T2, M>,
+    eager_complete: bool,
+    combine: impl Fn(T, T2) -> Result<O, E> + Send + Sync + 'static,
+  ) -> Result<PortOps<'a, O>, GraphWiringError>
+  where
+    T: Clone + Send + 'static,
+    T2: Clone + Send + 'static,
+    O: Send + 'static,
+    M: Send + 'static,
+    E: Error + Send + Sync + 'static,
+  {
+    self.zip_latest(ZipLatestWith::try_new(move |(left, right)| combine(left, right), eager_complete), that)
+  }
+
+  fn zip_latest<T2, O, M>(
+    self,
+    junction: ZipLatestWith<(T, T2), O>,
+    that: Source<T2, M>,
+  ) -> Result<PortOps<'a, O>, GraphWiringError>
+  where
+    T: Clone + Send + 'static,
+    T2: Clone + Send + 'static,
+    O: Send + 'static,
+    M: Send + 'static,
+  {
+    let (shape, value) = Flow::zipping_latest(junction, that).graph().add_to(self.builder)?;
+    self.builder.discard(value)?;
+    self.via(&shape)
   }
 
   /// Adds `stage` to the graph and wires the outlet through it.
