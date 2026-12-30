@@ -19,6 +19,11 @@ import ConfigEnv
 #print axioms fraktor_config_domain.env_own_append_reads_no_variable
 #print axioms fraktor_config_domain.env_object_precedence
 #print axioms fraktor_config_domain.env_omitted_child
+#print axioms fraktor_config_domain.omission_shared_outside_layers
+#print axioms fraktor_config_domain.omission_stays_apart_behind_layer
+#print axioms fraktor_config_domain.omission_first_reader_settles
+#print axioms fraktor_config_domain.known_omission_reuse
+#print axioms fraktor_config_domain.known_omission_private
 #print axioms fraktor_config_domain.field_hash_step
 #print axioms fraktor_config_domain.field_mask_width
 #print axioms fraktor_config_domain.field_rank_bits

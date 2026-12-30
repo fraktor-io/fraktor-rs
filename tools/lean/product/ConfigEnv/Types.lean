@@ -38,11 +38,28 @@ inductive env.mangle_error.MangleError where
 | BufferTooSmall : env.mangle_error.MangleError
 | LongUnderscoreRun : env.mangle_error.MangleError
 
+/-- [fraktor_config_domain::env::known_omission::KnownOmission]
+    Source: 'crates/config/domain/src/env/known_omission.rs', lines 7:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive env.known_omission.KnownOmission where
+| Shared : env.known_omission.KnownOmission
+| Private : Std.U64 → Std.Usize → env.known_omission.KnownOmission
+
 /-- [fraktor_config_domain::env::list_index_probe::ListIndexProbe]
     Source: 'crates/config/domain/src/env/list_index_probe.rs', lines 15:0-18:1
     Visibility: public -/
 structure env.list_index_probe.ListIndexProbe where
   count : Std.U64
   closed : Bool
+
+/-- [fraktor_config_domain::env::omission_memory::OmissionMemory]
+    Source: 'crates/config/domain/src/env/omission_memory.rs', lines 12:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive env.omission_memory.OmissionMemory where
+| Shared : env.omission_memory.OmissionMemory
+| Layer : env.omission_memory.OmissionMemory
+| Apart : env.omission_memory.OmissionMemory
 
 end fraktor_config_domain
