@@ -37071,9 +37071,9 @@ nodes:
     module: stream-tests
     class: GraphZipWithNSpec
     test_cases_approx: 12
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['expect-no-message', 'event-filter', 'stream-testkit']
@@ -37082,14 +37082,37 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 12
+    ported: 12
+    passing: 12
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/graph_zip_with_n_spec.rs
+    tests_not_counted:
+    - test: work_with_two_immediately_completed_publishers
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipWithNSpec.scala:132 calls. GraphZipWithNSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphZipNSpec."
+    - test: work_with_two_delayed_completed_publishers
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipWithNSpec.scala:132 calls. GraphZipWithNSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphZipNSpec."
+    - test: work_with_one_immediately_completed_and_one_delayed_completed_publisher
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipWithNSpec.scala:132 calls. GraphZipWithNSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphZipNSpec."
+    - test: work_with_two_immediately_failed_publishers
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipWithNSpec.scala:132 calls. GraphZipWithNSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphZipNSpec."
+    - test: work_with_two_delayed_failed_publishers
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipWithNSpec.scala:132 calls. GraphZipWithNSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphZipNSpec."
+    - test: work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_1
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipWithNSpec.scala:132 calls. GraphZipWithNSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphZipNSpec."
+    - test: work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_2
+      kind: auxiliary
+      reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipWithNSpec.scala:132 calls. GraphZipWithNSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphZipNSpec."
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithSpec.scala
   name: stream-tests:GraphZipWithSpec
   kind: test
