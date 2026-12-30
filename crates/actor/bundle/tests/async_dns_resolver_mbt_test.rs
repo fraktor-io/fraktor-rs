@@ -173,29 +173,27 @@ impl Immediate {
   }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Found {
   name: usize,
   first: bool,
   second: bool,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(tag = "tag", content = "value")]
+#[derive(Clone, Debug, PartialEq)]
 enum Outcome {
   Records(Found),
   NoRecords(usize),
   ResolveFailed,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(tag = "tag", content = "value")]
+#[derive(Clone, Debug, PartialEq)]
 enum Memory {
   Nothing,
   Kept(Outcome),
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Attempt {
   name: usize,
   server: usize,
@@ -203,28 +201,84 @@ struct Attempt {
   second: bool,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(tag = "tag", content = "value")]
+#[derive(Clone, Debug, PartialEq)]
 enum Questions {
   NotSent,
   Sent(Attempt),
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Reply {
   outcome: Outcome,
   askers: usize,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(tag = "tag", content = "value")]
+#[derive(Clone, Debug, PartialEq)]
 enum Notice {
   NobodyTold,
   Told(Reply),
 }
 
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(tag = "tag")]
+enum QuestionState {
+  NotAsked,
+  Pending,
+  Found,
+  Empty,
+  Failed,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(tag = "tag")]
+enum ResultKind {
+  NoResult,
+  Records,
+  NoRecords,
+  ResolveFailed,
+}
+
+/// The model stores a single copy of the name and the two questions per key.
+#[derive(Deserialize)]
+struct ModelSlot {
+  name: usize,
+  server: usize,
+  first: QuestionState,
+  second: QuestionState,
+  outcome: ResultKind,
+  kept: bool,
+  sent: bool,
+  told: usize,
+}
+
+impl TryFrom<ModelSlot> for Slot {
+  type Error = &'static str;
+
+  fn try_from(slot: ModelSlot) -> Result<Self, Self::Error> {
+    let ModelSlot { name, server, first, second, outcome, kept, sent, told } = slot;
+    let result = || match outcome {
+      | ResultKind::NoResult => Err("a cached or delivered reply needs an outcome"),
+      | ResultKind::Records => Ok(Outcome::Records(Found {
+        name,
+        first: first == QuestionState::Found,
+        second: second == QuestionState::Found,
+      })),
+      | ResultKind::NoRecords => Ok(Outcome::NoRecords(name)),
+      | ResultKind::ResolveFailed => Ok(Outcome::ResolveFailed),
+    };
+    let questions =
+      Attempt { name, server, first: first == QuestionState::Pending, second: second == QuestionState::Pending };
+    Ok(Self {
+      kept: if kept { Memory::Kept(result()?) } else { Memory::Nothing },
+      sent: if sent { Questions::Sent(questions) } else { Questions::NotSent },
+      told: if told == 0 { Notice::NobodyTold } else { Notice::Told(Reply { outcome: result()?, askers: told }) },
+    })
+  }
+}
+
 /// What can be seen of a `Slot` of the model from outside of the resolver.
 #[derive(Clone, Debug, Deserialize)]
+#[serde(try_from = "ModelSlot")]
 struct Slot {
   kept: Memory,
   sent: Questions,
