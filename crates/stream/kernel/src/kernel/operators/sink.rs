@@ -18,11 +18,13 @@
 //! handle they materialize, and the one-shot callback their handler and `postStop` share.
 
 mod completion_callback;
+mod count_sink;
 pub(crate) mod fanout_publisher;
 mod foreach_sink;
 mod on_complete_sink;
 mod sink_completion;
 
+pub use count_sink::CountSink;
 pub use foreach_sink::ForeachSink;
 pub use on_complete_sink::OnCompleteSink;
 pub use sink_completion::SinkCompletion;

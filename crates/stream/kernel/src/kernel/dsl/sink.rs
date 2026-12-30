@@ -16,7 +16,7 @@
 
 //! Reusable stream `Sink` blueprint (`Sink.asPublisher`, `Sink.fromSubscriber`).
 
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::{convert::Infallible, error::Error, future::Future, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
@@ -28,17 +28,17 @@ use fraktor_stream_domain::graph_ops::PortName;
 use super::{sink_stage_graph::SinkStageGraph, Flow, Source};
 use crate::kernel::{
   async_map::map_async_unordered::MapAsyncUnorderedStage,
-  attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
-  boundary::{Publisher, Subscriber, VirtualPublisher},
+  attributes::{Attributes, InputBufferAttribute, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
+  boundary::{CancellingSubscriber, Publisher, Subscriber, VirtualPublisher},
   error::{NoSuchElementError, StreamError},
   graph_ops::{GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
   operators::{
-    basic_sources_sinks::{HeadSink, SeqStage, SinkValue, TakeLastSink},
-    sink::{fanout_publisher::FanoutPublisherBridgeStage, ForeachSink, SinkCompletion},
+    basic_sources_sinks::{HeadSink, NeverSink, SeqStage, SinkValue, TakeLastSink},
+    sink::{fanout_publisher::FanoutPublisherBridgeStage, CountSink, ForeachSink, SinkCompletion},
     AccumulateStage, SinkStage,
   },
-  shape::{FlowShape, Inlet},
+  shape::{FlowShape, Inlet, UniformFanOutShape},
   stage::CreateContext,
   substream::SourceSink,
   sync::Arc,
@@ -117,13 +117,62 @@ impl<In: Send + 'static> Sink<In, NotUsed> {
   pub fn from_subscriber(subscriber: Arc<dyn Subscriber<In>>) -> Self {
     Self::from_subscriber_factory(move || (subscriber.clone(), NotUsed))
   }
+
+  /// Immediately cancels its upstream after materialization (`Sink.cancelled`, `Sink.scala:185`,
+  /// `Sinks.scala:129-135`).
+  #[must_use]
+  pub fn cancelled() -> Self {
+    Self::from_module(
+      "CancelledSink",
+      SinkModule::new(|_cx| {
+        let subscriber: Box<dyn Subscriber<In>> = Box::new(CancellingSubscriber::<In>::new());
+        let subscriber: Arc<dyn Subscriber<In>> = Arc::from(subscriber);
+        let take: TakePublisher<In> = Box::new(move |upstream| upstream.subscribe(subscriber));
+        Ok((take, NotUsed))
+      }),
+    )
+    .with_attributes(Attributes::name("cancelledSink"))
+  }
+
+  /// Combines two or more sinks with `fan_out` and discards their materialized values
+  /// (`Sink.combine`, `Sink.scala:363-376`).
+  #[must_use]
+  pub fn combine_many<Mat: Send + 'static>(
+    first: Sink<In, Mat>,
+    second: Sink<In, Mat>,
+    rest: Vec<Sink<In, Mat>>,
+    fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In>, NotUsed>,
+  ) -> Self {
+    let mut sinks = Vec::with_capacity(rest.len() + 2);
+    sinks.push(first);
+    sinks.push(second);
+    sinks.extend(rest);
+    Sink::combine(sinks, fan_out).map_materialized_value(|_| NotUsed)
+  }
 }
 
 impl<In: Send + 'static> Sink<In, SinkCompletion> {
-  /// Consumes and discards every element (`Sink.ignore`, `Sink.scala:329`).
+  /// Consumes and discards every element (`Sink.ignore`, `Sink.scala:329`,
+  /// `GraphStages.scala:442-476`).
   #[must_use]
   pub fn ignore() -> Self {
-    Self::from_stage(ForeachSink::new(drop::<In>))
+    Self::from_stage(ForeachSink::<In>::ignore()).with_attributes(Attributes::name("ignoreSink"))
+  }
+
+  /// Always backpressures, never cancels, and never consumes any elements (`Sink.never`,
+  /// `Sink.scala:334-335`, `GraphStages.scala:494-510`).
+  #[must_use]
+  pub fn never() -> Self {
+    Self::from_stage(NeverSink::<In>::new()).with_attributes(Attributes::name("neverSink"))
+  }
+
+  /// Invokes `f` for each element (`Sink.foreach`, `Sink.scala:343-344`).
+  ///
+  /// The materialized value completes once upstream finishes, or fails with the stream error or
+  /// an abrupt stage termination.
+  #[must_use]
+  pub fn foreach(f: impl Fn(In) + Send + Sync + 'static) -> Self {
+    Self::from_stage(ForeachSink::new(f)).with_attributes(Attributes::name("foreachSink"))
   }
 
   /// Calls `f` for each element and runs at most `parallelism` of the returned futures together
@@ -150,9 +199,18 @@ impl<In: Send + 'static> Sink<In, SinkCompletion> {
 }
 
 impl<In: Send + 'static> Sink<In, SinkValue<In>> {
-  /// Materializes the first element (`Sink.head`, `Sink.scala:195-200`).
-  fn head() -> Self {
-    Self::from_stage(HeadSink::new()).with_attributes(Attributes::name("headSink"))
+  /// Materializes the first element and cancels upstream (`Sink.head`, `Sink.scala:195-200`,
+  /// `Stages.scala:154`).
+  ///
+  /// The value fails with a [`NoSuchElementError`] if the stream completes without an element,
+  /// and with the error of the stream if it fails.
+  #[must_use]
+  pub fn head() -> Self {
+    let attrs = match InputBufferAttribute::new(1, 1) {
+      | Ok(input_buffer) => Attributes::name("headSink").and_attribute(input_buffer),
+      | Err(_) => Attributes::name("headSink"),
+    };
+    Self::from_stage(HeadSink::new()).with_attributes(attrs)
   }
 
   /// Materializes the last element (`Sink.last`, `Sink.scala:219-224`).
@@ -188,6 +246,115 @@ impl<In: Send + 'static> Sink<In, SinkValue<In>> {
     Flow::from_graph(GraphFlow::from_flow_stage(AccumulateStage::try_reduce(f)))
       .to_mat(Self::head(), Keep::right)
       .named("reduceSink")
+  }
+}
+
+impl<In: Send + 'static> Sink<In, SinkValue<i64>> {
+  /// Counts all incoming elements until upstream completes (`Sink.count`, `Sink.scala:279`,
+  /// `CountSink.scala:30-66`).
+  #[must_use]
+  pub fn count() -> Self {
+    Self::from_stage(CountSink::<In>::new())
+  }
+}
+
+impl<In: Send + 'static> Sink<In, SinkValue<bool>> {
+  /// Completes with `true` if `p` holds for every element (or the stream is empty), and
+  /// cancels upstream with `false` as soon as an element fails `p` (`Sink.forall`,
+  /// `Sink.scala:486-489`).
+  ///
+  /// Adheres to the inherited supervision strategy.
+  #[must_use]
+  pub fn forall(p: impl Fn(In) -> bool + Send + Sync + 'static) -> Self {
+    Flow::from_graph(GraphFlow::from_flow_stage(AccumulateStage::fold_while(
+      true,
+      |&acc| acc,
+      move |acc, element| *acc = *acc && p(element),
+    )))
+    .to_mat(Sink::head(), Keep::right)
+    .named("forallSink")
+  }
+
+  /// Completes with `true` if `p` is `false` for every element (or the stream is empty), and
+  /// cancels upstream with `false` as soon as an element satisfies `p` (`Sink.none`,
+  /// `Sink.scala:511-514`).
+  ///
+  /// Adheres to the inherited supervision strategy.
+  #[must_use]
+  pub fn none(p: impl Fn(In) -> bool + Send + Sync + 'static) -> Self {
+    Flow::from_graph(GraphFlow::from_flow_stage(AccumulateStage::fold_while(
+      true,
+      |&acc| acc,
+      move |acc, element| *acc = *acc && !p(element),
+    )))
+    .to_mat(Sink::head(), Keep::right)
+    .named("noneSink")
+  }
+
+  /// Completes with `true` as soon as an element satisfies `p` (cancelling upstream), and with
+  /// `false` if no element matches or the stream is empty (`Sink.exists`, `Sink.scala:536-539`).
+  ///
+  /// Adheres to the inherited supervision strategy.
+  #[must_use]
+  pub fn exists(p: impl Fn(In) -> bool + Send + Sync + 'static) -> Self {
+    Flow::from_graph(GraphFlow::from_flow_stage(AccumulateStage::fold_while(
+      false,
+      |&acc| !acc,
+      move |acc, element| *acc = *acc || p(element),
+    )))
+    .to_mat(Sink::head(), Keep::right)
+    .named("existsSink")
+  }
+}
+
+impl<In: Send + 'static, Mat: Send + 'static> Sink<In, Vec<Mat>> {
+  /// Combines `sinks` with `fan_out` and collects their materialized values in order
+  /// (`Sink.combine`, `Sink.scala:398-425`).
+  ///
+  /// An empty list cancels upstream immediately (`Sink.cancelled`) and materializes an empty
+  /// `Vec`. A single sink bypasses `fan_out` if and only if the returned fragment is marked with
+  /// [`GraphFragment::is_type_preserving_fan_out`]; otherwise it routes through `fan_out`.
+  #[must_use]
+  pub fn combine(
+    sinks: Vec<Sink<In, Mat>>,
+    fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In>, NotUsed>,
+  ) -> Self {
+    match sinks.len() {
+      | 0 => Sink::cancelled().map_materialized_value(|_| Vec::new()),
+      | 1 => {
+        let strategy = fan_out(1);
+        if strategy.is_type_preserving_fan_out() {
+          let Some(single) = sinks.into_iter().next() else {
+            return Sink::cancelled().map_materialized_value(|_| Vec::new());
+          };
+          return single.map_materialized_value(|mat| vec![mat]);
+        }
+        Self::combine_through(sinks, strategy)
+      },
+      | count => {
+        let strategy = fan_out(count);
+        Self::combine_through(sinks, strategy)
+      },
+    }
+  }
+
+  fn combine_through(sinks: Vec<Sink<In, Mat>>, strategy: GraphFragment<UniformFanOutShape<In>, NotUsed>) -> Self {
+    let count = sinks.len();
+    Sink::from_graph(GraphFragment::new(move |builder| {
+      let (fan_out, fan_out_mat) = strategy.add_to(builder)?;
+      builder.discard(fan_out_mat)?;
+      let empty = builder.not_used();
+      let mut mats = builder.map(empty, move |_| Vec::with_capacity(count))?;
+      for (idx, sink) in sinks.iter().enumerate() {
+        let (inlet, mat) = sink.graph().add_to(builder)?;
+        builder.connect(fan_out.out(idx), inlet)?;
+        mats = builder.combine(mats, mat, |mut values, value| {
+          values.push(value);
+          values
+        })?;
+      }
+      Ok((fan_out.inlet(), mats))
+    }))
   }
 }
 
@@ -299,6 +466,46 @@ impl<In: Send + 'static, Mat: Send + 'static> Sink<In, Mat> {
       let mat = builder.combine(mat, signal, |mat, NotUsed| mat)?;
       Ok((FlowShape::new(inlet, outlet), mat))
     }))
+  }
+
+  /// Combines two sinks with `fan_out` and combines their materialized values via `combine`
+  /// (`Sink.combineMat`, `Sink.scala:382-391`).
+  #[must_use]
+  pub fn combine_mat<Mat1: Send + 'static, Mat2: Send + 'static>(
+    first: Sink<In, Mat1>,
+    second: Sink<In, Mat2>,
+    fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In>, NotUsed>,
+    combine: impl Fn(Mat1, Mat2) -> Mat + Send + Sync + 'static,
+  ) -> Self {
+    let strategy = fan_out(2);
+    Sink::from_graph(GraphFragment::new(move |builder| {
+      let (fan_out, fan_out_mat) = strategy.add_to(builder)?;
+      builder.discard(fan_out_mat)?;
+      let (in1, mat1) = first.graph().add_to(builder)?;
+      let (in2, mat2) = second.graph().add_to(builder)?;
+      builder.connect(fan_out.out(0), in1)?;
+      builder.connect(fan_out.out(1), in2)?;
+      let combined = builder.combine(mat1, mat2, combine)?;
+      Ok((fan_out.inlet(), combined))
+    }))
+  }
+
+  /// Transforms incoming elements with `f` before passing them to this sink (`Sink.contramap`,
+  /// `Sink.scala:48, 144`).
+  #[must_use]
+  pub fn contramap<In2: Send + 'static>(self, f: impl Fn(In2) -> In + Send + Sync + 'static) -> Sink<In2, Mat> {
+    Flow::from_function(f).to_mat(self, Keep::right)
+  }
+
+  /// Materializes this sink immediately, returning its materialized value together with a new
+  /// [`Sink`] that feeds elements into the pre-materialized sink (`Sink.preMaterialize`,
+  /// `Sink.scala:83-86`).
+  ///
+  /// # Errors
+  /// Returns the [`StreamError`] of materializing the inner stream.
+  pub fn pre_materialize(&self, materializer: &StreamMaterializer) -> Result<(Mat, Sink<In, NotUsed>), StreamError> {
+    let (subscriber, mat) = Source::as_subscriber().to_mat(self.clone(), Keep::both).run(materializer)?;
+    Ok((mat, Sink::from_subscriber(subscriber)))
   }
 
   /// Transforms the materialized value of this sink (`Sink.mapMaterializedValue`).

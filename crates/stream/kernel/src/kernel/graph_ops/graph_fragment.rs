@@ -40,6 +40,8 @@ pub struct GraphFragment<S, M> {
   identity: Option<fn() -> M>,
   /// Whether this is the graph of `Source.empty`. Only `Source::empty` sets it.
   empty_source: bool,
+  /// Whether this fragment is a bare `TypePreservingFanOut` stage (`TypePreservingFanOut.scala:44`).
+  type_preserving_fan_out: bool,
 }
 
 impl<S: Shape, M> Clone for GraphFragment<S, M> {
@@ -50,6 +52,7 @@ impl<S: Shape, M> Clone for GraphFragment<S, M> {
       instance: self.instance.clone(),
       identity: self.identity,
       empty_source: self.empty_source,
+      type_preserving_fan_out: self.type_preserving_fan_out,
     }
   }
 }
@@ -68,7 +71,14 @@ impl<S, M> Eq for GraphFragment<S, M> {}
 
 impl<S, M> GraphFragment<S, M> {
   fn from_parts(attributes: Attributes, partial: Result<PartialGraph<S, M>, GraphWiringError>) -> Self {
-    Self { attributes, partial, instance: Arc::new(()), identity: None, empty_source: false }
+    Self {
+      attributes,
+      partial,
+      instance: Arc::new(()),
+      identity: None,
+      empty_source: false,
+      type_preserving_fan_out: false,
+    }
   }
 
   /// Marks this fragment as the identity flow, whose materialized value is `value()`.
@@ -90,6 +100,16 @@ impl<S, M> GraphFragment<S, M> {
   /// (`TraversalBuilder.isEmptySource`, `TraversalBuilder.scala:438-443`).
   pub(crate) const fn is_empty_source(&self) -> bool {
     self.empty_source
+  }
+
+  /// Returns whether this fragment is a bare [`GraphStage`] marked with
+  /// [`GraphStage::is_type_preserving_fan_out`] (`TypePreservingFanOut.scala:44`).
+  ///
+  /// Wrapping the fragment (for example via [`with_attributes`](Self::with_attributes) or
+  /// [`named`](Self::named)) clears this marker so single-sink `Sink::combine` routes through it.
+  #[must_use]
+  pub const fn is_type_preserving_fan_out(&self) -> bool {
+    self.type_preserving_fan_out
   }
 }
 
@@ -125,7 +145,10 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
   pub fn from_stage<G: GraphStage<Shape = S, Mat = M>>(stage: impl Into<StageRef<G>>) -> Self {
     let stage_ref = stage.into();
     let initial = stage_ref.initial_attributes();
-    Self::new(move |builder| Ok(builder.add_mat_raw::<G>(stage_ref, Attributes::none()))).with_attributes(initial)
+    let type_preserving_fan_out = stage_ref.is_type_preserving_fan_out();
+    let fragment =
+      Self::new(move |builder| Ok(builder.add_mat_raw::<G>(stage_ref, Attributes::none()))).with_attributes(initial);
+    Self { type_preserving_fan_out, ..fragment }
   }
 
   /// Embeds this fragment into `builder` with no additional inherited attributes.

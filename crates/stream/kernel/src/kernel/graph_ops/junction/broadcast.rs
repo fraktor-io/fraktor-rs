@@ -166,6 +166,10 @@ impl<T: Clone + Send + 'static> GraphStage for Broadcast<T> {
   type Shape = UniformFanOutShape<T>;
   type Mat = NotUsed;
 
+  fn is_type_preserving_fan_out(&self) -> bool {
+    true
+  }
+
   fn inlet_count(&self) -> usize {
     1
   }

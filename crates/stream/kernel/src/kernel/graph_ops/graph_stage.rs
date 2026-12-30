@@ -41,6 +41,15 @@ pub trait GraphStage: Send + Sync + 'static {
     Attributes::none()
   }
 
+  /// Returns `true` when this stage is a type-preserving fan-out whose single-sink bypass is safe
+  /// (`TypePreservingFanOut`, `TypePreservingFanOut.scala:44`).
+  ///
+  /// Only [`Broadcast`](super::junction::Broadcast) and [`Balance`](super::junction::Balance) return
+  /// `true`; [`Partition`](super::junction::Partition) and wrapped fragments return `false`.
+  fn is_type_preserving_fan_out(&self) -> bool {
+    false
+  }
+
   /// Number of inlets.
   fn inlet_count(&self) -> usize;
 
