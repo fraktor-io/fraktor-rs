@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
@@ -20,6 +21,10 @@ STEP_LOOP_HEAD_RE = re.compile(r"\b(?:for|while)\s+[^{;]+\{")
 STEP_CHECK_RE = re.compile(r"\b(?:assert\w*!|Err\s*\(|panic!|bail!|Diverged\b)|\?;")
 RAW_STRING_START = re.compile(r'(?:[bc])?r(#*)"')
 CHAR_LITERAL = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^\\'\n])'")
+# Where a comment or literal can start, and the ends and starts of a nested block comment.
+LEX_START = re.compile(r"""//|/\*|(?:[bc])?r\#*"|["']""")
+BLOCK_COMMENT_MARKER = re.compile(r"/\*|\*/")
+NOT_NEWLINE = re.compile(r"[^\n]")
 MATCH_HEAD_RE = re.compile(r"\bmatch\s+([^{;]+?)\{")
 ACTION_SCRUTINEE_RE = re.compile(r"\b(?:action|action_taken|action_name|step_action|quint_action|step)\b", re.I)
 STRING_ARM_RE = re.compile(r'"[^"]+"\s*=>')
@@ -65,9 +70,7 @@ def lex_rust(text: str) -> tuple[str, str]:
     code, masked = list(text), list(text)
 
     def blank(chars: list[str], start: int, end: int) -> None:
-        for index in range(start, end):
-            if chars[index] != "\n":
-                chars[index] = " "
+        chars[start:end] = NOT_NEWLINE.sub(" ", text[start:end])
 
     index, length = 0, len(text)
     while index < length:
@@ -78,14 +81,12 @@ def lex_rust(text: str) -> tuple[str, str]:
             blank(code, index, end)
             blank(masked, index, end)
         elif text.startswith("/*", index):
-            depth, end = 1, index + 2
-            while end < length and depth:
-                if text.startswith("/*", end):
-                    depth, end = depth + 1, end + 2
-                elif text.startswith("*/", end):
-                    depth, end = depth - 1, end + 2
-                else:
-                    end += 1
+            depth, end = 0, length
+            for marker in BLOCK_COMMENT_MARKER.finditer(text, index):
+                depth += 1 if marker[0] == "/*" else -1
+                if depth == 0:
+                    end = marker.end()
+                    break
             blank(code, index, end)
             blank(masked, index, end)
         elif not after_ident and (raw := RAW_STRING_START.match(text, index)):
@@ -103,11 +104,13 @@ def lex_rust(text: str) -> tuple[str, str]:
             blank(masked, index + 1, char.end() - 1)
             end = char.end()
         else:
-            end = index + 1
+            following = LEX_START.search(text, index + 1)
+            end = following.start() if following else length
         index = end
     return "".join(code), "".join(masked)
 
 
+@functools.lru_cache(maxsize=None)
 def strip_comments(text: str) -> str:
     """Remove `/* ... */` and `// ...` comments while preserving string, raw-string, and char literals."""
     return lex_rust(text)[0]

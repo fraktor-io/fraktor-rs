@@ -23,6 +23,10 @@ ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u\{([0-9a-fA-F_]{1,8})\}|\n\s*|(.))
 SIMPLE_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\", "'": "'", '"': '"'}
 RAW_STRING_START = re.compile(r"(?<![\w])[bc]?r(#*)\"")
 CHAR_LITERAL = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]{1,6}\}|.)|[^\\'\n])'")
+# Where a comment or literal can start, and the ends and starts of a nested block comment.
+LEX_START = re.compile(r"""//|/\*|[bc]?r\#*"|["']""")
+BLOCK_COMMENT_MARKER = re.compile(r"/\*|\*/")
+NOT_NEWLINE = re.compile(r"[^\n]")
 LOCAL_REF = re.compile(r"(?<![\w/&])#(\d+)\b")
 URL_REF = re.compile(r"(?i:github\.com)/([\w.-]+/[\w.-]+)/(?:issues|pull)/(\d+)\b")
 
@@ -52,9 +56,7 @@ def mask(text: str, strings: bool = True) -> str:
     out = list(text)
 
     def blank(start: int, end: int) -> None:
-        for index in range(start, end):
-            if out[index] != "\n":
-                out[index] = " "
+        out[start:end] = NOT_NEWLINE.sub(" ", text[start:end])
 
     index, size = 0, len(text)
     while index < size:
@@ -63,16 +65,12 @@ def mask(text: str, strings: bool = True) -> str:
             end = text.find("\n", index)
             end = size if end < 0 else end
         elif text.startswith("/*", index):
-            depth, end = 0, index
-            while end < size:
-                if text.startswith("/*", end):
-                    depth, end = depth + 1, end + 2
-                elif text.startswith("*/", end):
-                    depth, end = depth - 1, end + 2
-                    if depth == 0:
-                        break
-                else:
-                    end += 1
+            depth, end = 0, size
+            for marker in BLOCK_COMMENT_MARKER.finditer(text, index):
+                depth += 1 if marker[0] == "/*" else -1
+                if depth == 0:
+                    end = marker.end()
+                    break
         elif raw := RAW_STRING_START.match(text, index):
             close = text.find('"' + raw[1], raw.end())
             end = size if close < 0 else close + 1 + len(raw[1])
@@ -87,7 +85,8 @@ def mask(text: str, strings: bool = True) -> str:
             end = char.end()
             literal = True
         else:
-            index += 1
+            following = LEX_START.search(text, index + 1)
+            index = following.start() if following else size
             continue
         if strings or not literal:
             blank(index, end)
