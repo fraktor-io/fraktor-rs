@@ -61,6 +61,9 @@ const NAME: &str = "SystemDrop";
 /// What a wait is for that must not end: far less than the 60 seconds that `close` waits.
 const SOON: Duration = Duration::from_secs(20);
 
+/// How long an owner that has to wait is watched, to see that it does not return.
+const WATCH: Duration = Duration::from_millis(20);
+
 thread_local! {
   /// Whether this thread is inside the drop of the system.
   static IN_DROP: Cell<bool> = const { Cell::new(false) };
@@ -300,6 +303,8 @@ pub struct DroppedSystem {
   seen: Arc<Seen>,
   work: Arc<Mutex<Option<Work>>>,
   let_go: Option<mpsc::Sender<()>>,
+  /// How long the thread of the owner takes to come to the drop.
+  delay: Duration,
 }
 
 impl DroppedSystem {
@@ -325,6 +330,7 @@ impl DroppedSystem {
       seen: Arc::new(seen),
       work: Arc::default(),
       let_go: None,
+      delay: Duration::ZERO,
     }
   }
 
@@ -459,6 +465,13 @@ impl DroppedSystem {
     self.settle();
   }
 
+  /// Drops the system on a thread that a busy machine starts long after it was asked to.
+  #[cfg(feature = "tokio")]
+  pub fn drop_system_late(&mut self) {
+    self.delay = dilated(WATCH * 10);
+    self.drop_system();
+  }
+
   /// Does `work` where the owner lives, and waits for what must follow.
   fn leave(&mut self, work: impl FnOnce() + Send + 'static) {
     let work = OnDrop(Some(self.marked(work)));
@@ -496,8 +509,9 @@ impl DroppedSystem {
 
   /// `work`, which leaves its marks when it begins and when it has returned.
   fn marked(&self, work: impl FnOnce() + Send + 'static) -> Work {
-    let seen = Arc::clone(&self.seen);
+    let (seen, delay) = (Arc::clone(&self.seen), self.delay);
     Box::new(move || {
+      thread::sleep(delay);
       seen.owner_gone.store(true, Ordering::SeqCst);
       IN_DROP.set(true);
       work();
@@ -512,7 +526,9 @@ impl DroppedSystem {
     let is_held = self.let_go.is_some();
     let waits = is_held && self.scene.home == Home::OwnThread && self.scene.limit == Limit::NeverPasses;
     if waits {
-      thread::sleep(dilated(Duration::from_millis(20)));
+      // The thread of the owner may start late, and before that there is nothing to watch.
+      comes_true(SOON, || self.owner_gone());
+      thread::sleep(dilated(WATCH));
     } else {
       comes_true(SOON, || self.returned());
     }
@@ -551,7 +567,12 @@ impl DroppedSystem {
 
   /// Whether the system is still there after its owner has gone.
   pub fn is_kept(&self) -> bool {
-    self.seen.owner_gone.load(Ordering::SeqCst) && self.part.strong_count() > 0
+    self.owner_gone() && self.part.strong_count() > 0
+  }
+
+  /// Whether the owner has come to the drop.
+  fn owner_gone(&self) -> bool {
+    self.seen.owner_gone.load(Ordering::SeqCst)
   }
 }
 

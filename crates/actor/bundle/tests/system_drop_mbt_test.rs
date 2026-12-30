@@ -322,3 +322,26 @@ fn drop_on_the_std_runtime_matches_the_cached_walks() {
 fn drop_on_the_std_runtime_rejects_the_cached_mutants() {
   std_runtime_rejects_each_mutant(ReplayMode::Cache);
 }
+
+/// The walk of `waitingDropTest`, with an owner whose thread comes late to the drop. A
+/// host starts that thread without a promise of when it runs (#3775).
+#[cfg(feature = "tokio")]
+#[test]
+fn a_late_owner_is_seen_waiting_for_its_system() {
+  for subject in [Subject::Boundary, Subject::StdRuntime] {
+    for workers in [Workers::OneWorker, Workers::TwoWorkers] {
+      let (runner, threads, limit) = (Runner::Pool, Threads::Starting, Limit::NeverPasses);
+      let scene = Scene { runner, threads, home: Home::OwnThread, workers, limit };
+      let mut system = DroppedSystem::start(subject, scene);
+      system.hold();
+      system.drop_system_late();
+      let seen = |system: &DroppedSystem| {
+        let completed = system.end().is_some_and(TerminationFuture::is_completed);
+        (system.returned(), system.stopped(), completed, system.is_kept())
+      };
+      assert_eq!(seen(&system), (false, Stopped::AtWork, false, true), "{subject:?} with {workers:?} waits");
+      system.let_go();
+      assert_eq!(seen(&system), (true, Stopped::AfterDrop, true, false), "{subject:?} with {workers:?} has ended");
+    }
+  }
+}
