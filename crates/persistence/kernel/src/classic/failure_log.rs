@@ -16,6 +16,7 @@
 
 //! What a persistent actor logs of its failures unless its behavior does something else.
 
+use alloc::format;
 use core::fmt::Display;
 
 use fraktor_actor_kernel::kernel::{
@@ -28,7 +29,11 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
 };
 
-use super::{CommandContext, PersistentActorBehavior, RecoveryContext};
+use super::{CommandContext, PersistentActorBehavior, RecoveryContext, RecoveryEvent};
+use crate::{
+  journal::protocol::DeleteMessagesFailure,
+  snapshot::protocol::{delete_many::DeleteSnapshotsFailure, DeleteSnapshotFailure, SaveSnapshotFailure},
+};
 
 /// Logs a failed recovery (`Eventsourced.scala:161-179`).
 pub(super) fn recovery_failure<B: PersistentActorBehavior>(
@@ -90,6 +95,53 @@ pub(super) fn snapshot_skipped(context: &ActorContext<'_>, persistence_id: &str)
     "Snapshot load error for persistenceId [{}]. Replaying all events since snapshot-is-optional=true",
     &[persistence_id],
   );
+}
+
+/// Handles an unhandled command-side message (`Eventsourced.scala:315-343`).
+pub(super) fn unhandled_command(context: &mut ActorContext<'_>, persistence_id: &str, message: Message) {
+  if matches!(message.downcast_ref::<RecoveryEvent>(), Some(RecoveryEvent::RecoveryCompleted)) {
+    return;
+  }
+  if let Some(SaveSnapshotFailure { metadata, cause }) = message.downcast_ref::<SaveSnapshotFailure>() {
+    let metadata = format!("{metadata:?}");
+    let cause_type = cause.cause_type();
+    LogPublisher::for_actor(context).log(
+      LogLevel::Warning,
+      "Failed to saveSnapshot given metadata [{}] due to: [{}: {}]",
+      &[&metadata as &dyn Display, &cause_type, cause],
+    );
+    return;
+  }
+  if let Some(DeleteSnapshotFailure { metadata, cause }) = message.downcast_ref::<DeleteSnapshotFailure>() {
+    let metadata = format!("{metadata:?}");
+    let cause_type = cause.cause_type();
+    LogPublisher::for_actor(context).log(
+      LogLevel::Warning,
+      "Failed to deleteSnapshot given metadata [{}] due to: [{}: {}]",
+      &[&metadata as &dyn Display, &cause_type, cause],
+    );
+    return;
+  }
+  if let Some(DeleteSnapshotsFailure { criteria, cause }) = message.downcast_ref::<DeleteSnapshotsFailure>() {
+    let criteria = format!("{criteria:?}");
+    let cause_type = cause.cause_type();
+    LogPublisher::for_actor(context).log(
+      LogLevel::Warning,
+      "Failed to deleteSnapshots given criteria [{}] due to: [{}: {}]",
+      &[&criteria as &dyn Display, &cause_type, cause],
+    );
+    return;
+  }
+  if let Some(DeleteMessagesFailure { cause, to_sequence_nr }) = message.downcast_ref::<DeleteMessagesFailure>() {
+    let cause_type = cause.cause_type();
+    LogPublisher::for_actor(context).log(
+      LogLevel::Warning,
+      "Failed to deleteMessages toSequenceNr [{}] for persistenceId [{}] due to [{}: {}].",
+      &[to_sequence_nr as &dyn Display, &persistence_id, &cause_type, cause],
+    );
+    return;
+  }
+  context.unhandled(message);
 }
 
 fn error(context: &ActorContext<'_>, cause: &ActorError, template: &str, args: &[&dyn Display]) {

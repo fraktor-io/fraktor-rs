@@ -25,7 +25,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria;
 
-use super::{runtime_state::RuntimeState, EventsourcedError, PersistentActorBehavior};
+use super::{failure_log, runtime_state::RuntimeState, EventsourcedError, PersistentActorBehavior};
 use crate::delivery::{DeliveryError, DeliverySnapshot};
 
 /// Mutable context for a classic persistent actor while handling commands or persist callbacks.
@@ -67,6 +67,19 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
   #[must_use]
   pub fn sender(&self) -> ActorRef {
     self.actor_ctx.sender()
+  }
+
+  /// Reports `message` as one this persistent actor did not handle (`Eventsourced.scala:315-343`).
+  ///
+  /// Logs a warning for unhandled
+  /// [`SaveSnapshotFailure`](crate::snapshot::protocol::SaveSnapshotFailure),
+  /// [`DeleteSnapshotFailure`](crate::snapshot::protocol::DeleteSnapshotFailure),
+  /// [`DeleteSnapshotsFailure`](crate::snapshot::protocol::delete_many::DeleteSnapshotsFailure), and
+  /// [`DeleteMessagesFailure`](crate::journal::protocol::DeleteMessagesFailure), mutes
+  /// [`RecoveryEvent::RecoveryCompleted`](super::RecoveryEvent::RecoveryCompleted), and delegates any
+  /// other message to [`ActorContext::unhandled`].
+  pub fn unhandled(&mut self, message: Message) {
+    failure_log::unhandled_command(self.actor_ctx, &self.state.persistence_id, message);
   }
 
   /// Returns the highest persisted or replayed sequence number so far.

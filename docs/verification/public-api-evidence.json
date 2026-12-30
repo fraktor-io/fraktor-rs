@@ -2900,7 +2900,8 @@
     "pbt": [
       "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_failure_hooks_run_before_the_actor_stops",
       "crates/persistence/kernel/tests/classic_eventsourced_spec/default_reports_test.rs#the_default_hook_logs_a_failed_recovery",
-      "crates/persistence/kernel/tests/classic_eventsourced_spec/default_reports_test.rs#the_default_hooks_log_a_rejected_and_a_failed_write"
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/default_reports_test.rs#the_default_hooks_log_a_rejected_and_a_failed_write",
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/default_reports_test.rs#unhandled_command_failures_warn_mute_recovery_completed_and_forward_others"
     ],
     "quint": [
       "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt#invariant"
