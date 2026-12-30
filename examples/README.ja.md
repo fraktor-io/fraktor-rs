@@ -440,6 +440,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `stream_typed_actor_flow_ask_test` は実行例と同じアクターとフローを動かし、いくつかの並列数での返信の順序、同時に送る質問の上限、文脈の受け渡し、拒否のエラー、再開、ask のタイムアウト、相手アクターの停止、1 未満の並列数の拒否を確かめる（`cargo test -p fraktor-examples --test integration stream_typed_actor_flow_ask_test`）。
 - `stream_typed_actor_source_backpressure_test` は実行例と同じソースと供給アクターを動かし、完了、失敗、2 種類のあふれ戦略、供給側が消費側より最大 1 件しか先に進まないこと、取り消し、2 種類の完了戦略、確認応答より前に送った仕事でストリームが失敗することを確かめる（`cargo test -p fraktor-examples --test integration stream_typed_actor_source_backpressure_test`）。
 - `stream_typed_actor_sink_ack_test` は実行例と同じシンクとアクターを動かし、終了のメッセージ、各行が確認応答を待つこと、いくつかのまとまりの大きさ、失敗で捨てられる行、書き込みアクターの停止、マテリアライザーの停止を確かめる（`cargo test -p fraktor-examples --test integration stream_typed_actor_sink_ack_test`）。
+- `stream_typed_actor_sink_ack_mbt_test` は Quint モデル `crates/stream-typed/kernel/specs/impl/stream_typed_row_writer_example_impl.qnt` の実行列を、実際のストリームが `row_sink` から行を送る `row_writer` で再生し、確認応答を保留している間の完了と失敗も確かめる。規則を 1 つずつ破ったモデルとは、破った規則の報告か停止の所で食い違うことも確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test stream_typed_actor_sink_ack_mbt_test -- --ignored`）。
 - `stream_typed_pubsub_materializer_test` は実行例と同じストリームとアクターを動かし、複数の購読側と発行側、遅い読み手に残る最新 2 件、デスクを閉じても自分のストリームだけが中断されること、停止時にトピックの購読者がいなくなること、マテリアライザーを作れない場合を確かめる（`cargo test -p fraktor-examples --test integration stream_typed_pubsub_materializer_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。

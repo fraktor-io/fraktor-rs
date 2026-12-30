@@ -1,0 +1,12 @@
+-- SPDX-License-Identifier: Apache-2.0
+import RowWriterExample
+
+#print axioms RowWriterExample.completion_waits_for_the_disk
+#print axioms RowWriterExample.completion_stores_the_rest
+#print axioms RowWriterExample.failure_drops_what_the_disk_has_not_stored
+#print axioms RowWriterExample.stopped_writer_changes_nothing
+#print axioms RowWriterExample.finishing_loses_no_row
+#print axioms RowWriterExample.each_event_loses_no_row
+#print axioms RowWriterExample.no_row_is_lost
+#print axioms RowWriterExample.fed_keeps_one_batch
+#print axioms RowWriterExample.at_most_one_batch_waits

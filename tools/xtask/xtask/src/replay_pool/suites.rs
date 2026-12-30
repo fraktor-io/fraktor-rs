@@ -408,6 +408,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "stream_tcp_echo_mbt_test",
       "--test",
+      "stream_typed_actor_sink_ack_mbt_test",
+      "--test",
       "typed_consistent_hashing_router_mbt_test",
       "--test",
       "typed_hotswap_become_mbt_test",
