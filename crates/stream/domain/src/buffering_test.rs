@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{FilterStep, HeldBatch, OverflowStrategyKind};
+use super::{FilterStep, GroupStep, GroupWeight, HeldBatch, OverflowStrategyKind};
 
 #[test]
 fn an_actor_ref_source_refuses_only_the_backpressure_strategy() {
@@ -70,4 +70,36 @@ fn a_batch_finishes_only_without_a_held_acknowledgement() {
   let full = HeldBatch::new(2).add().add().complete();
   assert!(!full.is_finished());
   assert!(full.store().is_finished());
+}
+
+#[test]
+fn a_group_needs_a_positive_minimum_weight() {
+  for minimum in [i64::MIN, -1, 0] {
+    assert_eq!(GroupWeight::new(minimum), None, "{minimum}");
+  }
+  for minimum in [1, i64::MAX] {
+    assert!(GroupWeight::new(minimum).is_some(), "{minimum}");
+  }
+}
+
+#[test]
+fn a_group_is_emitted_once_it_reaches_its_minimum_weight() {
+  let empty = GroupWeight::new(3).expect("a positive minimum");
+  let (light, step) = empty.add(2);
+  assert_eq!(step, GroupStep::Keep);
+  assert_eq!(light.add(0), (light, GroupStep::Keep));
+  for weight in [1, 2, i64::MAX] {
+    assert_eq!(light.add(weight), (empty, GroupStep::Emit), "{weight}");
+  }
+  let widest = GroupWeight::new(i64::MAX).expect("a positive minimum");
+  assert_eq!(widest.add(i64::MAX - 1).1, GroupStep::Keep);
+  assert_eq!(widest.add(i64::MAX), (widest, GroupStep::Emit));
+}
+
+#[test]
+fn a_negative_weight_is_refused_and_changes_nothing() {
+  let light = GroupWeight::new(3).expect("a positive minimum").add(1).0;
+  for weight in [-1, i64::MIN] {
+    assert_eq!(light.add(weight), (light, GroupStep::Refuse), "{weight}");
+  }
 }

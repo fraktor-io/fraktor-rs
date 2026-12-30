@@ -287,6 +287,22 @@ inductive buffering.filter_step.FilterStep where
 | EmitAndComplete : buffering.filter_step.FilterStep
 | Complete : buffering.filter_step.FilterStep
 
+/-- [fraktor_stream_domain::buffering::group_step::GroupStep]
+    Source: 'crates/stream/domain/src/buffering/group_step.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive buffering.group_step.GroupStep where
+| Refuse : buffering.group_step.GroupStep
+| Keep : buffering.group_step.GroupStep
+| Emit : buffering.group_step.GroupStep
+
+/-- [fraktor_stream_domain::buffering::group_weight::GroupWeight]
+    Source: 'crates/stream/domain/src/buffering/group_weight.rs', lines 25:0-28:1
+    Visibility: public -/
+structure buffering.group_weight.GroupWeight where
+  minimum : Std.I64
+  left : Std.I64
+
 /-- [fraktor_stream_domain::buffering::held_batch::HeldBatch]
     Source: 'crates/stream/domain/src/buffering/held_batch.rs', lines 25:0-31:1
     Visibility: public -/
