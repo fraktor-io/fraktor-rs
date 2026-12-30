@@ -36097,9 +36097,9 @@ nodes:
     module: stream-tests
     class: GraphBackedFlowSpec
     test_cases_approx: 15
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
@@ -36108,14 +36108,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 15
+    ported: 15
+    passing: 15
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/graph_backed_flow_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
   name: stream-tests:GraphBalanceSpec
   kind: test
