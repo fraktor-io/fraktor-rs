@@ -436,6 +436,7 @@ pub const fn fraktor_actor_domain::supervision::SupervisionPolicy::default_direc
 pub const fn fraktor_actor_domain::timing::MaxIncrement::between_updates(interval: i64) -> Self	scheduled-clock-rules
 pub const fn fraktor_actor_domain::timing::MaxIncrement::is_reached(self, time: i64, updated_time: i64) -> bool	scheduled-clock-rules
 pub const fn fraktor_actor_domain::timing::time_after_update(current: i64, now: i64) -> i64	scheduled-clock-rules
+pub const fn fraktor_actor_kernel::kernel::actor::ActorContext::stash_capacity(&self) -> CapacityLimit	persistence-classic-eventsourced
 pub const fn fraktor_actor_kernel::kernel::actor::Identify::from_message(message_id: Message) -> Self	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::actor::Props::actor_kind(&self) -> ActorKind	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::actor::Props::with_actor_kind(mut self, actor_kind: ActorKind) -> Self	actor-adapter-supervision

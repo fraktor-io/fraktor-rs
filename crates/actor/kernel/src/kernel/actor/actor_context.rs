@@ -28,6 +28,7 @@ use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::death_watch::WatchNotice;
+use crate::kernel::actor::dispatch_settings::CapacityLimit;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::error::ForeignFunctionRefError;
 use crate::kernel::actor::error::WatchMessageMismatchError;
@@ -411,13 +412,23 @@ impl<'a> ActorContext<'a> {
     if self.local.stash.last().is_some_and(|(last, _)| *last == delivery) {
       return Err(StashError::AlreadyStashed);
     }
-    let (_, stash_capacity) = self.local.capacities;
+    let stash_capacity = self.stash_capacity();
     if !stash_capacity.allows(self.local.stash.len()) {
       return Err(StashOverflowError::new(stash_capacity.bound().unwrap_or(0)).into());
     }
     let sender = self.sender.clone();
     self.local.stash.push((delivery, Envelope::without_recipient(message, sender)));
     Ok(())
+  }
+
+  /// Returns the capacity of every stash of this actor.
+  ///
+  /// The mailbox of the actor sets it, and else its dispatcher or the default
+  /// mailbox. An actor that keeps a second stash bounds it by the same number,
+  /// as each `StashSupport` of a Pekko actor does (`Stash.scala:150-151`).
+  #[must_use]
+  pub const fn stash_capacity(&self) -> CapacityLimit {
+    self.local.capacities.1
   }
 
   /// Returns every stashed message to the front of this actor's mailbox, in
