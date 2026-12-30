@@ -15,8 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Real-path `quint-connect` MBT replay of `specs/interface/system_materializer_guardian_contract.qnt`
-//! against manually driven and multi-threaded pooled `ActorSystem`s and against the Tokio
-//! `spawn_system` (#2787, #3022, #3032).
+//! against manually driven and multi-threaded pooled `ActorSystem`s and against one
+//! that `TokioRuntimeSetup` starts (#2787, #3022, #3032).
 //!
 //! The spec starts a system that is driven by hand or by itself. Each creation on the latter runs
 //! while its internal dispatcher holds every run back, which shows whether the caller waits for the
@@ -32,7 +32,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor::adaptor::{spawn_system, ChannelBoundary, SpawnedActorSystem};
+use fraktor_actor::adaptor::{ChannelBoundary, TokioRuntimeSetup};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -249,10 +249,10 @@ fn waits_for_guardian<T: Send>(internal: &GatedExecutor, create: impl FnOnce() -
 enum Host {
   ByHand(ActorSystem),
   Threads { _system: ActorSystem, internal: GatedExecutor },
-  Tokio { _system: SpawnedActorSystem, _runtime: Runtime, internal: GatedExecutor },
+  Tokio { _system: ActorSystem, _runtime: Runtime, internal: GatedExecutor },
 }
 
-/// What a replay needs of a system before its host takes it over.
+/// What a replay needs of a system besides its host.
 struct Started {
   system: WeakActorSystem,
   terminated: TerminationFuture,
@@ -295,9 +295,11 @@ impl Host {
   fn start_tokio() -> (Self, Started, bool) {
     let runtime = Builder::new_multi_thread().worker_threads(1).enable_time().build().expect("Tokio runtime");
     let internal = GatedExecutor::new();
-    let setup = internal.setup_without_prerequisites();
+    let setup = internal.setup_without_prerequisites().with_setup(TokioRuntimeSetup::new(runtime.handle().clone()));
     let ((system, started), awaited) = waits_for_guardian(&internal, || {
-      spawn_system(runtime.handle(), "SystemMaterializerMbtTokio", setup, Started::prepare)
+      let mut system = ActorSystem::create_with_setup("SystemMaterializerMbtTokio", setup).expect("the system starts");
+      let started = Started::prepare(&mut system);
+      (system, started)
     });
     (Self::Tokio { _system: system, _runtime: runtime, internal }, started, awaited)
   }
