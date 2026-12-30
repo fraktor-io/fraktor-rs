@@ -38953,10 +38953,10 @@ nodes:
     module: stream-tests
     class: SinkSpec
     test_cases_approx: 46
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "45 of 46 cases are ported. SinkSpec.scala:528-545 needs Sink.asPublisher(fanout = true) (FanoutPublisherBridgeStage, pending PR #3790)."
+    kind: ported
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'default-timeout', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -38965,13 +38965,14 @@ nodes:
     coverage: approx
   cases:
     total: 46
-    ported: 45
-    passing: 45
+    ported: 46
+    passing: 46
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/sink_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/SinkTest.java
   name: stream-tests:SinkTest
   kind: test
