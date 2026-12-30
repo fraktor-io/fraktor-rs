@@ -478,6 +478,8 @@ fn an_entry_of_a_referenced_object_without_a_value_below_closes_a_cycle() {
   assert_cycles(&[
     ("a list", "a = {l = [1]}, a = ${b}, b = {l = [${a.l}]}", &["b.l", "a.l", "b.l"]),
     ("nothing below", "a = ${b}, b = {l = ${a.l} [2]}", &["b.l", "a.l", "b.l"]),
+    ("a concatenated object", "a = ${b} {m = 1}, b = {l = ${a.l} [2]}", &["b.l", "a.l", "b.l"]),
+    ("the concatenated entry read first", "0 = ${a.l}, a = ${b} {m = 1}, b = {l = ${a.l} [2]}", &["b.l", "a.l", "b.l"]),
     ("the entry read first", "0 = ${b.l}, a = {l = [1]}, a = ${b}, b = {l = ${a.l} [2]}", &["b.l", "a.l", "b.l"]),
   ]);
   assert_resolves(&[(
