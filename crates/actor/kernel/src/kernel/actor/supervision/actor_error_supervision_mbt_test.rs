@@ -34,10 +34,7 @@ use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
 use crate::kernel::{
-  actor::supervision::{
-    describing_catcher::DescribingCatcher, run_actor_hook, ActorError, FailureDescriptions, FailureKind, HookOutcome,
-  },
-  sync::Arc,
+  actor::supervision::{run_actor_hook, ActorError, FailureDescriptions, FailureKind, HookOutcome},
   tests::{assert_rejects_mutants, pick_bool, pick_value, run_mbt, TraceMutant, UnwindCatcher},
 };
 
@@ -175,11 +172,11 @@ impl ActorErrorSupervisionDriver {
         self.last_cause_type = "none";
         self.last_message_present = false;
       },
-      | HookOutcome::Failed { resolution, message, cause_type, cause } => {
-        self.last_resolution = resolution_label(resolution);
-        self.last_message_present = message.is_some();
+      | HookOutcome::Failed(failure) => {
+        self.last_resolution = resolution_label(failure.resolution);
+        self.last_message_present = failure.message.is_some();
         self.supervision_entries += 1;
-        let rebuilt = HookOutcome::Failed { resolution, message, cause_type, cause };
+        let rebuilt = HookOutcome::Failed(failure);
         let failure_cause = rebuilt.into_failure_cause(FailureKind::MessageHandling);
         self.last_cause_type = if let Some(fc) = failure_cause.as_ref() {
           if fc.is::<DomainErrorA>() {
@@ -239,7 +236,7 @@ impl ReplayDriver for ActorErrorSupervisionDriver {
       },
       | "succeedStep" => {
         let dp = pick_bool(step, "dp")?;
-        let outcome = run_actor_hook(active_catcher, dp, || Ok(()));
+        let outcome = run_actor_hook(active_catcher, None, dp, || Ok(()));
         self.last_action = "succeed";
         self.last_raised_tag = "none";
         self.last_death_pact = dp;
@@ -249,7 +246,7 @@ impl ReplayDriver for ActorErrorSupervisionDriver {
         let tag: String = pick_value(step, "tag")?;
         let dp = pick_bool(step, "dp")?;
         let (err, label) = make_domain_error(&tag)?;
-        let outcome = run_actor_hook(active_catcher, dp, || Err(err));
+        let outcome = run_actor_hook(active_catcher, None, dp, || Err(err));
         self.last_action = "failByError";
         self.last_raised_tag = label;
         self.last_death_pact = dp;
@@ -258,7 +255,7 @@ impl ReplayDriver for ActorErrorSupervisionDriver {
       },
       | "failByPanicStep" => {
         let dp = pick_bool(step, "dp")?;
-        let outcome = run_actor_hook(active_catcher, dp, || -> result::Result<(), ActorError> {
+        let outcome = run_actor_hook(active_catcher, None, dp, || -> result::Result<(), ActorError> {
           panic!("mbt panic");
         });
         self.last_action = "failByPanic";
@@ -272,7 +269,7 @@ impl ReplayDriver for ActorErrorSupervisionDriver {
         let dp = pick_bool(step, "dp")?;
         let (err, _) = make_domain_error(&tag)?;
         let over_catcher = PanicOverErrorCatcher;
-        let outcome = run_actor_hook(Some(&over_catcher), dp, || Err(err));
+        let outcome = run_actor_hook(Some(&over_catcher), None, dp, || Err(err));
         self.last_action = "failByPanicOverError";
         self.last_raised_tag = "panic";
         self.last_death_pact = dp;
@@ -283,9 +280,8 @@ impl ReplayDriver for ActorErrorSupervisionDriver {
         let tag: String = pick_value(step, "tag")?;
         let dp = pick_bool(step, "dp")?;
         let (err, label) = make_returned_panic(&tag)?;
-        let inner = Arc::from(Box::new(UnwindCatcher) as Box<dyn FailureCatcher>);
-        let describing = DescribingCatcher::wrap(inner, FailureDescriptions::empty().with::<ListedPanic>());
-        let outcome = run_actor_hook(self.has_catcher.then_some(describing.as_ref()), dp, || Err(err));
+        let descriptions = FailureDescriptions::empty().with::<ListedPanic>();
+        let outcome = run_actor_hook(active_catcher, Some(&descriptions), dp, || Err(err));
         self.last_action = "failByReturnedPanic";
         self.last_raised_tag = label;
         self.last_death_pact = dp;

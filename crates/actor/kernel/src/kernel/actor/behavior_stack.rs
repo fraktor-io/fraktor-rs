@@ -69,6 +69,12 @@ impl BehaviorStack {
     Self { frames: Vec::new() }
   }
 
+  /// Returns whether no `become` frame is installed above the initial `receive`.
+  #[inline]
+  pub(crate) fn is_empty(&self) -> bool {
+    self.frames.is_empty()
+  }
+
   /// Installs `frame` as the new head, dropping the previous head below it.
   ///
   /// Mirrors `become(frame, discardOld = true)`, which is

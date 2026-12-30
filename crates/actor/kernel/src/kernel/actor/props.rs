@@ -59,6 +59,7 @@ pub struct Props {
   factory: ActorFactory,
   actor_log_class: ActorLogClass,
   actor_kind: ActorKind,
+  has_delivery_hooks: bool,
   mailbox_requirement: Option<Arc<MailboxRequirement>>,
   dispatcher: Option<Arc<str>>,
   mailbox: Option<Arc<str>>,
@@ -263,6 +264,7 @@ impl Props {
         as Box<dyn Fn(&mut ActorContext<'_>) -> Box<dyn Actor> + Send + Sync>),
       actor_log_class: ActorLogClass::of::<A>(),
       actor_kind: ActorKind::Classic,
+      has_delivery_hooks: false,
       mailbox_requirement: A::mailbox_requirement().map(Arc::new),
       dispatcher: None,
       mailbox: None,
@@ -290,6 +292,7 @@ impl Props {
   {
     let mut props = Self::new(move || DiagnosticActorAdapter::new(factory(LogPublisher::unbound())));
     props.actor_log_class = ActorLogClass::of::<A>();
+    props.has_delivery_hooks = true;
     props
   }
 
@@ -598,6 +601,7 @@ impl Props {
       factory: Arc::clone(&self.factory),
       actor_log_class: self.actor_log_class,
       actor_kind: self.actor_kind,
+      has_delivery_hooks: self.has_delivery_hooks,
       mailbox_requirement: self.mailbox_requirement.clone(),
       dispatcher: self.dispatcher.clone(),
       mailbox: self.mailbox.clone(),
@@ -616,6 +620,12 @@ impl Props {
   pub(crate) fn actor_log_class(&self) -> ActorLogClass {
     self.actor_log_class
   }
+
+  /// Returns whether instances built from this recipe override
+  /// `Actor::enter_delivery` / `Actor::leave_delivery` (`Props::diagnostic`).
+  pub(crate) const fn has_delivery_hooks(&self) -> bool {
+    self.has_delivery_hooks
+  }
 }
 
 impl Clone for Props {
@@ -624,6 +634,7 @@ impl Clone for Props {
       factory: Arc::clone(&self.factory),
       actor_log_class: self.actor_log_class,
       actor_kind: self.actor_kind,
+      has_delivery_hooks: self.has_delivery_hooks,
       mailbox_requirement: self.mailbox_requirement.clone(),
       dispatcher: self.dispatcher.clone(),
       mailbox: self.mailbox.clone(),

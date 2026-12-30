@@ -52,7 +52,7 @@ pub use failure_cause::FailureCause;
 pub use failure_descriptions::FailureDescriptions;
 pub use failure_kind::FailureKind;
 pub use guardian_supervisor_strategy::GuardianSupervisorStrategy;
-pub(crate) use hook_outcome::{run_actor_hook, HookOutcome};
+pub(crate) use hook_outcome::{run_actor_hook, ActorHookFailure, HookOutcome};
 pub use into_callback_result::IntoCallbackResult;
 pub use restart_limit::RestartLimit;
 pub use restart_window::RestartWindow;
