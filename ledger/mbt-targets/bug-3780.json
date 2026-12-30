@@ -1,0 +1,18 @@
+{
+  "issue": 3780,
+  "behavior": "An expectation of a persistence testkit finds a write however often threads hand it on and however long another actor works meanwhile (TestKit.scala:329-358, TestOps.scala:153-264)",
+  "spec": "crates/persistence-testkit/bundle/specs/interface/persisted_expectation_contract.qnt",
+  "module": "persisted_expectation_contract",
+  "run": "nothingAfterTheExpectedOneTest",
+  "replay": "persisted-expectation",
+  "evidence": {
+    "operation": "On a real actor system, expect events of the journal and snapshots of the store while other threads hand the writes on and while another actor works for longer than the limit",
+    "observation": "Each expectation of PersistenceTestKit and SnapshotTestKit returns the next write, fails without moving its position, or reports a write that it did not expect, as the contract says",
+    "pending": {
+      "quint": "Locally, quint test passes 7 runs, and three of the four broken versions break the invariant at once; no CI run is recorded yet",
+      "reach": "Locally, testkits_answer_an_expectation_like_the_contract passes on live and cached traces; no CI run is recorded yet",
+      "rust": "Locally, testkits_leave_each_broken_contract_where_it_differs names the action and both answers for the four broken versions; no CI run is recorded yet",
+      "before_fix": "Locally, the replay on the sources before the fix stops at `step 1 expectNextOfArriving.answer: expected \"Received 1\", got \"Failed\"`; no CI run is recorded"
+    }
+  }
+}

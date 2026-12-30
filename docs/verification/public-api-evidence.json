@@ -2783,6 +2783,7 @@
   },
   "persistence-actor-testkit": {
     "mbt": [
+      "persisted-expectation",
       "persistence-processing-policy"
     ],
     "pbt": [
@@ -2799,11 +2800,12 @@
       "crates/persistence-testkit/bundle/tests/persistence_test_kit_spec.rs#a_deletion_does_not_move_the_position_of_the_next_expected_event"
     ],
     "quint": [
+      "crates/persistence-testkit/bundle/specs/interface/persisted_expectation_contract.qnt#invariant",
       "crates/persistence-testkit/bundle/specs/interface/persistence_processing_policy_contract.qnt#countsHold",
       "crates/persistence-testkit/bundle/specs/interface/persistence_processing_policy_contract.qnt#previousIsBack",
       "crates/persistence-testkit/bundle/specs/interface/persistence_processing_policy_contract.qnt#usedUpIsNotActive"
     ],
-    "scope": "Verify actor-backed PersistenceTestKit and SnapshotTestKit plugins, expectation cursors, recovery preloading, clear modes, and stackable rejection/failure processing policies. The replay runs the counted policies, their restoration, and policies set by another thread during a write on the journal and on the snapshot store."
+    "scope": "Verify actor-backed PersistenceTestKit and SnapshotTestKit plugins, expectation cursors, recovery preloading, clear modes, and stackable rejection/failure processing policies. The replay runs the counted policies, their restoration, and policies set by another thread during a write on the journal and on the snapshot store. persisted_expectation_contract.qnt covers what an expectation of either kit answers while other actors work and threads hand the writes on."
   },
   "persistence-adaptor-std-driver": {
     "pbt": [
