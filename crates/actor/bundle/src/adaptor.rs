@@ -22,8 +22,6 @@
 
 mod channel_boundary;
 mod manual_runtime_setup;
-#[cfg(feature = "tokio")]
-mod spawned_actor_system;
 mod std_dispatcher_prerequisites;
 mod std_runtime_setup;
 #[cfg(feature = "tokio")]
@@ -38,8 +36,6 @@ mod wait_driver;
 
 pub use channel_boundary::ChannelBoundary;
 pub use manual_runtime_setup::ManualRuntimeSetup;
-#[cfg(feature = "tokio")]
-pub use spawned_actor_system::{spawn_system, SpawnedActorSystem};
 pub use std_dispatcher_prerequisites::std_dispatcher_prerequisites;
 pub use std_runtime_setup::StdRuntimeSetup;
 #[cfg(feature = "tokio")]

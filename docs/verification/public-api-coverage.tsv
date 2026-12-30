@@ -1,5 +1,4 @@
 api	profile
-pub async fn fraktor_actor::adaptor::SpawnedActorSystem::shutdown(mut self) -> Result<Terminated, JoinError>	tokio-spawned-system-end
 pub async fn fraktor_actor_adaptor_tokio::TokioTickDriver::shutdown(&self) -> Result<(), Arc<JoinError>>	tokio-tick-driver
 pub async fn fraktor_actor_kernel::kernel::pattern::StatusReply::flatten_status_future(future: impl Future<Output = Result<Self, Arc<dyn Error + Send + Sync>>>) -> Result<Message, Arc<dyn Error + Send + Sync>>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::after<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> F::Output where F: Future, W: Future<Output = ()>	gap-actor-time
@@ -3605,12 +3604,10 @@ pub enum fraktor_testkit::test_kit::AutoPilotControl	gap-testkit-state
 pub enum fraktor_testkit_typed::FishingOutcome	gap-testkit-state
 pub enum fraktor_testkit_typed::behavior_test_kit::effect::Effect<T: 'static>	behavior-test-kit-recorded-effects
 pub fn fraktor_actor::adaptor::ChannelBoundary::new() -> Self	gap-host-sync
-pub fn fraktor_actor::adaptor::SpawnedActorSystem::when_terminated(&self) -> TerminationFuture	gap-host-sync
 pub fn fraktor_actor::adaptor::TokioRuntimeSetup::current() -> Self	tokio-runtime-setup
 pub fn fraktor_actor::adaptor::TokioRuntimeSetup::try_current() -> Result<Self, TryCurrentError>	tokio-runtime-setup
 pub fn fraktor_actor::adaptor::TracingLogger::new() -> Self	gap-host-sync
 pub fn fraktor_actor::adaptor::attach_wait_driver(system: &ActorSystem)	gap-host-sync
-pub fn fraktor_actor::adaptor::spawn_system<T>(handle: &Handle, name: &str, setup: ActorSystemSetup, initialize: impl FnOnce(&mut ActorSystem) -> T) -> (SpawnedActorSystem, T)	gap-host-sync
 pub fn fraktor_actor::adaptor::std_dispatcher_prerequisites() -> DispatcherPrerequisites	data-value
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::capacity(&self) -> usize	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::dropped_envelopes(&self) -> u64	embassy-host-signal
@@ -5602,7 +5599,6 @@ pub fn fraktor_actor_port::thread::ThreadNumbers::next_number(&self) -> usize	th
 pub fn fraktor_actor_port::thread::ThreadSpawner::spawn(&self, name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread>	thread-names
 pub fn fraktor_actor_typed::TypedActorBundle::create<T: Send + 'static>(guardian_behavior: Behavior<T>, name: &str) -> ActorSystem<T>	typed-actor-bundle
 pub fn fraktor_actor_typed::TypedActorBundle::create_with_setup<T: Send + 'static>(guardian_behavior: Behavior<T>, name: &str, setup: ActorSystemSetup) -> ActorSystem<T>	typed-actor-bundle
-pub fn fraktor_actor_typed::TypedActorBundle::spawn_on_tokio<T: Clone + Send + Sync + 'static>(handle: &Handle, system_name: &str, setup: ActorSystemSetup, behavior: Behavior<T>, actor_name: &str) -> Result<(SpawnedActorSystem, ActorRef<T>), ActorCreationError>	typed-actor-bundle-tokio
 pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::declare(&mut self, child: K, parent: K) -> Vec<SubclassRoute<K>>	typed-event-subclass-links
 pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::reaches(&self, from: K, to: K) -> bool	typed-event-subclass-links
 pub fn fraktor_actor_typed_domain::receptionist::Registry::deregister(&mut self, key: &K, actor: &A) -> Option<bool>	typed-receptionist
@@ -13264,7 +13260,6 @@ pub mod fraktor_testkit_typed::logging_test_kit	namespace
 pub mod fraktor_testkit_typed::test_probe	namespace
 pub struct fraktor_actor::adaptor::ChannelBoundary	gap-host-sync
 pub struct fraktor_actor::adaptor::ManualRuntimeSetup	manual-runtime-setup
-pub struct fraktor_actor::adaptor::SpawnedActorSystem	gap-host-sync
 pub struct fraktor_actor::adaptor::StdRuntimeSetup	std-runtime-setup
 pub struct fraktor_actor::adaptor::TokioRuntimeSetup	tokio-runtime-setup
 pub struct fraktor_actor::adaptor::TracingLogger	gap-host-sync

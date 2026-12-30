@@ -23,7 +23,7 @@ workspace = true
 [features]
 default = ["std"]
 std = ["fraktor-actor/std", "fraktor-actor-typed-kernel/blocking-api"]
-tokio = ["std", "fraktor-actor/tokio", "dep:tokio"]
+tokio = ["std", "fraktor-actor/tokio"]
 wasm = ["fraktor-actor/wasm"]
 embassy = ["fraktor-actor/embassy"]
 tracing = ["std", "fraktor-actor/tracing"]
@@ -33,7 +33,6 @@ test-support = ["fraktor-actor/test-support"]
 fraktor-actor = { workspace = true, default-features = false }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-typed-kernel = { workspace = true }
-tokio = { version = "1", default-features = false, features = ["rt"], optional = true }
 
 [dev-dependencies]
 fraktor-actor-adaptor-std = { workspace = true }

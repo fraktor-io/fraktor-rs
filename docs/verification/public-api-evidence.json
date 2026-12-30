@@ -8881,12 +8881,6 @@
     ],
     "scope": "A system on the runtime of a TokioRuntimeSetup does all its work without a caller that drives it (#3601). unattended_progress_mbt_test replays messages, new actors, receive timeouts, timeouts of asks, termination and its callbacks on real runtimes with one and four workers. The tests check that a caller cannot drive such a system, and that current and try_current take the runtime of the caller."
   },
-  "tokio-spawned-system-end": {
-    "pbt": [
-      "crates/actor/bundle/tests/port_contract/spawned_system.rs#shutdown_answers_with_the_end_of_the_root_guardian_once_every_actor_has_stopped"
-    ],
-    "scope": "SpawnedActorSystem::shutdown answers with the end of the root guardian, the same one that when_terminated gives, once every actor has stopped. The cases are systems with no actor, one actor and four actors, and a system whose termination was asked for before."
-  },
   "tokio-spawner": {
     "mbt": [
       "tokio-spawner"
@@ -8911,13 +8905,6 @@
       "crates/actor-typed/bundle/tests/typed_actor_bundle_spec.rs#create_with_setup_keeps_the_prerequisites_of_the_caller"
     ],
     "scope": "TypedActorBundle starts a typed system on the standard library whose guardian answers messages and ends the system when it stops. It adds the std dispatcher prerequisites and keeps the ones of the caller's setup."
-  },
-  "typed-actor-bundle-tokio": {
-    "pbt": [
-      "crates/actor-typed/bundle/tests/typed_actor_bundle_tokio_spec.rs#a_typed_actor_runs_on_tokio_and_the_system_outlives_it",
-      "crates/actor-typed/bundle/tests/typed_actor_bundle_tokio_spec.rs#an_invalid_actor_name_is_an_error"
-    ],
-    "scope": "TypedActorBundle::spawn_on_tokio runs a typed actor in a system that a Tokio runtime with one or two workers drives. The system goes on after the actor stops and ends with its shutdown, and an invalid actor name comes back as an error."
   },
   "typed-actor-ref-ignore": {
     "mbt": [

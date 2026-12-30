@@ -14,8 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Typed systems on Tokio: those that `TokioRuntimeSetup` starts, and the actors of
-//! [`TypedActorBundle::spawn_on_tokio`].
+//! Typed actors in the systems that `TokioRuntimeSetup` starts.
 
 use std::{
   future::Future,
@@ -24,10 +23,11 @@ use std::{
 };
 
 use fraktor_actor::adaptor::TokioRuntimeSetup;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_typed::TypedActorBundle;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem as ClassicActorSystem;
 use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::adapter::classic::ClassicActorSystemOps;
 use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
+use fraktor_actor_typed_kernel::props::Props;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use tokio::{
   runtime::{Builder, Runtime},
@@ -46,61 +46,9 @@ fn reporter(reports: mpsc::UnboundedSender<u32>) -> Behavior<u32> {
   })
 }
 
-fn runtimes() -> [Runtime; 2] {
-  [Builder::new_current_thread(), Builder::new_multi_thread()]
-    .map(|mut builder| builder.worker_threads(2).enable_time().build().expect("build the Tokio runtime"))
-}
-
 async fn within_limit<F: Future>(step: &str, future: F) -> F::Output {
   let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(10));
   timeout(limit, future).await.unwrap_or_else(|_| panic!("{step} takes longer than {limit:?}"))
-}
-
-#[test]
-fn a_typed_actor_runs_on_tokio_and_the_system_outlives_it() {
-  for runtime in runtimes() {
-    let (reports, mut received) = mpsc::unbounded_channel();
-    let (running, actor) = TypedActorBundle::spawn_on_tokio(
-      runtime.handle(),
-      "typed-tokio",
-      ActorSystemSetup::empty(),
-      reporter(reports),
-      "reporter",
-    )
-    .expect("the system accepts the actor");
-    assert_eq!(actor.path().to_string(), "fraktor://typed-tokio/user/reporter");
-
-    runtime.block_on(async {
-      actor.tell(7);
-      assert_eq!(within_limit("the report", received.recv()).await, Some(7));
-
-      actor.tell(0);
-      assert_eq!(within_limit("the stop of the actor", received.recv()).await, None);
-      assert!(!running.when_terminated().is_completed(), "the system goes on without the actor");
-
-      within_limit("the shutdown", running.shutdown()).await.expect("the driver joins");
-    });
-  }
-}
-
-#[test]
-fn an_invalid_actor_name_is_an_error() {
-  let runtime = Builder::new_current_thread().enable_time().build().expect("build the Tokio runtime");
-  for name in ["not/a/name", "$reserved", "white space"] {
-    let (reports, mut received) = mpsc::unbounded_channel();
-    let refused = TypedActorBundle::spawn_on_tokio(
-      runtime.handle(),
-      "typed-tokio-refused",
-      ActorSystemSetup::empty(),
-      reporter(reports),
-      name,
-    );
-
-    let error = refused.err().expect("the system refuses the name");
-    assert!(error.to_string().contains(name), "the error names {name:?}: {error}");
-    let dropped = runtime.block_on(within_limit("the drop of the behavior", received.recv()));
-    assert_eq!(dropped, None, "the refused behavior of {name:?} never runs");
-  }
 }
 
 /// A runtime that runs only inside `block_on`, and two with one and four threads of their own.
@@ -112,6 +60,55 @@ fn runtimes_of_one_and_four() -> [Runtime; 3] {
 
 fn on(runtime: &Runtime) -> TokioRuntimeSetup {
   TokioRuntimeSetup::new(runtime.handle().clone())
+}
+
+#[test]
+fn a_child_of_the_guardian_runs_on_tokio_and_the_system_outlives_it() {
+  for runtime in runtimes_of_one_and_four() {
+    let (reports, mut received) = mpsc::unbounded_channel();
+    let (spawned, mut child) = mpsc::unbounded_channel();
+    let (seen, mut stop) = mpsc::unbounded_channel();
+    let guardian = Behaviors::setup(move |context| {
+      let child = context.spawn(reporter(reports.clone()), "reporter");
+      context.watch_with(&child, ());
+      spawned.send(child).expect("the test waits for the child");
+      let seen = seen.clone();
+      Behaviors::receive_message(move |()| {
+        seen.send(()).expect("the test waits for the stop");
+        Behaviors::same()
+      })
+    });
+    let system = ActorSystem::create_with_setup(guardian, "typed-tokio", on(&runtime)).expect("a system");
+
+    runtime.block_on(async {
+      let child = within_limit("the start of the child", child.recv()).await.expect("the guardian starts");
+      assert_eq!(child.path().to_string(), "fraktor://typed-tokio/user/reporter");
+      child.tell(7);
+      assert_eq!(within_limit("the report", received.recv()).await, Some(7));
+
+      child.tell(0);
+      assert_eq!(within_limit("the stop of the child", stop.recv()).await, Some(()));
+      assert!(!system.when_terminated().is_completed(), "the system goes on without the child");
+
+      within_limit("the end of the system", system.terminate()).await;
+    });
+  }
+}
+
+#[test]
+fn a_classic_system_on_tokio_refuses_a_typed_actor_with_an_invalid_name() {
+  let runtime = Builder::new_current_thread().enable_time().build().expect("build the Tokio runtime");
+  let mut system = ClassicActorSystem::create_with_setup("typed-tokio-refused", on(&runtime)).expect("a system");
+  for name in ["not/a/name", "$reserved", "white space"] {
+    let (reports, mut received) = mpsc::unbounded_channel();
+    let refused = system.spawn(reporter(reports), name, &Props::empty());
+
+    let error = refused.expect_err("the system refuses the name");
+    assert!(error.to_string().contains(name), "the error names {name:?}: {error}");
+    let dropped = runtime.block_on(within_limit("the drop of the behavior", received.recv()));
+    assert_eq!(dropped, None, "the refused behavior of {name:?} never runs");
+  }
+  runtime.block_on(within_limit("the end of the system", system.terminate()));
 }
 
 #[test]

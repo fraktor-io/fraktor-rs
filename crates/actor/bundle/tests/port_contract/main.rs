@@ -42,8 +42,6 @@ macro_rules! contract_tests {
 mod clock;
 #[cfg(feature = "tokio")]
 mod drive_cancellation;
-#[cfg(feature = "tokio")]
-mod spawned_system;
 mod tick_driver;
 #[cfg(feature = "tokio")]
 mod tick_shutdown_replay;
