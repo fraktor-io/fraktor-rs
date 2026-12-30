@@ -45,3 +45,9 @@ import EvidenceAudit
 #print axioms xtask_domain.resolve_check_provenance_independent_head_only
 #print axioms xtask_domain.resolve_check_provenance_independent_explicit_preserved
 #print axioms xtask_domain.adds_merge_group_pipeline_iff
+#print axioms xtask_domain.is_fast_gates_companion_total
+#print axioms xtask_domain.fast_gates_companion_job_iff
+#print axioms xtask_domain.fast_gates_companion_check_iff
+#print axioms xtask_domain.fast_gates_companion_unverified_check_rejected
+#print axioms xtask_domain.fast_gates_passed_iff
+#print axioms xtask_domain.fast_gates_without_companion_fails

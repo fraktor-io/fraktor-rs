@@ -11,7 +11,9 @@ use crate::{
     ITF_MBT_OBLIGATION, ITF_MBT_SHARDS, MERGE_GROUP_PREFLIGHT_OBLIGATION, MERGE_GROUP_TESTS_GATE_OBLIGATION,
     MERGE_GROUP_TESTS_OBLIGATION, MERGE_GROUP_TESTS_SHARDS, QUINT_SHARD_PREFIX, TWO_SHARDS,
   },
-  evidence_policy::{resolve_check_provenance, shard_index_valid, CheckScope},
+  evidence_policy::{
+    fast_gates_passed, is_fast_gates_companion, resolve_check_provenance, shard_index_valid, CheckScope, CompanionFacts,
+  },
   selection::Plan,
 };
 
@@ -234,17 +236,38 @@ fn push_kernel_short_checks<'a>(
 
 /// `fast-gates-aislop` holds check:aislop and the dependency licenses, so the obligation
 /// `fast-gates` passes only when that job succeeded in the same run.
-fn is_other_half_of_fast_gates(job: &Job<'_>, gates: RunBinding<'_>) -> bool {
-  matches!(job.name, FAST_GATES_AISLOP_JOB_NAME | "fast-gates-aislop")
-    && job.conclusion == "success"
-    && (job.head, job.run, job.attempt) == (gates.head, gates.run, gates.attempt)
+fn pass_fast_gates_with_its_other_half(rows: &mut [NormalizedRow<'_>], capture: &Capture<'_>) {
+  for row in rows.iter_mut().filter(|row| row.obligation == "fast-gates") {
+    let gates = row.binding;
+    let is_companion = |facts| is_fast_gates_companion(facts, gates.run, gates.attempt);
+    let job = capture.jobs.iter().any(|job| {
+      is_companion(CompanionFacts {
+        named:       is_fast_gates_aislop(job.name),
+        succeeded:   job.conclusion == "success",
+        same_head:   job.head == gates.head,
+        has_run:     true,
+        run:         job.run,
+        has_attempt: true,
+        attempt:     job.attempt,
+      })
+    });
+    let check = capture.checks.iter().any(|check| {
+      is_companion(CompanionFacts {
+        named:       is_fast_gates_aislop(check.name),
+        succeeded:   check.conclusion == "success",
+        same_head:   check.head == gates.head,
+        has_run:     check.run.is_some(),
+        run:         check.run.unwrap_or(0),
+        has_attempt: check.attempt.is_some(),
+        attempt:     check.attempt.unwrap_or(0),
+      })
+    });
+    row.passed = fast_gates_passed(row.passed, job, check);
+  }
 }
 
-/// The same rule for a check run, which counts only with its own run and attempt.
-fn is_other_half_of_fast_gates_check(check: &Check<'_>, gates: RunBinding<'_>) -> bool {
-  check.name == FAST_GATES_AISLOP_JOB_NAME
-    && check.conclusion == "success"
-    && (check.head, check.run, check.attempt) == (gates.head, Some(gates.run), Some(gates.attempt))
+fn is_fast_gates_aislop(name: &str) -> bool {
+  matches!(name, FAST_GATES_AISLOP_JOB_NAME | "fast-gates-aislop")
 }
 
 struct QuintTracking {
@@ -372,10 +395,7 @@ pub fn normalize<'a>(capture: &Capture<'a>) -> Result<Vec<NormalizedRow<'a>>, Ve
   }
 
   // After both loops, because a job or a check can report `fast-gates`.
-  for row in rows.iter_mut().filter(|row| row.obligation == "fast-gates") {
-    row.passed &= capture.jobs.iter().any(|job| is_other_half_of_fast_gates(job, row.binding))
-      || capture.checks.iter().any(|check| is_other_half_of_fast_gates_check(check, row.binding));
-  }
+  pass_fast_gates_with_its_other_half(&mut rows, capture);
 
   Ok(rows)
 }

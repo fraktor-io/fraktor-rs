@@ -40287,8 +40287,8 @@
       "test": "verdictsTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "69ac778a73c782f7f587099b8add8414ca28dfd2730a15d37a3aa42ca45fb72c",
-      "itf_json_hash": "d8d456ae02e4c06d9fde5ce3a85ec8176f2713684f079510a2c2fa35bf3367dc"
+      "qnt_closure_hash": "7ab2c9cbbdc5afb3ce7c0e9899e747ac64668e95615a311389c8678e4d55bc99",
+      "itf_json_hash": "18c315c3789b54fb6148fd67b3dd828839a72c74c077bcc3b5e3d5f28a67d1a3"
     },
     "selection_anchor_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/selection_anchor_contract.qnt",

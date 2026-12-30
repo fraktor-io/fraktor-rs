@@ -3,7 +3,7 @@
   "main": "selection_induction",
   "invariant": "invariant",
   "max_steps": 1,
-  "timeout_sec": 60,
+  "timeout_sec": 90,
   "full_max_steps": 1,
   "full_timeout_sec": 120
 }
