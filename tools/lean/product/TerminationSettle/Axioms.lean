@@ -1,8 +1,0 @@
-import TerminationSettle
-#print axioms TerminationSettle.Proofs.decide_refines
-#print axioms TerminationSettle.Proofs.idle_while_active_or_callbacks
-#print axioms TerminationSettle.Proofs.no_double_terminator
-#print axioms TerminationSettle.Proofs.fatal_priority_over_normal
-#print axioms TerminationSettle.Proofs.rust_idle_when_active_or_callbacks
-#print axioms TerminationSettle.Proofs.quiet_is_idle
-#print axioms TerminationSettle.Proofs.rust_quiet_is_idle

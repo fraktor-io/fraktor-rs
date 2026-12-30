@@ -67,7 +67,6 @@ class TargetSelectionTests(unittest.TestCase):
             "PermitAcquire",
             "ResizerBounds",
             "LoggerInit",
-            "TerminationSettle",
             "FatalDelivery",
             "CallingThreadLock",
             "HookOutcomeResolution",

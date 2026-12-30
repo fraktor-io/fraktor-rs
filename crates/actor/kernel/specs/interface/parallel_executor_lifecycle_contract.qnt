@@ -1,13 +1,20 @@
 // spec-kind: interface
-// Clean-room specification of the parallel executor lifecycle, system
-// termination settling, fatal delivery state machine, and per-actor
-// CallingThread locking (#1224, #2179).
+// Clean-room specification of the parallel executor lifecycle, the end of a
+// system, fatal delivery state machine, and per-actor CallingThread locking
+// (#1224, #2179).
 //
 // Pekko v2.0.0 upstream contracts:
 // - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171
 //   (`registerForExecution`: per-mailbox scheduling, independent actors run in parallel)
 // - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:255-272
 //   (`run`: per-actor mutual exclusion, idle transition and re-register in finally)
+// - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1120-1148
+//   (`terminate`, `finalTerminate`: the end is a stop of `/user`)
+// - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:180-215,
+//   247-276 (an actor finishes its stop in its own run, after its children have ended,
+//   so the end waits for every actor that still runs)
+// - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:875-898
+//   (a fatal failure ends the system through the same `terminate`)
 // - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1335-1363
 //   (`TerminationCallbacks`: reverse-order callback execution before `terminationFuture`
 //   completes; registration after close is rejected)
@@ -24,7 +31,6 @@ module parallel_executor_lifecycle {
 
   // System end states.
   pure val END_ACTIVE = 0
-  pure val END_RESERVED = 1
   pure val END_REQUESTED = 2
   pure val END_TERMINATING = 3
   pure val END_FINISH_READY = 4
@@ -36,12 +42,6 @@ module parallel_executor_lifecycle {
   pure val FATAL_HANDLING = 2
   pure val FATAL_SHUTDOWN_REQUESTED = 3
 
-  // Pure decision outcomes for TerminationSettleDecision (Lean target: TerminationSettle).
-  pure val SETTLE_IDLE = 0
-  pure val SETTLE_DRIVE_FATAL = 1
-  pure val SETTLE_FINISH_SYSTEM = 2
-  pure val SETTLE_ADVANCE_END = 3
-
   // Pure decision outcomes for CallingThreadLockDecision (Lean target: CallingThreadLock).
   pure val CT_ENQUEUE_ONLY = 0
   pure val CT_ACQUIRE_AND_PROCESS = 1
@@ -52,35 +52,6 @@ module parallel_executor_lifecycle {
   pure val SPAWN_NONE = 0
   pure val SPAWN_OK = 1
   pure val SPAWN_REFUSED = 2
-
-  // Pure judgment: TerminationSettleDecision::decide.
-  pure def decideTerminationSettle(
-    activeRunsCount: int,
-    drivingCallbacks: bool,
-    isTerminating: bool,
-    fatalShutdownRequested: bool,
-    finishReady: bool,
-    endRequested: bool,
-    reserved: bool,
-    manualEmpty: bool
-  ): int =
-    if (activeRunsCount > 0 or drivingCallbacks) SETTLE_IDLE
-    else if (fatalShutdownRequested)
-      (if (isTerminating) SETTLE_IDLE else SETTLE_DRIVE_FATAL)
-    else if (finishReady) SETTLE_FINISH_SYSTEM
-    else if (isTerminating) SETTLE_IDLE
-    else if (endRequested or (reserved and manualEmpty)) SETTLE_ADVANCE_END
-    else SETTLE_IDLE
-
-  // What a settle that reads `SettleAttention` lowered skips (#2323): with no
-  // fatal shutdown, no finish, no drive of the end, no request and no
-  // reservation, the decision is idle whatever the runs, the callbacks and
-  // the manual queue are, so skipping it changes nothing.
-  pure val quietIsIdle =
-    0.to(2).forall(runs =>
-      Set(false, true).forall(callbacks =>
-        Set(false, true).forall(manualEmpty =>
-          decideTerminationSettle(runs, callbacks, false, false, false, false, false, manualEmpty) == SETTLE_IDLE)))
 
   // Pure transitions: FatalDeliveryState (Lean target: FatalDelivery).
   pure def fatalRecordEscape(state: int): int =
@@ -575,23 +546,9 @@ module parallel_executor_lifecycle {
     },
   }
 
-  // Reserve termination (waits until manual queue is empty).
-  action reserveEnd(t: int): bool = all {
-    endState == END_ACTIVE,
-    keepActors,
-    keepThreads,
-    activeRuns' = activeRuns,
-    endState' = END_RESERVED,
-    termDriver' = termDriver,
-    fatalState' = fatalState,
-    keepCallbacks,
-    whenTerminated' = whenTerminated,
-    keepFlags,
-  }
-
-  // Request immediate system termination.
+  // Request the end of the system (`terminate`, ActorSystem.scala:1120-1148).
   action requestEnd(t: int): bool = all {
-    endState == END_ACTIVE or endState == END_RESERVED,
+    endState == END_ACTIVE,
     keepActors,
     keepThreads,
     activeRuns' = activeRuns,
@@ -677,38 +634,36 @@ module parallel_executor_lifecycle {
 
   action bugRegisterLateCallback(t: int): bool = registerTerminationCallbackWith(t, true)
 
-  // Begin driving termination (`advance_end` or fatal shutdown) using `decideTerminationSettle`.
+  // Whether nothing holds the stops of the guardians up: no actor runs, as each one
+  // finishes its stop in its own run (dungeon/FaultHandling.scala:180-215, 247-276),
+  // and no termination callback does.
+  val nothingRuns = activeRuns == 0 and cbRunning == 0
+
+  // The guardians begin to stop, because the end was requested or because a fatal
+  // failure asks for it (ActorSystem.scala:875-898).
   // Never re-enters `END_TERMINATING` once `endState == END_TERMINATED`.
-  action beginAdvanceEnd(t: int): bool = all {
-    threadIdle(t),
-    termDriver == 0,
-    endState != END_TERMINATED,
-    val actionKind = decideTerminationSettle(
-      activeRuns,
-      cbRunning != 0,
-      endState == END_TERMINATING,
-      fatalState == FATAL_SHUTDOWN_REQUESTED,
-      endState == END_FINISH_READY,
-      endState == END_REQUESTED,
-      endState == END_RESERVED,
-      q1 == 0 and q2 == 0
-    )
+  action beginAdvanceEnd(t: int): bool = {
+    val isFatal = fatalState == FATAL_SHUTDOWN_REQUESTED
     all {
-      actionKind == SETTLE_DRIVE_FATAL or actionKind == SETTLE_ADVANCE_END,
+      threadIdle(t),
+      termDriver == 0,
+      nothingRuns,
+      endState != END_TERMINATING,
+      endState != END_TERMINATED,
+      isFatal or endState == END_REQUESTED,
       keepActors,
       keepThreads,
       activeRuns' = activeRuns,
       endState' = END_TERMINATING,
       termDriver' = t,
-      fatalState' =
-        if (actionKind == SETTLE_DRIVE_FATAL) fatalBeginShutdown(fatalState) else fatalState,
+      fatalState' = if (isFatal) fatalBeginShutdown(fatalState) else fatalState,
       keepCallbacks,
       whenTerminated' = whenTerminated,
       keepFlags,
-    },
+    }
   }
 
-  // Complete end stages: close callback registration and transition to FinishReady.
+  // The guardians have stopped: close callback registration and transition to FinishReady.
   action completeEndStages(t: int): bool = all {
     termDriver == t,
     endState == END_TERMINATING,
@@ -736,18 +691,7 @@ module parallel_executor_lifecycle {
   action finishSystemWith(t: int, allowWhileActive: bool, completeBeforeCallbacks: bool): bool = all {
     threadIdle(t),
     endState == END_FINISH_READY,
-    allowWhileActive or (
-      decideTerminationSettle(
-        activeRuns,
-        cbRunning != 0,
-        endState == END_TERMINATING,
-        fatalState == FATAL_SHUTDOWN_REQUESTED,
-        endState == END_FINISH_READY,
-        endState == END_REQUESTED,
-        endState == END_RESERVED,
-        q1 == 0 and q2 == 0
-      ) == SETTLE_FINISH_SYSTEM
-    ),
+    allowWhileActive or (nothingRuns and fatalState != FATAL_SHUTDOWN_REQUESTED),
     keepActors,
     keepThreads,
     activeRuns' = activeRuns,
@@ -817,7 +761,6 @@ module parallel_executor_lifecycle {
           fatalEscape(t, a),
         }
       },
-      reserveEnd(t),
       requestEnd(t),
       fatalBeginHandle(t),
       fatalRequestShutdownStep(t),
@@ -957,9 +900,6 @@ module parallel_executor_lifecycle {
       and fatalStateValid
 
   // Positive scenario tests.
-  run quietIsIdleTest =
-    init.expect(quietIsIdle and invariant)
-
   run parallelActorsRunConcurrentlyTest =
     init
       .then(startRun(1, 1)).expect(runner1 == 1 and activeRuns == 1 and invariant)
