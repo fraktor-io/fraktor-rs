@@ -84,7 +84,7 @@ fn work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_2() {
 }
 
 /// The first group of `size` elements that a merge of `preferred` and three `secondary` sources gives.
-fn first_group(preferred: Vec<i32>, secondary: [Vec<i32>; 3], size: u64) -> Vec<i32> {
+fn first_group(preferred: Vec<i32>, secondary: [Vec<i32>; 3], size: i64) -> Vec<i32> {
   let mut b = GraphDsl::new();
   let merge = b.add(MergePreferred::<i32>::new(3, false).unwrap());
   assert_eq!(merge.secondary_ports(), 3);
