@@ -53,7 +53,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   execution_context::SerializedSuspendableExecutionContext,
   executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
   pattern::circuit_breaker::{config::CircuitBreakerSettings, CircuitBreaker},
 };
 use fraktor_actor_port::{
@@ -188,22 +188,6 @@ struct InlineOnlyBoundary {
 }
 
 impl ShardBoundary for InlineOnlyBoundary {
-  fn post(&self, envelope: Envelope) {
-    self.inner.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.inner.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.inner.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.inner.has_pending()
-  }
-
   fn close(&self) {
     self.inner.close();
   }

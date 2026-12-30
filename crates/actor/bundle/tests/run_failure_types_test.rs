@@ -44,7 +44,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::{
 use fraktor_actor_kernel::kernel::actor::FunctionRef;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::backoff::{BackoffOpts, BackoffSupervisor};
 use fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize;
 use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
@@ -60,22 +60,6 @@ impl ShardBoundary for NoCatcherBoundary {
 
   fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
     None
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.0.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.0.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.0.has_pending()
   }
 
   fn close(&self) {

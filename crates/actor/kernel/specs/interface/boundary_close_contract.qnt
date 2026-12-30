@@ -12,15 +12,14 @@
 // The port runs registered `register_on_termination` callbacks first, then
 // runs the boundary's `close` once, and completes `when_terminated` even if
 // `close` unwinds. A system with a failure catcher (the std default) catches
-// its panic, logs it as an `Error`, drains held envelopes, and ends within
-// `terminate`. A system without one (the `no_std` kernel) lets the panic reach
-// the caller; registered callbacks have already run, `when_terminated` still
-// completes via the unwind guard, and the unwind does not poll the boundary,
-// so an envelope still in it when `close` runs waits for the next drive. A
-// send after the end is dropped by the system, not handed to the boundary.
+// its panic, logs it as an `Error`, and ends within `terminate`. A system
+// without one (the `no_std` kernel) lets the panic reach the caller;
+// registered callbacks have already run, and `when_terminated` still completes
+// via the unwind guard.
 //
-// The payloads are "pre", sent before the end and still in flight in the
-// boundary when `close` runs, and "post", sent after the end.
+// The payloads are "pre", sent to `/user` before the end, and "post", sent
+// after it. The mailbox of `/user` takes "pre", and it has closed before the
+// boundary does, so neither payload outlives the end, whatever `close` does.
 module boundary_close {
   type Input =
     | Ready
@@ -87,8 +86,8 @@ module boundary_close {
       completed: true,
       callbackRuns: if (hasCallback) 1 else 0,
       errors: if (now.closeFails and now.catches) 1 else 0,
-      held: if (unwinds) now.held else [],
-      released: if (unwinds) now.released else now.released.concat(now.held),
+      held: [],
+      released: now.released.concat(now.held),
     },
     hasCallback' = hasCallback,
     terminated' = true,
@@ -127,18 +126,11 @@ module boundary_close {
     end("terminate", false),
   }
 
-  // Drives after the end take envelopes left in the boundary when `close`
-  // unwound, which the closed system drops.
+  // A drive after the end finds nothing.
   action drive = all {
     terminated, not(dropped),
     input' = Drive,
-    now' = {
-      ...now,
-      input: "drive",
-      callerUnwound: false,
-      held: [],
-      released: now.released.concat(now.held),
-    },
+    now' = { ...now, input: "drive", callerUnwound: false },
     hasCallback' = hasCallback,
     terminated' = terminated,
     dropped' = dropped,
@@ -159,13 +151,7 @@ module boundary_close {
     configured, not(dropped),
     if (terminated) all {
       input' = DropSystem,
-      now' = {
-        ...now,
-        input: "drop",
-        callerUnwound: false,
-        held: [],
-        released: now.released.concat(now.held),
-      },
+      now' = { ...now, input: "drop", callerUnwound: false },
       hasCallback' = hasCallback,
       terminated' = terminated,
       dropped' = true,
@@ -244,8 +230,8 @@ module boundary_close {
       completed: true,
       callbackRuns: 0,
       errors: if (now.closeFails and now.catches) 1 else 0,
-      held: if (unwinds) now.held else [],
-      released: if (unwinds) now.released else now.released.concat(now.held),
+      held: [],
+      released: now.released.concat(now.held),
     },
     hasCallback' = hasCallback,
     terminated' = true,
@@ -263,8 +249,8 @@ module boundary_close {
       completed: false,
       callbackRuns: if (hasCallback) 1 else 0,
       errors: 0,
-      held: now.held,
-      released: now.released,
+      held: [],
+      released: now.released.concat(now.held),
     },
     hasCallback' = hasCallback,
     terminated' = true,
@@ -283,8 +269,9 @@ module boundary_close {
     // Termination always completes and runs registered callbacks once.
     now.completed iff terminated,
     now.callbackRuns == (if (terminated and hasCallback) 1 else 0),
-    (terminated and not(unwinds)) implies now.held == [],
-    // Each payload is either kept by the boundary or released, once.
+    // No payload is kept once the system has ended.
+    terminated implies now.held == [],
+    // Each payload either waits or is released, once.
     now.held.indices().forall(i => not(has(now.released, now.held[i]))),
     sent.length() <= 2,
   }
@@ -304,7 +291,7 @@ module boundary_close {
   run uncaughtFailureTest = init
     .then(configure(false, true)).then(registerCallback).then(sendBefore)
     .then(terminate)
-    .expect(invariant and now.callerUnwound and now.completed and now.callbackRuns == 1 and now.held == ["pre"])
+    .expect(invariant and now.callerUnwound and now.completed and now.callbackRuns == 1 and now.held == [])
     .then(drive).then(sendAfter).then(dropSystem)
     .expect(invariant and now.completed and now.callbackRuns == 1 and now.held == []
       and now.released == ["pre", "post"] and now.closeAttempts == 1)
@@ -312,7 +299,7 @@ module boundary_close {
   run droppedUncaughtFailureTest = init
     .then(configure(false, true)).then(registerCallback).then(sendBefore).then(dropSystem)
     .expect(invariant and now.callerUnwound and now.completed and now.callbackRuns == 1
-      and now.held == ["pre"] and now.closeAttempts == 1)
+      and now.held == [] and now.released == ["pre"] and now.closeAttempts == 1)
 
   run droppedCaughtFailureTest = init
     .then(configure(true, true)).then(registerCallback).then(dropSystem)

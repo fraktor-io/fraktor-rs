@@ -1974,20 +1974,17 @@
     "mbt": [
       "embassy-host-signal"
     ],
-    "pbt": [
-      "crates/actor/adaptor-embassy/tests/ping_pong.rs#embassy_boundary_enforces_capacity_and_reports_overflow"
-    ],
     "quint": [
       "crates/actor/adaptor-embassy/specs/boundary/embassy_host_signal_boundary.qnt#invariant"
     ],
-    "scope": "Replays EmbassyWakeSignal multi-waiter notify/wait_async/on_timer/drop, bounded ISR-safe EmbassyBoundary new/with_capacity/capacity/try_post/post/poll/close/dropped_envelopes, and monotonic EmbassyClock/EmbassyHost timer and clock transitions against the Quint model via quint-connect with negative controls and boundary capacity/overflow tests."
+    "scope": "Replays EmbassyWakeSignal multi-waiter notify/wait_async/on_timer/drop, EmbassyBoundary new/close, and monotonic EmbassyClock/EmbassyHost timer and clock transitions against the Quint model via quint-connect with negative controls."
   },
   "embassy-profile": {
     "pbt": [
       "crates/actor/adaptor-embassy/tests/embassy_runtime.rs#embassy_profile_rp2350_and_reduced_scheduler_wheel_fire_timers",
       "crates/actor/adaptor-embassy/tests/ping_pong.rs#embassy_profile_bounds_actor_mailboxes_to_profile_capacity"
     ],
-    "scope": "Verify EmbassyProfile rp2040/rp2350 presets, accessors, scheduler_settings, dispatch_settings, actor_system_setup, and EmbassyBoundary::from_profile via bounded mailbox enforcement and reduced wheel timer tests."
+    "scope": "Verify EmbassyProfile rp2040/rp2350 presets, accessors, scheduler_settings, dispatch_settings, and actor_system_setup via bounded mailbox enforcement and reduced wheel timer tests."
   },
   "embassy-task-spawner": {
     "pbt": [

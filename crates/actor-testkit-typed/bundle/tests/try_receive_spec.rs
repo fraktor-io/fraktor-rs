@@ -31,7 +31,6 @@ use fraktor_actor_kernel::kernel::{
     supervision::{ActorError, FailureCause},
   },
   executor::ShardBoundary,
-  message::Envelope,
 };
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_typed_kernel::{
@@ -62,22 +61,6 @@ impl NoCatcherBoundary {
 impl ShardBoundary for NoCatcherBoundary {
   fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
     None
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.inner.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.inner.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.inner.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.inner.has_pending()
   }
 
   fn close(&self) {

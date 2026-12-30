@@ -43,7 +43,7 @@ use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::{Clock, WakeSignal};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -69,22 +69,6 @@ struct NoCatcherBoundary(ChannelBoundary);
 impl ShardBoundary for NoCatcherBoundary {
   fn monotonic_time(&self) -> Option<Duration> {
     self.0.monotonic_time()
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.0.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.0.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.0.has_pending()
   }
 
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {

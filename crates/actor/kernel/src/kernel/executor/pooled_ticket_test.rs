@@ -23,6 +23,9 @@ use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::fsm::{Fsm, FsmState, FsmView, StateTimeout};
 use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::ActorContext;
+use crate::kernel::dispatch::message_queue::UnboundedQueue;
+use crate::kernel::dispatch::pool::DispatcherPool;
+use crate::kernel::dispatch::RunLimits;
 use crate::kernel::dispatch::{
   DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
@@ -111,6 +114,20 @@ impl Actor for Counter {
     self.0.fetch_add(1, Ordering::SeqCst);
     Ok(())
   }
+}
+
+/// A run that waits in the list of the system and not in its mailbox, because
+/// its actor is not in the table of the system yet. The default dispatcher's
+/// executor is owed a ticket for it. The mailbox has no cell, so it must close
+/// before the run is taken.
+pub(super) fn listed_run(tables: &SharedTables) -> (Arc<Mailbox<ActorCell>>, ManualTask<ActorCell>) {
+  let slot = tables.manual.pool().and_then(DispatcherPool::default_slot);
+  assert!(slot.is_some(), "the default dispatcher runs on a pool");
+  let (limits, manual) = (RunLimits::new(Throughput::new(1)), Arc::downgrade(&tables.manual));
+  let queue = Arc::new(UnboundedQueue::new(&StdLockFactory));
+  let mailbox = Arc::new(Mailbox::for_actor(queue, limits, manual, Arc::new(|_| {})).with_pool_slot(slot));
+  let run = MailboxRun::new(Arc::clone(&mailbox));
+  (mailbox, ManualTask::Run(run))
 }
 
 /// An executor whose default dispatcher runs on `pool`.

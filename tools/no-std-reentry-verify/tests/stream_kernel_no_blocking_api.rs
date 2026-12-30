@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 #[cfg(not(feature = "std"))]
-use fraktor_actor_kernel::kernel::{executor::ShardBoundary, message::Envelope};
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 #[cfg(not(feature = "std"))]
 use fraktor_stream_kernel::kernel::stage::CancellationStrategy;
 use fraktor_stream_kernel::kernel::{
@@ -162,20 +162,6 @@ struct ClocklessBoundary;
 
 #[cfg(not(feature = "std"))]
 impl ShardBoundary for ClocklessBoundary {
-  fn post(&self, _envelope: Envelope) {}
-
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-
-  fn has_pending(&self) -> bool {
-    false
-  }
-
   fn close(&self) {}
 }
 

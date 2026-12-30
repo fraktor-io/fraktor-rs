@@ -141,7 +141,7 @@ struct Creation {
 impl Creation {
   fn new() -> Self {
     CONTEXT.set(CREATOR);
-    let system = ActorSystem::new(Behaviors::empty::<()>(), "extension-sentinel", Arc::new(Boundary::default()));
+    let system = ActorSystem::new(Behaviors::empty::<()>(), "extension-sentinel", Arc::new(Boundary));
     let (enter, entered) = mpsc::channel();
     let (go_on, held) = mpsc::channel();
     let id = Held { creations: Arc::default(), entered: enter, go_on: Arc::new(Mutex::new(held)) };

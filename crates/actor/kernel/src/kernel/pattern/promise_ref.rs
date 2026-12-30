@@ -30,7 +30,7 @@ use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::execution_host::ignore_unwind;
-use crate::kernel::executor::{guardian::TempActorRegistration, ShardBoundary};
+use crate::kernel::executor::guardian::TempActorRegistration;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::ask_protocol::dispatch_on_target;
 use crate::kernel::pattern::temporary_reply::TemporaryReply;

@@ -144,25 +144,19 @@ pub(super) type Order = Arc<Mutex<Vec<&'static str>>>;
 
 /// Returns a reference at `path` that writes `name` down for each
 /// `DeathWatchNotification` it gets. `kind` says whether it is remote.
-pub(super) fn recording_watcher(
-  executor: &Executor,
-  path: &str,
-  kind: ActorRefKind,
-  name: &'static str,
-  order: &Order,
-) -> ActorRef {
+pub(super) fn recording_watcher(path: &str, kind: ActorRefKind, name: &'static str, order: &Order) -> ActorRef {
   let path = ActorPath::from_string(path).expect("a valid path");
   let order = order.clone();
   let uid = path.uid();
-  next_actor_ref(path, executor.boundary.clone()).with_uid(uid).with_kind(kind).with_system_route(Arc::new(
-    move |message, _| {
+  next_actor_ref(path, Arc::new(FunctionBoundary::ignoring())).with_uid(uid).with_kind(kind).with_system_route(
+    Arc::new(move |message, _| {
       assert!(matches!(
         message,
         SystemMessage::DeathWatchNotification { existence_confirmed: true, address_terminated: false, .. }
       ));
       order.lock().unwrap().push(name);
-    },
-  ))
+    }),
+  )
 }
 
 pub(super) fn watch_from_outside(executor: &Executor, watchee: &ActorRef, watcher: &ActorRef) {
@@ -181,7 +175,7 @@ fn a_stopping_actor_notifies_remote_watchers_before_local_watchers() {
     ("pekko://DeathWatch/user/b", ActorRefKind::Child, "local b"),
     ("pekko://peer@10.0.0.2:2552/user/b#2", ActorRefKind::Remote, "remote b"),
   ] {
-    watch_from_outside(&executor, &watchee, &recording_watcher(&executor, path, kind, name, &order));
+    watch_from_outside(&executor, &watchee, &recording_watcher(path, kind, name, &order));
   }
   executor.run_until_idle();
 
@@ -200,7 +194,7 @@ fn a_remote_watcher_is_listed_once_and_removed_through_another_reference() {
   let executor = death_watch_executor();
   let watchee = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
   let order = Order::default();
-  let remote = |name| recording_watcher(&executor, WORKER, ActorRefKind::Remote, name, &order);
+  let remote = |name| recording_watcher(WORKER, ActorRefKind::Remote, name, &order);
   watch_from_outside(&executor, &watchee, &remote("first"));
   watch_from_outside(&executor, &watchee, &remote("second"));
   executor.run_until_idle();

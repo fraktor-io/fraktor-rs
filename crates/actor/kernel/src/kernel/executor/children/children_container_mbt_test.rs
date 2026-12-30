@@ -109,10 +109,7 @@ impl ContainerDriver {
   }
 
   fn handle(&self, name: &str) -> ActorRef {
-    next_actor_ref(
-      self.parent_path.with_child(name),
-      Arc::new(FunctionBoundary::new(Arc::new(|_: &ActorRef, _: Message| {}))),
-    )
+    next_actor_ref(self.parent_path.with_child(name), Arc::new(FunctionBoundary::new(|_: &ActorRef, _: Message| {})))
   }
 
   fn slot_of(&self, name: &str) -> Slot {

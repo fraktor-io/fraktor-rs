@@ -51,22 +51,6 @@ impl ObservedBoundary {
 }
 
 impl ShardBoundary for ObservedBoundary {
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.transport.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.transport.has_pending()
-  }
-
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
     Some(self.transport.wake_signal())
   }

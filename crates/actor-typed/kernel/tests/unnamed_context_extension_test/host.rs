@@ -19,7 +19,6 @@
 use std::{
   any::Any,
   cell::{Cell, RefCell},
-  collections::VecDeque,
   panic::{self, AssertUnwindSafe},
   sync::{
     atomic::{AtomicU64, Ordering},
@@ -29,7 +28,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_kernel::kernel::{executor::ShardBoundary, message::Envelope};
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_port::{define_execution_host, CompletionSignal, ExecutionHost, PanicPayload};
 
 pub(crate) const CREATOR: usize = 1;
@@ -110,26 +109,9 @@ static HOST: Host = Host(AtomicU64::new(0));
 
 define_execution_host!(HOST);
 
-#[derive(Default)]
-pub(crate) struct Boundary(Mutex<VecDeque<Envelope>>);
+pub(crate) struct Boundary;
 
 impl ShardBoundary for Boundary {
-  fn post(&self, envelope: Envelope) {
-    self.0.lock().unwrap().push_back(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.lock().unwrap().pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.0.lock().unwrap().is_empty()
-  }
-
   fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {

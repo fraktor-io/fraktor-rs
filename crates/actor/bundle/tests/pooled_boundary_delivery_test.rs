@@ -14,16 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A system on a pool delivers what is put on its boundary although nobody
-//! drives it and no actor runs (#2395).
+//! A system on a pool delivers what is sent to its guardians, although nobody
+//! drives it and no other actor runs (#2395).
 //!
-//! What is sent to `/user`, `/system` and `/`, and what the event stream tells
-//! its unsubscriber, travels through the boundary. In Pekko the guardians and
-//! the unsubscriber are actors on a dispatcher (`ActorSystem.scala:970-979`,
-//! `ActorRefProvider.scala:545-606`, `EventStream.scala:150`), so none of them
-//! waits for a caller. A message for a path that names no actor waits for
-//! nobody either: the empty reference publishes the `DeadLetter` at the send
-//! (`ActorRef.scala:650-684`).
+//! The guardians and the unsubscriber of the event stream are actors on a
+//! dispatcher (`ActorSystem.scala:970-979`, `ActorRefProvider.scala:545-606`,
+//! `EventStream.scala:150`), so none of them waits for a caller. A message for a
+//! path that names no actor waits for nobody either: the empty reference
+//! publishes the `DeadLetter` at the send (`ActorRef.scala:650-684`).
 //!
 //! No test here drives its system: neither `run_until_idle` and `run_one`,
 //! nor a blocking wait of the library (`await_result`), which drives too.

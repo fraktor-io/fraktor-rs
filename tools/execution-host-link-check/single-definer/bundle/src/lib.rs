@@ -11,22 +11,19 @@
 use fraktor_actor_port::define_execution_host;
 #[cfg(feature = "std")]
 pub mod adaptor {
-  use fraktor_actor_adaptor_std::ChannelBoundary as StdChannelBoundary;
-  use fraktor_actor_kernel::{Envelope, ShardBoundary};
+  use fraktor_actor_adaptor_std::SystemClock;
+  use fraktor_actor_kernel::ShardBoundary;
 
-  /// The standard boundary: adaptor-std's channel, carrying envelopes.
-  #[derive(Default)]
-  pub struct ChannelBoundary(StdChannelBoundary<Envelope>);
+  /// The standard boundary: it holds the clock of adaptor-std.
+  pub struct ChannelBoundary {
+    _clock: SystemClock,
+  }
 
   impl ChannelBoundary {
     /// The public constructor.
+    #[allow(clippy::new_without_default, reason = "as small as the check needs")]
     pub fn new() -> Self {
-      Self::default()
-    }
-
-    /// Posts an envelope.
-    pub fn post(&self, envelope: Envelope) {
-      self.0.post(envelope);
+      Self { _clock: SystemClock::new() }
     }
   }
 

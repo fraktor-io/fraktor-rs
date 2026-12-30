@@ -19,7 +19,6 @@
 //! their own. The execution host comes with `fraktor-remote-testkit`: a binary links exactly one (#999).
 
 use std::{
-  collections::VecDeque,
   mem,
   panic::{catch_unwind, AssertUnwindSafe},
   sync::{Arc, Condvar, Mutex, OnceLock},
@@ -27,7 +26,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_kernel::kernel::{executor::ShardBoundary, message::Envelope};
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
   thread::{NoThread, ThreadSpawner},
@@ -116,18 +115,10 @@ impl DispatcherExecutorFactory for TestThreads {
   }
 }
 
-#[derive(Default)]
-struct Queue {
-  closed: bool,
-  envelopes: VecDeque<Envelope>,
-}
-
 /// The boundary of a system of the tests.
 #[derive(Default)]
 pub(crate) struct TestBoundary {
   threaded: bool,
-  queue: Mutex<Queue>,
-  arrived: Condvar,
   wake: Arc<Signal>,
 }
 
@@ -178,43 +169,9 @@ impl ShardBoundary for TestBoundary {
     self.dispatcher()
   }
 
-  fn post(&self, envelope: Envelope) {
-    {
-      let mut queue = self.queue.lock().expect("boundary");
-      if queue.closed {
-        return;
-      }
-      queue.envelopes.push_back(envelope);
-    }
-    self.arrived.notify_one();
-    WakeSignal::notify(&*self.wake);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.queue.lock().expect("boundary").envelopes.pop_front()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    let queue = self.queue.lock().expect("boundary");
-    let waits = |queue: &mut Queue| queue.envelopes.is_empty() && !queue.closed;
-    let (mut queue, _) = self.arrived.wait_timeout_while(queue, max, waits).expect("boundary");
-    queue.envelopes.pop_front()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.queue.lock().expect("boundary").envelopes.is_empty()
-  }
-
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
     self.threaded.then(|| Arc::clone(&self.wake) as Arc<dyn WakeSignal>)
   }
 
-  fn close(&self) {
-    self.queue.lock().expect("boundary").closed = true;
-    self.arrived.notify_all();
-  }
-
-  fn is_closed(&self) -> bool {
-    self.queue.lock().expect("boundary").closed
-  }
+  fn close(&self) {}
 }

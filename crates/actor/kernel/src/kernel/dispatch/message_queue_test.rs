@@ -47,7 +47,7 @@ use crate::kernel::dispatch::message_queue::MessagePriority;
 use crate::kernel::dispatch::message_queue::PriorityQueue;
 use crate::kernel::dispatch::message_queue::SingleConsumerQueue;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
-use crate::kernel::executor::NoOpBoundary;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
@@ -66,7 +66,7 @@ struct Item {
 
 fn envelope(item: Item) -> Envelope {
   let root = RootActorPath::new(Address::new("fraktor", "message-queue-test"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
   Envelope::new(actor.clone(), Message::new(item), actor)
 }
 
@@ -585,7 +585,7 @@ fn logger_queue_clean_up_emits_only_log_events_within_level() {
 
   fn raw_envelope(message: Message) -> Envelope {
     let root = RootActorPath::new(Address::new("fraktor", "logger-queue-test"));
-    let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+    let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
     Envelope::new(actor.clone(), message, actor)
   }
 
@@ -636,7 +636,7 @@ fn logger_queue_clean_up_filters_random_sequences_within_log_level() {
   }
 
   let root = RootActorPath::new(Address::new("fraktor", "logger-queue-pbt"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
   let levels = [None, Some(LogLevel::Error), Some(LogLevel::Warning), Some(LogLevel::Info), Some(LogLevel::Debug)];
 
   let mut state: u64 = 0x51A7_E001_u64;

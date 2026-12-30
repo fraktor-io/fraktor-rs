@@ -40,7 +40,6 @@ use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::event::{EventClass, EventStream};
 use crate::kernel::executor::ShardBoundary;
-use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{ChannelBoundary, RunningClock, UnwindCatcher};
 
@@ -227,22 +226,6 @@ struct OutliveBoundary {
 }
 
 impl ShardBoundary for OutliveBoundary {
-  fn post(&self, envelope: Envelope) {
-    self.channel.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.channel.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.channel.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.channel.has_pending()
-  }
-
   fn close(&self) {
     self.channel.close();
   }
@@ -290,22 +273,6 @@ struct HeldSchedulerBoundary {
 }
 
 impl ShardBoundary for HeldSchedulerBoundary {
-  fn post(&self, envelope: Envelope) {
-    self.channel.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.channel.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.channel.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.channel.has_pending()
-  }
-
   fn close(&self) {
     self.channel.close();
   }

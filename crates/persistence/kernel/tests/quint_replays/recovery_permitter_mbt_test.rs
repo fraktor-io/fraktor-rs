@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::{
     ActorContext, PoisonPill, Props,
   },
   executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
 };
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_persistence_kernel::{
@@ -56,22 +56,6 @@ struct ManualBoundary(ChannelBoundary);
 impl ShardBoundary for ManualBoundary {
   fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
     self.0.failure_catcher()
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.0.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.0.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.0.has_pending()
   }
 
   fn close(&self) {

@@ -22,7 +22,6 @@ use alloc::{
   format,
   string::{String, ToString},
 };
-use core::time::Duration;
 
 use fraktor_actor_domain::actor::actor_ref_provider::{BubbleWalkerAction, BubbleWalkerState};
 use fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind;
@@ -33,8 +32,7 @@ use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef, SystemRoute};
 use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::supervision::FailureKind;
 use crate::kernel::dispatch::{Failure, SystemMessage};
-use crate::kernel::executor::{ShardBoundary, SharedTables, ACTOR_LOG_CLASS};
-use crate::kernel::message::Envelope;
+use crate::kernel::executor::{FunctionBoundary, SharedTables, ACTOR_LOG_CLASS};
 use crate::kernel::sync::{Arc, LockCell, Weak};
 
 /// The name of the walker below the root path (`ActorRefProvider.scala:458`).
@@ -55,35 +53,42 @@ const LOG_SOURCE: &str = "LocalActorRefProvider";
 /// The walker is no actor. It has no mailbox, and takes a message on the thread
 /// of the sender, as Pekko's `MinimalActorRef` does.
 ///
-/// Each clone stands for the same walker. The system owns it, and the walker
-/// holds the system weakly.
+/// The system owns the walker, and the walker holds the system weakly.
 ///
 /// The state changes in one step before anything else happens. Pekko logs a
 /// failure first, and nothing can come in between there: the log goes to
 /// mailboxes, and `/` sends one message after the other. Here a subscriber may
 /// run inside the publication and fail `/` again, and another thread may end
 /// the system meanwhile.
-#[derive(Clone)]
 pub(crate) struct BubbleWalker {
   path: ActorPath,
   system: Weak<SharedTables>,
-  state: Arc<LockCell<BubbleWalkerState>>,
+  state: LockCell<BubbleWalkerState>,
+  /// What takes the messages. It is closed in the section that ends the walk,
+  /// so the walker is terminated from then on (`ActorRefProvider.scala:474`).
+  messages: Arc<FunctionBoundary>,
 }
 
 impl BubbleWalker {
   /// Creates the walker of the `system` whose root path is `root`.
   pub(crate) fn new(root: &ActorPath, system: Weak<SharedTables>, locks: &dyn LockFactory) -> Self {
+    let path = root.with_child(NAME);
     let state = LockCell::new(locks.new_lock(), "BubbleWalker::state", BubbleWalkerState::Walking);
-    Self { path: root.with_child(NAME), system, state: Arc::new(state) }
+    let (named, logs_to) = (path.clone(), system.clone());
+    let messages = FunctionBoundary::new(move |_, message| {
+      if let Some(system) = logs_to.upgrade() {
+        Self::report(&named, &system, &format!("received unexpected message [{}]", message.display_text()));
+      }
+    });
+    Self { path, system, state, messages: Arc::new(messages) }
   }
 
   /// Creates the reference that `/` has for its parent.
-  pub(crate) fn reference(&self) -> ActorRef {
-    let boundary = Arc::from(Box::new(self.clone()) as Box<dyn ShardBoundary>);
-    let walker = self.clone();
+  pub(crate) fn reference(this: &Arc<Self>) -> ActorRef {
+    let walker = Arc::clone(this);
     let route: SystemRoute = Arc::from(Box::new(move |message, _| walker.receive_system_message(message))
       as Box<dyn Fn(SystemMessage, ActorRef) + Send + Sync>);
-    next_actor_ref(self.path.clone(), boundary).with_system_route(route)
+    next_actor_ref(this.path.clone(), Arc::clone(&this.messages)).with_system_route(route)
   }
 
   /// Returns whether `/` has ended without a failure, so that the termination
@@ -102,10 +107,18 @@ impl BubbleWalker {
   /// scheduling termination callbacks: `Walking -> Ended`, while `Failed`
   /// stays `Failed` so `when_terminated` remains incomplete.
   pub(crate) fn mark_forced_close(&self) {
+    self.advance(ClosedSystemMessageKind::DeathWatchNotification);
+  }
+
+  fn advance(&self, received: ClosedSystemMessageKind) -> BubbleWalkerAction {
     self.state.with(|state| {
-      let (next, _) = state.receive(ClosedSystemMessageKind::DeathWatchNotification);
+      let (next, action) = state.receive(received);
       *state = next;
-    });
+      if !next.is_walking() {
+        self.messages.close();
+      }
+      action
+    })
   }
 
   fn state(&self) -> BubbleWalkerState {
@@ -113,11 +126,7 @@ impl BubbleWalker {
   }
 
   fn receive_system_message(&self, message: SystemMessage) {
-    let action = self.state.with(|state| {
-      let (next, action) = state.receive(message.closed_kind());
-      *state = next;
-      action
-    });
+    let action = self.advance(message.closed_kind());
     let Some(system) = self.system.upgrade() else {
       return;
     };
@@ -128,7 +137,7 @@ impl BubbleWalker {
       },
       | (BubbleWalkerAction::CompleteTermination, _) => system.root_guardian_ended(),
       | (BubbleWalkerAction::ReportUnexpected, message) => {
-        self.report(&system, &format!("received unexpected system message [{message:?}]"));
+        Self::report(&self.path, &system, &format!("received unexpected system message [{message:?}]"));
       },
       | (BubbleWalkerAction::Ignore, SystemMessage::DeathWatchNotification { .. }) => {
         system.release_abandoned_dead_end();
@@ -137,8 +146,8 @@ impl BubbleWalker {
     }
   }
 
-  fn report(&self, system: &SharedTables, text: &str) {
-    let text = format!("Actor[{}] {text}", self.path);
+  fn report(path: &ActorPath, system: &SharedTables, text: &str) {
+    let text = format!("Actor[{path}] {text}");
     system.publish_failure_event(Error::new(LOG_SOURCE.to_string(), ACTOR_LOG_CLASS, &text));
   }
 
@@ -175,33 +184,5 @@ impl BubbleWalker {
         }
       },
     }
-  }
-}
-
-impl ShardBoundary for BubbleWalker {
-  fn post(&self, envelope: Envelope) {
-    let Some(system) = self.system.upgrade().filter(|_| self.state().is_walking()) else {
-      return;
-    };
-    let (_, message, _) = envelope.into_parts();
-    self.report(&system, &format!("received unexpected message [{}]", message.display_text()));
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-
-  fn has_pending(&self) -> bool {
-    false
-  }
-
-  fn close(&self) {}
-
-  fn is_closed(&self) -> bool {
-    !self.state().is_walking()
   }
 }

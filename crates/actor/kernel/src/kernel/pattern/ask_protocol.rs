@@ -55,7 +55,7 @@ use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::Status;
 use crate::kernel::execution_context::submit;
 use crate::kernel::execution_host::ignore_unwind;
-use crate::kernel::executor::{guardian::TempActorRegistration, FunctionBoundary, ShardBoundary, SharedTables};
+use crate::kernel::executor::{guardian::TempActorRegistration, FunctionBoundary, SharedTables};
 use crate::kernel::message::Message;
 use crate::kernel::pattern::temporary_reply::{ReplyOutcome, ReplySink, ReplyWatchers, TemporaryReply};
 use crate::kernel::pattern::UnsupportedRecipientError;

@@ -51,7 +51,7 @@ use crate::kernel::{
     pool::DispatcherPool,
     RunLimits, SystemMessage, Throughput,
   },
-  executor::NoOpBoundary,
+  executor::FunctionBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory},
   tests::{dilated, finishes_within},
@@ -153,7 +153,7 @@ impl Bench {
 
 fn envelope(value: u32) -> Envelope {
   let root = RootActorPath::new(Address::new("fraktor", "balancing-team-test"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
   Envelope::new(actor.clone(), Message::new(value), actor)
 }
 
@@ -520,7 +520,7 @@ impl MessageQueue for EndsItsTeam {
 
 fn actor() -> ActorRef {
   let root = RootActorPath::new(Address::new("fraktor", "balancing-team-test"));
-  next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary))
+  next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()))
 }
 
 /// How a message gets on the queue of the team.
@@ -582,11 +582,10 @@ fn dead_letters_of_an_ending_team(way: Way, panics: bool) -> [bool; 2] {
   }));
   assert_eq!(sent.is_err(), panics, "{way:?}: the panic goes on to the sender");
   assert!(!queue.has_messages(), "{way:?}: the queue of the ended team keeps nothing");
-  let letters = letters.lock().unwrap();
+  let letters: Vec<_> =
+    letters.lock().unwrap().drain(..).map(|letter| (number(&letter), letter.into_parts().0)).collect();
   assert_eq!(letters.len(), 2, "{way:?}: every message is one dead letter");
-  [(1, &own), (2, &other)].map(|(value, recipient)| {
-    letters.iter().any(|letter| number(letter) == value && letter.recipient() == Some(recipient))
-  })
+  [(1, own), (2, other)].map(|(value, recipient)| letters.contains(&(value, Some(recipient))))
 }
 
 #[test]

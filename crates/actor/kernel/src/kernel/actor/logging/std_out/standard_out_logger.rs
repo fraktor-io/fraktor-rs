@@ -16,14 +16,13 @@
 
 //! The logger that prints log events to the host's standard output.
 
-use alloc::boxed::Box;
 use core::any::Any;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
 use crate::kernel::actor::logging::{std_out::StdOutLogger, Debug, Error, EventSink, Info, LogEvent, Warning};
 use crate::kernel::execution_host;
-use crate::kernel::executor::{FunctionBoundary, ShardBoundary};
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
@@ -74,9 +73,7 @@ impl StandardOutLogger {
     REFERENCE
       .call_once(|| {
         let path = ActorPath::from_string(PATH).expect("the path of the standard out logger is valid");
-        let boundary =
-          FunctionBoundary::new(Arc::from(Box::new(receive) as Box<dyn Fn(&ActorRef, Message) + Send + Sync>));
-        next_actor_ref(path, Arc::from(Box::new(boundary) as Box<dyn ShardBoundary>)).minimal()
+        next_actor_ref(path, Arc::new(FunctionBoundary::new(receive))).minimal()
       })
       .clone()
   }

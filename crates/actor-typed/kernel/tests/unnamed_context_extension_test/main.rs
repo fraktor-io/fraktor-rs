@@ -76,7 +76,7 @@ impl ExtensionId for Contested {
 
 fn follower_is_told_of_the_creation(creator: usize, follower: usize, access: Access) {
   CONTEXT.set(creator);
-  let system = ActorSystem::new(Behaviors::empty::<()>(), "unnamed-context", Arc::new(Boundary::default()));
+  let system = ActorSystem::new(Behaviors::empty::<()>(), "unnamed-context", Arc::new(Boundary));
   let seen = Arc::new(Mutex::new(None));
   let id = Contested { follower, access, seen: Arc::clone(&seen) };
   system.register_extension(&id).expect("the creator gets its extension");

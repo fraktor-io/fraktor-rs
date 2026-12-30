@@ -165,7 +165,7 @@ impl Scene {
     let d = Arc::clone(&ordinary_dead);
     let listener = next_actor_ref(
       system.root.with_child("mbt-events"),
-      Arc::new(FunctionBoundary::new(Arc::new(move |_: &ActorRef, event: Message| {
+      Arc::new(FunctionBoundary::new(move |_: &ActorRef, event: Message| {
         if let Some(unhandled) = event.downcast_ref::<UnhandledMessage>() {
           if unhandled.message().is::<OrdinaryMarker>() {
             u.fetch_add(1, Ordering::SeqCst);
@@ -175,7 +175,7 @@ impl Scene {
             d.fetch_add(1, Ordering::SeqCst);
           }
         }
-      }))),
+      })),
     );
     let weak_system = WeakActorSystem::new(
       "SystemGuardianMbt".to_owned(),

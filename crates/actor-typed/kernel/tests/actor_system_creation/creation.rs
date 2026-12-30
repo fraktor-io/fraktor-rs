@@ -17,8 +17,8 @@
 //! Creates real systems as the walks of `actor_system_creation_contract.qnt` do.
 //!
 //! The caller of a walk keeps one set of setups, and changes it or creates a
-//! classic or a typed system from it. The boundary that the new system posts to
-//! tells which runtime it took.
+//! classic or a typed system from it. The boundary that closes with the
+//! new system tells which runtime it took.
 //!
 //! `fraktor-actor` registers a default runtime and defines the execution host. These
 //! replays choose the number of defaults, so they are tests of a crate that does not use
@@ -26,7 +26,8 @@
 
 use std::{
   any::Any,
-  collections::{BTreeSet, VecDeque},
+  cell::Cell,
+  collections::BTreeSet,
   io,
   panic::{self, AssertUnwindSafe},
   result::Result as StdResult,
@@ -45,7 +46,6 @@ use fraktor_actor_kernel::kernel::{
     ClassicActorSystemProvider,
   },
   executor::ShardBoundary,
-  message::Envelope,
   runtime_setup::{BoundaryRuntimeSetup, PreparedBoundary, RuntimeSource, DEFAULT_RUNTIMES},
 };
 use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
@@ -83,42 +83,27 @@ impl ExecutionHost for Host {
 
 define_execution_host!(Host);
 
-/// A mailbox that only the caller empties, and a clock that stands still.
-#[derive(Default)]
-struct Queue(Mutex<VecDeque<Envelope>>);
+thread_local! {
+  /// What the boundary that has closed last on this thread was for. The caller
+  /// drives the end of each system itself, so its boundary closes here.
+  static CLOSED: Cell<Option<Place>> = const { Cell::new(None) };
+}
 
-impl ShardBoundary for Queue {
-  fn post(&self, envelope: Envelope) {
-    self.0.lock().unwrap().push_back(envelope);
-  }
+/// A clock that stands still, and tells what it was for as its system ends.
+struct WatchedBoundary(Place);
 
-  fn poll(&self) -> Option<Envelope> {
-    self.0.lock().unwrap().pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.0.lock().unwrap().is_empty()
-  }
-
-  fn close(&self) {}
-
+impl ShardBoundary for WatchedBoundary {
   fn monotonic_time(&self) -> Option<Duration> {
     Some(Duration::ZERO)
   }
+
+  fn close(&self) {
+    CLOSED.set(Some(self.0));
+  }
 }
 
-/// Every boundary that the replay made, and what it is for. It stays here, so no
-/// two of them ever have the same address.
-static BOUNDARIES: Mutex<Vec<(Arc<dyn ShardBoundary>, Place)>> = Mutex::new(Vec::new());
-
 fn boundary_for(place: Place) -> Arc<dyn ShardBoundary> {
-  let boundary: Arc<dyn ShardBoundary> = Arc::new(Queue::default());
-  BOUNDARIES.lock().unwrap().push((Arc::clone(&boundary), place));
-  boundary
+  Arc::new(WatchedBoundary(place))
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -335,16 +320,10 @@ impl Creation {
   /// Returns where `system` runs and the dummy that it holds, and ends it.
   fn look_at(mut system: impl ClassicActorSystemProvider) -> (Place, i64) {
     let system = system.classic_system_mut();
-    let key = system.shard_key();
-    let place = BOUNDARIES
-      .lock()
-      .unwrap()
-      .iter()
-      .find_map(|(boundary, place)| (Arc::as_ptr(boundary).cast::<()>().addr() == key).then_some(*place))
-      .expect("the replay made the boundary of the system");
     let seen = system.settings().setup().get::<Dummy>().map_or(0, |dummy| dummy.0);
+    CLOSED.set(None);
     drop(system.terminate_and_run());
-    (place, seen)
+    (CLOSED.take().expect("the replay made the boundary of the system"), seen)
   }
 
   fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Result<T> {

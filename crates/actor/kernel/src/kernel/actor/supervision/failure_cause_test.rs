@@ -204,7 +204,7 @@ fn a_panic_with_an_exception_of_the_kernel_has_the_class_of_its_value() {
   let raised = |kind, value| FailureCause::thrown(kind, Some(String::from("text")), Some(value));
   let killed = || ErrorCause::from_payload(Box::new(ActorKilledError::new("text")));
   let path = ActorPath::from_string("pekko://test/user/dead").expect("the test path is valid");
-  let dead = next_actor_ref(path, Arc::new(FunctionBoundary::new(Arc::new(|_: &ActorRef, _: Message| {}))));
+  let dead = next_actor_ref(path, Arc::new(FunctionBoundary::new(|_: &ActorRef, _: Message| {})));
   let death_pact = || ErrorCause::from_payload(Box::new(DeathPactError::new(dead.clone())));
   let timeout = || ErrorCause::from_payload(Box::new(AskTimeoutError::new("text")));
   let other = || ErrorCause::from_payload(Box::new(Thrown(1)));

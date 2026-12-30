@@ -21,6 +21,7 @@
 //! the kernel's types (#931 S6b, #946).
 
 mod channel_boundary;
+mod fatal_exit;
 mod manual_runtime_setup;
 mod std_dispatcher_prerequisites;
 mod std_runtime_setup;

@@ -20,7 +20,7 @@ use std::sync::LazyLock;
 use std::time::Instant;
 use std::{
   cell::{Cell, RefCell},
-  collections::{hash_map::RandomState, VecDeque},
+  collections::hash_map::RandomState,
   env,
   hash::{BuildHasher, Hasher},
   panic::{self, AssertUnwindSafe},
@@ -33,7 +33,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{executor::ShardBoundary, message::Envelope};
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_port::{define_execution_host, CompletionSignal, ExecutionHost, PanicPayload, WakeSignal};
 
 pub(crate) const FACTORY_PANIC: &str = "factory unwound";
@@ -166,13 +166,12 @@ define_execution_host!(Host);
 #[derive(Default)]
 pub(crate) struct Boundary {
   names_context: bool,
-  queue: Mutex<(bool, VecDeque<Envelope>)>,
   pub(crate) on_drop: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Boundary {
   pub(crate) fn with_contexts(names_context: bool) -> Self {
-    Self { names_context, queue: Mutex::default(), on_drop: Mutex::default() }
+    Self { names_context, on_drop: Mutex::default() }
   }
 }
 
@@ -181,32 +180,7 @@ impl ShardBoundary for Boundary {
     self.names_context.then(|| CONTEXT.with(|id| *id))
   }
 
-  fn post(&self, envelope: Envelope) {
-    let mut queue = self.queue.lock().unwrap();
-    if !queue.0 {
-      queue.1.push_back(envelope);
-    }
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.queue.lock().unwrap().1.pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.queue.lock().unwrap().1.is_empty()
-  }
-
-  fn close(&self) {
-    self.queue.lock().unwrap().0 = true;
-  }
-
-  fn is_closed(&self) -> bool {
-    self.queue.lock().unwrap().0
-  }
+  fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
     static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);

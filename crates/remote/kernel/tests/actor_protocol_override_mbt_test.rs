@@ -38,7 +38,6 @@ use fraktor_actor_kernel::kernel::{
     setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup},
   },
   executor::ShardBoundary,
-  message::Envelope,
   sync::Arc as KernelArc,
 };
 use fraktor_remote_domain::{
@@ -135,20 +134,6 @@ fn assert_handshake_admission_matches(settings: &ArterySettings, accepted: &[&st
 struct NoOpTestBoundary;
 
 impl ShardBoundary for NoOpTestBoundary {
-  fn post(&self, _envelope: Envelope) {}
-
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-
-  fn has_pending(&self) -> bool {
-    false
-  }
-
   fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {

@@ -54,7 +54,7 @@ use crate::kernel::{
     message_queue::{BlockingBoundedQueue, MessageQueue, PushWaitDecision, RoomSignal},
     RunLimits, Throughput,
   },
-  executor::NoOpBoundary,
+  executor::FunctionBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory},
   tests::{assert_rejects_mutants_with_start, pick_value, run_mbt, TraceMutant},
@@ -74,7 +74,7 @@ const SETTLE: Duration = Duration::from_millis(50);
 
 fn envelope(sender: &'static str) -> Envelope {
   let root = RootActorPath::new(Address::new("fraktor", "bounded-push-wait"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
   Envelope::new(actor.clone(), Message::new(sender), actor)
 }
 

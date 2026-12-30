@@ -23,20 +23,20 @@ use crate::kernel::dispatch::{mailbox::Mailbox, SystemMessage};
 use crate::kernel::executor::function_ref::FunctionRefState;
 use crate::kernel::executor::ActorCell;
 use crate::kernel::executor::BoundaryGate;
-use crate::kernel::executor::ShardBoundary;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::routing::routed_endpoint::RoutedEndpoint;
 use crate::kernel::sync::{Arc, Weak};
 
-/// System-message handler attached to a boundary-backed handle (function
-/// reference or temporary ask replier).
+/// System-message handler attached to a handle with a function of its own
+/// (function reference or temporary ask replier).
 pub(crate) type SystemRoute = Arc<dyn Fn(SystemMessage, ActorRef) + Send + Sync>;
 
-/// A shard boundary of a handle's own paired with a system-message route
-/// (function references and temporary ask repliers). The guardians have a cell
-/// and a mailbox, as in Pekko (`ActorRefProvider.scala:541-606`).
+/// The function of a handle paired with a system-message route (function
+/// references and temporary ask repliers). The guardians have a cell and a
+/// mailbox, as in Pekko (`ActorRefProvider.scala:541-606`).
 pub(crate) struct RoutedBoundary {
-  pub(crate) boundary: Arc<dyn ShardBoundary>,
+  pub(crate) function: Arc<FunctionBoundary>,
   pub(crate) system_route: SystemRoute,
   /// The tables of the system that created the handle, when it is a function
   /// reference of that system.
@@ -51,18 +51,9 @@ pub(crate) struct RoutedBoundary {
   pub(crate) function_ref: Option<Arc<FunctionRefState>>,
 }
 
-/// The gate of a system: the endpoint of a path that resolved to no actor.
-/// What it is sent goes to the dead letter rules of the system on the
-/// sender's thread, as for a stopped actor (see [`ActorRef::tell`] for the
-/// thread that publishes), and never to the boundary, which only identifies
-/// the system here.
-pub(crate) struct GatedBoundary {
-  pub(crate) boundary: Arc<dyn ShardBoundary>,
-  pub(crate) gate: BoundaryGate,
-}
-
+/// The dead letters of a system. Its function publishes what the handle is sent.
 pub(crate) struct DeadLettersEndpoint {
-  pub(crate) boundary: Arc<dyn ShardBoundary>,
+  pub(crate) function: Arc<FunctionBoundary>,
   pub(crate) owner: Arc<spin::Once<Weak<SharedTables>>>,
 }
 
@@ -80,16 +71,17 @@ pub(crate) enum Endpoint {
   /// queue, as in Pekko, where an `ActorRef` reaches its `ActorCell`'s
   /// mailbox.
   Mailbox(Arc<Mailbox<ActorCell>>),
-  /// A shard boundary without a system-message route: a no-op handle or a
-  /// path that resolved to no actor.
-  Boundary(Arc<dyn ShardBoundary>),
-  /// The gate of the system without a system-message route: a path that
-  /// resolved to no actor.
-  GatedBoundary(Arc<GatedBoundary>),
-  /// A shard boundary with a system-message route: a function reference or a
+  /// A function without a system-message route, such as that of a no-op handle.
+  Boundary(Arc<FunctionBoundary>),
+  /// The gate of the system: the endpoint of a path that resolved to no actor.
+  /// What it is sent goes to the dead letter rules of the system on the
+  /// sender's thread, as for a stopped actor (see [`ActorRef::tell`] for the
+  /// thread that publishes).
+  GatedBoundary(Arc<BoundaryGate>),
+  /// A function with a system-message route: a function reference or a
   /// temporary ask replier.
   RoutedBoundary(Arc<RoutedBoundary>),
-  /// The dead letters boundary, with a weak link to its system's deadlines.
+  /// The dead letters, with a weak link to their system's deadlines.
   DeadLetters(Arc<DeadLettersEndpoint>),
   /// A pool router endpoint: management messages go to the head mailbox and
   /// normal messages route directly to routees.
@@ -108,28 +100,34 @@ impl Endpoint {
     }
   }
 
-  /// Returns the underlying shard boundary when this endpoint posts to one.
-  pub(crate) fn boundary_ref(&self) -> Option<&Arc<dyn ShardBoundary>> {
+  /// Returns the function that takes the messages, when this endpoint has one.
+  pub(crate) fn function(&self) -> Option<&Arc<FunctionBoundary>> {
     match self {
-      | Self::Boundary(boundary) => Some(boundary),
-      | Self::GatedBoundary(gated) => Some(&gated.boundary),
-      | Self::RoutedBoundary(routed) => Some(&routed.boundary),
-      | Self::DeadLetters(dead_letters) => Some(&dead_letters.boundary),
-      | Self::Mailbox(_) | Self::Routed(_) | Self::Remote(_) => None,
+      | Self::Boundary(function) => Some(function),
+      | Self::RoutedBoundary(routed) => Some(&routed.function),
+      | Self::DeadLetters(dead_letters) => Some(&dead_letters.function),
+      | Self::GatedBoundary(_) | Self::Mailbox(_) | Self::Routed(_) | Self::Remote(_) => None,
+    }
+  }
+
+  /// Returns the address that tells the place a message goes to from any other:
+  /// the mailbox, the router, the transport, or the function. Every path of a
+  /// system that names no actor leads to the one gate of that system.
+  pub(crate) fn place(&self) -> usize {
+    match self {
+      | Self::Mailbox(mailbox) => Arc::as_ptr(mailbox) as usize,
+      | Self::Boundary(function) => Arc::as_ptr(function) as usize,
+      | Self::GatedBoundary(gate) => gate.key(),
+      | Self::RoutedBoundary(routed) => Arc::as_ptr(&routed.function) as usize,
+      | Self::DeadLetters(dead_letters) => Arc::as_ptr(&dead_letters.function) as usize,
+      | Self::Routed(routed) => Arc::as_ptr(routed) as usize,
+      | Self::Remote(remote) => Arc::as_ptr(remote) as usize,
     }
   }
 
   /// Returns whether `self` and `other` send to the same place.
   pub(crate) fn same_as(&self, other: &Self) -> bool {
-    match (self, other) {
-      | (Self::Mailbox(mine), Self::Mailbox(theirs)) => Arc::ptr_eq(mine, theirs),
-      | (Self::Routed(mine), Self::Routed(theirs)) => Arc::ptr_eq(mine, theirs),
-      | (Self::Remote(mine), Self::Remote(theirs)) => Arc::ptr_eq(mine, theirs),
-      | _ => match (self.boundary_ref(), other.boundary_ref()) {
-        | (Some(mine), Some(theirs)) => Arc::ptr_eq(mine, theirs),
-        | _ => false,
-      },
-    }
+    self.place() == other.place()
   }
 
   /// Returns the dead letters of the system this endpoint sends into.
@@ -138,7 +136,7 @@ impl Endpoint {
       | Self::Mailbox(mailbox) => mailbox.executor().and_then(|executor| executor.dead_letters()),
       | Self::Routed(routed) => routed.head_mailbox().executor().and_then(|executor| executor.dead_letters()),
       | Self::DeadLetters(_) => Some(self_ref.clone()),
-      | Self::GatedBoundary(gated) => gated.gate.dead_letters(),
+      | Self::GatedBoundary(gate) => gate.dead_letters(),
       | Self::Remote(remote) => remote.owner.upgrade().map(|tables| tables.dead_letters()),
       | Self::Boundary(_) | Self::RoutedBoundary(_) => None,
     }
@@ -148,7 +146,7 @@ impl Endpoint {
   pub(crate) fn system_tables(&self) -> Option<Arc<SharedTables>> {
     match self {
       | Self::Mailbox(mailbox) => mailbox.executor()?.system_tables(),
-      | Self::GatedBoundary(gated) => gated.gate.system_tables(),
+      | Self::GatedBoundary(gate) => gate.system_tables(),
       | Self::RoutedBoundary(routed) => routed.owner.as_ref()?.upgrade(),
       | Self::DeadLetters(dead_letters) => dead_letters.owner.get()?.upgrade(),
       | Self::Routed(routed) => routed.head_mailbox().executor()?.system_tables(),
@@ -162,7 +160,7 @@ impl Endpoint {
   pub(crate) fn wait_drivers(&self) -> Option<Arc<WaitDrivers>> {
     match self {
       | Self::Mailbox(mailbox) => mailbox.executor().and_then(|executor| executor.wait_drivers()),
-      | Self::GatedBoundary(gated) => gated.gate.wait_drivers(),
+      | Self::GatedBoundary(gate) => gate.wait_drivers(),
       | Self::DeadLetters(dead_letters) => {
         dead_letters.owner.get().and_then(Weak::upgrade).map(|tables| tables.wait_drivers())
       },
@@ -172,16 +170,17 @@ impl Endpoint {
     }
   }
 
-  /// Returns the shard key of the system this endpoint sends into.
+  /// Returns the shard key of the system this endpoint sends into. A function
+  /// belongs to no system by itself, so it answers with its own address.
   pub(crate) fn system_key(&self) -> usize {
     match self {
       | Self::Mailbox(mailbox) => mailbox.executor().map_or(0, |executor| executor.key()),
-      | Self::Boundary(boundary) => Arc::as_ptr(boundary) as *const () as usize,
-      | Self::GatedBoundary(gated) => Arc::as_ptr(&gated.boundary) as *const () as usize,
-      | Self::RoutedBoundary(routed) => Arc::as_ptr(&routed.boundary) as *const () as usize,
-      | Self::DeadLetters(dead_letters) => Arc::as_ptr(&dead_letters.boundary) as *const () as usize,
       | Self::Routed(routed) => routed.head_mailbox().executor().map_or(0, |executor| executor.key()),
-      | Self::Remote(remote) => Arc::as_ptr(remote) as usize,
+      | Self::Boundary(_)
+      | Self::GatedBoundary(_)
+      | Self::RoutedBoundary(_)
+      | Self::DeadLetters(_)
+      | Self::Remote(_) => self.place(),
     }
   }
 }
@@ -192,8 +191,8 @@ impl Clone for Endpoint {
   fn clone(&self) -> Self {
     match self {
       | Self::Mailbox(mailbox) => Self::Mailbox(Arc::clone(mailbox)),
-      | Self::Boundary(boundary) => Self::Boundary(Arc::clone(boundary)),
-      | Self::GatedBoundary(gated) => Self::GatedBoundary(Arc::clone(gated)),
+      | Self::Boundary(function) => Self::Boundary(Arc::clone(function)),
+      | Self::GatedBoundary(gate) => Self::GatedBoundary(Arc::clone(gate)),
       | Self::RoutedBoundary(routed) => Self::RoutedBoundary(Arc::clone(routed)),
       | Self::DeadLetters(dead_letters) => Self::DeadLetters(Arc::clone(dead_letters)),
       | Self::Routed(routed) => Self::Routed(Arc::clone(routed)),

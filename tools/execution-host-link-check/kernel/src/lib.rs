@@ -17,9 +17,6 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use fraktor_actor_port::execution_host;
 
-/// What a system carries messages in. The kernel never looks inside it.
-pub struct Envelope;
-
 /// The boundary a system runs on.
 pub trait ShardBoundary: Send + Sync {
   /// Names the execution context of the caller when the host names none.

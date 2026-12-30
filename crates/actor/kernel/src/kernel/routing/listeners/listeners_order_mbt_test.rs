@@ -44,10 +44,11 @@ use spin::Mutex;
 use super::super::Subscribers;
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Message;
 use crate::kernel::routing::listeners::{Subscribe, Unsubscribe, WithSubscribers};
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::{assert_all_rejected, pick_i64, rejected_as_named, run_mbt, ChannelBoundary};
+use crate::kernel::tests::{assert_all_rejected, pick_i64, rejected_as_named, run_mbt};
 use fraktor_actor_domain::actor::Address;
 
 use std::io;
@@ -72,7 +73,7 @@ fn listeners() -> Vec<ActorRef> {
     .map(|(rank, (elements, uid))| {
       let root = RootActorPath::new(Address::new("pekko", "ListenersOrder"));
       let path = elements.iter().fold(ActorPath::from_root(root), |path, element| path.with_child(element));
-      ActorRef::new(100 - rank as u64, 0, path, Arc::new(ChannelBoundary::new())).with_uid(*uid)
+      ActorRef::new(100 - rank as u64, 0, path, Arc::new(FunctionBoundary::ignoring())).with_uid(*uid)
     })
     .collect()
 }

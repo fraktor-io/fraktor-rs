@@ -20,13 +20,13 @@ use alloc::sync::Arc;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::executor::FunctionBoundary;
 
 use super::Terminated;
 
 fn actor_ref(id: u64) -> ActorRef {
   let path = ActorPath::from_string("pekko://test/user/target").expect("a valid path");
-  ActorRef::new(id, 0, path, Arc::new(ChannelBoundary::new()))
+  ActorRef::new(id, 0, path, Arc::new(FunctionBoundary::ignoring()))
 }
 
 #[test]

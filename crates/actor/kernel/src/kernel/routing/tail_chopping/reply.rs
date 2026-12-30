@@ -17,7 +17,6 @@
 //! Temporary reply address for a single routee ask inside tail-chopping.
 
 use alloc::{boxed::Box, format};
-use core::time::Duration;
 
 use fraktor_actor_port::sync::LockFactory;
 
@@ -29,7 +28,7 @@ use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::error::ActorKilledError;
 use crate::kernel::actor::Status;
 use crate::kernel::dispatch::SystemMessage;
-use crate::kernel::executor::{ShardBoundary, SharedTables};
+use crate::kernel::executor::{FunctionBoundary, SharedTables};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::pattern::{
   temporary_reply::ReplyOutcome, temporary_reply::ReplySink, temporary_reply::ReplyWatchers,
@@ -90,28 +89,32 @@ impl TailChoppingReply {
     let id = next_actor_id();
     let path =
       ActorPath::from_root(dead_letters.path().root().clone()).with_child("temp").with_child(&format!("tail-${id}"));
-    let route_pending = Arc::downgrade(&pending);
-    let boundary: Box<dyn ShardBoundary> = Box::new(Self { pending, dead_letters });
+    let reply = Arc::new(Self { pending, dead_letters });
+    let routed = Arc::downgrade(&reply);
+    let function = FunctionBoundary::taking_envelopes(move |envelope| reply.receive(envelope));
     let route: Box<dyn Fn(SystemMessage, ActorRef) + Send + Sync> =
-      Box::new(move |message, recipient| Self::route_system_message(&route_pending, message, recipient));
+      Box::new(move |message, recipient| Self::route_system_message(&routed, message, recipient));
     let route: SystemRoute = Arc::from(route);
-    ActorRef::for_temporary_reply(id, path, Arc::from(boundary), route)
+    ActorRef::for_temporary_reply(id, path, Arc::new(function), route)
   }
 
-  fn route_system_message(pending: &Weak<PendingTailReply>, message: SystemMessage, recipient: ActorRef) {
+  fn route_system_message(reply: &Weak<Self>, message: SystemMessage, recipient: ActorRef) {
     match message {
       | SystemMessage::Terminate => {
-        if let Some(boundary) = recipient.boundary() {
-          boundary.close();
+        if let Some(reply) = reply.upgrade() {
+          reply.pending.stop();
         }
       },
-      | message => TemporaryReply::route_system_message(pending.upgrade().as_deref(), message, recipient),
+      | message => {
+        let reply = reply.upgrade();
+        TemporaryReply::route_system_message(reply.as_ref().map(|reply| &*reply.pending), message, recipient);
+      },
     }
   }
-}
 
-impl ShardBoundary for TailChoppingReply {
-  fn post(&self, envelope: Envelope) {
+  /// Completes the ask with the message of `envelope`. One that comes after the
+  /// first goes to the dead letters.
+  fn receive(&self, envelope: Envelope) {
     let (recipient, message, sender) = envelope.into_parts();
     let success = message.downcast_ref::<Status>().and_then(Status::value).cloned();
     let Err(ReplyOutcome::Reply(rejected)) = self.pending.try_finish(ReplyOutcome::Reply(success.unwrap_or(message)))
@@ -125,21 +128,5 @@ impl ShardBoundary for TailChoppingReply {
       let sender = sender.or_dead_letters(|| self.dead_letters.clone());
       self.dead_letters.tell(DeadLetter::from_message(rejected, sender, recipient), self.dead_letters.clone());
     }
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-
-  fn has_pending(&self) -> bool {
-    false
-  }
-
-  fn close(&self) {
-    self.pending.stop();
   }
 }

@@ -120,7 +120,7 @@ impl WakeSignalFactory for CondvarSignals {
 }
 
 fn handle_at(path: ActorPath) -> ActorRef {
-  next_actor_ref(path, Arc::new(FunctionBoundary::new(Arc::new(|_: &ActorRef, _: Message| {}))))
+  next_actor_ref(path, Arc::new(FunctionBoundary::new(|_: &ActorRef, _: Message| {})))
 }
 
 fn record_of(child: &ActorRef) -> ChildRecord {

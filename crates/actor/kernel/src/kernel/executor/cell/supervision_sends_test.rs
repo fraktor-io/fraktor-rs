@@ -26,14 +26,14 @@ use crate::kernel::{
   actor::actor_path::{ActorPath, RootActorPath},
   actor::actor_ref::{next_actor_ref, ActorRef},
   dispatch::{RestartCause, SystemMessage},
-  executor::NoOpBoundary,
+  executor::FunctionBoundary,
 };
 use fraktor_actor_domain::actor::Address;
 
 use core::slice;
 fn child(name: &str) -> ActorRef {
   let parent = ActorPath::from_root(RootActorPath::new(Address::new("fraktor", "supervision"))).with_child("parent");
-  next_actor_ref(parent.with_child(name), Arc::new(NoOpBoundary))
+  next_actor_ref(parent.with_child(name), Arc::new(FunctionBoundary::ignoring()))
 }
 
 fn cause(text: &str) -> RestartCause {

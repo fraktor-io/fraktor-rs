@@ -10,9 +10,8 @@
 
 use std::{
   cell::Cell,
-  collections::VecDeque,
   panic::{self, AssertUnwindSafe},
-  sync::{mpsc, Arc, LazyLock, Mutex},
+  sync::{mpsc, Arc, LazyLock},
   time::{Duration, Instant},
 };
 
@@ -22,7 +21,7 @@ use fraktor_actor_kernel::kernel::{
     Props as ClassicProps,
   },
   executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
 };
 use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 use fraktor_actor_typed_kernel::{
@@ -59,38 +58,10 @@ impl ExecutionHost for CountingHost {
 
 define_execution_host!(CountingHost);
 
-#[derive(Default)]
-struct Boundary {
-  queue: Mutex<(bool, VecDeque<Envelope>)>,
-}
+struct Boundary;
 
 impl ShardBoundary for Boundary {
-  fn post(&self, envelope: Envelope) {
-    let mut queue = self.queue.lock().unwrap();
-    if !queue.0 {
-      queue.1.push_back(envelope);
-    }
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.queue.lock().unwrap().1.pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.queue.lock().unwrap().1.is_empty()
-  }
-
-  fn close(&self) {
-    self.queue.lock().unwrap().0 = true;
-  }
-
-  fn is_closed(&self) -> bool {
-    self.queue.lock().unwrap().0
-  }
+  fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
     static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -130,7 +101,7 @@ fn catches_of_typed(behavior: Behavior<u32>) -> (usize, usize) {
     }));
     Behaviors::empty()
   });
-  let mut system = ActorSystem::new(guardian, "delivery-catches", Arc::new(Boundary::default()));
+  let mut system = ActorSystem::new(guardian, "delivery-catches", Arc::new(Boundary));
   system.classic_system_mut().run_until_idle();
   let (child, adapter) = spawned.try_recv().expect("the actor has started");
   (catches_of_a_message(&mut system, &|| child.tell(1)), catches_of_a_message(&mut system, &|| adapter.tell(1)))
@@ -148,7 +119,7 @@ fn a_typed_delivery_catches_once_and_a_supervisor_once_more() {
     send.send(classic.expect("a running actor has a classic context")).unwrap();
     Behaviors::empty()
   });
-  let mut system = ActorSystem::new(guardian, "classic-catches", Arc::new(Boundary::default()));
+  let mut system = ActorSystem::new(guardian, "classic-catches", Arc::new(Boundary));
   system.classic_system_mut().run_until_idle();
   let classic = spawned.try_recv().expect("the guardian has spawned the actor");
   assert_eq!(catches_of_a_message(&mut system, &|| classic.tell(1_u32, classic.no_sender())), 0, "a classic actor");

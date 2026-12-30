@@ -57,7 +57,6 @@ use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::event::EventClass;
 use crate::kernel::executor::ShardBoundary;
-use crate::kernel::message::Envelope;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal};
@@ -173,22 +172,6 @@ impl ShardBoundary for ThreadedBoundary {
 
   fn default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
     self.with_dispatcher.then(|| Arc::new(SpawningDispatcher) as Arc<dyn DispatcherExecutorFactory>)
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.inner.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.inner.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.inner.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.inner.has_pending()
   }
 
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {

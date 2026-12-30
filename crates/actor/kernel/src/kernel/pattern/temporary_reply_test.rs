@@ -156,7 +156,7 @@ fn address_owning(
   received: Arc<Mutex<Vec<Message>>>,
 ) -> ActorRef {
   let handler = move |_: &ActorRef, message: Message| received.lock().unwrap().push(message);
-  let boundary = Arc::new(FunctionBoundary::new(Arc::new(handler)));
+  let boundary = Arc::new(FunctionBoundary::new(handler));
   let route: SystemRoute = Arc::new(move |message, recipient| {
     TemporaryReply::route_system_message(reply.as_deref(), message, recipient);
   });
@@ -223,7 +223,7 @@ fn a_watcher_dropped_by_the_end_can_reenter_the_address() {
     let root = fixture.address.path().root().clone();
     next_actor_ref(
       ActorPath::from_root(root).with_child("temp").with_child("dropped-watcher"),
-      Arc::new(FunctionBoundary::new(Arc::new(handler))),
+      Arc::new(FunctionBoundary::new(handler)),
     )
   };
   watch(&reply, &fixture.address, &watcher);

@@ -21,17 +21,11 @@ use alloc::vec::Vec;
 
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::MailboxRun;
-use crate::kernel::message::Envelope;
 
 /// What waits in a [`ManualExecutor`](super::ManualExecutor).
 pub(crate) enum ManualTask<C> {
   /// A run of a mailbox that won its scheduled bit on a hand-driven dispatcher.
   Run(MailboxRun<C>),
-  /// An envelope the executor delivers itself: one that came across the
-  /// shard boundary, or one a closed or full mailbox with no refused route
-  /// installed turned away, which goes to dead letters when the executor
-  /// reaches it.
-  Envelope(Envelope),
   /// System termination callbacks and final completion on a system whose
   /// default dispatcher has no pool executor (`ActorSystem.scala:1335-1364`).
   TerminationCallbacks(Vec<Box<dyn FnOnce() + Send + 'static>>),
@@ -40,12 +34,11 @@ pub(crate) enum ManualTask<C> {
 impl<C: MailboxCell> ManualTask<C> {
   /// Returns whether the task handles work of the system itself: a run whose
   /// mailbox holds system messages, such as `Create`, `Supervise` or
-  /// `Terminate`, or the end of the system. A run with normal messages only
-  /// and an envelope are not.
+  /// `Terminate`, or the end of the system. A run with normal messages only is
+  /// not.
   pub(super) fn is_system_work(&self) -> bool {
     match self {
       | ManualTask::Run(run) => run.mailbox().has_system_messages(),
-      | ManualTask::Envelope(_) => false,
       | ManualTask::TerminationCallbacks(_) => true,
     }
   }

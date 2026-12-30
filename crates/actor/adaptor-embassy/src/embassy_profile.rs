@@ -31,11 +31,10 @@ const TYPED_DEFAULT_MAILBOX_ID: &str = "pekko.actor.typed.default-mailbox";
 /// - **Bounded mailboxes**: configures `pekko.actor.default-mailbox` with
 ///   [`PushTimeout::Immediate`] so full mailboxes apply immediate overflow
 ///   semantics instead of blocking the single cooperative executor.
-/// - **ISR-to-task handoff**: interrupt handlers must only call
-///   `critical_section`-backed entry points such as
-///   [`EmbassyBoundary::try_post`](crate::EmbassyBoundary::try_post),
-///   [`EmbassyBoundary::post`](fraktor_actor_kernel::kernel::executor::ShardBoundary::post),
-///   [`EmbassyWakeSignal::notify`](fraktor_actor_port::WakeSignal::notify), or
+/// - **ISR-to-task handoff**: interrupt handlers put the sample into a queue of
+///   the application behind a `critical_section`, and a task tells it to the
+///   actor. They must only call `critical_section`-backed entry points such as
+///   [`EmbassyWakeSignal::notify`](fraktor_actor_port::WakeSignal::notify) or
 ///   [`EmbassyWakeSignal::on_timer`](crate::EmbassyWakeSignal::on_timer),
 ///   and must never acquire a `spin::Mutex` inside an ISR.
 /// - **Supervision under `panic = "abort"`**: panics abort on bare-metal

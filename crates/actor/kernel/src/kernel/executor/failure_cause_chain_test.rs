@@ -24,7 +24,7 @@ use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
 use crate::kernel::actor::error::ActorInitializationError;
 use crate::kernel::actor::supervision::{ActorError, ErrorCause, FailureCause, FailureKind};
 use crate::kernel::dispatch::{Failure, InitializationWrapper, RestartCause, SystemMessage};
-use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::executor::FunctionBoundary;
 
 const POST_RESTART: &str = "PostRestartException";
 
@@ -33,7 +33,7 @@ fn path(name: &str) -> ActorPath {
 }
 
 fn actor(name: &str) -> ActorRef {
-  next_actor_ref(path(name), Arc::new(ChannelBoundary::new()))
+  next_actor_ref(path(name), Arc::new(FunctionBoundary::ignoring()))
 }
 
 fn thrown(child: &ActorRef, value: u32) -> Failure {

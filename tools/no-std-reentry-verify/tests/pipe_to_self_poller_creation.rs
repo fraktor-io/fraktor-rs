@@ -34,16 +34,12 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_path::ActorPath,
-    actor_system::ActorSystem,
-    dead_letter::DeadLetter,
-    setup::ActorSystemSetup,
-    supervision::ActorError,
-    Actor, ActorContext as ClassicActorContext, Props as ClassicProps,
+    actor_path::ActorPath, actor_system::ActorSystem, dead_letter::DeadLetter, setup::ActorSystemSetup,
+    supervision::ActorError, Actor, ActorContext as ClassicActorContext, Props as ClassicProps,
   },
   event::EventClass,
   executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
 };
 use fraktor_actor_typed_kernel::{
   adapter::classic::ClassicActorSystemOps,
@@ -67,16 +63,6 @@ fn dilated(duration: Duration) -> Duration {
 struct ClockBoundary(Instant);
 
 impl ShardBoundary for ClockBoundary {
-  fn post(&self, _envelope: Envelope) {}
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-  fn has_pending(&self) -> bool {
-    false
-  }
   fn close(&self) {}
   fn monotonic_time(&self) -> Option<Duration> {
     Some(self.0.elapsed())
@@ -155,7 +141,8 @@ fn drive_until(system: &mut ActorSystem, mut cond: impl FnMut() -> bool, msg: &s
 
 #[test]
 fn pipe_to_self_works_on_no_std_host_across_ready_pending_restart_and_stop() {
-  let mut system = ActorSystem::with_setup("NoStdPipeToSelf", Arc::new(ClockBoundary(Instant::now())), ActorSystemSetup::empty());
+  let mut system =
+    ActorSystem::with_setup("NoStdPipeToSelf", Arc::new(ClockBoundary(Instant::now())), ActorSystemSetup::empty());
   let handled = Arc::new(Mutex::new(Vec::<&'static str>::new()));
   let starts = Arc::new(AtomicUsize::new(0));
   let live = Arc::new(AtomicUsize::new(0));

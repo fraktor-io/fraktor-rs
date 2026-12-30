@@ -26,7 +26,6 @@ use critical_section::Mutex;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::extension::{Extension, ExtensionError, ExtensionId};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_kernel::kernel::sync::Arc;
 use fraktor_actor_kernel::library_extension;
 
@@ -53,20 +52,6 @@ library_extension!(RegisteredHereId);
 struct LocalBoundary;
 
 impl ShardBoundary for LocalBoundary {
-  fn post(&self, _envelope: Envelope) {}
-
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-
-  fn has_pending(&self) -> bool {
-    false
-  }
-
   fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {

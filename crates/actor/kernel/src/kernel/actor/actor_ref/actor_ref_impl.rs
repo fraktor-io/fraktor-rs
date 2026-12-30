@@ -41,14 +41,13 @@ use crate::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
     actor_ref::{
-      ActorUid, DeadLettersEndpoint, Endpoint, GatedBoundary, RemoteEndpoint, RemoteRefEndpoint, RoutedBoundary,
-      SystemRoute,
+      ActorUid, DeadLettersEndpoint, Endpoint, RemoteEndpoint, RemoteRefEndpoint, RoutedBoundary, SystemRoute,
     },
     actor_ref_provider::LocalActorRefProvider,
     ActorContext,
   },
   dispatch::{mailbox::Mailbox, pool::SecondRefusal, SystemMessage},
-  executor::{ActorCell, BoundaryGate, NoOpBoundary, ShardBoundary, SharedTables, WatchKey},
+  executor::{ActorCell, BoundaryGate, FunctionBoundary, SharedTables, WatchKey},
   message::{AutoReceivedKind, Envelope, Message, MessageKind},
   routing::routed_endpoint::RoutedEndpoint,
   sync::{Arc, Weak},
@@ -129,8 +128,8 @@ impl ActorRefKind {
 pub(crate) const UNDEFINED_UID: i32 = 0;
 
 impl ActorRef {
-  pub(crate) fn new(id: u64, generation: u32, path: ActorPath, boundary: Arc<dyn ShardBoundary>) -> Self {
-    Self::at_endpoint(id, generation, path, Endpoint::Boundary(boundary))
+  pub(crate) fn new(id: u64, generation: u32, path: ActorPath, function: Arc<FunctionBoundary>) -> Self {
+    Self::at_endpoint(id, generation, path, Endpoint::Boundary(function))
   }
 
   /// Pekko's `Actor.noSender`.
@@ -185,10 +184,7 @@ impl ActorRef {
   /// no-op.
   pub fn ignore() -> Self {
     IGNORE_REF
-      .call_once(|| {
-        next_actor_ref(ActorPath::of_ignore_ref(), Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>))
-          .minimal()
-      })
+      .call_once(|| next_actor_ref(ActorPath::of_ignore_ref(), Arc::new(FunctionBoundary::ignoring())).minimal())
       .clone()
   }
 
@@ -206,10 +202,7 @@ impl ActorRef {
   pub fn for_remote_path(path: ActorPath) -> Self {
     assert!(path.root().address().host().is_some(), "remote actor ref path must carry a host address");
     let uid = path.uid();
-    next_actor_ref(path, Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>))
-      .with_uid(uid)
-      .with_kind(ActorRefKind::Remote)
-      .minimal()
+    next_actor_ref(path, Arc::new(FunctionBoundary::ignoring())).with_uid(uid).with_kind(ActorRefKind::Remote).minimal()
   }
 
   /// Returns a handle to the actor at `path` of another system, whose messages go to `endpoint`.
@@ -260,10 +253,10 @@ impl ActorRef {
   pub(crate) fn for_temporary_reply(
     id: u64,
     path: ActorPath,
-    boundary: Arc<dyn ShardBoundary>,
+    function: Arc<FunctionBoundary>,
     route: SystemRoute,
   ) -> Self {
-    Self::new(id, 0, path, boundary).with_system_route(route).with_kind(ActorRefKind::TemporaryReply)
+    Self::new(id, 0, path, function).with_system_route(route).with_kind(ActorRefKind::TemporaryReply)
   }
 
   /// Returns whether this handle is an ask reply address with its own stop route, as Pekko's
@@ -292,10 +285,10 @@ impl ActorRef {
     }
   }
 
-  /// Attaches a system-message route to a boundary-backed handle.
+  /// Attaches a system-message route to a handle with a function of its own.
   pub(crate) fn with_system_route(self, route: SystemRoute) -> Self {
     self.edit(|core| {
-      let Some(boundary) = core.endpoint.boundary_ref().cloned() else {
+      let Some(function) = core.endpoint.function().cloned() else {
         return;
       };
       let (owner, parent_key, parent, function_ref) = match &core.endpoint {
@@ -305,7 +298,7 @@ impl ActorRef {
         | _ => (None, None, None, None),
       };
       core.endpoint = Endpoint::RoutedBoundary(Arc::new(RoutedBoundary {
-        boundary,
+        function,
         system_route: route,
         owner,
         parent_key,
@@ -338,19 +331,11 @@ impl ActorRef {
     self.edit(|core| core.identity.kind = kind)
   }
 
-  /// Returns this handle with `gate` as its way into its system.
-  ///
-  /// It applies to a handle that posts to a boundary without a system
-  /// route. Such a handle names no actor: what it is sent goes to the dead
-  /// letter rules on the sender's thread, and the boundary only identifies
-  /// the system.
-  pub(crate) fn with_boundary_gate(self, gate: BoundaryGate) -> Self {
-    self.edit(|core| {
-      if let Endpoint::Boundary(boundary) = &core.endpoint {
-        let boundary = Arc::clone(boundary);
-        core.endpoint = Endpoint::GatedBoundary(Arc::new(GatedBoundary { boundary, gate }));
-      }
-    })
+  /// Creates the handle of a `path` that names no actor of the system behind
+  /// `gate`, as Pekko's `EmptyLocalActorRef`.
+  pub(crate) fn for_nobody(path: ActorPath, gate: BoundaryGate) -> Self {
+    let endpoint = Endpoint::GatedBoundary(Arc::new(gate));
+    Self::at_endpoint(next_actor_id(), 0, path, endpoint).with_kind(ActorRefKind::Empty)
   }
 
   /// Returns this handle with `uid` recorded as the incarnation it names.
@@ -404,8 +389,8 @@ impl ActorRef {
   /// `RepointableActorRef` cover an actor, a router and a guardian: the
   /// handle posts to the mailbox of the actor or to a router head. A function
   /// reference, an ask reply address, a scatter-gather reply address, dead
-  /// letters, an empty reference and a handle a caller made with a boundary
-  /// of its own have no cell, as Pekko's `MinimalActorRef`s have none.
+  /// letters and an empty reference have no cell, as Pekko's
+  /// `MinimalActorRef`s have none.
   pub(crate) fn has_cell(&self) -> bool {
     match self.endpoint() {
       | Endpoint::Mailbox(_) | Endpoint::Routed(_) => true,
@@ -425,7 +410,7 @@ impl ActorRef {
   /// `EmptyLocalActorRef`, `LocalActorRef` and `FunctionRef`. It takes no
   /// lock, so an ask made while the recipient's system runs can read it.
   pub fn is_terminated(&self) -> bool {
-    self.is_empty_local() || self.mailbox_is_closed() || self.boundary().is_some_and(|boundary| boundary.is_closed())
+    self.is_empty_local() || self.mailbox_is_closed() || self.function().is_some_and(|function| function.is_closed())
   }
 
   /// Returns the log class the unhandled-message forwarder publishes
@@ -449,7 +434,7 @@ impl ActorRef {
   }
 
   /// Returns whether this handle's mailbox is already closed, as a stopped
-  /// actor's is. A handle that posts to a boundary has no mailbox to close.
+  /// actor's is. A handle that runs a function has no mailbox to close.
   pub(crate) fn mailbox_is_closed(&self) -> bool {
     match self.endpoint() {
       | Endpoint::Mailbox(mailbox) => mailbox.is_closed(),
@@ -464,8 +449,7 @@ impl ActorRef {
 
   /// Returns whether the actor behind this handle has stopped, read from
   /// its mailbox without taking any lock, as Pekko's `isTerminated`
-  /// reads `mailbox.isClosed`. A handle that posts to a boundary
-  /// answers false.
+  /// reads `mailbox.isClosed`. A handle that runs a function answers false.
   #[cfg(feature = "test-support")]
   #[doc(hidden)]
   pub fn is_mailbox_closed(&self) -> bool {
@@ -557,8 +541,8 @@ impl ActorRef {
   pub(crate) fn send_message(&self, message: Message, sender: ActorRef) {
     match self.endpoint() {
       | Endpoint::Mailbox(mailbox) => self.send_to_cell(mailbox, message, sender),
-      | Endpoint::Boundary(boundary) => boundary.post(Envelope::new(self.clone(), message, sender)),
-      | Endpoint::GatedBoundary(gated) => gated.gate.send_to_nobody(self, message, sender),
+      | Endpoint::Boundary(function) => function.tell(Envelope::new(self.clone(), message, sender)),
+      | Endpoint::GatedBoundary(gate) => gate.send_to_nobody(self, message, sender),
       | Endpoint::RoutedBoundary(routed)
         if routed.function_ref.is_some()
           && MessageKind::of(&message) == MessageKind::AutoReceived(AutoReceivedKind::AddressTerminated) =>
@@ -568,8 +552,8 @@ impl ActorRef {
           tables.function_ref_address_terminated(self, &message);
         }
       },
-      | Endpoint::RoutedBoundary(routed) => routed.boundary.post(Envelope::new(self.clone(), message, sender)),
-      | Endpoint::DeadLetters(dead_letters) => dead_letters.boundary.post(Envelope::new(self.clone(), message, sender)),
+      | Endpoint::RoutedBoundary(routed) => routed.function.tell(Envelope::new(self.clone(), message, sender)),
+      | Endpoint::DeadLetters(dead_letters) => dead_letters.function.tell(Envelope::new(self.clone(), message, sender)),
       | Endpoint::Routed(routed) => routed.send_message(self, message, sender),
       | Endpoint::Remote(remote) => remote.endpoint.send(self, message, sender),
     }
@@ -671,8 +655,8 @@ impl ActorRef {
         (routed.system_route)(message, self.clone());
         Ok(false)
       },
-      | Endpoint::GatedBoundary(gated) => {
-        SharedTables::send_system_to_nobody(gated.gate.system_tables().as_deref(), self, message);
+      | Endpoint::GatedBoundary(gate) => {
+        SharedTables::send_system_to_nobody(gate.system_tables().as_deref(), self, message);
         Ok(false)
       },
       | Endpoint::DeadLetters(dead_letters) => {
@@ -746,10 +730,9 @@ impl ActorRef {
     }
   }
 
-  /// Returns the shard boundary this handle posts to, when it has no
-  /// mailbox.
-  pub(crate) fn boundary(&self) -> Option<&Arc<dyn ShardBoundary>> {
-    self.endpoint().boundary_ref()
+  /// Returns the function that takes what this handle is sent, when it has one.
+  pub(crate) fn function(&self) -> Option<&Arc<FunctionBoundary>> {
+    self.endpoint().function()
   }
 
   /// Returns whether the path of the actor is on the node at `address`.
@@ -778,17 +761,8 @@ impl ActorRef {
     if !self.is_local() {
       return WatchKey::Remote(self.path(), self.uid());
     }
-    let endpoint = match self.endpoint() {
-      | Endpoint::Mailbox(mailbox) => Arc::as_ptr(mailbox) as usize,
-      | Endpoint::Boundary(boundary) => Arc::as_ptr(boundary) as *const () as usize,
-      | Endpoint::GatedBoundary(gated) => Arc::as_ptr(&gated.boundary) as *const () as usize,
-      | Endpoint::RoutedBoundary(routed) => Arc::as_ptr(&routed.boundary) as *const () as usize,
-      | Endpoint::DeadLetters(dead_letters) => Arc::as_ptr(&dead_letters.boundary) as *const () as usize,
-      | Endpoint::Routed(routed) => Arc::as_ptr(routed) as usize,
-      | Endpoint::Remote(remote) => Arc::as_ptr(remote) as usize,
-    };
     let (id, generation) = self.key();
-    WatchKey::Local(id, generation, endpoint)
+    WatchKey::Local(id, generation, self.endpoint().place())
   }
 
   /// Returns the mailbox this handle posts to, when it has a cell.
@@ -844,22 +818,20 @@ impl ActorRef {
     self.edit(|core| core.identity.detached = true)
   }
 
-  /// Returns a handle with this actor's identity that posts into a delivery
-  /// entity that swallows everything.
+  /// Returns a handle with this actor's identity that ignores everything it is
+  /// sent.
   ///
   /// The port cannot build Pekko's `EvilCollidingActorRef` on its own from a
   /// test, because the fields are private and equality already ignores the
   /// path and the endpoint. This is the limited operation that produces one:
   /// it keeps the identifier, generation, and path of the actor it is called
-  /// on and swaps in a no-op shard, so the handle collides with that actor
+  /// on and swaps in a function that ignores, so the handle collides with that actor
   /// while being a distinct reference. It is only meaningful on an actor that
   /// has stopped, which [`crate::kernel::actor::ActorContext::stopped_noop_ref`]
   /// checks for.
   pub(crate) fn detached_noop(&self) -> Self {
     let (id, generation) = self.key();
-    ActorRef::new(id, generation, self.path(), Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>))
-      .with_uid(self.uid())
-      .minimal()
+    ActorRef::new(id, generation, self.path(), Arc::new(FunctionBoundary::ignoring())).with_uid(self.uid()).minimal()
   }
 
   /// Returns the sender of a message that is sent without one, Pekko's
@@ -923,8 +895,7 @@ impl ActorRef {
 
   /// Returns the tables of the system this handle sends into, while it
   /// exists: through its mailbox, the dead letters of its system, or the gate
-  /// of the boundary its system was created with. A handle to its own
-  /// boundary, such as a function reference or a temporary replier, has none.
+  /// of its system. A temporary replier has none.
   pub(crate) fn system_tables(&self) -> Option<Arc<SharedTables>> {
     self.endpoint().system_tables()
   }
@@ -932,10 +903,9 @@ impl ActorRef {
   /// Returns the contexts whose blocking waits may drive the system this
   /// handle sends into, so that a wait for a reply from it can drive that
   /// system. A handle reaches them through its mailbox, the dead letters of
-  /// its system, or the gate of the boundary its system was created with. A
-  /// handle to its own boundary, such as a function reference or a temporary
-  /// replier, answers on the sender's stack and has none, as has a handle to
-  /// a mailbox whose system is gone.
+  /// its system, or the gate of its system. A function reference or a temporary
+  /// replier answers on the sender's stack and has none, as has a handle to a
+  /// mailbox whose system is gone.
   #[cfg(feature = "blocking-api")]
   pub(crate) fn wait_drivers(&self) -> Option<Arc<WaitDrivers>> {
     self.endpoint().wait_drivers()
@@ -945,15 +915,14 @@ impl ActorRef {
   /// ask to it registers its reply address under `/temp`, as Pekko's
   /// `PromiseActorRef` registers with the provider of the asked actor
   /// (`pattern/AskSupport.scala` L598-599). A handle reaches it as it reaches
-  /// [`Self::system_tables`]; a handle to its own boundary, or to a mailbox
+  /// [`Self::system_tables`]; a temporary replier, or a handle to a mailbox
   /// whose system is gone, has none.
   pub(crate) fn actor_tree(&self) -> Option<Arc<ActorTree>> {
     self.system_tables().map(|tables| tables.temp_container_tree())
   }
 
-  /// Returns the shard key of the system this handle sends into: the
-  /// address of its shard boundary. A handle to a mailbox whose system is
-  /// gone has no key, and no system answers to zero.
+  /// Returns the shard key of the system this handle sends into. A handle to a
+  /// mailbox whose system is gone has no key, and no system answers to zero.
   pub(crate) fn system_key(&self) -> usize {
     self.endpoint().system_key()
   }
@@ -1017,13 +986,13 @@ fn no_sender_core() -> &'static ActorRefCore {
   NO_SENDER_CORE.call_once(|| {
     let path = RootActorPath::new(Address::new("fraktor", "local")).with_child("temp").with_child("no-sender");
     let identity = ActorRefIdentity { kind: ActorRefKind::NoSender, ..ActorRefIdentity::new(next_actor_id(), 0, path) };
-    ActorRefCore { identity, endpoint: Endpoint::Boundary(Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>)) }
+    ActorRefCore { identity, endpoint: Endpoint::Boundary(Arc::new(FunctionBoundary::ignoring())) }
   })
 }
 
 /// Creates one handle with a fresh identifier and generation zero.
-pub(crate) fn next_actor_ref(path: ActorPath, boundary: Arc<dyn ShardBoundary>) -> ActorRef {
-  ActorRef::new(next_actor_id(), 0, path, boundary)
+pub(crate) fn next_actor_ref(path: ActorPath, function: Arc<FunctionBoundary>) -> ActorRef {
+  ActorRef::new(next_actor_id(), 0, path, function)
 }
 
 // Written by hand, so that scripts/condition_one_coverage.py counts the clones

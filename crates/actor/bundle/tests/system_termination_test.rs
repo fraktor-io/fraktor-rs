@@ -53,7 +53,7 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 
 /// A record kept outside every system, so ending a system cannot empty it.
 use core::any::{Any, TypeId};
@@ -108,26 +108,6 @@ struct NoCatcherBoundary {
 }
 
 impl ShardBoundary for NoCatcherBoundary {
-  fn post(&self, envelope: Envelope) {
-    self.inner.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.inner.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.inner.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.inner.has_pending()
-  }
-
-  fn is_closed(&self) -> bool {
-    self.inner.is_closed()
-  }
-
   fn close(&self) {
     self.inner.close();
   }

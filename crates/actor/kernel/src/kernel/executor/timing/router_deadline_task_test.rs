@@ -38,7 +38,6 @@ use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::executor::ShardBoundary;
-use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{ChannelBoundary, CondvarSignal};
 
@@ -79,22 +78,6 @@ struct SetClock {
 impl ShardBoundary for SetClock {
   fn monotonic_time(&self) -> Option<Duration> {
     Some(*self.now.lock().expect("lock the time"))
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.mailbox.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.mailbox.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.mailbox.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.mailbox.has_pending()
   }
 
   fn close(&self) {

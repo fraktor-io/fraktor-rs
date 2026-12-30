@@ -44,7 +44,6 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
-  message::Envelope,
 };
 use fraktor_actor_port::Clock;
 use fraktor_stream_kernel::kernel::{
@@ -170,22 +169,6 @@ fn set_signal_hooks_delivers_recorded_cancellation_after_invalid_zero_request_in
 
 struct Clockless(ChannelBoundary);
 impl ShardBoundary for Clockless {
-  fn post(&self, envelope: Envelope) {
-    self.0.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.0.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.0.has_pending()
-  }
-
   fn close(&self) {
     self.0.close();
   }

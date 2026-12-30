@@ -644,7 +644,9 @@ impl SharedTables {
     }
     self.fire_due_timers();
     match ManualExecutor::pop_for(&self.manual, slot) {
-      | Some(task) => self.run_ticket_task(task),
+      | Some(task) => {
+        self.run_task(task, None);
+      },
       | None => self.manual.park_ticket(slot),
     }
   }

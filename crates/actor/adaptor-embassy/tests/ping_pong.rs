@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, Props,
   },
   executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
 };
 use fraktor_actor_port::{define_execution_host, AsyncWakeSignal, ExecutionHost, PanicPayload};
 
@@ -269,8 +269,7 @@ fn embassy_walking_skeleton_completes_ping_pong_round_trip() {
 
   let host = Arc::new(FakeEmbassyHost::default());
   let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::from_profile(host.clone(), Arc::clone(&signal), profile));
-  assert_eq!(boundary.capacity(), 16);
+  let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
   assert_eq!(boundary.reentry_context_id(), None);
 
   let mut system = ActorSystem::with_setup("embassy-ping-pong", boundary, profile.actor_system_setup());
@@ -302,7 +301,7 @@ fn embassy_profile_bounds_actor_mailboxes_to_profile_capacity() {
   let profile = EmbassyProfile::rp2040();
   let host = Arc::new(FakeEmbassyHost::default());
   let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::from_profile(host.clone(), Arc::clone(&signal), profile));
+  let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
   let mut system = ActorSystem::with_setup("embassy-bounded", boundary, profile.actor_system_setup());
   let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
 
@@ -392,52 +391,6 @@ fn embassy_execution_host_panics_without_random_provider() {
   let _guard = HookGuard::acquire();
   EmbassyExecutionHost::set_random_provider(None);
   let _ = EmbassyExecutionHost.random_u64();
-}
-
-#[test]
-fn embassy_boundary_enforces_capacity_and_reports_overflow() {
-  let _guard = HookGuard::acquire();
-  let default_host = Arc::new(FakeEmbassyHost::default());
-  let default_signal = Arc::new(EmbassyWakeSignal::new(default_host.clone()));
-  let default_boundary = Arc::new(EmbassyBoundary::new(default_host, default_signal));
-  assert_eq!(default_boundary.capacity(), 64);
-  assert_eq!(default_boundary.dropped_envelopes(), 0);
-
-  for (requested, expected_cap) in [(0_usize, 1_usize), (1, 1), (2, 2), (4, 4)] {
-    let host = Arc::new(FakeEmbassyHost::default());
-    let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-    let boundary = Arc::new(EmbassyBoundary::with_capacity(host, signal, requested));
-    let system = ActorSystem::new("embassy-boundary-cap", boundary.clone());
-    let dead = system.dead_letters();
-
-    assert_eq!(boundary.capacity(), expected_cap);
-    assert_eq!(boundary.dropped_envelopes(), 0);
-    while boundary.poll().is_some() {}
-
-    let recipient = system.guardian();
-    let mut harvested = Vec::with_capacity(expected_cap + 1);
-    for seq in 0..=expected_cap {
-      harvested.push(Envelope::new(
-        recipient.clone(),
-        Message::new(u32::try_from(seq).expect("seq fits u32")),
-        dead.clone(),
-      ));
-    }
-
-    for env in harvested.drain(..expected_cap) {
-      assert!(boundary.try_post(env).is_ok());
-    }
-    let overflow_env = boundary
-      .try_post(harvested.pop().expect("overflow envelope"))
-      .expect_err("excess envelope must trigger backpressure");
-    assert_eq!(boundary.dropped_envelopes(), 0, "try_post returns Err without counting a silent drop");
-
-    boundary.post(overflow_env);
-    assert_eq!(boundary.dropped_envelopes(), 1, "post must drop excess envelopes and count overflow");
-
-    let popped = boundary.poll().expect("queued envelope should be polled");
-    assert!(boundary.try_post(popped).is_ok(), "polling frees capacity for subsequent posts");
-  }
 }
 
 #[test]

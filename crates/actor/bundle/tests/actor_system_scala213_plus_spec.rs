@@ -31,8 +31,7 @@ use std::sync::Arc;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
-use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 struct TrackedActor {
@@ -55,27 +54,26 @@ impl Drop for TrackedActor {
 fn leaving_scope_terminates_the_actor_system() {
   let boundary = Arc::new(ChannelBoundary::new());
   let released = Arc::new(AtomicBool::new(false));
-  // A tell to the actor goes onto its mailbox; the user guardian of a
-  // system driven by hand has no mailbox and posts to the boundary, so the
-  // boundary's state is read through it.
-  let (actor, without_mailbox) = {
+  // A tell to the actor and one to the user guardian each go onto the mailbox
+  // of the recipient, so the count of `sent` shows what the mailboxes hold.
+  let sent = Arc::new(());
+  let (actor, guardian) = {
     let mut system = ActorSystem::new("ActorSystemScala213PlusSpec", Arc::clone(&boundary) as Arc<_>);
     let released_by_actor = Arc::clone(&released);
     let actor = system.actor_of(Props::new(move || TrackedActor { released: Arc::clone(&released_by_actor) }));
     // The actor is built in its own run (Pekko's `Create`).
     system.run_until_idle();
-    let without_mailbox = system.guardian();
-    actor.tell((), actor.clone());
-    boundary.post(Envelope::new(without_mailbox.clone(), Message::new(()), actor.clone()));
-    assert!(boundary.has_pending(), "the running system accepts messages");
+    let guardian = system.guardian();
+    actor.tell(Arc::clone(&sent), actor.clone());
+    guardian.tell(Arc::clone(&sent), actor.clone());
+    assert_eq!(Arc::strong_count(&sent), 3, "the running system accepts messages");
     assert!(!released.load(Ordering::Relaxed), "the actor is still owned inside the scope");
-    (actor, without_mailbox)
+    (actor, guardian)
   };
 
   assert!(released.load(Ordering::Relaxed), "leaving the scope releases the actor");
-  // The boundary outlives the system, so the pending state is observable as soon as Drop returns.
-  assert!(!boundary.has_pending(), "leaving the scope drains the system's boundary");
-  actor.tell((), actor.clone());
-  boundary.post(Envelope::new(without_mailbox, Message::new(()), actor));
-  assert!(!boundary.has_pending(), "the terminated system's boundary rejects new messages");
+  assert_eq!(Arc::strong_count(&sent), 1, "leaving the scope releases the messages that wait");
+  actor.tell(Arc::clone(&sent), actor.clone());
+  guardian.tell(Arc::clone(&sent), actor);
+  assert_eq!(Arc::strong_count(&sent), 1, "the terminated system keeps no new message");
 }

@@ -23,11 +23,7 @@ use core::fmt::Debug;
 use std::borrow::Cow;
 use std::sync::LazyLock;
 use std::time::Instant;
-use std::{
-  collections::VecDeque,
-  sync::{Arc, Mutex},
-  time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
 use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
@@ -36,7 +32,7 @@ use fraktor_actor_kernel::kernel::{
     supervision::ActorError, Actor, ActorContext, Props,
   },
   executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
   serialization::{
     Serialization, SerializationErrorKind, SerializationExtension, Serializer, SerializerWithStringManifest,
   },
@@ -59,38 +55,10 @@ use fraktor_remote_kernel::kernel::{
   },
 };
 
-#[derive(Default)]
-struct TestBoundary {
-  queue: Mutex<(bool, VecDeque<Envelope>)>,
-}
+struct TestBoundary;
 
 impl ShardBoundary for TestBoundary {
-  fn post(&self, envelope: Envelope) {
-    let mut queue = self.queue.lock().expect("boundary lock");
-    if !queue.0 {
-      queue.1.push_back(envelope);
-    }
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.queue.lock().expect("boundary lock").1.pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.queue.lock().expect("boundary lock").1.is_empty()
-  }
-
-  fn close(&self) {
-    self.queue.lock().expect("boundary lock").0 = true;
-  }
-
-  fn is_closed(&self) -> bool {
-    self.queue.lock().expect("boundary lock").0
-  }
+  fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
     static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -112,7 +80,7 @@ fn default_address() -> Address {
 
 fn start_system(limits: CompressionLimits) -> ActorSystem {
   let setup = ArterySerializationSetup::with_config(limits, default_address()).prepend_to(ActorSystemSetup::empty());
-  ActorSystem::with_setup("artery-serializer-spec", Arc::new(TestBoundary::default()), setup)
+  ActorSystem::with_setup("artery-serializer-spec", Arc::new(TestBoundary), setup)
 }
 
 fn new_serializer(system: &ActorSystem) -> ArteryMessageSerializer {
@@ -917,7 +885,7 @@ fn default_compression_limits_match_pekko_reference_conf_default_of_256() {
   assert_eq!(CompressionLimits::default(), CompressionLimits::new(256, 256));
 
   let setup = ArterySerializationSetup::setup().prepend_to(ActorSystemSetup::empty());
-  let system = ActorSystem::with_setup("artery-default-limit-spec", Arc::new(TestBoundary::default()), setup);
+  let system = ActorSystem::with_setup("artery-default-limit-spec", Arc::new(TestBoundary), setup);
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
   let serializer = ArteryMessageSerializer::new(system.downgrade());
   assert_eq!(serializer.limits(), CompressionLimits::new(256, 256));

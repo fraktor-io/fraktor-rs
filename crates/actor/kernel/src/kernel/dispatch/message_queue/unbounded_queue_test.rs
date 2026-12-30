@@ -26,14 +26,17 @@ use super::{EnvelopeNode, UnboundedQueue};
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::dispatch::message_queue::MessageQueue;
-use crate::kernel::executor::NoOpBoundary;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use fraktor_actor_domain::actor::Address;
 
 fn envelope(id: u32) -> Envelope {
   let root = RootActorPath::new(Address::new("fraktor", "unbounded-queue-test"));
-  Envelope::without_recipient(Message::new(id), next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary)))
+  Envelope::without_recipient(
+    Message::new(id),
+    next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring())),
+  )
 }
 
 fn id(envelope: &Envelope) -> u32 {

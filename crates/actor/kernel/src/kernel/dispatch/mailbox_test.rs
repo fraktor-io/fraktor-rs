@@ -38,7 +38,7 @@ use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::RunLimits;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::dispatch::Throughput;
-use crate::kernel::executor::NoOpBoundary;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::sync::atomic_list::ListNode;
@@ -116,7 +116,7 @@ impl MailboxCell for Keeper {
 
 fn envelope(value: u32) -> Envelope {
   let root = RootActorPath::new(Address::new("fraktor", "mailbox-test"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
   Envelope::new(actor.clone(), Message::new(value), actor)
 }
 
@@ -765,7 +765,7 @@ fn an_envelope_is_dropped_outside_the_gate_when_the_priority_function_panics() {
   let (mailbox, slot) = priority_mailbox(|_, _| panic!("the priority function fails"));
   let dropped = Arc::new(atomic::AtomicBool::new(false));
   let root = RootActorPath::new(Address::new("fraktor", "mailbox-test"));
-  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
   let payload = ReachesTheGate(Arc::clone(&slot), Arc::clone(&dropped));
   let sent = Envelope::new(actor.clone(), Message::new(payload), actor);
 
@@ -1250,7 +1250,7 @@ fn late_drained_logger_queue_envelope_flushes_instead_of_dead_letters() {
       .with_late_drain_route(late_route),
   );
   let root = RootActorPath::new(Address::new("fraktor", "logger-late-test"));
-  let recipient = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let recipient = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
 
   // Start a sender that passes the open-mailbox check and pauses inside `LoggerQueue`.
   let held_mailbox = Arc::clone(&mailbox);
@@ -1380,7 +1380,7 @@ fn non_closing_queue_panic_after_close_drains_late_envelope_in_offer() {
     refused_route,
   ));
   let root = RootActorPath::new(Address::new("fraktor", "late-unwind-test"));
-  let recipient = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let recipient = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
 
   let held_mailbox = Arc::clone(&mailbox);
   let held_recipient = recipient;
@@ -1419,7 +1419,7 @@ fn envelope_addressed_before_a_non_closing_queue_is_built_keeps_its_recipient_on
   let routed = Arc::new(Mutex::new(Vec::new()));
   let recorder = Arc::clone(&routed);
   let refused_route: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(move |refused: Envelope| {
-    recorder.lock().unwrap().push((number(&refused), refused.recipient().cloned()));
+    recorder.lock().unwrap().push((number(&refused), refused.into_parts().0));
   });
   let mailbox = Arc::new(
     Mailbox::<Keeper>::for_actor(
@@ -1431,7 +1431,7 @@ fn envelope_addressed_before_a_non_closing_queue_is_built_keeps_its_recipient_on
     .with_unstarted_queue(Arc::clone(&unstarted)),
   );
   let root = RootActorPath::new(Address::new("fraktor", "late-unwind-unstarted-test"));
-  let recipient = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let recipient = next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring()));
 
   assert!(unstarted.closes_on_drain(), "the buffer closes on its drain");
   let sent = mailbox.addressed(Envelope::without_recipient(Message::new(42_u32), recipient.no_sender()), &recipient);

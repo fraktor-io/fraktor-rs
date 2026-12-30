@@ -30,7 +30,7 @@ use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
 use crate::kernel::actor::Terminated;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
-use crate::kernel::executor::{NoOpBoundary, SettleAttention};
+use crate::kernel::executor::{FunctionBoundary, SettleAttention};
 use crate::kernel::sync::Arc;
 use crate::loom_lock_factory::LoomLockFactory;
 use crate::loom_wait_signal::LoomWaitSignal;
@@ -51,18 +51,18 @@ pub fn the_last_work_ends() {
   worker.join().expect("the worker");
 }
 
-/// A call into the system lets go of the boundary it has polled, while the
-/// last piece of work ends on a third thread. The caller waits for both. The
-/// call wakes nobody while it finds work, as `WakeWaiters` does, so the caller
-/// that the last piece wakes must find what the call did.
+/// A call into the system runs the last callback of the end, while the last
+/// piece of work ends on a third thread. The caller waits for both. The call
+/// wakes nobody while it finds work, as `WakeWaiters` does, so the caller that
+/// the last piece wakes must find what the call did.
 pub fn a_call_ends_beside_the_last_work() {
   let system = System::with_work(1);
-  let polls = Arc::new(AtomicBool::new(true));
-  assert!(polls.load(Ordering::Relaxed));
+  let calls_back = Arc::new(AtomicBool::new(true));
+  assert!(calls_back.load(Ordering::Relaxed));
   let call = {
-    let (system, polls) = (system.clone(), Arc::clone(&polls));
+    let (system, calls_back) = (system.clone(), Arc::clone(&calls_back));
     thread::spawn(move || {
-      polls.store(false, Ordering::SeqCst);
+      calls_back.store(false, Ordering::SeqCst);
       if system.attention.has_sleepers() && system.reservations.live() == 0 {
         system.reservations.wake();
       }
@@ -73,7 +73,7 @@ pub fn a_call_ends_beside_the_last_work() {
     thread::spawn(move || system.reservations.release())
   };
 
-  system.wait_until(|| !polls.load(Ordering::Acquire) && system.reservations.live() == 0);
+  system.wait_until(|| !calls_back.load(Ordering::Acquire) && system.reservations.live() == 0);
 
   call.join().expect("the call");
   worker.join().expect("the worker");
@@ -86,7 +86,7 @@ pub fn the_end_completes_beside_the_last_work() {
   let system = System::with_work(1);
   let completion = TerminationFuture::new();
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "loom")));
-  let end = Terminated::new(next_actor_ref(root, Arc::new(NoOpBoundary)), true, true);
+  let end = Terminated::new(next_actor_ref(root, Arc::new(FunctionBoundary::ignoring())), true, true);
   let closer = {
     let (system, completion) = (system.clone(), completion.clone());
     thread::spawn(move || system.reservations.arm_completion(Some((completion, end))))

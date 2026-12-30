@@ -54,7 +54,7 @@ use crate::kernel::actor::Props;
 use crate::kernel::actor::Status;
 use crate::kernel::event::EventClass;
 use crate::kernel::executor::ShardBoundary;
-use crate::kernel::message::{Envelope, Message};
+use crate::kernel::message::Message;
 use crate::kernel::pattern::{AskError, AskFuture, NonPositiveAskTimeoutError};
 use crate::kernel::routing::AskTimeoutError;
 use crate::kernel::sync::Arc;
@@ -182,22 +182,6 @@ impl ShardBoundary for ThreadedBoundary {
 
   fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
     Some(Arc::new(StdThreadSpawner))
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.0.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.0.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.0.has_pending()
   }
 
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {

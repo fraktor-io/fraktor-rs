@@ -21,23 +21,20 @@
 // keeps `whenTerminated` from completing nor runs again. A message sent to a
 // terminated system goes to dead letters and is not kept.
 //
-// The fixture boundary carries envelopes like the standard channel boundary,
-// and its `close` panics before it closes the transport for a set number of
-// attempts. A payload counts its own drop, so a test sees whether a message
-// is released or kept without reading the boundary's internals.
+// The `close` of the fixture boundary panics for a set number of attempts. A
+// payload counts its own drop, so a test sees whether a message is released or
+// kept.
 //
 // A system whose boundary supplies the standard catcher catches the panic,
 // logs it as an `Error` and ends within `terminate`, as Pekko does. A system
 // without a catcher, as on the `no_std` kernel, cannot catch it: the panic
-// reaches the caller, the system still ends, and it skips polling the
-// boundary during the unwind, so an envelope still in the boundary when the
-// close runs stays there until the next drive (an environment difference in
-// docs/pekko-differences.md).
+// reaches the caller, and the system still ends (an environment difference in
+// docs/pekko-differences).
 
 use core::time::Duration;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -46,7 +43,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::actor::{actor_selection::ActorSelection, Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::FailureCatcher;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -58,23 +55,11 @@ struct CloseFailingBoundary {
   attempts: AtomicUsize,
   failing_attempts: usize,
   catches: bool,
-  // While set, the boundary hands nothing out until its `close` has been
-  // tried, as a transport with an envelope still in flight would: the
-  // system's own drives during the end then leave the envelope where it is.
-  hold_until_close: AtomicBool,
 }
 
 impl CloseFailingBoundary {
   fn attempts(&self) -> usize {
     self.attempts.load(Ordering::SeqCst)
-  }
-
-  fn holding(&self) -> bool {
-    self.hold_until_close.load(Ordering::SeqCst) && self.attempts() == 0
-  }
-
-  fn key(self: &Arc<Self>) -> usize {
-    Arc::as_ptr(self) as *const () as usize
   }
 }
 
@@ -91,67 +76,9 @@ impl ShardBoundary for CloseFailingBoundary {
     }
   }
 
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    if self.holding() {
-      return None;
-    }
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    if self.holding() {
-      return None;
-    }
-    self.transport.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.holding() && self.transport.has_pending()
-  }
-
   fn close(&self) {
     let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
     assert!(attempt >= self.failing_attempts, "the boundary's close is interrupted (attempt {attempt})");
-    self.transport.close();
-  }
-}
-
-// A boundary whose `close` returns but whose `poll` panics once it has been
-// closed, as a transport broken by its own shutdown might.
-struct PollFailingBoundary {
-  transport: ChannelBoundary,
-  closed: AtomicBool,
-}
-
-impl ShardBoundary for PollFailingBoundary {
-  fn monotonic_time(&self) -> Option<Duration> {
-    self.transport.monotonic_time()
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    assert!(!self.closed.load(Ordering::SeqCst), "the boundary's poll fails after close");
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.transport.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.transport.has_pending()
-  }
-
-  fn close(&self) {
-    self.closed.store(true, Ordering::SeqCst);
-    self.transport.close();
   }
 }
 
@@ -183,7 +110,6 @@ fn system_on(name: &str, failing_attempts: usize, catches: bool) -> (ActorSystem
     attempts: AtomicUsize::new(0),
     failing_attempts,
     catches,
-    hold_until_close: AtomicBool::new(false),
   });
   let system = ActorSystem::new(name, boundary.clone());
   (system, boundary)
@@ -249,33 +175,19 @@ fn terminate_and_drive(system: &mut ActorSystem) {
   catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).ok();
 }
 
-// Drives the system until its boundary holds nothing; each drive of a
-// terminated system takes one envelope and drops it.
-fn drive_until_the_boundary_is_empty(system: &mut ActorSystem, boundary: &CloseFailingBoundary) {
-  for _ in 0..64 {
-    if !boundary.has_pending() {
-      return;
-    }
-    catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).expect("a later drive does not try the close again");
-  }
-  panic!("the boundary still holds envelopes after 64 drives");
-}
-
 fn drop_system(system: ActorSystem) {
   catch_unwind(AssertUnwindSafe(move || drop(system))).ok();
 }
 
-// The handles whose messages find no mailbox: a guardian, whose messages the
-// system carries over its own boundary, and a selection and a path that
-// resolve to no actor.
-struct BoundaryHandles {
+// A guardian, and a selection and a path that resolve to no actor.
+struct Handles {
   selection: ActorSelection,
   nobody: ActorRef,
   user_guardian: ActorRef,
   sender: ActorRef,
 }
 
-impl BoundaryHandles {
+impl Handles {
   fn of(system: &mut ActorSystem) -> Self {
     let nobody_path = system.dead_letters().path().with_child("nobody");
     let anchor = system.actor_of(Props::new(|| Idle));
@@ -320,31 +232,31 @@ fn an_interrupted_close_still_completes_termination() {
 #[test]
 fn a_message_sent_after_an_interrupted_close_is_not_kept() {
   let (mut system, _boundary) = system_closing_with("InterruptedCloseRefusesSends", ALWAYS);
-  let handles = BoundaryHandles::of(&mut system);
+  let handles = Handles::of(&mut system);
 
   terminate_and_drive(&mut system);
 
   assert_eq!(
     handles.sends_released(),
     ALL_RELEASED,
-    "a message sent to a terminated system is released at once, not kept by a boundary whose close unwound"
+    "a message sent to a terminated system is released at once, although the boundary's close unwound"
   );
   drop_system(system);
 }
 
 #[test]
 fn an_envelope_accepted_before_an_interrupted_close_is_released() {
-  let (mut system, boundary) = system_catching_with("InterruptedCloseReleasesAccepted", ALWAYS);
-  let handles = BoundaryHandles::of(&mut system);
+  let (mut system, _boundary) = system_catching_with("InterruptedCloseReleasesAccepted", ALWAYS);
+  let handles = Handles::of(&mut system);
   let (accepted, released) = payload();
-  boundary.post(Envelope::new(handles.user_guardian.clone(), Message::new(accepted), handles.sender));
+  handles.user_guardian.tell(accepted, handles.sender);
 
   terminate_and_drive(&mut system);
 
   assert_eq!(
     released.load(Ordering::SeqCst),
     1,
-    "the envelope the boundary took before the end is released once the system has ended"
+    "the message that waited before the end is released once the system has ended"
   );
   drop_system(system);
 }
@@ -434,21 +346,16 @@ fn dropping_a_system_whose_close_fails_under_a_catcher_ends_it() {
   assert_eq!(boundary.attempts(), 1);
 }
 
-// Pins the environment difference: without a catcher the system skips
-// polling the boundary while the close unwinds, so an envelope still in the
-// boundary when the close runs stays there until the next drives take it and
-// drop it.
+// Without a catcher the close unwinds to the caller. The mailboxes have closed
+// before it, so a message that still waited is released all the same.
 #[test]
-fn without_a_catcher_an_envelope_accepted_before_the_close_waits_for_the_next_drive() {
-  let (mut system, boundary) = system_closing_with("UncaughtCloseKeepsAccepted", ALWAYS);
+fn without_a_catcher_a_message_that_waits_is_released_before_the_close_unwinds() {
+  let (mut system, boundary) = system_closing_with("UncaughtCloseReleasesAccepted", ALWAYS);
   let ended = system.when_terminated();
-  let handles = BoundaryHandles::of(&mut system);
-  // The envelope below is still in flight in the boundary when the end
-  // tries its close, so the end's own drives do not take it.
+  let handles = Handles::of(&mut system);
   system.run_until_idle();
-  boundary.hold_until_close.store(true, Ordering::SeqCst);
   let (accepted, released) = payload();
-  boundary.post(Envelope::new(handles.user_guardian.clone(), Message::new(accepted), handles.sender));
+  handles.user_guardian.tell(accepted, handles.sender);
 
   let unwound = catch_unwind(AssertUnwindSafe(|| {
     system.terminate_and_run();
@@ -456,28 +363,8 @@ fn without_a_catcher_an_envelope_accepted_before_the_close_waits_for_the_next_dr
 
   assert!(unwound.is_err(), "without a catcher the boundary's panic reaches the caller");
   assert!(ended.is_completed(), "the end completes although the close unwound");
-  assert_eq!(released.load(Ordering::SeqCst), 0, "the unwind does not poll the boundary");
-  assert!(boundary.has_pending());
-
-  drive_until_the_boundary_is_empty(&mut system, &boundary);
-
-  assert_eq!(released.load(Ordering::SeqCst), 1, "the next drives take the envelope and drop it");
+  assert_eq!(released.load(Ordering::SeqCst), 1, "the message does not outlive the end");
   assert_eq!(boundary.attempts(), 1);
-  drop_system(system);
-}
-
-#[test]
-fn a_poll_that_panics_after_the_close_still_ends_the_system() {
-  let boundary = Arc::new(PollFailingBoundary { transport: ChannelBoundary::new(), closed: AtomicBool::new(false) });
-  let mut system = ActorSystem::new("PollFailsAfterClose", boundary);
-  let ended = system.when_terminated();
-
-  catch_unwind(AssertUnwindSafe(|| {
-    system.terminate_and_run();
-  }))
-  .ok();
-
-  assert!(ended.is_completed(), "the end completes although the boundary's poll unwound after its close");
   drop_system(system);
 }
 
@@ -487,9 +374,9 @@ fn a_poll_that_panics_after_the_close_still_ends_the_system() {
 fn a_close_that_returns_ends_the_system_once() {
   let (mut system, boundary) = system_closing_with("ReturningClose", 0);
   let ended = system.when_terminated();
-  let handles = BoundaryHandles::of(&mut system);
+  let handles = Handles::of(&mut system);
   let (accepted, released) = payload();
-  boundary.post(Envelope::new(handles.user_guardian.clone(), Message::new(accepted), handles.sender.clone()));
+  handles.user_guardian.tell(accepted, handles.sender.clone());
 
   terminate_and_drive(&mut system);
 
@@ -515,7 +402,7 @@ fn dropping_a_system_whose_close_returns_ends_it_once() {
 fn a_close_interrupted_once_ends_the_system_by_the_next_drive() {
   let (mut system, _boundary) = system_closing_with("CloseInterruptedOnce", 1);
   let ended = system.when_terminated();
-  let handles = BoundaryHandles::of(&mut system);
+  let handles = Handles::of(&mut system);
 
   terminate_and_drive(&mut system);
 
@@ -550,12 +437,12 @@ fn mailbox_and_function_ref_sends_after_an_interrupted_close_are_released() {
 }
 
 #[test]
-fn the_shard_key_stays_the_injected_boundary_across_an_interrupted_close() {
-  let (mut system, boundary) = system_closing_with("InterruptedCloseKey", ALWAYS);
-  assert_eq!(system.shard_key(), boundary.key());
+fn the_shard_key_stays_the_same_across_an_interrupted_close() {
+  let (mut system, _boundary) = system_closing_with("InterruptedCloseKey", ALWAYS);
+  let key = system.shard_key();
 
   terminate_and_drive(&mut system);
 
-  assert_eq!(system.shard_key(), boundary.key());
+  assert_eq!(system.shard_key(), key);
   drop_system(system);
 }

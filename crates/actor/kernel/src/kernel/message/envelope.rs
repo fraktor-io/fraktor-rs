@@ -64,10 +64,6 @@ impl Envelope {
     &self.message
   }
 
-  pub(crate) fn recipient(&self) -> Option<&ActorRef> {
-    self.recipient.as_deref()
-  }
-
   pub(crate) fn into_parts(self) -> (Option<ActorRef>, Message, ActorRef) {
     (self.recipient.map(|recipient| *recipient), self.message, self.sender)
   }

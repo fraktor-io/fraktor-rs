@@ -3,36 +3,30 @@
 //! The adaptor-std of the link check. It knows the port and nothing else:
 //! not the kernel, and not the bundle.
 
-use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 mod std_execution_host;
 
 pub use std_execution_host::StdExecutionHost;
 
-/// A queue of envelopes of any type, as the real `ChannelBoundary<E>`.
-pub struct ChannelBoundary<E> {
-  queue: Mutex<VecDeque<E>>,
+/// The clock of the platform, as the real `SystemClock`.
+pub struct SystemClock {
+  started: Instant,
 }
 
-impl<E> ChannelBoundary<E> {
-  /// An empty channel.
+impl SystemClock {
+  /// A clock that starts now.
   pub fn new() -> Self {
-    Self { queue: Mutex::new(VecDeque::new()) }
+    Self { started: Instant::now() }
   }
 
-  /// Appends an envelope.
-  pub fn post(&self, envelope: E) {
-    self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push_back(envelope);
-  }
-
-  /// Takes the oldest envelope.
-  pub fn poll(&self) -> Option<E> {
-    self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).pop_front()
+  /// The time since the clock started.
+  pub fn monotonic(&self) -> Duration {
+    self.started.elapsed()
   }
 }
 
-impl<E> Default for ChannelBoundary<E> {
+impl Default for SystemClock {
   fn default() -> Self {
     Self::new()
   }

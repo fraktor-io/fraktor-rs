@@ -51,7 +51,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::{
 use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
 use fraktor_actor_port::{execution_host, ProcessExit};
 use serde::Deserialize;
@@ -284,22 +284,6 @@ impl ShardBoundary for ReplayBoundary {
 
   fn process_exit(&self) -> Option<Arc<dyn ProcessExit>> {
     Some(Arc::clone(&self.exit) as Arc<dyn ProcessExit>)
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.inner.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.inner.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.inner.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.inner.has_pending()
   }
 
   fn close(&self) {

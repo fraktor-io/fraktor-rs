@@ -3647,12 +3647,7 @@ pub fn fraktor_actor::adaptor::TokioRuntimeSetup::try_current() -> Result<Self, 
 pub fn fraktor_actor::adaptor::TracingLogger::new() -> Self	gap-host-sync
 pub fn fraktor_actor::adaptor::attach_wait_driver(system: &ActorSystem)	gap-host-sync
 pub fn fraktor_actor::adaptor::std_dispatcher_prerequisites() -> DispatcherPrerequisites	data-value
-pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::capacity(&self) -> usize	embassy-host-signal
-pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::dropped_envelopes(&self) -> u64	embassy-host-signal
-pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::from_profile(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>, profile: EmbassyProfile) -> Self	embassy-profile
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::new(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>) -> Self	embassy-host-signal
-pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::try_post(&self, envelope: Envelope) -> Result<(), Envelope>	embassy-host-signal
-pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::with_capacity(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>, capacity: usize) -> Self	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyClock::new(host: Arc<dyn EmbassyHost>) -> Self	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::pump(&mut self) -> Poll<Terminated>	embassy-driver
 pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::start(system: ActorSystem, control: Arc<DriveControl<EmbassyWakeSignal>>, host: Arc<dyn EmbassyHost>) -> Self	embassy-driver
@@ -5052,14 +5047,9 @@ pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::close(&self)	gap-a
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::exit_on_fatal_error(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::has_pending(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::internal_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::is_closed(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::may_block_caller(&self) -> bool	caller-context
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::monotonic_time(&self) -> Option<Duration>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::poll(&self) -> Option<Envelope>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::poll_within(&self, max: Duration) -> Option<Envelope>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::post(&self, envelope: Envelope)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::process_exit(&self) -> Option<Arc<dyn ProcessExit>>	coordinated-shutdown-process-exit-port
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::reentry_context_id(&self) -> Option<usize>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::runs_default_dispatcher(&self) -> bool	dispatcher-fallback-executor

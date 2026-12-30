@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 use std::result;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -32,7 +32,6 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{termination::TerminationFuture, ActorSystem};
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -49,16 +48,11 @@ struct CloseFailingBoundary {
   attempts: AtomicUsize,
   fails: bool,
   catches: bool,
-  hold_until_close: AtomicBool,
 }
 
 impl CloseFailingBoundary {
   fn attempts(&self) -> usize {
     self.attempts.load(Ordering::SeqCst)
-  }
-
-  fn holding(&self) -> bool {
-    self.hold_until_close.load(Ordering::SeqCst) && self.attempts() == 0
   }
 }
 
@@ -75,32 +69,9 @@ impl ShardBoundary for CloseFailingBoundary {
     }
   }
 
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    if self.holding() {
-      return None;
-    }
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    if self.holding() {
-      return None;
-    }
-    self.transport.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.holding() && self.transport.has_pending()
-  }
-
   fn close(&self) {
     self.attempts.fetch_add(1, Ordering::SeqCst);
     assert!(!self.fails, "the boundary's close is interrupted");
-    self.transport.close();
   }
 }
 
@@ -173,7 +144,7 @@ impl Observed {
     if self.errors != system.errors {
       parts.push(format!("errors={} (model {})", system.errors, self.errors));
     }
-    if self.input != "drop" && self.held != system.held {
+    if self.held != system.held {
       parts.push(format!("held={:?} (model {:?})", system.held, self.held));
     }
     if self.released != system.released {
@@ -205,7 +176,6 @@ impl World {
       attempts: AtomicUsize::new(0),
       fails,
       catches,
-      hold_until_close: AtomicBool::new(false),
     });
     let mut system = ActorSystem::new("BoundaryCloseReplay", boundary.clone());
     let sink = Arc::new(ErrorSink::default());
@@ -213,7 +183,6 @@ impl World {
     let target = system.guardian();
     let sender = system.dead_letters();
     system.run_until_idle();
-    boundary.hold_until_close.store(true, Ordering::SeqCst);
     let ended = system.when_terminated();
     Self {
       boundary,
@@ -236,11 +205,7 @@ impl World {
     self.payloads.insert(name, Arc::clone(&count));
     self.order.push(name);
     let payload = Released { name, count, released_order: Arc::clone(&self.released_order) };
-    if name == "pre" {
-      self.boundary.post(Envelope::new(self.target.clone(), Message::new(payload), self.sender.clone()));
-    } else {
-      self.target.tell(payload, self.sender.clone());
-    }
+    self.target.tell(payload, self.sender.clone());
   }
 
   fn observe(&self) -> Observed {
@@ -362,12 +327,7 @@ impl ReplayDriver for Replay {
       | "Drive" => {
         let world = self.world.as_mut().expect("configured");
         let system = world.system.as_mut().expect("system alive");
-        for _ in 0..64 {
-          catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).expect("drive after end does not unwind");
-          if !world.boundary.has_pending() {
-            break;
-          }
-        }
+        catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).expect("drive after end does not unwind");
         world.unwound = false;
         world.last_input = "drive".to_owned();
       },

@@ -29,8 +29,8 @@ use crate::kernel::actor::supervision::{GuardianSupervisorStrategy, RestartLimit
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::dispatch::Dispatchers;
-use crate::kernel::executor::noop_boundary::NoOpBoundary;
 use crate::kernel::routing::router_config::{PoolKind, RouterConfig};
+use crate::kernel::tests::SilentBoundary;
 use crate::kernel::tests::StdLockFactory;
 use core::error::Error;
 use fraktor_actor_domain::actor::Address;
@@ -308,7 +308,7 @@ fn a_test_actor_gets_the_mailbox_of_a_routee_from_the_recipe_of_a_router() {
 #[test]
 fn a_finite_restart_window_needs_a_clock_for_every_child() {
   for (child_name, create) in [UNNAMED, NAMED] {
-    let executor = executor_on(Arc::new(NoOpBoundary));
+    let executor = executor_on(Arc::new(SilentBoundary));
     let parent = executor.try_spawn_user(Props::empty(), Some("parent")).unwrap();
     let windowed =
       SupervisorStrategy::one_for_one_with_window(RestartLimit::new(1), RestartWindow::Within(Duration::from_secs(1)));

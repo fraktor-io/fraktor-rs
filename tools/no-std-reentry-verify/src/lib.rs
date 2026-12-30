@@ -34,7 +34,7 @@ extern crate alloc;
 pub mod compat;
 mod test_host;
 
-use alloc::{collections::VecDeque, format, string::String, sync::Arc, vec::Vec};
+use alloc::{format, string::String, sync::Arc, vec::Vec};
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
@@ -42,7 +42,7 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_system::ActorSystem,
   actor::{Actor, ActorContext, Props},
   executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
 };
 
 /// A boundary with no other shard, a clock that stands still and no failure
@@ -53,20 +53,6 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 pub struct LocalBoundary;
 
 impl ShardBoundary for LocalBoundary {
-  fn post(&self, _envelope: Envelope) {}
-
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-
-  fn has_pending(&self) -> bool {
-    false
-  }
-
   fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
@@ -82,54 +68,19 @@ pub fn system(name: &str) -> ActorSystem {
 /// A single-shard boundary without a failure catcher, with a clock that stands
 /// still, that names
 /// the caller's execution context with `probe`, as a board's adaptor does.
-/// It keeps the envelopes posted to it until the system polls them, and
-/// runs `on_poll`, when given, whenever the system polls it, which the
-/// system does while it holds its execution permit.
 pub struct DeclaringBoundary {
   probe: fn() -> usize,
-  on_poll: Option<fn()>,
-  queue: spin::Mutex<(bool, VecDeque<Envelope>)>,
 }
 
 impl DeclaringBoundary {
   /// Creates a boundary that names the caller's context with `probe`.
   pub fn new(probe: fn() -> usize) -> Self {
-    Self { probe, on_poll: None, queue: spin::Mutex::new((true, VecDeque::new())) }
-  }
-
-  /// Creates a boundary as [`DeclaringBoundary::new`] does, which runs
-  /// `on_poll` whenever the system polls it.
-  pub fn with_poll_hook(probe: fn() -> usize, on_poll: fn()) -> Self {
-    Self { on_poll: Some(on_poll), ..Self::new(probe) }
+    Self { probe }
   }
 }
 
 impl ShardBoundary for DeclaringBoundary {
-  fn post(&self, envelope: Envelope) {
-    let mut queue = self.queue.lock();
-    if queue.0 {
-      queue.1.push_back(envelope);
-    }
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    if let Some(on_poll) = self.on_poll {
-      on_poll();
-    }
-    self.queue.lock().1.pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.queue.lock().1.pop_front()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.queue.lock().1.is_empty()
-  }
-
-  fn close(&self) {
-    self.queue.lock().0 = false;
-  }
+  fn close(&self) {}
 
   fn reentry_context_id(&self) -> Option<usize> {
     Some((self.probe)())
@@ -143,12 +94,6 @@ impl ShardBoundary for DeclaringBoundary {
 /// Creates a system whose boundary names the caller's context with `probe`.
 pub fn system_declaring(name: &str, probe: fn() -> usize) -> ActorSystem {
   ActorSystem::new(name, Arc::new(DeclaringBoundary::new(probe)))
-}
-
-/// Creates a system as [`system_declaring`] does, whose boundary runs
-/// `on_poll` whenever the system polls it.
-pub fn system_declaring_with_poll_hook(name: &str, probe: fn() -> usize, on_poll: fn()) -> ActorSystem {
-  ActorSystem::new(name, Arc::new(DeclaringBoundary::with_poll_hook(probe, on_poll)))
 }
 
 /// What the actors of a scenario observed, in order.
@@ -171,11 +116,7 @@ struct Recorder {
 }
 
 impl Actor for Recorder {
-  fn receive(
-    &mut self,
-    _context: &mut ActorContext<'_>,
-    message: Message,
-  ) -> Result<(), ActorError> {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     let text = message.downcast_ref::<&str>().copied().unwrap_or("other");
     self.log.push(format!("{} got {text}", self.name));
     Ok(())
@@ -196,11 +137,7 @@ impl<F> Actor for OnReceive<F>
 where
   F: FnOnce(&mut ActorContext<'_>) + Send + 'static,
 {
-  fn receive(
-    &mut self,
-    context: &mut ActorContext<'_>,
-    _message: Message,
-  ) -> Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
     if let Some(body) = self.0.take() {
       body(context);
     };

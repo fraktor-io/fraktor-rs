@@ -21,34 +21,34 @@ use std::sync::Arc;
 
 use fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks;
 use fraktor_actor_adaptor_std::{
+  condvar::CondvarSignal,
   seed_retry_jitter,
   thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory},
-  user_name, ChannelBoundary as StdChannelBoundary, StdProcessExit, StdThreadSpawner, UnwindCatcher,
+  user_name, StdProcessExit, StdThreadSpawner, SystemClock, UnwindCatcher,
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_kernel::kernel::pattern::seed_calculate_delay;
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::ThreadSpawner;
-use fraktor_actor_port::{DispatcherExecutorFactory, ProcessExit, Transport, WakeSignal};
+use fraktor_actor_port::{Clock, DispatcherExecutorFactory, ProcessExit, WakeSignal};
 
-/// Carries the messages that have no mailbox to go to over a
-/// standard-library channel.
+use super::fatal_exit::exit_after_fatal_error;
+
+/// What the standard library offers a system: the platform's clock, the signal
+/// that wakes a waiting thread, the catcher of a failing actor's panic, its
+/// threads and executors, and exiting the process after a fatal failure.
 ///
-/// The channel itself is `fraktor_actor_adaptor_std::ChannelBoundary`, which
-/// carries any value and knows nothing of the kernel. This type carries the
-/// kernel's envelopes through it, and adds what a boundary of the standard
-/// library offers a system: the platform's clock, the signal that wakes a
-/// waiting thread, the catcher of a failing actor's panic, and exiting the
-/// process after a fatal failure (#946, design §2.5).
+/// It carries no messages. The mailbox of an actor and the handler of a function
+/// reference take them.
 pub struct ChannelBoundary {
-  transport: StdChannelBoundary<Envelope>,
+  clock: SystemClock,
+  signal: Arc<CondvarSignal>,
   runs_default_dispatcher: bool,
 }
 
 impl ChannelBoundary {
-  /// Creates a boundary whose two ends are held by this one object.
+  /// Creates the boundary of one system.
   ///
   /// The first channel or Tokio boundary in a process seeds the back-off jitter of
   /// [`calculate_delay`](fraktor_actor_kernel::kernel::pattern::calculate_delay)
@@ -56,7 +56,7 @@ impl ChannelBoundary {
   /// `ThreadLocalRandom` differs between processes.
   pub fn new() -> Self {
     seed_retry_jitter(seed_calculate_delay);
-    Self { transport: StdChannelBoundary::new(), runs_default_dispatcher: false }
+    Self { clock: SystemClock::new(), signal: Arc::new(CondvarSignal::new()), runs_default_dispatcher: false }
   }
 
   /// Creates a boundary whose own threads run the default dispatcher.
@@ -77,7 +77,7 @@ impl ShardBoundary for ChannelBoundary {
   }
 
   fn exit_on_fatal_error(&self) {
-    self.transport.exit_on_fatal_error();
+    exit_after_fatal_error()
   }
 
   fn process_exit(&self) -> Option<Arc<dyn ProcessExit>> {
@@ -113,30 +113,13 @@ impl ShardBoundary for ChannelBoundary {
   }
 
   fn monotonic_time(&self) -> Option<Duration> {
-    Some(self.transport.monotonic_time())
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.transport.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.transport.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.transport.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.transport.has_pending()
+    Some(self.clock.monotonic())
   }
 
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
-    Some(self.transport.wake_signal())
+    Some(Arc::clone(&self.signal) as Arc<dyn WakeSignal>)
   }
 
-  fn close(&self) {
-    self.transport.close();
-  }
+  /// Nothing to release: the clock and the signal end with this object.
+  fn close(&self) {}
 }

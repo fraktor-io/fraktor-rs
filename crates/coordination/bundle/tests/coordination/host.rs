@@ -28,7 +28,6 @@
 
 use std::{
   cell::RefCell,
-  collections::VecDeque,
   future::{ready, Future},
   mem,
   panic::{self, AssertUnwindSafe},
@@ -46,7 +45,6 @@ use fraktor_actor_kernel::kernel::{
   dispatch::DispatcherPrerequisites,
   event::EventClass,
   executor::ShardBoundary,
-  message::Envelope,
 };
 use fraktor_actor_port::{
   define_execution_host, CompletionSignal, ExecutionHost, PanicPayload, WakeSignal, WakeSignalFactory,
@@ -175,40 +173,14 @@ impl WakeSignalFactory for Host {
   }
 }
 
-#[derive(Default)]
-struct Boundary(Mutex<(bool, VecDeque<Envelope>)>);
+struct Boundary;
 
 impl ShardBoundary for Boundary {
   fn reentry_context_id(&self) -> Option<usize> {
     Host.context_id()
   }
 
-  fn post(&self, envelope: Envelope) {
-    let mut queue = self.0.lock().expect("queue");
-    if !queue.0 {
-      queue.1.push_back(envelope);
-    }
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.lock().expect("queue").1.pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.0.lock().expect("queue").1.is_empty()
-  }
-
-  fn close(&self) {
-    self.0.lock().expect("queue").0 = true;
-  }
-
-  fn is_closed(&self) -> bool {
-    self.0.lock().expect("queue").0
-  }
+  fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
     static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -229,7 +201,7 @@ impl TestSystem {
 
   pub(crate) fn with_setup(setup: ActorSystemSetup) -> Self {
     let setup = setup.with_setup(DispatcherPrerequisites::new(Arc::new(Host)));
-    let mut system = ActorSystem::with_setup("coordination", Arc::new(Boundary::default()), setup);
+    let mut system = ActorSystem::with_setup("coordination", Arc::new(Boundary), setup);
     let errors = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&errors);
     let listener = system.function_ref("errors", move |_, message| {

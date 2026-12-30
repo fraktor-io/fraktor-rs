@@ -38,7 +38,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, ProcessExit, Runnable};
 
 use core::error;
@@ -1363,22 +1363,6 @@ impl RecordingExitBoundary {
 impl ShardBoundary for RecordingExitBoundary {
   fn process_exit(&self) -> Option<Arc<dyn ProcessExit>> {
     Some(Arc::clone(&self.process_exit) as Arc<dyn ProcessExit>)
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.inner.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.inner.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.inner.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.inner.has_pending()
   }
 
   fn close(&self) {

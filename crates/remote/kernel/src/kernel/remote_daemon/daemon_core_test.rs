@@ -20,11 +20,7 @@ extern crate fraktor_remote_testkit;
 extern crate std;
 
 use std::{
-  collections::VecDeque,
-  sync::{
-    atomic::{AtomicBool, AtomicUsize, Ordering},
-    Mutex,
-  },
+  sync::atomic::{AtomicUsize, Ordering},
   time::{Duration, Instant},
 };
 
@@ -38,7 +34,7 @@ use fraktor_actor_kernel::kernel::{
     system_guardian::{TerminationHook, TerminationHookDone},
   },
   executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
   sync::Arc,
 };
 
@@ -50,14 +46,12 @@ use crate::kernel::{
 
 /// A system that nobody runs: the daemon and the terminator work on the thread of the test.
 struct IdleBoundary {
-  envelopes: Mutex<VecDeque<Envelope>>,
-  is_closed: AtomicBool,
   started: Instant,
 }
 
 impl IdleBoundary {
   fn new() -> Self {
-    Self { envelopes: Mutex::default(), is_closed: AtomicBool::new(false), started: Instant::now() }
+    Self { started: Instant::now() }
   }
 }
 
@@ -66,29 +60,7 @@ impl ShardBoundary for IdleBoundary {
     Some(self.started.elapsed())
   }
 
-  fn post(&self, envelope: Envelope) {
-    self.envelopes.lock().expect("envelopes").push_back(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.envelopes.lock().expect("envelopes").pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.envelopes.lock().expect("envelopes").is_empty()
-  }
-
-  fn close(&self) {
-    self.is_closed.store(true, Ordering::SeqCst);
-  }
-
-  fn is_closed(&self) -> bool {
-    self.is_closed.load(Ordering::SeqCst)
-  }
+  fn close(&self) {}
 }
 
 struct NoProvider;

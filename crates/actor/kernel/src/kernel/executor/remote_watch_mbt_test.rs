@@ -150,7 +150,7 @@ impl RemoteWorld {
     let order = Order::default();
     let local = |label| {
       let path = format!("pekko://DeathWatch/user/{label}");
-      recording_watcher(&executor, &path, ActorRefKind::Child, label, &order)
+      recording_watcher(&path, ActorRefKind::Child, label, &order)
     };
     let locals = LOCAL_ACTORS.map(local).into();
     executor.run_until_idle();
@@ -163,7 +163,7 @@ impl RemoteWorld {
       return self.locals.iter().find(|local| id_of_ref(local) == picked.id).expect("a local watcher").clone();
     }
     let label = label_of(&picked.id);
-    recording_watcher(&self.executor, &remote_path(&picked.id), ActorRefKind::Remote, label, &self.order)
+    recording_watcher(&remote_path(&picked.id), ActorRefKind::Remote, label, &self.order)
   }
 
   fn drive(&self, step: &dyn StepView) -> QuintResult {

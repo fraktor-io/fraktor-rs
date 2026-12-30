@@ -8,14 +8,12 @@
 // - Multi-waiter `EmbassyWakeSignal` (two concurrent wait slots with disjoint
 //   timer tokens, early-raise preservation, timer cancellation on completion
 //   or drop, and stale/late callback rejection).
-// - Bounded ISR-safe `EmbassyBoundary` queue (`try_post` backpressure without
-//   counting silent drops, `post` overflow counting, `poll`, and `close`
-//   notifying the wake signal).
+// - `EmbassyBoundary::close` notifying the wake signal once, at the end of its
+//   system.
 // - Monotonic `EmbassyClock` advancing in lockstep with `EmbassyHost::now`
 //   and `EmbassyBoundary::monotonic_time`.
 module embassy_host_signal {
   pure val MaxTokens = 4
-  pure val BoundaryCap = 2
   pure val MaxClockTicks = 6
 
   var mutantMode: str
@@ -35,9 +33,6 @@ module embassy_host_signal {
   var completed: int
   var wakes: int
   var ignored: int
-  var queueLen: int
-  var droppedEnvelopes: int
-  var tryPostRejected: int
   var closed: bool
   var clockTicks: int
   var lastAction: str
@@ -60,9 +55,6 @@ module embassy_host_signal {
     completed' = 0,
     wakes' = 0,
     ignored' = 0,
-    queueLen' = 0,
-    droppedEnvelopes' = 0,
-    tryPostRejected' = 0,
     closed' = false,
     clockTicks' = 0,
     lastAction' = "init",
@@ -72,7 +64,6 @@ module embassy_host_signal {
   action initLosesEarlyRaise = initWith("losesEarlyRaise")
   action initKeepsEndedTimer = initWith("keepsEndedTimer")
   action initWakesDroppedWait = initWith("wakesDroppedWait")
-  action initCountsTryPostAsDrop = initWith("countsTryPostAsDrop")
 
   def wakesOnNotify: int =
     (if (registered0) 1 else 0) + (if (registered1) 1 else 0)
@@ -101,9 +92,6 @@ module embassy_host_signal {
     completed' = completed,
     wakes' = wakes + wakesOnNotify,
     ignored' = ignored,
-    queueLen' = queueLen,
-    droppedEnvelopes' = droppedEnvelopes,
-    tryPostRejected' = tryPostRejected,
     closed' = closed,
     clockTicks' = clockTicks,
     lastAction' = "notifyStep",
@@ -128,9 +116,6 @@ module embassy_host_signal {
     completed' = completed,
     wakes' = wakes,
     ignored' = ignored,
-    queueLen' = queueLen,
-    droppedEnvelopes' = droppedEnvelopes,
-    tryPostRejected' = tryPostRejected,
     closed' = closed,
     clockTicks' = clockTicks,
     lastAction' = "beginWait0Limited",
@@ -155,9 +140,6 @@ module embassy_host_signal {
     completed' = completed,
     wakes' = wakes,
     ignored' = ignored,
-    queueLen' = queueLen,
-    droppedEnvelopes' = droppedEnvelopes,
-    tryPostRejected' = tryPostRejected,
     closed' = closed,
     clockTicks' = clockTicks,
     lastAction' = "beginWait0Unlimited",
@@ -182,9 +164,6 @@ module embassy_host_signal {
     completed' = completed,
     wakes' = wakes,
     ignored' = ignored,
-    queueLen' = queueLen,
-    droppedEnvelopes' = droppedEnvelopes,
-    tryPostRejected' = tryPostRejected,
     closed' = closed,
     clockTicks' = clockTicks,
     lastAction' = "beginWait1Limited",
@@ -209,9 +188,6 @@ module embassy_host_signal {
     completed' = completed,
     wakes' = wakes,
     ignored' = ignored,
-    queueLen' = queueLen,
-    droppedEnvelopes' = droppedEnvelopes,
-    tryPostRejected' = tryPostRejected,
     closed' = closed,
     clockTicks' = clockTicks,
     lastAction' = "beginWait1Unlimited",
@@ -240,9 +216,6 @@ module embassy_host_signal {
       completed' = if (done) completed + 1 else completed,
       wakes' = wakes,
       ignored' = ignored,
-      queueLen' = queueLen,
-      droppedEnvelopes' = droppedEnvelopes,
-      tryPostRejected' = tryPostRejected,
       closed' = closed,
       clockTicks' = clockTicks,
       lastAction' = "pollWait0",
@@ -272,9 +245,6 @@ module embassy_host_signal {
       completed' = if (done) completed + 1 else completed,
       wakes' = wakes,
       ignored' = ignored,
-      queueLen' = queueLen,
-      droppedEnvelopes' = droppedEnvelopes,
-      tryPostRejected' = tryPostRejected,
       closed' = closed,
       clockTicks' = clockTicks,
       lastAction' = "pollWait1",
@@ -300,9 +270,6 @@ module embassy_host_signal {
     completed' = completed,
     wakes' = wakes,
     ignored' = ignored,
-    queueLen' = queueLen,
-    droppedEnvelopes' = droppedEnvelopes,
-    tryPostRejected' = tryPostRejected,
     closed' = closed,
     clockTicks' = clockTicks,
     lastAction' = "dropWait0",
@@ -327,9 +294,6 @@ module embassy_host_signal {
     completed' = completed,
     wakes' = wakes,
     ignored' = ignored,
-    queueLen' = queueLen,
-    droppedEnvelopes' = droppedEnvelopes,
-    tryPostRejected' = tryPostRejected,
     closed' = closed,
     clockTicks' = clockTicks,
     lastAction' = "dropWait1",
@@ -356,9 +320,6 @@ module embassy_host_signal {
     completed' = completed,
     wakes' = if (registered0) wakes + 1 else wakes,
     ignored' = ignored,
-    queueLen' = queueLen,
-    droppedEnvelopes' = droppedEnvelopes,
-    tryPostRejected' = tryPostRejected,
     closed' = closed,
     clockTicks' = clockTicks,
     lastAction' = "fireTimer0",
@@ -385,9 +346,6 @@ module embassy_host_signal {
     completed' = completed,
     wakes' = if (registered1) wakes + 1 else wakes,
     ignored' = ignored,
-    queueLen' = queueLen,
-    droppedEnvelopes' = droppedEnvelopes,
-    tryPostRejected' = tryPostRejected,
     closed' = closed,
     clockTicks' = clockTicks,
     lastAction' = "fireTimer1",
@@ -411,97 +369,9 @@ module embassy_host_signal {
     completed' = completed,
     wakes' = wakes,
     ignored' = ignored + 1,
-    queueLen' = queueLen,
-    droppedEnvelopes' = droppedEnvelopes,
-    tryPostRejected' = tryPostRejected,
     closed' = closed,
     clockTicks' = clockTicks,
     lastAction' = "lateTimerCallback",
-  }
-
-  action boundaryTryPostStep =
-    val accepted = not(closed) and queueLen < BoundaryCap
-    val fullWhileOpen = not(closed) and queueLen >= BoundaryCap
-    all {
-      mutantMode' = mutantMode,
-      raised' = if (accepted) nextRaisedOnNotify else raised,
-      waiting0' = waiting0,
-      limited0' = limited0,
-      token0' = token0,
-      registered0' = if (accepted) false else registered0,
-      fired0' = fired0,
-      waiting1' = waiting1,
-      limited1' = limited1,
-      token1' = token1,
-      registered1' = if (accepted) false else registered1,
-      fired1' = fired1,
-      nextToken' = nextToken,
-      armed' = armed,
-      completed' = completed,
-      wakes' = if (accepted) wakes + wakesOnNotify else wakes,
-      ignored' = ignored,
-      queueLen' = if (accepted) queueLen + 1 else queueLen,
-      droppedEnvelopes' =
-        if (fullWhileOpen and mutantMode == "countsTryPostAsDrop") droppedEnvelopes + 1 else droppedEnvelopes,
-      tryPostRejected' = if (accepted) tryPostRejected else tryPostRejected + 1,
-      closed' = closed,
-      clockTicks' = clockTicks,
-      lastAction' = "boundaryTryPostStep",
-    }
-
-  action boundaryPostStep =
-    val accepted = not(closed) and queueLen < BoundaryCap
-    val overflow = not(closed) and queueLen >= BoundaryCap
-    all {
-      mutantMode' = mutantMode,
-      raised' = if (accepted) nextRaisedOnNotify else raised,
-      waiting0' = waiting0,
-      limited0' = limited0,
-      token0' = token0,
-      registered0' = if (accepted) false else registered0,
-      fired0' = fired0,
-      waiting1' = waiting1,
-      limited1' = limited1,
-      token1' = token1,
-      registered1' = if (accepted) false else registered1,
-      fired1' = fired1,
-      nextToken' = nextToken,
-      armed' = armed,
-      completed' = completed,
-      wakes' = if (accepted) wakes + wakesOnNotify else wakes,
-      ignored' = ignored,
-      queueLen' = if (accepted) queueLen + 1 else queueLen,
-      droppedEnvelopes' = if (overflow) droppedEnvelopes + 1 else droppedEnvelopes,
-      tryPostRejected' = tryPostRejected,
-      closed' = closed,
-      clockTicks' = clockTicks,
-      lastAction' = "boundaryPostStep",
-    }
-
-  action boundaryPollStep = all {
-    mutantMode' = mutantMode,
-    raised' = raised,
-    waiting0' = waiting0,
-    limited0' = limited0,
-    token0' = token0,
-    registered0' = registered0,
-    fired0' = fired0,
-    waiting1' = waiting1,
-    limited1' = limited1,
-    token1' = token1,
-    registered1' = registered1,
-    fired1' = fired1,
-    nextToken' = nextToken,
-    armed' = armed,
-    completed' = completed,
-    wakes' = wakes,
-    ignored' = ignored,
-    queueLen' = if (queueLen > 0) queueLen - 1 else 0,
-    droppedEnvelopes' = droppedEnvelopes,
-    tryPostRejected' = tryPostRejected,
-    closed' = closed,
-    clockTicks' = clockTicks,
-    lastAction' = "boundaryPollStep",
   }
 
   action boundaryCloseStep = all {
@@ -523,9 +393,6 @@ module embassy_host_signal {
     completed' = completed,
     wakes' = wakes + wakesOnNotify,
     ignored' = ignored,
-    queueLen' = queueLen,
-    droppedEnvelopes' = droppedEnvelopes,
-    tryPostRejected' = tryPostRejected,
     closed' = true,
     clockTicks' = clockTicks,
     lastAction' = "boundaryCloseStep",
@@ -550,9 +417,6 @@ module embassy_host_signal {
     completed' = completed,
     wakes' = wakes,
     ignored' = ignored,
-    queueLen' = queueLen,
-    droppedEnvelopes' = droppedEnvelopes,
-    tryPostRejected' = tryPostRejected,
     closed' = closed,
     clockTicks' = clockTicks + 1,
     lastAction' = "advanceClockStep",
@@ -571,9 +435,6 @@ module embassy_host_signal {
     fireTimer0,
     fireTimer1,
     lateTimerCallback,
-    boundaryTryPostStep,
-    boundaryPostStep,
-    boundaryPollStep,
     boundaryCloseStep,
     advanceClockStep,
   }
@@ -586,7 +447,6 @@ module embassy_host_signal {
   val distinctWaiterTokens = (token0 >= 0 and token1 >= 0) implies token0 != token1
   val raiseWakesAll = not(raised and (registered0 or registered1))
   val noWakerWithoutWait = (registered0 implies waiting0) and (registered1 implies waiting1)
-  val boundedQueue = 0 <= queueLen and queueLen <= BoundaryCap
   val clockMonotonic = 0 <= clockTicks and clockTicks <= MaxClockTicks
 
   val invariant =
@@ -594,7 +454,6 @@ module embassy_host_signal {
       and distinctWaiterTokens
       and raiseWakesAll
       and noWakerWithoutWait
-      and boundedQueue
       and clockMonotonic
 
   run notifyBeforeWaitIsNotLostTest =
@@ -623,21 +482,12 @@ module embassy_host_signal {
       .then(pollWait1)
       .expect(invariant and completed == 1 and wakes == 2 and armed == Set())
 
-  run boundaryTryPostAndOverflowTest =
+  run boundaryCloseWakesWaiterTest =
     init
-      .then(boundaryTryPostStep)
-      .then(boundaryTryPostStep)
-      .then(boundaryTryPostStep)
-      .then(boundaryPostStep)
-      .then(boundaryPollStep)
+      .then(beginWait0Unlimited)
+      .then(pollWait0)
       .then(boundaryCloseStep)
       .then(advanceClockStep)
-      .expect(
-        invariant
-          and queueLen == 1
-          and tryPostRejected == 1
-          and droppedEnvelopes == 1
-          and closed
-          and clockTicks == 1
-      )
+      .then(pollWait0)
+      .expect(invariant and closed and completed == 1 and wakes == 1 and clockTicks == 1)
 }

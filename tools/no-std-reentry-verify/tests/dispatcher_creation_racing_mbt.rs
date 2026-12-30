@@ -46,7 +46,6 @@ use fraktor_actor_kernel::kernel::{
     setup::{ActorSystemSetup, ClockSetup},
   },
   executor::ShardBoundary,
-  message::Envelope,
 };
 use fraktor_actor_port::Clock;
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
@@ -236,20 +235,6 @@ struct FactoryBoundary {
 }
 
 impl ShardBoundary for FactoryBoundary {
-  fn post(&self, _envelope: Envelope) {}
-
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-
-  fn has_pending(&self) -> bool {
-    false
-  }
-
   fn close(&self) {}
 
   fn default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
@@ -471,7 +456,11 @@ fn dispatcher_creation_racing_host_replays_on_the_execution_context() {
     } else if let Some(parted) = parted {
       panic!("{name}: {parted:?}");
     } else if let Some((kept, unused)) = installed {
-      assert_eq!((ended.ran.as_slice(), ended.shut.as_slice()), (&[kept, kept][..], &[unused][..]), "{name}: {ended:?}");
+      assert_eq!(
+        (ended.ran.as_slice(), ended.shut.as_slice()),
+        (&[kept, kept][..], &[unused][..]),
+        "{name}: {ended:?}"
+      );
     }
   }
   // The factory's call back races the factory on a host that names no
@@ -484,7 +473,8 @@ fn dispatcher_creation_racing_host_replays_on_the_execution_context() {
   for (name, states, ran) in reentries {
     let (parted, ended) = replay(&states);
     if cfg!(feature = "std") {
-      let parted = parted.unwrap_or_else(|| panic!("{name}: a host that names contexts parts from the racing call back"));
+      let parted =
+        parted.unwrap_or_else(|| panic!("{name}: a host that names contexts parts from the racing call back"));
       assert_eq!(parted.action, "firstReenters", "{name}: {parted:?}");
       assert_eq!((parted.expected.reentry, parted.seen.reentry), ("got", "refused"), "{name}: {parted:?}");
     } else if let Some(parted) = parted {

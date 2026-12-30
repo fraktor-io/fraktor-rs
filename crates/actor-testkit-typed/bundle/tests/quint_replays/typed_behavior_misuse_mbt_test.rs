@@ -27,7 +27,7 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, executor::ShardBoundary, message::Envelope};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, executor::ShardBoundary};
 use fraktor_actor_typed_kernel::{
   actor_system::ActorSystem,
   behavior::{
@@ -142,22 +142,6 @@ impl Host {
 struct NoCatcherBoundary(ChannelBoundary);
 
 impl ShardBoundary for NoCatcherBoundary {
-  fn post(&self, envelope: Envelope) {
-    self.0.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.0.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.0.has_pending()
-  }
-
   fn close(&self) {
     self.0.close();
   }

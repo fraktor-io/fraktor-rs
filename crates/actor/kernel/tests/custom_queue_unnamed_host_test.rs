@@ -26,7 +26,6 @@
 //! never return, so each case runs in a child process of this binary.
 
 use std::any::Any;
-use std::collections::VecDeque;
 use std::env;
 use std::io;
 use std::marker;
@@ -82,26 +81,9 @@ static HOST: UnnamedHost = UnnamedHost(AtomicU64::new(0));
 define_execution_host!(HOST);
 
 /// The default boundary: it names no context either.
-#[derive(Default)]
-struct QueueBoundary(Mutex<VecDeque<Envelope>>);
+struct SilentBoundary;
 
-impl ShardBoundary for QueueBoundary {
-  fn post(&self, envelope: Envelope) {
-    self.0.lock().unwrap().push_back(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.lock().unwrap().pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.0.lock().unwrap().is_empty()
-  }
-
+impl ShardBoundary for SilentBoundary {
   fn close(&self) {}
 
   fn monotonic_time(&self) -> Option<Duration> {
@@ -317,7 +299,7 @@ impl Stage {
       dispatcher(TEAM, DispatcherKind::Balancing),
     ]);
     let setup = ActorSystemSetup::empty().with_setup(settings).with_setup(dispatchers);
-    let mut system = ActorSystem::with_setup("UnnamedHost", Arc::new(QueueBoundary::default()), setup);
+    let mut system = ActorSystem::with_setup("UnnamedHost", Arc::new(SilentBoundary), setup);
     let events = Events::default();
     let noted = Arc::clone(&events);
     let observer = system.actor_of(Props::new(move || Observer(Arc::clone(&noted))));

@@ -46,7 +46,7 @@ use crate::kernel::{
     Actor, ActorContext, Props, Terminated,
   },
   dispatch::{
-    calling_thread::{ManualExecutor, ManualTask, ReadyTask},
+    calling_thread::{CountedTask, ManualExecutor, ManualTask},
     SystemMessage,
   },
   event::{EventClass, EventStreamBus},
@@ -250,7 +250,7 @@ struct World {
   delivered: Arc<Mutex<Vec<(&'static str, Terminated)>>>,
   suppressed: Arc<Mutex<usize>>,
   /// The runs that are due, in the order the mailboxes asked for them.
-  due: Vec<ReadyTask<ActorCell>>,
+  due: Vec<CountedTask<ActorCell>>,
 }
 
 impl World {
@@ -316,11 +316,9 @@ impl World {
   fn hold_runs(&mut self) {
     for executor in [&self.executor, &self.other] {
       Executor::lend(executor, |executor| loop {
-        let polled = executor.take_one_from_boundary();
         match ManualExecutor::pop(&executor.manual) {
-          | Some(task) if matches!(*task.0, ManualTask::Run(_)) => self.due.push(task),
+          | Some(task) if matches!(*task, ManualTask::Run(_)) => self.due.push(task),
           | Some(task) => run_popped_task(executor, task),
-          | None if polled => {},
           | None => break,
         }
       });
@@ -330,7 +328,7 @@ impl World {
   /// Lets the mailbox of `name` run to its end.
   fn run(&mut self, name: &str) -> QuintResult {
     let mailbox = self.executor_of(name).mailbox_of(&self.refs[name]).ok_or_else(|| failure(name, "has ended"))?;
-    let is_due = |task: &ReadyTask<ActorCell>| matches!(&*task.0, ManualTask::Run(run) if run.is_for(&mailbox));
+    let is_due = |task: &CountedTask<ActorCell>| matches!(&**task, ManualTask::Run(run) if run.is_for(&mailbox));
     let mut at = self.due.iter().position(is_due);
     if at.is_none() {
       return Err(failure(name, "has messages and no due run").into());

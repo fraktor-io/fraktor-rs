@@ -27,10 +27,7 @@ use std::time::{Duration, Instant};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::UnhandledMessage;
 use fraktor_actor_kernel::kernel::dispatch::message_queue::{BlockingBoundedQueue, BoundedQueue, MessageQueue};
-use fraktor_actor_kernel::kernel::event::EventClass;
-use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 
@@ -45,47 +42,53 @@ const SETTLE: Duration = Duration::from_millis(50);
 // (`LONGEST_SLEEP` of `BlockingBoundedQueue`), and comes back after it.
 const WOKEN: Duration = Duration::from_millis(900);
 
-// Telling a guardian creates an envelope on the boundary of a system driven
-// by hand. Posting it back lets the subscriber read its message, which the
-// guardian does not handle.
+// A text that tells the probe when it is dropped. Dropping an envelope lets the
+// probe read which message it held.
+struct Text {
+  text: &'static str,
+  observed: mpsc::Sender<&'static str>,
+}
+
+impl Drop for Text {
+  fn drop(&mut self) {
+    self.observed.send(self.text).ok();
+  }
+}
+
 struct EnvelopeProbe {
   system: ActorSystem,
-  boundary: Arc<ChannelBoundary>,
   recipient: ActorRef,
+  observed: mpsc::Sender<&'static str>,
   messages: Receiver<&'static str>,
 }
 
 impl EnvelopeProbe {
   fn new() -> Self {
-    let boundary = Arc::new(ChannelBoundary::new());
-    let mut system = ActorSystem::new(SYSTEM_NAME, boundary.clone());
+    let system = ActorSystem::new(SYSTEM_NAME, Arc::new(ChannelBoundary::new()));
     let recipient = system.guardian();
     let (observed, messages) = mpsc::channel();
-    let subscriber = system.function_ref("envelope-probe", move |_: Option<&ActorRef>, message: Message| {
-      let unhandled = message.downcast_ref::<UnhandledMessage>().expect("an unhandled message");
-      let payload = unhandled.message().downcast_ref::<&'static str>().expect("a string payload");
-      observed.send(*payload).expect("the probe is listening");
-    });
-    system.event_stream().subscribe(Some(subscriber), EventClass::of::<UnhandledMessage>());
-    system.run_until_idle();
-    Self { system, boundary, recipient, messages }
+    Self { system, recipient, observed, messages }
   }
 
-  fn envelope(&self, payload: impl Any + Send + Sync) -> Envelope {
+  fn envelope(&self, text: &'static str) -> Envelope {
+    self.holding(Text { text, observed: self.observed.clone() })
+  }
+
+  fn holding(&self, payload: impl Any + Send + Sync) -> Envelope {
     Envelope::new(self.recipient.clone(), Message::new(payload), self.system.dead_letters())
   }
 
-  fn payload(&mut self, envelope: Envelope) -> &'static str {
-    self.boundary.post(envelope);
-    self.system.run_until_idle();
-    self.messages.try_recv().expect("the unhandled message reached the subscriber")
+  fn payload(&self, envelope: Envelope) -> &'static str {
+    while self.messages.try_recv().is_ok() {}
+    drop(envelope);
+    self.messages.try_recv().expect("the envelope held a text")
   }
 }
 
 // offer must: not block if the queue is full
 #[test]
 fn offer_rejects_the_message_when_full() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = BoundedQueue::new(1, &SpinLockFactory);
   assert!(queue.enqueue(probe.envelope("Hello")).is_ok());
   let rejected = queue.enqueue(probe.envelope("World")).expect_err("the queue is full");
@@ -100,7 +103,7 @@ fn offer_rejects_the_message_when_full() {
 // offer must: call the backing queue if not full
 #[test]
 fn offer_accepts_messages_up_to_capacity() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = BoundedQueue::new(2, &SpinLockFactory);
   assert!(queue.enqueue(probe.envelope("Hello")).is_ok());
   assert!(queue.enqueue(probe.envelope("World")).is_ok());
@@ -119,7 +122,7 @@ fn poll_returns_none_when_empty() {
 // poll must: return the first element inserted
 #[test]
 fn poll_returns_the_first_message_inserted() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = BoundedQueue::new(2, &SpinLockFactory);
   assert!(queue.enqueue(probe.envelope("Hello")).is_ok());
   assert!(queue.enqueue(probe.envelope("World")).is_ok());
@@ -135,7 +138,7 @@ fn clear_discards_all_queued_messages() {
   let queue = BoundedQueue::new(2, &SpinLockFactory);
   let message = Arc::new("Hello");
   let queued_message = Arc::downgrade(&message);
-  assert!(queue.enqueue(probe.envelope(message)).is_ok());
+  assert!(queue.enqueue(probe.holding(message)).is_ok());
   assert!(queued_message.upgrade().is_some(), "the queued envelope holds the message");
 
   drop(queue.drain());
@@ -162,7 +165,7 @@ fn drain_removes_all_messages_and_restores_capacity() {
 // drainTo must: add all elements to the target collection
 #[test]
 fn drain_returns_all_messages_in_fifo_order() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = BoundedQueue::new(2, &SpinLockFactory);
   assert!(queue.enqueue(probe.envelope("Hello")).is_ok());
   assert!(queue.enqueue(probe.envelope("World")).is_ok());
@@ -216,7 +219,7 @@ fn blocking_queue(
 ) -> Arc<BlockingBoundedQueue> {
   let queue = Arc::new(BlockingBoundedQueue::new(capacity, push_time_out, &SpinLockFactory));
   for payload in held {
-    assert!(queue.enqueue(probe.envelope(*payload)).is_ok(), "{payload} fits");
+    assert!(queue.enqueue(probe.envelope(payload)).is_ok(), "{payload} fits");
   }
   queue
 }
@@ -232,7 +235,7 @@ fn constructor_creates_an_empty_queue() {
 // put must: call the backing queue if not full
 #[test]
 fn put_queues_the_messages_in_order_when_not_full() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = blocking_queue(&probe, 2, TestTimeFactor::from_env().dilated(LONG), &[]);
   let started = Instant::now();
   assert!(offer_waiting(&queue, probe.envelope("Hello")).is_ok());
@@ -245,7 +248,7 @@ fn put_queues_the_messages_in_order_when_not_full() {
 // put must: block when the queue is full
 #[test]
 fn put_blocks_when_the_queue_is_full() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = blocking_queue(&probe, 1, LONG, &["1"]);
   let sender = offer_in_thread(&queue, probe.envelope("2"));
 
@@ -258,7 +261,7 @@ fn put_blocks_when_the_queue_is_full() {
 // put must: block until the backing queue has space
 #[test]
 fn put_blocks_until_the_queue_has_room() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = blocking_queue(&probe, 1, LONG, &["a"]);
   let sender = offer_in_thread(&queue, probe.envelope("b"));
   assert!(!sender.is_finished(), "the sender waits for room");
@@ -273,7 +276,7 @@ fn put_blocks_until_the_queue_has_room() {
 // put must: check the backing queue size before offering
 #[test]
 fn put_checks_the_queue_size_again_after_a_wake_up() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = blocking_queue(&probe, 1, LONG, &["a"]);
   let sender = offer_in_thread(&queue, probe.envelope("b"));
 
@@ -290,7 +293,7 @@ fn put_checks_the_queue_size_again_after_a_wake_up() {
 // take must: call the backing queue if not empty
 #[test]
 fn take_returns_the_queued_message_when_not_empty() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = blocking_queue(&probe, 1, LONG, &["Hello"]);
   assert_eq!(probe.payload(queue.dequeue().expect("the queued message")), "Hello");
   assert!(queue.dequeue().is_none());
@@ -312,7 +315,7 @@ fn take_wakes_a_sender_waiting_for_room() {
 // offer with timeout must: not block if the queue is not full
 #[test]
 fn offer_with_timeout_does_not_wait_when_not_full() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = blocking_queue(&probe, 1, TestTimeFactor::from_env().dilated(LONG), &[]);
   let started = Instant::now();
   assert!(offer_waiting(&queue, probe.envelope("Hello")).is_ok());
@@ -323,7 +326,7 @@ fn offer_with_timeout_does_not_wait_when_not_full() {
 // offer with timeout must: block for at least the timeout if the queue is full
 #[test]
 fn offer_with_timeout_waits_at_least_the_timeout_when_full() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let push_time_out = Duration::from_millis(200);
   let queue = blocking_queue(&probe, 1, push_time_out, &["Hello"]);
   let started = Instant::now();
@@ -337,7 +340,7 @@ fn offer_with_timeout_waits_at_least_the_timeout_when_full() {
 // offer with timeout must: return false if the timeout is exceeded
 #[test]
 fn offer_with_timeout_refuses_the_message_once_the_timeout_is_exceeded() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = blocking_queue(&probe, 1, Duration::from_millis(100), &["Hello"]);
   let refused = offer_waiting(&queue, probe.envelope("World")).expect_err("the queue stayed full");
   assert_eq!(probe.payload(refused), "World");
@@ -348,7 +351,7 @@ fn offer_with_timeout_refuses_the_message_once_the_timeout_is_exceeded() {
 // offer with timeout must: block for less than the timeout when the queue becomes not full
 #[test]
 fn offer_with_timeout_returns_early_when_the_queue_gets_room() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = blocking_queue(&probe, 1, LONG, &["Hello"]);
   let sender = offer_in_thread(&queue, probe.envelope("World"));
   assert!(!sender.is_finished(), "the sender waits for room");
@@ -363,7 +366,7 @@ fn offer_with_timeout_returns_early_when_the_queue_gets_room() {
 // offer with timeout must: check the backing queue size before offering
 #[test]
 fn offer_with_timeout_checks_the_queue_size_again_after_a_wake_up() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = blocking_queue(&probe, 1, LONG, &["Hello"]);
   let sender = offer_in_thread(&queue, probe.envelope("World"));
 
@@ -384,7 +387,7 @@ fn offer_with_timeout_checks_the_queue_size_again_after_a_wake_up() {
 // be `None`: the queue never mistakes the empty marker for an element.
 #[test]
 fn put_never_takes_the_empty_marker_for_an_element() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = blocking_queue(&probe, 1, LONG, &[]);
   assert!(queue.dequeue().is_none(), "an empty queue answers None");
   assert!(offer_waiting(&queue, probe.envelope("Hello")).is_ok());
@@ -397,7 +400,7 @@ fn put_never_takes_the_empty_marker_for_an_element() {
 // offer must: reject null elements
 #[test]
 fn offer_never_takes_the_empty_marker_for_an_element() {
-  let mut probe = EnvelopeProbe::new();
+  let probe = EnvelopeProbe::new();
   let queue = BoundedQueue::new(1, &SpinLockFactory);
   assert!(queue.dequeue().is_none(), "an empty queue answers None");
   assert!(queue.enqueue(probe.envelope("Hello")).is_ok());

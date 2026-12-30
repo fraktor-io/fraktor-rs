@@ -203,25 +203,6 @@ define_execution_host!(ScriptedHost);
 struct Queue(Mutex<(bool, VecDeque<Envelope>)>);
 
 impl ShardBoundary for Queue {
-  fn post(&self, envelope: Envelope) {
-    let mut queue = self.0.lock().unwrap();
-    if !queue.0 {
-      queue.1.push_back(envelope);
-    }
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.lock().unwrap().1.pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.0.lock().unwrap().1.is_empty()
-  }
-
   fn close(&self) {
     self.0.lock().unwrap().0 = true;
   }

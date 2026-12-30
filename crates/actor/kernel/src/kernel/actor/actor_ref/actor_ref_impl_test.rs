@@ -25,31 +25,11 @@ use crate::kernel::actor::actor_path::RootActorPath;
 use fraktor_actor_domain::actor::Address;
 
 use crate::kernel::sync::Weak;
-use core::time::Duration;
-struct SilentBoundary;
-
-impl ShardBoundary for SilentBoundary {
-  fn post(&self, _envelope: Envelope) {}
-
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-
-  fn has_pending(&self) -> bool {
-    false
-  }
-
-  fn close(&self) {}
-}
 
 fn reference(id: u64, generation: u32, name: &str) -> ActorRef {
   let root = RootActorPath::new(Address::new("pekko", "RefSpec"));
   let path = ActorPath::from_root(root).with_child(name);
-  ActorRef::new(id, generation, path, Arc::new(SilentBoundary))
+  ActorRef::new(id, generation, path, Arc::new(FunctionBoundary::ignoring()))
 }
 
 #[test]
@@ -208,7 +188,7 @@ fn a_handle_with_a_weak_handle_refuses_a_change() {
 fn reference_at(id: u64, system: &str, elements: &[&str], uid: i32) -> ActorRef {
   let root = RootActorPath::new(Address::new("pekko", system));
   let path = elements.iter().fold(ActorPath::from_root(root), |path, element| path.with_child(element));
-  ActorRef::new(id, 0, path, Arc::new(SilentBoundary)).with_uid(uid)
+  ActorRef::new(id, 0, path, Arc::new(FunctionBoundary::ignoring())).with_uid(uid)
 }
 
 // Pekko v2.0.0 ActorPath.scala:335-339 and :509-522, ActorRef.scala:127-131.

@@ -45,7 +45,6 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::EventClass;
-use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
@@ -502,8 +501,7 @@ fn r5_resolve_one_fails_at_once_for_a_missing_path_on_an_undriven_thread_pool_sy
 
 /// Any other message for a path with no actor becomes a `DeadLetter`
 /// addressed to the empty reference of that path, at the send
-/// (`ActorRef.scala:666-672`, `:683-687`). It never waits at the boundary for
-/// a drive (#2395).
+/// (`ActorRef.scala:666-672`, `:683-687`). It never waits for a drive (#2395).
 #[test]
 fn a_message_other_than_identify_for_a_missing_path_is_a_dead_letter_without_a_drive() {
   let boundary = Arc::new(ChannelBoundary::new());
@@ -513,7 +511,6 @@ fn a_message_other_than_identify_for_a_missing_path_is_a_dead_letter_without_a_d
 
   let missing = root_of(&system).with_child("user").with_child("missing");
   system.actor_selection(&missing).tell("ordinary", probe.ref_handle());
-  assert!(!boundary.has_pending(), "the message for a missing path does not wait at the boundary");
 
   let letter: DeadLetter = probe.expect_msg_type();
   assert_eq!(letter.message().downcast_ref::<&str>(), Some(&"ordinary"));

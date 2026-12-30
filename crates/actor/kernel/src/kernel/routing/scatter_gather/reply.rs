@@ -24,7 +24,7 @@ use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::error::ActorKilledError;
 use crate::kernel::actor::Status;
 use crate::kernel::dispatch::SystemMessage;
-use crate::kernel::executor::{ScatterGatherTimeoutKey, ShardBoundary, SharedTables};
+use crate::kernel::executor::{FunctionBoundary, ScatterGatherTimeoutKey, SharedTables};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::pattern::{
   temporary_reply::ReplyOutcome, temporary_reply::ReplySink, temporary_reply::ReplyWatchers,
@@ -123,23 +123,26 @@ impl ScatterGatherReply {
     let id = next_actor_id();
     let path =
       ActorPath::from_root(dead_letters.path().root().clone()).with_child("temp").with_child(&format!("ask-${id}"));
-    let route_pending = Arc::downgrade(&pending);
-    let boundary: Box<dyn ShardBoundary> =
-      Box::new(Self { pending, system: Arc::downgrade(system), timeout_key, dead_letters });
+    let reply = Arc::new(Self { pending, system: Arc::downgrade(system), timeout_key, dead_letters });
+    let routed = Arc::downgrade(&reply);
+    let function = FunctionBoundary::taking_envelopes(move |envelope| reply.receive(envelope));
     let route: Box<dyn Fn(SystemMessage, ActorRef) + Send + Sync> =
-      Box::new(move |message, recipient| Self::route_system_message(&route_pending, message, recipient));
+      Box::new(move |message, recipient| Self::route_system_message(&routed, message, recipient));
     let route: SystemRoute = Arc::from(route);
-    Some(ActorRef::for_temporary_reply(id, path, Arc::from(boundary), route))
+    Some(ActorRef::for_temporary_reply(id, path, Arc::new(function), route))
   }
 
-  fn route_system_message(pending: &Weak<PendingReply>, message: SystemMessage, recipient: ActorRef) {
+  fn route_system_message(reply: &Weak<Self>, message: SystemMessage, recipient: ActorRef) {
     match message {
       | SystemMessage::Terminate => {
-        if let Some(boundary) = recipient.boundary() {
-          boundary.close();
+        if let Some(reply) = reply.upgrade() {
+          reply.stop();
         }
       },
-      | message => TemporaryReply::route_system_message(pending.upgrade().as_deref(), message, recipient),
+      | message => {
+        let reply = reply.upgrade();
+        TemporaryReply::route_system_message(reply.as_ref().map(|reply| &*reply.pending), message, recipient);
+      },
     }
   }
 
@@ -152,10 +155,10 @@ impl ScatterGatherReply {
       | None => Some(&*self.pending),
     }
   }
-}
 
-impl ShardBoundary for ScatterGatherReply {
-  fn post(&self, envelope: Envelope) {
+  /// Completes the ask with the message of `envelope`. One that comes after the
+  /// first goes to the dead letters.
+  fn receive(&self, envelope: Envelope) {
     let (recipient, message, sender) = envelope.into_parts();
     if let Some(pending) = self.disarm() {
       let success = message.downcast_ref::<Status>().and_then(Status::value).cloned();
@@ -171,19 +174,8 @@ impl ShardBoundary for ScatterGatherReply {
     }
   }
 
-  fn poll(&self) -> Option<Envelope> {
-    None
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    None
-  }
-
-  fn has_pending(&self) -> bool {
-    false
-  }
-
-  fn close(&self) {
+  /// Ends the address without a reply.
+  fn stop(&self) {
     if let Some(pending) = self.disarm() {
       pending.stop();
     }

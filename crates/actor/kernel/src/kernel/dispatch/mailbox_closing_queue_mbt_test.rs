@@ -57,7 +57,7 @@ use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
 use crate::kernel::dispatch::message_queue::{MessageQueue, UnboundedQueue, UnstartedQueue};
 use crate::kernel::dispatch::{RunLimits, Throughput};
-use crate::kernel::executor::NoOpBoundary;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
 use crate::kernel::tests::{
@@ -250,7 +250,7 @@ impl ClosingDriver {
       reached: Arc::default(),
       mailbox,
       calling,
-      sender: next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary)),
+      sender: next_actor_ref(ActorPath::from_root(root), Arc::new(FunctionBoundary::ignoring())),
       closing: None,
       phase: SENDERS.iter().map(|name| (name.to_string(), Sender::Idle)).collect(),
       queue: Vec::new(),

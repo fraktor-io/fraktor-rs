@@ -34,18 +34,18 @@ mod tests;
 /// The way into its system of a handle that names no actor of it: a path that
 /// resolved to nothing, or a selection.
 ///
-/// Nothing passes it on the way to a shard boundary. What such a handle is
-/// sent goes to the dead letter rules of the system on the sender's thread
-/// ([`send_to_nobody`](Self::send_to_nobody)), as Pekko's `EmptyLocalActorRef`
-/// does (`ActorRef.scala:650-692`). A message for an actor goes straight to its
-/// mailbox.
+/// What such a handle is sent goes to the dead letter rules of the system on the
+/// sender's thread ([`send_to_nobody`](Self::send_to_nobody)), as Pekko's
+/// `EmptyLocalActorRef` does (`ActorRef.scala:650-692`). A message for an actor
+/// goes straight to its mailbox.
 #[derive(Clone)]
 pub(crate) struct BoundaryGate {
   /// The contexts whose blocking waits may drive the system, so that a wait
   /// for a reply from a path that resolved to no actor finds them.
   #[cfg(feature = "blocking-api")]
   wait_drivers: Option<Arc<WaitDrivers>>,
-  /// The tables of the system behind the gate, once they exist.
+  /// The slot that holds the tables of the system behind the gate, once they
+  /// exist. Each system has one, so its address is the key of the system.
   owner: Option<Arc<spin::Once<Weak<SharedTables>>>>,
   /// The dead letters of the gate's system, which a message sent without a
   /// sender to a handle behind the gate names as its sender.
@@ -68,6 +68,13 @@ impl BoundaryGate {
   pub(crate) fn with_owner(mut self, owner: Arc<spin::Once<Weak<SharedTables>>>) -> Self {
     self.owner = Some(owner);
     self
+  }
+
+  /// Returns the shard key of the system behind the gate, or 0 when the gate
+  /// leads to none. The gate keeps the slot that the key names, so no later
+  /// system gets the same one while the gate exists.
+  pub(crate) fn key(&self) -> usize {
+    self.owner.as_ref().map_or(0, |owner| Arc::as_ptr(owner) as usize)
   }
 
   /// Returns the tables of the system behind the gate, while it exists.
