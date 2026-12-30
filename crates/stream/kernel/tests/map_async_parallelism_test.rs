@@ -14,9 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The parallelism of `mapAsync`, `mapAsyncUnordered` and `mapAsyncPartitioned` is a precondition
+//! The parallelism of `mapAsync`, `mapAsyncUnordered`, `mapAsyncPartitioned` and `Sink.foreachAsync` is a precondition
 //! (`require(parallelism >= 1, "parallelism must be at least 1")`, `Ops.scala:1357`, `:1505`,
-//! `MapAsyncPartitioned.scala:77`), so building a stage with a parallelism below one returns an
+//! `MapAsyncPartitioned.scala:77`), so building a stage or a sink with a parallelism below one returns an
 //! [`IllegalArgumentError`] (`docs/guides/porting-and-design.md` §3.3).
 
 extern crate fraktor_actor;
@@ -29,8 +29,10 @@ use fraktor_stream_kernel::kernel::{
     map_async_partitioned::{MapAsyncPartitionedStage, PartitionOrder},
     map_async_unordered::MapAsyncUnorderedStage,
   },
+  dsl::Sink,
   error::StreamError,
   io::IllegalArgumentError,
+  operators::sink::SinkCompletion,
 };
 
 const BELOW_ONE: [i32; 3] = [0, -1, i32::MIN];
@@ -64,6 +66,10 @@ fn map_async_partitioned(
   MapAsyncPartitionedStage::new(parallelism, order, |n: &i32| Ok(*n), |n, _| Ok(ready(Ok(Some(n)))))
 }
 
+fn foreach_async(parallelism: i32) -> Result<Sink<i32, SinkCompletion>, StreamError> {
+  Sink::foreach_async(parallelism, |_: i32| Ok(ready(Ok(()))))
+}
+
 #[test]
 fn map_async_rejects_a_parallelism_below_one() {
   for parallelism in BELOW_ONE {
@@ -89,6 +95,13 @@ fn map_async_partitioned_rejects_a_parallelism_below_one() {
 }
 
 #[test]
+fn foreach_async_rejects_a_parallelism_below_one() {
+  for parallelism in BELOW_ONE {
+    assert_rejected(foreach_async(parallelism));
+  }
+}
+
+#[test]
 fn a_parallelism_of_one_is_accepted() {
   assert!(map_async(1).is_ok());
   assert!(map_async_optional(1).is_ok());
@@ -96,4 +109,5 @@ fn a_parallelism_of_one_is_accepted() {
   assert!(map_async_unordered_optional(1).is_ok());
   assert!(map_async_partitioned(1, PartitionOrder::Ordered).is_ok());
   assert!(map_async_partitioned(1, PartitionOrder::Unordered).is_ok());
+  assert!(foreach_async(1).is_ok());
 }

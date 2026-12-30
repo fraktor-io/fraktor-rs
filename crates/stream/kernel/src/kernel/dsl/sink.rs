@@ -17,7 +17,7 @@
 //! Reusable stream `Sink` blueprint (`Sink.asPublisher`, `Sink.fromSubscriber`).
 
 use alloc::{boxed::Box, string::String, vec::Vec};
-use core::{convert::Infallible, error::Error, time::Duration};
+use core::{convert::Infallible, error::Error, future::Future, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
   logging::{LogClass, LogPublisher},
@@ -31,6 +31,7 @@ use super::{
   Flow, Source,
 };
 use crate::kernel::{
+  async_map::map_async_unordered::MapAsyncUnorderedStage,
   attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
   boundary::{Publisher, Subscriber, VirtualPublisher},
   error::{NoSuchElementError, StreamError},
@@ -122,6 +123,28 @@ impl<In: Send + 'static> Sink<In, SinkCompletion> {
   #[must_use]
   pub fn ignore() -> Self {
     Self::from_stage(ForeachSink::new(drop::<In>))
+  }
+
+  /// Calls `f` for each element and runs at most `parallelism` of the returned futures together
+  /// (`Sink.foreachAsync`, `Sink.scala:352-353`).
+  ///
+  /// The materialized value completes once the upstream has completed and every future has ended. It fails
+  /// with the error of the stream. The supervision strategy decides about an `Err` or a panic of `f` and of
+  /// its future: `Stop` fails the stream, `Resume` and `Restart` skip the element.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`IllegalArgumentError`](crate::kernel::io::IllegalArgumentError) when `parallelism < 1`
+  /// (`Ops.scala:1505`).
+  pub fn foreach_async<Fut>(
+    parallelism: i32,
+    f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static,
+  ) -> Result<Self, StreamError>
+  where
+    Fut: Future<Output = Result<(), StreamError>> + Send + 'static,
+  {
+    let calls = Flow::from_graph(GraphFlow::from_flow_stage(MapAsyncUnorderedStage::new(parallelism, f)?));
+    Ok(calls.to_mat(Sink::ignore(), Keep::right).named("foreachAsyncSink"))
   }
 }
 
