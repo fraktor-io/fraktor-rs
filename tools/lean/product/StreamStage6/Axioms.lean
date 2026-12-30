@@ -10,6 +10,15 @@ import StreamStage6
 #print axioms StreamStage6.Proofs.cancelled_timer_never_fires
 #print axioms StreamStage6.Proofs.stale_generation_never_fires
 #print axioms StreamStage6.Proofs.once_timer_fires_and_deactivates
+#print axioms StreamStage6.Proofs.new_slot_never_current
+#print axioms StreamStage6.Proofs.scheduled_timer_is_uniquely_current
+#print axioms StreamStage6.Proofs.schedule_advances_generation
+#print axioms StreamStage6.Proofs.rescheduled_timer_revokes_previous_generation
+#print axioms StreamStage6.Proofs.cancelled_timer_never_current
+#print axioms StreamStage6.Proofs.current_generation_implies_active_nonzero
+#print axioms StreamStage6.Proofs.deliver_fires_iff_is_current
+#print axioms StreamStage6.Proofs.once_delivery_revokes_currency
+#print axioms StreamStage6.Proofs.repeating_delivery_preserves_currency
 #print axioms StreamStage6.Proofs.idle_not_expired_at_activity
 #print axioms StreamStage6.Proofs.backpressure_not_expired_after_pull
 #print axioms StreamStage6.Proofs.keep_alive_injects_only_after_deadline

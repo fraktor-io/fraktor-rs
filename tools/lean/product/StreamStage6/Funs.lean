@@ -586,14 +586,14 @@ def async_time.timer_cadence.TimerCadence.next_deadline
     ok (some i)
 
 /-- [fraktor_stream_domain::async_time::timer_slot::{fraktor_stream_domain::async_time::timer_slot::TimerSlot}::new]:
-    Source: 'crates/stream/domain/src/async_time/timer_slot.rs', lines 36:2-38:3
+    Source: 'crates/stream/domain/src/async_time/timer_slot.rs', lines 40:2-42:3
     Visibility: public -/
 def async_time.timer_slot.TimerSlot.new
   : Result async_time.timer_slot.TimerSlot := do
   ok { generation := 0#u64, active := 0#u64, repeating := false }
 
 /-- [fraktor_stream_domain::async_time::timer_slot::{fraktor_stream_domain::async_time::timer_slot::TimerSlot}::schedule]:
-    Source: 'crates/stream/domain/src/async_time/timer_slot.rs', lines 43:2-46:3
+    Source: 'crates/stream/domain/src/async_time/timer_slot.rs', lines 47:2-50:3
     Visibility: public -/
 def async_time.timer_slot.TimerSlot.schedule
   (self : async_time.timer_slot.TimerSlot) (repeating : Bool) :
@@ -606,7 +606,7 @@ def async_time.timer_slot.TimerSlot.schedule
     ok ({ generation := next, active := next, repeating }, next)
 
 /-- [fraktor_stream_domain::async_time::timer_slot::{fraktor_stream_domain::async_time::timer_slot::TimerSlot}::cancel]:
-    Source: 'crates/stream/domain/src/async_time/timer_slot.rs', lines 50:2-52:3
+    Source: 'crates/stream/domain/src/async_time/timer_slot.rs', lines 54:2-56:3
     Visibility: public -/
 def async_time.timer_slot.TimerSlot.cancel
   (self : async_time.timer_slot.TimerSlot) :
@@ -615,27 +615,36 @@ def async_time.timer_slot.TimerSlot.cancel
   ok { self with active := 0#u64, repeating := false }
 
 /-- [fraktor_stream_domain::async_time::timer_slot::{fraktor_stream_domain::async_time::timer_slot::TimerSlot}::is_active]:
-    Source: 'crates/stream/domain/src/async_time/timer_slot.rs', lines 56:2-58:3
+    Source: 'crates/stream/domain/src/async_time/timer_slot.rs', lines 60:2-62:3
     Visibility: public -/
 def async_time.timer_slot.TimerSlot.is_active
   (self : async_time.timer_slot.TimerSlot) : Result Bool := do
   ok (self.active != 0#u64)
 
+/-- [fraktor_stream_domain::async_time::timer_slot::{fraktor_stream_domain::async_time::timer_slot::TimerSlot}::is_current]:
+    Source: 'crates/stream/domain/src/async_time/timer_slot.rs', lines 70:2-72:3
+    Visibility: public -/
+def async_time.timer_slot.TimerSlot.is_current
+  (self : async_time.timer_slot.TimerSlot) (generation : Std.U64) :
+  Result Bool
+  := do
+  if self.active != 0#u64
+  then ok (self.active = generation)
+  else ok false
+
 /-- [fraktor_stream_domain::async_time::timer_slot::{fraktor_stream_domain::async_time::timer_slot::TimerSlot}::deliver]:
-    Source: 'crates/stream/domain/src/async_time/timer_slot.rs', lines 77:2-87:3
+    Source: 'crates/stream/domain/src/async_time/timer_slot.rs', lines 91:2-101:3
     Visibility: public -/
 def async_time.timer_slot.TimerSlot.deliver
   (self : async_time.timer_slot.TimerSlot) (generation : Std.U64) :
   Result (async_time.timer_slot.TimerSlot × Bool)
   := do
-  if self.active != 0#u64
+  let b ← async_time.timer_slot.TimerSlot.is_current self generation
+  if b
   then
-    if self.active = generation
-    then
-      if self.repeating
-      then ok (self, true)
-      else ok ({ self with active := 0#u64 }, true)
-    else ok (self, false)
+    if self.repeating
+    then ok (self, true)
+    else ok ({ self with active := 0#u64 }, true)
   else ok (self, false)
 
 end fraktor_stream_domain

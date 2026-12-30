@@ -147,7 +147,7 @@ impl TimerRegistryState {
   }
 
   fn is_current(&self, timer: ScheduledTimer) -> bool {
-    self.slot(timer.stage_id, timer.key).is_some_and(|slot| slot.active_generation() == timer.generation)
+    self.slot(timer.stage_id, timer.key).is_some_and(|slot| slot.is_current(timer.generation))
   }
 
   /// Keeps the task of `timer`, or returns it when the timer is over already.

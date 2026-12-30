@@ -204,22 +204,168 @@ theorem cancelled_timer_never_fires (s : TimerSlot) (g : U64) :
     (do let c ← async_time.timer_slot.TimerSlot.cancel s
         async_time.timer_slot.TimerSlot.deliver c g) ⦃ p => p.2 = false ⦄ := by
   unfold async_time.timer_slot.TimerSlot.cancel async_time.timer_slot.TimerSlot.deliver
+    async_time.timer_slot.TimerSlot.is_current
   simp
 
 /- Informal: a firing tagged with any generation but the active one is dropped unchanged
 (`onInternalTimer` compares the id). -/
 theorem stale_generation_never_fires (s : TimerSlot) (g : U64) (hg : g ≠ s.active) :
     async_time.timer_slot.TimerSlot.deliver s g = ok (s, false) := by
-  unfold async_time.timer_slot.TimerSlot.deliver
+  unfold async_time.timer_slot.TimerSlot.deliver async_time.timer_slot.TimerSlot.is_current
   have hne : ¬ (s.active = g) := fun h => hg h.symm
-  simp [hne]
+  by_cases hact : s.active = 0#u64 <;> simp [hact, hne]
 
 /- Informal: the active generation of a once-timer fires and removes the timer. -/
 theorem once_timer_fires_and_deactivates (s : TimerSlot) (hrep : s.repeating = false)
     (hact : s.active ≠ 0#u64) :
     async_time.timer_slot.TimerSlot.deliver s s.active ⦃ p => p.2 = true ∧ p.1.active = 0#u64 ⦄ := by
-  unfold async_time.timer_slot.TimerSlot.deliver
+  unfold async_time.timer_slot.TimerSlot.deliver async_time.timer_slot.TimerSlot.is_current
   simp [hact, hrep]
+
+/- Informal: an empty timer key (`GraphStage.scala:1955`, `keyToTimers` before any schedule)
+is never current for any generation, including `0` and `u64::MAX`. -/
+theorem new_slot_never_current (g : U64) :
+    (do let s ← async_time.timer_slot.TimerSlot.new
+        async_time.timer_slot.TimerSlot.is_current s g) = ok false := by
+  unfold async_time.timer_slot.TimerSlot.new async_time.timer_slot.TimerSlot.is_current
+  simp
+
+/- Informal: scheduling on a key (`GraphStage.scala:1955,1999-2006,2024-2036,2058`) makes the
+returned generation the unique current generation across the full `U64` domain, including
+wraparound from `u64::MAX` to `1`. -/
+theorem scheduled_timer_is_uniquely_current (s : TimerSlot) (rep : Bool) (g : U64) :
+    (do let p ← async_time.timer_slot.TimerSlot.schedule s rep
+        let cur ← async_time.timer_slot.TimerSlot.is_current p.1 g
+        ok (cur, p.2)) ⦃ r => r.1 = decide (g = r.2) ⦄ := by
+  unfold async_time.timer_slot.TimerSlot.schedule async_time.timer_slot.TimerSlot.is_current
+  split
+  · by_cases h : g = 1#u64
+    · subst h; simp
+    · have h' : ¬ (1#u64 = g) := fun heq => h heq.symm
+      simp [h, h']
+  · rename_i hne
+    have hmaxv : (core.num.U64.MAX).val = U64.max := by
+      simp [core.num.U64.MAX, U64.max_eq]; decide
+    have hv : s.generation.val ≠ U64.max := by
+      intro h
+      apply hne
+      apply UScalar.eq_of_val_eq
+      rw [h, hmaxv]
+    step as ⟨ next, hnext ⟩
+    have hnz : next.val ≠ 0 := by scalar_tac
+    by_cases heq : g = next
+    · subst heq; simp [hnz]
+    · have heq' : ¬ (next = g) := fun h => heq h.symm
+      simp [hnz, heq, heq']
+
+/- Informal: every `schedule` call (`GraphStage.scala:1954,1999-2006`) issues a non-zero
+generation strictly distinct from the slot's previous generation, including across `u64::MAX`
+wraparound. -/
+theorem schedule_advances_generation (s : TimerSlot) (rep : Bool) :
+    async_time.timer_slot.TimerSlot.schedule s rep ⦃ p =>
+      p.1.active = p.2 ∧ p.1.generation = p.2 ∧ p.2 ≠ 0#u64 ∧ p.2 ≠ s.generation ⦄ := by
+  unfold async_time.timer_slot.TimerSlot.schedule
+  split
+  · rename_i hmax
+    rw [WP.spec_ok, hmax]
+    dsimp only
+    exact ⟨rfl, rfl, by decide, by decide⟩
+  · rename_i hne
+    have hmaxv : (core.num.U64.MAX).val = U64.max := by
+      simp [core.num.U64.MAX, U64.max_eq]; decide
+    have hv : s.generation.val ≠ U64.max := by
+      intro h
+      apply hne
+      apply UScalar.eq_of_val_eq
+      rw [h, hmaxv]
+    step as ⟨ next, hnext ⟩
+    have hval : next.val = s.generation.val + 1 := by scalar_tac
+    refine ⟨?_, ?_⟩
+    · intro h0
+      have hzero : next.val = 0 := by rw [h0]; rfl
+      exact Nat.succ_ne_zero s.generation.val (hval.symm.trans hzero)
+    · intro heq
+      have hsame : next.val = s.generation.val := congrArg UScalar.val heq
+      exact Nat.succ_ne_self s.generation.val (hval.symm.trans hsame)
+
+/- Informal: rescheduling a timer on the same key (`GraphStage.scala:1999-2006,2024-2036,2058`)
+always supersedes and revokes the previously issued generation, across the entire `U64` domain
+including wraparound at `u64::MAX - 1` and `u64::MAX`. -/
+theorem rescheduled_timer_revokes_previous_generation (s : TimerSlot) (rep1 rep2 : Bool) :
+    (do let p1 ← async_time.timer_slot.TimerSlot.schedule s rep1
+        let p2 ← async_time.timer_slot.TimerSlot.schedule p1.1 rep2
+        async_time.timer_slot.TimerSlot.is_current p2.1 p1.2) ⦃ cur => cur = false ⦄ := by
+  step with schedule_advances_generation as ⟨ p1, _, hp1_gen, _, _ ⟩
+  step with schedule_advances_generation as ⟨ p2, hp2_act, _, _, hp2_ne ⟩
+  unfold async_time.timer_slot.TimerSlot.is_current
+  have hdiff : p2.1.active ≠ p1.2 := by
+    rw [hp2_act, ← hp1_gen]
+    exact hp2_ne
+  split
+  · rw [WP.spec_ok]; exact decide_eq_false hdiff
+  · rw [WP.spec_ok]
+
+/- Informal: once cancelled (`cancelTimer`, `GraphStage.scala:2091-2095`), no generation —
+including `0` and the previously active generation — is current. -/
+theorem cancelled_timer_never_current (s : TimerSlot) (g : U64) :
+    (do let c ← async_time.timer_slot.TimerSlot.cancel s
+        async_time.timer_slot.TimerSlot.is_current c g) = ok false := by
+  unfold async_time.timer_slot.TimerSlot.cancel async_time.timer_slot.TimerSlot.is_current
+  simp
+
+/- Informal: a current timer generation implies the key is active (`isTimerActive`,
+`GraphStage.scala:1955,1966-1975,2102`) and the generation is non-zero. -/
+theorem current_generation_implies_active_nonzero (s : TimerSlot) (g : U64)
+    (h : async_time.timer_slot.TimerSlot.is_current s g = ok true) :
+    async_time.timer_slot.TimerSlot.is_active s = ok true ∧ g ≠ 0#u64 := by
+  unfold async_time.timer_slot.TimerSlot.is_current at h
+  unfold async_time.timer_slot.TimerSlot.is_active
+  by_cases hact : s.active = 0#u64
+  · simp [hact] at h
+  · simp only [bne_iff_ne, ne_eq, hact, not_false_eq_true, ite_true, ok.injEq,
+      decide_eq_true_eq] at h
+    subst h
+    exact ⟨by simp [hact], hact⟩
+
+/- Informal: `onInternalTimer` (`GraphStage.scala:1966-1975`) fires `onTimer` if and only if
+the delivered generation is currently active in `keyToTimers`. -/
+theorem deliver_fires_iff_is_current (s : TimerSlot) (g : U64) :
+    (do let cur ← async_time.timer_slot.TimerSlot.is_current s g
+        let (_, fires) ← async_time.timer_slot.TimerSlot.deliver s g
+        ok (fires = cur)) = ok true := by
+  unfold async_time.timer_slot.TimerSlot.deliver async_time.timer_slot.TimerSlot.is_current
+  by_cases hact : s.active.val = 0
+  · simp [hact]
+  · by_cases heq : s.active = g
+    · cases heq
+      cases s.repeating <;> simp [hact]
+    · simp [hact, heq]
+
+/- Informal: delivering any generation to a single-shot slot (`GraphStage.scala:1968-1969`)
+leaves that generation non-current afterwards. -/
+theorem once_delivery_revokes_currency (s : TimerSlot) (g : U64) (hrep : s.repeating = false) :
+    (do let (next, _) ← async_time.timer_slot.TimerSlot.deliver s g
+        async_time.timer_slot.TimerSlot.is_current next g) = ok false := by
+  unfold async_time.timer_slot.TimerSlot.deliver async_time.timer_slot.TimerSlot.is_current
+  by_cases hact : s.active.val = 0
+  · simp [hact]
+  · by_cases heq : s.active = g
+    · cases heq; simp [hact, hrep]
+    · simp [hact, heq]
+
+/- Informal: delivering a repeating timer (`GraphStage.scala:1968-1975`) keeps the slot intact,
+so currency of every generation `h` is preserved. -/
+theorem repeating_delivery_preserves_currency (s : TimerSlot) (g h : U64)
+    (hrep : s.repeating = true) :
+    (do let (next, _) ← async_time.timer_slot.TimerSlot.deliver s g
+        async_time.timer_slot.TimerSlot.is_current next h) =
+    async_time.timer_slot.TimerSlot.is_current s h := by
+  unfold async_time.timer_slot.TimerSlot.deliver async_time.timer_slot.TimerSlot.is_current
+  by_cases hact : s.active.val = 0
+  · simp [hact]
+  · by_cases heq : s.active = g
+    · cases heq; simp [hact, hrep]
+    · simp [hact, heq]
 
 /- Informal: right after activity the deadline lies `timeout` ahead, so the idle check does not
 fail (`nextDeadline - now = timeout ≥ 0`). -/
