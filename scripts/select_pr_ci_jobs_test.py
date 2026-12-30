@@ -114,24 +114,22 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
         files = ["crates/actor-testkit-typed/bundle/src/logging_test_kit/logging_event.rs"]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
 
-    def test_config_crates_skip_all_heavy_jobs_and_are_not_docs_only(self) -> None:
+    def test_independent_crates_skip_all_heavy_jobs_and_are_not_docs_only(self) -> None:
         files = [
-            "crates/config/domain/src/lib.rs",
-            "crates/fraktor-config-port/src/lib.rs",
-            "crates/config/kernel/src/lib.rs",
-            "crates/fraktor-config-adaptor-std/src/lib.rs",
-            "crates/fraktor-config/src/lib.rs",
+            "crates/stream-testkit/bundle/src/lib.rs",
+            "crates/fraktor-stream-typed-kernel/src/lib.rs",
+            "crates/actor-testkit/bundle/src/lib.rs",
+            "crates/fraktor-testkit-typed/src/lib.rs",
         ]
         crate_map = {
             path.removesuffix("/src/lib.rs"): pkg
             for path, pkg in zip(
                 files,
                 (
-                    "fraktor-config-domain",
-                    "fraktor-config-port",
-                    "fraktor-config-kernel",
-                    "fraktor-config-adaptor-std",
-                    "fraktor-config",
+                    "fraktor-stream-testkit",
+                    "fraktor-stream-typed-kernel",
+                    "fraktor-testkit",
+                    "fraktor-testkit-typed",
                 ),
                 strict=True,
             )
@@ -144,8 +142,8 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(mod.select_pr_ci_jobs("pull_request", [path], crate_map=crate_map), ALL_FALSE)
 
-    def test_config_like_unknown_crate_fails_closed(self) -> None:
-        self.assertEqual(mod.select_pr_ci_jobs("pull_request", ["crates/fraktor-configfoo/src/lib.rs"]), ALL_TRUE)
+    def test_unknown_crate_with_a_known_prefix_fails_closed(self) -> None:
+        self.assertEqual(mod.select_pr_ci_jobs("pull_request", ["crates/fraktor-testkitfoo/src/lib.rs"]), ALL_TRUE)
 
     def test_actor_typed_only_runs_no_std_reentry_and_skips_other_heavy_jobs(self) -> None:
         # tools/no-std-reentry-verify/Cargo.toml directly depends on fraktor-actor-typed-kernel.
@@ -1420,7 +1418,7 @@ class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
             ("crates/fraktor-actor", "crates/actor/bundle", "fraktor-actor"),
             ("crates/fraktor-stream-kernel", "crates/stream/kernel", "fraktor-stream-kernel"),
             ("crates/fraktor-testkit", "crates/actor-testkit/bundle", "fraktor-testkit"),
-            ("crates/fraktor-config-domain", "crates/config/domain", "fraktor-config-domain"),
+            ("crates/fraktor-stream-testkit", "crates/stream-testkit/bundle", "fraktor-stream-testkit"),
         ]
         with tempfile.TemporaryDirectory() as tmp:
             flat_root = Path(tmp) / "flat"
@@ -1496,7 +1494,7 @@ class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
                 repo,
                 [
                     ("crates/fraktor-actor-kernel", "fraktor-actor-kernel"),
-                    ("crates/fraktor-config-domain", "fraktor-config-domain"),
+                    ("crates/fraktor-stream-testkit", "fraktor-stream-testkit"),
                 ],
             )
             (repo / "crates/fraktor-actor-kernel/src").mkdir(parents=True)
@@ -1514,8 +1512,8 @@ class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
             ).stdout.strip()
 
             # 1. Editing Cargo.toml without changing [package].name keeps existing selection (ALL_FALSE).
-            (repo / "crates/fraktor-config-domain/Cargo.toml").write_text(
-                '[package]\nname = "fraktor-config-domain"\nversion = "0.1.1"\n', encoding="utf-8"
+            (repo / "crates/fraktor-stream-testkit/Cargo.toml").write_text(
+                '[package]\nname = "fraktor-stream-testkit"\nversion = "0.1.1"\n', encoding="utf-8"
             )
             subprocess.run(["git", "commit", "-am", "bump version"], cwd=repo, check=True, capture_output=True)
             bump_sha = subprocess.run(
@@ -1543,9 +1541,9 @@ class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
                 {**ALL_FALSE, mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True, mod.QUINT_PR_CHECKS: False},
             )
 
-            # 2. Renaming [package].name to a known skip pattern (fraktor-config-zz) must fail closed (ALL_TRUE).
+            # 2. Renaming [package].name to a known skip pattern (fraktor-testkit) must fail closed (ALL_TRUE).
             (repo / "crates/fraktor-actor-kernel/Cargo.toml").write_text(
-                '[package]\nname = "fraktor-config-zz"\nversion = "0.1.0"\n', encoding="utf-8"
+                '[package]\nname = "fraktor-testkit"\nversion = "0.1.0"\n', encoding="utf-8"
             )
             (repo / "crates/fraktor-actor-kernel/src/lib.rs").write_text("// v2\n", encoding="utf-8")
             subprocess.run(["git", "commit", "-am", "rename package"], cwd=repo, check=True, capture_output=True)
@@ -1580,8 +1578,8 @@ class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
             with mock.patch.object(sys, "stderr", err):
                 self.assertFalse(
                     mod.crate_paths.check_base_crate_manifests(
-                        ["crates/fraktor-config-new/Cargo.toml"],
-                        {"crates/fraktor-config-new": "fraktor-config-new"},
+                        ["crates/fraktor-new/Cargo.toml"],
+                        {"crates/fraktor-new": "fraktor-new"},
                         lambda _p: None,
                     )
                 )
@@ -1590,8 +1588,8 @@ class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
             with mock.patch.object(sys, "stderr", err):
                 self.assertFalse(
                     mod.crate_paths.check_base_crate_manifests(
-                        ["crates/fraktor-config-new/Cargo.toml"],
-                        {"crates/fraktor-config-new": "fraktor-config-new"},
+                        ["crates/fraktor-new/Cargo.toml"],
+                        {"crates/fraktor-new": "fraktor-new"},
                         lambda _p: "[package\nbroken",
                     )
                 )

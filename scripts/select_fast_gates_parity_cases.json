@@ -1154,14 +1154,13 @@
     },
     {
       "kind": "pr",
-      "base": "config-ci-route-base",
-      "head": "config-ci-route-head",
+      "base": "independent-crates-ci-route-base",
+      "head": "independent-crates-ci-route-head",
       "paths": [
-        "crates/config/domain/src/lib.rs",
-        "crates/config/port/src/lib.rs",
-        "crates/config/kernel/src/lib.rs",
-        "crates/config/adaptor-std/src/lib.rs",
-        "crates/config/bundle/src/lib.rs"
+        "crates/stream-testkit/bundle/src/lib.rs",
+        "crates/stream-typed/kernel/src/lib.rs",
+        "crates/actor-testkit/bundle/src/lib.rs",
+        "crates/actor-testkit-typed/bundle/src/lib.rs"
       ],
       "spdx_changed": false,
       "gates": [

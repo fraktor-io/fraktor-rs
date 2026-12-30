@@ -93,7 +93,7 @@ fn routes() {
         | "std" => &[0, 2],
         | "tokio" => &[2],
         | "typed" => &[0],
-        | "config" => &[],
+        | "testkit" => &[],
         | "kernel" => &[1, 4],
         | _ if expected == "tools" || expected == "docs" => &[],
         | _ => &[0, 1, 2, 3, 4],

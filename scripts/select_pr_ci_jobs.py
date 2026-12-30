@@ -123,8 +123,8 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     (
         tuple(
             """
-            crates/fraktor-config/* crates/fraktor-config-*/* crates/fraktor-stream-testkit/*
-            crates/fraktor-stream-typed-kernel/* crates/fraktor-testkit/* crates/fraktor-testkit-typed/*
+            crates/fraktor-stream-testkit/* crates/fraktor-stream-typed-kernel/* crates/fraktor-testkit/*
+            crates/fraktor-testkit-typed/*
             examples/* docs/* website/* tools/doc-semantic-verify/* specs/requirements/* ledger/*
             itf-cache/* quint-verify/* quint-verify.json README.md README.ja.md AGENTS.md
             AGENTS.ja.md CLAUDE.md SECURITY.md NOTICE LICENSE-APACHE

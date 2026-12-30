@@ -189,7 +189,7 @@ fn xtask_heavy_jobs(paths: &[String]) -> Vec<String> {
 }
 
 #[test]
-fn config_crate_selection_parity_between_python_and_xtask() {
+fn independent_crate_selection_parity_between_python_and_xtask() {
   let root = Path::new(env!("CARGO_MANIFEST_DIR"))
     .ancestors()
     .find(|dir| dir.join("scripts/select_fast_gates_parity_cases.json").is_file())
@@ -197,22 +197,21 @@ fn config_crate_selection_parity_between_python_and_xtask() {
   let payload: serde_json::Value =
     serde_json::from_str(&fs::read_to_string(root.join("scripts/select_fast_gates_parity_cases.json")).unwrap())
       .unwrap();
-  let config_case = payload["cases"]
+  let route_case = payload["cases"]
     .as_array()
     .unwrap()
     .iter()
-    .find(|case| case["head"].as_str() == Some("config-ci-route-head"))
-    .expect("config-ci-route-head parity case in scripts/select_fast_gates_parity_cases.json");
+    .find(|case| case["head"].as_str() == Some("independent-crates-ci-route-head"))
+    .expect("independent-crates-ci-route-head parity case in scripts/select_fast_gates_parity_cases.json");
   let paths: Vec<String> =
-    config_case["paths"].as_array().unwrap().iter().map(|p| p.as_str().unwrap().to_owned()).collect();
+    route_case["paths"].as_array().unwrap().iter().map(|p| p.as_str().unwrap().to_owned()).collect();
   assert!(!paths.is_empty());
 
   let pkg_names = [
-    "fraktor-config-domain",
-    "fraktor-config-port",
-    "fraktor-config-kernel",
-    "fraktor-config-adaptor-std",
-    "fraktor-config",
+    "fraktor-stream-testkit",
+    "fraktor-stream-typed-kernel",
+    "fraktor-testkit",
+    "fraktor-testkit-typed",
   ];
   let crate_map: BTreeMap<String, String> = paths
     .iter()
@@ -233,7 +232,7 @@ fn config_crate_selection_parity_between_python_and_xtask() {
     );
   }
 
-  let unknown = vec!["crates/fraktor-configfoo/src/lib.rs".to_owned()];
+  let unknown = vec!["crates/fraktor-testkitfoo/src/lib.rs".to_owned()];
   let py_unknown = python_heavy_jobs(root, &unknown, Some(&crate_map));
   let xtask_unknown = xtask_heavy_jobs(&unknown);
   assert_eq!(py_unknown.len(), 5);

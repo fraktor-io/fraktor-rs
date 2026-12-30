@@ -29,14 +29,13 @@ inductive replay_shards.Shards where
 | One : Std.Usize → replay_shards.Shards
 
 /-- [check_domain::replay_shards::Group]
-    Source: 'check-domain/src/replay_shards.rs', lines 22:0-37:1
+    Source: 'check-domain/src/replay_shards.rs', lines 22:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive replay_shards.Group where
 | Actor : replay_shards.Group
 | ActorAdaptor : replay_shards.Group
 | ActorTyped : replay_shards.Group
-| Config : replay_shards.Group
 | Coordination : replay_shards.Group
 | Edge : replay_shards.Group
 | KernelSource : replay_shards.Group
@@ -46,7 +45,7 @@ inductive replay_shards.Group where
 | Tools : replay_shards.Group
 
 /-- [check_domain::replay_shards::Shard]
-    Source: 'check-domain/src/replay_shards.rs', lines 55:0-60:1
+    Source: 'check-domain/src/replay_shards.rs', lines 54:0-59:1
     Visibility: public -/
 @[discriminant isize]
 inductive replay_shards.Shard where

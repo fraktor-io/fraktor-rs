@@ -797,27 +797,6 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
-    group:  Group::Config,
-    step:   "Config kernel MBT",
-    args:   &["-p", "fraktor-config-kernel", "--test", "quint_replays"],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Config,
-    step:   "Config std adaptor MBT",
-    args:   &["-p", "fraktor-config-adaptor-std", "--test", "std_ports"],
-    filter: Some("_mbt_test::"),
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Config,
-    step:   "Config facade MBT",
-    args:   &["-p", "fraktor-config", "--test", "config_factory"],
-    filter: Some("_mbt_test::"),
-  },
-  Suite {
-    shards: Shards::One(1),
     group:  Group::Coordination,
     step:   "Coordination MBT",
     args:   &["-p", "fraktor-coordination", "--test", "coordination"],

@@ -360,19 +360,18 @@ fn draft_attempt_one_excludes_docs_hygiene_while_retry_and_ready_require_it() {
 }
 
 #[test]
-fn config_crates_selection_skips_heavy_jobs_and_unknown_prefix_fails_closed() {
+fn independent_crates_selection_skips_heavy_jobs_and_unknown_prefix_fails_closed() {
   for path in [
-    "crates/fraktor-config-domain/src/lib.rs",
-    "crates/fraktor-config-port/src/lib.rs",
-    "crates/fraktor-config-kernel/src/lib.rs",
-    "crates/fraktor-config-adaptor-std/src/lib.rs",
-    "crates/fraktor-config/src/lib.rs",
+    "crates/fraktor-stream-testkit/src/lib.rs",
+    "crates/fraktor-stream-typed-kernel/src/lib.rs",
+    "crates/fraktor-testkit/src/lib.rs",
+    "crates/fraktor-testkit-typed/src/lib.rs",
   ] {
     let plan = select(&[added(path)]).unwrap();
     assert_eq!(plan.route, "product", "{path}");
     assert!(!plan.required.iter().any(|job| job.starts_with("heavy/")), "{path}: {:?}", plan.required);
   }
-  let unknown = select(&[added("crates/fraktor-configfoo/src/lib.rs")]).unwrap();
+  let unknown = select(&[added("crates/fraktor-testkitfoo/src/lib.rs")]).unwrap();
   assert_eq!(unknown.route, "both");
   assert_eq!(unknown.required.iter().filter(|job| job.starts_with("heavy/")).count(), 5);
 }
@@ -623,13 +622,13 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
   draft_failed_extra.jobs[3].conclusion = "failure";
   assert_eq!(audit(&draft_plan, &draft_failed_extra), Err(VerifyError::FailedObligation("check".into())));
 
-  // Path-filtered config crate PR with skipped heavy jobs AND legitimately skipped check-tools
+  // Path-filtered stream testkit PR with skipped heavy jobs AND legitimately skipped check-tools
   // passes.
   let ready_binding = RunBinding { stage: "ready", ..draft_binding };
-  let mut config_plan = select(&[added("crates/fraktor-config/src/lib.rs")]).unwrap();
-  config_plan.apply_stage("ready", 1, false, false, false, false);
-  assert!(!config_plan.required.contains(&"quint-shards"));
-  let config_capture = Capture {
+  let mut testkit_plan = select(&[added("crates/fraktor-stream-testkit/src/lib.rs")]).unwrap();
+  testkit_plan.apply_stage("ready", 1, false, false, false, false);
+  assert!(!testkit_plan.required.contains(&"quint-shards"));
+  let testkit_capture = Capture {
     binding: ready_binding,
     jobs:    vec![
       mk_job("Run CI / trusted-base", "success", vec![]),
@@ -651,35 +650,35 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
     ],
     checks:  vec![],
   };
-  assert!(audit(&config_plan, &config_capture).is_ok());
+  assert!(audit(&testkit_plan, &testkit_capture).is_ok());
 
   // When check-tools is selected (e.g. build.rs touched), skipping check-tools fails with missing
   // quint-shards.
-  let mut config_with_tools_plan =
-    select(&[added("crates/fraktor-config/src/lib.rs"), added("crates/fraktor-config/build.rs")]).unwrap();
-  config_with_tools_plan.apply_stage("ready", 1, false, false, true, false);
-  assert!(config_with_tools_plan.required.contains(&"quint-shards"));
+  let mut testkit_with_tools_plan =
+    select(&[added("crates/fraktor-stream-testkit/src/lib.rs"), added("crates/fraktor-stream-testkit/build.rs")]).unwrap();
+  testkit_with_tools_plan.apply_stage("ready", 1, false, false, true, false);
+  assert!(testkit_with_tools_plan.required.contains(&"quint-shards"));
   assert_eq!(
-    audit(&config_with_tools_plan, &config_capture),
+    audit(&testkit_with_tools_plan, &testkit_capture),
     Err(VerifyError::MissingObligation("quint-shards".into()))
   );
 
   // Even when check-tools is optional, a failed check-tools job still fails audit.
-  let mut failed_optional_tools = config_capture.clone();
+  let mut failed_optional_tools = testkit_capture.clone();
   let tools_job = failed_optional_tools.jobs.iter_mut().find(|j| j.name == CHECK_TOOLS_JOB_NAME).unwrap();
   tools_job.name = CHECK_TOOLS_SHARD_JOB_NAMES[1];
   tools_job.conclusion = "failure";
   tools_job.steps = vec![Step { name: QUINT_SHARDS_STEP, conclusion: "failure" }];
-  assert_eq!(audit(&config_plan, &failed_optional_tools), Err(VerifyError::FailedObligation("quint-shards".into())));
+  assert_eq!(audit(&testkit_plan, &failed_optional_tools), Err(VerifyError::FailedObligation("quint-shards".into())));
 
   // On a ready PR, merge-group-preflight cannot substitute for check-lints's syn checker step.
-  let mut wrong_event_syn = config_capture;
+  let mut wrong_event_syn = testkit_capture;
   wrong_event_syn.jobs.iter_mut().find(|j| j.name == CHECK_LINTS_JOB_NAME).unwrap().steps.clear();
   wrong_event_syn.jobs.push(mk_job(MERGE_GROUP_PREFLIGHT_JOB_NAME, "success", vec![Step {
     name:       SYN_CHECKER_STEP,
     conclusion: "success",
   }]));
-  assert_eq!(audit(&config_plan, &wrong_event_syn), Err(VerifyError::MissingObligation("syn_checker".into())));
+  assert_eq!(audit(&testkit_plan, &wrong_event_syn), Err(VerifyError::MissingObligation("syn_checker".into())));
 }
 
 #[test]
@@ -998,7 +997,7 @@ fn ready_product_capture() -> Capture<'static> {
 }
 
 fn ready_product_plan(quint_pr_checks: bool) -> Plan {
-  let mut plan = select(&[added("crates/fraktor-config/src/lib.rs")]).unwrap();
+  let mut plan = select(&[added("crates/fraktor-stream-testkit/src/lib.rs")]).unwrap();
   plan.apply_stage("ready", 1, false, false, false, quint_pr_checks);
   plan
 }
@@ -1087,7 +1086,7 @@ fn ready_product_pr_requires_quint_pr_checks_only_when_the_change_selects_it() {
   assert_eq!(audit(&ready_product_plan(false), &capture), failed);
 
   for stage in ["draft", "group"] {
-    let mut plan = select(&[added("crates/fraktor-config/src/lib.rs")]).unwrap();
+    let mut plan = select(&[added("crates/fraktor-stream-testkit/src/lib.rs")]).unwrap();
     plan.apply_stage(stage, 1, false, false, true, true);
     for obligation in ["itf-mbt", "itf-cache-verify", "quint-pr-checks"] {
       assert!(!plan.required.contains(&obligation), "{stage}: {obligation}");
@@ -1103,7 +1102,7 @@ fn live_quint_matrix_is_verified_wherever_it_is_declared_or_ran() {
   ready.binding.shards = 3;
   assert_eq!(audit(&plan, &ready), Err(VerifyError::InvalidMatrixParts { expected: 2, actual: 0 }));
 
-  let mut group_plan = select(&[added("crates/fraktor-config/src/lib.rs")]).unwrap();
+  let mut group_plan = select(&[added("crates/fraktor-stream-testkit/src/lib.rs")]).unwrap();
   group_plan.apply_stage("group", 1, false, false, false, false);
   let mut preflight = job_of("Run CI / merge-group-preflight", "success");
   preflight.steps.push(Step { name: "syn checker", conclusion: "success" });

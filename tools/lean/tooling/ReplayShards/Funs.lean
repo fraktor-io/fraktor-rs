@@ -28,7 +28,7 @@ namespace check_domain
 def replay_shards.CACHED_SHARDS : Std.Usize := 4#usize
 
 /-- [check_domain::replay_shards::{check_domain::replay_shards::Group}::cached_shard]:
-    Source: 'check-domain/src/replay_shards.rs', lines 43:2-50:3
+    Source: 'check-domain/src/replay_shards.rs', lines 42:2-49:3
     Visibility: public -/
 def replay_shards.Group.cached_shard
   (self : replay_shards.Group) : Result Std.Usize := do
@@ -36,7 +36,6 @@ def replay_shards.Group.cached_shard
   | replay_shards.Group.Actor => ok 2#usize
   | replay_shards.Group.ActorAdaptor => ok 1#usize
   | replay_shards.Group.ActorTyped => ok 3#usize
-  | replay_shards.Group.Config => ok 4#usize
   | replay_shards.Group.Coordination => ok 2#usize
   | replay_shards.Group.Edge => ok 1#usize
   | replay_shards.Group.KernelSource => ok 4#usize
@@ -46,7 +45,7 @@ def replay_shards.Group.cached_shard
   | replay_shards.Group.Tools => ok 4#usize
 
 /-- [check_domain::replay_shards::{check_domain::replay_shards::Shard}::owner]:
-    Source: 'check-domain/src/replay_shards.rs', lines 64:2-70:3
+    Source: 'check-domain/src/replay_shards.rs', lines 63:2-69:3
     Visibility: public -/
 def replay_shards.Shard.owner
   (self : replay_shards.Shard) (shards : replay_shards.Shards)
@@ -63,7 +62,7 @@ def replay_shards.Shard.owner
     ok (some i)
 
 /-- [check_domain::replay_shards::{check_domain::replay_shards::Shard}::runs]:
-    Source: 'check-domain/src/replay_shards.rs', lines 72:2-78:3
+    Source: 'check-domain/src/replay_shards.rs', lines 71:2-77:3
     Visibility: public -/
 def replay_shards.Shard.runs
   (self : replay_shards.Shard) (shards : replay_shards.Shards)
@@ -80,7 +79,7 @@ def replay_shards.Shard.runs
   | some owner => ok (owner = number)
 
 /-- [check_domain::replay_shards::{check_domain::replay_shards::Shard}::part_of]:
-    Source: 'check-domain/src/replay_shards.rs', lines 81:2-87:3
+    Source: 'check-domain/src/replay_shards.rs', lines 80:2-86:3
     Visibility: public -/
 def replay_shards.Shard.part_of
   (self : replay_shards.Shard) (shards : replay_shards.Shards)
