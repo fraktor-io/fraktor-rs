@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt",
+  "main": "tcp_pull_mode_contract",
+  "invariant": "invariant",
+  "max_steps": 3,
+  "timeout_sec": 120,
+  "full_max_steps": 5,
+  "full_timeout_sec": 600
+}
