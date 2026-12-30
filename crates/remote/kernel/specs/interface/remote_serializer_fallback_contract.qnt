@@ -24,7 +24,13 @@
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:317-347, actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:462-476, actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:510-523, remote/src/main/resources/reference.conf:30-112, actor/src/main/resources/reference.conf:863-866, remote/src/main/scala/org/apache/pekko/remote/artery/Control.scala:36-80, remote/src/main/scala/org/apache/pekko/remote/serialization/WrappedPayloadSupport.scala:60-94, remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:72-110
 // spec: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:214-228, actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:248-258, remote/src/test/scala/org/apache/pekko/remote/serialization/ArteryMessageSerializerSpec.scala:43-71, remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala:187-299
-// Differences: none.
+// Differences: `StatusReply` stands for the replies of two Rust types, not of every type argument.
+//
+// CAUTION (2026-12-31, #3757): the JVM erases the type argument of `StatusReply[T]`, so in Pekko the row of the
+// class covers a reply of every `T`. Rust makes a type of its own out of each `StatusReply<T>`. The row covers
+// `StatusReply<Message>`, the default form, and `StatusReply<StatusReplyAck>`, the type of `StatusReply::ack`. A
+// reply of any other `T` has no serializer, whatever the settings say. This model has no such reply.
+// Recorded in `docs/pekko-differences/3757-status-reply-type-argument.yaml`.
 module remote_serializer_fallback_contract {
   // fraktor-added: a system without settings.
   pure val DEFAULTS: Settings =
