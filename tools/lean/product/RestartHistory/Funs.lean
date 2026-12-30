@@ -17474,6 +17474,1551 @@ impl_def io.socket_option_phase.SocketOptionPhase.Insts.CoreCmpEq : core.cmp.Eq
     io.socket_option_phase.SocketOptionPhase.Insts.CoreCmpEq
 }
 
+/-- [fraktor_actor_domain::io::tcp::accept_batch::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 29:9-29:14
+    Visibility: public -/
+def io.tcp.accept_batch.AcceptBatch.Insts.CoreCloneClone.clone
+  (self : io.tcp.accept_batch.AcceptBatch) :
+  Result io.tcp.accept_batch.AcceptBatch
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_batch::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}]
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 29:9-29:14 -/
+@[reducible]
+def io.tcp.accept_batch.AcceptBatch.Insts.CoreCloneClone : core.clone.Clone
+  io.tcp.accept_batch.AcceptBatch := {
+  clone := io.tcp.accept_batch.AcceptBatch.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_batch::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}]
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 29:16-29:20 -/
+@[reducible]
+def io.tcp.accept_batch.AcceptBatch.Insts.CoreMarkerCopy : core.marker.Copy
+  io.tcp.accept_batch.AcceptBatch := {
+  cloneInst := io.tcp.accept_batch.AcceptBatch.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::tcp::accept_batch::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}::fmt]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 29:22-29:27
+    Visibility: public -/
+def io.tcp.accept_batch.AcceptBatch.Insts.CoreFmtDebug.fmt
+  (self : io.tcp.accept_batch.AcceptBatch) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugU32 self.limit
+  let dyn1 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) self.left
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "AcceptBatch limit left") dyn dyn1
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_batch::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}]
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 29:22-29:27 -/
+@[reducible]
+def io.tcp.accept_batch.AcceptBatch.Insts.CoreFmtDebug : core.fmt.Debug
+  io.tcp.accept_batch.AcceptBatch := {
+  fmt := io.tcp.accept_batch.AcceptBatch.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::tcp::accept_batch::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch> for fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 29:29-29:38
+    Visibility: public -/
+def io.tcp.accept_batch.AcceptBatch.Insts.CoreCmpPartialEqAcceptBatch.eq
+  (self : io.tcp.accept_batch.AcceptBatch)
+  (other : io.tcp.accept_batch.AcceptBatch) :
+  Result Bool
+  := do
+  if self.limit = other.limit
+  then ok (self.left = other.left)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_batch::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch> for fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}]
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 29:29-29:38 -/
+@[reducible]
+impl_def io.tcp.accept_batch.AcceptBatch.Insts.CoreCmpPartialEqAcceptBatch :
+  core.cmp.PartialEq io.tcp.accept_batch.AcceptBatch
+  io.tcp.accept_batch.AcceptBatch := {
+  eq := io.tcp.accept_batch.AcceptBatch.Insts.CoreCmpPartialEqAcceptBatch.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.accept_batch.AcceptBatch.Insts.CoreCmpPartialEqAcceptBatch
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_batch::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}]
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 29:29-29:38 -/
+@[reducible]
+def io.tcp.accept_batch.AcceptBatch.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.tcp.accept_batch.AcceptBatch := {
+}
+
+/-- [fraktor_actor_domain::io::tcp::accept_batch::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 29:40-29:42
+    Visibility: public -/
+def io.tcp.accept_batch.AcceptBatch.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.tcp.accept_batch.AcceptBatch) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_batch::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}]
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 29:40-29:42 -/
+@[reducible]
+def io.tcp.accept_batch.AcceptBatch.Insts.CoreCmpEq : core.cmp.Eq
+  io.tcp.accept_batch.AcceptBatch := {
+  partialEqInst :=
+    io.tcp.accept_batch.AcceptBatch.Insts.CoreCmpPartialEqAcceptBatch
+  assert_fields_are_eq :=
+    io.tcp.accept_batch.AcceptBatch.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::tcp::accept_batch::{fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}::new]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 38:2-40:3
+    Visibility: public -/
+def io.tcp.accept_batch.AcceptBatch.new
+  (limit : Std.U32) : Result io.tcp.accept_batch.AcceptBatch := do
+  ok { limit, left := limit }
+
+/-- [fraktor_actor_domain::io::tcp::accept_batch::{fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}::accepted]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 43:2-51:3
+    Visibility: public -/
+def io.tcp.accept_batch.AcceptBatch.accepted
+  (self : io.tcp.accept_batch.AcceptBatch) :
+  Result (io.tcp.accept_step.AcceptStep × io.tcp.accept_batch.AcceptBatch)
+  := do
+  if self.left > 1#u32
+  then
+    let i ← self.left - 1#u32
+    ok (io.tcp.accept_step.AcceptStep.Try, { self with left := i })
+  else
+    ok (io.tcp.accept_step.AcceptStep.Wait, { self with left := self.limit })
+
+/-- [fraktor_actor_domain::io::tcp::accept_batch::{fraktor_actor_domain::io::tcp::accept_batch::AcceptBatch}::end_turn]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_batch.rs', lines 54:2-56:3
+    Visibility: public -/
+def io.tcp.accept_batch.AcceptBatch.end_turn
+  (self : io.tcp.accept_batch.AcceptBatch) :
+  Result io.tcp.accept_batch.AcceptBatch
+  := do
+  ok { self with left := self.limit }
+
+/-- [fraktor_actor_domain::io::tcp::accept_step::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::accept_step::AcceptStep}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_step.rs', lines 20:9-20:14
+    Visibility: public -/
+def io.tcp.accept_step.AcceptStep.Insts.CoreCloneClone.clone
+  (self : io.tcp.accept_step.AcceptStep) :
+  Result io.tcp.accept_step.AcceptStep
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_step::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::accept_step::AcceptStep}]
+    Source: 'crates/actor/domain/src/io/tcp/accept_step.rs', lines 20:9-20:14 -/
+@[reducible]
+def io.tcp.accept_step.AcceptStep.Insts.CoreCloneClone : core.clone.Clone
+  io.tcp.accept_step.AcceptStep := {
+  clone := io.tcp.accept_step.AcceptStep.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_step::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::accept_step::AcceptStep}]
+    Source: 'crates/actor/domain/src/io/tcp/accept_step.rs', lines 20:16-20:20 -/
+@[reducible]
+def io.tcp.accept_step.AcceptStep.Insts.CoreMarkerCopy : core.marker.Copy
+  io.tcp.accept_step.AcceptStep := {
+  cloneInst := io.tcp.accept_step.AcceptStep.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::tcp::accept_step::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::accept_step::AcceptStep}::fmt]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_step.rs', lines 20:22-20:27
+    Visibility: public -/
+def io.tcp.accept_step.AcceptStep.Insts.CoreFmtDebug.fmt
+  (self : io.tcp.accept_step.AcceptStep) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.tcp.accept_step.AcceptStep.Try =>
+    core.fmt.Formatter.write_str f (toStr "Try")
+  | io.tcp.accept_step.AcceptStep.Wait =>
+    core.fmt.Formatter.write_str f (toStr "Wait")
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_step::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::accept_step::AcceptStep}]
+    Source: 'crates/actor/domain/src/io/tcp/accept_step.rs', lines 20:22-20:27 -/
+@[reducible]
+def io.tcp.accept_step.AcceptStep.Insts.CoreFmtDebug : core.fmt.Debug
+  io.tcp.accept_step.AcceptStep := {
+  fmt := io.tcp.accept_step.AcceptStep.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::tcp::accept_step::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::accept_step::AcceptStep> for fraktor_actor_domain::io::tcp::accept_step::AcceptStep}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/accept_step.rs', lines 20:29-20:38
+    Visibility: public -/
+def io.tcp.accept_step.AcceptStep.Insts.CoreCmpPartialEqAcceptStep.eq
+  (self : io.tcp.accept_step.AcceptStep)
+  (other : io.tcp.accept_step.AcceptStep) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_step::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::accept_step::AcceptStep> for fraktor_actor_domain::io::tcp::accept_step::AcceptStep}]
+    Source: 'crates/actor/domain/src/io/tcp/accept_step.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def io.tcp.accept_step.AcceptStep.Insts.CoreCmpPartialEqAcceptStep :
+  core.cmp.PartialEq io.tcp.accept_step.AcceptStep
+  io.tcp.accept_step.AcceptStep := {
+  eq := io.tcp.accept_step.AcceptStep.Insts.CoreCmpPartialEqAcceptStep.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.accept_step.AcceptStep.Insts.CoreCmpPartialEqAcceptStep
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_step::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::accept_step::AcceptStep}]
+    Source: 'crates/actor/domain/src/io/tcp/accept_step.rs', lines 20:29-20:38 -/
+@[reducible]
+def io.tcp.accept_step.AcceptStep.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.tcp.accept_step.AcceptStep := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::accept_step::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::accept_step::AcceptStep}]
+    Source: 'crates/actor/domain/src/io/tcp/accept_step.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def io.tcp.accept_step.AcceptStep.Insts.CoreCmpEq : core.cmp.Eq
+  io.tcp.accept_step.AcceptStep := {
+  partialEqInst :=
+    io.tcp.accept_step.AcceptStep.Insts.CoreCmpPartialEqAcceptStep
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.tcp.accept_step.AcceptStep.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::tcp::connect_retries::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 26:9-26:14
+    Visibility: public -/
+def io.tcp.connect_retries.ConnectRetries.Insts.CoreCloneClone.clone
+  (self : io.tcp.connect_retries.ConnectRetries) :
+  Result io.tcp.connect_retries.ConnectRetries
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connect_retries::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries}]
+    Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 26:9-26:14 -/
+@[reducible]
+def io.tcp.connect_retries.ConnectRetries.Insts.CoreCloneClone :
+  core.clone.Clone io.tcp.connect_retries.ConnectRetries := {
+  clone := io.tcp.connect_retries.ConnectRetries.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connect_retries::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries}]
+    Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 26:16-26:20 -/
+@[reducible]
+def io.tcp.connect_retries.ConnectRetries.Insts.CoreMarkerCopy :
+  core.marker.Copy io.tcp.connect_retries.ConnectRetries := {
+  cloneInst := io.tcp.connect_retries.ConnectRetries.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::tcp::connect_retries::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries}::fmt]:
+    Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 26:22-26:27
+    Visibility: public -/
+def io.tcp.connect_retries.ConnectRetries.Insts.CoreFmtDebug.fmt
+  (self : io.tcp.connect_retries.ConnectRetries) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) self
+  core.fmt.Formatter.debug_struct_field1_finish f (toStr "ConnectRetries") dyn
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connect_retries::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries}]
+    Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 26:22-26:27 -/
+@[reducible]
+def io.tcp.connect_retries.ConnectRetries.Insts.CoreFmtDebug : core.fmt.Debug
+  io.tcp.connect_retries.ConnectRetries := {
+  fmt := io.tcp.connect_retries.ConnectRetries.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::tcp::connect_retries::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries> for fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 26:29-26:38
+    Visibility: public -/
+def
+  io.tcp.connect_retries.ConnectRetries.Insts.CoreCmpPartialEqConnectRetries.eq
+  (self : io.tcp.connect_retries.ConnectRetries)
+  (other : io.tcp.connect_retries.ConnectRetries) :
+  Result Bool
+  := do
+  ok (self = other)
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connect_retries::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries> for fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries}]
+    Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 26:29-26:38 -/
+@[reducible]
+impl_def
+  io.tcp.connect_retries.ConnectRetries.Insts.CoreCmpPartialEqConnectRetries :
+  core.cmp.PartialEq io.tcp.connect_retries.ConnectRetries
+  io.tcp.connect_retries.ConnectRetries := {
+  eq :=
+    io.tcp.connect_retries.ConnectRetries.Insts.CoreCmpPartialEqConnectRetries.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.connect_retries.ConnectRetries.Insts.CoreCmpPartialEqConnectRetries
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connect_retries::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries}]
+    Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 26:29-26:38 -/
+@[reducible]
+def io.tcp.connect_retries.ConnectRetries.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.tcp.connect_retries.ConnectRetries := {
+}
+
+/-- [fraktor_actor_domain::io::tcp::connect_retries::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 26:40-26:42
+    Visibility: public -/
+def io.tcp.connect_retries.ConnectRetries.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.tcp.connect_retries.ConnectRetries) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connect_retries::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries}]
+    Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 26:40-26:42 -/
+@[reducible]
+def io.tcp.connect_retries.ConnectRetries.Insts.CoreCmpEq : core.cmp.Eq
+  io.tcp.connect_retries.ConnectRetries := {
+  partialEqInst :=
+    io.tcp.connect_retries.ConnectRetries.Insts.CoreCmpPartialEqConnectRetries
+  assert_fields_are_eq :=
+    io.tcp.connect_retries.ConnectRetries.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::tcp::connect_retries::{fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries}::new]:
+    Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 32:2-34:3
+    Visibility: public -/
+def io.tcp.connect_retries.ConnectRetries.new
+  (retries : Std.U32) : Result io.tcp.connect_retries.ConnectRetries := do
+  ok retries
+
+/-- [fraktor_actor_domain::io::tcp::connect_retries::{fraktor_actor_domain::io::tcp::connect_retries::ConnectRetries}::retry]:
+    Source: 'crates/actor/domain/src/io/tcp/connect_retries.rs', lines 37:2-43:3
+    Visibility: public -/
+def io.tcp.connect_retries.ConnectRetries.retry
+  (self : io.tcp.connect_retries.ConnectRetries) :
+  Result (Bool × io.tcp.connect_retries.ConnectRetries)
+  := do
+  if self = 0#u32
+  then ok (false, self)
+  else let i ← self - 1#u32
+       ok (true, i)
+
+/-- [fraktor_actor_domain::io::tcp::connection_end::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::connection_end::ConnectionEnd}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/connection_end.rs', lines 20:9-20:14
+    Visibility: public -/
+def io.tcp.connection_end.ConnectionEnd.Insts.CoreCloneClone.clone
+  (self : io.tcp.connection_end.ConnectionEnd) :
+  Result io.tcp.connection_end.ConnectionEnd
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connection_end::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::connection_end::ConnectionEnd}]
+    Source: 'crates/actor/domain/src/io/tcp/connection_end.rs', lines 20:9-20:14 -/
+@[reducible]
+def io.tcp.connection_end.ConnectionEnd.Insts.CoreCloneClone : core.clone.Clone
+  io.tcp.connection_end.ConnectionEnd := {
+  clone := io.tcp.connection_end.ConnectionEnd.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connection_end::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::connection_end::ConnectionEnd}]
+    Source: 'crates/actor/domain/src/io/tcp/connection_end.rs', lines 20:16-20:20 -/
+@[reducible]
+def io.tcp.connection_end.ConnectionEnd.Insts.CoreMarkerCopy : core.marker.Copy
+  io.tcp.connection_end.ConnectionEnd := {
+  cloneInst := io.tcp.connection_end.ConnectionEnd.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::tcp::connection_end::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::connection_end::ConnectionEnd}::fmt]:
+    Source: 'crates/actor/domain/src/io/tcp/connection_end.rs', lines 20:22-20:27
+    Visibility: public -/
+def io.tcp.connection_end.ConnectionEnd.Insts.CoreFmtDebug.fmt
+  (self : io.tcp.connection_end.ConnectionEnd) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.tcp.connection_end.ConnectionEnd.Close =>
+    core.fmt.Formatter.write_str f (toStr "Close")
+  | io.tcp.connection_end.ConnectionEnd.Abort =>
+    core.fmt.Formatter.write_str f (toStr "Abort")
+  | io.tcp.connection_end.ConnectionEnd.Peer =>
+    core.fmt.Formatter.write_str f (toStr "Peer")
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connection_end::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::connection_end::ConnectionEnd}]
+    Source: 'crates/actor/domain/src/io/tcp/connection_end.rs', lines 20:22-20:27 -/
+@[reducible]
+def io.tcp.connection_end.ConnectionEnd.Insts.CoreFmtDebug : core.fmt.Debug
+  io.tcp.connection_end.ConnectionEnd := {
+  fmt := io.tcp.connection_end.ConnectionEnd.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::tcp::connection_end::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::connection_end::ConnectionEnd> for fraktor_actor_domain::io::tcp::connection_end::ConnectionEnd}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/connection_end.rs', lines 20:29-20:38
+    Visibility: public -/
+def io.tcp.connection_end.ConnectionEnd.Insts.CoreCmpPartialEqConnectionEnd.eq
+  (self : io.tcp.connection_end.ConnectionEnd)
+  (other : io.tcp.connection_end.ConnectionEnd) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connection_end::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::connection_end::ConnectionEnd> for fraktor_actor_domain::io::tcp::connection_end::ConnectionEnd}]
+    Source: 'crates/actor/domain/src/io/tcp/connection_end.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def
+  io.tcp.connection_end.ConnectionEnd.Insts.CoreCmpPartialEqConnectionEnd :
+  core.cmp.PartialEq io.tcp.connection_end.ConnectionEnd
+  io.tcp.connection_end.ConnectionEnd := {
+  eq :=
+    io.tcp.connection_end.ConnectionEnd.Insts.CoreCmpPartialEqConnectionEnd.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.connection_end.ConnectionEnd.Insts.CoreCmpPartialEqConnectionEnd
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connection_end::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::connection_end::ConnectionEnd}]
+    Source: 'crates/actor/domain/src/io/tcp/connection_end.rs', lines 20:29-20:38 -/
+@[reducible]
+def io.tcp.connection_end.ConnectionEnd.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.tcp.connection_end.ConnectionEnd := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connection_end::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::connection_end::ConnectionEnd}]
+    Source: 'crates/actor/domain/src/io/tcp/connection_end.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def io.tcp.connection_end.ConnectionEnd.Insts.CoreCmpEq : core.cmp.Eq
+  io.tcp.connection_end.ConnectionEnd := {
+  partialEqInst :=
+    io.tcp.connection_end.ConnectionEnd.Insts.CoreCmpPartialEqConnectionEnd
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.tcp.connection_end.ConnectionEnd.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::tcp::connection_phase::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 29:9-29:14
+    Visibility: public -/
+def io.tcp.connection_phase.ConnectionPhase.Insts.CoreCloneClone.clone
+  (self : io.tcp.connection_phase.ConnectionPhase) :
+  Result io.tcp.connection_phase.ConnectionPhase
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connection_phase::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}]
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 29:9-29:14 -/
+@[reducible]
+def io.tcp.connection_phase.ConnectionPhase.Insts.CoreCloneClone :
+  core.clone.Clone io.tcp.connection_phase.ConnectionPhase := {
+  clone := io.tcp.connection_phase.ConnectionPhase.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connection_phase::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}]
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 29:16-29:20 -/
+@[reducible]
+def io.tcp.connection_phase.ConnectionPhase.Insts.CoreMarkerCopy :
+  core.marker.Copy io.tcp.connection_phase.ConnectionPhase := {
+  cloneInst := io.tcp.connection_phase.ConnectionPhase.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::tcp::connection_phase::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}::fmt]:
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 29:22-29:27
+    Visibility: public -/
+def io.tcp.connection_phase.ConnectionPhase.Insts.CoreFmtDebug.fmt
+  (self : io.tcp.connection_phase.ConnectionPhase) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.tcp.connection_phase.ConnectionPhase.Connecting =>
+    core.fmt.Formatter.write_str f (toStr "Connecting")
+  | io.tcp.connection_phase.ConnectionPhase.AwaitingRegister =>
+    core.fmt.Formatter.write_str f (toStr "AwaitingRegister")
+  | io.tcp.connection_phase.ConnectionPhase.Open =>
+    core.fmt.Formatter.write_str f (toStr "Open")
+  | io.tcp.connection_phase.ConnectionPhase.Draining __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared
+        io.tcp.connection_end.ConnectionEnd.Insts.CoreFmtDebug) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Draining")
+      __self_01
+  | io.tcp.connection_phase.ConnectionPhase.Closing =>
+    core.fmt.Formatter.write_str f (toStr "Closing")
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connection_phase::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}]
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 29:22-29:27 -/
+@[reducible]
+def io.tcp.connection_phase.ConnectionPhase.Insts.CoreFmtDebug : core.fmt.Debug
+  io.tcp.connection_phase.ConnectionPhase := {
+  fmt := io.tcp.connection_phase.ConnectionPhase.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::tcp::connection_phase::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase> for fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 29:29-29:38
+    Visibility: public -/
+def
+  io.tcp.connection_phase.ConnectionPhase.Insts.CoreCmpPartialEqConnectionPhase.eq
+  (self : io.tcp.connection_phase.ConnectionPhase)
+  (other : io.tcp.connection_phase.ConnectionPhase) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | io.tcp.connection_phase.ConnectionPhase.Connecting => ok true
+    | io.tcp.connection_phase.ConnectionPhase.AwaitingRegister => ok true
+    | io.tcp.connection_phase.ConnectionPhase.Open => ok true
+    | io.tcp.connection_phase.ConnectionPhase.Draining __self_0 =>
+      match other with
+      | io.tcp.connection_phase.ConnectionPhase.Connecting => ok true
+      | io.tcp.connection_phase.ConnectionPhase.AwaitingRegister => ok true
+      | io.tcp.connection_phase.ConnectionPhase.Open => ok true
+      | io.tcp.connection_phase.ConnectionPhase.Draining __arg1_0 =>
+        io.tcp.connection_end.ConnectionEnd.Insts.CoreCmpPartialEqConnectionEnd.eq
+          __self_0 __arg1_0
+      | io.tcp.connection_phase.ConnectionPhase.Closing => ok true
+    | io.tcp.connection_phase.ConnectionPhase.Closing => ok true
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connection_phase::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase> for fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}]
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 29:29-29:38 -/
+@[reducible]
+impl_def
+  io.tcp.connection_phase.ConnectionPhase.Insts.CoreCmpPartialEqConnectionPhase
+  : core.cmp.PartialEq io.tcp.connection_phase.ConnectionPhase
+  io.tcp.connection_phase.ConnectionPhase := {
+  eq :=
+    io.tcp.connection_phase.ConnectionPhase.Insts.CoreCmpPartialEqConnectionPhase.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.connection_phase.ConnectionPhase.Insts.CoreCmpPartialEqConnectionPhase
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connection_phase::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}]
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 29:29-29:38 -/
+@[reducible]
+def io.tcp.connection_phase.ConnectionPhase.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq io.tcp.connection_phase.ConnectionPhase
+  := {
+}
+
+/-- [fraktor_actor_domain::io::tcp::connection_phase::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 29:40-29:42
+    Visibility: public -/
+def
+  io.tcp.connection_phase.ConnectionPhase.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.tcp.connection_phase.ConnectionPhase) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::connection_phase::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}]
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 29:40-29:42 -/
+@[reducible]
+def io.tcp.connection_phase.ConnectionPhase.Insts.CoreCmpEq : core.cmp.Eq
+  io.tcp.connection_phase.ConnectionPhase := {
+  partialEqInst :=
+    io.tcp.connection_phase.ConnectionPhase.Insts.CoreCmpPartialEqConnectionPhase
+  assert_fields_are_eq :=
+    io.tcp.connection_phase.ConnectionPhase.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::tcp::connection_phase::{fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}::establish]:
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 45:2-52:3
+    Visibility: public -/
+def io.tcp.connection_phase.ConnectionPhase.establish
+  (self : io.tcp.connection_phase.ConnectionPhase) :
+  Result (Bool × io.tcp.connection_phase.ConnectionPhase)
+  := do
+  match self with
+  | io.tcp.connection_phase.ConnectionPhase.Connecting =>
+    ok (true, io.tcp.connection_phase.ConnectionPhase.AwaitingRegister)
+  | io.tcp.connection_phase.ConnectionPhase.AwaitingRegister =>
+    ok (false, io.tcp.connection_phase.ConnectionPhase.AwaitingRegister)
+  | io.tcp.connection_phase.ConnectionPhase.Open =>
+    ok (false, io.tcp.connection_phase.ConnectionPhase.Open)
+  | io.tcp.connection_phase.ConnectionPhase.Draining _ => ok (false, self)
+  | io.tcp.connection_phase.ConnectionPhase.Closing =>
+    ok (false, io.tcp.connection_phase.ConnectionPhase.Closing)
+
+/-- [fraktor_actor_domain::io::tcp::connection_phase::{fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}::register]:
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 55:2-62:3
+    Visibility: public -/
+def io.tcp.connection_phase.ConnectionPhase.register
+  (self : io.tcp.connection_phase.ConnectionPhase) :
+  Result (Bool × io.tcp.connection_phase.ConnectionPhase)
+  := do
+  match self with
+  | io.tcp.connection_phase.ConnectionPhase.Connecting =>
+    ok (false, io.tcp.connection_phase.ConnectionPhase.Connecting)
+  | io.tcp.connection_phase.ConnectionPhase.AwaitingRegister =>
+    ok (true, io.tcp.connection_phase.ConnectionPhase.Open)
+  | io.tcp.connection_phase.ConnectionPhase.Open =>
+    ok (false, io.tcp.connection_phase.ConnectionPhase.Open)
+  | io.tcp.connection_phase.ConnectionPhase.Draining _ => ok (false, self)
+  | io.tcp.connection_phase.ConnectionPhase.Closing =>
+    ok (false, io.tcp.connection_phase.ConnectionPhase.Closing)
+
+/-- [fraktor_actor_domain::io::tcp::connection_phase::{fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}::end]:
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 68:2-81:3
+    Visibility: public -/
+def io.tcp.connection_phase.ConnectionPhase.end
+  (self : io.tcp.connection_phase.ConnectionPhase)
+  («end» : io.tcp.connection_end.ConnectionEnd) (is_write_pending : Bool) :
+  Result (io.tcp.end_verdict.EndVerdict ×
+    io.tcp.connection_phase.ConnectionPhase)
+  := do
+  match self with
+  | io.tcp.connection_phase.ConnectionPhase.Connecting =>
+    ok (io.tcp.end_verdict.EndVerdict.Ignore, self)
+  | io.tcp.connection_phase.ConnectionPhase.AwaitingRegister =>
+    let waits ←
+      match «end» with
+      | io.tcp.connection_end.ConnectionEnd.Close => ok is_write_pending
+      | io.tcp.connection_end.ConnectionEnd.Abort => ok false
+      | io.tcp.connection_end.ConnectionEnd.Peer => ok is_write_pending
+    if waits
+    then
+      ok (io.tcp.end_verdict.EndVerdict.Drain,
+        io.tcp.connection_phase.ConnectionPhase.Draining «end»)
+    else
+      ok (io.tcp.end_verdict.EndVerdict.CloseNow,
+        io.tcp.connection_phase.ConnectionPhase.Closing)
+  | io.tcp.connection_phase.ConnectionPhase.Open =>
+    let waits ←
+      match «end» with
+      | io.tcp.connection_end.ConnectionEnd.Close => ok is_write_pending
+      | io.tcp.connection_end.ConnectionEnd.Abort => ok false
+      | io.tcp.connection_end.ConnectionEnd.Peer => ok is_write_pending
+    if waits
+    then
+      ok (io.tcp.end_verdict.EndVerdict.Drain,
+        io.tcp.connection_phase.ConnectionPhase.Draining «end»)
+    else
+      ok (io.tcp.end_verdict.EndVerdict.CloseNow,
+        io.tcp.connection_phase.ConnectionPhase.Closing)
+  | io.tcp.connection_phase.ConnectionPhase.Draining _ =>
+    match «end» with
+    | io.tcp.connection_end.ConnectionEnd.Close =>
+      ok (io.tcp.end_verdict.EndVerdict.Ignore, self)
+    | io.tcp.connection_end.ConnectionEnd.Abort =>
+      ok (io.tcp.end_verdict.EndVerdict.CloseNow,
+        io.tcp.connection_phase.ConnectionPhase.Closing)
+    | io.tcp.connection_end.ConnectionEnd.Peer =>
+      if is_write_pending
+      then
+        ok (io.tcp.end_verdict.EndVerdict.Drain,
+          io.tcp.connection_phase.ConnectionPhase.Draining «end»)
+      else
+        ok (io.tcp.end_verdict.EndVerdict.CloseNow,
+          io.tcp.connection_phase.ConnectionPhase.Closing)
+  | io.tcp.connection_phase.ConnectionPhase.Closing =>
+    ok (io.tcp.end_verdict.EndVerdict.Ignore, self)
+
+/-- [fraktor_actor_domain::io::tcp::connection_phase::{fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}::drained]:
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 84:2-91:3
+    Visibility: public -/
+def io.tcp.connection_phase.ConnectionPhase.drained
+  (self : io.tcp.connection_phase.ConnectionPhase) :
+  Result ((Option io.tcp.connection_end.ConnectionEnd) ×
+    io.tcp.connection_phase.ConnectionPhase)
+  := do
+  match self with
+  | io.tcp.connection_phase.ConnectionPhase.Connecting =>
+    ok (none, io.tcp.connection_phase.ConnectionPhase.Connecting)
+  | io.tcp.connection_phase.ConnectionPhase.AwaitingRegister =>
+    ok (none, io.tcp.connection_phase.ConnectionPhase.AwaitingRegister)
+  | io.tcp.connection_phase.ConnectionPhase.Open =>
+    ok (none, io.tcp.connection_phase.ConnectionPhase.Open)
+  | io.tcp.connection_phase.ConnectionPhase.Draining «end» =>
+    ok (some «end», io.tcp.connection_phase.ConnectionPhase.Closing)
+  | io.tcp.connection_phase.ConnectionPhase.Closing =>
+    ok (none, io.tcp.connection_phase.ConnectionPhase.Closing)
+
+/-- [fraktor_actor_domain::io::tcp::connection_phase::{fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}::fail]:
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 94:2-101:3
+    Visibility: public -/
+def io.tcp.connection_phase.ConnectionPhase.fail
+  (self : io.tcp.connection_phase.ConnectionPhase) :
+  Result (Bool × io.tcp.connection_phase.ConnectionPhase)
+  := do
+  match self with
+  | io.tcp.connection_phase.ConnectionPhase.Connecting =>
+    ok (true, io.tcp.connection_phase.ConnectionPhase.Closing)
+  | io.tcp.connection_phase.ConnectionPhase.AwaitingRegister =>
+    ok (true, io.tcp.connection_phase.ConnectionPhase.Closing)
+  | io.tcp.connection_phase.ConnectionPhase.Open =>
+    ok (true, io.tcp.connection_phase.ConnectionPhase.Closing)
+  | io.tcp.connection_phase.ConnectionPhase.Draining _ =>
+    ok (true, io.tcp.connection_phase.ConnectionPhase.Closing)
+  | io.tcp.connection_phase.ConnectionPhase.Closing =>
+    ok (false, io.tcp.connection_phase.ConnectionPhase.Closing)
+
+/-- [fraktor_actor_domain::io::tcp::connection_phase::{fraktor_actor_domain::io::tcp::connection_phase::ConnectionPhase}::takes_writes]:
+    Source: 'crates/actor/domain/src/io/tcp/connection_phase.rs', lines 105:2-107:3
+    Visibility: public -/
+def io.tcp.connection_phase.ConnectionPhase.takes_writes
+  (self : io.tcp.connection_phase.ConnectionPhase) : Result Bool := do
+  match self with
+  | io.tcp.connection_phase.ConnectionPhase.Connecting => ok false
+  | io.tcp.connection_phase.ConnectionPhase.AwaitingRegister => ok false
+  | io.tcp.connection_phase.ConnectionPhase.Open => ok true
+  | io.tcp.connection_phase.ConnectionPhase.Draining _ => ok false
+  | io.tcp.connection_phase.ConnectionPhase.Closing => ok false
+
+/-- [fraktor_actor_domain::io::tcp::end_verdict::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::end_verdict::EndVerdict}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/end_verdict.rs', lines 20:9-20:14
+    Visibility: public -/
+def io.tcp.end_verdict.EndVerdict.Insts.CoreCloneClone.clone
+  (self : io.tcp.end_verdict.EndVerdict) :
+  Result io.tcp.end_verdict.EndVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::end_verdict::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::end_verdict::EndVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/end_verdict.rs', lines 20:9-20:14 -/
+@[reducible]
+def io.tcp.end_verdict.EndVerdict.Insts.CoreCloneClone : core.clone.Clone
+  io.tcp.end_verdict.EndVerdict := {
+  clone := io.tcp.end_verdict.EndVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::end_verdict::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::end_verdict::EndVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/end_verdict.rs', lines 20:16-20:20 -/
+@[reducible]
+def io.tcp.end_verdict.EndVerdict.Insts.CoreMarkerCopy : core.marker.Copy
+  io.tcp.end_verdict.EndVerdict := {
+  cloneInst := io.tcp.end_verdict.EndVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::tcp::end_verdict::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::end_verdict::EndVerdict}::fmt]:
+    Source: 'crates/actor/domain/src/io/tcp/end_verdict.rs', lines 20:22-20:27
+    Visibility: public -/
+def io.tcp.end_verdict.EndVerdict.Insts.CoreFmtDebug.fmt
+  (self : io.tcp.end_verdict.EndVerdict) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.tcp.end_verdict.EndVerdict.Ignore =>
+    core.fmt.Formatter.write_str f (toStr "Ignore")
+  | io.tcp.end_verdict.EndVerdict.Drain =>
+    core.fmt.Formatter.write_str f (toStr "Drain")
+  | io.tcp.end_verdict.EndVerdict.CloseNow =>
+    core.fmt.Formatter.write_str f (toStr "CloseNow")
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::end_verdict::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::end_verdict::EndVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/end_verdict.rs', lines 20:22-20:27 -/
+@[reducible]
+def io.tcp.end_verdict.EndVerdict.Insts.CoreFmtDebug : core.fmt.Debug
+  io.tcp.end_verdict.EndVerdict := {
+  fmt := io.tcp.end_verdict.EndVerdict.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::tcp::end_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::end_verdict::EndVerdict> for fraktor_actor_domain::io::tcp::end_verdict::EndVerdict}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/end_verdict.rs', lines 20:29-20:38
+    Visibility: public -/
+def io.tcp.end_verdict.EndVerdict.Insts.CoreCmpPartialEqEndVerdict.eq
+  (self : io.tcp.end_verdict.EndVerdict)
+  (other : io.tcp.end_verdict.EndVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::end_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::end_verdict::EndVerdict> for fraktor_actor_domain::io::tcp::end_verdict::EndVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/end_verdict.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def io.tcp.end_verdict.EndVerdict.Insts.CoreCmpPartialEqEndVerdict :
+  core.cmp.PartialEq io.tcp.end_verdict.EndVerdict
+  io.tcp.end_verdict.EndVerdict := {
+  eq := io.tcp.end_verdict.EndVerdict.Insts.CoreCmpPartialEqEndVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.end_verdict.EndVerdict.Insts.CoreCmpPartialEqEndVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::end_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::end_verdict::EndVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/end_verdict.rs', lines 20:29-20:38 -/
+@[reducible]
+def io.tcp.end_verdict.EndVerdict.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.tcp.end_verdict.EndVerdict := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::end_verdict::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::end_verdict::EndVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/end_verdict.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def io.tcp.end_verdict.EndVerdict.Insts.CoreCmpEq : core.cmp.Eq
+  io.tcp.end_verdict.EndVerdict := {
+  partialEqInst :=
+    io.tcp.end_verdict.EndVerdict.Insts.CoreCmpPartialEqEndVerdict
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.tcp.end_verdict.EndVerdict.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::tcp::read_budget::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::read_budget::ReadBudget}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 28:9-28:14
+    Visibility: public -/
+def io.tcp.read_budget.ReadBudget.Insts.CoreCloneClone.clone
+  (self : io.tcp.read_budget.ReadBudget) :
+  Result io.tcp.read_budget.ReadBudget
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::read_budget::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::read_budget::ReadBudget}]
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 28:9-28:14 -/
+@[reducible]
+def io.tcp.read_budget.ReadBudget.Insts.CoreCloneClone : core.clone.Clone
+  io.tcp.read_budget.ReadBudget := {
+  clone := io.tcp.read_budget.ReadBudget.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::read_budget::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::read_budget::ReadBudget}]
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 28:16-28:20 -/
+@[reducible]
+def io.tcp.read_budget.ReadBudget.Insts.CoreMarkerCopy : core.marker.Copy
+  io.tcp.read_budget.ReadBudget := {
+  cloneInst := io.tcp.read_budget.ReadBudget.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::tcp::read_budget::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::read_budget::ReadBudget}::fmt]:
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 28:22-28:27
+    Visibility: public -/
+def io.tcp.read_budget.ReadBudget.Insts.CoreFmtDebug.fmt
+  (self : io.tcp.read_budget.ReadBudget) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugU32 self.buffer
+  let dyn1 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) self.left
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "ReadBudget buffer left") dyn dyn1
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::read_budget::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::read_budget::ReadBudget}]
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 28:22-28:27 -/
+@[reducible]
+def io.tcp.read_budget.ReadBudget.Insts.CoreFmtDebug : core.fmt.Debug
+  io.tcp.read_budget.ReadBudget := {
+  fmt := io.tcp.read_budget.ReadBudget.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::tcp::read_budget::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::read_budget::ReadBudget> for fraktor_actor_domain::io::tcp::read_budget::ReadBudget}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 28:29-28:38
+    Visibility: public -/
+def io.tcp.read_budget.ReadBudget.Insts.CoreCmpPartialEqReadBudget.eq
+  (self : io.tcp.read_budget.ReadBudget)
+  (other : io.tcp.read_budget.ReadBudget) :
+  Result Bool
+  := do
+  if self.buffer = other.buffer
+  then ok (self.left = other.left)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::read_budget::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::read_budget::ReadBudget> for fraktor_actor_domain::io::tcp::read_budget::ReadBudget}]
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 28:29-28:38 -/
+@[reducible]
+impl_def io.tcp.read_budget.ReadBudget.Insts.CoreCmpPartialEqReadBudget :
+  core.cmp.PartialEq io.tcp.read_budget.ReadBudget
+  io.tcp.read_budget.ReadBudget := {
+  eq := io.tcp.read_budget.ReadBudget.Insts.CoreCmpPartialEqReadBudget.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.read_budget.ReadBudget.Insts.CoreCmpPartialEqReadBudget
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::read_budget::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::read_budget::ReadBudget}]
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 28:29-28:38 -/
+@[reducible]
+def io.tcp.read_budget.ReadBudget.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.tcp.read_budget.ReadBudget := {
+}
+
+/-- [fraktor_actor_domain::io::tcp::read_budget::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::read_budget::ReadBudget}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 28:40-28:42
+    Visibility: public -/
+def io.tcp.read_budget.ReadBudget.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.tcp.read_budget.ReadBudget) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::read_budget::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::read_budget::ReadBudget}]
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 28:40-28:42 -/
+@[reducible]
+def io.tcp.read_budget.ReadBudget.Insts.CoreCmpEq : core.cmp.Eq
+  io.tcp.read_budget.ReadBudget := {
+  partialEqInst :=
+    io.tcp.read_budget.ReadBudget.Insts.CoreCmpPartialEqReadBudget
+  assert_fields_are_eq :=
+    io.tcp.read_budget.ReadBudget.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::tcp::read_budget::{fraktor_actor_domain::io::tcp::read_budget::ReadBudget}::new]:
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 37:2-39:3
+    Visibility: public -/
+def io.tcp.read_budget.ReadBudget.new
+  (buffer : Std.U32) (limit : Std.U32) :
+  Result io.tcp.read_budget.ReadBudget
+  := do
+  ok { buffer, left := limit }
+
+/-- [fraktor_actor_domain::io::tcp::read_budget::{fraktor_actor_domain::io::tcp::read_budget::ReadBudget}::space]:
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 43:2-51:3
+    Visibility: public -/
+def io.tcp.read_budget.ReadBudget.space
+  (self : io.tcp.read_budget.ReadBudget) : Result (Option Std.U32) := do
+  if self.left = 0#u32
+  then ok none
+  else
+    if self.buffer < self.left
+    then ok (some self.buffer)
+    else ok (some self.left)
+
+/-- [fraktor_actor_domain::io::tcp::read_budget::{fraktor_actor_domain::io::tcp::read_budget::ReadBudget}::read]:
+    Source: 'crates/actor/domain/src/io/tcp/read_budget.rs', lines 54:2-62:3
+    Visibility: public -/
+def io.tcp.read_budget.ReadBudget.read
+  (self : io.tcp.read_budget.ReadBudget) (bytes : Std.U32) :
+  Result (io.tcp.read_step.ReadStep × io.tcp.read_budget.ReadBudget)
+  := do
+  let o ← io.tcp.read_budget.ReadBudget.space self
+  match o with
+  | none => ok (io.tcp.read_step.ReadStep.Wait, self)
+  | some space =>
+    if bytes = space
+    then
+      let i ← self.left - space
+      ok (io.tcp.read_step.ReadStep.Again, { self with left := i })
+    else ok (io.tcp.read_step.ReadStep.Wait, self)
+
+/-- [fraktor_actor_domain::io::tcp::read_step::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::read_step::ReadStep}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/read_step.rs', lines 20:9-20:14
+    Visibility: public -/
+def io.tcp.read_step.ReadStep.Insts.CoreCloneClone.clone
+  (self : io.tcp.read_step.ReadStep) : Result io.tcp.read_step.ReadStep := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::read_step::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::read_step::ReadStep}]
+    Source: 'crates/actor/domain/src/io/tcp/read_step.rs', lines 20:9-20:14 -/
+@[reducible]
+def io.tcp.read_step.ReadStep.Insts.CoreCloneClone : core.clone.Clone
+  io.tcp.read_step.ReadStep := {
+  clone := io.tcp.read_step.ReadStep.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::read_step::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::read_step::ReadStep}]
+    Source: 'crates/actor/domain/src/io/tcp/read_step.rs', lines 20:16-20:20 -/
+@[reducible]
+def io.tcp.read_step.ReadStep.Insts.CoreMarkerCopy : core.marker.Copy
+  io.tcp.read_step.ReadStep := {
+  cloneInst := io.tcp.read_step.ReadStep.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::tcp::read_step::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::read_step::ReadStep}::fmt]:
+    Source: 'crates/actor/domain/src/io/tcp/read_step.rs', lines 20:22-20:27
+    Visibility: public -/
+def io.tcp.read_step.ReadStep.Insts.CoreFmtDebug.fmt
+  (self : io.tcp.read_step.ReadStep) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.tcp.read_step.ReadStep.Again =>
+    core.fmt.Formatter.write_str f (toStr "Again")
+  | io.tcp.read_step.ReadStep.Wait =>
+    core.fmt.Formatter.write_str f (toStr "Wait")
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::read_step::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::read_step::ReadStep}]
+    Source: 'crates/actor/domain/src/io/tcp/read_step.rs', lines 20:22-20:27 -/
+@[reducible]
+def io.tcp.read_step.ReadStep.Insts.CoreFmtDebug : core.fmt.Debug
+  io.tcp.read_step.ReadStep := {
+  fmt := io.tcp.read_step.ReadStep.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::tcp::read_step::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::read_step::ReadStep> for fraktor_actor_domain::io::tcp::read_step::ReadStep}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/read_step.rs', lines 20:29-20:38
+    Visibility: public -/
+def io.tcp.read_step.ReadStep.Insts.CoreCmpPartialEqReadStep.eq
+  (self : io.tcp.read_step.ReadStep) (other : io.tcp.read_step.ReadStep) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::read_step::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::read_step::ReadStep> for fraktor_actor_domain::io::tcp::read_step::ReadStep}]
+    Source: 'crates/actor/domain/src/io/tcp/read_step.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def io.tcp.read_step.ReadStep.Insts.CoreCmpPartialEqReadStep :
+  core.cmp.PartialEq io.tcp.read_step.ReadStep io.tcp.read_step.ReadStep := {
+  eq := io.tcp.read_step.ReadStep.Insts.CoreCmpPartialEqReadStep.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.read_step.ReadStep.Insts.CoreCmpPartialEqReadStep
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::read_step::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::read_step::ReadStep}]
+    Source: 'crates/actor/domain/src/io/tcp/read_step.rs', lines 20:29-20:38 -/
+@[reducible]
+def io.tcp.read_step.ReadStep.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.tcp.read_step.ReadStep := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::read_step::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::read_step::ReadStep}]
+    Source: 'crates/actor/domain/src/io/tcp/read_step.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def io.tcp.read_step.ReadStep.Insts.CoreCmpEq : core.cmp.Eq
+  io.tcp.read_step.ReadStep := {
+  partialEqInst := io.tcp.read_step.ReadStep.Insts.CoreCmpPartialEqReadStep
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.tcp.read_step.ReadStep.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::tcp::resume_verdict::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::resume_verdict::ResumeVerdict}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/resume_verdict.rs', lines 20:9-20:14
+    Visibility: public -/
+def io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCloneClone.clone
+  (self : io.tcp.resume_verdict.ResumeVerdict) :
+  Result io.tcp.resume_verdict.ResumeVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::resume_verdict::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::resume_verdict::ResumeVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/resume_verdict.rs', lines 20:9-20:14 -/
+@[reducible]
+def io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCloneClone : core.clone.Clone
+  io.tcp.resume_verdict.ResumeVerdict := {
+  clone := io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::resume_verdict::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::resume_verdict::ResumeVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/resume_verdict.rs', lines 20:16-20:20 -/
+@[reducible]
+def io.tcp.resume_verdict.ResumeVerdict.Insts.CoreMarkerCopy : core.marker.Copy
+  io.tcp.resume_verdict.ResumeVerdict := {
+  cloneInst := io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::tcp::resume_verdict::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::resume_verdict::ResumeVerdict}::fmt]:
+    Source: 'crates/actor/domain/src/io/tcp/resume_verdict.rs', lines 20:22-20:27
+    Visibility: public -/
+def io.tcp.resume_verdict.ResumeVerdict.Insts.CoreFmtDebug.fmt
+  (self : io.tcp.resume_verdict.ResumeVerdict) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.tcp.resume_verdict.ResumeVerdict.Resumed =>
+    core.fmt.Formatter.write_str f (toStr "Resumed")
+  | io.tcp.resume_verdict.ResumeVerdict.Later =>
+    core.fmt.Formatter.write_str f (toStr "Later")
+  | io.tcp.resume_verdict.ResumeVerdict.Refuse =>
+    core.fmt.Formatter.write_str f (toStr "Refuse")
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::resume_verdict::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::resume_verdict::ResumeVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/resume_verdict.rs', lines 20:22-20:27 -/
+@[reducible]
+def io.tcp.resume_verdict.ResumeVerdict.Insts.CoreFmtDebug : core.fmt.Debug
+  io.tcp.resume_verdict.ResumeVerdict := {
+  fmt := io.tcp.resume_verdict.ResumeVerdict.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::tcp::resume_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::resume_verdict::ResumeVerdict> for fraktor_actor_domain::io::tcp::resume_verdict::ResumeVerdict}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/resume_verdict.rs', lines 20:29-20:38
+    Visibility: public -/
+def io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCmpPartialEqResumeVerdict.eq
+  (self : io.tcp.resume_verdict.ResumeVerdict)
+  (other : io.tcp.resume_verdict.ResumeVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::resume_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::resume_verdict::ResumeVerdict> for fraktor_actor_domain::io::tcp::resume_verdict::ResumeVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/resume_verdict.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def
+  io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCmpPartialEqResumeVerdict :
+  core.cmp.PartialEq io.tcp.resume_verdict.ResumeVerdict
+  io.tcp.resume_verdict.ResumeVerdict := {
+  eq :=
+    io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCmpPartialEqResumeVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCmpPartialEqResumeVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::resume_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::resume_verdict::ResumeVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/resume_verdict.rs', lines 20:29-20:38 -/
+@[reducible]
+def io.tcp.resume_verdict.ResumeVerdict.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.tcp.resume_verdict.ResumeVerdict := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::resume_verdict::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::resume_verdict::ResumeVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/resume_verdict.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCmpEq : core.cmp.Eq
+  io.tcp.resume_verdict.ResumeVerdict := {
+  partialEqInst :=
+    io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCmpPartialEqResumeVerdict
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.tcp.resume_verdict.ResumeVerdict.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::tcp::write_progress::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::write_progress::WriteProgress}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/write_progress.rs', lines 20:9-20:14
+    Visibility: public -/
+def io.tcp.write_progress.WriteProgress.Insts.CoreCloneClone.clone
+  (self : io.tcp.write_progress.WriteProgress) :
+  Result io.tcp.write_progress.WriteProgress
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_progress::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::write_progress::WriteProgress}]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress.rs', lines 20:9-20:14 -/
+@[reducible]
+def io.tcp.write_progress.WriteProgress.Insts.CoreCloneClone : core.clone.Clone
+  io.tcp.write_progress.WriteProgress := {
+  clone := io.tcp.write_progress.WriteProgress.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_progress::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::write_progress::WriteProgress}]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress.rs', lines 20:16-20:20 -/
+@[reducible]
+def io.tcp.write_progress.WriteProgress.Insts.CoreMarkerCopy : core.marker.Copy
+  io.tcp.write_progress.WriteProgress := {
+  cloneInst := io.tcp.write_progress.WriteProgress.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::tcp::write_progress::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::write_progress::WriteProgress}::fmt]:
+    Source: 'crates/actor/domain/src/io/tcp/write_progress.rs', lines 20:22-20:27
+    Visibility: public -/
+def io.tcp.write_progress.WriteProgress.Insts.CoreFmtDebug.fmt
+  (self : io.tcp.write_progress.WriteProgress) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.tcp.write_progress.WriteProgress.Unfinished =>
+    core.fmt.Formatter.write_str f (toStr "Unfinished")
+  | io.tcp.write_progress.WriteProgress.Finished =>
+    core.fmt.Formatter.write_str f (toStr "Finished")
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_progress::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::write_progress::WriteProgress}]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress.rs', lines 20:22-20:27 -/
+@[reducible]
+def io.tcp.write_progress.WriteProgress.Insts.CoreFmtDebug : core.fmt.Debug
+  io.tcp.write_progress.WriteProgress := {
+  fmt := io.tcp.write_progress.WriteProgress.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::tcp::write_progress::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::write_progress::WriteProgress> for fraktor_actor_domain::io::tcp::write_progress::WriteProgress}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/write_progress.rs', lines 20:29-20:38
+    Visibility: public -/
+def io.tcp.write_progress.WriteProgress.Insts.CoreCmpPartialEqWriteProgress.eq
+  (self : io.tcp.write_progress.WriteProgress)
+  (other : io.tcp.write_progress.WriteProgress) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_progress::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::write_progress::WriteProgress> for fraktor_actor_domain::io::tcp::write_progress::WriteProgress}]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def
+  io.tcp.write_progress.WriteProgress.Insts.CoreCmpPartialEqWriteProgress :
+  core.cmp.PartialEq io.tcp.write_progress.WriteProgress
+  io.tcp.write_progress.WriteProgress := {
+  eq :=
+    io.tcp.write_progress.WriteProgress.Insts.CoreCmpPartialEqWriteProgress.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.write_progress.WriteProgress.Insts.CoreCmpPartialEqWriteProgress
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_progress::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::write_progress::WriteProgress}]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress.rs', lines 20:29-20:38 -/
+@[reducible]
+def io.tcp.write_progress.WriteProgress.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.tcp.write_progress.WriteProgress := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_progress::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::write_progress::WriteProgress}]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def io.tcp.write_progress.WriteProgress.Insts.CoreCmpEq : core.cmp.Eq
+  io.tcp.write_progress.WriteProgress := {
+  partialEqInst :=
+    io.tcp.write_progress.WriteProgress.Insts.CoreCmpPartialEqWriteProgress
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.tcp.write_progress.WriteProgress.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::tcp::write_progress_error::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::write_progress_error::WriteProgressError}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/write_progress_error.rs', lines 20:9-20:14
+    Visibility: public -/
+def io.tcp.write_progress_error.WriteProgressError.Insts.CoreCloneClone.clone
+  (self : io.tcp.write_progress_error.WriteProgressError) :
+  Result io.tcp.write_progress_error.WriteProgressError
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_progress_error::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::write_progress_error::WriteProgressError}]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress_error.rs', lines 20:9-20:14 -/
+@[reducible]
+def io.tcp.write_progress_error.WriteProgressError.Insts.CoreCloneClone :
+  core.clone.Clone io.tcp.write_progress_error.WriteProgressError := {
+  clone :=
+    io.tcp.write_progress_error.WriteProgressError.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_progress_error::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::write_progress_error::WriteProgressError}]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress_error.rs', lines 20:16-20:20 -/
+@[reducible]
+def io.tcp.write_progress_error.WriteProgressError.Insts.CoreMarkerCopy :
+  core.marker.Copy io.tcp.write_progress_error.WriteProgressError := {
+  cloneInst :=
+    io.tcp.write_progress_error.WriteProgressError.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::tcp::write_progress_error::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::write_progress_error::WriteProgressError}::fmt]:
+    Source: 'crates/actor/domain/src/io/tcp/write_progress_error.rs', lines 20:22-20:27
+    Visibility: public -/
+def io.tcp.write_progress_error.WriteProgressError.Insts.CoreFmtDebug.fmt
+  (self : io.tcp.write_progress_error.WriteProgressError)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  core.fmt.Formatter.write_str f (toStr "WriteProgressError")
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_progress_error::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::write_progress_error::WriteProgressError}]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress_error.rs', lines 20:22-20:27 -/
+@[reducible]
+def io.tcp.write_progress_error.WriteProgressError.Insts.CoreFmtDebug :
+  core.fmt.Debug io.tcp.write_progress_error.WriteProgressError := {
+  fmt := io.tcp.write_progress_error.WriteProgressError.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::tcp::write_progress_error::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::write_progress_error::WriteProgressError> for fraktor_actor_domain::io::tcp::write_progress_error::WriteProgressError}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/write_progress_error.rs', lines 20:29-20:38
+    Visibility: public -/
+def
+  io.tcp.write_progress_error.WriteProgressError.Insts.CoreCmpPartialEqWriteProgressError.eq
+  (self : io.tcp.write_progress_error.WriteProgressError)
+  (other : io.tcp.write_progress_error.WriteProgressError) :
+  Result Bool
+  := do
+  ok true
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_progress_error::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::write_progress_error::WriteProgressError> for fraktor_actor_domain::io::tcp::write_progress_error::WriteProgressError}]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress_error.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def
+  io.tcp.write_progress_error.WriteProgressError.Insts.CoreCmpPartialEqWriteProgressError
+  : core.cmp.PartialEq io.tcp.write_progress_error.WriteProgressError
+  io.tcp.write_progress_error.WriteProgressError := {
+  eq :=
+    io.tcp.write_progress_error.WriteProgressError.Insts.CoreCmpPartialEqWriteProgressError.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.write_progress_error.WriteProgressError.Insts.CoreCmpPartialEqWriteProgressError
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_progress_error::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::write_progress_error::WriteProgressError}]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress_error.rs', lines 20:29-20:38 -/
+@[reducible]
+def
+  io.tcp.write_progress_error.WriteProgressError.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  io.tcp.write_progress_error.WriteProgressError := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_progress_error::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::write_progress_error::WriteProgressError}]
+    Source: 'crates/actor/domain/src/io/tcp/write_progress_error.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def io.tcp.write_progress_error.WriteProgressError.Insts.CoreCmpEq :
+  core.cmp.Eq io.tcp.write_progress_error.WriteProgressError := {
+  partialEqInst :=
+    io.tcp.write_progress_error.WriteProgressError.Insts.CoreCmpPartialEqWriteProgressError
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.tcp.write_progress_error.WriteProgressError.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::tcp::write_state::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::write_state::WriteState}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 29:9-29:14
+    Visibility: public -/
+def io.tcp.write_state.WriteState.Insts.CoreCloneClone.clone
+  (self : io.tcp.write_state.WriteState) :
+  Result io.tcp.write_state.WriteState
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_state::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::write_state::WriteState}]
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 29:9-29:14 -/
+@[reducible]
+def io.tcp.write_state.WriteState.Insts.CoreCloneClone : core.clone.Clone
+  io.tcp.write_state.WriteState := {
+  clone := io.tcp.write_state.WriteState.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_state::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::write_state::WriteState}]
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 29:16-29:20 -/
+@[reducible]
+def io.tcp.write_state.WriteState.Insts.CoreMarkerCopy : core.marker.Copy
+  io.tcp.write_state.WriteState := {
+  cloneInst := io.tcp.write_state.WriteState.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::tcp::write_state::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::write_state::WriteState}::fmt]:
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 29:22-29:27
+    Visibility: public -/
+def io.tcp.write_state.WriteState.Insts.CoreFmtDebug.fmt
+  (self : io.tcp.write_state.WriteState) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugU64 self.left
+  let dyn1 := Dyn.mk _ core.fmt.DebugBool self.is_suspended
+  let dyn2 :=
+    Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) self.has_waiter
+  core.fmt.Formatter.debug_struct_field3_finish f (toStr
+    "WriteState left is_suspended has_waiter") dyn dyn1 dyn2
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_state::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::write_state::WriteState}]
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 29:22-29:27 -/
+@[reducible]
+def io.tcp.write_state.WriteState.Insts.CoreFmtDebug : core.fmt.Debug
+  io.tcp.write_state.WriteState := {
+  fmt := io.tcp.write_state.WriteState.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::tcp::write_state::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::write_state::WriteState> for fraktor_actor_domain::io::tcp::write_state::WriteState}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 29:29-29:38
+    Visibility: public -/
+def io.tcp.write_state.WriteState.Insts.CoreCmpPartialEqWriteState.eq
+  (self : io.tcp.write_state.WriteState)
+  (other : io.tcp.write_state.WriteState) :
+  Result Bool
+  := do
+  if self.left = other.left
+  then
+    if self.is_suspended = other.is_suspended
+    then ok (self.has_waiter = other.has_waiter)
+    else ok false
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_state::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::write_state::WriteState> for fraktor_actor_domain::io::tcp::write_state::WriteState}]
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 29:29-29:38 -/
+@[reducible]
+impl_def io.tcp.write_state.WriteState.Insts.CoreCmpPartialEqWriteState :
+  core.cmp.PartialEq io.tcp.write_state.WriteState
+  io.tcp.write_state.WriteState := {
+  eq := io.tcp.write_state.WriteState.Insts.CoreCmpPartialEqWriteState.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.write_state.WriteState.Insts.CoreCmpPartialEqWriteState
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_state::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::write_state::WriteState}]
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 29:29-29:38 -/
+@[reducible]
+def io.tcp.write_state.WriteState.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.tcp.write_state.WriteState := {
+}
+
+/-- [fraktor_actor_domain::io::tcp::write_state::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::write_state::WriteState}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 29:40-29:42
+    Visibility: public -/
+def io.tcp.write_state.WriteState.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.tcp.write_state.WriteState) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_state::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::write_state::WriteState}]
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 29:40-29:42 -/
+@[reducible]
+def io.tcp.write_state.WriteState.Insts.CoreCmpEq : core.cmp.Eq
+  io.tcp.write_state.WriteState := {
+  partialEqInst :=
+    io.tcp.write_state.WriteState.Insts.CoreCmpPartialEqWriteState
+  assert_fields_are_eq :=
+    io.tcp.write_state.WriteState.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::tcp::write_state::{fraktor_actor_domain::io::tcp::write_state::WriteState}::NEW]
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 38:2-38:81
+    Visibility: public -/
+@[global_simps, irreducible]
+def io.tcp.write_state.WriteState.NEW : io.tcp.write_state.WriteState :=
+  { left := 0#u64, is_suspended := false, has_waiter := false }
+
+/-- [fraktor_actor_domain::io::tcp::write_state::{fraktor_actor_domain::io::tcp::write_state::WriteState}::is_pending]:
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 110:2-112:3
+    Visibility: public -/
+def io.tcp.write_state.WriteState.is_pending
+  (self : io.tcp.write_state.WriteState) : Result Bool := do
+  ok (self.left > 0#u64)
+
+/-- [fraktor_actor_domain::io::tcp::write_state::{fraktor_actor_domain::io::tcp::write_state::WriteState}::offer]:
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 42:2-53:3
+    Visibility: public -/
+def io.tcp.write_state.WriteState.offer
+  (self : io.tcp.write_state.WriteState) (use_resume_writing : Bool) :
+  Result (io.tcp.write_verdict.WriteVerdict × io.tcp.write_state.WriteState)
+  := do
+  if self.is_suspended
+  then ok (io.tcp.write_verdict.WriteVerdict.RefuseSuspended, self)
+  else
+    let b ← io.tcp.write_state.WriteState.is_pending self
+    if b
+    then
+      if use_resume_writing
+      then
+        ok (io.tcp.write_verdict.WriteVerdict.RefuseFull,
+          { self with is_suspended := true })
+      else ok (io.tcp.write_verdict.WriteVerdict.RefuseFull, self)
+    else ok (io.tcp.write_verdict.WriteVerdict.Accept, self)
+
+/-- [fraktor_actor_domain::io::tcp::write_state::{fraktor_actor_domain::io::tcp::write_state::WriteState}::begin]:
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 60:2-66:3
+    Visibility: public -/
+def io.tcp.write_state.WriteState.begin
+  (self : io.tcp.write_state.WriteState) (length : Std.U64) :
+  Result ((core.result.Result Unit
+    io.tcp.write_progress_error.WriteProgressError) ×
+    io.tcp.write_state.WriteState)
+  := do
+  let b ← io.tcp.write_state.WriteState.is_pending self
+  if b
+  then ok (core.result.Result.Err (), self)
+  else ok (core.result.Result.Ok (), { self with left := length })
+
+/-- [fraktor_actor_domain::io::tcp::write_state::{fraktor_actor_domain::io::tcp::write_state::WriteState}::advance]:
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 73:2-83:3
+    Visibility: public -/
+def io.tcp.write_state.WriteState.advance
+  (self : io.tcp.write_state.WriteState) (taken : Std.U64) :
+  Result ((core.result.Result io.tcp.write_progress.WriteProgress
+    io.tcp.write_progress_error.WriteProgressError) ×
+    io.tcp.write_state.WriteState)
+  := do
+  if taken > self.left
+  then ok (core.result.Result.Err (), self)
+  else
+    let i ← self.left - taken
+    if i = 0#u64
+    then
+      ok (core.result.Result.Ok io.tcp.write_progress.WriteProgress.Finished,
+        { self with left := i })
+    else
+      ok (core.result.Result.Ok io.tcp.write_progress.WriteProgress.Unfinished,
+        { self with left := i })
+
+/-- [fraktor_actor_domain::io::tcp::write_state::{fraktor_actor_domain::io::tcp::write_state::WriteState}::resume]:
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 86:2-96:3
+    Visibility: public -/
+def io.tcp.write_state.WriteState.resume
+  (self : io.tcp.write_state.WriteState) :
+  Result (io.tcp.resume_verdict.ResumeVerdict × io.tcp.write_state.WriteState)
+  := do
+  let b ←
+    io.tcp.write_state.WriteState.is_pending
+      { self with is_suspended := false }
+  if b
+  then
+    if self.has_waiter
+    then
+      ok (io.tcp.resume_verdict.ResumeVerdict.Refuse,
+        { self with is_suspended := false })
+    else
+      ok (io.tcp.resume_verdict.ResumeVerdict.Later,
+        { self with is_suspended := false, has_waiter := true })
+  else
+    ok (io.tcp.resume_verdict.ResumeVerdict.Resumed,
+      { self with is_suspended := false })
+
+/-- [fraktor_actor_domain::io::tcp::write_state::{fraktor_actor_domain::io::tcp::write_state::WriteState}::wake_waiter]:
+    Source: 'crates/actor/domain/src/io/tcp/write_state.rs', lines 99:2-106:3
+    Visibility: public -/
+def io.tcp.write_state.WriteState.wake_waiter
+  (self : io.tcp.write_state.WriteState) :
+  Result (Bool × io.tcp.write_state.WriteState)
+  := do
+  if self.has_waiter
+  then
+    let b ← io.tcp.write_state.WriteState.is_pending self
+    if b
+    then ok (false, self)
+    else ok (true, { self with has_waiter := false })
+  else ok (false, self)
+
+/-- [fraktor_actor_domain::io::tcp::write_verdict::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::write_verdict::WriteVerdict}::clone]:
+    Source: 'crates/actor/domain/src/io/tcp/write_verdict.rs', lines 20:9-20:14
+    Visibility: public -/
+def io.tcp.write_verdict.WriteVerdict.Insts.CoreCloneClone.clone
+  (self : io.tcp.write_verdict.WriteVerdict) :
+  Result io.tcp.write_verdict.WriteVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_verdict::{impl core::clone::Clone for fraktor_actor_domain::io::tcp::write_verdict::WriteVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/write_verdict.rs', lines 20:9-20:14 -/
+@[reducible]
+def io.tcp.write_verdict.WriteVerdict.Insts.CoreCloneClone : core.clone.Clone
+  io.tcp.write_verdict.WriteVerdict := {
+  clone := io.tcp.write_verdict.WriteVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_verdict::{impl core::marker::Copy for fraktor_actor_domain::io::tcp::write_verdict::WriteVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/write_verdict.rs', lines 20:16-20:20 -/
+@[reducible]
+def io.tcp.write_verdict.WriteVerdict.Insts.CoreMarkerCopy : core.marker.Copy
+  io.tcp.write_verdict.WriteVerdict := {
+  cloneInst := io.tcp.write_verdict.WriteVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::tcp::write_verdict::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::write_verdict::WriteVerdict}::fmt]:
+    Source: 'crates/actor/domain/src/io/tcp/write_verdict.rs', lines 20:22-20:27
+    Visibility: public -/
+def io.tcp.write_verdict.WriteVerdict.Insts.CoreFmtDebug.fmt
+  (self : io.tcp.write_verdict.WriteVerdict) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.tcp.write_verdict.WriteVerdict.Accept =>
+    core.fmt.Formatter.write_str f (toStr "Accept")
+  | io.tcp.write_verdict.WriteVerdict.RefuseFull =>
+    core.fmt.Formatter.write_str f (toStr "RefuseFull")
+  | io.tcp.write_verdict.WriteVerdict.RefuseSuspended =>
+    core.fmt.Formatter.write_str f (toStr "RefuseSuspended")
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_verdict::{impl core::fmt::Debug for fraktor_actor_domain::io::tcp::write_verdict::WriteVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/write_verdict.rs', lines 20:22-20:27 -/
+@[reducible]
+def io.tcp.write_verdict.WriteVerdict.Insts.CoreFmtDebug : core.fmt.Debug
+  io.tcp.write_verdict.WriteVerdict := {
+  fmt := io.tcp.write_verdict.WriteVerdict.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::tcp::write_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::write_verdict::WriteVerdict> for fraktor_actor_domain::io::tcp::write_verdict::WriteVerdict}::eq]:
+    Source: 'crates/actor/domain/src/io/tcp/write_verdict.rs', lines 20:29-20:38
+    Visibility: public -/
+def io.tcp.write_verdict.WriteVerdict.Insts.CoreCmpPartialEqWriteVerdict.eq
+  (self : io.tcp.write_verdict.WriteVerdict)
+  (other : io.tcp.write_verdict.WriteVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::io::tcp::write_verdict::WriteVerdict> for fraktor_actor_domain::io::tcp::write_verdict::WriteVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/write_verdict.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def io.tcp.write_verdict.WriteVerdict.Insts.CoreCmpPartialEqWriteVerdict :
+  core.cmp.PartialEq io.tcp.write_verdict.WriteVerdict
+  io.tcp.write_verdict.WriteVerdict := {
+  eq := io.tcp.write_verdict.WriteVerdict.Insts.CoreCmpPartialEqWriteVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.tcp.write_verdict.WriteVerdict.Insts.CoreCmpPartialEqWriteVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::tcp::write_verdict::WriteVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/write_verdict.rs', lines 20:29-20:38 -/
+@[reducible]
+def io.tcp.write_verdict.WriteVerdict.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.tcp.write_verdict.WriteVerdict := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::tcp::write_verdict::{impl core::cmp::Eq for fraktor_actor_domain::io::tcp::write_verdict::WriteVerdict}]
+    Source: 'crates/actor/domain/src/io/tcp/write_verdict.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def io.tcp.write_verdict.WriteVerdict.Insts.CoreCmpEq : core.cmp.Eq
+  io.tcp.write_verdict.WriteVerdict := {
+  partialEqInst :=
+    io.tcp.write_verdict.WriteVerdict.Insts.CoreCmpPartialEqWriteVerdict
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.tcp.write_verdict.WriteVerdict.Insts.CoreCmpEq
+}
+
 /-- [fraktor_actor_domain::pattern::ask_awaiter::{impl core::cmp::PartialEq<fraktor_actor_domain::pattern::ask_awaiter::AskAwaiter<W>> for fraktor_actor_domain::pattern::ask_awaiter::AskAwaiter<W>}::eq]:
     Source: 'crates/actor/domain/src/pattern/ask_awaiter.rs', lines 31:9-31:18
     Visibility: public -/

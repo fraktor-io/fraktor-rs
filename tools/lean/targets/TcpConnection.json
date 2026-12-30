@@ -1,0 +1,45 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/io/tcp/accept_batch.rs",
+    "crates/actor/domain/src/io/tcp/accept_step.rs",
+    "crates/actor/domain/src/io/tcp/connect_retries.rs",
+    "crates/actor/domain/src/io/tcp/connection_end.rs",
+    "crates/actor/domain/src/io/tcp/connection_phase.rs",
+    "crates/actor/domain/src/io/tcp/end_verdict.rs",
+    "crates/actor/domain/src/io/tcp/read_budget.rs",
+    "crates/actor/domain/src/io/tcp/read_step.rs",
+    "crates/actor/domain/src/io/tcp/resume_verdict.rs",
+    "crates/actor/domain/src/io/tcp/write_progress.rs",
+    "crates/actor/domain/src/io/tcp/write_progress_error.rs",
+    "crates/actor/domain/src/io/tcp/write_state.rs",
+    "crates/actor/domain/src/io/tcp/write_verdict.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/TcpConnection.lean",
+    "tools/lean/product/TcpConnection/*"
+  ],
+  "axioms_file": "product/TcpConnection/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::io::tcp::accept_batch::AcceptBatch::new,crate::io::tcp::accept_batch::AcceptBatch::accepted,crate::io::tcp::accept_batch::AcceptBatch::end_turn,crate::io::tcp::connect_retries::ConnectRetries::new,crate::io::tcp::connect_retries::ConnectRetries::retry,crate::io::tcp::connection_phase::ConnectionPhase::establish,crate::io::tcp::connection_phase::ConnectionPhase::register,crate::io::tcp::connection_phase::ConnectionPhase::end,crate::io::tcp::connection_phase::ConnectionPhase::drained,crate::io::tcp::connection_phase::ConnectionPhase::fail,crate::io::tcp::connection_phase::ConnectionPhase::takes_writes,crate::io::tcp::read_budget::ReadBudget::new,crate::io::tcp::read_budget::ReadBudget::space,crate::io::tcp::read_budget::ReadBudget::read,crate::io::tcp::write_state::WriteState::NEW,crate::io::tcp::write_state::WriteState::offer,crate::io::tcp::write_state::WriteState::begin,crate::io::tcp::write_state::WriteState::advance,crate::io::tcp::write_state::WriteState::resume,crate::io::tcp::write_state::WriteState::wake_waiter,crate::io::tcp::write_state::WriteState::is_pending",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "TcpConnection.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/TcpConnection/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/TcpConnection/Funs.lean"
+      }
+    ]
+  }
+}
