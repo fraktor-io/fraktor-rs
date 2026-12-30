@@ -3,23 +3,31 @@
 
 /// Approximate durations (seconds) used for Longest-Processing-Time-First scheduling.
 const TASK_WEIGHTS: &[(&str, u32)] = &[
-  ("ledger/tools/verify_green_test.py", 95),
-  ("ledger-scala-cases reads pekko/ as the Python scanner did", 70),
-  ("scripts/bug_pr_mbt_test.py", 55),
-  ("scripts/check_fast_gates_test.py", 45),
-  ("ledger/tools/verify_red_test.py", 40),
-  ("xtask tests that read ledger/nodes.yaml", 40),
-  ("scripts/check_workflows_test.py", 35),
-  ("xtask public-api-coverage", 30),
-  ("ledger/tools/pekko_baseline_test.py", 25),
-  ("scripts/select_fast_gates_audit_test.py", 25),
-  ("scripts/workflow_triggers_test.py", 20),
-  ("scripts/actor_internal_hook_test.py", 20),
-  ("scripts/check_test_time_factor.py", 15),
-  ("scripts/check_test_time_factor_test.py", 15),
-  ("scripts/check_mbt_gate.py", 10),
+  ("ledger/tools/verify_green_test.py", 61),
+  ("scripts/select_fast_gates_audit_test.py", 58),
+  ("xtask public-api-coverage", 54),
+  ("scripts/workflow_triggers_test.py", 42),
+  ("ledger-scala-cases reads pekko/ as the Python scanner did", 37),
+  ("scripts/bug_pr_mbt_test.py", 25),
+  ("scripts/quint_check_specs_test.py", 25),
+  ("scripts/check_mbt_gate.py", 24),
+  ("ledger/tools/verify_red_test.py", 22),
+  (".github/tests/test_release_workflow_shape.py", 19),
+  ("ledger/tools/pekko_baseline_test.py", 17),
+  ("ledger/tools/pekko_baseline.py check-ledger", 17),
+  ("scripts/check_mbt_gate_traces_test.py", 17),
+  ("xtask check-workflows", 13),
+  ("scripts/check_domain_lean_coverage_test.py", 10),
   ("scripts/check_mbt_gate.py --io-adaptor", 10),
-  ("scripts/fetch_aeneas_release_test.py", 5),
+  ("scripts/check_public_hygiene.py", 10),
+  ("scripts/actor_internal_hook_test.py", 9),
+  ("scripts/check_mbt_gate_test.py", 9),
+  (".github/tests/test_release_gate.py", 9),
+  ("ledger/tools/cargo_test_target_test.py", 8),
+  ("scripts/check_pr_entry_test.py", 8),
+  (".github/tests/test_release_standalone_locks.py", 8),
+  ("scripts/check_test_time_factor.py", 7),
+  ("xtask spec-kind", 7),
 ];
 
 /// Tasks whose passing output carries continuous warning diagnostics that must never be swallowed.
@@ -29,12 +37,8 @@ const PASS_WARNING_TASKS: &[&str] = &["xtask mbt-replay-policy", "xtask qnt-spec
 /// locks.
 const CARGO_TASKS: &[&str] = &[
   "xtask mbt-replay-policy",
-  "xtask public-api-coverage",
   "ledger-scala-cases reads pekko/ as the Python scanner did",
   "xtask tests that read ledger/nodes.yaml",
-  "scripts/check_test_time_factor.py",
-  "scripts/check_test_time_factor_test.py",
-  "ledger/tools/verify_green_test.py",
   "ledger/tools/cargo_test_target_test.py",
   "scripts/actor_internal_hook_test.py",
   ".github/tests/test_release_gate.py",
@@ -42,6 +46,16 @@ const CARGO_TASKS: &[&str] = &[
   ".github/tests/test_release_workflow_shape.py",
   "scripts/check_crate_packaging.py",
   "scripts/check_crate_packaging_test.py",
+];
+
+/// Tasks that build `tools/syn-check` in its own `target/`. They wait for each other, and not for
+/// `CARGO_TASKS`, which never write there: as one chain the two groups took longer than the rest of
+/// the gates on a runner with three processors.
+const SYN_CHECK_TASKS: &[&str] = &[
+  "xtask public-api-coverage",
+  "ledger/tools/verify_green_test.py",
+  "scripts/check_test_time_factor.py",
+  "scripts/check_test_time_factor_test.py",
 ];
 
 /// Python tasks that start `cargo run` on `tools/xtask` themselves.
@@ -92,8 +106,11 @@ pub(crate) fn task_weight(label: &str) -> u32 {
 /// every task that starts it wait for the others (#2363).
 pub(crate) fn task_resource(label: &str, program: &str, xtask_is_replaced: bool) -> Option<&'static str> {
   let starts_xtask = matches!(program, "cargo" | "makers") || XTASK_STARTERS.contains(&label);
-  if CARGO_TASKS.contains(&label) || xtask_is_replaced && starts_xtask {
+  let builds_syn_check = SYN_CHECK_TASKS.contains(&label);
+  if CARGO_TASKS.contains(&label) || xtask_is_replaced && (starts_xtask || builds_syn_check) {
     Some("cargo")
+  } else if builds_syn_check {
+    Some("syn-check")
   } else {
     None
   }
