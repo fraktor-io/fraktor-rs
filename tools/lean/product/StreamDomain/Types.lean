@@ -518,6 +518,33 @@ inductive lifecycle.take_while_step.TakeWhileStep where
 | EmitAndComplete : lifecycle.take_while_step.TakeWhileStep
 | Complete : lifecycle.take_while_step.TakeWhileStep
 
+/-- [fraktor_stream_domain::operators::limit_budget::LimitBudget]
+    Source: 'crates/stream/domain/src/operators/limit_budget.rs', lines 23:0-26:1
+    Visibility: public -/
+structure operators.limit_budget.LimitBudget where
+  max : Std.I64
+  left : Std.I64
+
+/-- [fraktor_stream_domain::supervision::supervision_outcome::SupervisionOutcome]
+    Source: 'crates/stream/domain/src/supervision/supervision_outcome.rs', lines 23:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive supervision.supervision_outcome.SupervisionOutcome where
+| DropAndPull : supervision.supervision_outcome.SupervisionOutcome
+| ResetAndPull : supervision.supervision_outcome.SupervisionOutcome
+| FailStage : supervision.supervision_outcome.SupervisionOutcome
+
+/-- [fraktor_stream_domain::operators::map_concat_step::MapConcatStep]
+    Source: 'crates/stream/domain/src/operators/map_concat_step.rs', lines 23:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive operators.map_concat_step.MapConcatStep where
+| PushNext : operators.map_concat_step.MapConcatStep
+| Pull : operators.map_concat_step.MapConcatStep
+| Complete : operators.map_concat_step.MapConcatStep
+| Fail : operators.map_concat_step.MapConcatStep
+| Wait : operators.map_concat_step.MapConcatStep
+
 /-- [fraktor_stream_domain::port::port_phase::PortPhase]
     Source: 'crates/stream/domain/src/port/port_phase.rs', lines 21:0-30:1
     Visibility: public -/
@@ -636,15 +663,6 @@ inductive supervision.supervision_directive.SupervisionDirective where
 | Stop : supervision.supervision_directive.SupervisionDirective
 | Resume : supervision.supervision_directive.SupervisionDirective
 | Restart : supervision.supervision_directive.SupervisionDirective
-
-/-- [fraktor_stream_domain::supervision::supervision_outcome::SupervisionOutcome]
-    Source: 'crates/stream/domain/src/supervision/supervision_outcome.rs', lines 23:0-30:1
-    Visibility: public -/
-@[discriminant isize]
-inductive supervision.supervision_outcome.SupervisionOutcome where
-| DropAndPull : supervision.supervision_outcome.SupervisionOutcome
-| ResetAndPull : supervision.supervision_outcome.SupervisionOutcome
-| FailStage : supervision.supervision_outcome.SupervisionOutcome
 
 /-- [fraktor_stream_domain::tls::record_header::RecordHeader]
     Source: 'crates/stream/domain/src/tls/record_header.rs', lines 29:0-36:1
