@@ -36,6 +36,7 @@ use fraktor_actor_kernel::kernel::{
   },
   event::EventClass,
   message::Message,
+  pattern::{StatusReply, StatusReplyAck},
   serialization::{
     setup::{SerializationSetup, SerializerDetails},
     verification::SerializationCheckFailed,
@@ -284,6 +285,23 @@ fn a_kept_poison_pill_reaches_the_signal_interceptor() {
   pill.tell(PoisonPill);
   fixture.system.run_until_idle();
   assert!(target.classic_ref().unwrap().is_terminated(), "the interceptor must stop the actor");
+}
+
+/// The bytes of an acknowledgement do not tell its Rust type, so the serializer of remoting reads a
+/// `StatusReply<Message>`. In Pekko both are one class (`StatusReply.scala:39,80`).
+#[test]
+fn a_copy_of_an_acknowledgement_reaches_the_actor() {
+  let read = || Message::new(StatusReply::success(Message::new(StatusReplyAck)));
+  let setup = verifying(Answer::Reads(read), |types| {
+    types.register::<StatusReply>("app.StatusReply");
+    types.register::<StatusReply<StatusReplyAck>>("app.StatusReply$Ack")
+  });
+  let mut fixture = Fixture::<StatusReply<StatusReplyAck>>::new(setup);
+  fixture.system.tell(StatusReply::ack());
+  let received = fixture.received();
+  let failures = fixture.failures(&fixture.system.guardian().classic_ref().unwrap());
+  assert!(failures.is_empty(), "{failures:?}");
+  assert_eq!(received.iter().map(|reply| reply.get_value().ok()).collect::<Vec<_>>(), [Some(&StatusReplyAck)]);
 }
 
 #[test]

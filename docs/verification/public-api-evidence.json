@@ -6090,9 +6090,10 @@
   "status-reply": {
     "pbt": [
       "crates/actor/bundle/tests/status_reply_spec.rs#a_reply_reads_back_as_the_result_it_was_made_from",
-      "crates/actor/bundle/tests/status_reply_spec.rs#ask_with_status_reports_a_reply_that_does_not_carry_a_message"
+      "crates/actor/bundle/tests/status_reply_spec.rs#ask_with_status_unwraps_an_acknowledgement",
+      "crates/actor/bundle/tests/status_reply_spec.rs#ask_with_status_reports_a_reply_of_another_type"
     ],
-    "scope": "Every constructor of StatusReply over successes and failures, with and without text, read back through every accessor, into_result and flatten_status_future: the value, the kind of error and its type name equal those of the Result the reply was made from. A classic ask unwraps only StatusReply<Message> and reports every other type argument, the acknowledgement included."
+    "scope": "Every constructor of StatusReply over successes and failures, with and without text, read back through every accessor, into_result and flatten_status_future: the value, the kind of error and its type name equal those of the Result the reply was made from. A classic ask unwraps a StatusReply<Message> and the acknowledgement of StatusReply::ack, and reports every other type argument."
   },
   "std-runtime-setup": {
     "mbt": [

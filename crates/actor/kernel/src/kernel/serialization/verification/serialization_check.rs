@@ -25,6 +25,7 @@ use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use crate::kernel::{
   executor::SharedTables,
   message::{Message, MessageCast},
+  pattern::StatusReply,
   serialization::{
     SerializableType, Serialization, SerializationError, SerializationErrorKind, SerializationSettings, Serializers,
   },
@@ -165,7 +166,8 @@ impl SerializationCheck {
     }
     let bytes = serializer.to_binary(payload)?;
     let manifest = Serializers::manifest_for(&*serializer, payload, types)?;
-    serialization.deserialize(&bytes, serializer.identifier(), &manifest).map(Some)
+    let copy = serialization.deserialize(&bytes, serializer.identifier(), &manifest)?;
+    Ok(Some(StatusReply::with_type_of(payload, copy)))
   }
 
   // `NonFatal` of Pekko: a panic of a serializer fails the check too.

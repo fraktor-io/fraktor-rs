@@ -30,14 +30,14 @@ use fraktor_actor_kernel::kernel::{
   },
   dispatch::SystemMessage,
   message::Message,
-  pattern::StatusReply,
+  pattern::{StatusReply, StatusReplyAck},
   routing::{
     router_config::{FromConfig, RouterConfig},
     TimeoutError,
   },
   serialization::{
     setup::{SerializationSetup, SerializerDetails, SerializerFactoryContext},
-    SerializableType, Serializer,
+    SerializableType, SerializableTypes, Serializer,
   },
   sync::Arc,
   Done,
@@ -265,8 +265,17 @@ impl ArterySerializationSetup {
     // The JVM cannot serialize these two (`StatusReply.scala:39`).
     types.push(cx.types().register::<JavaOptional>("java.util.Optional"));
     types.push(cx.types().register::<StatusReply>("org.apache.pekko.pattern.StatusReply"));
+    Self::register_status_reply_ack(cx.types());
     types.extend(Self::register_failure_types(cx));
     Self::without_settings(cx, types)
+  }
+
+  /// Registers the type of `StatusReply::ack` as a subclass of `StatusReply`, whose binding it has then, also when
+  /// a setting replaces or removes that one. On the JVM both are the class `StatusReply` (`StatusReply.scala:39,80`),
+  /// and the name of the subclass is of this port.
+  fn register_status_reply_ack(types: &mut SerializableTypes) {
+    let ack = types.register::<StatusReply<StatusReplyAck>>("org.apache.pekko.pattern.StatusReply$Ack");
+    types.declare_subclass(ack.name(), "org.apache.pekko.pattern.StatusReply");
   }
 
   /// Registers the failures of `reference.conf:65-71`, whose parents the [`ThrowableTypeRegistry`] declares.

@@ -157,8 +157,8 @@ impl MiscMessageSerializer {
     if let Some(status) = message.downcast_ref::<Status>() {
       return Some(if status.is_success() { Self::STATUS_SUCCESS } else { Self::STATUS_FAILURE });
     }
-    if let Some(reply) = message.downcast_ref::<StatusReply>() {
-      return Some(Self::status_reply_manifest(reply));
+    if let Some(reply) = StatusReply::from_message(message) {
+      return Some(Self::status_reply_manifest(&reply));
     }
     if message.is::<ActorInitializationError>() {
       return Some(Self::ACTOR_INITIALIZATION_EXCEPTION);
@@ -266,8 +266,8 @@ impl MiscMessageSerializer {
     if let Some(status) = message.downcast_ref::<Status>() {
       return Some(self.encode_status(status));
     }
-    if let Some(reply) = message.downcast_ref::<StatusReply>() {
-      return Some(self.encode_status_reply(reply));
+    if let Some(reply) = StatusReply::from_message(message) {
+      return Some(self.encode_status_reply(&reply));
     }
     if let Some(exception) = message.downcast_ref::<ActorInitializationError>() {
       return Some(self.encode_initialization_exception(exception));
