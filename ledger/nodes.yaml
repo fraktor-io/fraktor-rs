@@ -33970,10 +33970,10 @@ nodes:
     module: stream-tests
     class: FlowGroupedWeightedSpec
     test_cases_approx: 9
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "6 of 9 cases run on stream actors (FlowGroupedWeightedSpec.scala:29-84). :86-92 (negative minWeight) and :102-112 (negative cost) cannot be written, because GroupedWeightedStage takes u64 weights where Pekko takes Long and fails the stage (Ops.scala:798-800, 816-817). :94-100 (minWeight is 0) expects the message 'requirement failed: minWeight must be greater than 0', and the stage panics without the prefix 'requirement failed: '."
+    kind: ported
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -33982,13 +33982,14 @@ nodes:
     coverage: approx
   cases:
     total: 9
-    ported: 6
-    passing: 6
+    ported: 9
+    passing: 9
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/flow_grouped_weighted_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
   name: stream-tests:FlowGroupedWithinSpec
   kind: test
@@ -37177,10 +37178,10 @@ nodes:
     module: stream-tests
     class: HeadSinkSpec
     test_cases_approx: 9
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "8 of 9 cases ported. HeadSinkSpec.scala:73-77 expects a NoSuchElementException (Sink.scala:195-200), but HeadSink fails with a plain message error, so only the message is checked."
+    kind: ported
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -37189,17 +37190,14 @@ nodes:
     coverage: approx
   cases:
     total: 9
-    ported: 8
-    passing: 8
+    ported: 9
+    passing: 9
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/head_sink_spec.rs
-    tests_not_counted:
-    - test: head_yields_an_error_for_empty_stream
-      kind: auxiliary
-      reason: "HeadSinkSpec.scala:73-77 without the NoSuchElementException type check (#77, #3040); checks the error message only."
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   name: stream-tests:HubSpec
   kind: test
