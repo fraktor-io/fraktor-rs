@@ -7,6 +7,13 @@ the work wakes it. This page describes the protocol
 ([#2480](https://github.com/fraktor-io/fraktor-rs/issues/2480)), what a user can
 notice, and how it is checked.
 
+The boundary has carried no messages since
+[#2446](https://github.com/fraktor-io/fraktor-rs/issues/2446): a message goes to the
+mailbox of its recipient, or to the function of a function reference, on the thread of
+the sender. What this page says about envelopes at the boundary and about who polls it
+describes the code before that change. The model `system_end_waits_impl.qnt` has no
+such steps any more.
+
 These words are used below:
 
 - **Live work** is a run of a mailbox or a task for a guardian, from the moment it

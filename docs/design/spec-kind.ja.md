@@ -312,7 +312,7 @@ module task_slot_cancel_impl {
 `docs/verification/spec-separation.lock` は、`crates/` の仕様のうちまだ分離していないものを、1 行に 1 つ、パスの順に並べる。
 
 ```
-crates/actor/kernel/specs/impl/boundary_turn_impl.qnt
+crates/actor/bundle/specs/old_model.qnt
 crates/actor/bundle/specs/new_model.qnt  # <the reason>
 ```
 
