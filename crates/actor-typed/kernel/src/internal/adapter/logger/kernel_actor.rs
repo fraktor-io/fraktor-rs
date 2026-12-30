@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Logger that publishes typed actor log entries to the kernel `EventStream`.
+//! Thin `ActorMdc`-attaching [`ActorLogger`] delegating to Classic
+//! [`LogPublisher`].
 
 use alloc::{
   borrow::ToOwned,
@@ -24,45 +25,35 @@ use alloc::{
 };
 use core::cell::RefCell;
 
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_system::WeakActorSystem,
-    address::AddressDisplay,
-    logging::{ActorLogClass, Debug, Error, Info, LogMarker, Mdc, MdcValue, Warning},
-    supervision::{ActorError, FailureCause},
-    ActorContext as ClassicActorContext,
-  },
-  event::EventStream,
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::WeakActorSystem,
+  address::AddressDisplay,
+  logging::{LogClass, LogLevel as ClassicLogLevel, LogMarker, LogPublisher, Mdc, MdcValue},
+  supervision::{ActorError, FailureCause},
+  ActorContext as ClassicActorContext,
 };
 use fraktor_actor_port::execution_host;
 
 use crate::logging::{ActorLogger, LogLevel, TraceLogEvent};
 
-const TYPED_ACTOR_LOG_CLASS: i32 = 3;
 const PEKKO_SOURCE_KEY: &str = "pekkoSource";
 const SOURCE_ACTOR_SYSTEM_KEY: &str = "sourceActorSystem";
 const PEKKO_ADDRESS_KEY: &str = "pekkoAddress";
 const PEKKO_TAGS_KEY: &str = "pekkoTags";
 const SOURCE_THREAD_KEY: &str = "sourceThread";
 
-/// Real-system [`ActorLogger`] backed by the kernel [`EventStream`].
+/// Real-system [`ActorLogger`] backed by Classic [`LogPublisher`].
 ///
-/// Publishes `Error`, `Warning`, `Info`, `Debug`, and typed [`TraceLogEvent`]
-/// events to the system's event stream after consulting its `LoggingFilter`,
-/// carrying the actor path as `log_source` and `pekkoSource`,
-/// `sourceActorSystem` and `pekkoAddress` in MDC, the actor's
-/// [`ActorLogClass`], and any custom logger name set via
-/// `ActorContext::set_logger_name`. Describes the panic payload of a failure
-/// through the system, as the system describes the failures it logs.
+/// Attaches `ActorMdc` fields (`pekkoSource`, `sourceActorSystem`,
+/// `pekkoAddress`, `pekkoTags`, `sourceThread`, and dynamic per-message MDC)
+/// and delegates classic 4-level log dispatch and filter checks directly to
+/// [`LogPublisher`]. Typed `Trace` logs publish [`TraceLogEvent`] through the
+/// same publisher.
 pub(crate) struct KernelActorLogger {
-  event_stream: Option<EventStream>,
+  publisher: Option<LogPublisher>,
   system: WeakActorSystem,
-  actor_log_class: Option<ActorLogClass>,
-  log_source: String,
-  /// The entries that stay the same for the life of the actor. A clone shares
-  /// their values.
+  /// Entries that stay the same for the life of the actor.
   fixed_mdc: Mdc,
-  logger_name: Option<String>,
   extra_mdc: RefCell<BTreeMap<String, String>>,
 }
 
@@ -81,23 +72,21 @@ impl KernelActorLogger {
     if !tags.is_empty() {
       fixed_mdc.insert(PEKKO_TAGS_KEY.to_owned(), MdcValue::from(tags));
     }
-    Self {
-      event_stream: classic.event_stream(),
-      system: classic.system(),
-      actor_log_class: classic.actor_log_class(),
-      log_source,
-      fixed_mdc,
-      logger_name: None,
-      extra_mdc: RefCell::new(BTreeMap::new()),
-    }
+    let publisher = classic.event_stream().map(|stream| {
+      LogPublisher::with_filter(&stream, &log_source, LogClass::ACTOR, stream.logging_filter())
+        .with_actor_log_class(classic.actor_log_class())
+    });
+    Self { publisher, system: classic.system(), fixed_mdc, extra_mdc: RefCell::new(BTreeMap::new()) }
   }
 
   /// Replaces the logger name reported on subsequent events from this actor.
   pub(crate) fn set_logger_name(&mut self, name: &str) {
-    self.logger_name = Some(name.to_owned());
+    if let Some(publisher) = &mut self.publisher {
+      publisher.set_logger_name(name);
+    }
   }
 
-  fn base_mdc(&self) -> Mdc {
+  fn current_mdc(&self) -> Mdc {
     let mut mdc = self.fixed_mdc.clone();
     if let Some(thread_name) = execution_host().current_thread_name() {
       mdc.insert(SOURCE_THREAD_KEY.to_owned(), MdcValue::from(thread_name));
@@ -107,114 +96,35 @@ impl KernelActorLogger {
     }
     mdc
   }
-
-  fn publish_error(&self, stream: &EventStream, message: &str, cause: Option<FailureCause>, marker: Option<LogMarker>) {
-    let mut event = match cause {
-      | Some(cause) => Error::with_failure_cause(&cause, self.log_source.clone(), TYPED_ACTOR_LOG_CLASS, message),
-      | None => Error::new(self.log_source.clone(), TYPED_ACTOR_LOG_CLASS, message),
-    }
-    .with_diagnostics(self.base_mdc(), self.actor_log_class);
-    if let Some(marker) = marker {
-      event = event.with_marker(marker);
-    }
-    if let Some(name) = &self.logger_name {
-      event = event.with_logger_name(name.clone());
-    }
-    stream.publish(event);
-  }
-
-  fn publish_warning(
-    &self,
-    stream: &EventStream,
-    message: &str,
-    cause: Option<FailureCause>,
-    marker: Option<LogMarker>,
-  ) {
-    let mut event = match cause {
-      | Some(cause) => Warning::with_failure_cause(&cause, self.log_source.clone(), TYPED_ACTOR_LOG_CLASS, message),
-      | None => Warning::new(self.log_source.clone(), TYPED_ACTOR_LOG_CLASS, message),
-    }
-    .with_diagnostics(self.base_mdc(), self.actor_log_class);
-    if let Some(marker) = marker {
-      event = event.with_marker(marker);
-    }
-    if let Some(name) = &self.logger_name {
-      event = event.with_logger_name(name.clone());
-    }
-    stream.publish(event);
-  }
-
-  fn publish_info(&self, stream: &EventStream, message: &str, marker: Option<LogMarker>) {
-    let mut event = Info::new(self.log_source.clone(), TYPED_ACTOR_LOG_CLASS, message)
-      .with_diagnostics(self.base_mdc(), self.actor_log_class);
-    if let Some(marker) = marker {
-      event = event.with_marker(marker);
-    }
-    if let Some(name) = &self.logger_name {
-      event = event.with_logger_name(name.clone());
-    }
-    stream.publish(event);
-  }
-
-  fn publish_debug(&self, stream: &EventStream, message: &str, marker: Option<LogMarker>) {
-    let mut event = Debug::new(self.log_source.clone(), TYPED_ACTOR_LOG_CLASS, message)
-      .with_diagnostics(self.base_mdc(), self.actor_log_class);
-    if let Some(marker) = marker {
-      event = event.with_marker(marker);
-    }
-    if let Some(name) = &self.logger_name {
-      event = event.with_logger_name(name.clone());
-    }
-    stream.publish(event);
-  }
-
-  fn publish_trace(&self, stream: &EventStream, message: &str, cause: Option<FailureCause>, marker: Option<LogMarker>) {
-    let mut event = match cause {
-      | Some(cause) => TraceLogEvent::with_failure_cause(&cause, self.log_source.clone(), message),
-      | None => TraceLogEvent::new(self.log_source.clone(), message),
-    }
-    .with_diagnostics(self.base_mdc(), self.actor_log_class);
-    if let Some(marker) = marker {
-      event = event.with_marker(marker);
-    }
-    if let Some(name) = &self.logger_name {
-      event = event.with_logger_name(name.clone());
-    }
-    stream.publish(event);
-  }
-
-  fn is_enabled_with_marker(&self, stream: &EventStream, level: LogLevel, marker: Option<&LogMarker>) -> bool {
-    let filter = stream.logging_filter();
-    match (level, marker) {
-      | (LogLevel::Error, Some(m)) => filter.is_error_enabled_with_marker(self.actor_log_class, &self.log_source, m),
-      | (LogLevel::Error, None) => filter.is_error_enabled(self.actor_log_class, &self.log_source),
-      | (LogLevel::Warn, Some(m)) => filter.is_warning_enabled_with_marker(self.actor_log_class, &self.log_source, m),
-      | (LogLevel::Warn, None) => filter.is_warning_enabled(self.actor_log_class, &self.log_source),
-      | (LogLevel::Info, Some(m)) => filter.is_info_enabled_with_marker(self.actor_log_class, &self.log_source, m),
-      | (LogLevel::Info, None) => filter.is_info_enabled(self.actor_log_class, &self.log_source),
-      | (LogLevel::Debug | LogLevel::Trace, Some(m)) => {
-        filter.is_debug_enabled_with_marker(self.actor_log_class, &self.log_source, m)
-      },
-      | (LogLevel::Debug | LogLevel::Trace, None) => filter.is_debug_enabled(self.actor_log_class, &self.log_source),
-    }
-  }
 }
 
 impl ActorLogger for KernelActorLogger {
   fn log(&self, level: LogLevel, message: &str, cause: Option<FailureCause>, marker: Option<&str>) {
-    let Some(stream) = &self.event_stream else {
+    let Some(publisher) = &self.publisher else {
       return;
     };
     let log_marker = marker.map(LogMarker::new);
-    if !self.is_enabled_with_marker(stream, level, log_marker.as_ref()) {
-      return;
-    }
-    match level {
-      | LogLevel::Error => self.publish_error(stream, message, cause, log_marker),
-      | LogLevel::Warn => self.publish_warning(stream, message, cause, log_marker),
-      | LogLevel::Info => self.publish_info(stream, message, log_marker),
-      | LogLevel::Debug => self.publish_debug(stream, message, log_marker),
-      | LogLevel::Trace => self.publish_trace(stream, message, cause, log_marker),
+    match level.to_classic() {
+      | Some(classic_level) => {
+        publisher.publish_event(classic_level, message, cause.as_ref(), log_marker, || Some(self.current_mdc()));
+      },
+      | None => {
+        if !publisher.is_enabled_with_marker(ClassicLogLevel::Debug, log_marker.as_ref()) {
+          return;
+        }
+        let mut event = match cause {
+          | Some(cause) => TraceLogEvent::with_failure_cause(&cause, publisher.log_source().to_owned(), message),
+          | None => TraceLogEvent::new(publisher.log_source().to_owned(), message),
+        }
+        .with_diagnostics(self.current_mdc(), publisher.actor_log_class());
+        if let Some(marker) = log_marker {
+          event = event.with_marker(marker);
+        }
+        if let Some(name) = publisher.logger_name() {
+          event = event.with_logger_name(name.to_owned());
+        }
+        publisher.publish_custom(event);
+      },
     }
   }
 
@@ -234,9 +144,9 @@ impl ActorLogger for KernelActorLogger {
   }
 
   fn is_enabled(&self, level: LogLevel) -> bool {
-    let Some(stream) = &self.event_stream else {
-      return false;
-    };
-    self.is_enabled_with_marker(stream, level, None)
+    self
+      .publisher
+      .as_ref()
+      .is_some_and(|publisher| publisher.is_enabled(level.to_classic().unwrap_or(ClassicLogLevel::Debug)))
   }
 }

@@ -30,12 +30,11 @@ use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::{
   empty_mdc, ActorLogClass, Debug, Error, Info, LogClass, LogEvent, LogLevel, LogMarker, Mdc, Warning,
 };
-use crate::kernel::actor::supervision::ErrorCause;
+use crate::kernel::actor::supervision::{ErrorCause, FailureCause};
 use crate::kernel::actor::ActorContext;
 use crate::kernel::event::EventStream;
 use crate::kernel::event::EventStreamBus;
 use crate::kernel::event::EventStreamBusWeak;
-use crate::kernel::executor::ACTOR_LOG_CLASS;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -71,6 +70,7 @@ pub struct LogPublisher {
   log_source: String,
   log_class: LogClass,
   actor_log_class: Option<ActorLogClass>,
+  logger_name: Option<String>,
   mdc: Mdc,
   /// The context of an actor's publisher, which the actor's `LoggingReceive`
   /// reads when it logs; `None` until the publisher is bound to an actor. Only
@@ -91,6 +91,7 @@ impl Clone for LogPublisher {
       log_source: self.log_source.clone(),
       log_class: self.log_class,
       actor_log_class: self.actor_log_class,
+      logger_name: self.logger_name.clone(),
       mdc: self.mdc.clone(),
       actor_mdc: None,
       filter: self.filter.clone(),
@@ -134,10 +135,54 @@ impl LogPublisher {
       log_source: log_source.to_string(),
       log_class,
       actor_log_class: None,
+      logger_name: None,
       mdc: empty_mdc(),
       actor_mdc: None,
       filter: Some(filter),
     }
+  }
+
+  /// Associates a concrete source actor type with events from this publisher.
+  #[must_use]
+  pub fn with_actor_log_class(mut self, actor_log_class: Option<ActorLogClass>) -> Self {
+    self.actor_log_class = actor_log_class;
+    self
+  }
+
+  /// Attaches an explicit logger name to every event published by this publisher.
+  #[must_use]
+  pub fn with_logger_name(mut self, logger_name: impl Into<String>) -> Self {
+    self.logger_name = Some(logger_name.into());
+    self
+  }
+
+  /// Replaces the explicit logger name attached to subsequent events.
+  pub fn set_logger_name(&mut self, logger_name: impl Into<String>) {
+    self.logger_name = Some(logger_name.into());
+  }
+
+  /// Returns the source label carried by events from this publisher.
+  #[must_use]
+  pub fn log_source(&self) -> &str {
+    &self.log_source
+  }
+
+  /// Returns the concrete actor type attached to events from this publisher, if any.
+  #[must_use]
+  pub const fn actor_log_class(&self) -> Option<ActorLogClass> {
+    self.actor_log_class
+  }
+
+  /// Returns the explicit logger name attached to events from this publisher, if any.
+  #[must_use]
+  pub fn logger_name(&self) -> Option<&str> {
+    self.logger_name.as_deref()
+  }
+
+  /// Returns the publisher's diagnostic context map.
+  #[must_use]
+  pub const fn mdc(&self) -> &Mdc {
+    &self.mdc
   }
 
   /// Creates the publisher of a part of `system` that is no actor.
@@ -176,8 +221,8 @@ impl LogPublisher {
       return Self { log_source, ..Self::unbound() };
     };
     let filter = event_stream.logging_filter();
-    let publisher = Self::with_filter(&event_stream, &log_source, LogClass::new(ACTOR_LOG_CLASS), filter);
-    Self { actor_log_class: context.actor_log_class(), ..publisher }
+    Self::with_filter(&event_stream, &log_source, LogClass::ACTOR, filter)
+      .with_actor_log_class(context.actor_log_class())
   }
 
   /// Takes the filter out, the one thing of a system that a publisher holds strongly.
@@ -203,8 +248,9 @@ impl LogPublisher {
     Self {
       bus: EventStreamBus::new().downgrade(),
       log_source: String::new(),
-      log_class: LogClass::new(ACTOR_LOG_CLASS),
+      log_class: LogClass::ACTOR,
       actor_log_class: None,
+      logger_name: None,
       mdc: empty_mdc(),
       actor_mdc: None,
       filter: None,
@@ -228,7 +274,7 @@ impl LogPublisher {
       self.filter = Some(event_stream.logging_filter());
     }
     self.log_source = log_source.to_string();
-    self.log_class = LogClass::new(ACTOR_LOG_CLASS);
+    self.log_class = LogClass::ACTOR;
     self.actor_log_class = Some(actor_log_class);
     if self.actor_mdc.is_none() {
       self.actor_mdc =
@@ -292,40 +338,44 @@ impl LogPublisher {
       return;
     }
     let message = format_template(template, args);
-    let mdc = self.mdc.clone();
-    let log_class = self.log_class.value();
-    let actor_log_class = self.actor_log_class;
-    match level {
-      | LogLevel::Off => {},
-      | LogLevel::Error => {
-        self.publish(Error::new(self.log_source.clone(), log_class, &message).with_diagnostics(mdc, actor_log_class))
-      },
-      | LogLevel::Warning => {
-        self.publish(Warning::new(self.log_source.clone(), log_class, &message).with_diagnostics(mdc, actor_log_class))
-      },
-      | LogLevel::Info => {
-        self.publish(Info::new(self.log_source.clone(), log_class, &message).with_diagnostics(mdc, actor_log_class))
-      },
-      | LogLevel::Debug => {
-        self.publish(Debug::new(self.log_source.clone(), log_class, &message).with_diagnostics(mdc, actor_log_class))
-      },
+    self.dispatch_event(level, &message, None, None, self.mdc.clone());
+  }
+
+  /// Publishes a pre-formatted event at `level` carrying an optional `cause`
+  /// and `marker`, consulting the logging filter once and invoking `mdc` only
+  /// when enabled.
+  ///
+  /// When `mdc` returns `None`, this publisher's own diagnostic context is
+  /// used. Causes are attached to `Error` and `Warning` events; `Info` and
+  /// `Debug` drop `cause`, matching Pekko's `Logging`.
+  pub fn publish_event(
+    &self,
+    level: LogLevel,
+    message: &str,
+    cause: Option<&FailureCause>,
+    marker: Option<LogMarker>,
+    mdc: impl FnOnce() -> Option<Mdc>,
+  ) {
+    if !self.is_enabled_with_marker(level, marker.as_ref()) {
+      return;
     }
+    let resolved_mdc = mdc().unwrap_or_else(|| self.mdc.clone());
+    self.dispatch_event(level, message, cause, marker, resolved_mdc);
+  }
+
+  /// Publishes a custom event on the underlying event stream while the stream
+  /// remains alive.
+  pub fn publish_custom<E: Any + Send + Sync>(&self, event: E) {
+    self.bus.publish(event);
   }
 
   /// Publishes a warning event that carries `marker` and formats `template` with `args`.
   ///
   /// Mirrors `MarkerLoggingAdapter.warning(marker, template, args)`.
   pub(crate) fn warning_with_marker<A: fmt::Display>(&self, marker: LogMarker, template: &str, args: &[A]) {
-    let enabled = self
-      .filter
-      .as_ref()
-      .is_none_or(|filter| filter.is_warning_enabled_with_marker(self.actor_log_class, &self.log_source, &marker));
-    if enabled {
+    if self.is_enabled_with_marker(LogLevel::Warning, Some(&marker)) {
       let message = format_template(template, args);
-      let event = Warning::new(self.log_source.clone(), self.log_class.value(), &message)
-        .with_diagnostics(self.mdc.clone(), self.actor_log_class)
-        .with_marker(marker);
-      self.publish(event);
+      self.dispatch_event(LogLevel::Warning, &message, None, Some(marker), self.mdc.clone());
     }
   }
 
@@ -348,8 +398,11 @@ impl LogPublisher {
     }
     let message = format_template(template, args);
     let mdc = self.mdc.clone();
-    let event = Error::with_shared_cause(cause, self.log_source.clone(), self.log_class.value(), &message)
+    let mut event = Error::with_shared_cause(cause, self.log_source.clone(), self.log_class.value(), &message)
       .with_diagnostics(mdc, self.actor_log_class);
+    if let Some(name) = &self.logger_name {
+      event = event.with_logger_name(name.clone());
+    }
     self.publish(event);
   }
 
@@ -375,6 +428,9 @@ impl LogPublisher {
     if let Some(payload) = payload {
       event = event.with_captured_cause(ErrorCause::from_payload(payload));
     }
+    if let Some(name) = &self.logger_name {
+      event = event.with_logger_name(name.clone());
+    }
     self.publish(event);
   }
 
@@ -394,9 +450,12 @@ impl LogPublisher {
     }
     let message = format_template(template, args);
     let cause_message = cause.to_string();
-    let event = Warning::with_cause(cause, self.log_source.clone(), self.log_class.value(), &message, empty_mdc())
+    let mut event = Warning::with_cause(cause, self.log_source.clone(), self.log_class.value(), &message, empty_mdc())
       .with_cause_message(cause_message)
       .with_diagnostics(self.mdc.clone(), self.actor_log_class);
+    if let Some(name) = &self.logger_name {
+      event = event.with_logger_name(name.clone());
+    }
     self.publish(event);
   }
 
@@ -412,6 +471,107 @@ impl LogPublisher {
       | LogLevel::Info => self.is_info_enabled(),
       | LogLevel::Debug => self.is_debug_enabled(),
     }
+  }
+
+  /// Whether an event of `level` with an optional `marker` from this publisher
+  /// is published.
+  ///
+  /// Mirrors `LoggingFilterWithMarker` checks in Pekko's `MarkerLoggingAdapter`.
+  #[must_use]
+  pub fn is_enabled_with_marker(&self, level: LogLevel, marker: Option<&LogMarker>) -> bool {
+    let Some(marker) = marker else {
+      return self.is_enabled(level);
+    };
+    match level {
+      | LogLevel::Off => false,
+      | LogLevel::Error => self
+        .filter
+        .as_ref()
+        .is_none_or(|f| f.is_error_enabled_with_marker(self.actor_log_class, &self.log_source, marker)),
+      | LogLevel::Warning => self
+        .filter
+        .as_ref()
+        .is_none_or(|f| f.is_warning_enabled_with_marker(self.actor_log_class, &self.log_source, marker)),
+      | LogLevel::Info => self
+        .filter
+        .as_ref()
+        .is_none_or(|f| f.is_info_enabled_with_marker(self.actor_log_class, &self.log_source, marker)),
+      | LogLevel::Debug => self
+        .filter
+        .as_ref()
+        .is_none_or(|f| f.is_debug_enabled_with_marker(self.actor_log_class, &self.log_source, marker)),
+    }
+  }
+
+  fn dispatch_event(
+    &self,
+    level: LogLevel,
+    message: &str,
+    cause: Option<&FailureCause>,
+    marker: Option<LogMarker>,
+    mdc: Mdc,
+  ) {
+    match level {
+      | LogLevel::Off => {},
+      | LogLevel::Error => self.dispatch_error(message, cause, marker, mdc),
+      | LogLevel::Warning => self.dispatch_warning(message, cause, marker, mdc),
+      | LogLevel::Info => self.dispatch_info(message, marker, mdc),
+      | LogLevel::Debug => self.dispatch_debug(message, marker, mdc),
+    }
+  }
+
+  fn dispatch_error(&self, message: &str, cause: Option<&FailureCause>, marker: Option<LogMarker>, mdc: Mdc) {
+    let mut event = match cause {
+      | Some(cause) => Error::with_failure_cause(cause, self.log_source.clone(), self.log_class.value(), message),
+      | None => Error::new(self.log_source.clone(), self.log_class.value(), message),
+    }
+    .with_diagnostics(mdc, self.actor_log_class);
+    if let Some(marker) = marker {
+      event = event.with_marker(marker);
+    }
+    if let Some(name) = &self.logger_name {
+      event = event.with_logger_name(name.clone());
+    }
+    self.publish(event);
+  }
+
+  fn dispatch_warning(&self, message: &str, cause: Option<&FailureCause>, marker: Option<LogMarker>, mdc: Mdc) {
+    let mut event = match cause {
+      | Some(cause) => Warning::with_failure_cause(cause, self.log_source.clone(), self.log_class.value(), message),
+      | None => Warning::new(self.log_source.clone(), self.log_class.value(), message),
+    }
+    .with_diagnostics(mdc, self.actor_log_class);
+    if let Some(marker) = marker {
+      event = event.with_marker(marker);
+    }
+    if let Some(name) = &self.logger_name {
+      event = event.with_logger_name(name.clone());
+    }
+    self.publish(event);
+  }
+
+  fn dispatch_info(&self, message: &str, marker: Option<LogMarker>, mdc: Mdc) {
+    let mut event =
+      Info::new(self.log_source.clone(), self.log_class.value(), message).with_diagnostics(mdc, self.actor_log_class);
+    if let Some(marker) = marker {
+      event = event.with_marker(marker);
+    }
+    if let Some(name) = &self.logger_name {
+      event = event.with_logger_name(name.clone());
+    }
+    self.publish(event);
+  }
+
+  fn dispatch_debug(&self, message: &str, marker: Option<LogMarker>, mdc: Mdc) {
+    let mut event =
+      Debug::new(self.log_source.clone(), self.log_class.value(), message).with_diagnostics(mdc, self.actor_log_class);
+    if let Some(marker) = marker {
+      event = event.with_marker(marker);
+    }
+    if let Some(name) = &self.logger_name {
+      event = event.with_logger_name(name.clone());
+    }
+    self.publish(event);
   }
 
   /// Mirrors `LoggingAdapter.isErrorEnabled`.

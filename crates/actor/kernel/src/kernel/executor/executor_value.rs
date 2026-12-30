@@ -105,6 +105,7 @@ use crate::kernel::actor::error::ActorSpawnError;
 use crate::kernel::actor::error::WatchMessageMismatchError;
 use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::logging::EventSink;
+use crate::kernel::actor::logging::LogClass;
 use crate::kernel::actor::logging::Warning;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutState;
 use crate::kernel::actor::scheduler::Cancellable;
@@ -241,7 +242,7 @@ const ASSERTION_ERROR_CAUSE: &str = "AssertionError";
 const ACTOR_KILLED_MESSAGE: &str = "Kill";
 
 /// The log class the ported tests pass for an event an actor raises.
-pub(crate) const ACTOR_LOG_CLASS: i32 = 3;
+pub(crate) const ACTOR_LOG_CLASS: i32 = LogClass::ACTOR.value();
 
 /// The cause Pekko throws when a defunct guardian is asked for a child.
 ///
