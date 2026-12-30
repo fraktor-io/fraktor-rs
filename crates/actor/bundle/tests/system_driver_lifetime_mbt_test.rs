@@ -66,6 +66,7 @@ enum PumpKind {
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(tag = "tag")]
+#[expect(clippy::enum_variant_names, reason = "matches the Quint sum type variants")]
 enum DriverEnd {
   DrivePending,
   DriveTerminated,
@@ -444,8 +445,10 @@ fn matches_the_spec(mode: ReplayMode) {
   assert!(seen_pumps.contains(&PumpKind::Wasm), "walks must cover WasmPump");
 }
 
+type ExpectedDiff = (&'static str, &'static str, &'static str);
+
 fn rejects_each_mutant(mode: ReplayMode) {
-  let mutants: [(&str, &[(&'static str, &str, &str)]); 5] = [
+  let mutants: [(&str, &[ExpectedDiff]); 5] = [
     ("LeavingDriverDiscardsRef", &[("kept", "true", "false"), ("completed", "false", "true")]),
     ("ReleaseDoesNotWakeDriver", &[("driverWoken", "false", "true")]),
     ("DriverKeepsSystemAlive", &[("kept", "true", "false")]),

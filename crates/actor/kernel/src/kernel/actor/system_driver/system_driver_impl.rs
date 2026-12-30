@@ -28,10 +28,6 @@ use crate::kernel::actor::ClassicActorSystemProvider;
 use crate::kernel::execution_host;
 use crate::kernel::executor::Executor;
 
-#[cfg(test)]
-#[path = "system_driver_test.rs"]
-mod tests;
-
 /// Drives an actor system cooperatively without owning it.
 ///
 /// The driver holds only a [`WeakActorSystem`] and the system's

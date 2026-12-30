@@ -159,10 +159,10 @@ fn a_timed_wait_is_refused_on_the_only_context() {
 fn wasm_pump_attach_rejects_wrong_runtime_and_second_driver() {
   let host = Arc::new(FakeHost::default());
   let signal = Arc::new(HostWakeSignal::new(host.clone()));
-  let manual_system = ActorSystem::new("wasm-wrong-runtime", Arc::new(HostBoundary::new(host.clone(), signal)));
+  let manual_system = ActorSystem::new("wasm-wrong-runtime", Arc::new(HostBoundary::new(host, signal)));
   assert_eq!(
     WasmPump::attach(&manual_system).expect_err("manual boundary has no WasmRuntimeSetup"),
-    DriverAttachError::WrongRuntime("WasmRuntimeSetup")
+    DriverAttachError::WrongSetup("WasmRuntimeSetup")
   );
 
   let fixture = fixture();

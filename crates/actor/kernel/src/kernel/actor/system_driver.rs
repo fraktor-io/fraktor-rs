@@ -20,6 +20,8 @@ mod drive_end;
 mod drive_step;
 mod driver_attach_error;
 mod system_driver_impl;
+#[cfg(test)]
+mod system_driver_test;
 
 pub use drive_end::DriveEnd;
 pub use drive_step::DriveStep;

@@ -17,6 +17,7 @@
 //! Real-path `quint-connect` replay of `specs/boundary/tokio_spawner_boundary.qnt`
 //! on a real multi-threaded Tokio runtime.
 
+use core::fmt::{Debug, Formatter, Result as FmtResult};
 use core::time::Duration;
 use std::{cell::RefCell, collections::BTreeSet, env, io, rc::Rc, sync::mpsc, thread};
 
@@ -166,8 +167,8 @@ impl PartialEq for Observed {
 
 impl Eq for Observed {}
 
-impl core::fmt::Debug for Observed {
-  fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl Debug for Observed {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
     self.snapshot.fmt(formatter)
   }
 }
