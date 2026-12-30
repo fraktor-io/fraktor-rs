@@ -20,7 +20,10 @@ mod buffer_allocation_error;
 mod buffer_lease;
 mod buffer_pool;
 pub mod dns;
+mod io_extension;
+pub mod selection_handler;
 
 pub use buffer_allocation_error::BufferAllocationError;
 pub use buffer_lease::BufferLease;
 pub use buffer_pool::BufferPool;
+pub use io_extension::{manager_ref, IoExtension};
