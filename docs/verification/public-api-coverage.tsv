@@ -2151,6 +2151,11 @@ pub const fn fraktor_stream_domain::counting::ElementIndex::new() -> Self	stream
 pub const fn fraktor_stream_domain::counting::ElementsLeft::count_one(&mut self) -> bool	stream-elements-left
 pub const fn fraktor_stream_domain::counting::ElementsLeft::is_empty(self) -> bool	stream-elements-left
 pub const fn fraktor_stream_domain::counting::ElementsLeft::new(count: i64) -> Self	stream-elements-left
+pub const fn fraktor_stream_domain::fanout_publisher::ReaderStep::of(demand: i64, unread: usize, completed: bool) -> Self	stream-fanout-publisher-decision
+pub const fn fraktor_stream_domain::fanout_publisher::UpstreamDemand::after_element(self) -> Option<Self>	stream-fanout-publisher-decision
+pub const fn fraktor_stream_domain::fanout_publisher::UpstreamDemand::after_request(self, highest_demand: i64, room: u32) -> Self	stream-fanout-publisher-decision
+pub const fn fraktor_stream_domain::fanout_publisher::UpstreamDemand::is_pending(self) -> bool	stream-fanout-publisher-decision
+pub const fn fraktor_stream_domain::fanout_publisher::UpstreamDemand::new() -> Self	stream-fanout-publisher-decision
 pub const fn fraktor_stream_domain::file_io::ChunkRead::has_data(self) -> bool	stream-file-read
 pub const fn fraktor_stream_domain::file_io::ChunkRead::is_end_of_file(self) -> bool	stream-file-read
 pub const fn fraktor_stream_domain::file_io::ChunkRead::new(read_bytes: i32, chunk_size: i32) -> Self	data-value
@@ -3533,6 +3538,7 @@ pub enum fraktor_stream_domain::compression::GzipHeaderDecision	stream-compressi
 pub enum fraktor_stream_domain::compression::GzipTrailerDecision	stream-compression-gzip-trailer-decision
 pub enum fraktor_stream_domain::compression::ZstdFinishDecision	stream-compression-zstd-finish-decision
 pub enum fraktor_stream_domain::converters::PermitAcquisition	data-value
+pub enum fraktor_stream_domain::fanout_publisher::ReaderStep	stream-fanout-publisher-decision
 pub enum fraktor_stream_domain::file_io::DispatcherSelection	data-value
 pub enum fraktor_stream_domain::framing::LengthFieldDecision	data-value
 pub enum fraktor_stream_domain::framing::OuterByteClass	data-value
@@ -8079,6 +8085,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::named(self, name: impl
 pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::run(&self, materializer: &StreamMaterializer) -> Result<M, StreamError>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::as_fanout_publisher() -> Self	stream-fanout-publisher-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::as_publisher(fanout: bool) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::async_boundary(self) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::collection() -> Self	stream-seq-sink
@@ -12382,6 +12389,9 @@ pub fraktor_stream_domain::converters::ReadRequest::begin: i32	data-value
 pub fraktor_stream_domain::converters::ReadRequest::length: i32	data-value
 pub fraktor_stream_domain::converters::SinkPullGate::already_pulled: bool	data-value
 pub fraktor_stream_domain::converters::SinkPullGate::queue_remaining: i32	data-value
+pub fraktor_stream_domain::fanout_publisher::ReaderStep::Dispatch	stream-fanout-publisher-decision
+pub fraktor_stream_domain::fanout_publisher::ReaderStep::Finish	stream-fanout-publisher-decision
+pub fraktor_stream_domain::fanout_publisher::ReaderStep::Wait	stream-fanout-publisher-decision
 pub fraktor_stream_domain::file_io::ChunkRead::chunk_size: i32	data-value
 pub fraktor_stream_domain::file_io::ChunkRead::read_bytes: i32	data-value
 pub fraktor_stream_domain::file_io::DispatcherSelection::Attribute	data-value
@@ -13238,6 +13248,7 @@ pub mod fraktor_stream_domain::byte_string_parser	namespace
 pub mod fraktor_stream_domain::compression	namespace
 pub mod fraktor_stream_domain::converters	namespace
 pub mod fraktor_stream_domain::counting	namespace
+pub mod fraktor_stream_domain::fanout_publisher	stream-fanout-publisher-decision
 pub mod fraktor_stream_domain::file_io	namespace
 pub mod fraktor_stream_domain::framing	namespace
 pub mod fraktor_stream_domain::graph_ops	namespace
@@ -14524,6 +14535,7 @@ pub struct fraktor_stream_domain::converters::ReadRequest	data-value
 pub struct fraktor_stream_domain::converters::SinkPullGate	data-value
 pub struct fraktor_stream_domain::counting::ElementIndex	stream-element-index
 pub struct fraktor_stream_domain::counting::ElementsLeft	stream-elements-left
+pub struct fraktor_stream_domain::fanout_publisher::UpstreamDemand	stream-fanout-publisher-decision
 pub struct fraktor_stream_domain::file_io::ChunkRead	data-value
 pub struct fraktor_stream_domain::framing::FrameLengthLimit	data-value
 pub struct fraktor_stream_domain::graph_ops::BalanceDemand	gap-stream-domain

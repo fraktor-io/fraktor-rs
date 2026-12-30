@@ -7066,6 +7066,36 @@
     ],
     "scope": "Replays Merge and MergePrioritized demand, arrival/priority selection, and eager-complete semantics on GraphInterpreter against fanin_merge_variants.qnt."
   },
+  "stream-fanout-publisher-decision": {
+    "lean": [
+      "tools/lean/product/FanoutPublisher/Proofs.lean#step_follows_the_dispatch_loop",
+      "tools/lean/product/FanoutPublisher/Proofs.lean#request_adds_what_is_desired",
+      "tools/lean/product/FanoutPublisher/Proofs.lean#element_was_requested",
+      "tools/lean/product/FanoutPublisher/Proofs.lean#pulls_iff_an_element_is_missing",
+      "tools/lean/product/FanoutPublisher/Proofs.lean#every_requested_element_has_a_place",
+      "tools/lean/product/FanoutPublisher/Proofs.lean#an_element_never_overflows"
+    ],
+    "scope": "UpstreamDemand requests what the subscriber that wants most still misses, within the room of the buffer, and counts every element that arrives. ReaderStep gives a subscriber its next element, completes it once it has read everything, or lets it wait."
+  },
+  "stream-fanout-publisher-sink": {
+    "mbt": [
+      "stream-fanout-publisher-sink",
+      "stream-fanout-publisher-sink-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/fanout_publisher_sink_contract.qnt#theFastestIsNotTooFarAhead",
+      "crates/stream/kernel/specs/interface/fanout_publisher_sink_contract.qnt#aSubscriberMissesNothing",
+      "crates/stream/kernel/specs/interface/fanout_publisher_sink_contract.qnt#aDemandIsServedAtOnce",
+      "crates/stream/kernel/specs/interface/fanout_publisher_sink_contract.qnt#theStageWantsWhatIsMissing",
+      "crates/stream/kernel/specs/interface/fanout_publisher_sink_contract.qnt#theBufferHasRoomForWhatIsWanted",
+      "crates/stream/kernel/specs/interface/fanout_publisher_sink_contract.qnt#aCompletedSubscriberHasEverything",
+      "crates/stream/kernel/specs/interface/fanout_publisher_sink_contract.qnt#theLastToLeaveCancelsTheSender",
+      "crates/stream/kernel/specs/interface/fanout_publisher_sink_contract.qnt#whoStaysToTheEndHasSomethingToRead",
+      "crates/stream/kernel/specs/interface/fanout_publisher_sink_contract.qnt#aFailureReachesEverySubscriber",
+      "crates/stream/kernel/specs/interface/fanout_publisher_sink_contract.qnt#onlyAnUnusedPublisherTimesOut"
+    ],
+    "scope": "Sink::as_fanout_publisher serves several subscribers from one buffer. The slowest subscriber holds the fastest one back, a late one starts at the oldest element, and each gets what it asked for in order. It completes who has read everything, tells everyone about a failure, cancels the upstream when the last subscriber leaves, and times out when nobody subscribes."
+  },
   "stream-fanout-routing-runtime": {
     "mbt": [
       "stream-fanout-routing"
