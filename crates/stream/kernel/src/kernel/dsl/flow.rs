@@ -29,7 +29,10 @@ use super::{
 use crate::kernel::{
   attributes::Attributes,
   error::{NeverMaterializedError, StreamError},
-  graph_ops::{junction::Concat, GraphFlow, GraphFragment},
+  graph_ops::{
+    junction::{Concat, Interleave, JunctionConfigError},
+    GraphFlow, GraphFragment,
+  },
   materializer::StreamMaterializer,
   operators::{
     basic_sources_sinks::SinkValue,
@@ -386,6 +389,29 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
     self.via_stage(StatefulMapConcatStage::with_accumulator(factory))
   }
 
+  /// Emits `segment_size` elements of this flow, then as many of each of `those` in turn, and starts
+  /// again (`Flow.interleaveAll`, `Flow.scala:3470-3483`).
+  ///
+  /// An input that completes loses its turn. The stream completes with its last input, or with its first
+  /// one if `eager_close`, and fails with any of them. Without `those` this flow stays as it is, whatever
+  /// `segment_size` is.
+  ///
+  /// # Errors
+  ///
+  /// Returns a [`JunctionConfigError`] if there are `those` and `segment_size` is zero, or if a number
+  /// exceeds `u32::MAX`.
+  pub fn interleave_all<Mat2: Send + 'static>(
+    self,
+    those: Vec<Source<Out, Mat2>>,
+    segment_size: usize,
+    eager_close: bool,
+  ) -> Result<Self, JunctionConfigError> {
+    if those.is_empty() {
+      return Ok(self);
+    }
+    Ok(self.via(Flow::interleaving(those, segment_size, eager_close)?))
+  }
+
   /// Transforms the materialized value of this flow (`Flow.mapMaterializedValue`).
   #[must_use]
   pub fn map_materialized_value<Mat2: Send + 'static>(
@@ -465,6 +491,26 @@ impl<T: Send + 'static> Flow<T, T, NotUsed> {
         Ok((FlowShape::new(concat.inlets()[1], concat.outlet()), unused))
       }),
     }
+  }
+
+  /// Interleaves the upstream with `those`, which take the inlets behind it.
+  pub(super) fn interleaving<Mat2: Send + 'static>(
+    those: Vec<Source<T, Mat2>>,
+    segment_size: usize,
+    eager_close: bool,
+  ) -> Result<Self, JunctionConfigError> {
+    let stage = Interleave::<T>::new(those.len() + 1, segment_size, eager_close)?;
+    let graph = GraphFragment::new(move |builder| {
+      let interleave = builder.add_with_detached_inputs(stage)?;
+      for (that, inlet) in those.iter().zip(&interleave.inlets()[1..]) {
+        let (outlet, value) = that.graph().add_to(builder)?;
+        builder.discard(value)?;
+        builder.connect(outlet, *inlet)?;
+      }
+      let unused = builder.not_used();
+      Ok((FlowShape::new(interleave.in_port(0), interleave.outlet()), unused))
+    });
+    Ok(Self { graph })
   }
 
   /// Creates a reusable `log` stage logging each element via [`fmt::Display`] (`Flow.log`).
