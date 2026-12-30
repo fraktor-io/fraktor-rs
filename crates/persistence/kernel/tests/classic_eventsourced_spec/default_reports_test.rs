@@ -21,12 +21,17 @@
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    logging::{Error, Info, LogEvent},
+    logging::{Error, Info, LogEvent, Warning},
     UnhandledMessage,
   },
   event::EventClass,
 };
-use fraktor_persistence_kernel::{adapter::PersistentRepr, snapshot::protocol::SelectedSnapshot};
+use fraktor_persistence_kernel::{
+  adapter::PersistentRepr,
+  snapshot::protocol::{
+    delete_many::DeleteSnapshotsFailure, DeleteSnapshotFailure, SaveSnapshotFailure, SelectedSnapshot, SnapshotMetadata,
+  },
+};
 
 use super::*;
 
@@ -132,6 +137,9 @@ impl Listener {
     if let Some(error) = message.downcast_ref::<Error>() {
       return format!("error: {} ({})", error.message().unwrap_or_default(), error.cause_message().unwrap_or_default());
     }
+    if let Some(warning) = message.downcast_ref::<Warning>() {
+      return format!("warning: {}", warning.message().unwrap_or_default());
+    }
     if let Some(info) = message.downcast_ref::<Info>() {
       return format!("info: {}", info.message().unwrap_or_default());
     }
@@ -142,9 +150,11 @@ impl Listener {
       let state = snapshot.downcast_ref::<String>().expect("a state");
       return format!("unhandled: offer {} of {state}", metadata.sequence_nr);
     }
-    let repr = unhandled.downcast_ref::<KernelArc<PersistentRepr>>().expect("a replayed event");
-    let event = repr.payload.downcast_ref::<String>().expect("an event");
-    format!("unhandled: {} of {} at {}", event, repr.persistence_id, repr.sequence_nr)
+    if let Some(repr) = unhandled.downcast_ref::<KernelArc<PersistentRepr>>() {
+      let event = repr.payload.downcast_ref::<String>().expect("an event");
+      return format!("unhandled: {} of {} at {}", event, repr.persistence_id, repr.sequence_nr);
+    }
+    format!("unhandled: {}", unhandled.display_text())
   }
 }
 
@@ -205,6 +215,10 @@ impl PersistentActorBehavior for PlainActor {
   }
 
   fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError> {
+    if !message.is::<String>() {
+      ctx.unhandled(message);
+      return Ok(());
+    }
     ctx.persist(message, |actor, ctx, _| {
       actor.log.lock().expect("log").push(format!("stored@{}", ctx.last_sequence_nr()));
       Ok(())
@@ -255,7 +269,12 @@ impl Scene {
       let log = Arc::clone(&log);
       system.actor_of(Props::new(move || Listener(Arc::clone(&log))))
     };
-    for class in [EventClass::of::<Error>(), EventClass::of::<Info>(), EventClass::of::<UnhandledMessage>()] {
+    for class in [
+      EventClass::of::<Error>(),
+      EventClass::of::<Warning>(),
+      EventClass::of::<Info>(),
+      EventClass::of::<UnhandledMessage>(),
+    ] {
       assert!(system.event_stream().subscribe(Some(listener.clone()), class));
     }
     Self { system, refusal, log }
@@ -370,4 +389,47 @@ fn a_skipped_snapshot_is_an_info_in_the_log() {
     "info: Snapshot load error for persistenceId [plain]. Replaying all events since snapshot-is-optional=true";
   assert_eq!(logged, [info]);
   assert_eq!(seen, ["event@1", "event@2", "event@3", "completed@3"]);
+}
+
+/// `Eventsourced.scala:315-343`: command-side `unhandled` warns on snapshot and delete failures,
+/// mutes `RecoveryCompleted`, and forwards any other message to `ActorContext::unhandled`.
+#[test]
+fn unhandled_command_failures_warn_mute_recovery_completed_and_forward_others() {
+  let mut scene = Scene::new(true, false);
+  let actor = scene.start(STORE, Recovering::Handles);
+  scene.taken();
+
+  for sequence_nr in [0_u64, 1, 7, u64::MAX] {
+    let cause = ActorError::message(format!("storage unavailable at {sequence_nr}"));
+    let metadata = SnapshotMetadata { persistence_id: "plain".into(), sequence_nr, timestamp_millis: 7 };
+    let criteria = SnapshotSelection {
+      min_sequence_nr: 0,
+      max_sequence_nr: sequence_nr,
+      min_timestamp_millis: 0,
+      max_timestamp_millis: u64::MAX,
+    };
+
+    actor.tell(RecoveryEvent::RecoveryCompleted, actor.no_sender());
+    actor.tell(SaveSnapshotFailure { metadata: metadata.clone(), cause: cause.clone() }, actor.no_sender());
+    actor.tell(DeleteSnapshotFailure { metadata, cause: cause.clone() }, actor.no_sender());
+    actor.tell(DeleteSnapshotsFailure { criteria, cause: cause.clone() }, actor.no_sender());
+    actor.tell(DeleteMessagesFailure { cause, to_sequence_nr: sequence_nr }, actor.no_sender());
+    actor.tell(sequence_nr, actor.no_sender());
+    scene.system.run_until_idle();
+
+    let seen = scene.taken();
+    let expected_cause = format!("storage unavailable at {sequence_nr}");
+    let expected_delete =
+      format!("warning: Failed to deleteMessages toSequenceNr [{sequence_nr}] for persistenceId [plain] due to [");
+    assert_eq!(seen.len(), 5, "{seen:?}");
+    assert!(seen[0].starts_with("warning: Failed to saveSnapshot given metadata ["), "{seen:?}");
+    assert!(seen[0].contains(&expected_cause), "{seen:?}");
+    assert!(seen[1].starts_with("warning: Failed to deleteSnapshot given metadata ["), "{seen:?}");
+    assert!(seen[1].contains(&expected_cause), "{seen:?}");
+    assert!(seen[2].starts_with("warning: Failed to deleteSnapshots given criteria ["), "{seen:?}");
+    assert!(seen[2].contains(&expected_cause), "{seen:?}");
+    assert!(seen[3].starts_with(&expected_delete), "{seen:?}");
+    assert!(seen[3].contains(&expected_cause), "{seen:?}");
+    assert_eq!(seen[4], format!("unhandled: {sequence_nr}"));
+  }
 }
