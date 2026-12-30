@@ -36,13 +36,18 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef as ClassicActorRef,
     actor_system::WeakActorSystem,
     logging::{Error, Info},
+    setup::ActorSystemSetup,
     supervision::ActorError,
   },
   event::EventClass,
   message::Message,
+  serialization::{
+    setup::{SerializationSetup, SerializerDetails},
+    DeserializeContext, SerializableType, SerializationError, SerializationSettings, Serializer, SerializerId,
+  },
 };
 use fraktor_actor_typed_kernel::{
-  actor_ref::ActorRef,
+  actor_ref::{ActorRef, ActorRefResolver},
   behavior::{
     poison_pill::{PoisonPill, PoisonPillInterceptor},
     Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SupervisorStrategy,
@@ -53,6 +58,46 @@ use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit, behavior_test_kit::BehaviorTestKit, logging_test_kit::LoggingEvent,
 };
 use serde::Deserialize;
+
+struct PillCodec(Message);
+
+impl Serializer for PillCodec {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(9001)
+  }
+
+  fn class_name(&self) -> &str {
+    "replay.PillCodec"
+  }
+
+  fn include_manifest(&self) -> bool {
+    false
+  }
+
+  fn to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError> {
+    assert!(message.is::<PoisonPill>());
+    Ok(Vec::new())
+  }
+
+  fn deserialize_binary(
+    &self,
+    _bytes: &[u8],
+    _manifest: Option<&SerializableType>,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    Ok(self.0.clone())
+  }
+}
+
+fn keeping_pills() -> ActorSystemSetup {
+  let serialization = SerializationSetup::new(|cx| {
+    let pill = cx.types().register::<PoisonPill>("replay.PoisonPill");
+    let codec = Arc::new(PillCodec(Message::new(PoisonPill)));
+    vec![SerializerDetails::new("pill", codec, vec![pill])]
+  });
+  let settings = SerializationSettings::default().with_serialize_messages(true).with_no_verification_prefixes(&[]);
+  ActorSystemSetup::empty().with_setup(settings).with_setup(serialization)
+}
 
 #[derive(Default)]
 struct Counters {
@@ -136,6 +181,7 @@ fn scope(name: &str) -> BTreeMap<String, String> {
 
 struct Replay {
   kit: ActorTestKit,
+  keep_pill: bool,
   system: WeakActorSystem,
   counters: Arc<Counters>,
   logs: Arc<Mutex<Vec<LoggingEvent>>>,
@@ -145,8 +191,9 @@ struct Replay {
 }
 
 impl Replay {
-  fn new() -> Self {
-    let kit = ActorTestKit::new("TypedStopAndMdcMbt");
+  fn new(keep_pill: bool) -> Self {
+    let setup = if keep_pill { keeping_pills() } else { ActorSystemSetup::empty() };
+    let kit = ActorTestKit::with_setup("TypedStopAndMdcMbt", setup);
     let system = kit.system().classic().downgrade();
     let logs = Arc::new(Mutex::new(Vec::new()));
     let kept = Arc::clone(&logs);
@@ -161,7 +208,16 @@ impl Replay {
     for class in [EventClass::of::<Info>(), EventClass::of::<Error>()] {
       kit.system().classic().event_stream().subscribe(Some(subscriber.clone()), class);
     }
-    Self { kit, system, counters: Arc::new(Counters::default()), logs, subscriber, actor: Spawned::None, booms: 0 }
+    Self {
+      kit,
+      keep_pill,
+      system,
+      counters: Arc::new(Counters::default()),
+      logs,
+      subscriber,
+      actor: Spawned::None,
+      booms: 0,
+    }
   }
 
   fn callback(&self) -> impl Fn() + Send + Sync + 'static {
@@ -245,6 +301,10 @@ impl Replay {
 
   fn tell_poison_pill(&self) {
     match &self.actor {
+      | Spawned::Text(actor) if self.keep_pill => {
+        let resolver = ActorRefResolver::get(self.kit.system());
+        resolver.resolve_actor_ref::<PoisonPill>(&resolver.to_serialization_format(actor)).tell(PoisonPill);
+      },
       | Spawned::Text(actor) => actor.unsafe_upcast::<PoisonPill>().tell(PoisonPill),
       | Spawned::Any(actor) => actor.unsafe_upcast::<PoisonPill>().tell(PoisonPill),
       | Spawned::Pill(actor) => actor.tell(PoisonPill),
@@ -326,8 +386,16 @@ fn runs(json: &str) -> Vec<(String, Vec<Row>)> {
     .collect()
 }
 
-fn replay(rows: &[Row]) -> Result<(), Box<Diverged>> {
-  let mut replay = Replay::new();
+fn pill_retention_cases(rows: &[Row]) -> &'static [bool] {
+  if rows.iter().any(|row| driven(&row.action) == "tellPoisonPill") {
+    &[false, true]
+  } else {
+    &[false]
+  }
+}
+
+fn replay(rows: &[Row], keep_pill: bool) -> Result<(), Box<Diverged>> {
+  let mut replay = Replay::new(keep_pill);
   let mut result = Ok(());
   for row in rows {
     replay.step(&row.action);
@@ -346,8 +414,10 @@ fn typed_stop_and_mdc_replays_the_selected_runs() {
   let runs = runs(include_str!("typed_stop_and_mdc_traces.json"));
   assert_eq!(runs.len(), 8, "every run of the fixture is replayed");
   for (run, rows) in runs {
-    if let Err(diverged) = replay(&rows) {
-      panic!("{run}: {diverged:?}");
+    for &keep_pill in pill_retention_cases(&rows) {
+      if let Err(diverged) = replay(&rows, keep_pill) {
+        panic!("{run}, keep_pill={keep_pill}: {diverged:?}");
+      }
     }
   }
 }
@@ -358,10 +428,12 @@ fn rejects(json: &str, step: &str, parted: impl Fn(&Observed, &Observed) -> bool
   let runs = runs(json);
   assert_eq!(runs.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), [format!("{step}Test")]);
   for (run, rows) in runs {
-    match replay(&rows).map_err(|diverged| *diverged) {
-      | Err(Diverged { step: at, model, real }) if at == step && parted(&model, &real) => {},
-      | Ok(()) => panic!("{run}: the actor follows the broken model"),
-      | Err(diverged) => panic!("{run}: the replay must part at {step}: {diverged:?}"),
+    for &keep_pill in pill_retention_cases(&rows) {
+      match replay(&rows, keep_pill).map_err(|diverged| *diverged) {
+        | Err(Diverged { step: at, model, real }) if at == step && parted(&model, &real) => {},
+        | Ok(()) => panic!("{run}: the actor follows the broken model"),
+        | Err(diverged) => panic!("{run}: the replay must part at {step}: {diverged:?}"),
+      }
     }
   }
 }
