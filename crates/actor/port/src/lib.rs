@@ -39,6 +39,7 @@ mod execution_failure;
 mod execution_host;
 pub mod executor;
 pub mod id;
+pub mod io;
 mod process_exit;
 mod queue_condition;
 mod queue_condition_factory;
