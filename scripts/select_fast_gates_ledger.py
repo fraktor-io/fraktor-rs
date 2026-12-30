@@ -93,7 +93,9 @@ def ledger_registered_inputs(ledger_path: Path = LEDGER_NODES) -> tuple[set[str]
         )
         return set(), ("crates/*.rs",)
     try:
-        doc = yaml.safe_load(ledger_path.read_text(encoding="utf-8"))
+        text = ledger_path.read_text(encoding="utf-8")
+        # The C parser gives the same document in a fraction of the time where PyYAML was built with it.
+        doc = yaml.load(text, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
     except (yaml.YAMLError, ValueError):
         return set(), ("crates/*.rs",)  # an unreadable ledger: every crate Rust change selects ledger
     return _ledger_inputs_from_doc(doc)
