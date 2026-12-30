@@ -212,6 +212,39 @@ const PORT_TEST: &str =
    --locked -p fraktor-actor --features tokio --test port_contract\n";
 
 /// Shared steps have the same digest after removing the split job's `id` and shard condition.
+/// Dropping any one trigger rule of `check-tests-workspace` starts both shards where they must not
+/// run, or hides them where they must, so each one is refused.
+#[test]
+fn every_trigger_rule_of_the_workspace_shards_is_required() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = copy_workflow_repo(&repo);
+  let path = root.path().join(".github/workflows/ci.yml");
+  let original = fs::read_to_string(&path).unwrap();
+  let start = original.find("\n  check-tests-workspace:\n").unwrap();
+  let end = start + original[start..].find("draft) }}\n").unwrap();
+  let condition = &original[start..end];
+  for (rule, from, to) in [
+    ("merge_group", " && github.event_name != 'merge_group'", ""),
+    (
+      "workflow_dispatch",
+      " && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check')",
+      "",
+    ),
+    ("docs-only=true", " && needs.pr-ci-jobs.outputs.docs-only != 'true'", ""),
+    ("schedule", " && needs.schedule-gate.outputs.defer != 'true'", ""),
+    ("nightly schedule", "github.event.schedule == '17 3 * * *' || ", ""),
+    ("Draft PR", " && github.event.pull_request.", " && !github.event.pull_request."),
+  ] {
+    assert_eq!(condition.matches(from).count(), 1, "{rule}");
+    let changed = condition.replacen(from, to, 1);
+    fs::write(&path, format!("{}{changed}{}", &original[..start], &original[end..])).unwrap();
+    let output =
+      Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && error.contains("layout=false"), "{rule}: {error}");
+  }
+}
+
 #[test]
 fn single_layout_digests_match_the_split_steps() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -1307,36 +1340,48 @@ fn workflow_and_local_drift_are_rejected() {
       "missing local script scripts/check_workflows.py",
     ),
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
+    // Each shard builds its half and leaves the evidence of it; check-tests joins both halves.
+    (ci, " --shard-inventory \"$RUNNER_TEMP/cargo-inventory-${{ matrix.shard }}.json\"", "", "layout=false"),
+    (ci, "check-run --workspace-shard \"${{ matrix.shard }}/2\"", "check-run --workspace-shard \"1/2\"", "layout=false"),
+    (ci, "            ${{ runner.temp }}/cargo-inventory-${{ matrix.shard }}.json\n", "", "layout=false"),
     (
       ci,
-      "check-inventory --write-record \"$RUNNER_TEMP/cargo-inventory.json\"",
-      "check-inventory",
+      "          name: check-tests-shard-${{ matrix.shard }}\n",
+      "          name: check-tests-shard-1\n",
       "layout=false",
     ),
     (
       ci,
-      "            ${{ runner.temp }}/cargo-inventory.json\n",
-      "",
+      "cargo-inventory-${{ matrix.shard }}.json\n          if-no-files-found: error\n",
+      "cargo-inventory-${{ matrix.shard }}.json\n          if-no-files-found: ignore\n",
       "layout=false",
     ),
     (
       ci,
-      "check-inventory --verify-record \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory.json\"",
-      "check-inventory",
+      "      - name: Upload shard report and Cargo inventory\n",
+      "      - name: Upload shard report and Cargo inventory\n        if: ${{ matrix.shard == 1 }}\n",
       "layout=false",
     ),
     (
       ci,
-      "check-run --merge-shards --inventory \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory.json\"",
+      "      fail-fast: false\n      matrix:\n        shard: [1, 2]\n    # Rendered",
+      "      fail-fast: false\n      matrix:\n        shard: [1]\n    # Rendered",
+      "layout=false",
+    ),
+    (
+      ci,
+      " \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/cargo-inventory-2.json\"",
+      " \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory-1.json\"",
+      "layout=false",
+    ),
+    (
+      ci,
+      "check-run --merge-shards --inventory \"$RUNNER_TEMP/cargo-inventory.json\"",
       "check-run --merge-shards",
       "layout=false",
     ),
-    (
-      ci,
-      "      - name: Download workspace nextest shard reports\n        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4\n        with:\n          pattern: check-tests-shard-*\n          path: ${{ runner.temp }}/check-tests-shards\n      - name: check-inventory\n        id: Inventory\n        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --verify-record \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory.json\"",
-      "      - name: check-inventory\n        id: Inventory\n        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --verify-record \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory.json\"\n      - name: Download workspace nextest shard reports\n        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4\n        with:\n          pattern: check-tests-shard-*\n          path: ${{ runner.temp }}/check-tests-shards",
-      "layout=false",
-    ),
+    (ci, "          pattern: check-tests-shard-*\n", "          pattern: check-tests-shard-1\n", "layout=false"),
+    (ci, "      - name: check-inventory\n        id: Inventory\n", "      - name: check-inventory\n        id: Inventory\n        if: ${{ always() }}\n", "layout=false"),
     // A failed, cancelled or skipped check-loom must never leave check-tests green.
     (ci, " && needs.check-loom.result == 'success'", "", "layout=false"),
     (ci, "needs.check-loom.result == 'success'", "needs.check-loom.result != 'failure'", "layout=false"),

@@ -1,0 +1,13 @@
+#!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
+# Stands in front of Cargo for tests/workspace_shard_cli.rs (#2337). It writes down each call and
+# answers for nextest. The real Cargo prints the unit graphs and builds.
+echo "$*" >> "$RECORD"
+case "$*" in
+  "nextest list"*) cat "$ANSWERS/list.json" ;;
+  "nextest run"*)
+    cat "$ANSWERS/run.jsonl"
+    exit "${NEXTEST_STATUS:-0}"
+    ;;
+  *) exec "$REAL_CARGO" "$@" ;;
+esac

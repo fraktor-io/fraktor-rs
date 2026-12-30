@@ -257,12 +257,13 @@ jobs:
         with:
           pattern: check-tests-shard-*
           path: ${{ runner.temp }}/check-tests-shards
+      # Joins the inventories of both shards and compares them with the unit graph; builds nothing.
       - name: check-inventory
         id: Inventory
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --verify-record "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory.json"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --merge-shards "$RUNNER_TEMP/cargo-inventory.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory-1.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/cargo-inventory-2.json"
       - name: check-run
         id: Nextest
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-shards --inventory "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory.json" "$RUNNER_TEMP/mbt-test-lists/workspace.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/shard-1.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/shard-2.json"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-shards --inventory "$RUNNER_TEMP/cargo-inventory.json" "$RUNNER_TEMP/mbt-test-lists/workspace.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/shard-1.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/shard-2.json"
       # Keep the registry's logical job "check" for workspace.json and the feature selections of
       # shard 1; tool replays are verified in check-tools (#922, #2075).
       - name: MBT replays are selected
@@ -299,9 +300,9 @@ jobs:
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests
 
   # Sharded workspace nextest execution for pull_request / schedule / workflow_dispatch (#2070).
-  # Splits the ~15-minute workspace test run across 2 parallel shards with fail-fast: false so
-  # contributors see all failures in one run while cutting wall-clock latency roughly in half.
-  # check-tests merges both shard receipts and verifies full workspace test completeness.
+  # Each shard compiles and runs its own half of the workspace test executables, split as in
+  # merge-group-tests (#2177), with fail-fast: false so contributors see all failures in one run.
+  # check-tests merges both reports and inventories and verifies that no test is missing.
   check-tests-workspace:
     needs: [pr-ci-jobs, schedule-gate]
     if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
@@ -332,7 +333,8 @@ jobs:
       - uses: ./.github/actions/cargo-build-jobs
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: check-tests-${{ runner.arch }}
+          # A key of its own, because shard 1 builds third-party crates that shard 2 does not need.
+          key: check-tests-${{ runner.arch }}-${{ matrix.shard }}
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/cargo-make
       - name: Download nextest archive
@@ -341,11 +343,10 @@ jobs:
         run: makers ci-check-workflows-download
       - name: install-nextest
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- install-nextest "$RUNNER_TEMP/nextest.tar.gz" "$RUNNER_TEMP/nextest-bin"
+      # Builds and runs the half of the test executables that `xtask merge-group-split` gives this
+      # shard, and writes the report and the inventory of that half.
       - name: Run workspace nextest shard
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --partition "${{ matrix.shard }}/2" --shard-report "$RUNNER_TEMP/shard-${{ matrix.shard }}.json"
-      - name: Write workspace Cargo inventory (shard 1)
-        if: ${{ matrix.shard == 1 }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --write-record "$RUNNER_TEMP/cargo-inventory.json"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --workspace-shard "${{ matrix.shard }}/2" --shard-report "$RUNNER_TEMP/shard-${{ matrix.shard }}.json" --shard-inventory "$RUNNER_TEMP/cargo-inventory-${{ matrix.shard }}.json"
       # The suites below need features that the workspace build does not enable.
       - name: cargo test (port contracts with tokio)
         id: Port
@@ -369,22 +370,13 @@ jobs:
           path: ${{ runner.temp }}/mbt-test-lists
           if-no-files-found: error
           retention-days: 1
-      - name: Upload shard 1 report and Cargo inventory
-        if: ${{ matrix.shard == 1 }}
+      - name: Upload shard report and Cargo inventory
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: check-tests-shard-1
+          name: check-tests-shard-${{ matrix.shard }}
           path: |
-            ${{ runner.temp }}/shard-1.json
-            ${{ runner.temp }}/cargo-inventory.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Upload shard 2 report
-        if: ${{ matrix.shard == 2 }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: check-tests-shard-2
-          path: ${{ runner.temp }}/shard-2.json
+            ${{ runner.temp }}/shard-${{ matrix.shard }}.json
+            ${{ runner.temp }}/cargo-inventory-${{ matrix.shard }}.json
           if-no-files-found: error
           retention-days: 1
 

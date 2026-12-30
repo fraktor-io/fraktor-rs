@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::merge_group_split::place]:
-    Source: 'check-domain/src/merge_group_split.rs', lines 32:0-44:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 33:0-45:1
     Visibility: public -/
 def merge_group_split.place
   (kind : merge_group_split.SuiteKind) (pinned_second : Bool)
@@ -43,7 +43,7 @@ def merge_group_split.place
     ok merge_group_split.Placement.Unsupported
 
 /-- [check_domain::merge_group_split::split_verdict]:
-    Source: 'check-domain/src/merge_group_split.rs', lines 74:0-88:1
+    Source: 'check-domain/src/merge_group_split.rs', lines 75:0-89:1
     Visibility: public -/
 def merge_group_split.split_verdict
   (facts : merge_group_split.SplitFacts) :
@@ -64,5 +64,22 @@ def merge_group_split.split_verdict
           if facts.built_twice > 0#u32
           then ok merge_group_split.SplitVerdict.BuiltTwice
           else ok merge_group_split.SplitVerdict.Complete
+
+/-- [check_domain::merge_group_split::inventory_verdict]:
+    Source: 'check-domain/src/merge_group_split.rs', lines 160:0-170:1
+    Visibility: public -/
+def merge_group_split.inventory_verdict
+  (facts : merge_group_split.InventoryFacts) :
+  Result merge_group_split.InventoryVerdict
+  := do
+  if facts.absent > 0#u32
+  then ok merge_group_split.InventoryVerdict.Absent
+  else
+    if facts.unplanned > 0#u32
+    then ok merge_group_split.InventoryVerdict.Unplanned
+    else
+      if facts.missing > 0#u32
+      then ok merge_group_split.InventoryVerdict.Missing
+      else ok merge_group_split.InventoryVerdict.Complete
 
 end check_domain

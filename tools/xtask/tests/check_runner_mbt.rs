@@ -260,9 +260,10 @@ fn find_git_binary() -> PathBuf {
   env::split_paths(&path).map(|dir| dir.join("git")).find(|candidate| candidate.is_file()).expect("git on PATH")
 }
 
+/// A repository with one commit, a PATH with git and without cargo, and the inventory that
+/// `check-inventory --merge-shards` wrote for that commit.
 #[cfg(unix)]
-fn setup_fake_inventory_workspace(dir: &std::path::Path) -> (PathBuf, PathBuf, String) {
-  let bin_dir = PathBuf::from(STUBS).join("inventory");
+fn setup_inventory(dir: &std::path::Path) -> (PathBuf, PathBuf, Value, String) {
   let git_only_bin = dir.join("git-only-bin");
   fs::create_dir(&git_only_bin).unwrap();
   std::os::unix::fs::symlink(find_git_binary(), git_only_bin.join("git")).unwrap();
@@ -271,72 +272,31 @@ fn setup_fake_inventory_workspace(dir: &std::path::Path) -> (PathBuf, PathBuf, S
   git_in(dir, &["add", "Cargo.toml"]);
   git_in(dir, &["commit", "-q", "-m", "commit A"]);
   let rev_a = git_in(dir, &["rev-parse", "--verify", "HEAD^{commit}"]);
+  let artifact = inventory_of(&rev_a);
+  let inv = dir.join("cargo-inventory.json");
+  fs::write(&inv, artifact.to_string()).unwrap();
+  (inv, git_only_bin, artifact, rev_a)
+}
 
-  let manifest_path = dir.canonicalize().unwrap().join("Cargo.toml");
-  let compiler_msg = json!({
-    "reason": "compiler-artifact",
-    "manifest_path": manifest_path,
-    "target": {"name": "demo", "kind": ["test"]},
-    "profile": {"test": true},
-    "executable": bin_dir.join("demo-test-bin"),
-  });
-  let nextest_list = json!({
-    "test-count": 3,
-    "rust-suites": {
-      "demo::demo": {
-        "package-name": "demo",
-        "binary-name": "demo",
-        "kind": "test",
-        "status": "listed",
-        "testcases": {
-          "a": {"kind": "test", "ignored": false, "filter-match": {"status": "matches"}},
-          "b": {"kind": "test", "ignored": false, "filter-match": {"status": "matches"}},
-          "ign": {"kind": "test", "ignored": true, "filter-match": {"status": "mismatch", "reason": "ignored"}}
-        }
-      }
+#[cfg(unix)]
+fn inventory_of(revision: &str) -> Value {
+  json!({
+    "revision": revision,
+    "record": {
+      "job": "check", "step": "cargo test", "command": ["cargo", "test", "--locked", "--workspace"], "error": null,
+      "binaries": [{
+        "package": "demo", "manifest": "Cargo.toml", "target": "demo", "kinds": ["test"], "listed": true,
+        "mode": "normal", "compiled": ["a", "b", "ign"], "ignored": ["ign"], "selected": ["a", "b"]
+      }]
     }
-  });
-  fs::write(dir.join("cargo-build.jsonl"), format!("{compiler_msg}\n")).unwrap();
-  fs::write(dir.join("nextest-list.json"), nextest_list.to_string()).unwrap();
-
-  (bin_dir, git_only_bin, rev_a)
+  })
 }
 
 #[cfg(unix)]
 #[test]
-fn inventory_record_round_trip_reuses_record_without_rebuilding() {
+fn merging_shard_reports_reuses_the_inventory_without_cargo() {
   let dir = scratch("inventory-reuse");
-  let (bin_dir, git_only_bin, rev_a) = setup_fake_inventory_workspace(&dir);
-
-  let inv = dir.join("cargo-inventory.json");
-  let write_out = cli()
-    .current_dir(&dir)
-    .env("PATH", format!("{}:{}:/usr/bin:/bin", bin_dir.display(), git_only_bin.display()))
-    .args(["check-inventory", "--write-record", inv.to_str().unwrap()])
-    .output()
-    .unwrap();
-  assert!(write_out.status.success(), "write-record failed: {}", String::from_utf8_lossy(&write_out.stderr));
-  assert!(inv.is_file());
-  let written: Value = serde_json::from_slice(&fs::read(&inv).unwrap()).unwrap();
-  assert_eq!(written["revision"], json!(rev_a));
-
-  let overwrite = cli()
-    .current_dir(&dir)
-    .env("PATH", format!("{}:{}:/usr/bin:/bin", bin_dir.display(), git_only_bin.display()))
-    .args(["check-inventory", "--write-record", inv.to_str().unwrap()])
-    .output()
-    .unwrap();
-  assert_eq!(overwrite.status.code(), Some(1));
-  assert!(String::from_utf8_lossy(&overwrite.stderr).contains("evidence path already exists"));
-
-  // Verify and merge with git-only PATH (no cargo) so any Cargo invocation fails immediately.
-  let verify_ok = cli()
-    .current_dir(&dir)
-    .env("PATH", &git_only_bin)
-    .args(["check-inventory", "--verify-record", inv.to_str().unwrap()])
-    .output()
-    .unwrap();
-  assert!(verify_ok.status.success(), "verify-record failed: {}", String::from_utf8_lossy(&verify_ok.stderr));
+  let (inv, git_only_bin, written, rev_a) = setup_inventory(&dir);
 
   let s1 = dir.join("shard-1.json");
   let s2 = dir.join("shard-2.json");
@@ -372,19 +332,6 @@ fn inventory_record_round_trip_reuses_record_without_rebuilding() {
   assert_eq!(workspace_record, written["record"]);
   assert!(workspace_record.get("revision").is_none());
 
-  let tampered = dir.join("tampered.json");
-  let mut bad_inv = written.clone();
-  bad_inv["record"]["step"] = json!("tampered");
-  fs::write(&tampered, bad_inv.to_string()).unwrap();
-  let verify_bad = cli()
-    .current_dir(&dir)
-    .env("PATH", &git_only_bin)
-    .args(["check-inventory", "--verify-record", tampered.to_str().unwrap()])
-    .output()
-    .unwrap();
-  assert_eq!(verify_bad.status.code(), Some(1));
-  assert!(String::from_utf8_lossy(&verify_bad.stderr).contains("wrong Cargo evidence"));
-
   let s2_missing = dir.join("shard-2-missing.json");
   fs::write(&s2_missing, json!({"revision": rev_a, "shard": 2, "total": 2, "passed": [], "ignored": []}).to_string())
     .unwrap();
@@ -419,17 +366,7 @@ fn inventory_record_round_trip_reuses_record_without_rebuilding() {
 #[test]
 fn inventory_reuse_rejects_stale_and_unpinned_revisions() {
   let dir = scratch("inventory-revision-binding");
-  let (bin_dir, git_only_bin, rev_a) = setup_fake_inventory_workspace(&dir);
-
-  let inv = dir.join("cargo-inventory.json");
-  let write_out = cli()
-    .current_dir(&dir)
-    .env("PATH", format!("{}:{}:/usr/bin:/bin", bin_dir.display(), git_only_bin.display()))
-    .args(["check-inventory", "--write-record", inv.to_str().unwrap()])
-    .output()
-    .unwrap();
-  assert!(write_out.status.success(), "write-record failed: {}", String::from_utf8_lossy(&write_out.stderr));
-  let written: Value = serde_json::from_slice(&fs::read(&inv).unwrap()).unwrap();
+  let (inv, git_only_bin, written, rev_a) = setup_inventory(&dir);
 
   let s1 = dir.join("shard-1.json");
   let s2 = dir.join("shard-2.json");
@@ -445,7 +382,7 @@ fn inventory_reuse_rejects_stale_and_unpinned_revisions() {
   )
   .unwrap();
 
-  // Missing and empty revisions fail closed on both verify-record and merge-shards.
+  // Missing and empty revisions fail closed.
   let mut missing_rev = written.clone();
   missing_rev.as_object_mut().unwrap().remove("revision");
   let missing_inv = dir.join("missing-rev.json");
@@ -459,15 +396,6 @@ fn inventory_reuse_rejects_stale_and_unpinned_revisions() {
   for (path, expected_err) in
     [(&missing_inv, "missing field `revision`"), (&empty_inv, "invalid inventory record revision")]
   {
-    let v_out = cli()
-      .current_dir(&dir)
-      .env("PATH", &git_only_bin)
-      .args(["check-inventory", "--verify-record", path.to_str().unwrap()])
-      .output()
-      .unwrap();
-    assert_eq!(v_out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&v_out.stderr).contains(expected_err));
-
     let out_path = dir.join(format!("out-{}.json", path.file_stem().unwrap().to_str().unwrap()));
     let m_out = cli()
       .current_dir(&dir)
@@ -495,15 +423,6 @@ fn inventory_reuse_rejects_stale_and_unpinned_revisions() {
   let rev_b = git_in(&dir, &["rev-parse", "--verify", "HEAD^{commit}"]);
   assert_ne!(rev_a, rev_b);
 
-  let verify_stale = cli()
-    .current_dir(&dir)
-    .env("PATH", &git_only_bin)
-    .args(["check-inventory", "--verify-record", inv.to_str().unwrap()])
-    .output()
-    .unwrap();
-  assert_eq!(verify_stale.status.code(), Some(1));
-  assert!(String::from_utf8_lossy(&verify_stale.stderr).contains("inventory record revision mismatch"));
-
   let stale_out = dir.join("out-stale-commit.json");
   let merge_stale = cli()
     .current_dir(&dir)
@@ -525,13 +444,7 @@ fn inventory_reuse_rejects_stale_and_unpinned_revisions() {
 
   // Inventory at commit B paired with a stale shard report from commit A is also rejected.
   let inv_b = dir.join("cargo-inventory-b.json");
-  let write_b = cli()
-    .current_dir(&dir)
-    .env("PATH", format!("{}:{}:/usr/bin:/bin", bin_dir.display(), git_only_bin.display()))
-    .args(["check-inventory", "--write-record", inv_b.to_str().unwrap()])
-    .output()
-    .unwrap();
-  assert!(write_b.status.success(), "write-record B failed: {}", String::from_utf8_lossy(&write_b.stderr));
+  fs::write(&inv_b, inventory_of(&rev_b).to_string()).unwrap();
 
   let s1_b = dir.join("shard-1-b.json");
   fs::write(
