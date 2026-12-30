@@ -47,7 +47,7 @@ fn stream_system() -> StreamSystem {
 }
 
 /// `groupedWeighted(minWeight)(costFn)`.
-fn grouped_weighted<T: Send + 'static>(
+pub(crate) fn grouped_weighted<T: Send + 'static>(
   min_weight: u64,
   cost: impl Fn(&T) -> u64 + Send + Sync + 'static,
 ) -> Flow<T, Vec<T>, NotUsed> {
