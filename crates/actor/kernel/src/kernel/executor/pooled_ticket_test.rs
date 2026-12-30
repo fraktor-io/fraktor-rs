@@ -125,7 +125,12 @@ pub(super) fn listed_run(tables: &SharedTables) -> (Arc<Mailbox<ActorCell>>, Man
   assert!(slot.is_some(), "the default dispatcher runs on a pool");
   let (limits, manual) = (RunLimits::new(Throughput::new(1)), Arc::downgrade(&tables.manual));
   let queue = Arc::new(UnboundedQueue::new(&StdLockFactory));
-  let mailbox = Arc::new(Mailbox::for_actor(queue, limits, manual, Arc::new(|_| {})).with_pool_slot(slot));
+  let mailbox = Arc::new(
+    Mailbox::for_actor(queue, limits, manual, Arc::new(|_| {}))
+      .with_pool_slot(slot)
+      .with_reservations(Arc::clone(&tables.reservations)),
+  );
+  assert!(tables.reservations.try_acquire(), "the system accepts a listed run");
   let run = MailboxRun::new(Arc::clone(&mailbox));
   (mailbox, ManualTask::Run(run))
 }

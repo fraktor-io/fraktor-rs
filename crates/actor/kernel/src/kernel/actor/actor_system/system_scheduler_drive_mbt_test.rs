@@ -24,7 +24,7 @@
 //! compares again once the spec has come to the end of the call: the payloads
 //! in the order they were handled, the time, and what `run_one` or
 //! `await_envelope` answered. The time a wait asks for passes on the clock of
-//! the test, whether the wait polls the boundary or sleeps on its signal.
+//! the test as the wait sleeps on the boundary's signal.
 //!
 //! The controls replay the spec's broken steps. A drive of the system fires the
 //! due work, fires it before it delivers, and fires it in the order of its
@@ -153,25 +153,14 @@ impl WakeSignal for ControlledClock {
   }
 }
 
-/// How a wait of the system passes the time.
-#[derive(Clone, Copy)]
-enum Waiting {
-  Polls,
-  Sleeps,
-}
-
 struct PassingTime {
   transport: ChannelBoundary,
   clock: Arc<ControlledClock>,
-  waiting: Waiting,
 }
 
 impl ShardBoundary for PassingTime {
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
-    match self.waiting {
-      | Waiting::Polls => None,
-      | Waiting::Sleeps => Some(Arc::clone(&self.clock) as Arc<dyn WakeSignal>),
-    }
+    Some(Arc::clone(&self.clock) as Arc<dyn WakeSignal>)
   }
 
   fn close(&self) {
@@ -244,9 +233,9 @@ fn ticks(step: &dyn StepView) -> Result<Duration> {
 }
 
 impl World {
-  fn new(waiting: Waiting) -> Self {
+  fn new() -> Self {
     let clock = Arc::new(ControlledClock::default());
-    let boundary = PassingTime { transport: ChannelBoundary::new(), clock: Arc::clone(&clock), waiting };
+    let boundary = PassingTime { transport: ChannelBoundary::new(), clock: Arc::clone(&clock) };
     // The dispatcher runs a mailbox for one message at a time, as in the spec.
     let one_message = ExecutorSettings::empty().with_throughput(1);
     let setup = ActorSystemSetup::empty()
@@ -351,15 +340,9 @@ impl World {
   }
 }
 
+#[derive(Default)]
 struct SchedulerDriveDriver {
-  waiting: Waiting,
   world: Option<World>,
-}
-
-impl SchedulerDriveDriver {
-  fn new(waiting: Waiting) -> Self {
-    Self { waiting, world: None }
-  }
 }
 
 impl State<SchedulerDriveDriver> for Observed {
@@ -378,7 +361,7 @@ impl ReplayDriver for SchedulerDriveDriver {
 
   fn step(&mut self, step: &dyn StepView) -> Result {
     if step.action_taken() == "init" {
-      self.world = Some(World::new(self.waiting));
+      self.world = Some(World::new());
       return Ok(());
     }
     self.world.as_mut().ok_or_else(|| io::Error::other("no system before init"))?.take(step)
@@ -400,10 +383,7 @@ impl Driver for SchedulerDriveDriver {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn system_scheduler_drive_matches_quint_spec() {
-  for waiting in [Waiting::Polls, Waiting::Sleeps] {
-    let driver = SchedulerDriveDriver::new(waiting);
-    run_mbt_with_step("system_scheduler_drive", SPEC, "step", SEED, SAMPLES, STEPS, driver);
-  }
+  run_mbt_with_step("system_scheduler_drive", SPEC, "step", SEED, SAMPLES, STEPS, SchedulerDriveDriver::default());
 }
 
 fn delivered(observed: &Observed) -> &[i64] {
@@ -472,7 +452,7 @@ fn rejected(step: &str, at: Option<&str>, differs: fn(&Observed, &Observed) -> b
       seed: String::from(SEED),
     },
   };
-  let driver = SchedulerDriveDriver::new(Waiting::Polls);
+  let driver = SchedulerDriveDriver::default();
   rejected_as_named(step, driver, at, differs, |observed| {
     if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
       ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)

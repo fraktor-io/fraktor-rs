@@ -5052,7 +5052,7 @@
       "max_steps": 20,
       "mbt": true,
       "qnt_closure_hash": "3c1f235fd1e29dca54bd9b20091ca5b2742416982035bc09cb3c8e81c1bfe698",
-      "itf_json_hash": "9861a5a28839bcd36e1699ba4bbb40197848f708610534775f080db80a52c521"
+      "itf_json_hash": "9b42518ccbdfc366b383e1d55b8ba2478ddb305e600991e4ea323b6d6978b26d"
     },
     "bubble_walker_impl/bubble_walker_matches_quint_spec_end-after-a-failure-completes": {
       "spec": "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt",
@@ -5063,7 +5063,7 @@
       "max_steps": 20,
       "mbt": true,
       "qnt_closure_hash": "3c1f235fd1e29dca54bd9b20091ca5b2742416982035bc09cb3c8e81c1bfe698",
-      "itf_json_hash": "c3e93afd975a13a7d7d8ad3c98d6bbc0def7081bf60bd1248f5132a63926d1ed"
+      "itf_json_hash": "25dba0cb8b720e5b6000dd849a0878c3335b495aa37c985bc072fbc4485db664"
     },
     "bubble_walker_impl/bubble_walker_matches_quint_spec_failure-closes-the-system": {
       "spec": "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt",
@@ -5074,7 +5074,7 @@
       "max_steps": 20,
       "mbt": true,
       "qnt_closure_hash": "3c1f235fd1e29dca54bd9b20091ca5b2742416982035bc09cb3c8e81c1bfe698",
-      "itf_json_hash": "82b8b4f8d075d140cd8f3f83e1dc0146f9bf1c1f155bf0fad7771c7854469182"
+      "itf_json_hash": "69fa2a38c28e74f27f6a289e4eabaa13fe28d2b0d50b6548c68a8ef98831ece4"
     },
     "bubble_walker_impl/bubble_walker_matches_quint_spec_failure-does-not-decide": {
       "spec": "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt",
@@ -5085,7 +5085,7 @@
       "max_steps": 20,
       "mbt": true,
       "qnt_closure_hash": "3c1f235fd1e29dca54bd9b20091ca5b2742416982035bc09cb3c8e81c1bfe698",
-      "itf_json_hash": "5e0a3224b9e8185115f50736af4fd95be6aaff46fe2f89c688f2d428697829cc"
+      "itf_json_hash": "6ed80912fc821ee724d14a2525a87e9742db84726affab2147c4a8b6e3c30de5"
     },
     "bubble_walker_impl/bubble_walker_matches_quint_spec_forced-close-completes-after-a-refusal": {
       "spec": "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt",
@@ -5096,7 +5096,7 @@
       "max_steps": 20,
       "mbt": true,
       "qnt_closure_hash": "3c1f235fd1e29dca54bd9b20091ca5b2742416982035bc09cb3c8e81c1bfe698",
-      "itf_json_hash": "cb01bae6756f03463355f33e504492b34858393683c2c9a77b6f9392b4aa4c06"
+      "itf_json_hash": "273b6ca4c43ebf741cf4e0765f011dbe3cb7c7a5f1c6e02b6ff47161435ca93b"
     },
     "bubble_walker_impl/bubble_walker_matches_quint_spec_forced-close-leaves-the-walker": {
       "spec": "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt",
@@ -5107,7 +5107,7 @@
       "max_steps": 20,
       "mbt": true,
       "qnt_closure_hash": "3c1f235fd1e29dca54bd9b20091ca5b2742416982035bc09cb3c8e81c1bfe698",
-      "itf_json_hash": "3d10541d40ed6299dd649d6aefff66fb29694fcb95ee35d2d0af7d8fdd80c381"
+      "itf_json_hash": "763808ea1bd02ef45adde0df49a38226752de3055cd4f7f97adde7bf571ec550"
     },
     "bubble_walker_impl/bubble_walker_matches_quint_spec_forced-close-runs-the-callbacks": {
       "spec": "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt",
@@ -5118,7 +5118,7 @@
       "max_steps": 20,
       "mbt": true,
       "qnt_closure_hash": "3c1f235fd1e29dca54bd9b20091ca5b2742416982035bc09cb3c8e81c1bfe698",
-      "itf_json_hash": "f40a2489857649d54ee9305d76e680141f0c7d209c871670f26847e85ab4327f"
+      "itf_json_hash": "e153bde68570acf978c728f9f8082c2465893c42be851b958a448601c7bfde75"
     },
     "bubble_walker_impl/bubble_walker_matches_quint_spec_last-actor-closes-a-failed-system": {
       "spec": "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt",
@@ -5129,7 +5129,7 @@
       "max_steps": 20,
       "mbt": true,
       "qnt_closure_hash": "3c1f235fd1e29dca54bd9b20091ca5b2742416982035bc09cb3c8e81c1bfe698",
-      "itf_json_hash": "8535c114bdd3b7726171e7cd5ba27e9f5b606e2e632b98a1895efbeac06bed0c"
+      "itf_json_hash": "345c5c0f1e5dd9ec9ab6b3085032a0f5cf980dcec7182cfe615e8ed678eb0ad7"
     },
     "bubble_walker_impl/bubble_walker_matches_quint_spec_late-message-is-logged": {
       "spec": "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt",
@@ -5140,7 +5140,7 @@
       "max_steps": 20,
       "mbt": true,
       "qnt_closure_hash": "3c1f235fd1e29dca54bd9b20091ca5b2742416982035bc09cb3c8e81c1bfe698",
-      "itf_json_hash": "4879f8f79a95b16c6da761d6874294a0e2311acac2ffe727e048780df04ac022"
+      "itf_json_hash": "99d7e80e4c749bb4d60c10c71b756b3d8863b1c9b55afa923789165a1eacee2a"
     },
     "bubble_walker_impl/bubble_walker_matches_quint_spec_only-the-drop-closes-a-failed-system": {
       "spec": "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt",
@@ -5151,7 +5151,7 @@
       "max_steps": 20,
       "mbt": true,
       "qnt_closure_hash": "3c1f235fd1e29dca54bd9b20091ca5b2742416982035bc09cb3c8e81c1bfe698",
-      "itf_json_hash": "d786d7182c988b3de2c9def1acfb8e0a36619bdb5ae6e0d8ecaa96ba2b033377"
+      "itf_json_hash": "a6111f37c9529b7386a16a32886779c18f88e2129cd0dc332fa44cffd0c6f745"
     },
     "bubble_walker_impl/bubble_walker_matches_quint_spec_refused-callbacks-run": {
       "spec": "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt",
@@ -5162,7 +5162,7 @@
       "max_steps": 20,
       "mbt": true,
       "qnt_closure_hash": "3c1f235fd1e29dca54bd9b20091ca5b2742416982035bc09cb3c8e81c1bfe698",
-      "itf_json_hash": "5f77a6dc9ec271d1718e32800c996bc36047142c6b3108fc665caa973413aaf0"
+      "itf_json_hash": "a0ca0c76296cd2721d7cd90ce9e851513cfabe5e2327992aa9fe8f78b897ab3e"
     },
     "bubble_walker_impl/bubble_walker_matches_quint_spec_stopped-root-still-fails": {
       "spec": "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt",
@@ -5173,7 +5173,7 @@
       "max_steps": 20,
       "mbt": true,
       "qnt_closure_hash": "3c1f235fd1e29dca54bd9b20091ca5b2742416982035bc09cb3c8e81c1bfe698",
-      "itf_json_hash": "46af3b833d4cc494963b34c47fba71dd40888d8749d90038cd0028d4d71d7523"
+      "itf_json_hash": "25a22c630f857e4cc71fd0cb38afa5c44564f308963e9b63a2d766900774ce05"
     },
     "bubble_walker_impl/bubble_walker_matches_quint_spec_supervise-is-logged": {
       "spec": "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt",
@@ -5184,7 +5184,7 @@
       "max_steps": 20,
       "mbt": true,
       "qnt_closure_hash": "3c1f235fd1e29dca54bd9b20091ca5b2742416982035bc09cb3c8e81c1bfe698",
-      "itf_json_hash": "3e2f3d2142cb018c0fe32dfd82fb758e66b9ccb2581ac7b1954c9a211fdeaa9e"
+      "itf_json_hash": "5ec764e80df6b302653d41816fef55624654ab7ba411c45b0bc9ab102f0536d2"
     },
     "bubble_walker_impl/init": {
       "spec": "crates/actor/kernel/specs/impl/bubble_walker_impl.qnt",
