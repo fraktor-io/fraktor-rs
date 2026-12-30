@@ -21,8 +21,9 @@ use crate::kernel::actor::setup::Setup;
 /// The values under `pekko.actor.debug` that an actor system reads.
 ///
 /// Mirrors the actor debug flags of Pekko's `ActorSystem.Settings`
-/// (`pekko.actor.debug.receive`, `autoreceive`, `lifecycle`, `fsm` and
-/// `pekko.actor.debug.event-stream` in `reference.conf`). The port has no
+/// (`pekko.actor.debug.receive`, `autoreceive`, `lifecycle`, `fsm`,
+/// `event-stream`, `unhandled` and `router-misconfiguration` in
+/// `reference.conf:778-805`). The port has no
 /// configuration layer for them, so the values are handed in as a typed
 /// setup value and placed in the system's setup, where
 /// [`ActorSystem::with_setup`](crate::kernel::actor::actor_system::ActorSystem::with_setup)
@@ -34,16 +35,26 @@ pub struct DebugSettings {
   lifecycle: bool,
   event_stream: bool,
   fsm: bool,
+  unhandled: bool,
+  router_misconfiguration: bool,
 }
 
 impl Setup for DebugSettings {}
 
 impl DebugSettings {
   /// Returns the settings Pekko's `reference.conf` gives by default:
-  /// `pekko.actor.debug.receive`, `autoreceive`, `lifecycle`, `fsm` and
-  /// `event-stream` are `off`.
+  /// `pekko.actor.debug.receive`, `autoreceive`, `lifecycle`, `fsm`,
+  /// `event-stream`, `unhandled` and `router-misconfiguration` are `off`.
   pub const fn defaults() -> Self {
-    Self { receive: false, autoreceive: false, lifecycle: false, event_stream: false, fsm: false }
+    Self {
+      receive: false,
+      autoreceive: false,
+      lifecycle: false,
+      event_stream: false,
+      fsm: false,
+      unhandled: false,
+      router_misconfiguration: false,
+    }
   }
 
   /// Returns a copy of these settings with `pekko.actor.debug.receive` set to
@@ -129,5 +140,42 @@ impl DebugSettings {
   /// Returns whether `pekko.actor.debug.fsm` is enabled.
   pub const fn fsm(&self) -> bool {
     self.fsm
+  }
+
+  /// Returns a copy of these settings with `pekko.actor.debug.unhandled` set
+  /// to `enabled`.
+  ///
+  /// Mirrors `Settings.DebugUnhandledMessage`, which
+  /// `LoggingBus.startDefaultLoggers` reads (`event/Logging.scala:164-173`):
+  /// with the flag on, each message that an actor leaves unhandled is
+  /// published as a debug event that names the sender, the message and the
+  /// recipient.
+  #[must_use]
+  pub const fn with_unhandled(mut self, enabled: bool) -> Self {
+    self.unhandled = enabled;
+    self
+  }
+
+  /// Returns whether `pekko.actor.debug.unhandled` is enabled.
+  pub const fn unhandled(&self) -> bool {
+    self.unhandled
+  }
+
+  /// Returns a copy of these settings with
+  /// `pekko.actor.debug.router-misconfiguration` set to `enabled`.
+  ///
+  /// Mirrors `Settings.DebugRouterMisconfiguration`, which
+  /// `LocalActorRefProvider.actorOf` reads (`ActorRefProvider.scala:677-685`):
+  /// with the flag on, an actor whose `Props` name no router although the
+  /// deployment of its path does is created as before, and a warning says so.
+  #[must_use]
+  pub const fn with_router_misconfiguration(mut self, enabled: bool) -> Self {
+    self.router_misconfiguration = enabled;
+    self
+  }
+
+  /// Returns whether `pekko.actor.debug.router-misconfiguration` is enabled.
+  pub const fn router_misconfiguration(&self) -> bool {
+    self.router_misconfiguration
   }
 }

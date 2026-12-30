@@ -212,6 +212,11 @@ impl Deploy {
     }
   }
 
+  /// Returns whether this deployment names a router (`routerConfig != NoRouter`).
+  pub(crate) fn has_router(&self) -> bool {
+    !matches!(self.router, DeployedRouter::NoRouter)
+  }
+
   /// Returns `props` as this deployment overrides them, resolving `..` against
   /// `parent_dispatcher` when `props` has no router.
   ///

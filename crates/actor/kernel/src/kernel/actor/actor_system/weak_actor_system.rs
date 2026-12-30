@@ -26,6 +26,7 @@ use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::actor_name_arg::ActorNameArg;
+use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
   ActorSystemTerminateReason, CoordinatedShutdown, CoordinatedShutdownId,
 };
@@ -176,6 +177,15 @@ impl WeakActorSystem {
   /// Panics when the system is gone.
   pub fn register_dead_letter_suppression<T: Any + DeadLetterSuppression>(&self) {
     Executor::lend(&self.upgrade(), |executor| executor.register_dead_letter_suppression(any::TypeId::of::<T>()));
+  }
+
+  /// Returns the `pekko.actor.debug` settings of the system.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system is gone.
+  pub(crate) fn debug_settings(&self) -> DebugSettings {
+    self.upgrade().debug_settings()
   }
 
   pub(crate) fn upgrade(&self) -> Arc<Executor> {

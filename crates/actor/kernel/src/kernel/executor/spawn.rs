@@ -311,6 +311,7 @@ impl SharedTables {
   /// (`ActorRefProvider.scala:686-709`), and the result is verified.
   pub(super) fn draft(&self, name: ReservedName, props: Props, parent: &ActorRef) -> Result<Draft, ActorCreationError> {
     let deploy = self.deployer.deployment_for(name.path());
+    self.warn_of_ignored_router(&props, deploy.as_ref(), name.path());
     let props = if deploy.is_none() && !Self::takes_parent_dispatcher(&props) {
       props
     } else {

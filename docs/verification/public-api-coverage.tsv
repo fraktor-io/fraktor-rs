@@ -453,11 +453,15 @@ pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::D
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::fsm(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::lifecycle(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::receive(&self) -> bool	stored-value
+pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::router_misconfiguration(&self) -> bool	stored-value
+pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::unhandled(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::with_autoreceive(mut self, enabled: bool) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::with_event_stream(mut self, enabled: bool) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::with_fsm(mut self, enabled: bool) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::with_lifecycle(mut self, enabled: bool) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::with_receive(mut self, enabled: bool) -> Self	data-value
+pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::with_router_misconfiguration(mut self, enabled: bool) -> Self	data-value
+pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::with_unhandled(mut self, enabled: bool) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings::defaults() -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings::exit_on_fatal_error(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings::new(exit_on_fatal_error: bool) -> Self	data-value

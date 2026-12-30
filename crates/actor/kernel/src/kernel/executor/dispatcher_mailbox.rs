@@ -273,6 +273,7 @@ impl SharedTables {
     parent_dispatcher: Option<&str>,
   ) -> Result<Props, ConfigurationError> {
     let deploy = self.deployer.deployment_for(path);
+    self.warn_of_ignored_router(&props, deploy.as_ref(), path);
     Self::overridden_props(props, deploy, parent_dispatcher)
   }
 
