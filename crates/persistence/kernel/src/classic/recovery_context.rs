@@ -35,11 +35,12 @@ use crate::delivery::{DeliveryError, DeliverySnapshot};
 pub struct RecoveryContext<'a, 'ctx, B: PersistentActorBehavior> {
   pub(super) actor_ctx: &'a mut ActorContext<'ctx>,
   pub(super) state: &'a mut RuntimeState<B>,
+  pub(super) handled: bool,
 }
 
 impl<'a, 'ctx, B: PersistentActorBehavior> RecoveryContext<'a, 'ctx, B> {
   pub(super) fn new(actor_ctx: &'a mut ActorContext<'ctx>, state: &'a mut RuntimeState<B>) -> Self {
-    Self { actor_ctx, state }
+    Self { actor_ctx, state, handled: true }
   }
 
   /// Returns a shared reference to the underlying [`ActorContext`].
@@ -52,6 +53,18 @@ impl<'a, 'ctx, B: PersistentActorBehavior> RecoveryContext<'a, 'ctx, B> {
   #[must_use]
   pub fn self_ref(&self) -> ActorRef {
     self.actor_ctx.self_ref()
+  }
+
+  /// Says that the actor does not handle the current recovery event, as a `receiveRecover` that is not defined
+  /// at it does (`Eventsourced.scala:654-663,697`).
+  ///
+  /// After a snapshot offer that is not handled, the journal replays every event from the first one on, and
+  /// [`last_sequence_nr`](Self::last_sequence_nr) goes back to its value before the offer. An offer or an event
+  /// that is not handled goes to the event stream as an
+  /// [`UnhandledMessage`](fraktor_actor_kernel::kernel::actor::UnhandledMessage), and `RecoveryCompleted` does not
+  /// (`Eventsourced.scala:315-317`).
+  pub const fn unhandled(&mut self) {
+    self.handled = false;
   }
 
   /// Returns the highest sequence number seen so far.

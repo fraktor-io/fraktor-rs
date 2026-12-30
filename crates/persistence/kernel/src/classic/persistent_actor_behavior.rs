@@ -25,7 +25,9 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_persistence_domain::event_sourcing::Recovery;
 
-use super::{AtLeastOnceDeliveryConfig, CommandContext, InternalStashOverflowStrategy, RecoveryContext, RecoveryEvent};
+use super::{
+  failure_log, AtLeastOnceDeliveryConfig, CommandContext, InternalStashOverflowStrategy, RecoveryContext, RecoveryEvent,
+};
 use crate::extension::RuntimePluginConfig;
 
 /// Classic persistent actor behavior hosted by [`EventsourcedActor`](super::EventsourcedActor).
@@ -82,6 +84,9 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
 
   /// Handles snapshot offers, replayed events, and `RecoveryCompleted` during recovery.
   ///
+  /// Call [`RecoveryContext::unhandled`] for an event that this actor does not handle. A snapshot that is not
+  /// handled does not shorten the replay.
+  ///
   /// # Errors
   ///
   /// Returning `Err` during snapshot/event replay triggers [`Self::on_recovery_failure`] and
@@ -104,14 +109,40 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
   /// Invoked after event replay succeeds and before `RecoveryCompleted` (`Eventsourced.scala:148`).
   fn on_replay_success(&mut self, _ctx: &mut CommandContext<'_, '_, Self>) {}
 
-  /// Invoked when recovery fails before the actor stops (`Eventsourced.scala:161-179`).
-  fn on_recovery_failure(&mut self, _cause: &ActorError, _event: Option<&Message>) {}
+  /// Invoked when recovery fails before the actor stops (`Eventsourced.scala:161-179`). `event` is the replayed
+  /// event that [`Self::receive_recover`] failed on. The default logs an error, and an override replaces it.
+  fn on_recovery_failure(
+    &mut self,
+    ctx: &mut RecoveryContext<'_, '_, Self>,
+    cause: &ActorError,
+    event: Option<&Message>,
+  ) {
+    failure_log::recovery_failure(ctx, cause, event);
+  }
 
-  /// Invoked when a journal write fails before the actor stops (`Eventsourced.scala:194-201`).
-  fn on_persist_failure(&mut self, _cause: &ActorError, _event: &Message, _sequence_nr: u64) {}
+  /// Invoked when a journal write fails before the actor stops (`Eventsourced.scala:194-201`). The default logs
+  /// an error, and an override replaces it.
+  fn on_persist_failure(
+    &mut self,
+    ctx: &mut CommandContext<'_, '_, Self>,
+    cause: &ActorError,
+    event: &Message,
+    sequence_nr: u64,
+  ) {
+    failure_log::persist_failure(ctx, cause, event, sequence_nr);
+  }
 
-  /// Invoked when a journal rejects an event; the actor continues (`Eventsourced.scala:212-220`).
-  fn on_persist_rejected(&mut self, _cause: &ActorError, _event: &Message, _sequence_nr: u64) {}
+  /// Invoked when a journal rejects an event; the actor continues (`Eventsourced.scala:212-220`). The default
+  /// logs an error, and an override replaces it.
+  fn on_persist_rejected(
+    &mut self,
+    ctx: &mut CommandContext<'_, '_, Self>,
+    cause: &ActorError,
+    event: &Message,
+    sequence_nr: u64,
+  ) {
+    failure_log::persist_rejected(ctx, cause, event, sequence_nr);
+  }
 
   /// Called at the end of actor start after requesting the recovery permit.
   ///

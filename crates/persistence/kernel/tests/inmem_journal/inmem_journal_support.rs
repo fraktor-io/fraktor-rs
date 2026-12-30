@@ -115,7 +115,7 @@ impl PersistentActorBehavior for TestPersistentActor {
     Ok(())
   }
 
-  fn on_persist_failure(&mut self, cause: &ActorError, _: &Message, _: u64) {
+  fn on_persist_failure(&mut self, _: &mut CommandContext<'_, '_, Self>, cause: &ActorError, _: &Message, _: u64) {
     self.failures.tell(Failed(cause.to_string()), self.failures.no_sender());
   }
 }

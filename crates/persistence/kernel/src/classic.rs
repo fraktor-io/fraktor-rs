@@ -20,6 +20,7 @@ mod at_least_once_delivery_config;
 mod command_context;
 mod eventsourced_actor;
 mod eventsourced_error;
+mod failure_log;
 mod internal_stash_overflow_strategy;
 mod pending_handler_invocation;
 mod persistent_actor_behavior;

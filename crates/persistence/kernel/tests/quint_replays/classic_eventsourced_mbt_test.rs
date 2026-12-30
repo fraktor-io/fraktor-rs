@@ -545,7 +545,7 @@ impl PersistentActorBehavior for ContractBehavior {
     }
   }
 
-  fn on_persist_rejected(&mut self, _: &ActorError, event: &Message, _: u64) {
+  fn on_persist_rejected(&mut self, _: &mut CommandContext<'_, '_, Self>, _: &ActorError, event: &Message, _: u64) {
     self.obs.lock().expect("obs").rejected.push(*event.downcast_ref::<i64>().expect("event"));
   }
 

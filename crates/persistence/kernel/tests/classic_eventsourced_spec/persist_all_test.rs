@@ -181,11 +181,11 @@ impl PersistentActorBehavior for Batch {
     }
   }
 
-  fn on_persist_rejected(&mut self, _: &ActorError, _: &Message, seq: u64) {
+  fn on_persist_rejected(&mut self, _: &mut CommandContext<'_, '_, Self>, _: &ActorError, _: &Message, seq: u64) {
     self.note(format!("reject:{seq}"));
   }
 
-  fn on_persist_failure(&mut self, _: &ActorError, _: &Message, seq: u64) {
+  fn on_persist_failure(&mut self, _: &mut CommandContext<'_, '_, Self>, _: &ActorError, _: &Message, seq: u64) {
     self.note(format!("fail:{seq}"));
   }
 

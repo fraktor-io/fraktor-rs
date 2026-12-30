@@ -62,6 +62,7 @@ use fraktor_persistence_port::{
 };
 
 mod context_operations_test;
+mod default_reports_test;
 mod delivery_defaults_test;
 mod panicking_callbacks_test;
 mod persist_all_test;
@@ -582,7 +583,13 @@ fn classic_rejected_write_pops_pending_handler_and_unblocks_subsequent_writes() 
       Ok(())
     }
 
-    fn on_persist_rejected(&mut self, _cause: &ActorError, event: &Message, seq_nr: u64) {
+    fn on_persist_rejected(
+      &mut self,
+      _: &mut CommandContext<'_, '_, Self>,
+      _cause: &ActorError,
+      event: &Message,
+      seq_nr: u64,
+    ) {
       let s = event.downcast_ref::<String>().expect("str");
       self.0.lock().expect("log").push(format!("rej:{seq_nr}:{s}"));
     }
@@ -845,7 +852,12 @@ impl PersistentActorBehavior for SnapshotRecoveryProbe {
     Ok(())
   }
 
-  fn on_recovery_failure(&mut self, cause: &ActorError, event: Option<&Message>) {
+  fn on_recovery_failure(
+    &mut self,
+    _: &mut RecoveryContext<'_, '_, Self>,
+    cause: &ActorError,
+    event: Option<&Message>,
+  ) {
     self.failures.lock().expect("failures").push((cause.to_string(), event.is_some()));
   }
 

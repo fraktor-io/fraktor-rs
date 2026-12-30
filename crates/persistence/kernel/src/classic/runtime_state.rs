@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::execution_host;
 use fraktor_persistence_domain::{
   effector::{CommandDecision, EventsourcedMode},
-  event_sourcing::SnapshotSelectionCriteria,
+  event_sourcing::{Recovery, SnapshotSelectionCriteria},
 };
 use fraktor_persistence_port::snapshot::SnapshotSelection;
 
@@ -90,6 +90,8 @@ pub(super) struct RuntimeState<B: PersistentActorBehavior> {
   pub(super) recovery_permitter: Option<ActorRef>,
   pub(super) recovery_event_timeout: Duration,
   pub(super) snapshot_is_optional: bool,
+  /// What the behavior asked for when this incarnation requested its permit (`Eventsourced.scala:593-596`).
+  pub(super) recovery: Recovery,
   pub(super) mode: EventsourcedMode,
   pub(super) sequence_nr: u64,
   pub(super) last_sequence_nr: u64,
@@ -121,6 +123,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       recovery_permitter: None,
       recovery_event_timeout: Duration::from_secs(30),
       snapshot_is_optional: false,
+      recovery: Recovery::Default,
       mode: EventsourcedMode::WaitingRecoveryPermit,
       sequence_nr: 0,
       last_sequence_nr: 0,

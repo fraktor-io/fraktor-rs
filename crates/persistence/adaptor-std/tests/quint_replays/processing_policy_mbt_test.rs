@@ -128,7 +128,13 @@ impl PersistentActorBehavior for Writer {
     Ok(())
   }
 
-  fn on_persist_rejected(&mut self, cause: &ActorError, _event: &Message, _sequence_nr: u64) {
+  fn on_persist_rejected(
+    &mut self,
+    _: &mut CommandContext<'_, '_, Self>,
+    cause: &ActorError,
+    _event: &Message,
+    _sequence_nr: u64,
+  ) {
     self.report(Some(cause.to_string()));
   }
 }
