@@ -16,55 +16,53 @@
 
 //! The state of `Sink.actorRef` (`ActorRefSinkStage.scala:36-81`).
 
-use alloc::boxed::Box;
-
-use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_stream_domain::actor_interop::TerminalSignal;
 
-use crate::kernel::error::StreamError;
+use super::PlainSinkSignal;
+use crate::kernel::{error::StreamError, sync::Arc};
 
-type FailureMessageFn = Box<dyn Fn(StreamError) -> Message + Send + Sync>;
+pub(super) type SinkDelivery<T> = Arc<dyn Fn(PlainSinkSignal<T>) + Send + Sync>;
 
-/// The target, the terminal messages, and whether one was sent, of one `Sink.actorRef` stage.
-pub(crate) struct PlainSinkCore {
+/// The watched target, the delivery to it, and whether a terminal message was sent, of one
+/// `Sink.actorRef` stage.
+pub(crate) struct PlainSinkCore<T> {
   target: ActorRef,
-  on_complete_message: Message,
-  on_failure_message: FailureMessageFn,
+  deliver: SinkDelivery<T>,
   signal: TerminalSignal,
 }
 
-impl PlainSinkCore {
-  pub(crate) fn new(target: ActorRef, on_complete_message: Message, on_failure_message: FailureMessageFn) -> Self {
-    Self { target, on_complete_message, on_failure_message, signal: TerminalSignal::new() }
+impl<T> PlainSinkCore<T> {
+  pub(super) fn new(target: ActorRef, deliver: SinkDelivery<T>) -> Self {
+    Self { target, deliver, signal: TerminalSignal::new() }
   }
 
   pub(crate) const fn target(&self) -> &ActorRef {
     &self.target
   }
 
-  /// Sends `element` with no sender (`ref.tell(next, ActorRef.noSender)`).
-  pub(crate) fn forward(&self, element: Message) {
-    self.target.tell(element, self.target.no_sender());
+  /// Sends `element` (`ActorRefSinkStage.scala:56-60`).
+  pub(crate) fn forward(&self, element: T) {
+    (self.deliver)(PlainSinkSignal::Element(element));
   }
 
   /// Marks the completion signalled, then sends the completion message.
   pub(crate) fn signal_complete(&mut self) {
     self.signal.signal();
-    self.target.tell(self.on_complete_message.clone(), self.target.no_sender());
+    (self.deliver)(PlainSinkSignal::Complete);
   }
 
   /// Marks the completion signalled, then sends the failure message for `error`.
   pub(crate) fn signal_failure(&mut self, error: StreamError) {
     self.signal.signal();
-    self.target.tell((self.on_failure_message)(error), self.target.no_sender());
+    (self.deliver)(PlainSinkSignal::Failure(error));
   }
 
   /// `postStop`: sends the failure message of an abrupt termination unless a terminal message was
   /// already sent.
   pub(crate) fn post_stop(&mut self, abrupt: StreamError) {
     if self.signal.abrupt_on_post_stop() {
-      self.signal.signal();
-      self.target.tell((self.on_failure_message)(abrupt), self.target.no_sender());
+      self.signal_failure(abrupt);
     }
   }
 }

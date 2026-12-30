@@ -17,7 +17,7 @@
 //! `Sink.actorRef` (`ActorRefSinkStage.scala:30-82`).
 
 use alloc::{boxed::Box, vec};
-use core::{any::Any, marker::PhantomData};
+use core::any::Any;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 
-use super::PlainSinkCore;
+use super::{PlainSinkCore, PlainSinkSignal, SinkDelivery};
 use crate::kernel::{
   error::{AbruptStageTerminationError, StreamError},
   operators::{SharedCore, SinkStage},
@@ -42,38 +42,28 @@ use crate::kernel::{
 const IN: InletId = InletId::new(0);
 const LABEL: &str = "ActorRefSink";
 
-type FailureMessageFn = Arc<dyn Fn(StreamError) -> Message + Send + Sync>;
-
-/// A reusable sink that sends each element to `target` with no sender, then the completion or
-/// failure message; it completes when `target` terminates.
+/// A reusable sink that sends each element to `target`, then the completion or failure message; it
+/// completes when `target` terminates.
 pub struct ActorRefSink<T> {
   target: ActorRef,
-  on_complete_message: Message,
-  on_failure_message: FailureMessageFn,
-  _element: PhantomData<fn(T)>,
+  deliver: SinkDelivery<T>,
 }
 
 impl<T> Clone for ActorRefSink<T> {
   fn clone(&self) -> Self {
-    Self {
-      target: self.target.clone(),
-      on_complete_message: self.on_complete_message.clone(),
-      on_failure_message: self.on_failure_message.clone(),
-      _element: PhantomData,
-    }
+    Self { target: self.target.clone(), deliver: self.deliver.clone() }
   }
 }
 
 struct PlainSinkInHandler<T> {
-  core: SharedCore<PlainSinkCore>,
-  _element: PhantomData<fn(T)>,
+  core: SharedCore<PlainSinkCore<T>>,
 }
 
 impl<T: Any + Send + Sync> InHandler for PlainSinkInHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let element = cx.grab::<T>(IN)?;
     self.core.run(|core| {
-      core.forward(Message::new(element));
+      core.forward(element);
       Ok(())
     })?;
     cx.pull(IN).map_err(StreamError::from_protocol)
@@ -99,15 +89,53 @@ impl<T: Any + Send + Sync> InHandler for PlainSinkInHandler<T> {
 }
 
 impl<T: Any + Send + Sync> ActorRefSink<T> {
-  /// Creates `Sink.actorRef(ref, onCompleteMessage, onFailureMessage)`.
+  /// Creates `Sink.actorRef(ref, onCompleteMessage, onFailureMessage)`, which sends every message
+  /// with no sender.
   #[must_use]
   pub fn new(
     target: ActorRef,
     on_complete_message: Message,
     on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static,
   ) -> Self {
-    let boxed: Box<dyn Fn(StreamError) -> Message + Send + Sync> = Box::new(on_failure_message);
-    Self { target, on_complete_message, on_failure_message: Arc::from(boxed), _element: PhantomData }
+    let recipient = target.clone();
+    Self::from_delivery(target, move |signal| {
+      let message = match signal {
+        | PlainSinkSignal::Element(element) => Message::new(element),
+        | PlainSinkSignal::Complete => on_complete_message.clone(),
+        | PlainSinkSignal::Failure(error) => on_failure_message(error),
+      };
+      recipient.tell(message, recipient.no_sender());
+    })
+  }
+
+  /// Creates the same sink for a target whose protocol is `T`: the stage watches `target`, and
+  /// `tell` sends it every element and terminal message.
+  ///
+  /// Pekko's typed `ActorSink.actorRef` passes `ref.toClassic` to `Sink.actorRef`
+  /// (`ActorSink.scala:43-44`), because both references send the same object. Here a typed reference
+  /// puts its messages in an envelope or converts them, so its own `tell` has to send them.
+  #[must_use]
+  pub fn with_delivery(
+    target: ActorRef,
+    tell: impl Fn(T) + Send + Sync + 'static,
+    on_complete_message: T,
+    on_failure_message: impl Fn(StreamError) -> T + Send + Sync + 'static,
+  ) -> Self
+  where
+    T: Clone,
+  {
+    Self::from_delivery(target, move |signal| {
+      tell(match signal {
+        | PlainSinkSignal::Element(element) => element,
+        | PlainSinkSignal::Complete => on_complete_message.clone(),
+        | PlainSinkSignal::Failure(error) => on_failure_message(error),
+      });
+    })
+  }
+
+  fn from_delivery(target: ActorRef, deliver: impl Fn(PlainSinkSignal<T>) + Send + Sync + 'static) -> Self {
+    let boxed: Box<dyn Fn(PlainSinkSignal<T>) + Send + Sync> = Box::new(deliver);
+    Self { target, deliver: Arc::from(boxed) }
   }
 }
 
@@ -119,11 +147,7 @@ impl<T: Any + Send + Sync> SinkStage for ActorRefSink<T> {
     in_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let on_failure = self.on_failure_message.clone();
-    let core = SharedCore::new(
-      PlainSinkCore::new(self.target.clone(), self.on_complete_message.clone(), Box::new(move |err| on_failure(err))),
-      LABEL,
-    );
+    let core = SharedCore::new(PlainSinkCore::new(self.target.clone(), self.deliver.clone()), LABEL);
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
     logic.set_label(LABEL);
     logic.set_attributes(cx.inherited());
@@ -154,7 +178,7 @@ impl<T: Any + Send + Sync> SinkStage for ActorRefSink<T> {
         Ok(())
       });
     });
-    logic.set_in_handler(0, Box::new(PlainSinkInHandler::<T> { core, _element: PhantomData }));
+    logic.set_in_handler(0, Box::new(PlainSinkInHandler { core }));
     Ok((logic, NotUsed))
   }
 }

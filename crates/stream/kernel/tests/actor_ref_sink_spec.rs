@@ -89,6 +89,34 @@ fn cancel_stream_when_actor_terminates() {
   publisher.expect_cancellation();
 }
 
+// `ActorSink.scala:43-44` — a typed target takes its messages through its own `tell`, and the stage
+// still watches the classic reference.
+#[test]
+fn with_delivery_tells_the_target_and_cancels_when_it_terminates() {
+  let (mut system, supervisor) = TestSystem::start("ActorRefSinkSpec-delivery");
+  let mut test_actor = ActorProbe::new(&mut system);
+  let target = test_actor.reference();
+  let watched = system.actor_of(Props::empty());
+  let sink = ActorRefSink::with_delivery(
+    watched.clone(),
+    move |n: i32| target.tell(format!("told {n}"), target.no_sender()),
+    100,
+    |_error| 200,
+  );
+  let mut completed = ActorStreamProbe::<i32, ()>::sink(&supervisor, Box::new(sink.clone()), &Attributes::none());
+  completed.expect_request().send_next(1);
+  completed.send_complete();
+  test_actor.expect_msg("told 1".to_owned());
+  test_actor.expect_msg("told 100".to_owned());
+  let mut failed = ActorStreamProbe::<i32, ()>::sink(&supervisor, Box::new(sink.clone()), &Attributes::none());
+  failed.send_error(StreamError::from_message("oh dear"));
+  test_actor.expect_msg("told 200".to_owned());
+  let mut cancelled = ActorStreamProbe::<i32, ()>::sink(&supervisor, Box::new(sink), &Attributes::none());
+  cancelled.expect_request();
+  system.stop(&watched);
+  cancelled.expect_cancellation();
+}
+
 #[test]
 fn sends_error_message_if_upstream_fails() {
   let (mut system, supervisor) = TestSystem::start("ActorRefSinkSpec-error");

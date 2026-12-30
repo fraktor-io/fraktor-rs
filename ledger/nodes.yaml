@@ -32071,6 +32071,10 @@ nodes:
   rust:
     crate: fraktor-stream-kernel
     test_file: crates/stream/kernel/tests/actor_ref_sink_spec.rs
+    tests_not_counted:
+    - test: with_delivery_tells_the_target_and_cancels_when_it_terminates
+      kind: auxiliary
+      reason: "Checks the entry that the typed ActorSink.actorRef delegates to: delivery through a function and watch of the classic reference (#3756)."
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
