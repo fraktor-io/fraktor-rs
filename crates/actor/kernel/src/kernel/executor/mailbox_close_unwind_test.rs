@@ -721,7 +721,8 @@ fn a_parked_ticket_is_handed_over_at_the_end_of_a_run() {
   let RunningSystem { pool, executor, .. } = &system;
   pool.next.lock().unwrap().extend([Handling::Refuse, Handling::Refuse]);
   let listed = Envelope::new(actor.clone(), Message::new("listed"), actor.no_sender());
-  assert!(executor.deliver_on_pool(listed).is_none(), "the list takes the envelope");
+  let taken = executor.manual.follow_up(executor.manual.queue_envelope(listed));
+  assert!(taken.is_ok(), "the list takes the envelope");
   assert_eq!((executor.manual.has_parked_tickets(), pool.held()), (true, 0), "the pool has refused the ticket twice");
   actor.tell("message", actor.no_sender());
 

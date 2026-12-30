@@ -298,7 +298,6 @@ impl ActorRef {
       let Some(boundary) = core.endpoint.boundary_ref().cloned() else {
         return;
       };
-      let gate = core.endpoint.gate().cloned();
       let (owner, parent_key, parent, function_ref) = match &core.endpoint {
         | Endpoint::RoutedBoundary(routed) => {
           (routed.owner.clone(), routed.parent_key, routed.parent.clone(), routed.function_ref.clone())
@@ -308,7 +307,6 @@ impl ActorRef {
       core.endpoint = Endpoint::RoutedBoundary(Arc::new(RoutedBoundary {
         boundary,
         system_route: route,
-        gate,
         owner,
         parent_key,
         parent,
@@ -344,9 +342,8 @@ impl ActorRef {
   ///
   /// It applies to a handle that posts to a boundary without a system
   /// route. Such a handle names no actor: what it is sent goes to the dead
-  /// letter rules on the sender's thread. A guardian gets its system route
-  /// afterwards and keeps the gate, which then checks each post to the
-  /// system's shard boundary.
+  /// letter rules on the sender's thread, and the boundary only identifies
+  /// the system.
   pub(crate) fn with_boundary_gate(self, gate: BoundaryGate) -> Self {
     self.edit(|core| {
       if let Endpoint::Boundary(boundary) = &core.endpoint {
@@ -405,16 +402,18 @@ impl ActorRef {
   ///
   /// Mirrors Pekko's `ActorRefWithCell`, whose `LocalActorRef` and
   /// `RepointableActorRef` cover an actor, a router and a guardian: the
-  /// handle posts to the actor's mailbox, to a router head, or, as a
-  /// guardian, to the system's boundary behind its gate. A function
+  /// handle posts to the mailbox of the actor or to a router head. A function
   /// reference, an ask reply address, a scatter-gather reply address, dead
   /// letters, an empty reference and a handle a caller made with a boundary
   /// of its own have no cell, as Pekko's `MinimalActorRef`s have none.
   pub(crate) fn has_cell(&self) -> bool {
     match self.endpoint() {
       | Endpoint::Mailbox(_) | Endpoint::Routed(_) => true,
-      | Endpoint::RoutedBoundary(routed) => routed.gate.is_some(),
-      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::DeadLetters(_) | Endpoint::Remote(_) => false,
+      | Endpoint::Boundary(_)
+      | Endpoint::GatedBoundary(_)
+      | Endpoint::RoutedBoundary(_)
+      | Endpoint::DeadLetters(_)
+      | Endpoint::Remote(_) => false,
     }
   }
 
@@ -569,7 +568,7 @@ impl ActorRef {
           tables.function_ref_address_terminated(self, &message);
         }
       },
-      | Endpoint::RoutedBoundary(routed) => routed.post(Envelope::new(self.clone(), message, sender)),
+      | Endpoint::RoutedBoundary(routed) => routed.boundary.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::DeadLetters(dead_letters) => dead_letters.boundary.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::Routed(routed) => routed.send_message(self, message, sender),
       | Endpoint::Remote(remote) => remote.endpoint.send(self, message, sender),

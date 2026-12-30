@@ -579,9 +579,8 @@ pub(crate) struct SharedTables {
   /// message delivery reads it without a lock (#2299).
   pub(super) catcher: Option<Arc<dyn FailureCatcher>>,
   pub(super) routes_closed: Arc<AtomicBool>,
-  /// Whether a settle can find anything to do, raised by the lifecycle in
-  /// the sections of `inner` that ask for the end, so the end of a run
-  /// settles without the lock while nothing is asked for.
+  /// Whether a caller sleeps until the end of the system has moved on, and
+  /// whether somebody told the system to end, both readable without a lock.
   settle_attention: Arc<SettleAttention>,
   /// Whether the system ends without its coordinated shutdown. It is never reset.
   aborting: AtomicBool,
@@ -1477,33 +1476,16 @@ impl SharedTables {
   /// through the dead letter rules on this thread, as a mailbox that has
   /// closed sends what it holds to dead letters: each is a dead letter addressed
   /// to its recipient (#2017).
-  pub(crate) fn route_to_dead_letters(&self, envelope: Envelope) {
+  fn route_to_dead_letters(&self, envelope: Envelope) {
     let (recipient, message, sender) = envelope.into_parts();
     if let Some(recipient) = recipient {
       self.route_undeliverable(message, sender, recipient);
     }
   }
 
-  /// Hands `envelope` to the default dispatcher's executor, whose thread
-  /// delivers it, or returns it when that dispatcher has none and a caller
-  /// drives the system.
-  ///
-  /// The sender's thread only puts the envelope in the list and hands over a
-  /// ticket, as a send to a mailbox does. The list keeps the order of the
-  /// sends and gives each envelope to one thread. A list that has closed for
-  /// the end refuses the envelope, which then goes to dead letters, as what is
-  /// sent to a guardian that has stopped does (`Mailbox.scala:355-373`).
-  pub(crate) fn deliver_on_pool(&self, envelope: Envelope) -> Option<Envelope> {
-    if !self.delivers_on_pool() {
-      return Some(envelope);
-    }
-    if let Err(ManualTask::Envelope(refused)) = self.manual.submit_envelope(envelope) {
-      self.route_to_dead_letters(refused);
-    }
-    None
-  }
-
-  /// Returns whether an executor runs the work of no mailbox.
+  /// Returns whether an executor runs the work of no mailbox: an envelope
+  /// that a drive of the system has taken off the boundary into the list. The
+  /// kernel itself posts none there. A caller's own transport can.
   fn delivers_on_pool(&self) -> bool {
     self.manual.pool().is_some_and(|pool| pool.default_slot().is_some())
   }
@@ -5395,15 +5377,13 @@ impl SharedTables {
     Arc::clone(&self.tree)
   }
 
-  /// Returns the gate a handle checks before it posts to the boundary the
-  /// system was created with.
+  /// Returns what a handle that names no actor of this system knows of it.
   pub(crate) fn boundary_gate(&self) -> BoundaryGate {
     let owner = Arc::new(spin::Once::new());
     if let Some(tables) = self.dead_letters.dead_letters_owner() {
       owner.call_once(|| tables.clone());
     }
-    let gate = BoundaryGate::new(Arc::clone(&self.routes_closed)).with_owner(owner);
-    let gate = gate.with_attention(Arc::clone(&self.settle_attention));
+    let gate = BoundaryGate::detached().with_owner(owner);
     let gate = gate.with_dead_letters(self.dead_letters_weak());
     #[cfg(feature = "blocking-api")]
     let gate = gate.with_wait_drivers(Arc::clone(self.termination.wait_drivers()));

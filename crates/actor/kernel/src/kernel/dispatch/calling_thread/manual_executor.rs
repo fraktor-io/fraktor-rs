@@ -231,21 +231,6 @@ impl<C: MailboxCell> ManualExecutor<C> {
     self.enqueue(task).unwrap_or(None)
   }
 
-  /// Puts `envelope` at the end of the list, for a system whose default
-  /// dispatcher has an executor, and hands that executor a ticket for it.
-  ///
-  /// When the executor refuses the ticket twice, the envelope stays in the
-  /// list and the slot keeps the ticket. Only the refusal itself is reported,
-  /// as the recipient is no actor.
-  ///
-  /// # Errors
-  ///
-  /// Returns the task when the system has terminated, so the caller can send
-  /// the envelope to dead letters.
-  pub(crate) fn submit_envelope(&self, envelope: Envelope) -> Result<(), ManualTask<C>> {
-    self.enqueue(ManualTask::Envelope(envelope)).map(|_| ())
-  }
-
   /// Puts `task` at the end of the list as [`submit`](Self::submit) does,
   /// but never runs a calling-thread mailbox on this thread. A run reserved at
   /// the end of another one, also of one that unwinds, goes here: running it
