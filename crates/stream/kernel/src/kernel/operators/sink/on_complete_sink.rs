@@ -16,7 +16,7 @@
 
 //! Reusable `Sink.onComplete` (`Sink.scala:560-592`, `FlowOnCompleteSpec`).
 
-use alloc::{boxed::Box, vec, vec::Vec};
+use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::marker::PhantomData;
 
 use fraktor_stream_domain::supervision::SupervisionOutcome;
@@ -38,7 +38,8 @@ type OnCompleteFn = Arc<dyn Fn(Result<(), StreamError>) + Send + Sync>;
 /// Consumes every element and calls a shared callback once per materialization with the stream's
 /// terminal signal.
 ///
-/// An abrupt stop (for example materializer shutdown) reports an `AbruptTerminationError`.
+/// An abrupt stop (for example materializer shutdown) reports an
+/// [`AbruptStageTerminationError`](crate::kernel::error::AbruptStageTerminationError).
 pub struct OnCompleteSink<T> {
   callback: OnCompleteFn,
   _element: PhantomData<fn(T)>,
@@ -118,7 +119,8 @@ pub(crate) fn draining_logic<T: Send + 'static>(
   logic.set_attributes(inherited);
   logic.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
   let on_stop = callback.clone();
-  logic.set_post_stop(move || on_stop.abort());
+  let stage = String::from(label);
+  logic.set_post_stop(move || on_stop.abort(&stage));
   logic.set_in_handler(0, Box::new(DrainingInHandler { callback, on_element, decider }));
   logic
 }

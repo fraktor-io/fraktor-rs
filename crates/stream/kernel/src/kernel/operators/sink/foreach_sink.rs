@@ -33,12 +33,13 @@ type ForeachFn<T> = Arc<dyn Fn(T) + Send + Sync>;
 /// Calls a procedure for each element and materializes a [`SinkCompletion`] per run.
 pub struct ForeachSink<T> {
   f: ForeachFn<T>,
+  label: &'static str,
   attributes: Attributes,
 }
 
 impl<T> Clone for ForeachSink<T> {
   fn clone(&self) -> Self {
-    Self { f: self.f.clone(), attributes: self.attributes.clone() }
+    Self { f: self.f.clone(), label: self.label, attributes: self.attributes.clone() }
   }
 }
 
@@ -47,7 +48,14 @@ impl<T: Send + 'static> ForeachSink<T> {
   #[must_use]
   pub fn new(f: impl Fn(T) + Send + Sync + 'static) -> Self {
     let f: ForeachFn<T> = Arc::from(Box::new(f) as Box<dyn Fn(T) + Send + Sync>);
-    Self { f, attributes: Attributes::none() }
+    Self { f, label: "foreachSink", attributes: Attributes::none() }
+  }
+
+  /// Creates the `Sink.ignore` draining stage (`GraphStages.scala:442-476`).
+  #[must_use]
+  pub(crate) fn ignore() -> Self {
+    let f: ForeachFn<T> = Arc::from(Box::new(drop::<T>) as Box<dyn Fn(T) + Send + Sync>);
+    Self { f, label: "ignoreSink", attributes: Attributes::none() }
   }
 
   /// Adds `attributes` (for example a supervision strategy) to this sink.
@@ -69,7 +77,7 @@ impl<T: Send + 'static> SinkStage for ForeachSink<T> {
     let effective = cx.inherited().and(&self.attributes);
     let completion = SinkCompletion::new();
     let callback = CompletionCallback::from_sink(completion.clone());
-    let logic = draining_logic::<T>(in_conn, "foreachSink", &effective, callback, Some(self.f.clone()));
+    let logic = draining_logic::<T>(in_conn, self.label, &effective, callback, Some(self.f.clone()));
     Ok((logic, completion))
   }
 }
