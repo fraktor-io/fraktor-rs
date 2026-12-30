@@ -112,6 +112,17 @@ fn pooled_system(name: &str) -> ActorSystem {
   ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
 }
 
+/// Waits until the reply address has ended, without looking at the ask's future.
+/// The scheduler ends the ask on its own thread, so a fixed sleep alone does not
+/// say that it has run.
+fn wait_until_closed(address: &ActorRef) {
+  let limit = Instant::now() + dilated(LONG);
+  while !address.is_terminated() {
+    assert!(Instant::now() < limit, "the deadline did not end the ask");
+    thread::sleep(dilated(Duration::from_millis(1)));
+  }
+}
+
 fn assert_timed_out(outcome: &Result<Message, AskError>) {
   assert!(matches!(outcome, Err(AskError::AskTimedOut(_))), "expected the ask's timeout, got {outcome:?}");
 }
@@ -126,6 +137,7 @@ fn an_ask_nobody_looks_at_times_out_on_a_system_driven_by_hand() {
   let address = asked.address();
 
   thread::sleep(dilated(PAST_TIMEOUT));
+  wait_until_closed(&address);
   address.tell("late", asked.askee.clone());
   system.run_until_idle();
   thread::sleep(dilated(TIMEOUT));
@@ -143,6 +155,7 @@ fn an_ask_nobody_looks_at_times_out_on_a_system_of_threads() {
   let address = asked.address();
 
   thread::sleep(dilated(PAST_TIMEOUT));
+  wait_until_closed(&address);
   address.tell("late", asked.askee.clone());
 
   assert_timed_out(&future.try_await_result(Duration::ZERO));
@@ -173,6 +186,7 @@ fn a_future_dropped_before_the_timeout_leaves_the_ask_to_end_at_it() {
   let address = asked.address();
 
   thread::sleep(dilated(PAST_TIMEOUT));
+  wait_until_closed(&address);
   address.tell("late", asked.askee.clone());
 
   assert_eq!(asked.letters(1), 1, "the address closed at the timeout, with nobody holding the future");
@@ -250,6 +264,7 @@ mod on_tokio {
       let future = asked.ask(dilated(TIMEOUT));
       let address = asked.address();
       sleep(dilated(PAST_TIMEOUT)).await;
+      super::wait_until_closed(&address);
       address.tell("late", asked.askee.clone());
       let outcome = timeout(dilated(LONG), future).await.expect("the ask has ended");
       assert_timed_out(&outcome);
