@@ -16,8 +16,15 @@
 
 //! UDP with one peer for actors.
 //!
-//! Mirrors `org.apache.pekko.io.UdpConnected`.
+//! Mirrors `org.apache.pekko.io.UdpConnected`. [`UdpConnectedExtensionId`] with
+//! [`manager_ref`](super::manager_ref) gives the manager, which takes the commands of the [`protocol`].
 
+mod actors;
+pub mod protocol;
+mod udp_connected_ext;
+mod udp_connected_extension_id;
 mod udp_connected_settings;
 
+pub use udp_connected_ext::UdpConnectedExt;
+pub use udp_connected_extension_id::UdpConnectedExtensionId;
 pub use udp_connected_settings::UdpConnectedSettings;

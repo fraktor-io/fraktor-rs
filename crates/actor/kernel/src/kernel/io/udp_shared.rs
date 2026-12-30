@@ -72,6 +72,11 @@ impl UdpShared {
     Ok(SelectionHandler::pool_props(selection, selectors, self.settings.management_dispatcher()))
   }
 
+  /// Whether [`resolve`](Self::resolve) can look anything up.
+  pub(super) const fn has_dns(&self) -> bool {
+    self.dns.is_some()
+  }
+
   /// Looks `host` up. Without an answer in the cache, the actor gets one as a message, when the extension has
   /// DNS. Mirrors `Dns.resolve`, which starts DNS too.
   pub(super) fn resolve(&self, context: &ActorContext<'_>, host: &str) -> Result<Option<Arc<Resolved>>, ActorError> {
