@@ -26,6 +26,7 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::GraphFragment,
   shape::{Inlet, Outlet},
   supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
 use fraktor_testkit_itf::replay::StepView;
 use serde::{Deserialize, Serialize};
@@ -37,7 +38,7 @@ use crate::{
 };
 
 /// The sender gives one number, `context * CONTEXT + element`.
-const CONTEXT: u32 = 10;
+pub(crate) const CONTEXT: u32 = 10;
 
 /// The flow that an operator is appended to.
 pub(crate) type Numbers = FlowWithContext<u32, u32, u32>;
@@ -96,17 +97,25 @@ pub(crate) struct SupervisedBench {
 impl SupervisedBench {
   /// Starts a stream whose only operator is the one that `operator` appends, under `strategy`.
   pub(crate) fn start(system: RestingSystem, strategy: Strategy, operator: impl FnOnce(Numbers) -> Numbers) -> Self {
-    let (sender, receiver) = (PortUser::default(), PortUser::default());
-    let (got, failure) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(None)));
     let numbers =
       FlowWithContext::as_source_with_context(|number: &u32| number / CONTEXT).map(|number| number % CONTEXT);
-    let supervised = operator(numbers);
+    Self::start_flow(system, strategy, operator(numbers).as_flow())
+  }
+
+  /// Starts a stream of `supervised`, which gets `context * CONTEXT + element`, under `strategy`.
+  pub(crate) fn start_flow(
+    system: RestingSystem,
+    strategy: Strategy,
+    supervised: Flow<u32, (u32, u32), NotUsed>,
+  ) -> Self {
+    let (sender, receiver) = (PortUser::default(), PortUser::default());
+    let (got, failure) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(None)));
     let decider = match strategy {
       | Strategy::Stop => SupervisionDecider::stopping(),
       | Strategy::Resume => SupervisionDecider::resuming(),
       | Strategy::Restart => SupervisionDecider::restarting(),
     };
-    let flow = supervised.as_flow().add_attributes(Attributes::supervision_strategy(decider));
+    let flow = supervised.add_attributes(Attributes::supervision_strategy(decider));
     let (pairs, failures) = (got.clone(), failure.clone());
     let recorded = FlowWithContext::<(u32, u32), u32, u32>::identity()
       .map_error(move |error| {

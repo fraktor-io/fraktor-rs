@@ -231,3 +231,13 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.SourceSink.the_first_pull_alone_stops_the_timer
 #print axioms StreamDomain.Proofs.SourceSink.the_end_goes_through_an_open_source
 #print axioms StreamDomain.Proofs.SourceSink.a_leaver_cancels_an_open_upstream
+#print axioms StreamDomain.Proofs.starts_with_the_count
+#print axioms StreamDomain.Proofs.nothing_is_left_iff_the_count_is_not_positive
+#print axioms StreamDomain.Proofs.one_element_is_counted_iff_one_was_left
+#print axioms StreamDomain.Proofs.counting_many
+#print axioms StreamDomain.Proofs.exactly_the_first_elements_are_counted
+#print axioms StreamDomain.Proofs.nothing_is_left_once_the_count_is_reached
+#print axioms StreamDomain.Proofs.the_first_index_is_zero
+#print axioms StreamDomain.Proofs.an_element_gets_the_index_and_the_next_one_follows
+#print axioms StreamDomain.Proofs.indexing_many
+#print axioms StreamDomain.Proofs.the_indices_count_the_elements

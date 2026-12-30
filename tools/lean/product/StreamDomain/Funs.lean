@@ -1783,6 +1783,49 @@ def converters.sink_pull_gate.SinkPullGate.may_pull
   then ok (¬ self.already_pulled)
   else ok false
 
+/-- [fraktor_stream_domain::counting::element_index::{fraktor_stream_domain::counting::element_index::ElementIndex}::new]:
+    Source: 'crates/stream/domain/src/counting/element_index.rs', lines 33:2-35:3
+    Visibility: public -/
+def counting.element_index.ElementIndex.new
+  : Result counting.element_index.ElementIndex := do
+  ok { index := 0#i64 }
+
+/-- [fraktor_stream_domain::counting::element_index::{fraktor_stream_domain::counting::element_index::ElementIndex}::advance]:
+    Source: 'crates/stream/domain/src/counting/element_index.rs', lines 39:2-43:3
+    Visibility: public -/
+def counting.element_index.ElementIndex.advance
+  (self : counting.element_index.ElementIndex) :
+  Result (Std.I64 × counting.element_index.ElementIndex)
+  := do
+  let i ← lift (core.num.I64.wrapping_add self.index 1#i64)
+  ok (self.index, { index := i })
+
+/-- [fraktor_stream_domain::counting::elements_left::{fraktor_stream_domain::counting::elements_left::ElementsLeft}::new]:
+    Source: 'crates/stream/domain/src/counting/elements_left.rs', lines 31:2-33:3
+    Visibility: public -/
+def counting.elements_left.ElementsLeft.new
+  (count : Std.I64) : Result counting.elements_left.ElementsLeft := do
+  ok { left := count }
+
+/-- [fraktor_stream_domain::counting::elements_left::{fraktor_stream_domain::counting::elements_left::ElementsLeft}::is_empty]:
+    Source: 'crates/stream/domain/src/counting/elements_left.rs', lines 37:2-39:3
+    Visibility: public -/
+def counting.elements_left.ElementsLeft.is_empty
+  (self : counting.elements_left.ElementsLeft) : Result Bool := do
+  ok (self.left <= 0#i64)
+
+/-- [fraktor_stream_domain::counting::elements_left::{fraktor_stream_domain::counting::elements_left::ElementsLeft}::count_one]:
+    Source: 'crates/stream/domain/src/counting/elements_left.rs', lines 42:2-49:3
+    Visibility: public -/
+def counting.elements_left.ElementsLeft.count_one
+  (self : counting.elements_left.ElementsLeft) :
+  Result (Bool × counting.elements_left.ElementsLeft)
+  := do
+  if self.left > 0#i64
+  then let i ← self.left - 1#i64
+       ok (true, { left := i })
+  else ok (false, self)
+
 /-- [fraktor_stream_domain::file_io::chunk_read::{fraktor_stream_domain::file_io::chunk_read::ChunkRead}::new]:
     Source: 'crates/stream/domain/src/file_io/chunk_read.rs', lines 31:2-33:3
     Visibility: public -/

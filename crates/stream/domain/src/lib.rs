@@ -33,6 +33,7 @@ pub mod buffering;
 pub mod byte_string_parser;
 pub mod compression;
 pub mod converters;
+pub mod counting;
 pub mod file_io;
 pub mod framing;
 pub mod graph_ops;

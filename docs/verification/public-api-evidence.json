@@ -7126,6 +7126,36 @@
     ],
     "scope": "The replay drives GraphInterpreterSpecKit::one_bounded and a GraphSinkProbe created with new and materialized on the second GraphDsl connection. It checks the sink's inlet and outlet counts, shape and labels at setup. Each step compares outstanding demand, upstream and downstream state and the caller's drained event log, including RequestOne, OnNext, OnComplete, OnError and Cancel. Negative controls change a request, a completion event, the failure state or the cancellation label."
   },
+  "stream-element-index": {
+    "lean": [
+      "tools/lean/product/StreamDomain/Counting.lean#the_first_index_is_zero",
+      "tools/lean/product/StreamDomain/Counting.lean#an_element_gets_the_index_and_the_next_one_follows",
+      "tools/lean/product/StreamDomain/Counting.lean#indexing_many",
+      "tools/lean/product/StreamDomain/Counting.lean#the_indices_count_the_elements"
+    ],
+    "scope": "The first element gets index zero, each next one gets the index after it, and behind the largest Long comes the smallest one."
+  },
+  "stream-element-selection": {
+    "mbt": [
+      "stream-element-selection",
+      "stream-element-selection-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/element_selection_contract.qnt#invariant"
+    ],
+    "scope": "collect emits what the partial function is defined for and follows the supervision decision when it fails, drop skips and take emits the first elements of a signed count, take completes with its last element, and zipWithIndex pairs each element with its position. The replay runs the methods of Flow, and the runs of collect a second time on try_collect, whose function returns an error instead of a panic. The methods of Source and PortOps attach the same stages, and fraktor-stream-testkit runs them on stream actors (flow_ops_test.rs and the ported specs)."
+  },
+  "stream-elements-left": {
+    "lean": [
+      "tools/lean/product/StreamDomain/Counting.lean#starts_with_the_count",
+      "tools/lean/product/StreamDomain/Counting.lean#nothing_is_left_iff_the_count_is_not_positive",
+      "tools/lean/product/StreamDomain/Counting.lean#one_element_is_counted_iff_one_was_left",
+      "tools/lean/product/StreamDomain/Counting.lean#counting_many",
+      "tools/lean/product/StreamDomain/Counting.lean#exactly_the_first_elements_are_counted",
+      "tools/lean/product/StreamDomain/Counting.lean#nothing_is_left_once_the_count_is_reached"
+    ],
+    "scope": "Counts down from the signed count of the user: exactly the first elements up to the count are counted, a count of zero or less counts none, and the subtraction never overflows."
+  },
   "stream-emit-queue-follow-ups": {
     "lean": [
       "tools/lean/product/StreamDomain/EmitQueue.lean#add_is_add_follow_up",
@@ -7869,6 +7899,16 @@
       "crates/stream/kernel/specs/interface/async_island_boundary_contract.qnt#invariant"
     ],
     "scope": "SendBox::new wraps each boundary event that code outside the actor turn of an island sends to its ActorGraphInterpreter, which takes it out once; elements, demand, completion, failure and cancellation cross the island boundary in it."
+  },
+  "stream-seq-sink": {
+    "mbt": [
+      "stream-seq-sink",
+      "stream-seq-sink-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/seq_sink_contract.qnt#invariant"
+    ],
+    "scope": "Sink::seq always asks for the next element, returns every element in order once its upstream completes, and fails with the error of its upstream or with an abrupt termination of the stage when the materializer is shut down."
   },
   "stream-shell-event-budget": {
     "lean": [

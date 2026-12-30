@@ -37,7 +37,7 @@ use crate::kernel::{
   graph_ops::{GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
   operators::{
-    basic_sources_sinks::{HeadSink, SinkValue, TakeLastSink},
+    basic_sources_sinks::{HeadSink, SeqStage, SinkValue, TakeLastSink},
     sink::{ForeachSink, SinkCompletion},
     AccumulateStage, SinkStage,
   },
@@ -185,6 +185,18 @@ impl<In: Send + 'static> Sink<In, Source<In>> {
   #[must_use]
   pub fn source() -> Self {
     Self::from_graph(GraphFragment::from_stage(SourceSink::new()))
+  }
+}
+
+impl<In: Send + 'static> Sink<In, SinkValue<Vec<In>>> {
+  /// Collects every element into a `Vec`, which is the materialized value once the upstream completes
+  /// (`Sink.seq`, `Sink.scala:259`).
+  ///
+  /// The number of elements is not bounded. The value fails with the error of the upstream, or with an
+  /// abrupt termination when the stream ends in no other way.
+  #[must_use]
+  pub fn seq() -> Self {
+    Self::from_stage(SeqStage::new())
   }
 }
 
