@@ -602,6 +602,22 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
     SubFlow::new(self.via_stage(stage))
   }
 
+  /// Emits the elements of `those`, one source after the other, once this flow has completed
+  /// (`Flow.concatAllLazy`, `Flow.scala:3718-3719`).
+  ///
+  /// All of `those` start together with this flow, and each one gets its first demand when its turn comes,
+  /// so only a source that is lazy itself (`Source.lazySource`) is created then. A failure of any source
+  /// fails the stream at once. The materialized values of `those` are discarded.
+  ///
+  /// Sources with different materialized values get one type by [`Source::map_materialized_value`].
+  #[must_use]
+  pub fn concat_all_lazy<Mat2: Send + 'static>(self, those: impl IntoIterator<Item = Source<Out, Mat2>>) -> Self {
+    match Flow::followed_by(those) {
+      | Some(concat) => self.via(concat),
+      | None => self,
+    }
+  }
+
   /// Transforms the materialized value of this flow (`Flow.mapMaterializedValue`).
   #[must_use]
   pub fn map_materialized_value<Mat2: Send + 'static>(
@@ -730,6 +746,41 @@ impl<T: Send + 'static> Flow<T, T, NotUsed> {
       Ok((FlowShape::new(interleave.in_port(0), interleave.outlet()), unused))
     });
     Ok(Self { graph })
+  }
+
+  /// Passes the upstream on and then the elements of `those`, whose inputs are not detached
+  /// (`internalConcatAll`, `Flow.scala:3768-3781`). `None` if there is nothing to add.
+  pub(crate) fn followed_by<Mat2: Send + 'static>(those: impl IntoIterator<Item = Source<T, Mat2>>) -> Option<Self> {
+    let mut those: Vec<_> = those.into_iter().map(Source::into_graph).collect();
+    let graph = match those.len() {
+      | 0 => return None,
+      | 1 => Self::followed_by_one(those.remove(0))?,
+      | later => GraphFragment::new(move |builder| {
+        let concat = builder.add(Concat::<T>::before(later));
+        for (source, inlet) in those.iter().zip(&concat.inlets()[1..]) {
+          let (outlet, value) = source.add_to(builder)?;
+          builder.discard(value)?;
+          builder.connect(outlet, *inlet)?;
+        }
+        Ok((FlowShape::new(concat.inlets()[0], concat.outlet()), builder.not_used()))
+      }),
+    };
+    Some(Self { graph })
+  }
+
+  /// The graph of `concatGraph`, which has `that` before the junction (`Flow.scala:3660-3667`), or `None`
+  /// for the empty source (`internalConcat`, `Flow.scala:3721-3723`).
+  fn followed_by_one<Mat2: Send + 'static>(that: GraphFragment<Outlet<T>, Mat2>) -> Option<GraphFlow<T, T, NotUsed>> {
+    if that.is_empty_source() {
+      return None;
+    }
+    Some(GraphFragment::new(move |builder| {
+      let (outlet, value) = that.add_to(builder)?;
+      builder.discard(value)?;
+      let concat = builder.add(Concat::<T>::pair());
+      builder.connect(outlet, concat.inlets()[1])?;
+      Ok((FlowShape::new(concat.inlets()[0], concat.outlet()), builder.not_used()))
+    }))
   }
 
   /// Creates a reusable `log` stage logging each element via [`fmt::Display`] (`Flow.log`).

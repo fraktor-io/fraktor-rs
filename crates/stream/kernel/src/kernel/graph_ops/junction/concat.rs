@@ -55,7 +55,12 @@ impl<T> Concat<T> {
 
   /// A concat of two inputs.
   pub(crate) const fn pair() -> Self {
-    Self { input_ports: 2, _marker: PhantomData }
+    Self::before(1)
+  }
+
+  /// A concat of one input and `later` inputs after it (`those.length + 1`, `Flow.scala:3775`).
+  pub(crate) const fn before(later: usize) -> Self {
+    Self { input_ports: later + 1, _marker: PhantomData }
   }
 }
 
