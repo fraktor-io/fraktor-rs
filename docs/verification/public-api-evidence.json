@@ -7335,6 +7335,23 @@
     ],
     "scope": "\u9577\u3055\u6b04\u306e\u5927\u304d\u3055\u3067\u6700\u5927\u9577\u3068\u6700\u5c0f\u30c1\u30e3\u30f3\u30af\u3092\u5224\u5b9a\u3059\u308b\u3002\u8a08\u7b97\u95a2\u6570\u304c\u3042\u308b\u5834\u5408\u306e\u8ca0\u306e\u9577\u3055\u3082\u6271\u3046\u3002"
   },
+  "stream-limit-weighted": {
+    "lean": [
+      "tools/lean/product/StreamDomain/LimitBudget.lean#budget_starts_with_the_limit",
+      "tools/lean/product/StreamDomain/LimitBudget.lean#spend_subtracts_as_long",
+      "tools/lean/product/StreamDomain/LimitBudget.lean#only_restart_gives_the_budget_back",
+      "tools/lean/product/StreamDomain/LimitBudget.lean#budget_is_the_limit_without_the_costs",
+      "tools/lean/product/StreamDomain/LimitBudget.lean#element_passes_iff_the_costs_fit"
+    ],
+    "mbt": [
+      "stream-limit-weighted",
+      "stream-limit-weighted-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/limit_weighted_contract.qnt#invariant"
+    ],
+    "scope": "limit and limitWeighted subtract the cost of each element from a budget that starts with the limit, as Long values that wrap around, and emit the element while the budget is not negative. The first element behind it fails the stream with the limit, whatever the supervision strategy is. A failure of the cost function keeps the budget under Resume and gives it back under Restart. The replay runs Flow::limit_weighted and Flow::try_limit_weighted. The operators of Source, PortOps and FlowWithContext, and limit, wrap the same stage."
+  },
   "stream-linear-transform-fold": {
     "mbt": [
       "stream-linear-transform-fold"
@@ -7379,6 +7396,23 @@
       "crates/stream/kernel/specs/interface/map_async_partitioned_contract.qnt#silentAfterCancel"
     ],
     "scope": "MapAsyncPartitionedStage::new holds each key until emission. PartitionOrder::Ordered waits for the input head, while PartitionOrder::Unordered emits a ready key on demand. Cancellation prevents late output and queued starts."
+  },
+  "stream-map-concat": {
+    "lean": [
+      "tools/lean/product/StreamDomain/MapConcatStep.lean#demand_goes_to_the_iterator_first",
+      "tools/lean/product/StreamDomain/MapConcatStep.lean#completion_waits_for_the_iterator",
+      "tools/lean/product/StreamDomain/MapConcatStep.lean#only_stop_fails_the_stage",
+      "tools/lean/product/StreamDomain/MapConcatStep.lean#failure_goes_on_with_the_upstream",
+      "tools/lean/product/StreamDomain/MapConcatStep.lean#pull_needs_an_open_idle_inlet"
+    ],
+    "mbt": [
+      "stream-map-concat",
+      "stream-map-concat-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/map_concat_contract.qnt#invariant"
+    ],
+    "scope": "mapConcat emits what the iterator of an element yields, one element per demand, and pulls when the iterator has ended. A failure of the function or of the iterator fails the stream under Stop and keeps the demand under Resume and Restart. The iterator that failed stays and holds back the completion until an element replaces it. The replay runs Flow::map_concat and Flow::try_map_concat. The operators of Source, PortOps and FlowWithContext wrap the same stage."
   },
   "stream-materializer-default-attributes": {
     "mbt": [

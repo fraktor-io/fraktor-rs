@@ -69,18 +69,6 @@ fn survives<I, T>(
   true
 }
 
-fn emit<I, T: Send + 'static>(
-  operator: &mut impl ContextOperator<I, T>,
-  cx: &mut StageContext<'_>,
-  value: T,
-) -> Result<(), StreamError> {
-  cx.push(OUT, value).map_err(protocol_failure)?;
-  if cx.is_closed_in(IN) && !operator.has_next() {
-    cx.complete_stage();
-  }
-  Ok(())
-}
-
 impl<Op: ContextOperator<I, T>, I: Send + 'static, T: Send + 'static> InOutHandler for ContextHandler<Op, I, T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let element: I = cx.grab(IN)?;
@@ -88,10 +76,13 @@ impl<Op: ContextOperator<I, T>, I: Send + 'static, T: Send + 'static> InOutHandl
     let step = match operator.push(element) {
       | Ok(step) => step,
       | Err(error) if survives(operator, &self.decider, &error) => ContextStep::Skip,
-      | Err(error) => ContextStep::Fail(error),
+      | Err(error) => {
+        cx.fail_stage(error);
+        return Ok(());
+      },
     };
     match step {
-      | ContextStep::Emit(value) => emit(operator, cx, value)?,
+      | ContextStep::Emit(value) => cx.push(OUT, value).map_err(protocol_failure)?,
       | ContextStep::Skip if cx.is_closed_in(IN) => {},
       | ContextStep::Skip => cx.pull(IN).map_err(protocol_failure)?,
       | ContextStep::EmitAndFinish(value) => {
@@ -99,7 +90,6 @@ impl<Op: ContextOperator<I, T>, I: Send + 'static, T: Send + 'static> InOutHandl
         cx.complete_stage();
       },
       | ContextStep::Finish => cx.complete_stage(),
-      | ContextStep::Fail(error) => cx.fail_stage(error),
     }
     Ok(())
   }
@@ -108,23 +98,12 @@ impl<Op: ContextOperator<I, T>, I: Send + 'static, T: Send + 'static> InOutHandl
     if let Some(rest) = self.operator.finish() {
       cx.push(OUT, rest).map_err(protocol_failure)?;
     }
-    if !self.operator.has_next() {
-      cx.complete_stage();
-    }
+    cx.complete_stage();
     Ok(())
   }
 
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let operator = &mut self.operator;
-    match operator.next() {
-      | Ok(Some(value)) => return emit(operator, cx, value),
-      | Err(error) if !survives(operator, &self.decider, &error) => {
-        cx.fail_stage(error);
-        return Ok(());
-      },
-      | Ok(None) | Err(_) => {},
-    }
-    if !operator.wants_input() || cx.is_closed_in(IN) {
+    if !self.operator.wants_input() || cx.is_closed_in(IN) {
       cx.complete_stage();
       return Ok(());
     }
