@@ -24,11 +24,11 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   boundary::Publisher,
   dsl::{Flow, Sink, Source},
-  error::{AbruptTerminationError, StreamError},
+  error::{AbruptTerminationError, NoSuchElementError, StreamError},
   operators::basic_sources_sinks::{HeadOptionSink, SinkValue},
   traversal::Keep,
 };
-use fraktor_stream_testkit::testkit::{PublisherEvent, TestPublisher};
+use fraktor_stream_testkit::testkit::{PublisherEvent, StreamTestKit, TestPublisher};
 
 use super::{
   from_materialization_spec::sink_of,
@@ -110,15 +110,15 @@ fn head_yields_the_first_error() {
 }
 
 /// A Flow with Sink.head must: yield NoSuchElementException for empty stream (`HeadSinkSpec.scala:73-77`).
-///
-/// The error has the message of the original. Its type is not checked, because `HeadSink` fails with a plain
-/// message error, where Pekko has a `NoSuchElementException` (`Sink.scala:200`).
 #[test]
-fn head_yields_an_error_for_empty_stream() {
+fn head_yields_no_such_element_error_for_empty_stream() {
   let mat = start();
-  let f = Source::<i32>::from_vec(Vec::new()).run_with(&head(), &mat).expect("the stream runs");
-  let error = await_within(&f, Duration::from_secs(1)).expect_err("the stream fails");
-  assert_eq!(error.to_string(), "head of empty stream");
+  StreamTestKit::assert_all_stages_stopped(&mat, || {
+    let f = Source::<i32>::empty().run_with(&head(), &mat).expect("the stream runs");
+    let error = await_within(&f, Duration::from_secs(1)).expect_err("the stream has no first element");
+    assert!(error.downcast_ref::<NoSuchElementError>().is_some(), "unexpected error: {error:?}");
+    assert_eq!(error.to_string(), "head of empty stream");
+  });
 }
 
 /// A Flow with Sink.headOption must: yield the first value (`HeadSinkSpec.scala:82-90`).

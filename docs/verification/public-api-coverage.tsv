@@ -2085,6 +2085,8 @@ pub const fn fraktor_stream_domain::buffering::BufferOverflowPolicy::decide(stra
 pub const fn fraktor_stream_domain::buffering::FilterStep::on_pull(holds: bool, upstream_finished: bool) -> Self	stream-filter
 pub const fn fraktor_stream_domain::buffering::FilterStep::on_push(passes: bool, demand: bool) -> Self	stream-filter
 pub const fn fraktor_stream_domain::buffering::FilterStep::on_upstream_finish(holds: bool) -> Self	stream-filter
+pub const fn fraktor_stream_domain::buffering::GroupWeight::add(self, weight: i64) -> (Self, GroupStep)	stream-grouped-weighted
+pub const fn fraktor_stream_domain::buffering::GroupWeight::new(minimum: i64) -> Option<Self>	stream-grouped-weighted
 pub const fn fraktor_stream_domain::buffering::HeldBatch::add(self) -> Self	stream-held-batch
 pub const fn fraktor_stream_domain::buffering::HeldBatch::complete(self) -> Self	stream-held-batch
 pub const fn fraktor_stream_domain::buffering::HeldBatch::is_finished(self) -> bool	stream-held-batch
@@ -2518,7 +2520,7 @@ pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::at
 pub const fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::materializer(&self) -> &StreamMaterializer	stream-system-materializer-guardian
 pub const fn fraktor_stream_kernel::kernel::operators::OverflowStrategy::kind(self) -> OverflowStrategyKind	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadOptionSink::new() -> Self	stream-basic-sources-sinks
-pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadSink::new() -> Self	stream-basic-sources-sinks
+pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadSink::new() -> Self	stream-last-reduce-sink
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybeSource::new() -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::NeverSink::new() -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink::limit(&self) -> usize	stream-basic-sources-sinks
@@ -3497,6 +3499,7 @@ pub enum fraktor_stream_domain::buffer::ReadersAtReadIx	stream-ring-buffer-reade
 pub enum fraktor_stream_domain::buffering::BatchStep	gap-stream-domain
 pub enum fraktor_stream_domain::buffering::BufferOverflowAction	gap-stream-domain
 pub enum fraktor_stream_domain::buffering::FilterStep	stream-filter
+pub enum fraktor_stream_domain::buffering::GroupStep	stream-grouped-weighted
 pub enum fraktor_stream_domain::buffering::OverflowStrategyKind	gap-stream-domain
 pub enum fraktor_stream_domain::compression::CompressedOutput	stream-compression-compressed-output
 pub enum fraktor_stream_domain::compression::DictionaryShape	stream-compression-dictionary-shape
@@ -8586,7 +8589,8 @@ pub fn fraktor_stream_kernel::kernel::operators::sink::OnCompleteSink::new(callb
 pub fn fraktor_stream_kernel::kernel::operators::sink::SinkCompletion::is_completed(&self) -> bool	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::sink::SinkCompletion::value(&self) -> Option<Result<(), StreamError>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage::new(key: impl Fn(&T) -> K + Send + Sync + 'static, max_weight: u64, cost: impl Fn(&T) -> u64 + Send + Sync + 'static) -> Self	stream-window-limit-ops
-pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage::new(min_weight: u64, cost: impl Fn(&T) -> u64 + Send + Sync + 'static) -> Self	stream-window-limit-ops
+pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage::try_new(min_weight: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static) -> Result<Self, IllegalArgumentError> where T: fmt::Display	stream-grouped-weighted
+pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage::try_with_describe(min_weight: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static, describe: fn (&T) -> String) -> Result<Self, IllegalArgumentError>	stream-grouped-weighted
 pub fn fraktor_stream_kernel::kernel::operators::windowing::LimitWeightedStage::new(max: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static) -> Self	stream-limit-weighted
 pub fn fraktor_stream_kernel::kernel::operators::windowing::LimitWeightedStage::try_new<E>(max: i64, cost: impl Fn(&T) -> Result<i64, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-limit-weighted
 pub fn fraktor_stream_kernel::kernel::operators::windowing::SlidingStage::new(n: usize, step: usize) -> Self	stream-window-limit-ops
@@ -12300,6 +12304,9 @@ pub fraktor_stream_domain::buffering::FilterStep::EmitAndComplete	stream-filter
 pub fraktor_stream_domain::buffering::FilterStep::EmitAndPull	stream-filter
 pub fraktor_stream_domain::buffering::FilterStep::Pull	stream-filter
 pub fraktor_stream_domain::buffering::FilterStep::Wait	stream-filter
+pub fraktor_stream_domain::buffering::GroupStep::Emit	stream-grouped-weighted
+pub fraktor_stream_domain::buffering::GroupStep::Keep	stream-grouped-weighted
+pub fraktor_stream_domain::buffering::GroupStep::Refuse	stream-grouped-weighted
 pub fraktor_stream_domain::buffering::OverflowStrategyKind::Backpressure	gap-stream-domain
 pub fraktor_stream_domain::buffering::OverflowStrategyKind::DropBuffer	gap-stream-domain
 pub fraktor_stream_domain::buffering::OverflowStrategyKind::DropHead	gap-stream-domain
@@ -14447,6 +14454,7 @@ pub struct fraktor_stream_domain::buffer::OldestReaders	stream-ring-buffer-reade
 pub struct fraktor_stream_domain::buffer::RingBufferBounds	gap-stream-domain
 pub struct fraktor_stream_domain::buffering::BatchBudget	gap-stream-domain
 pub struct fraktor_stream_domain::buffering::BufferOverflowPolicy	gap-stream-domain
+pub struct fraktor_stream_domain::buffering::GroupWeight	stream-grouped-weighted
 pub struct fraktor_stream_domain::buffering::HeldBatch	stream-held-batch
 pub struct fraktor_stream_domain::byte_string_parser::ParseRecursionBudget	data-value
 pub struct fraktor_stream_domain::compression::Crc32	stream-compression-crc32
@@ -14717,7 +14725,7 @@ pub struct fraktor_stream_kernel::kernel::operators::OnErrorCompleteStage<T>	gap
 pub struct fraktor_stream_kernel::kernel::operators::TakeWhileStage<T>	stream-take-while
 pub struct fraktor_stream_kernel::kernel::operators::WireTapStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadOptionSink<T>	stream-basic-sources-sinks
-pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadSink<T>	stream-basic-sources-sinks
+pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadSink<T>	stream-last-reduce-sink
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybePromise<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybeSource<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::NeverSink<T>	stream-basic-sources-sinks
@@ -14741,7 +14749,7 @@ pub struct fraktor_stream_kernel::kernel::operators::sink::OnCompleteSink<T>	str
 pub struct fraktor_stream_kernel::kernel::operators::sink::SinkCompletion	stream-map-async
 pub struct fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage<T, M = NotUsed>	stream-switch-map
 pub struct fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage<T, K>	stream-window-limit-ops
-pub struct fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage<T>	stream-window-limit-ops
+pub struct fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage<T>	stream-grouped-weighted
 pub struct fraktor_stream_kernel::kernel::operators::windowing::IntersperseStage<T>	stream-window-limit-ops
 pub struct fraktor_stream_kernel::kernel::operators::windowing::LimitWeightedStage<T>	stream-limit-weighted
 pub struct fraktor_stream_kernel::kernel::operators::windowing::SlidingStage<T>	stream-window-limit-ops

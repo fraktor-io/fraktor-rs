@@ -6957,6 +6957,22 @@
     ],
     "scope": "The stage asks for one element when it starts and takes the result of the future afterwards, also when the future has completed before. It holds that element and the end of the upstream for the created sink, which runs in the island of the stage. A failed future, a failed materialization and an abrupt stop fail the materialized value. The created sink gets a failure of the upstream, and its cancellation cancels the upstream."
   },
+  "stream-grouped-weighted": {
+    "lean": [
+      "tools/lean/product/StreamDomain/GroupWeight.lean#a_group_starts_iff_the_minimum_is_positive",
+      "tools/lean/product/StreamDomain/GroupWeight.lean#a_weight_is_refused_iff_negative",
+      "tools/lean/product/StreamDomain/GroupWeight.lean#an_element_is_answered_by_the_gathered_weight",
+      "tools/lean/product/StreamDomain/GroupWeight.lean#the_elements_are_grouped_as_specified"
+    ],
+    "mbt": [
+      "stream-grouped-weighted",
+      "stream-grouped-weighted-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt#invariant"
+    ],
+    "scope": "GroupedWeightedStage refuses a minimum weight that is not positive, emits a group with the element that brings it to the minimum, and emits the lighter rest on completion. A negative weight fails the stage with an IllegalArgumentError that names the weight and the element, whatever the supervision strategy is, and the open group is lost, as it is when the upstream fails or the downstream cancels. The proofs cover every 64-bit minimum and every list of weights."
+  },
   "stream-last-reduce-sink": {
     "mbt": [
       "stream-last-reduce-sink",
@@ -6965,7 +6981,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/last_reduce_sink_contract.qnt#invariant"
     ],
-    "scope": "Sink::last and Sink::last_option give the last element and Sink::reduce gives the reduction of all elements. Without an element last and reduce fail with a NoSuchElementError that names them, and last_option gives None. A failure of the upstream keeps its identity, and a failure of the reducing function stops, resumes, or restarts the reduction. An abrupt stop fails reduce and leaves last and last_option open."
+    "scope": "HeadSink gives the first element and cancels, Sink::last and Sink::last_option give the last element, and Sink::reduce gives the reduction of all elements. Without an element HeadSink, last and reduce fail with a NoSuchElementError that names them, and last_option gives None. A failure of the upstream keeps its identity, and a failure of the reducing function stops, resumes, or restarts the reduction. An abrupt stop fails HeadSink and reduce and leaves last and last_option open."
   },
   "stream-fanin-merge-variants-runtime": {
     "mbt": [
