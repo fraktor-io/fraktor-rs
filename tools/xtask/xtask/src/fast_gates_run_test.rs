@@ -96,16 +96,16 @@ fn order_lpt_schedules_heaviest_tasks_first_and_preserves_ties() {
   let ordered: Vec<String> = order_lpt(parse_tasks(&manifest).unwrap()).into_iter().map(|t| t.label).collect();
   assert_eq!(ordered, vec![
     "ledger/tools/verify_green_test.py",
+    "scripts/select_fast_gates_audit_test.py",
+    "xtask public-api-coverage",
+    "scripts/workflow_triggers_test.py",
     "ledger-scala-cases reads pekko/ as the Python scanner did",
     "scripts/bug_pr_mbt_test.py",
-    "scripts/check_fast_gates_test.py",
-    "scripts/check_workflows_test.py",
-    "xtask public-api-coverage",
-    "scripts/select_fast_gates_audit_test.py",
-    "ledger/tools/pekko_baseline_test.py",
-    "scripts/workflow_triggers_test.py",
     "scripts/check_mbt_gate.py",
+    "ledger/tools/pekko_baseline_test.py",
     "scripts/fast_a_test.py",
+    "scripts/check_workflows_test.py",
+    "scripts/check_fast_gates_test.py",
     "scripts/fast_b_test.py",
   ]);
 }
@@ -113,12 +113,8 @@ fn order_lpt_schedules_heaviest_tasks_first_and_preserves_ties() {
 #[test]
 fn parse_tasks_assigns_cargo_resource_to_cargo_tasks_only() {
   let cargo_labels = [
-    "xtask public-api-coverage",
     "ledger-scala-cases reads pekko/ as the Python scanner did",
     "xtask tests that read ledger/nodes.yaml",
-    "scripts/check_test_time_factor.py",
-    "scripts/check_test_time_factor_test.py",
-    "ledger/tools/verify_green_test.py",
     "ledger/tools/cargo_test_target_test.py",
     "scripts/actor_internal_hook_test.py",
     ".github/tests/test_release_gate.py",
@@ -130,6 +126,16 @@ fn parse_tasks_assigns_cargo_resource_to_cargo_tasks_only() {
   for label in cargo_labels {
     let tasks = parse_tasks(&format!("gate\t{label}\tcmd\targ")).unwrap();
     assert_eq!(tasks[0].resource, Some("cargo"), "expected cargo resource for {label}");
+  }
+  let syn_check_labels = [
+    "xtask public-api-coverage",
+    "ledger/tools/verify_green_test.py",
+    "scripts/check_test_time_factor.py",
+    "scripts/check_test_time_factor_test.py",
+  ];
+  for label in syn_check_labels {
+    assert_eq!(task_resource(label, "uv", false), Some("syn-check"), "{label} builds tools/syn-check");
+    assert_eq!(task_resource(label, "uv", true), Some("cargo"), "{label} starts cargo where xtask is replaced");
   }
 
   let non_cargo =
