@@ -272,6 +272,16 @@ path = "tests/tcp_integration_spec.rs"
 required-features = ["std"]
 
 [[test]]
+name = "tcp_listener_spec"
+path = "tests/tcp_listener_spec.rs"
+required-features = ["std"]
+
+[[test]]
+name = "tcp_pull_mode_test"
+path = "tests/tcp_pull_mode_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "tcp_push_mode_test"
 path = "tests/tcp_push_mode_test.rs"
 required-features = ["std"]
