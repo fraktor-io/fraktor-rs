@@ -29,14 +29,10 @@ use crate::kernel::boundary::SendBox;
 pub(crate) enum ActorGraphInterpreterCommand {
   /// One event for one stage of one hosted shell (`ActorGraphInterpreter.BoundaryEvent`): a signal
   /// of another island (`OnNext`, `OnNextBatch`, `OnComplete`, `OnError`, `RequestMore`, `Cancel`) or
-  /// an `AsyncInput`.
+  /// an `AsyncInput`, which the run of a stage timer is as well (`GraphStage.scala:1959-1980`).
   BoundaryEvent(SendBox<BoundaryEnvelope>),
   /// Registers a subfused [`GraphInterpreterShell`] on this island actor (`registerShell`).
   RegisterShell(SendBox<Box<GraphInterpreterShell>>),
-  /// A scheduled stage timer deadline arrived; fire due timers and re-arm the next deadline.
-  TimerTick,
-  /// A stage scheduled a timer; synchronize the actor's scheduler timer with the earliest deadline.
-  RescheduleTimers,
   /// Continues a suspended shell that spent the turn's limit, in a turn of its own
   /// (`ActorGraphInterpreter.ResumeShell`, `ActorGraphInterpreter.scala:654-662,860`).
   ResumeShell(u64),
@@ -51,8 +47,6 @@ impl fmt::Debug for ActorGraphInterpreterCommand {
     match self {
       | Self::BoundaryEvent(_) => f.write_str("BoundaryEvent(..)"),
       | Self::RegisterShell(_) => f.write_str("RegisterShell(..)"),
-      | Self::TimerTick => f.write_str("TimerTick"),
-      | Self::RescheduleTimers => f.write_str("RescheduleTimers"),
       | Self::ResumeShell(shell_id) => write!(f, "ResumeShell({shell_id})"),
       | Self::Resume => f.write_str("Resume"),
       | Self::Shutdown => f.write_str("Shutdown"),

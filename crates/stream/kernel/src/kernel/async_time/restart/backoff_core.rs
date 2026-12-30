@@ -70,10 +70,10 @@ impl<In: Send + 'static, Out: Send + 'static> BackoffCore<In, Out> {
   }
 
   /// The output of the wrapped stream has ended. Returns whether the operator ends with it.
-  pub(crate) fn ends_with_output(&mut self, error: Option<&StreamError>) -> bool {
+  pub(crate) fn ends_with_output(&mut self, error: Option<&StreamError>) -> Result<bool, StreamError> {
     let end = if error.is_some() { WrappedStreamEnd::Failed } else { WrappedStreamEnd::Completed };
     if !self.restarts_after(end, error) {
-      return true;
+      return Ok(true);
     }
     let count = self.window.restart_count();
     let number = count.wrapping_add(1);
@@ -87,17 +87,17 @@ impl<In: Send + 'static, Out: Send + 'static> BackoffCore<In, Out> {
         });
       },
     }
-    self.back_off();
-    false
+    self.back_off()?;
+    Ok(false)
   }
 
   /// The wrapped stream has cancelled its input. Returns whether the operator does so too.
-  pub(crate) fn ends_with_input(&mut self, cause: Option<&StreamError>) -> bool {
+  pub(crate) fn ends_with_input(&mut self, cause: Option<&StreamError>) -> Result<bool, StreamError> {
     let restarts = self.restarts_after(WrappedStreamEnd::Cancelled, cause);
     if restarts {
-      self.back_off();
+      self.back_off()?;
     }
-    !restarts
+    Ok(!restarts)
   }
 
   /// Collects what [`RestartConditions`] judges. As in Pekko, a finishing operator does not touch the
@@ -127,7 +127,7 @@ impl<In: Send + 'static, Out: Send + 'static> BackoffCore<In, Out> {
 
   /// `scheduleRestartTimer` and `backoff`: books the restart, and closes what is still open of the
   /// wrapped stream, so that nothing is heard of it any more.
-  fn back_off(&mut self) {
+  fn back_off(&mut self) -> Result<(), StreamError> {
     let delay = Duration::from_nanos(BackoffDelay::calculate(
       u32::try_from(self.window.restart_count()).unwrap_or(0),
       SharedClock::nanos_of(self.settings.min_backoff()).unsigned_abs(),
@@ -136,7 +136,7 @@ impl<In: Send + 'static, Out: Send + 'static> BackoffCore<In, Out> {
       self.jitter.next_ppm(),
     ));
     self.log.debug(|| format!("Restarting graph in {delay:?}"));
-    self.timers.schedule_once(TimerKey::STAGE, delay);
+    self.timers.schedule_once(TimerKey::STAGE, delay).map_err(StreamError::from_error)?;
     self.window = self.window.schedule_restart();
     if let Some((input, output)) = self.running.take() {
       if !input.is_closed() {
@@ -146,5 +146,6 @@ impl<In: Send + 'static, Out: Send + 'static> BackoffCore<In, Out> {
         output.cancel(None);
       }
     }
+    Ok(())
   }
 }

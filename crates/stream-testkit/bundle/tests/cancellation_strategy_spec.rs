@@ -401,14 +401,12 @@ impl<T: Send + 'static> InHandler for DelayedEnd<T> {
   }
 
   fn on_upstream_finish(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.timers.schedule_once(TimerKey::STAGE, self.delay);
-    Ok(())
+    self.timers.schedule_once(TimerKey::STAGE, self.delay).map_err(StreamError::from_error)
   }
 
   fn on_upstream_failure(&mut self, _: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
     *self.end.lock().unwrap() = Some(error);
-    self.timers.schedule_once(TimerKey::STAGE, self.delay);
-    Ok(())
+    self.timers.schedule_once(TimerKey::STAGE, self.delay).map_err(StreamError::from_error)
   }
 }
 

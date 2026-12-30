@@ -27,7 +27,10 @@ use fraktor_remote_domain::artery_codec_stage::{
   forgets_banned_recipients, on_decoded_recipient, on_retried_recipient, RecipientRetryAction,
   RECIPIENT_RETRY_INTERVAL_MILLIS,
 };
-use fraktor_stream_kernel::kernel::async_time::{StageTimers, TimerKey};
+use fraktor_stream_kernel::kernel::{
+  async_time::{StageTimers, TimerKey},
+  error::StreamError,
+};
 
 use crate::kernel::{
   envelope::{HeaderRef, LaneEnvelope, PooledFrame},
@@ -58,14 +61,16 @@ impl RemoteRecipients {
     &mut self,
     envelope: LaneEnvelope<PooledFrame>,
     unresolved: bool,
-  ) -> Option<LaneEnvelope<PooledFrame>> {
+  ) -> Result<Option<LaneEnvelope<PooledFrame>>, StreamError> {
     let banned = unresolved && Self::path(&envelope.header.recipient).is_some_and(|path| self.banned.contains(path));
     self.settle(on_decoded_recipient(unresolved, banned), envelope)
   }
 
   /// Looks the recipient of the waiting envelope up again.
-  pub(super) fn retry(&mut self) -> Option<LaneEnvelope<PooledFrame>> {
-    let (attempts_left, mut envelope) = self.waiting.take()?;
+  pub(super) fn retry(&mut self) -> Result<Option<LaneEnvelope<PooledFrame>>, StreamError> {
+    let Some((attempts_left, mut envelope)) = self.waiting.take() else {
+      return Ok(None);
+    };
     envelope.recipient = self.resolve(&envelope.header.recipient);
     let unresolved = envelope.recipient.as_ref().is_some_and(ActorRefResolveCache::is_unresolved_remote);
     self.settle(on_retried_recipient(unresolved, attempts_left), envelope)
@@ -75,13 +80,16 @@ impl RemoteRecipients {
     &mut self,
     action: RecipientRetryAction,
     envelope: LaneEnvelope<PooledFrame>,
-  ) -> Option<LaneEnvelope<PooledFrame>> {
+  ) -> Result<Option<LaneEnvelope<PooledFrame>>, StreamError> {
     match action {
       | RecipientRetryAction::Forward => {},
       | RecipientRetryAction::Wait { attempts_left } => {
         self.waiting = Some((attempts_left, envelope));
-        self.timers.schedule_once(RETRY, Duration::from_millis(RECIPIENT_RETRY_INTERVAL_MILLIS));
-        return None;
+        self
+          .timers
+          .schedule_once(RETRY, Duration::from_millis(RECIPIENT_RETRY_INTERVAL_MILLIS))
+          .map_err(StreamError::from_error)?;
+        return Ok(None);
       },
       | RecipientRetryAction::Ban => {
         if forgets_banned_recipients(self.banned.len()) {
@@ -90,7 +98,7 @@ impl RemoteRecipients {
         self.banned.extend(Self::path(&envelope.header.recipient).map(ToString::to_string));
       },
     }
-    Some(envelope)
+    Ok(Some(envelope))
   }
 
   fn path(reference: &Option<HeaderRef>) -> Option<&str> {

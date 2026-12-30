@@ -23,6 +23,8 @@ mod detacher_logic;
 mod graph_interpreter_shell;
 mod short_circuit_event;
 mod snapshot_request;
+mod timer_task;
+mod timer_tasks;
 
 pub use actor_graph_interpreter::ActorGraphInterpreter;
 pub(crate) use actor_graph_interpreter::ActorShared;
@@ -32,3 +34,5 @@ pub use detacher_logic::DetacherLogic;
 pub use graph_interpreter_shell::GraphInterpreterShell;
 pub(crate) use short_circuit_event::ShortCircuitEvent;
 pub(crate) use snapshot_request::SnapshotRequest;
+pub(crate) use timer_task::TimerTask;
+pub(crate) use timer_tasks::TimerTasks;

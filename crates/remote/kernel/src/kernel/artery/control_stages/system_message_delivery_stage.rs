@@ -292,11 +292,11 @@ impl<M: Send + Sync + Clone + 'static> Handler<M> {
         cx.pull(IN).map_err(StreamError::from_protocol)
       },
       | TakeOutcome::Sent(envelope) => {
-        self.timers.schedule_once(TimerKey::STAGE, self.interval);
+        self.timers.schedule_once(TimerKey::STAGE, self.interval).map_err(StreamError::from_error)?;
         Self::emit(cx, DeliveryItem::Sequenced(envelope))
       },
       | TakeOutcome::Buffered(_) => {
-        self.timers.schedule_once(TimerKey::STAGE, self.interval);
+        self.timers.schedule_once(TimerKey::STAGE, self.interval).map_err(StreamError::from_error)?;
         self.try_resend(cx).map(drop)
       },
       | TakeOutcome::Expired | TakeOutcome::ClearHandled { .. } => {
@@ -367,7 +367,7 @@ impl<M: Send + Sync + Clone + 'static> TimerHandler for Handler<M> {
       self.try_resend(cx)?;
     }
     if self.state.with(|s| !s.delivery.window().is_empty()) {
-      self.timers.schedule_once(TimerKey::STAGE, self.interval);
+      self.timers.schedule_once(TimerKey::STAGE, self.interval).map_err(StreamError::from_error)?;
     }
     Ok(())
   }

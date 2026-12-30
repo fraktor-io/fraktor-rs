@@ -137,7 +137,7 @@ where
         if self.settings.refresh_interval.is_zero() {
           return Err(StreamError::from_message("live refresh interval must be positive"));
         }
-        timers.schedule_once(TimerKey::STAGE, self.settings.refresh_interval);
+        timers.schedule_once(TimerKey::STAGE, self.settings.refresh_interval).map_err(StreamError::from_error)?;
       },
       | QueryCursor::Failed => return Err(StreamError::from_message("read journal exceeded page size")),
       | QueryCursor::Completed => cx.complete_stage(),

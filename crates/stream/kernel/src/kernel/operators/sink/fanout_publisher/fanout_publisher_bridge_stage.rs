@@ -173,7 +173,9 @@ impl<T: Clone + Send + 'static> SinkStage for FanoutPublisherBridgeStage<T> {
     logic.set_pre_start(move |cx| {
       cx.set_keep_going(true);
       if timeout.mode() != SubscriptionTimeoutMode::Noop {
-        started.schedule_once(SUBSCRIPTION_TIMER, Duration::from_millis(timeout.timeout_millis()));
+        started
+          .schedule_once(SUBSCRIPTION_TIMER, Duration::from_millis(timeout.timeout_millis()))
+          .map_err(StreamError::from_error)?;
       }
       Ok(())
     });

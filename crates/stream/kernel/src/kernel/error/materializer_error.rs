@@ -29,9 +29,6 @@ pub enum MaterializerError {
   /// The materializer has no `StreamSupervisor`, so no actor can run its streams. In Pekko every
   /// materializer has one.
   NoSupervisor,
-  /// An `AfterDelay` cancellation needs a clock, and the materializer has none. In Pekko every
-  /// materializer has a scheduler.
-  NoClock,
   /// The streams of a materializer without a `StreamSupervisor` cannot be inspected
   /// (`MaterializerState.scala:47,58`).
   Unsupported,
@@ -43,7 +40,6 @@ impl fmt::Display for MaterializerError {
       | Self::ShutDown => "Materializer has been shut down",
       | Self::ShutDownDuringMaterialization => "Materializer shut down during materialization",
       | Self::NoSupervisor => "StreamMaterializer has no StreamSupervisor",
-      | Self::NoClock => "AfterDelay cancellation needs a clock, and the materializer has none",
       | Self::Unsupported => "Unsupported Materializer without a StreamSupervisor",
     })
   }

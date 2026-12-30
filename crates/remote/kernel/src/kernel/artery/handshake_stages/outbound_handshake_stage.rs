@@ -89,7 +89,9 @@ fn stage_key(key: TimerKey) -> StageKey {
 
 impl RemoteTimerPort for LaneTimers {
   fn schedule_once(&mut self, key: TimerKey, delay: Duration) {
-    self.timers.schedule_once(stage_key(key), delay);
+    if let Err(error) = self.timers.schedule_once(stage_key(key), delay) {
+      self.refusal.set(Some(error));
+    }
   }
   fn schedule_with_fixed_delay(&mut self, key: TimerKey, interval: Duration) {
     if let Err(error) = self.timers.schedule_with_fixed_delay(stage_key(key), interval, interval) {

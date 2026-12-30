@@ -195,7 +195,7 @@ impl<In: Send + 'static, Out: Send + 'static> SubSourceOutletHandler<In> for Wra
     _outlet: &SubSourceOutlet<In>,
     cause: Option<StreamError>,
   ) -> Result<(), StreamError> {
-    if self.0.run(|core| Ok(core.ends_with_input(cause.as_ref())))? {
+    if self.0.run(|core| core.ends_with_input(cause.as_ref()))? {
       cx.cancel(IN, cause);
     }
     Ok(())
@@ -210,7 +210,7 @@ impl<In: Send + 'static, Out: Send + 'static> SubSinkInletHandler<Out> for Wrapp
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>, _inlet: &SubSinkInlet<Out>) -> Result<(), StreamError> {
-    if self.0.run(|core| Ok(core.ends_with_output(None)))? {
+    if self.0.run(|core| core.ends_with_output(None))? {
       cx.complete(OUT);
     }
     Ok(())
@@ -222,7 +222,7 @@ impl<In: Send + 'static, Out: Send + 'static> SubSinkInletHandler<Out> for Wrapp
     _inlet: &SubSinkInlet<Out>,
     error: StreamError,
   ) -> Result<(), StreamError> {
-    if self.0.run(|core| Ok(core.ends_with_output(Some(&error))))? {
+    if self.0.run(|core| core.ends_with_output(Some(&error)))? {
       cx.fail(OUT, error);
     }
     Ok(())

@@ -48,15 +48,13 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::Clock;
 use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
-  attributes::Attributes,
   boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
   error::{SpecViolationError, StreamError},
   fusing::GraphInterpreterShell,
   graph_ops::{GraphDsl, GraphStage},
-  interpreter::{Connection, GraphInterpreter},
+  interpreter::GraphInterpreter,
   materializer::StreamMaterializer,
-  shape::InletId,
-  stage::{CancellationStrategy, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, StageLogic},
   stage_actor::StreamSupervisor,
   traversal::NotUsed,
 };
@@ -64,7 +62,6 @@ use serde::Deserialize;
 use support::{load, mismatch, IdleScheduler, Mismatch, Row, TestTime};
 
 const WAIT: Duration = Duration::from_secs(3);
-const IN0: InletId = InletId::new(0);
 
 fn wait_until(cond: impl Fn() -> bool, msg: &str) {
   let deadline = Instant::now() + TestTime::dilated(WAIT);
@@ -181,34 +178,40 @@ impl Clock for FixedClock {
   }
 }
 
-struct NoopOut;
-impl OutHandler for NoopOut {
-  fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
-    Ok(())
+/// A stage that notes whether it gets stage timers, which only a materializer with a clock has.
+struct TimedProbe(Arc<AtomicUsize>);
+
+impl GraphStage for TimedProbe {
+  type Mat = NotUsed;
+  type Shape = ();
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, _: usize) {}
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _: Vec<usize>,
+    _: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    self.0.fetch_add(usize::from(cx.env().timers().is_some()), SeqCst);
+    Ok((StageLogic::new(vec![], vec![]), NotUsed))
   }
 }
 
-struct DiscardIn;
-impl InHandler for DiscardIn {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    cx.grab::<i32>(IN0).map(drop)
-  }
-}
-
-fn after_delay_interpreter() -> GraphInterpreter {
-  let mut src = StageLogic::new(vec![], vec![0]);
-  src.set_out_handler(0, Box::new(NoopOut));
-  let mut sink = StageLogic::new(vec![0], vec![]);
-  sink.set_in_handler(0, Box::new(DiscardIn));
-  sink.set_attributes(&Attributes::cancellation_strategy(CancellationStrategy::after_delay(
-    Duration::from_millis(20),
-    CancellationStrategy::CompleteStage,
-  )));
-  sink.set_pre_start(|cx| {
-    cx.set_keep_going(true);
-    Ok(())
-  });
-  GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))])
+fn has_clock(materializer: &StreamMaterializer) -> bool {
+  let timed = Arc::new(AtomicUsize::new(0));
+  let mut builder = GraphDsl::new();
+  builder.add(TimedProbe(timed.clone()));
+  materializer.materialize_graph(&builder.build_closed().expect("closed graph")).expect("materialize");
+  timed.load(SeqCst) == 1
 }
 
 #[test]
@@ -225,25 +228,19 @@ fn replacing_supervisor_does_not_retain_inherited_clock() {
   // Replacing a clocked supervisor with a clockless one must drop the inherited clock.
   let replaced = StreamMaterializer::defaults().with_supervisor(&sup_clocked).with_supervisor(&sup_clockless);
   assert!(
-    replaced.materialize_interpreter(after_delay_interpreter(), None).is_err(),
+    !has_clock(&replaced),
     "materializer moved onto a clockless supervisor must not retain the prior supervisor's clock"
   );
 
   // Replacing a clockless supervisor with a clocked one picks up the new supervisor's clock.
   let restored = StreamMaterializer::defaults().with_supervisor(&sup_clockless).with_supervisor(&sup_clocked);
-  assert!(
-    restored.materialize_interpreter(after_delay_interpreter(), None).is_ok(),
-    "materializer moved onto a clocked supervisor must resolve the new supervisor's clock"
-  );
+  assert!(has_clock(&restored), "materializer moved onto a clocked supervisor must resolve the new supervisor's clock");
   restored.shutdown();
 
   // Explicit with_clock overrides persist regardless of builder ordering.
   let explicit_before =
     StreamMaterializer::defaults().with_clock(SharedClock::new(Arc::new(FixedClock))).with_supervisor(&sup_clockless);
-  assert!(
-    explicit_before.materialize_interpreter(after_delay_interpreter(), None).is_ok(),
-    "explicit with_clock before with_supervisor must be preserved"
-  );
+  assert!(has_clock(&explicit_before), "explicit with_clock before with_supervisor must be preserved");
   explicit_before.shutdown();
 
   let sup_clocked_2 = StreamSupervisor::start(&sys_clocked).expect("second clocked supervisor");
@@ -252,10 +249,7 @@ fn replacing_supervisor_does_not_retain_inherited_clock() {
     .with_supervisor(&sup_clocked_2)
     .with_clock(SharedClock::new(Arc::new(FixedClock)))
     .with_supervisor(&sup_clockless_2);
-  assert!(
-    explicit_after.materialize_interpreter(after_delay_interpreter(), None).is_ok(),
-    "explicit with_clock must survive subsequent with_supervisor replacement"
-  );
+  assert!(has_clock(&explicit_after), "explicit with_clock must survive subsequent with_supervisor replacement");
   explicit_after.shutdown();
 
   sys_clocked.run_until_idle();
@@ -476,7 +470,10 @@ fn replay_lifecycle(
   let registry = timers.clone();
   let (tx, rx) = mpsc::channel();
   stage.set_post_stop(move || {
-    registry.stage_timers(0).schedule_once(TimerKey::new(2), Duration::from_millis(10));
+    registry
+      .stage_timers(0)
+      .schedule_once(TimerKey::new(2), Duration::from_millis(10))
+      .expect("the timer is scheduled");
     tx.send(registry.queued()).unwrap();
   });
   let mut shell = GraphInterpreterShell::with_interpreter(1, "timer", GraphInterpreter::new(vec![stage], vec![]))

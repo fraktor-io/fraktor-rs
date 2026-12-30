@@ -134,7 +134,7 @@ fn a_factory_that_fails_or_panics_leaves_no_timer_of_the_stages_before_it() {
     let mut builder = TraversalBuilder::linear();
     builder.push_atomic(1, 0, 0, move |ins, outs, cx| {
       let registry = cx.env().timers().expect("the timers of the island").clone();
-      registry.stage_timers(0).schedule_once(TimerKey::STAGE, Duration::from_secs(1));
+      registry.stage_timers(0).schedule_once(TimerKey::STAGE, Duration::from_secs(1)).expect("the timer is scheduled");
       assert_eq!(registry.queued(), 1);
       *slot.lock().unwrap() = Some(registry);
       Ok((StageLogic::new(ins, outs), MatValue::not_used()))
@@ -531,7 +531,7 @@ fn empty_default_island_with_unconfigured_dispatcher_fails_and_aborts_nested_isl
     let child = cx.env().supervisor().expect("supervisor").actor_of(Props::new(|| IdleActor), "nested-owned").unwrap();
     logic.own_actor(child.clone());
     let registry = cx.env().timers().expect("timers").clone();
-    registry.stage_timers(0).schedule_once(TimerKey::STAGE, Duration::from_secs(1));
+    registry.stage_timers(0).schedule_once(TimerKey::STAGE, Duration::from_secs(1)).expect("the timer is scheduled");
     let flag = aborted_flag.clone();
     logic.set_boundary_abort(move |_| {
       flag.store(true, Ordering::SeqCst);

@@ -14,11 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::{boxed::Box, string::String, vec, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 use core::time::Duration;
 use std::sync::Mutex;
 
-use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, scheduler::ScheduleError};
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_port::Clock;
 use portable_atomic::{AtomicU64, AtomicUsize, Ordering};
 
@@ -97,22 +97,6 @@ fn process_event_gives_every_async_input_the_full_limit() {
 }
 
 #[test]
-fn drive_step_charges_the_events_timers_run_against_the_budget() {
-  let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  let timers = StageTimerRegistry::new(SharedClock::new(clock.clone()));
-  let pushes = Arc::new(AtomicUsize::new(0));
-  let (mut shell, _callback) = endless_shell(&timers, &pushes);
-  for key in 1..=3 {
-    timers.stage_timers(0).schedule_once(TimerKey::new(key), Duration::from_millis(1));
-  }
-  clock.advance(Duration::from_millis(2));
-  let (spent, _) = shell.drive_step(BUDGET, true);
-  let pushed = pushes.load(Ordering::SeqCst);
-  assert!(spent <= BUDGET && pushed <= BUDGET, "spent {spent}, pushed {pushed}, budget {BUDGET}");
-  assert!(shell.has_pending_work(), "the rest of the work waits for the next turn");
-}
-
-#[test]
 fn process_event_charges_an_input_of_a_stopped_stage_and_runs_nothing() {
   let mut done = StageLogic::new(vec![], vec![]);
   done.set_pre_start(|cx| {
@@ -177,13 +161,13 @@ struct Ticking(AtomicU64);
 impl Clock for Ticking {
   fn monotonic(&self) -> Duration {
     let reads = self.0.fetch_add(1, Ordering::SeqCst);
-    assert!(reads < MAX_CLOCK_READS, "drive_step kept dequeuing a timer it cannot deliver");
+    assert!(reads < MAX_CLOCK_READS, "fire_due kept dequeuing a timer it cannot deliver");
     Duration::from_nanos(reads)
   }
 }
 
 #[test]
-fn drive_step_drops_a_repeat_scheduled_through_the_handle_of_a_detached_stage() {
+fn fire_due_drops_a_repeat_scheduled_through_the_handle_of_a_detached_stage() {
   let timers = StageTimerRegistry::new(SharedClock::new(Arc::new(Ticking(AtomicU64::new(0)))));
   let mut detached = StageLogic::new(vec![], vec![]);
   timers.install(&mut detached, 0, Box::new(Idle));
@@ -196,36 +180,15 @@ fn drive_step_drops_a_repeat_scheduled_through_the_handle_of_a_detached_stage() 
     cx.set_keep_going(true);
     Ok(())
   });
-  let interpreter = GraphInterpreter::new(vec![detached, live], vec![]);
-  let mut shell = GraphInterpreterShell::with_interpreter(1, "detached", interpreter).with_timers(timers.clone());
-  shell.init();
+  let mut interpreter = GraphInterpreter::new(vec![detached, live], vec![]);
+  interpreter.init();
   assert!(!timers.has_handler(0), "the stopped stage detached its timer handler");
   timers
     .stage_timers(0)
     .schedule_with_fixed_delay(TimerKey::new(1), Duration::ZERO, Duration::from_nanos(1))
     .expect("positive delay");
-  assert_eq!(shell.drive_step(BUDGET, true).0, 0, "an undeliverable timer runs no handler");
+  assert_eq!(timers.fire_due(&mut interpreter, BUDGET), 0, "an undeliverable timer runs no handler");
   assert_eq!(timers.queued(), 0, "the repeat of a detached stage must not stay queued");
-}
-
-#[test]
-fn arm_wake_arms_a_delay_beyond_the_scheduler_limit_at_a_shorter_delay() {
-  let limit = Duration::from_secs(60);
-  let mut asked = vec![];
-  let armed = GraphInterpreterShell::arm_wake(Duration::from_secs(365 * 24 * 3600), |delay| {
-    asked.push(delay);
-    if delay > limit {
-      Err(ScheduleError::DelayTooLong(String::from("too far")))
-    } else {
-      Ok(delay)
-    }
-  });
-  let delay = armed.expect("a wake must be armed so the timer re-arms when it fires");
-  assert!(delay <= limit && delay > limit / 2, "armed at {delay:?} after {asked:?}");
-  let shut_down = GraphInterpreterShell::arm_wake(Duration::from_secs(1), |_| {
-    Err::<(), _>(ScheduleError::SchedulerShutDown(String::from("down")))
-  });
-  assert!(shut_down.is_none());
 }
 
 #[test]
@@ -241,13 +204,13 @@ fn complete_and_try_abort_clear_timers_scheduled_during_post_stop() {
       Ok(())
     });
     stage.set_post_stop(move || {
-      handle.schedule_once(TimerKey::new(2), Duration::from_millis(10));
+      handle.schedule_once(TimerKey::new(2), Duration::from_millis(10)).expect("the timer is scheduled");
     });
     let mut shell =
       GraphInterpreterShell::with_interpreter(1, "post-stop-timer", GraphInterpreter::new(vec![stage], vec![]))
         .with_timers(timers.clone());
     shell.init();
-    timers.stage_timers(0).schedule_once(TimerKey::new(1), Duration::from_millis(5));
+    timers.stage_timers(0).schedule_once(TimerKey::new(1), Duration::from_millis(5)).expect("the timer is scheduled");
     assert_eq!(timers.queued(), 1);
     if abort {
       shell.try_abort(StreamError::from_message("abort"));
@@ -311,7 +274,7 @@ fn process_event_runs_an_async_input_before_the_events_left_by_an_earlier_batch(
     GraphInterpreter::new(vec![source, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]).with_chase_limit(0);
   let mut shell = GraphInterpreterShell::with_interpreter(1, "callback-first", interpreter);
   shell.init();
-  assert_eq!(shell.drive_step(1, false).0, 1, "the start batch runs the pull");
+  assert_eq!(shell.drive_step(1).0, 1, "the start batch runs the pull");
   assert!(shell.has_pending_work(), "the push waits for the next batch");
   callback.invoke(());
   let event = next_input(&shell);

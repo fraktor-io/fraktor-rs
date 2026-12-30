@@ -175,7 +175,7 @@ fn replay_run(run_name: &str, rows: &[TraceRow]) -> Result<(), Box<Divergence>> 
     match row.action.as_str() {
       | "init" => {},
       | "scheduleTimer" => {
-        h.timers.schedule_once(KEY, Duration::ZERO);
+        h.timers.schedule_once(KEY, Duration::ZERO).expect("the timer is scheduled");
         let due = h.timer_registry.take_due();
         h.in_flight.extend(due);
       },
@@ -253,7 +253,7 @@ fn stream_timers_timeout_rejects_stale_generation_mutant() {
 
   // Negative control: once the stage stops, its timers are released and its handler is dropped.
   let mut h = Harness::new();
-  h.timers.schedule_once(KEY, Duration::from_millis(5));
+  h.timers.schedule_once(KEY, Duration::from_millis(5)).expect("the timer is scheduled");
   assert_eq!(h.timer_registry.queued(), 1);
   h.timer_interpreter.finish();
   assert_eq!(h.timer_registry.queued(), 0, "postStop cancels the stage's timers");
@@ -272,8 +272,7 @@ struct ResubmitAtOnce {
 impl TimerHandler for ResubmitAtOnce {
   fn on_timer(&mut self, _cx: &mut StageContext<'_>, key: TimerKey) -> Result<(), StreamError> {
     self.fired.fetch_add(1, Ordering::SeqCst);
-    self.timers.schedule_once(key, Duration::ZERO);
-    Ok(())
+    self.timers.schedule_once(key, Duration::ZERO).map_err(StreamError::from_error)
   }
 }
 
@@ -292,7 +291,7 @@ fn fire_due_returns_after_one_batch_when_a_callback_resubmits_a_due_timer() {
   registry.install(&mut timed, TIMED_STAGE, Box::new(ResubmitAtOnce { timers: timers.clone(), fired: fired.clone() }));
   let mut interpreter = GraphInterpreter::new(vec![upstream, timed], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
   interpreter.init();
-  timers.schedule_once(KEY, Duration::ZERO);
+  timers.schedule_once(KEY, Duration::ZERO).expect("the timer is scheduled");
   assert_eq!(registry.fire_due(&mut interpreter, 1_000), 1);
   assert_eq!(registry.fire_due(&mut interpreter, 1_000), 1);
   assert_eq!(fired.load(Ordering::SeqCst), 2);

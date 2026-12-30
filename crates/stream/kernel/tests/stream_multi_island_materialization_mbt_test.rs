@@ -182,7 +182,7 @@ impl GraphStage for TimedSourceStage {
       *self.registry_slot.lock().unwrap() = Some(reg.clone());
       reg.attach(0, Box::new(FlagTimerHandler(self.timer_fired.clone())));
       if self.schedule_on_create {
-        reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
+        reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY).expect("the timer is scheduled");
       }
     }
     let reg_for_start = timers;
@@ -191,7 +191,7 @@ impl GraphStage for TimedSourceStage {
       scx.set_keep_going(true);
       if !schedule_on_create {
         if let Some(ref reg) = reg_for_start {
-          reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
+          reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY).expect("the timer is scheduled");
         }
       }
       Ok(())
@@ -264,7 +264,7 @@ impl GraphStage for TimedSinkStage {
     if let Some(ref reg) = timers {
       *self.registry_slot.lock().unwrap() = Some(reg.clone());
       reg.attach(0, Box::new(FlagTimerHandler(self.timer_fired.clone())));
-      reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
+      reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY).expect("the timer is scheduled");
     }
     let keep_going = self.keep_going;
     logic.set_pre_start(move |scx| {
@@ -856,7 +856,7 @@ impl GraphStage for PausedSink {
     if let Some(reg) = cx.env().timers().cloned() {
       *self.registry_slot.lock().unwrap() = Some(reg.clone());
       reg.attach(0, Box::new(FlagTimerHandler(Arc::new(AtomicBool::new(false)))));
-      reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
+      reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY).expect("the timer is scheduled");
     }
     logic.set_pre_start(|scx| {
       scx.set_keep_going(true);

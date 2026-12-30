@@ -209,7 +209,7 @@ impl Shared {
 impl TimerHandler for Shared {
   fn on_timer(&mut self, cx: &mut StageContext<'_>, key: TimerKey) -> Result<(), StreamError> {
     match key {
-      | RETRY => match self.advance(|decoder| decoder.recipients.retry())? {
+      | RETRY => match self.advance(|decoder| decoder.recipients.retry())?? {
         | Some(envelope) => logic::forward(cx, Some(envelope)),
         | None => Ok(()),
       },
@@ -251,8 +251,8 @@ impl FlowStage for DecoderStage {
     let receiver = shared.clone();
     let (mut stage, mat) = logic::stage("Artery.Decoder", input, output, cx, move |frame: PooledFrame, cx| {
       let decoded = receiver.advance(|decoder| {
-        decoder.decode(frame).map(|(envelope, unresolved)| decoder.recipients.admit(envelope, unresolved))
-      })?;
+        decoder.decode(frame).map(|(envelope, unresolved)| decoder.recipients.admit(envelope, unresolved)).transpose()
+      })??;
       match decoded {
         // The retry timer pushes the envelope later. Pull nothing until then.
         | Some(None) => Ok(()),

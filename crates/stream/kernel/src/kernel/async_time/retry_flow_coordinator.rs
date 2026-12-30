@@ -117,8 +117,7 @@ impl<In: Clone + Send + 'static> Coordinator<In> {
     });
     drop(previous);
     cx.pull(INTERNAL_IN).map_err(protocol_failure)?;
-    self.timers.schedule_once(TimerKey::STAGE, Duration::from_nanos(delay));
-    Ok(())
+    self.timers.schedule_once(TimerKey::STAGE, Duration::from_nanos(delay)).map_err(StreamError::from_error)
   }
 }
 

@@ -77,10 +77,7 @@ impl CompletionTimeoutStage {
     logic.set_label("CompletionTimeout");
     let timers = registry.stage_timers(stage_id);
     let timeout = self.timeout;
-    logic.set_pre_start(move |_cx| {
-      timers.schedule_once(TimerKey::STAGE, timeout);
-      Ok(())
-    });
+    logic.set_pre_start(move |_cx| timers.schedule_once(TimerKey::STAGE, timeout).map_err(StreamError::from_error));
     logic.set_in_handler(IN.index(), Box::new(PassThrough));
     logic.set_out_handler(OUT.index(), Box::new(PullUpstream));
     registry.install(&mut logic, stage_id, Box::new(CompletionTimer { timeout }));

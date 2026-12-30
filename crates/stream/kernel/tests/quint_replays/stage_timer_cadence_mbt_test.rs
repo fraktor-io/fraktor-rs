@@ -132,7 +132,7 @@ impl TimerDriver {
       self.state.invalid_period = false;
     }
     match mode {
-      | Registration::OnceMode => timers.schedule_once(KEY, PERIOD),
+      | Registration::OnceMode => timers.schedule_once(KEY, PERIOD).expect("a timer without a period"),
       | Registration::FixedDelayMode => timers.schedule_with_fixed_delay(KEY, PERIOD, PERIOD).expect("positive delay"),
       | Registration::FixedRateMode => timers.schedule_at_fixed_rate(KEY, PERIOD, PERIOD).expect("positive period"),
       | Registration::NoTimer => timers.cancel(KEY),

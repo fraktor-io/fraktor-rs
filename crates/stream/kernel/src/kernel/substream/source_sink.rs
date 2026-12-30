@@ -195,8 +195,7 @@ impl<T: Send + 'static> GraphStage for SourceSink<T> {
     let outlet = SubSourceOutlet::<T>::before_start(&mut logic, "sinkSource", demand);
     logic.set_pre_start(move |cx| {
       cx.set_keep_going(true);
-      timers.schedule_once(SUBSCRIPTION_TIMER, timeout);
-      Ok(())
+      timers.schedule_once(SUBSCRIPTION_TIMER, timeout).map_err(StreamError::from_error)
     });
     logic.set_in_handler(IN.index(), Box::new(Upstream(outlet.clone())));
     let source = Source::from_stage("subSource", outlet.source());

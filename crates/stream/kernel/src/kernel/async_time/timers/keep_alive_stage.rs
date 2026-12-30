@@ -58,10 +58,10 @@ impl<T: Send + 'static> KeepAlive<T> {
   fn inject_or_reschedule(&self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let now = self.timers.now_nanos();
     match self.shared.with(|shared| KeepAliveDecision::decide(shared.deadline, now)) {
-      | KeepAliveDecision::Reschedule { nanos } => {
-        self.timers.schedule_once(TimerKey::STAGE, Duration::from_nanos(nanos.unsigned_abs()));
-        Ok(())
-      },
+      | KeepAliveDecision::Reschedule { nanos } => self
+        .timers
+        .schedule_once(TimerKey::STAGE, Duration::from_nanos(nanos.unsigned_abs()))
+        .map_err(StreamError::from_error),
       | KeepAliveDecision::Inject => {
         let Some(inject) = self.shared.with(|shared| shared.inject.take()) else {
           return Err(StreamError::from_message("keep-alive injection is already running"));
