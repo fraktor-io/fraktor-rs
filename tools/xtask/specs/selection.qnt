@@ -2,6 +2,17 @@
 // spec-kind: boundary
 // Evidence audit and verification boundary for xtask Stage 1b (#821).
 module selection {
+  // The evidence that `fast-gates-aislop`, the other half of `fast-gates`, leaves.
+  type Aislop = {
+    // "none", or what reports it: "job" or "check" (a check run).
+    source: str,
+    conclusion: str,
+    sameHead: bool,
+    // Run and attempt against the audited run: "same", "other", or "absent". A job always states both.
+    ofRun: str,
+    ofAttempt: str,
+  }
+
   type Case = {
     route: str,
     stage: str,
@@ -31,6 +42,9 @@ module selection {
     mergeGroupTestsOk: bool,
     docsHygieneOk: bool,
     allRowsPassed: bool,
+    // What reports `fast-gates`: "job" or "check". A docs route runs neither half.
+    fastGates: str,
+    aislop: Aislop,
   }
 
   pure def needsPrProductFull(c: Case): bool =
@@ -57,10 +71,23 @@ module selection {
   pure def needsDocsHygiene(c: Case): bool =
     c.route == "docs" and not(c.stage == "draft" and c.attempt == 1)
 
+  pure def runsFastGates(c: Case): bool = c.route != "docs"
+
+  // `fast-gates` counts only with a successful other half of the same head, run and attempt, whether a
+  // job or a check run reports either half. A check run without its run or attempt proves nothing.
+  pure def hasFastGatesCompanion(c: Case): bool = and {
+    c.aislop.source != "none",
+    c.aislop.conclusion == "success",
+    c.aislop.sameHead,
+    c.aislop.ofRun == "same",
+    c.aislop.ofAttempt == "same",
+  }
+
   pure def verdict(c: Case): str =
     if (not(c.bindingOk)) "invalid-binding"
     else if (not(c.parentsOk)) "invalid-git-parents"
     else if (not(c.allRowsPassed) or itfConclusions(c).contains("failure") or c.quintPrChecks == "failure") "failed-obligation"
+    else if (runsFastGates(c) and not(hasFastGatesCompanion(c))) "failed-obligation"
     else if (needsMergeGroupPipeline(c) and not(c.mergeGroupPreflightOk)) "missing-merge-group-preflight"
     else if (needsSynChecker(c) and not(c.synCheckerOk)) "missing-syn-checker"
     else if (needsMergeGroupPipeline(c) and not(c.mergeGroupTestsOk)) "missing-merge-group-tests"
@@ -73,6 +100,11 @@ module selection {
     else if (c.liveQuint == "declared" or (c.liveQuint == "ran" and not(c.partsOk))) "invalid-matrix-parts"
     else if (c.liveQuint == "ran" and not(c.shardsOk)) "invalid-shard-count"
     else "ok"
+
+  pure val aislopJob: Aislop =
+    { source: "job", conclusion: "success", sameHead: true, ofRun: "same", ofAttempt: "same" }
+  pure val aislopCheck: Aislop = { ...aislopJob, source: "check" }
+  pure val noAislop: Aislop = { ...aislopJob, source: "none", conclusion: "skipped" }
 
   // Evidence that a run of the job graph in `ci.yml` leaves. A case changes what it is about.
   // Full product ready PR: the cached replay runs, and no live Quint job does (#2879).
@@ -101,6 +133,8 @@ module selection {
     mergeGroupTestsOk: false,
     docsHygieneOk: false,
     allRowsPassed: true,
+    fastGates: "job",
+    aislop: aislopJob,
   }
 
   // No job of the full product pipeline runs.
@@ -135,7 +169,15 @@ module selection {
     mergeGroupTestsOk: true,
   }
 
-  pure val readyDocs: Case = { ...withoutProductJobs, route: "docs", docsHygieneOk: true }
+  // Neither half of the fast gates runs for documentation.
+  pure val readyDocs: Case = {
+    ...withoutProductJobs,
+    route: "docs",
+    docsHygieneOk: true,
+    aislop: { ...aislopJob, conclusion: "skipped" },
+  }
+
+  pure val draftProduct: Case = { ...withoutProductJobs, stage: "draft" }
 
   pure val cases = [
     // 0: Full product ready PR with check-tools required and all steps, platforms, and itf-mbt passing.
@@ -147,7 +189,7 @@ module selection {
     // 3: Docs-only ready PR.
     readyDocs,
     // 4: Draft PR skips product check, platforms and itf-mbt.
-    { ...withoutProductJobs, stage: "draft" },
+    draftProduct,
     // 5: Invalid run/attempt/event/stage identity binding.
     { ...readyProduct, bindingOk: false },
     // 6: Commit parents do not match Git history.
@@ -218,6 +260,40 @@ module selection {
     { ...readyProduct, itfCacheVerify: "skipped" },
     // 39: Every shard of itf-mbt passed, and the cache does not match the replays.
     { ...readyProduct, itfCacheVerify: "failure" },
+    // 40: fast-gates passed as a job, and fast-gates-aislop left no evidence.
+    { ...draftProduct, aislop: noAislop },
+    // 41: The fast-gates-aislop job was skipped.
+    { ...draftProduct, aislop: { ...aislopJob, conclusion: "skipped" } },
+    // 42: The fast-gates-aislop job failed.
+    { ...draftProduct, aislop: { ...aislopJob, conclusion: "failure" } },
+    // 43: The fast-gates-aislop job belongs to another head.
+    { ...draftProduct, aislop: { ...aislopJob, sameHead: false } },
+    // 44: The fast-gates-aislop job belongs to another run.
+    { ...draftProduct, aislop: { ...aislopJob, ofRun: "other" } },
+    // 45: The fast-gates-aislop job belongs to another attempt.
+    { ...draftProduct, aislop: { ...aislopJob, ofAttempt: "other" } },
+    // 46: Both halves are check runs of the audited run.
+    { ...draftProduct, fastGates: "check", aislop: aislopCheck },
+    // 47: fast-gates passed as a check run, and fast-gates-aislop left no evidence.
+    { ...draftProduct, fastGates: "check", aislop: noAislop },
+    // 48: The fast-gates-aislop check run was skipped.
+    { ...draftProduct, fastGates: "check", aislop: { ...aislopCheck, conclusion: "skipped" } },
+    // 49: The fast-gates-aislop check run failed.
+    { ...draftProduct, fastGates: "check", aislop: { ...aislopCheck, conclusion: "failure" } },
+    // 50: The fast-gates-aislop check run belongs to another head.
+    { ...draftProduct, fastGates: "check", aislop: { ...aislopCheck, sameHead: false } },
+    // 51: The fast-gates-aislop check run belongs to another run.
+    { ...draftProduct, fastGates: "check", aislop: { ...aislopCheck, ofRun: "other" } },
+    // 52: The fast-gates-aislop check run belongs to another attempt.
+    { ...draftProduct, fastGates: "check", aislop: { ...aislopCheck, ofAttempt: "other" } },
+    // 53: The fast-gates-aislop check run states no run.
+    { ...draftProduct, fastGates: "check", aislop: { ...aislopCheck, ofRun: "absent" } },
+    // 54: The fast-gates-aislop check run states no attempt.
+    { ...draftProduct, fastGates: "check", aislop: { ...aislopCheck, ofAttempt: "absent" } },
+    // 55: fast-gates is a check run, and fast-gates-aislop is a job.
+    { ...draftProduct, fastGates: "check", aislop: aislopJob },
+    // 56: fast-gates is a job, and fast-gates-aislop is a check run.
+    { ...draftProduct, aislop: aislopCheck },
   ]
 
   type Event = Audited({ case: Case })
@@ -266,6 +342,13 @@ module selection {
     current.liveQuint != "declared",
     current.liveQuint == "ran" implies (current.partsOk and current.shardsOk),
     not(needsDocsHygiene(current)) or current.docsHygieneOk,
+    current.route == "docs" or and {
+      current.aislop.source.in(Set("job", "check")),
+      current.aislop.conclusion == "success",
+      current.aislop.sameHead,
+      current.aislop.ofRun == "same",
+      current.aislop.ofAttempt == "same",
+    },
   }
 
   val allOutcomes = Set(
@@ -338,12 +421,29 @@ module selection {
     "failed-obligation", // 37
     "missing-itf-cache-verify", // 38
     "failed-obligation", // 39
+    "failed-obligation", // 40
+    "failed-obligation", // 41
+    "failed-obligation", // 42
+    "failed-obligation", // 43
+    "failed-obligation", // 44
+    "failed-obligation", // 45
+    "ok", // 46
+    "failed-obligation", // 47
+    "failed-obligation", // 48
+    "failed-obligation", // 49
+    "failed-obligation", // 50
+    "failed-obligation", // 51
+    "failed-obligation", // 52
+    "failed-obligation", // 53
+    "failed-obligation", // 54
+    "ok", // 55
+    "ok", // 56
   ]
 
   run verdictsTest =
     init.expect(result == expected[0])
-      .then(39.reps(_ => step.expect(result == expected[index] and safe)))
-      .expect(index == 39 and expected.length() == cases.length())
+      .then(56.reps(_ => step.expect(result == expected[index] and safe)))
+      .expect(index == 56 and expected.length() == cases.length())
 }
 
 // The rule for `quint verify`, proven by induction in one step instead of a walk over every case.

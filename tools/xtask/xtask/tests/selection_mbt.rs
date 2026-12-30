@@ -130,6 +130,11 @@ enum Mutant {
   DropMergeGroupTestsShard,
   DropMergeGroupTestsGate,
   DropDocsHygiene,
+  DropAislopJob,
+  StaleAislopJob,
+  DropAislopCheck,
+  StaleAislopCheck,
+  UnverifiedAislopCheck,
   MismatchRunAttempt,
 }
 
@@ -139,6 +144,17 @@ struct Divergence {
   field:    &'static str,
   expected: String,
   actual:   String,
+}
+
+/// The evidence that `fast-gates-aislop` leaves, compared with the audited run.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AislopInput {
+  source:     String,
+  conclusion: String,
+  same_head:  bool,
+  of_run:     String,
+  of_attempt: String,
 }
 
 #[derive(Deserialize)]
@@ -168,6 +184,8 @@ struct CaseInput {
   merge_group_tests_ok:     bool,
   docs_hygiene_ok:          bool,
   all_rows_passed:          bool,
+  fast_gates:               String,
+  aislop:                   AislopInput,
 }
 
 fn node(path: &str) -> Value {
@@ -253,9 +271,83 @@ fn push_live_quint_jobs(jobs: &mut Vec<Value>, case: &CaseInput, head: &str, run
   jobs.push(job("Run CI / quint (mutants)", head, run, attempt, "success", json!([])));
 }
 
+/// The conclusion of `fast-gates` itself.
+fn own_half(case: &CaseInput) -> &'static str {
+  if case.all_rows_passed {
+    "success"
+  } else {
+    "failure"
+  }
+}
+
+/// The run or attempt that the evidence states, when the audited one is `audited`.
+fn stated(relation: &str, audited: u64) -> Option<u64> {
+  match relation {
+    | "same" => Some(audited),
+    | "other" => Some(audited + 1),
+    | "absent" => None,
+    | other => panic!("unexpected relation {other}"),
+  }
+}
+
+fn aislop_head<'a>(case: &CaseInput, head: &'a str) -> &'a str {
+  if case.aislop.same_head {
+    head
+  } else {
+    "dddddddddddddddddddddddddddddddddddddddd"
+  }
+}
+
+fn push_fast_gates_jobs(jobs: &mut Vec<Value>, case: &CaseInput, head: &str, run: u64, attempt: u32, mutant: Mutant) {
+  if case.fast_gates == "job" {
+    jobs.push(job("Run CI / fast-gates", head, run, attempt, own_half(case), json!([])));
+  }
+  if case.aislop.source != "job" || mutant == Mutant::DropAislopJob {
+    return;
+  }
+  let run = stated(&case.aislop.of_run, run).expect("a job states its run");
+  let mut attempt = stated(&case.aislop.of_attempt, attempt.into()).expect("a job states its attempt");
+  if mutant == Mutant::StaleAislopJob {
+    attempt += 1;
+  }
+  let (head, attempt) = (aislop_head(case, head), u32::try_from(attempt).unwrap());
+  jobs.push(job("Run CI / fast-gates-aislop", head, run, attempt, &case.aislop.conclusion, json!([])));
+}
+
+/// The halves of the fast gates that the case reports as check runs.
+fn fast_gates_checks(case: &CaseInput, head: &str, run: u64, mutant: Mutant) -> Vec<Value> {
+  let mut checks = Vec::new();
+  if case.fast_gates == "check" {
+    checks.push(json!({
+      "name": "Run CI / fast-gates",
+      "conclusion": own_half(case),
+      "head": head,
+      "run": run,
+      "attempt": case.attempt,
+    }));
+  }
+  if case.aislop.source == "check" && mutant != Mutant::DropAislopCheck {
+    let of_run = if mutant == Mutant::StaleAislopCheck { "other" } else { &case.aislop.of_run };
+    let of_attempt = if mutant == Mutant::UnverifiedAislopCheck { "absent" } else { &case.aislop.of_attempt };
+    let mut check = json!({
+      "name": "Run CI / fast-gates-aislop",
+      "conclusion": case.aislop.conclusion,
+      "head": aislop_head(case, head),
+    });
+    if let Some(run) = stated(of_run, run) {
+      check["run"] = run.into();
+    }
+    if let Some(attempt) = stated(of_attempt, case.attempt.into()) {
+      check["attempt"] = attempt.into();
+    }
+    checks.push(check);
+  }
+  checks
+}
+
 fn build_group_jobs(case: &CaseInput, head: &str, run: u64, attempt: u32, mutant: Mutant) -> Vec<Value> {
   let base_attempt = if mutant == Mutant::MismatchRunAttempt { attempt + 1 } else { attempt };
-  let fg_conclusion = if case.all_rows_passed { "success" } else { "failure" };
+  let fg_conclusion = own_half(case);
   let mut jobs = vec![
     job("Run CI / trusted-base", head, run, base_attempt, "success", json!([])),
     job("Run CI / candidate", head, run, attempt, "success", json!([])),
@@ -272,8 +364,7 @@ fn build_group_jobs(case: &CaseInput, head: &str, run: u64, attempt: u32, mutant
     return jobs;
   }
 
-  jobs.push(job("Run CI / fast-gates", head, run, attempt, fg_conclusion, json!([])));
-  jobs.push(job("Run CI / fast-gates-aislop", head, run, attempt, "success", json!([])));
+  push_fast_gates_jobs(&mut jobs, case, head, run, attempt, mutant);
   if case.route == "tools" || case.route == "both" {
     push_tools_jobs(&mut jobs, head, run, attempt);
   }
@@ -302,13 +393,15 @@ fn build_group_jobs(case: &CaseInput, head: &str, run: u64, attempt: u32, mutant
   jobs
 }
 
+const RUN: u64 = 17;
+
 fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
-  let (run, attempt) = (17_u64, case.attempt);
+  let (run, attempt) = (RUN, case.attempt);
   if case.stage == "group" {
     return build_group_jobs(case, head, run, attempt, mutant);
   }
   let base_attempt = if mutant == Mutant::MismatchRunAttempt { attempt + 1 } else { attempt };
-  let fg_conclusion = if case.all_rows_passed { "success" } else { "failure" };
+  let fg_conclusion = own_half(case);
   let mut jobs = vec![
     job("Run CI / trusted-base", head, run, base_attempt, "success", json!([])),
     job("Run CI / candidate", head, run, attempt, "success", json!([])),
@@ -323,8 +416,7 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
     return jobs;
   }
 
-  jobs.push(job("Run CI / fast-gates", head, run, attempt, fg_conclusion, json!([])));
-  jobs.push(job("Run CI / fast-gates-aislop", head, run, attempt, "success", json!([])));
+  push_fast_gates_jobs(&mut jobs, case, head, run, attempt, mutant);
   if case.stage == "draft" {
     jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "skipped", json!([])));
     jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "skipped", json!([])));
@@ -472,7 +564,7 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
   };
 
   let (parts, shards) = if case.live_quint == "none" { (0, 0) } else { (if case.parts_ok { 2 } else { 3 }, 3) };
-  let run_id = if case.binding_ok { 17 } else { 0 };
+  let run_id = if case.binding_ok { RUN } else { 0 };
   let domain_binding = RunBinding {
     event,
     base: &base,
@@ -511,7 +603,7 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
       { "name": "Website check", "conclusion": "skipped", "head": head },
     ])
   } else {
-    json!([])
+    Value::Array(fast_gates_checks(case, &head, RUN, mutant))
   };
 
   let audit_in = json!({
@@ -662,7 +754,37 @@ fn divergence(mutant: Mutant) -> Divergence {
 fn replays_selection_trace() {
   let (result, log) = replay(Mutant::None);
   result.expect("every verdict of the spec must be the verdict of the CLI");
-  assert_eq!(log.len(), 40);
+  assert_eq!(log.len(), 57);
+}
+
+/// `fast-gates-aislop` is a job in case 0 and a check run for the first time in case 46.
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn missing_fast_gates_aislop_diverges() {
+  for (mutant, step) in [(Mutant::DropAislopJob, 0), (Mutant::DropAislopCheck, 46)] {
+    assert_eq!(divergence(mutant), Divergence {
+      step,
+      field: "audit",
+      expected: "ok".to_owned(),
+      actual: "failed-obligation".to_owned(),
+    });
+  }
+}
+
+/// A job of another attempt, a check run of another run, and a check run without its attempt.
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn unverified_fast_gates_aislop_diverges() {
+  for (mutant, step) in
+    [(Mutant::StaleAislopJob, 0), (Mutant::StaleAislopCheck, 46), (Mutant::UnverifiedAislopCheck, 46)]
+  {
+    assert_eq!(divergence(mutant), Divergence {
+      step,
+      field: "audit",
+      expected: "ok".to_owned(),
+      actual: "failed-obligation".to_owned(),
+    });
+  }
 }
 
 #[test]

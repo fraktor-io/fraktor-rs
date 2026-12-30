@@ -98,8 +98,20 @@ structure evidence_policy.ResolvedProvenance where
   run : Std.U64
   attempt : Std.U32
 
+/-- [xtask_domain::evidence_policy::CompanionFacts]
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 74:0-83:1
+    Visibility: public -/
+structure evidence_policy.CompanionFacts where
+  named : Bool
+  succeeded : Bool
+  same_head : Bool
+  has_run : Bool
+  run : Std.U64
+  has_attempt : Bool
+  attempt : Std.U32
+
 /-- [xtask_domain::evidence_policy::BindingFacts]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 72:0-80:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 86:0-94:1
     Visibility: public -/
 structure evidence_policy.BindingFacts where
   equal : Bool
@@ -111,7 +123,7 @@ structure evidence_policy.BindingFacts where
   source : evidence_policy.SourceKind
 
 /-- [xtask_domain::evidence_policy::RowVerdict]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 83:0-88:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 97:0-102:1
     Visibility: public -/
 @[discriminant isize]
 inductive evidence_policy.RowVerdict where
@@ -121,7 +133,7 @@ inductive evidence_policy.RowVerdict where
 | Duplicate : evidence_policy.RowVerdict
 
 /-- [xtask_domain::evidence_policy::ExecutionHostVerdict]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 91:0-96:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 105:0-110:1
     Visibility: public -/
 @[discriminant isize]
 inductive evidence_policy.ExecutionHostVerdict where
@@ -131,7 +143,7 @@ inductive evidence_policy.ExecutionHostVerdict where
 | MissingMacos : evidence_policy.ExecutionHostVerdict
 
 /-- [xtask_domain::evidence_policy::MergeGroupTestsVerdict]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 99:0-106:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 113:0-120:1
     Visibility: public -/
 @[discriminant isize]
 inductive evidence_policy.MergeGroupTestsVerdict where
@@ -142,7 +154,7 @@ inductive evidence_policy.MergeGroupTestsVerdict where
 | MissingGate : evidence_policy.MergeGroupTestsVerdict
 
 /-- [xtask_domain::evidence_policy::ItfMbtVerdict]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 109:0-115:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 123:0-129:1
     Visibility: public -/
 @[discriminant isize]
 inductive evidence_policy.ItfMbtVerdict where
@@ -152,7 +164,7 @@ inductive evidence_policy.ItfMbtVerdict where
 | MissingShard : Std.U8 → evidence_policy.ItfMbtVerdict
 
 /-- [xtask_domain::evidence_policy::QuintShardsVerdict]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 118:0-123:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 132:0-137:1
     Visibility: public -/
 @[discriminant isize]
 inductive evidence_policy.QuintShardsVerdict where

@@ -68,6 +68,20 @@ pub struct ResolvedProvenance {
   pub attempt: u32,
 }
 
+/// What a job or a check run says about itself, compared with the `fast-gates` row it stands
+/// beside. A job always states its run and attempt. A check run can lack either.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct CompanionFacts {
+  /// It is `fast-gates-aislop`.
+  pub named:       bool,
+  pub succeeded:   bool,
+  pub same_head:   bool,
+  pub has_run:     bool,
+  pub run:         u64,
+  pub has_attempt: bool,
+  pub attempt:     u32,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct BindingFacts {
   pub equal:              bool,
@@ -428,4 +442,21 @@ pub fn adds_merge_group_pipeline(route: RouteKind, stage: StageKind) -> bool {
     | StageKind::Group => !matches!(route, RouteKind::Docs),
     | StageKind::Draft | StageKind::Ready | StageKind::Unknown => false,
   }
+}
+
+/// Whether a job or a check run is the other half of the `fast-gates` row of `gates_run` and
+/// `gates_attempt`: a successful `fast-gates-aislop` of the same head, run and attempt.
+pub fn is_fast_gates_companion(companion: CompanionFacts, gates_run: u64, gates_attempt: u32) -> bool {
+  if !companion.named || !companion.succeeded || !companion.same_head {
+    return false;
+  }
+  if !companion.has_run || !companion.has_attempt {
+    return false;
+  }
+  companion.run == gates_run && companion.attempt == gates_attempt
+}
+
+/// Whether the `fast-gates` row passes: its own half passed, and a job or a check run is the other.
+pub fn fast_gates_passed(gates_passed: bool, companion_job: bool, companion_check: bool) -> bool {
+  gates_passed && (companion_job || companion_check)
 }

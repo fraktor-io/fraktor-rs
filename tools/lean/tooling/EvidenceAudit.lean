@@ -128,8 +128,8 @@ theorem check_execution_host_ok_iff (has_unknown has_linux has_macos : Bool) :
 
 /-! ### The shards of `merge-group-tests`
 
-`isValid` of `tools/xtask/specs/selection.qnt:247` requires `mergeGroupTestsOk`, and `verdict` rejects
-a run without it as `"missing-merge-group-tests"` (`:66`). What makes the tests whole is
+`isValid` of `tools/xtask/specs/selection.qnt:323` requires `mergeGroupTestsOk`, and `verdict` rejects
+a run without it as `"missing-merge-group-tests"` (`:93`). What makes the tests whole is
 `invariant` of `tools/xtask/specs/boundary/merge_group_shards_boundary.qnt`: the shards are `1..N` for
 one of the four numbers that `COUNTS` names, all of them passed, and the gate job behind them agreed.
 Here the shards that passed are a set of numbers, and Rust gets its size and its highest member. -/
@@ -270,8 +270,8 @@ theorem check_merge_group_tests_missing_gate_iff (unknown gate : Bool) (shards :
 
 /-! ### The shards of `itf-mbt`
 
-`isValid` of `tools/xtask/specs/selection.qnt:240` requires `"success"` of each of the four shards
-(`:253-256`), and `verdict` rejects a run that skipped any of them as `"missing-itf-mbt"` (`:68`). The
+`isValid` of `tools/xtask/specs/selection.qnt:316` requires `"success"` of each of the four shards
+(`:329-332`), and `verdict` rejects a run that skipped any of them as `"missing-itf-mbt"` (`:95`). The
 spec has that one verdict for every incomplete matrix, and it has no shard outside the matrix. So the
 split of the rejection has its own rules here, stated over the shard numbers `1..=4` and not over the
 order of the branches in Rust: a run that names an unknown shard is malformed whatever else passed, a
@@ -279,7 +279,7 @@ run without any passed shard lacks the whole job, and every other rejection name
 did not pass. The least one exists and is unique, so the same evidence always gives the same report. -/
 
 /-- The run is accepted iff it names no unknown shard and each of the four shards passed: the rule of
-`isValid` in `tools/xtask/specs/selection.qnt:253-256`. -/
+`isValid` in `tools/xtask/specs/selection.qnt:329-332`. -/
 theorem check_itf_mbt_ok_iff (has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 : Bool) :
     evidence_policy.check_itf_mbt has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 = ok .Ok ↔
       has_unknown = false ∧ has_shard_1 = true ∧ has_shard_2 = true ∧ has_shard_3 = true ∧
@@ -296,7 +296,7 @@ theorem check_itf_mbt_malformed_iff
     cases has_shard_4 <;> simp [evidence_policy.check_itf_mbt]
 
 /-- The whole job is missing iff the run names no unknown shard and none of the four passed (cases 21
-and 23 of `tools/xtask/specs/selection.qnt:183-188`). -/
+and 23 of `tools/xtask/specs/selection.qnt:225-230`). -/
 theorem check_itf_mbt_missing_all_iff
     (has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 : Bool) :
     evidence_policy.check_itf_mbt has_unknown has_shard_1 has_shard_2 has_shard_3 has_shard_4 =
@@ -308,7 +308,7 @@ theorem check_itf_mbt_missing_all_iff
 
 /-- Shard `k` is reported missing iff the run names no unknown shard, some shard passed, and `k` is the
 least shard of the matrix that did not pass (cases 31, 32, 34 and 35 of
-`tools/xtask/specs/selection.qnt:203-212`, each with one missing shard). -/
+`tools/xtask/specs/selection.qnt:245-254`, each with one missing shard). -/
 theorem check_itf_mbt_missing_shard_iff (has_unknown : Bool) (shardPassed : Nat → Bool) (k : Std.U8) :
     evidence_policy.check_itf_mbt has_unknown (shardPassed 1) (shardPassed 2) (shardPassed 3)
         (shardPassed 4) = ok (.MissingShard k) ↔
@@ -571,5 +571,112 @@ theorem adds_merge_group_pipeline_iff
     evidence_policy.adds_merge_group_pipeline route stage = ok true ↔
       stage = .Group ∧ route ≠ .Docs := by
   cases stage <;> cases route <;> simp [evidence_policy.adds_merge_group_pipeline]
+
+/-! ### The two halves of the fast gates
+
+`hasFastGatesCompanion` of `tools/xtask/specs/selection.qnt:78` counts `fast-gates` only beside a
+successful `fast-gates-aislop` of the same head, run and attempt, and `isValid` (`:345-351`) requires it
+of every route that runs the fast gates. Either half can come from a job, which always states its run
+and attempt, or from a check run, which can lack them. Here a job and a check run are what GitHub
+reports, with the missing numbers as `none`, and the rule is stated over these reports. Rust gets the
+facts that `audit.rs` reads from them. -/
+
+/-- A job, compared by name and head with the `fast-gates` row. -/
+structure JobReport where
+  named : Bool
+  succeeded : Bool
+  sameHead : Bool
+  run : Std.U64
+  attempt : Std.U32
+
+/-- A check run, compared by name and head with the `fast-gates` row. -/
+structure CheckReport where
+  named : Bool
+  succeeded : Bool
+  sameHead : Bool
+  run : Option Std.U64
+  attempt : Option Std.U32
+
+/-- The job is the other half of the `fast-gates` row of `run` and `attempt`. -/
+def JobReport.Completes (job : JobReport) (run : Std.U64) (attempt : Std.U32) : Prop :=
+  job.named = true ∧ job.succeeded = true ∧ job.sameHead = true ∧ job.run = run ∧ job.attempt = attempt
+
+/-- The check run is the other half of the `fast-gates` row of `run` and `attempt`. -/
+def CheckReport.Completes (check : CheckReport) (run : Std.U64) (attempt : Std.U32) : Prop :=
+  check.named = true ∧ check.succeeded = true ∧ check.sameHead = true ∧
+    check.run = some run ∧ check.attempt = some attempt
+
+/-- The facts that `audit.rs` reads from a job. -/
+def JobReport.facts (job : JobReport) : evidence_policy.CompanionFacts :=
+  ⟨job.named, job.succeeded, job.sameHead, true, job.run, true, job.attempt⟩
+
+/-- The facts that `audit.rs` reads from a check run: a missing number is `0` and marked as missing. -/
+def CheckReport.facts (check : CheckReport) : evidence_policy.CompanionFacts :=
+  ⟨check.named, check.succeeded, check.sameHead, check.run.isSome, check.run.getD 0#u64,
+    check.attempt.isSome, check.attempt.getD 0#u32⟩
+
+/-- `is_fast_gates_companion` gives a verdict on every input. -/
+theorem is_fast_gates_companion_total
+    (companion : evidence_policy.CompanionFacts) (run : Std.U64) (attempt : Std.U32) :
+    ∃ b : Bool, evidence_policy.is_fast_gates_companion companion run attempt = ok b := by
+  rcases companion with ⟨named, succeeded, sameHead, hasRun, companionRun, hasAttempt, companionAttempt⟩
+  cases named <;> cases succeeded <;> cases sameHead <;> cases hasRun <;> cases hasAttempt <;>
+    by_cases h : companionRun = run <;> simp [evidence_policy.is_fast_gates_companion, h]
+
+/-- A job is accepted iff it is the other half: every other name, conclusion, head, run or attempt is
+rejected. -/
+theorem fast_gates_companion_job_iff (job : JobReport) (run : Std.U64) (attempt : Std.U32) :
+    evidence_policy.is_fast_gates_companion job.facts run attempt = ok true ↔
+      job.Completes run attempt := by
+  rcases job with ⟨named, succeeded, sameHead, jobRun, jobAttempt⟩
+  cases named <;> cases succeeded <;> cases sameHead <;> by_cases h : jobRun = run <;>
+    simp [evidence_policy.is_fast_gates_companion, JobReport.facts, JobReport.Completes, h]
+
+/-- A check run is accepted iff it is the other half. A run or attempt that it does not state matches
+nothing, not even a row whose run or attempt is `0`. -/
+theorem fast_gates_companion_check_iff (check : CheckReport) (run : Std.U64) (attempt : Std.U32) :
+    evidence_policy.is_fast_gates_companion check.facts run attempt = ok true ↔
+      check.Completes run attempt := by
+  rcases check with ⟨named, succeeded, sameHead, checkRun, checkAttempt⟩
+  cases named <;> cases succeeded <;> cases sameHead <;> cases checkRun with
+  | none => simp [evidence_policy.is_fast_gates_companion, CheckReport.facts, CheckReport.Completes]
+  | some stated =>
+    cases checkAttempt <;> by_cases h : stated = run <;>
+      simp [evidence_policy.is_fast_gates_companion, CheckReport.facts, CheckReport.Completes, h]
+
+/-- A check run that lacks its run or attempt is rejected, whatever else it says. -/
+theorem fast_gates_companion_unverified_check_rejected
+    (check : CheckReport) (run : Std.U64) (attempt : Std.U32)
+    (unverified : check.run = none ∨ check.attempt = none) :
+    evidence_policy.is_fast_gates_companion check.facts run attempt = ok false := by
+  obtain ⟨b, hb⟩ := is_fast_gates_companion_total check.facts run attempt
+  cases b with
+  | false => exact hb
+  | true =>
+    obtain ⟨_, _, _, hrun, hattempt⟩ := (fast_gates_companion_check_iff check run attempt).mp hb
+    rcases unverified with h | h <;> simp_all
+
+/-- The `fast-gates` row passes iff its own half passed and some job or some check run of the capture is
+the other half. `companionJob` and `companionCheck` are what `audit.rs` finds in the two lists. -/
+theorem fast_gates_passed_iff
+    (gatesPassed companionJob companionCheck : Bool) (jobs : List JobReport) (checks : List CheckReport)
+    (run : Std.U64) (attempt : Std.U32)
+    (hjob : companionJob = true ↔
+      ∃ job ∈ jobs, evidence_policy.is_fast_gates_companion job.facts run attempt = ok true)
+    (hcheck : companionCheck = true ↔
+      ∃ check ∈ checks, evidence_policy.is_fast_gates_companion check.facts run attempt = ok true) :
+    evidence_policy.fast_gates_passed gatesPassed companionJob companionCheck = ok true ↔
+      gatesPassed = true ∧
+        ((∃ job ∈ jobs, job.Completes run attempt) ∨ ∃ check ∈ checks, check.Completes run attempt) := by
+  simp only [fast_gates_companion_job_iff] at hjob
+  simp only [fast_gates_companion_check_iff] at hcheck
+  rw [← hjob, ← hcheck]
+  cases gatesPassed <;> cases companionJob <;> cases companionCheck <;>
+    simp [evidence_policy.fast_gates_passed]
+
+/-- Without any job or check run beside it, `fast-gates` fails. -/
+theorem fast_gates_without_companion_fails (gatesPassed : Bool) :
+    evidence_policy.fast_gates_passed gatesPassed false false = ok false := by
+  cases gatesPassed <;> rfl
 
 end xtask_domain
