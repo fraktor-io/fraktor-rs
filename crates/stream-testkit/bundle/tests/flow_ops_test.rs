@@ -16,7 +16,8 @@
 
 //! What the ports of the Pekko specs leave out about `collect`, `collect_first`, `collect_while`, `drop`, `take`,
 //! `zip_with_index`, and `Sink::collection`: that a blueprint starts anew in each run, that `Flow` and the ports of a
-//! graph have the operators too, and the forms whose function returns a `Result`.
+//! graph have the operators too, and the forms whose function returns a `Result`. The same for `flat_map_concat`,
+//! together with `flatten`, and with a panic of its function.
 
 extern crate fraktor_actor;
 
@@ -165,7 +166,6 @@ fn the_ports_of_a_graph_have_the_operators() {
   });
   assert_eq!(halves, [1, 2, 3, 4]);
 }
-
 /// The builder is made with the logic of the stage, and it decides which elements stay (`Sinks.scala:243-252`).
 #[test]
 fn each_run_of_a_collection_sink_builds_its_own() {
@@ -175,4 +175,81 @@ fn each_run_of_a_collection_sink_builds_its_own() {
     let set = Source::from_vec(elements).run_with(&sink, &mat).expect("the stream runs");
     assert_eq!(await_result(&set), kept);
   }
+}
+
+/// `x` elements, or an error for an odd `x`.
+fn even_times(x: i32) -> Result<Source<i32>, Odd> {
+  if x % 2 == 0 {
+    Ok(Source::from_vec(vec![x; usize::try_from(x).expect("a count")]))
+  } else {
+    Err(Odd(x))
+  }
+}
+
+#[test]
+fn flat_map_concat_and_flatten_run_the_sources_in_order() {
+  let mat = StreamSystem::start();
+  let flow = Flow::from_function(one_to).flatten().flat_map_concat(|x| Source::from_vec(vec![x, -x]));
+  let of_source = one_to(2).flat_map_concat(one_to).flat_map_concat(|x| Source::from_vec(vec![x, -x]));
+  let nested = Source::from_vec(vec![one_to(1), Source::empty(), one_to(2)]).flatten();
+  for (stream, expected) in
+    [(one_to(2).via(flow), vec![1, -1, 1, -1, 2, -2]), (of_source, vec![1, -1, 1, -1, 2, -2]), (nested, vec![1, 1, 2])]
+  {
+    assert_eq!(await_result(&stream.run_with(&Sink::seq(), &mat).expect("the stream runs")), expected);
+  }
+}
+
+/// `flatMapConcat` is a supervised `map` in front of `FlattenMerge(1)` (`Flow.scala:2802`).
+#[test]
+fn the_decider_resumes_behind_a_failed_function_of_flat_map_concat() {
+  let mat = StreamSystem::start();
+  let numbers = Source::from_vec(vec![2, 3, 4]);
+  let panicking = |x| {
+    assert_ne!(x, 3, "the function panicked");
+    Source::single(x)
+  };
+  let failed = numbers.clone().try_flat_map_concat(even_times).run_with(&Sink::seq(), &mat).expect("the stream runs");
+  assert_fails_with_odd(&failed, 3);
+  let failed = numbers.clone().flat_map_concat(panicking).run_with(&Sink::seq(), &mat).expect("the stream runs");
+  let error = await_some("the failed value", || failed.value()).expect_err("the stream fails");
+  assert!(error.to_string().contains("the function panicked"), "{error}");
+
+  let resuming = || Attributes::supervision_strategy(SupervisionDecider::resuming());
+  let flow = Flow::from_function(|x| x).try_flat_map_concat(even_times);
+  for (stream, expected) in
+    [(numbers.clone().via(flow), vec![2, 2, 4, 4, 4, 4]), (numbers.flat_map_concat(panicking), vec![2, 4])]
+  {
+    let elements = stream.with_attributes(resuming()).run_with(&Sink::seq(), &mat).expect("the stream runs");
+    assert_eq!(await_result(&elements), expected);
+  }
+}
+
+#[test]
+fn the_ports_of_a_graph_have_flat_map_concat() {
+  let mut b = GraphDsl::new();
+  let (outlet, value) = one_to(3).graph().add_to(&mut b).expect("the source joins the graph");
+  b.discard(value).expect("the value belongs to the builder");
+  let (inlet, result) = Sink::seq().graph().add_to(&mut b).expect("the sink joins the graph");
+  b.from(outlet)
+    .flat_map_concat(|x| Source::single(2 * x))
+    .and_then(|port| port.try_flat_map_concat(|x| even_times(x).map(|source| source.take(2))))
+    .and_then(|port| port.flat_map_concat(|x| Source::single(one_to(x))))
+    .and_then(|port| port.flatten())
+    .and_then(|port| port.take(5))
+    .and_then(|port| port.to(inlet))
+    .expect("the ports are free");
+  let graph = RunnableGraph::from_graph(b.build(result).expect("a closed graph"));
+  assert_eq!(await_result(&graph.run(&StreamSystem::start()).expect("the stream runs")), [1, 2, 1, 2, 1]);
+}
+
+/// The strategy of the operator resumes the inner source (`StreamOfStreams.scala:229-230`).
+#[test]
+fn an_inner_source_runs_beneath_the_attributes_of_the_operator() {
+  let inner = Source::from_vec(vec![1, 2, 3]).try_collect(half);
+  let halves = Source::single(())
+    .flat_map_concat(move |()| inner.clone())
+    .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()))
+    .run_with(&Sink::seq(), &StreamSystem::start())
+    .expect("the stream runs");
+  assert_eq!(await_result(&halves), [1]);
 }

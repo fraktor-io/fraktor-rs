@@ -49,13 +49,11 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{
     junction::{Broadcast, Merge},
     zip_unzip::Zip,
-    ClosedGraph, GraphDsl, GraphFlow, GraphFragment, GraphStage, IslandGraph,
+    GraphDsl, GraphFlow, GraphFragment, GraphStage, IslandGraph,
   },
   operators::{
-    basic_sources_sinks::TakeLastSink,
-    flatten::{FlattenStage, FlattenSubSource},
-    windowing::GroupedWeightedStage,
-    AccumulateStage, FlowStage, MapStage, SourceStage, TypedFlowStage,
+    basic_sources_sinks::TakeLastSink, flatten::FlattenStage, windowing::GroupedWeightedStage, AccumulateStage,
+    FlowStage, MapStage, SourceStage, TypedFlowStage,
   },
   shape::{Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
@@ -208,30 +206,12 @@ fn map_with<I: Send + 'static, O: Send + 'static>(
   Flow::from_graph(GraphFlow::from_flow_stage(ContextMap(Arc::new(f))))
 }
 
-fn closed<T: Send + 'static>(source: &Source<T>, sink: &Sink<T, NotUsed>) -> Result<ClosedGraph<NotUsed>, StreamError> {
-  let mut builder = GraphDsl::new();
-  let wired = source.graph().add_to(&mut builder).and_then(|(outlet, _)| {
-    let (inlet, value) = sink.graph().add_to(&mut builder)?;
-    builder.connect(outlet, inlet)?;
-    Ok(value)
-  });
-  wired.and_then(|value| builder.build(value)).map_err(|error| StreamError::from_message(format!("{error:?}")))
-}
-
-/// `map(f).via(flatten)`: each source runs in the sub-fusing materializer of the actor that flattens it
-/// (`StreamOfStreams.scala:215-230`, `FlattenConcat.scala:244-247`).
+/// `map(f).via(flatten)` (`Flow.scala:2802,2819-2820,2861-2862`).
 pub(crate) fn flat_map<I: Send + 'static, O: Send + 'static>(
-  flatten: FlattenStage<O>,
+  flatten: FlattenStage<O, Source<O>>,
   f: impl Fn(I) -> Source<O> + Send + Sync + 'static,
 ) -> Flow<I, O, NotUsed> {
-  let bind = move |cx: &mut StageContext<'_>, element: I| -> FlattenSubSource<O> {
-    let (source, host) = (f(element), cx.sub_fusing_materializer().cloned());
-    Box::new(move |sub_sink| {
-      let host = host.ok_or_else(|| StreamError::from_message("no actor runs this island"))?;
-      host.materialize_graph(&closed(&source, &sink_of(sub_sink))?).map(drop)
-    })
-  };
-  map_with(bind).via_stage(flatten)
+  Flow::from_graph(GraphFlow::from_flow_stage(MapStage::new(f))).via_stage(flatten)
 }
 
 /// `map(f).via(new FlattenMerge(breadth))`.

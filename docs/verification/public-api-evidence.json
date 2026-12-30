@@ -7171,6 +7171,16 @@
     ],
     "scope": "filter and filter_not ask for an element from the start, drop the ones that do not pass without a demand, hold the first one that does until the receiver asks, and complete behind it. A failed predicate fails the stream under Stop and drops the element under Resume and Restart. The replay runs both operators and their try_ forms on Source and on Flow."
   },
+  "stream-flat-map-concat": {
+    "mbt": [
+      "stream-flat-map-concat",
+      "stream-flat-map-concat-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/flat_map_concat_contract.qnt#invariant"
+    ],
+    "scope": "Flow.flatMapConcat's FlattenMerge(1) stage, including asking for the next inner source only after the one that runs has completed, handing on its elements in order, cancelling it and the main source with the downstream, failing at once with a failure of the main source or of the inner one, failing with a source that cannot be materialized, leaving out Source.empty but not a source made from it, and completing only after the last inner source."
+  },
   "stream-flat-map-prefix-cancel": {
     "lean": [
       "tools/lean/product/FlatMapPrefixCancel/Proofs.lean#always_answers",

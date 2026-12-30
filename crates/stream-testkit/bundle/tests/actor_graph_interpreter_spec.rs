@@ -20,7 +20,6 @@ extern crate fraktor_actor;
 
 use std::{
   error,
-  num::NonZeroUsize,
   sync::{
     mpsc::{channel, Receiver, Sender},
     Arc, Mutex,
@@ -48,14 +47,9 @@ use fraktor_stream_kernel::kernel::{
     zip_unzip::FanOutShape2,
     BidiFlow, GraphDsl, GraphFlow, GraphFragment,
   },
-  operators::{
-    flatten::{FlattenStage, FlattenSubSource},
-    SinkStage,
-  },
   shape::{BidiShape, FlowShape, Inlet, InletId, Outlet, OutletId},
   stage::{InHandler, OutHandler, StageContext, StageLogic},
   stage_actor::{StreamSupervisorCommand, StreamSupervisorReply},
-  substream::sink::SubSink,
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::{PublisherEvent, SubscriberEvent, TestPublisher, TestSubscriber};
@@ -176,45 +170,6 @@ impl TestProbe {
   fn expect_terminated(&self, target: &ActorRef) {
     assert_eq!(&self.terminated.recv_timeout(dilated(WAIT)).expect("the actor terminates"), target);
   }
-}
-
-/// Materializes each inner source in the actor of the outer stream, as `flatMapConcat` does.
-struct FuseInner<Out, Mat>(Arc<dyn Fn(Out) -> Source<i32, Mat> + Send + Sync>);
-
-impl<Out: Send + 'static, Mat: Send + 'static> InHandler for FuseInner<Out, Mat> {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let source = (self.0)(cx.grab(IN)?);
-    let host = cx.sub_fusing_materializer().expect("the stage runs in an actor").clone();
-    let inner: FlattenSubSource<i32> = Box::new(move |sink: SubSink<i32>| {
-      let mut builder = GraphDsl::new();
-      let (outlet, _) = source.graph().add_to(&mut builder).expect("inner source");
-      let inlet = builder.add(StageBlueprint::new(
-        (1, 0),
-        |stage| Inlet::<i32>::new(stage, 0),
-        move |ins, _, cx| sink.create_logic_and_materialized_value(ins[0], cx),
-      ));
-      builder.connect(outlet, inlet).expect("inner source to the outer stream");
-      host.materialize_graph(&builder.build_closed().expect("closed graph")).map(drop)
-    });
-    cx.push(OUT, inner).map_err(StreamError::from_protocol)
-  }
-}
-
-fn flat_map_concat<T: Send + 'static, Mat: Send + 'static>(
-  create: impl Fn(T) -> Source<i32, Mat> + Send + Sync + 'static,
-) -> Flow<T, i32, NotUsed> {
-  let create: Arc<dyn Fn(T) -> Source<i32, Mat> + Send + Sync> = Arc::new(create);
-  let fuse = StageBlueprint::new(
-    (1, 1),
-    |stage| FlowShape::new(Inlet::new(stage, 0), Outlet::<FlattenSubSource<i32>>::new(stage, 0)),
-    move |ins, outs, _| {
-      let mut logic = StageLogic::new(ins, outs);
-      logic.set_in_handler(0, Box::new(FuseInner(create.clone())));
-      logic.set_out_handler(0, Box::new(PullFrom(IN)));
-      Ok((logic, NotUsed))
-    },
-  );
-  Flow::from_graph(GraphFragment::from_stage(fuse)).via_stage(FlattenStage::concat(NonZeroUsize::MIN))
 }
 
 fn one_to(end: i32) -> Source<i32> {
@@ -548,7 +503,7 @@ fn not_allow_a_second_subscriber() {
   let (signal, signals) = channel();
   let inner = Source::from_publisher(Arc::new(SubscribesTwice(signal)));
   Source::single(())
-    .via(flat_map_concat(move |()| inner.clone()))
+    .flat_map_concat(move |()| inner.clone())
     .run_with(&Sink::ignore(), &system)
     .expect("the stream runs");
   assert_eq!(signals.recv_timeout(dilated(WAIT)), Ok("cancelled"));
@@ -575,7 +530,7 @@ fn continue_working_with_subfused_interpreters_after_initial_shell_reference_is_
   let probe = TestProbe::start(&mut system);
   let (upstream, downstream) = (TestPublisher::<i32>::probe(), TestSubscriber::<i32>::probe());
   Source::from_publisher(upstream.clone())
-    .via(flat_map_concat(|i: i32| Source::single(i * 10)))
+    .flat_map_concat(|i: i32| Source::single(i * 10))
     .to(Sink::from_subscriber(downstream.clone()))
     .run(&system)
     .expect("the stream runs");

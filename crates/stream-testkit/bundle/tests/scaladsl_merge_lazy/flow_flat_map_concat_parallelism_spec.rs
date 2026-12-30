@@ -15,7 +15,7 @@
 //! Port of Pekko v2.0.0
 //! `stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala`.
 //!
-//! `Flow` has no `flatMapConcat` yet, so [`concat_with`] wires `map(f).via(new FlattenConcat(parallelism))`
+//! `Flow` has no `flatMapConcat` with a parallelism yet, so [`concat_with`] wires `map(f).via(new FlattenConcat(parallelism))`
 //! (`Flow.scala:2819-2820`) from the production stages. The kernel has no `Source.lazyFuture`, no
 //! `Source.lazySingle` and no `Source.fromJavaStream` either. [`lazy`] and [`opened`] stand in for them.
 
