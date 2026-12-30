@@ -19,7 +19,6 @@
 mod actor_sink_impl;
 mod typed_actor_ref_backpressure_sink;
 mod typed_actor_ref_sink;
-mod typed_actor_ref_sink_core;
 
 pub use typed_actor_ref_backpressure_sink::TypedActorRefBackpressureSink;
 pub use typed_actor_ref_sink::TypedActorRefSink;

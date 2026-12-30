@@ -41734,6 +41734,9 @@ nodes:
     - test: actor_sink_delivers_directly_under_bounded_default_mailbox
       kind: auxiliary
       reason: "Checks direct completion with a bounded default mailbox (#384, #2790)."
+    - test: actor_sink_refuses_a_target_without_a_classic_reference
+      kind: auxiliary
+      reason: "Checks that materialization fails for a typed reference without a classic one, as ActorRefAdapter.toClassic refuses it (#3756)."
   goal: null
 - id: stream-typed/src/test/java/org/apache/pekko/stream/typed/javadsl/CustomGuardianAndMaterializerTest.java
   name: stream-typed:CustomGuardianAndMaterializerTest
