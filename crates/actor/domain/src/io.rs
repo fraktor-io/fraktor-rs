@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The judgments on the shared parts of the I/O extensions: buffers, capacity and registrations.
+
+mod buffer_pool_state;
+mod buffer_return;
+mod buffer_source;
+mod capacity_verdict;
+mod channel_interest;
+mod channel_phase;
+mod channel_slot;
+mod interest_wait;
+mod selector_capacity;
+
+pub use buffer_pool_state::BufferPoolState;
+pub use buffer_return::BufferReturn;
+pub use buffer_source::BufferSource;
+pub use capacity_verdict::CapacityVerdict;
+pub use channel_interest::ChannelInterest;
+pub use channel_phase::ChannelPhase;
+pub use channel_slot::ChannelSlot;
+pub use interest_wait::InterestWait;
+pub use selector_capacity::SelectorCapacity;

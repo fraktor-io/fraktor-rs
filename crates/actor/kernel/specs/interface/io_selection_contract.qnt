@@ -1,0 +1,522 @@
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
+// spec-version: 0.2.0
+//
+// What the workers of one `SelectionHandler` see of their channels, their notifications and the capacity.
+//
+// A command starts a worker that opens one channel. Workers and channels have the number of their start.
+// A readiness is told once for each time that its interest was enabled. A full handler gives a command
+// back to its parent, and refuses it when no retry is left. The worker gives its place back when it ends.
+//
+// Pekko lets an operating system thread and the garbage collector end channels. Here the host is a port,
+// so the contract also has what the host does: it refuses a channel, it tells that a channel is closed,
+// and it tells a readiness late. A worker that ends without closing its channel closes it, as
+// `TcpConnection.postStop` does. A place at the selector is used again, so `places` says how many exist.
+//
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:36-385
+// impl: actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:404-434
+// spec: actor-tests/src/test/scala/org/apache/pekko/io/CapacityLimitSpec.scala:28-49
+// Differences: none.
+module io_selection_contract {
+  // fraktor-added: bound of the workers in one run of the model.
+  pure val MAX_WORKERS = 4
+
+  // fraktor-added: bound of the commands that wait for another try at one time.
+  pure val MAX_WAITING = 2
+
+  // fraktor-added: the numbers of the workers.
+  pure val WORKERS = 1.to(MAX_WORKERS)
+
+  // fraktor-added: an interest that was never enabled.
+  pure val IDLE: Wait = { enabled: false, enables: 0, told: 0 }
+
+  // How many workers a handler has at most.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:36-54
+  type Limit = Unlimited | Limited(int)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:106-109
+  type Interest = Read | Write
+
+  // Whether an interest is enabled, how often it was, and how often its readiness was told.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:170-179
+  type Wait = { enabled: bool, enables: int, told: int }
+
+  // `Refused`: the host opened no channel. `Closing`: the channel was cancelled, and the host is at it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:255-267
+  type Phase = Unused | Refused | Open | Closing | Closed
+
+  // What the worker wants to be run once its channel is closed.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:74-81
+  type AndThen = NoThunk | Waiting | Ran
+
+  // fraktor-added: what the contract knows of one channel.
+  type Channel = { phase: Phase, read: Wait, write: Wait, andThen: AndThen }
+
+  // `waiting` has the retries that are left for each command that the parent has. `told` has the
+  // readiness that the last step told, in the order of telling.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:320-325
+  type State = {
+    limit: Limit,
+    retries: int,
+    started: int,
+    workers: Set[int],
+    channels: int -> Channel,
+    waiting: List[int],
+    refusals: int,
+    places: int,
+    told: List[{ worker: int, interest: Interest }],
+    isStopped: bool,
+  }
+
+  // fraktor-added: the one state variable.
+  var state: State
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:320-325
+  pure def created(limit: Limit, retries: int): State = {
+    limit: limit,
+    retries: retries,
+    started: 0,
+    workers: Set(),
+    channels: WORKERS.mapBy(_ => { phase: Unused, read: IDLE, write: IDLE, andThen: NoThunk }),
+    waiting: List(),
+    refusals: 0,
+    places: 0,
+    told: List(),
+    isStopped: false,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:369
+  pure def hasPlace(s: State): bool = match s.limit {
+    | Unlimited => true
+    | Limited(limit) => s.workers.size() < limit
+  }
+
+  // fraktor-added: whether the host has something of the channel.
+  pure def isRegistered(channel: Channel): bool = channel.phase == Open or channel.phase == Closing
+
+  // fraktor-added: the channels of which the host has something.
+  pure def registered(s: State): Set[int] = WORKERS.filter(w => isRegistered(s.channels.get(w)))
+
+  // fraktor-added: the larger number.
+  pure def larger(a: int, b: int): int = if (a > b) a else b
+
+  // A worker whose channel the host refuses ends at once and leaves its place.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:370-376
+  pure def withStarted(s: State, hostOpens: bool): State = {
+    pure val worker = s.started + 1
+    pure val channel = { ...s.channels.get(worker), phase: if (hostOpens) Open else Refused }
+    {
+      ...s,
+      started: worker,
+      workers: if (hostOpens) s.workers.union(Set(worker)) else s.workers,
+      channels: s.channels.set(worker, channel),
+      places: if (hostOpens) larger(s.places, registered(s).size() + 1) else s.places,
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:367-385
+  pure def withCommand(s: State, retriesLeft: int, hostOpens: bool): State =
+    if (hasPlace(s)) withStarted(s, hostOpens)
+    else if (retriesLeft >= 1) { ...s, waiting: s.waiting.append(retriesLeft - 1) }
+    else { ...s, refusals: s.refusals + 1 }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:243-250
+  pure def enabledWait(w: Wait): Wait =
+    if (w.enabled) w else { ...w, enabled: true, enables: w.enables + 1 }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:282-288
+  pure def disabledWait(w: Wait): Wait = { ...w, enabled: false }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:172
+  pure def toldWait(w: Wait): Wait = { ...w, enabled: false, told: w.told + 1 }
+
+  // fraktor-added: the channel with a changed interest.
+  pure def withWait(channel: Channel, interest: Interest, change: Wait => Wait): Channel = match interest {
+    | Read => { ...channel, read: change(channel.read) }
+    | Write => { ...channel, write: change(channel.write) }
+  }
+
+  // fraktor-added: the state with a changed interest.
+  pure def withChange(s: State, worker: int, interest: Interest, change: Wait => Wait): State =
+    { ...s, channels: s.channels.set(worker, withWait(s.channels.get(worker), interest, change)) }
+
+  // The readiness for writing is told before the one for reading.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:170-179
+  pure def toldInOrder(worker: int, channel: Channel): List[{ worker: int, interest: Interest }] = {
+    pure val writing = if (channel.write.enabled) List({ worker: worker, interest: Write }) else List()
+    pure val reading = if (channel.read.enabled) List({ worker: worker, interest: Read }) else List()
+    writing.concat(reading)
+  }
+
+  // Everything that is enabled is ready.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:170-179
+  pure def withAllReady(s: State, worker: int): State = {
+    pure val channel = s.channels.get(worker)
+    pure val read = if (channel.read.enabled) toldWait(channel.read) else channel.read
+    pure val write = if (channel.write.enabled) toldWait(channel.write) else channel.write
+    {
+      ...s,
+      channels: s.channels.set(worker, { ...channel, read: read, write: write }),
+      told: toldInOrder(worker, channel),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:170-179
+  pure def withReady(s: State, worker: int, interest: Interest): State =
+    { ...withChange(s, worker, interest, toldWait), told: List({ worker: worker, interest: interest }) }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:255-273
+  pure def cancelled(channel: Channel, andThen: AndThen): Channel =
+    if (channel.phase == Open)
+      { ...channel, phase: Closing, read: disabledWait(channel.read), write: disabledWait(channel.write), andThen: andThen }
+    else channel
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:275-278
+  pure def closedChannel(channel: Channel): Channel =
+    if (isRegistered(channel))
+      {
+        ...channel,
+        phase: Closed,
+        read: disabledWait(channel.read),
+        write: disabledWait(channel.write),
+        andThen: if (channel.andThen == Waiting) Ran else channel.andThen,
+      }
+    else channel
+
+  // The place of a worker is free when the worker has ended, also while the host still closes its channel.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:332-334
+  pure def withEnded(s: State, worker: int): State = {
+    ...s,
+    workers: s.workers.exclude(Set(worker)),
+    channels: s.channels.set(worker, cancelled(s.channels.get(worker), NoThunk)),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:225-239
+  pure def withStopped(s: State): State = {
+    ...s,
+    workers: Set(),
+    channels: s.channels.keys().mapBy(w => closedChannel(s.channels.get(w))),
+    isStopped: true,
+  }
+
+  // fraktor-added: nothing was told in a step that is not about readiness.
+  pure def quiet(s: State): State = { ...s, told: List() }
+
+  // fraktor-added: whether the worker is there and has an open channel.
+  pure def isOpen(s: State, worker: int): bool = s.workers.contains(worker) and s.channels.get(worker).phase == Open
+
+  // fraktor-added: the workers that have an open channel.
+  pure def openWorkers(s: State): Set[int] = s.workers.filter(w => isOpen(s, w))
+
+  // fraktor-added: the workers whose channel has one of the phases.
+  pure def inPhase(s: State, phases: Set[Phase]): Set[int] =
+    WORKERS.filter(w => phases.contains(s.channels.get(w).phase))
+
+  // fraktor-added: the wait for one interest.
+  pure def waitOf(channel: Channel, interest: Interest): Wait = match interest {
+    | Read => channel.read
+    | Write => channel.write
+  }
+
+  // fraktor-added: a state with `n` open channels and no limit.
+  pure def opened(n: int): State = 1.to(n).fold(created(Unlimited, 0), (s, _) => withStarted(s, true))
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:36-54
+  action init: bool = {
+    nondet limit = Set(Unlimited, Limited(1), Limited(2)).oneOf()
+    nondet retries = 0.to(2).oneOf()
+    state' = created(limit, retries)
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:328
+  action command: bool = {
+    nondet hostOpens = Set(true, false).oneOf()
+    all {
+      not(state.isStopped),
+      state.started < MAX_WORKERS,
+      state.waiting.length() < MAX_WAITING,
+      state' = withCommand(quiet(state), state.retries, hostOpens),
+    }
+  }
+
+  // The parent gives a command back to the handler.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:330
+  action retry: bool = {
+    nondet hostOpens = Set(true, false).oneOf()
+    all {
+      not(state.isStopped),
+      state.started < MAX_WORKERS,
+      state.waiting.length() > 0,
+      state' = withCommand(quiet({ ...state, waiting: state.waiting.tail() }), state.waiting.head(), hostOpens),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:243-250
+  action enable: bool = {
+    nondet worker = openWorkers(state).oneOf()
+    nondet interest = Set(Read, Write).oneOf()
+    state' = withChange(quiet(state), worker, interest, enabledWait)
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:282-288
+  action disable: bool = {
+    nondet worker = openWorkers(state).oneOf()
+    nondet interest = Set(Read, Write).oneOf()
+    state' = withChange(quiet(state), worker, interest, disabledWait)
+  }
+
+  // The host finds everything ready that is enabled, perhaps nothing.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:165-179
+  action ready: bool = {
+    nondet worker = openWorkers(state).oneOf()
+    state' = withAllReady(quiet(state), worker)
+  }
+
+  // The host saw the readiness before the worker disabled the interest, and tells it afterwards.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:170-179
+  action lateReady: bool = {
+    nondet worker = openWorkers(state).oneOf()
+    nondet interest = Set(Read, Write).oneOf()
+    all {
+      waitOf(state.channels.get(worker), interest).enabled,
+      state' = withReady(quiet(state), worker, interest),
+    }
+  }
+
+  // The host tells a readiness of a channel that is no longer open. Nobody hears of it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:183-186
+  action staleReady: bool = {
+    nondet worker = inPhase(state, Set(Closing, Closed)).oneOf()
+    state' = quiet(state)
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:252-278
+  action cancel: bool = {
+    nondet worker = openWorkers(state).oneOf()
+    state' = {
+      ...quiet(state),
+      channels: state.channels.set(worker, cancelled(state.channels.get(worker), Waiting)),
+    }
+  }
+
+  // The host has closed the channel.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:275-278
+  action closed: bool = {
+    nondet worker = inPhase(state, Set(Closing)).oneOf()
+    state' = {
+      ...quiet(state),
+      channels: state.channels.set(worker, closedChannel(state.channels.get(worker))),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:332-334
+  action stopWorker: bool = {
+    nondet worker = state.workers.oneOf()
+    state' = withEnded(quiet(state), worker)
+  }
+
+  // The supervisor stops a worker that fails.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:339-344
+  action failWorker: bool = {
+    nondet worker = state.workers.oneOf()
+    state' = withEnded(quiet(state), worker)
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:337
+  action stopHandler: bool = all { not(state.isStopped), state' = withStopped(quiet(state)) }
+
+  // fraktor-added: after the stop, nothing of the handler is left to act.
+  action rest: bool = all { state.isStopped, state' = quiet(state) }
+
+  // fraktor-added: next-state relation of the model.
+  action step: bool = any {
+    command,
+    retry,
+    enable,
+    disable,
+    ready,
+    lateReady,
+    staleReady,
+    cancel,
+    closed,
+    stopWorker,
+    failWorker,
+    stopHandler,
+    rest,
+  }
+
+  // fraktor-added: the steps of a handler that stops only when it can start no more workers.
+  action busyStep: bool = any {
+    command,
+    retry,
+    enable,
+    disable,
+    ready,
+    lateReady,
+    staleReady,
+    cancel,
+    closed,
+    stopWorker,
+    failWorker,
+    all { state.started == MAX_WORKERS, state.workers == Set(), stopHandler },
+    rest,
+  }
+
+  // fraktor-added: the steps of workers that keep their channels open.
+  action interestStep: bool = any {
+    command,
+    enable,
+    disable,
+    ready,
+    lateReady,
+    all { state.started == MAX_WORKERS, state.workers == Set(), stopHandler },
+    rest,
+  }
+
+  // fraktor-added: negative control, a readiness is told though its interest was disabled.
+  action mutantIgnoreDisable: bool = {
+    nondet worker = openWorkers(state).oneOf()
+    all {
+      not(state.channels.get(worker).read.enabled),
+      state.channels.get(worker).read.enables > state.channels.get(worker).read.told,
+      state' = withReady(quiet(state), worker, Read),
+    }
+  }
+
+  // fraktor-added: negative control, a readiness is told twice.
+  action mutantTellTwice: bool = {
+    nondet worker = openWorkers(state).oneOf()
+    all {
+      state.channels.get(worker).read.enabled,
+      state' = {
+        ...withReady(withReady(quiet(state), worker, Read), worker, Read),
+        told: List({ worker: worker, interest: Read }, { worker: worker, interest: Read }),
+      },
+    }
+  }
+
+  // fraktor-added: negative control, the place of a worker that has ended is not given back.
+  action mutantKeepPlace: bool = {
+    nondet worker = openWorkers(state).oneOf()
+    state' = { ...withEnded(quiet(state), worker), workers: state.workers }
+  }
+
+  // fraktor-added: negative control, a stop leaves an open channel at the host.
+  action mutantStopLeavesChannel: bool = all {
+    not(state.isStopped),
+    registered(state).size() > 0,
+    state' = { ...quiet(state), workers: Set(), isStopped: true },
+  }
+
+  // fraktor-added: the walks that a negative control is in.
+  action mutantStepIgnoreDisable: bool = any { interestStep, mutantIgnoreDisable }
+
+  // fraktor-added: the walks that a negative control is in.
+  action mutantStepTellTwice: bool = any { interestStep, mutantTellTwice }
+
+  // fraktor-added: the walks that a negative control is in.
+  action mutantStepKeepPlace: bool = any { busyStep, mutantKeepPlace }
+
+  // fraktor-added: the walks that a negative control is in.
+  action mutantStepStopLeavesChannel: bool = any { busyStep, mutantStopLeavesChannel }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:369
+  val capacityIsKept: bool = match state.limit {
+    | Unlimited => true
+    | Limited(limit) => state.workers.size() <= limit
+  }
+
+  // An interest that is enabled has one more telling to come.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:170-179
+  val toldOncePerEnable: bool = WORKERS.forall(w => Set(Read, Write).forall(i => {
+    val wait = waitOf(state.channels.get(w), i)
+    if (wait.enabled) wait.told < wait.enables else wait.told <= wait.enables
+  }))
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:225-239
+  val stoppedKeepsNothing: bool = state.isStopped implies registered(state) == Set() and state.workers == Set()
+
+  // fraktor-added: a channel that is not open waits for nothing, and its worker may have ended.
+  val onlyOpenChannelsWait: bool = WORKERS.forall(w => {
+    val channel = state.channels.get(w)
+    (channel.phase == Open) or not(channel.read.enabled or channel.write.enabled)
+  })
+
+  // Every worker that has ended has asked the host to close its channel.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:404-434
+  val endedWorkersLeaveNoOpenChannel: bool =
+    WORKERS.forall(w => state.channels.get(w).phase == Open implies state.workers.contains(w))
+
+  // fraktor-added: places are used again, so there are never more than workers were started.
+  val placesAreReused: bool = registered(state).size() <= state.places and state.places <= state.started
+
+  // fraktor-added: every rule of the contract.
+  val invariant: bool = and {
+    capacityIsKept,
+    toldOncePerEnable,
+    stoppedKeepsNothing,
+    onlyOpenChannelsWait,
+    endedWorkersLeaveNoOpenChannel,
+    placesAreReused,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/CapacityLimitSpec.scala:28-49
+  run fullHandlerRefusesTest = (state' = withStarted(created(Limited(1), 0), true))
+    .then(command).expect(state.refusals == 1 and state.started == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:377-382
+  run retriesRunOutTest = (state' = withStarted(created(Limited(1), 2), true))
+    .then(command).expect(state.waiting == [1] and invariant)
+    .then(retry).expect(state.waiting == [0] and invariant)
+    .then(retry).expect(state.waiting == [] and state.refusals == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:330-334
+  run retryFindsFreedPlaceTest = (state' = withStarted(created(Limited(1), 1), true))
+    .then(command).then(stopWorker).then(state' = withCommand({ ...state, waiting: [] }, 0, true))
+    .expect(state.workers == Set(2) and state.places == 2 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:170-179
+  run readinessIsToldOnceTest = (state' = withChange(opened(1), 1, Read, enabledWait))
+    .then(state' = withChange(state, 1, Write, enabledWait)).then(ready)
+    .expect(state.told == [{ worker: 1, interest: Write }, { worker: 1, interest: Read }] and invariant)
+    .then(ready).expect(state.told == [] and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:282-288
+  run disabledInterestIsNotToldTest = (state' = withChange(opened(1), 1, Read, enabledWait))
+    .then(state' = withChange(state, 1, Read, disabledWait)).then(ready)
+    .expect(state.told == [] and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:255-278
+  run closedChannelRunsThunkOnceTest = (state' = opened(1))
+    .then(cancel).expect(state.channels.get(1).andThen == Waiting and invariant)
+    .then(closed).expect(state.channels.get(1).andThen == Ran and invariant)
+    .then(staleReady).expect(state.told == [] and invariant)
+
+  // fraktor-added: the place of a closed channel is used again.
+  run placeIsReusedTest = (state' = opened(1))
+    .then(cancel).then(closed).then(state' = withStarted(state, true))
+    .expect(state.places == 1 and state.workers == Set(1, 2) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:225-239
+  run stopClosesEverythingTest = (state' = opened(3))
+    .then(cancel).then(stopHandler)
+    .expect(registered(state) == Set() and WORKERS.exists(w => state.channels.get(w).andThen == Ran) and invariant)
+
+  // fraktor-added: the negative control breaks no invariant here, and the replay shows the readiness.
+  run mutantIgnoreDisableTest = (state' = withChange(opened(1), 1, Read, enabledWait))
+    .then(state' = withChange(state, 1, Read, disabledWait)).then(mutantIgnoreDisable)
+    .expect(state.told == [{ worker: 1, interest: Read }])
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantTellTwiceTest = (state' = withChange(opened(1), 1, Read, enabledWait))
+    .then(mutantTellTwice).expect(not(toldOncePerEnable))
+
+  // fraktor-added: the negative control breaks the capacity as soon as the ended worker counts no more.
+  run mutantKeepPlaceTest = (state' = withStarted(created(Limited(1), 0), true))
+    .then(mutantKeepPlace).then(command).expect(state.refusals == 1)
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantStopLeavesChannelTest = (state' = opened(1))
+    .then(mutantStopLeavesChannel).expect(not(stoppedKeepsNothing))
+}

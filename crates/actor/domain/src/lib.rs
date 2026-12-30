@@ -36,6 +36,7 @@ pub mod event;
 pub mod executor;
 pub mod extension;
 pub mod fsm;
+pub mod io;
 pub mod pattern;
 pub mod receive_timeout;
 pub mod routing;

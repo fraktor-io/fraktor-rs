@@ -1021,6 +1021,82 @@ structure fsm.fsm_transition_decision.FsmTransitionDecision where
   clears_stop_reason : Bool
   clears_next_state_data : Bool
 
+/-- [fraktor_actor_domain::io::buffer_pool_state::BufferPoolState]
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 31:0-36:1
+    Visibility: public -/
+structure io.buffer_pool_state.BufferPoolState where
+  limit : Std.Usize
+  idle : Std.Usize
+  checked_out : Std.U64
+  is_shutdown : Bool
+
+/-- [fraktor_actor_domain::io::buffer_source::BufferSource]
+    Source: 'crates/actor/domain/src/io/buffer_source.rs', lines 23:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.buffer_source.BufferSource where
+| Reuse : io.buffer_source.BufferSource
+| Allocate : io.buffer_source.BufferSource
+
+/-- [fraktor_actor_domain::io::buffer_return::BufferReturn]
+    Source: 'crates/actor/domain/src/io/buffer_return.rs', lines 23:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.buffer_return.BufferReturn where
+| Cache : io.buffer_return.BufferReturn
+| Drop : io.buffer_return.BufferReturn
+
+/-- [fraktor_actor_domain::io::capacity_verdict::CapacityVerdict]
+    Source: 'crates/actor/domain/src/io/capacity_verdict.rs', lines 23:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.capacity_verdict.CapacityVerdict where
+| Start : io.capacity_verdict.CapacityVerdict
+| Retry : Std.U32 → io.capacity_verdict.CapacityVerdict
+| Refuse : io.capacity_verdict.CapacityVerdict
+
+/-- [fraktor_actor_domain::io::channel_interest::ChannelInterest]
+    Source: 'crates/actor/domain/src/io/channel_interest.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.channel_interest.ChannelInterest where
+| Read : io.channel_interest.ChannelInterest
+| Write : io.channel_interest.ChannelInterest
+
+/-- [fraktor_actor_domain::io::channel_phase::ChannelPhase]
+    Source: 'crates/actor/domain/src/io/channel_phase.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.channel_phase.ChannelPhase where
+| Vacant : io.channel_phase.ChannelPhase
+| Open : io.channel_phase.ChannelPhase
+| Closing : io.channel_phase.ChannelPhase
+
+/-- [fraktor_actor_domain::io::interest_wait::InterestWait]
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 30:0-34:1
+    Visibility: public -/
+structure io.interest_wait.InterestWait where
+  enabled : Bool
+  latest : Std.U64
+  told : Std.U64
+
+/-- [fraktor_actor_domain::io::channel_slot::ChannelSlot]
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 30:0-36:1
+    Visibility: public -/
+structure io.channel_slot.ChannelSlot where
+  generation : Std.U64
+  phase : io.channel_phase.ChannelPhase
+  requests : Std.U64
+  read : io.interest_wait.InterestWait
+  write : io.interest_wait.InterestWait
+
+/-- [fraktor_actor_domain::io::selector_capacity::SelectorCapacity]
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 30:0-33:1
+    Visibility: public -/
+structure io.selector_capacity.SelectorCapacity where
+  limit : Option Std.U32
+  taken : Std.U32
+
 /-- [fraktor_actor_domain::pattern::ask_awaiter::AskAwaiter]
     Source: 'crates/actor/domain/src/pattern/ask_awaiter.rs', lines 33:0-41:1
     Visibility: public -/

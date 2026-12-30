@@ -13317,6 +13317,1280 @@ def fsm.fsm_transition_decision.FsmTransitionDecision.Insts.CoreCmpEq :
     fsm.fsm_transition_decision.FsmTransitionDecision.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
+/-- [fraktor_actor_domain::io::buffer_pool_state::{impl core::clone::Clone for fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}::clone]:
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 30:9-30:14
+    Visibility: public -/
+def io.buffer_pool_state.BufferPoolState.Insts.CoreCloneClone.clone
+  (self : io.buffer_pool_state.BufferPoolState) :
+  Result io.buffer_pool_state.BufferPoolState
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_pool_state::{impl core::clone::Clone for fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}]
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 30:9-30:14 -/
+@[reducible]
+def io.buffer_pool_state.BufferPoolState.Insts.CoreCloneClone :
+  core.clone.Clone io.buffer_pool_state.BufferPoolState := {
+  clone := io.buffer_pool_state.BufferPoolState.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_pool_state::{impl core::marker::Copy for fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}]
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 30:16-30:20 -/
+@[reducible]
+def io.buffer_pool_state.BufferPoolState.Insts.CoreMarkerCopy :
+  core.marker.Copy io.buffer_pool_state.BufferPoolState := {
+  cloneInst := io.buffer_pool_state.BufferPoolState.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::buffer_pool_state::{impl core::fmt::Debug for fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}::fmt]:
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 30:22-30:27
+    Visibility: public -/
+def io.buffer_pool_state.BufferPoolState.Insts.CoreFmtDebug.fmt
+  (self : io.buffer_pool_state.BufferPoolState) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugUsize self.limit
+  let dyn1 := Dyn.mk _ core.fmt.DebugUsize self.idle
+  let dyn2 := Dyn.mk _ core.fmt.DebugU64 self.checked_out
+  let dyn3 :=
+    Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) self.is_shutdown
+  core.fmt.Formatter.debug_struct_field4_finish f (toStr
+    "BufferPoolState limit idle checked_out is_shutdown") dyn dyn1 dyn2 dyn3
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_pool_state::{impl core::fmt::Debug for fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}]
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 30:22-30:27 -/
+@[reducible]
+def io.buffer_pool_state.BufferPoolState.Insts.CoreFmtDebug : core.fmt.Debug
+  io.buffer_pool_state.BufferPoolState := {
+  fmt := io.buffer_pool_state.BufferPoolState.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::buffer_pool_state::{impl core::cmp::PartialEq<fraktor_actor_domain::io::buffer_pool_state::BufferPoolState> for fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}::eq]:
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 30:29-30:38
+    Visibility: public -/
+def
+  io.buffer_pool_state.BufferPoolState.Insts.CoreCmpPartialEqBufferPoolState.eq
+  (self : io.buffer_pool_state.BufferPoolState)
+  (other : io.buffer_pool_state.BufferPoolState) :
+  Result Bool
+  := do
+  if self.checked_out = other.checked_out
+  then
+    if self.is_shutdown = other.is_shutdown
+    then
+      if self.limit = other.limit
+      then ok (self.idle = other.idle)
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_pool_state::{impl core::cmp::PartialEq<fraktor_actor_domain::io::buffer_pool_state::BufferPoolState> for fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}]
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 30:29-30:38 -/
+@[reducible]
+impl_def
+  io.buffer_pool_state.BufferPoolState.Insts.CoreCmpPartialEqBufferPoolState :
+  core.cmp.PartialEq io.buffer_pool_state.BufferPoolState
+  io.buffer_pool_state.BufferPoolState := {
+  eq :=
+    io.buffer_pool_state.BufferPoolState.Insts.CoreCmpPartialEqBufferPoolState.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.buffer_pool_state.BufferPoolState.Insts.CoreCmpPartialEqBufferPoolState
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_pool_state::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}]
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 30:29-30:38 -/
+@[reducible]
+def io.buffer_pool_state.BufferPoolState.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.buffer_pool_state.BufferPoolState := {
+}
+
+/-- [fraktor_actor_domain::io::buffer_pool_state::{impl core::cmp::Eq for fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 30:40-30:42
+    Visibility: public -/
+def io.buffer_pool_state.BufferPoolState.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.buffer_pool_state.BufferPoolState) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_pool_state::{impl core::cmp::Eq for fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}]
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 30:40-30:42 -/
+@[reducible]
+def io.buffer_pool_state.BufferPoolState.Insts.CoreCmpEq : core.cmp.Eq
+  io.buffer_pool_state.BufferPoolState := {
+  partialEqInst :=
+    io.buffer_pool_state.BufferPoolState.Insts.CoreCmpPartialEqBufferPoolState
+  assert_fields_are_eq :=
+    io.buffer_pool_state.BufferPoolState.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::buffer_pool_state::{fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}::new]:
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 41:2-43:3
+    Visibility: public -/
+def io.buffer_pool_state.BufferPoolState.new
+  (limit : Std.Usize) : Result io.buffer_pool_state.BufferPoolState := do
+  ok { limit, idle := 0#usize, checked_out := 0#u64, is_shutdown := false }
+
+/-- [fraktor_actor_domain::io::buffer_pool_state::{fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}::acquire]:
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 46:2-54:3
+    Visibility: public -/
+def io.buffer_pool_state.BufferPoolState.acquire
+  (self : io.buffer_pool_state.BufferPoolState) :
+  Result (io.buffer_source.BufferSource ×
+    io.buffer_pool_state.BufferPoolState)
+  := do
+  let i ← lift (core.num.U64.saturating_add self.checked_out 1#u64)
+  if self.idle > 0#usize
+  then
+    let i1 ← self.idle - 1#usize
+    ok (io.buffer_source.BufferSource.Reuse,
+      { self with idle := i1, checked_out := i })
+  else
+    ok (io.buffer_source.BufferSource.Allocate, { self with checked_out := i })
+
+/-- [fraktor_actor_domain::io::buffer_pool_state::{fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}::allocation_failed]:
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 57:2-59:3
+    Visibility: public -/
+def io.buffer_pool_state.BufferPoolState.allocation_failed
+  (self : io.buffer_pool_state.BufferPoolState) :
+  Result io.buffer_pool_state.BufferPoolState
+  := do
+  let i ← lift (core.num.U64.saturating_sub self.checked_out 1#u64)
+  ok { self with checked_out := i }
+
+/-- [fraktor_actor_domain::io::buffer_pool_state::{fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}::release]:
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 62:2-70:3
+    Visibility: public -/
+def io.buffer_pool_state.BufferPoolState.release
+  (self : io.buffer_pool_state.BufferPoolState) :
+  Result (io.buffer_return.BufferReturn ×
+    io.buffer_pool_state.BufferPoolState)
+  := do
+  let i ← lift (core.num.U64.saturating_sub self.checked_out 1#u64)
+  if self.is_shutdown
+  then ok (io.buffer_return.BufferReturn.Drop, { self with checked_out := i })
+  else
+    if self.idle < self.limit
+    then
+      let i1 ← self.idle + 1#usize
+      ok (io.buffer_return.BufferReturn.Cache,
+        { self with idle := i1, checked_out := i })
+    else
+      ok (io.buffer_return.BufferReturn.Drop, { self with checked_out := i })
+
+/-- [fraktor_actor_domain::io::buffer_pool_state::{fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}::shutdown]:
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 73:2-78:3
+    Visibility: public -/
+def io.buffer_pool_state.BufferPoolState.shutdown
+  (self : io.buffer_pool_state.BufferPoolState) :
+  Result (Std.Usize × io.buffer_pool_state.BufferPoolState)
+  := do
+  ok (self.idle, { self with idle := 0#usize, is_shutdown := true })
+
+/-- [fraktor_actor_domain::io::buffer_pool_state::{fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}::idle]:
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 82:2-84:3
+    Visibility: public -/
+def io.buffer_pool_state.BufferPoolState.impl.idle
+  (self : io.buffer_pool_state.BufferPoolState) : Result Std.Usize := do
+  ok self.idle
+
+/-- [fraktor_actor_domain::io::buffer_pool_state::{fraktor_actor_domain::io::buffer_pool_state::BufferPoolState}::checked_out]:
+    Source: 'crates/actor/domain/src/io/buffer_pool_state.rs', lines 88:2-90:3
+    Visibility: public -/
+def io.buffer_pool_state.BufferPoolState.impl.checked_out
+  (self : io.buffer_pool_state.BufferPoolState) : Result Std.U64 := do
+  ok self.checked_out
+
+/-- [fraktor_actor_domain::io::buffer_return::{impl core::clone::Clone for fraktor_actor_domain::io::buffer_return::BufferReturn}::clone]:
+    Source: 'crates/actor/domain/src/io/buffer_return.rs', lines 22:9-22:14
+    Visibility: public -/
+def io.buffer_return.BufferReturn.Insts.CoreCloneClone.clone
+  (self : io.buffer_return.BufferReturn) :
+  Result io.buffer_return.BufferReturn
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_return::{impl core::clone::Clone for fraktor_actor_domain::io::buffer_return::BufferReturn}]
+    Source: 'crates/actor/domain/src/io/buffer_return.rs', lines 22:9-22:14 -/
+@[reducible]
+def io.buffer_return.BufferReturn.Insts.CoreCloneClone : core.clone.Clone
+  io.buffer_return.BufferReturn := {
+  clone := io.buffer_return.BufferReturn.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_return::{impl core::marker::Copy for fraktor_actor_domain::io::buffer_return::BufferReturn}]
+    Source: 'crates/actor/domain/src/io/buffer_return.rs', lines 22:16-22:20 -/
+@[reducible]
+def io.buffer_return.BufferReturn.Insts.CoreMarkerCopy : core.marker.Copy
+  io.buffer_return.BufferReturn := {
+  cloneInst := io.buffer_return.BufferReturn.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::buffer_return::{impl core::fmt::Debug for fraktor_actor_domain::io::buffer_return::BufferReturn}::fmt]:
+    Source: 'crates/actor/domain/src/io/buffer_return.rs', lines 22:22-22:27
+    Visibility: public -/
+def io.buffer_return.BufferReturn.Insts.CoreFmtDebug.fmt
+  (self : io.buffer_return.BufferReturn) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.buffer_return.BufferReturn.Cache =>
+    core.fmt.Formatter.write_str f (toStr "Cache")
+  | io.buffer_return.BufferReturn.Drop =>
+    core.fmt.Formatter.write_str f (toStr "Drop")
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_return::{impl core::fmt::Debug for fraktor_actor_domain::io::buffer_return::BufferReturn}]
+    Source: 'crates/actor/domain/src/io/buffer_return.rs', lines 22:22-22:27 -/
+@[reducible]
+def io.buffer_return.BufferReturn.Insts.CoreFmtDebug : core.fmt.Debug
+  io.buffer_return.BufferReturn := {
+  fmt := io.buffer_return.BufferReturn.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::buffer_return::{impl core::cmp::PartialEq<fraktor_actor_domain::io::buffer_return::BufferReturn> for fraktor_actor_domain::io::buffer_return::BufferReturn}::eq]:
+    Source: 'crates/actor/domain/src/io/buffer_return.rs', lines 22:29-22:38
+    Visibility: public -/
+def io.buffer_return.BufferReturn.Insts.CoreCmpPartialEqBufferReturn.eq
+  (self : io.buffer_return.BufferReturn)
+  (other : io.buffer_return.BufferReturn) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_return::{impl core::cmp::PartialEq<fraktor_actor_domain::io::buffer_return::BufferReturn> for fraktor_actor_domain::io::buffer_return::BufferReturn}]
+    Source: 'crates/actor/domain/src/io/buffer_return.rs', lines 22:29-22:38 -/
+@[reducible]
+impl_def io.buffer_return.BufferReturn.Insts.CoreCmpPartialEqBufferReturn :
+  core.cmp.PartialEq io.buffer_return.BufferReturn
+  io.buffer_return.BufferReturn := {
+  eq := io.buffer_return.BufferReturn.Insts.CoreCmpPartialEqBufferReturn.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.buffer_return.BufferReturn.Insts.CoreCmpPartialEqBufferReturn
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_return::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::buffer_return::BufferReturn}]
+    Source: 'crates/actor/domain/src/io/buffer_return.rs', lines 22:29-22:38 -/
+@[reducible]
+def io.buffer_return.BufferReturn.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.buffer_return.BufferReturn := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_return::{impl core::cmp::Eq for fraktor_actor_domain::io::buffer_return::BufferReturn}]
+    Source: 'crates/actor/domain/src/io/buffer_return.rs', lines 22:40-22:42 -/
+@[reducible]
+impl_def io.buffer_return.BufferReturn.Insts.CoreCmpEq : core.cmp.Eq
+  io.buffer_return.BufferReturn := {
+  partialEqInst :=
+    io.buffer_return.BufferReturn.Insts.CoreCmpPartialEqBufferReturn
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.buffer_return.BufferReturn.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::buffer_source::{impl core::clone::Clone for fraktor_actor_domain::io::buffer_source::BufferSource}::clone]:
+    Source: 'crates/actor/domain/src/io/buffer_source.rs', lines 22:9-22:14
+    Visibility: public -/
+def io.buffer_source.BufferSource.Insts.CoreCloneClone.clone
+  (self : io.buffer_source.BufferSource) :
+  Result io.buffer_source.BufferSource
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_source::{impl core::clone::Clone for fraktor_actor_domain::io::buffer_source::BufferSource}]
+    Source: 'crates/actor/domain/src/io/buffer_source.rs', lines 22:9-22:14 -/
+@[reducible]
+def io.buffer_source.BufferSource.Insts.CoreCloneClone : core.clone.Clone
+  io.buffer_source.BufferSource := {
+  clone := io.buffer_source.BufferSource.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_source::{impl core::marker::Copy for fraktor_actor_domain::io::buffer_source::BufferSource}]
+    Source: 'crates/actor/domain/src/io/buffer_source.rs', lines 22:16-22:20 -/
+@[reducible]
+def io.buffer_source.BufferSource.Insts.CoreMarkerCopy : core.marker.Copy
+  io.buffer_source.BufferSource := {
+  cloneInst := io.buffer_source.BufferSource.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::buffer_source::{impl core::fmt::Debug for fraktor_actor_domain::io::buffer_source::BufferSource}::fmt]:
+    Source: 'crates/actor/domain/src/io/buffer_source.rs', lines 22:22-22:27
+    Visibility: public -/
+def io.buffer_source.BufferSource.Insts.CoreFmtDebug.fmt
+  (self : io.buffer_source.BufferSource) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.buffer_source.BufferSource.Reuse =>
+    core.fmt.Formatter.write_str f (toStr "Reuse")
+  | io.buffer_source.BufferSource.Allocate =>
+    core.fmt.Formatter.write_str f (toStr "Allocate")
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_source::{impl core::fmt::Debug for fraktor_actor_domain::io::buffer_source::BufferSource}]
+    Source: 'crates/actor/domain/src/io/buffer_source.rs', lines 22:22-22:27 -/
+@[reducible]
+def io.buffer_source.BufferSource.Insts.CoreFmtDebug : core.fmt.Debug
+  io.buffer_source.BufferSource := {
+  fmt := io.buffer_source.BufferSource.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::buffer_source::{impl core::cmp::PartialEq<fraktor_actor_domain::io::buffer_source::BufferSource> for fraktor_actor_domain::io::buffer_source::BufferSource}::eq]:
+    Source: 'crates/actor/domain/src/io/buffer_source.rs', lines 22:29-22:38
+    Visibility: public -/
+def io.buffer_source.BufferSource.Insts.CoreCmpPartialEqBufferSource.eq
+  (self : io.buffer_source.BufferSource)
+  (other : io.buffer_source.BufferSource) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_source::{impl core::cmp::PartialEq<fraktor_actor_domain::io::buffer_source::BufferSource> for fraktor_actor_domain::io::buffer_source::BufferSource}]
+    Source: 'crates/actor/domain/src/io/buffer_source.rs', lines 22:29-22:38 -/
+@[reducible]
+impl_def io.buffer_source.BufferSource.Insts.CoreCmpPartialEqBufferSource :
+  core.cmp.PartialEq io.buffer_source.BufferSource
+  io.buffer_source.BufferSource := {
+  eq := io.buffer_source.BufferSource.Insts.CoreCmpPartialEqBufferSource.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.buffer_source.BufferSource.Insts.CoreCmpPartialEqBufferSource
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_source::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::buffer_source::BufferSource}]
+    Source: 'crates/actor/domain/src/io/buffer_source.rs', lines 22:29-22:38 -/
+@[reducible]
+def io.buffer_source.BufferSource.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.buffer_source.BufferSource := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::buffer_source::{impl core::cmp::Eq for fraktor_actor_domain::io::buffer_source::BufferSource}]
+    Source: 'crates/actor/domain/src/io/buffer_source.rs', lines 22:40-22:42 -/
+@[reducible]
+impl_def io.buffer_source.BufferSource.Insts.CoreCmpEq : core.cmp.Eq
+  io.buffer_source.BufferSource := {
+  partialEqInst :=
+    io.buffer_source.BufferSource.Insts.CoreCmpPartialEqBufferSource
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.buffer_source.BufferSource.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::capacity_verdict::{impl core::clone::Clone for fraktor_actor_domain::io::capacity_verdict::CapacityVerdict}::clone]:
+    Source: 'crates/actor/domain/src/io/capacity_verdict.rs', lines 22:9-22:14
+    Visibility: public -/
+def io.capacity_verdict.CapacityVerdict.Insts.CoreCloneClone.clone
+  (self : io.capacity_verdict.CapacityVerdict) :
+  Result io.capacity_verdict.CapacityVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::capacity_verdict::{impl core::clone::Clone for fraktor_actor_domain::io::capacity_verdict::CapacityVerdict}]
+    Source: 'crates/actor/domain/src/io/capacity_verdict.rs', lines 22:9-22:14 -/
+@[reducible]
+def io.capacity_verdict.CapacityVerdict.Insts.CoreCloneClone : core.clone.Clone
+  io.capacity_verdict.CapacityVerdict := {
+  clone := io.capacity_verdict.CapacityVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::capacity_verdict::{impl core::marker::Copy for fraktor_actor_domain::io::capacity_verdict::CapacityVerdict}]
+    Source: 'crates/actor/domain/src/io/capacity_verdict.rs', lines 22:16-22:20 -/
+@[reducible]
+def io.capacity_verdict.CapacityVerdict.Insts.CoreMarkerCopy : core.marker.Copy
+  io.capacity_verdict.CapacityVerdict := {
+  cloneInst := io.capacity_verdict.CapacityVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::capacity_verdict::{impl core::fmt::Debug for fraktor_actor_domain::io::capacity_verdict::CapacityVerdict}::fmt]:
+    Source: 'crates/actor/domain/src/io/capacity_verdict.rs', lines 22:22-22:27
+    Visibility: public -/
+def io.capacity_verdict.CapacityVerdict.Insts.CoreFmtDebug.fmt
+  (self : io.capacity_verdict.CapacityVerdict) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.capacity_verdict.CapacityVerdict.Start =>
+    core.fmt.Formatter.write_str f (toStr "Start")
+  | io.capacity_verdict.CapacityVerdict.Retry __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Retry") __self_01
+  | io.capacity_verdict.CapacityVerdict.Refuse =>
+    core.fmt.Formatter.write_str f (toStr "Refuse")
+
+/-- Trait implementation: [fraktor_actor_domain::io::capacity_verdict::{impl core::fmt::Debug for fraktor_actor_domain::io::capacity_verdict::CapacityVerdict}]
+    Source: 'crates/actor/domain/src/io/capacity_verdict.rs', lines 22:22-22:27 -/
+@[reducible]
+def io.capacity_verdict.CapacityVerdict.Insts.CoreFmtDebug : core.fmt.Debug
+  io.capacity_verdict.CapacityVerdict := {
+  fmt := io.capacity_verdict.CapacityVerdict.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::capacity_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::io::capacity_verdict::CapacityVerdict> for fraktor_actor_domain::io::capacity_verdict::CapacityVerdict}::eq]:
+    Source: 'crates/actor/domain/src/io/capacity_verdict.rs', lines 22:29-22:38
+    Visibility: public -/
+def
+  io.capacity_verdict.CapacityVerdict.Insts.CoreCmpPartialEqCapacityVerdict.eq
+  (self : io.capacity_verdict.CapacityVerdict)
+  (other : io.capacity_verdict.CapacityVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | io.capacity_verdict.CapacityVerdict.Start => ok true
+    | io.capacity_verdict.CapacityVerdict.Retry __self_0 =>
+      match other with
+      | io.capacity_verdict.CapacityVerdict.Start => ok true
+      | io.capacity_verdict.CapacityVerdict.Retry __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU32.eq __self_0 __arg1_0)
+      | io.capacity_verdict.CapacityVerdict.Refuse => ok true
+    | io.capacity_verdict.CapacityVerdict.Refuse => ok true
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::capacity_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::io::capacity_verdict::CapacityVerdict> for fraktor_actor_domain::io::capacity_verdict::CapacityVerdict}]
+    Source: 'crates/actor/domain/src/io/capacity_verdict.rs', lines 22:29-22:38 -/
+@[reducible]
+impl_def
+  io.capacity_verdict.CapacityVerdict.Insts.CoreCmpPartialEqCapacityVerdict :
+  core.cmp.PartialEq io.capacity_verdict.CapacityVerdict
+  io.capacity_verdict.CapacityVerdict := {
+  eq :=
+    io.capacity_verdict.CapacityVerdict.Insts.CoreCmpPartialEqCapacityVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.capacity_verdict.CapacityVerdict.Insts.CoreCmpPartialEqCapacityVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::capacity_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::capacity_verdict::CapacityVerdict}]
+    Source: 'crates/actor/domain/src/io/capacity_verdict.rs', lines 22:29-22:38 -/
+@[reducible]
+def io.capacity_verdict.CapacityVerdict.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.capacity_verdict.CapacityVerdict := {
+}
+
+/-- [fraktor_actor_domain::io::capacity_verdict::{impl core::cmp::Eq for fraktor_actor_domain::io::capacity_verdict::CapacityVerdict}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/capacity_verdict.rs', lines 22:40-22:42
+    Visibility: public -/
+def io.capacity_verdict.CapacityVerdict.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.capacity_verdict.CapacityVerdict) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::capacity_verdict::{impl core::cmp::Eq for fraktor_actor_domain::io::capacity_verdict::CapacityVerdict}]
+    Source: 'crates/actor/domain/src/io/capacity_verdict.rs', lines 22:40-22:42 -/
+@[reducible]
+def io.capacity_verdict.CapacityVerdict.Insts.CoreCmpEq : core.cmp.Eq
+  io.capacity_verdict.CapacityVerdict := {
+  partialEqInst :=
+    io.capacity_verdict.CapacityVerdict.Insts.CoreCmpPartialEqCapacityVerdict
+  assert_fields_are_eq :=
+    io.capacity_verdict.CapacityVerdict.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::channel_interest::{impl core::clone::Clone for fraktor_actor_domain::io::channel_interest::ChannelInterest}::clone]:
+    Source: 'crates/actor/domain/src/io/channel_interest.rs', lines 20:9-20:14
+    Visibility: public -/
+def io.channel_interest.ChannelInterest.Insts.CoreCloneClone.clone
+  (self : io.channel_interest.ChannelInterest) :
+  Result io.channel_interest.ChannelInterest
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_interest::{impl core::clone::Clone for fraktor_actor_domain::io::channel_interest::ChannelInterest}]
+    Source: 'crates/actor/domain/src/io/channel_interest.rs', lines 20:9-20:14 -/
+@[reducible]
+def io.channel_interest.ChannelInterest.Insts.CoreCloneClone : core.clone.Clone
+  io.channel_interest.ChannelInterest := {
+  clone := io.channel_interest.ChannelInterest.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_interest::{impl core::marker::Copy for fraktor_actor_domain::io::channel_interest::ChannelInterest}]
+    Source: 'crates/actor/domain/src/io/channel_interest.rs', lines 20:16-20:20 -/
+@[reducible]
+def io.channel_interest.ChannelInterest.Insts.CoreMarkerCopy : core.marker.Copy
+  io.channel_interest.ChannelInterest := {
+  cloneInst := io.channel_interest.ChannelInterest.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::channel_interest::{impl core::fmt::Debug for fraktor_actor_domain::io::channel_interest::ChannelInterest}::fmt]:
+    Source: 'crates/actor/domain/src/io/channel_interest.rs', lines 20:22-20:27
+    Visibility: public -/
+def io.channel_interest.ChannelInterest.Insts.CoreFmtDebug.fmt
+  (self : io.channel_interest.ChannelInterest) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.channel_interest.ChannelInterest.Read =>
+    core.fmt.Formatter.write_str f (toStr "Read")
+  | io.channel_interest.ChannelInterest.Write =>
+    core.fmt.Formatter.write_str f (toStr "Write")
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_interest::{impl core::fmt::Debug for fraktor_actor_domain::io::channel_interest::ChannelInterest}]
+    Source: 'crates/actor/domain/src/io/channel_interest.rs', lines 20:22-20:27 -/
+@[reducible]
+def io.channel_interest.ChannelInterest.Insts.CoreFmtDebug : core.fmt.Debug
+  io.channel_interest.ChannelInterest := {
+  fmt := io.channel_interest.ChannelInterest.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::channel_interest::{impl core::cmp::PartialEq<fraktor_actor_domain::io::channel_interest::ChannelInterest> for fraktor_actor_domain::io::channel_interest::ChannelInterest}::eq]:
+    Source: 'crates/actor/domain/src/io/channel_interest.rs', lines 20:29-20:38
+    Visibility: public -/
+def
+  io.channel_interest.ChannelInterest.Insts.CoreCmpPartialEqChannelInterest.eq
+  (self : io.channel_interest.ChannelInterest)
+  (other : io.channel_interest.ChannelInterest) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_interest::{impl core::cmp::PartialEq<fraktor_actor_domain::io::channel_interest::ChannelInterest> for fraktor_actor_domain::io::channel_interest::ChannelInterest}]
+    Source: 'crates/actor/domain/src/io/channel_interest.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def
+  io.channel_interest.ChannelInterest.Insts.CoreCmpPartialEqChannelInterest :
+  core.cmp.PartialEq io.channel_interest.ChannelInterest
+  io.channel_interest.ChannelInterest := {
+  eq :=
+    io.channel_interest.ChannelInterest.Insts.CoreCmpPartialEqChannelInterest.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.channel_interest.ChannelInterest.Insts.CoreCmpPartialEqChannelInterest
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_interest::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::channel_interest::ChannelInterest}]
+    Source: 'crates/actor/domain/src/io/channel_interest.rs', lines 20:29-20:38 -/
+@[reducible]
+def io.channel_interest.ChannelInterest.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.channel_interest.ChannelInterest := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_interest::{impl core::cmp::Eq for fraktor_actor_domain::io::channel_interest::ChannelInterest}]
+    Source: 'crates/actor/domain/src/io/channel_interest.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def io.channel_interest.ChannelInterest.Insts.CoreCmpEq : core.cmp.Eq
+  io.channel_interest.ChannelInterest := {
+  partialEqInst :=
+    io.channel_interest.ChannelInterest.Insts.CoreCmpPartialEqChannelInterest
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.channel_interest.ChannelInterest.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::channel_phase::{impl core::clone::Clone for fraktor_actor_domain::io::channel_phase::ChannelPhase}::clone]:
+    Source: 'crates/actor/domain/src/io/channel_phase.rs', lines 20:9-20:14
+    Visibility: public -/
+def io.channel_phase.ChannelPhase.Insts.CoreCloneClone.clone
+  (self : io.channel_phase.ChannelPhase) :
+  Result io.channel_phase.ChannelPhase
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_phase::{impl core::clone::Clone for fraktor_actor_domain::io::channel_phase::ChannelPhase}]
+    Source: 'crates/actor/domain/src/io/channel_phase.rs', lines 20:9-20:14 -/
+@[reducible]
+def io.channel_phase.ChannelPhase.Insts.CoreCloneClone : core.clone.Clone
+  io.channel_phase.ChannelPhase := {
+  clone := io.channel_phase.ChannelPhase.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_phase::{impl core::marker::Copy for fraktor_actor_domain::io::channel_phase::ChannelPhase}]
+    Source: 'crates/actor/domain/src/io/channel_phase.rs', lines 20:16-20:20 -/
+@[reducible]
+def io.channel_phase.ChannelPhase.Insts.CoreMarkerCopy : core.marker.Copy
+  io.channel_phase.ChannelPhase := {
+  cloneInst := io.channel_phase.ChannelPhase.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::channel_phase::{impl core::fmt::Debug for fraktor_actor_domain::io::channel_phase::ChannelPhase}::fmt]:
+    Source: 'crates/actor/domain/src/io/channel_phase.rs', lines 20:22-20:27
+    Visibility: public -/
+def io.channel_phase.ChannelPhase.Insts.CoreFmtDebug.fmt
+  (self : io.channel_phase.ChannelPhase) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.channel_phase.ChannelPhase.Vacant =>
+    core.fmt.Formatter.write_str f (toStr "Vacant")
+  | io.channel_phase.ChannelPhase.Open =>
+    core.fmt.Formatter.write_str f (toStr "Open")
+  | io.channel_phase.ChannelPhase.Closing =>
+    core.fmt.Formatter.write_str f (toStr "Closing")
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_phase::{impl core::fmt::Debug for fraktor_actor_domain::io::channel_phase::ChannelPhase}]
+    Source: 'crates/actor/domain/src/io/channel_phase.rs', lines 20:22-20:27 -/
+@[reducible]
+def io.channel_phase.ChannelPhase.Insts.CoreFmtDebug : core.fmt.Debug
+  io.channel_phase.ChannelPhase := {
+  fmt := io.channel_phase.ChannelPhase.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::channel_phase::{impl core::cmp::PartialEq<fraktor_actor_domain::io::channel_phase::ChannelPhase> for fraktor_actor_domain::io::channel_phase::ChannelPhase}::eq]:
+    Source: 'crates/actor/domain/src/io/channel_phase.rs', lines 20:29-20:38
+    Visibility: public -/
+def io.channel_phase.ChannelPhase.Insts.CoreCmpPartialEqChannelPhase.eq
+  (self : io.channel_phase.ChannelPhase)
+  (other : io.channel_phase.ChannelPhase) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_phase::{impl core::cmp::PartialEq<fraktor_actor_domain::io::channel_phase::ChannelPhase> for fraktor_actor_domain::io::channel_phase::ChannelPhase}]
+    Source: 'crates/actor/domain/src/io/channel_phase.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def io.channel_phase.ChannelPhase.Insts.CoreCmpPartialEqChannelPhase :
+  core.cmp.PartialEq io.channel_phase.ChannelPhase
+  io.channel_phase.ChannelPhase := {
+  eq := io.channel_phase.ChannelPhase.Insts.CoreCmpPartialEqChannelPhase.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.channel_phase.ChannelPhase.Insts.CoreCmpPartialEqChannelPhase
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_phase::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::channel_phase::ChannelPhase}]
+    Source: 'crates/actor/domain/src/io/channel_phase.rs', lines 20:29-20:38 -/
+@[reducible]
+def io.channel_phase.ChannelPhase.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.channel_phase.ChannelPhase := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_phase::{impl core::cmp::Eq for fraktor_actor_domain::io::channel_phase::ChannelPhase}]
+    Source: 'crates/actor/domain/src/io/channel_phase.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def io.channel_phase.ChannelPhase.Insts.CoreCmpEq : core.cmp.Eq
+  io.channel_phase.ChannelPhase := {
+  partialEqInst :=
+    io.channel_phase.ChannelPhase.Insts.CoreCmpPartialEqChannelPhase
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.channel_phase.ChannelPhase.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::io::channel_slot::{impl core::clone::Clone for fraktor_actor_domain::io::channel_slot::ChannelSlot}::clone]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 29:9-29:14
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.Insts.CoreCloneClone.clone
+  (self : io.channel_slot.ChannelSlot) :
+  Result io.channel_slot.ChannelSlot
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_slot::{impl core::clone::Clone for fraktor_actor_domain::io::channel_slot::ChannelSlot}]
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 29:9-29:14 -/
+@[reducible]
+def io.channel_slot.ChannelSlot.Insts.CoreCloneClone : core.clone.Clone
+  io.channel_slot.ChannelSlot := {
+  clone := io.channel_slot.ChannelSlot.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_slot::{impl core::marker::Copy for fraktor_actor_domain::io::channel_slot::ChannelSlot}]
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 29:16-29:20 -/
+@[reducible]
+def io.channel_slot.ChannelSlot.Insts.CoreMarkerCopy : core.marker.Copy
+  io.channel_slot.ChannelSlot := {
+  cloneInst := io.channel_slot.ChannelSlot.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::interest_wait::{impl core::fmt::Debug for fraktor_actor_domain::io::interest_wait::InterestWait}::fmt]:
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 29:22-29:27
+    Visibility: public -/
+def io.interest_wait.InterestWait.Insts.CoreFmtDebug.fmt
+  (self : io.interest_wait.InterestWait) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugBool self.enabled
+  let dyn1 := Dyn.mk _ core.fmt.DebugU64 self.latest
+  let dyn2 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self.told
+  core.fmt.Formatter.debug_struct_field3_finish f (toStr
+    "InterestWait enabled latest told") dyn dyn1 dyn2
+
+/-- Trait implementation: [fraktor_actor_domain::io::interest_wait::{impl core::fmt::Debug for fraktor_actor_domain::io::interest_wait::InterestWait}]
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 29:22-29:27 -/
+@[reducible]
+def io.interest_wait.InterestWait.Insts.CoreFmtDebug : core.fmt.Debug
+  io.interest_wait.InterestWait := {
+  fmt := io.interest_wait.InterestWait.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::channel_slot::{impl core::fmt::Debug for fraktor_actor_domain::io::channel_slot::ChannelSlot}::fmt]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 29:22-29:27
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.Insts.CoreFmtDebug.fmt
+  (self : io.channel_slot.ChannelSlot) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugU64 self.generation
+  let dyn1 :=
+    Dyn.mk _ io.channel_phase.ChannelPhase.Insts.CoreFmtDebug self.phase
+  let dyn2 := Dyn.mk _ core.fmt.DebugU64 self.requests
+  let dyn3 :=
+    Dyn.mk _ io.interest_wait.InterestWait.Insts.CoreFmtDebug self.read
+  let dyn4 :=
+    Dyn.mk _ (core.fmt.DebugShared
+      io.interest_wait.InterestWait.Insts.CoreFmtDebug) self.write
+  core.fmt.Formatter.debug_struct_field5_finish f (toStr
+    "ChannelSlot generation phase requests read write") dyn dyn1 dyn2 dyn3 dyn4
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_slot::{impl core::fmt::Debug for fraktor_actor_domain::io::channel_slot::ChannelSlot}]
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 29:22-29:27 -/
+@[reducible]
+def io.channel_slot.ChannelSlot.Insts.CoreFmtDebug : core.fmt.Debug
+  io.channel_slot.ChannelSlot := {
+  fmt := io.channel_slot.ChannelSlot.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::interest_wait::{impl core::cmp::PartialEq<fraktor_actor_domain::io::interest_wait::InterestWait> for fraktor_actor_domain::io::interest_wait::InterestWait}::eq]:
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 29:29-29:38
+    Visibility: public -/
+def io.interest_wait.InterestWait.Insts.CoreCmpPartialEqInterestWait.eq
+  (self : io.interest_wait.InterestWait)
+  (other : io.interest_wait.InterestWait) :
+  Result Bool
+  := do
+  if self.enabled = other.enabled
+  then
+    if self.latest = other.latest
+    then ok (self.told = other.told)
+    else ok false
+  else ok false
+
+/-- [fraktor_actor_domain::io::channel_slot::{impl core::cmp::PartialEq<fraktor_actor_domain::io::channel_slot::ChannelSlot> for fraktor_actor_domain::io::channel_slot::ChannelSlot}::eq]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 29:29-29:38
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.Insts.CoreCmpPartialEqChannelSlot.eq
+  (self : io.channel_slot.ChannelSlot) (other : io.channel_slot.ChannelSlot) :
+  Result Bool
+  := do
+  if self.generation = other.generation
+  then
+    if self.requests = other.requests
+    then
+      let b ←
+        io.channel_phase.ChannelPhase.Insts.CoreCmpPartialEqChannelPhase.eq
+          self.phase other.phase
+      if b
+      then
+        let b1 ←
+          io.interest_wait.InterestWait.Insts.CoreCmpPartialEqInterestWait.eq
+            self.read other.read
+        if b1
+        then
+          io.interest_wait.InterestWait.Insts.CoreCmpPartialEqInterestWait.eq
+            self.write other.write
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_slot::{impl core::cmp::PartialEq<fraktor_actor_domain::io::channel_slot::ChannelSlot> for fraktor_actor_domain::io::channel_slot::ChannelSlot}]
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 29:29-29:38 -/
+@[reducible]
+impl_def io.channel_slot.ChannelSlot.Insts.CoreCmpPartialEqChannelSlot :
+  core.cmp.PartialEq io.channel_slot.ChannelSlot io.channel_slot.ChannelSlot
+  := {
+  eq := io.channel_slot.ChannelSlot.Insts.CoreCmpPartialEqChannelSlot.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.channel_slot.ChannelSlot.Insts.CoreCmpPartialEqChannelSlot
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_slot::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::channel_slot::ChannelSlot}]
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 29:29-29:38 -/
+@[reducible]
+def io.channel_slot.ChannelSlot.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.channel_slot.ChannelSlot := {
+}
+
+/-- [fraktor_actor_domain::io::channel_slot::{impl core::cmp::Eq for fraktor_actor_domain::io::channel_slot::ChannelSlot}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 29:40-29:42
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.channel_slot.ChannelSlot) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::channel_slot::{impl core::cmp::Eq for fraktor_actor_domain::io::channel_slot::ChannelSlot}]
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 29:40-29:42 -/
+@[reducible]
+def io.channel_slot.ChannelSlot.Insts.CoreCmpEq : core.cmp.Eq
+  io.channel_slot.ChannelSlot := {
+  partialEqInst :=
+    io.channel_slot.ChannelSlot.Insts.CoreCmpPartialEqChannelSlot
+  assert_fields_are_eq :=
+    io.channel_slot.ChannelSlot.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::interest_wait::{fraktor_actor_domain::io::interest_wait::InterestWait}::IDLE]
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 38:2-38:69
+    Visibility: public -/
+@[global_simps, irreducible]
+def io.interest_wait.InterestWait.IDLE : io.interest_wait.InterestWait :=
+  { enabled := false, latest := 0#u64, told := 0#u64 }
+
+/-- [fraktor_actor_domain::io::channel_slot::{fraktor_actor_domain::io::channel_slot::ChannelSlot}::NEW]
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 40:2-46:4
+    Visibility: public -/
+@[global_simps, irreducible]
+def io.channel_slot.ChannelSlot.NEW : io.channel_slot.ChannelSlot :=
+  {
+    generation := 0#u64,
+    phase := io.channel_phase.ChannelPhase.Vacant,
+    requests := 0#u64,
+    read := io.interest_wait.InterestWait.IDLE,
+    write := io.interest_wait.InterestWait.IDLE
+  }
+
+/-- [fraktor_actor_domain::io::channel_slot::{fraktor_actor_domain::io::channel_slot::ChannelSlot}::open]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 52:2-62:3
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.open
+  (self : io.channel_slot.ChannelSlot) :
+  Result ((Option Std.U64) × io.channel_slot.ChannelSlot)
+  := do
+  let (cp, b) ←
+    match self.phase with
+    | io.channel_phase.ChannelPhase.Vacant =>
+      ok (io.channel_phase.ChannelPhase.Vacant, true)
+    | io.channel_phase.ChannelPhase.Open =>
+      ok (io.channel_phase.ChannelPhase.Open, false)
+    | io.channel_phase.ChannelPhase.Closing =>
+      ok (io.channel_phase.ChannelPhase.Closing, false)
+  if b
+  then
+    if self.generation = core.num.U64.MAX
+    then ok (none, { self with phase := cp })
+    else
+      let i ← self.generation + 1#u64
+      ok (some i,
+        {
+          generation := i,
+          phase := io.channel_phase.ChannelPhase.Open,
+          requests := 0#u64,
+          read := io.interest_wait.InterestWait.IDLE,
+          write := io.interest_wait.InterestWait.IDLE
+        })
+  else ok (none, { self with phase := cp })
+
+/-- [fraktor_actor_domain::io::channel_slot::{fraktor_actor_domain::io::channel_slot::ChannelSlot}::is_open]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 131:2-133:3
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.is_open
+  (self : io.channel_slot.ChannelSlot) (generation : Std.U64) :
+  Result Bool
+  := do
+  if self.generation = generation
+  then
+    match self.phase with
+    | io.channel_phase.ChannelPhase.Vacant => ok false
+    | io.channel_phase.ChannelPhase.Open => ok true
+    | io.channel_phase.ChannelPhase.Closing => ok false
+  else ok false
+
+/-- [fraktor_actor_domain::io::channel_slot::{fraktor_actor_domain::io::channel_slot::ChannelSlot}::request]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 65:2-71:3
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.request
+  (self : io.channel_slot.ChannelSlot) (generation : Std.U64) :
+  Result ((Option Std.U64) × io.channel_slot.ChannelSlot)
+  := do
+  let b ← io.channel_slot.ChannelSlot.is_open self generation
+  if b
+  then
+    if self.requests = core.num.U64.MAX
+    then ok (none, self)
+    else
+      let i ← self.requests + 1#u64
+      ok (some i, { self with requests := i })
+  else ok (none, self)
+
+/-- [fraktor_actor_domain::io::interest_wait::{fraktor_actor_domain::io::interest_wait::InterestWait}::enable]:
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 47:2-50:3
+    Visibility: public -/
+def io.interest_wait.InterestWait.enable
+  (self : io.interest_wait.InterestWait) (op : Std.U64) :
+  Result io.interest_wait.InterestWait
+  := do
+  ok { self with enabled := true, latest := op }
+
+/-- [fraktor_actor_domain::io::interest_wait::{fraktor_actor_domain::io::interest_wait::InterestWait}::is_enabled]:
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 42:2-44:3
+    Visibility: public -/
+def io.interest_wait.InterestWait.is_enabled
+  (self : io.interest_wait.InterestWait) : Result Bool := do
+  ok self.enabled
+
+/-- [fraktor_actor_domain::io::channel_slot::{fraktor_actor_domain::io::channel_slot::ChannelSlot}::wait]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 153:2-158:3 -/
+def io.channel_slot.ChannelSlot.wait
+  (self : io.channel_slot.ChannelSlot)
+  (interest : io.channel_interest.ChannelInterest) :
+  Result io.interest_wait.InterestWait
+  := do
+  match interest with
+  | io.channel_interest.ChannelInterest.Read => ok self.read
+  | io.channel_interest.ChannelInterest.Write => ok self.write
+
+/-- [fraktor_actor_domain::io::channel_slot::{fraktor_actor_domain::io::channel_slot::ChannelSlot}::enable]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 75:2-87:3
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.enable
+  (self : io.channel_slot.ChannelSlot) (generation : Std.U64)
+  (interest : io.channel_interest.ChannelInterest) :
+  Result ((Option Std.U64) × io.channel_slot.ChannelSlot)
+  := do
+  let iw ← io.channel_slot.ChannelSlot.wait self interest
+  let b ← io.interest_wait.InterestWait.is_enabled iw
+  if b
+  then ok (none, self)
+  else
+    let (o, self1) ← io.channel_slot.ChannelSlot.request self generation
+    match o with
+    | none => ok (none, self1)
+    | some op =>
+      match interest with
+      | io.channel_interest.ChannelInterest.Read =>
+        let iw1 ← io.interest_wait.InterestWait.enable self1.read op
+        ok (o, { self1 with read := iw1 })
+      | io.channel_interest.ChannelInterest.Write =>
+        let iw1 ← io.interest_wait.InterestWait.enable self1.write op
+        ok (o, { self1 with write := iw1 })
+
+/-- [fraktor_actor_domain::io::interest_wait::{fraktor_actor_domain::io::interest_wait::InterestWait}::disable]:
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 53:2-57:3
+    Visibility: public -/
+def io.interest_wait.InterestWait.disable
+  (self : io.interest_wait.InterestWait) :
+  Result (Bool × io.interest_wait.InterestWait)
+  := do
+  ok (self.enabled, { self with enabled := false })
+
+/-- [fraktor_actor_domain::io::channel_slot::{fraktor_actor_domain::io::channel_slot::ChannelSlot}::disable]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 90:2-98:3
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.disable
+  (self : io.channel_slot.ChannelSlot) (generation : Std.U64)
+  (interest : io.channel_interest.ChannelInterest) :
+  Result (Bool × io.channel_slot.ChannelSlot)
+  := do
+  let b ← io.channel_slot.ChannelSlot.is_open self generation
+  if b
+  then
+    match interest with
+    | io.channel_interest.ChannelInterest.Read =>
+      let (b1, iw) ← io.interest_wait.InterestWait.disable self.read
+      ok (b1, { self with read := iw })
+    | io.channel_interest.ChannelInterest.Write =>
+      let (b1, iw) ← io.interest_wait.InterestWait.disable self.write
+      ok (b1, { self with write := iw })
+  else ok (false, self)
+
+/-- [fraktor_actor_domain::io::interest_wait::{fraktor_actor_domain::io::interest_wait::InterestWait}::ready]:
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 62:2-71:3
+    Visibility: public -/
+def io.interest_wait.InterestWait.ready
+  (self : io.interest_wait.InterestWait) (op : Std.U64) :
+  Result (Bool × io.interest_wait.InterestWait)
+  := do
+  if op <= self.told
+  then ok (false, self)
+  else
+    if op > self.latest
+    then ok (false, self)
+    else
+      if op = self.latest
+      then ok (true, { self with enabled := false, told := op })
+      else ok (true, { self with told := op })
+
+/-- [fraktor_actor_domain::io::channel_slot::{fraktor_actor_domain::io::channel_slot::ChannelSlot}::ready]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 101:2-109:3
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.ready
+  (self : io.channel_slot.ChannelSlot) (generation : Std.U64)
+  (interest : io.channel_interest.ChannelInterest) (op : Std.U64) :
+  Result (Bool × io.channel_slot.ChannelSlot)
+  := do
+  let b ← io.channel_slot.ChannelSlot.is_open self generation
+  if b
+  then
+    match interest with
+    | io.channel_interest.ChannelInterest.Read =>
+      let (b1, iw) ← io.interest_wait.InterestWait.ready self.read op
+      ok (b1, { self with read := iw })
+    | io.channel_interest.ChannelInterest.Write =>
+      let (b1, iw) ← io.interest_wait.InterestWait.ready self.write op
+      ok (b1, { self with write := iw })
+  else ok (false, self)
+
+/-- [fraktor_actor_domain::io::channel_slot::{fraktor_actor_domain::io::channel_slot::ChannelSlot}::begin_close]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 112:2-118:3
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.begin_close
+  (self : io.channel_slot.ChannelSlot) (generation : Std.U64) :
+  Result (Bool × io.channel_slot.ChannelSlot)
+  := do
+  let b ← io.channel_slot.ChannelSlot.is_open self generation
+  if b
+  then ok (true, { self with phase := io.channel_phase.ChannelPhase.Closing })
+  else ok (false, self)
+
+/-- [fraktor_actor_domain::io::channel_slot::{fraktor_actor_domain::io::channel_slot::ChannelSlot}::vacate]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 121:2-127:3
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.vacate
+  (self : io.channel_slot.ChannelSlot) (generation : Std.U64) :
+  Result (Bool × io.channel_slot.ChannelSlot)
+  := do
+  if self.generation != generation
+  then ok (false, self)
+  else
+    let (cp, b) ←
+      match self.phase with
+      | io.channel_phase.ChannelPhase.Vacant =>
+        ok (io.channel_phase.ChannelPhase.Vacant, true)
+      | io.channel_phase.ChannelPhase.Open =>
+        ok (io.channel_phase.ChannelPhase.Open, false)
+      | io.channel_phase.ChannelPhase.Closing =>
+        ok (io.channel_phase.ChannelPhase.Closing, false)
+    if b
+    then ok (false, { self with phase := cp })
+    else ok (true, { self with phase := io.channel_phase.ChannelPhase.Vacant })
+
+/-- [fraktor_actor_domain::io::channel_slot::{fraktor_actor_domain::io::channel_slot::ChannelSlot}::is_vacant]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 137:2-139:3
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.is_vacant
+  (self : io.channel_slot.ChannelSlot) : Result Bool := do
+  match self.phase with
+  | io.channel_phase.ChannelPhase.Vacant => ok true
+  | io.channel_phase.ChannelPhase.Open => ok false
+  | io.channel_phase.ChannelPhase.Closing => ok false
+
+/-- [fraktor_actor_domain::io::channel_slot::{fraktor_actor_domain::io::channel_slot::ChannelSlot}::phase]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 143:2-145:3
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.impl.phase
+  (self : io.channel_slot.ChannelSlot) :
+  Result io.channel_phase.ChannelPhase
+  := do
+  ok self.phase
+
+/-- [fraktor_actor_domain::io::channel_slot::{fraktor_actor_domain::io::channel_slot::ChannelSlot}::generation]:
+    Source: 'crates/actor/domain/src/io/channel_slot.rs', lines 149:2-151:3
+    Visibility: public -/
+def io.channel_slot.ChannelSlot.impl.generation
+  (self : io.channel_slot.ChannelSlot) : Result Std.U64 := do
+  ok self.generation
+
+/-- [fraktor_actor_domain::io::interest_wait::{impl core::clone::Clone for fraktor_actor_domain::io::interest_wait::InterestWait}::clone]:
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 29:9-29:14
+    Visibility: public -/
+def io.interest_wait.InterestWait.Insts.CoreCloneClone.clone
+  (self : io.interest_wait.InterestWait) :
+  Result io.interest_wait.InterestWait
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::interest_wait::{impl core::clone::Clone for fraktor_actor_domain::io::interest_wait::InterestWait}]
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 29:9-29:14 -/
+@[reducible]
+def io.interest_wait.InterestWait.Insts.CoreCloneClone : core.clone.Clone
+  io.interest_wait.InterestWait := {
+  clone := io.interest_wait.InterestWait.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::interest_wait::{impl core::marker::Copy for fraktor_actor_domain::io::interest_wait::InterestWait}]
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 29:16-29:20 -/
+@[reducible]
+def io.interest_wait.InterestWait.Insts.CoreMarkerCopy : core.marker.Copy
+  io.interest_wait.InterestWait := {
+  cloneInst := io.interest_wait.InterestWait.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::interest_wait::{impl core::cmp::PartialEq<fraktor_actor_domain::io::interest_wait::InterestWait> for fraktor_actor_domain::io::interest_wait::InterestWait}]
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 29:29-29:38 -/
+@[reducible]
+impl_def io.interest_wait.InterestWait.Insts.CoreCmpPartialEqInterestWait :
+  core.cmp.PartialEq io.interest_wait.InterestWait
+  io.interest_wait.InterestWait := {
+  eq := io.interest_wait.InterestWait.Insts.CoreCmpPartialEqInterestWait.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.interest_wait.InterestWait.Insts.CoreCmpPartialEqInterestWait
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::interest_wait::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::interest_wait::InterestWait}]
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 29:29-29:38 -/
+@[reducible]
+def io.interest_wait.InterestWait.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.interest_wait.InterestWait := {
+}
+
+/-- [fraktor_actor_domain::io::interest_wait::{impl core::cmp::Eq for fraktor_actor_domain::io::interest_wait::InterestWait}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 29:40-29:42
+    Visibility: public -/
+def io.interest_wait.InterestWait.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.interest_wait.InterestWait) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::interest_wait::{impl core::cmp::Eq for fraktor_actor_domain::io::interest_wait::InterestWait}]
+    Source: 'crates/actor/domain/src/io/interest_wait.rs', lines 29:40-29:42 -/
+@[reducible]
+def io.interest_wait.InterestWait.Insts.CoreCmpEq : core.cmp.Eq
+  io.interest_wait.InterestWait := {
+  partialEqInst :=
+    io.interest_wait.InterestWait.Insts.CoreCmpPartialEqInterestWait
+  assert_fields_are_eq :=
+    io.interest_wait.InterestWait.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::selector_capacity::{impl core::clone::Clone for fraktor_actor_domain::io::selector_capacity::SelectorCapacity}::clone]:
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 29:9-29:14
+    Visibility: public -/
+def io.selector_capacity.SelectorCapacity.Insts.CoreCloneClone.clone
+  (self : io.selector_capacity.SelectorCapacity) :
+  Result io.selector_capacity.SelectorCapacity
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::selector_capacity::{impl core::clone::Clone for fraktor_actor_domain::io::selector_capacity::SelectorCapacity}]
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 29:9-29:14 -/
+@[reducible]
+def io.selector_capacity.SelectorCapacity.Insts.CoreCloneClone :
+  core.clone.Clone io.selector_capacity.SelectorCapacity := {
+  clone := io.selector_capacity.SelectorCapacity.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::selector_capacity::{impl core::marker::Copy for fraktor_actor_domain::io::selector_capacity::SelectorCapacity}]
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 29:16-29:20 -/
+@[reducible]
+def io.selector_capacity.SelectorCapacity.Insts.CoreMarkerCopy :
+  core.marker.Copy io.selector_capacity.SelectorCapacity := {
+  cloneInst := io.selector_capacity.SelectorCapacity.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::selector_capacity::{impl core::fmt::Debug for fraktor_actor_domain::io::selector_capacity::SelectorCapacity}::fmt]:
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 29:22-29:27
+    Visibility: public -/
+def io.selector_capacity.SelectorCapacity.Insts.CoreFmtDebug.fmt
+  (self : io.selector_capacity.SelectorCapacity) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn :=
+    Dyn.mk _ (core.option.Option.Insts.CoreFmtDebug core.fmt.DebugU32)
+      self.limit
+  let dyn1 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) self.taken
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "SelectorCapacity limit taken") dyn dyn1
+
+/-- Trait implementation: [fraktor_actor_domain::io::selector_capacity::{impl core::fmt::Debug for fraktor_actor_domain::io::selector_capacity::SelectorCapacity}]
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 29:22-29:27 -/
+@[reducible]
+def io.selector_capacity.SelectorCapacity.Insts.CoreFmtDebug : core.fmt.Debug
+  io.selector_capacity.SelectorCapacity := {
+  fmt := io.selector_capacity.SelectorCapacity.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::selector_capacity::{impl core::cmp::PartialEq<fraktor_actor_domain::io::selector_capacity::SelectorCapacity> for fraktor_actor_domain::io::selector_capacity::SelectorCapacity}::eq]:
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 29:29-29:38
+    Visibility: public -/
+def
+  io.selector_capacity.SelectorCapacity.Insts.CoreCmpPartialEqSelectorCapacity.eq
+  (self : io.selector_capacity.SelectorCapacity)
+  (other : io.selector_capacity.SelectorCapacity) :
+  Result Bool
+  := do
+  if self.taken = other.taken
+  then
+    core.option.Option.Insts.CoreCmpPartialEqOption.eq core.cmp.PartialEqU32
+      self.limit other.limit
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::selector_capacity::{impl core::cmp::PartialEq<fraktor_actor_domain::io::selector_capacity::SelectorCapacity> for fraktor_actor_domain::io::selector_capacity::SelectorCapacity}]
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 29:29-29:38 -/
+@[reducible]
+impl_def
+  io.selector_capacity.SelectorCapacity.Insts.CoreCmpPartialEqSelectorCapacity
+  : core.cmp.PartialEq io.selector_capacity.SelectorCapacity
+  io.selector_capacity.SelectorCapacity := {
+  eq :=
+    io.selector_capacity.SelectorCapacity.Insts.CoreCmpPartialEqSelectorCapacity.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.selector_capacity.SelectorCapacity.Insts.CoreCmpPartialEqSelectorCapacity
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::selector_capacity::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::selector_capacity::SelectorCapacity}]
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 29:29-29:38 -/
+@[reducible]
+def io.selector_capacity.SelectorCapacity.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.selector_capacity.SelectorCapacity := {
+}
+
+/-- [fraktor_actor_domain::io::selector_capacity::{impl core::cmp::Eq for fraktor_actor_domain::io::selector_capacity::SelectorCapacity}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 29:40-29:42
+    Visibility: public -/
+def io.selector_capacity.SelectorCapacity.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.selector_capacity.SelectorCapacity) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::selector_capacity::{impl core::cmp::Eq for fraktor_actor_domain::io::selector_capacity::SelectorCapacity}]
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 29:40-29:42 -/
+@[reducible]
+def io.selector_capacity.SelectorCapacity.Insts.CoreCmpEq : core.cmp.Eq
+  io.selector_capacity.SelectorCapacity := {
+  partialEqInst :=
+    io.selector_capacity.SelectorCapacity.Insts.CoreCmpPartialEqSelectorCapacity
+  assert_fields_are_eq :=
+    io.selector_capacity.SelectorCapacity.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::selector_capacity::{fraktor_actor_domain::io::selector_capacity::SelectorCapacity}::new]:
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 38:2-40:3
+    Visibility: public -/
+def io.selector_capacity.SelectorCapacity.new
+  (limit : Option Std.U32) : Result io.selector_capacity.SelectorCapacity := do
+  ok { limit, taken := 0#u32 }
+
+/-- [fraktor_actor_domain::io::selector_capacity::{fraktor_actor_domain::io::selector_capacity::SelectorCapacity}::admit]:
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 43:2-55:3
+    Visibility: public -/
+def io.selector_capacity.SelectorCapacity.admit
+  (self : io.selector_capacity.SelectorCapacity) (retries_left : Std.U32) :
+  Result (io.capacity_verdict.CapacityVerdict ×
+    io.selector_capacity.SelectorCapacity)
+  := do
+  match self.limit with
+  | none => ok (io.capacity_verdict.CapacityVerdict.Start, self)
+  | some limit =>
+    if self.taken < limit
+    then
+      let i ← self.taken + 1#u32
+      ok (io.capacity_verdict.CapacityVerdict.Start,
+        { limit := self.limit, taken := i })
+    else
+      if retries_left > 0#u32
+      then
+        let i ← retries_left - 1#u32
+        ok (io.capacity_verdict.CapacityVerdict.Retry i, self)
+      else ok (io.capacity_verdict.CapacityVerdict.Refuse, self)
+
+/-- [fraktor_actor_domain::io::selector_capacity::{fraktor_actor_domain::io::selector_capacity::SelectorCapacity}::release]:
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 58:2-60:3
+    Visibility: public -/
+def io.selector_capacity.SelectorCapacity.release
+  (self : io.selector_capacity.SelectorCapacity) :
+  Result io.selector_capacity.SelectorCapacity
+  := do
+  let i ← lift (core.num.U32.saturating_sub self.taken 1#u32)
+  ok { self with taken := i }
+
+/-- [fraktor_actor_domain::io::selector_capacity::{fraktor_actor_domain::io::selector_capacity::SelectorCapacity}::is_limited]:
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 64:2-66:3
+    Visibility: public -/
+def io.selector_capacity.SelectorCapacity.is_limited
+  (self : io.selector_capacity.SelectorCapacity) : Result Bool := do
+  ok (core.option.Option.is_some self.limit)
+
+/-- [fraktor_actor_domain::io::selector_capacity::{fraktor_actor_domain::io::selector_capacity::SelectorCapacity}::taken]:
+    Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 70:2-72:3
+    Visibility: public -/
+def io.selector_capacity.SelectorCapacity.impl.taken
+  (self : io.selector_capacity.SelectorCapacity) : Result Std.U32 := do
+  ok self.taken
+
 /-- [fraktor_actor_domain::pattern::ask_awaiter::{impl core::cmp::PartialEq<fraktor_actor_domain::pattern::ask_awaiter::AskAwaiter<W>> for fraktor_actor_domain::pattern::ask_awaiter::AskAwaiter<W>}::eq]:
     Source: 'crates/actor/domain/src/pattern/ask_awaiter.rs', lines 31:9-31:18
     Visibility: public -/
