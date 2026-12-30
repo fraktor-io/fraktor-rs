@@ -34032,7 +34032,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 5B-1 (#1891) で原典 14 件のうち 13 件を flow_interleave_spec.rs へ移植・緑化済み。原典 pending の 1 件（work with one delayed failed and one nonempty publisher、FlowInterleaveSpec.scala:228-231、非決定）は写さず、原典の Merge・Interleave は失敗した入力でステージを失敗させるので、観測できるのは「空でない入力の要素を順に 0 件以上出し、そのあとエラーで終わる」という外枠である。これを自前の試験 one_delayed_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix で確かめる（#1234、#[ignore] なし、GAP-CIO-001）。原典は `in assertAllStagesStopped {` 形式を含み台帳と要求追跡の数えが読めない（#1846）ため cases.total は空にする。"
+    reason: "Stage 5B-1 (#1891) で原典 14 件のうち 13 件を flow_interleave_spec.rs へ移植・緑化済み。原典 pending の 1 件（work with one delayed failed and one nonempty publisher、FlowInterleaveSpec.scala:228-231、非決定）は写さず、原典の Merge・Interleave は失敗した入力でステージを失敗させるので、観測できるのは「空でない入力の要素を順に 0 件以上出し、そのあとエラーで終わる」という外枠である。これを自前の試験 one_delayed_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix で確かめる（#1234、#[ignore] なし、GAP-CIO-001）。pending の 1 件も `in {` で宣言されるので cases.total は 14 で、移植は 13 件のため green にしない。"
   needs:
     testkit: ['stream-testkit']
     premise_flags: []
@@ -34040,7 +34040,7 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
+    total: 14
     ported: 13
     passing: 13
     excluded: []
@@ -35675,10 +35675,10 @@ nodes:
     module: stream-tests
     class: FlowZipAllSpec
     test_cases_approx: 3
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "Ported all 3 upstream cases (FlowZipAllSpec.scala:32, 56, 84). Flow has no zipAll method yet, so the spec wires the production ZipAll stage. The original never calls commonTests(). All pass. Not green, because requirements_trace.py reads no case of the snapshot of zip_unzip_alignment until its links.yaml lists assertAllStagesStopped in pekko.case_wrappers, so a total of 3 fails its check."
+    kind: ported
+    reason: null
   needs:
     testkit: ['stream-testkit']
     premise_flags: []
@@ -35686,7 +35686,7 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
+    total: 3
     ported: 3
     passing: 3
     excluded: []
@@ -35694,6 +35694,7 @@ nodes:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/scaladsl_combine/flow_zip_all_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipSpec.scala
   name: stream-tests:FlowZipSpec
   kind: test
@@ -36061,10 +36062,10 @@ nodes:
     module: stream-tests
     class: GraphConcatSpec
     test_cases_approx: 7
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "Stage 5B-1 (#1891) で原典 7 件を graph_concat_spec.rs へ移植し全件緑化済み。原典は `in assertAllStagesStopped {` 形式で台帳と要求追跡の数えが読めない（#1846）ため cases.total を空にし、green への切り替えは #1846 の数え対応後に行う。"
+    kind: ported
+    reason: null
   needs:
     testkit: ['stream-testkit']
     premise_flags: []
@@ -36072,7 +36073,7 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
+    total: 7
     ported: 7
     passing: 7
     excluded: []
@@ -36102,6 +36103,7 @@ nodes:
       kind: auxiliary
       reason: "#1891 で移植した、BaseTwoStreamsSetup.commonTests（stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/BaseTwoStreamsSetup.scala:37-74）から継承するケース。この Spec ファイルが宣言するケースではないので件数に含めない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
   name: stream-tests:GraphDSLCompileSpec
   kind: test
@@ -36492,7 +36494,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 5B-1 (#1891) で原典 8 件のうち 6 件を graph_merge_spec.rs へ移植・緑化済み。原典 pending の 2 件（work with one immediately/delayed failed and one nonempty publisher、GraphMergeSpec.scala:171-179、非決定）は写さず、原典の Merge・Interleave は失敗した入力でステージを失敗させるので、観測できるのは「空でない入力の要素を順に 0 件以上出し、そのあとエラーで終わる」という外枠である。これを自前の試験 one_immediately_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix と one_delayed_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix で確かめる（#1234、#[ignore] なし、GAP-FMV-001）。原典は `in assertAllStagesStopped {` 形式を含み台帳と要求追跡の数えが読めない（#1846）ため cases.total は空にする。"
+    reason: "Stage 5B-1 (#1891) で原典 8 件のうち 6 件を graph_merge_spec.rs へ移植・緑化済み。原典 pending の 2 件（work with one immediately/delayed failed and one nonempty publisher、GraphMergeSpec.scala:171-179、非決定）は写さず、原典の Merge・Interleave は失敗した入力でステージを失敗させるので、観測できるのは「空でない入力の要素を順に 0 件以上出し、そのあとエラーで終わる」という外枠である。これを自前の試験 one_immediately_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix と one_delayed_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix で確かめる（#1234、#[ignore] なし、GAP-FMV-001）。台帳の数えは原典の 8 件を読む。要求追跡の fanin_merge_variants は pekko.case_wrappers に assertAllStagesStopped を挙げておらず 4 件しか読まないので、cases.total は空にする。pending の 2 件が残るため green にしない。"
   needs:
     testkit: ['stream-testkit']
     premise_flags: []
@@ -36858,10 +36860,10 @@ nodes:
     module: stream-tests
     class: GraphZipSpec
     test_cases_approx: 10
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "All 10 cases that the file declares are ported to graph_zip_spec.rs and pass on the actor system. The case readers of the ledger and of the requirements trace do not count the 5 cases written as `in assertAllStagesStopped {` (GraphZipSpec.scala:39,209,217,225,233), so the total stays empty and the node stays red, as for GraphConcatSpec. No operator is missing."
+    kind: ported
+    reason: null
   needs:
     testkit: ['expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -36869,7 +36871,7 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
+    total: 10
     ported: 10
     passing: 10
     excluded: []
@@ -36899,6 +36901,7 @@ nodes:
       kind: auxiliary
       reason: "Inherited from BaseTwoStreamsSetup.commonTests (BaseTwoStreamsSetup.scala:47-84), which GraphZipSpec.scala:207 calls. GraphZipSpec.scala does not declare the case, so it is auxiliary (docs/decisions/ledger-schema-draft.md), as in GraphMergePrioritizedSpec."
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
   name: stream-tests:GraphZipWithNSpec
   kind: test
