@@ -21,6 +21,7 @@
 //! gets the message, and an error has it.
 
 use std::{
+  any::{type_name, Any},
   array,
   collections::BTreeSet,
   convert::Infallible,
@@ -102,6 +103,9 @@ struct Sample<const PAYLOAD: usize> {
 
 impl NoSerializationVerificationNeeded for Sample<MARKED> {}
 
+/// An erased send that the serializer reads back as a retained `Sample<WRITABLE>`.
+struct Original;
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(tag = "tag", content = "value")]
 enum Payload {
@@ -174,7 +178,7 @@ impl Serializer for Codec {
   ) -> StdResult<Message, SerializationError> {
     match (manifest.map(SerializableType::name), &self.kept) {
       | (Some("replay.Writable"), None) => Ok(Message::new(Sample::<WRITABLE> { copied: true })),
-      | (Some("replay.Writable"), Some(kept)) => Ok(kept.clone()),
+      | (Some("replay.Writable" | "replay.Original"), Some(kept)) => Ok(kept.clone()),
       | (Some(GET_ROUTEES), _) => Ok(Message::new(TEXT)),
       | _ if self.reads_another_class => Ok(Message::new(TEXT)),
       | _ => panic!("the reader panics"),
@@ -295,6 +299,7 @@ struct World {
 fn register(types: &mut SerializableTypes) -> Vec<SerializableType> {
   let bound = vec![
     types.register_cloneable::<Sample<WRITABLE>>("replay.Writable"),
+    types.register::<Original>("replay.Original"),
     types.register::<Sample<WRITER_THROWS>>("replay.WriterThrows"),
     types.register::<Sample<READER_THROWS>>("replay.ReaderThrows"),
     types.register::<GetRoutees>(GET_ROUTEES),
@@ -374,7 +379,9 @@ impl World {
   fn send<const PAYLOAD: usize>(&mut self, way: Way) -> Observed {
     self.written.store(0, Ordering::SeqCst);
     let mut alone = Vec::new();
-    if way == Way::Alone {
+    if way == Way::Alone && PAYLOAD == WRITABLE && self.variant.erased && self.variant.kept {
+      alone = self.send_erased_original();
+    } else if way == Way::Alone {
       let received = Notes::default();
       let heard = received.clone();
       let behavior = Behaviors::receive_message(move |message: Sample<PAYLOAD>| {
@@ -414,9 +421,34 @@ impl World {
     }
   }
 
+  fn send_erased_original(&mut self) -> Vec<Arrival> {
+    let received = Notes::default();
+    let heard = received.clone();
+    let behavior = Behaviors::receive_message(move |message: Box<dyn Any + Send>| {
+      let copied = match message.downcast_ref::<Sample<WRITABLE>>() {
+        | Some(sample) => sample.copied,
+        | None => {
+          assert!(message.is::<Original>(), "only the original or its decoded copy can arrive");
+          false
+        },
+      };
+      heard.add(Arrival::Arrived { copied, in_dead_letter: false });
+      Behaviors::same()
+    });
+    let name = format!("receiver{}", self.receivers.next().expect("a number"));
+    let receiver = self.typed.system_actor_of(behavior, &name).expect("a receiver starts");
+    self.classic.run_until_idle();
+    receiver.narrow::<Box<dyn Any + Send>>().tell_erased(Original);
+    self.classic.run_until_idle();
+    received.take()
+  }
+
   fn tell<const PAYLOAD: usize>(&self, receiver: &ActorRef<Sample<PAYLOAD>>) {
     let message = Sample { copied: false };
-    if self.variant.erased {
+    if self.variant.erased && self.variant.kept {
+      let boxed = receiver.unsafe_upcast::<Box<dyn Any + Send>>();
+      boxed.narrow::<Box<dyn Any + Send>>().tell_erased(message);
+    } else if self.variant.erased {
       receiver.unsafe_upcast::<Sample<PAYLOAD>>().tell(message);
     } else {
       receiver.tell(message);
@@ -436,6 +468,9 @@ impl World {
       let cause = event.downcast_ref::<Error>().and_then(Error::cause).expect("an error with a cause");
       let failure = (*cause).downcast_ref::<SerializationCheckFailed>().expect("the failure of the check");
       assert_eq!(failure.cause().kind(), reason, "{failure}");
+      if PAYLOAD == UNBOUND {
+        assert!(failure.to_string().contains(type_name::<Sample<UNBOUND>>()), "{failure}");
+      }
       // A type without a name stays in its envelope, which the typed view of a letter opens.
       let letter = ClassicDeadLetter::from_message(failure.message().clone(), self.asker.clone(), self.asker.clone());
       DeadLetter::from_classic(letter).with_message(|sent: &Sample<PAYLOAD>| !sent.copied) == Some(true)

@@ -137,6 +137,10 @@ impl<T: 'static> ActorRef<T> {
   where
     T: From<U>,
   {
+    // Identity narrowing preserves the reference's boxed delivery path (ActorRefImpl.scala:29).
+    if let Some(same) = (self as &dyn Any).downcast_ref::<ActorRef<U>>() {
+      return same.clone();
+    }
     ActorRef::new(Arc::new(NarrowRef::new(self.inner.clone())))
   }
 

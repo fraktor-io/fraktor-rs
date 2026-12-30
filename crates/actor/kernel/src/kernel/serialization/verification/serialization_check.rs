@@ -17,13 +17,14 @@
 //! The check that a message can be written and read back.
 
 use alloc::{format, string::String, vec::Vec};
+use core::any::TypeId;
 
 use fraktor_actor_domain::serialization::VerificationVerdict;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 
 use crate::kernel::{
   executor::SharedTables,
-  message::Message,
+  message::{Message, MessageCast},
   serialization::{
     SerializableType, Serialization, SerializationError, SerializationErrorKind, SerializationSettings, Serializers,
   },
@@ -103,7 +104,16 @@ impl SerializationCheck {
       return Ok(as_it_is());
     }
     match self.read_back(serialization, &original, catcher)? {
-      | Some(copy) => transport.rewrap(copy, cast).map_err(|cause| failure(original, cause)),
+      | Some(copy) => {
+        // A protocol of Message receives the handle itself, whatever payload it contains.
+        let decoded = copy.payload_type_id();
+        let cast = if decoded == id || id == TypeId::of::<Message>() {
+          cast
+        } else {
+          types.message_cast(decoded).unwrap_or_else(|| MessageCast::erased(copy.payload_type_name()))
+        };
+        transport.rewrap(copy, cast).map_err(|cause| failure(original, cause))
+      },
       | None => Ok(as_it_is()),
     }
   }

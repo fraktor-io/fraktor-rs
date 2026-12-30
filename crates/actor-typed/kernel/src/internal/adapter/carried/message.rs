@@ -128,23 +128,14 @@ impl<T: Send + 'static> MessageTransport for CarriedMessage<T> {
   }
 
   fn rewrap(&self, decoded: Message, cast: MessageCast) -> Result<Message, SerializationError> {
-    let mut message_name = cast.type_name();
-    let value = cast.own(decoded).or_else(|decoded| {
-      let takes_any = TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>();
-      if takes_any {
-        message_name = decoded.payload_type_name();
-        return decoded.try_into_erased_payload();
-      }
-      Err(decoded)
-    });
-    let envelope = match value {
+    let envelope = match cast.own(decoded) {
       | Ok(value) => LentMessage::<T>::unerased(value).map(Self::new),
       | Err(decoded) => Self::shared(decoded, cast),
     };
     let envelope = envelope.ok_or_else(|| {
       SerializationError::new(SerializationErrorKind::ClassCast, "cannot deliver the decoded typed message")
     })?;
-    Ok(Self { message_name, ..envelope }.into_message())
+    Ok(Self { message_name: cast.type_name(), ..envelope }.into_message())
   }
 }
 

@@ -30,7 +30,7 @@ pub trait MessageTransport {
   /// `None` when the value is gone or is not of the type of `cast`.
   fn share(&self, cast: MessageCast) -> Option<Message>;
 
-  /// Wraps the decoded value for the receiving actor, whoever else holds it.
+  /// Wraps the decoded value using its own cast, whoever else holds it.
   ///
   /// # Errors
   ///

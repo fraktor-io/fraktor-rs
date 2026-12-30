@@ -25,7 +25,7 @@ type Share = fn(Box<dyn Any + Send>) -> Result<Message, Box<dyn Any + Send>>;
 type Own = fn(Message) -> Result<Box<dyn Any + Send>, Message>;
 type Copied = fn(&Message) -> Option<Box<dyn Any + Send>>;
 
-/// How the values of one registered type become a [`Message`] and leave it again.
+/// How the values of one type become a [`Message`] and leave it again.
 ///
 /// A serializer reads a shared `Message`, and a typed actor takes its message by value. Pekko needs
 /// neither step, because both hold a reference to one object.
@@ -39,6 +39,12 @@ pub struct MessageCast {
 }
 
 impl MessageCast {
+  /// An unregistered decoded value can leave its message once the last other handle is gone.
+  /// There is no registered conversion back into a shareable message.
+  pub(crate) fn erased(type_name: &'static str) -> Self {
+    Self { type_name, share: Err, own: Message::try_into_erased_payload, copy: |_| None }
+  }
+
   pub(crate) fn of<T: Any + Send + Sync>() -> Self {
     Self {
       type_name: type_name::<T>(),

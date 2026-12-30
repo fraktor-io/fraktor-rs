@@ -181,17 +181,16 @@ impl<T: Send + 'static> ActorAdapter<T> {
     }
   }
 
-  /// Handles what an envelope held, or nothing when its message was taken
-  /// before.
-  ///
-  /// `ActorAdapter.aroundReceive` takes a signal before a protocol message
+  /// A signal needs no owned value, even when the serializer keeps the pill
   /// (`ActorAdapter.scala:117-121`).
-  fn handle_carried(&mut self, classic: &mut ClassicActorContext<'_>, slot: &mut Option<T>) -> Result<(), ActorError> {
-    match slot {
-      | Some(message) if Self::is_poison_pill(message) => self.handle_signal(classic, &Signal::PoisonPill),
-      | Some(_) => self.handle_message(classic, slot),
-      | None => Ok(()),
-    }
+  fn handle_poison_pill<U: 'static>(
+    &mut self,
+    classic: &mut ClassicActorContext<'_>,
+    carried: &CarriedMessage<U>,
+  ) -> Result<(), ActorError> {
+    let Some(_pill) = carried.lend_out() else { return Ok(()) };
+    carried.close();
+    self.handle_signal(classic, &Signal::PoisonPill)
   }
 
   /// Reports `message` as unhandled when a serializer keeps what is in its envelope, which this actor
@@ -487,14 +486,6 @@ impl<T: Send + 'static> ActorAdapter<T> {
     }
   }
 
-  /// Returns whether `message` is a [`PoisonPill`], also one carried in a
-  /// `Box<dyn Any + Send>` protocol.
-  fn is_poison_pill(message: &T) -> bool {
-    let message: &dyn Any = message;
-    message.is::<PoisonPill>()
-      || message.downcast_ref::<Box<dyn Any + Send>>().is_some_and(|inner| inner.is::<PoisonPill>())
-  }
-
   fn terminated(&self, terminated: &ClassicTerminated) -> Signal {
     let actor_ref: ActorRef<Infallible> = ActorRef::new(Arc::new(ClassicRef::new(terminated.target().clone())));
     let cause = {
@@ -563,16 +554,12 @@ impl<T: Send + 'static> ActorAdapter<T> {
         self.adapt_and_handle(classic, payload)?;
       }
     } else if let Some(carried) = message.downcast_ref::<CarriedMessage<PoisonPill>>() {
-      if carried.take().is_some() {
-        self.handle_signal(classic, &Signal::PoisonPill)?;
-      }
+      self.handle_poison_pill(classic, carried)?;
     } else if let Some(carried) = message.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>() {
-      if let Some(payload) = carried.take() {
-        if payload.is::<PoisonPill>() {
-          self.handle_signal(classic, &Signal::PoisonPill)?;
-        } else {
-          self.handle_any_message(classic, payload)?;
-        }
+      if carried.carries::<PoisonPill>() {
+        self.handle_poison_pill(classic, carried)?;
+      } else if let Some(payload) = carried.take() {
+        self.handle_any_message(classic, payload)?;
       } else {
         Self::report_kept(classic, carried, &message);
       }
@@ -642,11 +629,15 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
   /// the kinds are tried does not change which branch takes an input.
   fn receive(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(carried) = message.downcast_ref::<CarriedMessage<T>>() {
+      if carried.carries::<PoisonPill>() {
+        return self.handle_poison_pill(classic, carried);
+      }
       let mut slot = carried.take();
       if slot.is_none() {
         Self::report_kept(classic, carried, &message);
+        return Ok(());
       }
-      return self.handle_carried(classic, &mut slot);
+      return self.handle_message(classic, &mut slot);
     }
     self.receive_other(classic, message)
   }
