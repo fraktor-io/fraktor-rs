@@ -113,6 +113,7 @@ mod graph_terminal_source_mbt_test;
 mod graph_unzip_spec;
 mod graph_wire_tap_spec;
 mod graph_zip_latest_spec;
+mod graph_zip_latest_with_spec;
 mod graph_zip_n_spec;
 mod graph_zip_spec;
 mod graph_zip_with_n_spec;

@@ -45,29 +45,65 @@ pub(crate) fn materializer() -> StreamSystem {
   StreamSystem::with_attributes(Attributes::input_buffer(2, 2).expect("a valid buffer"))
 }
 
+/// How a spec runs two publishers into a probe (`BaseTwoStreamsSetup.scala:35`).
+enum Setup<O> {
+  /// `TwoStreamsSetup.setup`, which wires a junction (`TwoStreamsSetup.scala:32-47`).
+  Junction(Fixture<O>),
+  /// A `setup` that the spec overrides, as the source that it runs.
+  Combined(CombineSources<O>),
+}
+
+/// The source that a spec makes of its two sources.
+pub(crate) type CombineSources<O> = fn(Source<i32>, Source<i32>) -> Source<O>;
+
 /// The publishers of `BaseTwoStreamsSetup.scala:31-45`, with the error that the failing ones share.
 pub(crate) struct TwoStreams<O> {
   mat: StreamSystem,
   test_exception: StreamError,
-  fixture: Fixture<O>,
+  setup: Setup<O>,
 }
 
 impl<O: Send + 'static> TwoStreams<O> {
   /// `in assertAllStagesStopped { ... }`.
   pub(crate) fn assert_all_stages_stopped(fixture: Fixture<O>, block: impl FnOnce(&Self)) {
-    let streams = Self { mat: materializer(), test_exception: StreamError::from_message("test"), fixture };
-    StreamTestKit::assert_all_stages_stopped(&streams.mat, || block(&streams));
+    Self::new(Setup::Junction(fixture)).assert_stopped_after(block);
   }
 
-  /// `TwoStreamsSetup.setup` (`TwoStreamsSetup.scala:32-47`).
+  /// `in assertAllStagesStopped { ... }` of a spec that overrides `setup`.
+  pub(crate) fn assert_all_combined_stages_stopped(combine: CombineSources<O>, block: impl FnOnce(&Self)) {
+    Self::combining(combine).assert_stopped_after(block);
+  }
+
+  /// The streams of a spec that overrides `setup`.
+  pub(crate) fn combining(combine: CombineSources<O>) -> Self {
+    Self::new(Setup::Combined(combine))
+  }
+
+  fn new(setup: Setup<O>) -> Self {
+    Self { mat: materializer(), test_exception: StreamError::from_message("test"), setup }
+  }
+
+  fn assert_stopped_after(&self, block: impl FnOnce(&Self)) {
+    StreamTestKit::assert_all_stages_stopped(&self.mat, || block(self));
+  }
+
   fn setup(&self, p1: Arc<dyn Publisher<i32>>, p2: Arc<dyn Publisher<i32>>) -> Arc<TestSubscriber<O>> {
     let subscriber = TestSubscriber::probe();
-    let mut b = GraphDsl::new();
-    let (left, right, out) = (self.fixture)(&mut b);
-    connect_publisher(&mut b, p1, left);
-    connect_publisher(&mut b, p2, right);
-    connect_probe(&mut b, out, &subscriber);
-    run_closed(b, &self.mat);
+    match self.setup {
+      | Setup::Junction(fixture) => {
+        let mut b = GraphDsl::new();
+        let (left, right, out) = fixture(&mut b);
+        connect_publisher(&mut b, p1, left);
+        connect_publisher(&mut b, p2, right);
+        connect_probe(&mut b, out, &subscriber);
+        run_closed(b, &self.mat);
+      },
+      | Setup::Combined(combine) => {
+        combine(Source::from_publisher(p1), Source::from_publisher(p2))
+          .run_with(&Sink::from_subscriber(subscriber.clone()), &self.mat)
+          .expect("the stream runs");
+      },
+    }
     subscriber
   }
 
