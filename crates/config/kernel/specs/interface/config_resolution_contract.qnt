@@ -79,6 +79,9 @@
 //   merge layer, and all that it leads to, neither settles the path nor obeys it, but a list written in the layer does.
 //   An object that replaced another value never hides a variable that way. The jar gives the same values for every
 //   document of `OMISSIONS`.
+// - `HOCON.md:714-717,849-853`: only an optional reference may treat a cycle as an omission. For a required
+//   self-reference in a replacing object the contract follows this rule. The published 1.4.9 jar reads the variable
+//   in this case.
 //
 // `x` is a field that is built by appending, and `y = [8], y = ${?x} [9]` reads it.
 // `y` has a layer of its own, so a reference through it crosses two merge stacks.
@@ -107,7 +110,7 @@ module config_resolution {
   // one of `COPIES`, `start` is the field that reads `a.x`, or "" without such a field, and `outcome` is "value" or
   // "cycle". For `runWholeValue`, `name` is one of `WHOLE_VALUES`, `start` is the field that reads the value, or "", and
   // `outcome` is "value", "wrongType" or "cycle".
-  // For `runEnvironment`, `name` is one of `TREES` or `OMISSIONS`, `start` one of `VARIABLES`, and `kind` one of `FORMS`.
+  // For `runEnvironment`, `name` is one of `TREES` or `PROBES`, `start` one of `VARIABLES`, and `kind` one of `FORMS`.
   var reference: str -> str
   // The layers of `x`, the lowest first: "base" is `x = [n]`, "append" is `x += n`, and
   // "through" is `x = ${?y} [n]`, where `n` is the place of the layer from 1 on.
@@ -464,6 +467,9 @@ module config_resolution {
 
   // Mutant 32: a list in a merge layer takes no part either, like a reference that stands in the layer itself.
   action initLayerListApart = initWith("layerListApart", "edit")
+
+  // Mutant 33: a required cycle counts as an omitted child and the variable supplies its value.
+  action initEnvMasksCycle = initWith("envMasksCycle", "edit")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -1169,6 +1175,8 @@ module config_resolution {
   // - "pendingLayer": `n.k = ${?unset}, r = ${?unset}, r = R`
   pure val OMISSIONS: Set[str] = Set("sibling", "siblingLayer", "siblingList", "siblingThrough", "layerSibling", "copied",
     "replaced", "early", "pendingLayer")
+  // "requiredSelf": `g = 9, g.c = ${g.c}, r = R`. The required cycle at g.c fails before r reads the path.
+  pure val PROBES: Set[str] = OMISSIONS.union(Set("requiredSelf"))
   // The variables that are set: none, the name itself, the name and one below it, or the elements 0 and 1, 0 and 2, or
   // 1 alone of a list.
   pure val VARIABLES: Set[str] = Set("none", "name", "nested", "list", "gap", "noFirst")
@@ -1207,7 +1215,9 @@ module config_resolution {
     val found = if (tree == "quoted") "" else variableValue(vars, form.in(Set("reqList", "optList")), path)
     val bound = tree.in(Set("value", "null", "omitted", "pending", "self", "ownAppend"))
     val isHidden = if (isOmission) not(exposesVariable(tree, r)) else bound and not(r == "envShadowsTree" and found != "")
-    if (isHidden and tree.in(Set("value", "null", "ownAppend"))) tree
+    if (tree == "requiredSelf") {
+      if (r == "envMasksCycle" and vars == "name") "variable" else "cycle"
+    } else if (isHidden and tree.in(Set("value", "null", "ownAppend"))) tree
     else if (not(isHidden) and found != "") found
     else if (form.in(Set("opt", "optList"))) "missing"
     else "unresolved"
@@ -1240,14 +1250,14 @@ module config_resolution {
   }
 
   action stepOmissions = {
-    nondet container = oneOf(OMISSIONS)
+    nondet container = oneOf(PROBES)
     nondet start = oneOf(VARIABLES)
     nondet refKind = oneOf(FORMS)
     runEnvironment(container, start, refKind)
   }
 
   action runAnyEnvironment = {
-    nondet container = oneOf(TREES.union(OMISSIONS))
+    nondet container = oneOf(TREES.union(PROBES))
     nondet start = oneOf(VARIABLES)
     nondet refKind = oneOf(FORMS)
     runEnvironment(container, start, refKind)
@@ -1255,6 +1265,7 @@ module config_resolution {
 
   // A lookup bound to a definition keeps its value or omission even after its parent resolves.
   val treeHidesEnv: bool = phase == "environment" implies and {
+    reference.get("name") == "requiredSelf" implies reference.get("outcome") == "cycle",
     reference.get("name").in(Set("value", "null", "ownAppend")) implies reference.get("outcome") == reference.get("name"),
     // A nested field hides its variable in an object that is not resolved, and for all who obey its first reader.
     reference.get("name").in(Set("omitted", "pending", "self", "pendingLayer", "sibling", "siblingList")) implies
@@ -1760,6 +1771,14 @@ module config_resolution {
       .expect(reference.get("outcome") == "variable" and invariant)
       .then(runEnvironment("pendingLayer", "name", "opt"))
       .expect(reference.get("outcome") == "missing" and invariant)
+
+  run requiredSelfWithVariableTest =
+    init.then(runEnvironment("requiredSelf", "name", "req"))
+      .expect(reference.get("outcome") == "cycle" and invariant)
+
+  run bugEnvMasksCycleTest =
+    initEnvMasksCycle.then(runEnvironment("requiredSelf", "name", "req"))
+      .expect(not(treeHidesEnv) and reference.get("outcome") == "variable")
 
   run bugOmissionSticksTest =
     initOmissionSticks.then(runEnvironment("siblingLayer", "name", "opt"))
