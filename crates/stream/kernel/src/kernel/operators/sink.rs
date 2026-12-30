@@ -18,6 +18,7 @@
 //! handle they materialize, and the one-shot callback their handler and `postStop` share.
 
 mod completion_callback;
+pub(crate) mod fanout_publisher;
 mod foreach_sink;
 mod on_complete_sink;
 mod sink_completion;

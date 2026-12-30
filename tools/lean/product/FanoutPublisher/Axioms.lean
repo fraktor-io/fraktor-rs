@@ -1,0 +1,9 @@
+import FanoutPublisher
+#print axioms FanoutPublisher.Proofs.step_follows_the_dispatch_loop
+#print axioms FanoutPublisher.Proofs.difference
+#print axioms FanoutPublisher.Proofs.total
+#print axioms FanoutPublisher.Proofs.request_adds_what_is_desired
+#print axioms FanoutPublisher.Proofs.element_was_requested
+#print axioms FanoutPublisher.Proofs.pulls_iff_an_element_is_missing
+#print axioms FanoutPublisher.Proofs.every_requested_element_has_a_place
+#print axioms FanoutPublisher.Proofs.an_element_never_overflows
