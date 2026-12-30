@@ -285,6 +285,16 @@ path = "tests/udp_connected_integration_spec.rs"
 required-features = ["std"]
 
 [[test]]
+name = "udp_transfer_mbt_test"
+path = "tests/udp_transfer_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
+name = "udp_connected_mbt_test"
+path = "tests/udp_connected_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "udp_limits_mbt_test"
 path = "tests/udp_limits_mbt_test.rs"
 required-features = ["std"]
