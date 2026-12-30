@@ -29,7 +29,7 @@ use core::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    scheduler::{Scheduler, TaskExecutor},
+    scheduler::{ScheduleError, Scheduler, TaskExecutor},
     supervision::ActorError,
   },
   pattern::{
@@ -110,6 +110,17 @@ pub(super) fn unprotected<T: Send + 'static>(
     })
     .await
   }
+}
+
+/// Ends after `duration` on the clock of `scheduler` (`InmemJournal.scala:103-104`).
+pub(super) async fn pause(
+  duration: Duration,
+  scheduler: Arc<dyn Scheduler>,
+  dispatcher: Arc<dyn TaskExecutor>,
+) -> Result<(), ScheduleError> {
+  let timer = CallTimer::start(duration, &*scheduler, dispatcher)?;
+  poll_fn(|context| if timer.has_ended(context.waker()) { Poll::Ready(()) } else { Poll::Pending }).await;
+  Ok(())
 }
 
 /// Lets `call` go on until it has to wait, and then has `dispatcher` run

@@ -28,6 +28,7 @@ use fraktor_actor_kernel::kernel::{actor::setup::Setup, dispatch::Dispatchers};
 use super::{PersistenceDispatchers, PersistenceSettings, PluginSettings};
 use crate::{
   classic::{AtLeastOnceDeliveryConfig, InternalStashOverflowStrategy},
+  journal::inmem::InmemJournal,
   snapshot::{NoSnapshotStore, SnapshotStore},
 };
 
@@ -63,6 +64,7 @@ impl Default for PersistenceSetup {
       NO_SNAPSHOT_STORE.to_string(),
       PluginSettings::new(|_, _| Ok(SnapshotStore::props(NoSnapshotStore::new))),
     );
+    plugins.insert(InmemJournal::PLUGIN_ID.to_string(), InmemJournal::plugin_settings());
     Self {
       max_concurrent_recoveries: DEFAULT_MAX_CONCURRENT_RECOVERIES,
       default_internal_stash_overflow_strategy: InternalStashOverflowStrategy::ThrowOverflowException,
@@ -77,7 +79,8 @@ impl Default for PersistenceSetup {
 }
 
 impl PersistenceSetup {
-  /// Creates a setup without plugins and without defaults, with `max-concurrent-recoveries = 50`.
+  /// Creates a setup without defaults, with `max-concurrent-recoveries = 50`. It has only the plugins that
+  /// need no settings: the store that saves nothing and the [`InmemJournal`] (`reference.conf:53-55,262`).
   #[must_use]
   pub fn new() -> Self {
     Self::default()
