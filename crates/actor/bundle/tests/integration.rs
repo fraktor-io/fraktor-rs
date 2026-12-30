@@ -129,6 +129,7 @@ mod circuit_breaker_mt_spec;
 mod circuit_breaker_spec;
 mod circuit_breaker_stress_spec;
 mod circuit_breaker_test;
+mod config_spec;
 mod configured_local_routing_spec;
 mod consistency_spec;
 mod consistent_hash_property_test;
