@@ -69,7 +69,7 @@ impl PersistentActorBehavior for MisusingActor {
     })
   }
 
-  fn on_recovery_failure(&mut self, cause: &ActorError, _: Option<&Message>) {
+  fn on_recovery_failure(&mut self, _: &mut RecoveryContext<'_, '_, Self>, cause: &ActorError, _: Option<&Message>) {
     self.note(Err(cause.clone()));
   }
 }

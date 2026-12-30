@@ -302,11 +302,17 @@ impl PersistentActorBehavior for FailingActor {
     })
   }
 
-  fn on_persist_failure(&mut self, _: &ActorError, event: &Message, sequence_nr: u64) {
+  fn on_persist_failure(
+    &mut self,
+    _: &mut CommandContext<'_, '_, Self>,
+    _: &ActorError,
+    event: &Message,
+    sequence_nr: u64,
+  ) {
     self.log.lock().expect("log").push(format!("write failed {}@{sequence_nr}", text(event)));
   }
 
-  fn on_recovery_failure(&mut self, _: &ActorError, event: Option<&Message>) {
+  fn on_recovery_failure(&mut self, _: &mut RecoveryContext<'_, '_, Self>, _: &ActorError, event: Option<&Message>) {
     self.log.lock().expect("log").push(format!("recovery failed {:?}", event.map(text)));
   }
 

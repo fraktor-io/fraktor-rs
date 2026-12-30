@@ -238,11 +238,11 @@ impl PersistentActorBehavior for FailingActor {
     ctx.persist(message, |_, _, _| Ok(()))
   }
 
-  fn on_recovery_failure(&mut self, _: &ActorError, _: Option<&Message>) {
+  fn on_recovery_failure(&mut self, _: &mut RecoveryContext<'_, '_, Self>, _: &ActorError, _: Option<&Message>) {
     self.called(Callback::RecoveryFailure, "recovery failure");
   }
 
-  fn on_persist_failure(&mut self, _: &ActorError, _: &Message, _: u64) {
+  fn on_persist_failure(&mut self, _: &mut CommandContext<'_, '_, Self>, _: &ActorError, _: &Message, _: u64) {
     self.called(Callback::PersistFailure, "persist failure");
   }
 

@@ -573,7 +573,12 @@ impl PersistentActorBehavior for LifecycleBehavior {
     }
   }
 
-  fn on_recovery_failure(&mut self, _cause: &ActorError, _event: Option<&Message>) {
+  fn on_recovery_failure(
+    &mut self,
+    _: &mut RecoveryContext<'_, '_, Self>,
+    _cause: &ActorError,
+    _event: Option<&Message>,
+  ) {
     let mut obs = self.obs.lock().expect("obs");
     obs.phase = "Stopped".to_owned();
     obs.recovery_failed_count += 1;
