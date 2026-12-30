@@ -56,3 +56,9 @@ requirements:
     text: While environment overrides are not enabled, the config factory shall ignore the CONFIG_FORCE_ variables.
     status: forward-draft
     sources: [README.md#optional-system-or-env-variable-overrides@v1.4.9]
+  - id: EARS-CLOD-010
+    parent: SRS-CLOD-006
+    pattern: event_driven
+    text: When a caller specifies a syntax, the factory shall use that parser on the named file or read only the matching extension of a basename.
+    status: forward-draft
+    sources: [PublicApiTest.scala::anySyntax@v1.4.9, PublicApiTest.scala::canLimitLoadToJson@v1.4.9, PublicApiTest.scala::canLimitLoadToConf@v1.4.9]

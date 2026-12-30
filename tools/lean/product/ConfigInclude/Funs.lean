@@ -936,6 +936,101 @@ def include.char_scan.CharScan.has_char_outside
     include.char_scan.CharScan.has_char_outside_loop input «end» ranges start
   ok (idx < «end»)
 
+/-- [fraktor_config_domain::include::include_format::{fraktor_config_domain::include::include_format::IncludeFormat}::has_suffix]: loop 0:
+    Source: 'crates/config/domain/src/include/include_format.rs', lines 35:4-40:5 -/
+@[rust_loop]
+def include.include_format.IncludeFormat.has_suffix_loop
+  (target : Slice Std.U8) (suffix : Slice Std.U8) (start : Std.Usize)
+  (offset : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i := Slice.len suffix
+  if offset < i
+  then
+    let i1 ← start + offset
+    let i2 ← Slice.index_usize target i1
+    let i3 ← Slice.index_usize suffix offset
+    if i2 != i3
+    then ok offset
+    else
+      let offset1 ← offset + 1#usize
+      include.include_format.IncludeFormat.has_suffix_loop target suffix start
+        offset1
+  else ok offset
+partial_fixpoint
+
+/-- [fraktor_config_domain::include::include_format::{fraktor_config_domain::include::include_format::IncludeFormat}::has_suffix]:
+    Source: 'crates/config/domain/src/include/include_format.rs', lines 29:2-42:3 -/
+def include.include_format.IncludeFormat.has_suffix
+  (target : Slice Std.U8) (suffix : Slice Std.U8) : Result Bool := do
+  let i := Slice.len target
+  let i1 := Slice.len suffix
+  if i < i1
+  then ok false
+  else
+    let i2 := Slice.len target
+    let i3 := Slice.len suffix
+    let start ← i2 - i3
+    let offset ←
+      include.include_format.IncludeFormat.has_suffix_loop target suffix start
+        0#usize
+    let i4 := Slice.len suffix
+    ok (offset = i4)
+
+/-- [fraktor_config_domain::include::include_format::{fraktor_config_domain::include::include_format::IncludeFormat}::probes]:
+    Source: 'crates/config/domain/src/include/include_format.rs', lines 18:2-26:3
+    Visibility: public -/
+def include.include_format.IncludeFormat.probes
+  (target : Slice Std.U8) :
+  Result (include.include_format.IncludeFormat × (Option
+    include.include_format.IncludeFormat))
+  := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 5#usize [ 46#u8, 106#u8, 115#u8, 111#u8, 110#u8 ]))
+  let b ← include.include_format.IncludeFormat.has_suffix target s
+  if b
+  then ok (include.include_format.IncludeFormat.Json, none)
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 5#usize [ 46#u8, 99#u8, 111#u8, 110#u8, 102#u8 ]))
+    let b1 ← include.include_format.IncludeFormat.has_suffix target s1
+    if b1
+    then ok (include.include_format.IncludeFormat.Conf, none)
+    else
+      ok (include.include_format.IncludeFormat.Json, some
+        include.include_format.IncludeFormat.Conf)
+
+/-- [fraktor_config_domain::include::file_selection::{fraktor_config_domain::include::file_selection::FileSelection}::decide]:
+    Source: 'crates/config/domain/src/include/file_selection.rs', lines 24:2-32:3
+    Visibility: public -/
+def include.file_selection.FileSelection.decide
+  (target : Slice Std.U8) (any_syntax : Bool)
+  («syntax» : Option include.include_format.IncludeFormat) :
+  Result include.file_selection.FileSelection
+  := do
+  let (format, o) ← include.include_format.IncludeFormat.probes target
+  match o with
+  | none =>
+    match «syntax» with
+    | none => ok (include.file_selection.FileSelection.Exact format)
+    | some format1 => ok (include.file_selection.FileSelection.Exact format1)
+  | some _ =>
+    if any_syntax
+    then
+      match «syntax» with
+      | none => ok include.file_selection.FileSelection.JsonThenConf
+      | some format1 =>
+        ok (include.file_selection.FileSelection.Append format1)
+    else
+      match «syntax» with
+      | none =>
+        massert (¬ any_syntax)
+        ok (include.file_selection.FileSelection.Exact
+          include.include_format.IncludeFormat.Conf)
+      | some format1 => ok (include.file_selection.FileSelection.Exact format1)
+
 /-- [fraktor_config_domain::include::include_budget::{fraktor_config_domain::include::include_budget::IncludeBudget}::new]:
     Source: 'crates/config/domain/src/include/include_budget.rs', lines 21:2-23:3
     Visibility: public -/
@@ -1012,72 +1107,6 @@ def include.include_finding.IncludeFinding.decide
     if is_required
     then ok include.include_finding.IncludeFinding.Failure
     else ok include.include_finding.IncludeFinding.EmptyObject
-
-/-- [fraktor_config_domain::include::include_format::{fraktor_config_domain::include::include_format::IncludeFormat}::has_suffix]: loop 0:
-    Source: 'crates/config/domain/src/include/include_format.rs', lines 35:4-40:5 -/
-@[rust_loop]
-def include.include_format.IncludeFormat.has_suffix_loop
-  (target : Slice Std.U8) (suffix : Slice Std.U8) (start : Std.Usize)
-  (offset : Std.Usize) :
-  Result Std.Usize
-  := do
-  let i := Slice.len suffix
-  if offset < i
-  then
-    let i1 ← start + offset
-    let i2 ← Slice.index_usize target i1
-    let i3 ← Slice.index_usize suffix offset
-    if i2 != i3
-    then ok offset
-    else
-      let offset1 ← offset + 1#usize
-      include.include_format.IncludeFormat.has_suffix_loop target suffix start
-        offset1
-  else ok offset
-partial_fixpoint
-
-/-- [fraktor_config_domain::include::include_format::{fraktor_config_domain::include::include_format::IncludeFormat}::has_suffix]:
-    Source: 'crates/config/domain/src/include/include_format.rs', lines 29:2-42:3 -/
-def include.include_format.IncludeFormat.has_suffix
-  (target : Slice Std.U8) (suffix : Slice Std.U8) : Result Bool := do
-  let i := Slice.len target
-  let i1 := Slice.len suffix
-  if i < i1
-  then ok false
-  else
-    let i2 := Slice.len target
-    let i3 := Slice.len suffix
-    let start ← i2 - i3
-    let offset ←
-      include.include_format.IncludeFormat.has_suffix_loop target suffix start
-        0#usize
-    let i4 := Slice.len suffix
-    ok (offset = i4)
-
-/-- [fraktor_config_domain::include::include_format::{fraktor_config_domain::include::include_format::IncludeFormat}::probes]:
-    Source: 'crates/config/domain/src/include/include_format.rs', lines 18:2-26:3
-    Visibility: public -/
-def include.include_format.IncludeFormat.probes
-  (target : Slice Std.U8) :
-  Result (include.include_format.IncludeFormat × (Option
-    include.include_format.IncludeFormat))
-  := do
-  let s ←
-    lift (Array.to_slice
-      (Array.make 5#usize [ 46#u8, 106#u8, 115#u8, 111#u8, 110#u8 ]))
-  let b ← include.include_format.IncludeFormat.has_suffix target s
-  if b
-  then ok (include.include_format.IncludeFormat.Json, none)
-  else
-    let s1 ←
-      lift (Array.to_slice
-        (Array.make 5#usize [ 46#u8, 99#u8, 111#u8, 110#u8, 102#u8 ]))
-    let b1 ← include.include_format.IncludeFormat.has_suffix target s1
-    if b1
-    then ok (include.include_format.IncludeFormat.Conf, none)
-    else
-      ok (include.include_format.IncludeFormat.Json, some
-        include.include_format.IncludeFormat.Conf)
 
 /-- [fraktor_config_domain::include::include_path_policy::{fraktor_config_domain::include::include_path_policy::IncludePathPolicy}::is_parent]:
     Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 102:2-104:3 -/

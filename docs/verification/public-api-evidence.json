@@ -1101,6 +1101,19 @@
     ],
     "scope": "The paths that `include file()` may name, the limits on include depth and included bytes (#1019), where the name in a statement starts, and what a missing target stands for (#1020)."
   },
+  "config-file-selection": {
+    "lean": [
+      "tools/lean/product/ConfigInclude/Formats.lean#include_formats_spec",
+      "tools/lean/product/ConfigInclude/Formats.lean#file_selection_spec"
+    ],
+    "mbt": [
+      "config-load-layering"
+    ],
+    "quint": [
+      "crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt#syntaxSelection"
+    ],
+    "scope": "Parser selection for exact names and the extensions read for basenames, with and without an explicit syntax. The replay checks parser errors, merged keys and precedence on real files (#1023)."
+  },
   "config-facade-files": {
     "exclude": "pure-dto-accessor",
     "reason": "Reads the files that a caller names once and keeps no state. Which included files are read has its evidence in config-adaptor-std-include, and the parser in the profiles of the kernel. The test target config_factory checks names, syntaxes, missing files, and limits on real files."

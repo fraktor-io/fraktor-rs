@@ -64,7 +64,7 @@ One domain is one `.qnt` where a state machine exists. Pure-syntax and pure-arit
 | `config_resolution` | `CRES` | `config_resolution.qnt` | `ConfigResolve`, `ConfigEnv` (`ListIndexProbe`) | `config_resolve` | CFG-09 to CFG-15 |
 | `config_include` | `CINC` | `config_include.qnt` | `ConfigInclude` | `config_include` | CFG-16, CFG-17, CFG-18 |
 | `config_include_sandbox` | `CSBX` | `config_include_sandbox.qnt` | `ConfigInclude` (format selection) | none | CFG-19 |
-| `config_load_layering` | `CLOD` | `config_load_layering.qnt` | `ConfigEnv` (`ForceKeyMangling`) | none | CFG-14, CFG-20, Phase 2 facade slices |
+| `config_load_layering` | `CLOD` | `config_load_layering.qnt` | `ConfigEnv` (`ForceKeyMangling`), `ConfigInclude` (`FileSelection`) | none | CFG-14, CFG-20, Phase 2 facade slices |
 
 Slice IDs (`CFG-NN`) are the sub-issues of #974. The [Lightbend test inventory](config-lightbend-inventory.md#2-totals) defines each one, and each ID is replaced by its issue number once the sub-issues exist. Parsing and querying share one domain, `config_document`, so each parser slice edits one set of spec files instead of two.
 
@@ -162,6 +162,7 @@ Each table lists the SRS families. The EARS column gives representative statemen
 | SRS-CLOD-003 | Forced overrides | Where environment override is enabled, the config factory shall map every `CONFIG_FORCE_` variable to a path by the documented underscore rules. | 3 | `README.md` "Optional system or env variable overrides", `ConfigTest.testEnvVariablesNameMangling`, `PublicApiTest.loadEnvironmentVariablesOverridesIfConfigured` |
 | SRS-CLOD-004 | Default off | While environment overrides are not enabled, the config factory shall ignore `CONFIG_FORCE_` variables. | 1 | `PublicApiTest.noSystemVariables` |
 | SRS-CLOD-005 | Fraktor module references (Phase 2) | When a facade entry point builds a system from a config, the entry point shall apply its module reference as the lowest layer and explicit setup values as the highest. | 3 per facade | design §8 |
+| SRS-CLOD-006 | File syntax | When the caller specifies a syntax, the factory shall use that parser for an exact filename and restrict a basename to the matching extension. | 1 | `PublicApiTest.anySyntax`, `PublicApiTest.canLimitLoadToJson`, `PublicApiTest.canLimitLoadToConf` |
 
 ## 4. Quint specs
 
@@ -214,11 +215,11 @@ The spec is `crates/config/adaptor-std/specs/interface/config_include_sandbox_co
 
 The spec is `crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt`. The name follows the layout of `docs/design/spec-kind.md`, which asks for the name of the module.
 
-- **State.** `application`, `first`, and `second`, each with a setting `base` or none, and a setting `copy` that is absent, a text, or `${base}`. `optIn: bool`, and the `outcome` of the last load. The variable `CONFIG_FORCE_base` is always set.
-- **Actions.** `step` loads any documents with or without the opt-in.
-- **Invariants.** `precedenceOrder`, `referencesResolveAlone` (all references together resolve without the layers above, or the load fails), `forceEnvOnlyWhenEnabled`.
-- **Negative controls.** `resolveAfterMerge` (the references are not checked alone, so an application value fills a gap in one) and `forceEnvAlways`.
-- **MBT.** Replayed through `ConfigFactory::load_with` on real files in a child process that has the variable. The registration says `runtime`, for the reason in section 4.3.
+- **State.** `application`, `first`, and `second`, each with a setting `base` or none, and a setting `copy` that is absent, a text, or `${base}`. `optIn: bool`, and the `outcome` of the last load or file selection. The variable `CONFIG_FORCE_base` is always set.
+- **Actions.** `step` either loads documents with or without the opt-in or calls `parseFile` with a filename, entry point, and optional syntax.
+- **Invariants.** `precedenceOrder`, `referencesResolveAlone` (all references together resolve without the layers above, or the load fails), `forceEnvOnlyWhenEnabled`, and `syntaxSelection`.
+- **Negative controls.** `resolveAfterMerge` (the references are not checked alone, so an application value fills a gap in one), `forceEnvAlways`, and `ignoreSyntax` (HOCON overrides a JSON-only request).
+- **MBT.** Replayed through `ConfigFactory::load_with`, `parse_file_with`, and `parse_file_any_syntax_with` on real files in a child process that has the variable. The registration says `runtime`, for the reason in section 4.3.
 - **Phase 2.** Adds `moduleReference` and `explicitSetup` actions with the invariant `explicitSetupWins`, replayed through `ActorSystem::from_config` and the other facade entry points.
 
 ## 5. Lean 4 theorems
@@ -241,7 +242,7 @@ Proofs live in `tools/lean/<src_dir>/<Name>/Proofs.lean`. No `sorry`, `admit`, o
 | `ConfigMerge` | `decide_total`, `object_object_merges`, `non_object_hides_fallback`, `unresolved_winner_delays`, `absent_takes_fallback`, `fallback_assoc_on_kinds`, `resolved_non_object_idempotent`, `list_never_merges`, `origin_decide_total`, `origin_sources` |
 | `ConfigResolve` | `push_rejects_iff_member`, `push_depth_le_capacity`, `pop_push_id`, `optional_missing_not_error`, `required_missing_not_value`, `window_excludes_current`, `window_strictly_below`, `expansion_bytes_le_max`, `expansion_steps_le_max`, `expansion_exhaust_sticky`, `cycle_omits_iff_optional_inside`, `cycle_separates_inner_from_leading_links`, `cycle_required_link_reports`, `included_lookup_order`, `lookup_ends_for_every_number_of_keys`, `omission_final_iff_no_failed_look_back_below` |
 | `ConfigEnv` | `mangle_meets_spec`, `mangle_requires_prefix`, `mangle_triple_to_underscore`, `mangle_double_to_dash`, `mangle_single_to_dot`, `mangle_long_run_rejected`, `mangle_len_le_input`, `mangle_deterministic`, `first_gap_exists`, `probe_stops_at_first_gap`, `probe_count_eq_gap_index` |
-| `ConfigInclude` | `path_judge_meets_spec`, `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_enter_iff`, `include_leave_iff`, `include_consume_iff`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id`, `include_target_meets_spec`, `include_target_depends_on_includer_iff`, `include_finding_meets_spec`, `include_suffix_spec`, `include_formats_spec`, `url_judge_meets_spec`, `port_taken_iff` |
+| `ConfigInclude` | `path_judge_meets_spec`, `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_enter_iff`, `include_leave_iff`, `include_consume_iff`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id`, `include_target_meets_spec`, `include_target_depends_on_includer_iff`, `include_finding_meets_spec`, `include_suffix_spec`, `include_formats_spec`, `file_selection_spec`, `url_judge_meets_spec`, `port_taken_iff` |
 
 `tools/xtask` targets in the tooling sub-issues follow the same rule.
 
@@ -268,11 +269,11 @@ Each regression file links to its scenario in `links.yaml` under `fuzz_regressio
 | Layer | Count planned for Phase 1 |
 |---|---|
 | Domains | 7 |
-| SRS families (excluding `000` and the Phase 2 SRS-CLOD-005) | 48 |
-| Scenarios (minimum, excluding SRS-CLOD-005) | 130 |
-| Quint specs | 4, with 21 invariants and 14 fault-mode negative-control runs |
-| MBT registrations | 4 positive, 12 negative (resolution 5, include 3, sandbox 2, load layering 2). The other 2 fault-mode runs (`noCycleCheck`, `includedOverridesIncluder`) stay Quint-only in `negative_control_runs`. |
-| Lean targets (product) | 8, with 106 theorems listed in section 5 |
+| SRS families (excluding `000` and the Phase 2 SRS-CLOD-005) | 49 |
+| Scenarios (minimum, excluding SRS-CLOD-005) | 131 |
+| Quint specs | 4, with 22 invariants and 15 fault-mode negative-control runs |
+| MBT registrations | 4 positive, 13 negative (resolution 5, include 3, sandbox 2, load layering 3). The other 2 fault-mode runs (`noCycleCheck`, `includedOverridesIncluder`) stay Quint-only in `negative_control_runs`. |
+| Lean targets (product) | 8, with 107 theorems listed in section 5 |
 | Benchmarks | 1 CodSpeed case, `config/parse_resolve` |
 | Lean targets (tooling) | 2, with 13 theorems |
 | Quint specs (tooling) | 2 (`crate_boundary`, `forward_trace`), each with MBT against the real command |

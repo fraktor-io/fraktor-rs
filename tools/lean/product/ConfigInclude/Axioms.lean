@@ -94,3 +94,4 @@ import ConfigInclude
 #print axioms fraktor_config_domain.include_finding_meets_spec
 #print axioms fraktor_config_domain.include_suffix_spec
 #print axioms fraktor_config_domain.include_formats_spec
+#print axioms fraktor_config_domain.file_selection_spec

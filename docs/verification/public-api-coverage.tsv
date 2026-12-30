@@ -2991,6 +2991,7 @@ pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
 pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
 pub enum fraktor_config_domain::env::EnvLookup	config-kernel-env
 pub enum fraktor_config_domain::env::MangleError	config-env-domain
+pub enum fraktor_config_domain::include::FileSelection	config-file-selection
 pub enum fraktor_config_domain::include::IncludeError	config-include-limits
 pub enum fraktor_config_domain::include::IncludeFinding	config-include-limits
 pub enum fraktor_config_domain::include::IncludeFormat	config-include-formats
@@ -5934,21 +5935,21 @@ pub fn fraktor_config::ConfigFactory::layer(&self, application: &Config) -> Resu
 pub fn fraktor_config::ConfigFactory::load(&self) -> Result<Config, ConfigError>	config-facade-load-layering
 pub fn fraktor_config::ConfigFactory::load_with(&self, options: &LoadOptions) -> Result<Config, ConfigError>	config-facade-load-layering
 pub fn fraktor_config::ConfigFactory::new() -> Self	config-facade-load-layering
-pub fn fraktor_config::ConfigFactory::parse_file(path: impl AsRef<Path>) -> Result<Config, ConfigError>	config-facade-files
-pub fn fraktor_config::ConfigFactory::parse_file_any_syntax(basename: impl AsRef<Path>) -> Result<Config, ConfigError>	config-facade-files
-pub fn fraktor_config::ConfigFactory::parse_file_any_syntax_with(basename: impl AsRef<Path>, options: &ParseOptions) -> Result<Config, ConfigError>	config-facade-files
-pub fn fraktor_config::ConfigFactory::parse_file_with(path: impl AsRef<Path>, options: &ParseOptions) -> Result<Config, ConfigError>	config-facade-files
+pub fn fraktor_config::ConfigFactory::parse_file(path: impl AsRef<Path>) -> Result<Config, ConfigError>	config-file-selection
+pub fn fraktor_config::ConfigFactory::parse_file_any_syntax(basename: impl AsRef<Path>) -> Result<Config, ConfigError>	config-file-selection
+pub fn fraktor_config::ConfigFactory::parse_file_any_syntax_with(basename: impl AsRef<Path>, options: &ParseOptions) -> Result<Config, ConfigError>	config-file-selection
+pub fn fraktor_config::ConfigFactory::parse_file_with(path: impl AsRef<Path>, options: &ParseOptions) -> Result<Config, ConfigError>	config-file-selection
 pub fn fraktor_config::ConfigFactory::register_reference(mut self, module: impl Into<String>, text: impl Into<String>) -> Self	config-facade-load-layering
 pub fn fraktor_config::LoadOptions::application_file(self, file: impl Into<PathBuf>) -> Self	config-facade-files
 pub fn fraktor_config::LoadOptions::directory(self, directory: impl Into<PathBuf>) -> Self	config-facade-load-layering
 pub fn fraktor_config::LoadOptions::new() -> Self	config-facade-load-layering
 pub fn fraktor_config::LoadOptions::override_with_env_vars(self, override_with_env_vars: bool) -> Self	config-facade-load-layering
-pub fn fraktor_config::LoadOptions::parse_options(self, parse: ParseOptions) -> Self	config-facade-files
+pub fn fraktor_config::LoadOptions::parse_options(self, parse: ParseOptions) -> Self	config-file-selection
 pub fn fraktor_config::LoadOptions::resolve_options(self, resolve: ResolveOptions) -> Self	config-facade-files
 pub fn fraktor_config::ParseOptions::allow_missing(self, allow_missing: bool) -> Self	config-facade-files
 pub fn fraktor_config::ParseOptions::include_options(self, include: IncludeOptions) -> Self	config-facade-files
 pub fn fraktor_config::ParseOptions::new() -> Self	config-facade-files
-pub fn fraktor_config::ParseOptions::syntax(self, syntax: SourceSyntax) -> Self	config-facade-files
+pub fn fraktor_config::ParseOptions::syntax(self, syntax: SourceSyntax) -> Self	config-file-selection
 pub fn fraktor_config_adaptor_std::FsIncludeResolver::allow_outside_root(self) -> Self	config-adaptor-std-include
 pub fn fraktor_config_adaptor_std::FsIncludeResolver::new(root: impl AsRef<Path>) -> Result<Self, IncludeError>	config-adaptor-std-include
 pub fn fraktor_config_domain::concat::ConcatDecision::decide(left: ConcatKind, right: ConcatKind) -> Self	config-concat-domain
@@ -5956,6 +5957,7 @@ pub fn fraktor_config_domain::concat::ConcatDecision::keeps_whitespace(self) -> 
 pub fn fraktor_config_domain::concat::IndexKey::parse(key: &[u8]) -> Option<Self>	config-concat-domain
 pub fn fraktor_config_domain::concat::IndexKey::value(self) -> u64	config-concat-domain
 pub fn fraktor_config_domain::env::ForceKeyMangling::mangle(name: &[u8], key: &mut [u8]) -> Result<Option<usize>, MangleError>	config-env-domain
+pub fn fraktor_config_domain::include::FileSelection::decide(target: &[u8], any_syntax: bool, syntax: Option<IncludeFormat>) -> Self	config-file-selection
 pub fn fraktor_config_domain::include::IncludeBudget::bytes(self) -> u64	stored-value
 pub fn fraktor_config_domain::include::IncludeBudget::consume(&mut self, added_bytes: u64) -> Result<(), IncludeError>	config-include-limits
 pub fn fraktor_config_domain::include::IncludeBudget::depth(self) -> u32	stored-value
@@ -10437,6 +10439,9 @@ pub fraktor_config_domain::env::EnvLookup::List	config-kernel-env
 pub fraktor_config_domain::env::EnvLookup::Name	config-kernel-env
 pub fraktor_config_domain::env::MangleError::BufferTooSmall	config-env-domain
 pub fraktor_config_domain::env::MangleError::LongUnderscoreRun	config-env-domain
+pub fraktor_config_domain::include::FileSelection::Append(IncludeFormat)	config-file-selection
+pub fraktor_config_domain::include::FileSelection::Exact(IncludeFormat)	config-file-selection
+pub fraktor_config_domain::include::FileSelection::JsonThenConf	config-file-selection
 pub fraktor_config_domain::include::IncludeError::BytesExceeded	config-include-limits
 pub fraktor_config_domain::include::IncludeError::DepthExceeded	config-include-limits
 pub fraktor_config_domain::include::IncludeError::DepthUnderflow	config-include-limits

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt",
+  "source": "crates/config/bundle/tests/config_factory/config_load_layering_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-config",
+  "mode": "quint-connect",
+  "package": "fraktor-config",
+  "target": "config_factory",
+  "job": "quint",
+  "step": "Config facade MBT",
+  "role": "negative",
+  "test": "config_load_layering_mbt_test::layers_reject_ignored_syntax"
+}

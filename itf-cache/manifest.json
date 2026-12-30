@@ -54829,8 +54829,8 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "e4ea7c97b8686bc1a89c29c64fe0b0080b87fcf005f3ea19cb0e5c239aa11734",
-      "itf_json_hash": "b81449d43e1f86d51e4b2e152c81e38708b69b46ab2c828b5bb27bde8cb885cf"
+      "qnt_closure_hash": "da0b0a484dce160017359461bf4398f8606441a3bbb5e25af3a586785bf0f0ba",
+      "itf_json_hash": "0efe36bc520088a066b73e3b2fbd5ff31b465454f9288b7edfe818fd04a21cf2"
     },
     "config_factory_load_layering_contract/mutantStepForceEnvAlways": {
       "spec": "crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt",
@@ -54842,8 +54842,21 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "e4ea7c97b8686bc1a89c29c64fe0b0080b87fcf005f3ea19cb0e5c239aa11734",
-      "itf_json_hash": "b47d40a60d841677b654e54c64f739f5800cc73f369756e80890c58130286fa5"
+      "qnt_closure_hash": "da0b0a484dce160017359461bf4398f8606441a3bbb5e25af3a586785bf0f0ba",
+      "itf_json_hash": "5b27ff1aeedb3ae7f1f8457ede0f1a055307a0fdffb108221e591d8114bbe873"
+    },
+    "config_factory_load_layering_contract/mutantStepIgnoreSyntax": {
+      "spec": "crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt",
+      "trace": "itf-cache/traces/config_factory_load_layering_contract/mutantStepIgnoreSyntax.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepIgnoreSyntax",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "da0b0a484dce160017359461bf4398f8606441a3bbb5e25af3a586785bf0f0ba",
+      "itf_json_hash": "da06d73743a7213df5fd1f56af0049ceb11ee2f4cfc668abee981cd2c581995d"
     },
     "config_factory_load_layering_contract/mutantStepResolveAfterMerge": {
       "spec": "crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt",
@@ -54855,8 +54868,8 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "e4ea7c97b8686bc1a89c29c64fe0b0080b87fcf005f3ea19cb0e5c239aa11734",
-      "itf_json_hash": "ef42fc6d9f5c0768e18ee0fca4f37c220f96bdd5a17cd1453291eec485ffedb3"
+      "qnt_closure_hash": "da0b0a484dce160017359461bf4398f8606441a3bbb5e25af3a586785bf0f0ba",
+      "itf_json_hash": "4ee695d728464d6a3b367775428f40bb0fdc4fd859b91cf26f5ada98ac3f1e62"
     },
     "config_include_sandbox_contract/init": {
       "spec": "crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt",

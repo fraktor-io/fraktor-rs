@@ -6,8 +6,8 @@
 //! Pekko v2.0.0 with `config` 1.4.9, observed from outside on JDK 21, 25, and 26.
 
 use fraktor_config_domain::include::{
-  IncludeBudget, IncludeError, IncludeFinding, IncludeFormat, IncludePathPolicy, PathVerdict, TargetBase, UrlRule,
-  UrlVerdict,
+  FileSelection, IncludeBudget, IncludeError, IncludeFinding, IncludeFormat, IncludePathPolicy, PathVerdict,
+  TargetBase, UrlRule, UrlVerdict,
 };
 
 #[test]
@@ -26,6 +26,33 @@ fn only_a_known_lowercase_suffix_selects_one_format() {
 fn every_other_target_probes_json_then_hocon() {
   for target in ["", "json", "xconf", "app.prod", "app.CONF", "app.Json", "app.json/", "app.conf.old"] {
     assert_eq!(IncludeFormat::probes(target.as_bytes()), (IncludeFormat::Json, Some(IncludeFormat::Conf)), "{target}");
+  }
+}
+
+#[test]
+fn explicit_syntax_changes_the_parser_but_keeps_an_exact_name() {
+  for any_syntax in [false, true] {
+    for (name, inferred) in
+      [(".json", IncludeFormat::Json), ("app.json", IncludeFormat::Json), ("app.conf", IncludeFormat::Conf)]
+    {
+      assert_eq!(FileSelection::decide(name.as_bytes(), any_syntax, None), FileSelection::Exact(inferred));
+      for syntax in [IncludeFormat::Json, IncludeFormat::Conf] {
+        assert_eq!(FileSelection::decide(name.as_bytes(), any_syntax, Some(syntax)), FileSelection::Exact(syntax));
+      }
+    }
+  }
+}
+
+#[test]
+fn only_a_basename_can_gain_an_extension() {
+  for name in ["", "app", "app.JSON", "設定.local"] {
+    let target = name.as_bytes();
+    assert_eq!(FileSelection::decide(target, false, None), FileSelection::Exact(IncludeFormat::Conf));
+    assert_eq!(FileSelection::decide(target, true, None), FileSelection::JsonThenConf);
+    for syntax in [IncludeFormat::Json, IncludeFormat::Conf] {
+      assert_eq!(FileSelection::decide(target, true, Some(syntax)), FileSelection::Append(syntax));
+      assert_eq!(FileSelection::decide(target, false, Some(syntax)), FileSelection::Exact(syntax));
+    }
   }
 }
 
