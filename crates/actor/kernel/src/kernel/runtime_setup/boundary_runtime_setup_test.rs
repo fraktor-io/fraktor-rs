@@ -18,7 +18,6 @@
 
 use alloc::format;
 use alloc::string::ToString;
-use std::panic;
 
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
@@ -46,7 +45,7 @@ fn prepare_gives_the_boundary_and_the_setup_away_once() {
 #[test]
 fn a_clone_of_the_set_shares_the_boundary() {
   let setup = ActorSystemSetup::from(BoundaryRuntimeSetup::new(Arc::new(ChannelBoundary::new())));
-  let _system = ActorSystem::create_with_setup("first", setup.clone());
+  let _system = ActorSystem::create_with_setup("first", setup.clone()).expect("the first system starts");
 
   let error = ActorSystem::try_create_with_setup("second", setup).expect_err("the boundary belongs to the first");
   assert!(error.to_string().contains("already belongs to another system"));
@@ -56,11 +55,11 @@ fn a_clone_of_the_set_shares_the_boundary() {
 fn a_refused_name_leaves_the_boundary_to_the_next_system() {
   let setup = ActorSystemSetup::from(BoundaryRuntimeSetup::new(Arc::new(ChannelBoundary::new())));
   let refused = setup.clone();
-  assert!(
-    panic::catch_unwind(panic::AssertUnwindSafe(|| ActorSystem::create_with_setup("not a name", refused))).is_err()
-  );
+  let error = ActorSystem::create_with_setup("not a name", refused).expect_err("the name is refused");
+  assert!(error.to_string().contains("invalid ActorSystem name"), "{error}");
 
-  assert_eq!(ActorSystem::create_with_setup("named", setup).name(), "named");
+  let system = ActorSystem::create_with_setup("named", setup).expect("the boundary is unused");
+  assert_eq!(system.name(), "named");
 }
 
 #[test]

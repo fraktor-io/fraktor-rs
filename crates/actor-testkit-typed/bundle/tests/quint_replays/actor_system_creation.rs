@@ -218,7 +218,8 @@ impl Creation {
     let boundary = passes_boundary.then(|| boundary_for(Place::OnPassedBoundary));
     let setup = self.setup.clone();
     self.calls += 1;
-    // Every second call takes the constructor that panics where the other returns an error.
+    // Every second call takes the other constructor. With a boundary, that one panics where the
+    // first returns an error. Without one, both return it.
     let is_fallible = self.calls.is_multiple_of(2);
     let started = panic::catch_unwind(AssertUnwindSafe(|| match guardian {
       | Guardian::Classic => Self::classic(name, boundary, setup, is_fallible).map(Self::look_at),
@@ -233,6 +234,7 @@ impl Creation {
         return;
       },
       | Ok(Err(refusal)) => refusal,
+      | Err(_) if !passes_boundary => panic!("a constructor without a boundary panics"),
       | Err(panic) => *panic.downcast::<String>().expect("a constructor panics with a text"),
     };
     (self.answer, self.place, self.seen) = (Answer::of_refusal(&refusal), Place::Nowhere, 0);
@@ -248,7 +250,7 @@ impl Creation {
       | (Some(boundary), true) => ClassicActorSystem::try_with_setup(name, boundary, setup),
       | (Some(boundary), false) => Ok(ClassicActorSystem::with_setup(name, boundary, setup)),
       | (None, true) => ClassicActorSystem::try_create_with_setup(name, setup),
-      | (None, false) => Ok(ClassicActorSystem::create_with_setup(name, setup)),
+      | (None, false) => ClassicActorSystem::create_with_setup(name, setup),
     }
     .map_err(|error| error.to_string())
   }
@@ -264,7 +266,7 @@ impl Creation {
       | (Some(boundary), true) => ActorSystem::try_with_setup(guardian, name, boundary, setup),
       | (Some(boundary), false) => Ok(ActorSystem::with_setup(guardian, name, boundary, setup)),
       | (None, true) => ActorSystem::try_create_with_setup(guardian, name, setup),
-      | (None, false) => Ok(ActorSystem::create_with_setup_and_props(guardian, name, setup, Props::empty())),
+      | (None, false) => ActorSystem::create_with_setup_and_props(guardian, name, setup, Props::empty()),
     }
     .map_err(|error| error.to_string())
   }

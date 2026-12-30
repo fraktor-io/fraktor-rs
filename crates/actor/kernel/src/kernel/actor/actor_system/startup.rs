@@ -181,34 +181,30 @@ impl ActorSystem {
   /// on the runtime linked into the binary as its
   /// [default](crate::kernel::runtime_setup::DEFAULT_RUNTIMES).
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `name` is not made of word characters, before the runtime is
-  /// asked for anything. Panics when there is no runtime to start on, or more
-  /// than one default, when the runtime refuses, and in every case in which
-  /// [`with_setup`](Self::with_setup) does.
-  /// Use [`try_create_with_setup`](Self::try_create_with_setup) to receive
-  /// configuration errors.
-  pub fn create_with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Self {
-    Self::start(name, None, setup.into(), None).with_library_extensions()
+  /// Returns [`ConfigurationError`] when `name` is not made of word characters,
+  /// before the runtime is asked for anything. Returns it as well when there is no
+  /// runtime to start on, or more than one default, when the runtime refuses, when
+  /// a library extension fails to load, and in every case in which
+  /// [`try_with_setup`](Self::try_with_setup) does. A system that has started by
+  /// then is terminated.
+  pub fn create_with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Result<Self, ConfigurationError> {
+    let system = Self::try_start(name, None, setup.into(), None)?;
+    system.try_with_library_extensions(|_| Ok(())).map_err(|error| {
+      let message = format!("the library extensions failed to load: {error}");
+      ConfigurationError::with_thrown(message, ErrorCause::from_payload(Box::new(error)))
+    })
   }
 
   /// Creates a running actor system as
-  /// [`create_with_setup`](Self::create_with_setup) does, or returns the
-  /// [`ConfigurationError`] that refuses it.
+  /// [`create_with_setup`](Self::create_with_setup) does.
   ///
   /// # Errors
   ///
-  /// Returns [`ConfigurationError`] when `setup` brings no runtime and the binary
-  /// has no default or more than one, when the runtime refuses, and in every
-  /// case in which [`try_with_setup`](Self::try_with_setup) does.
-  ///
-  /// # Panics
-  ///
-  /// Panics when `name` is not made of word characters or when a library
-  /// extension fails to load.
+  /// Returns [`ConfigurationError`] in the same cases.
   pub fn try_create_with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Result<Self, ConfigurationError> {
-    Self::try_start(name, None, setup.into(), None).map(Self::with_library_extensions)
+    Self::create_with_setup(name, setup)
   }
 
   /// Creates a running actor system with `setup`, returning a
@@ -280,13 +276,17 @@ impl ActorSystem {
   /// the one of the boundary.
   ///
   /// The name is checked first, so that a refused name leaves the runtime as it
-  /// was.
+  /// was. It is an error like any other where the caller passes no boundary, and a
+  /// panic for the constructors that take one.
   pub(super) fn try_start(
     name: &str,
     boundary: Option<Arc<dyn ShardBoundary>>,
     setup: ActorSystemSetup,
     guardian: Option<Props>,
   ) -> Result<Self, ConfigurationError> {
+    if boundary.is_none() {
+      InvalidActorSystemNameError::check(name).map_err(|error| ConfigurationError::new(error.to_string()))?;
+    }
     Self::require_valid_name(name);
     let prepared = PreparedBoundary::select(boundary, setup)?;
     let catcher = prepared.boundary().failure_catcher();

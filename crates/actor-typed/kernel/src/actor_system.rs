@@ -204,13 +204,19 @@ impl<T: Send + 'static> ActorSystem<T> {
   /// that brings no [runtime](fraktor_actor_kernel::kernel::actor::setup::Setup::runtime_source)
   /// starts the system on the runtime linked into the binary as its default.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics as [`with_setup`](Self::with_setup) does, before the runtime is asked
-  /// for anything when the behavior or the name is refused. Also panics when there is
-  /// no runtime to start on, or more than one default, and when the runtime
-  /// refuses.
-  pub fn create_with_setup(guardian_behavior: Behavior<T>, name: &str, setup: impl Into<ActorSystemSetup>) -> Self {
+  /// Returns [`ExtensionError`] when `guardian_behavior` cannot start, because it is
+  /// `same` or `unhandled` or has already stopped, or when `name` is not a valid
+  /// system name (`ActorSystem.scala:305-306`). The runtime is asked for nothing
+  /// then. Returns it as well when there is no runtime to start on, or more than one
+  /// default, when the runtime refuses, and in every case in which
+  /// [`try_with_setup`](Self::try_with_setup) does.
+  pub fn create_with_setup(
+    guardian_behavior: Behavior<T>,
+    name: &str,
+    setup: impl Into<ActorSystemSetup>,
+  ) -> Result<Self, ExtensionError> {
     Self::create_with_setup_and_props(guardian_behavior, name, setup, Props::empty())
   }
 
@@ -221,40 +227,38 @@ impl<T: Send + 'static> ActorSystem<T> {
   /// (`ActorSystem.scala:247-253`). What [`with_props`](Self::with_props)
   /// says about a bounded mailbox holds here too.
   ///
+  /// # Errors
+  ///
+  /// Returns [`ExtensionError`] as [`create_with_setup`](Self::create_with_setup) does.
+  ///
   /// # Panics
   ///
-  /// Panics as [`create_with_setup`](Self::create_with_setup) does, or when the
-  /// kernel refuses the guardian's props, as Pekko's constructor throws.
+  /// Panics when the kernel refuses the guardian's props, such as a mailbox that is
+  /// not configured.
   pub fn create_with_setup_and_props(
     guardian_behavior: Behavior<T>,
     name: &str,
     setup: impl Into<ActorSystemSetup>,
     guardian_props: impl Into<Props>,
-  ) -> Self {
+  ) -> Result<Self, ExtensionError> {
+    if let Some(refusal) = guardian_behavior.initial_refusal() {
+      return Err(ExtensionError::new("InvalidGuardianBehavior", refusal));
+    }
     Self::start_with_setup_and_props(guardian_behavior, name, None, setup.into(), guardian_props)
-      .unwrap_or_else(|error| panic!("the actor system failed to start: {error}"))
+      .map_err(Self::extension_failure)
   }
 
-  /// Fallible counterpart of [`create_with_setup`](Self::create_with_setup)
-  /// returning [`ExtensionError`] on failure.
+  /// Creates a system as [`create_with_setup`](Self::create_with_setup) does.
   ///
   /// # Errors
   ///
-  /// Returns [`ExtensionError`] when there is no runtime to start on, or more
-  /// than one default, when the runtime refuses, and in every case in which
-  /// [`try_with_setup`](Self::try_with_setup) does.
-  ///
-  /// # Panics
-  ///
-  /// Panics when `name` is not a valid system name, or when `guardian_behavior`
-  /// cannot start.
+  /// Returns [`ExtensionError`] in the same cases.
   pub fn try_create_with_setup(
     guardian_behavior: Behavior<T>,
     name: &str,
     setup: impl Into<ActorSystemSetup>,
   ) -> Result<Self, ExtensionError> {
-    Self::start_with_setup_and_props(guardian_behavior, name, None, setup.into(), Props::empty())
-      .map_err(Self::extension_failure)
+    Self::create_with_setup(guardian_behavior, name, setup)
   }
 
   /// Returns the error of an extension as its factory returned it, and any other as
@@ -272,8 +276,9 @@ impl<T: Send + 'static> ActorSystem<T> {
   ) -> Result<Self, ExtensionError> {
     let setup = Receptionist::preparation().prepend_to(setup);
     let setup = Self::typed_serialization_setup().prepend_to(setup);
-    let guardian_behavior = guardian_behavior.validate_as_initial();
-    assert!(guardian_behavior.is_alive(), "the guardian behavior {guardian_behavior:?} has already stopped");
+    if let Some(refusal) = guardian_behavior.initial_refusal() {
+      panic!("{refusal}");
+    }
     let guardian = ActorAdapter::guardian_props(guardian_behavior, &guardian_props.into());
     let classic = ClassicActorSystem::try_with_guardian_init(name, boundary, setup, guardian, |classic| {
       let untyped = classic.to_typed()?;
