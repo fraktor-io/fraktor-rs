@@ -28,7 +28,7 @@ structure kernel.io.dns.settings.ttl.Ttl where
   value : core.time.Duration
 
 /-- [fraktor_actor_kernel::kernel::io::dns::settings::cache_policy::CachePolicy]
-    Source: 'crates/actor/kernel/src/kernel/io/dns/settings/cache_policy.rs', lines 26:0-33:1
+    Source: 'crates/actor/kernel/src/kernel/io/dns/settings/cache_policy.rs', lines 30:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive kernel.io.dns.settings.cache_policy.CachePolicy where

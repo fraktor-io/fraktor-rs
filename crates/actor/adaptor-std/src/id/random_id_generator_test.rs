@@ -22,13 +22,13 @@ use std::thread;
 
 use fraktor_actor_port::id::{IdGenerationError, IdGenerator, IdGeneratorPolicy};
 
-use super::{RandomIdGenerator, UnsupportedIdGeneratorPolicyError};
+use super::{DrawSources, RandomIdGenerator};
 
 fn generator(policy: IdGeneratorPolicy) -> RandomIdGenerator {
-  RandomIdGenerator::new(policy).expect("a supported policy")
+  RandomIdGenerator::new(policy).expect("the entropy source gives seeds")
 }
 
-// The supported policies are kept; reading `policy()` back proves `new` stored
+// The policies are kept; reading `policy()` back proves `new` stored
 // the requested policy rather than falling back to another one.
 #[test]
 fn thread_local_random_is_kept() {
@@ -40,15 +40,10 @@ fn secure_random_is_kept() {
   assert_eq!(generator(IdGeneratorPolicy::SecureRandom).policy(), IdGeneratorPolicy::SecureRandom);
 }
 
-// The original's enhanced double hash generator is not ported. Rather than
-// silently substituting another policy, `new` rejects it and the error names
-// the rejected policy.
 #[test]
-fn the_enhanced_double_hash_policy_is_rejected_with_its_name() {
-  let error: UnsupportedIdGeneratorPolicyError =
-    RandomIdGenerator::new(IdGeneratorPolicy::EnhancedDoubleHashRandom).expect_err("an unsupported policy");
-  assert_eq!(error.policy(), IdGeneratorPolicy::EnhancedDoubleHashRandom);
-  assert!(!error.to_string().is_empty());
+fn enhanced_double_hash_random_is_kept() {
+  let policy = IdGeneratorPolicy::EnhancedDoubleHashRandom;
+  assert_eq!(generator(policy).policy(), policy);
 }
 
 fn assert_varied_ids(generator: &RandomIdGenerator) {
@@ -64,6 +59,11 @@ fn the_thread_local_generator_produces_varied_ids() {
 #[test]
 fn the_secure_generator_produces_varied_ids() {
   assert_varied_ids(&generator(IdGeneratorPolicy::SecureRandom));
+}
+
+#[test]
+fn the_enhanced_double_hash_generator_produces_varied_ids() {
+  assert_varied_ids(&generator(IdGeneratorPolicy::EnhancedDoubleHashRandom));
 }
 
 #[test]
@@ -117,12 +117,19 @@ fn the_entropy_error_names_the_failure() {
   assert!(!IdGenerationError::EntropyUnavailable.to_string().is_empty());
 }
 
+// The first ids that Pekko v2.0.0 gives for the seeds 1 and 2.
+const PEKKO_IDS_OF_1_2: [i16; 4] = [1, -1, -2, -1];
+
 // Controlled sources that return fixed, different draws, so a test can tell
 // which source a policy read without depending on random values.
-const CONTROLLED: super::DrawSources = super::DrawSources { thread_local: || 1, secure: || Ok(2) };
+const CONTROLLED: DrawSources = DrawSources { thread_local: || 1, secure: || Ok(2), seeds: || Ok((1, 2)) };
 
-const FAILING_SECURE: super::DrawSources =
-  super::DrawSources { thread_local: || 1, secure: || Err(IdGenerationError::EntropyUnavailable) };
+// Both sources of the operating system fail.
+const FAILING_SECURE: DrawSources = DrawSources {
+  thread_local: || 1,
+  secure: || Err(IdGenerationError::EntropyUnavailable),
+  seeds: || Err(IdGenerationError::EntropyUnavailable),
+};
 
 #[test]
 fn thread_local_random_reads_the_thread_local_source() {
@@ -142,4 +149,20 @@ fn a_secure_source_failure_is_returned_without_falling_back() {
     generator(IdGeneratorPolicy::SecureRandom).next_id_from(&FAILING_SECURE),
     Err(IdGenerationError::EntropyUnavailable)
   );
+}
+
+// Fixed seeds give the ids that Pekko v2.0.0 gives for them, whatever the other sources hold.
+#[test]
+fn enhanced_double_hash_random_hashes_its_seeds() {
+  let generator = RandomIdGenerator::seeded_from(IdGeneratorPolicy::EnhancedDoubleHashRandom, &CONTROLLED)
+    .expect("the controlled source gives seeds");
+  let ids = [(); 4].map(|()| generator.next_id_from(&FAILING_SECURE).expect("an id needs no source"));
+  assert_eq!(ids, PEKKO_IDS_OF_1_2);
+}
+
+// A missing seed is an error of `new`, and no other policy takes its place.
+#[test]
+fn a_missing_seed_is_an_error_of_new() {
+  let made = RandomIdGenerator::seeded_from(IdGeneratorPolicy::EnhancedDoubleHashRandom, &FAILING_SECURE);
+  assert_eq!(made.map(|generator| generator.policy()), Err(IdGenerationError::EntropyUnavailable));
 }

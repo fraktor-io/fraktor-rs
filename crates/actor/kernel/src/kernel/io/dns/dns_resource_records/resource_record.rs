@@ -47,6 +47,9 @@ pub enum ResourceRecord {
     ttl: Ttl,
     /// The address.
     ip: Ipv6Addr,
+    /// The number of the zone of the address, when it was given one, as in `fe80::1%1`. A name server never
+    /// gives one.
+    scope_id: Option<u32>,
   },
   /// Another name for the name.
   CName {
@@ -85,4 +88,18 @@ pub enum ResourceRecord {
     /// The data as the message holds it.
     data: ByteString,
   },
+}
+
+impl ResourceRecord {
+  /// Returns how long the record may be cached.
+  #[must_use]
+  pub const fn ttl(&self) -> Ttl {
+    match self {
+      | Self::A { ttl, .. }
+      | Self::Aaaa { ttl, .. }
+      | Self::CName { ttl, .. }
+      | Self::Srv { ttl, .. }
+      | Self::Unknown { ttl, .. } => *ttl,
+    }
+  }
 }

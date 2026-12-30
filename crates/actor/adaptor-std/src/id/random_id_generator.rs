@@ -28,7 +28,7 @@ use core::hash::Hasher;
 
 use fraktor_actor_port::id::{IdGenerationError, IdGenerator, IdGeneratorPolicy};
 
-use super::UnsupportedIdGeneratorPolicyError;
+use super::EnhancedDoubleHashGenerator;
 
 #[cfg(test)]
 #[path = "random_id_generator_test.rs"]
@@ -46,9 +46,10 @@ thread_local! {
 
 /// Produces DNS message identifiers from a pseudo-random or secure source.
 ///
-/// Mirrors the original's `IdGenerator(random, policy)`. `new` keeps the
-/// requested policy, and `next_id` follows the original's
+/// Mirrors the original's `IdGenerator(policy)`. `new` keeps the requested policy.
+/// `ThreadLocalRandom` and `SecureRandom` draw each id and follow the original's
 /// `(rand.nextInt(65536) + Short.MinValue).toShort` mapping.
+/// `EnhancedDoubleHashRandom` draws two seeds once and hashes them.
 #[derive(Debug)]
 pub struct RandomIdGenerator {
   policy: RandomSource,
@@ -58,25 +59,29 @@ pub struct RandomIdGenerator {
 enum RandomSource {
   ThreadLocalRandom,
   SecureRandom,
+  EnhancedDoubleHash(EnhancedDoubleHashGenerator),
 }
 
 impl RandomIdGenerator {
   /// Creates a generator for `policy`.
   ///
-  /// `ThreadLocalRandom` and `SecureRandom` are accepted.
-  /// `EnhancedDoubleHashRandom` has no ported generator, so it returns
-  /// [`UnsupportedIdGeneratorPolicyError`] rather than quietly generating ids
-  /// with another policy.
-  ///
   /// # Errors
   ///
-  /// Returns [`UnsupportedIdGeneratorPolicyError`] when `policy` is
-  /// [`IdGeneratorPolicy::EnhancedDoubleHashRandom`].
-  pub fn new(policy: IdGeneratorPolicy) -> Result<Self, UnsupportedIdGeneratorPolicyError> {
+  /// Returns [`IdGenerationError::EntropyUnavailable`] when `policy` is
+  /// [`IdGeneratorPolicy::EnhancedDoubleHashRandom`] and the operating system's
+  /// entropy source gives no seeds.
+  pub fn new(policy: IdGeneratorPolicy) -> Result<Self, IdGenerationError> {
+    Self::seeded_from(policy, &SYSTEM_SOURCES)
+  }
+
+  fn seeded_from(policy: IdGeneratorPolicy, sources: &DrawSources) -> Result<Self, IdGenerationError> {
     let policy = match policy {
       | IdGeneratorPolicy::ThreadLocalRandom => RandomSource::ThreadLocalRandom,
       | IdGeneratorPolicy::SecureRandom => RandomSource::SecureRandom,
-      | IdGeneratorPolicy::EnhancedDoubleHashRandom => return Err(UnsupportedIdGeneratorPolicyError::new(policy)),
+      | IdGeneratorPolicy::EnhancedDoubleHashRandom => {
+        let (index, increment) = (sources.seeds)()?;
+        RandomSource::EnhancedDoubleHash(EnhancedDoubleHashGenerator::new(index, increment))
+      },
     };
     Ok(Self { policy })
   }
@@ -86,13 +91,15 @@ impl RandomIdGenerator {
     match self.policy {
       | RandomSource::ThreadLocalRandom => IdGeneratorPolicy::ThreadLocalRandom,
       | RandomSource::SecureRandom => IdGeneratorPolicy::SecureRandom,
+      | RandomSource::EnhancedDoubleHash(_) => IdGeneratorPolicy::EnhancedDoubleHashRandom,
     }
   }
 
   fn next_id_from(&self, sources: &DrawSources) -> Result<i16, IdGenerationError> {
-    let draw = match self.policy {
+    let draw = match &self.policy {
       | RandomSource::ThreadLocalRandom => (sources.thread_local)(),
       | RandomSource::SecureRandom => (sources.secure)()?,
+      | RandomSource::EnhancedDoubleHash(generator) => return generator.next_id(),
     };
     Ok(to_id(draw))
   }
@@ -104,15 +111,17 @@ impl IdGenerator for RandomIdGenerator {
   }
 }
 
-// The sources of 16-bit draws, one per supported policy. Production uses
+// The sources of the draws, one per policy. Production uses
 // `SYSTEM_SOURCES`; unit tests pass controlled sources to tell which one a
 // policy reads and that a failing source's error comes back unchanged.
 struct DrawSources {
   thread_local: fn() -> u16,
   secure: fn() -> Result<u16, IdGenerationError>,
+  seeds: fn() -> Result<(i64, i64), IdGenerationError>,
 }
 
-const SYSTEM_SOURCES: DrawSources = DrawSources { thread_local: next_thread_local_draw, secure: next_secure_draw };
+const SYSTEM_SOURCES: DrawSources =
+  DrawSources { thread_local: next_thread_local_draw, secure: next_secure_draw, seeds: next_seeds };
 
 // The original adds `Short.MinValue` (-32768) to a `nextInt(65536)` draw.
 fn to_id(draw: u16) -> i16 {
@@ -146,4 +155,14 @@ fn next_secure_draw() -> Result<u16, IdGenerationError> {
   let mut bytes = [0_u8; 2];
   getrandom::fill(&mut bytes).map_err(|_| IdGenerationError::EntropyUnavailable)?;
   Ok(u16::from_ne_bytes(bytes))
+}
+
+// Sixteen bytes from the operating system's entropy source, as the original's
+// two `nextLong` draws from a `SecureRandom`.
+fn next_seeds() -> Result<(i64, i64), IdGenerationError> {
+  let (mut index, mut increment) = ([0_u8; 8], [0_u8; 8]);
+  for seed in [&mut index, &mut increment] {
+    getrandom::fill(seed).map_err(|_| IdGenerationError::EntropyUnavailable)?;
+  }
+  Ok((i64::from_ne_bytes(index), i64::from_ne_bytes(increment)))
 }

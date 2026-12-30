@@ -10041,13 +10041,70 @@
     ],
     "scope": "The warnings about the Java serializer and about a serializer from outside Pekko, for every setting and class."
   },
+  "dns-resolution": {
+    "lean": [
+      "tools/lean/product/DnsResolution/Proofs.lean#search_candidates_total_and_ordered",
+      "tools/lean/product/DnsResolution/Proofs.lean#start_refines",
+      "tools/lean/product/DnsResolution/Proofs.lean#after_answer_refines",
+      "tools/lean/product/DnsResolution/Proofs.lean#empty_answer_advances_only_candidate",
+      "tools/lean/product/DnsResolution/Proofs.lean#failed_attempt_advances_server",
+      "tools/lean/product/DnsResolution/Proofs.lean#resolution_terminal_is_final",
+      "tools/lean/product/DnsResolution/Proofs.lean#verdict_refines"
+    ],
+    "mbt": [
+      "actor-async-dns-resolver"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#invariant"
+    ],
+    "scope": "The candidates of a name, the server that is asked next, the end of a resolution, and the resolver actor that uses them. The proofs hold for every dot count, ndots value, number of search domains and number of servers. The MBT drives the real AsyncDnsResolver with its mailbox, its timers and the real SimpleDnsCache, answers, fails or leaves open its questions, and compares the question sent and the reply of every asker after every step. It rejects an empty answer that moves to the next server, a failure that keeps its key in flight, a second asker that sends questions of its own, and the other broken versions of the specification."
+  },
+  "dns-request-ids": {
+    "lean": [
+      "tools/lean/product/DnsRequestIds/Proofs.lean#new_refines",
+      "tools/lean/product/DnsRequestIds/Proofs.lean#contains_refines",
+      "tools/lean/product/DnsRequestIds/Proofs.lean#reserve_refines",
+      "tools/lean/product/DnsRequestIds/Proofs.lean#release_refines",
+      "tools/lean/product/DnsRequestIds/Proofs.lean#reserved_id_is_unique",
+      "tools/lean/product/DnsRequestIds/Proofs.lean#release_requires_matching_completion",
+      "tools/lean/product/DnsRequestIds/Proofs.lean#step_refines",
+      "tools/lean/product/DnsRequestIds/Proofs.lean#draws_bounded"
+    ],
+    "mbt": [
+      "actor-dns-request-ids"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt#waitingIdsAreReserved",
+      "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt#waitingIdsDiffer",
+      "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt#droppingIdsAreReserved",
+      "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt#drawsAreBounded"
+    ],
+    "scope": "The reserved request ids of a resolver, what follows the end of a question, and the bound of 65536 draws. The proofs hold for every 16 bit id and every set of reserved ids. The MBT drives the real AsyncDnsResolver with a generator that repeats three ids, and compares the ids sent, the drops asked for and the number of draws. It rejects an id that is free again after a duplicate, a failure, a refused drop or a drop without an answer, an answer that keeps its id, and a retry that keeps the old time limit."
+  },
+  "dns-id-generator": {
+    "lean": [
+      "tools/lean/product/DnsIdGenerator/Proofs.lean#new_refines",
+      "tools/lean/product/DnsIdGenerator/Proofs.lean#id_refines",
+      "tools/lean/product/DnsIdGenerator/Proofs.lean#next_refines",
+      "tools/lean/product/DnsIdGenerator/Proofs.lean#id_is_enhanced_double_hash"
+    ],
+    "mbt": [
+      "std-dns-id-generator"
+    ],
+    "quint": [
+      "crates/actor/adaptor-std/specs/interface/dns_id_generator_contract.qnt#invariant"
+    ],
+    "scope": "The sequence of enhanced double hashing. The proofs hold for every pair of 64 bit seeds and every number of draws. The MBT draws from the real RandomIdGenerator with the default policy, once it has the seeds of the walk modulo 16, and compares every id. It rejects an increment that changes before the index, a counter that is left out, and an id that is taken after the move. Unit tests cover RandomIdGenerator::new with the seeds of the operating system, and a failed read of them, which is EntropyUnavailable."
+  },
   "simple-dns-cache": {
     "lean": [
       "tools/lean/product/DnsCache/Proofs.lean#is_live_at_refines",
       "tools/lean/product/DnsCache/Proofs.lean#deadline_refines",
       "tools/lean/product/DnsCache/Proofs.lean#answered_refines",
       "tools/lean/product/DnsCache/Proofs.lean#never_is_not_answered",
-      "tools/lean/product/DnsCache/Proofs.lean#forever_is_answered"
+      "tools/lean/product/DnsCache/Proofs.lean#forever_is_answered",
+      "tools/lean/product/DnsCache/Proofs.lean#cache_policy_order",
+      "tools/lean/product/DnsCache/Proofs.lean#positive_ttl_is_minimum"
     ],
     "mbt": [
       "actor-simple-dns-cache"
@@ -10057,7 +10114,7 @@
       "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt#neverExpiredEntryIsAnswered",
       "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt#invariant"
     ],
-    "scope": "SimpleDnsCache and the deadline of an entry. The proofs hold for every i64: an entry is answered exactly before its deadline, Never is not answered at the put nor later, Forever is answered before the largest time, and a deadline outside the range becomes the nearest time. The MBT puts answers for three requests with the policies Never, Forever and a TTL of 0 to 2 ms, moves the clock in both directions, sweeps, and compares the answer to every request after every step. It rejects a hit at the deadline, a sweep that takes a live entry, a Never that keeps the old entry, a request type that is ignored, and an index that has every or the last request of a deadline in place of the first."
+    "scope": "SimpleDnsCache and the deadline of an entry. The proofs hold for every i64: an entry is answered exactly before its deadline, Never is not answered at the put nor later, Forever is answered before the largest time, and a deadline outside the range becomes the nearest time. The MBT puts answers for three requests with the policies Never, Forever and a TTL of 0 to 2 ms, moves the clock in both directions, sweeps, and compares the answer to every request after every step. It rejects a hit at the deadline, a sweep that takes a live entry, a Never that keeps the old entry, a request type that is ignored, and an index that has every or the last request of a deadline in place of the first. The order of two lifetimes puts Never first and Forever last, so the shortest lifetime of an answer is one of the given ones and no other is shorter."
   },
   "stream-graph-port-wiring": {
     "lean": [

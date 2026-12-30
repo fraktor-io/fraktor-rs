@@ -20,12 +20,12 @@ use alloc::collections::BTreeMap;
 use core::mem::swap;
 use core::time::Duration;
 
-use fraktor_actor_domain::dns::{CacheDeadline, CacheLifetime};
+use fraktor_actor_domain::dns::CacheDeadline;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::Clock;
 
 use super::dns_protocol::{Resolve, Resolved};
-use super::settings::CachePolicy;
+use super::settings::{whole_millis, CachePolicy};
 use crate::kernel::sync::{Arc, LockCell};
 
 /// An answer and the time until which it is given.
@@ -105,11 +105,7 @@ impl SimpleDnsCache {
   /// Only a resolver puts answers in: the original's `put` is `private[io]`.
   pub fn put(&self, request: Resolve, answer: Arc<Resolved>, ttl: CachePolicy) {
     self.update(|cache| {
-      let until = match ttl {
-        | CachePolicy::Never => CacheLifetime::Never.deadline(self.now_millis()),
-        | CachePolicy::Forever => CacheLifetime::Forever.deadline(0),
-        | CachePolicy::Ttl(ttl) => CacheLifetime::Millis(whole_millis(ttl.value())).deadline(self.now_millis()),
-      };
+      let until = ttl.lifetime().deadline(self.now_millis());
       cache.put(&request, CacheEntry { answer: Arc::clone(&answer), until })
     });
   }
@@ -144,9 +140,4 @@ impl SimpleDnsCache {
   fn now_millis(&self) -> i64 {
     whole_millis(self.clock.monotonic().saturating_sub(self.start))
   }
-}
-
-/// The whole milliseconds of `duration`, or the largest number there is.
-fn whole_millis(duration: Duration) -> i64 {
-  i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }

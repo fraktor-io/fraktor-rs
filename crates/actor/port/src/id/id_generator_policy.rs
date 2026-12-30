@@ -24,9 +24,7 @@
 
 /// Which generator produces DNS message identifiers.
 ///
-/// Mirrors `org.apache.pekko.io.dns.IdGenerator.Policy`. `EnhancedDoubleHashRandom`
-/// exists only to name the original's third configured policy; this port does not
-/// implement the enhanced double hash generator.
+/// Mirrors `org.apache.pekko.io.dns.IdGenerator.Policy`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IdGeneratorPolicy {
   /// A non-cryptographic pseudo-random generator kept per thread.
@@ -37,10 +35,8 @@ pub enum IdGeneratorPolicy {
   ///
   /// Mirrors the original `IdGenerator.Policy.SecureRandom`.
   SecureRandom,
-  /// The original's enhanced double hash policy, identified but not generated.
+  /// A generator that hashes its own counter, seeded once from the operating system's entropy.
   ///
-  /// Mirrors the original `IdGenerator.Policy.EnhancedDoubleHashRandom`. No
-  /// generator is ported for it, so the standard library's `RandomIdGenerator::new`
-  /// rejects it.
+  /// Mirrors the original `IdGenerator.Policy.EnhancedDoubleHashRandom`, the default one.
   EnhancedDoubleHashRandom,
 }
