@@ -187,7 +187,8 @@ impl ReplayDriver for StartDriver {
     if !self.trail.borrow_mut().begin(action) {
       return Ok(());
     }
-    self.actions.borrow_mut().insert(action.to_string());
+    let again = action == "terminate" && self.scene.as_ref().is_some_and(|scene| scene.seen().ended);
+    self.actions.borrow_mut().insert(if again { "terminate again" } else { action }.to_string());
     if action == "init" {
       let picked = |name: &str| -> Result<bool> {
         let pick = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("a walk picks `{name}`")))?;
@@ -248,7 +249,7 @@ fn replay(step: &str, pooled: bool) -> (BTreeSet<String>, Differences) {
       init: None,
       step: Some(step.to_string()),
       max_samples: Some(60),
-      max_steps: Some(2),
+      max_steps: Some(3),
       seed: "0x2446".to_string(),
     },
   };
@@ -270,7 +271,7 @@ fn a_start_runs_the_guardians_before_the_loggers_mbt() {
   for pooled in [false, true] {
     let (actions, differences) = replay("step", pooled);
     assert_eq!(differences, Differences::new(), "pooled={pooled}: the system leaves the model");
-    assert_eq!(actions, ["init", "start", "terminate"].map(String::from).into(), "pooled={pooled}");
+    assert_eq!(actions, ["init", "start", "terminate", "terminate again"].map(String::from).into(), "pooled={pooled}");
   }
 }
 
