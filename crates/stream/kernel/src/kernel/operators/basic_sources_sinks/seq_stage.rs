@@ -29,32 +29,35 @@ use crate::kernel::{
 
 const IN: InletId = InletId::new(0);
 
-/// Asks for every element and materializes them in order once the upstream completes.
+/// Asks for every element, adds each one to a `That`, and materializes it once the upstream completes.
+///
+/// An empty `That` is the builder of upstream (`cbf.newBuilder`, `Sinks.scala:245`).
 ///
 /// The value fails with the error of the upstream, or when the stage stops before the stream has ended.
-pub(crate) struct SeqStage<T> {
-  _element: PhantomData<fn(T)>,
+pub(crate) struct SeqStage<T, That> {
+  _collects: PhantomData<fn(T) -> That>,
 }
 
-impl<T> SeqStage<T> {
+impl<T, That> SeqStage<T, That> {
   pub(crate) const fn new() -> Self {
-    Self { _element: PhantomData }
+    Self { _collects: PhantomData }
   }
 }
 
-struct SeqInHandler<T> {
-  elements: Vec<T>,
-  result: SinkValue<Vec<T>>,
+struct SeqInHandler<T, That> {
+  collected: That,
+  result: SinkValue<That>,
+  _element: PhantomData<fn(T)>,
 }
 
-impl<T: Send + 'static> InHandler for SeqInHandler<T> {
+impl<T: Send + 'static, That: Default + Extend<T> + Send + 'static> InHandler for SeqInHandler<T, That> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.elements.push(cx.grab::<T>(IN)?);
+    self.collected.extend(Some(cx.grab::<T>(IN)?));
     cx.pull(IN).map_err(StreamError::from_protocol)
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.result.complete(Ok(mem::take(&mut self.elements)));
+    self.result.complete(Ok(mem::take(&mut self.collected)));
     cx.complete_stage();
     Ok(())
   }
@@ -66,8 +69,8 @@ impl<T: Send + 'static> InHandler for SeqInHandler<T> {
   }
 }
 
-impl<T: Send + 'static> SinkStage for SeqStage<T> {
-  type Mat = SinkValue<Vec<T>>;
+impl<T: Send + 'static, That: Default + Extend<T> + Send + 'static> SinkStage for SeqStage<T, That> {
+  type Mat = SinkValue<That>;
 
   fn create_logic_and_materialized_value(
     &self,
@@ -81,7 +84,8 @@ impl<T: Send + 'static> SinkStage for SeqStage<T> {
     logic.set_attributes(cx.inherited());
     logic.set_pre_start(|stage_cx| stage_cx.pull(IN).map_err(StreamError::from_protocol));
     logic.set_post_stop(move || stop_result.abort("seqSink"));
-    logic.set_in_handler(0, Box::new(SeqInHandler { elements: Vec::new(), result: result.clone() }));
+    let handler = SeqInHandler { collected: That::default(), result: result.clone(), _element: PhantomData::<fn(T)> };
+    logic.set_in_handler(0, Box::new(handler));
     Ok((logic, result))
   }
 }
