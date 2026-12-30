@@ -8822,6 +8822,29 @@
     ],
     "scope": "also_to and also_to_context hold the flow back for a slow side sink and end with it, wire_tap and wire_tap_context let it miss elements and go on without it, the sink gets the element or the context of each pair, and via_mat and map_materialized_value build the value of the flow, not that of the sink."
   },
+  "stream-zip-latest-with": {
+    "lean": [
+      "tools/lean/product/StreamDomain/LatestInputs.lean#stage_follows_the_contract",
+      "tools/lean/product/StreamDomain/LatestInputs.lean#rows_need_every_input",
+      "tools/lean/product/StreamDomain/LatestInputs.lean#rows_are_the_latest",
+      "tools/lean/product/StreamDomain/LatestInputs.lean#every_row_takes_a_new_element",
+      "tools/lean/product/StreamDomain/LatestInputs.lean#new_elements_leave_on_demand",
+      "tools/lean/product/StreamDomain/LatestInputs.lean#no_stream_outlives_an_empty_input",
+      "tools/lean/product/StreamDomain/LatestInputs.lean#completion_waits_only_for_a_row",
+      "tools/lean/product/StreamDomain/LatestInputs.lean#completion_loses_no_row",
+      "tools/lean/product/StreamDomain/LatestInputs.lean#the_first_failed_row_ends_the_stream"
+    ],
+    "mbt": [
+      "stream-zip-latest-with",
+      "stream-zip-latest-with-threads",
+      "stream-zip-latest-with-errors",
+      "stream-zip-latest-with-operators"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/zip_latest_with_contract.qnt#invariant"
+    ],
+    "scope": "ZipLatestWith emits what the zipper makes of the latest element of each input, at most once for each new element and never before every input has given one, and asks every open input again behind a row. An input that completes without an element ends the stream at once. Behind its elements, the first completion ends an eager stream and the last one any other, after the row that still waits. A zipper that fails ends the stream under every supervision strategy. The replays run ZipLatestWith::new and ZipLatestWith::try_new with two and three inputs, wired from and to the ports of ZipLatestWithShape, and zip_latest_with and try_zip_latest_with of Source, Flow and PortOps. zip_latest_with of Source and Flow is zip_latest_with_mat with Keep::left. GraphZipLatestWithSpec runs 22 inputs and the materialized values of zip_latest_with_mat."
+  },
   "stream-zip-n": {
     "lean": [
       "tools/lean/product/StreamDomain/ZipDemand.lean#stage_follows_the_contract",
