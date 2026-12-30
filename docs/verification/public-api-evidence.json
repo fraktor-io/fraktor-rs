@@ -3289,13 +3289,19 @@
     "scope": "Verify that BlockingPortFuture runs the work of a read on the given dispatcher instead of the polling thread, and its poll-after-completion guard."
   },
   "persistence-adaptor-std-storage": {
+    "mbt": [
+      "persistence-file-plugin-release"
+    ],
     "pbt": [
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#file_plugins_pass_full_plugin_tck_in_isolated_temp_dirs",
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#file_journal_and_local_snapshot_store_run_via_persistence_extension",
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_prefix",
       "crates/persistence/adaptor-std/src/storage/local_snapshot_store_test.rs#load_tries_as_many_snapshots_as_the_store_was_opened_with"
     ],
-    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, Persistence extension actor wiring, crash/truncation recovery, root-ownership guards, damaged snapshots, and the dispatchers, the default ones or those that the settings name, that run the file work and end with the system. persistence_file_store_refused_impl.qnt covers a FileJournal whose replay dispatcher refuses its work, while writes and deletes end inside their call."
+    "quint": [
+      "crates/persistence/adaptor-std/specs/interface/persistence_file_plugin_release_contract.qnt#invariant"
+    ],
+    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, Persistence extension actor wiring, crash/truncation recovery, root-ownership guards, damaged snapshots, and the dispatchers, the default ones or those that the settings name, that run the file work and end with the system. persistence_file_store_refused_impl.qnt covers a FileJournal whose replay dispatcher refuses its work, while writes and deletes end inside their call. persistence_file_plugin_release_contract.qnt covers when an ended journal plugin gives its root back."
   },
   "persistence-adaptor-tokio-executor": {
     "mbt": [

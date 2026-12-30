@@ -1,0 +1,18 @@
+{
+  "issue": 3740,
+  "behavior": "A file journal plugin gives its root back before its watchers and when_terminated know of its end, and keeps it across a restart (LeveldbStore.scala:216-219, FaultHandling.scala:247-276)",
+  "spec": "crates/persistence/adaptor-std/specs/interface/persistence_file_plugin_release_contract.qnt",
+  "module": "persistence_file_plugin_release_contract",
+  "run": "theNextSystemOpensTheRootTest",
+  "replay": "persistence-file-plugin-release",
+  "evidence": {
+    "operation": "On a real actor system, start, restart, and stop a file journal plugin, end the system, and open the root of the journal while the plugin thread is held right after it has told its end",
+    "observation": "The root is free after each stop of the journal and after each termination, and held after each restart. The next system opens the same root and its journal answers a write",
+    "pending": {
+      "quint": "Locally, quint test passes 8 runs, and the four mutant runs break the invariant; no CI run is recorded yet",
+      "reach": "Locally, persistence_file_plugin_release_matches_quint_spec passes on live traces; no CI run is recorded yet",
+      "rust": "Locally, persistence_file_plugin_release_rejects_mutants names the action, the root, and both values for the four mutants; no CI run is recorded yet",
+      "before_fix": "Locally, the replay on the sources before the fix stops at `step 7 stopJournal.root: expected {\"tag\":\"Free\"}, got {\"tag\":\"HeldByJournal\"}`; no CI run is recorded"
+    }
+  }
+}
