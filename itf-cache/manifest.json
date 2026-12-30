@@ -10997,8 +10997,8 @@
       "max_samples": 40,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "d64cc264448291f6910d8e0b40e0716fa63df9307299bb0122f91e19889976a5",
-      "itf_json_hash": "3c5cad7edb75c8038f9d7c6b6175cf5d28ed07d97c3b6eac9ba3bfb7be8a706b"
+      "qnt_closure_hash": "95dff7e3d4aa1539a264143e9328bd51493debd0c6160cfa41e6ec91dffca997",
+      "itf_json_hash": "5c3ac4c8c749a2f905fb3e59abac7173684f780e329eef7f03fcc6332f9bac12"
     },
     "io_selection_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/io_selection_contract.qnt",
@@ -11010,8 +11010,8 @@
       "max_samples": 40,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "d64cc264448291f6910d8e0b40e0716fa63df9307299bb0122f91e19889976a5",
-      "itf_json_hash": "186024bccf8600cbf5de92fd88d4ccebc8325a5459ca0d48cbb16b921500dc78"
+      "qnt_closure_hash": "95dff7e3d4aa1539a264143e9328bd51493debd0c6160cfa41e6ec91dffca997",
+      "itf_json_hash": "026124c126cddbdf8c2b787c8932b2ac8a689ad7dbec8a357ecf6e5b4ec89bb6"
     },
     "io_selection_contract/mutantStepIgnoreDisable": {
       "spec": "crates/actor/kernel/specs/interface/io_selection_contract.qnt",
@@ -11023,8 +11023,8 @@
       "max_samples": 40,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "d64cc264448291f6910d8e0b40e0716fa63df9307299bb0122f91e19889976a5",
-      "itf_json_hash": "3a28eefee9c1d4a456363b9cd16e4c8fce5fb34cc8394889e3aa0ba00075046b"
+      "qnt_closure_hash": "95dff7e3d4aa1539a264143e9328bd51493debd0c6160cfa41e6ec91dffca997",
+      "itf_json_hash": "7295dd9c38bf02adbde000fc7d154aad41fa3fd4cdb0208495547048fb592008"
     },
     "io_selection_contract/mutantStepKeepPlace": {
       "spec": "crates/actor/kernel/specs/interface/io_selection_contract.qnt",
@@ -11036,8 +11036,8 @@
       "max_samples": 40,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "d64cc264448291f6910d8e0b40e0716fa63df9307299bb0122f91e19889976a5",
-      "itf_json_hash": "b2a2a32d09a161382f80a719fec650b669cb4db1137c49bd328067039497ccab"
+      "qnt_closure_hash": "95dff7e3d4aa1539a264143e9328bd51493debd0c6160cfa41e6ec91dffca997",
+      "itf_json_hash": "17d168b7aa2b6025304062c21d0598b8f5de74767d0a05ef787bd8e6342cadd8"
     },
     "io_selection_contract/mutantStepStopLeavesChannel": {
       "spec": "crates/actor/kernel/specs/interface/io_selection_contract.qnt",
@@ -11049,8 +11049,8 @@
       "max_samples": 40,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "d64cc264448291f6910d8e0b40e0716fa63df9307299bb0122f91e19889976a5",
-      "itf_json_hash": "a1c133628a1cf10d94d923b9e45f21054fbf2c8884f62c080172546b1037ba3e"
+      "qnt_closure_hash": "95dff7e3d4aa1539a264143e9328bd51493debd0c6160cfa41e6ec91dffca997",
+      "itf_json_hash": "68697a1085448d8d063eeba9d40be023b818b29edf3c3377435533896338a5e7"
     },
     "io_selection_contract/mutantStepTellTwice": {
       "spec": "crates/actor/kernel/specs/interface/io_selection_contract.qnt",
@@ -11062,8 +11062,8 @@
       "max_samples": 40,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "d64cc264448291f6910d8e0b40e0716fa63df9307299bb0122f91e19889976a5",
-      "itf_json_hash": "eeb84dcc59bd4767a10cd1409188966dd90b0a643da3707f1ae9181a5a4bb95b"
+      "qnt_closure_hash": "95dff7e3d4aa1539a264143e9328bd51493debd0c6160cfa41e6ec91dffca997",
+      "itf_json_hash": "647f8348e17f9c90398cbf2de0576834f0443e91cd61b4fa3cb73d76371fff39"
     },
     "io_selection_contract/mutantStepWaitForClosed": {
       "spec": "crates/actor/kernel/specs/interface/io_selection_contract.qnt",
@@ -11075,8 +11075,8 @@
       "max_samples": 40,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "d64cc264448291f6910d8e0b40e0716fa63df9307299bb0122f91e19889976a5",
-      "itf_json_hash": "03548c18ef973f0c82cf19c0847e3a8656c129e13023261f56087a21e27dd9b6"
+      "qnt_closure_hash": "95dff7e3d4aa1539a264143e9328bd51493debd0c6160cfa41e6ec91dffca997",
+      "itf_json_hash": "766d5f00ca316dcd4a270927f7451d2c5d513379c53ea935325dc812d7415af9"
     },
     "persistence_cart_example_impl/mutantAcceptsZeroStep": {
       "spec": "crates/persistence-typed/kernel/specs/impl/persistence_cart_example_impl.qnt",
