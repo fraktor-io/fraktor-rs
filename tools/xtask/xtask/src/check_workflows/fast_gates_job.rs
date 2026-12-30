@@ -50,7 +50,11 @@ pub(super) fn gates_structural(job: &Value) -> bool {
           && s["run"] == "cargo fmt --check"
       }),
       find_step(steps, |s| uses(s, "actions/setup-node")),
-      find_step(steps, |s| runs(s, "Pekko source", "bash tools/pekko-source/prepare_pekko_source.sh")),
+      // Without this variable the script runs `npm ci`.
+      find_step(steps, |s| {
+        runs(s, "Pekko source", "bash tools/pekko-source/prepare_pekko_source.sh")
+          && s["env"]["PEKKO_SOURCE_SKIP_NPM"] == "1"
+      }),
       find_step(steps, |s| s["uses"] == "./.github/actions/cargo-make"),
     ])
 }

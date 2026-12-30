@@ -40,6 +40,17 @@ fn a_step_that_can_be_skipped_or_ignored_is_rejected() {
 }
 
 #[test]
+fn the_pekko_source_step_never_runs_npm_ci() {
+  let (gates, _) = jobs();
+  for env in [json!({}), json!({"PEKKO_SOURCE_SKIP_NPM": "0"})] {
+    let mut job = gates.clone();
+    job["steps"].as_array_mut().unwrap().iter_mut().find(|step| step["name"] == "Pekko source").unwrap()["env"] =
+      env.clone();
+    assert!(!gates_structural(&job), "fast-gates passed with env {env}");
+  }
+}
+
+#[test]
 fn the_second_job_starts_when_the_gates_start() {
   let (gates, aislop) = jobs();
   for key in ["needs", "if", "runs-on", "permissions", "timeout-minutes"] {

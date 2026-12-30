@@ -240,6 +240,13 @@ fn is_other_half_of_fast_gates(job: &Job<'_>, gates: RunBinding<'_>) -> bool {
     && (job.head, job.run, job.attempt) == (gates.head, gates.run, gates.attempt)
 }
 
+/// The same rule for a check run, which counts only with its own run and attempt.
+fn is_other_half_of_fast_gates_check(check: &Check<'_>, gates: RunBinding<'_>) -> bool {
+  check.name == FAST_GATES_AISLOP_JOB_NAME
+    && check.conclusion == "success"
+    && (check.head, check.run, check.attempt) == (gates.head, Some(gates.run), Some(gates.attempt))
+}
+
 struct QuintTracking {
   saw_shard:    bool,
   all_passed:   bool,
@@ -327,10 +334,6 @@ pub fn normalize<'a>(capture: &Capture<'a>) -> Result<Vec<NormalizedRow<'a>>, Ve
     normalize_job(job, capture.binding, &mut quint, &mut rows);
   }
 
-  for row in rows.iter_mut().filter(|row| row.obligation == "fast-gates") {
-    row.passed &= capture.jobs.iter().any(|job| is_other_half_of_fast_gates(job, row.binding));
-  }
-
   if quint.saw_shard && !quint.explicit_end {
     rows.push(NormalizedRow {
       obligation: "quint-end".to_string(),
@@ -366,6 +369,12 @@ pub fn normalize<'a>(capture: &Capture<'a>) -> Result<Vec<NormalizedRow<'a>>, Ve
     } else if !passed {
       rows.push(NormalizedRow { obligation: check.name.to_string(), binding, passed: false });
     }
+  }
+
+  // After both loops, because a job or a check can report `fast-gates`.
+  for row in rows.iter_mut().filter(|row| row.obligation == "fast-gates") {
+    row.passed &= capture.jobs.iter().any(|job| is_other_half_of_fast_gates(job, row.binding))
+      || capture.checks.iter().any(|check| is_other_half_of_fast_gates_check(check, row.binding));
   }
 
   Ok(rows)
