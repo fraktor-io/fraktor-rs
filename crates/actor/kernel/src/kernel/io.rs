@@ -23,6 +23,8 @@ pub mod dns;
 mod io_extension;
 pub mod selection_handler;
 pub mod tcp;
+pub mod udp;
+pub mod udp_connected;
 
 pub use buffer_allocation_error::BufferAllocationError;
 pub use buffer_lease::BufferLease;
