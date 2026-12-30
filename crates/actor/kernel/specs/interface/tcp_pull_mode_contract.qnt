@@ -15,6 +15,9 @@
 // The first connection that is accepted is the one that reads. `tcp_connection_contract` has the writes, the ends
 // and the failures. The size of an accept turn, `batch-accept-limit`, is not visible in these steps.
 //
+// A rule that needs the state after another rule gives that state a name first. Apalache copies the argument of a
+// call to every place that uses it, so calls within calls grew to 43 million nodes here before the search began.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:64-152
 // impl: actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:53-116
@@ -82,9 +85,9 @@ module tcp_pull_mode_contract {
   // fraktor-added: the larger number.
   pure def larger(a: int, b: int): int = if (a < b) b else a
 
-  // fraktor-added: the same event `count` times, and four times at most.
-  pure def eventCopies(event: Event, count: int): List[Event] =
-    [0, 1, 2, 3].foldl([], (acc, i) => if (i < count) acc.append(event) else acc)
+  // fraktor-added: one event for each connection that has found a place. A listener has two places at most.
+  pure def connections(placed: int): List[Event] =
+    if (placed > 1) [Connected, Connected] else if (placed == 1) [Connected] else []
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:369
   pure def free(s: State): int = s.limit - s.started + (if (s.reader.phase == Ended) 1 else 0)
@@ -112,7 +115,7 @@ module tcp_pull_mode_contract {
       started: s.started + placed,
       dropped: s.dropped + taken - placed,
       reader: if (isFirst) { ...s.reader, phase: Unregistered } else s.reader,
-      told: s.told.concat(eventCopies(Connected, placed)),
+      told: connections(placed),
     }
   }
 
@@ -146,16 +149,25 @@ module tcp_pull_mode_contract {
     else { ...s, reader: { ...reader, isReading: true } }
   }
 
-  // Reads in push mode until nothing is there, and then waits for more or ends.
+  // fraktor-added: the next part of the bytes, if one is there.
+  pure def pulledIfAny(s: State): State = if (s.reader.inbox > 0) pulled(s) else s
+
+  // Reads in push mode until nothing is there, and then waits for more or ends. Two buffers hold all that can wait.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:265-307
-  pure def drained(s: State): State = [0, 1].foldl(s, (acc, _) => if (acc.reader.inbox > 0) pulled(acc) else acc)
+  pure def drained(s: State): State = {
+    pure val once = pulledIfAny(s)
+    pulledIfAny(once)
+  }
 
   // One turn of a connection that is registered. A connection that is suspended does not read.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:263-264
   pure def reading(s: State): State =
     if (s.reader.phase != Registered or s.reader.isSuspended) s
     else if (s.isPull) pulled(s)
-    else pulled(drained(s))
+    else {
+      pure val empty = drained(s)
+      pulled(empty)
+    }
 
   // Whether something is there to read, or the end of it.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:161-197
@@ -163,8 +175,10 @@ module tcp_pull_mode_contract {
 
   // The selector takes the interest away before it tells the connection.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:161-197
-  pure def notified(s: State): State =
-    if (s.reader.isReading and isReadable(s)) reading({ ...s, reader: { ...s.reader, isReading: false } }) else s
+  pure def notified(s: State): State = {
+    pure val unasked = { ...s, reader: { ...s.reader, isReading: false } }
+    if (s.reader.isReading and isReadable(s)) reading(unasked) else s
+  }
 
   // What the peer does reaches the connection only when it has asked for it.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:114
@@ -173,7 +187,11 @@ module tcp_pull_mode_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:90-94
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:253-256
-  pure def resumed(s: State): State = notified(reading({ ...s, reader: { ...s.reader, isSuspended: false }, told: [] }))
+  pure def resumed(s: State): State = {
+    pure val open = { ...s, reader: { ...s.reader, isSuspended: false }, told: [] }
+    pure val read = reading(open)
+    notified(read)
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:96-97
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:249-252
@@ -185,6 +203,15 @@ module tcp_pull_mode_contract {
   pure def registered(s: State): State = {
     pure val open = { ...s, reader: { ...s.reader, phase: Registered }, told: [] }
     if (s.isPull and s.reader.isSuspended) open else resumed(open)
+  }
+
+  // The connection has the bytes and the command, and the notice of the selector comes last.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:113-114
+  pure def resumedWhileReady(s: State, bytes: int): State = {
+    pure val ready = withBytes({ ...s, reader: { ...s.reader, isReading: false } }, bytes)
+    pure val commanded = resumed(ready)
+    pure val read = reading(commanded)
+    notified(read)
   }
 
   // fraktor-added: whether the connection is there.
@@ -267,7 +294,7 @@ module tcp_pull_mode_contract {
     all {
       state.reader.isReading,
       canSend(state, bytes),
-      state' = notified(reading(resumed(withBytes({ ...state, reader: { ...state.reader, isReading: false } }, bytes)))),
+      state' = resumedWhileReady(state, bytes),
     }
   }
 
