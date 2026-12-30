@@ -60,10 +60,10 @@ module system_start_contract {
     state' = { ...state, seen: startedIn(state.settings, true) },
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1165
+  // A system that has ended may be told so again, which changes nothing.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1120-1148
   action terminate: bool = all {
     state.seen.started,
-    not(state.seen.ended),
     state' = { ...state, seen: { ...state.seen, listens: false, ended: true } },
   }
 
@@ -107,7 +107,7 @@ module system_start_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1099-1100
   val listenerFollowsTheSetting: bool = state.seen.listens implies state.settings.logsDeadLetters
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1165
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1120-1148
   val onlyAStartedSystemEnds: bool = state.seen.ended implies state.seen.started
 
   // fraktor-added: entry point for bounded verification.
@@ -125,6 +125,13 @@ module system_start_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1099-1100
   run noListenerWithoutDeadLetterLogsTest = initWith({ given: false, asks: false, logsDeadLetters: false })
     .then(start).expect(state.seen.started and not(state.seen.listens) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1120-1148
+  run aSecondTerminateChangesNothingTest = initWith({ given: false, asks: true, logsDeadLetters: true })
+    .then(start).then(terminate)
+    .expect(state.seen == { started: true, answered: true, listens: false, ended: true } and invariant)
+    .then(terminate)
+    .expect(state.seen == { started: true, answered: true, listens: false, ended: true } and invariant)
 
   // fraktor-added: each negative control ends elsewhere than the rule that it breaks.
   run mutantsPartFromTheRulesTest = initWith({ given: true, asks: true, logsDeadLetters: false })
