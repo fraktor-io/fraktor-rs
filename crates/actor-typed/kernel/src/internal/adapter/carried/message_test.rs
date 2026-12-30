@@ -16,9 +16,13 @@
 
 extern crate std;
 
+use core::mem::size_of;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+use spin::Mutex;
+
 use super::CarriedMessage;
+use crate::internal::adapter::carried::CarriedSlot;
 
 mod event_message_lending_mbt_test;
 
@@ -66,4 +70,17 @@ fn a_panicking_comparison_puts_both_messages_back() {
   assert!(compared.is_err(), "the user's PartialEq panics");
   assert_eq!(first.take().map(|message| message.0), Some(1));
   assert_eq!(second.take().map(|message| message.0), Some(2));
+}
+
+#[test]
+fn concrete_carried_message_stores_only_the_lending_slot() {
+  assert_eq!(size_of::<CarriedMessage<u64>>(), size_of::<Mutex<CarriedSlot<u64>>>());
+  assert_eq!(size_of::<CarriedMessage<[u64; 8]>>(), size_of::<Mutex<CarriedSlot<[u64; 8]>>>());
+}
+
+#[test]
+fn take_unique_moves_payload_once_without_locking() {
+  let mut envelope = CarriedMessage::new(42_u64);
+  assert_eq!(envelope.take_unique(), Some(42));
+  assert_eq!(envelope.take_unique(), None);
 }

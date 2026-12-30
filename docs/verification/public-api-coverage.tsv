@@ -529,6 +529,7 @@ pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_pr
 pub const fn fraktor_actor_kernel::kernel::actor::supervision::StackTraceElement::line_number(&self) -> i32	remote-throwable
 pub const fn fraktor_actor_kernel::kernel::actor::supervision::SupervisionContext::child_kind(&self) -> ActorKind	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::actor::supervision::SupervisionContext::is_watching(&self) -> bool	actor-adapter-supervision
+pub const fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::stopping_strategy_with_fn(decider: fn (SupervisionContext, &ActorRef, &FailureCause) -> (Directive, Option<FailureCause>), log_filter: fn (&FailureCause) -> bool) -> Self	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::position(&self) -> usize	serialization-buffer
 pub const fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::remaining(&self) -> usize	serialization-buffer
 pub const fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringInputStream::mark_supported(&self) -> bool	gap-collections
@@ -3907,6 +3908,7 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::stop(&mut self, target
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::stop_and_reply_after_termination<M: Any + Send + Sync>(&mut self, reply_to: ActorRef, message: M)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::stopped_noop_ref(&self, old: &ActorRef) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::system(&self) -> WeakActorSystem	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::take_child_failure(&mut self, child: &ActorRef) -> Option<FailureCause>	actor-adapter-supervision
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::task_executor(&self) -> Arc<dyn TaskExecutor>	detached-future
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::tell<M: Any + Send + Sync>(&mut self, target: &ActorRef, message: M)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::timers(&mut self) -> &mut dyn TimerScheduler	gap-actor-executor
@@ -4024,11 +4026,17 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_temporary_re
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_terminated(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::no_sender(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::path(&self) -> ActorPath	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::path_ref(&self) -> &ActorPath	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::provider_dead_letters(&self) -> Option<ActorRef>	provider-dead-letters
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::send_death_watch_notification(&self, actor: &Self, existence_confirmed: bool, address_terminated: bool)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::send_system_message(&self, message: SystemMessage) -> Result<bool, SystemMessage>	remote-untrusted-message-dispatch
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::tell<M: Any + Send + Sync>(&self, message: M, sender: ActorRef)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::uid(&self) -> i32	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ErasedClassicRefHandle::from_actor_ref(target: ActorRef) -> Option<Self>	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ErasedClassicRefHandle::path_ref(&self) -> &ActorPath	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ErasedClassicRefHandle::tell_no_sender(&self, message: Message)	data-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ErasedClassicRefHandle::to_classic(&self) -> ActorRef	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ErasedClassicRefHandle::uid(&self) -> i32	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::RemoteRefEndpoint::send(&self, recipient: &ActorRef, message: Message, sender: ActorRef)	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::RemoteRefEndpoint::send_system_message(&self, recipient: &ActorRef, message: SystemMessage)	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef::upgrade(&self) -> Option<ActorRef>	gap-actor-executor
@@ -5171,6 +5179,7 @@ pub fn fraktor_actor_kernel::kernel::io::udp::UdpSettings::worker_dispatcher(&se
 pub fn fraktor_actor_kernel::kernel::message::Envelope::new(recipient: ActorRef, message: Message, sender: ActorRef) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::message::Message::consistent_hash_key(&self) -> Option<ConsistentHashKey>	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::display_text(&self) -> String	gap-data-types
+pub fn fraktor_actor_kernel::kernel::message::Message::downcast_mut<T: Any>(&mut self) -> Option<&mut T>	message-shared-payload
 pub fn fraktor_actor_kernel::kernel::message::Message::downcast_ref<T: Any>(&self) -> Option<&T>	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::from_envelope<M: MessageEnvelope>(envelope: M) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::message::Message::from_hashable<M: Any + ConsistentHashable>(payload: M) -> Self	gap-data-types
@@ -13523,6 +13532,7 @@ pub struct fraktor_actor_kernel::kernel::actor::UnhandledMessage	gap-actor-execu
 pub struct fraktor_actor_kernel::kernel::actor::actor_path::ActorPath	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::actor_path::RootActorPath	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::actor_ref::ErasedClassicRefHandle	stored-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorOfRequest<'a>	actor-ref-provider-lifecycle
 pub struct fraktor_actor_kernel::kernel::actor::actor_ref_provider::LocalActorRefProvider	actor-ref-provider-lifecycle

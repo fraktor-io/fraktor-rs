@@ -75,12 +75,38 @@ pub(crate) struct CellLocalState {
   pub(crate) capacities: (CapacityLimit, CapacityLimit),
   pub(crate) deferred_replies: Vec<DeferredReply>,
   pub(crate) timers: Option<TimerSchedulerImpl>,
+  /// Per-incarnation child failures recorded by a stateless supervision
+  /// decider for watched children, allocated only when a watched child fails.
+  #[expect(clippy::box_collection, reason = "keeps CellLocalState to one pointer (8 B vs 24 B) when no child fails")]
+  pub(crate) child_failures: Option<Box<Vec<(ActorRef, FailureCause)>>>,
 }
 
 impl CellLocalState {
   pub(crate) fn new(props: Props, capacities: (CapacityLimit, CapacityLimit), activity: Arc<CellActivity>) -> Self {
     let death_watch = DeathWatch::new(activity);
-    Self { props, death_watch, stash: Vec::new(), capacities, deferred_replies: Vec::new(), timers: None }
+    Self {
+      props,
+      death_watch,
+      stash: Vec::new(),
+      capacities,
+      deferred_replies: Vec::new(),
+      timers: None,
+      child_failures: None,
+    }
+  }
+
+  pub(crate) fn record_child_failure(&mut self, child: ActorRef, cause: FailureCause) {
+    let list = self.child_failures.get_or_insert_with(|| Box::new(Vec::new()));
+    if let Some(existing) = list.iter_mut().find(|(recorded, _)| recorded == &child) {
+      existing.1 = cause;
+    } else {
+      list.push((child, cause));
+    }
+  }
+
+  pub(crate) fn take_child_failure(&mut self, child: &ActorRef) -> Option<FailureCause> {
+    let list = self.child_failures.as_deref_mut()?;
+    list.iter().position(|(recorded, _)| recorded == child).map(|idx| list.swap_remove(idx).1)
   }
 
   pub(crate) fn cancel_all_timers(&mut self) {
@@ -97,6 +123,7 @@ impl CellLocalState {
     if let Some(mut timers) = self.timers.take() {
       timers.cancel_all();
     }
+    self.child_failures = None;
   }
 
   pub(crate) fn intercept_timer_msg(&mut self, header: &TimerMsgHeader) -> TimerInterceptOutcome {

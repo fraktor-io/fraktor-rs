@@ -16,14 +16,20 @@
 
 //! A typed reference to an actor of the kernel.
 
-use core::marker::PhantomData;
-
-use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
+use fraktor_actor_kernel::kernel::actor::{
+  actor_path::ActorPath,
+  actor_ref::{ActorRef as ClassicActorRef, ErasedClassicRefHandle},
+};
 
 use crate::internal::{
   actor_ref::{ActorRefImpl, ErasedMessage},
   adapter::carried::CarriedMessage,
 };
+
+/// Sends `message` wrapped in [`CarriedMessage<T>`] to `target` with no sender.
+pub(crate) fn tell_carried<T: Send + 'static>(target: &ErasedClassicRefHandle, message: T) {
+  target.tell_no_sender(CarriedMessage::new(message).into_message());
+}
 
 /// The typed reference to an actor that runs in a kernel system.
 ///
@@ -31,21 +37,23 @@ use crate::internal::{
 /// without a sender, as a typed `tell` sends with `Actor.noSender`.
 pub(crate) struct ClassicRef<T> {
   target: ClassicActorRef,
-  path: ActorPath,
-  _message: PhantomData<fn(T)>,
+  tell: fn(&ClassicActorRef, T),
 }
 
-impl<T> ClassicRef<T> {
+impl<T: Send + 'static> ClassicRef<T> {
   /// Wraps `target`.
-  pub(crate) fn new(target: ClassicActorRef) -> Self {
-    let path = target.path();
-    Self { target, path, _message: PhantomData }
+  pub(crate) const fn new(target: ClassicActorRef) -> Self {
+    Self { target, tell: tell_carried_classic::<T> }
   }
 }
 
-impl<T: Send + 'static> ActorRefImpl<T> for ClassicRef<T> {
+fn tell_carried_classic<T: Send + 'static>(target: &ClassicActorRef, message: T) {
+  target.tell(CarriedMessage::new(message).into_message(), target.no_sender());
+}
+
+impl<T: 'static> ActorRefImpl<T> for ClassicRef<T> {
   fn tell(&self, message: T) {
-    self.target.tell(CarriedMessage::new(message).into_message(), self.target.no_sender());
+    (self.tell)(&self.target, message);
   }
 
   fn tell_boxed(&self, message: ErasedMessage) {
@@ -57,7 +65,7 @@ impl<T: Send + 'static> ActorRefImpl<T> for ClassicRef<T> {
   }
 
   fn path(&self) -> &ActorPath {
-    &self.path
+    self.target.path_ref()
   }
 
   fn uid(&self) -> i32 {

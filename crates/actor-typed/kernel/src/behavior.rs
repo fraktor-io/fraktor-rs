@@ -71,7 +71,7 @@ use crate::{
   context::ActorContext,
   internal::{
     behavior::{
-      ErasedInterceptorBehavior, ErasedStatefulBehavior, PartialAnyReceive, ReceiveBehavior,
+      ErasedInterceptorBehavior, ErasedReceiveBehavior, ErasedStatefulBehavior, PartialAnyReceive,
       TransformMessagesInterceptor,
     },
     supervision::SupervisorSignal,
@@ -102,7 +102,7 @@ pub struct Behavior<T: 'static> {
 /// function may give an unhandled message back.
 enum Kind<T: 'static> {
   Extensible(Arc<dyn ExtensibleBehavior<T>>),
-  Receive(Arc<ReceiveBehavior<T>>),
+  Receive(Arc<dyn ErasedReceiveBehavior<T>>),
   Stateful(Arc<dyn ErasedStatefulBehavior<T>>),
   Intercepted(Arc<dyn ErasedInterceptorBehavior<T>>),
   Deferred(Factory<T>),
@@ -139,8 +139,8 @@ impl<T: 'static> Behavior<T> {
     matches!(self.kind, Kind::Stateful(_))
   }
 
-  pub(crate) fn receive(behavior: ReceiveBehavior<T>) -> Self {
-    Self { kind: Kind::Receive(Arc::new(behavior)) }
+  pub(crate) fn receive(behavior: Arc<dyn ErasedReceiveBehavior<T>>) -> Self {
+    Self { kind: Kind::Receive(behavior) }
   }
 
   pub(crate) fn intercepted(behavior: Arc<dyn ErasedInterceptorBehavior<T>>) -> Self {

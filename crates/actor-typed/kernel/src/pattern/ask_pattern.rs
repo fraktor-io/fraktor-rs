@@ -16,7 +16,6 @@
 
 //! Standalone request-reply (`ask` and `ask_with_status`) from outside a typed actor.
 
-use alloc::sync::Arc;
 use core::{
   any,
   future::Future,
@@ -33,7 +32,6 @@ use fraktor_actor_kernel::kernel::{
 
 use crate::{
   actor_ref::ActorRef,
-  internal::adapter::classic::ClassicRef,
   pattern::{typed_ask_future::read_raw_reply, TypedAskFuture, TypedStatusAskFuture},
   scheduler::Scheduler,
 };
@@ -82,7 +80,7 @@ impl AskPattern {
     let mut ask = classic_target.ask_with_reply_to_via(
       Timeout::new(timeout),
       any::type_name::<Req>(),
-      |replier| create_request(ActorRef::new(Arc::new(ClassicRef::new(replier)))),
+      |replier| create_request(ActorRef::from_classic(replier)),
       |request| {
         sent = true;
         target.tell(request);

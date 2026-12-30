@@ -16,15 +16,11 @@
 
 //! The operations a classic actor context gains from the adapter.
 
-use alloc::sync::Arc;
-
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 
-use crate::{
-  actor_ref::ActorRef, adapter::PropsAdapter, behavior::Behavior, internal::adapter::classic::ClassicRef, props::Props,
-};
+use crate::{actor_ref::ActorRef, adapter::PropsAdapter, behavior::Behavior, props::Props};
 
 /// Spawns, watches and stops typed actors from a classic actor.
 ///
@@ -116,7 +112,7 @@ fn to_classic<U>(other: &ActorRef<U>) -> ClassicActorRef {
 impl ClassicActorContextOps for ClassicActorContext<'_> {
   fn spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T> {
     let child = self.actor_of_anonymous(PropsAdapter::props(behavior, props));
-    ActorRef::new(Arc::new(ClassicRef::new(child)))
+    ActorRef::from_classic(child)
   }
 
   fn spawn<T: Clone + Send + Sync + 'static>(
@@ -126,7 +122,7 @@ impl ClassicActorContextOps for ClassicActorContext<'_> {
     props: &Props,
   ) -> Result<ActorRef<T>, ActorCreationError> {
     let child = self.actor_of(PropsAdapter::props(behavior, props), name)?;
-    Ok(ActorRef::new(Arc::new(ClassicRef::new(child))))
+    Ok(ActorRef::from_classic(child))
   }
 
   fn watch_typed<U: 'static>(&mut self, other: &ActorRef<U>) {

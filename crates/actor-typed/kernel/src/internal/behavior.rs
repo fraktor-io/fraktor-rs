@@ -20,6 +20,7 @@
 //! and `InterceptorImpl`.
 
 mod erased_interceptor_behavior;
+mod erased_receive_behavior;
 mod erased_stateful_behavior;
 mod exclusive_borrow_cell;
 mod exclusive_borrow_guard;
@@ -35,6 +36,7 @@ mod transform_messages_interceptor;
 mod with_mdc_behavior_interceptor;
 
 pub(crate) use erased_interceptor_behavior::ErasedInterceptorBehavior;
+pub(crate) use erased_receive_behavior::ErasedReceiveBehavior;
 pub(crate) use erased_stateful_behavior::ErasedStatefulBehavior;
 use exclusive_borrow_cell::ExclusiveBorrowCell;
 use exclusive_borrow_guard::ExclusiveBorrowGuard;

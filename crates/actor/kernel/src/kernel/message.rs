@@ -74,6 +74,9 @@ trait Payload: Any + Send + Sync {
     self.type_name()
   }
   fn as_any(&self) -> Option<&dyn Any>;
+  fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+    None
+  }
   fn take_into(&mut self, slot: &mut dyn Any);
   /// Takes the payload out, or `None` while somebody else holds it.
   fn take_erased(&mut self) -> Option<Box<dyn Any + Send>>;
@@ -104,6 +107,10 @@ impl<M: Any + Send + Sync> Payload for PlainPayload<M> {
     self.0.as_ref().map(|value| value as &dyn Any)
   }
 
+  fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+    self.0.as_mut().map(|value| value as &mut dyn Any)
+  }
+
   fn take_into(&mut self, slot: &mut dyn Any) {
     if let Some(target) = slot.downcast_mut::<Option<M>>() {
       *target = self.0.take();
@@ -125,11 +132,15 @@ impl<M: Any + Send + Sync> Payload for PlainPayload<M> {
 
 /// The wrapper [`Message::from_envelope`] uses: the kernel reads the markers
 /// off the message inside, and logs name its type.
-struct EnvelopePayload<M: MessageEnvelope>(Option<M>);
+///
+/// The envelope is stored directly without an `Option` wrapper so types without
+/// a niche (such as a `Mutex`-backed typed message envelope) pay no discriminant
+/// padding.
+struct EnvelopePayload<M: MessageEnvelope>(M);
 
 impl<M: MessageEnvelope> Payload for EnvelopePayload<M> {
   fn transport(&self) -> Option<&dyn MessageTransport> {
-    self.0.as_ref().and_then(MessageEnvelope::transport)
+    self.0.transport()
   }
 
   fn payload_type_id(&self) -> TypeId {
@@ -137,11 +148,11 @@ impl<M: MessageEnvelope> Payload for EnvelopePayload<M> {
   }
 
   fn marker_type_id(&self) -> TypeId {
-    self.0.as_ref().map_or_else(TypeId::of::<M>, MessageEnvelope::message_type_id)
+    self.0.message_type_id()
   }
 
   fn receive_timeout_type_id(&self) -> TypeId {
-    self.0.as_ref().map_or_else(TypeId::of::<M>, MessageEnvelope::receive_timeout_type_id)
+    self.0.receive_timeout_type_id()
   }
 
   fn type_name(&self) -> &'static str {
@@ -149,21 +160,21 @@ impl<M: MessageEnvelope> Payload for EnvelopePayload<M> {
   }
 
   fn unwrapped_type_name(&self) -> &'static str {
-    self.0.as_ref().map_or_else(any::type_name::<M::Message>, MessageEnvelope::message_type_name)
+    self.0.message_type_name()
   }
 
   fn as_any(&self) -> Option<&dyn Any> {
-    self.0.as_ref().map(|value| value as &dyn Any)
+    Some(&self.0 as &dyn Any)
   }
 
-  fn take_into(&mut self, slot: &mut dyn Any) {
-    if let Some(target) = slot.downcast_mut::<Option<M>>() {
-      *target = self.0.take();
-    }
+  fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+    Some(&mut self.0 as &mut dyn Any)
   }
+
+  fn take_into(&mut self, _slot: &mut dyn Any) {}
 
   fn take_erased(&mut self) -> Option<Box<dyn Any + Send>> {
-    self.0.take().map(|payload| Box::new(payload) as _)
+    None
   }
 
   fn fmt_display(&self, _formatter: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {
@@ -190,6 +201,10 @@ impl<M: Any + Send + Sync + fmt::Display> Payload for DisplayPayload<M> {
 
   fn as_any(&self) -> Option<&dyn Any> {
     self.0.as_ref().map(|value| value as &dyn Any)
+  }
+
+  fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+    self.0.as_mut().map(|value| value as &mut dyn Any)
   }
 
   fn take_into(&mut self, slot: &mut dyn Any) {
@@ -227,6 +242,10 @@ impl<M: Any + ConsistentHashable> Payload for HashablePayload<M> {
 
   fn as_any(&self) -> Option<&dyn Any> {
     self.0.as_ref().map(|value| value as &dyn Any)
+  }
+
+  fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+    self.0.as_mut().map(|value| value as &mut dyn Any)
   }
 
   fn take_into(&mut self, slot: &mut dyn Any) {
@@ -302,7 +321,7 @@ impl Message {
   /// The envelope itself stays available as `M` for routing and downcasting.
   #[doc(hidden)]
   pub fn from_envelope<M: MessageEnvelope>(envelope: M) -> Self {
-    Self { payload: arc_dyn::<_, dyn Payload>(EnvelopePayload(Some(envelope)), |pointer| pointer) }
+    Self { payload: arc_dyn::<_, dyn Payload>(EnvelopePayload(envelope), |pointer| pointer) }
   }
 
   /// Wraps a value as a message, keeping its `Display` text.
@@ -405,6 +424,13 @@ impl Message {
   /// Returns the payload as the given type, or `None` if it has another type.
   pub fn downcast_ref<T: Any>(&self) -> Option<&T> {
     self.payload.as_any().and_then(|any| any.downcast_ref::<T>())
+  }
+
+  /// Returns a mutable reference to the payload as `T` when this message is its
+  /// sole owner, avoiding interior-mutability locks on single-owner deliveries.
+  #[doc(hidden)]
+  pub fn downcast_mut<T: Any>(&mut self) -> Option<&mut T> {
+    Arc::get_mut(&mut self.payload).and_then(Payload::as_any_mut).and_then(|any| any.downcast_mut::<T>())
   }
 
   /// Returns whether both messages are handles of one object, as `eq` of the

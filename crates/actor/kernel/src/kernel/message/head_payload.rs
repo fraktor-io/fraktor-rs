@@ -67,6 +67,10 @@ impl Payload for HeadPayload {
     self.0.payload.as_any()
   }
 
+  fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+    self.0.payload_mut().and_then(Payload::as_any_mut)
+  }
+
   fn take_into(&mut self, slot: &mut dyn Any) {
     if let Some(payload) = self.0.payload_mut() {
       payload.take_into(slot);

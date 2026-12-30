@@ -30,13 +30,21 @@ use core::{
 };
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
-use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_ref::{ActorRef as ClassicActorRef, ErasedClassicRefHandle};
 use fraktor_actor_kernel::kernel::actor::error::InvalidMessageError;
 
 use crate::internal::{
   actor_ref::{ActorRefImpl, AnyActorRef, ErasedMessage, IgnoreRef, NarrowRef, NothingRef, UpcastRef},
-  adapter::classic::ClassicRef,
+  adapter::classic::{tell_carried, ClassicRef, ErasedClassicHandleRef},
 };
+
+enum ActorRefInner<T> {
+  /// Direct handle to a kernel actor, avoiding an extra `Arc<ClassicRef<T>>`
+  /// heap allocation and virtual dispatch on every `tell`.
+  Classic { target: ErasedClassicRefHandle, tell: fn(&ErasedClassicRefHandle, T) },
+  /// Type-erased handle for testkit, narrowed, upcast, ignore, or custom refs.
+  Dynamic(Arc<dyn ActorRefImpl<T>>),
+}
 
 /// A handle that sends messages of type `T` to one actor.
 ///
@@ -44,20 +52,36 @@ use crate::internal::{
 /// follow Pekko's `ActorRefImpl`: two references are equal when they name the
 /// same path and the same uid, whatever their message types.
 pub struct ActorRef<T> {
-  inner: Arc<dyn ActorRefImpl<T>>,
+  inner: ActorRefInner<T>,
 }
 
 impl<T> ActorRef<T> {
   /// Creates a reference that delivers through `inner`.
   pub fn new(inner: Arc<dyn ActorRefImpl<T>>) -> Self {
-    Self { inner }
+    Self { inner: ActorRefInner::Dynamic(inner) }
+  }
+
+  /// Creates a direct typed reference to a kernel actor with zero heap
+  /// allocations on targets with pointer-sized atomics.
+  pub(crate) fn from_classic(target: ClassicActorRef) -> Self
+  where
+    T: Send + 'static,
+  {
+    match ErasedClassicRefHandle::from_actor_ref(target.clone()) {
+      | Some(handle) => Self { inner: ActorRefInner::Classic { target: handle, tell: tell_carried::<T> } },
+      | None => Self::new(Arc::new(ClassicRef::new(target))),
+    }
   }
 
   /// Sends `message` to the actor.
   ///
   /// Mirrors `ActorRef.tell` and `!`.
+  #[inline]
   pub fn tell(&self, message: T) {
-    self.inner.tell(message);
+    match &self.inner {
+      | ActorRefInner::Classic { target, tell } => tell(target, message),
+      | ActorRefInner::Dynamic(inner) => inner.tell(message),
+    }
   }
 
   /// Sends the message in `message` to the actor, or refuses `None` before
@@ -86,21 +110,37 @@ impl<T> ActorRef<T> {
   /// through the kernel's reference fails the actor, as a message of another
   /// class fails a Pekko behavior with a `ClassCastException`.
   pub fn classic_ref(&self) -> Option<ClassicActorRef> {
-    self.inner.classic_ref()
+    match &self.inner {
+      | ActorRefInner::Classic { target, .. } => Some(target.to_classic()),
+      | ActorRefInner::Dynamic(inner) => inner.classic_ref(),
+    }
   }
 
   /// Returns the path of the actor.
   pub fn path(&self) -> &ActorPath {
-    self.inner.path()
+    match &self.inner {
+      | ActorRefInner::Classic { target, .. } => target.path_ref(),
+      | ActorRefInner::Dynamic(inner) => inner.path(),
+    }
   }
 
   /// Returns the unique identifier of the actor incarnation.
   pub fn uid(&self) -> i32 {
-    self.inner.uid()
+    match &self.inner {
+      | ActorRefInner::Classic { target, .. } => target.uid(),
+      | ActorRefInner::Dynamic(inner) => inner.uid(),
+    }
   }
 }
 
 impl<T: 'static> ActorRef<T> {
+  fn as_dyn_impl(&self) -> Arc<dyn ActorRefImpl<T>> {
+    match &self.inner {
+      | ActorRefInner::Classic { target, tell } => Arc::new(ErasedClassicHandleRef::new(target.clone(), *tell)),
+      | ActorRefInner::Dynamic(inner) => Arc::clone(inner),
+    }
+  }
+
   /// Returns a reference that ignores all incoming messages.
   ///
   /// Mirrors Pekko's `IgnoreActorRef` (`ActorRef.scala:501-526`) and
@@ -121,7 +161,12 @@ impl<T: 'static> ActorRef<T> {
   /// Rust has no variance on this handle, so the conversion is explicit, and
   /// `Infallible` plays the part of `Nothing`.
   pub fn to_nothing(&self) -> ActorRef<Infallible> {
-    ActorRef::new(Arc::new(NothingRef::new(self.inner.clone())))
+    match &self.inner {
+      | ActorRefInner::Classic { target, .. } => {
+        ActorRef { inner: ActorRefInner::Classic { target: target.clone(), tell: tell_carried::<Infallible> } }
+      },
+      | ActorRefInner::Dynamic(inner) => ActorRef::new(Arc::new(NothingRef::new(inner.clone()))),
+    }
   }
 
   /// Returns a reference to the same actor that accepts `U`, a message type
@@ -141,7 +186,7 @@ impl<T: 'static> ActorRef<T> {
     if let Some(same) = (self as &dyn Any).downcast_ref::<ActorRef<U>>() {
       return same.clone();
     }
-    ActorRef::new(Arc::new(NarrowRef::new(self.inner.clone())))
+    ActorRef::new(Arc::new(NarrowRef::new(self.as_dyn_impl())))
   }
 
   /// Returns a reference to the same actor that accepts messages of type `U`.
@@ -151,7 +196,7 @@ impl<T: 'static> ActorRef<T> {
   /// message type does not match `U` bypass them to nested behaviors.
   #[must_use]
   pub fn unsafe_upcast<U: Send + 'static>(&self) -> ActorRef<U> {
-    ActorRef::new(Arc::new(UpcastRef::new(self.inner.clone())))
+    ActorRef::new(Arc::new(UpcastRef::new(self.as_dyn_impl())))
   }
 }
 
@@ -164,7 +209,10 @@ impl ActorRef<Box<dyn Any + Send>> {
   /// (`actor/dungeon/Dispatch.scala:189-193`). It then knows only the messages whose types are
   /// registered, and refuses all others.
   pub fn tell_erased<M: Send + 'static>(&self, message: M) {
-    self.inner.tell_boxed(ErasedMessage::new(message));
+    match &self.inner {
+      | ActorRefInner::Classic { target, .. } => ErasedMessage::new(message).deliver(&target.to_classic()),
+      | ActorRefInner::Dynamic(inner) => inner.tell_boxed(ErasedMessage::new(message)),
+    }
   }
 
   /// Returns a reference to the same actor that accepts `U`, and delivers
@@ -173,7 +221,7 @@ impl ActorRef<Box<dyn Any + Send>> {
   /// A context returns a spawned child as a reference of boxed messages;
   /// `spawn` gives it back typed with the child's message type.
   pub(crate) fn typed<U: Send + 'static>(&self) -> ActorRef<U> {
-    ActorRef::new(Arc::new(AnyActorRef::new(self.inner.clone())))
+    ActorRef::new(Arc::new(AnyActorRef::new(self.as_dyn_impl())))
   }
 
   /// Returns the reference to a child a context spawned for a behavior of
@@ -184,22 +232,31 @@ impl ActorRef<Box<dyn Any + Send>> {
   /// `classicRef ! msg`; any other child, such as one of the synchronous
   /// test kit, is reached as [`Self::typed`] reaches it.
   pub(crate) fn typed_child<U: Send + 'static>(&self) -> ActorRef<U> {
-    match self.inner.spawned_classic_child() {
-      | Some(target) => ActorRef::new(Arc::new(ClassicRef::new(target))),
-      | None => self.typed(),
+    match &self.inner {
+      | ActorRefInner::Classic { target, .. } => {
+        ActorRef { inner: ActorRefInner::Classic { target: target.clone(), tell: tell_carried::<U> } }
+      },
+      | ActorRefInner::Dynamic(inner) => match inner.spawned_classic_child() {
+        | Some(target) => ActorRef::from_classic(target),
+        | None => self.typed(),
+      },
     }
   }
 }
 
 impl<T> Clone for ActorRef<T> {
   fn clone(&self) -> Self {
-    Self { inner: self.inner.clone() }
+    let inner = match &self.inner {
+      | ActorRefInner::Classic { target, tell } => ActorRefInner::Classic { target: target.clone(), tell: *tell },
+      | ActorRefInner::Dynamic(inner) => ActorRefInner::Dynamic(Arc::clone(inner)),
+    };
+    Self { inner }
   }
 }
 
 impl<T, U> PartialEq<ActorRef<U>> for ActorRef<T> {
   fn eq(&self, other: &ActorRef<U>) -> bool {
-    self.inner.uid() == other.inner.uid() && self.inner.path() == other.inner.path()
+    self.uid() == other.uid() && self.path() == other.path()
   }
 }
 
@@ -207,12 +264,12 @@ impl<T> Eq for ActorRef<T> {}
 
 impl<T> Hash for ActorRef<T> {
   fn hash<H: Hasher>(&self, state: &mut H) {
-    self.inner.uid().hash(state);
+    self.uid().hash(state);
   }
 }
 
 impl<T> fmt::Debug for ActorRef<T> {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    write!(formatter, "Actor[{}#{}]", self.inner.path(), self.inner.uid())
+    write!(formatter, "Actor[{}#{}]", self.path(), self.uid())
   }
 }

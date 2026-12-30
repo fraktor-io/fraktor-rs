@@ -31,15 +31,13 @@ use crate::internal::actor_ref::ActorRefImpl;
 /// through the adapter takes it as one of its own messages.
 pub(crate) struct ClassicMessageRef<T> {
   target: ClassicActorRef,
-  path: ActorPath,
   _message: PhantomData<fn(T)>,
 }
 
 impl<T> ClassicMessageRef<T> {
   /// Wraps `target`.
-  pub(crate) fn new(target: ClassicActorRef) -> Self {
-    let path = target.path();
-    Self { target, path, _message: PhantomData }
+  pub(crate) const fn new(target: ClassicActorRef) -> Self {
+    Self { target, _message: PhantomData }
   }
 }
 
@@ -49,7 +47,7 @@ impl<T: Send + Sync + 'static> ActorRefImpl<T> for ClassicMessageRef<T> {
   }
 
   fn path(&self) -> &ActorPath {
-    &self.path
+    self.target.path_ref()
   }
 
   fn uid(&self) -> i32 {

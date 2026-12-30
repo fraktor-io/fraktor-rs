@@ -17,10 +17,12 @@
 //! The envelope a typed message travels in through the kernel, and the loan
 //! of its message.
 
+mod erased_message;
 mod lent_message;
 mod message;
 mod slot;
 
+pub(crate) use erased_message::ErasedCarriedMessage;
 pub(crate) use lent_message::LentMessage;
 pub(crate) use message::CarriedMessage;
 pub(crate) use slot::{CarriedSlot, Held, SharedMessage};

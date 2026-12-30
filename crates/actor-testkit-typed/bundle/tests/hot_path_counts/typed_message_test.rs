@@ -119,9 +119,9 @@ fn a_typed_delivery_clones_no_message() {
 /// Pekko's `ActorContextAdapter` keeps the adapter of the actor's reference
 /// (`ActorContextAdapter.scala:58-64`). Every call gives the same one.
 ///
-/// An interceptor, such as the one that stops a typed child of a classic parent
-/// when it fails, sees the actor with its message type erased. The reference
-/// that restores the type is one allocation.
+/// Both direct typed actors and intercepted actors restore their typed
+/// `ActorRef` directly from the underlying kernel reference with zero heap
+/// allocations per delivery.
 #[test]
 fn a_typed_actor_makes_its_reference_to_itself_once() {
   let asking = || {
@@ -146,7 +146,7 @@ fn a_typed_actor_makes_its_reference_to_itself_once() {
     let child = spawn(rig, asking());
     move || child.tell(1)
   });
-  assert_eq!(intercepted.delivery().allocations, 1);
+  assert_eq!(intercepted.delivery().allocations, 0);
 }
 
 /// The actor keeps its reference to itself only as long as it lives.

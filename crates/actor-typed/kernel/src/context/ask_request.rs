@@ -29,7 +29,11 @@ use fraktor_actor_kernel::kernel::{
   pattern::{ErrorMessage, StatusReply},
 };
 
-use crate::{actor_ref::ActorRef, context::SentAsk, internal::adapter::carried::CarriedMessage};
+use crate::{
+  actor_ref::ActorRef,
+  context::SentAsk,
+  internal::adapter::carried::{CarriedMessage, ErasedCarriedMessage},
+};
 
 /// Unwraps a raw `Message` reply into `Result<Res, Arc<dyn Error + Send + Sync>>`
 /// without spinning or panicking if an external caller still holds a clone of
@@ -47,11 +51,11 @@ fn unwrap_raw_reply<Res: Send + 'static>(msg: Message) -> Result<Res, Arc<dyn Er
   }
 }
 
-/// Extracts a reply carried in `CarriedMessage<Box<dyn Any + Send>>` (from the
+/// Extracts a reply carried in [`ErasedCarriedMessage`] (from the
 /// original erased reply ref), `CarriedMessage<Res>` (from a resolved
 /// `ActorRef<Res>`), or a raw `Res` (from `classic_ref().to_typed::<Res>()`).
 fn take_carried_reply<Res: Send + 'static>(message: Message) -> Result<Box<dyn Any + Send>, Message> {
-  if let Some(carried) = message.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>() {
+  if let Some(carried) = message.downcast_ref::<ErasedCarriedMessage>() {
     return carried.take().ok_or(message);
   }
   if let Some(carried) = message.downcast_ref::<CarriedMessage<Res>>() {

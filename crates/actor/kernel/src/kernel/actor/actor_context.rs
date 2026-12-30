@@ -36,7 +36,7 @@ use crate::kernel::actor::fsm::{FsmTimerMode, TimerPort};
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::scheduler::{Cancellable, ScheduleError, Scheduler, TaskExecutor};
-use crate::kernel::actor::supervision::{ActorError, DeathPactError, SupervisorStrategy};
+use crate::kernel::actor::supervision::{ActorError, DeathPactError, FailureCause, SupervisorStrategy};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::actor::timer::TimerScheduler;
@@ -1007,6 +1007,13 @@ impl<'a> ActorContext<'a> {
   pub(crate) fn register_parent_strategy(&mut self, strategy: SupervisorStrategy) {
     let self_ref = self.self_ref();
     self.shared.register_parent_strategy(self_ref, strategy);
+  }
+
+  /// Takes the failure cause recorded for a watched child by a stateless
+  /// recording supervision decider.
+  #[doc(hidden)]
+  pub fn take_child_failure(&mut self, child: &ActorRef) -> Option<FailureCause> {
+    self.local.take_child_failure(child)
   }
 
   /// Stops this actor and then sends `message` to `reply_to`.

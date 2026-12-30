@@ -22,6 +22,7 @@ mod actor_ref_impl;
 mod actor_uid;
 mod creator_key;
 mod endpoint;
+mod erased_classic_ref_handle;
 mod parent_cell;
 mod remote_ref_endpoint;
 mod single_child;
@@ -44,6 +45,8 @@ pub(crate) use endpoint::Endpoint;
 pub(crate) use endpoint::RemoteEndpoint;
 pub(crate) use endpoint::RoutedBoundary;
 pub(crate) use endpoint::SystemRoute;
+#[doc(hidden)]
+pub use erased_classic_ref_handle::ErasedClassicRefHandle;
 pub(crate) use parent_cell::ParentCell;
 pub use remote_ref_endpoint::RemoteRefEndpoint;
 pub(crate) use single_child::SingleChild;

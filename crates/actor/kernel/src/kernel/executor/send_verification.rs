@@ -100,14 +100,19 @@ impl ActorRef {
     match mailbox.push_plainly(Envelope::without_recipient(message, sender)) {
       | Ok(false) => {},
       | Ok(true) => self.catch_send(mailbox, || self.report_refusal(Mailbox::dispatch_pushed(mailbox), mailbox)),
-      | Err(envelope) => self.catch_send(mailbox, || {
-        mailbox.observer.dispatch(self);
-        match Mailbox::send(mailbox, mailbox.addressed(envelope, self)) {
-          | Ok(refusal) => self.report_refusal(refusal, mailbox),
-          | Err(refused) => mailbox.route_refused_all(refused, self),
-        }
-      }),
+      | Err(envelope) => self.send_rejected_plain_envelope(mailbox, envelope),
     }
+  }
+
+  /// Completes a send whose plain fast-path push returned `Err(envelope)`.
+  pub(crate) fn send_rejected_plain_envelope(&self, mailbox: &Arc<Mailbox<ActorCell>>, envelope: Envelope) {
+    self.catch_send(mailbox, || {
+      mailbox.observer.dispatch(self);
+      match Mailbox::send(mailbox, mailbox.addressed(envelope, self)) {
+        | Ok(refusal) => self.report_refusal(refusal, mailbox),
+        | Err(refused) => mailbox.route_refused_all(refused, self),
+      }
+    });
   }
 
   /// Returns what the send of `message` to this actor queues in `mailbox`:

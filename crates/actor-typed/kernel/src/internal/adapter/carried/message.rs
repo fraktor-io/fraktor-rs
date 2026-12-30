@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use spin::Mutex;
 
-use crate::internal::adapter::carried::{CarriedSlot, Held, LentMessage, SharedMessage};
+use crate::internal::adapter::carried::{CarriedSlot, ErasedCarriedMessage, Held, LentMessage, SharedMessage};
 
 #[cfg(test)]
 #[path = "message_test.rs"]
@@ -55,16 +55,27 @@ mod tests;
 ///
 /// The envelope knows the type of its message without lending it, so a
 /// reader that asks for another type reads nothing at once, even while the
-/// message is lent out.
+/// message is lent out. For concrete `T`, the type id and name are compile-time
+/// constants, so the envelope stores only the lending slot.
 pub(crate) struct CarriedMessage<T> {
   slot: Mutex<CarriedSlot<T>>,
-  message_type: TypeId,
-  message_name: &'static str,
 }
 
 impl<T: Send + 'static> CarriedMessage<T> {
   /// Gives the kernel the envelope, which has the markers of its message.
+  ///
+  /// When `T` is `Box<dyn Any + Send>`, promotes into [`ErasedCarriedMessage`]
+  /// so the concrete boxed type id and name are preserved; for every concrete
+  /// `T`, LLVM folds this branch away at compile time.
   pub(crate) fn into_message(self) -> Message {
+    if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
+      let mut value = Some(self);
+      let boxed = (&mut value as &mut dyn Any)
+        .downcast_mut::<Option<CarriedMessage<Box<dyn Any + Send>>>>()
+        .and_then(Option::take)
+        .expect("T is Box<dyn Any + Send>");
+      return ErasedCarriedMessage::from_carried(boxed).into_message();
+    }
     Message::from_envelope(self)
   }
 }
@@ -72,8 +83,7 @@ impl<T: Send + 'static> CarriedMessage<T> {
 impl<T: 'static> CarriedMessage<T> {
   /// Puts `message` in an envelope.
   pub(crate) fn new(message: T) -> Self {
-    let message_type = Self::type_of(&message);
-    Self { slot: Mutex::new(CarriedSlot::Inside(Held::Owned(message))), message_type, message_name: type_name::<T>() }
+    Self { slot: Mutex::new(CarriedSlot::Inside(Held::Owned(message))) }
   }
 
   /// Returns an envelope whose message has already been taken.
@@ -82,27 +92,24 @@ impl<T: 'static> CarriedMessage<T> {
   /// `unhandled` the actor no longer holds the message: the
   /// `UnhandledMessage` it publishes carries this envelope.
   pub(crate) fn empty() -> Self {
-    Self { slot: Mutex::new(CarriedSlot::Empty), message_type: TypeId::of::<T>(), message_name: type_name::<T>() }
+    Self { slot: Mutex::new(CarriedSlot::Empty) }
   }
 
-  /// Whether the message is a `U`: the boxed value's type for a boxed
-  /// message, `T` otherwise.
-  pub(crate) fn carries<U: 'static>(&self) -> bool {
-    self.message_type == TypeId::of::<U>()
-  }
-
-  fn type_of(message: &T) -> TypeId {
-    match (message as &dyn Any).downcast_ref::<Box<dyn Any + Send>>() {
-      | Some(boxed) => (**boxed).type_id(),
-      | None => TypeId::of::<T>(),
-    }
+  /// Whether the message is a `U`.
+  pub(crate) fn carries<U: 'static>() -> bool {
+    TypeId::of::<T>() == TypeId::of::<U>()
   }
 }
 
 impl CarriedMessage<Box<dyn Any + Send>> {
-  /// Keeps the name captured before boxing alongside the type id supplied by `Any`.
-  pub(crate) fn erased(message: Box<dyn Any + Send>, message_name: &'static str) -> Self {
-    Self { message_name, ..Self::new(message) }
+  /// Reads the concrete `TypeId` of the boxed payload without acquiring the
+  /// spinlock (caller owns `self` uniquely).
+  pub(super) fn erased_type_id(&mut self) -> TypeId {
+    match self.slot.get_mut() {
+      | CarriedSlot::Inside(Held::Owned(boxed)) => (**boxed).type_id(),
+      | CarriedSlot::Inside(Held::Shared(shared)) => shared.message.inspect_payload(Any::type_id),
+      | CarriedSlot::Empty | CarriedSlot::Lent => TypeId::of::<Box<dyn Any + Send>>(),
+    }
   }
 }
 
@@ -110,11 +117,11 @@ impl<T: Send + 'static> MessageEnvelope for CarriedMessage<T> {
   type Message = T;
 
   fn message_type_id(&self) -> TypeId {
-    self.message_type
+    TypeId::of::<T>()
   }
 
   fn message_type_name(&self) -> &'static str {
-    self.message_name
+    type_name::<T>()
   }
 
   fn transport(&self) -> Option<&dyn MessageTransport> {
@@ -135,20 +142,43 @@ impl<T: Send + 'static> MessageTransport for CarriedMessage<T> {
     let envelope = envelope.ok_or_else(|| {
       SerializationError::new(SerializationErrorKind::ClassCast, "cannot deliver the decoded typed message")
     })?;
-    Ok(Self { message_name: cast.type_name(), ..envelope }.into_message())
+    Ok(envelope.into_message())
   }
 }
 
 impl<T: 'static> CarriedMessage<T> {
   /// Puts a message in an envelope that others hold too, if `T` can be that message.
-  fn shared(message: Message, cast: MessageCast) -> Option<Self> {
+  pub(super) fn shared(message: Message, cast: MessageCast) -> Option<Self> {
     let message_type = message.inspect_payload(Any::type_id);
     if ![message_type, TypeId::of::<Box<dyn Any + Send>>()].contains(&TypeId::of::<T>()) {
       return None;
     }
-    let message_name = message.payload_type_name();
     let held = Held::Shared(Box::new(SharedMessage { message, cast }));
-    Some(Self { slot: Mutex::new(CarriedSlot::Inside(held)), message_type, message_name })
+    Some(Self { slot: Mutex::new(CarriedSlot::Inside(held)) })
+  }
+
+  /// Takes the message out without locking when the caller holds the sole
+  /// handle to the envelope's `Message`.
+  pub(crate) fn take_unique(&mut self) -> Option<T> {
+    let slot = self.slot.get_mut();
+    match mem::replace(slot, CarriedSlot::Empty) {
+      | CarriedSlot::Inside(Held::Owned(value)) => Some(value),
+      | CarriedSlot::Inside(Held::Shared(shared)) => {
+        let SharedMessage { message, cast } = *shared;
+        match cast.own(message) {
+          | Ok(value) => Some(LentMessage::unerased(value).expect("a shared message was a `T`")),
+          | Err(message) => {
+            *slot = CarriedSlot::Inside(Held::Shared(Box::new(SharedMessage { message, cast })));
+            self.take()
+          },
+        }
+      },
+      | CarriedSlot::Empty => None,
+      | CarriedSlot::Lent => {
+        debug_assert!(false, "a uniquely owned envelope cannot be lent out");
+        None
+      },
+    }
   }
 
   /// Takes the message out for good, leaving the envelope empty, once no
@@ -157,7 +187,27 @@ impl<T: 'static> CarriedMessage<T> {
   /// Returns `None` too while the message [is held](Self::holds_message) by somebody else and cannot
   /// be cloned.
   pub(crate) fn take(&self) -> Option<T> {
-    LentMessage::lend(self).into_value()
+    let shared = loop {
+      {
+        let mut slot = self.slot.lock();
+        match mem::replace(&mut *slot, CarriedSlot::Empty) {
+          | CarriedSlot::Inside(Held::Owned(value)) => return Some(value),
+          | CarriedSlot::Inside(Held::Shared(shared)) => {
+            *slot = CarriedSlot::Lent;
+            break shared;
+          },
+          | CarriedSlot::Empty => return None,
+          | CarriedSlot::Lent => *slot = CarriedSlot::Lent,
+        }
+      }
+      hint::spin_loop();
+    };
+    let SharedMessage { message, cast } = *shared;
+    let held = match cast.own(message) {
+      | Ok(value) => Held::Owned(LentMessage::unerased(value).expect("a shared message was a `T`")),
+      | Err(message) => Held::Shared(Box::new(SharedMessage { message, cast })),
+    };
+    LentMessage::from_lent(self, held).into_value()
   }
 
   /// Returns whether the message is still here after a [`take`](Self::take) that had none.

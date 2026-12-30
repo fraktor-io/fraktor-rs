@@ -23,10 +23,7 @@ use fraktor_actor_kernel::kernel::actor::{
   ClassicActorSystemProvider,
 };
 
-use crate::{
-  actor_ref::{resolver_id::ActorRefResolverId, ActorRef},
-  internal::adapter::classic::ClassicRef,
-};
+use crate::actor_ref::{resolver_id::ActorRefResolverId, ActorRef};
 
 /// System extension for serializing and deserializing typed [`ActorRef`] values.
 ///
@@ -100,6 +97,6 @@ impl ActorRefResolver {
     if resolved == ClassicActorRef::ignore() {
       return ActorRef::ignore();
     }
-    ActorRef::new(Arc::new(ClassicRef::new(resolved)))
+    ActorRef::from_classic(resolved)
   }
 }

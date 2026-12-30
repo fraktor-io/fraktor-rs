@@ -301,10 +301,11 @@ enum AllForOne {
 
 /// The outcome of choosing a directive for one failure.
 enum Decision {
-  /// Apply this directive, which the strategy it names chose; the last
-  /// field says where the strategy's all-for-one reach came from, when
-  /// it has one.
-  Apply(Directive, SupervisorStrategy, AllForOne),
+  /// Apply this directive, which the strategy it names chose; the optional
+  /// failure cause is recorded on the supervising cell when a stateless
+  /// decider captured a watched child's failure, and the last field says where
+  /// the strategy's all-for-one reach came from, when it has one.
+  Apply(Directive, Option<FailureCause>, SupervisorStrategy, AllForOne),
   /// The chosen decider panicked, with the panic's message, the name of the
   /// type of the value it threw, and the value itself: the deciding actor
   /// fails with it.
@@ -5431,7 +5432,10 @@ impl SharedTables {
     let inputs = self.decision_inputs(&self_ref, &failure, parent_not_top);
     let supervision_context = self.supervision_context(cell, &failure.child);
     match self.choose_decision(supervision_context, &failure, &inputs) {
-      | Decision::Apply(directive, strategy, all_for_one) => {
+      | Decision::Apply(directive, recorded_failure, strategy, all_for_one) => {
+        if let Some(recorded_cause) = recorded_failure {
+          cell.local.record_child_failure(failure.child.clone(), recorded_cause);
+        }
         if Self::same_watch_target(&self_ref, &self.root_guardian) && matches!(directive, Directive::Stop) {
           if Self::same_watch_target(&failure.child, &self.system_guardian)
             && self.system_guardian_failure_claimed.swap(true, Ordering::AcqRel)
@@ -5566,7 +5570,7 @@ impl SharedTables {
         self.decide_with_catcher(strategy, supervision_context, child, &cause, AllForOne::None)
       },
       | StrategySelection::SpawnPolicy | StrategySelection::GoverningPolicy | StrategySelection::DefaultPolicy => {
-        Decision::Apply(strategy.decide(kind), strategy, AllForOne::None)
+        Decision::Apply(strategy.decide(kind), None, strategy, AllForOne::None)
       },
     }
   }
@@ -5582,7 +5586,7 @@ impl SharedTables {
     all_for_one: AllForOne,
   ) -> Decision {
     match self.decide_catching(strategy.clone(), supervision_context, child, cause) {
-      | Ok(directive) => Decision::Apply(directive, strategy, all_for_one),
+      | Ok((directive, recorded_failure)) => Decision::Apply(directive, recorded_failure, strategy, all_for_one),
       | Err((message, cause_type, payload)) => Decision::DeciderPanicked { message, cause_type, payload },
     }
   }
@@ -5778,17 +5782,17 @@ impl SharedTables {
     supervision_context: SupervisionContext,
     child: &ActorRef,
     cause: &FailureCause,
-  ) -> Result<Directive, DeciderFailure> {
+  ) -> Result<(Directive, Option<FailureCause>), DeciderFailure> {
     let catcher = self.failure_catcher();
     let Some(catcher) = catcher else {
-      return Ok(strategy.decide_for_child_with_context(supervision_context, child, cause));
+      return Ok(strategy.decide_for_child_with_context_recording(supervision_context, child, cause));
     };
-    let mut directive = Directive::Escalate;
+    let mut result = (Directive::Escalate, None);
     let outcome = catcher.run(&mut || {
-      directive = strategy.decide_for_child_with_context(supervision_context, child, cause);
+      result = strategy.decide_for_child_with_context_recording(supervision_context, child, cause);
     });
     match outcome {
-      | RunOutcome::Completed => Ok(directive),
+      | RunOutcome::Completed => Ok(result),
       | RunOutcome::Failed { message, cause_type, payload } => Err((message, cause_type, payload)),
     }
   }
