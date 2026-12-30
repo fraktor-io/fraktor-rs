@@ -2110,7 +2110,7 @@ nodes:
     module: actor-tests
     class: AsyncDnsResolverSpec
     test_cases_approx: 15
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -2121,14 +2121,22 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 22
+    ported: 22
+    passing: 22
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/async_dns_resolver_spec.rs
+    tests_not_counted:
+    - test: search_names_are_joined_as_they_are_and_asked_in_lower_case
+      kind: auxiliary
+      reason: 'This test checks the candidate names for uppercase names, trailing dots and repeated search domains, beyond the 22 cases in docs/design/io-dns-port-plan.md.'
+    - test: a_dns_client_with_the_name_of_the_id_injector_stops_the_resolver
+      kind: auxiliary
+      reason: 'This test checks that a name clash among the children of the resolver stops it, beyond the 22 cases in docs/design/io-dns-port-plan.md.'
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala
   name: actor-tests:AsyncSerializeSpec
   kind: test
