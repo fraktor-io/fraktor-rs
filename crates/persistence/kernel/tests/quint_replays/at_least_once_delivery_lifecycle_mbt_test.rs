@@ -45,7 +45,7 @@ use fraktor_actor_kernel::kernel::{
   },
   dispatch::message_queue::MessageQueueFactory,
   executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
   sync::Arc as KernelArc,
 };
 use fraktor_actor_port::{supervision::FailureCatcher, Clock};
