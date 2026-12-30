@@ -145,3 +145,10 @@ fn set_delivery_snapshot_matches_pekko_for_zero_out_of_range_and_duplicate_ids()
   assert_eq!(sender.number_of_unconfirmed(), 0);
   assert!(sender.unconfirmed_ids().is_empty());
 }
+
+/// The message of `MaxUnconfirmedMessagesExceededException` (`AtLeastOnceDelivery.scala:274-275`).
+#[test]
+fn the_refusal_at_the_limit_names_the_limit() {
+  let refused = sender(0).deliver("a".into(), |id| format!("m-{id}"), 0).expect_err("the limit is reached");
+  assert_eq!(refused.to_string(), "Too many unconfirmed messages, maximum allowed is [0]");
+}
