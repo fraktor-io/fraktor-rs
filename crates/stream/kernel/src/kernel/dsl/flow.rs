@@ -102,7 +102,7 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
     factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + Send + Sync + 'static,
   ) -> Flow<In, Out, SinkValue<Mat>> {
     let stage = SetupStage::new(
-      (1, 1),
+      1,
       |stage| FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0)),
       "SetupFlowStage",
       move |materializer, attributes, elements: SubSource<In>, results: SubSink<Out>| {

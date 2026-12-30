@@ -25,11 +25,7 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_stream_domain::graph_ops::PortName;
 
-use super::{
-  setup_stage::{SetupStage, SETUP},
-  sink_stage_graph::SinkStageGraph,
-  Flow, Source,
-};
+use super::{sink_stage_graph::SinkStageGraph, Flow, Source};
 use crate::kernel::{
   async_map::map_async_unordered::MapAsyncUnorderedStage,
   attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
@@ -42,9 +38,9 @@ use crate::kernel::{
     sink::{fanout_publisher::FanoutPublisherBridgeStage, ForeachSink, SinkCompletion},
     AccumulateStage, SinkStage,
   },
-  shape::Inlet,
+  shape::{FlowShape, Inlet},
   stage::CreateContext,
-  substream::{sink::SubSink, source::SubSource, SourceSink},
+  substream::SourceSink,
   sync::Arc,
   traversal::{Keep, NotUsed, SinkModule},
 };
@@ -154,6 +150,11 @@ impl<In: Send + 'static> Sink<In, SinkCompletion> {
 }
 
 impl<In: Send + 'static> Sink<In, SinkValue<In>> {
+  /// Materializes the first element (`Sink.head`, `Sink.scala:195-200`).
+  fn head() -> Self {
+    Self::from_stage(HeadSink::new()).with_attributes(Attributes::name("headSink"))
+  }
+
   /// Materializes the last element (`Sink.last`, `Sink.scala:219-224`).
   ///
   /// The value fails with a [`NoSuchElementError`] if the stream completes without an element, and with the
@@ -184,9 +185,8 @@ impl<In: Send + 'static> Sink<In, SinkValue<In>> {
   pub fn try_reduce<E: Error + Send + Sync + 'static>(
     f: impl Fn(&mut In, In) -> Result<(), E> + Send + Sync + 'static,
   ) -> Self {
-    let head = Self::from_stage(HeadSink::new()).with_attributes(Attributes::name("headSink"));
     Flow::from_graph(GraphFlow::from_flow_stage(AccumulateStage::try_reduce(f)))
-      .to_mat(head, Keep::right)
+      .to_mat(Self::head(), Keep::right)
       .named("reduceSink")
   }
 }
@@ -280,17 +280,25 @@ impl<In: Send + 'static, Mat: Send + 'static> Sink<In, Mat> {
   pub fn from_materializer(
     factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + Send + Sync + 'static,
   ) -> Sink<In, SinkValue<Mat>> {
-    let stage = SetupStage::new(
-      (1, 0),
-      |stage| Inlet::new(stage, 0),
-      "SetupFlowStage",
-      move |materializer, attributes, elements: SubSource<In>, _unused: SubSink<NotUsed>| {
-        Ok(Source::from_stage("subSource", elements).to_mat(factory(materializer, attributes)?, Keep::right))
-      },
-    );
-    // Upstream nests the setup stage in the sink, so the name of the sink comes first.
-    let setup = GraphFragment::from_stage(stage).named(SETUP);
-    Sink { graph: GraphFragment::new(move |builder| setup.add_to(builder)) }
+    Flow::from_materializer(move |materializer, attributes| {
+      Ok(factory(materializer, attributes)?.into_signalling_flow())
+    })
+    .to_mat(Sink::head(), Keep::left)
+  }
+
+  /// This sink with an outlet that emits once the sink is materialized (`Sink.scala:170-172`).
+  ///
+  /// The open outlet keeps a deferred sink running when its upstream is already over. Upstream emits the
+  /// materialized value into a `Sink.head` whose value nobody gets, so a [`NotUsed`] takes its place here:
+  /// `Mat` need not be `Clone`.
+  fn into_signalling_flow(self) -> Flow<In, NotUsed, Mat> {
+    Flow::from_graph(GraphFragment::new(move |builder| {
+      let (inlet, mat) = self.graph.add_to(builder)?;
+      let signal = builder.not_used();
+      let (outlet, signal) = builder.materialized_value(signal)?;
+      let mat = builder.combine(mat, signal, |mat, NotUsed| mat)?;
+      Ok((FlowShape::new(inlet, outlet), mat))
+    }))
   }
 
   /// Transforms the materialized value of this sink (`Sink.mapMaterializedValue`).
