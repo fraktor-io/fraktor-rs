@@ -221,3 +221,13 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.handover_waits_iff_nobody_asked
 #print axioms StreamDomain.Proofs.handover_pushes_only_what_was_asked_for
 #print axioms StreamDomain.Proofs.handover_behind_a_single_never_asks_for_an_element
+#print axioms StreamDomain.Proofs.TickSource.new_source_waits_for_its_start
+#print axioms StreamDomain.Proofs.TickSource.walk_tells_the_holder_and_the_receiver
+#print axioms StreamDomain.Proofs.TickSource.only_the_first_cancellation_completes
+#print axioms StreamDomain.Proofs.TickSource.next_answers
+#print axioms StreamDomain.Proofs.TickSource.walk_goes_on
+#print axioms StreamDomain.Proofs.TickSource.a_cancelled_source_completes_once
+#print axioms StreamDomain.Proofs.SourceSink.pulled_source_has_later_pulls_only
+#print axioms StreamDomain.Proofs.SourceSink.the_first_pull_alone_stops_the_timer
+#print axioms StreamDomain.Proofs.SourceSink.the_end_goes_through_an_open_source
+#print axioms StreamDomain.Proofs.SourceSink.a_leaver_cancels_an_open_upstream

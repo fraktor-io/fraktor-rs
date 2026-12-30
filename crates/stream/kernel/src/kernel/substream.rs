@@ -14,12 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Substream primitives and fan-out stages (`StreamOfStreams.scala:385-977`).
+//! Substream primitives and fan-out stages (`StreamOfStreams.scala:385-977`), and `Sink.source`
+//! (`SourceSink.scala`).
 
 mod group_by_stage;
 pub mod prefix_and_tail;
 pub mod sink;
 pub mod source;
+mod source_sink;
 mod split_decision;
 mod split_stage;
 mod substream_event;
@@ -33,6 +35,7 @@ mod substream_lifecycle_test;
 mod substream_prefix_tail_test;
 
 pub use group_by_stage::GroupByStage;
+pub(crate) use source_sink::SourceSink;
 pub use split_decision::SplitDecision;
 pub use split_stage::SplitStage;
 pub use substream_event::SubstreamEvent;
