@@ -36,6 +36,8 @@ nav = [
 
 [project.theme]
 language = "en"
+logo = "assets/logo.png"
+favicon = "assets/logo.png"
 features = [
   "navigation.tabs",
   "navigation.tabs.sticky",
