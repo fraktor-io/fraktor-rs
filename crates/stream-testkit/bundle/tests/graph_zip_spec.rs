@@ -22,27 +22,18 @@ extern crate fraktor_actor;
 use std::{sync::Arc, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
-  boundary::Publisher,
   dsl::{RunnableGraph, Sink, Source},
-  error::StreamError,
   graph_ops::{zip_unzip::Zip, GraphDsl},
+  shape::{Inlet, Outlet},
 };
 use fraktor_stream_testkit::testkit::{StreamTestKit, TestPublisher, TestSubscriber};
 
 use super::{
-  junction_streams::{
-    connect_probe, connect_publisher, connect_source, expect_cancellation, expect_subscription_and_complete,
-    expect_subscription_and_error, run_closed, EndingPublisher,
-  },
+  junction_streams::{connect_probe, connect_publisher, connect_source, expect_cancellation, run_closed},
   stage_blueprint::await_some,
   stream_system::StreamSystem,
+  two_streams::{completed, materializer, soon_to_complete, TwoStreams},
 };
-
-/// The input buffer of `BaseTwoStreamsSetup.scala:26-29`.
-fn materializer() -> StreamSystem {
-  StreamSystem::with_attributes(Attributes::input_buffer(2, 2).expect("a valid buffer"))
-}
 
 struct ProbedZip {
   upstream1: Arc<TestPublisher<i32>>,
@@ -67,62 +58,15 @@ impl ProbedZip {
   }
 }
 
-/// The publishers of `BaseTwoStreamsSetup.scala:31-45`, with the error that the failing ones share.
-struct TwoStreams {
-  mat: StreamSystem,
-  test_exception: StreamError,
-}
-
-impl TwoStreams {
-  fn start() -> Self {
-    Self { mat: materializer(), test_exception: StreamError::from_message("test") }
-  }
-
-  /// `TwoStreamsSetup.setup` (`TwoStreamsSetup.scala:32-47`) with the fixture of `GraphZipSpec.scala:29-35`.
-  fn setup(&self, p1: Arc<dyn Publisher<i32>>, p2: Arc<dyn Publisher<i32>>) -> Arc<TestSubscriber<(i32, i32)>> {
-    let subscriber = TestSubscriber::probe();
-    let mut b = GraphDsl::new();
-    let zip = b.add(Zip::<i32, i32>::new());
-    connect_publisher(&mut b, p1, zip.in0());
-    connect_publisher(&mut b, p2, zip.in1());
-    connect_probe(&mut b, zip.out(), &subscriber);
-    run_closed(b, &self.mat);
-    subscriber
-  }
-
-  fn failed(&self) -> Arc<dyn Publisher<i32>> {
-    Arc::new(EndingPublisher::Immediate(Some(self.test_exception.clone())))
-  }
-
-  fn soon_to_fail(&self) -> Arc<dyn Publisher<i32>> {
-    Arc::new(EndingPublisher::OnRequest(Some(self.test_exception.clone())))
-  }
-
-  fn one_to_four(&self) -> Arc<dyn Publisher<i32>> {
-    Source::from_vec(vec![1, 2, 3, 4]).run_with(&Sink::as_publisher(false), &self.mat).expect("the stream runs")
-  }
-
-  fn expect_complete(&self, p1: Arc<dyn Publisher<i32>>, p2: Arc<dyn Publisher<i32>>) {
-    expect_subscription_and_complete(&self.setup(p1, p2));
-  }
-
-  fn expect_error(&self, p1: Arc<dyn Publisher<i32>>, p2: Arc<dyn Publisher<i32>>) {
-    expect_subscription_and_error(&self.setup(p1, p2), &self.test_exception);
-  }
-}
-
-fn completed() -> Arc<dyn Publisher<i32>> {
-  Arc::new(EndingPublisher::Immediate(None))
-}
-
-fn soon_to_complete() -> Arc<dyn Publisher<i32>> {
-  Arc::new(EndingPublisher::OnRequest(None))
+/// `fixture` (`GraphZipSpec.scala:29-35`).
+fn fixture(b: &mut GraphDsl) -> (Inlet<i32>, Inlet<i32>, Outlet<(i32, i32)>) {
+  let zip = b.add(Zip::new());
+  (zip.in0(), zip.in1(), zip.out())
 }
 
 /// `in assertAllStagesStopped { ... }`.
-fn assert_all_stages_stopped(block: impl FnOnce(&TwoStreams)) {
-  let streams = TwoStreams::start();
-  StreamTestKit::assert_all_stages_stopped(&streams.mat, || block(&streams));
+fn assert_all_stages_stopped(block: impl FnOnce(&TwoStreams<(i32, i32)>)) {
+  TwoStreams::assert_all_stages_stopped(fixture, block);
 }
 
 #[test]
