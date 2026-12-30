@@ -38227,10 +38227,10 @@ nodes:
     module: stream-tests
     class: OutputStreamSourceSpec
     test_cases_approx: 10
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The case \"fail to materialize with zero sized input buffer\" (OutputStreamSourceSpec.scala:161-171) is not ported. The original gives the stage an input buffer of size 0, and the stage refuses it when it is materialized (OutputStreamSourceStage.scala:46). Here Attributes::input_buffer(0, 0) returns an error, so run_with is not called and the check of the stage is not reached. The other nine cases are ported and pass (#2790)."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'await-assert', 'stream-testkit']
     premise_flags: ['thread-sleep', 'random']
@@ -38239,16 +38239,19 @@ nodes:
     coverage: approx
   cases:
     total: 10
-    ported: 10
-    passing: 10
+    ported: 9
+    passing: 9
     excluded: []
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/output_stream_source_spec.rs
     tests_not_counted:
+    - test: fail_to_materialize_with_zero_sized_input_buffer
+      kind: auxiliary
+      reason: "#2790: Attributes::input_buffer(0, 0) refuses the size before run_with reaches OutputStreamSourceStage, so this does not show that the source fails to materialize (OutputStreamSourceSpec.scala:161-171)."
     - test: the_source_has_the_name_of_the_stage
       kind: auxiliary
-      reason: "#2790: DefaultAttributes.outputStreamSource (Stages.scala:144) is the name of the source; no original case looks at it."
+      reason: "#2790: DefaultAttributes.outputStreamSource (Stages.scala:144) is the name of the source; no original case looks at it. A name of the caller comes before it (scaladsl/Source.scala:231-236)."
     - test: write_range_emits_the_part_of_the_range_that_is_in_the_array
       kind: auxiliary
       reason: "#2790: write(b, off, len) guards on the array only (OutputStreamSourceStage.scala:101-106) and ByteString.fromArray clamps the range (ByteString.scala:3177-3185); no original case writes a part of an array."
@@ -38262,7 +38265,6 @@ nodes:
       kind: auxiliary
       reason: "#2790: the same for a materializer that shuts down (stopFreesTheWriterTest of output_stream_source_contract.qnt); the original case has no writer that waits."
   goal: null
-  verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/io/OutputStreamSourceTest.java
   name: stream-tests:OutputStreamSourceTest
   kind: test

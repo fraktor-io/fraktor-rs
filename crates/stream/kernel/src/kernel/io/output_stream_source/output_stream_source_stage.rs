@@ -119,8 +119,8 @@ impl SourceStage for OutputStreamSourceStage {
     out_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let effective = cx.inherited().and(&self.attributes);
-    let max_buffer = effective.get::<InputBufferAttribute>().map_or(DEFAULT_MAX_BUFFER, InputBufferAttribute::max);
+    let inherited = cx.inherited();
+    let max_buffer = inherited.get::<InputBufferAttribute>().map_or(DEFAULT_MAX_BUFFER, InputBufferAttribute::max);
     if max_buffer == 0 {
       return Err(StreamError::from_error(IllegalArgumentError::requirement_failed(
         "Buffer size must be greater than 0",
@@ -131,7 +131,7 @@ impl SourceStage for OutputStreamSourceStage {
     let shared = SharedCore::new(Core { queue: VecDeque::new(), closing: false, permits: permits.clone() }, LABEL);
     let mut logic = StageLogic::new(Vec::new(), vec![out_conn]);
     logic.set_label(LABEL);
-    logic.set_attributes(&effective);
+    logic.set_attributes(inherited);
     let callback_core = shared.clone();
     let callback = logic.async_callback(move |stage_cx, message: AdapterToStageMessage| {
       callback_core.run(|core| match message {
