@@ -16,11 +16,13 @@
 
 //! Side-effect-free judgments on what runs an actor system.
 //!
-//! Which runtime a new system starts on, and who finishes a system that its
-//! owner drops.
+//! Which runtime a new system starts on, whether its schedulers have threads, and
+//! who finishes a system that its owner drops.
 
 mod caller_context;
 mod runtime_choice;
+mod scheduler_thread_decision;
+mod scheduler_thread_input;
 mod system_drop_decision;
 mod system_drop_input;
 mod system_runner;
@@ -30,12 +32,16 @@ mod caller_context_test;
 #[cfg(test)]
 mod runtime_choice_test;
 #[cfg(test)]
+mod scheduler_thread_decision_test;
+#[cfg(test)]
 mod system_drop_decision_test;
 #[cfg(test)]
 mod system_runner_test;
 
 pub use caller_context::CallerContext;
 pub use runtime_choice::RuntimeChoice;
+pub use scheduler_thread_decision::SchedulerThreadDecision;
+pub use scheduler_thread_input::SchedulerThreadInput;
 pub use system_drop_decision::SystemDropDecision;
 pub use system_drop_input::SystemDropInput;
 pub use system_runner::SystemRunner;

@@ -26,6 +26,7 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
 use fraktor_actor_domain::actor::ClockVerdict;
+use fraktor_actor_domain::actor_system::SchedulerThreadDecision;
 use fraktor_actor_port::thread::ThreadFactory;
 use fraktor_actor_port::{supervision::FailureCatcher, DeadLetterTrampoline};
 
@@ -508,15 +509,11 @@ impl ActorSystem {
     platform: &SystemPlatform,
     setup: &ActorSystemSetup,
   ) -> Result<(), ConfigurationError> {
-    let signals = setup.get::<DispatcherPrerequisites>().map(|prerequisites| prerequisites.signals().as_ref());
-    let has_custom_clock = setup.get::<ClockSetup>().is_some();
-    let threads = platform.thread_factory();
-    let goes_by_caller =
-      platform.caller_keeps_time() || (signals.is_none() && (has_custom_clock || !platform.has_clock()));
-    if !threads.has_threads() || goes_by_caller {
+    if platform.scheduler_thread(setup) == SchedulerThreadDecision::LeaveToCaller {
       return Ok(());
     }
-    let (threads, release_log) = threads.for_managed_thread(&format!("{name}-scheduler"));
+    let signals = setup.get::<DispatcherPrerequisites>().map(|prerequisites| prerequisites.signals().as_ref());
+    let (threads, release_log) = platform.thread_factory().for_managed_thread(&format!("{name}-scheduler"));
     let threads: Arc<dyn ThreadFactory> = Arc::from(Box::new(threads) as Box<dyn ThreadFactory>);
     match LightArrayRevolverScheduler::start_background(scheduler, threads, signals) {
       | Ok(()) => {

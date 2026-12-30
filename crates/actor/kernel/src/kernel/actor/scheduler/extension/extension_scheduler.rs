@@ -30,11 +30,12 @@ use crate::kernel::actor::scheduler::{
   Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerLogEvent, SchedulerTask,
   SystemScheduler, TaskExecutor,
 };
-use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
+use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
+use fraktor_actor_domain::actor_system::SchedulerThreadDecision;
 use fraktor_actor_domain::extension::SchedulerChoice;
 use fraktor_actor_port::thread::ThreadFactory;
 
@@ -127,14 +128,11 @@ impl ExtensionScheduler {
     platform: &SystemPlatform,
     setup: &ActorSystemSetup,
   ) -> Result<(), ConfigurationError> {
-    let signals = setup.get::<DispatcherPrerequisites>().map(|prerequisites| prerequisites.signals().as_ref());
-    let follows_platform_clock = setup.get::<ClockSetup>().is_none() && platform.has_clock();
-    let threads = platform.thread_factory();
-    let goes_by_caller = platform.caller_keeps_time() || (signals.is_none() && !follows_platform_clock);
-    if !threads.has_threads() || goes_by_caller {
+    if platform.scheduler_thread(setup) == SchedulerThreadDecision::LeaveToCaller {
       return Ok(());
     }
-    let (threads, release_log) = threads.for_managed_thread(thread_name);
+    let signals = setup.get::<DispatcherPrerequisites>().map(|prerequisites| prerequisites.signals().as_ref());
+    let (threads, release_log) = platform.thread_factory().for_managed_thread(thread_name);
     let threads: Arc<dyn ThreadFactory> = Arc::from(Box::new(threads) as Box<dyn ThreadFactory>);
     let started = LightArrayRevolverScheduler::start_background(wheel, threads, signals);
     if let Some(release) = release_log {

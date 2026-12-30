@@ -91,6 +91,7 @@ Address の段では、オーナー裁定 に従い、値と判定を kernel-dom
 | domain のファイル | 型 | Lean のターゲット | 証明の種類 |
 |---|---|---|---|
 | `actor_system/runtime_choice.rs` | `RuntimeChoice` | RuntimeChoice | 抽出 |
+| `actor_system/scheduler_thread_decision.rs`・`actor_system/scheduler_thread_input.rs` | `SchedulerThreadDecision`・`SchedulerThreadInput` | SchedulerThreadDecision | 抽出 |
 | `actor_system/system_drop_decision.rs`・`actor_system/system_drop_input.rs`・`actor_system/system_runner.rs` | `SystemDropDecision`・`SystemDropInput`・`SystemRunner` | SystemDropDecision | 抽出 |
 | `dispatch/mailbox/system_stash_level.rs` | `SystemStashLevel` | SystemStashLevel | 抽出 |
 | `event/logger_init_reply.rs`・`event/logger_init_verdict.rs` | `LoggerInitReply`・`LoggerInitVerdict` | LoggerInit | 手書きの模型（`rust_paths` が空） |
