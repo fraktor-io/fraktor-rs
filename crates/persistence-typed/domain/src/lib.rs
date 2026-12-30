@@ -17,14 +17,17 @@
 //! Pure value objects and side-effect-free judgments of typed persistence (#940, #3410).
 //!
 //! The classic and query judgments live in `fraktor-persistence-kernel-domain`. This crate depends
-//! on no other crate and builds without `std` or `alloc`, so the whole crate can be translated to
-//! Lean 4 with Charon and Aeneas.
+//! on no other crate and builds without `std`, so its judgments can be translated to Lean 4 with Charon
+//! and Aeneas. Only the identifiers in [`identity`] use `alloc`.
 
 #![no_std]
+
+extern crate alloc;
 
 pub mod durable_state;
 pub mod effector;
 pub mod event_sourcing;
+pub mod identity;
 pub mod journal_failure;
 mod persistence_mode;
 pub mod state_effector;

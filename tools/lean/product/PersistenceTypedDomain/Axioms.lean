@@ -25,3 +25,11 @@ import PersistenceTypedDomain
 #print axioms PersistenceTypedDomain.Proofs.recovery_ends_at_highest_number
 #print axioms PersistenceTypedDomain.Proofs.recovery_ends_the_same_after_dropped_event
 #print axioms PersistenceTypedDomain.Proofs.readable_sequence_number_stays_readable
+#print axioms PersistenceTypedDomain.IdentityProofs.is_blank_spec
+#print axioms PersistenceTypedDomain.IdentityProofs.contains_separator_spec
+#print axioms PersistenceTypedDomain.IdentityProofs.refusal_spec
+#print axioms PersistenceTypedDomain.IdentityProofs.id_layout_spec
+#print axioms PersistenceTypedDomain.IdentityProofs.replication_id_has_two_separators
+#print axioms PersistenceTypedDomain.IdentityProofs.joined_parts_are_read_back
+#print axioms PersistenceTypedDomain.IdentityProofs.joined_replica_is_read_back
+#print axioms PersistenceTypedDomain.IdentityProofs.written_replication_spec

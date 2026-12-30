@@ -23,6 +23,7 @@ mod four_phase_pool_mbt_test;
 mod mbt_support_test;
 mod pekko_behavior_and_failure_spec;
 mod pekko_retention_and_adapter_spec;
+mod persistence_id_mbt_test;
 mod persistence_typed_domain_judgments_mbt_test;
 mod persistence_typed_effector_mbt_test;
 mod persistence_typed_effector_pool_mbt_test;

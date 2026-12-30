@@ -1,3 +1,4 @@
 import PersistenceTypedDomain.Types
 import PersistenceTypedDomain.Funs
 import PersistenceTypedDomain.Proofs
+import PersistenceTypedDomain.IdentityProofs

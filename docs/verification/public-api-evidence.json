@@ -4022,6 +4022,23 @@
     ],
     "scope": "Configure persistence id, writer id, clock, shared journal/snapshot plugins, event/snapshot adapters, snapshot_when, retention criteria, taggers, recovery bounds, onPersistFailure backoff, and signal handlers."
   },
+  "persistence-typed-id": {
+    "lean": [
+      "tools/lean/product/PersistenceTypedDomain/IdentityProofs.lean#refusal_spec",
+      "tools/lean/product/PersistenceTypedDomain/IdentityProofs.lean#id_layout_spec",
+      "tools/lean/product/PersistenceTypedDomain/IdentityProofs.lean#replication_id_has_two_separators",
+      "tools/lean/product/PersistenceTypedDomain/IdentityProofs.lean#joined_parts_are_read_back",
+      "tools/lean/product/PersistenceTypedDomain/IdentityProofs.lean#joined_replica_is_read_back",
+      "tools/lean/product/PersistenceTypedDomain/IdentityProofs.lean#written_replication_spec"
+    ],
+    "mbt": [
+      "persistence-id"
+    ],
+    "quint": [
+      "crates/persistence-typed/domain/specs/interface/persistence_id_contract.qnt#invariant"
+    ],
+    "scope": "Join and read the parts of a persistence id and of a replication id. The replay compares the text, the refusal, the entity type hint, the entity id, and the replica with the contract. The Lean theorems hold for every text."
+  },
   "persistence-typed-stash-overflow": {
     "lean": [
       "tools/lean/product/PersistenceTypedDomain/Proofs.lean#general_strategy_stops_only_on_fail",
