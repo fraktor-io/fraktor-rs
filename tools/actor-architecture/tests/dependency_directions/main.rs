@@ -30,7 +30,10 @@ const FOUNDATIONS: &[&str] = &[
   "bytes",
   "collections",
   "id_allocator",
-  "io",
+  "io/buffer_allocation_error",
+  "io/buffer_lease",
+  "io/buffer_pool",
+  "io/dns",
   "sync",
   "text",
   "timing",
@@ -216,10 +219,11 @@ impl ActorCrateLayout {
       return false;
     };
     let prefix = format!("{kernel_dir}/src/kernel/");
-    file
-      .strip_prefix(prefix.as_str())
-      .and_then(|relative| relative.split('/').next())
-      .is_some_and(|component| FOUNDATIONS.contains(&component.trim_end_matches(".rs")))
+    let Some(relative) = file.strip_prefix(&prefix) else {
+      return false;
+    };
+    let module = Path::new(relative.trim_end_matches(".rs"));
+    FOUNDATIONS.iter().any(|root| module.starts_with(root))
   }
 
   fn bundle_wiring_depends_on_facade(&self, source: &str, target: &str) -> bool {

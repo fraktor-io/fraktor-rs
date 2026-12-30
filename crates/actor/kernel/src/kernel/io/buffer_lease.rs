@@ -21,7 +21,7 @@ use core::fmt;
 use core::mem::take;
 use core::ops::{Deref, DerefMut};
 
-use super::BufferPool;
+use super::buffer_pool::BufferPool;
 
 /// A buffer that is out of its [`BufferPool`], and goes back once, by [`release`](Self::release) or by
 /// its drop.
