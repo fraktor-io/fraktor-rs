@@ -1,6 +1,5 @@
 import PoolDrain
 #print axioms PoolDrain.Proofs.decide_refines
-#print axioms PoolDrain.Proofs.end_wait_agrees
 #print axioms PoolDrain.Proofs.pool_drain_agrees
 #print axioms PoolDrain.Proofs.idle_iff_nothing_left
 #print axioms PoolDrain.Proofs.never_waits_inside_own_work

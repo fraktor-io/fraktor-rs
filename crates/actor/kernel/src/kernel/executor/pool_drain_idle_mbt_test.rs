@@ -253,8 +253,6 @@ impl PoolDrainIdleDriver {
       in_flight_workers: usize::try_from(self.in_flight).expect("non-negative in_flight"),
       deferred_completions: usize::try_from(self.deferred).expect("non-negative deferred"),
       end_held: self.other_moving,
-      end_left: false,
-      end_due: false,
       completed_since_drive: stale,
     });
     let actual = self.executor.pool_drain_decision(self.observed);

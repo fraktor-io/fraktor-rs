@@ -9783,9 +9783,7 @@ pub fraktor_actor_domain::executor::PoolDrainDecision::Redrive	gap-actor-domain
 pub fraktor_actor_domain::executor::PoolDrainDecision::WaitForWorkers	gap-actor-domain
 pub fraktor_actor_domain::executor::PoolDrainInput::completed_since_drive: bool	pool-drain
 pub fraktor_actor_domain::executor::PoolDrainInput::deferred_completions: usize	pool-drain
-pub fraktor_actor_domain::executor::PoolDrainInput::end_due: bool	pool-drain
 pub fraktor_actor_domain::executor::PoolDrainInput::end_held: bool	pool-drain
-pub fraktor_actor_domain::executor::PoolDrainInput::end_left: bool	pool-drain
 pub fraktor_actor_domain::executor::PoolDrainInput::in_flight_workers: usize	pool-drain
 pub fraktor_actor_domain::executor::PoolDrainInput::inside_own_work: bool	pool-drain
 pub fraktor_actor_domain::executor::PoolDrainInput::live_work: usize	pool-drain

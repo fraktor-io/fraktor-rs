@@ -9,11 +9,10 @@ What is translated:
 |---|---|
 | `"DrainQueued"`, `"WaitForWorkers"`, `"Redrive"`, `"Idle"` | `Action` |
 | the input of `PoolDrainDecision::decide`, of which each model has a part | `Look` |
-| `decide` of `system_end_waits.qnt` | `decideEndWait` |
-| `decidePoolDrain("fixed", ...)` of `pool_drain_idle.qnt` | `decidePoolDrain` |
-| `staysToTheEnd`, `callerReturned implies ...` | `IdleIffNothingLeft` |
-| `neverWaitsForItself` | `NeverWaitsInsideOwnWork` |
-| `sleeperIsWoken`: whoever is waited for exists | `WaitsOnlyForOthers` |
+| `decidePoolDrain("fixed", ...)` of `pool_drain_idle_impl.qnt` | `decidePoolDrain` |
+| not `leftEarly` of `system_end_waits_impl.qnt`, `callerReturned implies ...` | `IdleIffNothingLeft` |
+| the caller of a run or a callback goes on only after it returns | `NeverWaitsInsideOwnWork` |
+| `not(missedWake)` of `system_end_waits_impl.qnt`: whoever is waited for exists | `WaitsOnlyForOthers` |
 | a caller does not drive while another context holds the end (#2486) | `NeverDrivesForAHolder` |
 | work that waits for the caller is done first | `DrainWhenWorkWaits` |
 | what ended since the last drive is driven on | `RedriveWhenDue` |
@@ -37,8 +36,6 @@ structure Look where
   inFlightWorkers : Nat
   deferredCompletions : Nat
   endHeld : Bool
-  endLeft : Bool
-  endDue : Bool
   completedSinceDrive : Bool
 
 /-- Another context still has something to do for the end. -/
@@ -48,22 +45,10 @@ def Look.OthersAtWork (l : Look) : Prop :=
 /-- The decision for a whole look. -/
 def decide (l : Look) : Action :=
   if l.workWaits then .drainQueued
-  else if l.endLeft then .redrive
   else if l.insideOwnWork then .idle
   else if l.liveWork > 0 || l.inFlightWorkers > 0 || l.deferredCompletions > 0 || l.endHeld then
     .waitForWorkers
-  else if l.endDue || l.completedSinceDrive then .redrive
-  else .idle
-
-/-- `decide` of `crates/actor/kernel/specs/impl/system_end_waits_impl.qnt`, which has no internal tasks and
-no deferred completions. -/
-def decideEndWait
-    (workWaits endLeft insideOwnWork : Bool) (liveWork : Nat) (endHeld endDue : Bool) : Action :=
-  if workWaits then .drainQueued
-  else if endLeft then .redrive
-  else if insideOwnWork then .idle
-  else if liveWork > 0 || endHeld then .waitForWorkers
-  else if endDue then .redrive
+  else if l.completedSinceDrive then .redrive
   else .idle
 
 /-- `decidePoolDrain("fixed", ...)` of `crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt`, for a
@@ -78,13 +63,12 @@ def decidePoolDrain
   else if workerCompletedSinceDrive then .redrive
   else .idle
 
-/-- The caller returns if and only if no work waits for it, no call has left the end behind, and it
-is inside its own work or nobody has anything left to do for the end. -/
+/-- The caller returns if and only if no work waits for it, and it is inside its own work or nobody
+has anything left to do for the end. -/
 def IdleIffNothingLeft (l : Look) (a : Action) : Prop :=
   a = .idle ↔
-    (l.workWaits = false ∧ l.endLeft = false ∧
-      (l.insideOwnWork = true ∨
-        (¬ l.OthersAtWork ∧ l.endDue = false ∧ l.completedSinceDrive = false)))
+    (l.workWaits = false ∧
+      (l.insideOwnWork = true ∨ (¬ l.OthersAtWork ∧ l.completedSinceDrive = false)))
 
 /-- A caller inside its own work never sleeps: that work goes on only after the caller returns. -/
 def NeverWaitsInsideOwnWork (l : Look) (a : Action) : Prop :=
@@ -95,10 +79,10 @@ context wakes it. -/
 def WaitsOnlyForOthers (l : Look) (a : Action) : Prop :=
   a = .waitForWorkers → l.insideOwnWork = false ∧ l.OthersAtWork
 
-/-- While another context holds the end, the caller drives it only for what an unwound call has
-left, so it never looks for work over and over (#2486). -/
+/-- While another context holds the end, the caller does not drive it, so it never looks for work
+over and over (#2486). -/
 def NeverDrivesForAHolder (l : Look) (a : Action) : Prop :=
-  l.endHeld = true → l.endLeft = false → a ≠ .redrive
+  l.endHeld = true → a ≠ .redrive
 
 /-- Work that waits for the caller is done before anything else. -/
 def DrainWhenWorkWaits (l : Look) (a : Action) : Prop :=
@@ -108,6 +92,6 @@ def DrainWhenWorkWaits (l : Look) (a : Action) : Prop :=
 the end on, and the caller does not return before that. -/
 def RedriveWhenDue (l : Look) (a : Action) : Prop :=
   l.workWaits = false → l.insideOwnWork = false → ¬ l.OthersAtWork →
-    (l.endDue = true ∨ l.completedSinceDrive = true) → a = .redrive
+    l.completedSinceDrive = true → a = .redrive
 
 end PoolDrain.Spec

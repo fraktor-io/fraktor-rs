@@ -2019,8 +2019,6 @@ impl SharedTables {
       // that is over, so a subscriber it still calls holds nobody up.
       deferred_completions: if over { 0 } else { internal.deferred },
       end_held,
-      end_left: false,
-      end_due: false,
       completed_since_drive: internal.completed_epoch != observed_epoch,
     })
   }
