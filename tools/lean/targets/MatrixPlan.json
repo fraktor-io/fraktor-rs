@@ -1,6 +1,7 @@
 {
   "rust_paths": [
-    "tools/xtask/check-domain/src/matrix_plan.rs"
+    "tools/xtask/check-domain/src/matrix_plan.rs",
+    "tools/xtask/specs/boundary/matrix_plan_boundary.qnt"
   ],
   "src_dir": "tooling",
   "lean_paths": [

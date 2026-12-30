@@ -14,7 +14,7 @@ use std::{
 
 use evidence_record::{load_evidence, EvidenceRecord};
 use replay_entry::{load_quint_connect_entries, ReplayEntry};
-use shard_filter::filter_by_shard;
+use shard_filter::{filter_by_shard, require_other_owners, ShardSpec};
 use verify_options::{parse_options, VerifyOptions};
 
 /// Runs the `mbt-trace-evidence` subcommand.
@@ -26,15 +26,19 @@ pub fn execute(args: &[String]) -> Result<(), String> {
 }
 
 fn verify(options: &VerifyOptions) -> Result<String, String> {
-  let records = load_evidence(&options.evidence)?;
   let mut expected = load_quint_connect_entries(&options.root, options.job.as_deref())?;
-  if let Some(shard) = options.shard {
-    expected =
-      filter_by_shard(expected, shard, options.lists.as_deref(), options.job.as_deref(), &options.unit_owners)?;
-  }
   if expected.is_empty() {
     return Err("no matching `mode: \"quint-connect\"` registrations found to verify".into());
   }
+  if let Some(shard) = options.shard {
+    let owned =
+      filter_by_shard(&expected, shard, options.lists.as_deref(), options.job.as_deref(), &options.unit_owners)?;
+    if owned.is_empty() {
+      return verify_without_suite(options, shard, &expected);
+    }
+    expected = owned;
+  }
+  let records = load_evidence(&options.evidence)?;
   let coverage = build_coverage(&records);
   let ambiguous_basenames = find_ambiguous_basenames(&expected);
   let mut missing = Vec::new();
@@ -64,6 +68,24 @@ fn verify(options: &VerifyOptions) -> Result<String, String> {
     expected.len(),
     covered_specs.len(),
     records.len()
+  ))
+}
+
+/// A shard that runs no registered replay passes only when its own plan gives each of them to
+/// another shard. It needs no evidence, but evidence that is there must still be valid.
+fn verify_without_suite(
+  options: &VerifyOptions,
+  shard: ShardSpec,
+  registered: &[ReplayEntry],
+) -> Result<String, String> {
+  require_other_owners(registered, shard, options.lists.as_deref(), options.job.as_deref())?;
+  let written =
+    options.evidence.try_exists().map_err(|err| format!("read evidence {}: {err}", options.evidence.display()))?;
+  let records = if written { load_evidence(&options.evidence)?.len() } else { 0 };
+  Ok(format!(
+    "mbt-trace-evidence: ok (0 registration(s), 0 unique spec(s), {records} runtime record(s)); shard {shard} has no \
+     suite, and other shards run all {} registration(s)",
+    registered.len()
   ))
 }
 

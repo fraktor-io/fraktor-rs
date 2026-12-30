@@ -1,7 +1,9 @@
 {
   "rust_paths": [
     "tools/xtask/check-domain/src/replay_shards.rs",
-    "tools/xtask/xtask/src/replay_pool.rs"
+    "tools/xtask/xtask/src/mbt_trace_evidence/shard_filter.rs",
+    "tools/xtask/xtask/src/replay_pool.rs",
+    "tools/xtask/xtask/src/replay_pool/plan.rs"
   ],
   "src_dir": "tooling",
   "lean_paths": [
@@ -11,7 +13,7 @@
   "axioms_file": "tooling/ReplayShards/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/check-domain",
-    "start_from": "crate::replay_shards::Group::cached_shard,crate::replay_shards::Shard::owner,crate::replay_shards::Shard::runs,crate::replay_shards::Shard::part_of,crate::replay_shards::CACHED_SHARDS",
+    "start_from": "crate::replay_shards::Shards::owner,crate::replay_shards::Shard::runs,crate::replay_shards::Shard::leaves_to_another,crate::replay_shards::Shard::part_of",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "ReplayShards.llbc",

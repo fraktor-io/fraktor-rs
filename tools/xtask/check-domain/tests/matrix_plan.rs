@@ -37,7 +37,11 @@ fn without_a_variable_the_weights_give_the_size() {
     (vec![780; 100], 8),
     (vec![u64::MAX; 3], 1),
   ] {
-    assert_eq!(size(Setting::Automatic, &items(&weights), BUDGET).map(MatrixSize::number), Some(expected), "{weights:?}");
+    assert_eq!(
+      size(Setting::Automatic, &items(&weights), BUDGET).map(MatrixSize::number),
+      Some(expected),
+      "{weights:?}"
+    );
   }
 }
 

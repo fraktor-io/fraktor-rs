@@ -142,29 +142,19 @@ inductive evidence_policy.ExecutionHostVerdict where
 | MissingLinux : evidence_policy.ExecutionHostVerdict
 | MissingMacos : evidence_policy.ExecutionHostVerdict
 
-/-- [xtask_domain::evidence_policy::MergeGroupTestsVerdict]
+/-- [xtask_domain::evidence_policy::ShardedJobVerdict]
     Source: 'xtask-domain/src/evidence_policy.rs', lines 113:0-120:1
     Visibility: public -/
 @[discriminant isize]
-inductive evidence_policy.MergeGroupTestsVerdict where
-| Ok : evidence_policy.MergeGroupTestsVerdict
-| MalformedShard : evidence_policy.MergeGroupTestsVerdict
-| MissingAll : evidence_policy.MergeGroupTestsVerdict
-| MissingShard : evidence_policy.MergeGroupTestsVerdict
-| MissingGate : evidence_policy.MergeGroupTestsVerdict
-
-/-- [xtask_domain::evidence_policy::ItfMbtVerdict]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 123:0-129:1
-    Visibility: public -/
-@[discriminant isize]
-inductive evidence_policy.ItfMbtVerdict where
-| Ok : evidence_policy.ItfMbtVerdict
-| MalformedShard : evidence_policy.ItfMbtVerdict
-| MissingAll : evidence_policy.ItfMbtVerdict
-| MissingShard : Std.U8 → evidence_policy.ItfMbtVerdict
+inductive evidence_policy.ShardedJobVerdict where
+| Ok : evidence_policy.ShardedJobVerdict
+| MalformedShard : evidence_policy.ShardedJobVerdict
+| MissingAll : evidence_policy.ShardedJobVerdict
+| MissingShard : evidence_policy.ShardedJobVerdict
+| MissingGate : evidence_policy.ShardedJobVerdict
 
 /-- [xtask_domain::evidence_policy::QuintShardsVerdict]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 132:0-137:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 123:0-128:1
     Visibility: public -/
 @[discriminant isize]
 inductive evidence_policy.QuintShardsVerdict where

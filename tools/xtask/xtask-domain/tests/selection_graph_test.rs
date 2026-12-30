@@ -439,6 +439,7 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
       job("Run CI / itf-mbt (2)", vec![]),
       job("Run CI / itf-mbt (3)", vec![]),
       job("Run CI / itf-mbt (4)", vec![]),
+      job("Run CI / itf-mbt-gate", vec![]),
       job("Run CI / quint-pr-checks", vec![]),
       job("Run CI / quint (mbt 1/2)", vec![]),
       job("Run CI / quint (mbt 2/2)", vec![]),
@@ -483,10 +484,10 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
   only_skipped.jobs.retain(|j| j.name != CHECK_TOOLS_SHARD_JOB_NAMES[1]);
   assert_eq!(audit(&plan, &only_skipped), Err(VerifyError::MissingObligation("quint-shards".into())));
 
-  // Nor does a job name outside the two shards.
+  // Nor does a job name outside the shards that a matrix can have.
   let mut unknown_shard = full_capture();
   unknown_shard.jobs.iter_mut().find(|j| j.name == CHECK_TOOLS_SHARD_JOB_NAMES[1]).unwrap().name =
-    "Run CI / check-tools (3)";
+    "Run CI / check-tools (17)";
   assert_eq!(audit(&plan, &unknown_shard), Err(VerifyError::MissingObligation("quint-shards".into())));
 
   // A shard that fails without the quint step fails under its own name.
@@ -662,6 +663,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
       mk_job("Run CI / itf-mbt (2)", "success", vec![]),
       mk_job("Run CI / itf-mbt (3)", "success", vec![]),
       mk_job("Run CI / itf-mbt (4)", "success", vec![]),
+      mk_job("Run CI / itf-mbt-gate", "success", vec![]),
     ],
     checks:  vec![],
   };
@@ -1078,6 +1080,7 @@ fn ready_product_capture() -> Capture<'static> {
       job_of("Run CI / itf-mbt (2)", "success"),
       job_of("Run CI / itf-mbt (3)", "success"),
       job_of("Run CI / itf-mbt (4)", "success"),
+      job_of("Run CI / itf-mbt-gate", "success"),
       job_of("Run CI / quint-pr-checks", "skipped"),
       job_of("Run CI / quint-parts", "skipped"),
       job_of("Run CI / quint", "skipped"),
@@ -1108,7 +1111,7 @@ fn ready_product_pr_accepts_cached_itf_mbt_and_rejects_it_missing_skipped_or_fai
   assert!(!plan.required.contains(&"quint-end"));
   let accepted = ready_product_capture();
   let rows = audit(&plan, &accepted).unwrap();
-  let shards: Vec<_> = rows.iter().filter(|row| row.obligation.starts_with("itf-mbt") && row.passed).collect();
+  let shards: Vec<_> = rows.iter().filter(|row| row.obligation.starts_with("itf-mbt:") && row.passed).collect();
   assert_eq!(shards.iter().map(|row| row.obligation.as_str()).collect::<Vec<_>>(), [
     "itf-mbt:1",
     "itf-mbt:2",
@@ -1132,7 +1135,7 @@ fn ready_product_pr_accepts_cached_itf_mbt_and_rejects_it_missing_skipped_or_fai
     ("Run CI / itf-mbt (1)", "itf-mbt:1"),
     ("Run CI / itf-mbt (2)", "itf-mbt:2"),
     ("Run CI / itf-mbt (3)", "itf-mbt:3"),
-    ("Run CI / itf-mbt (4)", "itf-mbt:4"),
+    ("Run CI / itf-mbt-gate", "itf-mbt-gate"),
     ("Run CI / itf-cache-verify", "itf-cache-verify"),
   ] {
     let missing_shard = Err(VerifyError::MissingObligation(obligation.into()));
@@ -1148,12 +1151,33 @@ fn ready_product_pr_accepts_cached_itf_mbt_and_rejects_it_missing_skipped_or_fai
     }
   }
 
+  // Only the gate knows how many shards there had to be, so a last shard that is absent shows there.
+  let mut last_absent = accepted.clone();
+  last_absent.jobs.retain(|job| job.name != "Run CI / itf-mbt (4)");
+  conclude(&mut last_absent, "Run CI / itf-mbt-gate", "failure");
+  assert_eq!(audit(&plan, &last_absent), Err(VerifyError::FailedObligation("itf-mbt-gate".into())));
+
+  // The repository variable may give any of these numbers. A number between them lacks a shard.
+  let names: [&'static str; 16] =
+    core::array::from_fn(|at| &*Box::leak(format!("Run CI / itf-mbt ({})", at + 1).into_boxed_str()));
+  for count in 1..=16 {
+    let mut sized = absent.clone();
+    sized.jobs.push(job_of("Run CI / itf-mbt-gate", "success"));
+    sized.jobs.extend(names[..count].iter().map(|name| job_of(name, "success")));
+    if count.is_power_of_two() {
+      assert!(audit(&plan, &sized).is_ok(), "{count} shards");
+    } else {
+      let lacks = VerifyError::MissingObligation(format!("itf-mbt:{}", count + 1));
+      assert_eq!(audit(&plan, &sized), Err(lacks), "{count} shards");
+    }
+  }
+
   let mut unknown = accepted.clone();
-  unknown.jobs.push(job_of("Run CI / itf-mbt (5)", "success"));
-  assert_eq!(audit(&plan, &unknown), Err(VerifyError::FailedObligation("itf-mbt:5".into())));
+  unknown.jobs.push(job_of("Run CI / itf-mbt (17)", "success"));
+  assert_eq!(audit(&plan, &unknown), Err(VerifyError::FailedObligation("itf-mbt:17".into())));
   let mut forged: Vec<_> = rows.iter().map(NormalizedRow::as_row).collect();
-  forged.push(Row { obligation: "itf-mbt:5", binding: accepted.binding, passed: true });
-  assert_eq!(verified(&plan, accepted.binding, &forged), Err(VerifyError::MalformedShard("itf-mbt:5".into())));
+  forged.push(Row { obligation: "itf-mbt:17", binding: accepted.binding, passed: true });
+  assert_eq!(verified(&plan, accepted.binding, &forged), Err(VerifyError::MalformedShard("itf-mbt:17".into())));
 
   // The live matrix is no substitute for the cached replay.
   let mut live_only = absent;

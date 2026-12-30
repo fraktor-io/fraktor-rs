@@ -21,35 +21,18 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::replay_shards::Shards]
-    Source: 'check-domain/src/replay_shards.rs', lines 14:0-18:1
+    Source: 'check-domain/src/replay_shards.rs', lines 12:0-16:1
     Visibility: public -/
 @[discriminant isize]
 inductive replay_shards.Shards where
 | Each : replay_shards.Shards
 | One : Std.Usize → replay_shards.Shards
 
-/-- [check_domain::replay_shards::Group]
-    Source: 'check-domain/src/replay_shards.rs', lines 22:0-36:1
-    Visibility: public -/
-@[discriminant isize]
-inductive replay_shards.Group where
-| Actor : replay_shards.Group
-| ActorAdaptor : replay_shards.Group
-| ActorTyped : replay_shards.Group
-| Coordination : replay_shards.Group
-| Edge : replay_shards.Group
-| KernelSource : replay_shards.Group
-| Persistence : replay_shards.Group
-| Remote : replay_shards.Group
-| Stream : replay_shards.Group
-| Tools : replay_shards.Group
-
 /-- [check_domain::replay_shards::Shard]
-    Source: 'check-domain/src/replay_shards.rs', lines 54:0-59:1
+    Source: 'check-domain/src/replay_shards.rs', lines 62:0-66:1
     Visibility: public -/
-@[discriminant isize]
-inductive replay_shards.Shard where
-| Live : Std.Usize → replay_shards.Shard
-| Cached : Std.Usize → replay_shards.Shard
+structure replay_shards.Shard where
+  number : Std.Usize
+  shards : Std.Usize
 
 end check_domain

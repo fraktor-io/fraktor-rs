@@ -126,6 +126,7 @@ enum Mutant {
   DropItfCacheVerify,
   DropItfMbt,
   DropItfMbtShard,
+  DropItfMbtGate,
   FailItfMbt,
   DropQuintPrChecks,
   DropQuintShard,
@@ -305,8 +306,9 @@ fn push_skipped_pr_jobs(jobs: &mut Vec<Value>, head: &str, run: u64, attempt: u3
   }
 }
 
-/// The check of the cache, and the four shards of `itf-mbt` that replay it. GitHub reports a matrix
-/// job that it skips once, without a shard.
+/// The check of the cache, the four shards of `itf-mbt` that replay it, and the job behind them,
+/// which starts when all four succeed. GitHub reports a matrix job that it skips once, without a
+/// shard.
 fn push_itf_jobs(jobs: &mut Vec<Value>, case: &CaseInput, head: &str, run: u64, attempt: u32, mutant: Mutant) {
   let cache = if mutant == Mutant::DropItfCacheVerify { "skipped" } else { &case.itf_cache_verify };
   jobs.push(job("Run CI / itf-cache-verify", head, run, attempt, cache, json!([])));
@@ -319,12 +321,17 @@ fn push_itf_jobs(jobs: &mut Vec<Value>, case: &CaseInput, head: &str, run: u64, 
     | _ => (),
   }
   if shards == ["skipped"; 4] {
-    jobs.push(job("Run CI / itf-mbt", head, run, attempt, "skipped", json!([])));
+    for name in ["Run CI / itf-mbt", "Run CI / itf-mbt-gate"] {
+      jobs.push(job(name, head, run, attempt, "skipped", json!([])));
+    }
     return;
   }
   for (shard, conclusion) in (1..).zip(shards) {
     jobs.push(job(&format!("Run CI / itf-mbt ({shard})"), head, run, attempt, conclusion, json!([])));
   }
+  let joined = shards == ["success"; 4] && mutant != Mutant::DropItfMbtGate;
+  let gate = if joined { "success" } else { "skipped" };
+  jobs.push(job("Run CI / itf-mbt-gate", head, run, attempt, gate, json!([])));
 }
 
 /// The live Quint matrix: `mbt` in two shards and `mutants` in one.
@@ -573,7 +580,9 @@ fn map_cli_outcome(output: &Output) -> String {
     "missing-syn-checker".to_owned()
   } else if line == "missing-obligation: itf-cache-verify" {
     "missing-itf-cache-verify".to_owned()
-  } else if line == "missing-obligation: itf-mbt" || line.starts_with("missing-obligation: itf-mbt:") {
+  } else if matches!(line, "missing-obligation: itf-mbt" | "missing-obligation: itf-mbt-gate")
+    || line.starts_with("missing-obligation: itf-mbt:")
+  {
     "missing-itf-mbt".to_owned()
   } else if line == "missing-obligation: quint-pr-checks" {
     "missing-quint-pr-checks".to_owned()
@@ -1081,12 +1090,14 @@ fn missing_itf_mbt_diverges() {
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn missing_itf_mbt_shard_diverges() {
-  assert_eq!(divergence(Mutant::DropItfMbtShard), Divergence {
-    step:     0,
-    field:    "audit",
-    expected: "ok".to_owned(),
-    actual:   "missing-itf-mbt".to_owned(),
-  });
+  for mutant in [Mutant::DropItfMbtShard, Mutant::DropItfMbtGate] {
+    assert_eq!(divergence(mutant), Divergence {
+      step:     0,
+      field:    "audit",
+      expected: "ok".to_owned(),
+      actual:   "missing-itf-mbt".to_owned(),
+    });
+  }
 }
 
 #[test]

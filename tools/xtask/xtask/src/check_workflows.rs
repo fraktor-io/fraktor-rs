@@ -41,6 +41,7 @@ mod claude_review;
 mod draft_ready;
 mod fast_gates_job;
 mod heavy_dispatch;
+mod matrix_plan;
 mod parity;
 mod publisher_queue;
 mod python_debt;
@@ -402,6 +403,7 @@ fn validate(needs: Option<Value>) -> Check {
   }
   main_cadence(&ci)?;
   quint_cadence(&ci)?;
+  matrix_plan::planned_matrices(&ci)?;
   heavy_dispatch::check(&ci)?;
   let mut policy = Policy {
     layout: layout(&ci, kind),
@@ -582,13 +584,14 @@ fn main_cadence(ci: &Value) -> Check {
 // on main and workflow_dispatch run every quint part with FRAKTOR_MBT_MODE=live (#2879).
 fn quint_cadence(ci: &Value) -> Check {
   let jobs = &ci["jobs"];
-  if jobs["itf-mbt"]["if"] != ITF_MBT_IF
-    || jobs["itf-mbt"]["needs"] != json!(["pr-ci-jobs"])
+  let planned = ITF_MBT_IF.replace(" }}", " && needs.matrix-plan.result == 'success' }}");
+  if jobs["itf-mbt"]["if"] != planned
+    || jobs["itf-mbt"]["needs"] != json!(["pr-ci-jobs", "matrix-plan"])
     || !quint_job::itf_mbt_job_structural(&jobs["itf-mbt"])
   {
     return Err(
       "ci.yml: itf-mbt must run cached ITF MBT replay on every Ready pull request with zero Node.js/quint setup, \
-       replay-pool on all four shards, and trace evidence verification (ITF_MBT_IF, itf_mbt_job_structural)"
+       replay-pool on every shard, and trace evidence verification (ITF_MBT_IF, itf_mbt_job_structural)"
         .into(),
     );
   }

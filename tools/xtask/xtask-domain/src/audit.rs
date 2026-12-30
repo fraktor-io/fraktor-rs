@@ -8,8 +8,8 @@ use alloc::{
 use crate::{
   evidence::{
     binding_valid, verified, Row, RunBinding, VerifyError, EXECUTION_HOST_PLATFORMS, EXECUTION_HOST_PREFIX,
-    ITF_MBT_OBLIGATION, ITF_MBT_SHARDS, MERGE_GROUP_PREFLIGHT_OBLIGATION, MERGE_GROUP_TESTS_GATE_OBLIGATION,
-    MERGE_GROUP_TESTS_OBLIGATION, MERGE_GROUP_TESTS_SHARDS, QUINT_SHARD_PREFIX, TWO_SHARDS,
+    ITF_MBT_OBLIGATION, MATRIX_SHARDS, MERGE_GROUP_PREFLIGHT_OBLIGATION, MERGE_GROUP_TESTS_OBLIGATION,
+    QUINT_SHARD_PREFIX,
   },
   evidence_policy::{
     fast_gates_passed, is_fast_gates_companion, resolve_check_provenance, shard_index_valid, CheckScope, CompanionFacts,
@@ -103,7 +103,8 @@ fn map_primary_name(name: &str) -> Option<&'static str> {
   match name {
     | CHECK_JOB_NAME | "check" => Some("check"),
     | "Run CI / fast-gates" | "fast-gates" => Some("fast-gates"),
-    | MERGE_GROUP_TESTS_GATE_JOB_NAME | "merge-group-tests-gate" => Some(MERGE_GROUP_TESTS_GATE_OBLIGATION),
+    | MERGE_GROUP_TESTS_GATE_JOB_NAME | "merge-group-tests-gate" => Some("merge-group-tests-gate"),
+    | "Run CI / itf-mbt-gate" | "itf-mbt-gate" => Some("itf-mbt-gate"),
     | "Run CI / docs-check" | "docs-check" => Some("docs-check"),
     | "Run CI / windows" | "windows" => Some("windows"),
     | "Run CI / id-allocator" | "id-allocator" => Some("id-allocator"),
@@ -160,7 +161,7 @@ fn is_pr_syn_checker_job(event: &str, name: &str) -> bool {
 fn is_pr_quint_shards_job(event: &str, name: &str) -> bool {
   let check_tools = strip_parens(name, &["Run CI / check-tools (", "check-tools ("]);
   event == "pull_request"
-    && (check_tools.is_some_and(|shard| TWO_SHARDS.contains(&shard))
+    && (check_tools.is_some_and(|shard| MATRIX_SHARDS.contains(&shard))
       || matches!(name, CHECK_TESTS_JOB_NAME | "check-tests"))
 }
 
@@ -294,15 +295,12 @@ fn normalize_job<'a>(
     }
     return;
   }
-  for (obligation, shards, prefixes) in [
-    (MERGE_GROUP_TESTS_OBLIGATION, &MERGE_GROUP_TESTS_SHARDS[..], [
-      "Run CI / merge-group-tests (",
-      "merge-group-tests (",
-    ]),
-    (ITF_MBT_OBLIGATION, &ITF_MBT_SHARDS[..], ["Run CI / itf-mbt (", "itf-mbt ("]),
+  for (obligation, prefixes) in [
+    (MERGE_GROUP_TESTS_OBLIGATION, ["Run CI / merge-group-tests (", "merge-group-tests ("]),
+    (ITF_MBT_OBLIGATION, ["Run CI / itf-mbt (", "itf-mbt ("]),
   ] {
     if let Some(shard) = strip_parens(job.name, &prefixes) {
-      let ok = passed && shards.contains(&shard);
+      let ok = passed && MATRIX_SHARDS.contains(&shard);
       rows.push(NormalizedRow { obligation: format!("{obligation}:{shard}"), binding, passed: ok });
       return;
     }

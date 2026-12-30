@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `xtask matrix-plan`: how many shards the test matrices of `ci.yml` get.
+//!
+//! A repository variable may name the number of each. Without one, the measured weights of the
+//! items give it. `check_domain::matrix_plan` decides, and the shards of `itf-mbt` compute the same
+//! assignment from the same committed data.
+use std::{env, error::Error, fs, io::Write, path::Path};
+
+use check_domain::matrix_plan::{size, Item, MatrixSize, Setting, BUDGET};
+
+use crate::replay_pool;
+
+#[cfg(test)]
+#[path = "matrix_plan_test.rs"]
+mod tests;
+
+/// A job of `ci.yml` whose matrix has a planned number of shards.
+struct Matrix {
+  job:      &'static str,
+  variable: &'static str,
+  items:    fn(&Path) -> Result<Vec<Item>, String>,
+}
+
+const MATRICES: [Matrix; 1] =
+  [Matrix { job: "itf-mbt", variable: "ITF_MBT_SHARDS", items: replay_pool::items }];
+
+pub fn execute(args: &[String]) -> Result<(), Box<dyn Error>> {
+  let [flag, output] = args else { return Err("usage: xtask matrix-plan --github-output <file>".into()) };
+  if flag != "--github-output" {
+    return Err("usage: xtask matrix-plan --github-output <file>".into());
+  }
+  let lines = outputs(&env::current_dir()?, |variable| env::var(variable).unwrap_or_default());
+  let lines = lines.map_err(|message| format!("::error::{message}"))?;
+  print!("{lines}");
+  fs::OpenOptions::new().append(true).create(true).open(output)?.write_all(lines.as_bytes())?;
+  Ok(())
+}
+
+/// The outputs of the job `matrix-plan`, or the first reason against them. No output is written
+/// when one variable is refused.
+fn outputs(root: &Path, variable: impl Fn(&str) -> String) -> Result<String, String> {
+  let mut lines = String::new();
+  for Matrix { job, variable: name, items } in &MATRICES {
+    let setting = setting(name, &variable(name))?;
+    let size = size(setting, &items(root)?, BUDGET).ok_or_else(|| refused(name, &variable(name)))?;
+    let shards: Vec<_> = (1..=size.number()).map(|shard| shard.to_string()).collect();
+    lines += &format!("{job}-shard-count={}\n{job}-shards-json=[{}]\n", size.number(), shards.join(","));
+  }
+  Ok(lines)
+}
+
+/// A number counts only as its plain digits, so `04`, `+4` and `4 ` are refused.
+fn setting(name: &str, text: &str) -> Result<Setting, String> {
+  if text.is_empty() {
+    return Ok(Setting::Automatic);
+  }
+  let number = text.parse::<u32>().ok().filter(|number| number.to_string() == text);
+  number.map(Setting::Shards).ok_or_else(|| refused(name, text))
+}
+
+/// One line, whatever the text has: it must not carry another workflow command.
+fn refused(name: &str, text: &str) -> String {
+  let sizes = MatrixSize::ALL.map(|size| size.number().to_string()).join(", ");
+  format!("The repository variable {name} is {}, but only {sizes} are allowed.", text.escape_debug())
+}

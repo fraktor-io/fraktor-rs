@@ -41,8 +41,8 @@ on:
         description: Whether fast-gates and fast-gates-aislop both passed their last step (success, or the outcome of each by name)
         value: ${{ jobs.fast-gates.outputs.last-step-result == 'success' && jobs.fast-gates-aislop.outputs.last-step-result == 'success' && 'success' || format('gates {0}, aislop {1}', jobs.fast-gates.outputs.last-step-result, jobs.fast-gates-aislop.outputs.last-step-result) }}
       itf-mbt-ran:
-        description: Whether itf-cache-verify and all four shards of itf-mbt ran through their last step (true, or each of the five by name)
-        value: ${{ jobs.itf-cache-verify.outputs.ran == 'true' && jobs.itf-mbt.outputs.shard-1-ran == 'true' && jobs.itf-mbt.outputs.shard-2-ran == 'true' && jobs.itf-mbt.outputs.shard-3-ran == 'true' && jobs.itf-mbt.outputs.shard-4-ran == 'true' && 'true' || format('cache {0}, shard 1 {1}, shard 2 {2}, shard 3 {3}, shard 4 {4}', jobs.itf-cache-verify.outputs.ran, jobs.itf-mbt.outputs.shard-1-ran, jobs.itf-mbt.outputs.shard-2-ran, jobs.itf-mbt.outputs.shard-3-ran, jobs.itf-mbt.outputs.shard-4-ran) }}
+        description: Whether itf-cache-verify and every shard of itf-mbt passed (true, or the result of each by name)
+        value: ${{ jobs.itf-cache-verify.outputs.ran == 'true' && jobs.itf-mbt-gate.outputs.result == 'success' && 'true' || format('cache {0}, shards {1}', jobs.itf-cache-verify.outputs.ran, jobs.itf-mbt-gate.outputs.result) }}
       quint-pr-checks-needed:
         description: Whether pr-ci-jobs required quint-pr-checks for this pull_request (true, false, or empty)
         value: ${{ jobs.pr-ci-jobs.outputs.quint-pr-checks }}
@@ -298,6 +298,31 @@ jobs:
         env:
           CHECK_STEPS: ${{ toJSON(steps) }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests
+
+  # How many shards the test matrices below get. A repository variable names the number: 1, 2, 4, 8
+  # or 16, and any other value fails this job. Without a variable the measured weights of the work
+  # give it, at most 8 (`check_domain::matrix_plan`). A variable takes effect with the next run,
+  # without a pull request. It runs on every event that runs one of the matrices, so it cannot be a
+  # step of pr-ci-jobs, which the hourly run skips.
+  matrix-plan:
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      itf-mbt-shard-count: ${{ steps.plan.outputs.itf-mbt-shard-count }}
+      itf-mbt-shards-json: ${{ steps.plan.outputs.itf-mbt-shards-json }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+      - name: Plan the shards of the test matrices
+        id: plan
+        env:
+          ITF_MBT_SHARDS: ${{ vars.ITF_MBT_SHARDS }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- matrix-plan --github-output "$GITHUB_OUTPUT"
 
   # Sharded workspace nextest execution for pull_request / schedule / workflow_dispatch (#2070).
   # Each shard compiles and runs its own half of the workspace test executables, split as in
@@ -1275,16 +1300,17 @@ jobs:
   # Zero Node.js / quint CLI startup: replays every registered `job == "quint"`
   # MBT suite (including #[ignore] tests and tools/kernel-source-tests) in cache
   # mode, checks zero silent skips, and verifies FRAKTOR_MBT_TRACE_EVIDENCE coverage.
-  # Four shards split the suites by crate group (#3430). Two took a median 14.2
-  # and 13.1 minutes, at most 22.1 and 18.0. Each checks the replays it owns. The
-  # table is in tools/xtask/xtask/src/replay_pool/suites.rs.
+  # The shards split the suites by crate group (#3430), and matrix-plan gives their
+  # number. Each checks the replays it owns. The weights of the groups are in
+  # tools/xtask/xtask/src/replay_pool/plan.rs.
   itf-mbt:
-    needs: [pr-ci-jobs]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.pr-ci-jobs.outputs.docs-only != 'true' && !github.event.pull_request.draft }}
+    needs: [pr-ci-jobs, matrix-plan]
+    # Without a number of shards there is no matrix: matrix-plan has failed, and so has the run.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.pr-ci-jobs.outputs.docs-only != 'true' && !github.event.pull_request.draft && needs.matrix-plan.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(needs.matrix-plan.outputs.itf-mbt-shards-json) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1296,17 +1322,10 @@ jobs:
         && github.event.pull_request.head.repo.full_name == github.repository
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    # All suites on one shard take about 40 minutes.
+    timeout-minutes: ${{ needs.matrix-plan.outputs.itf-mbt-shard-count == '1' && 60 || 30 }}
     permissions:
       contents: read
-    # One name per shard, because the last shard to end overwrites an output that two set. The ''
-    # of the other shards overwrites nothing: "An output with an empty value is not set, so it does
-    # not override a value set by another matrix job" (GitHub workflow syntax, jobs.<job_id>.outputs).
-    outputs:
-      shard-1-ran: ${{ matrix.shard == 1 && steps.ran.outputs.ran || '' }}
-      shard-2-ran: ${{ matrix.shard == 2 && steps.ran.outputs.ran || '' }}
-      shard-3-ran: ${{ matrix.shard == 3 && steps.ran.outputs.ran || '' }}
-      shard-4-ran: ${{ matrix.shard == 4 && steps.ran.outputs.ran || '' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -1323,18 +1342,45 @@ jobs:
           FRAKTOR_MBT_MODE: cache
           FRAKTOR_MBT_TRACE_EVIDENCE: ${{ runner.temp }}/mbt-trace-evidence.jsonl
           FRAKTOR_REPO_ROOT: ${{ github.workspace }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard "${{ matrix.shard }}/4"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard "${{ matrix.shard }}/${{ needs.matrix-plan.outputs.itf-mbt-shard-count }}"
       - name: MBT replays are selected
         if: ${{ !cancelled() }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard "${{ matrix.shard }}/4" --check-selection
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard "${{ matrix.shard }}/${{ needs.matrix-plan.outputs.itf-mbt-shard-count }}" --check-selection
       - name: Verify MBT trace evidence (#1982)
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence "$RUNNER_TEMP/mbt-trace-evidence.jsonl" --root . --job quint --shard "${{ matrix.shard }}/4" --lists "$RUNNER_TEMP/mbt-test-lists"
-      # Keep this step last and without an `if`: it runs only when every
-      # step before it passed, and Fraktor CI Gate fails a run in which a
-      # shard did not reach it.
-      - name: Report that itf-mbt ran
-        id: ran
-        run: echo "ran=true" | tee -a "$GITHUB_OUTPUT"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence "$RUNNER_TEMP/mbt-trace-evidence.jsonl" --root . --job quint --shard "${{ matrix.shard }}/${{ needs.matrix-plan.outputs.itf-mbt-shard-count }}" --lists "$RUNNER_TEMP/mbt-test-lists"
+
+  # The one result of all shards for Fraktor CI Gate. One shard that fails, is cancelled or is
+  # skipped keeps the result of itf-mbt from being success; this job is then skipped, its output
+  # stays empty, and Fraktor CI Gate fails. A matrix that lost a shard would end well, so the step
+  # also compares the matrix with the number of shards.
+  itf-mbt-gate:
+    needs: [matrix-plan, itf-mbt]
+    if: ${{ !cancelled() && needs.itf-mbt.result == 'success' }}
+    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
+    runs-on: ubuntu-latest
+    # The step takes no time; 5 minutes is a floor.
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      result: ${{ steps.verdict.outputs.result }}
+    steps:
+      - name: Require every itf-mbt shard
+        id: verdict
+        shell: bash
+        env:
+          TESTS_RESULT: ${{ needs.itf-mbt.result }}
+          SHARD_COUNT: ${{ needs.matrix-plan.outputs.itf-mbt-shard-count }}
+          SHARDS_JSON: ${{ needs.matrix-plan.outputs.itf-mbt-shards-json }}
+        run: |
+          case "$SHARD_COUNT" in
+            1|2|4|8|16) shards="[$(seq "$SHARD_COUNT" | paste -sd, -)]" ;;
+            *) shards='' ;;
+          esac
+          if [[ -z "$shards" || "$SHARDS_JSON" != "$shards" || "$TESTS_RESULT" != success ]]; then
+            printf '::error::itf-mbt returned %q for the shards %q of %q.\n' "$TESTS_RESULT" "$SHARDS_JSON" "$SHARD_COUNT"
+            exit 1
+          fi
+          echo "result=success" >> "$GITHUB_OUTPUT"
 
   # Lightweight PR spec & declared-fixture checks (#2879 Phase 3): runs on
   # ubuntu-latest ONLY when a Ready non-docs pull_request touches `.qnt` specs,

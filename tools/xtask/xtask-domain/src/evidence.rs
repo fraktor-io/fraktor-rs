@@ -7,10 +7,9 @@ use alloc::{
 
 use crate::{
   evidence_policy::{
-    check_execution_host, check_itf_mbt, check_merge_group_tests, check_quint_shards, check_row, classify_event,
-    classify_stage, is_binding_valid, is_bound, part_shards_complete, shard_index_valid, verifies_live_quint,
-    BindingFacts, ExecutionHostVerdict, ItfMbtVerdict, MergeGroupTestsVerdict, QuintShardsVerdict, RowVerdict,
-    SourceKind,
+    check_execution_host, check_quint_shards, check_row, check_sharded_job, classify_event, classify_stage,
+    is_binding_valid, is_bound, part_shards_complete, shard_index_valid, verifies_live_quint, BindingFacts,
+    ExecutionHostVerdict, QuintShardsVerdict, RowVerdict, ShardedJobVerdict, SourceKind,
   },
   selection::Plan,
 };
@@ -19,15 +18,11 @@ pub const EXECUTION_HOST_PLATFORMS: [&str; 2] = ["ubuntu-latest", "macos-15-inte
 pub const EXECUTION_HOST_OBLIGATION: &str = "heavy/execution-host-link-check";
 pub const EXECUTION_HOST_PREFIX: &str = "heavy/execution-host-link-check:";
 pub const MERGE_GROUP_PREFLIGHT_OBLIGATION: &str = "merge-group-preflight";
-/// The shards of each job that a matrix splits in two. A row names one as `<obligation>:<shard>`.
-pub const TWO_SHARDS: [&str; 2] = ["1", "2"];
 pub const ITF_MBT_OBLIGATION: &str = "itf-mbt";
-/// The shards of `itf-mbt`. A row names one as `itf-mbt:<shard>`.
-pub const ITF_MBT_SHARDS: [&str; 4] = ["1", "2", "3", "4"];
 pub const MERGE_GROUP_TESTS_OBLIGATION: &str = "merge-group-tests";
-pub const MERGE_GROUP_TESTS_GATE_OBLIGATION: &str = "merge-group-tests-gate";
-/// Every shard that `MERGE_GROUP_TEST_SHARDS` can give.
-pub const MERGE_GROUP_TESTS_SHARDS: [&str; 16] =
+/// Every shard that a repository variable can give a matrix. A row names one as
+/// `<obligation>:<shard>`, and the job that joins them as `<obligation>-gate`.
+pub const MATRIX_SHARDS: [&str; 16] =
   ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"];
 pub const QUINT_SHARD_PREFIX: &str = "quint-shard:";
 
@@ -168,49 +163,25 @@ fn verify_execution_host(seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
   }
 }
 
-/// A shard of `obligation` that `known` does not name, and whether each known one passed.
-fn shards_of<'a, const N: usize>(
-  obligation: &str,
-  known: [&str; N],
-  seen: &BTreeSet<&'a str>,
-) -> (Option<&'a str>, [bool; N]) {
+/// Every shard of `obligation` must have passed, and the job behind them that knows how many there
+/// are. The matrix has `least` shards at least.
+fn verify_sharded_job(obligation: &str, least: u8, seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
   let shards = || seen.iter().filter_map(|ob| ob.strip_prefix(obligation)?.strip_prefix(':'));
-  (shards().find(|shard| !known.contains(shard)), known.map(|shard| shards().any(|seen| seen == shard)))
-}
-
-/// Every shard of `merge-group-tests` must have passed, and the job behind them that knows how many
-/// there are.
-fn verify_merge_group_tests(seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
-  let obligation = MERGE_GROUP_TESTS_OBLIGATION;
-  let (unknown, shards) = shards_of(obligation, MERGE_GROUP_TESTS_SHARDS, seen);
+  let unknown = shards().find(|shard| !MATRIX_SHARDS.contains(shard));
+  let shards = MATRIX_SHARDS.map(|shard| shards().any(|seen| seen == shard));
+  let gate = format!("{obligation}-gate");
   let row = |shard: &str| format!("{obligation}:{shard}");
   let passed = shards.iter().filter(|passed| **passed).count() as u8;
   let highest = shards.iter().rposition(|passed| *passed).map_or(0, |at| at as u8 + 1);
-  match check_merge_group_tests(unknown.is_some(), seen.contains(MERGE_GROUP_TESTS_GATE_OBLIGATION), passed, highest) {
-    | MergeGroupTestsVerdict::Ok => Ok(()),
-    | MergeGroupTestsVerdict::MalformedShard => Err(VerifyError::MalformedShard(row(unknown.unwrap_or_default()))),
-    | MergeGroupTestsVerdict::MissingAll => Err(VerifyError::MissingObligation(obligation.to_string())),
-    | MergeGroupTestsVerdict::MissingShard => {
-      let first = shards.iter().position(|passed| !passed).map_or("", |at| MERGE_GROUP_TESTS_SHARDS[at]);
+  match check_sharded_job(unknown.is_some(), seen.contains(gate.as_str()), least, passed, highest) {
+    | ShardedJobVerdict::Ok => Ok(()),
+    | ShardedJobVerdict::MalformedShard => Err(VerifyError::MalformedShard(row(unknown.unwrap_or_default()))),
+    | ShardedJobVerdict::MissingAll => Err(VerifyError::MissingObligation(obligation.to_string())),
+    | ShardedJobVerdict::MissingShard => {
+      let first = shards.iter().position(|passed| !passed).map_or("", |at| MATRIX_SHARDS[at]);
       Err(VerifyError::MissingObligation(row(first)))
     },
-    | MergeGroupTestsVerdict::MissingGate => {
-      Err(VerifyError::MissingObligation(MERGE_GROUP_TESTS_GATE_OBLIGATION.to_string()))
-    },
-  }
-}
-
-/// All four shards of `itf-mbt` must have passed.
-fn verify_itf_mbt(seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
-  let obligation = ITF_MBT_OBLIGATION;
-  let (unknown, [first, second, third, fourth]) = shards_of(obligation, ITF_MBT_SHARDS, seen);
-  match check_itf_mbt(unknown.is_some(), first, second, third, fourth) {
-    | ItfMbtVerdict::Ok => Ok(()),
-    | ItfMbtVerdict::MalformedShard => {
-      Err(VerifyError::MalformedShard(format!("{obligation}:{}", unknown.unwrap_or_default())))
-    },
-    | ItfMbtVerdict::MissingAll => Err(VerifyError::MissingObligation(obligation.to_string())),
-    | ItfMbtVerdict::MissingShard(shard) => Err(VerifyError::MissingObligation(format!("{obligation}:{shard}"))),
+    | ShardedJobVerdict::MissingGate => Err(VerifyError::MissingObligation(gate)),
   }
 }
 
@@ -272,11 +243,11 @@ pub fn verified(plan: &Plan, expected: RunBinding<'_>, rows: &[Row<'_>]) -> Resu
       continue;
     }
     if *req == MERGE_GROUP_TESTS_OBLIGATION {
-      verify_merge_group_tests(&seen)?;
+      verify_sharded_job(MERGE_GROUP_TESTS_OBLIGATION, 2, &seen)?;
       continue;
     }
     if *req == ITF_MBT_OBLIGATION {
-      verify_itf_mbt(&seen)?;
+      verify_sharded_job(ITF_MBT_OBLIGATION, 1, &seen)?;
       continue;
     }
     if !seen.contains(req) {

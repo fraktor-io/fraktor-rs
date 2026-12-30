@@ -21,78 +21,46 @@ set_option maxRecDepth 2048
 
 namespace check_domain
 
-/-- [check_domain::replay_shards::CACHED_SHARDS]
-    Source: 'check-domain/src/replay_shards.rs', lines 10:0-10:35
+/-- [check_domain::replay_shards::{check_domain::replay_shards::Shards}::owner]:
+    Source: 'check-domain/src/replay_shards.rs', lines 20:2-25:3
     Visibility: public -/
-@[global_simps, irreducible]
-def replay_shards.CACHED_SHARDS : Std.Usize := 4#usize
-
-/-- [check_domain::replay_shards::{check_domain::replay_shards::Group}::cached_shard]:
-    Source: 'check-domain/src/replay_shards.rs', lines 42:2-49:3
-    Visibility: public -/
-def replay_shards.Group.cached_shard
-  (self : replay_shards.Group) : Result Std.Usize := do
+def replay_shards.Shards.owner
+  (self : replay_shards.Shards) : Result (Option Std.Usize) := do
   match self with
-  | replay_shards.Group.Actor => ok 2#usize
-  | replay_shards.Group.ActorAdaptor => ok 1#usize
-  | replay_shards.Group.ActorTyped => ok 3#usize
-  | replay_shards.Group.Coordination => ok 2#usize
-  | replay_shards.Group.Edge => ok 1#usize
-  | replay_shards.Group.KernelSource => ok 4#usize
-  | replay_shards.Group.Persistence => ok 3#usize
-  | replay_shards.Group.Remote => ok 1#usize
-  | replay_shards.Group.Stream => ok 2#usize
-  | replay_shards.Group.Tools => ok 4#usize
-
-/-- [check_domain::replay_shards::{check_domain::replay_shards::Shard}::owner]:
-    Source: 'check-domain/src/replay_shards.rs', lines 63:2-69:3
-    Visibility: public -/
-def replay_shards.Shard.owner
-  (self : replay_shards.Shard) (shards : replay_shards.Shards)
-  (group : replay_shards.Group) :
-  Result (Option Std.Usize)
-  := do
-  match self with
-  | replay_shards.Shard.Live _ =>
-    match shards with
-    | replay_shards.Shards.Each => ok none
-    | replay_shards.Shards.One owner => ok (some owner)
-  | replay_shards.Shard.Cached _ =>
-    let i ← replay_shards.Group.cached_shard group
-    ok (some i)
+  | replay_shards.Shards.Each => ok none
+  | replay_shards.Shards.One owner => ok (some owner)
 
 /-- [check_domain::replay_shards::{check_domain::replay_shards::Shard}::runs]:
-    Source: 'check-domain/src/replay_shards.rs', lines 71:2-77:3
+    Source: 'check-domain/src/replay_shards.rs', lines 70:2-75:3
     Visibility: public -/
 def replay_shards.Shard.runs
-  (self : replay_shards.Shard) (shards : replay_shards.Shards)
-  (group : replay_shards.Group) :
+  (self : replay_shards.Shard) (shards : replay_shards.Shards) :
   Result Bool
   := do
-  let number ←
-    match self with
-    | replay_shards.Shard.Live number1 => ok number1
-    | replay_shards.Shard.Cached number1 => ok number1
-  let o ← replay_shards.Shard.owner self shards group
-  match o with
-  | none => ok true
-  | some owner => ok (owner = number)
+  match shards with
+  | replay_shards.Shards.Each => ok true
+  | replay_shards.Shards.One owner => ok (owner = self.number)
+
+/-- [check_domain::replay_shards::{check_domain::replay_shards::Shard}::leaves_to_another]:
+    Source: 'check-domain/src/replay_shards.rs', lines 79:2-81:3
+    Visibility: public -/
+def replay_shards.Shard.leaves_to_another
+  (self : replay_shards.Shard) (owner : Std.Usize) : Result Bool := do
+  if 1#usize <= owner
+  then if owner <= self.shards
+       then ok (owner != self.number)
+       else ok false
+  else ok false
 
 /-- [check_domain::replay_shards::{check_domain::replay_shards::Shard}::part_of]:
-    Source: 'check-domain/src/replay_shards.rs', lines 80:2-86:3
+    Source: 'check-domain/src/replay_shards.rs', lines 84:2-89:3
     Visibility: public -/
 def replay_shards.Shard.part_of
-  (self : replay_shards.Shard) (shards : replay_shards.Shards)
-  (group : replay_shards.Group) :
+  (self : replay_shards.Shard) (shards : replay_shards.Shards) :
   Result (Option Std.Usize)
   := do
-  let number ←
-    match self with
-    | replay_shards.Shard.Live number1 => ok number1
-    | replay_shards.Shard.Cached number1 => ok number1
-  let o ← replay_shards.Shard.owner self shards group
-  match o with
-  | none => ok (some number)
-  | some _ => ok none
+  match shards with
+  | replay_shards.Shards.Each => ok (some self.number)
+  | replay_shards.Shards.One _ => ok none
 
 end check_domain

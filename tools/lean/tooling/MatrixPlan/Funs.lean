@@ -106,7 +106,7 @@ def matrix_plan.ceil_div (n : Std.U64) (d : Std.U64) : Result Std.U64 := do
   if n = 0#u64
   then ok 0#u64
   else
-    if d = 0#u64
+    if d <= 1#u64
     then ok n
     else let i ← n - 1#u64
          let i1 ← i / d

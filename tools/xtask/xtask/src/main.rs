@@ -33,6 +33,7 @@ mod lean_lint;
 mod lean_lock;
 mod ledger_scala_cases;
 mod light_check;
+mod matrix_plan;
 mod mbt_fidelity;
 mod mbt_manifest;
 mod mbt_negative;
@@ -220,6 +221,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "itf-cache" => Some(exit_on_err(itf_cache::execute(rest))),
     | "workflow-route" => Some(workflow_route::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "merge-group-gate" => Some(merge_group_gate::execute(args).map_err(|e| eprintln!("{e}")).ok()),
+    | "matrix-plan" => Some(exit_on_err(matrix_plan::execute(rest))),
     | "merge-group-scope" => Some(merge_group_scope::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "merge-group-split" if rest.is_empty() => Some(exit_on_err(merge_group_split::run())),
     | "merge-line" => Some(exit_on_err(merge_line::execute(rest))),

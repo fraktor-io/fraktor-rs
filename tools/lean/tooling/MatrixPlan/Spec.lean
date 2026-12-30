@@ -10,7 +10,10 @@ weights are natural numbers here, with the cap that a sum has in 64 bits.
 | `num` | `SIZES` |
 | `neededOf` | `neededOf` |
 | `Automatic` | `automaticOf`, `automaticIsLeast`, `automaticLeavesRunners` |
-| `Lpt` | `assignOf`, `everyItemHasOneShard` |
+| `loadOf` | `loadOf` |
+| `Heaviest` | `isNext` |
+| `Lightest` | `isLightest` |
+| `Lpt` | `assignPart`, `everyItemHasOneShard` |
 -/
 namespace MatrixPlan.Spec
 
