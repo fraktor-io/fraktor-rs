@@ -34,6 +34,7 @@ use std::{
     mpsc::{channel, Receiver, Sender},
     Arc, Mutex,
   },
+  thread::sleep,
   time::Duration,
 };
 
@@ -67,6 +68,8 @@ const MODEL: &str = "default_dispatcher_concurrency_contract";
 /// The number of walks, and the steps of each.
 const WALKS: (usize, usize) = (20, 14);
 const ACTORS: i64 = 8;
+/// How long nothing comes before an actor counts as one that no thread is left for.
+const QUIET: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Debug, Deserialize)]
 struct Observed {
@@ -107,13 +110,22 @@ impl DefaultDispatcher {
     }
   }
 
-  /// How long an actor may need to get inside `receive`. One of a broken dispatcher never does.
-  fn limit(self) -> Duration {
-    TestTimeFactor::from_env().dilated(match self {
-      | Self::Unset => Duration::from_secs(5),
-      | Self::OneThread => Duration::from_millis(20),
-    })
+  /// How many actors have to get inside `receive` together, if as many have a message.
+  const fn places(self) -> usize {
+    match self {
+      | Self::Unset => usize::MAX,
+      | Self::OneThread => 1,
+    }
   }
+}
+
+fn dilated(duration: Duration) -> Duration {
+  TestTimeFactor::from_env().dilated(duration)
+}
+
+/// How long something that has to come may take, such as the start of the first thread.
+fn limit() -> Duration {
+  dilated(Duration::from_secs(5))
 }
 
 enum Event {
@@ -125,11 +137,17 @@ enum Event {
 
 struct Stays {
   number: i64,
+  start: Duration,
   events: UnboundedSender<Event>,
   go: Arc<Mutex<Receiver<()>>>,
 }
 
 impl Actor for Stays {
+  fn pre_start(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    sleep(self.start);
+    Ok(())
+  }
+
   fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     let events = self.events.clone();
     drop(task::spawn(async move { events.send(Event::Ran) }));
@@ -144,7 +162,7 @@ impl Actor for Stays {
 struct World {
   runtime: Runtime,
   system: ActorSystem,
-  limit: Duration,
+  places: usize,
   actors: BTreeMap<i64, ActorRef>,
   sender: ActorRef,
   /// An actor returns for each unit, and for each message once its sender is gone.
@@ -157,7 +175,8 @@ struct World {
 }
 
 impl World {
-  fn new(workers: usize, dispatcher: DefaultDispatcher) -> Self {
+  /// A system whose actors take `start` to start.
+  fn new(workers: usize, dispatcher: DefaultDispatcher, start: Duration) -> Self {
     let runtime = match workers {
       | 0 => Builder::new_current_thread().enable_time().build(),
       | workers => Builder::new_multi_thread().worker_threads(workers).enable_time().build(),
@@ -175,7 +194,7 @@ impl World {
     let mut system = ActorSystem::create_with_setup("TokioTogether", setup).expect("the system starts");
     let actors = gates.into_iter().map(|(number, go)| {
       let events = reports.clone();
-      let props = Props::new(move || Stays { number, events: events.clone(), go: Arc::clone(&go) });
+      let props = Props::new(move || Stays { number, start, events: events.clone(), go: Arc::clone(&go) });
       (number, system.actor_of(props))
     });
     let actors = actors.collect();
@@ -183,7 +202,7 @@ impl World {
     Self {
       runtime,
       system,
-      limit: dispatcher.limit(),
+      places: dispatcher.places(),
       actors,
       sender,
       go,
@@ -219,23 +238,46 @@ impl World {
     }
   }
 
-  /// Whether each actor with a message is inside `receive`, and the runtime ran what they spawned.
-  fn is_at_rest(&self) -> bool {
-    self.ran == self.entered
-      && self.released == self.seen.processed
-      && self
-        .released
-        .iter()
-        .all(|(actor, released)| self.seen.inside.contains(actor) == (self.seen.received[actor] > *released))
+  /// The actors with a message that they have not been let go for.
+  fn due(&self) -> BTreeSet<i64> {
+    self
+      .released
+      .iter()
+      .filter(|(actor, released)| self.seen.received[actor] > **released)
+      .map(|(actor, _)| *actor)
+      .collect()
   }
 
-  /// Notes what the actors tell until nothing more has to come, or until the limit.
+  /// Whether nothing more has to come: the actors with a message are inside `receive`, as many as have
+  /// a place, those let go have returned, and the runtime ran what they spawned.
+  fn is_at_rest(&self) -> bool {
+    let due = self.due();
+    self.ran == self.entered
+      && self.released == self.seen.processed
+      && self.seen.inside.is_subset(&due)
+      && self.seen.inside.len() >= due.len().min(self.places)
+  }
+
+  /// Notes the next thing that the actors tell. Returns `false` if nothing comes within `limit`.
+  fn note_next(&mut self, limit: Duration) -> bool {
+    let events = &mut self.events;
+    let Ok(event) = self.runtime.block_on(async { timeout(limit, events.recv()).await }) else { return false };
+    self.note(event.expect("the actors live"));
+    true
+  }
+
+  /// Notes what the actors tell until nothing more has to come, or until the limit. An actor that has
+  /// no place then gets [`QUIET`] to show that it gets inside all the same.
   fn await_rest(&mut self) {
-    while !self.is_at_rest() {
-      let limit = self.limit;
-      let events = &mut self.events;
-      let Ok(event) = self.runtime.block_on(async { timeout(limit, events.recv()).await }) else { return };
-      self.note(event.expect("the actors live"));
+    loop {
+      while !self.is_at_rest() {
+        if !self.note_next(limit()) {
+          return;
+        }
+      }
+      if self.seen.inside.len() == self.due().len() || !self.note_next(dilated(QUIET)) {
+        return;
+      }
     }
   }
 }
@@ -243,8 +285,7 @@ impl World {
 impl Drop for World {
   fn drop(&mut self) {
     self.go.clear();
-    let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
-    let ended = self.runtime.block_on(async { timeout(limit, self.system.terminate()).await });
+    let ended = self.runtime.block_on(async { timeout(limit(), self.system.terminate()).await });
     ended.expect("the system ends within the limit");
   }
 }
@@ -271,7 +312,7 @@ impl ReplayDriver for Together {
       return Ok(());
     }
     if action == "init" {
-      self.world = Some(World::new(self.workers, self.dispatcher));
+      self.world = Some(World::new(self.workers, self.dispatcher, Duration::ZERO));
       return Ok(());
     }
     let world = self.world.as_mut().expect("a walk starts with init");
@@ -352,9 +393,10 @@ fn assert_matches_the_model(mode: ReplayMode) {
 
 fn assert_rejects_each_flaw(mode: ReplayMode) {
   for workers in RUNTIMES {
-    let one_thread = replay("step", mode, workers, DefaultDispatcher::OneThread).1;
+    let (most, one_thread) = replay("step", mode, workers, DefaultDispatcher::OneThread);
     let no_second_actor = differences_after("send", &[("inside", "2", "1")]);
     assert_eq!(one_thread, no_second_actor, "one thread has no place for the second actor");
+    assert_eq!(most, 1, "one thread has one actor inside receive");
 
     let waits = replay("mutantStepSendWaits", mode, workers, DefaultDispatcher::Unset).1;
     assert_eq!(waits.keys().collect::<Vec<_>>(), ["mutantSendWaits"], "only the actor that waits differs");
@@ -389,4 +431,24 @@ fn actors_of_the_default_dispatcher_run_together_in_cached_walks() {
 #[test]
 fn actors_that_wait_for_each_other_leave_the_cached_walks() {
   assert_rejects_each_flaw(ReplayMode::Cache);
+}
+
+/// A thread that starts late is not one that is taken (#3774).
+#[test]
+fn a_late_start_of_the_only_thread_is_no_missing_place() {
+  for workers in RUNTIMES {
+    let mut world = World::new(workers, DefaultDispatcher::OneThread, dilated(QUIET * 5));
+    world.send(1);
+    world.await_rest();
+    assert_eq!(world.seen.inside, BTreeSet::from([1]), "{workers} workers: the first actor has the thread");
+    world.send(2);
+    world.await_rest();
+    assert_eq!(world.seen.inside, BTreeSet::from([1]), "{workers} workers: the second actor has no place");
+    world.finish(1);
+    world.await_rest();
+    assert_eq!(world.seen.inside, BTreeSet::from([2]), "{workers} workers: the second actor gets the free thread");
+    world.finish(2);
+    world.await_rest();
+    assert_eq!(world.seen.processed, world.seen.received, "{workers} workers: no message is lost");
+  }
 }
