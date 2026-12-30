@@ -1,0 +1,19 @@
+{
+  "issue": 61,
+  "tracking_issue": 61,
+  "behavior": "The TCP extension binds, accepts, connects and transfers in push mode as Pekko does. A command that finds no place comes back in a `CommandFailed` with the same object. A connection acknowledges a write when the host has taken all of it, refuses a second one, and tells the writer, the handler and the closer how it ended once its socket is closed",
+  "spec": "crates/actor/kernel/specs/interface/tcp_connection_contract.qnt",
+  "module": "tcp_connection_contract",
+  "run": "writeIsAckedWhenDoneTest",
+  "replay": "actor-tcp-connection",
+  "evidence": {
+    "operation": "Run the TCP extension with its real actors in an actor system that the test drives, on a network that completes requests, takes bytes and closes sockets only when the walk says so",
+    "observation": "After each step, the answers with their receivers and senders, the listener, the phase of each socket at the network, the interests that are asked for, the bytes that were sent and the connections that were dropped equal the model. At the end of each walk nobody but the test holds the network",
+    "pending": {
+      "quint": "Locally, quint test passes the 21 runs, and the invariant holds in 4,000 random walks of 25 steps; no CI run is recorded yet",
+      "reach": "Locally, tcp_connection_matches_cached_walks passes on 160 cached walks that take each action; no CI run is recorded yet",
+      "rust": "Locally, tcp_connection_rejects_each_cached_mutant stops at each of the seven mutants and at no other step; no CI run is recorded yet",
+      "before_fix": "The listener and the connection are new, so there is no earlier behavior to compare with"
+    }
+  }
+}

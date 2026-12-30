@@ -566,6 +566,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "async_dns_resolver_mbt_test",
       "--test",
+      "tcp_connection_mbt_test",
+      "--test",
       "simple_dns_cache_mbt_test",
       "--test",
       "run_failure_types_mbt_test",
