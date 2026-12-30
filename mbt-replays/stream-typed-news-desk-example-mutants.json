@@ -1,0 +1,16 @@
+{
+  "spec": "crates/stream-typed/kernel/specs/impl/stream_typed_news_desk_example_impl.qnt",
+  "source": "examples/tests/stream_typed_pubsub_materializer_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-examples",
+  "target_files": [
+    "examples/src/stream_typed_pubsub_materializer.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-examples",
+  "target": "stream_typed_pubsub_materializer_mbt_test",
+  "test": "the_desk_rejects_each_mutant",
+  "job": "quint",
+  "step": "Examples MBT"
+}
