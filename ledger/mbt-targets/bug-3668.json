@@ -10,7 +10,7 @@
     "observation": "The optional reference that closes the cycle is missing, the required one is an error, and two definitions of `b` close a cycle only for the object around the reader",
     "pending": {
       "quint": "Locally, quint test passes 5 runs, and mutantsBreakTheInvariantTest breaks the invariant three times; no CI run is recorded yet",
-      "reach": "Locally, whole_concatenations_match_the_cached_walks reaches all 54 documents on the cached traces; the live run has not run locally, and no CI run is recorded yet",
+      "reach": "The local cached and live replays both reach all 54 documents. No CI run is recorded yet.",
       "rust": "Locally, whole_concatenations_reject_the_cached_mutants names the document, the mode and the field that differ; no CI run is recorded yet",
       "before_fix": "Locally, on the resolver before the fix, the cached walks stop at `a = {o = {x = 1, z = ${?b.o.x}}}, b = {y = 1} ${?a}`, one pass, reader: expected LeftOut, got Written; no CI run is recorded"
     }

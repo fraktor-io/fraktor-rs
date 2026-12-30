@@ -11,8 +11,7 @@
 // Behavioral reference: Lightbend `config` v1.4.9 (Apache-2.0, #974 exception):
 // - `HOCON.md#substitutions`: required `${path}` fails when absent; optional
 //   `${?path}` removes its field when absent; cycles without optional links fail.
-// - `HOCON.md:714-717`: a cycle is a missing value for an optional link, so a cycle
-//   that has one is never reported as a cycle.
+// - `HOCON.md:714-717,849-853`: a cycle is a missing value for the optional link that closes it.
 // - `HOCON.md#duplicate-keys-and-object-merging`: merge stacks resolve in
 //   definition order with the winning (last-defined) layer evaluated first.
 // - `ConfigSubstitutionTest.scala`: `resolveMissingThrows`, `chainSubstitutions`,
@@ -36,9 +35,9 @@
 //   `HOCON.md:669-678`: the field that is being evaluated stays self-referential on every way through other fields.
 // - `HOCON.md:669-678,745-761`: with `a = ${b}`, the entry `b.l` is the value of the field `a.l`, so `${a.l}` in it is a
 //   self-reference and resolves to the overridden value of `a.l`. The entry is no object and no list, so
-//   `HOCON.md:684-691` does not exclude it. The values were also observed on the published jar. It differs in one
-//   order of evaluation: `0 = ${b.l}, a = ${b} {m = 1}` with `${?a.l}` in `b.l` is a cycle there. This contract follows
-//   `HOCON.md:714-717`, where the optional link of a cycle is missing.
+//   `HOCON.md:684-691` does not exclude it. With `0 = ${b.l}, a = ${b} {m = 1}`, the lookup of `${?a.l}` in `b.l`
+//   needs the whole concatenation. The required `${b}` closes the cycle, with or without a lower `a.l`, as observed
+//   on the published config 1.4.9 jar (`HOCON.md:331-346,714-717,849-853`).
 // - `HOCON.md:738-746`: the self-reference in `a = ${a}` refers to the overridden field `a`, so it reads the lower layers
 //   of `a` and of no other field. `HOCON.md:197-205,398-399`: a field on the way there, `b.x.z = 3, b = ${a}`, still
 //   merges with its own layers, and `b = {x.z = 3} ${a}` with the object before the reference. The published jar gives
@@ -443,6 +442,9 @@ module config_resolution {
 
   // Mutant 27: an entry inside a field closes a cycle when it has the path of that field, without any reference.
   action initCopyClosesCycle = initWith("copyClosesCycle", "edit")
+
+  // Mutant 28: the optional entry lookup hides a cycle at a required operand of the concatenation.
+  action initEntryDropsRequired = initWith("entryDropsRequired", "edit")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -921,7 +923,8 @@ module config_resolution {
 
   action runEntry(shape: str, start: str, k: str): bool = {
     val readsBelow = fbKind.get("a") == "lit" and start != "b.l"
-    val isCycle = not(readsBelow) and k == "req"
+    val needsObject = shape == "object" and start == "b.l" and rule != "entryDropsRequired"
+    val isCycle = needsObject or (not(readsBelow) and k == "req")
     val elements = if (isCycle) [] else entryElements(readsBelow, rule)
     all {
       phase == "edit",
@@ -964,12 +967,14 @@ module config_resolution {
     reference.get("name") != "own" implies ys == xs,
   }
 
-  // It reads the lower value of the field that led to it, and without one it is a cycle that `?` leaves out.
+  // When the entry of b is read first, the required operand of the concatenation leads back to b.
   val entryKeepsBelow: bool = phase == "entry" implies {
     val hasBelow = fbKind.get("a") == "lit" and reference.get("start") != "b.l"
+    val requiredOperand = reference.get("start") == "b.l" and reference.get("name") == "object"
     and {
       xs.indices().exists(i => xs[i] == 1) == hasBelow,
-      (reference.get("outcome") == "cycle") == (not(hasBelow) and reference.get("kind") == "req"),
+      (reference.get("outcome") == "cycle") == (not(hasBelow) and (reference.get("kind") == "req" or requiredOperand)),
+      requiredOperand implies (xs == [] and ys == []),
     }
   }
 
@@ -1532,6 +1537,27 @@ module config_resolution {
   run entryReadFirstClosesACycleTest =
     init.then(setFallbackLit("a")).then(runEntry("direct", "b.l", "req"))
       .expect(reference.get("outcome") == "cycle" and invariant)
+
+  // The required `${b}` in `a = ${b} {m = 1}` reaches the entry that is being read first.
+  run requiredOperandClosesACycleTest =
+    init.then(runEntry("object", "b.l", "opt"))
+      .expect(reference.get("outcome") == "cycle" and invariant)
+
+  run requiredOperandClosesACycleWithLowerEntryTest =
+    init.then(setFallbackLit("a")).then(runEntry("object", "b.l", "opt"))
+      .expect(reference.get("outcome") == "cycle" and invariant)
+
+  run optionalEntryReadThroughTheConcatenationTest =
+    init.then(runEntry("object", "a.l", "opt"))
+      .expect(xs == [2] and ys == [2] and invariant)
+
+  run bugEntryDropsRequiredTest =
+    initEntryDropsRequired.then(runEntry("object", "b.l", "opt"))
+      .expect(not(entryKeepsBelow) and xs == [2] and ys == [2])
+
+  run bugEntryDropsRequiredWithLowerEntryTest =
+    initEntryDropsRequired.then(setFallbackLit("a")).then(runEntry("object", "b.l", "opt"))
+      .expect(not(entryKeepsBelow) and xs == [2] and ys == [2])
 
   run bugEntryAppendsTwiceTest =
     initEntryAppendsTwice.then(setFallbackLit("a")).then(runEntry("direct", "", "req"))

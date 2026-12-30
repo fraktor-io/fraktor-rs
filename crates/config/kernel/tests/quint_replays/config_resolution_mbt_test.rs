@@ -963,10 +963,16 @@ fn build_entry_hocon(shape: &str, start: &str, mark: &str, has_lower: bool) -> S
     }
 }
 
-/// Compares the entry of `a` and then the one of `b`. Returns every shape and start with the elements of the entry, or
-/// with "cycle".
-fn replay_entry_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String, String, String)>, Mismatch> {
-  let mut seen = BTreeSet::new();
+#[derive(Debug, Default)]
+struct EntryCoverage {
+  outcomes: BTreeSet<(String, String, String)>,
+  /// Whether a lower entry existed when the optional lookup reached the required operand first.
+  required_operand: BTreeSet<bool>,
+}
+
+/// Compares the entry of `a` and then the one of `b`, including which lookups close a cycle.
+fn replay_entry_traces(traces: &[ConfigValue]) -> Result<EntryCoverage, Mismatch> {
+  let mut seen = EntryCoverage::default();
   for (trace_index, trace) in traces.iter().enumerate() {
     for (step_index, state) in extract_states(trace).iter().enumerate() {
       let action = field_str(state, "mbt::actionTaken");
@@ -976,7 +982,8 @@ fn replay_entry_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String, Strin
       let reference = field_str_map(state, "reference");
       let (shape, start) = (&reference["name"], &reference["start"]);
       let mark = if reference["kind"] == "opt" { "?" } else { "" };
-      let document = build_entry_hocon(shape, start, mark, field_str_map(state, "fbKind")["a"] == "lit");
+      let has_lower = field_str_map(state, "fbKind")["a"] == "lit";
+      let document = build_entry_hocon(shape, start, mark, has_lower);
       let resolved = Config::parse_str(&document).expect("valid document").resolve();
       let read = |path: &str| match &resolved {
         | Ok(config) => config.get_int_list(path).map_or_else(
@@ -1013,7 +1020,11 @@ fn replay_entry_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String, Strin
           });
         }
       }
-      seen.insert((shape.clone(), start.clone(), expect("xs")));
+      let outcome = expect("xs");
+      if shape == "object" && start == "b.l" && mark == "?" && outcome == "cycle" {
+        seen.required_operand.insert(has_lower);
+      }
+      seen.outcomes.insert((shape.clone(), start.clone(), outcome));
     }
   }
   Ok(seen)
@@ -1029,19 +1040,35 @@ fn config_resolution_matches_entries_of_referenced_objects() {
     replay_entry_traces,
   )
   .expect("an entry of a referenced object must read the layer below once");
+  assert_eq!(seen.required_operand, BTreeSet::from([false, true]), "the required operand must close both cycles");
   for shape in ["direct", "hops", "object", "own"] {
-    for (start, outcomes) in
-      [("", &["1,2", "2", "cycle"][..]), ("a.l", &["1,2", "2", "cycle"]), ("b.l", &["2", "cycle"])]
-    {
-      if (shape, start) == ("own", "b.l") {
-        continue;
-      }
+    for start in ["", "a.l", "b.l"] {
+      let outcomes = match (shape, start) {
+        | ("own", "b.l") => continue,
+        | ("object", "b.l") => &["cycle"][..],
+        | (_, "b.l") => &["2", "cycle"],
+        | _ => &["1,2", "2", "cycle"],
+      };
       for outcome in outcomes {
         let walk = (shape.to_owned(), start.to_owned(), (*outcome).to_owned());
-        assert!(seen.contains(&walk), "no {walk:?}: {seen:?}");
+        assert!(seen.outcomes.contains(&walk), "no {walk:?}: {seen:?}");
       }
     }
   }
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_entry_drops_required() {
+  let mismatch = run_mbt(
+    SPEC,
+    entry_walks("initEntryDropsRequired"),
+    "config_resolution_mbt_test::config_resolution_rejects_entry_drops_required",
+    replay_entry_traces,
+  )
+  .expect_err("an optional lookup that hides the required operand's cycle must diverge");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyEntry", "xs"));
+  assert_eq!((mismatch.expected.as_str(), mismatch.actual.as_str()), ("2", "cycle"));
 }
 
 #[test]
