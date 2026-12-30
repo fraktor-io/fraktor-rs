@@ -36,13 +36,14 @@ pub struct PreparedBoundary {
   boundary: Arc<dyn ShardBoundary>,
   setup: ActorSystemSetup,
   runs_itself: bool,
+  caller_keeps_time: bool,
 }
 
 impl PreparedBoundary {
   /// Runs the system on `boundary`, which no other system uses, and creates it
   /// with `setup`. The caller of the system may drive it.
   pub const fn new(boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self {
-    Self { boundary, setup, runs_itself: false }
+    Self { boundary, setup, runs_itself: false, caller_keeps_time: false }
   }
 
   /// Leaves all the work of the system to the threads of its dispatchers and its
@@ -56,6 +57,16 @@ impl PreparedBoundary {
   #[must_use]
   pub const fn running_itself(mut self) -> Self {
     self.runs_itself = true;
+    self
+  }
+
+  /// Leaves the timers of the system to the calls of the caller that drives it, even
+  /// where the boundary and the setup would let the default scheduler, or that of an
+  /// extension, have a thread. So a manual clock that stands still moves nothing behind
+  /// the caller.
+  #[must_use]
+  pub const fn without_scheduler_thread(mut self) -> Self {
+    self.caller_keeps_time = true;
     self
   }
 
@@ -110,6 +121,11 @@ impl PreparedBoundary {
   /// Returns whether no caller may drive the system.
   pub(crate) const fn runs_itself(&self) -> bool {
     self.runs_itself
+  }
+
+  /// Returns whether the schedulers of the system get no thread.
+  pub(crate) const fn caller_keeps_time(&self) -> bool {
+    self.caller_keeps_time
   }
 
   /// Returns the boundary and the setup of the system.

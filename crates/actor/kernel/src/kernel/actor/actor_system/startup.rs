@@ -306,13 +306,14 @@ impl ActorSystem {
   ) -> Result<Self, ConfigurationError> {
     Self::require_valid_name(name);
     let runs_itself = prepared.runs_itself();
+    let caller_keeps_time = prepared.caller_keeps_time();
     let (boundary, setup) = prepared.into_parts();
     let setup = setup.with_module_dispatchers();
     let fatal_error_settings = setup.get::<FatalErrorSettings>().copied().unwrap_or_default();
     let failure_catcher = failure_catcher.map(|catcher| Self::described(catcher, &setup));
     let boundary_weak = Arc::downgrade(&boundary);
     let mut parts = SystemParts::new(name, &boundary, &setup, failure_catcher.clone());
-    parts.platform = parts.platform.with_runs_itself(runs_itself);
+    parts.platform = parts.platform.with_runs_itself(runs_itself).with_caller_keeps_time(caller_keeps_time);
     // Pekko stops the scheduler when provider or later constructor work throws
     // (`ActorSystem.scala:1007-1011`). Once `Self` is built below, its `Drop`
     // owns teardown instead.
@@ -497,7 +498,7 @@ impl ActorSystem {
   }
 
   /// Starts the thread of the default scheduler, if the platform has threads and
-  /// something to wait on.
+  /// something to wait on, and the runtime does not leave the time to the caller.
   ///
   /// Pekko makes the scheduler that the settings name, and no other. It renames
   /// the factory for that scheduler (`ActorSystem.scala:1177-1185`).
@@ -510,7 +511,9 @@ impl ActorSystem {
     let signals = setup.get::<DispatcherPrerequisites>().map(|prerequisites| prerequisites.signals().as_ref());
     let has_custom_clock = setup.get::<ClockSetup>().is_some();
     let threads = platform.thread_factory();
-    if !threads.has_threads() || (signals.is_none() && (has_custom_clock || !platform.has_clock())) {
+    let goes_by_caller =
+      platform.caller_keeps_time() || (signals.is_none() && (has_custom_clock || !platform.has_clock()));
+    if !threads.has_threads() || goes_by_caller {
       return Ok(());
     }
     let (threads, release_log) = threads.for_managed_thread(&format!("{name}-scheduler"));

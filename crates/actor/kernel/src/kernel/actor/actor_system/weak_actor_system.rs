@@ -41,6 +41,7 @@ use crate::kernel::actor::Props;
 use crate::kernel::executor::BoundaryGate;
 use crate::kernel::executor::Executor;
 use crate::kernel::executor::ShardBoundary;
+use crate::kernel::runtime_setup::ManualRuntimeRequired;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
 use fraktor_actor_domain::actor::Address;
@@ -873,6 +874,23 @@ impl WeakActorSystem {
     let executor = self.upgrade();
     executor.platform().assert_caller_drives();
     Self::take_turn(&executor)
+  }
+
+  /// Takes the step of [`run_one`](Self::run_one) for a caller that does not know
+  /// whether the system needs a driver, such as a test kit.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ManualRuntimeRequired`], and does nothing, on a system whose runtime
+  /// [runs it](crate::kernel::runtime_setup::PreparedBoundary::running_itself).
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system has been dropped.
+  pub fn run_one_checked(&self) -> Result<bool, ManualRuntimeRequired> {
+    let executor = self.upgrade();
+    executor.platform().require_caller_drives()?;
+    Ok(Self::take_turn(&executor))
   }
 
   /// Takes the step of [`run_one`](Self::run_one) for a caller that waits for the
