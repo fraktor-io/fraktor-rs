@@ -37,3 +37,10 @@ requirements:
   status: reverse-draft
   sources:
   - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:66-112
+- id: EARS-TAS-006
+  parent: SRS-TAS-002
+  pattern: unwanted
+  text: もし ActorSink.actorRef の送信先 typed 参照が classic 参照を持たない場合、ActorSink は送信先へ何も送らずに拒否しなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:43-44

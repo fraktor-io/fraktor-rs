@@ -52,7 +52,7 @@ use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, Interprete
 use fraktor_stream_typed_kernel::{actor_sink::ActorSink, actor_source::ActorSource};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, behavior_test_kit::TestInbox, test_probe::TestProbe};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result as QuintResult, State, Step,
@@ -72,6 +72,7 @@ fn dilated(d: Duration) -> Duration {
 #[serde(tag = "tag")]
 enum Endpoint {
   Direct,
+  DirectWithoutClassic,
   AckSink,
   Buffered,
   AckSource,
@@ -253,6 +254,13 @@ struct SnkRt {
   obs: Arc<Mutex<SinkObs>>,
 }
 
+/// What a direct sink did to a target without a classic reference when it was materialized.
+struct UnwatchableSink {
+  delivered: usize,
+  terminals: usize,
+  bridge: Option<ClassicActorRef>,
+}
+
 struct Harness {
   kit: ActorTestKit,
   sup: StreamSupervisor,
@@ -263,6 +271,7 @@ struct Harness {
   dropped: Arc<AtomicUsize>,
   src: Option<SrcRt>,
   snk: Option<SnkRt>,
+  unwatchable: Option<UnwatchableSink>,
 }
 
 impl Drop for Harness {
@@ -285,6 +294,7 @@ impl Harness {
       dropped: Arc::default(),
       src: None,
       snk: None,
+      unwatchable: None,
     };
     if endpoint == Endpoint::Direct {
       h.mount_sink(false);
@@ -352,6 +362,25 @@ impl Harness {
     let bridge = resolve_bridge(&self.kit, &self.sup);
     self.snk = Some(SnkRt { interp, up_log, target, probe, auto_ack, ack_ref: None, bridge, failures, obs });
   }
+
+  /// Materializes a direct sink on a real typed reference that no classic actor is behind.
+  fn materialize_unwatchable_sink(&mut self) {
+    let inbox = TestInbox::<SnkMsg>::new();
+    let (env, attrs) = (MaterializationEnv::empty().with_supervisor(self.sup.clone()), Attributes::none());
+    let sink = ActorSink::actor_ref(inbox.actor_ref().clone(), SnkMsg::Complete, |_| SnkMsg::Failed);
+    self.phase = match sink.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)) {
+      | Ok(_) => Phase::Running,
+      | Err(error) => {
+        assert_eq!(error.to_string(), "ActorSink requires a target with a classic actor address");
+        Phase::Rejected
+      },
+    };
+    let bridge = resolve_bridge(&self.kit, &self.sup);
+    let (elements, terminals): (Vec<_>, Vec<_>) =
+      inbox.receive_all().into_iter().partition(|msg| matches!(msg, SnkMsg::Plain));
+    self.unwatchable = Some(UnwatchableSink { delivered: elements.len(), terminals: terminals.len(), bridge });
+  }
+
   fn next_snk(&mut self) -> SnkMsg {
     let rt = self.snk.as_mut().expect("snk");
     pump(&self.sup, &mut rt.interp);
@@ -385,12 +414,18 @@ impl Harness {
       // A dead recipient cannot acknowledge delivery. Observe the failure adapter instead.
       s.terminal_count = if s.target_alive { o.terminals } else { rt.failures.load(Ordering::Acquire) };
     }
+    if let Some(sink) = &self.unwatchable {
+      s.delivered = sink.delivered;
+      s.terminal_count = sink.terminals;
+      s.sink_bridge_alive = sink.bridge.as_ref().is_some_and(|b| !b.is_terminated());
+    }
     s
   }
 
   fn drive(&mut self, action: &str) {
     match action {
       | "Create" => self.src_create(),
+      | "MaterializeSink" => self.materialize_unwatchable_sink(),
       | "InitSink" => {
         self.mount_sink(true);
         let SnkMsg::Init(ack) = self.next_snk() else { panic!("Init") };
@@ -684,6 +719,7 @@ fn stream_typed_actor_source_sink_replays_all_positive_traces() {
     ("actorSinkFailStopsBridgeTest", 3),
     ("actorSinkDirectTargetTerminationTest", 2),
     ("actorSinkAbruptTest", 3),
+    ("actorSinkRejectsTargetWithoutClassicTest", 2),
   ];
   for (run, states) in runs {
     assert_eq!(replay(run), Ok(states), "{run}");
@@ -706,6 +742,10 @@ fn stream_typed_actor_source_sink_rejects_each_mutant() {
     ("bugSinkLeakBridgeAfterCompleteTest", "step 2 Complete.sinkBridgeAlive: expected true, got false"),
     ("bugSinkMissingAbruptTest", "step 1 Shutdown.terminalCount: expected 0, got 1"),
     ("bugSinkUnexpectedBridgeTest", "step 1 Send.sinkBridgeAlive: expected true, got false"),
+    (
+      "bugSinkAcceptTargetWithoutClassicTest",
+      r#"step 1 MaterializeSink.phase: expected {"tag":"Running"}, got {"tag":"Rejected"}"#,
+    ),
   ];
   for (run, divergence) in mutants {
     assert_eq!(replay(run), Err(divergence.to_owned()), "{run}");

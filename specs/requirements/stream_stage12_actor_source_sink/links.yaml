@@ -59,15 +59,18 @@ scenarios:
     - actorSinkDirectTargetTerminationTest
     - actorSinkAbruptTest
     - actorSinkFailStopsBridgeTest
+    - actorSinkRejectsTargetWithoutClassicTest
     quint_invariants:
     - sinkInitPrecedesElements
     - sinkNoCompleteWithPendingElement
     - sinkBackpressureAckObeyed
     - sinkTerminalMessageAtMostOnce
+    - sinkTargetWithoutClassicRejected
     - sinkDeadTargetCancelsStream
     - noReentrantDoubleSend
     - sinkBridgeStopsOnStreamEnd
     quint_actions:
+    - sinkRejectTargetWithoutClassic
     - sinkSendElementNoBackpressure
     - sinkSendInit
     - sinkBufferElementWhileAwaitingAck
@@ -151,6 +154,13 @@ negative_control_runs:
     - EARS-TAS-001
     breaks:
     - sourceBridgeTracksBackpressureSource
+    mbt_replays:
+    - mbt-replays/stream-typed-actor-source-sink-mutants.json
+  bugSinkAcceptTargetWithoutClassicTest:
+    ears_ids:
+    - EARS-TAS-006
+    breaks:
+    - sinkTargetWithoutClassicRejected
     mbt_replays:
     - mbt-replays/stream-typed-actor-source-sink-mutants.json
 source_cases:
