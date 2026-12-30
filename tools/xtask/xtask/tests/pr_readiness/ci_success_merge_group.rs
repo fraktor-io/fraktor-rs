@@ -30,8 +30,8 @@ const GROUP_SHA_ID: usize = 777;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mutant {
   AllPassed,
-  SingleJobMissing,
-  SingleJobRunning,
+  NoShard,
+  LastShardRunning,
   AcceptPullRequestEvent,
   AcceptForeignFile,
   IgnorePrBlocker,
@@ -110,6 +110,21 @@ fn gate_token(gate: &str) -> Option<&'static str> {
   }
 }
 
+/// `merge-group-tests` with `count` shards, of which the last one ended as `last`, and the gate
+/// behind them.
+fn push_sharded_runs(runs: &mut Vec<Value>, count: usize, last: &str, gate: Option<&str>) {
+  runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
+  runs.push(check_run("Run CI / merge-group-preflight", "SUCCESS"));
+  for shard in 1..=count {
+    let token = if shard == count { last } else { "SUCCESS" };
+    runs.push(check_run(&format!("Run CI / merge-group-tests ({shard})"), token));
+  }
+  if let Some(token) = gate {
+    runs.push(check_run("Run CI / merge-group-tests-gate", token));
+  }
+  runs.push(check_run("Run CI / docs-check", "SKIPPED"));
+}
+
 fn main_group_check_runs(jobs: &str, gate: &str) -> Vec<Value> {
   let mut runs = Vec::new();
   match jobs {
@@ -119,71 +134,46 @@ fn main_group_check_runs(jobs: &str, gate: &str) -> Vec<Value> {
       runs.push(check_run("Run CI / merge-group-preflight", "IN_PROGRESS"));
       runs.push(check_run("Run CI / docs-check", "SKIPPED"));
     },
-    | "shard2running" => {
-      runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
-      runs.push(check_run("Run CI / merge-group-preflight", "SUCCESS"));
-      runs.push(check_run("Run CI / merge-group-tests (1)", "SUCCESS"));
-      runs.push(check_run("Run CI / merge-group-tests (2)", "IN_PROGRESS"));
-      runs.push(check_run("Run CI / docs-check", "SKIPPED"));
-    },
-    | "shard2missing" => {
-      runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
-      runs.push(check_run("Run CI / merge-group-preflight", "SUCCESS"));
-      runs.push(check_run("Run CI / merge-group-tests (1)", "SUCCESS"));
-      runs.push(check_run("Run CI / docs-check", "SKIPPED"));
-    },
-    | "singlepassed" => {
-      runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
-      runs.push(check_run("Run CI / merge-group-preflight", "SUCCESS"));
-      runs.push(check_run("Run CI / merge-group-tests", "SUCCESS"));
-      runs.push(check_run("Run CI / docs-check", "SKIPPED"));
-    },
-    | "singlemissing" => {
-      runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
-      runs.push(check_run("Run CI / merge-group-preflight", "SUCCESS"));
-      runs.push(check_run("Run CI / docs-check", "SKIPPED"));
-    },
-    | "singlerunning" => {
-      runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
-      runs.push(check_run("Run CI / merge-group-preflight", "SUCCESS"));
-      runs.push(check_run("Run CI / merge-group-tests", "IN_PROGRESS"));
-      runs.push(check_run("Run CI / docs-check", "SKIPPED"));
-    },
-    | "passed" => {
-      runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
-      runs.push(check_run("Run CI / merge-group-preflight", "SUCCESS"));
-      runs.push(check_run("Run CI / merge-group-tests (1)", "SUCCESS"));
-      runs.push(check_run("Run CI / merge-group-tests (2)", "SUCCESS"));
-      runs.push(check_run("Run CI / docs-check", "SKIPPED"));
-    },
+    | "lastshardrunning" => push_sharded_runs(&mut runs, 4, "IN_PROGRESS", None),
+    | "gatemissing" => push_sharded_runs(&mut runs, 4, "SUCCESS", None),
+    | "passed" => push_sharded_runs(&mut runs, 4, "SUCCESS", Some("SUCCESS")),
+    | "manypassed" => push_sharded_runs(&mut runs, 16, "SUCCESS", Some("SUCCESS")),
+    | "manyrunning" => push_sharded_runs(&mut runs, 16, "IN_PROGRESS", Some("SUCCESS")),
+    | "shardfailed" => push_sharded_runs(&mut runs, 4, "FAILURE", Some("SKIPPED")),
+    | "noshard" => push_sharded_runs(&mut runs, 0, "SUCCESS", Some("SUCCESS")),
     | "docs" => {
       runs.push(check_run("Run CI / fast-gates", "SKIPPED"));
       runs.push(check_run("Run CI / merge-group-preflight", "SKIPPED"));
       runs.push(check_run("Run CI / merge-group-tests", "SKIPPED"));
+      runs.push(check_run("Run CI / merge-group-tests-gate", "SKIPPED"));
       runs.push(check_run("Run CI / docs-check", "SUCCESS"));
     },
     | "failed" => {
       runs.push(check_run("Run CI / fast-gates", "CANCELLED"));
       runs.push(check_run("Run CI / merge-group-preflight", "FAILURE"));
       runs.push(check_run("Run CI / merge-group-tests", "CANCELLED"));
+      runs.push(check_run("Run CI / merge-group-tests-gate", "SKIPPED"));
       runs.push(check_run("Run CI / docs-check", "SKIPPED"));
     },
     | "testsskipped" => {
       runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
       runs.push(check_run("Run CI / merge-group-preflight", "SUCCESS"));
       runs.push(check_run("Run CI / merge-group-tests", "SKIPPED"));
+      runs.push(check_run("Run CI / merge-group-tests-gate", "SKIPPED"));
       runs.push(check_run("Run CI / docs-check", "SKIPPED"));
     },
     | "allskipped" => {
       runs.push(check_run("Run CI / fast-gates", "SKIPPED"));
       runs.push(check_run("Run CI / merge-group-preflight", "SKIPPED"));
       runs.push(check_run("Run CI / merge-group-tests", "SKIPPED"));
+      runs.push(check_run("Run CI / merge-group-tests-gate", "SKIPPED"));
       runs.push(check_run("Run CI / docs-check", "SKIPPED"));
     },
     | "docswithfast" => {
       runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
       runs.push(check_run("Run CI / merge-group-preflight", "SKIPPED"));
       runs.push(check_run("Run CI / merge-group-tests", "SKIPPED"));
+      runs.push(check_run("Run CI / merge-group-tests-gate", "SKIPPED"));
       runs.push(check_run("Run CI / docs-check", "SUCCESS"));
     },
     | other => panic!("unexpected merge_group jobs shape {other}"),
@@ -368,10 +358,11 @@ impl Replay {
         | "unknownMergeableBlockedByDraft"
         | "unknownMergeableWaitingOnCi"
         | "unknownMergeableFailedCi"
+        | "lastShardFails"
     ) {
       self.published_group = None;
     }
-    if matches!(action, "unknownMergeableBlockedByDraft") {
+    if matches!(action, "unknownMergeableBlockedByDraft" | "lastShardFails") {
       self.published_pr = None;
     }
     let phase = self.state.phase + 1;
@@ -383,8 +374,8 @@ impl Replay {
     let mut poison_pr = false;
     match mutant {
       | Some(Mutant::AllPassed) => world = all_passed("passed"),
-      | Some(Mutant::SingleJobMissing) => world = all_passed("singlemissing"),
-      | Some(Mutant::SingleJobRunning) => world = all_passed("singlerunning"),
+      | Some(Mutant::NoShard) => world = all_passed("noshard"),
+      | Some(Mutant::LastShardRunning) => world = all_passed("manyrunning"),
       | Some(Mutant::AcceptPullRequestEvent) => {
         for s in &mut world {
           s.ev = true;
@@ -466,18 +457,18 @@ impl Driver for Replay {
         suite("Lean Verify", "running", "running", "none"),
         suite("PR readiness tests", "running", "running", "none"),
       ]),
-      shard1DoneShard2Running => self.advance("shard1DoneShard2Running", vec![
-        suite("Main PR CI", "success", "success", "shard2running"),
+      lastShardRunning => self.advance("lastShardRunning", vec![
+        suite("Main PR CI", "success", "success", "lastshardrunning"),
         suite("Lean Verify", "success", "success", "none"),
         suite("PR readiness tests", "success", "success", "none"),
       ]),
-      shard2Missing => self.advance("shard2Missing", vec![
-        suite("Main PR CI", "success", "success", "shard2missing"),
+      shardsGateMissing => self.advance("shardsGateMissing", vec![
+        suite("Main PR CI", "success", "success", "gatemissing"),
         suite("Lean Verify", "success", "success", "none"),
         suite("PR readiness tests", "success", "success", "none"),
       ]),
-      singleJobTestsSucceeded => self.advance("singleJobTestsSucceeded", vec![
-        suite("Main PR CI", "success", "success", "singlepassed"),
+      sixteenShardsPassed => self.advance("sixteenShardsPassed", vec![
+        suite("Main PR CI", "success", "success", "manypassed"),
         suite("Lean Verify", "success", "success", "none"),
         suite("PR readiness tests", "success", "success", "none"),
       ]),
@@ -570,6 +561,10 @@ impl Driver for Replay {
           suite("PR readiness tests", "success", "success", "none"),
         ])
       },
+      lastShardFails => {
+        self.mergeable = "MERGEABLE";
+        self.advance("lastShardFails", all_passed("shardfailed"))
+      },
     })
   }
 }
@@ -606,18 +601,18 @@ fn diverges(phase: usize, action: &'static str, mutant: Mutant, expected_pr: &st
 fn replays_ci_success_on_merge_group_commits() {
   let driver = Replay::default();
   let observed = Rc::clone(&driver.observed);
-  run_test(driver, config("ci_success merge_group", 32)).unwrap_or_else(|err| panic!("{err}: {:?}", observed.borrow()));
-  assert_eq!(observed.borrow().0.phase, 32, "all 32 merge_group scenes must run");
+  run_test(driver, config("ci_success merge_group", 33)).unwrap_or_else(|err| panic!("{err}: {:?}", observed.borrow()));
+  assert_eq!(observed.borrow().0.phase, 33, "all 33 merge_group scenes must run");
 }
 
 #[test]
 fn rejects_merge_group_success_while_required_checks_wait_or_missing() {
   let cases = [
     (1, "enterQueue", Mutant::AllPassed, "success", "success"),
-    (3, "shard1DoneShard2Running", Mutant::AllPassed, "success", "success"),
-    (4, "shard2Missing", Mutant::AllPassed, "success", "success"),
-    (5, "singleJobTestsSucceeded", Mutant::SingleJobMissing, "success", "pending"),
-    (5, "singleJobTestsSucceeded", Mutant::SingleJobRunning, "success", "pending"),
+    (3, "lastShardRunning", Mutant::AllPassed, "success", "success"),
+    (4, "shardsGateMissing", Mutant::AllPassed, "success", "success"),
+    (5, "sixteenShardsPassed", Mutant::NoShard, "success", "pending"),
+    (5, "sixteenShardsPassed", Mutant::LastShardRunning, "success", "pending"),
     (7, "leanGateMissing", Mutant::AllPassed, "success", "success"),
   ];
   run_parallel(&cases, |&(phase, action, mutant, pr_st, group_st)| diverges(phase, action, mutant, pr_st, group_st));
@@ -632,6 +627,7 @@ fn rejects_merge_group_success_on_invalid_shapes_or_foreign_runs() {
     (24, "readinessTestsSkipped", Mutant::AllPassed, "success", "success"),
     (25, "pullRequestEventIgnored", Mutant::AcceptPullRequestEvent, "success", "success"),
     (26, "foreignFileIgnored", Mutant::AcceptForeignFile, "success", "success"),
+    (33, "lastShardFails", Mutant::AllPassed, "success", "success"),
   ];
   run_parallel(&cases, |&(phase, action, mutant, pr_st, group_st)| diverges(phase, action, mutant, pr_st, group_st));
 }

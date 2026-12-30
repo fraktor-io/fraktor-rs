@@ -25,6 +25,10 @@ pub const ITF_MBT_OBLIGATION: &str = "itf-mbt";
 /// The shards of `itf-mbt`. A row names one as `itf-mbt:<shard>`.
 pub const ITF_MBT_SHARDS: [&str; 4] = ["1", "2", "3", "4"];
 pub const MERGE_GROUP_TESTS_OBLIGATION: &str = "merge-group-tests";
+pub const MERGE_GROUP_TESTS_GATE_OBLIGATION: &str = "merge-group-tests-gate";
+/// Every shard that `MERGE_GROUP_TEST_SHARDS` can give.
+pub const MERGE_GROUP_TESTS_SHARDS: [&str; 16] =
+  ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"];
 pub const QUINT_SHARD_PREFIX: &str = "quint-shard:";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -174,17 +178,25 @@ fn shards_of<'a, const N: usize>(
   (shards().find(|shard| !known.contains(shard)), known.map(|shard| shards().any(|seen| seen == shard)))
 }
 
-/// Both shards of `merge-group-tests` must have passed.
+/// Every shard of `merge-group-tests` must have passed, and the job behind them that knows how many
+/// there are.
 fn verify_merge_group_tests(seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
   let obligation = MERGE_GROUP_TESTS_OBLIGATION;
-  let (unknown, [has_shard_1, has_shard_2]) = shards_of(obligation, TWO_SHARDS, seen);
+  let (unknown, shards) = shards_of(obligation, MERGE_GROUP_TESTS_SHARDS, seen);
   let row = |shard: &str| format!("{obligation}:{shard}");
-  match check_merge_group_tests(unknown.is_some(), has_shard_1, has_shard_2) {
+  let passed = shards.iter().filter(|passed| **passed).count() as u8;
+  let highest = shards.iter().rposition(|passed| *passed).map_or(0, |at| at as u8 + 1);
+  match check_merge_group_tests(unknown.is_some(), seen.contains(MERGE_GROUP_TESTS_GATE_OBLIGATION), passed, highest) {
     | MergeGroupTestsVerdict::Ok => Ok(()),
     | MergeGroupTestsVerdict::MalformedShard => Err(VerifyError::MalformedShard(row(unknown.unwrap_or_default()))),
     | MergeGroupTestsVerdict::MissingAll => Err(VerifyError::MissingObligation(obligation.to_string())),
-    | MergeGroupTestsVerdict::MissingShard1 => Err(VerifyError::MissingObligation(row(TWO_SHARDS[0]))),
-    | MergeGroupTestsVerdict::MissingShard2 => Err(VerifyError::MissingObligation(row(TWO_SHARDS[1]))),
+    | MergeGroupTestsVerdict::MissingShard => {
+      let first = shards.iter().position(|passed| !passed).map_or("", |at| MERGE_GROUP_TESTS_SHARDS[at]);
+      Err(VerifyError::MissingObligation(row(first)))
+    },
+    | MergeGroupTestsVerdict::MissingGate => {
+      Err(VerifyError::MissingObligation(MERGE_GROUP_TESTS_GATE_OBLIGATION.to_string()))
+    },
   }
 }
 

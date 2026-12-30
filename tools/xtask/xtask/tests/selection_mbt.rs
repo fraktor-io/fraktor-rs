@@ -128,6 +128,7 @@ enum Mutant {
   DropQuintShard,
   DropMergeGroupPreflight,
   DropMergeGroupTestsShard,
+  DropMergeGroupTestsGate,
   DropDocsHygiene,
   MismatchRunAttempt,
 }
@@ -265,6 +266,7 @@ fn build_group_jobs(case: &CaseInput, head: &str, run: u64, attempt: u32, mutant
     jobs.push(job("Run CI / fast-gates", head, run, attempt, "skipped", json!([])));
     jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "skipped", json!([])));
     jobs.push(job("Run CI / merge-group-tests", head, run, attempt, "skipped", json!([])));
+    jobs.push(job("Run CI / merge-group-tests-gate", head, run, attempt, "skipped", json!([])));
     jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "skipped", json!([])));
     return jobs;
   }
@@ -282,11 +284,16 @@ fn build_group_jobs(case: &CaseInput, head: &str, run: u64, attempt: u32, mutant
   } else {
     jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "skipped", json!([])));
   }
-  jobs.push(job("Run CI / merge-group-tests (1)", head, run, attempt, "success", json!([])));
-  if case.merge_group_tests_ok && mutant != Mutant::DropMergeGroupTestsShard {
-    jobs.push(job("Run CI / merge-group-tests (2)", head, run, attempt, "success", json!([])));
-  } else {
-    jobs.push(job("Run CI / merge-group-tests (2)", head, run, attempt, "skipped", json!([])));
+  let last_shard = case.merge_group_tests_ok && mutant != Mutant::DropMergeGroupTestsShard;
+  let gate = last_shard && mutant != Mutant::DropMergeGroupTestsGate;
+  for (name, ran) in [
+    ("Run CI / merge-group-tests (1)", true),
+    ("Run CI / merge-group-tests (2)", true),
+    ("Run CI / merge-group-tests (3)", true),
+    ("Run CI / merge-group-tests (4)", last_shard),
+    ("Run CI / merge-group-tests-gate", gate),
+  ] {
+    jobs.push(job(name, head, run, attempt, if ran { "success" } else { "skipped" }, json!([])));
   }
   push_skipped_pr_jobs(&mut jobs, head, run, attempt);
   push_live_quint_jobs(&mut jobs, case, head, run, attempt, mutant);
@@ -389,7 +396,7 @@ fn map_cli_outcome(output: &Output) -> String {
   let line = stderr.lines().next().unwrap_or("");
   if line == "missing-obligation: merge-group-preflight" {
     "missing-merge-group-preflight".to_owned()
-  } else if line == "missing-obligation: merge-group-tests"
+  } else if matches!(line, "missing-obligation: merge-group-tests" | "missing-obligation: merge-group-tests-gate")
     || line.starts_with("missing-obligation: merge-group-tests:")
   {
     "missing-merge-group-tests".to_owned()
@@ -767,12 +774,14 @@ fn missing_merge_group_preflight_diverges() {
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn missing_merge_group_tests_diverges() {
-  assert_eq!(divergence(Mutant::DropMergeGroupTestsShard), Divergence {
-    step:     1,
-    field:    "audit",
-    expected: "ok".to_owned(),
-    actual:   "missing-merge-group-tests".to_owned(),
-  });
+  for mutant in [Mutant::DropMergeGroupTestsShard, Mutant::DropMergeGroupTestsGate] {
+    assert_eq!(divergence(mutant), Divergence {
+      step:     1,
+      field:    "audit",
+      expected: "ok".to_owned(),
+      actual:   "missing-merge-group-tests".to_owned(),
+    });
+  }
 }
 
 #[test]

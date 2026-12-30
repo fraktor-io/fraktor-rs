@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace xtask_domain
 
 /-- [xtask_domain::evidence_policy::event_stage_valid]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 177:0-183:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 178:0-184:1
     Visibility: public -/
 def evidence_policy.event_stage_valid
   (event : evidence_policy.EventKind) (stage : evidence_policy.StageKind) :
@@ -44,7 +44,7 @@ def evidence_policy.event_stage_valid
   | evidence_policy.EventKind.Unknown => ok false
 
 /-- [xtask_domain::evidence_policy::is_bound]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 185:0-199:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 186:0-200:1
     Visibility: public -/
 def evidence_policy.is_bound
   (facts : evidence_policy.BindingFacts) : Result Bool := do
@@ -62,7 +62,7 @@ def evidence_policy.is_bound
   else ok false
 
 /-- [xtask_domain::evidence_policy::is_binding_valid]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 201:0-210:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 202:0-211:1
     Visibility: public -/
 def evidence_policy.is_binding_valid
   (facts : evidence_policy.BindingFacts) : Result Bool := do
@@ -86,7 +86,7 @@ def evidence_policy.is_binding_valid
   else ok false
 
 /-- [xtask_domain::evidence_policy::check_row]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 212:0-223:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 213:0-224:1
     Visibility: public -/
 def evidence_policy.check_row
   (is_row_bound : Bool) (passed : Bool) (inserted : Bool) :
@@ -103,7 +103,7 @@ def evidence_policy.check_row
   else ok evidence_policy.RowVerdict.Unbound
 
 /-- [xtask_domain::evidence_policy::check_execution_host]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 225:0-236:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 226:0-237:1
     Visibility: public -/
 def evidence_policy.check_execution_host
   (has_unknown : Bool) (has_linux : Bool) (has_macos : Bool) :
@@ -119,37 +119,42 @@ def evidence_policy.check_execution_host
       else ok evidence_policy.ExecutionHostVerdict.MissingMacos
     else ok evidence_policy.ExecutionHostVerdict.MissingLinux
 
+/-- [xtask_domain::evidence_policy::merge_group_shard_count]:
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 240:0-250:1 -/
+def evidence_policy.merge_group_shard_count
+  (highest : Std.U8) : Result Std.U8 := do
+  if highest <= 2#u8
+  then ok 2#u8
+  else
+    if highest <= 4#u8
+    then ok 4#u8
+    else if highest <= 8#u8
+         then ok 8#u8
+         else ok 16#u8
+
 /-- [xtask_domain::evidence_policy::check_merge_group_tests]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 238:0-252:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 253:0-267:1
     Visibility: public -/
 def evidence_policy.check_merge_group_tests
-  (has_unknown : Bool) (has_shard_1 : Bool) (has_shard_2 : Bool) :
+  (has_unknown : Bool) (has_gate : Bool) (passed : Std.U8) (highest : Std.U8) :
   Result evidence_policy.MergeGroupTestsVerdict
   := do
   if has_unknown
   then ok evidence_policy.MergeGroupTestsVerdict.MalformedShard
   else
-    if has_shard_1
-    then
-      if has_shard_1
-      then
-        if has_shard_2
-        then ok evidence_policy.MergeGroupTestsVerdict.Ok
-        else ok evidence_policy.MergeGroupTestsVerdict.MissingShard2
-      else ok evidence_policy.MergeGroupTestsVerdict.MissingShard1
+    if passed = 0#u8
+    then ok evidence_policy.MergeGroupTestsVerdict.MissingAll
     else
-      if has_shard_2
-      then
-        if has_shard_1
-        then
-          if has_shard_2
-          then ok evidence_policy.MergeGroupTestsVerdict.Ok
-          else ok evidence_policy.MergeGroupTestsVerdict.MissingShard2
-        else ok evidence_policy.MergeGroupTestsVerdict.MissingShard1
-      else ok evidence_policy.MergeGroupTestsVerdict.MissingAll
+      let i ← evidence_policy.merge_group_shard_count highest
+      if passed != i
+      then ok evidence_policy.MergeGroupTestsVerdict.MissingShard
+      else
+        if has_gate
+        then ok evidence_policy.MergeGroupTestsVerdict.Ok
+        else ok evidence_policy.MergeGroupTestsVerdict.MissingGate
 
 /-- [xtask_domain::evidence_policy::check_itf_mbt]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 255:0-281:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 270:0-296:1
     Visibility: public -/
 def evidence_policy.check_itf_mbt
   (has_unknown : Bool) (has_shard_1 : Bool) (has_shard_2 : Bool)
@@ -221,7 +226,7 @@ def evidence_policy.check_itf_mbt
           else ok evidence_policy.ItfMbtVerdict.MissingAll
 
 /-- [xtask_domain::evidence_policy::shard_index_valid]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 283:0-291:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 298:0-306:1
     Visibility: public -/
 def evidence_policy.shard_index_valid
   (index : Std.U8) (total : Std.U8) : Result Bool := do
@@ -232,7 +237,7 @@ def evidence_policy.shard_index_valid
        else ok (index <= total)
 
 /-- [xtask_domain::evidence_policy::part_shards_complete]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 293:0-302:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 308:0-317:1
     Visibility: public -/
 def evidence_policy.part_shards_complete
   (declared_total : Std.U8) (unique_count : Std.U8) (all_in_range : Bool) :
@@ -245,7 +250,7 @@ def evidence_policy.part_shards_complete
        else ok false
 
 /-- [xtask_domain::evidence_policy::verifies_live_quint]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 306:0-314:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 321:0-329:1
     Visibility: public -/
 def evidence_policy.verifies_live_quint
   (declared_parts : Std.U8) (declared_shards : Std.U8) (ran : Bool) :
@@ -258,7 +263,7 @@ def evidence_policy.verifies_live_quint
        else ok ran
 
 /-- [xtask_domain::evidence_policy::check_quint_shards]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 316:0-342:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 331:0-357:1
     Visibility: public -/
 def evidence_policy.check_quint_shards
   (expected_parts : Std.U8) (actual_parts : Std.U8) (expected_shards : Std.U8)
@@ -282,7 +287,7 @@ def evidence_policy.check_quint_shards
     else ok evidence_policy.QuintShardsVerdict.InvalidMatrixParts
 
 /-- [xtask_domain::evidence_policy::retain_independent]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 344:0-357:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 359:0-372:1
     Visibility: public -/
 def evidence_policy.retain_independent
   (kind : evidence_policy.IndependentKind) (stage : evidence_policy.StageKind)
@@ -306,7 +311,7 @@ def evidence_policy.retain_independent
   | evidence_policy.IndependentKind.Other => ok true
 
 /-- [xtask_domain::evidence_policy::retain_required]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 359:0-386:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 374:0-401:1
     Visibility: public -/
 def evidence_policy.retain_required
   (kind : evidence_policy.RequiredKind) (route : evidence_policy.RouteKind)
@@ -384,7 +389,7 @@ def evidence_policy.retain_required
     | evidence_policy.RequiredKind.ProductOnly => ok true
 
 /-- [xtask_domain::evidence_policy::resolve_check_provenance]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 388:0-409:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 403:0-424:1
     Visibility: public -/
 def evidence_policy.resolve_check_provenance
   (scope : evidence_policy.CheckScope) (capture_run : Std.U64)
@@ -416,7 +421,7 @@ def evidence_policy.resolve_check_provenance
       else ok { run := capture_run, attempt := capture_attempt }
 
 /-- [xtask_domain::evidence_policy::adds_merge_group_pipeline]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 411:0-416:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 426:0-431:1
     Visibility: public -/
 def evidence_policy.adds_merge_group_pipeline
   (route : evidence_policy.RouteKind) (stage : evidence_policy.StageKind) :

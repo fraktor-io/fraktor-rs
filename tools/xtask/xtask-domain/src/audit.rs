@@ -8,8 +8,8 @@ use alloc::{
 use crate::{
   evidence::{
     binding_valid, verified, Row, RunBinding, VerifyError, EXECUTION_HOST_PLATFORMS, EXECUTION_HOST_PREFIX,
-    ITF_MBT_OBLIGATION, ITF_MBT_SHARDS, MERGE_GROUP_PREFLIGHT_OBLIGATION, MERGE_GROUP_TESTS_OBLIGATION,
-    QUINT_SHARD_PREFIX, TWO_SHARDS,
+    ITF_MBT_OBLIGATION, ITF_MBT_SHARDS, MERGE_GROUP_PREFLIGHT_OBLIGATION, MERGE_GROUP_TESTS_GATE_OBLIGATION,
+    MERGE_GROUP_TESTS_OBLIGATION, MERGE_GROUP_TESTS_SHARDS, QUINT_SHARD_PREFIX, TWO_SHARDS,
   },
   evidence_policy::{resolve_check_provenance, shard_index_valid, CheckScope},
   selection::Plan,
@@ -24,6 +24,7 @@ pub const CHECK_TOOLS_JOB_NAME: &str = "Run CI / check-tools";
 pub const CHECK_TOOLS_SHARD_JOB_NAMES: [&str; 2] = ["Run CI / check-tools (1)", "Run CI / check-tools (2)"];
 pub const MERGE_GROUP_PREFLIGHT_JOB_NAME: &str = "Run CI / merge-group-preflight";
 pub const MERGE_GROUP_TESTS_JOB_NAME: &str = "Run CI / merge-group-tests";
+pub const MERGE_GROUP_TESTS_GATE_JOB_NAME: &str = "Run CI / merge-group-tests-gate";
 pub const KERNEL_NO_STD_JOB_NAME: &str = "Run CI / kernel-no-std";
 pub const EXECUTION_HOST_MACOS_JOB_NAME: &str = "Run CI / execution-host-link-check";
 pub const SYN_CHECKER_STEP: &str = "syn checker";
@@ -99,6 +100,7 @@ fn map_primary_name(name: &str) -> Option<&'static str> {
   match name {
     | CHECK_JOB_NAME | "check" => Some("check"),
     | "Run CI / fast-gates" | "fast-gates" => Some("fast-gates"),
+    | MERGE_GROUP_TESTS_GATE_JOB_NAME | "merge-group-tests-gate" => Some(MERGE_GROUP_TESTS_GATE_OBLIGATION),
     | "Run CI / docs-check" | "docs-check" => Some("docs-check"),
     | "Run CI / windows" | "windows" => Some("windows"),
     | "Run CI / id-allocator" | "id-allocator" => Some("id-allocator"),
@@ -254,7 +256,10 @@ fn normalize_job<'a>(
     return;
   }
   for (obligation, shards, prefixes) in [
-    (MERGE_GROUP_TESTS_OBLIGATION, &TWO_SHARDS[..], ["Run CI / merge-group-tests (", "merge-group-tests ("]),
+    (MERGE_GROUP_TESTS_OBLIGATION, &MERGE_GROUP_TESTS_SHARDS[..], [
+      "Run CI / merge-group-tests (",
+      "merge-group-tests (",
+    ]),
     (ITF_MBT_OBLIGATION, &ITF_MBT_SHARDS[..], ["Run CI / itf-mbt (", "itf-mbt ("]),
   ] {
     if let Some(shard) = strip_parens(job.name, &prefixes) {

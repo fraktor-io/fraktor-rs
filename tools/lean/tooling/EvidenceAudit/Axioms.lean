@@ -12,8 +12,14 @@ import EvidenceAudit
 #print axioms xtask_domain.check_row_accept_iff
 #print axioms xtask_domain.check_execution_host_order
 #print axioms xtask_domain.check_execution_host_ok_iff
-#print axioms xtask_domain.check_merge_group_tests_order
+#print axioms xtask_domain.merge_group_shard_count_spec
+#print axioms xtask_domain.whole_split_iff
+#print axioms xtask_domain.check_merge_group_tests_cases
 #print axioms xtask_domain.check_merge_group_tests_ok_iff
+#print axioms xtask_domain.check_merge_group_tests_malformed_iff
+#print axioms xtask_domain.check_merge_group_tests_missing_all_iff
+#print axioms xtask_domain.check_merge_group_tests_missing_shard_iff
+#print axioms xtask_domain.check_merge_group_tests_missing_gate_iff
 #print axioms xtask_domain.check_itf_mbt_malformed_iff
 #print axioms xtask_domain.check_itf_mbt_missing_all_iff
 #print axioms xtask_domain.check_itf_mbt_missing_shard_iff

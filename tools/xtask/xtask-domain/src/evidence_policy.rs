@@ -100,8 +100,9 @@ pub enum MergeGroupTestsVerdict {
   Ok,
   MalformedShard,
   MissingAll,
-  MissingShard1,
-  MissingShard2,
+  MissingShard,
+  /// Every shard that ran passed, but the job that compares them with the plan did not.
+  MissingGate,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -235,18 +236,32 @@ pub fn check_execution_host(has_unknown: bool, has_linux: bool, has_macos: bool)
   ExecutionHostVerdict::Ok
 }
 
-pub fn check_merge_group_tests(has_unknown: bool, has_shard_1: bool, has_shard_2: bool) -> MergeGroupTestsVerdict {
+/// The least number of shards that `MERGE_GROUP_TEST_SHARDS` allows for a run with shard `highest`.
+fn merge_group_shard_count(highest: u8) -> u8 {
+  if highest <= 2 {
+    2
+  } else if highest <= 4 {
+    4
+  } else if highest <= 8 {
+    8
+  } else {
+    16
+  }
+}
+
+/// `passed` is the number of shards that passed, and `highest` the highest of them.
+pub fn check_merge_group_tests(has_unknown: bool, has_gate: bool, passed: u8, highest: u8) -> MergeGroupTestsVerdict {
   if has_unknown {
     return MergeGroupTestsVerdict::MalformedShard;
   }
-  if !has_shard_1 && !has_shard_2 {
+  if passed == 0 {
     return MergeGroupTestsVerdict::MissingAll;
   }
-  if !has_shard_1 {
-    return MergeGroupTestsVerdict::MissingShard1;
+  if passed != merge_group_shard_count(highest) {
+    return MergeGroupTestsVerdict::MissingShard;
   }
-  if !has_shard_2 {
-    return MergeGroupTestsVerdict::MissingShard2;
+  if !has_gate {
+    return MergeGroupTestsVerdict::MissingGate;
   }
   MergeGroupTestsVerdict::Ok
 }
