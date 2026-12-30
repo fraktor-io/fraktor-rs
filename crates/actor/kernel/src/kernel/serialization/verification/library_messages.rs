@@ -25,6 +25,7 @@ use crate::kernel::io::dns::client::{Answer, Dropped, DuplicateId};
 use crate::kernel::io::dns::dns_protocol::Resolved;
 use crate::kernel::io::dns::resolver::{DidntDrop, DnsQuestionAnswer, InjectedDnsQuestionAnswer, QuestionPreInjection};
 use crate::kernel::io::selection_handler::{ChannelRegistration, Retry, WorkerForCommand};
+use crate::kernel::io::tcp::protocol::{CloseCommand, ConnectionClosed, TcpCommand, TcpEvent};
 use crate::kernel::message::Message;
 
 /// Recognizes the messages of the kernel that need no verification.
@@ -67,6 +68,11 @@ impl LibraryMessages {
       || Self::is_marked::<ChannelRegistration>(id)
       || Self::is_marked::<WorkerForCommand>(id)
       || Self::is_marked::<Retry>(id)
+      // `io/Tcp.scala:115`
+      || Self::is_marked::<TcpCommand>(id)
+      || Self::is_marked::<CloseCommand>(id)
+      || Self::is_marked::<TcpEvent>(id)
+      || Self::is_marked::<ConnectionClosed>(id)
   }
 
   // A type that loses its marker no longer compiles here.
@@ -95,3 +101,7 @@ impl NoSerializationVerificationNeeded for DidntDrop {}
 impl NoSerializationVerificationNeeded for ChannelRegistration {}
 impl NoSerializationVerificationNeeded for WorkerForCommand {}
 impl NoSerializationVerificationNeeded for Retry {}
+impl NoSerializationVerificationNeeded for TcpCommand {}
+impl NoSerializationVerificationNeeded for CloseCommand {}
+impl NoSerializationVerificationNeeded for TcpEvent {}
+impl NoSerializationVerificationNeeded for ConnectionClosed {}

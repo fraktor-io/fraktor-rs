@@ -22,6 +22,7 @@ mod buffer_pool;
 pub mod dns;
 mod io_extension;
 pub mod selection_handler;
+pub mod tcp;
 
 pub use buffer_allocation_error::BufferAllocationError;
 pub use buffer_lease::BufferLease;

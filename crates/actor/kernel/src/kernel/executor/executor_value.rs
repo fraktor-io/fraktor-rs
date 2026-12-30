@@ -647,7 +647,7 @@ pub(crate) struct SharedTables {
   pub(super) reservations: Arc<ReservationTracker>,
   /// Makes the locks of the system's mailboxes and queues, as the setup's
   /// `DispatcherPrerequisites` names them.
-  pub(super) locks: Arc<dyn LockFactory>,
+  pub(crate) locks: Arc<dyn LockFactory>,
   /// Who hears that a remote node is gone.
   pub(super) address_terminated_topic: AddressTerminatedTopic,
   initialized: AtomicBool,
