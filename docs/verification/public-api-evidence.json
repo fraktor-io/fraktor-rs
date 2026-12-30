@@ -451,6 +451,22 @@
     ],
     "scope": "Whether the thread that drops an actor system may wait for its end (#3601). Lean proves for every answer of the host and of the boundary that only a confirmed thread waits. system_drop_mbt_test replays the model on real systems that end on plain threads, in tasks, in a receive and on a thread that the Tokio adaptor controls."
   },
+  "capped-exponential-backoff-nanos": {
+    "lean": [
+      "tools/lean/product/CappedExponentialBackoff/Proofs.lean#capped_exponential_backoff_nanos_exact",
+      "tools/lean/product/CappedExponentialBackoff/Proofs.lean#capped_exponential_backoff_nanos_le_max",
+      "tools/lean/product/CappedExponentialBackoff/Proofs.lean#capped_exponential_backoff_nanos_in_bounds",
+      "tools/lean/product/CappedExponentialBackoff/Proofs.lean#capped_exponential_backoff_nanos_zero_min",
+      "tools/lean/product/CappedExponentialBackoff/Proofs.lean#capped_exponential_backoff_nanos_inverted_clamps_to_max",
+      "tools/lean/product/CappedExponentialBackoff/Proofs.lean#capped_exponential_backoff_nanos_overflow_saturates",
+      "tools/lean/product/CappedExponentialBackoff/Proofs.lean#capped_exponential_backoff_nanos_monotone_count"
+    ],
+    "mbt": [
+      "backoff-supervisor",
+      "typed-supervision"
+    ],
+    "scope": "Full-domain u128 capped exponential backoff delay min(max_nanos, min_nanos * 2^restart_count) shared by Classic RetrySupport::calculate_delay and Typed RestartSupervisor (#3757). Lean proves exactness across all (u32, u128, u128) inputs without u64 truncation, and both Classic and Typed supervision MBTs exercise backoff restarts through calculate_delay."
+  },
   "cluster-sharding-coordinator-state": {
     "lean": [
       "tools/lean/product/ClusterShardingDomain/CoordinatorProofs.lean#first_state_consistent",
@@ -2471,6 +2487,17 @@
       "crates/actor/bundle/specs/interface/tracing_logger_marker_contract.qnt#invariant"
     ],
     "scope": "LogMarkerAdapter::info publishes an Info event with the marker attached exactly when the default filter enables Info, and the tracing logger turns the marker's name and properties into fields. The logging-filter-marker MBT drives it at several stream levels; the tracing-logger-marker MBT drives it on the enabled path through TracingLogger."
+  },
+  "log-publisher-typed-delegation": {
+    "mbt": [
+      "actor-context-log-real-system",
+      "logging-filter-marker"
+    ],
+    "quint": [
+      "crates/actor-typed/kernel/specs/interface/actor_context_log_real_system_contract.qnt#invariant",
+      "crates/actor/kernel/specs/interface/logging_filter_marker_contract.qnt#invariant"
+    ],
+    "scope": "Classic LogPublisher supports LogClass::ACTOR, actor_log_class, explicit logger_name, marker-aware filter checks, failure-cause and dynamic-MDC event dispatch, and custom TraceLogEvent forwarding, so typed KernelActorLogger and SystemActorLogger delegate directly without duplicating dispatch or magic class constants (#3757)."
   },
   "logger-queue": {
     "pbt": [
