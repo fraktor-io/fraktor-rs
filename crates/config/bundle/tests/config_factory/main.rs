@@ -4,7 +4,7 @@
 //! v1.4.9, #1023).
 //!
 //! A test that names an upstream case covers the behavior of that case in `PublicApiTest` or `ConfigTest`. The
-//! documents are our own. Only the files in `pekko/` are the `reference.conf` files of Apache Pekko v2.0.0, unchanged.
+//! documents are our own. Only the files in `pekko/` are from Apache Pekko v2.0.0, with trailing whitespace removed.
 //! What the documentation leaves open was observed on the published `com.typesafe:config:1.4.9`.
 
 mod config_load_layering_mbt_test;
