@@ -24,7 +24,8 @@ use core::mem::take;
 use fraktor_actor_domain::io::{BufferPoolState, BufferReturn, BufferSource};
 use fraktor_actor_port::sync::LockFactory;
 
-use super::{BufferAllocationError, BufferLease};
+use super::buffer_allocation_error::BufferAllocationError;
+use super::buffer_lease::BufferLease;
 use crate::kernel::sync::{Arc, LockCell};
 
 /// The idle buffers, the one released last at the end, and the counts that decide about them.

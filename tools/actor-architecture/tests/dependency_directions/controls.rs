@@ -47,6 +47,38 @@ fn both_calls_from_a_foundation_to_the_runtime_are_rejected() {
 }
 
 #[test]
+fn io_actors_can_use_the_runtime_but_dns_and_buffers_cannot() {
+  let fixture = Fixture::new("io-runtime");
+  fixture.write(KERNEL, "src/kernel.rs", "pub mod actor;\npub mod io;\n");
+  fixture.write(
+    KERNEL,
+    "src/kernel/io.rs",
+    "pub mod buffer_pool;\npub mod dns;\npub mod io_extension;\npub mod selection_handler;\n",
+  );
+  let drive = "pub fn run() { crate::kernel::actor::actor_system::drive(); }\n";
+  fixture.write(KERNEL, "src/kernel/io/io_extension.rs", drive);
+  fixture.write(KERNEL, "src/kernel/io/selection_handler.rs", "pub mod worker;\n");
+  fixture.write(KERNEL, "src/kernel/io/selection_handler/worker.rs", drive);
+  fixture.write(KERNEL, "src/kernel/io/buffer_pool.rs", drive);
+  fixture.write(KERNEL, "src/kernel/io/dns.rs", "pub mod cache;\n");
+  fixture.write(
+    KERNEL,
+    "src/kernel/io/dns/cache.rs",
+    "pub fn lookup() { crate::kernel::io::selection_handler::worker::run(); }\n",
+  );
+
+  let reason = "kernel foundation depends on the actor runtime or facade";
+  let io = "crates/actor/kernel/src/kernel/io";
+  assert_eq!(
+    fixture.violations(),
+    [
+      format!("{io}/buffer_pool.rs:1: crate::kernel::actor::actor_system::drive ({reason})"),
+      format!("{io}/dns/cache.rs:1: crate::kernel::io::selection_handler::worker::run ({reason})"),
+    ]
+  );
+}
+
+#[test]
 fn suppressing_an_import_is_rejected() {
   let fixture = Fixture::new("suppression");
   fixture.write(KERNEL, "src/kernel.rs", "pub mod actor;\npub mod timing;\n");
