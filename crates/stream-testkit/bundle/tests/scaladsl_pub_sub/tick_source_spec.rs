@@ -26,7 +26,6 @@ use std::{sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 use fraktor_stream_kernel::kernel::{
-  boundary::Publisher,
   dsl::{Flow, Sink, Source},
   graph_ops::{zip_unzip::Zip, GraphDsl},
   traversal::{Keep, NotUsed},

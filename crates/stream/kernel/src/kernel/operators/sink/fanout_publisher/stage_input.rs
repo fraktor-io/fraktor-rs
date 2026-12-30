@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What the publisher and its subscriptions send to the stage (`FanoutPublisherBridgeStage.scala:67-83`).
+//! What the publisher and its subscriptions send to the stage (`FanoutPublisherBridgeStage.scala:72-88`).
 
 use crate::kernel::stage::callback::AsyncCallback;
 

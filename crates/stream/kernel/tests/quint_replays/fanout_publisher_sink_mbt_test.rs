@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/fanout_publisher_sink_contract.qnt` on `Sink::as_fanout_publisher` in a running graph,
+//! Replays `specs/interface/fanout_publisher_sink_contract.qnt` on `Sink::as_publisher(true)` in a running graph,
 //! between a sender and two subscribers that do only what the spec says.
 
 use std::{
@@ -285,7 +285,7 @@ impl Bench {
       .and_attribute(SubscriptionTimeoutAttribute::new(mode, TIMEOUT_MILLIS));
     let sent = self.sender.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0));
     let source = Source::from_graph(GraphFragment::from_stage(sent));
-    let sink = Sink::as_fanout_publisher().add_attributes(attributes);
+    let sink = Sink::as_publisher(true).add_attributes(attributes);
     self.publisher = Some(source.run_with(&sink, &self.system.materializer).expect("a running graph"));
   }
 

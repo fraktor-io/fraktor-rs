@@ -21,7 +21,6 @@ extern crate fraktor_actor;
 use std::time::Duration;
 
 use fraktor_stream_kernel::kernel::{
-  boundary::Publisher,
   dsl::{Sink, Source},
   traversal::Keep,
 };

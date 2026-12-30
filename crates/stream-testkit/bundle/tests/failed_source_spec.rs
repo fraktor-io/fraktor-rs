@@ -21,7 +21,6 @@ extern crate fraktor_actor;
 use std::{error::Error, fmt};
 
 use fraktor_stream_kernel::kernel::{
-  boundary::Publisher,
   dsl::{Sink, Source},
   error::StreamError,
 };

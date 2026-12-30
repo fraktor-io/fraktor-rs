@@ -62,41 +62,32 @@ impl<In, Mat> Clone for Sink<In, Mat> {
   }
 }
 
-impl<In: Send + 'static> Sink<In, Arc<VirtualPublisher<In>>> {
-  /// Materializes a [`VirtualPublisher`] (`Sink.asPublisher(fanout = false)`,
-  /// `Sinks.scala:88-109`).
+impl<In: Clone + Send + 'static> Sink<In, Arc<dyn Publisher<In>>> {
+  /// Materializes a [`Publisher`] (`Sink.asPublisher`, `Sink.scala:307-309`).
+  ///
+  /// With `fanout` it serves several subscribers. The largest size of the
+  /// [`InputBufferAttribute`](crate::kernel::attributes::InputBufferAttribute) is how many elements the fastest
+  /// subscriber can be ahead of the slowest one, and the stream is cancelled when its last subscriber leaves.
+  /// Without `fanout` it serves one subscriber and rejects any other.
   ///
   /// Without a subscriber within the [`SubscriptionTimeoutAttribute`] the publisher acts by its mode.
-  ///
-  /// # Panics
-  /// Panics if `fanout` is `true` (use [`Sink::as_fanout_publisher`] for several subscribers).
   #[must_use]
   pub fn as_publisher(fanout: bool) -> Self {
-    assert!(!fanout, "use Sink::as_fanout_publisher for several subscribers");
+    if fanout {
+      return Flow::from_graph(GraphFlow::identity())
+        .async_boundary()
+        .to_mat(Self::from_stage(FanoutPublisherBridgeStage::new()), Keep::right);
+    }
     Self::from_module(
       "PublisherSink",
       SinkModule::new(|cx| {
         let publisher = Arc::new(VirtualPublisher::new());
         schedule_subscription_timeout(&publisher, cx)?;
-        let registered = publisher.clone();
-        let take: TakePublisher<In> = Box::new(move |upstream| registered.register_publisher(upstream));
-        Ok((take, publisher))
+        let materialized: Box<dyn Publisher<In>> = Box::new(publisher.clone());
+        let take: TakePublisher<In> = Box::new(move |upstream| publisher.register_publisher(upstream));
+        Ok((take, Arc::<dyn Publisher<In>>::from(materialized)))
       }),
     )
-  }
-}
-
-impl<In: Clone + Send + 'static> Sink<In, Arc<dyn Publisher<In>>> {
-  /// Materializes a [`Publisher`] for several subscribers (`Sink.asPublisher(fanout = true)`, `Sink.scala:307-309`).
-  ///
-  /// The largest size of the [`InputBufferAttribute`](crate::kernel::attributes::InputBufferAttribute) is how
-  /// many elements the fastest subscriber can be ahead of the slowest one. The stream is cancelled when its last
-  /// subscriber leaves. Without a subscriber within the [`SubscriptionTimeoutAttribute`] it acts by its mode.
-  #[must_use]
-  pub fn as_fanout_publisher() -> Self {
-    Flow::from_graph(GraphFlow::identity())
-      .async_boundary()
-      .to_mat(Self::from_stage(FanoutPublisherBridgeStage::new()), Keep::right)
   }
 }
 

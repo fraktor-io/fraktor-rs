@@ -29,7 +29,7 @@ use std::{sync::Arc, thread::sleep, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
-  boundary::{Publisher, Subscription},
+  boundary::Subscription,
   dsl::{Flow, Sink, Source},
   error::StreamError,
   graph_ops::GraphFlow,

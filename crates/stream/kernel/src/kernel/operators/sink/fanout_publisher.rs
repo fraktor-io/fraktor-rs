@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A sink whose publisher serves several subscribers (`FanoutPublisherBridgeStage.scala:45-298`).
+//! A sink whose publisher serves several subscribers (`FanoutPublisherBridgeStage.scala:45-246`).
 
 mod end_of_stream;
 mod fanout_publisher_bridge_publisher;

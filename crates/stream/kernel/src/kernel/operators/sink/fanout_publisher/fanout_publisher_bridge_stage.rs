@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The stage behind the publisher (`FanoutPublisherBridgeStage`, `FanoutPublisherBridgeStage.scala:45-169`).
+//! The stage behind the publisher (`FanoutPublisherBridgeStage`, `FanoutPublisherBridgeStage.scala:45-168`).
 
 use alloc::{boxed::Box, format, vec, vec::Vec};
 use core::{marker::PhantomData, time::Duration};

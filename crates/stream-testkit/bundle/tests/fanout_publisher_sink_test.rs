@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What `Sink::as_fanout_publisher` does when its subscribers or its system break the rules
-//! (`SubscriberManagement.scala:117-320`, `FanoutPublisherBridgeStage.scala:149-164`).
+//! What `Sink::as_publisher(true)` does when its subscribers or its system break the rules
+//! (`SubscriberManagement.scala:114-281`, `FanoutPublisherBridgeStage.scala:143-158`).
 //! `specs/interface/fanout_publisher_sink_contract.qnt` covers the subscribers that keep to them.
 
 use std::{
@@ -44,6 +44,7 @@ enum Refuses {
   Subscription,
   Element,
   Panicking,
+  Failure,
 }
 
 /// Notes its signals by name.
@@ -99,12 +100,15 @@ impl Subscriber<i32> for Reader {
     match self.refuses {
       | Refuses::Element => Err(StreamError::from_message(REFUSED)),
       | Refuses::Panicking => panic!("{REFUSED}"),
-      | Refuses::Nothing | Refuses::Subscription => Ok(()),
+      | Refuses::Nothing | Refuses::Subscription | Refuses::Failure => Ok(()),
     }
   }
 
   fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     self.note(name_of(&error));
+    if self.refuses == Refuses::Failure {
+      return Err(StreamError::from_message(REFUSED));
+    }
     Ok(())
   }
 
@@ -129,7 +133,7 @@ impl Bench {
     system.run_until_idle();
     let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
     let input = TestPublisher::manual_probe();
-    let sink = Sink::as_fanout_publisher().add_attributes(Attributes::input_buffer(1, 2).expect("sizes"));
+    let sink = Sink::as_publisher(true).add_attributes(Attributes::input_buffer(1, 2).expect("sizes"));
     let publisher = Source::from_publisher(input.clone()).run_with(&sink, &materializer).expect("the stream runs");
     system.run_until_idle();
     Self { system, materializer, input, publisher }
@@ -157,7 +161,7 @@ impl Bench {
   }
 }
 
-/// `SubscriberManagement.scala:260-261`. The first subscription goes on.
+/// `SubscriberManagement.scala:236-237`. The first subscription goes on.
 #[test]
 fn a_subscriber_that_subscribes_twice_is_told_and_keeps_its_first_subscription() {
   let mut bench = Bench::start();
@@ -172,7 +176,7 @@ fn a_subscriber_that_subscribes_twice_is_told_and_keeps_its_first_subscription()
   assert_eq!(reader.signals(), ["subscribed", twice, "1"]);
 }
 
-/// `SubscriberManagement.scala:273-278`. It was the only subscriber, so the stream ends.
+/// `SubscriberManagement.scala:248-251`. It was the only subscriber, so the stream ends.
 #[test]
 fn a_subscriber_that_refuses_its_subscription_leaves() {
   let mut bench = Bench::start();
@@ -182,7 +186,7 @@ fn a_subscriber_that_refuses_its_subscription_leaves() {
   assert_eq!(bench.subscribe(Refuses::Nothing).signals(), ["subscribed", "shut down"]);
 }
 
-/// `SubscriberManagement.scala:195-218`. The failure leaves `onPush`, and `postStop` tells everyone.
+/// `SubscriberManagement.scala:178-199`. The failure leaves `onPush`, and `postStop` tells everyone.
 #[test]
 fn a_subscriber_that_refuses_a_pushed_element_stops_the_stage() {
   for refuses in [Refuses::Element, Refuses::Panicking] {
@@ -198,7 +202,7 @@ fn a_subscriber_that_refuses_a_pushed_element_stops_the_stage() {
   }
 }
 
-/// `SubscriberManagement.scala:143-161`. It leaves first, so it gets no other signal.
+/// `SubscriberManagement.scala:133-151`. It leaves first, so it gets no other signal.
 #[test]
 fn a_subscriber_that_refuses_a_buffered_element_leaves_and_stops_the_stage() {
   let mut bench = Bench::start();
@@ -211,7 +215,7 @@ fn a_subscriber_that_refuses_a_buffered_element_leaves_and_stops_the_stage() {
   assert!(bench.is_cancelled());
 }
 
-/// `SubscriberManagement.scala:143-161` behind the end of the upstream: the refusing subscriber completes.
+/// `SubscriberManagement.scala:133-151` behind the end of the upstream: the refusing subscriber completes.
 #[test]
 fn a_subscriber_that_refuses_an_element_behind_the_completion_completes() {
   let mut bench = Bench::start();
@@ -225,7 +229,33 @@ fn a_subscriber_that_refuses_an_element_behind_the_completion_completes() {
   assert_eq!(other.signals(), ["subscribed", "1", "completed"]);
 }
 
-/// `FanoutPublisherBridgeStage.scala:152-157`. The boundary in front of the stage fails it.
+/// `onUpstreamFailure` calls `abortDownstream` without a `finally` (`FanoutPublisherBridgeStage.scala:146-151`), whose
+/// loop ends at the first subscriber that throws (`SubscriberManagement.scala:226-230`,
+/// `ReactiveStreamsCompliance.scala:97-106`). `postStop` then does nothing (`FanoutPublisherBridgeStage.scala:153-154`).
+#[test]
+fn a_subscriber_that_refuses_the_failure_of_the_upstream_keeps_it_from_the_others() {
+  let mut bench = Bench::start();
+  let (other, refusing) = (bench.subscribe(Refuses::Nothing), bench.subscribe(Refuses::Failure));
+  bench.input.send_error(StreamError::from_message("broken"));
+  bench.system.run_until_idle();
+  assert_eq!(refusing.signals(), ["subscribed", "broken"], "the newest subscriber is told first");
+  assert_eq!(other.signals(), ["subscribed"]);
+  assert!(bench.subscribe(Refuses::Nothing).signals().is_empty(), "the publisher has not shut down");
+}
+
+/// `postStop` shuts the publisher down in a `finally` (`FanoutPublisherBridgeStage.scala:153-158`).
+#[test]
+fn a_subscriber_that_refuses_the_stop_of_the_stage_does_not_keep_the_publisher_open() {
+  let mut bench = Bench::start();
+  let (stopping, refusing) = (bench.subscribe(Refuses::Element), bench.subscribe(Refuses::Failure));
+  bench.request(&stopping, 1);
+  bench.give(1);
+  assert_eq!(refusing.signals(), ["subscribed", "the stage stopped"], "the newest subscriber is told first");
+  assert_eq!(stopping.signals(), ["subscribed", "1"]);
+  assert_eq!(bench.subscribe(Refuses::Nothing).signals(), ["subscribed", "the stage stopped"]);
+}
+
+/// `FanoutPublisherBridgeStage.scala:146-151`. The boundary in front of the stage fails it.
 #[test]
 fn a_shutdown_of_the_materializer_reaches_the_subscribers() {
   let mut bench = Bench::start();

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Serves the subscribers from one buffer (`SubscriberManagement`, `SubscriberManagement.scala:67-320`).
+//! Serves the subscribers from one buffer (`SubscriberManagement`, `SubscriberManagement.scala:66-281`).
 
 use alloc::boxed::Box;
 use core::ptr;
@@ -72,7 +72,7 @@ impl<T: Clone + Send + 'static> SubscriberManagement<T> {
     self.ever_subscribed
   }
 
-  /// Registers the subscribers that wait in the publisher (`FanoutPublisherBridgeStage.scala:79-82`).
+  /// Registers the subscribers that wait in the publisher (`FanoutPublisherBridgeStage.scala:85-88`).
   pub(super) fn register_pending(
     &mut self,
     cx: &mut StageContext<'_>,
@@ -84,7 +84,7 @@ impl<T: Clone + Send + 'static> SubscriberManagement<T> {
     self.pull_if_needed(cx)
   }
 
-  /// `registerSubscriber` (`SubscriberManagement.scala:259-265`).
+  /// `registerSubscriber` (`SubscriberManagement.scala:235-241`).
   fn register(
     &mut self,
     cx: &mut StageContext<'_>,
@@ -107,7 +107,7 @@ impl<T: Clone + Send + 'static> SubscriberManagement<T> {
     self.readers.iter().any(|reader| ptr::addr_eq(Arc::as_ptr(&reader.subscriber), Arc::as_ptr(subscriber)))
   }
 
-  /// `addSubscription` (`SubscriberManagement.scala:267-279`).
+  /// `addSubscription` (`SubscriberManagement.scala:243-252`).
   fn add(
     &mut self,
     cx: &mut StageContext<'_>,
@@ -127,7 +127,7 @@ impl<T: Clone + Send + 'static> SubscriberManagement<T> {
     Ok(())
   }
 
-  /// `moreRequested` (`SubscriberManagement.scala:117-170`).
+  /// `moreRequested` (`SubscriberManagement.scala:114-159`).
   pub(super) fn request(&mut self, cx: &mut StageContext<'_>, id: u64, elements: i64) -> Result<(), StreamError> {
     let Some(reader) = self.readers.get_mut(id) else {
       return self.pull_if_needed(cx);
@@ -189,7 +189,7 @@ impl<T: Clone + Send + 'static> SubscriberManagement<T> {
     Ok(signal(|| subscriber.on_next(element)))
   }
 
-  /// `pushToDownstream` (`SubscriberManagement.scala:195-218`).
+  /// `pushToDownstream` (`SubscriberManagement.scala:178-199`).
   pub(super) fn push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let Some(upstream) = self.upstream.after_element() else {
       return Err(StreamError::from_message("onPush without outstanding upstream demand: 0"));
@@ -214,7 +214,7 @@ impl<T: Clone + Send + 'static> SubscriberManagement<T> {
     self.pull_if_needed(cx)
   }
 
-  /// `completeDownstream` (`SubscriberManagement.scala:224-245`).
+  /// `completeDownstream` (`SubscriberManagement.scala:205-221`).
   pub(super) fn complete(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     if self.end.is_reached() {
       return Ok(());
@@ -239,7 +239,10 @@ impl<T: Clone + Send + 'static> SubscriberManagement<T> {
     Ok(())
   }
 
-  /// `abortDownstream` (`SubscriberManagement.scala:250-254`), then the publisher is shut down as well.
+  /// The upstream fails (`onUpstreamFailure`, `FanoutPublisherBridgeStage.scala:146-151`).
+  ///
+  /// As upstream, a subscriber that refuses the error ends this at once: the subscribers behind it are not told,
+  /// and the publisher stays open.
   pub(super) fn fail(&mut self, error: &StreamError) -> Result<(), StreamError> {
     self.termination_signalled = true;
     self.abort(error)?;
@@ -247,7 +250,9 @@ impl<T: Clone + Send + 'static> SubscriberManagement<T> {
     Ok(())
   }
 
-  /// The stage stops without having told anyone (`postStop`, `FanoutPublisherBridgeStage.scala:159-164`).
+  /// The stage stops without having told anyone (`postStop`, `FanoutPublisherBridgeStage.scala:153-158`).
+  ///
+  /// The publisher shuts down even if a subscriber refuses the error (`finally`).
   pub(super) fn stop(&mut self, error: impl FnOnce() -> StreamError) -> Result<(), StreamError> {
     if self.termination_signalled {
       return Ok(());
@@ -258,6 +263,7 @@ impl<T: Clone + Send + 'static> SubscriberManagement<T> {
     told
   }
 
+  /// `abortDownstream` (`SubscriberManagement.scala:226-230`). The first subscriber that refuses the error ends it.
   fn abort(&mut self, error: &StreamError) -> Result<(), StreamError> {
     self.end = EndOfStream::Failed(error.clone());
     for reader in self.readers.iter() {
@@ -267,7 +273,7 @@ impl<T: Clone + Send + 'static> SubscriberManagement<T> {
     Ok(())
   }
 
-  /// `unregisterSubscription` (`SubscriberManagement.scala:285-320`).
+  /// `unregisterSubscription` (`SubscriberManagement.scala:258-280`).
   pub(super) fn cancel(&mut self, cx: &mut StageContext<'_>, id: u64) -> Result<(), StreamError> {
     self.unregister(cx, id)?;
     self.pull_if_needed(cx)
@@ -299,7 +305,7 @@ impl<T: Clone + Send + 'static> SubscriberManagement<T> {
     cx.complete_stage();
   }
 
-  /// `requestFromUpstreamIfRequired` (`SubscriberManagement.scala:172-187`).
+  /// `requestFromUpstreamIfRequired` (`SubscriberManagement.scala:161-173`).
   fn request_from_upstream(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let highest = self.readers.iter().map(|reader| reader.demand.remaining()).max().unwrap_or(0);
     let room = self.buffer.max_capacity() - self.buffer.len();
@@ -307,7 +313,7 @@ impl<T: Clone + Send + 'static> SubscriberManagement<T> {
     self.pull_if_needed(cx)
   }
 
-  /// `tryPullIfNeeded` (`FanoutPublisherBridgeStage.scala:166-167`).
+  /// `tryPullIfNeeded` (`FanoutPublisherBridgeStage.scala:160-161`).
   fn pull_if_needed(&self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     if self.upstream.is_pending() && !cx.has_been_pulled(IN) && !cx.is_closed_in(IN) {
       cx.pull(IN).map_err(StreamError::from_protocol)?;

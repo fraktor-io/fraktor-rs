@@ -7094,7 +7094,7 @@
       "crates/stream/kernel/specs/interface/fanout_publisher_sink_contract.qnt#aFailureReachesEverySubscriber",
       "crates/stream/kernel/specs/interface/fanout_publisher_sink_contract.qnt#onlyAnUnusedPublisherTimesOut"
     ],
-    "scope": "Sink::as_fanout_publisher serves several subscribers from one buffer. The slowest subscriber holds the fastest one back, a late one starts at the oldest element, and each gets what it asked for in order. It completes who has read everything, tells everyone about a failure, cancels the upstream when the last subscriber leaves, and times out when nobody subscribes."
+    "scope": "Sink::as_publisher(true) serves several subscribers from one buffer. The slowest subscriber holds the fastest one back, a late one starts at the oldest element, and each gets what it asked for in order. It completes who has read everything, tells everyone about a failure, cancels the upstream when the last subscriber leaves, and times out when nobody subscribes."
   },
   "stream-fanout-routing-runtime": {
     "mbt": [

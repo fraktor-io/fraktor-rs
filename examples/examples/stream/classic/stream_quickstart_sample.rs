@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_examples::run_example;
 use fraktor_stream_kernel::kernel::{
-  boundary::{Publisher, Subscriber, Subscription},
+  boundary::{Subscriber, Subscription},
   dsl::{Flow, Sink, Source},
   error::StreamError,
   materializer::StreamMaterializer,
