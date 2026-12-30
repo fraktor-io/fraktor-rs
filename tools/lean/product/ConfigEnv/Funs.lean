@@ -315,26 +315,33 @@ def env.known_omission.KnownOmission.found
     else ok (env.known_omission.KnownOmission.Private exposures visits)
   else ok (env.known_omission.KnownOmission.Private exposures visits)
 
-/-- [fraktor_config_domain::env::known_omission::{fraktor_config_domain::env::known_omission::KnownOmission}::holds]:
-    Source: 'crates/config/domain/src/env/known_omission.rs', lines 33:2-38:3
+/-- [fraktor_config_domain::env::known_omission::{fraktor_config_domain::env::known_omission::KnownOmission}::reuse]:
+    Source: 'crates/config/domain/src/env/known_omission.rs', lines 34:2-47:3
     Visibility: public -/
-def env.known_omission.KnownOmission.holds
-  (self : env.known_omission.KnownOmission) (shares : Bool)
+def env.known_omission.KnownOmission.reuse
+  (self : env.known_omission.KnownOmission) (gone : Bool) (shares : Bool)
   (now_exposures : Std.U64) (now_visits : Std.Usize) :
-  Result Bool
+  Result (Option env.known_omission.KnownOmission)
   := do
-  match self with
-  | env.known_omission.KnownOmission.Shared => ok shares
-  | env.known_omission.KnownOmission.Private exposures visits =>
-    if shares
-    then ok false
-    else
-      if exposures = now_exposures
-      then ok (visits = now_visits)
-      else ok false
+  if gone
+  then ok (some env.known_omission.KnownOmission.Shared)
+  else
+    let holds ←
+      match self with
+      | env.known_omission.KnownOmission.Shared => ok shares
+      | env.known_omission.KnownOmission.Private exposures visits =>
+        if shares
+        then ok false
+        else
+          if exposures = now_exposures
+          then ok (visits = now_visits)
+          else ok false
+    if holds
+    then ok (some self)
+    else ok none
 
 /-- [fraktor_config_domain::env::known_omission::{fraktor_config_domain::env::known_omission::KnownOmission}::is_private]:
-    Source: 'crates/config/domain/src/env/known_omission.rs', lines 42:2-44:3
+    Source: 'crates/config/domain/src/env/known_omission.rs', lines 51:2-53:3
     Visibility: public -/
 def env.known_omission.KnownOmission.is_private
   (self : env.known_omission.KnownOmission) : Result Bool := do

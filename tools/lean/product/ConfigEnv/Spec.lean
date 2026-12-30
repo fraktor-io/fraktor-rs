@@ -97,4 +97,11 @@ def StandsApart (way : List Step) : Prop := LedByLayer way ∨ way.head? = some 
 def Told (apart : Prop) (gone : Bool) (first : Option Bool) : Prop :=
   (apart → gone = true) ∧ (¬ apart → first.getD gone = true)
 
+/-- `HOCON.md:625-628,1536-1539` and the Config 1.4.9 observations in
+    `config_resolution_contract.qnt` (`isResolvedAround`, `standsApart`, `exposesVariable`).
+    A resolved parent settles the absence of a dropped field for everyone. Otherwise the readers must
+    share a binding or both be private in the same context (exposure count and open field depth). -/
+def StableAbsence (gone finder reader : Bool) (privates : Nat) (before after : Nat × Nat) : Prop :=
+  gone = true ∨ ((reader = true ↔ finder = true ∧ privates = 0) ∧ (reader = false → before = after))
+
 end fraktor_config_domain.EnvSpec

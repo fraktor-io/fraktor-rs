@@ -186,13 +186,23 @@ fn the_first_reader_that_shares_settles_the_path() {
 fn a_private_omission_holds_until_a_variable_may_have_become_visible() {
   let shared = KnownOmission::found(true, 0, 3, 2);
   assert!(!shared.is_private());
-  assert!(shared.holds(true, 4, 1));
-  assert!(!shared.holds(false, 3, 2));
+  assert_eq!(shared.reuse(false, true, 4, 1), Some(shared));
+  assert_eq!(shared.reuse(false, false, 3, 2), None);
   for private in [KnownOmission::found(false, 0, 3, 2), KnownOmission::found(true, 1, 3, 2)] {
     assert!(private.is_private());
-    assert!(private.holds(false, 3, 2));
-    assert!(!private.holds(false, 4, 2));
-    assert!(!private.holds(false, 3, 1));
-    assert!(!private.holds(true, 3, 2));
+    assert_eq!(private.reuse(false, false, 3, 2), Some(private));
+    assert_eq!(private.reuse(false, false, 4, 2), None);
+    assert_eq!(private.reuse(false, false, 3, 1), None);
+    assert_eq!(private.reuse(false, true, 3, 2), None);
+  }
+}
+
+#[test]
+fn a_child_lost_by_its_parent_is_final_for_every_reader() {
+  for known in [KnownOmission::Shared, KnownOmission::found(false, 0, 3, 2)] {
+    for shares in [false, true] {
+      assert_eq!(known.reuse(true, shares, 3, 2), Some(KnownOmission::Shared));
+      assert_eq!(known.reuse(true, shares, u64::MAX, usize::MAX), Some(KnownOmission::Shared));
+    }
   }
 }
