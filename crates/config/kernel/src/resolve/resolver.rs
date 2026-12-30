@@ -574,6 +574,23 @@ impl Resolver<'_> {
     })
   }
 
+  /// In `a = ${b} {m = 1}`, the visit of `b.l` evaluates `a.l` as well. The two names identify the same entry
+  /// only when the lookup reads the final value of both fields.
+  fn visit_of_referenced_entry(&self, target: &[String]) -> Option<usize> {
+    let object = &self.entered.last()?.path;
+    let visits = self.visit_stack.as_slice();
+    let path = |id: u32| self.id_paths[id as usize].segments();
+    let operand = visits.iter().rposition(|&id| path(id) == object)?;
+    let rest = visits[..operand].iter().rev().find_map(|&id| target.strip_prefix(path(id)))?;
+    let entry = [object.as_slice(), rest].concat();
+    if !self.visibility(target, self.chain.start()).reads_final_value()
+      || !self.visibility(&entry, self.chain.start()).reads_final_value()
+    {
+      return None;
+    }
+    visits.iter().rposition(|&id| path(id) == entry)
+  }
+
   /// Ends `reference` as `end` says. `around` is the place of the visit inside its target that it leads back to, if
   /// there is one. Returns nothing when the reference reads its target.
   fn end_back_reference(
@@ -593,7 +610,10 @@ impl Resolver<'_> {
       | BackReference::HandsOn | BackReference::Fails => {},
     }
     let target = self.intern(reference.target(), None);
-    let Some(place) = around.or_else(|| self.place_of(target)) else {
+    let place = around
+      .or_else(|| self.place_of(target))
+      .or_else(|| self.visit_of_referenced_entry(reference.target().segments()));
+    let Some(place) = place else {
       return Err(unresolved_error(reference));
     };
     self.has_failed = BackReference::stays_failed(self.options.allow_unresolved(), self.visit_stack.contains(target));
