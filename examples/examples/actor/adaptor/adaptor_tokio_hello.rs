@@ -23,13 +23,15 @@ use fraktor_actor_kernel::kernel::actor::{
   logging::LogLevel,
   setup::ActorSystemSetup,
 };
-use fraktor_examples::adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply};
+use fraktor_examples::{
+  adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply},
+  run_example_async,
+};
 use tokio::time::timeout;
 
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[tokio::main]
-async fn main() -> io::Result<()> {
+async fn run(out: &mut dyn Write) -> io::Result<()> {
   let setup = ActorSystemSetup::empty()
     .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
     .and(TokioRuntimeSetup::try_current().map_err(io::Error::other)?);
@@ -45,8 +47,12 @@ async fn main() -> io::Result<()> {
 
   timeout(OPERATION_TIMEOUT, system.terminate()).await?;
 
-  let mut out = io::stdout();
   writeln!(out, "adaptor=tokio")?;
   writeln!(out, "tell={}", reply.last_hello)?;
   writeln!(out, "ask={}", reply.greeting)
+}
+
+#[tokio::main]
+async fn main() -> io::Result<()> {
+  run_example_async(run).await
 }

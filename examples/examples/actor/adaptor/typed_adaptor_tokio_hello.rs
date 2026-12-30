@@ -22,13 +22,15 @@ use fraktor_actor_kernel::kernel::actor::{
   actor_system::configuration::LoggingSettings, logging::LogLevel, setup::ActorSystemSetup,
 };
 use fraktor_actor_typed_kernel::{actor_system::ActorSystem, pattern::AskPattern};
-use fraktor_examples::typed_adaptor_greeter::{typed_adaptor_greeter, TypedGreeterCommand};
+use fraktor_examples::{
+  run_example_async,
+  typed_adaptor_greeter::{typed_adaptor_greeter, TypedGreeterCommand},
+};
 use tokio::time::timeout;
 
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[tokio::main]
-async fn main() -> io::Result<()> {
+async fn run(out: &mut dyn Write) -> io::Result<()> {
   let setup = ActorSystemSetup::empty()
     .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
     .and(TokioRuntimeSetup::try_current().map_err(io::Error::other)?);
@@ -45,8 +47,12 @@ async fn main() -> io::Result<()> {
   // The guardian stops after its reply, which ends the system.
   timeout(OPERATION_TIMEOUT, system.when_terminated()).await?;
 
-  let mut out = io::stdout();
   writeln!(out, "adaptor=tokio")?;
   writeln!(out, "tell={}", reply.last_hello)?;
   writeln!(out, "ask={}", reply.greeting)
+}
+
+#[tokio::main]
+async fn main() -> io::Result<()> {
+  run_example_async(run).await
 }

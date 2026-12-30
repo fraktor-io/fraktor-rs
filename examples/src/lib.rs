@@ -161,6 +161,22 @@ where
   stdout.flush()
 }
 
+/// Runs an async example entry point against standard output, as [`run_example`]
+/// does for a synchronous one.
+///
+/// # Errors
+///
+/// Returns any I/O error raised while writing or flushing standard output.
+#[cfg(feature = "std")]
+pub async fn run_example_async<F>(entry: F) -> io::Result<()>
+where
+  F: AsyncFnOnce(&mut dyn Write) -> io::Result<()>,
+{
+  let mut stdout = io::stdout();
+  entry(&mut stdout).await?;
+  stdout.flush()
+}
+
 /// Compares actual example stdout against its expected output file contents.
 ///
 /// # Errors

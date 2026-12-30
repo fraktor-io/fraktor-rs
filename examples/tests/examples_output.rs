@@ -5,15 +5,18 @@
 
 use std::{
   collections::{BTreeMap, BTreeSet},
+  future::Future,
   io,
   path::{Path, PathBuf},
+  pin::pin,
   process::Command,
   sync::mpsc,
+  task::{Context, Poll, Waker},
   thread,
   time::Duration,
 };
 
-use fraktor_examples::{run_example, verify_output};
+use fraktor_examples::{run_example, run_example_async, verify_output};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use crate::example_inventory::{
@@ -182,22 +185,32 @@ fn broken_expected_output_fails_verification() {
   assert!(err.contains("hello, fraktor"), "error should include actual output: {err}");
 }
 
+fn wait_until_another_thread_locks_stdout() -> io::Result<()> {
+  let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(10));
+  let (reached, other) = mpsc::channel();
+  thread::spawn(move || {
+    drop(io::stdout().lock());
+    reached.send(()).ok();
+  });
+  other.recv_timeout(limit).map_err(io::Error::other)
+}
+
 /// The threads of an actor system may log to the standard output, and the end
 /// of the system waits for them. An example that kept the output for itself
 /// could wait forever (#2628).
 #[test]
 fn another_thread_reaches_the_standard_output_while_an_example_runs() {
-  let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(10));
-  let run = run_example(|_| {
-    let (reached, other) = mpsc::channel();
-    thread::spawn(move || {
-      drop(io::stdout().lock());
-      reached.send(()).ok();
-    });
-    other.recv_timeout(limit).map_err(io::Error::other)
-  });
+  let run = run_example(|_| wait_until_another_thread_locks_stdout());
 
   assert!(run.is_ok(), "the other thread waits for the example: {run:?}");
+}
+
+#[test]
+fn another_thread_reaches_the_standard_output_while_an_async_example_runs() {
+  let example = pin!(run_example_async(async |_| wait_until_another_thread_locks_stdout()));
+  let run = example.poll(&mut Context::from_waker(Waker::noop()));
+
+  assert!(matches!(run, Poll::Ready(Ok(()))), "the other thread waits for the example: {run:?}");
 }
 
 #[test]
