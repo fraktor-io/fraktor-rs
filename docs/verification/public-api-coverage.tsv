@@ -508,6 +508,8 @@ pub const fn fraktor_actor_kernel::kernel::actor::logging::Error::marker(&self) 
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Info::marker(&self) -> Option<&LogMarker>	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::LogClass::new(value: i32) -> Self	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::properties(&self) -> &Mdc	gap-actor-event
+pub const fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::actor_log_class(&self) -> Option<ActorLogClass>	log-publisher-typed-delegation
+pub const fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::mdc(&self) -> &Mdc	log-publisher-typed-delegation
 pub const fn fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::is_standard_out_logger(&self) -> bool	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::props(&self) -> Option<&Props>	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::NoLogging::instance() -> Self	gap-actor-event
@@ -2721,6 +2723,7 @@ pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::I
 pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::ZERO: Self	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::fsm::FSM_TIMER_MAX_DELAY: Duration	data-value
 pub const fraktor_actor_kernel::kernel::actor::logging::Error::NO_CAUSE_NAME: &'static str	gap-actor-event
+pub const fraktor_actor_kernel::kernel::actor::logging::LogClass::ACTOR: Self	log-publisher-typed-delegation
 pub const fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher::DEFAULT_SEED: i32	gap-collections
 pub const fraktor_actor_kernel::kernel::dispatch::DEFAULT_BLOCKING_IO_DISPATCHER_ID: &str	gap-actor-mailbox
 pub const fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID: &str	gap-actor-mailbox
@@ -3801,6 +3804,7 @@ pub fn fraktor_actor_domain::pattern::CircuitBreakerMachine::reset_timeout_elaps
 pub fn fraktor_actor_domain::pattern::ResetTimeoutBackoff::advance(&mut self, candidate: Duration)	circuit-breaker-backoff
 pub fn fraktor_actor_domain::pattern::ResetTimeoutBackoff::remaining(&self, elapsed: Duration) -> Duration	circuit-breaker-backoff
 pub fn fraktor_actor_domain::pattern::ResetTimeoutBackoff::reset(&mut self)	circuit-breaker-backoff
+pub fn fraktor_actor_domain::pattern::capped_exponential_backoff_nanos(restart_count: u32, min_nanos: u128, max_nanos: u128) -> u128	capped-exponential-backoff-nanos
 pub fn fraktor_actor_domain::pattern::resolve_circuit_breaker_setting<T>(named: Option<T>, default: Option<T>, reference: T) -> T	circuit-breaker-registry-configuration
 pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::cancel_task(&mut self)	timeout-cancel-task
 pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::check(&mut self, reschedule: bool, deadline: Option<Duration>)	timeout-check
@@ -4490,14 +4494,22 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::error<C, A>(&
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::for_actor(context: &ActorContext<'_>) -> Self	actor-log-source
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_debug_enabled(&self) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_enabled(&self, level: LogLevel) -> bool	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_enabled_with_marker(&self, level: LogLevel, marker: Option<&LogMarker>) -> bool	log-publisher-typed-delegation
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_error_enabled(&self) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_info_enabled(&self) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_warning_enabled(&self) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::log<A: fmt::Display>(&self, level: LogLevel, template: &str, args: &[A])	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::log_source(&self) -> &str	log-publisher-typed-delegation
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::logger_name(&self) -> Option<&str>	log-publisher-typed-delegation
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::new(event_stream: &EventStream, log_source: &str, log_class: LogClass) -> Self	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::publish_custom<E: Any + Send + Sync>(&self, event: E)	log-publisher-typed-delegation
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::publish_event(&self, level: LogLevel, message: &str, cause: Option<&FailureCause>, marker: Option<LogMarker>, mdc: impl FnOnce() -> Option<Mdc>)	log-publisher-typed-delegation
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::set_logger_name(&mut self, logger_name: impl Into<String>)	log-publisher-typed-delegation
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::set_mdc(&mut self, mdc: Option<&Mdc>)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::warning_with_cause<C, A>(&self, cause: C, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + 'static, A: fmt::Display	stream-stage-error-log
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::with_actor_log_class(mut self, actor_log_class: Option<ActorLogClass>) -> Self	log-publisher-typed-delegation
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::with_filter(event_stream: &EventStream, log_source: &str, log_class: LogClass, filter: Arc<dyn LoggingFilter>) -> Self	remote-logging-instrument
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::with_logger_name(mut self, logger_name: impl Into<String>) -> Self	log-publisher-typed-delegation
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationError::message(&self) -> &str	data-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationError::new(message: String) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::default_logger() -> Self	gap-actor-event
