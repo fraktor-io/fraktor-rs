@@ -17,6 +17,7 @@
 //! Ports of the specs of the operators that merge or flatten sources
 //! (`stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/`), and what they share.
 
+mod flow_concat_all_spec;
 mod flow_flat_map_concat_parallelism_spec;
 mod flow_interleave_all_spec;
 mod flow_merge_all_spec;

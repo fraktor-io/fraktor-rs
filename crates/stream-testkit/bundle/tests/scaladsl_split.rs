@@ -80,7 +80,7 @@ fn prefix_and_tail_of_none() -> Flow<i32, (Vec<i32>, SubSource<i32>), NotUsed> {
 }
 
 /// `source.splitWhen(...).lift` or `source.splitAfter(...).lift` (`FlowSplitAfterSpec.scala:34-36`).
-fn lift(source: Source<i32>, split: SplitStage<i32>) -> Source<Source<i32>> {
+pub(crate) fn lift(source: Source<i32>, split: SplitStage<i32>) -> Source<Source<i32>> {
   source.via_stage(split).via(flat_map_merge(1, |substream: SubSource<i32>| {
     source_of(substream).via(prefix_and_tail_of_none()).via(Flow::from_function(|(_, tail)| source_of(tail)))
   }))
