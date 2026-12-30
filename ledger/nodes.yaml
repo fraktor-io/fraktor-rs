@@ -23270,7 +23270,7 @@ nodes:
     module: persistence
     class: SliceRangesSpec
     test_cases_approx: 5
-  status: green
+  status: unported
   triage:
     kind: pending
     reason: null
@@ -23281,19 +23281,14 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: 5
-    ported: 5
-    passing: 5
+    total: null
+    ported: null
+    passing: null
     excluded: []
   rust:
-    crate: fraktor-persistence-kernel
-    test_file: crates/persistence/kernel/tests/slice_ranges_spec.rs
-    tests_not_counted:
-    - test: persistence_slices_reject_invalid_number_of_ranges
-      kind: auxiliary
-      reason: 'The refused numbers of ranges (Persistence.scala:479-482), which no case of this Pekko spec shows (#2800).'
+    crate: null
+    test_file: null
   goal: null
-  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/SnapshotDecodeFailureSpec.scala
   name: persistence:SnapshotDecodeFailureSpec
   kind: test

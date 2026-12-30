@@ -17,8 +17,7 @@
 //! Port of Apache Pekko v2.0.0
 //! `persistence/src/test/scala/org/apache/pekko/persistence/SliceRangesSpec.scala`.
 //!
-//! All five cases are ported here. The test without a case name pins the refused numbers of ranges
-//! (`Persistence.scala:479-482`).
+//! The Java case (`SliceRangesSpec.scala:52-54`) calls `getSliceRanges`, which has no Rust counterpart.
 
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_port::execution_host;
@@ -87,17 +86,6 @@ fn persistence_slices_create_ranges() {
     let slices: Vec<usize> = ranges.into_iter().flatten().collect();
     assert_eq!(slices, (0..persistence.number_of_slices()).collect::<Vec<_>>(), "{number_of_ranges} ranges");
   }
-}
-
-// Persistence slices must: create ranges for Java
-#[test]
-fn persistence_slices_create_ranges_as_pairs_of_bounds() {
-  let spec = persistence_spec();
-  let persistence = Persistence::get(&spec.system().downgrade()).expect("persistence extension");
-  // `getSliceRanges` gives a `Pair` of the two bounds, both of which belong to the range.
-  let ranges = persistence.slice_ranges(4).expect("4 ranges");
-  let pairs: Vec<(usize, usize)> = ranges.iter().map(|range| (*range.start(), *range.end())).collect();
-  assert_eq!(pairs, [(0, 255), (256, 511), (512, 767), (768, 1023)]);
 }
 
 #[test]
