@@ -2057,6 +2057,82 @@ def graph_ops.latest_with.latest_inputs.LatestInputs.on_upstream_finish
     else ok (some { self1 with upstreams_to_wait })
   else ok none
 
+/-- [fraktor_stream_domain::graph_ops::zip_with::zip_inputs::{fraktor_stream_domain::graph_ops::zip_with::zip_inputs::ZipInputs}::new]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with/zip_inputs.rs', lines 34:2-36:3
+    Visibility: public -/
+def graph_ops.zip_with.zip_inputs.ZipInputs.new
+  (ports : Std.U8) : Result graph_ops.zip_with.zip_inputs.ZipInputs := do
+  ok { ports, waiting := 0#u8, demanded := false, will_shut_down := false }
+
+/-- [fraktor_stream_domain::graph_ops::zip_with::zip_inputs::{fraktor_stream_domain::graph_ops::zip_with::zip_inputs::ZipInputs}::on_push]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with/zip_inputs.rs', lines 40:2-43:3
+    Visibility: public -/
+def graph_ops.zip_with.zip_inputs.ZipInputs.on_push
+  (self : graph_ops.zip_with.zip_inputs.ZipInputs) :
+  Result graph_ops.zip_with.zip_inputs.ZipInputs
+  := do
+  if self.waiting < self.ports
+  then let waiting ← self.waiting + 1#u8
+       ok { self with waiting }
+  else ok { self with waiting := self.ports }
+
+/-- [fraktor_stream_domain::graph_ops::zip_with::zip_inputs::{fraktor_stream_domain::graph_ops::zip_with::zip_inputs::ZipInputs}::on_pull]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with/zip_inputs.rs', lines 47:2-49:3
+    Visibility: public -/
+def graph_ops.zip_with.zip_inputs.ZipInputs.on_pull
+  (self : graph_ops.zip_with.zip_inputs.ZipInputs) :
+  Result graph_ops.zip_with.zip_inputs.ZipInputs
+  := do
+  ok { self with demanded := true }
+
+/-- [fraktor_stream_domain::graph_ops::zip_with::zip_inputs::{fraktor_stream_domain::graph_ops::zip_with::zip_inputs::ZipInputs}::is_ready]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with/zip_inputs.rs', lines 53:2-55:3
+    Visibility: public -/
+def graph_ops.zip_with.zip_inputs.ZipInputs.is_ready
+  (self : graph_ops.zip_with.zip_inputs.ZipInputs) : Result Bool := do
+  if self.demanded
+  then ok (self.waiting = self.ports)
+  else ok false
+
+/-- [fraktor_stream_domain::graph_ops::zip_with::zip_inputs::{fraktor_stream_domain::graph_ops::zip_with::zip_inputs::ZipInputs}::on_upstream_finish]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with/zip_inputs.rs', lines 60:2-66:3
+    Visibility: public -/
+def graph_ops.zip_with.zip_inputs.ZipInputs.on_upstream_finish
+  (self : graph_ops.zip_with.zip_inputs.ZipInputs) (element_waits : Bool) :
+  Result (Option graph_ops.zip_with.zip_inputs.ZipInputs)
+  := do
+  if element_waits
+  then ok (some { self with will_shut_down := true })
+  else ok none
+
+/-- [fraktor_stream_domain::graph_ops::zip_with::zip_inputs::{fraktor_stream_domain::graph_ops::zip_with::zip_inputs::ZipInputs}::after_elements]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with/zip_inputs.rs', lines 83:2-89:3 -/
+def graph_ops.zip_with.zip_inputs.ZipInputs.after_elements
+  (self : graph_ops.zip_with.zip_inputs.ZipInputs) (demanded : Bool) :
+  Result (Option graph_ops.zip_with.zip_inputs.ZipInputs)
+  := do
+  if self.will_shut_down
+  then ok none
+  else ok (some { self with waiting := 0#u8, demanded })
+
+/-- [fraktor_stream_domain::graph_ops::zip_with::zip_inputs::{fraktor_stream_domain::graph_ops::zip_with::zip_inputs::ZipInputs}::on_emitted]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with/zip_inputs.rs', lines 71:2-73:3
+    Visibility: public -/
+def graph_ops.zip_with.zip_inputs.ZipInputs.on_emitted
+  (self : graph_ops.zip_with.zip_inputs.ZipInputs) :
+  Result (Option graph_ops.zip_with.zip_inputs.ZipInputs)
+  := do
+  graph_ops.zip_with.zip_inputs.ZipInputs.after_elements self false
+
+/-- [fraktor_stream_domain::graph_ops::zip_with::zip_inputs::{fraktor_stream_domain::graph_ops::zip_with::zip_inputs::ZipInputs}::on_dropped]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with/zip_inputs.rs', lines 79:2-81:3
+    Visibility: public -/
+def graph_ops.zip_with.zip_inputs.ZipInputs.on_dropped
+  (self : graph_ops.zip_with.zip_inputs.ZipInputs) :
+  Result (Option graph_ops.zip_with.zip_inputs.ZipInputs)
+  := do
+  graph_ops.zip_with.zip_inputs.ZipInputs.after_elements self self.demanded
+
 /-- [fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::{fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::ZipDemand}::new]:
     Source: 'crates/stream/domain/src/graph_ops/zip_with_n/zip_demand.rs', lines 36:2-38:3
     Visibility: public -/

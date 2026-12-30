@@ -479,6 +479,15 @@ inductive graph_ops.latest_with.latest_row.LatestRow where
 | Leaves : graph_ops.latest_with.latest_row.LatestRow
 | LeavesLast : graph_ops.latest_with.latest_row.LatestRow
 
+/-- [fraktor_stream_domain::graph_ops::zip_with::zip_inputs::ZipInputs]
+    Source: 'crates/stream/domain/src/graph_ops/zip_with/zip_inputs.rs', lines 24:0-29:1
+    Visibility: public -/
+structure graph_ops.zip_with.zip_inputs.ZipInputs where
+  ports : Std.U8
+  waiting : Std.U8
+  demanded : Bool
+  will_shut_down : Bool
+
 /-- [fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::ZipDemand]
     Source: 'crates/stream/domain/src/graph_ops/zip_with_n/zip_demand.rs', lines 27:0-31:1
     Visibility: public -/

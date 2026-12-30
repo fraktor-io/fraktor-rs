@@ -235,6 +235,30 @@ theorem broadcast_last_downstream_always_cancels (d : BroadcastDemand) (eager wa
   have hle : d.downstreams_running <= 1#u32 := by scalar_tac
   cases eager <;> simp [graph_ops.broadcast_demand.BroadcastDemand.on_downstream_finish, hle]
 
+/- Informal: an output that leaves while others run takes along the pull that it still owes, and no other
+(`UnzipWithApply.scala.template:87-94`, `Graph.scala:737-748`). -/
+theorem broadcast_leaving_output_owes_no_pull (d : BroadcastDemand) (wasPending : Bool)
+    (h : 1 < d.downstreams_running.val) :
+    ∃ d', graph_ops.broadcast_demand.BroadcastDemand.on_downstream_finish d false wasPending = ok (some d') ∧
+      d'.downstreams_running.val = d.downstreams_running.val - 1 ∧
+      d'.pending_count.val = d.pending_count.val - (if wasPending then 1 else 0) := by
+  have one_less (n : U32) (pos : 0 < n.val) : ∃ m, n - 1#u32 = ok m ∧ m.val = n.val - 1 := by
+    have spec : n - 1#u32 ⦃ m => m.val = n.val - 1 ⦄ := by
+      step as ⟨ m, hm ⟩
+      scalar_tac
+    cases difference : n - 1#u32 <;> simp_all
+  have hgt : ¬ d.downstreams_running <= 1#u32 := by scalar_tac
+  obtain ⟨running, hr, hrv⟩ := one_less d.downstreams_running (by scalar_tac)
+  unfold graph_ops.broadcast_demand.BroadcastDemand.on_downstream_finish
+  cases wasPending
+  · exact ⟨⟨d.pending_count, running⟩, by simp [hgt, hr], hrv, by simp⟩
+  · by_cases hp : d.pending_count > 0#u32
+    · obtain ⟨pending, hq, hqv⟩ := one_less d.pending_count (by scalar_tac)
+      exact ⟨⟨pending, running⟩, by simp [hgt, hp, hr, hq], hrv, by simpa using hqv⟩
+    · refine ⟨⟨d.pending_count, running⟩, by simp [hgt, hp, hr], hrv, ?_⟩
+      show d.pending_count.val = _
+      scalar_tac
+
 /- Informal: with upstream not yet pulled, the broadcast pulls exactly when no running output is
 pending. -/
 theorem broadcast_pulls_upstream_iff_pending_zero (d : BroadcastDemand) :
