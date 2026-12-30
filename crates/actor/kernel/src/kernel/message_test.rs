@@ -16,7 +16,7 @@
 
 //! Unit tests for [`Message`](super::Message).
 
-use super::{Message, Payload};
+use super::{EnvelopePayload, Message, MessageEnvelope, Payload};
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{
@@ -30,6 +30,8 @@ use alloc::boxed::Box;
 use alloc::{format, string::String, vec::Vec};
 use core::any::{self, Any, TypeId};
 use core::fmt;
+#[cfg(target_has_atomic = "ptr")]
+use core::mem::size_of;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 use fraktor_actor_domain::actor::Address;
@@ -148,10 +150,9 @@ impl Payload for Questioned {
     Some(self)
   }
 
-  fn take_into(&mut self, _slot: &mut dyn Any) {}
-
-  fn take_erased(&mut self) -> Option<Box<dyn Any + Send>> {
-    None
+  #[cfg(target_has_atomic = "ptr")]
+  fn into_erased(self: Arc<Self>) -> Result<Box<dyn Any + Send + Sync>, Arc<dyn Payload>> {
+    Err(self)
   }
 
   fn fmt_display(&self, _formatter: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {
@@ -216,4 +217,69 @@ fn other_messages_are_not_possibly_harmful() {
   for message in [Message::new("hello"), Message::new(Identify::new(1)), Message::with_display(7_u8)] {
     assert!(!message.is_possibly_harmful(), "{}", message.payload_type_name());
   }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct CustomEnvelope(u64);
+
+impl MessageEnvelope for CustomEnvelope {
+  type Message = u64;
+
+  fn message_type_id(&self) -> TypeId {
+    TypeId::of::<u64>()
+  }
+}
+
+#[test]
+fn from_envelope_try_into_inner_extracts_unique_and_preserves_mismatch_or_shared() {
+  let message = Message::from_envelope(CustomEnvelope(99));
+  let message = message.try_into_inner::<u64>().expect_err("wrong type must return Err(self)");
+  let shared = message.clone();
+  let returned = message.try_into_inner::<CustomEnvelope>().expect_err("shared clone must return Err(self)");
+
+  assert_eq!(returned.downcast_ref::<CustomEnvelope>(), Some(&CustomEnvelope(99)));
+  assert_eq!(shared.downcast_ref::<CustomEnvelope>(), Some(&CustomEnvelope(99)));
+  drop(shared);
+
+  assert_eq!(returned.try_into_inner::<CustomEnvelope>().ok(), Some(CustomEnvelope(99)));
+}
+
+#[test]
+fn from_envelope_try_into_erased_payload_extracts_unique_and_preserves_shared() {
+  let message = Message::from_envelope(CustomEnvelope(42));
+  let shared = message.clone();
+  let returned = message.try_into_erased_payload().expect_err("shared clone must return Err(self)");
+
+  assert_eq!(returned.downcast_ref::<CustomEnvelope>(), Some(&CustomEnvelope(42)));
+  assert_eq!(shared.downcast_ref::<CustomEnvelope>(), Some(&CustomEnvelope(42)));
+  drop(shared);
+
+  let owned = returned.try_into_erased_payload().expect("unique envelope must extract as erased payload");
+  assert_eq!(*owned.downcast::<CustomEnvelope>().expect("original envelope type"), CustomEnvelope(42));
+}
+
+#[test]
+fn routing_head_wrapping_envelope_preserves_owned_extraction() {
+  let message = Message::from_envelope(CustomEnvelope(7)).for_routing_head();
+  let message = message.try_into_inner::<u64>().expect_err("wrong type must preserve head wrapper");
+  assert!(message.is_for_routing_head());
+  let shared = message.clone();
+  let returned = message.try_into_inner::<CustomEnvelope>().expect_err("shared head wrapper must return Err(self)");
+  assert!(returned.is_for_routing_head());
+  drop(shared);
+  assert_eq!(returned.try_into_inner::<CustomEnvelope>().ok(), Some(CustomEnvelope(7)));
+
+  let head_erased = Message::from_envelope(CustomEnvelope(8)).for_routing_head();
+  let shared_erased = head_erased.clone();
+  let returned_erased = head_erased.try_into_erased_payload().expect_err("shared head wrapper must return Err(self)");
+  assert!(returned_erased.is_for_routing_head());
+  drop(shared_erased);
+  let owned = returned_erased.try_into_erased_payload().expect("unique head wrapper must extract erased payload");
+  assert_eq!(*owned.downcast::<CustomEnvelope>().expect("original envelope type"), CustomEnvelope(8));
+}
+
+#[cfg(target_has_atomic = "ptr")]
+#[test]
+fn envelope_payload_adds_no_option_padding_on_ptr_atomic_targets() {
+  assert_eq!(size_of::<EnvelopePayload<CustomEnvelope>>(), size_of::<CustomEnvelope>());
 }

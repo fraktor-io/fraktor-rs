@@ -77,9 +77,16 @@ trait Payload: Any + Send + Sync {
   fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
     None
   }
-  fn take_into(&mut self, slot: &mut dyn Any);
+  /// Moves the unshared payload into a type-erased box, or returns `Err(self)`.
+  #[cfg(target_has_atomic = "ptr")]
+  fn into_erased(self: Arc<Self>) -> Result<Box<dyn Any + Send + Sync>, Arc<dyn Payload>>;
+  fn take_into(&mut self, _slot: &mut dyn Any) -> bool {
+    false
+  }
   /// Takes the payload out, or `None` while somebody else holds it.
-  fn take_erased(&mut self) -> Option<Box<dyn Any + Send>>;
+  fn take_erased(&mut self) -> Option<Box<dyn Any + Send + Sync>> {
+    None
+  }
   fn fmt_display(&self, formatter: &mut fmt::Formatter<'_>) -> Option<fmt::Result>;
   fn has_display(&self) -> bool;
   fn consistent_hash_key(&self) -> Option<ConsistentHashKey> {
@@ -88,6 +95,16 @@ trait Payload: Any + Send + Sync {
   /// Returns whether a router gives the message to its head, whatever its type says.
   fn is_for_routing_head(&self) -> bool {
     false
+  }
+}
+
+/// Moves a payload out through `Arc::get_mut` as a type-erased box, or returns
+/// `Err(payload)` unchanged when shared.
+#[cfg(target_has_atomic = "ptr")]
+fn take_erased_arc<P: Payload>(mut payload: Arc<P>) -> Result<Box<dyn Any + Send + Sync>, Arc<dyn Payload>> {
+  match Arc::get_mut(&mut payload).and_then(Payload::take_erased) {
+    | Some(erased) => Ok(erased),
+    | None => Err(payload),
   }
 }
 
@@ -111,13 +128,20 @@ impl<M: Any + Send + Sync> Payload for PlainPayload<M> {
     self.0.as_mut().map(|value| value as &mut dyn Any)
   }
 
-  fn take_into(&mut self, slot: &mut dyn Any) {
-    if let Some(target) = slot.downcast_mut::<Option<M>>() {
-      *target = self.0.take();
-    }
+  #[cfg(target_has_atomic = "ptr")]
+  fn into_erased(self: Arc<Self>) -> Result<Box<dyn Any + Send + Sync>, Arc<dyn Payload>> {
+    take_erased_arc(self)
   }
 
-  fn take_erased(&mut self) -> Option<Box<dyn Any + Send>> {
+  fn take_into(&mut self, slot: &mut dyn Any) -> bool {
+    if let Some(target) = slot.downcast_mut::<Option<M>>() {
+      *target = self.0.take();
+      return target.is_some();
+    }
+    false
+  }
+
+  fn take_erased(&mut self) -> Option<Box<dyn Any + Send + Sync>> {
     self.0.take().map(|payload| Box::new(payload) as _)
   }
 
@@ -133,11 +157,21 @@ impl<M: Any + Send + Sync> Payload for PlainPayload<M> {
 /// The wrapper [`Message::from_envelope`] uses: the kernel reads the markers
 /// off the message inside, and logs name its type.
 ///
-/// The envelope is stored directly without an `Option` wrapper so types without
-/// a niche (such as a `Mutex`-backed typed message envelope) pay no discriminant
-/// padding.
+/// On pointer-atomic targets the envelope is stored directly without an
+/// `Option` wrapper so types without a niche (such as a `Mutex`-backed typed
+/// message envelope) pay no discriminant padding while still supporting owned
+/// extraction via `Arc::try_unwrap`.
+#[cfg(target_has_atomic = "ptr")]
 struct EnvelopePayload<M: MessageEnvelope>(M);
 
+#[cfg(target_has_atomic = "ptr")]
+impl<M: MessageEnvelope> EnvelopePayload<M> {
+  const fn new(envelope: M) -> Self {
+    Self(envelope)
+  }
+}
+
+#[cfg(target_has_atomic = "ptr")]
 impl<M: MessageEnvelope> Payload for EnvelopePayload<M> {
   fn transport(&self) -> Option<&dyn MessageTransport> {
     self.0.transport()
@@ -171,10 +205,76 @@ impl<M: MessageEnvelope> Payload for EnvelopePayload<M> {
     Some(&mut self.0 as &mut dyn Any)
   }
 
-  fn take_into(&mut self, _slot: &mut dyn Any) {}
+  fn into_erased(self: Arc<Self>) -> Result<Box<dyn Any + Send + Sync>, Arc<dyn Payload>> {
+    match Arc::try_unwrap(self) {
+      | Ok(Self(envelope)) => Ok(Box::new(envelope)),
+      | Err(shared) => Err(shared),
+    }
+  }
 
-  fn take_erased(&mut self) -> Option<Box<dyn Any + Send>> {
+  fn fmt_display(&self, _formatter: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {
     None
+  }
+
+  fn has_display(&self) -> bool {
+    false
+  }
+}
+
+#[cfg(not(target_has_atomic = "ptr"))]
+struct EnvelopePayload<M: MessageEnvelope>(Option<M>);
+
+#[cfg(not(target_has_atomic = "ptr"))]
+impl<M: MessageEnvelope> EnvelopePayload<M> {
+  const fn new(envelope: M) -> Self {
+    Self(Some(envelope))
+  }
+}
+
+#[cfg(not(target_has_atomic = "ptr"))]
+impl<M: MessageEnvelope> Payload for EnvelopePayload<M> {
+  fn transport(&self) -> Option<&dyn MessageTransport> {
+    self.0.as_ref().and_then(MessageEnvelope::transport)
+  }
+
+  fn payload_type_id(&self) -> TypeId {
+    TypeId::of::<M>()
+  }
+
+  fn marker_type_id(&self) -> TypeId {
+    self.0.as_ref().map_or_else(TypeId::of::<M::Message>, MessageEnvelope::message_type_id)
+  }
+
+  fn receive_timeout_type_id(&self) -> TypeId {
+    self.0.as_ref().map_or_else(TypeId::of::<M::Message>, MessageEnvelope::receive_timeout_type_id)
+  }
+
+  fn type_name(&self) -> &'static str {
+    any::type_name::<M>()
+  }
+
+  fn unwrapped_type_name(&self) -> &'static str {
+    self.0.as_ref().map_or_else(any::type_name::<M::Message>, MessageEnvelope::message_type_name)
+  }
+
+  fn as_any(&self) -> Option<&dyn Any> {
+    self.0.as_ref().map(|envelope| envelope as &dyn Any)
+  }
+
+  fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+    self.0.as_mut().map(|envelope| envelope as &mut dyn Any)
+  }
+
+  fn take_into(&mut self, slot: &mut dyn Any) -> bool {
+    if let Some(target) = slot.downcast_mut::<Option<M>>() {
+      *target = self.0.take();
+      return target.is_some();
+    }
+    false
+  }
+
+  fn take_erased(&mut self) -> Option<Box<dyn Any + Send + Sync>> {
+    self.0.take().map(|payload| Box::new(payload) as _)
   }
 
   fn fmt_display(&self, _formatter: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {
@@ -207,13 +307,20 @@ impl<M: Any + Send + Sync + fmt::Display> Payload for DisplayPayload<M> {
     self.0.as_mut().map(|value| value as &mut dyn Any)
   }
 
-  fn take_into(&mut self, slot: &mut dyn Any) {
-    if let Some(target) = slot.downcast_mut::<Option<M>>() {
-      *target = self.0.take();
-    }
+  #[cfg(target_has_atomic = "ptr")]
+  fn into_erased(self: Arc<Self>) -> Result<Box<dyn Any + Send + Sync>, Arc<dyn Payload>> {
+    take_erased_arc(self)
   }
 
-  fn take_erased(&mut self) -> Option<Box<dyn Any + Send>> {
+  fn take_into(&mut self, slot: &mut dyn Any) -> bool {
+    if let Some(target) = slot.downcast_mut::<Option<M>>() {
+      *target = self.0.take();
+      return target.is_some();
+    }
+    false
+  }
+
+  fn take_erased(&mut self) -> Option<Box<dyn Any + Send + Sync>> {
     self.0.take().map(|payload| Box::new(payload) as _)
   }
 
@@ -248,13 +355,20 @@ impl<M: Any + ConsistentHashable> Payload for HashablePayload<M> {
     self.0.as_mut().map(|value| value as &mut dyn Any)
   }
 
-  fn take_into(&mut self, slot: &mut dyn Any) {
-    if let Some(target) = slot.downcast_mut::<Option<M>>() {
-      *target = self.0.take();
-    }
+  #[cfg(target_has_atomic = "ptr")]
+  fn into_erased(self: Arc<Self>) -> Result<Box<dyn Any + Send + Sync>, Arc<dyn Payload>> {
+    take_erased_arc(self)
   }
 
-  fn take_erased(&mut self) -> Option<Box<dyn Any + Send>> {
+  fn take_into(&mut self, slot: &mut dyn Any) -> bool {
+    if let Some(target) = slot.downcast_mut::<Option<M>>() {
+      *target = self.0.take();
+      return target.is_some();
+    }
+    false
+  }
+
+  fn take_erased(&mut self) -> Option<Box<dyn Any + Send + Sync>> {
     self.0.take().map(|payload| Box::new(payload) as _)
   }
 
@@ -321,7 +435,7 @@ impl Message {
   /// The envelope itself stays available as `M` for routing and downcasting.
   #[doc(hidden)]
   pub fn from_envelope<M: MessageEnvelope>(envelope: M) -> Self {
-    Self { payload: arc_dyn::<_, dyn Payload>(EnvelopePayload(envelope), |pointer| pointer) }
+    Self { payload: arc_dyn::<_, dyn Payload>(EnvelopePayload::new(envelope), |pointer| pointer) }
   }
 
   /// Wraps a value as a message, keeping its `Display` text.
@@ -449,8 +563,15 @@ impl Message {
   ///
   /// Returns the original message when another handle shares its payload.
   pub fn try_into_erased_payload(self) -> Result<Box<dyn Any + Send>, Self> {
-    let mut message = self;
-    message.payload_mut().and_then(Payload::take_erased).ok_or(message)
+    #[cfg(target_has_atomic = "ptr")]
+    {
+      self.payload.into_erased().map(|boxed| boxed as Box<dyn Any + Send>).map_err(|payload| Self { payload })
+    }
+    #[cfg(not(target_has_atomic = "ptr"))]
+    {
+      let mut message = self;
+      message.payload_mut().and_then(Payload::take_erased).map(|boxed| boxed as Box<dyn Any + Send>).ok_or(message)
+    }
   }
 
   /// Returns the payload when no other handle shares it.
@@ -490,9 +611,23 @@ impl Message {
     let mut message = self;
     let mut inner: Option<T> = None;
     if let Some(payload) = Arc::get_mut(&mut message.payload) {
-      payload.take_into(&mut inner);
+      if payload.take_into(&mut inner) {
+        if let Some(value) = inner {
+          return Ok(value);
+        }
+      }
     }
-    inner.ok_or(message)
+    #[cfg(target_has_atomic = "ptr")]
+    if message.payload.payload_type_id() == TypeId::of::<T>() {
+      return match message.payload.into_erased() {
+        | Ok(boxed) => match boxed.downcast::<T>() {
+          | Ok(value) => Ok(*value),
+          | Err(other) => Err(Self::new(other)),
+        },
+        | Err(payload) => Err(Self { payload }),
+      };
+    }
+    Err(message)
   }
 
   /// Returns the type of the payload it carries.

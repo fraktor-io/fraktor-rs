@@ -22,6 +22,8 @@ use core::fmt;
 
 use super::{Message, MessageKind, MessageTransport, Payload};
 use crate::kernel::routing::consistent_hashing::ConsistentHashKey;
+#[cfg(target_has_atomic = "ptr")]
+use crate::kernel::sync::Arc;
 
 /// What the check of a management message read back when it is no management message itself.
 ///
@@ -71,13 +73,22 @@ impl Payload for HeadPayload {
     self.0.payload_mut().and_then(Payload::as_any_mut)
   }
 
-  fn take_into(&mut self, slot: &mut dyn Any) {
-    if let Some(payload) = self.0.payload_mut() {
-      payload.take_into(slot);
+  #[cfg(target_has_atomic = "ptr")]
+  fn into_erased(self: Arc<Self>) -> Result<Box<dyn Any + Send + Sync>, Arc<dyn Payload>> {
+    if Arc::strong_count(&self.0.payload) != 1 {
+      return Err(self);
+    }
+    match Arc::try_unwrap(self) {
+      | Ok(Self(inner)) => inner.payload.into_erased().map_err(|payload| Arc::new(Self(Message { payload })) as _),
+      | Err(shared) => Err(shared),
     }
   }
 
-  fn take_erased(&mut self) -> Option<Box<dyn Any + Send>> {
+  fn take_into(&mut self, slot: &mut dyn Any) -> bool {
+    self.0.payload_mut().is_some_and(|payload| payload.take_into(slot))
+  }
+
+  fn take_erased(&mut self) -> Option<Box<dyn Any + Send + Sync>> {
     self.0.payload_mut().and_then(Payload::take_erased)
   }
 
