@@ -41,20 +41,14 @@ pub enum TimerCadence {
 }
 
 impl TimerCadence {
-  /// Normalizes an interval in nanoseconds to at least `1` ns so repeating timers advance strictly.
+  /// Returns `None` for a nonpositive delay (`LightArrayRevolverScheduler.scala:127-128,242-246`).
   #[must_use]
-  pub const fn clamp_interval(interval_nanos: i64) -> i64 {
-    if interval_nanos < 1 {
-      1
+  pub const fn fixed_delay(interval_nanos: i64) -> Option<Self> {
+    if interval_nanos <= 0 {
+      None
     } else {
-      interval_nanos
+      Some(Self::FixedDelay { interval_nanos })
     }
-  }
-
-  /// Creates a fixed-delay cadence with `interval_nanos` clamped to at least `1` ns.
-  #[must_use]
-  pub const fn fixed_delay(interval_nanos: i64) -> Self {
-    Self::FixedDelay { interval_nanos: Self::clamp_interval(interval_nanos) }
   }
 
   /// Returns `None` for a nonpositive period (`LightArrayRevolverScheduler.scala:143-146,242-246`).

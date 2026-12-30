@@ -46,9 +46,23 @@ impl StageTimers {
   }
 
   /// Fires after `initial_delay`, then waits `delay` after each firing, replacing the active
-  /// timer for `key` (`scheduleWithFixedDelay`).
-  pub fn schedule_with_fixed_delay(&self, key: TimerKey, initial_delay: Duration, delay: Duration) {
-    self.schedule(key, initial_delay, TimerCadence::fixed_delay(SharedClock::nanos_of(delay)));
+  /// timer for `key` (`scheduleWithFixedDelay`, `GraphStage.scala:2024-2036`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ScheduleError::InvalidPeriod`] if `delay` is zero
+  /// (`LightArrayRevolverScheduler.scala:127-128,242-246`). Any timer already registered for
+  /// `key` keeps its deadline and generation. A zero `initial_delay` is valid.
+  pub fn schedule_with_fixed_delay(
+    &self,
+    key: TimerKey,
+    initial_delay: Duration,
+    delay: Duration,
+  ) -> Result<(), ScheduleError> {
+    let cadence = TimerCadence::fixed_delay(SharedClock::nanos_of(delay))
+      .ok_or_else(|| ScheduleError::InvalidPeriod("Fixed delay must be positive".into()))?;
+    self.schedule(key, initial_delay, cadence);
+    Ok(())
   }
 
   /// Fires after `initial_delay` and then at a fixed rate, replacing the active timer for `key`

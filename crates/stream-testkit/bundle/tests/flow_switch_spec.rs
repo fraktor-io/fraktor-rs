@@ -104,8 +104,7 @@ fn tick(interval: Duration, element: i32) -> Source<i32> {
     let mut logic = StageLogic::new(ins, outs);
     let timers = registry.stage_timers(stage_id);
     logic.set_pre_start(move |_| {
-      timers.schedule_with_fixed_delay(TimerKey::STAGE, Duration::ZERO, interval);
-      Ok(())
+      timers.schedule_with_fixed_delay(TimerKey::STAGE, Duration::ZERO, interval).map_err(StreamError::from_error)
     });
     logic.set_out_handler(0, Box::new(IgnoreDemand));
     registry.install(&mut logic, stage_id, Box::new(PushTick(element)));

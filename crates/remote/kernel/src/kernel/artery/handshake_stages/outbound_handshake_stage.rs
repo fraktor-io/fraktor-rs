@@ -17,9 +17,9 @@
 //! One outbound association lane (Handshake.scala:81-224).
 
 use alloc::{boxed::Box, vec};
-use core::{marker::PhantomData, time::Duration};
+use core::{cell::Cell, marker::PhantomData, time::Duration};
 
-use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
+use fraktor_actor_kernel::kernel::{actor::scheduler::ScheduleError, sync::SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_domain::handshake::HandshakePhase;
 use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
@@ -55,7 +55,22 @@ impl<M> OutboundHandshakeStage<M> {
   }
 }
 
-struct LaneTimers(StageTimers);
+/// The timers of one lane. The port has no answer to a refused timer, so the stage takes the refusal after each
+/// step and fails, as if the scheduler had thrown out of the handler.
+struct LaneTimers {
+  timers: StageTimers,
+  refusal: Cell<Option<ScheduleError>>,
+}
+
+impl LaneTimers {
+  const fn new(timers: StageTimers) -> Self {
+    Self { timers, refusal: Cell::new(None) }
+  }
+
+  fn take_refusal(&self) -> Result<(), StreamError> {
+    self.refusal.take().map_or(Ok(()), |error| Err(StreamError::from_error(error)))
+  }
+}
 
 const KEYS: [TimerKey; 8] = [
   TimerKey::HandshakeTimeout,
@@ -74,19 +89,21 @@ fn stage_key(key: TimerKey) -> StageKey {
 
 impl RemoteTimerPort for LaneTimers {
   fn schedule_once(&mut self, key: TimerKey, delay: Duration) {
-    self.0.schedule_once(stage_key(key), delay);
+    self.timers.schedule_once(stage_key(key), delay);
   }
   fn schedule_with_fixed_delay(&mut self, key: TimerKey, interval: Duration) {
-    self.0.schedule_with_fixed_delay(stage_key(key), interval, interval);
+    if let Err(error) = self.timers.schedule_with_fixed_delay(stage_key(key), interval, interval) {
+      self.refusal.set(Some(error));
+    }
   }
   fn cancel(&mut self, key: TimerKey) {
-    self.0.cancel(stage_key(key));
+    self.timers.cancel(stage_key(key));
   }
 }
 
 impl RemoteClockPort for LaneTimers {
   fn now_nanos(&self) -> u64 {
-    self.0.now_nanos().max(0) as u64
+    self.timers.now_nanos().max(0) as u64
   }
 }
 
@@ -115,9 +132,11 @@ impl<M: Send + 'static> Lane<M> {
       self.0.with(Option::take).ok_or_else(|| StreamError::from_message("outbound handshake not started"))?;
     let result = event(&mut lane);
     let item = lane.outlet_mut().0.take();
+    let refusal = lane.timers().take_refusal();
     let phase = lane.phase();
     self.0.with(|running| *running = Some((id, lane)));
     result?;
+    refusal?;
     if phase == HandshakePhase::TimedOut {
       return Err(StreamError::from_message("Artery handshake timed out"));
     }
@@ -203,13 +222,14 @@ impl<M: Send + 'static> FlowStage for OutboundHandshakeStage<M> {
         settings,
         state,
         Outlet(None),
-        LaneTimers(clock.clone()),
-        LaneTimers(clock),
+        LaneTimers::new(clock.clone()),
+        LaneTimers::new(clock),
       );
       // Compression advertisements belong to the decoder, on a separate stream.
       lane.stop_inbound();
+      let refusal = lane.timers().take_refusal();
       start.0.with(|running| *running = Some((token, lane)));
-      Ok(())
+      refusal
     });
     let peer = self.peer.clone();
     logic.set_post_stop(move || {

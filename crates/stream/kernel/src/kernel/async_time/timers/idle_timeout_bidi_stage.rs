@@ -50,11 +50,11 @@ impl JointDeadline {
   }
 
   /// Counts from now on and looks at the deadline at every check interval.
-  fn start(&self) {
+  fn start(&self) -> Result<(), StreamError> {
     let started = IdleDeadline::start(self.timers.now_nanos(), self.timeout_nanos);
     self.deadline.with(|deadline| *deadline = started);
     let interval = Duration::from_nanos(TimeoutCheckInterval::of(self.timeout_nanos).unsigned_abs());
-    self.timers.schedule_with_fixed_delay(TimerKey::STAGE, interval, interval);
+    self.timers.schedule_with_fixed_delay(TimerKey::STAGE, interval, interval).map_err(StreamError::from_error)
   }
 
   fn on_activity(&self) {
@@ -167,10 +167,7 @@ impl<I: Send + 'static, O: Send + 'static> GraphStage for IdleTimeoutBidiStage<I
       logic.set_out_handler(index, Box::new(Channel { index, joint: joint.clone() }));
     }
     let started = joint.clone();
-    logic.set_pre_start(move |_cx| {
-      started.start();
-      Ok(())
-    });
+    logic.set_pre_start(move |_cx| started.start());
     registry.install(&mut logic, stage_id, Box::new(DeadlineCheck { timeout: self.timeout, joint }));
     Ok((logic, NotUsed))
   }

@@ -7,9 +7,10 @@
 // Time moves in units. The first tick comes INITIAL_DELAY units after the start, and each later one INTERVAL
 // units after the one before. A tick that meets no demand is lost, and a later demand waits for the next tick.
 // The holder ends the stream once. The end of the receiver does not count as a cancellation by the holder.
+// An interval of zero fails the stream at the start, unless the holder has ended it before.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:244-283, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:465-473
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:244-283, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:465-473, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:2024-2036, actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:242-246
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala:26-140
 // Differences: none.
 module tick_source_contract {
@@ -29,12 +30,13 @@ module tick_source_contract {
   pure val TICK_TIMES = Set(3, 5, 7)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:263-274
-  type Receiver = Receiving | GotCompletion | Left
+  type Receiver = Receiving | GotCompletion | GotFailure | Left
 
   // `gotAt` has the time at which each tick reached the receiver. `accepted` and `refused` count the answers of
-  // `cancel`, and `cancelled` is what `isCancelled` says.
+  // `cancel`, and `cancelled` is what `isCancelled` says. `zeroInterval` replaces INTERVAL by zero.
   // fraktor-added: one record for what the receiver and the holder see.
   type State = {
+    zeroInterval: bool,
     now: int,
     wanted: bool,
     gotAt: List[int],
@@ -44,9 +46,9 @@ module tick_source_contract {
     refused: int,
   }
 
-  // `atOnce` says that the holder cancels right after the materialization.
+  // `atOnce` says that the holder cancels before the start.
   // fraktor-added: the step that a replay plays.
-  type Action = Begin({ atOnce: bool }) | TimePasses | ReceiverAsks | ReceiverLeaves | HolderCancels
+  type Action = Begin({ atOnce: bool, zeroInterval: bool }) | TimePasses | ReceiverAsks | ReceiverLeaves | HolderCancels
 
   // fraktor-added: the one state variable.
   var state: State
@@ -55,7 +57,8 @@ module tick_source_contract {
   var lastAction: Action
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:252-255
-  pure def materialized: State = {
+  pure def materialized(zeroInterval: bool): State = {
+    zeroInterval: zeroInterval,
     now: 0,
     wanted: false,
     gotAt: [],
@@ -77,9 +80,15 @@ module tick_source_contract {
       receiver: if (s.receiver == Receiving) GotCompletion else s.receiver,
     }
 
-  // A cancellation that comes before the start ends the stream at the start.
+  // A cancellation that comes before the start ends the stream at the start, whatever the interval is. Otherwise the
+  // start schedules the timer, and the scheduler throws for an interval of zero.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:255-261
-  pure def begun(atOnce: bool): State = if (atOnce) cancelledByHolder(materialized) else materialized
+  pure def begun(atOnce: bool, zeroInterval: bool): State = {
+    val s = materialized(zeroInterval)
+    if (atOnce) cancelledByHolder(s)
+    else if (zeroInterval) { ...s, receiver: GotFailure }
+    else s
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:260
   pure def isTickTime(now: int): bool = now >= INITIAL_DELAY and (now - INITIAL_DELAY) % INTERVAL == 0
@@ -97,15 +106,16 @@ module tick_source_contract {
   pure def left(s: State): State = { ...s, wanted: false, receiver: Left }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala:133-140
-  action begin(atOnce: bool): bool = all {
-    state' = begun(atOnce),
-    lastAction' = Begin({ atOnce: atOnce }),
+  action begin(atOnce: bool, zeroInterval: bool): bool = all {
+    state' = begun(atOnce, zeroInterval),
+    lastAction' = Begin({ atOnce: atOnce, zeroInterval: zeroInterval }),
   }
 
-  // fraktor-added: with and without a cancellation right after the materialization.
+  // fraktor-added: with and without a cancellation before the start, and with a valid and an invalid interval.
   action init: bool = {
     nondet atOnce = Set(true, false).oneOf()
-    begin(atOnce)
+    nondet zeroInterval = Set(true, false).oneOf()
+    begin(atOnce, zeroInterval)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:260
@@ -161,6 +171,18 @@ module tick_source_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:256-272
   val onlyTheHolderCompletes: bool = state.receiver == GotCompletion implies state.cancelled
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:242-246
+  val aZeroIntervalNeverRuns: bool = state.zeroInterval implies (state.receiver != Receiving and state.gotAt == [])
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:242-246
+  val onlyAZeroIntervalFails: bool = state.receiver == GotFailure implies state.zeroInterval
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:259-260
+  val aCancellationBeforeTheStartWins: bool = match lastAction {
+    | Begin(start) => start.atOnce implies state.receiver == GotCompletion
+    | _ => true
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:244-283
   val invariant: bool = and {
     ticksComeAtTheirTimes,
@@ -168,10 +190,13 @@ module tick_source_contract {
     onlyTheHolderCancels,
     aCancelledStreamHasEnded,
     onlyTheHolderCompletes,
+    aZeroIntervalNeverRuns,
+    onlyAZeroIntervalFails,
+    aCancellationBeforeTheStartWins,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala:26-36
-  run ticksAnswerTheDemandTest = begin(false)
+  run ticksAnswerTheDemandTest = begin(false, false)
     .then(receiverAsks).then(timePasses).then(timePasses).expect(state.gotAt == [] and invariant)
     .then(timePasses).expect(state.gotAt == [3] and invariant)
     .then(receiverAsks).then(timePasses).expect(state.gotAt == [3] and invariant)
@@ -180,30 +205,41 @@ module tick_source_contract {
     .expect(state.gotAt == [3, 5] and not(state.cancelled) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala:38-53
-  run aTickWithoutADemandIsLostTest = begin(false)
+  run aTickWithoutADemandIsLostTest = begin(false, false)
     .then(timePasses).then(timePasses).then(timePasses).then(timePasses)
     .then(receiverAsks).expect(state.wanted and state.gotAt == [] and invariant)
     .then(timePasses).expect(state.gotAt == [5] and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala:94-108
-  run cancellationEndsADemandTest = begin(false)
+  run cancellationEndsADemandTest = begin(false, false)
     .then(receiverAsks).then(timePasses).then(timePasses).then(timePasses)
     .then(receiverAsks).then(timePasses).then(holderCancels)
     .expect(state.receiver == GotCompletion and state.cancelled and invariant)
     .then(timePasses).expect(state.gotAt == [3] and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala:110-119
-  run onlyTheFirstCancellationCountsTest = begin(false)
+  run onlyTheFirstCancellationCountsTest = begin(false, false)
     .then(holderCancels).expect(state.accepted == 1 and state.receiver == GotCompletion and invariant)
     .then(holderCancels).expect(state.accepted == 1 and state.refused == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala:133-140
-  run cancellationRightAfterTheMaterializationTest = begin(true)
+  run cancellationRightAfterTheMaterializationTest = begin(true, false)
     .expect(state.receiver == GotCompletion and state.cancelled and invariant)
     .then(holderCancels).expect(state.refused == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:268-274
-  run aLeaverDoesNotCancelTest = begin(false)
+  run aLeaverDoesNotCancelTest = begin(false, false)
     .then(receiverAsks).then(receiverLeaves).expect(not(state.cancelled) and invariant)
     .then(holderCancels).expect(state.accepted == 1 and state.receiver == Left and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:242-246
+  run aZeroIntervalFailsAtTheStartTest = begin(false, true)
+    .expect(state.receiver == GotFailure and not(state.cancelled) and invariant)
+    .then(timePasses).then(timePasses).then(timePasses).expect(state.gotAt == [] and invariant)
+    .then(holderCancels).expect(state.accepted == 1 and state.receiver == GotFailure and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:255-261
+  run aCancellationHidesAZeroIntervalTest = begin(true, true)
+    .expect(state.receiver == GotCompletion and state.cancelled and invariant)
+    .then(holderCancels).expect(state.refused == 1 and invariant)
 }

@@ -26,6 +26,7 @@ mod source_from_publisher_spec;
 mod source_sink_spec;
 mod subscriber_sink_spec;
 mod subscriber_source_spec;
+mod tick_source_interval_test;
 mod tick_source_spec;
 
 use std::sync::{

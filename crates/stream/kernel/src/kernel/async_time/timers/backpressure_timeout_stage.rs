@@ -113,8 +113,7 @@ impl BackpressureTimeoutStage {
       let now = start_timers.now_nanos();
       start_deadline.with(|deadline| *deadline = BackpressureDeadline::start(now, timeout_nanos));
       let interval = Duration::from_nanos(TimeoutCheckInterval::of(timeout_nanos).unsigned_abs());
-      start_timers.schedule_with_fixed_delay(TimerKey::STAGE, interval, interval);
-      Ok(())
+      start_timers.schedule_with_fixed_delay(TimerKey::STAGE, interval, interval).map_err(StreamError::from_error)
     });
     logic.set_in_handler(
       IN.index(),
