@@ -161,6 +161,12 @@ structure journal.replay_session.ReplaySession where
 structure journal.response_order.ResponseOrder where
   delivered : Std.U64
 
+/-- [fraktor_persistence_domain::journal::stored_numbers::StoredNumbers]
+    Source: 'crates/persistence/domain/src/journal/stored_numbers.rs', lines 24:0-26:1
+    Visibility: public -/
+structure journal.stored_numbers.StoredNumbers where
+  highest : Std.U64
+
 /-- [fraktor_persistence_domain::offset_sequence::OffsetSequence]
     Source: 'crates/persistence/domain/src/offset_sequence.rs', lines 28:0-30:1
     Visibility: public -/

@@ -784,6 +784,88 @@ def journal.response_order.ResponseOrder.deliver
     then ok (some { delivered := number })
     else ok none
 
+/-- [fraktor_persistence_domain::journal::stored_numbers::MOST_EVENTS]
+    Source: 'crates/persistence/domain/src/journal/stored_numbers.rs', lines 20:0-20:39 -/
+@[global_simps, irreducible]
+def journal.stored_numbers.MOST_EVENTS : Std.U64 := 2147483647#u64
+
+/-- [fraktor_persistence_domain::journal::stored_numbers::{fraktor_persistence_domain::journal::stored_numbers::StoredNumbers}::NONE]
+    Source: 'crates/persistence/domain/src/journal/stored_numbers.rs', lines 30:2-30:45
+    Visibility: public -/
+@[global_simps, irreducible]
+def journal.stored_numbers.StoredNumbers.NONE
+  : journal.stored_numbers.StoredNumbers :=
+  { highest := 0#u64 }
+
+/-- [fraktor_persistence_domain::journal::stored_numbers::{fraktor_persistence_domain::journal::stored_numbers::StoredNumbers}::highest]:
+    Source: 'crates/persistence/domain/src/journal/stored_numbers.rs', lines 34:2-36:3
+    Visibility: public -/
+def journal.stored_numbers.StoredNumbers.impl.highest
+  (self : journal.stored_numbers.StoredNumbers) : Result Std.U64 := do
+  ok self.highest
+
+/-- [fraktor_persistence_domain::journal::stored_numbers::{fraktor_persistence_domain::journal::stored_numbers::StoredNumbers}::store]:
+    Source: 'crates/persistence/domain/src/journal/stored_numbers.rs', lines 40:2-46:3
+    Visibility: public -/
+def journal.stored_numbers.StoredNumbers.store
+  (self : journal.stored_numbers.StoredNumbers) (number : Std.U64) :
+  Result journal.stored_numbers.StoredNumbers
+  := do
+  if number > self.highest
+  then ok { highest := number }
+  else ok self
+
+/-- [fraktor_persistence_domain::journal::stored_numbers::{fraktor_persistence_domain::journal::stored_numbers::StoredNumbers}::deletion_end]:
+    Source: 'crates/persistence/domain/src/journal/stored_numbers.rs', lines 50:2-56:3
+    Visibility: public -/
+def journal.stored_numbers.StoredNumbers.deletion_end
+  (self : journal.stored_numbers.StoredNumbers) (requested : Std.U64) :
+  Result Std.U64
+  := do
+  if requested < self.highest
+  then ok requested
+  else ok self.highest
+
+/-- [fraktor_persistence_domain::journal::stored_numbers::{fraktor_persistence_domain::journal::stored_numbers::StoredNumbers}::deletes]:
+    Source: 'crates/persistence/domain/src/journal/stored_numbers.rs', lines 61:2-63:3
+    Visibility: public -/
+def journal.stored_numbers.StoredNumbers.deletes
+  (self : journal.stored_numbers.StoredNumbers) (requested : Std.U64)
+  (number : Std.U64) :
+  Result Bool
+  := do
+  if number > 0#u64
+  then
+    let i ← journal.stored_numbers.StoredNumbers.deletion_end self requested
+    ok (number <= i)
+  else ok false
+
+/-- [fraktor_persistence_domain::journal::stored_numbers::{fraktor_persistence_domain::journal::stored_numbers::StoredNumbers}::replay_limit]:
+    Source: 'crates/persistence/domain/src/journal/stored_numbers.rs', lines 68:2-74:3
+    Visibility: public -/
+def journal.stored_numbers.StoredNumbers.replay_limit
+  (max : Std.U64) : Result Std.U64 := do
+  if max > journal.stored_numbers.MOST_EVENTS
+  then ok journal.stored_numbers.MOST_EVENTS
+  else ok max
+
+/-- [fraktor_persistence_domain::journal::stored_numbers::{fraktor_persistence_domain::journal::stored_numbers::StoredNumbers}::shows]:
+    Source: 'crates/persistence/domain/src/journal/stored_numbers.rs', lines 79:2-81:3
+    Visibility: public -/
+def journal.stored_numbers.StoredNumbers.shows
+  (self : journal.stored_numbers.StoredNumbers) («from» : Std.U64)
+  («to» : Std.U64) (number : Std.U64) :
+  Result Bool
+  := do
+  if self.highest > 0#u64
+  then
+    if «from» <= number
+    then if number <= «to»
+         then ok (number <= self.highest)
+         else ok false
+    else ok false
+  else ok false
+
 /-- [fraktor_persistence_domain::offset_sequence::{fraktor_persistence_domain::offset_sequence::OffsetSequence}::START]
     Source: 'crates/persistence/domain/src/offset_sequence.rs', lines 34:2-34:43
     Visibility: public -/
