@@ -22746,10 +22746,10 @@ nodes:
     module: persistence
     class: EventSourcedActorDeleteFailureSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported both upstream cases against real EventsourcedActor and DeleteFailingInmemJournal, verifying CommandContext::unhandled warning logging for DeleteMessagesFailure (Eventsourced.scala:315-343)."
   needs:
     testkit: ['test-actor', 'implicit-sender', 'expect-msg', 'expect-no-message', 'event-filter']
     premise_flags: []
@@ -22757,14 +22757,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/tests/classic_failure_specs/event_sourced_actor_delete_failure_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/EventSourcedActorFailureSpec.scala
   name: persistence:EventSourcedActorFailureSpec
   kind: test
@@ -22772,10 +22773,10 @@ nodes:
     module: persistence
     class: EventSourcedActorFailureSpec
     test_cases_approx: 11
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 11 upstream cases against real EventsourcedActor, FailingInmemJournal, Supervisor/ResumingSupervisor, and ReplayFilter."
   needs:
     testkit: ['test-actor', 'implicit-sender', 'expect-msg', 'test-probe', 'expect-terminated', 'event-filter']
     premise_flags: []
@@ -22783,14 +22784,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 11
+    ported: 11
+    passing: 11
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/tests/classic_failure_specs/event_sourced_actor_failure_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/journal/InmemEventAdaptersSpec.scala
   name: persistence:InmemEventAdaptersSpec
   kind: test
