@@ -20,6 +20,7 @@ mod async_write_journal;
 mod async_write_journal_error;
 pub(crate) mod call;
 mod event_journal;
+pub mod inmem;
 mod journal_settings;
 #[doc(hidden)]
 pub mod protocol;
