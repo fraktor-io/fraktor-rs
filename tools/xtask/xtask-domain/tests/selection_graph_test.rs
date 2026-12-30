@@ -1003,6 +1003,39 @@ fn normalize_preserves_check_provenance_and_blocks_forged_primary_obligations() 
   assert!(audit(&docs_plan, &verified_provenance).is_ok());
 }
 
+#[test]
+fn fast_gates_from_checks_needs_the_aislop_check_of_the_same_run() {
+  use xtask_domain::audit::Check;
+
+  let mut plan = select(&[added("tools/xtask/xtask-domain/src/release.rs")]).unwrap();
+  plan.apply_stage("draft", 1, false, false, false, false);
+  let check = |name, conclusion| Check { name, conclusion, head: HEAD, run: Some(3018), attempt: Some(1) };
+  let audited = |aislop: Option<Check<'static>>| {
+    let mut checks = vec![
+      check("Run CI / trusted-base", "success"),
+      check("Run CI / candidate", "success"),
+      check("Run CI / fast-gates", "success"),
+    ];
+    checks.extend(aislop);
+    audit(&plan, &Capture { binding: cached_mbt_binding("pull_request", "draft"), jobs: vec![], checks }).map(|_| ())
+  };
+  let aislop = check(FAST_GATES_AISLOP_JOB_NAME, "success");
+  assert_eq!(audited(Some(aislop.clone())), Ok(()));
+
+  let gates_failed = Err(VerifyError::FailedObligation("fast-gates".into()));
+  assert_eq!(audited(None), gates_failed, "missing");
+  for (other, case) in [
+    (Check { conclusion: "skipped", ..aislop.clone() }, "skipped"),
+    (Check { conclusion: "failure", ..aislop.clone() }, "failure"),
+    (Check { head: "dddddddddddddddddddddddddddddddddddddddd", ..aislop.clone() }, "other head"),
+    (Check { run: Some(3017), ..aislop.clone() }, "other run"),
+    (Check { attempt: Some(2), ..aislop.clone() }, "other attempt"),
+    (Check { run: None, attempt: None, ..aislop.clone() }, "no provenance"),
+  ] {
+    assert_eq!(audited(Some(other)), gates_failed, "{case}");
+  }
+}
+
 const HEAD: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 fn cached_mbt_binding(event: &'static str, stage: &'static str) -> RunBinding<'static> {
