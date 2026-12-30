@@ -60,7 +60,7 @@ pub use supervise::Supervise;
 pub use supervisor_strategy::SupervisorStrategy;
 pub use terminated::Terminated;
 
-use alloc::{boxed::Box, format, sync::Arc};
+use alloc::{boxed::Box, format, string::String, sync::Arc};
 use core::{any::Any, fmt};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -253,6 +253,15 @@ impl<T: 'static> Behavior<T> {
   pub fn validate_as_initial(self) -> Self {
     assert!(!matches!(self.kind, Kind::Same | Kind::Unhandled), "cannot use {self:?} as initial behavior");
     self
+  }
+
+  /// Returns why no guardian can start with this behavior, or `None` when one can
+  /// (`ActorSystem.scala:305-306`).
+  pub(crate) fn initial_refusal(&self) -> Option<String> {
+    if matches!(self.kind, Kind::Same | Kind::Unhandled) {
+      return Some(format!("cannot use {self:?} as initial behavior"));
+    }
+    (!self.is_alive()).then(|| format!("the guardian behavior {self:?} has already stopped"))
   }
 
   /// Resolves this behavior, returned for an input, against `current`.
