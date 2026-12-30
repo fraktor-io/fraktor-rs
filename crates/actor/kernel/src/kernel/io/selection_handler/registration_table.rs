@@ -18,7 +18,7 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use core::mem::swap;
+use core::mem::take;
 
 use fraktor_actor_domain::io::{ChannelInterest, ChannelSlot};
 use fraktor_actor_port::io::ids::{ChannelKey, OperationId, SelectorId};
@@ -37,7 +37,7 @@ pub(super) type AndThen = Box<dyn FnOnce() + Send>;
 struct Place {
   slot: ChannelSlot,
   actor: Option<WeakActorRef>,
-  and_then: Option<AndThen>,
+  and_then: Vec<AndThen>,
 }
 
 struct Places {
@@ -80,7 +80,7 @@ impl RegistrationTable {
         return None;
       }
       let number = places.vacant.pop().unwrap_or_else(|| {
-        places.all.push(Place { slot: ChannelSlot::NEW, actor: None, and_then: None });
+        places.all.push(Place { slot: ChannelSlot::NEW, actor: None, and_then: Vec::new() });
         places.all.len() - 1
       });
       let place = &mut places.all[number];
@@ -134,36 +134,40 @@ impl RegistrationTable {
     actor?.upgrade()
   }
 
-  /// Starts to close a channel, and answers whether the host has to be asked. `and_then` stays in its
-  /// place when it does not.
+  /// The number of a further request of an open channel.
+  pub(super) fn request(&self, key: ChannelKey) -> Option<OperationId> {
+    self.places.with(|places| places.named(key)?.slot.request(key.generation()).map(OperationId::new))
+  }
+
+  /// Starts to close a channel, and answers whether the host has to be asked. `and_then` waits for the end
+  /// of a close that has begun before, and stays in its place when the channel is closed.
   pub(super) fn begin_close(&self, key: ChannelKey, and_then: &mut Option<AndThen>) -> bool {
     self.places.with(|places| {
       let Some(place) = places.named(key) else {
         return false;
       };
       let begun = place.slot.begin_close(key.generation());
-      if begun {
-        swap(&mut place.and_then, and_then);
+      if place.slot.generation() == key.generation() && !place.slot.is_vacant() {
+        place.and_then.extend(and_then.take());
       }
       begun
     })
   }
 
   /// Makes the place of a closed channel vacant, and answers what is to be run now.
-  pub(super) fn vacate(&self, key: ChannelKey) -> Option<AndThen> {
-    let (actor, and_then) = self.places.with(|places| {
+  pub(super) fn vacate(&self, key: ChannelKey) -> Vec<AndThen> {
+    let left = self.places.with(|places| {
       let place = places.named(key)?;
       if !place.slot.vacate(key.generation()) {
         return None;
       }
-      let left = (place.actor.take(), place.and_then.take());
+      let left = (place.actor.take(), take(&mut place.and_then));
       if place.slot.generation() < u64::MAX {
         places.vacant.push(key.slot());
       }
       Some(left)
-    })?;
-    drop(actor);
-    and_then
+    });
+    left.map(|(_, and_then)| and_then).unwrap_or_default()
   }
 
   /// Gives no more places.

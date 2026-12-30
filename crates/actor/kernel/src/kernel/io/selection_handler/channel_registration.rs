@@ -21,6 +21,7 @@ use alloc::boxed::Box;
 use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
 use fraktor_actor_port::io::ids::{ChannelKey, OperationId};
 use fraktor_actor_port::io::requests::{CloseMode, Interest};
+use fraktor_actor_port::io::IoSelector;
 
 use super::channel_registry::Registry;
 use super::registration_table::AndThen;
@@ -77,10 +78,34 @@ impl ChannelRegistration {
     }
   }
 
+  /// Asks the host to look again whether the connect is finished, after a
+  /// [`ConnectPending`](fraktor_actor_port::io::IoEvent::ConnectPending). The answer comes as after
+  /// [`ChannelRegistry::connect`](super::ChannelRegistry::connect).
+  ///
+  /// # Errors
+  ///
+  /// As [`enable_interest`](Self::enable_interest).
+  pub fn finish_connect(&self) -> Result<(), IoError> {
+    self.request(IoPhase::Connect, |selector, op| selector.finish_connect(self.key, op))
+  }
+
+  /// Makes a request under a number of its own. A host that refuses it has closed the channel.
+  pub(in super::super) fn request(
+    &self,
+    phase: IoPhase,
+    ask: impl FnOnce(&dyn IoSelector, OperationId) -> Result<(), IoError>,
+  ) -> Result<(), IoError> {
+    let Some(op) = self.registry.table.request(self.key) else {
+      return Err(IoError::new(IoErrorKind::Closed, phase));
+    };
+    ask(self.registry.selector.as_ref(), op).inspect_err(|_| drop(self.registry.table.vacate(self.key)))
+  }
+
   /// Closes the channel, and runs `and_then` once it is closed.
   ///
-  /// `and_then` may run on another thread, and runs at once when the channel is closed already.
-  pub fn cancel_and_close(self, mode: CloseMode, and_then: impl FnOnce() + Send + 'static) {
+  /// `and_then` may run on another thread, and runs at once when the channel is closed already. The first
+  /// call decides about the `mode`, and what a later one wants to be run waits for the same close.
+  pub fn cancel_and_close(&self, mode: CloseMode, and_then: impl FnOnce() + Send + 'static) {
     if let Some(and_then) = self.close(mode, Some(Box::new(and_then))) {
       and_then();
     }
