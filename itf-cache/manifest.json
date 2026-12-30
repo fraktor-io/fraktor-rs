@@ -68651,6 +68651,84 @@
       "mbt": true,
       "qnt_closure_hash": "9e3c8d9784fbb6914040bc933b427accff951f192f2bb39a21e6952426efb73c",
       "itf_json_hash": "4b11225f24933a20d28147767d435108c0c3127a60d0b3320785d9593e8a123d"
+    },
+    "system_driver_lifetime_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
+      "trace": "itf-cache/traces/system_driver_lifetime_boundary/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3605",
+      "max_samples": 250,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "4d3c4ed2c1bf6a7f2b22c85b4cfef42bd3a9af24eb52cf1d156a09f4baa4b2c8",
+      "itf_json_hash": "8f2c7b6f9f719e8be6bceb63b722bf0e4eebbdf0b14667156ec35e212dd3b6f8"
+    },
+    "system_driver_lifetime_boundary/mutantStepDriverKeepsSystemAlive": {
+      "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
+      "trace": "itf-cache/traces/system_driver_lifetime_boundary/mutantStepDriverKeepsSystemAlive.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepDriverKeepsSystemAlive",
+      "seed": "0x3605",
+      "max_samples": 120,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "4d3c4ed2c1bf6a7f2b22c85b4cfef42bd3a9af24eb52cf1d156a09f4baa4b2c8",
+      "itf_json_hash": "2ae22a2da34fdb90bea28165c9eef29af7b6b3843f371785c5ecf39ea7a7b5b5"
+    },
+    "system_driver_lifetime_boundary/mutantStepLeavingDriverDiscardsRef": {
+      "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
+      "trace": "itf-cache/traces/system_driver_lifetime_boundary/mutantStepLeavingDriverDiscardsRef.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepLeavingDriverDiscardsRef",
+      "seed": "0x3605",
+      "max_samples": 120,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "4d3c4ed2c1bf6a7f2b22c85b4cfef42bd3a9af24eb52cf1d156a09f4baa4b2c8",
+      "itf_json_hash": "bf3e2fb51fc3c1d46af565c4990774776bbd039d69b4b7a4552ce895ee9d17ba"
+    },
+    "system_driver_lifetime_boundary/mutantStepOwnerWaitsOnSelf": {
+      "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
+      "trace": "itf-cache/traces/system_driver_lifetime_boundary/mutantStepOwnerWaitsOnSelf.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepOwnerWaitsOnSelf",
+      "seed": "0x3605",
+      "max_samples": 120,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "4d3c4ed2c1bf6a7f2b22c85b4cfef42bd3a9af24eb52cf1d156a09f4baa4b2c8",
+      "itf_json_hash": "17b5d5c180f0b3da41e5f9f97ffa1bdab2568cc522717e2d28cb61955f27000d"
+    },
+    "system_driver_lifetime_boundary/mutantStepReleaseDoesNotWakeDriver": {
+      "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
+      "trace": "itf-cache/traces/system_driver_lifetime_boundary/mutantStepReleaseDoesNotWakeDriver.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepReleaseDoesNotWakeDriver",
+      "seed": "0x3605",
+      "max_samples": 120,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "4d3c4ed2c1bf6a7f2b22c85b4cfef42bd3a9af24eb52cf1d156a09f4baa4b2c8",
+      "itf_json_hash": "799b413fe84233bb828f5c3ca2db456bd2fd2b2c9207b714cd52d34b0b131ddd"
+    },
+    "system_driver_lifetime_boundary/mutantStepRootFailureCompletes": {
+      "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
+      "trace": "itf-cache/traces/system_driver_lifetime_boundary/mutantStepRootFailureCompletes.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepRootFailureCompletes",
+      "seed": "0x3605",
+      "max_samples": 120,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "4d3c4ed2c1bf6a7f2b22c85b4cfef42bd3a9af24eb52cf1d156a09f4baa4b2c8",
+      "itf_json_hash": "03a166b8866b25150bf57a684d9eba3af6505304de90c84d14a68f0bb50554ac"
     }
   }
 }

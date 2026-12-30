@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/system_driver_lifetime_boundary.qnt",
+  "main": "system_driver_lifetime_boundary",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}

@@ -56,6 +56,8 @@ critical-section = { version = "1.2", default-features = false }
 [dev-dependencies]
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-concatenated", "tzdb-bundle-platform"] }
 critical-section = { version = "1.2", features = ["std"] }
+fraktor-actor-adaptor-embassy = { workspace = true }
+fraktor-actor-adaptor-wasm = { workspace = true }
 fraktor-testkit = { path = "../../actor-testkit/bundle" }
 fraktor-testkit-itf = { workspace = true }
 fraktor-testkit-pbt = { workspace = true }
@@ -768,4 +770,9 @@ required-features = ["std"]
 [[test]]
 name = "manual_runtime_setup_test"
 path = "tests/manual_runtime_setup_test.rs"
+required-features = ["std"]
+
+[[test]]
+name = "system_driver_lifetime_mbt_test"
+path = "tests/system_driver_lifetime_mbt_test.rs"
 required-features = ["std"]
