@@ -1967,6 +1967,92 @@ def framing.outer_byte_class.OuterByteClass.classify
     | _ => ok false
   framing.outer_byte_class.OuterByteClass.of (byte = 123#u8) skippable
 
+/-- [fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::{fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::ZipDemand}::new]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with_n/zip_demand.rs', lines 36:2-38:3
+    Visibility: public -/
+def graph_ops.zip_with_n.zip_demand.ZipDemand.new
+  (input_ports : Std.U32) :
+  Result graph_ops.zip_with_n.zip_demand.ZipDemand
+  := do
+  let i ← lift (UScalar.hcast .I64 input_ports)
+  ok { input_ports := i, pending := 0#i64, will_shut_down := false }
+
+/-- [fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::{fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::ZipDemand}::on_push]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with_n/zip_demand.rs', lines 42:2-44:3
+    Visibility: public -/
+def graph_ops.zip_with_n.zip_demand.ZipDemand.on_push
+  (self : graph_ops.zip_with_n.zip_demand.ZipDemand) :
+  Result graph_ops.zip_with_n.zip_demand.ZipDemand
+  := do
+  let i ← self.pending - 1#i64
+  ok { self with pending := i }
+
+/-- [fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::{fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::ZipDemand}::on_pull]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with_n/zip_demand.rs', lines 48:2-54:3
+    Visibility: public -/
+def graph_ops.zip_with_n.zip_demand.ZipDemand.on_pull
+  (self : graph_ops.zip_with_n.zip_demand.ZipDemand) :
+  Result graph_ops.zip_with_n.zip_demand.ZipDemand
+  := do
+  let i ← self.pending + self.input_ports
+  ok { self with pending := i }
+
+/-- [fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::{fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::ZipDemand}::is_row_due]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with_n/zip_demand.rs', lines 58:2-60:3
+    Visibility: public -/
+def graph_ops.zip_with_n.zip_demand.ZipDemand.is_row_due
+  (self : graph_ops.zip_with_n.zip_demand.ZipDemand) : Result Bool := do
+  ok (self.pending = 0#i64)
+
+/-- [fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::{fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::ZipDemand}::on_upstream_finish]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with_n/zip_demand.rs', lines 65:2-71:3
+    Visibility: public -/
+def graph_ops.zip_with_n.zip_demand.ZipDemand.on_upstream_finish
+  (self : graph_ops.zip_with_n.zip_demand.ZipDemand) (holds_element : Bool) :
+  Result (Option graph_ops.zip_with_n.zip_demand.ZipDemand)
+  := do
+  if holds_element
+  then ok (some { self with will_shut_down := true })
+  else ok none
+
+/-- [fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::{fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::ZipDemand}::after_row]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with_n/zip_demand.rs', lines 75:2-81:3
+    Visibility: public -/
+def graph_ops.zip_with_n.zip_demand.ZipDemand.after_row
+  (self : graph_ops.zip_with_n.zip_demand.ZipDemand) :
+  Result graph_ops.zip_with_n.zip_follow_up.ZipFollowUp
+  := do
+  if self.will_shut_down
+  then ok graph_ops.zip_with_n.zip_follow_up.ZipFollowUp.CompleteStage
+  else ok graph_ops.zip_with_n.zip_follow_up.ZipFollowUp.PullAll
+
+/-- [fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::{fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::ZipDemand}::after_failure]:
+    Source: 'crates/stream/domain/src/graph_ops/zip_with_n/zip_demand.rs', lines 86:2-97:3
+    Visibility: public -/
+def graph_ops.zip_with_n.zip_demand.ZipDemand.after_failure
+  (self : graph_ops.zip_with_n.zip_demand.ZipDemand)
+  (outcome : supervision.supervision_outcome.SupervisionOutcome) :
+  Result (graph_ops.zip_with_n.zip_demand.ZipDemand ×
+    graph_ops.zip_with_n.zip_follow_up.ZipFollowUp)
+  := do
+  match outcome with
+  | supervision.supervision_outcome.SupervisionOutcome.DropAndPull =>
+    if self.will_shut_down
+    then
+      ok (self, graph_ops.zip_with_n.zip_follow_up.ZipFollowUp.CompleteStage)
+    else
+      let zd ← graph_ops.zip_with_n.zip_demand.ZipDemand.on_pull self
+      ok (zd, graph_ops.zip_with_n.zip_follow_up.ZipFollowUp.PullAll)
+  | supervision.supervision_outcome.SupervisionOutcome.ResetAndPull =>
+    if self.will_shut_down
+    then
+      ok (self, graph_ops.zip_with_n.zip_follow_up.ZipFollowUp.CompleteStage)
+    else
+      let zd ← graph_ops.zip_with_n.zip_demand.ZipDemand.on_pull self
+      ok (zd, graph_ops.zip_with_n.zip_follow_up.ZipFollowUp.PullAll)
+  | supervision.supervision_outcome.SupervisionOutcome.FailStage =>
+    ok (self, graph_ops.zip_with_n.zip_follow_up.ZipFollowUp.FailStage)
+
 /-- [fraktor_stream_domain::interpreter::chase_budget::{fraktor_stream_domain::interpreter::chase_budget::ChaseBudget}::new]:
     Source: 'crates/stream/domain/src/interpreter/chase_budget.rs', lines 32:2-35:3
     Visibility: public -/

@@ -47,6 +47,11 @@ impl JunctionConfigError {
     if ports == 0 {
       return Err(Self::NoPorts);
     }
+    Self::any_port_count(ports)
+  }
+
+  /// Validates a port count that has no lower bound: no more than the `u32` counters hold.
+  pub(crate) fn any_port_count(ports: usize) -> Result<u32, Self> {
     u32::try_from(ports).map_err(|_| Self::TooManyPorts(ports))
   }
 }

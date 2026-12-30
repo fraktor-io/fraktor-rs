@@ -14,22 +14,22 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Shape of fan-in junctions with N inlets and one outlet (`Shape.scala:330-350`).
+//! Shape of fan-in junctions with N inlets and one outlet (`UniformFanInShape.scala:29-45`).
 
 use alloc::vec::Vec;
 
 use super::{Inlet, Outlet};
 
-/// `N` inlets and one outlet of the same element type.
-pub struct UniformFanInShape<T> {
+/// `N` inlets of the element type `T` and one outlet of the element type `O`.
+pub struct UniformFanInShape<T, O = T> {
   inlets: Vec<Inlet<T>>,
-  outlet: Outlet<T>,
+  outlet: Outlet<O>,
 }
 
-impl<T> UniformFanInShape<T> {
+impl<T, O> UniformFanInShape<T, O> {
   /// Creates the shape of `inlets` and `outlet`.
   #[must_use]
-  pub const fn new(inlets: Vec<Inlet<T>>, outlet: Outlet<T>) -> Self {
+  pub const fn new(inlets: Vec<Inlet<T>>, outlet: Outlet<O>) -> Self {
     Self { inlets, outlet }
   }
 
@@ -51,7 +51,7 @@ impl<T> UniformFanInShape<T> {
 
   /// Returns the outlet.
   #[must_use]
-  pub const fn outlet(&self) -> Outlet<T> {
+  pub const fn outlet(&self) -> Outlet<O> {
     self.outlet
   }
 }

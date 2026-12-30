@@ -88,7 +88,7 @@ impl<'a, T> PortOps<'a, T> {
   ///
   /// # Errors
   /// Returns a wiring error if no inlet is free or the outlet cannot connect to it.
-  pub fn to_fan_in(self, junction: &UniformFanInShape<T>) -> Result<Inlet<T>, GraphWiringError> {
+  pub fn to_fan_in<O>(self, junction: &UniformFanInShape<T, O>) -> Result<Inlet<T>, GraphWiringError> {
     self.builder.connect_to_fan_in(self.outlet, junction)
   }
 

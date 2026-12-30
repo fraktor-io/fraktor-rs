@@ -73,9 +73,9 @@ impl<'a, T> ReversePortOps<'a, T> {
   ///
   /// # Errors
   /// Returns a wiring error if this arrow has no inlet, or if either port is unknown or already connected.
-  pub fn from_fan_in(self, fan_in: &UniformFanInShape<T>) -> Result<Self, GraphWiringError> {
+  pub fn from_fan_in<I>(self, fan_in: &UniformFanInShape<I, T>) -> Result<ReversePortOps<'a, I>, GraphWiringError> {
     self.builder.connect(fan_in.outlet(), self.inlet?)?;
     let inlet = self.builder.free_inlet(fan_in);
-    Ok(Self { builder: self.builder, inlet })
+    Ok(ReversePortOps { builder: self.builder, inlet })
   }
 }
