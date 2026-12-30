@@ -23,10 +23,12 @@
 // `state.seen` is the contract state. Every action moves it by the rules of the contract, and
 // `theContractSeesTheStage` says that it is what the bookkeeping shows from outside.
 //
-// The bounded check begins at the real start. Two parts prove the invariant for runs of every length:
-// `anySoundStage` takes any stage that `isSound` admits, and one step from it keeps `invariant`, which
-// asks a running stage to stay sound. `substream_groupby_split_elements_impl.qnt` takes the steps in
-// which `in` gives an element, and `substream_groupby_split_signals_impl.qnt` all others.
+// Three parts prove the invariant for runs of every length: `anySoundStage` takes any stage that `isSound`
+// admits, and one step from it keeps `invariant`, which asks a running stage to stay sound.
+// `substream_groupby_split_elements_impl.qnt` takes the steps in which `in` gives an element,
+// `substream_groupby_split_consumers_impl.qnt` those of the consumers of the substreams, and
+// `substream_groupby_split_signals_impl.qnt` all others. The bounded check of this model shows that the
+// real start is sound, so its first step is enough before a merge.
 //
 // Left out:
 // - What a split does with an element that finds no substream, and with a substream that is cancelled
@@ -135,8 +137,9 @@ module substream_groupby_split_impl {
   // more than once therefore binds it to a name first, which keeps the check fast.
 
   // fraktor-added: no caller. It names the rules as `contract` ahead of every function that uses them
-  // without the prefix. The proof parts, which import this module, do not flatten otherwise.
-  pure def keepsTheContract(seen: contract::Contract): bool = contract::contractHolds(seen)
+  // without the prefix, and then without it. Neither this module nor the proof parts flatten otherwise.
+  pure def keepsTheContract(seen: contract::Contract): bool =
+    contract::contractHolds(seen) and contractHolds(seen)
 
   // The bookkeeping of a stage that has done nothing yet.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:398-415
@@ -487,11 +490,10 @@ module substream_groupby_split_impl {
     }
   }
 
-  // fraktor-added: an element arrives, and downstream has pulled `out` before that if it can.
-  pure def arrival(raw: State, element: Element, resumes: bool): Contract = {
+  // fraktor-added: before an element arrives, downstream has pulled `out` if it can.
+  pure def afterDemand(raw: State): Contract = {
     val s = raw
-    val asked = if (s.stage.outPulled or s.stage.downstreamClosed) s.seen else afterReceiverAsks(s.seen)
-    afterSenderGives(asked, element, resumes)
+    if (s.stage.outPulled or s.stage.downstreamClosed) s.seen else afterReceiverAsks(s.seen)
   }
 
   // The timers that belong to a slot: a `groupBy` substream that downstream got and nobody pulled has one
@@ -644,7 +646,6 @@ module substream_groupby_split_impl {
     val seen = shown(candidate)
     all {
       isSound(candidate),
-      contractHolds(seen),
       state' = { stage: candidate, seen: seen },
       lastAction' = AnySoundStage,
     }
@@ -678,7 +679,7 @@ module substream_groupby_split_impl {
       goesTo(OpenSubstream,
         if (hasKeys(g) and not(affordable)) failed(g)
         else { ...timerBooked(slotOpened(g, free), free), outPulled: false },
-        arrival(state, NewKey, false)),
+        afterNewKey(afterDemand(state), false)),
     }
   }
 
@@ -695,7 +696,7 @@ module substream_groupby_split_impl {
       slot(g, free) == Closed,
       goesTo(OpenSubstreamWithoutDemand,
         { ...withJustStarted(slotOpened(g, free), free, true), waiting: free, keepGoing: true },
-        afterSenderGives(state.seen, NewKey, false)),
+        afterNewKey(state.seen, false)),
     }
   }
 
@@ -717,7 +718,7 @@ module substream_groupby_split_impl {
       goesTo(SplitRolloverToNextSubstream,
         if (g.operator == SplitWhen) { ...timerBooked(slotOpened(g, 0), 0), outPulled: false }
         else { ...withSlot(g, 0, Closed), outPulled: true },
-        arrival(state, Splits, false)),
+        afterSplit(afterDemand(state))),
     }
   }
 
@@ -731,7 +732,7 @@ module substream_groupby_split_impl {
       hasKeys(g) or g.sub0 != Closed,
       not(g.upstreamClosed), g.waiting == -1, g.nextElemOwner == -1, elementCanArrive(g),
       goesTo(ResumeSkipOnError, { ...g, parentInPulled: true, outPulled: not(g.downstreamClosed) },
-        arrival(state, BadKey, true)),
+        afterKeyFailure(afterDemand(state), true)),
     }
   }
 
@@ -748,7 +749,7 @@ module substream_groupby_split_impl {
       goesTo(HoldNextElementBackpressure, {
         ...g, nextElemOwner: owner, heldElements: g.heldElements + 1, parentInPulled: false,
         outPulled: not(g.downstreamClosed),
-      }, arrival(state, KeyOf(owner), false)),
+      }, afterKnownKey(afterDemand(state), owner)),
     }
   }
 
@@ -763,7 +764,7 @@ module substream_groupby_split_impl {
       waits0 or (g.demand1 and isActive(g, 1)),
       goesTo(ElementReachesItsSubstream, {
         ...withDemand(g, taker, false), parentInPulled: false, outPulled: not(g.downstreamClosed),
-      }, arrival(state, KeyOf(taker), false)),
+      }, afterKnownKey(afterDemand(state), taker)),
     }
   }
 
@@ -843,7 +844,7 @@ module substream_groupby_split_impl {
     goesTo(OnUpstreamFailureAbort, failed(state.stage), afterSenderFails(state.seen)),
   }
 
-  // Each action is also in exactly one of the two proof parts that the header names.
+  // Each action is also in exactly one of the proof parts that the header names.
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
     openSubstream,

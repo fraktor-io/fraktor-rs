@@ -2,12 +2,12 @@
 // spec-kind: impl
 // spec-version: 0.2.0
 //
-// The demand, the timers and the ends: one part of the proof by induction for
-// `substream_groupby_split_impl`, whose header names both parts. The model, its actions and its rules
+// The demand of the receiver, the timers and the ends: one part of the proof by induction for
+// `substream_groupby_split_impl`, whose header names the parts. The model, its actions and its rules
 // stand there. `init` is any sound running stage, and one step from it keeps the invariant.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:423-466, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:511-566, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:629-640, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:676-727, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:757-768
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:423-466, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:511-520, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:637-640, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:683, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:757-768
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:103-729, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala:83-398, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala:90-313
 // Differences: none.
 module substream_groupby_split_signals_impl {
@@ -20,8 +20,6 @@ module substream_groupby_split_signals_impl {
   // fraktor-added: the actions of this part.
   action step: bool = any {
     model::downstreamTakesWaiting,
-    model::substreamPullDeliversPending,
-    model::substreamCancel,
     model::subscriptionTimeout,
     model::longWait,
     model::onUpstreamFinish,
