@@ -29,7 +29,7 @@ Rust 向けの型付き（Typed ファースト）アクター・リアクティ
 - **リアクティブストリーム。** `crates/stream` と `crates/stream-typed` は `no_std` のストリーム実行カーネル、型付きマテリアライズ、`std`/Tokio I/O アダプター、deflate/gzip・zstd コーデック、決定論的テストプローブを提供します。
 - **Sans-IO リモート通信とエッジ接続。** `crates/remote` は Artery リモート通信を sans-IO カーネル＋`std`/Tokio アダプターで実装し、`crates/remote-testkit` で決定論的テストポートを提供します。`crates/edge` は `no_std` のエッジクライアントブリッジと Tokio TCP/TLS/WebSocket ゲートウェイプロキシを提供します。
 - **永続化とイベントソーシング。** `crates/persistence`・`crates/persistence-typed`・`crates/persistence-query`・`crates/persistence-testkit`・`crates/persistence-tck` は `no_std` の sans-IO プラグイン SPI、classic・型付きイベントソーシング、需要駆動の永続化クエリ、インメモリテストプラグイン、再利用可能なプラグイン適合テスト（TCK）を提供します。
-- **設定（HOCON）とコーディネーション。** `crates/config` は `no_std` の HOCON/JSON 設定カーネルと `std` のファイル・環境変数アダプターを提供します。`crates/coordination` は名前付き資源の所有者を最大 1 つに保つリース機構を提供します。
+- **設定（HOCON）とコーディネーション。** HOCON と JSON の設定は、別のリポジトリで開発している `no_std` の [`fraktor-config-*`](https://github.com/fraktor-io/config-rs) クレートで読みます。`crates/coordination` は名前付き資源の所有者を最大 1 つに保つリース機構を提供します。
 - **クラスタ機能（ドメイン層整備中・ランタイム企画中）。** `crates/cluster`・`crates/cluster-sharding`・`crates/distributed-data` には純粋な `no_std` のメンバーシップ・シャーディング・CRDT ドメインモデルを配置し、ランタイム・通信層を後続で整備します。
 - **形式検証と静的アーキテクチャ検査。** プロトコルを Quint（`.qnt`）で仕様化して 1 対 1 のモデルベーステスト（MBT）で Rust 実経路を再生し、全 12 個の `*-domain` crate の純粋な判定ロジックを Aeneas 経由で Lean 4 により証明しています。`tools/syn-check` が抑制コメントなしで構造ルールを強制し、[fuzz/](fuzz/README.ja.md) の日次 `cargo-fuzz` ターゲットが外部入力のパーサーとコーデックを検証します。
 
@@ -145,7 +145,6 @@ fn main() {
 | [persistence-query](crates/persistence-query/README.md) | 需要駆動の永続化クエリソース | `bundle` |
 | [persistence-testkit](crates/persistence-testkit/README.md) | インメモリ永続化プラグインと障害注入フック | `bundle` |
 | [persistence-tck](crates/persistence-tck/README.md) | サードパーティ永続化プラグイン向けの再利用可能な適合テスト（TCK） | `bundle` |
-| [config](crates/config/README.md) | Sans-IO HOCON / JSON 設定カーネル・ポート・ドメイン・`std` アダプター | `domain`, `port`, `kernel`, `adaptor-std` |
 | [coordination](crates/coordination/README.md) | 名前付き資源の所有者を最大 1 つに保つリース機構 | `domain`, `bundle` |
 | [edge](crates/edge/README.md) | `no_std` エッジクライアントブリッジと Tokio TCP/TLS/WebSocket ゲートウェイプロキシ | `domain`, `port`, `kernel`, `adaptor-tokio`, `bundle` |
 | [cluster](crates/cluster/README.md) | クラスタメンバーシップの値オブジェクトと判定ロジック（ランタイム層は企画中） | `domain` |

@@ -3,6 +3,8 @@
 
 [English](config-hocon-architecture.md) | 日本語
 
+> **クレートの場所。** `fraktor-config-*` のクレートは [`fraktor-io/config-rs`](https://github.com/fraktor-io/config-rs) へ移り、0.1.0 から crates.io で取得する。この文書が挙げる `crates/config/` 以下のパスと、`Config*` の Lean ターゲット、`config-*` の再生、`config_*` の仕様とファズターゲットは、そのリポジトリにある。
+
 追跡 issue：#974（マイルストーン `Config: Typesafe Config / HOCON Core & Integration`）。
 
 この文書は、fraktor-rs の中に HOCON 1.0 の設定ライブラリを作るための Phase 0 の設計である。Phase 1 のコードに入る前に、crate の構成、依存の向き、データの形、形式検証の対象、fuzz の計画を決める。Phase 1 と Phase 2 の PR の順は #974 の Sub-issue で追い、要求の ID は順方向仕様の概要（`docs/design/config-forward-specs.md`）に置く。

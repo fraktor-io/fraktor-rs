@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Config Forward Specification Plan
 
+> **Where the crates live.** The `fraktor-config-*` crates moved to [`fraktor-io/config-rs`](https://github.com/fraktor-io/config-rs) and come from crates.io since version 0.1.0. The paths under `crates/config/` and the `Config*` Lean targets, `config-*` replays, and `config_*` specs and fuzz targets that this page names are in that repository.
+
 This plan names the SRS, EARS, and Gherkin requirements, the Quint specs, the Lean 4 theorems, and the fuzz oracles for the `fraktor-config-*` family (#974). Each domain's files land in the Phase 1 slice that implements the domain, in the same pull request as the code, tests, and proofs. This document fixes the plan only. In this document, "design" means the [Config architecture](config-hocon-architecture.md), and the [Lightbend `config` v1.4.9 test inventory](config-lightbend-inventory.md) maps every upstream test case to a slice.
 
 ## 1. Placement and status

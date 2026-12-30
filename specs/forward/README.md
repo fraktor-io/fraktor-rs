@@ -3,6 +3,8 @@
 
 English | [日本語](README.ja.md)
 
+> **Where the crates live.** The `fraktor-config-*` crates moved to [`fraktor-io/config-rs`](https://github.com/fraktor-io/config-rs) and come from crates.io since version 0.1.0. The paths under `crates/config/` and the `Config*` Lean targets, `config-*` replays, and `config_*` specs and fuzz targets that this page names are in that repository.
+
 Forward specifications trace requirements to an upstream library other than Apache Pekko. Today that is Lightbend `config` v1.4.9 for the `fraktor-config-*` family (#974). Reverse drafts traced to Pekko v2.0.0 stay in `specs/requirements/`. The [Config forward specification plan](../../docs/design/config-forward-specs.md) names the domains and their requirements, and section 9.3 of the [Config architecture](../../docs/design/config-hocon-architecture.md) places the tree.
 
 ## Layout

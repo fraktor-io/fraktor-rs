@@ -3,6 +3,8 @@
 
 English | [日本語](config-hocon-architecture.ja.md)
 
+> **Where the crates live.** The `fraktor-config-*` crates moved to [`fraktor-io/config-rs`](https://github.com/fraktor-io/config-rs) and come from crates.io since version 0.1.0. The paths under `crates/config/` and the `Config*` Lean targets, `config-*` replays, and `config_*` specs and fuzz targets that this page names are in that repository.
+
 Tracking issue: #974 (milestone `Config: Typesafe Config / HOCON Core & Integration`).
 
 This document is the Phase 0 design for a HOCON 1.0 configuration library inside fraktor-rs. It fixes the crate layout, the dependency direction, the data shapes, the formal-verification targets, and the fuzzing plan before Phase 1 code starts. The Phase 1 and Phase 2 pull-request sequence is tracked as sub-issues of #974, and the requirement IDs are in the forward-spec outline (`docs/design/config-forward-specs.md`).

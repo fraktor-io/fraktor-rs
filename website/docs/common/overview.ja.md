@@ -91,6 +91,8 @@
 
 ### 設定
 
+`fraktor-config-*` クレートは [config-rs](https://github.com/fraktor-io/config-rs) で開発しており、crates.io から取得します。
+
 | クレート | 役割 | 実行環境 |
 |:---|:---|:---|
 | `fraktor-config-port` | include 解決（`IncludeResolver`）と環境変数読み取り（`EnvProvider`）のポートトレイト | `no_std` + `alloc` |

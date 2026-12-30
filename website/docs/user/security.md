@@ -45,7 +45,6 @@ The parsers and codecs that read untrusted bytes are fuzzed by the `cargo-fuzz` 
 - `actor_path_and_byte_string` exercises `ActorPath::from_string` (`crates/actor/kernel/src/kernel/actor/actor_path/actor_path_impl.rs`) and `ByteString::{decode_string, decode_base64}`.
 - `stream_json_framing` exercises `fraktor_stream_kernel::kernel::framing::JsonObjectParser` (`crates/stream/kernel/src/kernel/framing/json_object_parser.rs`).
 - `stream_inflate` exercises `fraktor_stream_kernel::kernel::compression::InflateDecoderStep` (`crates/stream/kernel/src/kernel/compression/inflate_decoder_step.rs`) over `fraktor_stream_adaptor_deflate::MinizInflater` (`crates/stream/adaptor-deflate/src/miniz_inflater.rs`).
-- `config_parse` exercises `fraktor_config_kernel::Config::parse_str_with_budget` and `ConfigValue::parse_str_with_budget`.
 
 Each fuzz target rejects inputs above its own size cap. The fuzzing guide explains the caps and notes that `JsonObjectParser` restarts its maximum object length on every `poll`, so an object that spans chunks can be longer than the maximum.
 

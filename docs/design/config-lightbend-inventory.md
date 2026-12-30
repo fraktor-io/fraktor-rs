@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Lightbend `config` v1.4.9 Test Suite and `HOCON.md` Inventory
 
+> **Where the crates live.** The `fraktor-config-*` crates moved to [`fraktor-io/config-rs`](https://github.com/fraktor-io/config-rs) and come from crates.io since version 0.1.0. The paths under `crates/config/` and the `Config*` Lean targets, `config-*` replays, and `config_*` specs and fuzz targets that this page names are in that repository.
+
 This inventory classifies every test case of Lightbend `config` v1.4.9 and every section of its `HOCON.md` for the `fraktor-config-*` family (#974). Each case is in scope for a named Phase 1 slice, deferred to Phase 2 or later, excluded as a non-goal, or not applicable to Rust. Slice IDs (`CFG-NN`) are the planned sub-issues of #974, defined in section 2. In this document, "design" means the [Config architecture](config-hocon-architecture.md), and the [forward-spec plan](config-forward-specs.md) holds the requirement, Quint, and Lean plan per slice.
 
 ## 1. Provenance
