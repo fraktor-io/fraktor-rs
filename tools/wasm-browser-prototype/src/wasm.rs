@@ -25,7 +25,7 @@ use crate::{
   ask::{AskCounts, AskDemo},
   lock::lock,
   ping::{Pinger, Ponger, StartPings},
-  Entry, Host, HostBoundary, HostWakeSignal, InstanceSlot, Pumped,
+  Entry, Host, InstanceSlot, Pumped, WasmRuntimeSetup,
 };
 
 #[link(wasm_import_module = "env")]
@@ -148,9 +148,8 @@ fn status(entry: Entry<()>) -> u32 {
 #[no_mangle]
 pub extern "C" fn create(generation: u32, delay_ms: u32) -> u32 {
   let host: Arc<dyn Host> = Arc::new(WasmHost { generation });
-  let signal = Arc::new(HostWakeSignal::new(Arc::clone(&host)));
-  let boundary = HostBoundary::new(Arc::clone(&host), Arc::clone(&signal));
-  let mut system = ActorSystem::new("wasm-browser", Arc::new(boundary));
+  let mut system = ActorSystem::create_with_setup("wasm-browser", WasmRuntimeSetup::new(host))
+    .expect("wasm-browser system starts");
   let pongs = Arc::new(AtomicU32::new(0));
   let elapsed = Arc::new(Mutex::new(Vec::new()));
   let delay = Duration::from_millis(u64::from(delay_ms));
@@ -161,7 +160,7 @@ pub extern "C" fn create(generation: u32, delay_ms: u32) -> u32 {
   let ticker = system.actor_of(Props::new(move || Ticker { delay, elapsed: Arc::clone(&actor_elapsed) }));
   let asks = AskDemo::new(&mut system);
   let demo = Demo { pinger, ponger, ticker, delay, pongs, elapsed, asks };
-  u32::from(lock(&SLOT).create(generation, system, signal, host, demo).is_ok())
+  u32::from(lock(&SLOT).create(generation, system, demo).is_ok())
 }
 
 /// Starts `count` round trips between the two actors of `generation`.

@@ -12,7 +12,7 @@ use std::{collections::HashMap, sync::Arc};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use serde_json::{json, Value};
 use support::FakeHost;
-use wasm_browser_prototype::{Entry, HostBoundary, HostWakeSignal, InstanceSlot, Phase, Pumped};
+use wasm_browser_prototype::{Entry, InstanceSlot, Phase, Pumped, WasmRuntimeSetup};
 
 const FIELDS: [&str; 5] = ["phase", "active", "stale", "refused", "terminated"];
 
@@ -66,9 +66,9 @@ fn replay(states: &[Value]) -> Result<(), Divergence> {
       | "init" => {},
       | "create" => {
         let host = Arc::new(FakeHost::default());
-        let signal = Arc::new(HostWakeSignal::new(host.clone()));
-        let system = ActorSystem::new("slot-replay", Arc::new(HostBoundary::new(host.clone(), Arc::clone(&signal))));
-        match slot.create(id, system, signal, host.clone(), ()) {
+        let system =
+          ActorSystem::create_with_setup("slot-replay", WasmRuntimeSetup::new(host.clone())).expect("wasm system");
+        match slot.create(id, system, ()) {
           | Ok(()) => {
             hosts.insert(id, host);
           },

@@ -14,23 +14,25 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Drives a real classic `ActorSystem` through `Driver`, `HostBoundary`,
-//! `HostWakeSignal` and `HostTaskSpawner` on a fake host whose clock moves
-//! only when every pump is done and a timer is the next event.
+//! Drives a real classic `ActorSystem` through `WasmRuntimeSetup` and
+//! `WasmPump` on a fake host whose clock moves only when every pump is done
+//! and a timer is the next event.
 
 mod clock;
 mod support;
 
 use std::{
   sync::{Arc, Mutex},
+  task::Poll,
   time::Duration,
 };
 
-use fraktor_actor_adaptor_wasm::{Driver, Host, HostBoundary, HostWakeSignal, WasmExecutionHost};
+use fraktor_actor_adaptor_wasm::{Host, HostBoundary, HostWakeSignal, WasmExecutionHost, WasmPump, WasmRuntimeSetup};
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_system::{ActorSystem, DriveControl},
+    actor_system::ActorSystem,
     supervision::ActorError,
+    system_driver::{DriveEnd, DriverAttachError},
     Actor, ActorContext, Props,
   },
   message::Message,
@@ -41,6 +43,10 @@ use support::FakeHost;
 struct TestExecutionHost;
 
 impl ExecutionHost for TestExecutionHost {
+  fn caller_may_block(&self) -> Option<bool> {
+    WasmExecutionHost.caller_may_block()
+  }
+
   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
     WasmExecutionHost.catch(body)
   }
@@ -64,42 +70,40 @@ const DELAY: Duration = Duration::from_millis(30);
 
 struct Fixture {
   host: Arc<FakeHost>,
-  signal: Arc<HostWakeSignal>,
-  control: Arc<DriveControl<HostWakeSignal>>,
   system: ActorSystem,
 }
 
 fn fixture() -> Fixture {
   let host = Arc::new(FakeHost::default());
-  let signal = Arc::new(HostWakeSignal::new(host.clone()));
-  let system = ActorSystem::new("host-driver", Arc::new(HostBoundary::new(host.clone(), Arc::clone(&signal))));
-  let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
-  Fixture { host, signal, control, system }
+  let system =
+    ActorSystem::create_with_setup("host-driver", WasmRuntimeSetup::new(host.clone())).expect("wasm system starts");
+  Fixture { host, system }
 }
 
 /// Plays the host's event loop until the system terminates: pumps while
 /// pumps are requested, otherwise fires the next timer. Calls `after_pump`
 /// after every pump and returns how many pumps ran.
 fn run_host(fixture: Fixture, mut after_pump: impl FnMut()) -> usize {
-  let Fixture { host, signal, control, system } = fixture;
-  let mut driver = Driver::start(system, control, host.clone());
+  let Fixture { host, system } = fixture;
+  let mut pump = WasmPump::attach(&system).expect("attach wasm pump");
   let mut pumps = 0;
   for _ in 0..10_000 {
     if clock::take_pump_request(&host) {
       pumps += 1;
-      let polled = driver.pump();
+      let polled = pump.pump();
       after_pump();
-      if polled.is_ready() {
+      if let Poll::Ready(end) = polled {
+        assert!(matches!(end, DriveEnd::Terminated(_)), "expected normal termination, got {end:?}");
         assert_eq!(host.armed(), Vec::<u32>::new(), "a timer outlived the system");
         return pumps;
       }
       continue;
     }
     let due = clock::advance_to_next_deadline(&host);
-    assert!(!due.is_empty(), "the driver waits with no pump requested and no timer armed");
+    assert!(!due.is_empty(), "the pump waits with no pump requested and no timer armed");
     for token in due {
       assert!(host.fire(token));
-      assert!(signal.on_timer(token), "the timer of token {token} had no wait");
+      assert!(pump.on_timer(token), "the timer of token {token} had no wait");
     }
   }
   panic!("the system did not terminate");
@@ -115,7 +119,6 @@ struct Tick {
 struct Ticker {
   host: Arc<FakeHost>,
   elapsed: Arc<Mutex<Vec<(u32, Duration)>>>,
-  control: Arc<DriveControl<HostWakeSignal>>,
 }
 
 impl Ticker {
@@ -134,7 +137,7 @@ impl Actor for Ticker {
       if tick.number < 3 {
         self.arm(context, tick.number + 1);
       } else {
-        self.control.request_shutdown();
+        drop(context.system().terminate());
       }
     }
     Ok(())
@@ -149,17 +152,35 @@ fn a_timed_wait_is_refused_on_the_only_context() {
   assert_eq!(signal.wait_timeout(Duration::MAX), Err(CannotBlock));
   assert!(signal.wait(Duration::ZERO), "the refused wait leaves the signal raised");
   assert!(WasmExecutionHost.new_wait_signal().is_none(), "the host offers no signal to block on");
+  assert_eq!(WasmExecutionHost.caller_may_block(), Some(false));
+}
+
+#[test]
+fn wasm_pump_attach_rejects_wrong_runtime_and_second_driver() {
+  let host = Arc::new(FakeHost::default());
+  let signal = Arc::new(HostWakeSignal::new(host.clone()));
+  let manual_system = ActorSystem::new("wasm-wrong-runtime", Arc::new(HostBoundary::new(host.clone(), signal)));
+  assert_eq!(
+    WasmPump::attach(&manual_system).expect_err("manual boundary has no WasmRuntimeSetup"),
+    DriverAttachError::WrongRuntime("WasmRuntimeSetup")
+  );
+
+  let fixture = fixture();
+  let _pump = WasmPump::attach(&fixture.system).expect("first pump attaches");
+  assert_eq!(
+    WasmPump::attach(&fixture.system).expect_err("second pump refused"),
+    DriverAttachError::AlreadyAttached
+  );
 }
 
 #[test]
 fn each_timer_is_delivered_once_and_never_before_its_delay() {
   let mut fixture = fixture();
   let elapsed = Arc::new(Mutex::new(Vec::new()));
-  let (host, actor_elapsed, control) = (fixture.host.clone(), Arc::clone(&elapsed), Arc::clone(&fixture.control));
+  let (host, actor_elapsed) = (fixture.host.clone(), Arc::clone(&elapsed));
   let ticker = fixture.system.actor_of(Props::new(move || Ticker {
     host: host.clone(),
     elapsed: Arc::clone(&actor_elapsed),
-    control: Arc::clone(&control),
   }));
   ticker.tell(Start, fixture.system.dead_letters());
   run_host(fixture, || {});
@@ -173,16 +194,15 @@ fn each_timer_is_delivered_once_and_never_before_its_delay() {
 
 struct Counter {
   handled: Arc<Mutex<u32>>,
-  control: Arc<DriveControl<HostWakeSignal>>,
 }
 
 impl Actor for Counter {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.downcast_ref::<u32>().is_some() {
       let mut handled = self.handled.lock().unwrap();
       *handled += 1;
       if *handled == 5 {
-        self.control.request_shutdown();
+        drop(context.system().terminate());
       }
     }
     Ok(())
@@ -193,10 +213,8 @@ impl Actor for Counter {
 fn each_pump_delivers_at_most_one_message_and_returns_to_the_host() {
   let mut fixture = fixture();
   let handled = Arc::new(Mutex::new(0));
-  let (actor_handled, control) = (Arc::clone(&handled), Arc::clone(&fixture.control));
-  let counter = fixture
-    .system
-    .actor_of(Props::new(move || Counter { handled: Arc::clone(&actor_handled), control: Arc::clone(&control) }));
+  let actor_handled = Arc::clone(&handled);
+  let counter = fixture.system.actor_of(Props::new(move || Counter { handled: Arc::clone(&actor_handled) }));
   for number in 0..5_u32 {
     counter.tell(number, fixture.system.dead_letters());
   }

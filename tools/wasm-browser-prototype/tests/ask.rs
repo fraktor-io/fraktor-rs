@@ -9,11 +9,11 @@ mod support;
 use std::{sync::Arc, time::Duration};
 
 use clock::{advance_to_next_deadline, take_pump_request};
-use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, DriveControl};
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use support::FakeHost;
 use wasm_browser_prototype::{
   ask::{AskCounts, AskDemo},
-  Driver, Host, HostBoundary, HostWakeSignal,
+  Host, WasmPump, WasmRuntimeSetup,
 };
 
 const TIMEOUT: Duration = Duration::from_millis(30);
@@ -22,20 +22,18 @@ const LONG_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct Fixture {
   host: Arc<FakeHost>,
-  signal: Arc<HostWakeSignal>,
-  driver: Driver,
+  pump: WasmPump,
+  _system: ActorSystem,
   asks: AskDemo,
 }
 
 impl Fixture {
   fn new() -> Self {
     let host = Arc::new(FakeHost::default());
-    let signal = Arc::new(HostWakeSignal::new(host.clone()));
-    let mut system = ActorSystem::new("ask", Arc::new(HostBoundary::new(host.clone(), Arc::clone(&signal))));
+    let mut system = ActorSystem::create_with_setup("ask", WasmRuntimeSetup::new(host.clone())).expect("wasm system");
     let asks = AskDemo::new(&mut system);
-    let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
-    let driver = Driver::start(system, control, host.clone());
-    let mut fixture = Self { host, signal, driver, asks };
+    let pump = WasmPump::attach(&system).expect("attach wasm pump");
+    let mut fixture = Self { host, pump, _system: system, asks };
     fixture.pump_until_quiet();
     fixture
   }
@@ -46,7 +44,7 @@ impl Fixture {
       if !take_pump_request(&self.host) {
         return self.asks.observe(self.host.now());
       }
-      assert!(self.driver.pump().is_pending(), "the system terminated");
+      assert!(self.pump.pump().is_pending(), "the system terminated");
       self.asks.observe(self.host.now());
     }
     panic!("the system never waits");
@@ -57,7 +55,7 @@ impl Fixture {
     let due = advance_to_next_deadline(&self.host);
     for token in &due {
       assert!(self.host.fire(*token));
-      assert!(self.signal.on_timer(*token), "the timer of token {token} had no wait");
+      assert!(self.pump.on_timer(*token), "the timer of token {token} had no wait");
     }
     self.pump_until_quiet();
     !due.is_empty()

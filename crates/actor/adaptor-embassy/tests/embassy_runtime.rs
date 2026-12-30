@@ -29,17 +29,18 @@ use embassy_time::{Duration as EmbassyDuration, MockDriver};
 #[cfg(feature = "embassy-time")]
 use fraktor_actor_adaptor_embassy::EmbassyTimeClock;
 use fraktor_actor_adaptor_embassy::{
-  EmbassyBoundary, EmbassyClock, EmbassyDriver, EmbassyExecutionHost, EmbassyHost, EmbassyProfile, EmbassyTaskJoin,
-  EmbassyTaskSpawner, EmbassyWakeSignal,
+  EmbassyBoundary, EmbassyClock, EmbassyExecutionHost, EmbassyHost, EmbassyProfile, EmbassyPump, EmbassyRuntimeSetup,
+  EmbassyTaskJoin, EmbassyTaskSpawner, EmbassyWakeSignal,
 };
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::{ActorSystem, DriveControl},
+    actor_system::ActorSystem,
     dispatch_settings::PushTimeout,
     scheduler::{Cancellable, ScheduleError, Scheduler, SchedulerTask, TaskExecutor},
-    setup::{ActorSystemSetup, ClockSetup, SchedulerSetup},
+    setup::{ActorSystemSetup, ClockSetup, SchedulerSetup, Setup},
     supervision::{ActorError, Directive, FailureCause, SupervisorStrategy},
+    system_driver::{DriveEnd, DriverAttachError},
     Actor, ActorContext, Props,
   },
   message::Message,
@@ -89,6 +90,10 @@ impl Drop for HookGuard {
 struct TestEmbassyExecutionHost;
 
 impl ExecutionHost for TestEmbassyExecutionHost {
+  fn caller_may_block(&self) -> Option<bool> {
+    EmbassyExecutionHost.caller_may_block()
+  }
+
   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
     EmbassyExecutionHost.catch(body)
   }
@@ -189,26 +194,26 @@ impl Wake for CountingWaker {
 
 fn drive_until_terminated(
   host: &Arc<FakeEmbassyHost>,
-  signal: &Arc<EmbassyWakeSignal>,
-  driver: &mut EmbassyDriver,
+  pump: &mut EmbassyPump,
   mut after_pump: impl FnMut(),
 ) -> usize {
   let mut pumps = 0;
   for _ in 0..10_000 {
     if host.take_pump_request() {
       pumps += 1;
-      let polled = driver.pump();
+      let polled = pump.pump();
       after_pump();
-      if polled.is_ready() {
+      if let Poll::Ready(end) = polled {
+        assert!(matches!(end, DriveEnd::Terminated(_)), "expected normal termination, got {end:?}");
         assert_eq!(host.armed_count(), 0, "no host timers should outlive termination");
         return pumps;
       }
       continue;
     }
     let due = host.advance_to_next_timer();
-    assert!(!due.is_empty(), "driver stalled without pump request or pending timer");
+    assert!(!due.is_empty(), "pump stalled without pump request or pending timer");
     for token in due {
-      assert!(signal.on_timer(token), "timer token {token} had no pending wait");
+      assert!(pump.on_timer(token), "timer token {token} had no pending wait");
     }
   }
   panic!("embassy actor system did not terminate within pump budget");
@@ -316,15 +321,14 @@ fn embassy_task_spawner_yields_once_for_blocking_and_runs_async_inline() {
 struct CounterActor {
   handled: Arc<AtomicUsize>,
   target: usize,
-  control: Arc<DriveControl<EmbassyWakeSignal>>,
 }
 
 impl Actor for CounterActor {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.downcast_ref::<u32>().is_some() {
       let seen = self.handled.fetch_add(1, Ordering::AcqRel) + 1;
       if seen >= self.target {
-        self.control.request_shutdown();
+        drop(context.system().terminate());
       }
     }
     Ok(())
@@ -339,6 +343,27 @@ fn a_timed_wait_is_refused_on_the_only_context() {
   assert_eq!(signal.wait_timeout(Duration::MAX), Err(CannotBlock));
   assert!(signal.wait(Duration::ZERO), "the refused wait leaves the signal raised");
   assert!(EmbassyExecutionHost.new_wait_signal().is_none(), "the host offers no signal to block on");
+  assert_eq!(EmbassyExecutionHost.caller_may_block(), Some(false));
+}
+
+#[test]
+fn embassy_pump_attach_rejects_wrong_runtime_and_second_driver() {
+  let _guard = HookGuard::acquire();
+  let host = Arc::new(FakeEmbassyHost::default());
+  let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
+  let manual_system = ActorSystem::new("embassy-wrong-runtime", Arc::new(EmbassyBoundary::new(host.clone(), signal)));
+  assert_eq!(
+    EmbassyPump::attach(&manual_system).expect_err("manual boundary has no EmbassyRuntimeSetup"),
+    DriverAttachError::WrongRuntime("EmbassyRuntimeSetup")
+  );
+
+  let system = ActorSystem::create_with_setup("embassy-attach-once", EmbassyRuntimeSetup::new(host))
+    .expect("embassy system starts");
+  let _pump = EmbassyPump::attach(&system).expect("first pump attaches");
+  assert_eq!(
+    EmbassyPump::attach(&system).expect_err("second pump refused"),
+    DriverAttachError::AlreadyAttached
+  );
 }
 
 #[test]
@@ -346,18 +371,17 @@ fn cooperative_driver_yields_between_actor_turns() {
   let _guard = HookGuard::acquire();
   let profile = EmbassyProfile::rp2040();
   let host = Arc::new(FakeEmbassyHost::default());
-  let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
-  let mut system = ActorSystem::with_setup("embassy-coop-yield", boundary, profile.actor_system_setup());
-  let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
+  let mut system = ActorSystem::create_with_setup(
+    "embassy-coop-yield",
+    EmbassyRuntimeSetup::new(host.clone()).with_profile(profile),
+  )
+  .expect("embassy system starts");
 
   let handled = Arc::new(AtomicUsize::new(0));
   let actor_handled = Arc::clone(&handled);
-  let actor_control = Arc::clone(&control);
   let counter = system.actor_of(Props::new(move || CounterActor {
     handled: Arc::clone(&actor_handled),
     target: 5,
-    control: Arc::clone(&actor_control),
   }));
 
   for n in 0..5_u32 {
@@ -365,8 +389,8 @@ fn cooperative_driver_yields_between_actor_turns() {
   }
 
   let mut snapshots = vec![0];
-  let mut driver = EmbassyDriver::start(system, control, host.clone());
-  let pumps = drive_until_terminated(&host, &signal, &mut driver, || {
+  let mut pump = EmbassyPump::attach(&system).expect("attach embassy pump");
+  let pumps = drive_until_terminated(&host, &mut pump, || {
     snapshots.push(handled.load(Ordering::Acquire));
   });
 
@@ -389,7 +413,6 @@ struct TickerActor {
   host: Arc<FakeEmbassyHost>,
   delay: Duration,
   elapsed: Arc<Mutex<Vec<(u32, Duration)>>>,
-  control: Arc<DriveControl<EmbassyWakeSignal>>,
 }
 
 impl TickerActor {
@@ -411,7 +434,7 @@ impl Actor for TickerActor {
       if tick.number < 3 {
         self.arm(context, tick.number + 1);
       } else {
-        self.control.request_shutdown();
+        drop(context.system().terminate());
       }
     }
     Ok(())
@@ -445,31 +468,28 @@ fn embassy_profile_rp2350_and_reduced_scheduler_wheel_fire_timers() {
 
   let rp2350 = EmbassyProfile::rp2350();
   let host = Arc::new(FakeEmbassyHost::default());
-  let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
-  let mut system = ActorSystem::with_setup(
+  let mut system = ActorSystem::create_with_setup(
     "embassy-rp2350-timers",
-    boundary,
-    rp2350.actor_system_setup().with_setup(ClockSetup::new(Arc::new(EmbassyClock::new(host.clone())))),
-  );
-  let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
+    EmbassyRuntimeSetup::new(host.clone())
+      .with_profile(rp2350)
+      .and(ClockSetup::new(Arc::new(EmbassyClock::new(host.clone())))),
+  )
+  .expect("embassy system starts");
 
   let delay = Duration::from_millis(30);
   let elapsed = Arc::new(Mutex::new(Vec::new()));
   let actor_host = Arc::clone(&host);
   let actor_elapsed = Arc::clone(&elapsed);
-  let actor_control = Arc::clone(&control);
   let ticker = system.actor_of(Props::new(move || TickerActor {
     host: Arc::clone(&actor_host),
     delay,
     elapsed: Arc::clone(&actor_elapsed),
-    control: Arc::clone(&actor_control),
   }));
 
   ticker.tell(StartTicks, system.dead_letters());
 
-  let mut driver = EmbassyDriver::start(system, control, host.clone());
-  drive_until_terminated(&host, &signal, &mut driver, || {});
+  let mut pump = EmbassyPump::attach(&system).expect("attach embassy pump");
+  drive_until_terminated(&host, &mut pump, || {});
 
   let recorded = elapsed.lock().expect("lock elapsed");
   assert_eq!(recorded.iter().map(|(n, _)| *n).collect::<Vec<_>>(), vec![1, 2, 3]);
@@ -511,11 +531,10 @@ impl IsrHandoffChannel {
 struct IsrReceiverActor {
   isr_channel: Arc<IsrHandoffChannel>,
   received: Arc<Mutex<Vec<u32>>>,
-  control: Arc<DriveControl<EmbassyWakeSignal>>,
 }
 
 impl Actor for IsrReceiverActor {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.downcast_ref::<IsrTrigger>().is_some() {
       // Simulate a hardware interrupt preempting Thread Mode (`Some(1)`) into
       // Handler Mode (`Some(2)`). The ISR never touches `ActorRef::tell` or
@@ -527,7 +546,7 @@ impl Actor for IsrReceiverActor {
       CURRENT_CONTEXT_ID.store(1, Ordering::Release);
     } else if let Some(IsrPayload(value)) = message.downcast_ref::<IsrPayload>() {
       self.received.lock().expect("received").push(*value);
-      self.control.request_shutdown();
+      drop(context.system().terminate());
     }
     Ok(())
   }
@@ -540,29 +559,27 @@ fn isr_to_task_handoff_posts_from_preempting_context_without_deadlock() {
 
   let profile = EmbassyProfile::rp2040();
   let host = Arc::new(FakeEmbassyHost::default());
-  let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
-  let isr_channel = Arc::new(IsrHandoffChannel::new(Arc::clone(&signal)));
-
-  let mut system = ActorSystem::with_setup("embassy-isr-live", boundary, profile.actor_system_setup());
-  let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
+  let mut system = ActorSystem::create_with_setup(
+    "embassy-isr-live",
+    EmbassyRuntimeSetup::new(host.clone()).with_profile(profile),
+  )
+  .expect("embassy system starts");
+  let mut pump = EmbassyPump::attach(&system).expect("attach embassy pump");
+  let isr_channel = Arc::new(IsrHandoffChannel::new(Arc::clone(pump.wake_signal())));
 
   let live_received = Arc::new(Mutex::new(Vec::new()));
   let live_received_ref = Arc::clone(&live_received);
-  let live_control = Arc::clone(&control);
   let actor_channel = Arc::clone(&isr_channel);
 
   let live_actor = system.actor_of(Props::new(move || IsrReceiverActor {
     isr_channel: Arc::clone(&actor_channel),
     received: Arc::clone(&live_received_ref),
-    control: Arc::clone(&live_control),
   }));
 
   let dead = system.dead_letters();
   live_actor.tell(IsrTrigger, dead.clone());
 
-  let mut driver = EmbassyDriver::start(system, control, host.clone());
-  drive_until_terminated(&host, &signal, &mut driver, || {
+  drive_until_terminated(&host, &mut pump, || {
     // Thread Mode Embassy task drains ISR samples and forwards via ActorRef::tell.
     while let Some(sample) = isr_channel.pop_in_task() {
       live_actor.tell(IsrPayload(sample), dead.clone());
@@ -570,6 +587,7 @@ fn isr_to_task_handoff_posts_from_preempting_context_without_deadlock() {
   });
 
   assert_eq!(*live_received.lock().expect("live received"), vec![77]);
+  assert!(system.is_terminated(), "shutdown terminates the system");
 }
 
 #[derive(Debug)]
@@ -606,11 +624,10 @@ struct SupervisedWorker {
   pre_restarts: Arc<AtomicUsize>,
   post_restarts: Arc<AtomicUsize>,
   observed_counts: Arc<Mutex<Vec<u32>>>,
-  control: Arc<DriveControl<EmbassyWakeSignal>>,
 }
 
 impl Actor for SupervisedWorker {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(cmd) = message.downcast_ref::<WorkerCmd>() {
       match cmd {
         | WorkerCmd::Increment => {
@@ -625,7 +642,7 @@ impl Actor for SupervisedWorker {
         },
         | WorkerCmd::ReportAndStop => {
           self.observed_counts.lock().expect("counts").push(self.counter);
-          self.control.request_shutdown();
+          drop(context.system().terminate());
         },
       }
     }
@@ -675,14 +692,11 @@ fn actor_error_supervision_recovers_under_panic_abort_contract() {
   let _guard = HookGuard::acquire();
   let profile = EmbassyProfile::rp2040();
   let host = Arc::new(FakeEmbassyHost::default());
-  let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
-  let mut system = ActorSystem::with_setup(
+  let mut system = ActorSystem::create_with_setup(
     "embassy-supervision",
-    boundary,
-    profile.actor_system_setup().with_setup(ClockSetup::new(Arc::new(EmbassyClock::new(host.clone())))),
-  );
-  let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
+    EmbassyRuntimeSetup::new(host.clone()).with_profile(profile),
+  )
+  .expect("embassy system starts");
 
   let pre_restarts = Arc::new(AtomicUsize::new(0));
   let post_restarts = Arc::new(AtomicUsize::new(0));
@@ -706,13 +720,11 @@ fn actor_error_supervision_recovers_under_panic_abort_contract() {
   let pre_c = Arc::clone(&pre_restarts);
   let post_c = Arc::clone(&post_restarts);
   let counts_c = Arc::clone(&observed_counts);
-  let control_c = Arc::clone(&control);
   let child_props = Props::new(move || SupervisedWorker {
     counter: 0,
     pre_restarts: Arc::clone(&pre_c),
     post_restarts: Arc::clone(&post_c),
     observed_counts: Arc::clone(&counts_c),
-    control: Arc::clone(&control_c),
   });
 
   let child_slot = Arc::new(Mutex::new(None));
@@ -724,12 +736,12 @@ fn actor_error_supervision_recovers_under_panic_abort_contract() {
   }));
 
   let dead = system.dead_letters();
-  let mut driver = EmbassyDriver::start(system, control, host.clone());
+  let mut pump = EmbassyPump::attach(&system).expect("attach embassy pump");
 
   // Pump until the supervisor's pre_start has created the supervised child.
   for _ in 0..100 {
     if host.take_pump_request() {
-      assert!(matches!(driver.pump(), Poll::Pending));
+      assert!(matches!(pump.pump(), Poll::Pending));
     }
     if child_slot.lock().expect("child slot").is_some() {
       break;
@@ -748,7 +760,7 @@ fn actor_error_supervision_recovers_under_panic_abort_contract() {
   // 5) ReportAndStop -> observes counter = 0 after fresh restart and shuts down
   child.tell(WorkerCmd::ReportAndStop, dead);
 
-  drive_until_terminated(&host, &signal, &mut driver, || {});
+  drive_until_terminated(&host, &mut pump, || {});
 
   assert_eq!(*decisions.lock().expect("decisions"), vec!["resume", "restart"]);
   assert_eq!(pre_restarts.load(Ordering::Acquire), 1);

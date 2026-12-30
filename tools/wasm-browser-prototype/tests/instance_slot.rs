@@ -21,7 +21,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_port::WakeSignal;
 use support::FakeHost;
-use wasm_browser_prototype::{Entry, Host, HostBoundary, HostWakeSignal, InstanceSlot, Pumped};
+use wasm_browser_prototype::{Entry, Host, HostWakeSignal, InstanceSlot, Pumped, WasmRuntimeSetup};
 
 const DELAY: Duration = Duration::from_millis(30);
 
@@ -59,8 +59,7 @@ struct Generation {
 
 fn create(slot: &mut InstanceSlot<()>, id: u32) -> Generation {
   let host = Arc::new(FakeHost::default());
-  let signal = Arc::new(HostWakeSignal::new(host.clone()));
-  let mut system = ActorSystem::new("slot", Arc::new(HostBoundary::new(host.clone(), Arc::clone(&signal))));
+  let mut system = ActorSystem::create_with_setup("slot", WasmRuntimeSetup::new(host.clone())).expect("wasm system");
   let (handled, ticks) = (Arc::new(AtomicU32::new(0)), Arc::new(Mutex::new(Vec::new())));
   let (actor_host, actor_handled, actor_ticks) = (host.clone(), Arc::clone(&handled), Arc::clone(&ticks));
   let worker = system.actor_of(Props::new(move || Worker {
@@ -68,7 +67,8 @@ fn create(slot: &mut InstanceSlot<()>, id: u32) -> Generation {
     handled: Arc::clone(&actor_handled),
     ticks:   Arc::clone(&actor_ticks),
   }));
-  assert_eq!(slot.create(id, system, Arc::clone(&signal), host.clone(), ()), Ok(()));
+  assert_eq!(slot.create(id, system, ()), Ok(()));
+  let signal = slot.wake_signal(id).expect("active generation has wake signal");
   Generation { id, host, signal, worker, handled, ticks }
 }
 
@@ -152,6 +152,10 @@ fn a_callback_that_skipped_the_generation_check_would_corrupt_the_new_generation
   assert!(two.signal.on_timer(0), "the stale token 0 was taken for the timer of generation 2");
   assert!(clock::take_pump_request(&two.host), "generation 2 was woken before its deadline");
   assert!(matches!(slot.pump(2), Entry::Accepted(Pumped::Pending)));
-  assert_eq!(two.host.armed(), [0], "the host still holds the real timer of token 0");
+  assert_eq!(
+    two.host.armed(),
+    [0, 1],
+    "the host still holds the real timer of token 0 alongside the re-armed timer"
+  );
   assert!(!two.signal.on_timer(0), "and its real callback is now ignored");
 }

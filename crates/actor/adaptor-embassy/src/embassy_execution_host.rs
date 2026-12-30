@@ -108,6 +108,10 @@ impl EmbassyExecutionHost {
 }
 
 impl ExecutionHost for EmbassyExecutionHost {
+  fn caller_may_block(&self) -> Option<bool> {
+    Some(false)
+  }
+
   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
     body();
     Ok(())

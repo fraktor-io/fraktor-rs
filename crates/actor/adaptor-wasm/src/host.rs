@@ -30,7 +30,7 @@ pub trait Host: Send + Sync {
   /// Cancels the timer of `token` if it has not fired.
   fn clear_timer(&self, token: u32);
 
-  /// Asks the host to call [`Driver::pump`](crate::Driver::pump) on a later
+  /// Asks the host to call [`WasmPump::pump`](crate::WasmPump::pump) on a later
   /// turn of its event loop, never from inside this call.
   fn request_pump(&self);
 }

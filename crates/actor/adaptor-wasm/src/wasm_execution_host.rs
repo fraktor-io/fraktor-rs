@@ -39,6 +39,10 @@ extern "C" {
 pub struct WasmExecutionHost;
 
 impl ExecutionHost for WasmExecutionHost {
+  fn caller_may_block(&self) -> Option<bool> {
+    Some(false)
+  }
+
   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
     catch_unwind(AssertUnwindSafe(body))
   }
