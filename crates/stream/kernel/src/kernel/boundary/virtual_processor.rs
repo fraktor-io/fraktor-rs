@@ -58,14 +58,38 @@ impl<T: Send + 'static> VirtualProcessor<T> {
   }
 
   /// `establishSubscription` (`StreamLayout.scala:202-254`).
+  ///
+  /// The subscriber hears of a handshake that failed. When the last signal to one of the two sides
+  /// fails, only the caller hears of it, because `tryOnError` refuses to signal a `SpecViolation`
+  /// (`ReactiveStreamsCompliance.scala:98-101`).
   fn establish(&self, subscriber: &dyn Subscriber<T>, real: &Arc<dyn Subscription>) -> Result<(), StreamError> {
-    let Err(error) = StreamError::catching(|| self.shake_hands(subscriber, real)).flatten() else { return Ok(()) };
-    self.end();
+    let (verdict, end) = match StreamError::catching(|| self.shake_hands(subscriber, real)).flatten() {
+      | Ok(settled) => settled,
+      | Err(error) => {
+        self.end();
+        real.cancel()?;
+        return subscriber.on_error(error);
+      },
+    };
+    let signalled = StreamError::catching(|| match verdict {
+      | Establishment::Open => Ok(()),
+      | Establishment::End => end.map_or(Ok(()), |end| end.tell(subscriber)),
+      | Establishment::Cancel => real.cancel(),
+    });
+    if verdict != Establishment::Open {
+      self.end();
+    }
+    let Err(error) = signalled.flatten() else { return Ok(()) };
     real.cancel()?;
-    subscriber.on_error(error)
+    Err(error)
   }
 
-  fn shake_hands(&self, subscriber: &dyn Subscriber<T>, real: &Arc<dyn Subscription>) -> Result<(), StreamError> {
+  /// Gives the subscriber its subscription, and lets the demand through if nobody left meanwhile.
+  fn shake_hands(
+    &self,
+    subscriber: &dyn Subscriber<T>,
+    real: &Arc<dyn Subscription>,
+  ) -> Result<(Establishment, Option<StreamEnd>), StreamError> {
     let wrapped = WrappedSubscription::new(real.clone(), &self.state);
     let offered: Box<dyn Subscription> = Box::new(wrapped.clone());
     subscriber.on_subscribe(Arc::from(offered))?;
@@ -74,15 +98,10 @@ impl<T: Send + 'static> VirtualProcessor<T> {
       state.phase = next;
       (verdict, state.end.take())
     });
-    match verdict {
-      | Establishment::Open => wrapped.open_gate(),
-      | Establishment::End => {
-        end.map_or(Ok(()), |end| end.tell(subscriber))?;
-        self.end();
-        Ok(())
-      },
-      | Establishment::Cancel => real.cancel(),
+    if verdict == Establishment::Open {
+      wrapped.open_gate()?;
     }
+    Ok((verdict, end))
   }
 
   /// `onError` and `onComplete` (`StreamLayout.scala:256-323`).

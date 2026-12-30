@@ -38,6 +38,7 @@ struct Consumer {
   offered: Offered,
   on_subscribe: Reaction<Arc<dyn Subscription>>,
   on_next: Reaction<i32>,
+  on_end: Reaction<()>,
 }
 
 impl Consumer {
@@ -47,6 +48,7 @@ impl Consumer {
       offered: Offered::default(),
       on_subscribe: Box::new(|_| Ok(())),
       on_next: Box::new(|_| Ok(())),
+      on_end: Box::new(|()| Ok(())),
     }
   }
 
@@ -60,6 +62,11 @@ impl Consumer {
 
   fn on_element(mut self, act: impl Fn(&i32) -> Result<(), StreamError> + Send + Sync + 'static) -> Self {
     self.on_next = Box::new(act);
+    self
+  }
+
+  fn at_end(mut self, act: impl Fn(&()) -> Result<(), StreamError> + Send + Sync + 'static) -> Self {
+    self.on_end = Box::new(act);
     self
   }
 }
@@ -88,12 +95,12 @@ impl Subscriber<i32> for Consumer {
 
   fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     note(&self.log, format!("onError {error}"));
-    Ok(())
+    (self.on_end)(&())
   }
 
   fn on_complete(&self) -> Result<(), StreamError> {
     note(&self.log, "onComplete");
-    Ok(())
+    (self.on_end)(&())
   }
 }
 
@@ -113,6 +120,36 @@ impl Subscription for Upstream {
 
 fn upstream(log: &Log) -> Arc<dyn Subscription> {
   Arc::new(Upstream(log.clone()))
+}
+
+/// An upstream that cannot be cancelled.
+struct Stuck(Log);
+
+impl Subscription for Stuck {
+  fn request(&self, _: i64) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn cancel(&self) -> Result<(), StreamError> {
+    note(&self.0, "cancel");
+    Err(failure("stuck"))
+  }
+}
+
+/// Connects the two sides in the given order, and gives the result of the handshake.
+fn meet(
+  processor: &VirtualProcessor<i32>,
+  consumer: Consumer,
+  real: Arc<dyn Subscription>,
+  publisher_first: bool,
+) -> Result<(), StreamError> {
+  if publisher_first {
+    processor.on_subscribe(real).unwrap();
+    processor.subscribe(Arc::new(consumer))
+  } else {
+    processor.subscribe(Arc::new(consumer)).unwrap();
+    processor.on_subscribe(real)
+  }
 }
 
 fn failure(text: &str) -> StreamError {
@@ -224,6 +261,48 @@ fn fails_the_subscriber_whose_handshake_fails() {
   assert_eq!(taken(&log), ["onSubscribe", "subscribed", "cancel", "onError no thanks"]);
 }
 
+/// `tryOnError` refuses to signal the failure of a signal (`ReactiveStreamsCompliance.scala:98-101`), so the
+/// `catch` of `StreamLayout.scala:248-253` cancels the publisher and leaves the subscriber alone.
+#[test]
+fn signals_no_second_end_when_the_end_in_the_handshake_fails() {
+  type Refusal = fn(&()) -> Result<(), StreamError>;
+  let refusals: [Refusal; 2] = [|()| Err(failure("no end")), |()| panic!("no end")];
+  for publisher_first in [false, true] {
+    for refusal in refusals {
+      for (error, told) in [(None, "onComplete"), (Some(failure("boom")), "onError boom")] {
+        let log = Log::default();
+        let processor = VirtualProcessor::new();
+        let publisher = processor.clone();
+        let consumer = Consumer::new(&log)
+          .in_handshake(move |_| {
+            error.clone().map_or_else(|| publisher.on_complete(), |error| publisher.on_error(error))
+          })
+          .at_end(refusal);
+        let error = meet(&processor, consumer, upstream(&log), publisher_first).unwrap_err();
+        assert!(error.to_string().contains("no end"), "{error}");
+        processor.on_complete().unwrap();
+        processor.on_error(failure("late")).unwrap();
+        assert_eq!(taken(&log), ["onSubscribe", "subscribed", told, "cancel"], "publisher first: {publisher_first}");
+      }
+    }
+  }
+}
+
+#[test]
+fn tells_only_the_caller_when_the_cancellation_of_a_subscriber_that_left_fails() {
+  for publisher_first in [false, true] {
+    let log = Log::default();
+    let consumer = Consumer::new(&log).in_handshake(|subscription| {
+      assert_eq!(subscription.cancel().unwrap_err().to_string(), "stuck");
+      Ok(())
+    });
+    let error = meet(&VirtualProcessor::new(), consumer, Arc::new(Stuck(log.clone())), publisher_first).unwrap_err();
+    assert_eq!(error.to_string(), "stuck");
+    // StreamLayout.scala:239 cancels, and so does the `catch` of 248-253.
+    assert_eq!(taken(&log), ["onSubscribe", "cancel", "subscribed", "cancel", "cancel"]);
+  }
+}
+
 #[test]
 fn rejects_another_subscriber_and_keeps_the_first() {
   let log = Log::default();
@@ -333,6 +412,54 @@ fn forgets_the_subscriber_at_each_end() {
     let subscription = offered.lock().unwrap().clone().unwrap();
     end(&processor, &*subscription);
     assert!(weak.upgrade().is_none(), "{name}");
+  }
+}
+
+/// The processor lives on in the hands of the user, so each end has to let go of the publisher as well.
+#[test]
+fn releases_the_publisher_at_each_end() {
+  type End = fn(&VirtualProcessor<i32>, &Offered);
+  let ends: [(&str, End); 4] = [
+    ("complete", |processor, _| processor.on_complete().unwrap()),
+    ("fail", |processor, _| processor.on_error(failure("boom")).unwrap()),
+    ("cancel", |_, offered| offered.lock().unwrap().take().unwrap().cancel().unwrap()),
+    ("no demand", |_, offered| offered.lock().unwrap().take().unwrap().request(0).unwrap()),
+  ];
+  for publisher_first in [false, true] {
+    for (name, end) in ends {
+      let processor = VirtualProcessor::new();
+      let consumer = Consumer::new(&Log::default());
+      let offered = consumer.offered.clone();
+      let real = upstream(&Log::default());
+      let weak = Arc::downgrade(&real);
+      meet(&processor, consumer, real, publisher_first).unwrap();
+      assert!(weak.upgrade().is_some(), "{name}, publisher first: {publisher_first}");
+      end(&processor, &offered);
+      // The subscription that the subscriber holds leads to the publisher as well.
+      offered.lock().unwrap().take();
+      assert!(weak.upgrade().is_none(), "{name}, publisher first: {publisher_first}");
+      processor.on_complete().unwrap();
+    }
+  }
+}
+
+#[test]
+fn releases_a_publisher_that_ends_before_the_subscriber_comes() {
+  type End = fn(&VirtualProcessor<i32>);
+  let ends: [(&str, End); 3] = [
+    ("complete", |processor| processor.on_complete().unwrap()),
+    ("fail", |processor| processor.on_error(failure("boom")).unwrap()),
+    ("no demand", |processor| assert_eq!(processor.on_next(1).unwrap_err().to_string(), NO_DEMAND)),
+  ];
+  for (name, end) in ends {
+    let processor = VirtualProcessor::new();
+    let real = upstream(&Log::default());
+    let weak = Arc::downgrade(&real);
+    processor.on_subscribe(real).unwrap();
+    assert!(weak.upgrade().is_some(), "{name}");
+    end(&processor);
+    assert!(weak.upgrade().is_none(), "{name}");
+    processor.on_complete().unwrap();
   }
 }
 
