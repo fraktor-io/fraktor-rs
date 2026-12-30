@@ -17,7 +17,7 @@
 //! Reusable stream `Source` blueprint (`Source.single`, `Source.failed`, `Source.fromPublisher`,
 //! `SourceSpec.scala:56-64`).
 
-use alloc::{string::String, vec::Vec};
+use alloc::{boxed::Box, string::String, vec::Vec};
 use core::{fmt, iter};
 
 use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher};
@@ -30,7 +30,7 @@ use super::{
 };
 use crate::kernel::{
   attributes::Attributes,
-  boundary::Publisher,
+  boundary::{virtual_processor::VirtualProcessor, Publisher, Subscriber},
   error::StreamError,
   graph_ops::{GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
@@ -136,6 +136,24 @@ impl<Out: Send + 'static> Source<Out> {
         Ok(builder.add_source_module(PortName::new("PublisherSource", "out"), module))
       }),
     }
+  }
+}
+
+impl<Out: Send + 'static> Source<Out, Arc<dyn Subscriber<Out>>> {
+  /// Creates a source that is materialized as the [`Subscriber`] it gets its elements from
+  /// (`Source.asSubscriber`, `Source.scala:712`).
+  ///
+  /// The subscriber takes one publisher, before or after the stream has started, and cancels every other
+  /// one. Its signals run on the thread of the publisher.
+  #[must_use]
+  pub fn as_subscriber() -> Self {
+    let module = SourceModule::new(|_| {
+      let processor = VirtualProcessor::new();
+      let publisher: Box<dyn Publisher<Out>> = Box::new(processor.clone());
+      let subscriber: Box<dyn Subscriber<Out>> = Box::new(processor);
+      Ok((Arc::from(publisher), Arc::<dyn Subscriber<Out>>::from(subscriber)))
+    });
+    Self { graph: GraphFragment::new(move |builder| Ok(builder.add_source_module(module))) }.named("subscriberSource")
   }
 }
 

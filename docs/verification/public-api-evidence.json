@@ -8178,6 +8178,27 @@
     ],
     "scope": "What a question for the snapshots of the running streams answers: the state that each stream has when it is asked, without the collectors of other questions and without streams that stopped before they answered, and a failure when a child does not answer in time."
   },
+  "stream-source-as-subscriber": {
+    "lean": [
+      "tools/lean/product/StreamDomain/VirtualProcessor.lean#one_handshake_and_one_end",
+      "tools/lean/product/StreamDomain/VirtualProcessor.lean#the_side_that_comes_second_connects",
+      "tools/lean/product/StreamDomain/VirtualProcessor.lean#the_end_waits_for_the_subscriber",
+      "tools/lean/product/StreamDomain/VirtualProcessor.lean#one_publisher_and_one_subscriber_stay",
+      "tools/lean/product/StreamDomain/VirtualProcessor.lean#an_element_passes_iff_a_subscriber_is_connected",
+      "tools/lean/product/StreamDomain/VirtualProcessor.lean#an_early_element_is_refused_once",
+      "tools/lean/product/StreamDomain/VirtualProcessor.lean#nothing_follows_the_end",
+      "tools/lean/product/StreamDomain/VirtualProcessor.lean#demand_waits_for_the_handshake",
+      "tools/lean/product/StreamDomain/VirtualProcessor.lean#an_open_gate_passes_each_request"
+    ],
+    "mbt": [
+      "stream-source-as-subscriber",
+      "stream-source-as-subscriber-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/source_as_subscriber_contract.qnt#invariant"
+    ],
+    "scope": "Source::as_subscriber materializes a subscriber that connects one publisher with the consumer of the stream, whichever of the two comes first. Demand waits until the on_subscribe of the consumer has returned, a cancellation reaches the publisher, an end that comes early waits for the consumer, a second publisher is cancelled, and an element that nobody asked for is refused and fails the stream. VirtualProcessorPhase decides on every signal in every phase, and DemandGate on every request."
+  },
   "stream-source-materialization": {
     "mbt": [
       "stream-io-file",
