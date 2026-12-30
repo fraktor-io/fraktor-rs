@@ -1048,6 +1048,43 @@ def buffering.buffer_overflow_policy.BufferOverflowPolicy.decide
     else
       ok buffering.buffer_overflow_action.BufferOverflowAction.EnqueueAndPull
 
+/-- [fraktor_stream_domain::buffering::filter_step::{fraktor_stream_domain::buffering::filter_step::FilterStep}::on_push]:
+    Source: 'crates/stream/domain/src/buffering/filter_step.rs', lines 39:2-45:3
+    Visibility: public -/
+def buffering.filter_step.FilterStep.on_push
+  (passes : Bool) (demand : Bool) :
+  Result buffering.filter_step.FilterStep
+  := do
+  if passes
+  then
+    if demand
+    then ok buffering.filter_step.FilterStep.EmitAndPull
+    else ok buffering.filter_step.FilterStep.Wait
+  else ok buffering.filter_step.FilterStep.Pull
+
+/-- [fraktor_stream_domain::buffering::filter_step::{fraktor_stream_domain::buffering::filter_step::FilterStep}::on_pull]:
+    Source: 'crates/stream/domain/src/buffering/filter_step.rs', lines 49:2-55:3
+    Visibility: public -/
+def buffering.filter_step.FilterStep.on_pull
+  (holds : Bool) (upstream_finished : Bool) :
+  Result buffering.filter_step.FilterStep
+  := do
+  if holds
+  then
+    if upstream_finished
+    then ok buffering.filter_step.FilterStep.EmitAndComplete
+    else ok buffering.filter_step.FilterStep.EmitAndPull
+  else ok buffering.filter_step.FilterStep.Wait
+
+/-- [fraktor_stream_domain::buffering::filter_step::{fraktor_stream_domain::buffering::filter_step::FilterStep}::on_upstream_finish]:
+    Source: 'crates/stream/domain/src/buffering/filter_step.rs', lines 59:2-65:3
+    Visibility: public -/
+def buffering.filter_step.FilterStep.on_upstream_finish
+  (holds : Bool) : Result buffering.filter_step.FilterStep := do
+  if holds
+  then ok buffering.filter_step.FilterStep.Wait
+  else ok buffering.filter_step.FilterStep.Complete
+
 /-- [fraktor_stream_domain::buffering::held_batch::{fraktor_stream_domain::buffering::held_batch::HeldBatch}::new]:
     Source: 'crates/stream/domain/src/buffering/held_batch.rs', lines 36:2-38:3
     Visibility: public -/

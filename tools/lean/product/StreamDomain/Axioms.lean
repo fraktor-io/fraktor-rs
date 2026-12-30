@@ -175,6 +175,12 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.subscription_behind_the_shutdown_has_an_island
 #print axioms StreamDomain.Proofs.overflow_strategy_is_backpressure_iff
 #print axioms StreamDomain.Proofs.actor_ref_source_refuses_only_backpressure
+#print axioms StreamDomain.Proofs.push_drops_emits_or_holds
+#print axioms StreamDomain.Proofs.only_a_held_element_stops_the_asking
+#print axioms StreamDomain.Proofs.demand_takes_the_held_element
+#print axioms StreamDomain.Proofs.completion_waits_only_for_the_held_element
+#print axioms StreamDomain.Proofs.an_event_keeps_every_passing_element
+#print axioms StreamDomain.Proofs.the_receiver_gets_every_passing_element
 #print axioms StreamDomain.Proofs.HeldBatch.saturating_add_val
 #print axioms StreamDomain.Proofs.HeldBatch.new_batch_is_empty
 #print axioms StreamDomain.Proofs.HeldBatch.element_is_held_iff_it_fills_the_batch
