@@ -16,7 +16,7 @@
 | `crates/actor/port/src/time.rs:31–34`、`id/id_generator.rs:32–35`、`id/id_generator_policy.rs:31–45` | `Clock::monotonic`、`IdGenerator::next_id`、3 種の ID ポリシー | 署名付き `i16` とワイヤ上の `u16` は同じ 16 ビットとして境界で変換する。ID の予約と解放はリゾルバが担当する。 |
 | `crates/actor/kernel/src/kernel/io/dns/dns_settings_values.rs:51–104`、`dns_settings_config.rs:49–77`、`cache_policy.rs:19–33`、`ttl.rs:27–53` | フィールドなしの `DnsSettings` はアドレス解析のまま使う。`DnsSettingsValues` は型付き設定とホスト情報を解決し、`CachePolicy`・`Ttl` は設定値として使う。 | 拡張のディスパッチャー、プロバイダー選択、cleanup 間隔、デプロイ設定を `DnsExt` 側の設定に持つ。TTL の順序と期限判定をドメインに置く。 |
 | `crates/actor/kernel/src/kernel/io/dns/message.rs:31–99`、`message_flags.rs:40–89`、`question.rs:30–65`、`domain_name.rs:46–123`、`resource_record.rs:32–105` | `Message::parse`、TC フラグ、名前圧縮の読取り、`RecordType`・`RecordClass` とその数値コード、TTL、RDATA のバイト列 | 問い合わせの書込み、質問の照合、応答コードの判定、A・AAAA・CNAME・SRV の RDATA の型付けが要る。既存の raw `Message`・`ResourceRecord` の公開メソッドと試験を維持する。 |
-| `crates/actor/adaptor-std/src/dns/system_host_dns_configuration.rs:79–159`、`id/random_id_generator.rs:63–98`、`time.rs:30–51`、`scheduler.rs:41–61` | `/etc/resolv.conf` と Windows IP Helper、`SystemClock`、`RevolverSchedulerDriver`、`ThreadLocalRandom` と `SecureRandom` | `RandomIdGenerator::new` が現在 `Err` を返す `EnhancedDoubleHashRandom` を Wave 5 で実装する。Pekko の `async-dns` の既定はこのポリシー。 [原典 `reference.conf:1276–1282`][config-id] |
+| `crates/actor/adaptor-std/src/dns/system_host_dns_configuration.rs:79–159`、`id/random_id_generator.rs:63–98`、`time.rs:30–51`、`scheduler.rs:41–61` | `/etc/resolv.conf` と Windows IP Helper、`SystemClock`、`RevolverSchedulerDriver`、`ThreadLocalRandom` と `SecureRandom` | `EnhancedDoubleHashRandom` は Wave 5 で実装済み。Pekko の `async-dns` の既定はこのポリシー。 [原典 `reference.conf:1276–1282`][config-id] |
 | `crates/actor/adaptor-tokio/src/time.rs:39–57`、`scheduler.rs:46–96`、`Cargo.toml:12–14` | `TokioClock` と `TokioTickDriver`。TCP・UDP ソケットは #1756・#1757 の adaptor を利用する。 | 合成時に std のホスト設定・ID 生成器と組み合わせる。DNS 固有実装は 0 件。 |
 
 ## 配置と公開契約
@@ -30,7 +30,7 @@
 | `fraktor-actor-kernel` | `src/kernel/io/dns.rs` の `Dns`、`dns/protocol.rs` と `protocol/`、`dns/records.rs` と `records/`、`dns/extension.rs` と `extension/` | `Dns`・`DnsExt`・拡張の `Settings`、`DnsProtocol.Resolve`・`Resolved`・`RequestType`、`IpVersionSelector`、レコードの型付けとアドレス選択。 [原典 `Dns.scala:36–179`][dns-api] [原典 `dns/DnsProtocol.scala:39–126`][dns-protocol] |
 | `fraktor-actor-kernel` | `src/kernel/io/dns/cache/` の `SimpleDnsCache` と `PeriodicCacheCleanup`、`dns/provider/` の `DnsProvider` と `AsyncDnsProvider`、`dns/dispatch/` の `SimpleDnsDispatch`・`AsyncDnsDispatch` | `SimpleDnsManager` と `AsyncDnsManager` のルーティング・定期掃除・`GetCache`。型付き provider が cache と `Props` を組み立てる。 [原典 `SimpleDnsManager.scala:25–63`][simple-manager] [原典 `DnsProvider.scala:26–45`][provider] [原典 `dns/internal/AsyncDnsProvider.scala:27–30`][async-provider] [原典 `dns/internal/AsyncDnsManager.scala:39–109`][async-manager] |
 | `fraktor-actor-kernel` | `src/kernel/io/dns/resolver/` の `AsyncDnsResolver`・`DnsResolutionActor`・`ResolutionAnswer`・`RequestIdInjector`、`dns/client/` の `DnsClient`・`TcpDnsClient` と非公開の質問・応答メッセージ | 同じキーの待ち手の集約、問い合わせごとの進行、UDP バインド・TCP フォールバック、停止・再起動時の後始末。 [原典 `dns/internal/AsyncDnsResolver.scala:90–150,183–458`][resolver] [原典 `dns/internal/DnsClient.scala:35–55,61–260`][udp-client] [原典 `dns/internal/TcpDnsClient.scala:29–117`][tcp-client] |
-| `fraktor-actor-adaptor-std` | `src/dns/` と `src/id/random_id_generator.rs`、`src/id/enhanced_double_hash_state.rs` | OS 設定と OS 由来の乱数・シード、std の IO を束ねる。既定の ID 生成だけを追加し、既存の 2 ポリシーと `IdGenerator` の契約を保つ。 [原典 `dns/IdGenerator.scala:55–93`][id-generator] |
+| `fraktor-actor-adaptor-std` | `src/dns/` と `src/id/random_id_generator.rs`、`src/id/enhanced_double_hash_generator.rs` | OS 設定と OS 由来の乱数・シード、std の IO を束ねる。既定の ID 生成だけを追加し、既存の 2 ポリシーと `IdGenerator` の契約を保つ。 [原典 `dns/IdGenerator.scala:55–93`][id-generator] |
 | `fraktor-actor-adaptor-tokio` | 既存の `src/time.rs`・`src/scheduler.rs`、#1756・#1757 の IO モジュール | Tokio の時刻・待機・ソケットを供給する。合成側が std の DNS 設定と ID 生成器を渡す。 |
 
 新しい型は 1 型 1 ファイル、再エクスポート追加は 0 件とする。公開型は役割のある子を持つモジュールで直接定義する。例として `protocol.rs` に `Resolve` を定義し、`protocol/resolved.rs` に `Resolved` とアドレス選択の子モジュール、`protocol/request_type.rs` に `RequestType` と質問種別の列挙を行う子モジュールを置く。内部型の末端モジュールは可視性なしの `mod` で宣言し、必要な利用箇所を親またはその子に置く。`Manager` に対応する型名は `ambiguous-suffix` に合わせて `Dispatch` とする。実装時に `syn checker` と `scripts/pub_api_diff.py` で、既存の DNS 型のパスと API を確認する。 [モジュール規約](../../tools/syn-check/notes/module-wiring.md)
@@ -99,11 +99,11 @@ Pekko 由来の action と不変条件は、v2.0.0 の実装・Spec の該当行
 | Quint と観測する action | Rust MBT と本番経路 | 有限モデルの初期上限 | 負の対照と最初の差 |
 |---|---|---|---|
 | `crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt`。`putAnswer`・`setClock`・`cleanup`。期限ちょうどのミス、上書きと等しい期限の掃除。 | `A/simple_dns_cache_mbt_test.rs`。`SimpleDnsCache::put`・`cached`・`cleanup` と手動時計。 | 3 キー、時刻 0〜4、3 ポリシー。 | `get` の境界を `<=` にすると期限時刻で `Some`。古い索引で削除すると `sweep` 後に新しい値が消える。 |
-| `dns_resolution.qnt`。`resolve`・`join`・`answer`・`timeout`・`retry_server`・`complete`。候補順、空成功と失敗の分岐、A・AAAA の合流。 | `K/resolver/dns_resolution_mbt_test.rs`。`AsyncDnsResolver` と `DnsResolutionActor` の mailbox、クライアントの質問・タイマー・返信。 | 2 キー、各 2 待ち手、2 サーバ、追加候補 2 個、A・AAAA・SRV。 | 空成功を failover に変えると `answer` 後に次サーバへ送る。失敗時の表削除を外すと次の `resolve` で質問が 0 件。 |
-| `dns_request_ids.qnt`。`draw`・`reserve`・`duplicate`・`complete`・`request_drop`・`dropped`・`drop_timeout`。予約の一意性と世代照合。 | `K/resolver/dns_request_ids_mbt_test.rs`。`RequestIdInjector`、実際の ask・timeout・drop メッセージと制御した ID 列。 | ID 3 個、同時質問 2 個、世代 3 個、試行時間 0〜4。 | `duplicate` で即解放すると次の `reserve` が衝突 ID を再使用。`drop_timeout` で解放すると未確認 ID を再使用。 |
+| `dns_resolution_contract.qnt`。`resolve`・`join`・`answer`・`timeout`・`retry_server`・`complete`。候補順、空成功と失敗の分岐、A・AAAA の合流。 | `crates/actor/bundle/tests/async_dns_resolver_mbt_test.rs`。`AsyncDnsResolver` と `DnsResolutionActor` の mailbox、クライアントの質問・タイマー・返信。 | 2 キー、各 2 待ち手、2 サーバ、追加候補 2 個、A・AAAA・SRV。 | 空成功を failover に変えると `answer` 後に次サーバへ送る。失敗時の表削除を外すと次の `resolve` で質問が 0 件。 |
+| `dns_request_ids_contract.qnt`。`draw`・`reserve`・`duplicate`・`complete`・`request_drop`・`dropped`・`drop_timeout`。予約の一意性と世代照合。 | `crates/actor/bundle/tests/support/dns_request_ids_mbt_test.rs`。`RequestIdInjector`、実際の ask・timeout・drop メッセージと制御した ID 列。 | ID 3 個、同時質問 2 個、世代 3 個、試行時間 0〜4。 | `duplicate` で即解放すると次の `reserve` が衝突 ID を再使用。`drop_timeout` で解放すると未確認 ID を再使用。 |
 | `dns_tcp_client.qnt`。`submit`・`connect`・`register`・`fragment`・`peer_closed`・`terminated`・`backoff_elapsed`。接続状態・フレーム境界・再接続。 | `K/client/dns_tcp_client_mbt_test.rs`。`TcpDnsClient` への IO イベントと、実際の Connect・Register・Write・Answer。 | 接続世代 2 個、同時 2 フレーム、本文長 1〜4、分割片 3 個。 | `fragment` で部分本文を解釈すると完全フレーム前に返信。前接続のバッファを残すと再接続後の最初の応答が崩れる。 |
 | `dns_client.qnt`。`bind`・`send`・`udp_received`・`fallback`・`tcp_answer`・`drop`・`send_failed`・`stop`。照合、遅延 TCP、完了の一意性。 | `K/client/dns_client_mbt_test.rs`。`DnsClient` と TCP の子、IO の bind・受信・送信失敗、保存した元の質問。 | 2 ID、2 質問、正しい・異なる送信元、TC の有無、2 クライアント世代。 | 送信元を照合しないと `udp_received` が誤った応答を受理。完了で表から外さないと次の `tcp_answer` で再返信。 |
-| `dns_id_generator.qnt`。`seed`・`draw`。EnhancedDoubleHash の固定幅の更新と結果。 | `S/dns_id_generator_mbt_test.rs`。固定 seed を注入し、実際の `RandomIdGenerator::next_id` の出力の下位 4 ビットを照合。 | 縮小した 4 ビットの更新で境界越えを探索。64 ビットの更新と 16 ビット出力は原典の固定ベクトルとも比較する。 | 更新順を逆にすると `draw` で参照列と異なる ID。 |
+| `dns_id_generator_contract.qnt`。`seed`・`draw`。EnhancedDoubleHash の固定幅の更新と結果。 | `crates/actor/adaptor-std/tests/dns_id_generator_mbt_test.rs`。walk の seed を持つ生成器が出るまで作り、実際の `RandomIdGenerator::next_id` の出力の下位 4 ビットを照合。 | 縮小した 4 ビットの更新で境界越えを探索。64 ビットの更新と 16 ビット出力は原典の固定ベクトルとも比較する。 | 更新順を逆にすると `draw` で参照列と異なる ID。 |
 | `dns_extension.qnt`。`register`・`load_named`・`route`・`get_cache`・`cleanup_due`・`stop`・`restart`。共有キャッシュの同一性と終了。 | `A/dns_extension_mbt_test.rs`。ActorSystem の拡張登録、システムアクター、`AsyncDnsDispatch` と実際のタイマー。 | マネージャー名 2 個、同じ名前で登録要求 2 件、cleanup 世代 2 個。 | 再起動ごとにキャッシュを作ると `get_cache` の同一性が崩れる。停止前のタイマーを受理すると `cleanup_due` が古い世代を掃除。 |
 
 検査した action が各 1 回以上実行されるトレースを保存する。Quint Verify と Rust MBT の双方で負の対照を退け、action と観測差を記録する。上限外の ID 全域、名前のバイト表現、実際の OS スケジューリングは固定値試験・プロパティ試験・ループバック試験で扱う。有限長のモデルの合格をネットワークの活性の証拠には使わない。各仕様の登録を `quint-verify/`、`mbt-replays/`、`ledger/mbt-targets/` に一件一ファイルで追加する。`mbt-replays/` の登録が `mode: fixture` の仕様は、`scripts/quint_fixtures/<fixture 名>.py` を追加して `FIXTURE`（`spec`・`out`・`runs`・`fields`、負の対照の `mutants`）を定義し、`python3 scripts/quint_run_fixtures.py <fixture 名>` で `*_traces.json` を生成してから、`python3 scripts/quint_run_fixtures.py --check <fixture 名>` で差分が無いことを確認する（モジュールが無い名前は `unknown fixture(s)` で exit 2 終了）。登録には生成した `fixture` と `generator: scripts/quint_run_fixtures.py` を書く。`mode: quint-connect` で直接再生する仕様は fixture モジュールを作らず、`quint_run_fixtures.py` の対象にしない。どちらの形式も `python3 scripts/check_mbt_gate.py --trace-rules` を通す（レジストリ全体の `python3 scripts/check_mbt_gate.py` は #2175 の移行までは既存違反で落ちるため、追加した登録に違反が無いことを出力で確認する）。あわせて `MBT replays are selected` の結果も確認する。 [1 対 1 の登録と負の対照](../guides/testing-and-verification.ja.md#3-quint-と-mbt)
@@ -150,7 +150,7 @@ git -C "${PEKKO_CHECKOUT:-./pekko}" show "v2.0.0:$spec_path" |
 | 原典の Spec と宣言行 | 件数 | Rust 試験の予定名 | Wave |
 |---|---:|---|---:|
 | [`SimpleDnsCacheSpec.scala`][cache-spec] | 2 | `crates/actor/bundle/tests/simple_dns_cache_spec.rs` | 1 |
-| [`dns/internal/AsyncDnsResolverSpec.scala`][resolver-spec] | 22 | `resolver/async_dns_resolver_test.rs` | 2 |
+| [`dns/internal/AsyncDnsResolverSpec.scala`][resolver-spec] | 22 | `crates/actor/bundle/tests/async_dns_resolver_spec.rs` | 2 |
 | [`dns/internal/TcpDnsClientSpec.scala`][tcp-spec] | 8 | `client/tcp_dns_client_test.rs` | 3 |
 | [`dns/internal/DnsClientSpec.scala`][udp-spec] | 7 | `client/dns_client_test.rs` | 4 |
 | [`dns/internal/AsyncDnsManagerSpec.scala`][manager-spec] | 2 | `async_dns_manager_spec.rs` | 6 |
@@ -282,9 +282,9 @@ Rust の試験プロセス内で UDP と TCP を同じ `127.0.0.1` の一時ポ�
 
 ### Wave 2 · リゾルバと ID 予約
 
-- [ ] Wave 1 の上に、kernel の `dns/resolver/`、domain の `dns/resolution*`・`dns/request_ids*` を追加する。DNS 質問の相手は `TestProbe` で置き換え、カーネルの実 mailbox、タイマー、待ち手表を駆動する。
-- [ ] `AsyncDnsResolverSpec` の 22 ケース、`dns_resolution.qnt`・`dns_request_ids.qnt` の MBT、候補・フェイルオーバ・ID の Lean 定理を通す。二人の同じキーからは一つの解決を開始し、失敗後は同じキーで再開できることを質問数で確認する。
-- [ ] 候補名の大文字・末尾ドット・重複 search、数値 IP の不正や zone、両ファミリーの完了順を原典の観測と照合する。互換に差が出る境界は再現結果を設計レビューに出す。
+- [x] Wave 1 の上に、kernel の `dns/resolver/`、domain の `dns/resolution*`・`dns/request_ids*` を追加する。DNS 質問の相手は `TestProbe` で置き換え、カーネルの実 mailbox、タイマー、待ち手表を駆動する。
+- [x] `AsyncDnsResolverSpec` の 22 ケース、`dns_resolution_contract.qnt`・`dns_request_ids_contract.qnt` の MBT、候補・フェイルオーバ・ID の Lean 定理を通す。二人の同じキーからは一つの解決を開始し、失敗後は同じキーで再開できることを質問数で確認する。
+- [x] 候補名の大文字・末尾ドット・重複 search、数値 IP の不正や zone、両ファミリーの完了順を原典の観測と照合する。互換に差が出る境界は再現結果を設計レビューに出す。
 
 ### Wave 3 · DNS ワイヤ形式と TCP クライアント
 
@@ -300,8 +300,8 @@ Rust の試験プロセス内で UDP と TCP を同じ `127.0.0.1` の一時ポ�
 
 ### Wave 5 · 既定の ID 生成器
 
-- [ ] main から独立して、std adaptor の `src/id/` を実装する。`RandomIdGenerator` の既存の生成器に EnhancedDoubleHash の状態を追加する。符号付き 64 ビットの JVM 算術を wrap する演算で写し、既存の OS 乱数で初期化する。生成器の更新とシード取得の失敗を区別する。 [原典 `dns/IdGenerator.scala:69–93`][id-generator]
-- [ ] `dns_id_generator.qnt` と MBT、固定 seed の原典列との照合、現行 `IdGeneratorSpec` の 2 ケースを通す。複数の呼出し元で共有しても一回の draw で状態更新は一回になることを確認する。リゾルバ側の予約を証明する Wave 2 と合わせ、乱数の安全性に関する主張は試験の合格範囲に含めない。
+- [x] main から独立して、std adaptor の `src/id/` を実装する。`RandomIdGenerator` の既存の生成器に EnhancedDoubleHash の状態を追加する。符号付き 64 ビットの JVM 算術を wrap する演算で写し、既存の OS 乱数で初期化する。生成器の更新とシード取得の失敗を区別する。 [原典 `dns/IdGenerator.scala:69–93`][id-generator]
+- [x] `dns_id_generator_contract.qnt` と MBT、固定 seed の原典列との照合、現行 `IdGeneratorSpec` の 2 ケースを通す。複数の呼出し元で共有しても一回の draw で状態更新は一回になることを確認する。リゾルバ側の予約を証明する Wave 2 と合わせ、乱数の安全性に関する主張は試験の合格範囲に含めない。
 
 ### Wave 6 · 拡張と std・Tokio の統合
 
