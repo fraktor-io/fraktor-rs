@@ -24798,10 +24798,10 @@ nodes:
     module: persistence-typed
     class: ManyRecoveriesSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'ManyRecoveriesSpec.scala:76-100 has one case.'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'test-latch', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -24809,14 +24809,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/many_recoveries_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed/src/test/java/org/apache/pekko/persistence/typed/javadsl/NullEmptyStateTest.java
   name: persistence-typed:NullEmptyStateTest
   kind: test
@@ -24851,10 +24852,10 @@ nodes:
     module: persistence-typed
     class: PersistenceIdSpec
     test_cases_approx: 12
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'PersistenceIdSpec.scala:25-95 has 12 cases.'
   needs:
     testkit: ['log-capturing']
     premise_flags: []
@@ -24862,14 +24863,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 12
+    ported: 12
+    passing: 12
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-domain
+    test_file: crates/persistence-typed/domain/tests/persistence_id_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed/src/test/java/org/apache/pekko/persistence/typed/javadsl/PersistentActorCompileOnlyTest.java
   name: persistence-typed:PersistentActorCompileOnlyTest
   kind: test
