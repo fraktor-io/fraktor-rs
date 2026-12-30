@@ -2853,6 +2853,9 @@
     "reason": "\u5404\u6f14\u7b97\u5b50\u306e demand\u3001cancel\u3001\u5b8c\u4e86\u3001\u30a8\u30e9\u30fc\u304c\u516c\u958b\u30b0\u30e9\u30d5\u3092\u901a\u3063\u3066\u4f1d\u308f\u308b\u304b\u3092\u8ffd\u3046\u3002"
   },
   "manual-runtime-setup": {
+    "mbt": [
+      "scheduler-thread-start"
+    ],
     "pbt": [
       "crates/actor/bundle/tests/manual_runtime_setup_test.rs#a_test_replaces_the_runtime_of_the_application",
       "crates/actor/bundle/tests/manual_runtime_setup_test.rs#one_setup_starts_several_systems",
@@ -2860,7 +2863,7 @@
       "crates/actor/bundle/tests/manual_runtime_setup_test.rs#time_moves_only_with_the_clock_and_in_the_calls_of_the_caller",
       "crates/actor/bundle/tests/std_runtime_setup_test.rs#a_caller_cannot_drive_the_system"
     ],
-    "scope": "A system on a ManualRuntimeSetup runs its default dispatcher only in the calls of its caller (#3601). The tests check the thread of each message, the place of the setup of an application, and that a system with a clock of the caller runs no timer behind the caller, also with thread signals of the application and for the scheduler of an extension. run_one_checked refuses a system that runs itself."
+    "scope": "A system on a ManualRuntimeSetup runs its default dispatcher only in the calls of its caller (#3601). The tests check the thread of each message, the place of the setup of an application, and that a system with a clock of the caller runs no timer behind the caller, also with thread signals of the application and for the scheduler of an extension. The replay shows that a runtime that leaves the time to its caller starts no thread for either scheduler, in every scene. run_one_checked refuses a system that runs itself."
   },
   "ring-buffer-readers": {
     "mbt": [
@@ -6159,6 +6162,24 @@
       "crates/actor-testkit/bundle/specs/interface/explicitly_triggered_scheduler_contract.qnt#cancelledHandleHasNoPendingRun"
     ],
     "scope": "SchedulerSetup \u3092\u5165\u308c\u305f\u30b7\u30b9\u30c6\u30e0\u3067 ActorSystem::scheduler\u30fb\u5f31\u3044\u53c2\u7167\u30fbactor \u306e context \u304c\u5de5\u5834\u306e\u4f5c\u3063\u305f\u30b9\u30b1\u30b8\u30e5\u30fc\u30e9\u3092\u8fd4\u3057\u3001\u30b7\u30b9\u30c6\u30e0\u3054\u3068\u306b\u5225\u306e\u5b9f\u4f53\u306b\u306a\u308a\u3001\u5165\u308c\u306a\u3044\u30b7\u30b9\u30c6\u30e0\u306f\u56de\u8ee2\u5f0f\u30b9\u30b1\u30b8\u30e5\u30fc\u30e9\u306e\u307e\u307e\u3067\u3042\u308b\u3053\u3068\u3092\u7167\u5408\u3059\u308b\u3002dyn Scheduler \u304b\u3089\u5177\u4f53\u306e\u578b\u3078\u623b\u305b\u308b\u3053\u3068\u3092\u4f7f\u3044\u3001\u5dee\u3057\u66ff\u3048\u305f ManualScheduler \u306e Scheduler \u3068\u3057\u3066\u306e\u4e88\u7d04\u30fb\u505c\u6b62\u30fb\u53d6\u6d88\u3092 .qnt \u3068 MBT \u3067\u7167\u5408\u3059\u308b\u3002"
+  },
+  "scheduler-thread-decision": {
+    "lean": [
+      "tools/lean/product/SchedulerThreadDecision/Proofs.lean#decides_one",
+      "tools/lean/product/SchedulerThreadDecision/Proofs.lean#start_iff",
+      "tools/lean/product/SchedulerThreadDecision/Proofs.lean#leave_iff",
+      "tools/lean/product/SchedulerThreadDecision/Proofs.lean#caller_keeps_time_outranks_all",
+      "tools/lean/product/SchedulerThreadDecision/Proofs.lean#platform_clock_starts",
+      "tools/lean/product/SchedulerThreadDecision/Proofs.lean#signals_start_by_any_clock",
+      "tools/lean/product/SchedulerThreadDecision/Proofs.lean#custom_clock_needs_signals"
+    ],
+    "mbt": [
+      "scheduler-thread-start"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/boundary/scheduler_thread_start_boundary.qnt#invariant"
+    ],
+    "scope": "Whether the scheduler of an actor system, and the dedicated one of an extension, get a thread (#3601). Lean proves for all 32 inputs that a scheduler has a thread exactly where one can run and the runtime does not leave the time to the caller, whatever signals and clocks the application brings. The replay starts real systems and extension schedulers in every scene that has a clock, and reads which threads they start."
   },
   "scheduler-wheel-turn": {
     "mbt": [

@@ -508,6 +508,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "extension_scheduler_mbt_test",
       "--test",
+      "scheduler_thread_start_mbt_test",
+      "--test",
       "fsm_transition_handler_failure_mbt_test",
       "--test",
       "mailbox_type_owner_mbt_test",

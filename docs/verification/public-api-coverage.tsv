@@ -125,6 +125,7 @@ pub const fn fraktor_actor_domain::actor_system::CallerContext::from_host(may_bl
 pub const fn fraktor_actor_domain::actor_system::CallerContext::may_block(self, boundary_permits: bool) -> bool	caller-context
 pub const fn fraktor_actor_domain::actor_system::CallerContext::may_run_ready_work(self, inside_own_work: bool) -> bool	caller-context
 pub const fn fraktor_actor_domain::actor_system::RuntimeChoice::decide(has_runtime_setup: bool, default_runtime_count: usize, has_explicit_boundary: bool) -> Self	runtime-choice
+pub const fn fraktor_actor_domain::actor_system::SchedulerThreadDecision::decide(input: SchedulerThreadInput) -> Self	scheduler-thread-decision
 pub const fn fraktor_actor_domain::actor_system::SystemDropDecision::decide(input: SystemDropInput) -> Self	system-drop-decision
 pub const fn fraktor_actor_domain::actor_system::SystemRunner::classify(driver_attached: bool, fully_pooled: bool, runs_off_thread: bool) -> Self	system-drop-decision
 pub const fn fraktor_actor_domain::bytes::FragmentLengthVerdict::decide(length: i32, remaining: usize) -> Self	byte-string-serialization-proxy
@@ -2943,6 +2944,7 @@ pub enum fraktor_actor_domain::actor::number_setting::NumberSpelling	deploy-sett
 pub enum fraktor_actor_domain::actor::number_setting::NumberValue	deploy-setting-numbers
 pub enum fraktor_actor_domain::actor_system::CallerContext	caller-context
 pub enum fraktor_actor_domain::actor_system::RuntimeChoice	runtime-choice
+pub enum fraktor_actor_domain::actor_system::SchedulerThreadDecision	scheduler-thread-decision
 pub enum fraktor_actor_domain::actor_system::SystemDropDecision	system-drop-decision
 pub enum fraktor_actor_domain::actor_system::SystemRunner	system-drop-decision
 pub enum fraktor_actor_domain::bytes::FragmentLengthVerdict	byte-string-serialization-proxy
@@ -9715,6 +9717,13 @@ pub fraktor_actor_domain::actor_system::RuntimeChoice::RefuseNoDefault	runtime-c
 pub fraktor_actor_domain::actor_system::RuntimeChoice::UseBoundary	runtime-choice
 pub fraktor_actor_domain::actor_system::RuntimeChoice::UseDefault	runtime-choice
 pub fraktor_actor_domain::actor_system::RuntimeChoice::UseSetup	runtime-choice
+pub fraktor_actor_domain::actor_system::SchedulerThreadDecision::LeaveToCaller	scheduler-thread-decision
+pub fraktor_actor_domain::actor_system::SchedulerThreadDecision::Start	scheduler-thread-decision
+pub fraktor_actor_domain::actor_system::SchedulerThreadInput::caller_keeps_time: bool	scheduler-thread-decision
+pub fraktor_actor_domain::actor_system::SchedulerThreadInput::has_custom_clock: bool	scheduler-thread-decision
+pub fraktor_actor_domain::actor_system::SchedulerThreadInput::has_signals: bool	scheduler-thread-decision
+pub fraktor_actor_domain::actor_system::SchedulerThreadInput::platform_has_clock: bool	scheduler-thread-decision
+pub fraktor_actor_domain::actor_system::SchedulerThreadInput::platform_has_threads: bool	scheduler-thread-decision
 pub fraktor_actor_domain::actor_system::SystemDropDecision::DriveHere { waits: bool }	system-drop-decision
 pub fraktor_actor_domain::actor_system::SystemDropDecision::HandOver	system-drop-decision
 pub fraktor_actor_domain::actor_system::SystemDropDecision::WaitForPool	system-drop-decision
@@ -13579,6 +13588,7 @@ pub struct fraktor_actor_domain::actor::ShutdownHookPolicy	coordinated-shutdown-
 pub struct fraktor_actor_domain::actor::WheelSlot	scheduler-clock-read
 pub struct fraktor_actor_domain::actor::WheelTurn	scheduler-wheel-turn
 pub struct fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy	dead-letters-during-shutdown
+pub struct fraktor_actor_domain::actor_system::SchedulerThreadInput	scheduler-thread-decision
 pub struct fraktor_actor_domain::actor_system::SystemDropInput	system-drop-decision
 pub struct fraktor_actor_domain::collections::MessageMismatch	testkit-message-match
 pub struct fraktor_actor_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain

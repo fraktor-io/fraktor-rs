@@ -580,6 +580,10 @@ name = "extension_scheduler_mbt_test"
 path = "tests/extension_scheduler_mbt_test.rs"
 
 [[test]]
+name = "scheduler_thread_start_mbt_test"
+path = "tests/scheduler_thread_start_mbt_test.rs"
+
+[[test]]
 name = "supplied_scheduler_mbt_test"
 path = "tests/supplied_scheduler_mbt_test.rs"
 
