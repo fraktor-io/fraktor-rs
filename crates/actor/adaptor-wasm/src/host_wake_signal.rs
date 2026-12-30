@@ -17,6 +17,7 @@
 //! The boundary's work signal, also awaited by [`WasmPump`](crate::WasmPump).
 
 use core::mem;
+use core::sync::atomic::{AtomicU32, Ordering};
 use std::{
   collections::HashMap,
   future::Future,
@@ -34,7 +35,6 @@ use crate::{lock::lock, Host};
 struct State {
   raised: bool,
   waker: Option<Waker>,
-  next_token: u32,
   /// The host timers of pending waits, with whether each has fired.
   timers: HashMap<u32, bool>,
 }
@@ -45,13 +45,20 @@ struct State {
 /// handle. The future is therefore `Send` without any JavaScript value in it.
 pub struct HostWakeSignal {
   host: Arc<dyn Host>,
+  next_token: Arc<AtomicU32>,
   state: Mutex<State>,
 }
 
 impl HostWakeSignal {
   /// Creates a work signal whose asynchronous waits schedule timers on `host`.
   pub fn new(host: Arc<dyn Host>) -> Self {
-    Self { host, state: Mutex::default() }
+    Self::with_token_counter(host, Arc::new(AtomicU32::new(0)))
+  }
+
+  /// Creates a work signal sharing a monotonic timer-token counter with sibling
+  /// signals attached to the same `host`.
+  pub(crate) fn with_token_counter(host: Arc<dyn Host>, next_token: Arc<AtomicU32>) -> Self {
+    Self { host, next_token, state: Mutex::default() }
   }
 
   /// The host's callback for the timer of `token`. Returns whether a pending
@@ -117,8 +124,12 @@ impl Future for Wait<'_> {
       state.waker = Some(context.waker().clone());
       match (self.token, self.limit) {
         | (None, Some(limit)) => {
-          let token = state.next_token;
-          state.next_token = token.wrapping_add(1);
+          let token = loop {
+            let candidate = self.signal.next_token.fetch_add(1, Ordering::Relaxed);
+            if !state.timers.contains_key(&candidate) {
+              break candidate;
+            }
+          };
           state.timers.insert(token, false);
           Some((token, limit))
         },
