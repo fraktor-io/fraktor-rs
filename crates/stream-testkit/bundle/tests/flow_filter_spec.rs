@@ -15,14 +15,10 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../scaladsl/FlowFilterSpec.scala`.
-//!
-//! The cases at `:74-95` and `:96-98` are open. They need the stage of `Flow.filter` (`Flow.scala:1569`), which pulls
-//! in `preStart` and holds one element until it is asked for (`Ops.scala:105-139`). The other cases run
-//! `FlowWithContext::filter`, which pulls only on demand, as Pekko's does (`FlowWithContextOps.scala:215-216`).
 
 extern crate fraktor_actor;
 
-use std::ops::RangeInclusive;
+use std::{ops::RangeInclusive, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -30,10 +26,9 @@ use fraktor_stream_kernel::kernel::{
   supervision::SupervisionDecider,
   traversal::Keep,
 };
-use fraktor_stream_testkit::testkit::{Script, TestSink, TestSubscriber};
+use fraktor_stream_testkit::testkit::{Script, TestPublisher, TestSink, TestSubscriber};
 
 use super::{
-  scaladsl_window::with_operator,
   scripted_test::{random_bits, run_script},
   stream_system::StreamSystem,
 };
@@ -58,7 +53,7 @@ fn script(kept: fn(i32) -> bool) -> Script<i32, i32> {
 fn filter() {
   let system = stream_system();
   for _ in RANDOM_TEST_RANGE {
-    run_script(&system, script(|x| x & 1 == 0), |flow| flow.via(with_operator(|flow| flow.filter(|x| x % 2 == 0))));
+    run_script(&system, script(|x| x & 1 == 0), |flow| flow.filter(|x| x % 2 == 0));
   }
 }
 
@@ -70,7 +65,7 @@ fn not_blow_up_with_high_request_counts() {
   let mut elements = vec![0; 1000];
   elements.push(1);
   Source::from_vec(elements)
-    .via(with_operator(|flow| flow.filter(|x| *x != 0)))
+    .filter(|x| *x != 0)
     .to_mat(Sink::from_subscriber(probe.clone()), Keep::right)
     .with_attributes(Attributes::input_buffer(1, 1).expect("a valid buffer"))
     .run(&mat)
@@ -89,12 +84,10 @@ fn not_blow_up_with_high_request_counts() {
 #[test]
 fn continue_if_error() {
   Source::from_vec(vec![1, 2, 3])
-    .via(with_operator(|flow| {
-      flow.filter(|x| {
-        assert!(*x != 2, "TEST");
-        true
-      })
-    }))
+    .filter(|x| {
+      assert!(*x != 2, "TEST");
+      true
+    })
     .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()))
     .run_with(&TestSink::probe(), &stream_system())
     .expect("the stream runs")
@@ -104,11 +97,52 @@ fn continue_if_error() {
     .expect_complete();
 }
 
+/// A Filter must: filter out elements without demand (`FlowFilterSpec.scala:74-95`).
+#[test]
+fn filter_out_elements_without_demand() {
+  let mat = stream_system();
+  let in_probe = TestPublisher::<i32>::probe();
+  let out_probe = Source::from_publisher(in_probe.clone())
+    .filter(|x| *x > 1000)
+    .to_mat(TestSink::probe(), Keep::right)
+    .add_attributes(Attributes::input_buffer(1, 1).expect("a valid buffer"))
+    .run(&mat)
+    .expect("the stream runs");
+
+  out_probe.expect_subscription();
+  // none of those should fail even without demand
+  for element in [1, 2, 3, 4, 5, 1001, 1002] {
+    in_probe.send_next(element);
+  }
+
+  // now the buffer should be full (1 internal buffer, 1 async buffer at source probe)
+  assert_eq!(in_probe.receive_within(Duration::from_millis(100)), []);
+  assert_eq!(in_probe.pending_request(), 0);
+
+  in_probe.send_complete(); // to test later that completion is buffered as well
+
+  out_probe.request(1).expect_next(1001);
+  out_probe.request(1).expect_next(1002);
+  out_probe.expect_complete();
+}
+
+/// A Filter must: complete without demand if remaining elements are filtered out (`FlowFilterSpec.scala:96-98`).
+#[test]
+fn complete_without_demand_if_remaining_elements_are_filtered_out() {
+  let mat = stream_system();
+  let probe = Source::from_vec((1..=1000).collect())
+    .filter(|x| *x > 1000)
+    .run_with(&TestSink::probe(), &mat)
+    .expect("the stream runs");
+  probe.expect_subscription();
+  probe.expect_complete();
+}
+
 /// A FilterNot must: filter based on inverted predicate (`FlowFilterSpec.scala:102-109`).
 #[test]
 fn filter_based_on_inverted_predicate() {
   let system = stream_system();
   for _ in RANDOM_TEST_RANGE {
-    run_script(&system, script(|x| x & 1 == 1), |flow| flow.via(with_operator(|flow| flow.filter_not(|x| x % 2 == 0))));
+    run_script(&system, script(|x| x & 1 == 1), |flow| flow.filter_not(|x| x % 2 == 0));
   }
 }
