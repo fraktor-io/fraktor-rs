@@ -180,6 +180,7 @@ fn a_receiver_that_names_the_value_takes_it_out_of_its_message() {
   let shared = sent();
   let refused = StatusReply::<u32>::try_from_message(shared.clone()).expect_err("others hold the value");
   assert!(matches!(read(&refused), Some(Ok(42))), "the refused message keeps its value");
+  assert!(matches!(read(&shared), Some(Ok(42))), "the shared handle keeps its value");
 
   let failed = Message::new(StatusReply::<Message>::error(Unnamed("boo")));
   for reply in [StatusReply::typed_from_message(&failed), StatusReply::<u32>::try_from_message(failed.clone()).ok()] {
