@@ -44,15 +44,20 @@ impl DescribingCatcher {
     Arc::from(Box::new(Self { inner, descriptions }) as Box<dyn FailureCatcher>)
   }
 
-  /// Describes `payload` under the inner catcher, so a `Display` that panics
-  /// leaves the failure undescribed instead of unwinding through the caller's
-  /// supervision.
-  fn describe(&self, payload: &(dyn Any + Send)) -> Option<(&'static str, String)> {
+  /// Describes `payload` under `inner`, so a `Display` that panics leaves the
+  /// failure undescribed instead of unwinding through the caller's supervision.
+  #[cold]
+  #[inline(never)]
+  pub(crate) fn describe_caught_failure(
+    inner: &dyn FailureCatcher,
+    descriptions: &FailureDescriptions,
+    payload: &(dyn Any + Send),
+  ) -> Option<(&'static str, String)> {
     let mut described = None;
     if let RunOutcome::Failed { payload: Some(thrown), .. } =
-      self.inner.run(&mut || described = self.describe_failure(payload))
+      inner.run(&mut || described = Self::describe_failure(descriptions, payload))
     {
-      self.drop_caught(thrown);
+      Self::drop_caught(inner, thrown);
     }
     described
   }
@@ -60,35 +65,38 @@ impl DescribingCatcher {
   /// Describes `payload`, or the failure it carries when it is a raised
   /// [`ActorError`], as when a hook returns it. A caught panic of a type that
   /// is not listed stays undescribed.
-  fn describe_failure(&self, payload: &(dyn Any + Send)) -> Option<(&'static str, String)> {
+  fn describe_failure(
+    descriptions: &FailureDescriptions,
+    payload: &(dyn Any + Send),
+  ) -> Option<(&'static str, String)> {
     let Some(error) = payload.downcast_ref::<ActorError>() else {
-      return self.descriptions.describe(payload);
+      return descriptions.describe(payload);
     };
-    let error = error.described_by(&self.descriptions).unwrap_or_else(|| error.clone());
+    let error = error.described_by(descriptions).unwrap_or_else(|| error.clone());
     error.text().map(|text| (error.cause_type(), text))
   }
 
-  /// Drops the value a panicking description threw under the inner catcher,
+  /// Drops the value a panicking description threw under `inner`,
   /// a few times over for a value whose `Drop` panics again, and leaks what
   /// is left after that.
-  fn drop_caught(&self, thrown: Box<dyn Any + Send>) {
+  fn drop_caught(inner: &dyn FailureCatcher, thrown: Box<dyn Any + Send>) {
     let mut later = thrown;
     for _ in 0..3 {
       let mut slot = Some(later);
-      match self.inner.run(&mut || drop(slot.take())) {
+      match inner.run(&mut || drop(slot.take())) {
         | RunOutcome::Failed { payload: Some(next), .. } => later = next,
         | RunOutcome::Completed | RunOutcome::Failed { payload: None, .. } => return,
       }
     }
     let _leaked = ManuallyDrop::new(later);
   }
-}
 
-impl FailureCatcher for DescribingCatcher {
-  fn run(&self, body: &mut dyn FnMut()) -> RunOutcome {
-    match self.inner.run(body) {
+  #[cold]
+  #[inline(never)]
+  fn describe_outcome(&self, outcome: RunOutcome) -> RunOutcome {
+    match outcome {
       | RunOutcome::Failed { message: None, cause_type, payload: Some(payload) } => {
-        match self.describe(payload.as_ref()) {
+        match Self::describe_caught_failure(self.inner.as_ref(), &self.descriptions, payload.as_ref()) {
           | Some((cause_type, message)) => {
             RunOutcome::Failed { message: Some(message), cause_type, payload: Some(payload) }
           },
@@ -96,6 +104,16 @@ impl FailureCatcher for DescribingCatcher {
         }
       },
       | outcome => outcome,
+    }
+  }
+}
+
+impl FailureCatcher for DescribingCatcher {
+  #[inline]
+  fn run(&self, body: &mut dyn FnMut()) -> RunOutcome {
+    match self.inner.run(body) {
+      | RunOutcome::Completed => RunOutcome::Completed,
+      | outcome => self.describe_outcome(outcome),
     }
   }
 }

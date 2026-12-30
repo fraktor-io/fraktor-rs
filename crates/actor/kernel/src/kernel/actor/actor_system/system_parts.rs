@@ -52,6 +52,7 @@ pub(crate) struct SystemParts {
   pub(crate) event_stream: EventStream,
   pub(crate) logging_filter: Arc<dyn LoggingFilter>,
   pub(crate) scheduler: Arc<SystemScheduler>,
+  pub(crate) failure_catcher: Option<Arc<dyn FailureCatcher>>,
 }
 
 impl SystemParts {
@@ -94,7 +95,8 @@ impl SystemParts {
     let settings = Settings::new(String::from(name), setup.clone(), boundary.user_name());
     let scheduler_threads: Arc<dyn ThreadFactory> =
       Arc::from(Box::new(platform.thread_factory().with_name(&format!("{name}-scheduler"))) as Box<dyn ThreadFactory>);
-    let scheduler = SystemScheduler::new(setup, &settings, system_log, scheduler_threads, boundary, failure_catcher);
-    Self { platform, locks, event_stream, logging_filter, scheduler: Arc::new(scheduler) }
+    let scheduler =
+      SystemScheduler::new(setup, &settings, system_log, scheduler_threads, boundary, failure_catcher.clone());
+    Self { platform, locks, event_stream, logging_filter, scheduler: Arc::new(scheduler), failure_catcher }
   }
 }

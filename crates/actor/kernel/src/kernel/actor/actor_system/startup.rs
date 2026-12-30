@@ -324,9 +324,10 @@ impl ActorSystem {
     let (boundary, setup) = prepared.into_parts();
     let setup = setup.with_module_dispatchers();
     let fatal_error_settings = setup.get::<FatalErrorSettings>().copied().unwrap_or_default();
-    let failure_catcher = failure_catcher.map(|catcher| Self::described(catcher, &setup));
+    let raw_catcher = failure_catcher;
+    let described_catcher = raw_catcher.as_ref().map(|catcher| Self::described(Arc::clone(catcher), &setup));
     let boundary_weak = Arc::downgrade(&boundary);
-    let mut parts = SystemParts::new(name, &boundary, &setup, failure_catcher.clone());
+    let mut parts = SystemParts::new(name, &boundary, &setup, described_catcher);
     parts.platform = parts.platform.with_runs_itself(runs_itself).with_caller_keeps_time(caller_keeps_time);
     // Pekko stops the scheduler when provider or later constructor work throws
     // (`ActorSystem.scala:1007-1011`). Once `Self` is built below, its `Drop`
@@ -365,7 +366,7 @@ impl ActorSystem {
         provider,
         boundary,
         parts,
-        failure_catcher,
+        raw_catcher,
         fatal_error_settings,
         &setup,
         guardian,

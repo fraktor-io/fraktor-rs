@@ -355,12 +355,39 @@ impl<'a> ActorContext<'a> {
   /// the same stack through this context, and the stack it leaves behind is the
   /// one Pekko holds after the same calls.
   ///
+  /// When the actor has no delivery hooks (`!has_delivery_hooks`) and no
+  /// pushed behaviour frame (`self.stack.is_empty()`), this calls
+  /// `initial.receive` directly without constructing `RunningRestore` or
+  /// touching `delivery_mdc` (since `finish_running(Running::Receive)` is a
+  /// no-op on both normal return and unwind).
+  ///
   /// The current message stays in the context, whose owner takes it back for
   /// the record of a failure.
-  pub(crate) fn run_behavior(&mut self, initial: &mut dyn Actor, message: Message) -> Result<(), ActorError> {
-    if let Err(error) = initial.enter_delivery(self, &message, DeliveryToken::new()) {
-      self.delivery_mdc = None;
-      return Err(error);
+  #[inline]
+  pub(crate) fn run_behavior(
+    &mut self,
+    initial: &mut dyn Actor,
+    message: Message,
+    has_delivery_hooks: bool,
+  ) -> Result<(), ActorError> {
+    if !has_delivery_hooks && self.stack.is_empty() {
+      return initial.receive(self, message);
+    }
+    self.run_behavior_slow(initial, message, has_delivery_hooks)
+  }
+
+  #[inline(never)]
+  fn run_behavior_slow(
+    &mut self,
+    initial: &mut dyn Actor,
+    message: Message,
+    has_delivery_hooks: bool,
+  ) -> Result<(), ActorError> {
+    if has_delivery_hooks {
+      if let Err(error) = initial.enter_delivery(self, &message, DeliveryToken::new()) {
+        self.delivery_mdc = None;
+        return Err(error);
+      }
     }
     let running = self.stack.take_running();
     // The taken frame goes back even when the behaviour fails or panics: a
@@ -374,7 +401,9 @@ impl<'a> ActorContext<'a> {
       | Running::Receive => initial.receive(self, message),
     };
     drop(restore);
-    self.delivery_mdc = None;
+    if has_delivery_hooks {
+      self.delivery_mdc = None;
+    }
     result
   }
 

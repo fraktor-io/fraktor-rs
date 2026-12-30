@@ -26,7 +26,9 @@ use core::cmp::Ordering;
 
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::supervision::SupervisorStrategy;
-use crate::kernel::actor::supervision::{run_actor_hook, ActorError, DeathPactError, FailureCause, HookOutcome};
+use crate::kernel::actor::supervision::{
+  run_actor_hook, ActorError, DeathPactError, FailureCause, FailureDescriptions, HookOutcome,
+};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::{
@@ -528,7 +530,8 @@ impl ActorCell {
     current: Option<Message>,
     sender: ActorRef,
     catcher: Option<&dyn FailureCatcher>,
-  ) -> Option<(HookOutcome, Option<DeathPactError>, FailedMessage)> {
+    descriptions: Option<&FailureDescriptions>,
+  ) -> Option<Box<(HookOutcome, Option<DeathPactError>, FailedMessage)>> {
     let delivery = self.next_delivery();
     let Self { behavior, stack, self_ref, local, activity, .. } = self;
     let frame = CellFrame::enter(&**activity);
@@ -536,13 +539,13 @@ impl ActorCell {
     let retains = behavior.retains_message_during_receive();
     let moved_type = if retains { "" } else { current.as_ref().unwrap_or(&message).payload_type_name() };
     let kept = retains.then(|| (current.unwrap_or_else(|| message.clone()), delivery));
+    let has_delivery_hooks = local.props.has_delivery_hooks();
     let mut context = ActorContext::with_current_message(self_ref, sender, shared, stack, local, kept);
-    let mut message = Some(message);
-    let outcome = run_actor_hook(catcher, false, || match message.take() {
-      | Some(message) => context.run_behavior(behavior, message),
-      | None => Ok(()),
-    });
-    behavior.leave_delivery(DeliveryToken::new());
+    let outcome =
+      run_actor_hook(catcher, descriptions, false, || context.run_behavior(behavior, message, has_delivery_hooks));
+    if has_delivery_hooks {
+      behavior.leave_delivery(DeliveryToken::new());
+    }
     let (sender, death_pact, kept) = context.into_outcome_parts();
     // The copy may be the last one, and what the user drops with it runs after
     // the frame.
@@ -550,9 +553,22 @@ impl ActorCell {
     if matches!(outcome, HookOutcome::Completed) {
       return None;
     }
+    Some(Self::build_receive_failure(outcome, death_pact, sender, kept, delivery, moved_type))
+  }
+
+  #[cold]
+  #[inline(never)]
+  fn build_receive_failure(
+    outcome: HookOutcome,
+    death_pact: Option<DeathPactError>,
+    sender: ActorRef,
+    kept: Option<(Message, u64)>,
+    delivery: u64,
+    moved_type: &'static str,
+  ) -> Box<(HookOutcome, Option<DeathPactError>, FailedMessage)> {
     let message = kept.map(|(message, _)| message);
     let message_type = message.as_ref().map_or(moved_type, Message::payload_type_name);
-    Some((outcome, death_pact, FailedMessage { sender, message, delivery, message_type, is_child_failure: false }))
+    Box::new((outcome, death_pact, FailedMessage { sender, message, delivery, message_type, is_child_failure: false }))
   }
 
   /// Runs `pre_restart` on the current behaviour.
@@ -705,7 +721,11 @@ impl ActorCell {
   }
 
   /// Records or clears the failed message as one record.
+  #[inline]
   pub(crate) fn set_failed_message(&mut self, failed_message: Option<FailedMessage>) {
+    if self.failed_message.is_none() && failed_message.is_none() {
+      return;
+    }
     self.failed_message = failed_message;
   }
 }
