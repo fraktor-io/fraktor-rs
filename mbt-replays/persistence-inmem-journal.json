@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/inmem_journal_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-inmem-journal-mutants"
+  ],
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "inmem_journal_mbt_test::inmem_journal_follows_the_model"
+}

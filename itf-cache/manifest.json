@@ -10954,6 +10954,148 @@
       "qnt_closure_hash": "0e6b31200ea865cc18e63001999164ca65caff7827a16ea31fe097c8bf0d5bcd",
       "itf_json_hash": "28da709fcdc8f6ed6109e948b9a2d6e7048f261ad18473bbd1f6a060ad18bda9"
     },
+    "inmem_journal_contract/deletionStopsAtTheHighestTest": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/deletionStopsAtTheHighestTest.itf.json",
+      "kind": "test",
+      "test": "deletionStopsAtTheHighestTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "32c7f1b7a7aad72a894e32c891df14d1a43b201427c4a12a071cb283e4c4abe9"
+    },
+    "inmem_journal_contract/mutant/BugDeletionKeepsTheLast": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/mutant/BugDeletionKeepsTheLast.itf.json",
+      "kind": "test",
+      "test": "publishDeletesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "59a50e33f1a8c18612585726e8b492eb57bb35b5fd299305a92f1e84a7ef5e6b"
+    },
+    "inmem_journal_contract/mutant/BugDeletionPublishesTheRequest": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/mutant/BugDeletionPublishesTheRequest.itf.json",
+      "kind": "test",
+      "test": "deletionStopsAtTheHighestTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "9495081c55fe7e0c9d5701edfeffaff5b1090b15d7565df07191ad19af7f5b16"
+    },
+    "inmem_journal_contract/mutant/BugFailureTakesTheEventsBefore": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/mutant/BugFailureTakesTheEventsBefore.itf.json",
+      "kind": "test",
+      "test": "testedEventsFailTheirWriteTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "76c8cfceec0654493de2184526bdd02852f9f4c8ac97cc4d73073c1994ba91c8"
+    },
+    "inmem_journal_contract/mutant/BugReplayIgnoresItsLimit": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/mutant/BugReplayIgnoresItsLimit.itf.json",
+      "kind": "test",
+      "test": "replayKeepsItsBoundsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "31c1479e0cda001b2fadc00c363c3dffe07085115fe51283bf4795bf4b86ab20"
+    },
+    "inmem_journal_contract/mutant/BugTestedEventIsNotReadBack": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/mutant/BugTestedEventIsNotReadBack.itf.json",
+      "kind": "test",
+      "test": "testedEventsFailTheirWriteTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "18f016c778e9d4bcfbd999e4754e5b9bf010fc5dad70edf83aecd0402f501cf8"
+    },
+    "inmem_journal_contract/mutant/BugUntestedEventIsSerialized": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/mutant/BugUntestedEventIsSerialized.itf.json",
+      "kind": "test",
+      "test": "untestedEventsAreKeptAsTheyAreTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "fe2370604399884038988a3fc5258a88581de184ba5a6fd79ccdee09321ef841"
+    },
+    "inmem_journal_contract/mutant/BugWriteIsNotPublished": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/mutant/BugWriteIsNotPublished.itf.json",
+      "kind": "test",
+      "test": "publishWritesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "f67824eef0e334136c42e2c0b7f59e513a5e9dfc59f32fd268f155dd74ae9e65"
+    },
+    "inmem_journal_contract/publishDeletesTest": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/publishDeletesTest.itf.json",
+      "kind": "test",
+      "test": "publishDeletesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "01fa6bab52f86b456cbaf55c492b2ac108a745cf21ae3bdbec981340c9493fc6"
+    },
+    "inmem_journal_contract/publishWritesTest": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/publishWritesTest.itf.json",
+      "kind": "test",
+      "test": "publishWritesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "df3524b413529f84cab36572dd3caeec1958508897b0ea9cb3f0ea73db74d399"
+    },
+    "inmem_journal_contract/replayKeepsItsBoundsTest": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/replayKeepsItsBoundsTest.itf.json",
+      "kind": "test",
+      "test": "replayKeepsItsBoundsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "6570fdbf09b59a2794d8e431c117f47bc16b8c8877b16399a70be9b62b29728d"
+    },
+    "inmem_journal_contract/step": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/step.itf.json",
+      "kind": "run",
+      "step": "step",
+      "seed": "0x739",
+      "max_samples": 40,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "13954e8c57f92adc44b8a065fd9e43f368036c911eaef9b07c433d790be34c62"
+    },
+    "inmem_journal_contract/testedEventsFailTheirWriteTest": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/testedEventsFailTheirWriteTest.itf.json",
+      "kind": "test",
+      "test": "testedEventsFailTheirWriteTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "a33141e51a489204dd1daa32c6d80e47059f94ded126a7c3c84d68d36b6c4f22"
+    },
+    "inmem_journal_contract/untestedEventsAreKeptAsTheyAreTest": {
+      "spec": "crates/persistence/kernel/specs/interface/inmem_journal_contract.qnt",
+      "trace": "itf-cache/traces/inmem_journal_contract/untestedEventsAreKeptAsTheyAreTest.itf.json",
+      "kind": "test",
+      "test": "untestedEventsAreKeptAsTheyAreTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e1bc1c875d5f5bea7bda4c75d01e13cb98af70906e01003c5ab5f34be74b44fe",
+      "itf_json_hash": "9251a6e9d6db58dfc36ab00662f0197f9fb050b061042fa132bae44b8fb33c54"
+    },
     "io_buffer_pool_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/io_buffer_pool_contract.qnt",
       "trace": "itf-cache/traces/io_buffer_pool_contract/init.itf.json",

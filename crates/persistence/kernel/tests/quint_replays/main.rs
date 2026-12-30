@@ -27,6 +27,7 @@ mod discarded_save;
 mod event_adapters_mbt_test;
 mod full_mailbox;
 mod gated_store;
+mod inmem_journal_mbt_test;
 mod journal_actor;
 mod manual_system;
 mod mbt_support_test;
