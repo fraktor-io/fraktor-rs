@@ -27,7 +27,7 @@ use std::{
 };
 
 use fraktor_stream_kernel::kernel::{
-  dsl::{Sink, Source},
+  dsl::{RunnableGraph, Sink, Source},
   error::StreamError,
   graph_ops::{GraphFragment, GraphStage},
   shape::{Inlet, Outlet},
@@ -92,6 +92,9 @@ pub(crate) type Create = Box<dyn Fn(u32) -> Result<Source<u32>, StreamError> + S
 
 /// Appends the operator of the spec, with a function of the user, to the main stream.
 pub(crate) type Operator = fn(Source<u32>, Create) -> Source<u32>;
+
+/// Wires the operator of the spec between the main stream and the receiver.
+pub(crate) type Wire = fn(Source<u32>, Sink<u32, NotUsed>, Create) -> RunnableGraph<NotUsed>;
 
 fn lock(sources: &Sources) -> MutexGuard<'_, Vec<PortUser>> {
   sources.lock().expect("sources")
@@ -162,12 +165,23 @@ impl Bench {
   /// Starts a stream whose only operator is the one that `operator` appends. Its function makes the next
   /// source of the test of a number.
   pub(crate) fn start(system: RestingSystem, operator: Operator) -> Self {
+    Self::start_with(system, move |main, sink, create| operator(main, create).to(sink))
+  }
+
+  /// Starts a stream whose wiring between main stream and receiver is built by `wire`.
+  pub(crate) fn start_wired(system: RestingSystem, wire: Wire) -> Self {
+    Self::start_with(system, wire)
+  }
+
+  fn start_with(
+    system: RestingSystem,
+    wire: impl FnOnce(Source<u32>, Sink<u32, NotUsed>, Create) -> RunnableGraph<NotUsed>,
+  ) -> Self {
     let (main, receiver, sources) = (PortUser::default(), PortUser::default(), Sources::default());
     let sink =
       Sink::from_graph(GraphFragment::from_stage(receiver.clone().stage((1, 0), |stage| Inlet::<u32>::new(stage, 0))));
     let created = sources.clone();
-    operator(source_of(&main), Box::new(move |element| create(&created, element)))
-      .to(sink)
+    wire(source_of(&main), sink, Box::new(move |element| create(&created, element)))
       .run(&system.materializer)
       .expect("a running stream");
     let mut bench = Self { system, main, receiver, sources, requests: 0, at_once: Arc::default() };
@@ -263,20 +277,34 @@ impl Bench {
   }
 }
 
+#[derive(Clone, Copy)]
+enum Target {
+  Operator(Operator),
+  Wire(Wire),
+}
+
 /// Replays a spec whose state holds [`Seen`].
 pub(crate) struct InnerSources {
   threads: bool,
-  operator: Operator,
+  target: Target,
   bench: Option<Bench>,
 }
 
 impl InnerSources {
   pub(crate) const fn on_this_thread(operator: Operator) -> Self {
-    Self { threads: false, operator, bench: None }
+    Self { threads: false, target: Target::Operator(operator), bench: None }
   }
 
   pub(crate) const fn on_threads(operator: Operator) -> Self {
-    Self { threads: true, operator, bench: None }
+    Self { threads: true, target: Target::Operator(operator), bench: None }
+  }
+
+  pub(crate) const fn wired_on_this_thread(wire: Wire) -> Self {
+    Self { threads: false, target: Target::Wire(wire), bench: None }
+  }
+
+  pub(crate) const fn wired_on_threads(wire: Wire) -> Self {
+    Self { threads: true, target: Target::Wire(wire), bench: None }
   }
 }
 
@@ -290,7 +318,10 @@ impl ReplayDriver for InnerSources {
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     if step.action_taken() == "Init" {
       let system = if self.threads { RestingSystem::on_threads() } else { RestingSystem::on_this_thread() };
-      self.bench = Some(Bench::start(system, self.operator));
+      self.bench = Some(match self.target {
+        | Target::Operator(operator) => Bench::start(system, operator),
+        | Target::Wire(wire) => Bench::start_wired(system, wire),
+      });
     } else {
       self.bench.as_mut().expect("a run starts with `Init`").act(step.action_taken());
     }

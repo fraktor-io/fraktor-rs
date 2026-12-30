@@ -41,7 +41,7 @@ module flat_map_concat_contract {
     { got: int, last: int, phase: Phase, main: Main, mainAsked: bool, open: int, asked: bool, atOnce: bool }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:59-69
-  type State = { seen: Seen, current: Current, sources: int, requests: int }
+  type State = { seen: Seen, current: Current, sources: int, requests: int, pushed: int }
 
   // fraktor-added: the step that a replay plays.
   type Action =
@@ -70,7 +70,7 @@ module flat_map_concat_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:114-125
   pure val initial: State = {
     seen: { got: 0, last: 0, phase: Running, main: Open, mainAsked: false, open: 0, asked: false, atOnce: false },
-    current: NoSource, sources: 0, requests: 0,
+    current: NoSource, sources: 0, requests: 0, pushed: 0,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:113-113
@@ -160,7 +160,10 @@ module flat_map_concat_contract {
   action subPush: bool = all {
     state.seen.phase == Running, state.current == Waiting,
     moves(
-      if (isAsked(state)) emitted(state) else { ...state, current: Holding, seen: { ...state.seen, asked: false } },
+      if (isAsked(state))
+        { ...emitted(state), pushed: state.pushed + 1 }
+      else
+        { ...state, current: Holding, pushed: state.pushed + 1, seen: { ...state.seen, asked: false } },
       SubPush
     ),
   }
@@ -230,7 +233,7 @@ module flat_map_concat_contract {
 
   // fraktor-added: the source is asked only when the receiver is, as `flatMapConcat` with a parallelism does.
   action bugDoesNotReadAhead: bool =
-    moves({ ...emitted(state), seen: { ...emitted(state).seen, asked: false } }, SubPush)
+    moves({ ...emitted(state), pushed: state.pushed + 1, seen: { ...emitted(state).seen, asked: false } }, SubPush)
 
   // fraktor-added: nobody asks the main stream for the source behind the first one.
   action bugStopsBehindTheFirstSource: bool = moves(letGo(state), SubFinish)
@@ -301,6 +304,14 @@ module flat_map_concat_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:126-154
   val emptySourceIsNotRun: bool = lastAction == MainPushEmptyLast implies state.seen.atOnce
 
+  // Every element given by an inner source reaches the receiver or waits for it, unless failure or cancellation discards it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:88-94
+  val noElementIsLost: bool =
+    if (Set(Running, Completed).contains(state.seen.phase))
+      state.seen.got + (if (Set(Holding, HoldingLast).contains(state.current)) 1 else 0) == state.pushed
+    else
+      state.seen.got <= state.pushed
+
   // fraktor-added: conjunction checked at each step.
   val invariant: bool = and {
     oneSourceRuns,
@@ -312,6 +323,7 @@ module flat_map_concat_contract {
     endCancelsTheSource,
     failuresFailTheStream,
     emptySourceIsNotRun,
+    noElementIsLost,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala:32-49
@@ -418,7 +430,7 @@ module flat_map_concat_contract {
 
   // fraktor-added: the last element reaches the receiver.
   run bugLosesTheLastElementTest = init.then(downstreamPull).then(mainPush).then(subPush).then(subPush).then(subFinish).then(bugLosesTheLastElement)
-    .expect(state.seen.got == 1 and state.requests == 2)
+    .expect(not(noElementIsLost) and not(invariant))
 
   // fraktor-added: the failure of a source passes its element.
   run bugFailureWaitsBehindTheElementTest = init.then(downstreamPull).then(mainPush).then(subPush).then(subPush).then(bugFailureWaitsBehindTheElement)
