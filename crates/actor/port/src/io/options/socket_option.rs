@@ -36,7 +36,7 @@ impl SocketOption {
     OptionPhase::from_domain(self.kind().phase())
   }
 
-  const fn kind(self) -> SocketOptionKind {
+  pub(super) const fn kind(self) -> SocketOptionKind {
     match self {
       | Self::Inet(option) => SocketOptionKind::Inet(option.kind()),
       | Self::Tcp(TcpSocketOption::KeepAlive(_)) => SocketOptionKind::KeepAlive,

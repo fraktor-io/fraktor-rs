@@ -31,7 +31,8 @@ pub struct SocketOptions(Vec<SocketOption>);
 impl SocketOptions {
   /// The options that are applied in `phase`, in their order.
   pub fn in_phase(&self, phase: OptionPhase) -> impl Iterator<Item = SocketOption> + '_ {
-    self.0.iter().copied().filter(move |option| option.phase() == phase)
+    let phase = phase.into_domain();
+    self.0.iter().copied().filter(move |option| option.kind().applies_in(phase))
   }
 }
 

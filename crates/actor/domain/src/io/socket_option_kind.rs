@@ -44,4 +44,10 @@ impl SocketOptionKind {
       | Self::KeepAlive | Self::OobInline | Self::TcpNoDelay => SocketOptionPhase::AfterConnect,
     }
   }
+
+  /// Whether the host applies this option in the requested phase.
+  #[must_use]
+  pub fn applies_in(self, phase: SocketOptionPhase) -> bool {
+    self.phase() == phase
+  }
 }

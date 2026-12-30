@@ -14635,6 +14635,15 @@ def io.selector_capacity.SelectorCapacity.impl.taken
   (self : io.selector_capacity.SelectorCapacity) : Result Std.U32 := do
   ok self.taken
 
+/-- [fraktor_actor_domain::io::socket_buffer_size::socket_buffer_size]:
+    Source: 'crates/actor/domain/src/io/socket_buffer_size.rs', lines 25:0-31:1
+    Visibility: public -/
+def io.socket_buffer_size.socket_buffer_size
+  (bytes : Std.I32) : Result (Option Std.I32) := do
+  if bytes > 0#i32
+  then ok (some bytes)
+  else ok none
+
 /-- [fraktor_actor_domain::io::socket_option_kind::{impl core::clone::Clone for fraktor_actor_domain::io::socket_option_kind::SocketOptionKind}::clone]:
     Source: 'crates/actor/domain/src/io/socket_option_kind.rs', lines 26:9-26:14
     Visibility: public -/
@@ -14676,6 +14685,31 @@ def io.socket_option_kind.SocketOptionKind.phase
     ok io.socket_option_phase.SocketOptionPhase.AfterConnect
   | io.socket_option_kind.SocketOptionKind.TcpNoDelay =>
     ok io.socket_option_phase.SocketOptionPhase.AfterConnect
+
+/-- [fraktor_actor_domain::io::socket_option_phase::{impl core::cmp::PartialEq<fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase> for fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase}::eq]:
+    Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 20:29-20:38
+    Visibility: public -/
+def
+  io.socket_option_phase.SocketOptionPhase.Insts.CoreCmpPartialEqSocketOptionPhase.eq
+  (self : io.socket_option_phase.SocketOptionPhase)
+  (other : io.socket_option_phase.SocketOptionPhase) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- [fraktor_actor_domain::io::socket_option_kind::{fraktor_actor_domain::io::socket_option_kind::SocketOptionKind}::applies_in]:
+    Source: 'crates/actor/domain/src/io/socket_option_kind.rs', lines 50:2-52:3
+    Visibility: public -/
+def io.socket_option_kind.SocketOptionKind.applies_in
+  (self : io.socket_option_kind.SocketOptionKind)
+  (phase : io.socket_option_phase.SocketOptionPhase) :
+  Result Bool
+  := do
+  let sop ← io.socket_option_kind.SocketOptionKind.phase self
+  io.socket_option_phase.SocketOptionPhase.Insts.CoreCmpPartialEqSocketOptionPhase.eq
+    sop phase
 
 /-- [fraktor_actor_domain::io::socket_option_phase::{impl core::clone::Clone for fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase}::clone]:
     Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 20:9-20:14
@@ -14722,19 +14756,6 @@ def io.socket_option_phase.SocketOptionPhase.Insts.CoreFmtDebug :
   core.fmt.Debug io.socket_option_phase.SocketOptionPhase := {
   fmt := io.socket_option_phase.SocketOptionPhase.Insts.CoreFmtDebug.fmt
 }
-
-/-- [fraktor_actor_domain::io::socket_option_phase::{impl core::cmp::PartialEq<fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase> for fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase}::eq]:
-    Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 20:29-20:38
-    Visibility: public -/
-def
-  io.socket_option_phase.SocketOptionPhase.Insts.CoreCmpPartialEqSocketOptionPhase.eq
-  (self : io.socket_option_phase.SocketOptionPhase)
-  (other : io.socket_option_phase.SocketOptionPhase) :
-  Result Bool
-  := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  ok (self1 = other1)
 
 /-- Trait implementation: [fraktor_actor_domain::io::socket_option_phase::{impl core::cmp::PartialEq<fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase> for fraktor_actor_domain::io::socket_option_phase::SocketOptionPhase}]
     Source: 'crates/actor/domain/src/io/socket_option_phase.rs', lines 20:29-20:38 -/

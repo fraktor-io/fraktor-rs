@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Compare both ordered hook sequences returned by the port with each request prefix in Quint.
+//! Replay socket buffer construction and both ordered hook sequences against the port.
 
 mod support {
   mod replay_trail;
@@ -52,18 +52,17 @@ enum Setting {
 }
 
 impl Setting {
-  fn option(self) -> SocketOption {
-    let size = SocketBufferSize::new(4096).expect("positive size");
-    match self {
-      | Self::ReceiveBufferSize => InetSocketOption::ReceiveBufferSize(size).into(),
+  fn option(self, size: Option<SocketBufferSize>) -> Option<SocketOption> {
+    Some(match self {
+      | Self::ReceiveBufferSize => InetSocketOption::ReceiveBufferSize(size?).into(),
       | Self::ReuseAddress => InetSocketOption::ReuseAddress(false).into(),
       | Self::ReusePort => InetSocketOption::ReusePort(true).into(),
-      | Self::SendBufferSize => InetSocketOption::SendBufferSize(size).into(),
+      | Self::SendBufferSize => InetSocketOption::SendBufferSize(size?).into(),
       | Self::TrafficClass => InetSocketOption::TrafficClass(255).into(),
       | Self::KeepAlive => TcpSocketOption::KeepAlive(true).into(),
       | Self::OobInline => TcpSocketOption::OobInline(true).into(),
       | Self::TcpNoDelay => TcpSocketOption::TcpNoDelay(false).into(),
-    }
+    })
   }
 }
 
@@ -75,6 +74,8 @@ struct Observed {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Hooks {
+  bytes: i32,
+  accepted: bool,
   before_bind: Vec<Setting>,
   after_connect: Vec<Setting>,
 }
@@ -82,6 +83,8 @@ struct Hooks {
 impl Fields for Observed {
   fn fields(&self) -> Vec<(&'static str, String)> {
     vec![
+      ("bytes", self.state.bytes.to_string()),
+      ("accepted", self.state.accepted.to_string()),
       ("beforeBind", format!("{:?}", self.state.before_bind)),
       ("afterConnect", format!("{:?}", self.state.after_connect)),
     ]
@@ -90,7 +93,9 @@ impl Fields for Observed {
 
 struct Request {
   trail: Rc<RefCell<Trail>>,
-  settings: Vec<Setting>,
+  settings: Vec<(Setting, SocketOption)>,
+  bytes: i32,
+  buffer: Option<SocketBufferSize>,
 }
 
 impl ReplayDriver for Request {
@@ -101,31 +106,43 @@ impl ReplayDriver for Request {
     if !self.trail.borrow_mut().begin(action) {
       return Ok(());
     }
-    match action {
-      | "init" => self.settings.clear(),
-      | "step" => {
-        let pick = step.nondet_pick("setting").ok_or_else(|| io::Error::other("missing setting"))?;
-        self.settings.push(Setting::deserialize(pick.clone())?);
+    let (setting, bytes) = match action {
+      | "init" => {
+        self.settings.clear();
+        (None, 0)
       },
-      | "mutantLateReuse" => self.settings = vec![Setting::ReusePort],
-      | "mutantEarlyNoDelay" => self.settings = vec![Setting::TcpNoDelay],
+      | "step" => {
+        let pick = |name| step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("missing {name}")));
+        (Some(Setting::deserialize(pick("setting")?.clone())?), i32::deserialize(pick("bytes")?.clone())?)
+      },
+      | "mutantLateReuse" => (Some(Setting::ReusePort), 1),
+      | "mutantEarlyNoDelay" => (Some(Setting::TcpNoDelay), 1),
+      | "mutantAcceptZero" => (Some(Setting::ReceiveBufferSize), 0),
       | other => return Err(io::Error::other(format!("unexpected action {other}")).into()),
+    };
+    self.bytes = bytes;
+    self.buffer = SocketBufferSize::new(bytes);
+    let Some(setting) = setting else { return Ok(()) };
+    if let Some(option) = setting.option(self.buffer) {
+      self.settings.push((setting, option));
     }
     Ok(())
   }
 
   fn observe_state(&self) -> QuintResult<Self::State> {
-    let options: SocketOptions = self.settings.iter().copied().map(Setting::option).collect();
+    let options: SocketOptions = self.settings.iter().map(|(_, option)| *option).collect();
     let applied = |phase| {
       options
         .in_phase(phase)
-        .map(|option| {
-          self.settings.iter().copied().find(|setting| setting.option() == option).expect("requested option")
-        })
+        .map(|option| self.settings.iter().find(|(_, requested)| *requested == option).expect("requested option").0)
         .collect()
     };
-    let state =
-      Hooks { before_bind: applied(OptionPhase::BeforeBind), after_connect: applied(OptionPhase::AfterConnect) };
+    let state = Hooks {
+      bytes: self.buffer.map_or(self.bytes, SocketBufferSize::bytes),
+      accepted: self.buffer.is_some(),
+      before_bind: applied(OptionPhase::BeforeBind),
+      after_connect: applied(OptionPhase::AfterConnect),
+    };
     Ok(Compared::observed(Observed { state }, &self.trail))
   }
 }
@@ -146,7 +163,7 @@ impl Driver for Request {
 
 fn replay(step: &str, mode: ReplayMode) -> (usize, Differences) {
   let trail = Rc::default();
-  let driver = Request { trail: Rc::clone(&trail), settings: Vec::new() };
+  let driver = Request { trail: Rc::clone(&trail), settings: Vec::new(), bytes: 0, buffer: None };
   let (samples, steps) = if step == "step" { (12, 8) } else { (1, 1) };
   let config = Config {
     test_name: step.to_string(),
@@ -173,10 +190,18 @@ fn replay(step: &str, mode: ReplayMode) -> (usize, Differences) {
 fn follows_model(mode: ReplayMode) {
   let (steps, differences) = replay("step", mode);
   assert_eq!(steps, 12 * 9, "each request prefix including the empty one");
-  assert_eq!(differences, Differences::new(), "both ordered hook sequences match");
+  assert_eq!(differences, Differences::new(), "buffer sizes and both ordered hook sequences match");
 }
 
 fn rejects_mutants(mode: ReplayMode) {
+  let (_, zero) = replay("mutantAcceptZero", mode);
+  assert_eq!(
+    zero,
+    differences_after(
+      "mutantAcceptZero",
+      &[("accepted", "true", "false"), ("beforeBind", "[ReceiveBufferSize]", "[]")]
+    )
+  );
   let (_, late) = replay("mutantLateReuse", mode);
   assert_eq!(
     late,

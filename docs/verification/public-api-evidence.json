@@ -10162,8 +10162,21 @@
     ],
     "scope": "The part of the selector port that the selection replay drives with a host of its own: opening a selector, connecting, waiting for an interest, closing a channel, the shutdown, and the events Ready and Closed."
   },
+  "io-socket-buffer-size": {
+    "lean": [
+      "tools/lean/product/IoSocketOption/Proofs.lean#buffer_size_refines"
+    ],
+    "mbt": [
+      "actor-io-socket-option"
+    ],
+    "quint": [
+      "crates/actor/domain/specs/interface/io_socket_option_contract.qnt#validBufferSize"
+    ],
+    "scope": "Receive and send buffers accept every positive i32 byte count unchanged. Zero and negative values produce no option."
+  },
   "io-socket-option": {
     "lean": [
+      "tools/lean/product/IoSocketOption/Proofs.lean#applies_in_refines",
       "tools/lean/product/IoSocketOption/Proofs.lean#inet_phase_refines",
       "tools/lean/product/IoSocketOption/Proofs.lean#socket_phase_refines"
     ],

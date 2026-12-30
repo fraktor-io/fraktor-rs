@@ -26,6 +26,7 @@ mod channel_slot;
 mod inet_option_kind;
 mod interest_wait;
 mod selector_capacity;
+mod socket_buffer_size;
 mod socket_option_kind;
 mod socket_option_phase;
 
@@ -39,5 +40,6 @@ pub use channel_slot::ChannelSlot;
 pub use inet_option_kind::InetOptionKind;
 pub use interest_wait::InterestWait;
 pub use selector_capacity::SelectorCapacity;
+pub use socket_buffer_size::socket_buffer_size;
 pub use socket_option_kind::SocketOptionKind;
 pub use socket_option_phase::SocketOptionPhase;

@@ -1,8 +1,11 @@
 /-
-The two hook sets in `crates/actor/domain/specs/interface/io_socket_option_contract.qnt`.
+Socket buffer sizes and hook sets in `crates/actor/domain/specs/interface/io_socket_option_contract.qnt`.
 Pekko v2.0.0, actor/src/main/scala/org/apache/pekko/io/, commit 9fbd2283b1cf701c90a1223bf621942c191db61f.
 -/
 namespace IoSocketOption.Spec
+
+/-- Both buffer options require at least one byte (Inet.scala:117-121,155-157). -/
+def validBufferSize (bytes : Int) : Prop := 1 ≤ bytes
 
 /-- The standard option names in Inet.scala:110-169 and Tcp.scala:67-103. -/
 inductive Setting where
