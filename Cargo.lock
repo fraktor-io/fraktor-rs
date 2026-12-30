@@ -483,30 +483,16 @@ name = "fraktor-cluster-sharding-domain"
 version = "0.3.0"
 
 [[package]]
-name = "fraktor-config"
-version = "0.3.0"
-dependencies = [
- "fraktor-config-adaptor-std",
- "fraktor-config-domain",
- "fraktor-config-kernel",
- "fraktor-config-port",
-]
-
-[[package]]
-name = "fraktor-config-adaptor-std"
-version = "0.3.0"
-dependencies = [
- "fraktor-config-kernel",
- "fraktor-config-port",
-]
-
-[[package]]
 name = "fraktor-config-domain"
-version = "0.3.0"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62e6aa257d1b8e5710901045318a4d6043de21b271f5086168298d3e36c201ab"
 
 [[package]]
 name = "fraktor-config-kernel"
-version = "0.3.0"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "745515fdf783543ad386d5f844b7fdbfa0a195a9269171a107a4ceefc6b294a8"
 dependencies = [
  "fraktor-config-domain",
  "fraktor-config-port",
@@ -514,7 +500,9 @@ dependencies = [
 
 [[package]]
 name = "fraktor-config-port"
-version = "0.3.0"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9186a6d7c8e04762c41c4c3c1ef0d083456dfca9468d20dfeb46550923f941d"
 
 [[package]]
 name = "fraktor-coordination"
