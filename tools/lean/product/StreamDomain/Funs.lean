@@ -2193,6 +2193,93 @@ def lifecycle.take_while_step.TakeWhileStep.of
     then ok lifecycle.take_while_step.TakeWhileStep.EmitAndComplete
     else ok lifecycle.take_while_step.TakeWhileStep.Complete
 
+/-- [fraktor_stream_domain::operators::limit_budget::{fraktor_stream_domain::operators::limit_budget::LimitBudget}::new]:
+    Source: 'crates/stream/domain/src/operators/limit_budget.rs', lines 31:2-33:3
+    Visibility: public -/
+def operators.limit_budget.LimitBudget.new
+  (max : Std.I64) : Result operators.limit_budget.LimitBudget := do
+  ok { max, left := max }
+
+/-- [fraktor_stream_domain::operators::limit_budget::{fraktor_stream_domain::operators::limit_budget::LimitBudget}::max]:
+    Source: 'crates/stream/domain/src/operators/limit_budget.rs', lines 37:2-39:3
+    Visibility: public -/
+def operators.limit_budget.LimitBudget.impl.max
+  (self : operators.limit_budget.LimitBudget) : Result Std.I64 := do
+  ok self.max
+
+/-- [fraktor_stream_domain::operators::limit_budget::{fraktor_stream_domain::operators::limit_budget::LimitBudget}::spend]:
+    Source: 'crates/stream/domain/src/operators/limit_budget.rs', lines 45:2-48:3
+    Visibility: public -/
+def operators.limit_budget.LimitBudget.spend
+  (self : operators.limit_budget.LimitBudget) (cost : Std.I64) :
+  Result (Bool × operators.limit_budget.LimitBudget)
+  := do
+  let i ← lift (core.num.I64.wrapping_sub self.left cost)
+  ok (i >= 0#i64, { self with left := i })
+
+/-- [fraktor_stream_domain::operators::limit_budget::{fraktor_stream_domain::operators::limit_budget::LimitBudget}::after_failure]:
+    Source: 'crates/stream/domain/src/operators/limit_budget.rs', lines 52:2-56:3
+    Visibility: public -/
+def operators.limit_budget.LimitBudget.after_failure
+  (self : operators.limit_budget.LimitBudget)
+  (outcome : supervision.supervision_outcome.SupervisionOutcome) :
+  Result operators.limit_budget.LimitBudget
+  := do
+  match outcome with
+  | supervision.supervision_outcome.SupervisionOutcome.DropAndPull => ok self
+  | supervision.supervision_outcome.SupervisionOutcome.ResetAndPull =>
+    ok { self with left := self.max }
+  | supervision.supervision_outcome.SupervisionOutcome.FailStage => ok self
+
+/-- [fraktor_stream_domain::operators::map_concat_step::{fraktor_stream_domain::operators::map_concat_step::MapConcatStep}::on_demand]:
+    Source: 'crates/stream/domain/src/operators/map_concat_step.rs', lines 39:2-47:3
+    Visibility: public -/
+def operators.map_concat_step.MapConcatStep.on_demand
+  (has_next : Bool) (upstream_closed : Bool) :
+  Result operators.map_concat_step.MapConcatStep
+  := do
+  if has_next
+  then ok operators.map_concat_step.MapConcatStep.PushNext
+  else
+    if upstream_closed
+    then ok operators.map_concat_step.MapConcatStep.Complete
+    else ok operators.map_concat_step.MapConcatStep.Pull
+
+/-- [fraktor_stream_domain::operators::map_concat_step::{fraktor_stream_domain::operators::map_concat_step::MapConcatStep}::behind_closed_upstream]:
+    Source: 'crates/stream/domain/src/operators/map_concat_step.rs', lines 52:2-58:3
+    Visibility: public -/
+def operators.map_concat_step.MapConcatStep.behind_closed_upstream
+  (has_next : Bool) : Result operators.map_concat_step.MapConcatStep := do
+  if has_next
+  then ok operators.map_concat_step.MapConcatStep.Wait
+  else ok operators.map_concat_step.MapConcatStep.Complete
+
+/-- [fraktor_stream_domain::operators::map_concat_step::{fraktor_stream_domain::operators::map_concat_step::MapConcatStep}::after_failure]:
+    Source: 'crates/stream/domain/src/operators/map_concat_step.rs', lines 62:2-75:3
+    Visibility: public -/
+def operators.map_concat_step.MapConcatStep.after_failure
+  (outcome : supervision.supervision_outcome.SupervisionOutcome)
+  (upstream_closed : Bool) (already_pulled : Bool) :
+  Result operators.map_concat_step.MapConcatStep
+  := do
+  match outcome with
+  | supervision.supervision_outcome.SupervisionOutcome.DropAndPull =>
+    if upstream_closed
+    then ok operators.map_concat_step.MapConcatStep.Complete
+    else
+      if already_pulled
+      then ok operators.map_concat_step.MapConcatStep.Wait
+      else ok operators.map_concat_step.MapConcatStep.Pull
+  | supervision.supervision_outcome.SupervisionOutcome.ResetAndPull =>
+    if upstream_closed
+    then ok operators.map_concat_step.MapConcatStep.Complete
+    else
+      if already_pulled
+      then ok operators.map_concat_step.MapConcatStep.Wait
+      else ok operators.map_concat_step.MapConcatStep.Pull
+  | supervision.supervision_outcome.SupervisionOutcome.FailStage =>
+    ok operators.map_concat_step.MapConcatStep.Fail
+
 /-- [fraktor_stream_domain::port::port_state::{fraktor_stream_domain::port::port_state::PortState}::new]:
     Source: 'crates/stream/domain/src/port/port_state.rs', lines 41:2-43:3
     Visibility: public -/

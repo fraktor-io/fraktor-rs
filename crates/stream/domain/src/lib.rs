@@ -39,6 +39,7 @@ pub mod graph_ops;
 pub mod hub;
 pub mod interpreter;
 pub mod lifecycle;
+pub mod operators;
 pub mod port;
 pub mod substream;
 pub mod supervision;

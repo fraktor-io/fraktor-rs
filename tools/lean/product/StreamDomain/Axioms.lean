@@ -199,3 +199,13 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.VirtualProcessor.run_spends
 #print axioms StreamDomain.Proofs.VirtualProcessor.wrapping_add_is_bmod
 #print axioms StreamDomain.Proofs.VirtualProcessor.buffered
+#print axioms StreamDomain.Proofs.budget_starts_with_the_limit
+#print axioms StreamDomain.Proofs.spend_subtracts_as_long
+#print axioms StreamDomain.Proofs.only_restart_gives_the_budget_back
+#print axioms StreamDomain.Proofs.budget_is_the_limit_without_the_costs
+#print axioms StreamDomain.Proofs.element_passes_iff_the_costs_fit
+#print axioms StreamDomain.Proofs.demand_goes_to_the_iterator_first
+#print axioms StreamDomain.Proofs.completion_waits_for_the_iterator
+#print axioms StreamDomain.Proofs.only_stop_fails_the_stage
+#print axioms StreamDomain.Proofs.failure_goes_on_with_the_upstream
+#print axioms StreamDomain.Proofs.pull_needs_an_open_idle_inlet
