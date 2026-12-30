@@ -18,13 +18,17 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::net::{IpAddr, SocketAddr, SocketAddrV6};
 
 use crate::kernel::io::dns::dns_resource_records::ResourceRecord;
 
+#[cfg(test)]
+#[path = "resolved_test.rs"]
+mod tests;
+
 /// The answer to a [`Resolve`](super::Resolve).
 ///
-/// Mirrors `DnsProtocol.Resolved`. Its `address()` chooses between IPv4 and IPv6 by a JVM system
-/// property and is not here yet.
+/// Mirrors `DnsProtocol.Resolved`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Resolved {
   name: String,
@@ -57,6 +61,26 @@ impl Resolved {
   #[must_use]
   pub fn records(&self) -> &[ResourceRecord] {
     &self.records
+  }
+
+  /// Returns the first IPv4 address of the records, or else the first IPv6 address, with `port`. `None` when
+  /// the records have no address.
+  ///
+  /// Mirrors `DnsProtocol.Resolved.address()` with the order that `IpVersionSelector` has by default.
+  #[must_use]
+  pub fn socket_address(&self, port: u16) -> Option<SocketAddr> {
+    let ipv4 = self.records.iter().find_map(|record| match record {
+      | ResourceRecord::A { ip: ip @ IpAddr::V4(_), .. } => Some(SocketAddr::new(*ip, port)),
+      | _ => None,
+    });
+    ipv4.or_else(|| {
+      self.records.iter().find_map(|record| match record {
+        | ResourceRecord::Aaaa { ip, scope_id, .. } => {
+          Some(SocketAddr::V6(SocketAddrV6::new(*ip, port, 0, scope_id.unwrap_or(0))))
+        },
+        | _ => None,
+      })
+    })
   }
 
   /// Returns the records that relate to the request and do not answer it.
