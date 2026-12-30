@@ -141,7 +141,7 @@ impl<Out: Send + 'static> Source<Out> {
 
 impl<Out: Send + 'static> Source<Out, Arc<dyn Subscriber<Out>>> {
   /// Creates a source that is materialized as the [`Subscriber`] it gets its elements from
-  /// (`Source.asSubscriber`, `Source.scala:712`).
+  /// (`Source.asSubscriber`, `Source.scala:712-713`).
   ///
   /// The subscriber takes one publisher, before or after the stream has started, and cancels every other
   /// one. Its signals run on the thread of the publisher.
@@ -153,7 +153,10 @@ impl<Out: Send + 'static> Source<Out, Arc<dyn Subscriber<Out>>> {
       let subscriber: Box<dyn Subscriber<Out>> = Box::new(processor);
       Ok((Arc::from(publisher), Arc::<dyn Subscriber<Out>>::from(subscriber)))
     });
-    Self { graph: GraphFragment::new(move |builder| Ok(builder.add_source_module(module))) }.named("subscriberSource")
+    let graph = GraphFragment::new(move |builder| {
+      Ok(builder.add_source_module(PortName::new("SubscriberSource", "out"), module))
+    });
+    Self { graph }.named("subscriberSource")
   }
 }
 
