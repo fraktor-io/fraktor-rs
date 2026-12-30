@@ -167,7 +167,7 @@ impl SerializationCheck {
     let bytes = serializer.to_binary(payload)?;
     let manifest = Serializers::manifest_for(&*serializer, payload, types)?;
     let copy = serialization.deserialize(&bytes, serializer.identifier(), &manifest)?;
-    Ok(Some(StatusReply::with_type_of(payload, copy)))
+    Ok(Some(StatusReply::retyped(payload.payload_type_id(), copy)))
   }
 
   // `NonFatal` of Pekko: a panic of a serializer fails the check too.

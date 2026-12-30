@@ -10,11 +10,18 @@ current_behavior: >-
   each `StatusReply<T>`. A `Message` tells only the `TypeId` of its payload, and there is no `TypeId` for
   "`StatusReply` of any `T`". `StatusReply::from_message` therefore names the types that it knows:
   `StatusReply<Message>`, the default form, and `StatusReply<StatusReplyAck>`, the type of `StatusReply::ack`.
-  `ActorRef::ask_with_status` and the serializer of remoting treat the two alike, with the same bytes. A reply of
-  any other `T`, such as `StatusReply<u32>`, successful or failed, ends the classic ask with
-  `StatusAskError::UnexpectedReply` and has no serializer (`NotSerializable`). It is never lost without a report.
-  A classic actor sends `StatusReply::success(Message::new(value))` instead. A typed ask in one system names its
-  `T` and is not concerned.
+  The classic `ActorRef::ask_with_status` and the built-in `MiscMessageSerializer` of remoting treat the two alike,
+  with the same bytes. A reply of any other `T`, such as `StatusReply<u32>`, successful or failed, ends the classic
+  ask with `StatusAskError::UnexpectedReply`. The built-in bindings of remoting have no row for it, so it is
+  reported as `NotSerializable` unless the application registers its own serializer for that concrete type through
+  `SerializationSetup`. It is never lost without a report. A classic actor sends
+  `StatusReply::success(Message::new(value))` instead.
+  A typed receiver names its type, so it takes more. An acknowledgement in either of the two types, successful or
+  failed, reaches a typed actor, a message adapter or an ask whose protocol is `StatusReply<StatusReplyAck>`. The
+  typed `ask_with_status` functions also take a `T` out of a `StatusReply<Message>`, for every `T`. A typed actor,
+  a message adapter or a plain ask whose protocol is `StatusReply<U>` for another `U` does not take a
+  `StatusReply<Message>`, because nothing there names `U` apart from the whole type. Typed messages in one system
+  keep their type and are not concerned.
   Contract of the bindings: `crates/remote/kernel/specs/interface/remote_serializer_fallback_contract.qnt`.
 issue: '#3757'
 resolution_plan: >-

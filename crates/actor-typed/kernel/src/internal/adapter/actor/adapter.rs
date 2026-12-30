@@ -34,6 +34,7 @@ use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Terminated as ClassicTerminated;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::pattern::StatusReply;
 use fraktor_actor_typed_domain::behavior::NextBehaviorStep;
 
 use crate::{
@@ -574,7 +575,8 @@ impl<T: Send + 'static> ActorAdapter<T> {
       // A raw classic PoisonPill is a `Signal` in `aroundReceive`, whatever `T` is.
       self.handle_signal(classic, &Signal::PoisonPill)?;
     } else {
-      match message.try_into_inner::<T>() {
+      // A classic actor and remoting may send an acknowledgement in another type than `T`.
+      match StatusReply::retyped(TypeId::of::<T>(), message).try_into_inner::<T>() {
         | Ok(message) => self.handle_message(classic, &mut Some(message))?,
         | Err(message) => {
           if let Some(message) = self.classic_message.and_then(|read| read(&message)) {

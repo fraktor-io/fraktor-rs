@@ -41670,6 +41670,9 @@ nodes:
     - test: reject_parallelism_below_one
       kind: auxiliary
       reason: "Verify every ActorFlow ask returns IllegalArgumentError for a parallelism below one, as Pekko's require does in mapAsync (#3040)."
+    - test: a_classic_status_reply_is_unwrapped_as_a_typed_one
+      kind: auxiliary
+      reason: "Verify ActorFlow takes the StatusReply<Message> of a classic actor or remoting, as Pekko's erased StatusReply allows (#3757)."
   goal: null
 - id: stream-typed/src/test/java/org/apache/pekko/stream/typed/javadsl/ActorSourceSinkCompileTest.java
   name: stream-typed:ActorSourceSinkCompileTest

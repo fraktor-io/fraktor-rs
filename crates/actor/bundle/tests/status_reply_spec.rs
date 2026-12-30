@@ -298,13 +298,29 @@ fn a_reply_reads_back_as_the_result_it_was_made_from() {
       assert_outcome(&reply, value);
       assert_eq!(reply.get_error().and_then(|error| error.downcast_ref::<TestError>()).map(|error| error.0), kept);
       assert_eq!(reply.error_type(), kept.map(|_| any::type_name::<TestError>()));
+      assert_eq!(flattened_error(&reply).as_deref().and_then(downcast::<TestError>).map(|error| error.0), kept);
     }
     for reply in [with_text, StatusReply::from_result(result)] {
       assert_outcome(&reply, value);
       assert_eq!(reply.get_error().and_then(|error| error.downcast_ref()).map(ErrorMessage::message), text);
       assert_eq!(reply.error_type(), text.map(|_| any::type_name::<ErrorMessage>()));
+      let flattened = flattened_error(&reply);
+      assert_eq!(flattened.as_deref().and_then(downcast::<ErrorMessage>).map(ErrorMessage::message), text);
     }
   }
+}
+
+fn downcast<'a, E: Error + 'static>(error: &'a (dyn Error + Send + Sync + 'static)) -> Option<&'a E> {
+  error.downcast_ref()
+}
+
+/// The error that a flattened future of `reply` fails with. It is the one that the reply carries.
+fn flattened_error(reply: &StatusReply<&'static str>) -> Option<Arc<dyn Error + Send + Sync>> {
+  let flattened = poll_ready(StatusReply::flatten_status_future(future::ready(Ok(reply.clone())))).err();
+  let taken = reply.clone().into_result().err();
+  assert!(flattened.iter().zip(&taken).all(|(flattened, taken)| Arc::ptr_eq(flattened, taken)));
+  assert_eq!(flattened.is_some(), taken.is_some());
+  flattened
 }
 
 fn assert_outcome(reply: &StatusReply<&'static str>, value: Option<&'static str>) {

@@ -627,7 +627,9 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
         | Err(boxed) => match boxed.downcast::<Message>() {
           | Ok(kernel_msg) => match kernel_msg.downcast_ref::<CarriedMessage<U>>().and_then(CarriedMessage::take) {
             | Some(value) => value,
-            | None => (*kernel_msg).try_into_inner::<U>().expect("message adapter received unexpected type"),
+            | None => StatusReply::retyped(TypeId::of::<U>(), *kernel_msg)
+              .try_into_inner::<U>()
+              .expect("message adapter received unexpected type"),
           },
           | Err(_) => panic!("message adapter received unexpected type"),
         },
@@ -639,6 +641,7 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
     if let Some(carried) = message.downcast_ref::<CarriedMessage<U>>() {
       return carried.take().map(|value| Box::new(value) as Box<dyn Any + Send>).ok_or(message);
     }
+    let message = StatusReply::retyped(TypeId::of::<U>(), message);
     message.try_into_inner::<U>().map(|value| Box::new(value) as Box<dyn Any + Send>)
   }
 
@@ -728,9 +731,7 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
     create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req + Send + 'static,
     map_response: impl Fn(Result<Res, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync + 'static,
   ) {
-    self.ask(target, response_timeout, create_request, move |res: Result<StatusReply<Res>, _>| {
-      map_response(res.and_then(StatusReply::into_result))
-    });
+    self.ask_erased(AskRequest::with_status(target, response_timeout, create_request, map_response));
   }
 
   /// Sends the result of `future`, adapted by `map_result`, to this actor.

@@ -5182,6 +5182,9 @@ pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::into_result(self) -> 
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::is_error(&self) -> bool	status-reply
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::is_success(&self) -> bool	status-reply
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::match_reply(reply: Option<&Self>) -> Option<Result<&T, &(dyn Error + Send + Sync + 'static)>>	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::retyped(target: TypeId, message: Message) -> Message	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::try_from_message(message: Message) -> Result<Self, Message>	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::typed_from_message(message: &Message) -> Option<Self>	status-reply
 pub fn fraktor_actor_kernel::kernel::pattern::UnsupportedRecipientError::recipient(&self) -> &str	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOpts::on_failure(child_props: Props, child_name: impl Into<String>, min_backoff: Duration, max_backoff: Duration, random_factor: f64) -> BackoffOnFailureOptions	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOpts::on_stop(child_props: Props, child_name: impl Into<String>, min_backoff: Duration, max_backoff: Duration, random_factor: f64) -> BackoffOnStopOptions	backoff-supervisor
@@ -6056,7 +6059,7 @@ pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::with_failure_cause(ca
 pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::with_logger_name(mut self, logger_name: String) -> Self	gap-actor-event
 pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::with_marker(mut self, marker: LogMarker) -> Self	gap-actor-event
 pub fn fraktor_actor_typed_kernel::pattern::AskPattern::ask<Req: 'static, Res: Clone + Send + 'static>(target: &ActorRef<Req>, timeout: Duration, _scheduler: &dyn Scheduler, create_request: impl FnOnce(ActorRef<Res>) -> Req) -> TypedAskFuture<Res>	typed-ask-pattern
-pub fn fraktor_actor_typed_kernel::pattern::AskPattern::ask_with_status<Req: 'static, Res: Clone + Send + 'static>(target: &ActorRef<Req>, timeout: Duration, scheduler: &dyn Scheduler, create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req) -> TypedStatusAskFuture<Res>	typed-ask-pattern
+pub fn fraktor_actor_typed_kernel::pattern::AskPattern::ask_with_status<Req: 'static, Res: Clone + Send + 'static>(target: &ActorRef<Req>, timeout: Duration, _scheduler: &dyn Scheduler, create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req) -> TypedStatusAskFuture<Res>	typed-ask-pattern
 pub fn fraktor_actor_typed_kernel::pattern::TypedAskFuture::await_result(&self, max: Duration) -> Res	typed-ask-pattern
 pub fn fraktor_actor_typed_kernel::pattern::TypedAskFuture::is_completed(&self) -> bool	typed-ask-pattern
 pub fn fraktor_actor_typed_kernel::pattern::TypedAskFuture::try_await_result(&self, max: Duration) -> Result<Res, AskError>	typed-ask-pattern
