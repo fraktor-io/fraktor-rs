@@ -1,14 +1,18 @@
 category: >-
   Environment (`no_std` has no socket type that all hosts share; approved by the owner on 2026-12-30, #3745)
 topic: Socket options that a user defines
-pekko_source: '`actor/src/main/scala/org/apache/pekko/io/Inet.scala:37-81,110-169`, `actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:69,77-80`, `actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:235`, `actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala:188-207`'
+pekko_source: '`actor/src/main/scala/org/apache/pekko/io/Inet.scala:37-81,110-169`, `actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:69,77-80`, `actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:235`, `actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala:188-207`, `actor/src/main/scala/org/apache/pekko/io/UdpListener.scala:47-52,58,66-69`, `actor/src/main/scala/org/apache/pekko/io/UdpSender.scala:46-53,72-75`, `actor/src/main/scala/org/apache/pekko/io/UdpConnection.scala:86,95-98`, `actor-tests/src/test/scala/org/apache/pekko/io/UdpIntegrationSpec.scala:109-140`'
 current_behavior: >-
   `Inet.SocketOption` and `SocketOptionV2` of Pekko are open, and their hooks get the socket of the JVM. The
   options of `Bind` and `Connect` in fraktor are `SocketOptions`, an ordered list of the standard options, and
   the transport applies each in its phase. A hook for the socket of one operating system belongs to the
   transport of its host. An option that fails before the connect ends as in Pekko: the commander gets
   `CommandFailed` with its own command and the cause, and the socket is closed. The contract is
-  `crates/actor/kernel/specs/interface/tcp_connection_contract.qnt`.
+  `crates/actor/kernel/specs/interface/tcp_connection_contract.qnt`. The same holds for the options of `Udp.Bind`,
+  `Udp.SimpleSender` and `UdpConnected.Connect`, and for a `DatagramChannelCreator`, which is an option too: the
+  transport makes the socket. The contracts are
+  `crates/actor/kernel/specs/interface/udp_transfer_contract.qnt` and
+  `crates/actor/kernel/specs/interface/udp_connected_contract.qnt`.
 issue: '#3745'
 resolution_plan: >-
   None for the commands. The constraint belongs to the platform. #3745 tracks the extension points of the hosts.
