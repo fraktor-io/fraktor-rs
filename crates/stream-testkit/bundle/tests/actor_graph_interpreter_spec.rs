@@ -62,7 +62,7 @@ use fraktor_stream_testkit::testkit::{PublisherEvent, SubscriberEvent, TestPubli
 
 use super::{
   restart_streams::Te,
-  stage_blueprint::{await_seq, StageBlueprint},
+  stage_blueprint::{await_seq, await_some, StageBlueprint},
   stream_system::StreamSystem,
   stream_test_kit_spec::dilated,
 };
@@ -159,6 +159,14 @@ impl TestProbe {
     let supervisor = system.supervisor().expect("a supervised materializer").actor_ref();
     supervisor.tell(StreamSupervisorCommand::GetChildren, self.actor.clone());
     self.children.recv_timeout(dilated(WAIT)).expect("the children of the supervisor")
+  }
+
+  /// Asks until the supervisor has no children, as `assertNoChildren` does (`StreamTestKit.scala:74-96`).
+  ///
+  /// One answer is not enough after `expect_terminated`. A watcher can hear of the end of a child
+  /// before the supervisor has handled it (`FaultHandling.scala:261-266`, `Mailbox.scala:262-292`).
+  fn await_no_children(&self, system: &StreamSystem) {
+    await_some("the supervisor to have no children", || self.children_of(system).is_empty().then_some(()));
   }
 
   fn watch(&self, target: &ActorRef) {
@@ -546,7 +554,7 @@ fn not_allow_a_second_subscriber() {
   assert_eq!(signals.recv_timeout(dilated(WAIT)), Ok("cancelled"));
 }
 
-/// `ActorGraphInterpreterSpec.scala:439-455`.
+/// `ActorGraphInterpreterSpec.scala:439-455`, and then the supervisor lets go of the actor.
 #[test]
 fn terminate_actor_graph_interpreter_when_initial_shell_completes_without_subfused_interpreters() {
   let mut system = StreamSystem::start();
@@ -557,7 +565,7 @@ fn terminate_actor_graph_interpreter_when_initial_shell_completes_without_subfus
     probe.watch(interpreter);
     probe.expect_terminated(interpreter);
   }
-  assert_eq!(probe.children_of(&system), []);
+  probe.await_no_children(&system);
 }
 
 /// `ActorGraphInterpreterSpec.scala:457-492`.
