@@ -23,10 +23,11 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef,
   io::{
     manager_ref,
-    tcp::protocol::{Bind, CommandFailed, Connect, Register, TcpCommand, TcpEvent},
+    tcp::protocol::{Bind, TcpCommand, TcpEvent},
     tcp::{TcpExtensionId, TcpSettings},
   },
 };
+use fraktor_actor_port::io::options::SocketOptions;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
@@ -41,17 +42,6 @@ pub fn address(port: u16) -> SocketAddr {
   (Ipv4Addr::LOCALHOST, port).into()
 }
 
-/// The answer to a command that failed.
-pub fn expect_failure(probe: &mut TestProbe) -> CommandFailed {
-  match probe.expect_msg_type_within::<TcpEvent>(wait()) {
-    | TcpEvent::CommandFailed(failed) => failed,
-    | other => panic!("{other:?} is no failure"),
-  }
-}
-
-/// An actor of a connection, and the handler that is registered at it.
-pub type Side = (ActorRef, TestProbe);
-
 /// The extension on a network in memory. Mirrors `TcpIntegrationSpecSupport.TestSetup`.
 pub struct TcpSetup {
   pub spec: FraktorSpec,
@@ -59,6 +49,7 @@ pub struct TcpSetup {
   pub io: ActorRef,
   pub endpoint: SocketAddr,
   pub bind_handler: TestProbe,
+  pub bind_options: SocketOptions,
 }
 
 impl TcpSetup {
@@ -69,35 +60,18 @@ impl TcpSetup {
     let id = TcpExtensionId::new(settings, Box::new(net.clone()));
     let io = manager_ref(&id, spec.system_mut()).expect("the extension starts");
     let (endpoint, bind_handler) = (address(4711), TestProbe::new(spec.system_mut()));
-    Self { spec, net, io, endpoint, bind_handler }
+    Self { spec, net, io, endpoint, bind_handler, bind_options: SocketOptions::default() }
   }
 
   /// Starts the listener, and returns it.
   pub fn bind_server(&mut self) -> ActorRef {
     let mut commander = self.probe();
-    bind(&self.io, &mut commander, Bind::new(self.bind_handler.ref_handle(), self.endpoint))
+    let command = Bind::new(self.bind_handler.ref_handle(), self.endpoint).with_options(self.bind_options.clone());
+    bind(&self.io, &mut commander, command)
   }
 
   pub fn probe(&mut self) -> TestProbe {
     TestProbe::new(self.spec.system_mut())
-  }
-
-  /// Connects to the listener, and returns the client side and the server side.
-  ///
-  /// Mirrors `establishNewClientConnection`.
-  pub fn establish(&mut self) -> (Side, Side) {
-    let mut commander = self.probe();
-    commander.send(&self.io, TcpCommand::Connect(Connect::new(self.endpoint)));
-    let (remote, client_address, client) = expect_connected(&mut commander);
-    assert_eq!(remote, self.endpoint);
-    let client_handler = self.probe();
-    client.tell(TcpCommand::Register(Register::new(client_handler.ref_handle())), client.no_sender());
-
-    let (remote, local, server) = expect_connected(&mut self.bind_handler);
-    assert_eq!((remote, local), (client_address, self.endpoint));
-    let server_handler = self.probe();
-    server.tell(TcpCommand::Register(Register::new(server_handler.ref_handle())), server.no_sender());
-    ((client, client_handler), (server, server_handler))
   }
 }
 

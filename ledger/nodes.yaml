@@ -7818,7 +7818,7 @@ nodes:
     module: actor-tests
     class: TcpIntegrationSpec
     test_cases_approx: 14
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -7829,14 +7829,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 15
+    ported: 15
+    passing: 15
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/tcp_integration_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/io/TcpListenerSpec.scala
   name: actor-tests:TcpListenerSpec
   kind: test

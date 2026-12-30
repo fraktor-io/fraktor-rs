@@ -16,85 +16,34 @@
 
 //! TCP connections in push mode, in an actor system with threads and on a network in memory.
 //!
-//! Parts of `TcpListenerSpec`, `TcpConnectionSpec` and `TcpIntegrationSpec`, whose other cases need pull
-//! mode, a half-closed connection or real sockets.
+//! Parts of `TcpConnectionSpec`, whose other cases need a half-closed connection or real sockets.
 
 mod support {
+  mod tcp_failure;
   mod tcp_net;
   mod tcp_setup;
+  mod tcp_sides;
+  mod tcp_talk;
+  pub(super) use tcp_failure::expect_failure;
   pub(super) use tcp_net::TcpNet;
-  pub(super) use tcp_setup::{address, bind, expect_connected, expect_failure, wait, Side, TcpSetup};
+  pub(super) use tcp_setup::{address, bind, expect_connected, wait, TcpSetup};
+  pub(super) use tcp_talk::{expect_ack, expect_bytes, expect_end, expect_termination, is_reset, write, Ack};
 }
 
-use std::num::NonZeroU32;
 use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, PoisonPill},
-  bytes::byte_string::ByteString,
-  io::tcp::protocol::{
-    Bind, CloseCommand, Connect, ConnectionClosed, Register, TcpCommand, TcpEvent, Write, WriteAck, WriteCommand,
-  },
+  io::tcp::protocol::{Bind, CloseCommand, Connect, ConnectionClosed, Register, TcpCommand, TcpEvent},
   io::tcp::TcpSettings,
   message::Message,
 };
-use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
-use fraktor_testkit::event_filter::EventFilter;
-use fraktor_testkit::test_kit::TestProbe;
+use fraktor_actor_port::io::errors::{IoError, IoErrorKind};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
-use support::{address, bind, expect_connected, expect_failure, wait, Side, TcpNet, TcpSetup};
-
-/// What a writer hears of its write.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Ack(u8);
-
-fn write(bytes: &[u8], ack: Ack) -> TcpCommand {
-  let write = Write::new(ByteString::from_array(bytes, 0, bytes.len())).with_ack(WriteAck::Ack(Message::new(ack)));
-  TcpCommand::Write(WriteCommand::from(write))
-}
-
-fn expect_ack(probe: &mut TestProbe, ack: Ack) {
-  assert_eq!(probe.expect_msg_type_within::<Ack>(wait()), ack);
-}
-
-/// Collects `length` bytes, however the connection splits them.
-fn expect_bytes(probe: &mut TestProbe, length: usize) -> Vec<u8> {
-  let mut bytes = Vec::new();
-  while bytes.len() < length {
-    match probe.expect_msg_type_within::<TcpEvent>(wait()) {
-      | TcpEvent::Received(part) => bytes.extend(part.to_vec()),
-      | other => panic!("{other:?} has no bytes"),
-    }
-  }
-  bytes
-}
-
-fn expect_end(probe: &mut TestProbe) -> ConnectionClosed {
-  probe.expect_msg_type_within::<ConnectionClosed>(wait())
-}
-
-fn is_reset(event: &ConnectionClosed) -> bool {
-  event.error_cause().is_some_and(|cause| cause.kind() == IoErrorKind::ConnectionReset)
-}
-
-fn expect_termination(setup: &mut TcpSetup, actors: &[&ActorRef]) {
-  let mut watcher = setup.probe();
-  for actor in actors {
-    watcher.watch(actor);
-    watcher.expect_terminated(actor, wait());
-  }
-}
-
-/// Each side writes, and the other one receives it. Mirrors `chitchat`.
-fn chat((client, client_handler): &mut Side, (server, server_handler): &mut Side) {
-  client_handler.send(client, write(b"Captain on the bridge!", Ack(1)));
-  expect_ack(client_handler, Ack(1));
-  assert_eq!(expect_bytes(server_handler, 22), b"Captain on the bridge!");
-  server_handler.send(server, write(b"For the king!", Ack(2)));
-  expect_ack(server_handler, Ack(2));
-  assert_eq!(expect_bytes(client_handler, 13), b"For the king!");
-}
+use support::{
+  address, bind, expect_ack, expect_bytes, expect_connected, expect_end, expect_failure, expect_termination, is_reset,
+  wait, write, Ack, TcpNet, TcpSetup,
+};
 
 fn all_closed(net: &TcpNet) -> bool {
   net.state().sockets.iter().all(|socket| socket.is_closed)
@@ -104,107 +53,6 @@ fn started(name: &str, settings: TcpSettings) -> TcpSetup {
   let mut setup = TcpSetup::new(name, settings);
   setup.bind_server();
   setup
-}
-
-// Ported from: actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala
-// - "The TCP transport implementation should allow connecting to and disconnecting from the test server"
-// - "... properly complete one client/server request/response cycle"
-#[test]
-fn each_side_gets_what_the_other_one_writes_and_hears_of_its_close() {
-  let mut setup = started("TcpPushChat", TcpSettings::new());
-  let (mut client, mut server) = setup.establish();
-  chat(&mut client, &mut server);
-
-  server.1.send(&server.0, CloseCommand::Close);
-
-  assert_eq!(expect_end(&mut server.1), ConnectionClosed::Closed);
-  assert_eq!(expect_end(&mut client.1), ConnectionClosed::PeerClosed);
-  expect_termination(&mut setup, &[&client.0, &server.0]);
-  setup.spec.terminate();
-}
-
-// Ported from: actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala
-// - "... properly handle connection abort from client side after chit-chat"
-#[test]
-fn an_abort_resets_the_other_side() {
-  let mut setup = started("TcpPushAbort", TcpSettings::new());
-  let (mut client, mut server) = setup.establish();
-  chat(&mut client, &mut server);
-
-  client.1.send(&client.0, CloseCommand::Abort);
-
-  assert_eq!(expect_end(&mut client.1), ConnectionClosed::Aborted);
-  assert!(is_reset(&expect_end(&mut server.1)));
-  expect_termination(&mut setup, &[&client.0, &server.0]);
-  setup.spec.terminate();
-}
-
-// Ported from: actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala
-// - "... properly handle connection abort via PoisonPill from server side"
-#[test]
-fn a_connection_that_is_stopped_resets_the_other_side() {
-  let mut setup = started("TcpPushPoison", TcpSettings::new());
-  let (mut client, server) = setup.establish();
-
-  server.1.send(&server.0, PoisonPill);
-
-  assert!(is_reset(&expect_end(&mut client.1)));
-  expect_termination(&mut setup, &[&client.0, &server.0]);
-  setup.spec.terminate();
-}
-
-// Ported from: actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala
-// - "... support waiting for writes with backpressure"
-#[test]
-fn a_long_write_is_acknowledged_once_and_arrives_whole() {
-  let settings = TcpSettings::new().with_direct_buffer_size(1024).expect("a small buffer");
-  let mut setup = started("TcpPushLongWrite", settings);
-  let (mut client, mut server) = setup.establish();
-  let bytes: Vec<u8> = (0..100_000_u32).map(|number| number.to_le_bytes()[0]).collect();
-
-  server.1.send(&server.0, write(&bytes, Ack(7)));
-
-  expect_ack(&mut server.1, Ack(7));
-  assert_eq!(expect_bytes(&mut client.1, bytes.len()), bytes);
-  server.1.send(&server.0, CloseCommand::Close);
-  assert_eq!(expect_end(&mut server.1), ConnectionClosed::Closed, "nothing came between the answers");
-  assert_eq!(expect_end(&mut client.1), ConnectionClosed::PeerClosed);
-  setup.spec.terminate();
-}
-
-// Ported from: actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala
-// - "... reply with CommandFailed when a connect socket option fails before connect"
-//
-// The option is the host's to apply. It can fail while the host takes the request, or later.
-#[test]
-fn an_option_that_fails_before_the_connect_ends_the_attempt() {
-  let mut setup = TcpSetup::new("TcpPushOption", TcpSettings::new().with_max_channels(NonZeroU32::new(1)));
-  let mut commander = setup.probe();
-  let failure = IoError::new(IoErrorKind::Unsupported, IoPhase::Configure).with_description("boom");
-  let net = setup.net.clone();
-
-  for is_late in [false, true] {
-    if is_late {
-      net.state().failure = Some(failure.clone());
-    } else {
-      net.state().refusal = Some(failure.clone());
-    }
-    let command = Message::new(TcpCommand::Connect(Connect::new(address(1))));
-    commander.send(&setup.io, command.clone());
-
-    let answer = commander.receive_one(wait()).expect("a connect is answered");
-    let Some(TcpEvent::CommandFailed(failed)) = answer.message().downcast_ref::<TcpEvent>() else {
-      panic!("{:?} is no failure", answer.message());
-    };
-    assert!(failed.command().is_same_object(&command), "{failed} has another command");
-    assert_eq!(failed.cause(), Some(&failure));
-    commander.await_cond(|| all_closed(&net), wait());
-    // The attempt has given its place back, which is the only one.
-    expect_termination(&mut setup, &[answer.sender()]);
-  }
-  assert_eq!(net.state().sockets.len(), 2, "each attempt had a socket");
-  setup.bind_server();
-  setup.spec.terminate();
 }
 
 #[test]
@@ -217,63 +65,6 @@ fn a_connect_that_nobody_accepts_names_the_cause() {
   let failed = expect_failure(&mut commander);
   assert_eq!(failed.cause().map(IoError::kind), Some(IoErrorKind::ConnectionRefused));
   assert!(all_closed(&setup.net));
-  setup.spec.terminate();
-}
-
-// Ported from: actor-tests/src/test/scala/org/apache/pekko/io/TcpListenerSpec.scala
-// - "A TcpListener must accept acceptable connections and register them with its parent"
-// - "... react to Unbind commands by replying with Unbound and stopping itself"
-#[test]
-fn a_listener_accepts_more_than_a_batch_and_ends_with_an_unbind() {
-  let batch = NonZeroU32::new(2).expect("two");
-  let mut setup = TcpSetup::new("TcpPushListener", TcpSettings::new().with_batch_accept_limit(batch));
-  let listener = setup.bind_server();
-  let net = setup.net.clone();
-  let key = net.state().sockets[0].key;
-
-  let mut accepted = Vec::new();
-  for port in 1..=5 {
-    let endpoint = net.state().wire();
-    net.arrive(key, endpoint, address(port));
-  }
-  for _ in 1..=5 {
-    let (remote, local, _) = expect_connected(&mut setup.bind_handler);
-    assert_eq!(local, setup.endpoint);
-    accepted.push(remote.port());
-  }
-  // The connections run at the same time, so their answers can overtake each other.
-  accepted.sort_unstable();
-  assert_eq!(accepted, [1, 2, 3, 4, 5]);
-
-  let mut commander = setup.probe();
-  commander.send(&listener, TcpCommand::Unbind);
-  let answer = commander.receive_one(wait()).expect("an unbind is answered");
-  assert!(matches!(answer.message().downcast_ref::<TcpEvent>(), Some(TcpEvent::Unbound)));
-  assert_eq!(answer.sender(), &listener);
-  assert!(net.state().sockets[0].is_closed, "the answer comes after the close");
-  expect_termination(&mut setup, &[&listener]);
-  setup.bind_server();
-  setup.spec.terminate();
-}
-
-// Ported from: actor-tests/src/test/scala/org/apache/pekko/io/TcpListenerSpec.scala
-// - "... drop an incoming connection if it cannot be registered with a selector"
-#[test]
-fn a_listener_closes_a_connection_that_finds_no_place() {
-  let mut setup = started("TcpPushDrop", TcpSettings::new().with_max_channels(NonZeroU32::new(1)));
-  let net = setup.net.clone();
-  let key = net.state().sockets[0].key;
-  let warning = EventFilter::warning().pattern(".*selector capacity limit.*").with_occurrences(1);
-
-  let endpoint = setup.spec.intercept(&warning, |_| {
-    let endpoint = net.state().wire();
-    net.arrive(key, endpoint, address(1));
-    endpoint
-  });
-
-  let mut probe = setup.probe();
-  probe.await_cond(|| net.state().endpoints[endpoint ^ 1].is_ended, wait());
-  assert!(!setup.bind_handler.msg_available(), "the handler hears nothing");
   setup.spec.terminate();
 }
 
