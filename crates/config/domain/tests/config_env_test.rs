@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit and property tests for the names of environment variables (#1017).
+//! Unit and property tests for the names of environment variables (#1017), and for the omissions that hide them
+//! (#3527).
 
-use fraktor_config_domain::env::{ForceKeyMangling, ListIndexProbe, MangleError};
+use fraktor_config_domain::env::{
+  EnvLookup, ForceKeyMangling, KnownOmission, ListIndexProbe, MangleError, OmissionMemory,
+};
 
 const PREFIX: &str = "CONFIG_FORCE_";
 
@@ -147,5 +150,49 @@ fn a_stopped_probe_does_not_change() {
     probe.record(present);
     assert_eq!(probe, stopped);
     assert_eq!((probe.index(), probe.count()), (None, 1));
+  }
+}
+
+#[test]
+fn only_a_nested_field_exposes_its_variable() {
+  assert_eq!([0, 1, 2, usize::MAX].map(EnvLookup::exposes_omission), [false, false, true, true]);
+}
+
+#[test]
+fn a_reference_shares_its_omissions_outside_merge_layers() {
+  let field = OmissionMemory::Shared;
+  assert!(field.follow().enter_container().follow().is_shared());
+  let layer = field.enter_layer();
+  assert!(!layer.is_shared());
+  assert!(layer.enter_container().is_shared());
+  assert!(!layer.enter_container().enter_layer().is_shared());
+  // Behind a reference of the layer, a list does not share again.
+  assert!(!layer.follow().enter_container().follow().enter_layer().enter_container().is_shared());
+}
+
+#[test]
+fn the_first_reader_that_shares_settles_the_path() {
+  for is_gone in [false, true] {
+    for first in [false, true] {
+      assert_eq!(OmissionMemory::Shared.passes_over(is_gone, Some(first)), first);
+      assert_eq!(OmissionMemory::Layer.passes_over(is_gone, Some(first)), is_gone);
+      assert_eq!(OmissionMemory::Apart.passes_over(is_gone, Some(first)), is_gone);
+    }
+    assert_eq!(OmissionMemory::Shared.passes_over(is_gone, None), is_gone);
+  }
+}
+
+#[test]
+fn a_private_omission_holds_until_a_variable_may_have_become_visible() {
+  let shared = KnownOmission::found(true, 0, 3, 2);
+  assert!(!shared.is_private());
+  assert!(shared.holds(true, 4, 1));
+  assert!(!shared.holds(false, 3, 2));
+  for private in [KnownOmission::found(false, 0, 3, 2), KnownOmission::found(true, 1, 3, 2)] {
+    assert!(private.is_private());
+    assert!(private.holds(false, 3, 2));
+    assert!(!private.holds(false, 4, 2));
+    assert!(!private.holds(false, 3, 1));
+    assert!(!private.holds(true, 3, 2));
   }
 }

@@ -759,17 +759,25 @@ pub const fn fraktor_cluster_sharding_domain::coordinator::RegionShards::region(
 pub const fn fraktor_cluster_sharding_domain::entity::AckTargets::new() -> Self	data-value
 pub const fn fraktor_config_domain::env::EnvLookup::closes_cycle(entered_again: bool, only_append: bool, own_field: bool) -> bool	config-kernel-env
 pub const fn fraktor_config_domain::env::EnvLookup::encloses(field_depth: usize, depth: usize, prefix: bool, reference: bool) -> bool	config-kernel-env
-pub const fn fraktor_config_domain::env::EnvLookup::exposes_omission(depth: usize, already_read: bool) -> bool	config-kernel-env
+pub const fn fraktor_config_domain::env::EnvLookup::exposes_omission(depth: usize) -> bool	config-kernel-env
 pub const fn fraktor_config_domain::env::EnvLookup::for_path(depth: usize, literal_dot: bool, list_suffix: bool) -> Self	config-kernel-env
 pub const fn fraktor_config_domain::env::EnvLookup::in_chain(self, look_back: Option<bool>, enclosing: Option<usize>) -> Self	config-kernel-env
 pub const fn fraktor_config_domain::env::EnvLookup::use_object(descendants: usize) -> bool	config-kernel-env
 pub const fn fraktor_config_domain::env::FieldOrder::extend(hash: u32, unit: u16) -> u32	config-kernel-env
 pub const fn fraktor_config_domain::env::FieldOrder::mask(fields: usize) -> u32	config-kernel-env
 pub const fn fraktor_config_domain::env::FieldOrder::rank(hash: u32, mask: u32) -> u32	config-kernel-env
+pub const fn fraktor_config_domain::env::KnownOmission::found(shares: bool, private_found: u64, exposures: u64, visits: usize) -> Self	config-kernel-env
+pub const fn fraktor_config_domain::env::KnownOmission::holds(self, shares: bool, now_exposures: u64, now_visits: usize) -> bool	config-kernel-env
+pub const fn fraktor_config_domain::env::KnownOmission::is_private(self) -> bool	config-kernel-env
 pub const fn fraktor_config_domain::env::ListIndexProbe::count(self) -> u64	config-env-domain
 pub const fn fraktor_config_domain::env::ListIndexProbe::index(self) -> Option<u64>	config-env-domain
 pub const fn fraktor_config_domain::env::ListIndexProbe::new() -> Self	config-env-domain
 pub const fn fraktor_config_domain::env::ListIndexProbe::record(&mut self, present: bool)	config-env-domain
+pub const fn fraktor_config_domain::env::OmissionMemory::enter_container(self) -> Self	config-kernel-env
+pub const fn fraktor_config_domain::env::OmissionMemory::enter_layer(self) -> Self	config-kernel-env
+pub const fn fraktor_config_domain::env::OmissionMemory::follow(self) -> Self	config-kernel-env
+pub const fn fraktor_config_domain::env::OmissionMemory::is_shared(self) -> bool	config-kernel-env
+pub const fn fraktor_config_domain::env::OmissionMemory::passes_over(self, is_gone: bool, settled: Option<bool>) -> bool	config-kernel-env
 pub const fn fraktor_config_domain::include::IncludeFinding::decide(documents: usize, is_required: bool) -> Self	config-include-limits
 pub const fn fraktor_config_domain::include::TargetBase::decide(name: PathVerdict, is_file: bool) -> Self	config-include-limits
 pub const fn fraktor_config_domain::literal::CopyText::decide(place: TextPlace, is_merge: bool, is_own_field: bool, refers_back: bool) -> Self	config-literal-domain
@@ -3051,7 +3059,9 @@ pub enum fraktor_cluster_sharding_domain::entity::EntityState<A>	data-value
 pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
 pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
 pub enum fraktor_config_domain::env::EnvLookup	config-kernel-env
+pub enum fraktor_config_domain::env::KnownOmission	config-kernel-env
 pub enum fraktor_config_domain::env::MangleError	config-env-domain
+pub enum fraktor_config_domain::env::OmissionMemory	config-kernel-env
 pub enum fraktor_config_domain::include::FileSelection	config-file-selection
 pub enum fraktor_config_domain::include::IncludeError	config-include-limits
 pub enum fraktor_config_domain::include::IncludeFinding	config-include-limits
@@ -10558,8 +10568,13 @@ pub fraktor_config_domain::env::EnvLookup::Blocked	config-kernel-env
 pub fraktor_config_domain::env::EnvLookup::Cut(usize)	config-kernel-env
 pub fraktor_config_domain::env::EnvLookup::List	config-kernel-env
 pub fraktor_config_domain::env::EnvLookup::Name	config-kernel-env
+pub fraktor_config_domain::env::KnownOmission::Private { exposures: u64, visits: usize }	config-kernel-env
+pub fraktor_config_domain::env::KnownOmission::Shared	config-kernel-env
 pub fraktor_config_domain::env::MangleError::BufferTooSmall	config-env-domain
 pub fraktor_config_domain::env::MangleError::LongUnderscoreRun	config-env-domain
+pub fraktor_config_domain::env::OmissionMemory::Apart	config-kernel-env
+pub fraktor_config_domain::env::OmissionMemory::Layer	config-kernel-env
+pub fraktor_config_domain::env::OmissionMemory::Shared	config-kernel-env
 pub fraktor_config_domain::include::FileSelection::Append(IncludeFormat)	config-file-selection
 pub fraktor_config_domain::include::FileSelection::Exact(IncludeFormat)	config-file-selection
 pub fraktor_config_domain::include::FileSelection::JsonThenConf	config-file-selection

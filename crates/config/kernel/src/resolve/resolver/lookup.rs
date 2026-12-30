@@ -102,17 +102,6 @@ impl Resolver<'_> {
     Ok(layers)
   }
 
-  pub(super) fn reads_removed_child(&mut self, path: &ConfigPath) -> bool {
-    if self.env.is_none() {
-      return false;
-    }
-    if let Some(&removed) = self.removed_before_lookup.get(path) {
-      return removed;
-    }
-    self.removed_before_lookup.insert(path.clone(), false);
-    false
-  }
-
   /// Looks `reference` up in the tree at its current place, and after the last place in the environment. Every value at
   /// its path ends the lookup, `null` as well (`HOCON.md:614-622,1008-1049,1534-1554`).
   pub(super) fn lookup(&mut self, reference: Reference<'_>, seen_links: &mut Vec<Link>) -> Result<Lookup, ConfigError> {
@@ -237,7 +226,11 @@ impl Resolver<'_> {
   ///
   /// Nothing is read when the reference closes a cycle: the field that it looks back in was itself entered by a look
   /// back or has no other definition, or a field around its path is a reference that is still being evaluated.
-  fn read_env(&mut self, reference: Reference<'_>, back: Option<usize>) -> Result<Option<ConfigValue>, ConfigError> {
+  pub(super) fn read_env(
+    &mut self,
+    reference: Reference<'_>,
+    back: Option<usize>,
+  ) -> Result<Option<ConfigValue>, ConfigError> {
     let Some(env) = self.env else {
       return Ok(None);
     };
@@ -593,6 +586,12 @@ impl Resolver<'_> {
       | Lookup::Tree(raw_sub) | Lookup::Environment(raw_sub) => {
         let sub_path = reference.target();
         let path = [sub_path.segments(), rest].concat();
+        if !rest.is_empty()
+          && self.visibility(&path, self.chain.start()).reads_final_value()
+          && self.is_gone(&ConfigPath::from_segments(path.clone())?)
+        {
+          return Ok(Some(ExtractOutcome::MissingInObject));
+        }
         let found = self.extract_path(&raw_sub, &path, sub_path.len(), seen_links)?;
         let place = self.visibility(sub_path.segments(), self.chain.start()).looks_back_from();
         let own = place.filter(|&place| !rest.is_empty() && self.active_layers[place].field == sub_path.segments());

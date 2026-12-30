@@ -3,15 +3,21 @@
 //! Lazy memoized substitution resolver backed by `fraktor-config-domain::resolve`.
 
 mod lookup;
+mod omissions;
 mod whole_value;
 
-use alloc::{borrow::Cow, collections::BTreeMap, string::String, vec::Vec};
+use alloc::{
+  borrow::Cow,
+  collections::{BTreeMap, BTreeSet},
+  string::String,
+  vec::Vec,
+};
 
 use core::mem::replace;
 
 use fraktor_config_domain::{
   concat::{ConcatDecision, ConcatKind},
-  env::{EnvLookup, FieldOrder},
+  env::{FieldOrder, OmissionMemory},
   merge::{OperandJoin, ValueKind},
   resolve::{
     cycle::{BackReference, CopiedEntry, CopiedReading, CycleEnd, ReferenceVisits},
@@ -96,7 +102,11 @@ pub(crate) fn resolve_object(
     id_paths: Vec::new(),
     memo: BTreeMap::new(),
     whole_values: BTreeMap::new(),
-    removed_before_lookup: BTreeMap::new(),
+    gone: BTreeSet::new(),
+    settled: BTreeMap::new(),
+    omissions: OmissionMemory::Shared,
+    private_omissions: 0,
+    exposures: 0,
     active_layers: Vec::new(),
     walks: Vec::new(),
     walk_cut: CycleCut::new(),
@@ -124,9 +134,16 @@ struct Resolver<'a> {
   memo: BTreeMap<ConfigPath, Remembered>,
   /// The concatenations that a path has led through, by their visit.
   whole_values: BTreeMap<u32, (ConfigValue, WholeValue)>,
-  /// A path first read while its parent still held the definition stays bound even after an omission.
-  /// A later read can use the environment without changing what the parent itself contains.
-  removed_before_lookup: BTreeMap<ConfigPath, bool>,
+  /// The nested fields without a value that the object around them has lost. Only filled with an environment.
+  gone: BTreeSet<ConfigPath>,
+  /// Whether the first reader of a path that shares its omissions found the field gone.
+  settled: BTreeMap<ConfigPath, bool>,
+  /// Whether the value being read shares its omissions.
+  omissions: OmissionMemory,
+  /// How many omissions were found that are not shared.
+  private_omissions: u64,
+  /// Grows whenever a variable may have become visible.
+  exposures: u64,
   active_layers: Vec<ActiveLayer>,
   /// The lookups that are under way, the outermost first.
   walks: Vec<PathWalk>,
@@ -166,7 +183,7 @@ impl Resolver<'_> {
     let mask = FieldOrder::mask(ordered.len());
     ordered.sort_by_cached_key(|(key, value)| {
       let hash = key.encode_utf16().fold(0, FieldOrder::extend);
-      (FieldOrder::rank(hash, mask), value.origin().line(), value.origin().offset())
+      (FieldOrder::rank(hash, mask), value.first_position())
     });
     self.resolve_in_order(obj, ordered, prefix, use_memo)
   }
@@ -183,7 +200,7 @@ impl Resolver<'_> {
     for (key, value) in entries {
       prefix.push(key.clone());
       let path = ConfigPath::from_segments(prefix.clone())?;
-      let slot = match self.memo.get(&path).cloned() {
+      let slot = match self.recall(&path) {
         | Some(cached)
           if !self.is_evaluated_inside(&path)
             && self
@@ -201,10 +218,7 @@ impl Resolver<'_> {
         omitted.push(path);
       }
     }
-    for path in omitted {
-      let removed = EnvLookup::exposes_omission(path.len(), self.removed_before_lookup.contains_key(&path));
-      self.removed_before_lookup.entry(path).or_insert(removed);
-    }
+    self.lose(omitted);
     Ok(obj.with_entries(out))
   }
 
@@ -249,11 +263,12 @@ impl Resolver<'_> {
       }
     }
     self.push_node(node_id)?;
+    let private_before = self.private_omissions;
     let result = self.eval_entry(path, value, use_memo, false);
     let is_final = self.pop_node(node_id);
     let slot = result?;
-    if use_memo && slot.is_memoized(is_final) {
-      self.memo.insert(path.clone(), Remembered::new(slot.clone(), path, value.clone()));
+    if use_memo {
+      self.remember(path, &slot, value, is_final, private_before);
     }
     Ok(slot)
   }
@@ -339,7 +354,9 @@ impl Resolver<'_> {
       | ConfigValue::List(items, origin) => {
         let carriers = self.carriers.enter(self.active_layers.len());
         let around = replace(&mut self.carriers, carriers);
-        let list = self.in_chain(self.chain.enter_list(), |resolver| resolver.eval_list(current_path, items, origin));
+        let list = self.with_omissions(self.omissions.enter_container(), |resolver| {
+          resolver.in_chain(resolver.chain.enter_list(), |resolver| resolver.eval_list(current_path, items, origin))
+        });
         self.carriers = around;
         list
       },
@@ -359,8 +376,10 @@ impl Resolver<'_> {
     let carriers = self.carriers.enter(depth);
     let around = replace(&mut self.carriers, carriers);
     self.entered.push(EnteredObject { path: prefix.clone(), carriers });
-    let resolved =
-      self.in_chain(self.chain.enter_object(depth), |resolver| resolver.resolve_entries(obj, &mut prefix, use_memo));
+    let resolved = self.with_omissions(self.omissions.enter_container(), |resolver| {
+      resolver
+        .in_chain(resolver.chain.enter_object(depth), |resolver| resolver.resolve_entries(obj, &mut prefix, use_memo))
+    });
     self.entered.pop();
     self.carriers = around;
     resolved.map(|entries| ResolvedSlot::Value(ConfigValue::Object(entries)))
@@ -466,6 +485,24 @@ impl Resolver<'_> {
   }
 
   fn eval_substitution(&mut self, reference: Reference<'_>) -> Result<ResolvedSlot, ConfigError> {
+    if !self.is_in_replacing_object(reference.target().segments()) {
+      return self.eval_reference(reference);
+    }
+    // A field without a value does not hide the variable when the object around it has replaced another value.
+    let in_tree = self.eval_reference(Reference { optional: true, ..reference })?;
+    if matches!(in_tree, ResolvedSlot::Omitted) {
+      if let Some(variable) = self.read_env(reference, None)? {
+        return self.finish_substitution(ResolvedSlot::Value(variable), reference);
+      }
+    }
+    if reference.optional {
+      return Ok(in_tree);
+    }
+    self.eval_reference(reference)
+  }
+
+  /// Evaluates a reference that reads the environment only when its lookup finds nothing.
+  fn eval_reference(&mut self, reference: Reference<'_>) -> Result<ResolvedSlot, ConfigError> {
     let (target_path, optional) = (reference.target(), reference.optional);
     let visibility = self.visibility(target_path.segments(), self.chain.start());
     let place = visibility.looks_back_from();
@@ -476,7 +513,7 @@ impl Resolver<'_> {
     // A field that is evaluated once more, in another field that has it as well, does not read a final value that it
     // is part of (`HOCON.md:684-694`).
     if is_final && !self.reads_removed_child(target_path) && !self.is_evaluated_inside(target_path) {
-      if let Some(cached) = self.memo.get(target_path).cloned() {
+      if let Some(cached) = self.recall(target_path) {
         return self.finish_substitution(cached.slot, reference);
       }
     }
@@ -527,13 +564,16 @@ impl Resolver<'_> {
       }
     }
     let chain = self.chain.follow(self.active_layers.len());
+    let private_before = self.private_omissions;
     let reference_visits = replace(&mut self.reference_visits, ReferenceVisits::follow(visits));
-    let result = self.in_chain(chain, |resolver| {
-      if is_final {
-        resolver.eval_entry(target_path, &raw_target, true, true)
-      } else {
-        resolver.eval_value(target_path, &raw_target, false)
-      }
+    let result = self.with_omissions(self.omissions.follow(), |resolver| {
+      resolver.in_chain(chain, |resolver| {
+        if is_final {
+          resolver.eval_entry(target_path, &raw_target, true, true)
+        } else {
+          resolver.eval_value(target_path, &raw_target, false)
+        }
+      })
     });
     self.reference_visits = reference_visits;
     if is_entered_again {
@@ -545,8 +585,8 @@ impl Resolver<'_> {
     let is_settled = self.pop_node(target_id);
     match result {
       | Ok(slot) => {
-        if is_final && slot.is_memoized(is_settled) {
-          self.memo.insert(target_path.clone(), Remembered::new(slot.clone(), target_path, raw_target));
+        if is_final {
+          self.remember(target_path, &slot, &raw_target, is_settled, private_before);
         }
         self.finish_substitution(slot, reference)
       },
@@ -856,8 +896,10 @@ impl Resolver<'_> {
       };
       let slot = match self.known_layer(current_path, layers, index) {
         | Some(known) => ResolvedSlot::Value(known),
-        | None => self.in_layer(current_path.segments(), layers, index, |resolver| {
-          resolver.eval_value(current_path, &visible, false)
+        | None => self.with_omissions(self.omissions.enter_layer(), |resolver| {
+          resolver.in_layer(current_path.segments(), layers, index, |resolver| {
+            resolver.eval_value(current_path, &visible, false)
+          })
         })?,
       };
       let ResolvedSlot::Value(value) = slot else {

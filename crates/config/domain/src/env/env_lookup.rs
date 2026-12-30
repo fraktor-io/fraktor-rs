@@ -62,9 +62,9 @@ impl EnvLookup {
     descendants != 0
   }
 
-  /// Only a child removed before the first lookup of its path leaves that path unbound.
+  /// A field at the top of the document hides its variable even when it has no value.
   #[must_use]
-  pub const fn exposes_omission(depth: usize, already_read: bool) -> bool {
-    depth > 1 && !already_read
+  pub const fn exposes_omission(depth: usize) -> bool {
+    depth > 1
   }
 }
