@@ -24,6 +24,7 @@ use crate::kernel::actor::logging::LogPublisher;
 use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::event::EventStreamBus;
 use crate::kernel::executor::ShardBoundary;
+use crate::kernel::runtime_setup::ManualRuntimeRequired;
 use crate::kernel::sync::{Arc, Weak};
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::supervision::FailureCatcher;
@@ -52,6 +53,8 @@ pub(crate) struct SystemPlatform {
   process_exit: Option<Arc<dyn ProcessExit>>,
   /// Whether the runtime of the system leaves nothing for a caller to drive.
   runs_itself: bool,
+  /// Whether only the caller moves the schedulers of the system.
+  caller_keeps_time: bool,
 }
 
 impl SystemPlatform {
@@ -70,6 +73,7 @@ impl SystemPlatform {
       shutdown_hooks: boundary.as_ref().and_then(|boundary| boundary.shutdown_hooks()),
       process_exit: boundary.and_then(|boundary| boundary.process_exit()),
       runs_itself: false,
+      caller_keeps_time: false,
     }
   }
 
@@ -79,25 +83,46 @@ impl SystemPlatform {
     self
   }
 
+  /// Notes whether only the caller moves the schedulers of the system, so that neither
+  /// its own one nor one of an extension gets a thread.
+  pub(crate) fn with_caller_keeps_time(mut self, caller_keeps_time: bool) -> Self {
+    self.caller_keeps_time = caller_keeps_time;
+    self
+  }
+
+  /// Returns whether only the caller moves the schedulers of the system.
+  pub(crate) fn caller_keeps_time(&self) -> bool {
+    self.caller_keeps_time
+  }
+
   /// Returns whether the runtime of the system leaves nothing for a caller to drive.
   pub(crate) fn runs_itself(&self) -> bool {
     self.runs_itself
   }
 
-  /// Refuses a caller that drives a system whose threads run it. A silent return
-  /// would let a test go on before the work has run.
+  /// Refuses a caller that drives a system whose threads run it.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ManualRuntimeRequired`] when the system runs itself.
+  pub(crate) fn require_caller_drives(&self) -> Result<(), ManualRuntimeRequired> {
+    if self.runs_itself {
+      return Err(ManualRuntimeRequired::new(self.system_name.clone()));
+    }
+    Ok(())
+  }
+
+  /// Refuses as [`require_caller_drives`](Self::require_caller_drives) does. A silent
+  /// return would let a test go on before the work has run.
   ///
   /// # Panics
   ///
   /// Panics when the system runs itself.
   #[track_caller]
   pub(crate) fn assert_caller_drives(&self) {
-    assert!(
-      !self.runs_itself,
-      "the actor system {} runs on the threads of its runtime, so no caller drives it: wait for what it does \
-       instead, or create it with ManualRuntimeSetup to drive it by hand",
-      self.system_name
-    );
+    if let Err(refusal) = self.require_caller_drives() {
+      panic!("{refusal}");
+    }
   }
 
   /// Attaches the system's uncaught failure handler to the platform's thread

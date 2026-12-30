@@ -119,7 +119,8 @@ impl ExtensionScheduler {
   }
 
   /// Starts the thread of `wheel` where the one of the system would have one, too:
-  /// on a platform with threads and something to wait on.
+  /// on a platform with threads and something to wait on, unless the runtime leaves the
+  /// time to the caller.
   fn start_thread(
     thread_name: &str,
     wheel: &Arc<LightArrayRevolverScheduler>,
@@ -129,7 +130,8 @@ impl ExtensionScheduler {
     let signals = setup.get::<DispatcherPrerequisites>().map(|prerequisites| prerequisites.signals().as_ref());
     let follows_platform_clock = setup.get::<ClockSetup>().is_none() && platform.has_clock();
     let threads = platform.thread_factory();
-    if !threads.has_threads() || (signals.is_none() && !follows_platform_clock) {
+    let goes_by_caller = platform.caller_keeps_time() || (signals.is_none() && !follows_platform_clock);
+    if !threads.has_threads() || goes_by_caller {
       return Ok(());
     }
     let (threads, release_log) = threads.for_managed_thread(thread_name);

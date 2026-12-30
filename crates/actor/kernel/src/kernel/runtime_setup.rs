@@ -18,11 +18,13 @@
 
 mod boundary_runtime_setup;
 mod default_runtimes;
+mod manual_runtime_required;
 mod prepared_boundary;
 mod runtime_source;
 
 pub use boundary_runtime_setup::BoundaryRuntimeSetup;
 #[cfg(not(any(target_os = "none", target_os = "unknown")))]
 pub use default_runtimes::DEFAULT_RUNTIMES;
+pub use manual_runtime_required::ManualRuntimeRequired;
 pub use prepared_boundary::PreparedBoundary;
 pub use runtime_source::RuntimeSource;

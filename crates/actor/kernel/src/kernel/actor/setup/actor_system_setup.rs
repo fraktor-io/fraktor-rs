@@ -117,7 +117,7 @@ impl ActorSystemSetup {
   }
 
   /// Returns the runtime that a setup of this set brings, if one does.
-  pub(crate) fn runtime_source(&self) -> Option<&dyn RuntimeSource> {
+  pub fn runtime_source(&self) -> Option<&dyn RuntimeSource> {
     self.iter().find_map(Setup::runtime_source)
   }
 
