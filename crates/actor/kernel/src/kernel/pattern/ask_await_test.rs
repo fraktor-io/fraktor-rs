@@ -137,7 +137,7 @@ fn an_awaited_status_ask_resolves_to_the_value_or_the_error_of_its_status_reply(
   let mut success = responder.ask_with_status("question", timeout);
   system.run_until_idle();
   assert!(poll(&mut success, &waker).is_pending());
-  reply(&replier, &responder, Message::new(StatusReply::success("value")));
+  reply(&replier, &responder, Message::new(StatusReply::success(Message::new("value"))));
   match poll(&mut success, &waker) {
     | Poll::Ready(Ok(value)) => assert_eq!(value.downcast_ref::<&str>(), Some(&"value")),
     | other => panic!("expected the success value, got {other:?}"),
@@ -145,7 +145,7 @@ fn an_awaited_status_ask_resolves_to_the_value_or_the_error_of_its_status_reply(
 
   let mut error = responder.ask_with_status("question", timeout);
   system.run_until_idle();
-  reply(&replier, &responder, Message::new(StatusReply::error_message("refused")));
+  reply(&replier, &responder, Message::new(StatusReply::<Message>::error_message("refused")));
   assert!(matches!(poll(&mut error, &waker), Poll::Ready(Err(StatusAskError::Reply(_)))));
 
   let mut unexpected = responder.ask_with_status("question", timeout);

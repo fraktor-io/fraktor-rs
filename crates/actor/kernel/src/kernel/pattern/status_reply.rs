@@ -14,11 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Success and failure envelopes for classic actor replies.
+//! Success and failure envelopes for actor replies.
 
 use alloc::boxed::Box;
 use alloc::string::{String, ToString};
-use core::any::Any;
 use core::error::Error;
 use core::fmt;
 use core::future::Future;
@@ -33,10 +32,25 @@ use core::any;
 #[path = "status_reply_test.rs"]
 mod tests;
 
-/// A classic actor reply carrying either a value or a recoverable error.
+/// An actor reply carrying either a value of type `T` or a recoverable error.
 ///
-/// The value uses classic actor message type erasure. An error keeps its
-/// concrete type so a recipient can downcast it.
+/// Mirrors `org.apache.pekko.pattern.StatusReply[+T]` (`StatusReply.scala:39`),
+/// which classic and typed actors share. An error keeps its concrete type so a
+/// recipient can downcast it.
+///
+/// A typed actor answers with the type its protocol names, such as
+/// `StatusReply<Cookies>`. A classic actor answers with `StatusReply<Message>`,
+/// the default: a classic reference erases the type of what it is told, so
+/// [`ActorRef::ask_with_status`](crate::kernel::actor::actor_ref::ActorRef::ask_with_status)
+/// and the remote serializer recognize no other `T`. The default does not
+/// steer type inference, so a classic actor wraps the value itself:
+///
+/// ```
+/// use fraktor_actor_kernel::kernel::{message::Message, pattern::StatusReply};
+///
+/// let reply: StatusReply = StatusReply::success(Message::new(42_u32));
+/// # assert!(reply.is_success());
+/// ```
 ///
 /// Its `Debug` is the reply's rendering: `Success(<value>)`, `Error(<text>)` for
 /// a text error, and `Error(<type>: <error's Debug>)` for any other error.
@@ -46,26 +60,19 @@ mod tests;
 /// error given to [`error`](Self::error), and renders the error only through
 /// its own `Debug`, so an error that hides its value from `Debug` stays hidden.
 /// The type name is the compiler's rendering and is not a stable string.
-pub struct StatusReply {
-  result: Result<Message, Arc<dyn Error + Send + Sync>>,
+#[derive(Clone)]
+pub struct StatusReply<T = Message> {
+  result: Result<T, Arc<dyn Error + Send + Sync>>,
   // The type name of the error, recorded where its concrete type is known.
   error_type: Option<&'static str>,
 }
 
-impl StatusReply {
-  /// Creates a successful reply carrying the given value.
-  pub fn success(value: impl Any + Send + Sync) -> Self {
-    Self::success_message(Message::new(value))
-  }
-
-  /// Creates a successful reply carrying an already wrapped message.
-  pub const fn success_message(message: Message) -> Self {
-    Self { result: Ok(message), error_type: None }
-  }
-
-  /// Creates a successful reply carrying the [StatusReplyAck] acknowledgement.
-  pub fn ack() -> Self {
-    Self::success(StatusReplyAck)
+impl<T> StatusReply<T> {
+  /// Creates a successful reply carrying `value`.
+  ///
+  /// Mirrors `StatusReply.success` (`StatusReply.scala:90`).
+  pub const fn success(value: T) -> Self {
+    Self { result: Ok(value), error_type: None }
   }
 
   /// Creates a failed reply whose error is an [ErrorMessage].
@@ -90,11 +97,7 @@ impl StatusReply {
   ///
   /// Pekko's Java API `fromCallable` is this function applied to the result
   /// of a closure that returns `Result`.
-  pub fn from_result<T, E>(result: Result<T, E>) -> Self
-  where
-    T: Any + Send + Sync,
-    E: Error,
-  {
+  pub fn from_result<E: Error>(result: Result<T, E>) -> Self {
     match result {
       | Ok(value) => Self::success(value),
       | Err(error) => {
@@ -113,11 +116,7 @@ impl StatusReply {
   /// Mirrors Pekko's `StatusReply.fromTryKeepException`. Pekko's Java API
   /// `fromCallableKeepException` is this function applied to the result of a
   /// closure that returns `Result`.
-  pub fn from_result_keep_error<T, E>(result: Result<T, E>) -> Self
-  where
-    T: Any + Send + Sync,
-    E: Error + Send + Sync + 'static,
-  {
+  pub fn from_result_keep_error<E: Error + Send + Sync + 'static>(result: Result<T, E>) -> Self {
     match result {
       | Ok(value) => Self::success(value),
       | Err(error) => Self::error(error),
@@ -139,7 +138,7 @@ impl StatusReply {
   /// # Errors
   ///
   /// Returns the error that a failed reply carries.
-  pub fn get_value(&self) -> Result<&Message, &(dyn Error + Send + Sync + 'static)> {
+  pub fn get_value(&self) -> Result<&T, &(dyn Error + Send + Sync + 'static)> {
     self.result.as_ref().map_err(Arc::as_ref)
   }
 
@@ -155,12 +154,17 @@ impl StatusReply {
   }
 
   /// Returns the outcome of a present reply. An absent reply matches neither outcome.
-  pub fn match_reply(reply: Option<&Self>) -> Option<Result<&Message, &(dyn Error + Send + Sync + 'static)>> {
+  pub fn match_reply(reply: Option<&Self>) -> Option<Result<&T, &(dyn Error + Send + Sync + 'static)>> {
     reply.map(Self::get_value)
   }
 
-  pub(super) fn result(&self) -> Result<Message, Arc<dyn Error + Send + Sync>> {
-    self.result.clone()
+  /// Consumes this reply and returns its value or the error it carries.
+  ///
+  /// # Errors
+  ///
+  /// Returns the error that a failed reply carries.
+  pub fn into_result(self) -> Result<T, Arc<dyn Error + Send + Sync>> {
+    self.result
   }
 
   /// Unwraps a future that delivers a [StatusReply].
@@ -173,12 +177,23 @@ impl StatusReply {
   /// Returns the error of `future`, or the error that a failed reply carries.
   pub async fn flatten_status_future(
     future: impl Future<Output = Result<Self, Arc<dyn Error + Send + Sync>>>,
-  ) -> Result<Message, Arc<dyn Error + Send + Sync>> {
+  ) -> Result<T, Arc<dyn Error + Send + Sync>> {
     future.await?.result
   }
 }
 
-impl fmt::Debug for StatusReply {
+impl StatusReply<StatusReplyAck> {
+  /// Creates a successful reply carrying the [StatusReplyAck] acknowledgement.
+  ///
+  /// Mirrors `StatusReply.ack` (`StatusReply.scala:80-85`). A classic actor
+  /// answers with `StatusReply::success(Message::new(StatusReplyAck))`
+  /// instead; see the type's documentation.
+  pub const fn ack() -> Self {
+    Self::success(StatusReplyAck)
+  }
+}
+
+impl<T: fmt::Debug> fmt::Debug for StatusReply<T> {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     match &self.result {
       | Ok(value) => write!(formatter, "Success({value:?})"),

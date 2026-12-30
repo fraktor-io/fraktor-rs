@@ -243,9 +243,11 @@ fn status_and_status_reply() {
   let reply = |manifest: &str, reply: StatusReply| read_back(&fixture, manifest, &Message::new(reply));
   let value =
     |message: &Message| message.downcast_ref::<StatusReply>().and_then(|reply| reply.get_value().ok().cloned());
-  let success = value(&reply("S", StatusReply::success(String::from("woho!")))).expect("a success");
+  let success = value(&reply("S", StatusReply::success(Message::new(String::from("woho!"))))).expect("a success");
   assert_eq!(text(&success), Some("woho!"));
-  assert!(value(&reply("SA", StatusReply::ack())).expect("a success").is::<StatusReplyAck>());
+  assert!(value(&reply("SA", StatusReply::success(Message::new(StatusReplyAck))))
+    .expect("a success")
+    .is::<StatusReplyAck>());
   let refused = reply("SM", StatusReply::error_message("boho!"));
   let error = refused.downcast_ref::<StatusReply>().and_then(StatusReply::get_error).expect("an error");
   assert_eq!(error.downcast_ref::<ErrorMessage>().expect("a text").message(), "boho!");

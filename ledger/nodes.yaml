@@ -7504,6 +7504,13 @@ nodes:
   rust:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/status_reply_spec.rs
+    tests_not_counted:
+    - test: a_reply_reads_back_as_the_result_it_was_made_from
+      kind: auxiliary
+      reason: 'Reads every constructor of the shared StatusReply back through every accessor, as evidence for its public API (#3757). Not an upstream case.'
+    - test: ask_with_status_reports_a_reply_that_does_not_carry_a_message
+      kind: auxiliary
+      reason: 'Pins which replies the classic ask unwraps: only StatusReply<Message>, because Rust keeps the type argument that the JVM erases (#3757). Not an upstream case.'
   goal: G0issue105
   verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java

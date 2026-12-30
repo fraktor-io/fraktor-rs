@@ -364,14 +364,16 @@ fn routers() -> Vec<Scenario> {
 /// Lines 148-151.
 fn status_replies() -> Vec<Scenario> {
   vec![
-    compared("StatusReply.success", StatusReply::success(string("woho!")), |reply| text(success_of(reply))),
-    compared("StatusReply.Ack", StatusReply::ack(), |reply| {
+    compared("StatusReply.success", StatusReply::success(Message::new(string("woho!"))), |reply| {
+      text(success_of(reply))
+    }),
+    compared("StatusReply.Ack", StatusReply::success(Message::new(StatusReplyAck)), |reply| {
       success_of(reply).downcast_ref::<StatusReplyAck>().copied()
     }),
-    compared("StatusReply.error(errorMessage)", StatusReply::error_message("boho!"), |reply| {
+    compared("StatusReply.error(errorMessage)", StatusReply::<Message>::error_message("boho!"), |reply| {
       cause_of::<ErrorMessage>(reply.get_error())
     }),
-    compared("StatusReply.error(exception)", StatusReply::error(test_exception("boho!")), |reply| {
+    compared("StatusReply.error(exception)", StatusReply::<Message>::error(test_exception("boho!")), |reply| {
       content_of_exception(&cause_of::<BoundError>(reply.get_error()))
     }),
   ]

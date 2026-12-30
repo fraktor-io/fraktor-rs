@@ -69,8 +69,8 @@ where
   vec![
     Message::new(Status::failure(failure.clone())),
     Message::new(Status::success_message(message())),
-    Message::new(StatusReply::error(failure.clone())),
-    Message::new(StatusReply::success_message(message())),
+    Message::new(StatusReply::<Message>::error(failure.clone())),
+    Message::new(StatusReply::success(message())),
     Message::new(Identify::from_message(message())),
     Message::new(ActorIdentity::new(failure.clone(), None)),
     Message::new(Some(message())),

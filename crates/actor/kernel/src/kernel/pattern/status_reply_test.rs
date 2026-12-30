@@ -22,7 +22,9 @@ use core::error::Error;
 use core::fmt;
 
 use super::StatusReply;
+use crate::kernel::message::Message;
 use crate::kernel::pattern::{ErrorMessage, StatusReplyAck};
+use crate::kernel::sync::Arc;
 
 // An error whose `Debug` and `Display` print only the message.
 use core::any;
@@ -46,9 +48,31 @@ impl Error for Unnamed {}
 #[test]
 fn a_success_renders_its_value_and_keeps_it() {
   let reply = StatusReply::success("woho");
+  assert!(reply.is_success() && !reply.is_error());
+  assert_eq!(format!("{reply:?}"), "Success(\"woho\")");
+  assert_eq!(reply.get_value().ok(), Some(&"woho"));
+  assert!(reply.get_error().is_none());
+  assert_eq!(reply.into_result().ok(), Some("woho"));
+  assert_eq!(StatusReply::ack().into_result().ok(), Some(StatusReplyAck));
+}
+
+#[test]
+fn a_reply_without_a_type_argument_carries_a_message() {
+  let reply: StatusReply = StatusReply::success(Message::new("woho"));
   assert_eq!(format!("{reply:?}"), format!("Success({:?})", reply.get_value().expect("a success")));
-  assert_eq!(reply.get_value().expect("a success").downcast_ref::<&'static str>(), Some(&"woho"));
-  assert!(StatusReply::ack().get_value().expect("a success").downcast_ref::<StatusReplyAck>().is_some());
+  let value = reply.into_result().expect("a success");
+  assert_eq!(value.downcast_ref::<&'static str>(), Some(&"woho"));
+}
+
+#[test]
+fn a_clone_shares_the_error_and_keeps_its_rendering() {
+  let reply = StatusReply::<u32>::error(Unnamed("boo"));
+  let clone = reply.clone();
+  assert_eq!(format!("{clone:?}"), format!("{reply:?}"));
+  assert_eq!(clone.error_type(), Some(any::type_name::<Unnamed>()));
+  let (error, cloned) = (reply.into_result().expect_err("a failure"), clone.into_result().expect_err("a failure"));
+  assert!(Arc::ptr_eq(&error, &cloned));
+  assert_eq!(cloned.downcast_ref::<Unnamed>(), Some(&Unnamed("boo")));
 }
 
 #[test]

@@ -93,7 +93,7 @@ fn the_nine_types_are_built_and_named_after_their_definitions() {
 
 #[test]
 fn a_status_reply_payload_is_reported_under_its_definition() {
-  let reported = Message::new(StatusReply::ack()).payload_type_name();
+  let reported = Message::new(StatusReply::success(Message::new(StatusReplyAck))).payload_type_name();
   assert_eq!(reported, STATUS_REPLY);
 
   let reported = Message::new(StatusReplyAck).payload_type_name();
@@ -127,6 +127,6 @@ fn a_dead_letter_names_a_status_reply_under_its_definition() {
     format!("Message [{payload}] from {test_actor} to {dead_actor} was not delivered. [1] dead letters encountered");
   let system = spec.system_mut();
   EventFilter::info().start(&expected).with_occurrences(1).intercept(system, || {
-    dead_actor.tell(StatusReply::ack(), test_actor.clone());
+    dead_actor.tell(StatusReply::success(Message::new(StatusReplyAck)), test_actor.clone());
   });
 }

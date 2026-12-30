@@ -206,7 +206,7 @@ fn status_failure_and_status_reply_error() {
   let cause = read.downcast_ref::<Status>().and_then(Status::cause).expect("a cause");
   assert_eq!(cause.downcast_ref::<BoundError>().expect("the type is kept").to_string(), "err");
 
-  let read = fixture.round_trip(NAME, &Message::new(StatusReply::error(error)));
+  let read = fixture.round_trip(NAME, &Message::new(StatusReply::<Message>::error(error)));
   let error = read.downcast_ref::<StatusReply>().and_then(StatusReply::get_error).expect("an error");
   assert_eq!(error.downcast_ref::<BoundError>().expect("the type is kept").to_string(), "err");
 }
@@ -263,7 +263,7 @@ fn a_received_stack_trace_is_sent_again() {
   let restart = SystemMessage::Recreate { cause: RestartCause::new(ActorError::from(error())) };
   for (serializer, message) in [
     (NAME, Message::new(Status::failure(error()))),
-    (NAME, Message::new(StatusReply::error(error()))),
+    (NAME, Message::new(StatusReply::<Message>::error(error()))),
     (SystemMessageSerializer::NAME, Message::new(restart)),
   ] {
     let written = fixture.serialize(serializer, &message);
