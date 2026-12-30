@@ -95,6 +95,7 @@ mod retry_flow_mbt_test;
 mod ring_buffer_readers_mbt_test;
 mod scan_partitioned_user_panic_mbt_test;
 mod seq_sink_mbt_test;
+mod sink_combinators_mbt_test;
 mod source_as_subscriber_mbt_test;
 mod source_queue_mbt_test;
 mod source_sink_mbt_test;

@@ -2545,6 +2545,7 @@ pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::with_
 pub const fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::attributes(&self) -> &Attributes	stream-subgraph-attributes
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Detacher::new() -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::attributes(&self) -> &Attributes	stream-subgraph-attributes
+pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::is_type_preserving_fan_out(&self) -> bool	stream-sink-combinators
 pub const fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::cross_island_edge_count(&self) -> usize	stream-graph-dsl-async-islands
 pub const fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::attributes(&self) -> &Attributes	stream-blueprint-reuse
 pub const fn fraktor_stream_kernel::kernel::graph_ops::StageRef::from_arc(arc: Arc<G>) -> Self	stream-blueprint-reuse
@@ -2635,6 +2636,7 @@ pub const fn fraktor_stream_kernel::kernel::operators::flatten::FlattenStage::me
 pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::empty() -> Self	stream-operator-builders-pending
 pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::failed(error: StreamError) -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::failing_materialization(error: StreamError) -> Self	stream-operator-builders-pending
+pub const fn fraktor_stream_kernel::kernel::operators::sink::CountSink::new() -> Self	stream-sink-combinators
 pub const fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage::new() -> Self	stream-switch-map
 pub const fn fraktor_stream_kernel::kernel::operators::windowing::IntersperseStage::new(start: Option<T>, inject: T, end: Option<T>) -> Self	stream-window-limit-ops
 pub const fn fraktor_stream_kernel::kernel::shape::BidiShape::bottom(&self) -> &FlowShape<I2, O2>	stream-bidi-identity
@@ -8281,16 +8283,29 @@ pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::with_attributes(mut se
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::as_publisher(fanout: bool) -> Self	stream-fanout-publisher-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::async_boundary(self) -> Self	gap-stream-dsl
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::cancelled() -> Self	stream-sink-combinators
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::collection() -> Self	stream-seq-sink
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::combine(sinks: Vec<Sink<In, Mat>>, fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In>, NotUsed>) -> Self	stream-sink-combinators
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::combine_many<Mat: Send + 'static>(first: Sink<In, Mat>, second: Sink<In, Mat>, rest: Vec<Sink<In, Mat>>, fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In>, NotUsed>) -> Self	stream-sink-combinators
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::combine_mat<Mat1: Send + 'static, Mat2: Send + 'static>(first: Sink<In, Mat1>, second: Sink<In, Mat2>, fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In>, NotUsed>, combine: impl Fn(Mat1, Mat2) -> Mat + Send + Sync + 'static) -> Self	stream-sink-combinators
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::contramap<In2: Send + 'static>(self, f: impl Fn(In2) -> In + Send + Sync + 'static) -> Sink<In2, Mat>	stream-sink-combinators
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::count() -> Self	stream-sink-combinators
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::exists(p: impl Fn(In) -> bool + Send + Sync + 'static) -> Self	stream-sink-combinators
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::forall(p: impl Fn(In) -> bool + Send + Sync + 'static) -> Self	stream-sink-combinators
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::foreach(f: impl Fn(In) + Send + Sync + 'static) -> Self	stream-sink-combinators
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::foreach_async<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Result<Self, StreamError> where Fut: Future<Output = Result<(), StreamError>> + Send + 'static	stream-foreach-async-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::from_materializer(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + Send + Sync + 'static) -> Sink<In, SinkValue<Mat>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::from_subscriber(subscriber: Arc<dyn Subscriber<In>>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::from_subscriber_factory(create: impl Fn() -> (Arc<dyn Subscriber<In>>, Mat) + Send + Sync + 'static) -> Self	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::head() -> Self	stream-last-reduce-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::ignore() -> Self	remote-outbound-streams
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::last() -> Self	stream-last-reduce-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::last_option() -> Self	stream-last-reduce-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::map_materialized_value<Mat2: Send + 'static>(self, map: impl Fn(Mat) -> Mat2 + Send + Sync + 'static) -> Sink<In, Mat2>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::never() -> Self	stream-sink-combinators
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::none(p: impl Fn(In) -> bool + Send + Sync + 'static) -> Self	stream-sink-combinators
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::pre_materialize(&self, materializer: &StreamMaterializer) -> Result<(Mat, Sink<In, NotUsed>), StreamError>	stream-sink-combinators
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::reduce(f: impl Fn(&mut In, In) + Send + Sync + 'static) -> Self	stream-last-reduce-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::seq() -> Self	stream-seq-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::source() -> Self	stream-source-sink-runtime
@@ -8515,6 +8530,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::create_logic_and_ma
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::initial_attributes(&self) -> Attributes	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::inlet_count(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::inlet_name(&self, port: usize) -> PortName	stream-graph-dsl-topology
+pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::is_type_preserving_fan_out(&self) -> bool	stream-sink-combinators
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::outlet_count(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::outlet_name(&self, port: usize) -> PortName	stream-graph-dsl-topology
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::shape(&self, stage: usize) -> Self::Shape	gap-stream-runtime
@@ -15181,6 +15197,7 @@ pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::UnfoldR
 pub struct fraktor_stream_kernel::kernel::operators::recover::RecoverSource<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::recover::RecoverStage<T>	stream-supervision-recovery
 pub struct fraktor_stream_kernel::kernel::operators::recover::RecoverWithStage<T>	stream-supervision-recovery
+pub struct fraktor_stream_kernel::kernel::operators::sink::CountSink<T>	stream-sink-combinators
 pub struct fraktor_stream_kernel::kernel::operators::sink::ForeachSink<T>	stream-operator-builders-pending
 pub struct fraktor_stream_kernel::kernel::operators::sink::OnCompleteSink<T>	stream-cancellation-lifecycle
 pub struct fraktor_stream_kernel::kernel::operators::sink::SinkCompletion	stream-map-async
