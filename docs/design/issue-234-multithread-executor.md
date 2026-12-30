@@ -1389,7 +1389,8 @@ before the next message: even with `throughput = 5` and 4 messages queued behind
 Messages recognized by `invoke` are `Kill`, `PoisonPill`, and DeathWatch notifications (`Arc<PendingTermination>`). Stale
 notifications absent from the executor table are skipped with `Continue` but still counted in `delivered` (current `run_one`
 returns `true` for them). `ActorSelectionMessage` and `StopDeadLetterListener` traverse the boundary and stay on
-`ManualTask::Envelope`.
+`ManualTask::Envelope`. (Since [#2446](https://github.com/fraktor-io/fraktor-rs/issues/2446) the boundary carries no
+messages and `ManualTask::Envelope` is gone. Every message goes to the mailbox of its recipient.)
 
 Messages queued behind `Kill` and `PoisonPill` are not processed in the same run (since `Yield` ends it): after `Kill`, they
 wait for parent decision (default decider `Stop` drains them to dead letters on `close`); after `PoisonPill`, `close` drains

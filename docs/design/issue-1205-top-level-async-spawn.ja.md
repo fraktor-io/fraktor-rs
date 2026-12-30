@@ -20,6 +20,8 @@ SupervisorSpec の「log pre-creation check failures」（L510-546）は、top-l
 
 ## 2. fraktor の今
 
+> この節とそのあとの節は、固定したリビジョンの fraktor について書いている。[#2446](https://github.com/fraktor-io/fraktor-rs/issues/2446) のあと、user guardian はセルとメールボックスを持つアクターである。メッセージも、`Supervise` も、子の失敗も、そのメールボックスで受ける。`ManualTask::Envelope`、`UserGuardianSupervise`、`UserTurn` はなくなった。
+
 `ActorSystem::actor_of`・`try_actor_of`・`actor_of_named` は `Executor::try_spawn_user` を呼ぶ。`try_spawn_user` は同期に作る。キューを作り（`try_spawn_at_reporting`・`try_spawn_router`）、`install_actor` で登録し、すぐ `Create` を積む。キューの失敗（#722、PR #1244）も Pool の routee の拒否（#1186、PR #1245）も、`Err(ActorCreationError::Configuration)` で返す。
 
 user guardian はセルも mailbox も持たない。guardian 宛ての通常のメッセージは `ManualTask::Envelope` として executor の作業の列に入り、`deliver` → `handle_guardian_message` で処理される。子の失敗は `ManualTask::UserGuardianFailure` として guardian の番に入る。guardian の番は `ManualTask::is_user_turn` が決め、`UserTurn` が同時に2つ走らないようにする。

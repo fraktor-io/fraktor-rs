@@ -1360,7 +1360,8 @@ enum AfterRun {
 `invoke` が見分けるメッセージは、`Kill`、`PoisonPill` と、DeathWatch の通知（`Arc<PendingTermination>`）である。通知は、
 今と同じく実行器の表で引き、表に無ければ（古い通知）配らずに `Continue` を返す。配らなくても、1 件取り出したことは
 `delivered` に数える（今の `run_one` は、この場合も `true` を返す）。`ActorSelectionMessage` と `StopDeadLetterListener` は
-境界を通るので、`ManualTask::Envelope` の側で今と同じに扱う。
+境界を通るので、`ManualTask::Envelope` の側で今と同じに扱う。（[#2446](https://github.com/fraktor-io/fraktor-rs/issues/2446) の
+あと、境界はメッセージを運ばず、`ManualTask::Envelope` はない。どのメッセージも、宛先のメールボックスに入る。）
 
 `Kill` と `PoisonPill` の後ろのメッセージは、同じ実行では処理されない（`Yield` で終わるため）。`Kill` なら親の判断のあとに
 回る（既定の decider は `Stop` なので、停止の `close` で dead letters へ行く）。`PoisonPill` なら停止の `close` で

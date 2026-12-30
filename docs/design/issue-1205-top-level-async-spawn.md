@@ -20,6 +20,8 @@ Pinned revisions: main `26e8f7b94`, Pekko v2.0.0 (`git -C "$PEKKO_REPO" show v2.
 
 ## 2. Current state in fraktor
 
+> This section and the ones after it describe fraktor at the pinned revision. Since [#2446](https://github.com/fraktor-io/fraktor-rs/issues/2446) the user guardian is an actor with a cell and a mailbox. It takes messages, `Supervise` and the failures of its children there, and `ManualTask::Envelope`, `UserGuardianSupervise` and `UserTurn` are gone.
+
 `ActorSystem::actor_of`, `try_actor_of`, and `actor_of_named` call `Executor::try_spawn_user`, which spawns synchronously. It creates the queue (`try_spawn_at_reporting` and `try_spawn_router`), registers the actor via `install_actor`, and immediately enqueues `Create`. Both queue creation failure (#722, PR #1244) and Pool routee rejection (#1186, PR #1245) return `Err(ActorCreationError::Configuration)`.
 
 The user guardian has no cell and no mailbox. Normal messages to the guardian enter the executor's task queue as `ManualTask::Envelope` and run through `deliver` to `handle_guardian_message`. Child failures enter the guardian's turn as `ManualTask::UserGuardianFailure`. `ManualTask::is_user_turn` determines guardian turns and prevents two `UserTurn` tasks from running at once.

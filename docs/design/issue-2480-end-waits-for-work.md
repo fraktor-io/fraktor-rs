@@ -7,12 +7,16 @@ the work wakes it. This page describes the protocol
 ([#2480](https://github.com/fraktor-io/fraktor-rs/issues/2480)), what a user can
 notice, and how it is checked.
 
-The boundary has carried no messages since
-[#2446](https://github.com/fraktor-io/fraktor-rs/issues/2446): a message goes to the
-mailbox of its recipient, or to the function of a function reference, on the thread of
-the sender. What this page says about envelopes at the boundary and about who polls it
-describes the code before that change. The model `system_end_waits_impl.qnt` has no
-such steps any more.
+[#2446](https://github.com/fraktor-io/fraktor-rs/issues/2446) has changed the code
+since. The guardians are actors with mailboxes, the end follows from their stops, and
+the boundary carries no messages: a message goes to the mailbox of its recipient, or to
+the function of a function reference, on the thread of the sender. The section
+[Verification](#verification) describes the model, the replay and the tests of the code
+as it is now, and so does [Memory order](#memory-order), except for the right to poll.
+The other sections describe the code before that change. Of what they say about the end,
+only the rules for the caller still hold: it drives, looks, registers its signal, looks
+again, and sleeps. The drive of the end from stage to stage, the list of runs that the end
+gathers, and the poll of the boundary are gone.
 
 These words are used below:
 
@@ -217,52 +221,45 @@ answer from outside can move the end on.
 The model is
 [`system_end_waits_impl.qnt`](../../crates/actor/kernel/specs/impl/system_end_waits_impl.qnt).
 One caller ends the system, two threads of a pool do its work, and a thread
-outside the system answers a termination hook or sends to an actor. A step is one
-access to shared state, or one section of a lock. The head of the file names the
+outside the system answers a termination hook. The head of the file names the
 code of Pekko that it follows and each deliberate change.
 
 ### Which code a step stands for
 
-| Step of the model | Code |
-| --- | --- |
-| `asks` | `ActorSystem::terminate_and_run`, the drop of an `ActorSystem` |
-| `asksForIt` | `ActorSystem::final_terminate`, which the coordinated shutdown calls in its last phase |
-| `sends`, `tries`, `hands` | `Mailbox::try_schedule`, `ManualExecutor::dispatch` |
-| `tells` | `ManualExecutor::wake_sleepers`, after a task has come into the list |
-| `handsOn` | `ManualExecutor::hand_end_on` |
-| `takesTicket`, `takesNudge`, `takes`, `enters` | `Executor::run_ticket`, `run_task` |
-| `returns`, `leavesFrame` | `Executor::run_ticket_task`, `RunGuard` |
-| `givenBack` | `ReservationTracker::release` |
-| `settles`, `moves`, `letsGo` | `Executor::advance_end_once` |
-| `gathers` | `SharedTables::gather_runs`, `SharedTables::leave_gathered` |
-| `reads1` to `reads3` | `Executor::end_has_no_work` |
-| `polls`, `reaches`, `lists`, `findsNothing` | `Executor::hand_boundary_to_pool`, `take_one_from_boundary` |
-| `closes`, `ends`, `callbackReturns` | `finish_if_ready`, `take_deferred_end`, `ReservationTracker::arm_completion` |
-| `tail` | `WakeWaiters` |
-| `look1` to `look4` | `Executor::pool_drain_decision` |
-| `registers`, `asleep`, `wakes` | `EndWait::look`, `EndWait::run` |
-| `posts` | `ShardBoundary::post` of a transport |
-| `keeps`, `handsBack` | a scheduler that keeps a run for a while. No code does that yet. |
+| Step of the replay | Function of the model | Code |
+| --- | --- | --- |
+| `Asks` | `asks` | `ActorSystem::terminate_and_run`, until the caller leaves or asks for a signal |
+| `GoesOn` of the caller | `callerSignalReady` | `EndWait::look`, from the signal that is made to the second look |
+| `Wakes` | `callerWakes` | `EndWait::run`, from the sleep to the next look |
+| `Takes` | `workerTakes` | a thread of the pool takes the mailbox of the actor, or the task that runs the termination callbacks |
+| `GoesOn` of a thread | `workerGoesOn` | `receive` or `post_stop` of the actor returns, or a callback does |
+| `Posts` | `hookPosts` | a hook tells `/system` `TerminationHookDone` |
+| `Rest` | | nothing moves any more |
 
-`live` of the model is the count of `ReservationTracker`, `list` the queue of
-`ManualExecutor`, `boxed` the runs that wait in their mailboxes, `frame` the
-`active_runs`, `driver`, `owed`, and `due` the fields of `SystemLifecycle`, and
-`registered` the flag of `SettleAttention`.
+The guardians run in the steps of the caller (`driveGuardians`, `EndWait::drive`),
+because their dispatcher has no executor in the replay. When `/` has stopped, the
+callbacks go to the pool (`Executor::root_guardian_ended`), and the end completes after
+them (`Executor::finish_after_termination_callbacks`).
+
+`live` of the model is the count of `ReservationTracker`, `tickets` the queue of the
+pool, and `registered` and `raised` are the signal of the caller.
 
 ### What the replay sees of each step
 
 The [replay](../../crates/actor/kernel/src/kernel/executor/system_end_waits_mbt_test.rs)
 gives every context of the model a thread of its own and a real system. The pool,
-the boundary, the signal, and the actor belong to the replay. A thread stops where
-the system calls one of them.
+the signal, the actor, the hook, and the callback belong to the replay. A thread stops
+where the system calls one of them.
 
-| Steps | How they are checked |
-| --- | --- |
-| the request, a ticket that is taken, `receive` and `post_stop` of the actor, the callback, the poll of the boundary, the look of a drive at an open hook, the making of the signal, the sleep, the post, the wake | compared right after the step: the count, the waiting work, the run frames, the stage, who drives, who sleeps, whether the signal is raised, the completion, and where each thread stands |
-| entering and leaving the run frame, giving a place in the count back, the four parts of a look, the close | together, when the call reaches its next stop |
-| what another thread does between two of those steps | not reachable without a hook in production code. The model covers it, and the unit tests (formerly `end_stage_work_test.rs`, superseded by #2446 Stage 2 guardian actors) set up some of these moments on real code |
-| the steps of a sender from its place in the count to the hand-over of its run | the same, and loom runs the real mailbox with the real count ([`unlocked_send_loom.rs`](../../tools/kernel-loom-tests/tests/unlocked_send_loom.rs)) |
-| a run that a scheduler keeps | not reachable, because no scheduler does it yet |
+After each step it compares the count, the number of runs that wait for the pool,
+whether the actor has stopped, whether the end has completed, whether a caller sleeps
+and its signal is raised, and where each thread stands. The random walks have to take
+every step of the table.
+
+What another thread does inside a step is not reachable without a hook in production
+code. loom covers the count and the signal (see [The memory order](#the-memory-order)),
+and it runs the real mailbox with the real count
+([`unlocked_send_loom.rs`](../../tools/kernel-loom-tests/tests/unlocked_send_loom.rs)).
 
 Two tests run the same wait on the real pools, with threads that nobody stops:
 `terminate_and_run_sleeps_until_the_run_on_a_thread_pool_ends` and its counterpart
@@ -271,40 +268,20 @@ for the fork-join pool, in
 
 ### Broken versions
 
-Each fault switches one rule of the protocol off. The head of the model says which.
-The number is the length of the shortest schedule that breaks the invariant, from a
-complete breadth-first search. A star marks a fault that a replayed schedule shows
-on the real code.
+Each defect switches one rule off. Its run breaks the contract of the model
+(`system_end_waits_rules`), and its replay differs from the real system at the named
+step.
 
-| Invariant | Says | Broken by |
-| --- | --- | --- |
-| `countsEveryPiece` | the count is the number of pieces of live work | `keptUncounted` 1, `countsAfterTheBit` 5, `taskUncounted`\* 9 |
-| `endWaitsForWork` | the end completes after the last piece of work and after its callbacks | `taskUncounted`\* 25 |
-| `stageWaitsForWork` | no stage of the end passes work that was left when the drive looked | `boundaryFirst` 17, `passesAPoll` 21 |
-| `endCallsBack` | the end completes only after the termination callbacks | `armsAtTheClose`\* 16 |
-| `staysToTheEnd` | the caller returns when the end is complete, or when it waits for an answer from outside | `looksAtTheCount`\* 15, `keptUncounted` 18, `countsAfterTheBit` 24, `leavesNoMark` 32, `tablesFirst` 35, `countFirst` 36 |
-| `sleeperIsWoken` | when nothing moves any more, a caller that sleeps has been woken | `looksThenRegisters`\* 38, `lastIsSilent`\* 42, `tailIsSilent`\* 45 |
-| `sleeperSeesTheList` | no task waits in the list behind a caller that sleeps on | `listIsSilent`\* 20, `gatherIsSilent` 20 |
-| `endGoesOn` | without the caller the pool takes the end as far as it goes | `forgetsTheDebt` 56, `losesInSilence` 74 |
+| Defect | What it does | Rule of the contract | The replay differs at |
+| --- | --- | --- | --- |
+| `lastIsSilent` | the last piece of work wakes nobody | a caller that sleeps is woken (`missedWake`) | `GoesOn`: the real signal is raised |
+| `looksThenRegisters` | the caller sleeps without the second look | the same | `GoesOn`: the real caller does not sleep |
+| `armsAtTheClose` | the end completes before its callbacks have run | the end completes after its callbacks (`completedBeforeCallback`) | `Wakes`: the real end has not completed |
 
-The search for `endGoesOn` starts where a caller of `terminate` does not wait. In
-the other scopes the caller itself is there until the end.
-
-The faults without a star need a step between two stops of one call. These check
-the real code instead:
-
-| Fault | Check |
-| --- | --- |
-| `passesAPoll` | `a_message_on_its_way_from_the_boundary_into_the_list_is_work` |
-| `boundaryFirst` | `a_message_that_a_run_leaves_at_the_boundary_during_a_look_is_work` |
-| `gatherIsSilent` | `a_run_that_the_end_takes_out_of_its_mailbox_wakes_a_waiting_caller` |
-| `countFirst` | `a_waiting_caller_finds_the_envelope_that_another_context_polls` |
-| `tablesFirst` | the signature of `look_at_end`, which takes the count that was read before |
-| `leavesNoMark` | `a_waiting_caller_finds_the_end_due_before_the_last_task_has_settled` |
-| `forgetsTheDebt` | `termination_drive_handoff.qnt` (superseded by #2446 Stage 2) and its replay |
-| `countsAfterTheBit` | `whoever_loses_the_bit_to_a_run_finds_it_in_the_count`, and `loom_finds_the_run_that_counts_only_after_it_has_the_bit` for the broken order |
-| `losesInSilence` | `a_thread_of_the_pool_starts_the_end_that_was_left_to_a_sender`, and `a_sender_whose_executor_unwinds_hands_the_end_on` for a run that no executor took |
-| `keptUncounted` | nothing yet, because no scheduler keeps a run |
+The former model had more defects: of the drive of the end, of the list of runs, and
+of the poll of the boundary. They went with the code that they broke, and so did the
+unit tests that set them up, such as
+`a_waiting_caller_finds_the_end_due_before_the_last_task_has_settled`.
 
 ### The memory order
 
@@ -338,32 +315,19 @@ returns only when none of the inputs calls for more.
 
 ### Bounds
 
-- The complete searches have one caller, two threads of the pool, one thread
-  outside, one actor with one message, and at most one envelope. Two scopes have a
-  second actor, whose run leaves that envelope at the boundary. In two scopes the
-  thread outside sends to the first actor whenever it finds the bit free, and in one a
-  scheduler keeps a run for a while. Both do so only as long as no more than one ticket
-  lies unused. In one scope the caller waits before the end is asked for, and the run
-  waits in its mailbox. The others have the run in the list from the start.
-- CI checks three steps with Apalache on every pull request that touches the model,
-  and more in the full run.
-- In the model every message for a guardian goes to the list of the pool, except
-  those of a transport. Where the default dispatcher has no executor, only the caller
-  delivers to the guardians, and
-  `a_message_for_a_guardian_wakes_a_waiting_caller` checks that it wakes for that.
+- The model has one caller, two threads of the pool, one thread outside, and one actor
+  with one message. Its guardians run on the thread of the caller.
+- CI proves the invariant by induction with Apalache: it holds at the start, and one step
+  from any state that keeps it keeps it (`system_end_waits_induction`).
 - The model leaves out timers, for which
   `a_timer_that_becomes_the_first_one_wakes_a_waiting_caller` checks the wake-up on
-  the real code, a run whose code unwinds, the tickets and their refusals
+  the real code, a run whose code unwinds, the mailboxes and their refusals
   ([`dispatcher_direct_run_impl.qnt`](../../crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt)),
-  the turns of the guardians
-  (`dispatcher_tickets.qnt`, superseded by #2446 Stage 2 guardian actors),
-  for which `the_end_of_a_delivery_to_the_system_guardian_wakes_a_waiting_caller` and
-  `terminate_and_run_inside_a_delivery_of_a_guardian_leaves_the_next_one` check the look
-  on the real code,
-  the debt of a settle beside the termination callbacks
-  (`termination_drive_handoff.qnt`), and the internal tasks
-  ([`pool_drain_idle.qnt`](../../crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt)).
+  and the internal tasks
+  ([`pool_drain_idle_impl.qnt`](../../crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt)).
+- Where the default dispatcher has no executor, only the caller runs the guardians.
+  `a_message_for_a_guardian_wakes_a_waiting_caller` checks that it wakes for that, and
+  `terminate_and_run_inside_a_delivery_of_a_guardian_leaves_the_next_one` that a caller
+  inside such a run does not wait for itself.
 - The model treats every access as one step for all threads. loom checks the
   memory order that this needs.
-- The complete searches ran with `quint verify --backend tlc` of Quint 0.35.0. Those
-  for the numbers of the table had one worker, so the schedules are the shortest.
