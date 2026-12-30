@@ -38724,9 +38724,9 @@ nodes:
     module: stream-tests
     class: SinkForeachAsyncSpec
     test_cases_approx: 7
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec', 'expect-msg', 'expect-no-message', 'test-probe', 'test-latch']
@@ -38735,14 +38735,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/sink_foreach_async_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkForeachParallelSpec.scala
   name: stream-tests:SinkForeachParallelSpec
   kind: test
