@@ -38,6 +38,7 @@ mod port_slot;
 mod priority_draw;
 mod priority_pick;
 mod wire_tap_branch;
+pub mod zip_with;
 pub mod zip_with_n;
 
 pub use balance_demand::BalanceDemand;

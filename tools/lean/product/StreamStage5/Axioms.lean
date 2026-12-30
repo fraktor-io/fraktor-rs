@@ -16,6 +16,7 @@ import StreamStage5
 #print axioms StreamStage5.Proofs.broadcast_eager_cancel_respects_non_eager_mask
 #print axioms StreamStage5.Proofs.broadcast_eager_finish_cancels
 #print axioms StreamStage5.Proofs.broadcast_last_downstream_always_cancels
+#print axioms StreamStage5.Proofs.broadcast_leaving_output_owes_no_pull
 #print axioms StreamStage5.Proofs.broadcast_pulls_upstream_iff_pending_zero
 #print axioms StreamStage5.Proofs.broadcast_never_pulls_twice
 #print axioms StreamStage5.Proofs.broadcast_on_pull_decrements_pending

@@ -293,3 +293,13 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.ZipDemand.last_elements_get_their_row
 #print axioms StreamDomain.Proofs.ZipDemand.only_stop_fails
 #print axioms StreamDomain.Proofs.ZipDemand.dropped_row_keeps_the_demand
+#print axioms StreamDomain.Proofs.ZipWith.push_counts_one_more
+#print axioms StreamDomain.Proofs.ZipWith.counts_follow_the_inputs
+#print axioms StreamDomain.Proofs.ZipWith.calls_the_function_iff_demand_and_every_input
+#print axioms StreamDomain.Proofs.ZipWith.push_takes_one_from_pending
+#print axioms StreamDomain.Proofs.ZipWith.pull_adds_every_input_to_pending
+#print axioms StreamDomain.Proofs.ZipWith.calls_the_function_iff_pending_is_zero
+#print axioms StreamDomain.Proofs.ZipWith.result_uses_up_the_demand
+#print axioms StreamDomain.Proofs.ZipWith.dropped_elements_leave_the_demand
+#print axioms StreamDomain.Proofs.ZipWith.completes_with_an_input_without_element
+#print axioms StreamDomain.Proofs.ZipWith.an_ended_input_still_has_its_element

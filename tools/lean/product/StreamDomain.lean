@@ -23,3 +23,4 @@ import StreamDomain.TimerNumbers
 import StreamDomain.VirtualProcessor
 import StreamDomain.StatefulMapConcat
 import StreamDomain.ZipDemand
+import StreamDomain.ZipInputs
