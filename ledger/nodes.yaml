@@ -32234,10 +32234,11 @@ nodes:
     module: stream-tests
     class: BoundedSourceQueueSpec
     test_cases_approx: 12
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 12 upstream cases (BoundedSourceQueueSpec.scala:39-243). #3652 fixed the cause that later offers get (BoundedSourceQueue.scala:64-67). There is no Source::queue and no Source::create yet, so the spec builds both from the production BoundedQueueStage as Source.scala:935-936,969-979 does."
   needs:
     testkit: ['extends-stream-spec', 'await-assert', 'stream-testkit']
     premise_flags: ['thread-sleep', 'eventually']
@@ -32245,13 +32246,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 12
+    ported: 12
+    passing: 12
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/bounded_source_queue_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/io/ByteStringParserSpec.scala
   name: stream-tests:ByteStringParserSpec
@@ -32644,10 +32645,11 @@ nodes:
     module: stream-tests
     class: EagerFutureSinkSpec
     test_cases_approx: 15
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 15 upstream cases (EagerFutureSinkSpec.scala:36-191). #3658 fixed the stage: it takes the result of the future through the async callback and runs the created sink in its own island (Sinks.scala:670-685,705-706). There is no Sink::eager_future_sink yet, so the spec wraps the production EagerFutureSink as Sink.scala:765-766 does."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -32655,13 +32657,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 15
+    ported: 15
+    passing: 15
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/eager_future_sink_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FailedSourceSpec.scala
   name: stream-tests:FailedSourceSpec
@@ -33825,10 +33827,10 @@ nodes:
     module: stream-tests
     class: FlowGroupedAdjacentByWeightedSpec
     test_cases_approx: 14
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "11 of 14 cases ported. FlowGroupedAdjacentByWeightedSpec.scala:99-107, 109-116 and 141-149 expect the very error that the cost or key function threw. GroupedAdjacentByWeightedStage takes functions that cannot return an error, and StreamError::from_panic_payload keeps only the message of a panic, so only the message is checked. docs/design/stream-port-plan.md ports such cases with try_* constructors, which this stage does not have. Flow has neither groupedAdjacentBy nor groupedAdjacentByWeighted yet, so the spec runs the production GroupedAdjacentByWeightedStage as Flow.scala:1880-1881,1903-1904 does."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -33836,13 +33838,23 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 14
+    ported: 11
+    passing: 11
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_grouped_adjacent_by_weighted_spec.rs
+    tests_not_counted:
+    - test: fail_when_cost_fn_throws_and_supervision_decides_to_stop
+      kind: auxiliary
+      reason: "FlowGroupedAdjacentByWeightedSpec.scala:99-107 without the identity of the error, which needs a try_new of the stage (#3729, docs/design/stream-port-plan.md); checks the error message only."
+    - test: fail_when_cost_fn_throws_with_default_supervision_strategy
+      kind: auxiliary
+      reason: "FlowGroupedAdjacentByWeightedSpec.scala:109-116 without the identity of the error, which needs a try_new of the stage (#3729, docs/design/stream-port-plan.md); checks the error message only."
+    - test: fail_when_grouped_adjacent_by_key_function_throws_and_supervision_decides_to_stop
+      kind: auxiliary
+      reason: "FlowGroupedAdjacentByWeightedSpec.scala:141-149 without the identity of the error, which needs a try_new of the stage (#3729, docs/design/stream-port-plan.md); checks the error message only."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedSpec.scala
   name: stream-tests:FlowGroupedSpec
