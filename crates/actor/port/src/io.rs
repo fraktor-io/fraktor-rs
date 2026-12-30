@@ -32,6 +32,7 @@ pub mod requests;
 mod tcp_listener_channel;
 mod tcp_stream_channel;
 mod tcp_transport;
+pub mod udp;
 
 pub use accepted_tcp_stream::AcceptedTcpStream;
 pub use file_transfer_channel::FileTransferChannel;
