@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::sync::LendCell;
 
 use super::SinkCompletion;
 use crate::kernel::{
-  error::{AbruptTerminationError, StreamError},
+  error::{AbruptStageTerminationError, StreamError},
   sync::Arc,
 };
 
@@ -66,10 +66,9 @@ impl CompletionCallback {
     }
   }
 
-  /// Reports abrupt termination when the stage stopped before any terminal signal.
-  pub(crate) fn abort(&self) {
-    self.complete(Err(StreamError::from_error(AbruptTerminationError::new(
-      "Stream was terminated abruptly before completion",
-    ))));
+  /// Reports abrupt stage termination when the stage stopped before any terminal signal
+  /// (`GraphStages.scala:467`, `Sink.scala:583`).
+  pub(crate) fn abort(&self, stage: &str) {
+    self.complete(Err(StreamError::from_error(AbruptStageTerminationError::new(stage))));
   }
 }
