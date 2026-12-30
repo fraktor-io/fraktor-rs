@@ -26,6 +26,7 @@ mod free_port_search;
 mod graph_wiring_error;
 mod interleave_config_error;
 mod interleave_cursor;
+pub mod latest_with;
 mod mat_owner_check;
 pub mod merge_preferred;
 mod or_else_input;

@@ -15,10 +15,12 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Synchronized alignment junctions: `Zip`, `ZipAll`, `ZipLatest` and `Unzip` with their two-port
-//! shapes, and `ZipN` and `ZipWithN` with any number of inputs (`Graph.scala:1086-1362`).
+//! shapes, `ZipN` and `ZipWithN` with any number of inputs, and `ZipLatestWith` in [`latest_with`]
+//! (`Graph.scala:1086-1362`).
 
 mod fan_in_shape2;
 mod fan_out_shape2;
+pub mod latest_with;
 mod unzip;
 mod zip;
 mod zip_all;

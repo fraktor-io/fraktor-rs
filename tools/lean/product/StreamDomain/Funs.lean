@@ -1967,6 +1967,96 @@ def framing.outer_byte_class.OuterByteClass.classify
     | _ => ok false
   framing.outer_byte_class.OuterByteClass.of (byte = 123#u8) skippable
 
+/-- [fraktor_stream_domain::graph_ops::latest_with::latest_inputs::{fraktor_stream_domain::graph_ops::latest_with::latest_inputs::LatestInputs}::new]:
+    Source: 'crates/stream/domain/src/graph_ops/latest_with/latest_inputs.rs', lines 34:2-36:3
+    Visibility: public -/
+def graph_ops.latest_with.latest_inputs.LatestInputs.new
+  (input_ports : Std.U8) :
+  Result graph_ops.latest_with.latest_inputs.LatestInputs
+  := do
+  ok
+    {
+      empty_inputs := input_ports,
+      upstreams_to_wait := input_ports,
+      is_demanded := false,
+      is_stale := true
+    }
+
+/-- [fraktor_stream_domain::graph_ops::latest_with::latest_inputs::{fraktor_stream_domain::graph_ops::latest_with::latest_inputs::LatestInputs}::row]:
+    Source: 'crates/stream/domain/src/graph_ops/latest_with/latest_inputs.rs', lines 80:2-95:3 -/
+def graph_ops.latest_with.latest_inputs.LatestInputs.row
+  (self : graph_ops.latest_with.latest_inputs.LatestInputs) :
+  Result (graph_ops.latest_with.latest_inputs.LatestInputs ×
+    graph_ops.latest_with.latest_row.LatestRow)
+  := do
+  if self.is_demanded
+  then
+    if self.is_stale
+    then ok (self, graph_ops.latest_with.latest_row.LatestRow.Waits)
+    else
+      if self.empty_inputs > 0#u8
+      then ok (self, graph_ops.latest_with.latest_row.LatestRow.Waits)
+      else
+        if self.upstreams_to_wait = 0#u8
+        then
+          ok ({ self with is_demanded := false, is_stale := true },
+            graph_ops.latest_with.latest_row.LatestRow.LeavesLast)
+        else
+          ok ({ self with is_demanded := false, is_stale := true },
+            graph_ops.latest_with.latest_row.LatestRow.Leaves)
+  else ok (self, graph_ops.latest_with.latest_row.LatestRow.Waits)
+
+/-- [fraktor_stream_domain::graph_ops::latest_with::latest_inputs::{fraktor_stream_domain::graph_ops::latest_with::latest_inputs::LatestInputs}::on_push]:
+    Source: 'crates/stream/domain/src/graph_ops/latest_with/latest_inputs.rs', lines 41:2-45:3
+    Visibility: public -/
+def graph_ops.latest_with.latest_inputs.LatestInputs.on_push
+  (self : graph_ops.latest_with.latest_inputs.LatestInputs) (is_first : Bool) :
+  Result (graph_ops.latest_with.latest_inputs.LatestInputs ×
+    graph_ops.latest_with.latest_row.LatestRow)
+  := do
+  let empty_inputs ←
+    if is_first
+    then self.empty_inputs - 1#u8
+    else ok self.empty_inputs
+  graph_ops.latest_with.latest_inputs.LatestInputs.row
+    { self with empty_inputs, is_stale := false }
+
+/-- [fraktor_stream_domain::graph_ops::latest_with::latest_inputs::{fraktor_stream_domain::graph_ops::latest_with::latest_inputs::LatestInputs}::on_pull]:
+    Source: 'crates/stream/domain/src/graph_ops/latest_with/latest_inputs.rs', lines 49:2-57:3
+    Visibility: public -/
+def graph_ops.latest_with.latest_inputs.LatestInputs.on_pull
+  (self : graph_ops.latest_with.latest_inputs.LatestInputs) :
+  Result (graph_ops.latest_with.latest_inputs.LatestInputs ×
+    graph_ops.latest_with.latest_row.LatestRow)
+  := do
+  graph_ops.latest_with.latest_inputs.LatestInputs.row
+    { self with is_demanded := true }
+
+/-- [fraktor_stream_domain::graph_ops::latest_with::latest_inputs::{fraktor_stream_domain::graph_ops::latest_with::latest_inputs::LatestInputs}::on_upstream_finish]:
+    Source: 'crates/stream/domain/src/graph_ops/latest_with/latest_inputs.rs', lines 63:2-77:3
+    Visibility: public -/
+def graph_ops.latest_with.latest_inputs.LatestInputs.on_upstream_finish
+  (self : graph_ops.latest_with.latest_inputs.LatestInputs) (has_value : Bool)
+  (eager_complete : Bool) :
+  Result (Option graph_ops.latest_with.latest_inputs.LatestInputs)
+  := do
+  if has_value
+  then
+    let (self1, upstreams_to_wait) ←
+      if eager_complete
+      then ok (self, 0#u8)
+      else
+        do
+        let upstreams_to_wait1 ← self.upstreams_to_wait - 1#u8
+        ok (self, upstreams_to_wait1)
+    if upstreams_to_wait = 0#u8
+    then
+      if self1.is_stale
+      then ok none
+      else ok (some { self1 with upstreams_to_wait })
+    else ok (some { self1 with upstreams_to_wait })
+  else ok none
+
 /-- [fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::{fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::ZipDemand}::new]:
     Source: 'crates/stream/domain/src/graph_ops/zip_with_n/zip_demand.rs', lines 36:2-38:3
     Visibility: public -/

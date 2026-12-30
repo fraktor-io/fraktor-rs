@@ -461,6 +461,24 @@ inductive framing.outer_byte_class.OuterByteClass where
 | Skip : framing.outer_byte_class.OuterByteClass
 | ObjectStart : framing.outer_byte_class.OuterByteClass
 
+/-- [fraktor_stream_domain::graph_ops::latest_with::latest_inputs::LatestInputs]
+    Source: 'crates/stream/domain/src/graph_ops/latest_with/latest_inputs.rs', lines 24:0-29:1
+    Visibility: public -/
+structure graph_ops.latest_with.latest_inputs.LatestInputs where
+  empty_inputs : Std.U8
+  upstreams_to_wait : Std.U8
+  is_demanded : Bool
+  is_stale : Bool
+
+/-- [fraktor_stream_domain::graph_ops::latest_with::latest_row::LatestRow]
+    Source: 'crates/stream/domain/src/graph_ops/latest_with/latest_row.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive graph_ops.latest_with.latest_row.LatestRow where
+| Waits : graph_ops.latest_with.latest_row.LatestRow
+| Leaves : graph_ops.latest_with.latest_row.LatestRow
+| LeavesLast : graph_ops.latest_with.latest_row.LatestRow
+
 /-- [fraktor_stream_domain::graph_ops::zip_with_n::zip_demand::ZipDemand]
     Source: 'crates/stream/domain/src/graph_ops/zip_with_n/zip_demand.rs', lines 27:0-31:1
     Visibility: public -/
