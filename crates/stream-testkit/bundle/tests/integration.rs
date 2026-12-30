@@ -131,6 +131,7 @@ mod script_runner_test;
 mod scripted_test;
 mod side_sink;
 mod sink_fold_spec;
+mod source_as_subscriber_test;
 mod source_spec;
 mod source_with_context_spec;
 mod stage_blueprint;

@@ -34796,10 +34796,10 @@ nodes:
     module: stream-tests
     class: FlowPublisherSinkSpec
     test_cases_approx: 2
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "1 of 2 cases ported. FlowPublisherSinkSpec.scala:26-32 needs JavaFlowSupport.Source.asSubscriber (JavaFlowSupport.scala:62-64), which is Source.asSubscriber (Source.scala:712) with a converted type. fraktor-stream-kernel does not have it."
+    reason: null
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -34808,13 +34808,14 @@ nodes:
     coverage: approx
   cases:
     total: 2
-    ported: 1
-    passing: 1
+    ported: 2
+    passing: 2
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/scaladsl_pub_sub/flow_publisher_sink_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverSpec.scala
   name: stream-tests:FlowRecoverSpec
   kind: test
@@ -35051,7 +35052,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "9 of 11 cases ported, and they pass. Flow has no SubFlow yet, so the spec wires Split, prefixAndTail(0), and FlattenMerge(1) as Flow.scala:2779-2787 and SubFlow.scala:72 do. FlowSplitAfterSpec.scala:262-273 needs Source.asSubscriber (Source.scala:712), and :299-312 needs delay (Flow.scala:2289-2292, #3486). fraktor-stream-kernel has neither of them."
+    reason: "9 of 11 cases ported, and they pass. Flow has no SubFlow yet, so the spec wires Split, prefixAndTail(0), and FlattenMerge(1) as Flow.scala:2779-2787 and SubFlow.scala:72 do. FlowSplitAfterSpec.scala:262-273 runs Source.asSubscriber (Source.scala:712) and is not ported yet, and :299-312 needs delay (Flow.scala:2289-2292, #3486), which fraktor-stream-kernel does not have."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -35077,7 +35078,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "10 of 13 cases ported, and they pass. Flow has no SubFlow yet, so the spec wires Split, prefixAndTail(0), and FlattenMerge(1) as Flow.scala:2760-2770 and SubFlow.scala:72 do. FlowSplitWhenSpec.scala:376-387 needs Source.asSubscriber (Source.scala:712), and :314-327 needs delay (Flow.scala:2289-2292, #3486). fraktor-stream-kernel has neither of them. :292-312 expects the outlet name in the error message (StreamOfStreams.scala:972-973), which fraktor leaves out (#3622)."
+    reason: "10 of 13 cases ported, and they pass. Flow has no SubFlow yet, so the spec wires Split, prefixAndTail(0), and FlattenMerge(1) as Flow.scala:2760-2770 and SubFlow.scala:72 do. FlowSplitWhenSpec.scala:376-387 runs Source.asSubscriber (Source.scala:712) and is not ported yet, and :314-327 needs delay (Flow.scala:2289-2292, #3486), which fraktor-stream-kernel does not have. :292-312 expects the outlet name in the error message (StreamOfStreams.scala:972-973), which fraktor leaves out (#3622)."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -38070,10 +38071,10 @@ nodes:
     module: stream-tests
     class: PublisherSinkSpec
     test_cases_approx: 3
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "2 of 3 cases ported. PublisherSinkSpec.scala:51-55 needs Source.asSubscriber (Source.scala:712), whose SubscriberSource materializes a VirtualProcessor (Modules.scala:59-69). fraktor-stream-kernel has neither of them."
+    reason: null
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -38082,13 +38083,14 @@ nodes:
     coverage: approx
   cases:
     total: 3
-    ported: 2
-    passing: 2
+    ported: 3
+    passing: 3
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/scaladsl_pub_sub/publisher_sink_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
   name: stream-tests:QueueSinkSpec
   kind: test
@@ -39384,7 +39386,7 @@ nodes:
     module: stream-tests
     class: SubscriberSourceSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -39395,14 +39397,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_pub_sub/subscriber_source_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SubstreamSubscriptionTimeoutSpec.scala
   name: stream-tests:SubstreamSubscriptionTimeoutSpec
   kind: test
@@ -39628,7 +39631,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 6B-1（#1893）で InitialTimeout 3・CompletionTimeout 3・IdleTimeout 5・BackpressureTimeout 8・TimeoutChecksSpec 3 の計 22 件を timeouts_spec.rs に移植し通過。続けて IdleTimeoutBidi 5 件（L299, L306, L333, L383, L411）を BidiFlow::bidirectional_idle_timeout で移植し、計 27 件が通過。Subscription timeouts 3 件は Source.asSubscriber（未実装、うち 1 件は原典 pendingUntilFixed の GAP-STT-002）を待ち、Refs #1893 で次段へ引き継ぐ。原典 30 件のうち `in pendingUntilFixed {` の 1 件を requirements-trace の静的な数え（29 件）が拾えないため、cases.total は #1846 の数え直しまで null で追う。"
+    reason: "段 6B-1（#1893）で InitialTimeout 3・CompletionTimeout 3・IdleTimeout 5・BackpressureTimeout 8・TimeoutChecksSpec 3 の計 22 件を timeouts_spec.rs に移植し通過。続けて IdleTimeoutBidi 5 件（L299, L306, L333, L383, L411）を BidiFlow::bidirectional_idle_timeout で移植し、計 27 件が通過。Subscription timeouts 3 件は Source.asSubscriber（#3706 で実装）を使うが未移植で（うち 1 件は原典 pendingUntilFixed の GAP-STT-002）、Refs #1893 で次段へ引き継ぐ。原典 30 件のうち `in pendingUntilFixed {` の 1 件を requirements-trace の静的な数え（29 件）が拾えないため、cases.total は #1846 の数え直しまで null で追う。"
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: ['thread-sleep']
