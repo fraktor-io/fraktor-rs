@@ -40136,25 +40136,26 @@ nodes:
     module: stream-tests
     class: FlowAlsoToSpec
     test_cases_approx: 11
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 11 upstream cases (FlowAlsoToSpec.scala:33-286). Flow has no alsoTo method yet, so the spec wires the production Broadcast as Flow.scala:3918-3964 does: Broadcast(2, eagerCancel = true), and nonEagerCancelOutputs = Set(1) for propagateCancellation = false."
   needs:
-    testkit: null
-    premise_flags: null
+    testkit: ['extends-stream-spec', 'stream-testkit']
+    premise_flags: []
   depends_on_impl:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 11
+    ported: 11
+    passing: 11
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_combine/flow_also_to_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
   name: stream-tests:FlowMapAsyncPartitionedSpec
   kind: test
