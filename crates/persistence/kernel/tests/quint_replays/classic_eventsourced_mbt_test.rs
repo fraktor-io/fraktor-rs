@@ -915,8 +915,8 @@ fn classic_eventsourced_rejects_each_broken_model() {
       name: "BugInternalStashIsReversed",
       run: "internalStashKeepsOrderTest",
       edits: &[(
-        "val resumed = { ...counted, mode: ProcessingCommands }",
-        "val resumed = { ...counted, mode: ProcessingCommands, internalStash: counted.internalStash.foldl([], (acc, entry) => [entry].concat(acc)) }",
+        "mode: if (left > 0) a.mode else ProcessingCommands,",
+        "mode: if (left > 0) a.mode else ProcessingCommands, internalStash: if (left > 0) a.internalStash else a.internalStash.foldl([], (acc, message) => [message].concat(acc)),",
       )],
       violates: ("commandsRunInArrivalOrder", "nextEvent"),
       diverges: "internalStashKeepsOrderTest step 4 AnswerWrite.log: expected [1,3,103], got [1]",
@@ -926,7 +926,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
       run: "stashInHandlerIsRefusedTest",
       edits: &[(
         "note(a, -entry.id)",
-        "{ ...a, userStash: a.userStash.append(entry) }",
+        "{ ...a, userStash: a.userStash.append(envelope(Command, entry)) }",
       )],
       violates: ("onlyCommandsAreStashed", "nextEvent"),
       diverges: "stashInHandlerIsRefusedTest step 2 AnswerWrite.log: expected [], got [-1]",
@@ -935,8 +935,8 @@ fn classic_eventsourced_rejects_each_broken_model() {
       name: "BugPanickedAsyncHandlerKeepsItsInvocation",
       run: "panickingAsyncHandlerIsResumedTest",
       edits: &[(
-        "complete(flushed, failed)",
-        "if (failed) flushed else complete(flushed, failed)",
+        "    complete(answered)",
+        "    if (accepted and Set(AsyncPanic, DeferPanic).contains(kind)) answered else complete(answered)",
       )],
       violates: ("handledInvocationsAreGone", "nextEvent"),
       diverges: "panickingAsyncHandlerIsResumedTest step 5 Send.log: expected [1,2,103,3], got [1,2,3,103]",
@@ -945,8 +945,8 @@ fn classic_eventsourced_rejects_each_broken_model() {
       name: "BugPanickedDeferHandlerKeepsItsInvocation",
       run: "panickingDeferHandlerIsResumedTest",
       edits: &[(
-        "complete(flushed, failed)",
-        "if (failed) flushed else complete(flushed, failed)",
+        "    complete(answered)",
+        "    if (accepted and Set(AsyncPanic, DeferPanic).contains(kind)) answered else complete(answered)",
       )],
       violates: ("handledInvocationsAreGone", "nextEvent"),
       diverges: "panickingDeferHandlerIsResumedTest step 5 AnswerWrite.log: expected [102,1,2], got [102,1,2,3,103,4,104]",
@@ -955,8 +955,8 @@ fn classic_eventsourced_rejects_each_broken_model() {
       name: "BugPanickedCommandKeepsTheStash",
       run: "panickingCommandIsResumedTest",
       edits: &[(
-        "else unstash(flushed, failed)",
-        "else if (failed) flushed else unstash(flushed, failed)",
+        "else unstash(flushed, panicsAtOnce or",
+        "else if (panicsAtOnce) flushed else unstash(flushed, panicsAtOnce or",
       )],
       violates: ("stashedCommandsRun", "nextCommand"),
       diverges: "panickingCommandIsResumedTest step 5 AnswerWrite.log: expected [1,2], got [1,2,3,103,4,104]",
@@ -965,8 +965,8 @@ fn classic_eventsourced_rejects_each_broken_model() {
       name: "BugRejectedWriteRunsItsHandler",
       run: "rejectedWriteTest",
       edits: &[(
-        "val done = complete(numbered, false)",
-        "val done = handleEvent(numbered, entry, false)",
+        "{ ...numbered, rejected:",
+        "{ ...runHandler(called, entry, kind), rejected:",
       )],
       violates: ("rejectedHandlersNeverRun", "nextRejected"),
       diverges: "rejectedWriteTest step 3 AnswerWrite.log: expected [1], got []",
@@ -975,8 +975,8 @@ fn classic_eventsourced_rejects_each_broken_model() {
       name: "BugInternalStashIgnoresItsCapacity",
       run: "overflowTest",
       edits: &[(
-        "if (a.internalStash.length() < CAP)",
-        "if (a.internalStash.length() <= CAP)",
+        "if (a.internalStash.length() < a.capacity)",
+        "if (a.internalStash.length() <= a.capacity)",
       )],
       violates: ("internalStashIsBounded", "receive"),
       diverges: "overflowTest step 5 Send.overflowed: expected 0, got 1",
@@ -984,8 +984,8 @@ fn classic_eventsourced_rejects_each_broken_model() {
     Mutant {
       name: "BugUserStashIgnoresItsCapacity",
       run: "userStashOverflowRestartsTest",
-      edits: &[("a.userStash.length() >= CAP,", "a.userStash.length() > CAP,")],
-      violates: ("userStashIsBounded", "nextCommand"),
+      edits: &[("a.userStash.length() >= a.capacity", "a.userStash.length() > a.capacity")],
+      violates: ("userStashIsBounded", "receive"),
       diverges: "userStashOverflowRestartsTest step 4 Send.log: expected [], got [1,2,3]",
     },
     Mutant {
