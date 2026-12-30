@@ -219,7 +219,20 @@ impl<In: Send + 'static> Sink<In, SinkValue<Vec<In>>> {
   /// abrupt termination when the stream ends in no other way.
   #[must_use]
   pub fn seq() -> Self {
-    Self::from_stage(SeqStage::new())
+    Self::from_stage(SeqStage::<In, Vec<In>>::new())
+  }
+}
+
+impl<In: Send + 'static, That: Default + Extend<In> + Send + 'static> Sink<In, SinkValue<That>> {
+  /// Collects every element into a `That`, which is the materialized value once the upstream completes
+  /// (`Sink.collection`, `Sink.scala:292-294`).
+  ///
+  /// Each run starts with an empty `That` and adds the elements one by one. Their number is not bounded. The value
+  /// fails with the error of the upstream, or with an abrupt termination when the stream ends in no other way. See
+  /// also [`seq`](Sink::seq).
+  #[must_use]
+  pub fn collection() -> Self {
+    Self::from_stage(SeqStage::<In, That>::new())
   }
 }
 

@@ -8074,6 +8074,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::with_attributes(mut se
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::as_publisher(fanout: bool) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::async_boundary(self) -> Self	gap-stream-dsl
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::collection() -> Self	stream-seq-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::foreach_async<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Result<Self, StreamError> where Fut: Future<Output = Result<(), StreamError>> + Send + 'static	stream-foreach-async-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::from_materializer(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + Send + Sync + 'static) -> Sink<In, SinkValue<Mat>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::from_subscriber(subscriber: Arc<dyn Subscriber<In>>) -> Self	gap-stream-dsl
