@@ -23565,10 +23565,10 @@ nodes:
     module: persistence-query
     class: AllPersistenceIdsSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 3 upstream cases. The fixture writes to the in-memory journal through JournalPort in place of TestActor.scala, because the tests of this crate may not depend on the persistence kernel; the queries run through PersistenceQuery and the read side of that journal. Case 1 (:46-48) is a trait bound, so it fails by not compiling. Case 3 writes the names that the upstream takes from case 2."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'expect-msg', 'within', 'stream-testkit']
     premise_flags: []
@@ -23576,14 +23576,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-query
+    test_file: crates/persistence-query/bundle/tests/leveldb_queries/all_persistence_ids_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByPersistenceIdSpec.scala
   name: persistence-query:EventsByPersistenceIdSpec
   kind: test
@@ -23591,10 +23592,10 @@ nodes:
     module: persistence-query
     class: EventsByPersistenceIdSpec
     test_cases_approx: 17
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 17 upstream cases. The fixture writes to the in-memory journal through JournalPort in place of TestActor.scala, because the tests of this crate may not depend on the persistence kernel; the queries run through PersistenceQuery and the read side of that journal. Case 1 (:64-66) is a trait bound, so it fails by not compiling."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'expect-msg', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -23602,14 +23603,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 17
+    ported: 17
+    passing: 17
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-query
+    test_file: crates/persistence-query/bundle/tests/leveldb_queries/events_by_persistence_id_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByTagSpec.scala
   name: persistence-query:EventsByTagSpec
   kind: test
@@ -23643,10 +23645,10 @@ nodes:
     module: persistence-query
     class: OffsetSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported both upstream cases. Offset has no accessor for the timestamp of a UUID, so the spec reads it from the text. Every order of the three sequence offsets replaces the random shuffle (:42-43)."
   needs:
     testkit: []
     premise_flags: ['random']
@@ -23654,14 +23656,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-query
+    test_file: crates/persistence-query/bundle/tests/offset_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-query/src/test/scala/org/apache/pekko/persistence/query/PersistenceQuerySpec.scala
   name: persistence-query:PersistenceQuerySpec
   kind: test
