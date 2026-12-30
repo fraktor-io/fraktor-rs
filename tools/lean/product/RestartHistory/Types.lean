@@ -1053,30 +1053,6 @@ structure executor.runs_before_yield.RunsBeforeYield where
   runs : Std.U32
   runs_per_yield : Std.U32
 
-/-- [fraktor_actor_domain::executor::termination_settle_decision::TerminationSettleDecision]
-    Source: 'crates/actor/domain/src/executor/termination_settle_decision.rs', lines 23:0-32:1
-    Visibility: public -/
-@[discriminant isize]
-inductive executor.termination_settle_decision.TerminationSettleDecision where
-| Idle : executor.termination_settle_decision.TerminationSettleDecision
-| DriveFatalShutdown :
-  executor.termination_settle_decision.TerminationSettleDecision
-| FinishSystem : executor.termination_settle_decision.TerminationSettleDecision
-| AdvanceEnd : executor.termination_settle_decision.TerminationSettleDecision
-
-/-- [fraktor_actor_domain::executor::termination_settle_input::TerminationSettleInput]
-    Source: 'crates/actor/domain/src/executor/termination_settle_input.rs', lines 21:0-38:1
-    Visibility: public -/
-structure executor.termination_settle_input.TerminationSettleInput where
-  active_runs : Std.Usize
-  driving_callbacks : Bool
-  is_terminating : Bool
-  fatal_shutdown_requested : Bool
-  finish_ready : Bool
-  end_requested : Bool
-  reserved : Bool
-  manual_empty : Bool
-
 /-- [fraktor_actor_domain::executor::worker_count_decision::WorkerCountDecision]
     Source: 'crates/actor/domain/src/executor/worker_count_decision.rs', lines 23:0-28:1
     Visibility: public -/

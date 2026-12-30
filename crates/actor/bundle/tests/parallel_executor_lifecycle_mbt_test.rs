@@ -135,8 +135,8 @@ impl Actor for HoldActor {
         .expect("actor command");
       match cmd {
         | ActorCommand::RequestEnd => {
-          // Same-thread reentry: reuses the permit and directly exercises
-          // `TerminationSettleDecision` while `active_runs == 1`.
+          // The actor ends the system from inside its own run, so the end has
+          // to wait while `active_runs == 1`.
           let mut guard = self.system.lock().expect("shared system");
           if let Some(sys) = guard.as_mut() {
             drop(sys.terminate());
@@ -293,7 +293,7 @@ impl Replay {
     self.actor_cmd_tx.send(cmd).expect("release actor 1");
     self.active_runs -= 1;
     // If termination was requested during the run and callbacks are registered,
-    // `with_permit` immediately advances termination and pauses at the first callback
+    // the end of the run advances termination at once and pauses at the first callback
     // on `actor_thread`; wait for that callback entry and join after the last callback.
     if self.end_requested_in_run && self.cb_tracker.pending.load(Ordering::SeqCst) > 0 {
       self
@@ -501,7 +501,7 @@ fn replay(rows: &[Row]) -> Result<(), Diverged> {
   let mut driver = Replay::new();
   for row in rows {
     driver.step(&row.action);
-    // Once a fatal delivery panic unwinds in real ActorSystem, `with_permit`
+    // Once a fatal delivery panic unwinds in real ActorSystem, the end of the run
     // drives `beginAdvanceEnd -> completeEndStages -> finishSystem` atomically;
     // compare again as soon as the model reaches `END_TERMINATED`.
     let mid_fatal_settle = driver.fatal_escape_armed

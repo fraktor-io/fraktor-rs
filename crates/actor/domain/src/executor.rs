@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure judgments for executor permit acquisition, termination settling,
-//! fatal delivery state transitions, per-actor CallingThread locking, the queues of
+//! Pure judgments for executor permit acquisition, fatal delivery state
+//! transitions, per-actor CallingThread locking, the queues of
 //! departed CallingThread senders, the queues of a fork-join pool, the yields of a long-lived
 //! worker, the rounds of its lookout, and the thread that takes its queue over.
 
@@ -31,8 +31,6 @@ mod pool_drain_input;
 mod queue_leave_decision;
 mod queue_rescue;
 mod runs_before_yield;
-mod termination_settle_decision;
-mod termination_settle_input;
 mod worker_count_decision;
 mod worker_count_input;
 
@@ -57,8 +55,6 @@ mod queue_rescue_test;
 #[cfg(test)]
 mod runs_before_yield_test;
 #[cfg(test)]
-mod termination_settle_decision_test;
-#[cfg(test)]
 mod worker_count_decision_test;
 
 pub use calling_thread_lock_decision::CallingThreadLockDecision;
@@ -73,7 +69,5 @@ pub use pool_drain_input::PoolDrainInput;
 pub use queue_leave_decision::QueueLeaveDecision;
 pub use queue_rescue::QueueRescue;
 pub use runs_before_yield::RunsBeforeYield;
-pub use termination_settle_decision::TerminationSettleDecision;
-pub use termination_settle_input::TerminationSettleInput;
 pub use worker_count_decision::WorkerCountDecision;
 pub use worker_count_input::WorkerCountInput;

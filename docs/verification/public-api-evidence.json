@@ -8899,12 +8899,6 @@
     ],
     "scope": "register_on_termination of ActorSystem and WeakActorSystem: a running system accepts the callback and runs the accepted ones in reverse order at its end, and a system that runs its callbacks or has ended refuses it. The terminated-system-operations replay registers through the ActorSystem, and the system-termination replay through the WeakActorSystem, whose refused callbacks it counts after each step."
   },
-  "termination-settle": {
-    "lean": [
-      "tools/lean/product/TerminationSettle/Proofs.lean#decide_refines"
-    ],
-    "scope": "\u99c6\u52d5\u4e2d\u306e\u7d42\u4e86\u5f85\u3061\u3001\u81f4\u547d\u7684\u7d42\u4e86\u306e\u512a\u5148\u3068\u7d42\u4e86\u51e6\u7406\u306e\u9078\u629e\u3092\u8a3c\u660e\u3059\u308b\u3002"
-  },
   "test-actor-ref-watch": {
     "mbt": [
       "pool-cell-watch"

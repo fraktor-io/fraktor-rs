@@ -104,7 +104,6 @@ Do not move VOs without decision logic (plain enums or wrappers) by themselves. 
 | `executor/pool_drain_decision.rs`, `pool_drain_input.rs` | `PoolDrainDecision`, `PoolDrainInput` | PoolDrain | Extracted |
 | `executor/queue_rescue.rs`, `queue_leave_decision.rs` | `QueueRescue`, `QueueLeaveDecision` | QueueRescue | Extracted |
 | `executor/runs_before_yield.rs` | `RunsBeforeYield` | RunsBeforeYield | Extracted |
-| `executor/termination_settle_decision.rs`, `termination_settle_input.rs` | `TerminationSettleDecision`, `TerminationSettleInput` | TerminationSettle | Extracted |
 | `executor/worker_count_decision.rs`, `worker_count_input.rs` | `WorkerCountDecision`, `WorkerCountInput` | WorkerCount | Extracted |
 | `extension/scheduler_choice.rs` | `SchedulerChoice` | ExtensionSchedulerChoice | Extracted |
 | `receive_timeout/*` | `ReceiveTimeoutSetting`, `ReceiveTimeoutState`, `ReceiveTimeoutTask` | ReceiveTimeout | Extracted |
@@ -234,10 +233,10 @@ Eleven files across W1, W3, W4, and W5 (10 VOs and 1 entity) can start without f
 ### 6.2 Functions computing a result value from multiple inputs (`decide`, `pick_from`)
 
 - `PushWaitDecision::decide` (`dispatch/push_wait_decision.rs:43`) takes 6 inputs (capacity, room availability, `PushTimeout`, elapsed time, whether the host can wait, and cap) to compute a decision. `SingleChild::pick_from` (`actor/actor_ref/single_child.rs`) takes 4 inputs (`ParentCell`, two `ActorUid` values, and `UidSelector`). Both are associated functions on their result type, but because they span multiple domain objects they can also be read as domain services.
-- Existing `kernel-domain` types `PermitAcquireDecision`, `PoolDrainDecision`, `TerminationSettleDecision`, and `CallingThreadLockDecision` follow the same pattern and are already in `kernel-domain`.
+- Existing `kernel-domain` types `PermitAcquireDecision`, `PoolDrainDecision`, and `CallingThreadLockDecision` follow the same pattern and are already in `kernel-domain`.
 - Two options exist:
-  - Option 1 (recommended): Treat them as constructors of their result value and move them as part of the VO. This matches the 4 existing types and unblocks W1b and W2 as planned.
-  - Option 2: Treat them as domain services. W1b and W2 wait for individual approval, and the 4 existing types are revisited.
+  - Option 1 (recommended): Treat them as constructors of their result value and move them as part of the VO. This matches the 3 existing types and unblocks W1b and W2 as planned.
+  - Option 2: Treat them as domain services. W1b and W2 wait for individual approval, and the 3 existing types are revisited.
 - Until approved, W1b and W2 stay out of the active Wave sequence.
 
 ## 7. Open questions requiring owner decision

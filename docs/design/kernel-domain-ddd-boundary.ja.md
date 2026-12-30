@@ -104,7 +104,6 @@ Address の段では、オーナー裁定 に従い、値と判定を kernel-dom
 | `executor/pool_drain_decision.rs`・`pool_drain_input.rs` | `PoolDrainDecision`・`PoolDrainInput` | PoolDrain | 抽出 |
 | `executor/queue_rescue.rs`・`queue_leave_decision.rs` | `QueueRescue`・`QueueLeaveDecision` | QueueRescue | 抽出 |
 | `executor/runs_before_yield.rs` | `RunsBeforeYield` | RunsBeforeYield | 抽出 |
-| `executor/termination_settle_decision.rs`・`termination_settle_input.rs` | `TerminationSettleDecision`・`TerminationSettleInput` | TerminationSettle | 抽出 |
 | `executor/worker_count_decision.rs`・`worker_count_input.rs` | `WorkerCountDecision`・`WorkerCountInput` | WorkerCount | 抽出 |
 | `extension/scheduler_choice.rs` | `SchedulerChoice` | ExtensionSchedulerChoice | 抽出 |
 | `receive_timeout/*` | `ReceiveTimeoutSetting`・`ReceiveTimeoutState`・`ReceiveTimeoutTask` | ReceiveTimeout | 抽出 |
@@ -234,10 +233,10 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 ### 6.2 複数の入力から結果の値を決める関数（`decide`・`pick_from`）
 
 - `PushWaitDecision::decide`（`dispatch/push_wait_decision.rs:43`）は、容量・空きの有無・`PushTimeout`・経過時間・待てるか・上限の6つの入力から結果を決める。`SingleChild::pick_from`（`actor/actor_ref/single_child.rs`）は、`ParentCell`・2つの `ActorUid`・`UidSelector` の4つから結果を決める。どちらも結果の型の関連関数だが、複数のドメインオブジェクトにまたがる判定なので、ドメインサービスと読むこともできる。
-- 今の kernel-domain の `PermitAcquireDecision`・`PoolDrainDecision`・`TerminationSettleDecision`・`CallingThreadLockDecision` も同じ形で、既に入っている。
+- 今の kernel-domain の `PermitAcquireDecision`・`PoolDrainDecision`・`CallingThreadLockDecision` も同じ形で、既に入っている。
 - 案は2つある。
-  - 案1（推奨）：結果の値の生成関数とみなし、VO の一部として移す。既存の4つと揃い、W1b と W2 をそのまま進められる。
-  - 案2：ドメインサービスとみなす。W1b と W2 は個別の承認を待ち、既存の4つも形を決め直す。
+  - 案1（推奨）：結果の値の生成関数とみなし、VO の一部として移す。既存の3つと揃い、W1b と W2 をそのまま進められる。
+  - 案2：ドメインサービスとみなす。W1b と W2 は個別の承認を待ち、既存の3つも形を決め直す。
 - 承認が出るまで、W1b と W2 は Wave の順に入れない。
 
 ## 7. オーナーの判断が要る論点
