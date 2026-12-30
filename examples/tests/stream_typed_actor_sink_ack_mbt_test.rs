@@ -5,31 +5,25 @@
 
 mod support {
   mod replay_log;
-  pub(super) use replay_log::{differences_after, Compared, Differences, Fields, SharedLog};
+  mod stream_scene;
+  pub(super) use replay_log::{differences_after, Differences, Fields};
+  pub(super) use stream_scene::{live_config, Scene, SceneDriver, Streams};
 }
 
-use std::{collections::BTreeSet, io, path::Path, result::Result as StdResult, thread};
+use std::{collections::BTreeSet, io, path::Path, result::Result as StdResult};
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_system::configuration::LoggingSettings, logging::LogLevel, setup::ActorSystemSetup,
-};
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_examples::{
   stream_typed_actor_sink_ack::{row_sink, row_writer, RowEvent},
   stream_typed_actor_source_backpressure::{every_reading, SensorEvent},
 };
 use fraktor_stream_kernel::kernel::{dsl::Flow, error::StreamError};
-use fraktor_stream_typed::StreamTypedBundle;
-use fraktor_stream_typed_kernel::materializer::TypedMaterializer;
-use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
-use quint_connect::{
-  runner::{run_test, Config, RunConfig},
-  Config as DriverConfig, Driver, Result, State, Step,
-};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayMode};
+use fraktor_testkit_typed::test_probe::TestProbe;
+use quint_connect::{runner::run_test, Result};
 use serde::{Deserialize, Deserializer};
 
-use support::{differences_after, Compared, Differences, Fields, SharedLog};
+use support::{differences_after, live_config, Differences, Fields, Scene, SceneDriver, Streams};
 
 const MODEL: &str = "stream_typed_row_writer_example_impl";
 /// `BATCH_SIZE` of the model.
@@ -39,8 +33,6 @@ const BATCH_SIZE: usize = 2;
 const WALKS: (usize, usize) = (100, 12);
 const MUTANT_WALKS: (usize, usize) = (40, 6);
 
-/// The test sends it to the output itself, behind everything that the writer has reported before.
-const END: &str = "end of the reports";
 const FAILURE: &str = "connection lost";
 
 fn tag<'de, D: Deserializer<'de>>(deserializer: D) -> StdResult<String, D::Error> {
@@ -108,8 +100,7 @@ impl Seen {
   }
 }
 
-/// The writer of a walk with its stream, and an output that no other walk uses.
-struct Scene {
+struct WriterScene {
   writer: ActorRef<RowEvent>,
   output: TestProbe<String>,
   /// `None` until the stream runs.
@@ -118,26 +109,28 @@ struct Scene {
   seen: Seen,
 }
 
-impl Scene {
-  fn new(kit: &ActorTestKit) -> Self {
-    let output = kit.create_test_probe::<String>();
+impl WriterScene {
+  fn source(&self) -> io::Result<&ActorRef<SensorEvent>> {
+    self.source.as_ref().ok_or_else(|| io::Error::other("the stream does not run yet"))
+  }
+}
+
+impl Scene for WriterScene {
+  type Seen = Seen;
+
+  fn new(streams: &Streams) -> Self {
+    let output = streams.kit.create_test_probe::<String>();
     let seen = Seen { opened: false, rows: 0, waits: 0, stored: 0, dropped: 0, end: "Working".into(), stopped: false };
-    Self {
-      writer: kit.spawn(row_writer(BATCH_SIZE, output.actor_ref().clone())),
-      output,
-      source: None,
-      offered: 0,
-      seen,
-    }
+    let writer = streams.kit.spawn(row_writer(BATCH_SIZE, output.actor_ref().clone()));
+    Self { writer, output, source: None, offered: 0, seen }
   }
 
-  /// A mutant changes what the walk expects. The stream or the writer gets the message of the rule that it breaks.
-  fn act(&mut self, action: &str, materializer: &TypedMaterializer) -> Result {
+  fn act(&mut self, action: &str, streams: &Streams) -> Result {
     match action {
       | "open" => {
         let rows = Flow::from_function(|number: i32| number.to_string());
         let graph = every_reading(8).via(rows).to(row_sink(self.writer.clone()));
-        self.source = Some(graph.run(materializer.stream_materializer())?);
+        self.source = Some(graph.run(streams.materializer())?);
       },
       | "offerRow" | "mutantAcceptsFullBatch" => {
         self.offered += 1;
@@ -163,125 +156,28 @@ impl Scene {
       | "mutantKeepsAcknowledgement" => self.writer.tell(RowEvent::Stored),
       | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
     }
-    self.look(materializer)
-  }
-
-  fn source(&self) -> io::Result<&ActorRef<SensorEvent>> {
-    self.source.as_ref().ok_or_else(|| io::Error::other("the stream does not run yet"))
-  }
-
-  /// Runs the actors on this thread until they have no more work, and reads what the writer has reported.
-  fn look(&mut self, materializer: &TypedMaterializer) -> Result {
-    let supervisor = materializer.stream_materializer().supervisor();
-    let system = supervisor.ok_or_else(|| io::Error::other("the materializer has stopped"))?.system();
-    system.run_until_idle();
-    self.output.actor_ref().tell(END.to_owned());
-    loop {
-      let line = self.output.receive_message();
-      if line == END {
-        break;
-      }
+    for line in streams.settle(&self.output)? {
       let before = self.seen.clone();
       self.seen.read(&line).ok_or_else(|| io::Error::other(format!("the writer reports `{line}` after {before:?}")))?;
     }
-    let writer = self.writer.classic_ref().ok_or_else(|| io::Error::other("the writer has no actor"))?;
-    self.seen.stopped = system.is_actor_terminated(&writer);
+    self.seen.stopped = streams.has_stopped(&self.writer)?;
     Ok(())
   }
-}
 
-struct WriterDriver {
-  kit: ActorTestKit,
-  materializer: TypedMaterializer,
-  scene: Option<Scene>,
-  log: SharedLog,
-}
-
-impl WriterDriver {
-  fn new() -> Self {
-    let quiet = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-    let kit = ActorTestKit::with_setup("RowWriterReplay", quiet);
-    let materializer = StreamTypedBundle::system_materializer(kit.system()).expect("the materializer starts");
-    Self { kit, materializer, scene: None, log: SharedLog::default() }
-  }
-}
-
-impl Drop for WriterDriver {
-  fn drop(&mut self) {
-    if !thread::panicking() {
-      self.materializer.shutdown();
-      self.kit.shutdown_test_kit();
-    }
-  }
-}
-
-impl ReplayDriver for WriterDriver {
-  type State = Compared<Seen>;
-
-  fn config() -> ReplayConfig {
-    ReplayConfig::from(<Self as Driver>::config())
-  }
-
-  fn step(&mut self, step: &dyn StepView) -> Result {
-    let action = step.action_taken();
-    if !self.log.begin(action) {
-      return Ok(());
-    }
-    if action == "init" {
-      self.scene = Some(Scene::new(&self.kit));
-      return Ok(());
-    }
-    let scene = self.scene.as_mut().ok_or_else(|| io::Error::other("a walk starts with `init`"))?;
-    scene.act(action, &self.materializer)
-  }
-
-  fn observe_state(&self) -> Result<Self::State> {
-    let scene = self.scene.as_ref().ok_or_else(|| io::Error::other("a walk starts with `init`"))?;
-    Ok(Compared::observed(scene.seen.clone(), &self.log))
-  }
-}
-
-impl Driver for WriterDriver {
-  type State = Compared<Seen>;
-
-  fn config() -> DriverConfig {
-    DriverConfig { state: &["state", "seen"], nondet: &[] }
-  }
-
-  fn step(&mut self, step: &Step) -> Result {
-    ReplayDriver::step(self, step)
-  }
-}
-
-impl State<WriterDriver> for Compared<Seen> {
-  fn from_driver(driver: &WriterDriver) -> Result<Self> {
-    driver.observe_state()
+  fn seen(&self) -> Seen {
+    self.seen.clone()
   }
 }
 
 /// Plays `walks` of `step`. Returns the actions they took and where they left the model.
 fn replay(step: &str, walks: (usize, usize)) -> (BTreeSet<String>, Differences) {
-  let driver = WriterDriver::new();
-  let log = driver.log.clone();
+  let driver = SceneDriver::<WriterScene>::new("RowWriterReplay");
+  let log = driver.log();
   let played = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
       ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &format!("{MODEL}/{step}"), driver)
     },
-    | ReplayMode::Live => {
-      let config = Config {
-        test_name: format!("{MODEL} {step}"),
-        gen_config: RunConfig {
-          spec: format!("../crates/stream-typed/kernel/specs/impl/{MODEL}.qnt"),
-          main: None,
-          init: None,
-          step: Some(step.to_owned()),
-          max_samples: Some(walks.0),
-          max_steps: Some(walks.1),
-          seed: "0x3711".to_owned(),
-        },
-      };
-      run_test(driver, config)
-    },
+    | ReplayMode::Live => run_test(driver, live_config(MODEL, step, walks)),
   };
   played.unwrap_or_else(|error| panic!("`{step}` stopped the replay: {error:#}"));
   log.into_outcome()

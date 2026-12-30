@@ -36,7 +36,7 @@
 //! `cargo run -p fraktor-examples --example stream_typed_actor_flow_ask`
 
 use std::{
-  collections::BTreeMap,
+  collections::BTreeSet,
   io::{self, Write},
   sync::Arc,
   time::Duration,
@@ -129,8 +129,8 @@ fn ask_the_stock_keeper(
   out: &mut dyn Write,
 ) -> io::Result<()> {
   let timeout = Timeout::new(ASK_TIMEOUT);
-  let stock = || BTreeMap::from([("ink".to_owned(), 1), ("pen".to_owned(), 2)]);
-  let wanted = ["pen", "ink", "ink", "pen"];
+  let stock = || BTreeSet::from(["ink".to_owned(), "pen".to_owned()]);
+  let wanted = ["pen", "ink", "ruler", "pen"];
 
   let keeper = runner.spawn(stock_keeper(stock()), "stock-keeper")?;
   let reservations = reserve_flow(PARALLELISM, &keeper, timeout).map_err(stream_error)?;

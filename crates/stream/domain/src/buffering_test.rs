@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::OverflowStrategyKind;
+use super::{HeldBatch, OverflowStrategyKind};
 
 #[test]
 fn an_actor_ref_source_refuses_only_the_backpressure_strategy() {
@@ -28,4 +28,26 @@ fn an_actor_ref_source_refuses_only_the_backpressure_strategy() {
   for (strategy, accepted) in verdicts {
     assert_eq!(strategy.fits_actor_ref_source(), accepted, "{strategy:?}");
   }
+}
+
+#[test]
+fn the_element_that_fills_a_batch_is_not_acknowledged() {
+  for (size, held) in [(0, [true, true, true]), (1, [true, true, true]), (3, [false, false, true])] {
+    let mut batch = HeldBatch::new(size);
+    for (added, expected) in (1..).zip(held) {
+      batch = batch.add();
+      assert_eq!((batch.is_held(), batch.waiting()), (expected, added), "size {size}");
+    }
+    let batch = batch.store();
+    assert_eq!((batch.is_held(), batch.waiting(), batch.stored()), (false, 0, 3));
+  }
+}
+
+#[test]
+fn a_batch_finishes_only_without_a_held_acknowledgement() {
+  assert!(!HeldBatch::new(2).add().is_finished());
+  assert!(HeldBatch::new(2).add().complete().is_finished());
+  let full = HeldBatch::new(2).add().add().complete();
+  assert!(!full.is_finished());
+  assert!(full.store().is_finished());
 }

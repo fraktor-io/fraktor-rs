@@ -1,0 +1,9 @@
+{
+  "spec": "crates/stream-typed/kernel/specs/impl/stream_typed_job_feeder_example_impl.qnt",
+  "main": "stream_typed_job_feeder_example_impl",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 7,
+  "full_timeout_sec": 120
+}

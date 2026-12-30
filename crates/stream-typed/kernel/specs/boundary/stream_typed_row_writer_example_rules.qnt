@@ -52,7 +52,7 @@ module stream_typed_row_writer_example_rules {
     stopped: false,
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:75-80
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:70-75
   pure def opens(c: Contract): Contract = { ...c, opened: true }
 
   // fraktor-added: the source emits a row.

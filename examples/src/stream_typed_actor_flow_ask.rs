@@ -28,7 +28,7 @@ mod price;
 mod quote;
 mod reserve;
 
-use std::{collections::BTreeMap, mem};
+use std::{collections::BTreeSet, mem};
 
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_actor_typed_kernel::{
@@ -36,6 +36,7 @@ use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   pattern::StatusReply,
 };
+use fraktor_stream_domain::buffering::HeldBatch;
 use fraktor_stream_kernel::kernel::{dsl::Flow, error::StreamError, traversal::NotUsed};
 use fraktor_stream_typed_kernel::actor_flow::ActorFlow;
 pub use price::Price;
@@ -55,10 +56,13 @@ const CENTS_PER_LETTER: usize = 25;
 pub fn price_desk(batch: usize, output: ActorRef<String>) -> Behavior<Quote> {
   Behaviors::setup(move |_ctx| {
     let output = output.clone();
-    Behaviors::receive_mut_message_with_same(Vec::new(), move |waiting, quote: Quote| {
+    let nothing = (HeldBatch::new(batch), Vec::new());
+    Behaviors::receive_mut_message_with_same(nothing, move |(questions, waiting), quote: Quote| {
       output.tell(format!("desk is asked about {}", quote.item));
       waiting.push(quote);
-      if waiting.len() >= batch {
+      *questions = questions.add();
+      if questions.is_held() {
+        *questions = questions.store();
         answer_newest_first(mem::take(waiting), &output);
       }
     })
@@ -73,19 +77,15 @@ fn answer_newest_first(waiting: Vec<Quote>, output: &ActorRef<String>) {
   }
 }
 
-/// Confirms each reservation while units of the item are left, and refuses the others with an error.
+/// Confirms each reservation of an item that is in `stock`, and refuses the others with an error.
 #[must_use]
-pub fn stock_keeper(units: BTreeMap<String, u32>) -> Behavior<Reserve> {
-  Behaviors::setup(move |_ctx| {
-    Behaviors::receive_mut_message_with_same(units.clone(), |units, Reserve { item, reply_to }| {
-      reply_to.tell(match units.get_mut(&item) {
-        | Some(left) if *left > 0 => {
-          *left -= 1;
-          StatusReply::success(format!("{item} reserved, {left} left"))
-        },
-        | _ => StatusReply::error_message(format!("{item} is sold out")),
-      });
-    })
+pub fn stock_keeper(stock: BTreeSet<String>) -> Behavior<Reserve> {
+  Behaviors::receive_message_with_same(move |Reserve { item, reply_to }| {
+    reply_to.tell(if stock.contains(&item) {
+      StatusReply::success(format!("{item} is reserved"))
+    } else {
+      StatusReply::error_message(format!("{item} is sold out"))
+    });
   })
 }
 

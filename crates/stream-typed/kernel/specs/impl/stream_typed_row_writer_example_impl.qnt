@@ -65,20 +65,20 @@ module stream_typed_row_writer_example_impl {
     if (not(full) and s.seen.upstream == contract::Finished) finishes(moved) else moved
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:86-93
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:87-94
   pure def offered(s: State): State = {
     val more = { ...s, buffered: s.buffered + 1, seen: contract::offers(s.seen) }
     if (s.held) more else flows(more)
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:95-98
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:96-99
   // The sink does not wait for the acknowledgement of the last row. It waits only while its buffer has rows.
   pure def completed(s: State): State = {
     val ended = { ...s, told: s.buffered == 0, seen: contract::sourceEnds(s.seen, contract::Finished) }
     if (s.held) ended else finishes(ended)
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:100-104
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:101-105
   // The failure overtakes the rows in the buffer of the sink.
   pure def breaks(s: State): State = {
     ...s,
@@ -102,7 +102,7 @@ module stream_typed_row_writer_example_impl {
   // fraktor-added: start of every walk.
   action init: bool = state' = initial
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:75-80
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:70-75
   action open: bool = all {
     not(state.seen.opened),
     state' = { ...state, seen: contract::opens(state.seen) },
@@ -115,28 +115,28 @@ module stream_typed_row_writer_example_impl {
     state' = offered(state),
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:95-98
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:96-99
   action completeSource: bool = all {
     flowing(state),
     not(state.held),
     state' = completed(state),
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:95-98
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:96-99
   action completeWhileHeld: bool = all {
     flowing(state),
     state.held,
     state' = completed(state),
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:100-104
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:101-105
   action failSource: bool = all {
     flowing(state),
     not(state.held),
     state' = breaks(state),
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:100-104
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:101-105
   action failWhileHeld: bool = all {
     flowing(state),
     state.held,
@@ -343,7 +343,7 @@ module stream_typed_row_writer_example_impl {
     .then(init).then(open).then(completeSource)
     .expect(state.seen.end == contract::Completed and state.seen.stored == 0 and invariant)
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:100-104
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:101-105
   run failureOvertakesTheBufferTest = init
     .then(open).then(3.reps(_ => offerRow)).then(failWhileHeld)
     .expect(state.seen.end == contract::Failed and state.seen.dropped == 2 and state.seen.rows == 2 and invariant)

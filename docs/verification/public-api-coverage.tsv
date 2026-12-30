@@ -2003,6 +2003,14 @@ pub const fn fraktor_stream_domain::buffering::BatchBudget::new(max: i64) -> Sel
 pub const fn fraktor_stream_domain::buffering::BatchBudget::restart(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::buffering::BatchBudget::try_consume(self, cost: i64) -> (Self, BatchStep)	gap-stream-domain
 pub const fn fraktor_stream_domain::buffering::BufferOverflowPolicy::decide(strategy: OverflowStrategyKind, current_len: u32, capacity: u32) -> BufferOverflowAction	gap-stream-domain
+pub const fn fraktor_stream_domain::buffering::HeldBatch::add(self) -> Self	stream-held-batch
+pub const fn fraktor_stream_domain::buffering::HeldBatch::complete(self) -> Self	stream-held-batch
+pub const fn fraktor_stream_domain::buffering::HeldBatch::is_finished(self) -> bool	stream-held-batch
+pub const fn fraktor_stream_domain::buffering::HeldBatch::is_held(self) -> bool	stream-held-batch
+pub const fn fraktor_stream_domain::buffering::HeldBatch::new(size: usize) -> Self	stream-held-batch
+pub const fn fraktor_stream_domain::buffering::HeldBatch::store(self) -> Self	stream-held-batch
+pub const fn fraktor_stream_domain::buffering::HeldBatch::stored(self) -> usize	stream-held-batch
+pub const fn fraktor_stream_domain::buffering::HeldBatch::waiting(self) -> usize	stream-held-batch
 pub const fn fraktor_stream_domain::buffering::OverflowStrategyKind::fits_actor_ref_source(self) -> bool	stream-actor-ref-source
 pub const fn fraktor_stream_domain::buffering::OverflowStrategyKind::is_backpressure(self) -> bool	gap-stream-domain
 pub const fn fraktor_stream_domain::byte_string_parser::ParseRecursionBudget::new(recursion_limit: u32) -> Self	stream-parser-recursion
@@ -14262,6 +14270,7 @@ pub struct fraktor_stream_domain::buffer::OldestReaders	stream-ring-buffer-reade
 pub struct fraktor_stream_domain::buffer::RingBufferBounds	gap-stream-domain
 pub struct fraktor_stream_domain::buffering::BatchBudget	gap-stream-domain
 pub struct fraktor_stream_domain::buffering::BufferOverflowPolicy	gap-stream-domain
+pub struct fraktor_stream_domain::buffering::HeldBatch	stream-held-batch
 pub struct fraktor_stream_domain::byte_string_parser::ParseRecursionBudget	data-value
 pub struct fraktor_stream_domain::compression::Crc32	stream-compression-crc32
 pub struct fraktor_stream_domain::compression::DictionarySlice	stream-compression-dictionary-slice

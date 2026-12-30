@@ -27,10 +27,10 @@
 [ask-with-context] stream emits order 2: pen for 75 cents
 [ask-with-context] stream emits order 3: ink for 75 cents
 [ask-with-context] stream completed
-[ask-with-status] stream emits pen reserved, 1 left
-[ask-with-status] stream emits ink reserved, 0 left
-[ask-with-status] stream failed: ink is sold out
-[ask-with-status-and-context] stream emits order 1: pen reserved, 1 left
-[ask-with-status-and-context] stream emits order 2: ink reserved, 0 left
-[ask-with-status-and-context] stream emits order 4: pen reserved, 0 left
+[ask-with-status] stream emits pen is reserved
+[ask-with-status] stream emits ink is reserved
+[ask-with-status] stream failed: ruler is sold out
+[ask-with-status-and-context] stream emits order 1: pen is reserved
+[ask-with-status-and-context] stream emits order 2: ink is reserved
+[ask-with-status-and-context] stream emits order 4: pen is reserved
 [ask-with-status-and-context] stream completed

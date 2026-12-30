@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Sinks that send a stream to an actor, and the stateful actors that receive it.
+//! Sinks that send a stream to an actor, and the actors that receive it.
 //!
 //! Origin:
 //! Apache Pekko v2.0.0
@@ -70,23 +70,19 @@ pub fn row_sink(writer: ActorRef<RowEvent>) -> Sink<String, NotUsed> {
   Sink::from_graph(GraphFragment::from_stage(StageSink::new(events)))
 }
 
-/// Counts the entries of one stream, reports them to `output`, and stops at the end of the stream.
+/// Reports the entries of one stream to `output`, and stops at the end of the stream.
 #[must_use]
 pub fn auditor(output: ActorRef<String>) -> Behavior<AuditEvent> {
-  Behaviors::setup(move |_ctx| {
-    let output = output.clone();
-    Behaviors::receive_mut_message(0_usize, move |entries, event| {
-      match event {
-        | AuditEvent::Entry(text) => {
-          *entries += 1;
-          output.tell(format!("entry {entries}: {text}"));
-          return Behaviors::same();
-        },
-        | AuditEvent::Completed => output.tell(format!("completed after entry {entries}")),
-        | AuditEvent::Failed(error) => output.tell(format!("failed after entry {entries}: {error}")),
-      }
-      Behaviors::stopped()
-    })
+  Behaviors::receive_message(move |event| {
+    match event {
+      | AuditEvent::Entry(text) => {
+        output.tell(format!("entry: {text}"));
+        return Behaviors::same();
+      },
+      | AuditEvent::Completed => output.tell("completed".to_owned()),
+      | AuditEvent::Failed(error) => output.tell(format!("failed: {error}")),
+    }
+    Behaviors::stopped()
   })
 }
 
@@ -99,11 +95,11 @@ pub fn auditor(output: ActorRef<String>) -> Behavior<AuditEvent> {
 pub fn row_writer(size: usize, output: ActorRef<String>) -> Behavior<RowEvent> {
   Behaviors::setup(move |_ctx| {
     let output = output.clone();
-    Behaviors::receive_mut_message(RowBatch::default(), move |batch, event| write_row(batch, event, size, &output))
+    Behaviors::receive_mut_message(RowBatch::new(size), move |batch, event| write_row(batch, event, &output))
   })
 }
 
-fn write_row(batch: &mut RowBatch, event: RowEvent, size: usize, output: &ActorRef<String>) -> Behavior<RowEvent> {
+fn write_row(batch: &mut RowBatch, event: RowEvent, output: &ActorRef<String>) -> Behavior<RowEvent> {
   match event {
     | RowEvent::Opened(ack_to) => {
       output.tell("opened".to_owned());
@@ -111,7 +107,7 @@ fn write_row(batch: &mut RowBatch, event: RowEvent, size: usize, output: &ActorR
     },
     | RowEvent::Row(ack_to, row) => {
       output.tell(format!("row {row}"));
-      if batch.add(ack_to, size) {
+      if batch.add(ack_to) {
         output.tell("batch is full, waiting for the disk".to_owned());
       }
     },

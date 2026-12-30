@@ -169,3 +169,14 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.subscription_behind_the_shutdown_has_an_island
 #print axioms StreamDomain.Proofs.overflow_strategy_is_backpressure_iff
 #print axioms StreamDomain.Proofs.actor_ref_source_refuses_only_backpressure
+#print axioms StreamDomain.Proofs.HeldBatch.saturating_add_val
+#print axioms StreamDomain.Proofs.HeldBatch.new_batch_is_empty
+#print axioms StreamDomain.Proofs.HeldBatch.element_is_held_iff_it_fills_the_batch
+#print axioms StreamDomain.Proofs.HeldBatch.store_takes_the_whole_batch
+#print axioms StreamDomain.Proofs.HeldBatch.completion_keeps_the_batch
+#print axioms StreamDomain.Proofs.HeldBatch.finished_iff_completed_and_nothing_is_held
+#print axioms StreamDomain.Proofs.HeldBatch.reported_numbers_are_the_counts
+#print axioms StreamDomain.Proofs.HeldBatch.next_loses_no_element
+#print axioms StreamDomain.Proofs.HeldBatch.no_element_is_lost
+#print axioms StreamDomain.Proofs.HeldBatch.fed_keeps_one_batch
+#print axioms StreamDomain.Proofs.HeldBatch.at_most_one_batch_waits

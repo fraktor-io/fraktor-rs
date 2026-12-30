@@ -661,6 +661,79 @@ def buffering.buffer_overflow_policy.BufferOverflowPolicy.decide
     else
       ok buffering.buffer_overflow_action.BufferOverflowAction.EnqueueAndPull
 
+/-- [fraktor_stream_domain::buffering::held_batch::{fraktor_stream_domain::buffering::held_batch::HeldBatch}::new]:
+    Source: 'crates/stream/domain/src/buffering/held_batch.rs', lines 36:2-38:3
+    Visibility: public -/
+def buffering.held_batch.HeldBatch.new
+  (size : Std.Usize) : Result buffering.held_batch.HeldBatch := do
+  ok
+    {
+      size,
+      waiting := 0#usize,
+      stored := 0#usize,
+      held := false,
+      completed := false
+    }
+
+/-- [fraktor_stream_domain::buffering::held_batch::{fraktor_stream_domain::buffering::held_batch::HeldBatch}::add]:
+    Source: 'crates/stream/domain/src/buffering/held_batch.rs', lines 42:2-45:3
+    Visibility: public -/
+def buffering.held_batch.HeldBatch.add
+  (self : buffering.held_batch.HeldBatch) :
+  Result buffering.held_batch.HeldBatch
+  := do
+  let waiting ← lift (core.num.Usize.saturating_add self.waiting 1#usize)
+  ok { self with waiting, held := (waiting >= self.size) }
+
+/-- [fraktor_stream_domain::buffering::held_batch::{fraktor_stream_domain::buffering::held_batch::HeldBatch}::store]:
+    Source: 'crates/stream/domain/src/buffering/held_batch.rs', lines 49:2-52:3
+    Visibility: public -/
+def buffering.held_batch.HeldBatch.store
+  (self : buffering.held_batch.HeldBatch) :
+  Result buffering.held_batch.HeldBatch
+  := do
+  let stored ← lift (core.num.Usize.saturating_add self.stored self.waiting)
+  ok { self with waiting := 0#usize, stored, held := false }
+
+/-- [fraktor_stream_domain::buffering::held_batch::{fraktor_stream_domain::buffering::held_batch::HeldBatch}::complete]:
+    Source: 'crates/stream/domain/src/buffering/held_batch.rs', lines 56:2-58:3
+    Visibility: public -/
+def buffering.held_batch.HeldBatch.complete
+  (self : buffering.held_batch.HeldBatch) :
+  Result buffering.held_batch.HeldBatch
+  := do
+  ok { self with completed := true }
+
+/-- [fraktor_stream_domain::buffering::held_batch::{fraktor_stream_domain::buffering::held_batch::HeldBatch}::is_held]:
+    Source: 'crates/stream/domain/src/buffering/held_batch.rs', lines 62:2-64:3
+    Visibility: public -/
+def buffering.held_batch.HeldBatch.is_held
+  (self : buffering.held_batch.HeldBatch) : Result Bool := do
+  ok self.held
+
+/-- [fraktor_stream_domain::buffering::held_batch::{fraktor_stream_domain::buffering::held_batch::HeldBatch}::is_finished]:
+    Source: 'crates/stream/domain/src/buffering/held_batch.rs', lines 68:2-70:3
+    Visibility: public -/
+def buffering.held_batch.HeldBatch.is_finished
+  (self : buffering.held_batch.HeldBatch) : Result Bool := do
+  if self.completed
+  then ok (¬ self.held)
+  else ok false
+
+/-- [fraktor_stream_domain::buffering::held_batch::{fraktor_stream_domain::buffering::held_batch::HeldBatch}::waiting]:
+    Source: 'crates/stream/domain/src/buffering/held_batch.rs', lines 74:2-76:3
+    Visibility: public -/
+def buffering.held_batch.HeldBatch.impl.waiting
+  (self : buffering.held_batch.HeldBatch) : Result Std.Usize := do
+  ok self.waiting
+
+/-- [fraktor_stream_domain::buffering::held_batch::{fraktor_stream_domain::buffering::held_batch::HeldBatch}::stored]:
+    Source: 'crates/stream/domain/src/buffering/held_batch.rs', lines 80:2-82:3
+    Visibility: public -/
+def buffering.held_batch.HeldBatch.impl.stored
+  (self : buffering.held_batch.HeldBatch) : Result Std.Usize := do
+  ok self.stored
+
 /-- [fraktor_stream_domain::buffering::overflow_strategy_kind::{fraktor_stream_domain::buffering::overflow_strategy_kind::OverflowStrategyKind}::is_backpressure]:
     Source: 'crates/stream/domain/src/buffering/overflow_strategy_kind.rs', lines 37:2-39:3
     Visibility: public -/
