@@ -1,25 +1,39 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
 // Clean-room Quint spec of the ActorGraphInterpreter runtime driver
-// (Pekko v2.0.0: ActorGraphInterpreter.scala:624-868,944-1082, PhasedFusingActorMaterializer.scala:475-596,829-875).
+// (Pekko v2.0.0: ActorGraphInterpreter.scala:624-868,944-1082, PhasedFusingActorMaterializer.scala:460-473,475-596,829-875,
+// GraphStage.scala:775-789,1955-2102, and the cases of GraphStageTimersSpec.scala:109-172).
 //
 // The actor takes one message per turn, and every message has the whole event limit
 // (ActorGraphInterpreter.scala:1047-1050). A shell that spent it goes on in a ResumeShell of its own
 // (:804-808,860). Resume drains only the events that the actor sent to itself (:1012-1025).
+//
+// Every timer is a task of its own on the scheduler of the system (GraphStage.scala:1999-2006,
+// PhasedFusingActorMaterializer.scala:460-473). Only the run of its task sends the message that fires it.
 module actor_graph_interpreter_driver {
   pure val SYNC_LIMIT = 2
 
+  // The two timers of the source stage (keyToTimers, GraphStage.scala:1955).
+  type Key = First | Second
+
   // Cancel is the callback that carries the downstream cancellation of the replay graph. Pekko's own
   // Cancel is a SimpleBoundaryEvent (:73-78,350-355) and does not cost a callback.
-  type Message = AsyncInput | Cancel | ResumeShell | TimerTick | Resume
+  // Scheduled is the async callback that one run of a timer task invokes (GraphStage.scala:1966-1975,2002-2005).
+  type Message = AsyncInput | Cancel | ResumeShell | Scheduled({ key: Key, id: int }) | Resume
 
   // The one connection between the source and the boundary stage. Ready: the source may push.
   type Port = Idle | PullQueued | Ready | PushQueued
 
   type Action =
-    | Init | StartAfterDelay | MissingClock | OwnershipRefused | DelayElapsed | EnqueueShortCircuit
-    | StartDriver | EnqueueAsyncInput | ScheduleStageTimer | ClockAdvanceDue | BoundaryRequest
+    | Init | StartAfterDelay | OwnershipRefused | DelayElapsed | EnqueueShortCircuit
+    | StartDriver | EnqueueAsyncInput | ScheduleFirst | ScheduleSecond | CancelFirst | CancelSecond
+    | DeadlinesPass | FirstTaskRuns | SecondTaskRuns | BoundaryRequest
     | BoundaryCancel | TakeTurn | CompleteGraph | AbortDriver | Stutter
+
+  // One key of the stage: the last id that it got (timerIdGen), whether that id is still in keyToTimers,
+  // whether its task still waits at the scheduler, and how often a task ran, onTimer ran, and an id was
+  // cancelled or replaced before it fired.
+  type Timer = { id: int, active: bool, task: bool, runs: int, fires: int, revoked: int }
 
   type State = {
     driverState: str,
@@ -27,33 +41,32 @@ module actor_graph_interpreter_driver {
     port: Port,
     asyncPending: int,
     wakeScheduled: bool,
-    timerArmed: bool,
-    timerDue: bool,
+    first: Timer,
+    second: Timer,
     boundaryDemand: int,
     boundaryCancelled: bool,
-    // What the last turn left of the limit, and the callbacks, timers and events that it ran.
+    // What the last turn left of the limit, the callbacks, timers and events that it ran, and the
+    // deliveries of a timer that was no longer active.
     currentLimit: int,
     ran: int,
+    dropped: int,
     pendingEvents: int,
     deliveredCount: int,
-    timerFires: int,
     aborted: bool,
     postStopCount: int,
     shortCircuit: int,
-    // A Resume turn alternates between firing due timers and not, so neither starves the other (#356).
-    resumeFireTimers: bool,
-    // The Resume turns that passed over a due timer in a row.
-    passedOver: int,
   }
 
   var state: State
   var lastAction: Action
 
+  pure val idle: Timer = { id: 0, active: false, task: false, runs: 0, fires: 0, revoked: 0 }
+
   pure val created: State = {
     driverState: "Created", mailbox: [], port: Idle, asyncPending: 0, wakeScheduled: false,
-    timerArmed: false, timerDue: false, boundaryDemand: 0, boundaryCancelled: false,
-    currentLimit: SYNC_LIMIT, ran: 0, pendingEvents: 0, deliveredCount: 0, timerFires: 0,
-    aborted: false, postStopCount: 0, shortCircuit: 0, resumeFireTimers: true, passedOver: 0,
+    first: idle, second: idle, boundaryDemand: 0, boundaryCancelled: false,
+    currentLimit: SYNC_LIMIT, ran: 0, dropped: 0, pendingEvents: 0, deliveredCount: 0,
+    aborted: false, postStopCount: 0, shortCircuit: 0,
   }
 
   pure def least(x: int, y: int): int = if (x < y) x else y
@@ -105,19 +118,45 @@ module actor_graph_interpreter_driver {
     runEvents(called)
   }
 
-  pure def fireDueTimer(s: State): State = {
-    val leftByTimer = s.currentLimit - 1
-    val fired = if (s.timerDue) {
-      ...s, timerArmed: false, timerDue: false, timerFires: least(s.timerFires + 1, 2),
-      port: pushed(s), currentLimit: leftByTimer, ran: 1,
-    } else s
-    runEvents(fired)
+  pure def timerOf(s: State, key: Key): Timer = match key {
+    | First => s.first
+    | Second => s.second
   }
 
+  pure def withTimer(s: State, key: Key, timer: Timer): State = match key {
+    | First => { ...s, first: timer }
+    | Second => { ...s, second: timer }
+  }
+
+  // The key leaves keyToTimers and its task is cancelled (cancelTimer, GraphStage.scala:2091-2095).
+  pure def revoke(timer: Timer): Timer = {
+    val lost = if (timer.active) 1 else 0
+    { ...timer, active: false, task: false, revoked: timer.revoked + lost }
+  }
+
+  // Cancels the old timer and registers a task for a new id (scheduleOnce, GraphStage.scala:1999-2006).
+  pure def scheduled(timer: Timer): Timer = {
+    val before = revoke(timer)
+    { ...before, id: timer.id + 1, active: true, task: true }
+  }
+
+  // onInternalTimer runs onTimer only for the id that the key still has (GraphStage.scala:1966-1975). The
+  // message is an AsyncInput either way, and costs one of the limit (ActorGraphInterpreter.scala:624-650).
+  pure def runTimer(s: State, key: Key, id: int): State = {
+    val timer = timerOf(s, key)
+    val fires = timer.active and timer.id == id
+    val leftByTimer = s.currentLimit - 1
+    val spent = { ...timer, active: false, fires: timer.fires + 1 }
+    val fired = withTimer({ ...s, port: pushed(s), currentLimit: leftByTimer, ran: 1 }, key, spent)
+    val stale = { ...s, currentLimit: leftByTimer, dropped: 1 }
+    val called = if (fires) fired else stale
+    runEvents(called)
+  }
+
+  // afterPostStop cancels the task of every timer (GraphStage.scala:1986-1992).
   pure def stopped(s: State): State = {
-    ...s, driverState: "Stopped", mailbox: [], port: Idle, asyncPending: 0, timerArmed: false,
-    timerDue: false, postStopCount: s.postStopCount + 1, shortCircuit: 0, resumeFireTimers: true,
-    passedOver: 0,
+    ...s, driverState: "Stopped", mailbox: [], port: Idle, asyncPending: 0, first: revoke(s.first),
+    second: revoke(s.second), postStopCount: s.postStopCount + 1, shortCircuit: 0,
   }
 
   // Cancel reuses a queued pull or enqueues one event if the pull already ran
@@ -126,48 +165,31 @@ module actor_graph_interpreter_driver {
   pure def runCancel(s: State): State =
     { ...stopped(s), boundaryDemand: 0, currentLimit: s.currentLimit - 2, ran: 2 }
 
-  // A timer turn fires due timers before the backlog spends the limit (#511).
+  // Every message goes on with the backlog while its limit lasts (ActorGraphInterpreter.scala:1047-1054).
   pure def runBacklog(s: State): State = {
-    val timersFirst = s.resumeFireTimers and s.timerDue
-    val fired = if (timersFirst) fireDueTimer(s) else s
-    val drained = least(fired.currentLimit, s.shortCircuit)
-    val left = s.shortCircuit - drained
-    {
-      ...fired,
-      shortCircuit: left,
-      currentLimit: fired.currentLimit - drained,
-      ran: fired.ran + drained,
-      resumeFireTimers: if (left > 0) not(s.resumeFireTimers) else true,
-      passedOver: if (s.timerDue and not(timersFirst)) s.passedOver + 1 else 0,
-    }
+    val drained = least(s.currentLimit, s.shortCircuit)
+    { ...s, shortCircuit: s.shortCircuit - drained, currentLimit: s.currentLimit - drained, ran: s.ran + drained }
   }
 
   // What a turn that goes on sends to the actor itself: ResumeShell for a queued event
-  // (ActorGraphInterpreter.scala:804-808,860), Resume for a backlog (:1012-1025), and a tick for a timer
-  // that came due while other messages were first.
+  // (ActorGraphInterpreter.scala:804-808,860), and Resume for a backlog (:1012-1025).
   pure def finishTurn(s: State): State = {
     val shells = if (eventQueued(s)) s.mailbox.append(ResumeShell) else s.mailbox
-    val ticks = s.timerDue and not(waits(s, TimerTick))
-    {
-      ...s,
-      mailbox:
-        if (s.shortCircuit > 0) shells.append(Resume)
-        else if (ticks) shells.append(TimerTick)
-        else shells,
-    }
+    { ...s, mailbox: if (s.shortCircuit > 0) shells.append(Resume) else shells }
   }
 
   pure def turn(s: State): State = {
-    val fresh = { ...s, mailbox: s.mailbox.tail(), currentLimit: SYNC_LIMIT, ran: 0 }
+    val fresh = { ...s, mailbox: s.mailbox.tail(), currentLimit: SYNC_LIMIT, ran: 0, dropped: 0 }
     val worked = match s.mailbox.head() {
       | AsyncInput => runCallback(fresh)
       | Cancel => runCancel(fresh)
       | ResumeShell => runEvents(fresh)
-      | TimerTick => fireDueTimer(fresh)
-      | Resume => runBacklog(fresh)
+      | Scheduled(timer) => runTimer(fresh, timer.key, timer.id)
+      | Resume => fresh
     }
-    // Cancel leaves no event, no backlog and no due timer, so a stopped driver sends nothing.
-    finishTurn(worked)
+    // Cancel leaves no event and no backlog, so a stopped driver sends nothing.
+    val drained = runBacklog(worked)
+    finishTurn(drained)
   }
 
   action init = all { state' = created, lastAction' = Init }
@@ -175,11 +197,7 @@ module actor_graph_interpreter_driver {
   // The events queued before the start wait for a Resume.
   action startDriver = all {
     state.driverState == "Created",
-    val backlog = state.shortCircuit > 0
-    state' = observed({
-      ...state, driverState: "Running", resumeFireTimers: not(backlog),
-      mailbox: if (backlog) [Resume] else [],
-    }),
+    state' = observed({ ...state, driverState: "Running", mailbox: if (state.shortCircuit > 0) [Resume] else [] }),
     lastAction' = StartDriver,
   }
 
@@ -191,20 +209,41 @@ module actor_graph_interpreter_driver {
     lastAction' = EnqueueAsyncInput,
   }
 
-  action scheduleStageTimer = all {
-    state.driverState == "Created" or state.driverState == "Running", state.mailbox == [],
-    not(state.timerArmed),
-    state' = { ...state, timerArmed: true },
-    lastAction' = ScheduleStageTimer,
+  // A handler of the stage schedules or cancels a timer. The turn of that handler is not counted here.
+  action scheduleTimer(key: Key, label: Action): bool = all {
+    state.driverState == "Running", timerOf(state, key).id < 2,
+    state' = withTimer(state, key, scheduled(timerOf(state, key))),
+    lastAction' = label,
   }
 
-  // The scheduler of the host ticks an actor at rest. Otherwise the turn before it sends the tick.
-  action clockAdvanceDue = all {
-    state.driverState == "Running", state.timerArmed, not(state.timerDue),
-    state' = observed({
-      ...state, timerDue: true, mailbox: if (state.mailbox == []) [TimerTick] else state.mailbox,
-    }),
-    lastAction' = ClockAdvanceDue,
+  action cancelTimer(key: Key, label: Action): bool = all {
+    state.driverState == "Running", timerOf(state, key).active,
+    state' = withTimer(state, key, revoke(timerOf(state, key))),
+    lastAction' = label,
+  }
+
+  // The scheduler runs the task of one timer, whose callback posts a message of its own.
+  action taskRuns(key: Key, label: Action): bool = all {
+    state.driverState == "Running", timerOf(state, key).task,
+    val timer = timerOf(state, key)
+    val sent = state.mailbox.append(Scheduled({ key: key, id: timer.id }))
+    state' = observed(withTimer({ ...state, mailbox: sent }, key, { ...timer, task: false, runs: timer.runs + 1 })),
+    lastAction' = label,
+  }
+
+  action scheduleFirst = scheduleTimer(First, ScheduleFirst)
+  action scheduleSecond = scheduleTimer(Second, ScheduleSecond)
+  action cancelFirst = cancelTimer(First, CancelFirst)
+  action cancelSecond = cancelTimer(Second, CancelSecond)
+  action firstTaskRuns = taskRuns(First, FirstTaskRuns)
+  action secondTaskRuns = taskRuns(Second, SecondTaskRuns)
+
+  // The clock passes every deadline. That alone changes nothing: the actor holds no deadline, and hears
+  // of a timer only when its task has run.
+  action deadlinesPass = all {
+    (state.driverState == "Running" and (state.first.task or state.second.task)) or state.driverState == "PendingCancel",
+    state' = state,
+    lastAction' = DeadlinesPass,
   }
 
   // The request and the pull that it causes run to the end, as no other message waits.
@@ -236,7 +275,7 @@ module actor_graph_interpreter_driver {
   }
 
   action completeGraph = all {
-    state.driverState == "Running", state.mailbox == [], not(state.timerArmed),
+    state.driverState == "Running", state.mailbox == [],
     state' = observed(stopped(state)),
     lastAction' = CompleteGraph,
   }
@@ -247,18 +286,16 @@ module actor_graph_interpreter_driver {
     lastAction' = AbortDriver,
   }
 
-  // Given a fresh host, refuse an untimed delay or an island the supervisor cannot own.
-  // With a clock, upstream must stay open until the delayed callback runs (GraphStage.scala:777-785).
-  action hostIsland(label: Action, hasClock: bool, ownsIsland: bool): bool = all {
+  // Given a fresh host, refuse an island the supervisor cannot own. AfterDelay is a task of the scheduler
+  // too, and upstream must stay open until it runs (GraphStage.scala:775-789).
+  action hostIsland(label: Action, ownsIsland: bool): bool = all {
     lastAction == Init,
-    val hosted = hasClock and ownsIsland
-    state' = { ...created, driverState: if (hosted) "PendingCancel" else "Refused" },
+    state' = { ...created, driverState: if (ownsIsland) "PendingCancel" else "Refused" },
     lastAction' = label,
   }
 
-  action startAfterDelay = hostIsland(StartAfterDelay, true, true)
-  action missingClock = hostIsland(MissingClock, false, true)
-  action ownershipRefused = hostIsland(OwnershipRefused, true, false)
+  action startAfterDelay = hostIsland(StartAfterDelay, true)
+  action ownershipRefused = hostIsland(OwnershipRefused, false)
 
   action delayElapsed = all {
     state.driverState == "PendingCancel",
@@ -273,8 +310,9 @@ module actor_graph_interpreter_driver {
   }
 
   action step = any {
-    startAfterDelay, missingClock, ownershipRefused, delayElapsed,
-    enqueueShortCircuit, startDriver, enqueueAsyncInput, scheduleStageTimer, clockAdvanceDue,
+    startAfterDelay, ownershipRefused, delayElapsed,
+    enqueueShortCircuit, startDriver, enqueueAsyncInput, scheduleFirst, scheduleSecond, cancelFirst, cancelSecond,
+    deadlinesPass, firstTaskRuns, secondTaskRuns,
     boundaryRequest, boundaryCancel, takeTurn, completeGraph, abortDriver, stutter,
   }
 
@@ -284,42 +322,61 @@ module actor_graph_interpreter_driver {
   val cancelKeepsItsTurn = (running and state.boundaryCancelled) implies waits(state, Cancel)
   val suspendedRequiresResume = (running and state.pendingEvents > 0) implies waits(state, ResumeShell)
   val backlogRequiresResume = (running and state.shortCircuit > 0) implies waits(state, Resume)
-  val dueTimerHasATurn = (running and state.timerDue) implies state.mailbox != []
-  // A turn starts with the whole limit and charges all that it runs.
-  val turnChargesAll = lastAction == TakeTurn implies state.currentLimit + state.ran == SYNC_LIMIT
+
+  // Only the run of its own task fires a timer, so no key fires more often than its tasks ran.
+  pure def firesOnlyItsRuns(timer: Timer): bool = timer.fires <= timer.runs
+  val timersFireAlone = firesOnlyItsRuns(state.first) and firesOnlyItsRuns(state.second)
+  // Every id fires, is cancelled or replaced, or is still active. So an id that was cancelled never fires.
+  pure def endsOnce(timer: Timer): bool =
+    timer.id == timer.fires + timer.revoked + (if (timer.active) 1 else 0)
+  val everyIdEndsOnce = endsOnce(state.first) and endsOnce(state.second)
+  // An active timer waits at the scheduler or in the mailbox, and no other timer has a task.
+  pure def isOnItsWay(s: State, key: Key): bool = {
+    val timer = timerOf(s, key)
+    val sent = waits(s, Scheduled({ key: key, id: timer.id }))
+    timer.active == (timer.task or (timer.active and sent))
+  }
+  val activeTimersAreOnTheirWay = running implies (isOnItsWay(state, First) and isOnItsWay(state, Second))
+
+  // A turn starts with the whole limit and charges all that it takes.
+  val turnChargesAll = lastAction == TakeTurn implies state.currentLimit + state.ran + state.dropped == SYNC_LIMIT
   val waitingWorkSpendsTheLimit =
     (lastAction == TakeTurn and (state.pendingEvents > 0 or state.shortCircuit > 0)) implies state.currentLimit == 0
   val budgetBounded = state.currentLimit >= 0 and state.currentLimit <= SYNC_LIMIT
   val postStopAtMostOnce = state.postStopCount <= 1
   val stoppedClearsDriverState = state.driverState == "Stopped" implies
-    (not(state.wakeScheduled) and not(state.timerArmed) and state.pendingEvents == 0)
+    (not(state.wakeScheduled) and state.pendingEvents == 0)
+  val stoppedLeavesNoTimer = not(running) implies
+    not(state.first.active or state.first.task or state.second.active or state.second.task)
   val abruptStopRunsPostStop = state.aborted implies (state.driverState == "Stopped" and state.postStopCount == 1)
   val cancelledHasZeroDemand = state.boundaryCancelled implies state.boundaryDemand == 0
-  val timerDueRequiresArmed = state.timerDue implies state.timerArmed
-  val noStarvedTimerOnResume = state.passedOver <= 1
   val delayPending = lastAction == StartAfterDelay implies
     (state.driverState == "PendingCancel" and not(state.boundaryCancelled) and state.postStopCount == 0)
   val delayDelivered = lastAction == DelayElapsed implies
     (state.driverState == "Stopped" and state.boundaryCancelled and state.postStopCount == 1)
-  val admissionFailed = (lastAction == MissingClock or lastAction == OwnershipRefused) implies state.driverState == "Refused"
+  val admissionFailed = lastAction == OwnershipRefused implies state.driverState == "Refused"
   val completionStopsActor = lastAction == CompleteGraph implies state.driverState == "Stopped"
   val invariant = all {
     delayPending, delayDelivered, admissionFailed, completionStopsActor, noLostAsyncWake, cancelKeepsItsTurn,
-    suspendedRequiresResume, backlogRequiresResume, dueTimerHasATurn, turnChargesAll, waitingWorkSpendsTheLimit,
-    budgetBounded, postStopAtMostOnce, stoppedClearsDriverState, abruptStopRunsPostStop, cancelledHasZeroDemand,
-    timerDueRequiresArmed, noStarvedTimerOnResume,
+    suspendedRequiresResume, backlogRequiresResume, timersFireAlone, everyIdEndsOnce, activeTimersAreOnTheirWay,
+    turnChargesAll, waitingWorkSpendsTheLimit, budgetBounded, postStopAtMostOnce, stoppedClearsDriverState,
+    stoppedLeavesNoTimer, abruptStopRunsPostStop, cancelledHasZeroDemand,
   }
 
-  run afterDelayTest = init.then(startAfterDelay).then(delayElapsed).expect(delayDelivered)
-  run missingClockTest = init.then(missingClock).expect(admissionFailed)
+  run afterDelayTest = init.then(startAfterDelay).then(deadlinesPass)
+    .expect(state.driverState == "PendingCancel" and not(state.boundaryCancelled))
+    .then(delayElapsed).expect(delayDelivered)
   run ownershipRefusedTest = init.then(ownershipRefused).expect(admissionFailed)
   run asyncInputPostedTest = init.then(startDriver).then(enqueueAsyncInput).expect(state.wakeScheduled and invariant)
   run asyncCallbackAutoProgressTest = init.then(startDriver).then(boundaryRequest).then(enqueueAsyncInput)
     .then(takeTurn).expect(state.deliveredCount == 1 and state.currentLimit == 0 and not(state.wakeScheduled))
     .then(completeGraph).expect(state.driverState == "Stopped" and state.postStopCount == 1 and not(state.aborted))
-  run stageTimerAutoFireTest = init.then(startDriver).then(scheduleStageTimer).then(clockAdvanceDue)
-    .then(takeTurn).expect(state.timerFires == 1 and state.currentLimit == 1 and not(state.timerArmed))
+  // "receive single-shot timer" (GraphStageTimersSpec.scala:109-120).
+  run stageTimerAutoFireTest = init.then(startDriver).then(scheduleFirst).then(firstTaskRuns)
+    .then(takeTurn).expect(state.first.fires == 1 and state.currentLimit == 1 and not(state.first.active))
     .then(completeGraph).expect(state.driverState == "Stopped" and state.postStopCount == 1)
+  run timerPostedTest = init.then(startDriver).then(scheduleFirst).then(firstTaskRuns)
+    .expect(state.first.active and not(state.first.task) and state.wakeScheduled and invariant)
   run cancelPostedTest = init.then(startDriver).then(boundaryCancel).expect(state.wakeScheduled and invariant)
   run boundaryDemandAndCancelTest = init.then(startDriver).then(boundaryRequest).then(boundaryCancel)
     .then(takeTurn).expect(state.driverState == "Stopped" and state.boundaryCancelled and state.currentLimit == 0 and state.postStopCount == 1)
@@ -329,13 +386,13 @@ module actor_graph_interpreter_driver {
     .then(takeTurn).expect(state.asyncPending == 0 and state.currentLimit == 1 and not(state.wakeScheduled))
     .then(completeGraph).expect(state.driverState == "Stopped" and state.deliveredCount == 1)
   run timerSyncLimitResumeTest = init.then(startDriver).then(boundaryRequest).then(boundaryRequest)
-    .then(scheduleStageTimer).then(clockAdvanceDue)
-    .then(takeTurn).expect(state.timerFires == 1 and state.pendingEvents == 1 and state.currentLimit == 0)
+    .then(scheduleFirst).then(firstTaskRuns)
+    .then(takeTurn).expect(state.first.fires == 1 and state.pendingEvents == 1 and state.currentLimit == 0)
     .then(takeTurn).expect(state.pendingEvents == 0 and state.currentLimit == 1 and not(state.wakeScheduled))
     .then(completeGraph).expect(state.driverState == "Stopped" and state.deliveredCount == 1)
   run cancelQueuedPullTest = init.then(startDriver).then(boundaryRequest).then(boundaryRequest)
-    .then(scheduleStageTimer).then(clockAdvanceDue).then(boundaryCancel)
-    .then(takeTurn).expect(state.timerFires == 1 and state.deliveredCount == 0 and state.pendingEvents == 1)
+    .then(scheduleFirst).then(firstTaskRuns).then(boundaryCancel)
+    .then(takeTurn).expect(state.first.fires == 1 and state.deliveredCount == 0 and state.pendingEvents == 1)
     .then(takeTurn).expect(state.driverState == "Stopped" and state.pendingEvents == 0 and state.currentLimit == 0)
   run cancelAsyncPullTest = init.then(startDriver).then(boundaryRequest).then(boundaryRequest)
     .then(enqueueAsyncInput).then(takeTurn)
@@ -347,33 +404,58 @@ module actor_graph_interpreter_driver {
     .then(takeTurn).expect(state.asyncPending == 0 and state.pendingEvents == 0 and state.currentLimit == 0)
     .then(takeTurn).expect(state.driverState == "Running" and state.currentLimit == 2)
     .then(takeTurn).expect(state.driverState == "Stopped" and state.currentLimit == 0 and state.postStopCount == 1)
-  run cancelBehindSourceWithTimerTest = init.then(startDriver).then(scheduleStageTimer)
+
+  // The turns of another callback and of the other timer leave a timer alone, however late it is.
+  run twoTimersFireAloneTest = init.then(startDriver).then(scheduleFirst).then(scheduleSecond).then(deadlinesPass)
+    .then(enqueueAsyncInput).then(takeTurn).expect(state.first.fires == 0 and state.second.fires == 0)
+    .then(firstTaskRuns).then(takeTurn).expect(state.first.fires == 1 and state.second.fires == 0 and state.second.task)
+    .then(secondTaskRuns).then(takeTurn).expect(state.first.fires == 1 and state.second.fires == 1)
+    .then(completeGraph).expect(state.driverState == "Stopped" and state.postStopCount == 1)
+  // Two messages, one turn each, in the order in which the tasks ran.
+  run timersKeepTheirOrderTest = init.then(startDriver).then(scheduleFirst).then(scheduleSecond)
+    .then(secondTaskRuns).then(firstTaskRuns)
+    .then(takeTurn).expect(state.second.fires == 1 and state.first.fires == 0 and state.wakeScheduled)
+    .then(takeTurn).expect(state.first.fires == 1 and not(state.wakeScheduled))
+  // "correctly cancel a named timer" (GraphStageTimersSpec.scala:139-152): the message may be on its way.
+  run cancelledDeliveryTest = init.then(startDriver).then(scheduleFirst).then(scheduleSecond).then(firstTaskRuns)
+    .then(cancelFirst).expect(not(state.first.active) and state.second.task)
+    .then(takeTurn).expect(state.first.fires == 0 and state.dropped == 1 and state.currentLimit == 1)
+    .then(secondTaskRuns).then(takeTurn).expect(state.second.fires == 1)
+  run replacedDeliveryTest = init.then(startDriver).then(scheduleFirst).then(firstTaskRuns)
+    .then(scheduleFirst).expect(state.first.id == 2 and state.first.task)
+    .then(takeTurn).expect(state.first.fires == 0 and state.first.active and state.dropped == 1)
+    .then(firstTaskRuns).then(takeTurn).expect(state.first.fires == 1 and state.first.revoked == 1)
+  run cancelledTaskNeverRunsTest = init.then(startDriver).then(scheduleFirst).then(scheduleSecond).then(cancelSecond)
+    .expect(state.first.task and not(state.second.task))
+    .then(completeGraph).expect(state.driverState == "Stopped" and not(state.first.task))
+  run timerBehindInputsTest = init.then(startDriver).then(scheduleFirst).then(boundaryRequest)
+    .then(enqueueAsyncInput).then(enqueueAsyncInput).then(firstTaskRuns)
+    .then(takeTurn).expect(state.deliveredCount == 1 and state.first.fires == 0)
+    .then(takeTurn).expect(state.asyncPending == 0 and state.first.fires == 0)
+    .then(takeTurn).expect(state.first.fires == 1 and state.currentLimit == 1 and not(state.wakeScheduled))
+    .then(completeGraph).expect(state.driverState == "Stopped" and state.postStopCount == 1)
+  run cancelBehindSourceWithTimerTest = init.then(startDriver).then(scheduleFirst)
     .then(boundaryRequest).then(boundaryRequest).then(enqueueAsyncInput).then(enqueueAsyncInput)
-    .then(takeTurn).then(boundaryCancel).then(clockAdvanceDue)
-    .then(takeTurn).expect(state.asyncPending == 0 and state.timerDue)
-    .then(takeTurn).expect(state.driverState == "Running" and state.timerDue)
-    .then(takeTurn).expect(state.driverState == "Stopped" and state.timerFires == 0 and state.deliveredCount == 1)
-  run dueTimerTicksTest = init.then(startDriver).then(scheduleStageTimer).then(enqueueAsyncInput).then(clockAdvanceDue)
-    .then(takeTurn).expect(state.asyncPending == 0 and state.timerDue and state.wakeScheduled)
-  run timerDueBehindInputsTest = init.then(startDriver).then(scheduleStageTimer).then(boundaryRequest)
-    .then(enqueueAsyncInput).then(enqueueAsyncInput).then(clockAdvanceDue)
-    .then(takeTurn).expect(state.deliveredCount == 1 and state.timerFires == 0)
-    .then(takeTurn).expect(state.asyncPending == 0 and state.timerFires == 0)
-    .then(takeTurn).expect(state.timerFires == 1 and state.currentLimit == 1 and not(state.wakeScheduled))
+    .then(takeTurn).then(boundaryCancel).then(firstTaskRuns)
+    .then(takeTurn).expect(state.asyncPending == 0 and state.first.active)
+    .then(takeTurn).expect(state.driverState == "Running" and state.first.active)
+    .then(takeTurn).expect(state.driverState == "Stopped" and state.first.fires == 0 and state.deliveredCount == 1)
+  // The message of a timer has the whole limit, and what it leaves goes to the backlog.
+  run timerSharesItsTurnTest = init.then(5.reps(_ => enqueueShortCircuit)).then(startDriver)
+    .then(scheduleFirst).then(firstTaskRuns).then(takeTurn)
+    .then(takeTurn).expect(state.shortCircuit == 2 and state.first.fires == 1 and state.currentLimit == 0)
+  run timerWithBacklogTest = init.then(5.reps(_ => enqueueShortCircuit)).then(startDriver)
+    .then(scheduleFirst).then(firstTaskRuns)
+    .then(takeTurn).expect(state.shortCircuit == 3 and state.first.fires == 0)
+    .then(takeTurn).expect(state.shortCircuit == 2 and state.first.fires == 1)
+    .then(takeTurn).expect(state.shortCircuit == 0 and state.wakeScheduled)
+    .then(takeTurn).expect(state.currentLimit == 2 and not(state.wakeScheduled))
     .then(completeGraph).expect(state.driverState == "Stopped" and state.postStopCount == 1)
-  run dueTimerBeforeBacklogTest = init.then(scheduleStageTimer).then(5.reps(_ => enqueueShortCircuit)).then(startDriver)
-    .then(clockAdvanceDue)
-    .then(takeTurn).expect(state.shortCircuit == 3 and state.timerFires == 0)
-    .then(takeTurn).expect(state.shortCircuit == 2 and state.timerFires == 1)
-  run shortCircuitTimerOnResumeTest = init.then(scheduleStageTimer).then(5.reps(_ => enqueueShortCircuit)).then(startDriver)
-    .then(clockAdvanceDue).then(takeTurn).then(takeTurn)
-    .then(takeTurn).expect(state.shortCircuit == 0 and state.timerFires == 1 and not(state.wakeScheduled))
-    .then(completeGraph).expect(state.driverState == "Stopped" and state.postStopCount == 1)
-  run abruptShutdownAbortsLiveGraphTest = init.then(startDriver).then(scheduleStageTimer)
-    .then(abortDriver).expect(state.driverState == "Stopped" and state.aborted and state.postStopCount == 1 and not(state.timerArmed))
+  run abruptShutdownAbortsLiveGraphTest = init.then(startDriver).then(scheduleFirst).then(scheduleSecond)
+    .then(abortDriver).expect(state.driverState == "Stopped" and state.aborted and state.postStopCount == 1)
 }
 
-// The start states of `quint verify`: one step of every kind from eight states deep in a run.
+// The start states of `quint verify`: one step of every kind from nine states deep in a run.
 //
 // This is a bounded check and no proof by induction: it covers these states and what one step makes
 // of them, not every reachable state. Longer runs are covered by the simulation of `invariant` alone.
@@ -388,6 +470,10 @@ module actor_graph_interpreter_driver_induction {
   type Checkpoint = { state: driver::State, lastAction: driver::Action }
 
   pure val started: driver::State = { ...driver::created, driverState: "Running" }
+
+  // A timer whose task waits at the scheduler, and one whose message waits in the mailbox.
+  pure val armed: driver::Timer = { ...driver::idle, id: 1, active: true, task: true }
+  pure val sent: driver::Timer = { ...armed, task: false, runs: 1 }
 
   // Every host action, and the backlog before the start.
   pure val fresh: Checkpoint = { state: driver::created, lastAction: driver::Init }
@@ -410,17 +496,27 @@ module actor_graph_interpreter_driver_induction {
   pure val suspended: Checkpoint = {
     state: {
       ...started, mailbox: [driver::ResumeShell], wakeScheduled: true, port: driver::PullQueued,
-      timerArmed: true, boundaryDemand: 1, currentLimit: 0, ran: 2, pendingEvents: 1, deliveredCount: 1,
+      first: armed, boundaryDemand: 1, currentLimit: 0, ran: 2, pendingEvents: 1, deliveredCount: 1,
     },
     lastAction: driver::TakeTurn,
   }
 
-  pure val timerTick: Checkpoint = {
+  // The message of one timer waits, and the task of the other one (GraphStage.scala:1999-2006).
+  pure val twoTimers: Checkpoint = {
     state: {
-      ...started, mailbox: [driver::TimerTick], wakeScheduled: true, port: driver::Ready,
-      timerArmed: true, timerDue: true, boundaryDemand: 2,
+      ...started, mailbox: [driver::Scheduled({ key: driver::First, id: 1 })], wakeScheduled: true,
+      port: driver::Ready, first: sent, second: armed, boundaryDemand: 2,
     },
-    lastAction: driver::ClockAdvanceDue,
+    lastAction: driver::FirstTaskRuns,
+  }
+
+  // The message of a timer that its stage replaced in the meantime (GraphStage.scala:1966-1975).
+  pure val replaced: Checkpoint = {
+    state: {
+      ...started, mailbox: [driver::Scheduled({ key: driver::First, id: 1 })], wakeScheduled: true,
+      first: { ...armed, id: 2, runs: 1, revoked: 1 },
+    },
+    lastAction: driver::ScheduleFirst,
   }
 
   // The ResumeShells of two turns, with Cancel between them.
@@ -428,16 +524,17 @@ module actor_graph_interpreter_driver_induction {
     state: {
       ...started, mailbox: [driver::ResumeShell, driver::Cancel, driver::ResumeShell], wakeScheduled: true,
       port: driver::PullQueued, boundaryCancelled: true, currentLimit: 0, ran: 2, pendingEvents: 1,
-      deliveredCount: 1, timerFires: 1,
+      deliveredCount: 1, first: { ...driver::idle, id: 1, runs: 1, fires: 1 },
     },
     lastAction: driver::TakeTurn,
   }
 
-  // The first Resume passed over the due timer (ActorGraphInterpreter.scala:1012-1025).
+  // A timer behind the Resume of a backlog, and the Resume of the turn before it
+  // (ActorGraphInterpreter.scala:1012-1025).
   pure val backlog: Checkpoint = {
     state: {
-      ...started, mailbox: [driver::Resume], wakeScheduled: true, timerArmed: true, timerDue: true,
-      currentLimit: 0, ran: 2, shortCircuit: 3, passedOver: 1,
+      ...started, mailbox: [driver::Scheduled({ key: driver::First, id: 1 }), driver::Resume], wakeScheduled: true,
+      first: sent, currentLimit: 0, ran: 2, shortCircuit: 3,
     },
     lastAction: driver::TakeTurn,
   }
@@ -455,8 +552,8 @@ module actor_graph_interpreter_driver_induction {
   }
 
   action init = any {
-    startAt(fresh), startAt(active), startAt(boundaryEvents), startAt(suspended),
-    startAt(timerTick), startAt(twoShells), startAt(backlog), startAt(cancelling),
+    startAt(fresh), startAt(active), startAt(boundaryEvents), startAt(suspended), startAt(twoTimers),
+    startAt(replaced), startAt(twoShells), startAt(backlog), startAt(cancelling),
   }
 
   action step = driver::step
@@ -470,18 +567,21 @@ module actor_graph_interpreter_driver_induction {
   run boundaryEventsTest = driver::init.then(driver::startDriver)
     .then(driver::boundaryRequest).then(driver::boundaryRequest)
     .then(driver::enqueueAsyncInput).then(driver::enqueueAsyncInput).expect(isAt(boundaryEvents))
-  run suspendedTest = driver::init.then(driver::startDriver).then(driver::scheduleStageTimer)
+  run suspendedTest = driver::init.then(driver::startDriver).then(driver::scheduleFirst)
     .then(driver::boundaryRequest).then(driver::boundaryRequest)
     .then(driver::enqueueAsyncInput).then(driver::takeTurn).expect(isAt(suspended))
-  run timerTickTest = driver::init.then(driver::startDriver).then(driver::scheduleStageTimer)
+  run twoTimersTest = driver::init.then(driver::startDriver).then(driver::scheduleFirst).then(driver::scheduleSecond)
     .then(driver::boundaryRequest).then(driver::boundaryRequest)
-    .then(driver::clockAdvanceDue).expect(isAt(timerTick))
-  run twoShellsTest = driver::init.then(driver::startDriver).then(driver::scheduleStageTimer)
-    .then(driver::boundaryRequest).then(driver::boundaryRequest).then(driver::clockAdvanceDue)
+    .then(driver::firstTaskRuns).expect(isAt(twoTimers))
+  run replacedTest = driver::init.then(driver::startDriver).then(driver::scheduleFirst).then(driver::firstTaskRuns)
+    .then(driver::scheduleFirst).expect(isAt(replaced))
+  run twoShellsTest = driver::init.then(driver::startDriver).then(driver::scheduleFirst)
+    .then(driver::boundaryRequest).then(driver::boundaryRequest).then(driver::firstTaskRuns)
     .then(driver::enqueueAsyncInput).then(driver::enqueueAsyncInput).then(driver::takeTurn)
     .then(driver::boundaryCancel).then(driver::takeTurn).then(driver::takeTurn).expect(isAt(twoShells))
-  run backlogTest = driver::init.then(driver::scheduleStageTimer).then(5.reps(_ => driver::enqueueShortCircuit))
-    .then(driver::startDriver).then(driver::clockAdvanceDue).then(driver::takeTurn).expect(isAt(backlog))
+  run backlogTest = driver::init.then(5.reps(_ => driver::enqueueShortCircuit))
+    .then(driver::startDriver).then(driver::scheduleFirst).then(driver::firstTaskRuns).then(driver::takeTurn)
+    .expect(isAt(backlog))
   run cancellingTest = driver::init.then(driver::startDriver).then(driver::boundaryRequest)
     .then(driver::boundaryCancel).expect(isAt(cancelling))
 }
