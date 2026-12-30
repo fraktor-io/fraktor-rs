@@ -46,7 +46,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | Crate | `std` / runtime | Role |
 | :--- | :--- | :--- |
 | `fraktor-actor` | Optional (`std` default, `tokio`, `tracing`, `wasm`, and `embassy` optional) | Bundle crate that exposes `adaptor` and links one `ExecutionHost` (`links = "fraktor_actor_execution_host"`) |
-| `fraktor-actor-typed` | Optional (`std` default, `tokio`, `tracing`, `wasm`, and `embassy` optional) | `TypedActorBundle` (`create`, `create_with_setup`) |
+| `fraktor-actor-typed` | Optional (`std` default, `tokio`, `tracing`, `wasm`, and `embassy` optional) | Bundle crate that links `fraktor-actor`; link it with `use fraktor_actor_typed as _;` and start systems with `ActorSystem::create` |
 | `fraktor-actor-adaptor-std` | `std` | Standard-library port implementations (`StdExecutionHost`, `SystemClock`, `ChannelBoundary`) |
 | `fraktor-actor-adaptor-tokio` | Tokio | Tokio runtime integration (`TokioClock`, `TokioSpawner`, `TokioChannel`) |
 | `fraktor-actor-adaptor-wasm` | Single-threaded Wasm | Browser and Node event loop integration (`WasmExecutionHost`, `Host`, `Driver`) |

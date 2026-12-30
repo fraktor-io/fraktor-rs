@@ -8955,13 +8955,6 @@
     ],
     "scope": "tick \u306e\u958b\u59cb\u3001close \u4e2d\u306e tick\u3001shutdown \u306e\u5f85\u6a5f\u30fb\u518d\u547c\u3073\u51fa\u3057\u3092\u7167\u5408\u3059\u308b\u3002"
   },
-  "typed-actor-bundle": {
-    "pbt": [
-      "crates/actor-typed/bundle/tests/typed_actor_bundle_spec.rs#create_runs_the_guardian_and_ends_the_system_with_it",
-      "crates/actor-typed/bundle/tests/typed_actor_bundle_spec.rs#create_with_setup_keeps_the_prerequisites_of_the_caller"
-    ],
-    "scope": "TypedActorBundle starts a typed system on the standard library whose guardian answers messages and ends the system when it stops. It adds the std dispatcher prerequisites and keeps the ones of the caller's setup."
-  },
   "typed-actor-ref-ignore": {
     "mbt": [
       "typed-actor-ref-ignore"

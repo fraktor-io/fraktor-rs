@@ -8,7 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Typed actor bundle for fraktor-rs that starts typed actor systems on std and Tokio"
+description = "Typed actor bundle for fraktor-rs that links the runtimes typed actor systems run on"
 keywords = ["actor", "typed", "concurrency", "pekko", "fraktor"]
 categories = ["concurrency", "asynchronous", "no-std"]
 publish = false
@@ -31,11 +31,11 @@ test-support = ["fraktor-actor/test-support"]
 
 [dependencies]
 fraktor-actor = { workspace = true, default-features = false }
-fraktor-actor-kernel = { workspace = true }
 fraktor-actor-typed-kernel = { workspace = true }
 
 [dev-dependencies]
 fraktor-actor-adaptor-std = { workspace = true }
+fraktor-actor-kernel = { workspace = true }
 fraktor-actor-port = { workspace = true }
 fraktor-testkit = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync", "time"] }

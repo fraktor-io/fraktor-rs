@@ -46,7 +46,7 @@
 | `fraktor-actor-adaptor-wasm` | ブラウザーや Node のイベントループで動くシングルスレッドの WebAssembly ホスト | スレッドなしの Wasm |
 | `fraktor-actor-adaptor-embassy` | Cortex-M マイコン向けの Embassy シングルエグゼキューターホスト | `no_std` + `alloc` |
 | `fraktor-actor` | 実行ホストをリンクする公開バンドル（既定で `std`、任意で `tokio`・`tracing`・`wasm`・`embassy`） | `std` 任意 |
-| `fraktor-actor-typed` | `TypedActorBundle`：既定で `std` 上の型付きアクターシステムを起動し、`tokio` で Tokio 上の型付きアクターも起動 | `std` 任意 |
+| `fraktor-actor-typed` | 型付きアプリケーション向けのバンドル。`fraktor-actor` をリンクし、`std` では `ActorSystem::create` がその既定のランタイムを使う | `std` 任意 |
 
 ### ストリームサブシステム
 
