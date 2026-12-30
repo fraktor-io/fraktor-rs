@@ -16,6 +16,10 @@
 
 use portable_atomic::{fence, AtomicBool, Ordering};
 
+#[cfg(test)]
+#[path = "settle_attention_test.rs"]
+mod tests;
+
 /// Two facts about the end of a system, readable without taking a lock:
 /// whether a caller sleeps until the end has moved on, and whether somebody
 /// told the system to end. Neither flag follows from the other.
