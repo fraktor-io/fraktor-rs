@@ -193,15 +193,39 @@ impl ExtensionId for StartupLibraryId {
 
 library_extension!(StartupLibraryId);
 
-struct Guardian;
+/// Tells the guardian of a typed system that the system has started
+/// (`GuardianStartupBehavior.Start`, `typed/ActorSystem.scala:321-323`).
+struct GuardianStart;
 
-impl Actor for Guardian {
+/// The guardian that a typed system gives to the kernel. Its cell waits, and
+/// the behavior of the user begins with [`GuardianStart`]
+/// (`GuardianStartupBehavior.scala:37-54`).
+struct TypedGuardian;
+
+impl Actor for TypedGuardian {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<GuardianStart>() {
+      assert_prepared(&context.system(), "the guardian");
+      observe("guardian");
+    }
+    Ok(())
+  }
+}
+
+/// A guardian that does not wait for the start of its system.
+struct GivenGuardian {
+  prepared: bool,
+}
+
+impl Actor for GivenGuardian {
   fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     Ok(())
   }
 
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    assert_prepared(&context.system(), "the guardian");
+    if self.prepared {
+      assert_prepared(&context.system(), "a given guardian");
+    }
     observe("guardian");
     Ok(())
   }
@@ -289,8 +313,9 @@ fn successful_startup(mode: HostMode) -> (Vec<u8>, bool, &'static str) {
     "extension-preparation-typed",
     Arc::new(Boundary::default()),
     setup,
-    Props::new(|| Guardian),
+    Props::new(|| TypedGuardian),
   );
+  system.guardian().tell(GuardianStart, system.dead_letters());
   system.run_until_idle();
   let installed = system.extension(&PreparedId).expect("the extension exists before outside access");
   let accesses = [system.downgrade(), system.downgrade()].map(|system| {
@@ -339,6 +364,33 @@ pub(crate) fn classic_startup(mode: HostMode) -> (Vec<u8>, bool) {
     (startup_order(), system.is_terminated())
   });
   receive(&startup_done, "classic startup").unwrap()
+}
+
+/// The cell of a given `/user` starts with `/` and `/system`, before the
+/// loggers (`ActorRefProvider.scala:620-628`) and before the library extensions
+/// (`ActorSystem.scala:1095-1104`). The thread of the start runs these systems,
+/// so the cell has its first turn only when the start waits for the logger,
+/// after a preparation.
+#[test]
+fn a_given_guardian_starts_before_the_loggers_and_the_library_on_every_host() {
+  for (mode, _) in HOSTS {
+    assert_eq!(given_guardian_startup(mode, false), [2, 4, 5, 3], "host {mode:?}");
+    assert_eq!(given_guardian_startup(mode, true), [2, 6, 1, 4, 5, 3], "host {mode:?} with a preparation");
+  }
+}
+
+fn given_guardian_startup(mode: HostMode, prepared: bool) -> Vec<u8> {
+  let startup_done = spawn(mode, move || {
+    let mut setup = observed_setup(prepared);
+    if prepared {
+      setup = setup.with_setup(ExtensionPreparation::new::<PreparedId>(prepare_actor));
+    }
+    let guardian = Props::new(move || GivenGuardian { prepared });
+    let _system =
+      ActorSystem::with_guardian("extension-preparation-given", Arc::new(Boundary::default()), setup, guardian);
+    startup_order()
+  });
+  receive(&startup_done, "startup with a given guardian").unwrap()
 }
 
 fn startup_order() -> Vec<u8> {
