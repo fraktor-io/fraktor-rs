@@ -337,6 +337,8 @@ pub(super) const SUITES: &[Suite] = &[
       "fraktor-actor-adaptor-tokio",
       "--lib",
       "--test",
+      "tokio_spawner_mbt_test",
+      "--test",
       "tokio_tick_driver_mbt_test",
       "--test",
       "tokio_timed_wait_mbt_test",

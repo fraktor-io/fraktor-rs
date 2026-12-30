@@ -234,24 +234,21 @@ fn on_the_waiter<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'static) -
   done
 }
 
-/// Drops a system on the thread that Tokio's adaptor starts for it, and reports when
-/// the drop returns. Only such a thread, which its host controls, may wait in a drop.
+/// Drops a system on a blocking thread controlled by Tokio's adaptor, and reports
+/// when the drop returns. Only such a thread, which its host controls, may wait in
+/// a drop.
 #[cfg(feature = "tokio")]
 fn dropped_where_it_may_wait(system: ActorSystem) -> mpsc::Receiver<()> {
-  struct Then<F: FnMut()>(F);
-
-  impl<F: FnMut()> Drop for Then<F> {
-    fn drop(&mut self) {
-      (self.0)();
-    }
-  }
-
-  let runtime = Builder::new_current_thread().build().expect("a runtime starts");
   let (returned, done) = mpsc::channel();
-  let first = Then(|| IS_WAITER.set(true));
-  let last = Then(move || returned.send(()).unwrap_or_default());
-  // The parts of a tuple are dropped in their order.
-  TokioSpawner::new(runtime.handle()).detached_dropper()((first, system, last));
+  drop(thread::spawn(move || {
+    let runtime = Builder::new_current_thread().build().expect("a runtime starts");
+    let handle = TokioSpawner::new(runtime.handle()).spawn_blocking(move || {
+      IS_WAITER.set(true);
+      drop(system);
+      returned.send(()).unwrap_or_default();
+    });
+    runtime.block_on(handle).expect("blocking drop task finishes");
+  }));
   done
 }
 

@@ -39,8 +39,4 @@ impl TaskSpawner for HostTaskSpawner {
   fn spawn_blocking<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Self::Join<T> {
     HostTaskJoin::Done { output: Some(work()), yielded: false }
   }
-
-  fn detached_dropper<T: Send + 'static>(&self) -> impl FnOnce(T) + Send + 'static + use<T> {
-    drop
-  }
 }

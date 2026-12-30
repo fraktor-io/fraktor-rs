@@ -23,11 +23,8 @@ use fraktor_actor_adaptor_embassy::{
 };
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef,
-    actor_system::ActorSystem,
-    supervision::ActorError,
-    system_driver::DriveEnd,
-    Actor, ActorContext, Props,
+    actor_ref::ActorRef, actor_system::ActorSystem, supervision::ActorError, system_driver::DriveEnd, Actor,
+    ActorContext, Props,
   },
   executor::ShardBoundary,
   message::Message,
@@ -272,11 +269,9 @@ fn embassy_walking_skeleton_completes_ping_pong_round_trip() {
   let boundary = EmbassyBoundary::new(host.clone(), Arc::new(EmbassyWakeSignal::new(host.clone())));
   assert_eq!(boundary.reentry_context_id(), None);
 
-  let mut system = ActorSystem::create_with_setup(
-    "embassy-ping-pong",
-    EmbassyRuntimeSetup::new(host.clone()).with_profile(profile),
-  )
-  .expect("embassy system starts");
+  let mut system =
+    ActorSystem::create_with_setup("embassy-ping-pong", EmbassyRuntimeSetup::new(host.clone()).with_profile(profile))
+      .expect("embassy system starts");
 
   let received_pongs = Arc::new(Mutex::new(Vec::new()));
   let pong = system.actor_of(Props::new(|| PongActor));
@@ -301,11 +296,9 @@ fn embassy_profile_bounds_actor_mailboxes_to_profile_capacity() {
   let _guard = HookGuard::acquire();
   let profile = EmbassyProfile::rp2040();
   let host = Arc::new(FakeEmbassyHost::default());
-  let mut system = ActorSystem::create_with_setup(
-    "embassy-bounded",
-    EmbassyRuntimeSetup::new(host.clone()).with_profile(profile),
-  )
-  .expect("embassy system starts");
+  let mut system =
+    ActorSystem::create_with_setup("embassy-bounded", EmbassyRuntimeSetup::new(host.clone()).with_profile(profile))
+      .expect("embassy system starts");
 
   let received = Arc::new(Mutex::new(Vec::new()));
   let actor_received = Arc::clone(&received);

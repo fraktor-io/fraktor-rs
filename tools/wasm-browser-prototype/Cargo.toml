@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
-description = "Drives a classic ActorSystem through drive_async on a single-threaded browser Wasm host (#765)."
+description = "Drives a classic ActorSystem through WasmPump and SystemDriver on a single-threaded browser Wasm host (#765)."
 
 [lib]
 crate-type = ["cdylib", "rlib"]

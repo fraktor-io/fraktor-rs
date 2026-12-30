@@ -9,7 +9,7 @@
 ## 仕組み
 
 - タイマーとポンプは、すべて JavaScript のホストが持つ。モジュールは `env` の import でそれを頼み、ホストは export を呼んで返す。コールバックを予約する import と、すべての export は、対象の世代を名指す。
-- `HostWakeSignal` は、トークンで名指したホストのタイマーで待つ。`HostTaskSpawner` は `ActorSystem::drive_async` の各ターンをその場で実行し、そのあとホストに制御を返す。そのため `pump` 1 回で進むのは高々 1 ターンである。
+- `HostWakeSignal` は、トークンで名指したホストのタイマーで待つ。`WasmPump` は弱参照の `SystemDriver` を接続し、`pump` 1 回で高々 1 ターンだけ進めてホストに制御を返す。
 - `InstanceSlot` は、インスタンスで動く 1 つのシステムを世代ごとに保持する。他の世代あての呼び出しは何も変えず、古い呼び出しとして数える。
 - `AskDemo` は型付きの ask を始め、ポンプのたびに `is_completed()` と `try_await_result(Duration::ZERO)` で結果を見る。`await_result` のようなブロックする待ちを、ブラウザのメインスレッドで呼んではならない。返信も期限も、同じスレッドの後のターンで届くためである。
 - `atomics` ターゲット機能を有効にしたビルドは `compile_error!` で止まる。アダプタが単一スレッドを前提にするためである。

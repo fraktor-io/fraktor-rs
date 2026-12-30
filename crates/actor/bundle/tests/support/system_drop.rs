@@ -499,7 +499,7 @@ impl DroppedSystem {
         }));
       },
       #[cfg(feature = "tokio")]
-      | Home::OwnThread => TokioSpawner::new(self.runtime.handle()).detached_dropper()(work),
+      | Home::OwnThread => drop(TokioSpawner::new(self.runtime.handle()).spawn_blocking(move || drop(work))),
       #[cfg(not(feature = "tokio"))]
       | Home::OwnThread => panic!("Tokio's thread for a drop needs the feature `tokio`"),
       | Home::InReceive => panic!("an actor does the work in its `receive`"),

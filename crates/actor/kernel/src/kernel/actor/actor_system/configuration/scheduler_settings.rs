@@ -170,9 +170,10 @@ impl SchedulerSettings {
   /// system does the same. A host that cannot preempt a turn, such as a
   /// browser main thread, sets it so that the first turn after a long clock
   /// jump does not block the host. A turn of `ActorSystem::run_one`,
-  /// `WeakActorSystem::run_one` or `ActorSystem::drive_async` then steps at
-  /// most `budget` ticks, and `drive_async` runs the next turn without
-  /// waiting for a wake until the wheel has caught up. `run_until_idle` and
+  /// `WeakActorSystem::run_one` or `SystemDriver::step` then steps at most
+  /// `budget` ticks, and `SystemDriver::step` returns `DriveStep::Ready` so
+  /// the next turn runs without waiting for a wake until the wheel has caught
+  /// up. `run_until_idle` and
   /// `terminate_and_run` still run every due task before they return
   /// (`docs/pekko-differences/1710-scheduler-catch-up-tick-budget.yaml`).
   ///

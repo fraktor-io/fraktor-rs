@@ -13,9 +13,9 @@ use crate::EmbassyTaskJoin;
 /// executor regains control between actor turns.
 ///
 /// Bare-metal `no_std` single-executor targets have no OS thread pool for
-/// offloading blocking work or drops, matching `fraktor-actor-adaptor-wasm`'s
-/// `HostTaskSpawner`: `spawn_blocking` executes one bounded `drive_turn` and
-/// yields via [`EmbassyTaskJoin::Done`], and `detached_dropper` drops inline.
+/// offloading blocking work, matching `fraktor-actor-adaptor-wasm`'s
+/// `HostTaskSpawner`: `spawn_blocking` executes one bounded turn in place and
+/// yields via [`EmbassyTaskJoin::Done`].
 pub struct EmbassyTaskSpawner;
 
 impl TaskSpawner for EmbassyTaskSpawner {
@@ -28,9 +28,5 @@ impl TaskSpawner for EmbassyTaskSpawner {
 
   fn spawn_blocking<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Self::Join<T> {
     EmbassyTaskJoin::Done { output: Some(work()), yielded: false }
-  }
-
-  fn detached_dropper<T: Send + 'static>(&self) -> impl FnOnce(T) + Send + 'static + use<T> {
-    drop
   }
 }

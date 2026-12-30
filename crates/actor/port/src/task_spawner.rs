@@ -29,11 +29,4 @@ pub trait TaskSpawner {
 
   /// Runs synchronous work away from the async executor's workers.
   fn spawn_blocking<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Self::Join<T>;
-
-  /// Returns a function that transfers a value to an independent blocking
-  /// context for destruction, without waiting for its destructor to finish.
-  ///
-  /// The function can be called while the task executor is shutting down.
-  /// Destruction may complete after a cancelled task has been joined.
-  fn detached_dropper<T: Send + 'static>(&self) -> impl FnOnce(T) + Send + 'static + use<Self, T>;
 }

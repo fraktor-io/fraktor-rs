@@ -192,11 +192,7 @@ impl Wake for CountingWaker {
   }
 }
 
-fn drive_until_terminated(
-  host: &Arc<FakeEmbassyHost>,
-  pump: &mut EmbassyPump,
-  mut after_pump: impl FnMut(),
-) -> usize {
+fn drive_until_terminated(host: &Arc<FakeEmbassyHost>, pump: &mut EmbassyPump, mut after_pump: impl FnMut()) -> usize {
   let mut pumps = 0;
   for _ in 0..10_000 {
     if host.take_pump_request() {
@@ -283,13 +279,6 @@ fn embassy_task_spawner_yields_once_for_blocking_and_runs_async_inline() {
   let waker = Waker::from(Arc::clone(&waker_state));
   let mut cx = Context::from_waker(&waker);
 
-  struct DropFlag(Arc<AtomicBool>);
-  impl Drop for DropFlag {
-    fn drop(&mut self) {
-      self.0.store(true, Ordering::Release);
-    }
-  }
-
   let mut expected_wakes = 0_usize;
   for value in [0_u32, 1, 42, 99, u32::MAX] {
     let mut blocking_join = EmbassyTaskSpawner.spawn_blocking(move || value);
@@ -310,11 +299,6 @@ fn embassy_task_spawner_yields_once_for_blocking_and_runs_async_inline() {
     expected_wakes += 1;
     assert_eq!(waker_state.count(), expected_wakes);
     assert_eq!(Pin::new(&mut staged_async).poll(&mut cx), Poll::Ready(Ok(value)));
-
-    let dropped = Arc::new(AtomicBool::new(false));
-    let dropper = EmbassyTaskSpawner.detached_dropper::<DropFlag>();
-    dropper(DropFlag(Arc::clone(&dropped)));
-    assert!(dropped.load(Ordering::Acquire));
   }
 }
 
@@ -360,10 +344,7 @@ fn embassy_pump_attach_rejects_wrong_runtime_and_second_driver() {
   let system = ActorSystem::create_with_setup("embassy-attach-once", EmbassyRuntimeSetup::new(host))
     .expect("embassy system starts");
   let _pump = EmbassyPump::attach(&system).expect("first pump attaches");
-  assert_eq!(
-    EmbassyPump::attach(&system).expect_err("second pump refused"),
-    DriverAttachError::AlreadyAttached
-  );
+  assert_eq!(EmbassyPump::attach(&system).expect_err("second pump refused"), DriverAttachError::AlreadyAttached);
 }
 
 #[test]
@@ -371,18 +352,13 @@ fn cooperative_driver_yields_between_actor_turns() {
   let _guard = HookGuard::acquire();
   let profile = EmbassyProfile::rp2040();
   let host = Arc::new(FakeEmbassyHost::default());
-  let mut system = ActorSystem::create_with_setup(
-    "embassy-coop-yield",
-    EmbassyRuntimeSetup::new(host.clone()).with_profile(profile),
-  )
-  .expect("embassy system starts");
+  let mut system =
+    ActorSystem::create_with_setup("embassy-coop-yield", EmbassyRuntimeSetup::new(host.clone()).with_profile(profile))
+      .expect("embassy system starts");
 
   let handled = Arc::new(AtomicUsize::new(0));
   let actor_handled = Arc::clone(&handled);
-  let counter = system.actor_of(Props::new(move || CounterActor {
-    handled: Arc::clone(&actor_handled),
-    target: 5,
-  }));
+  let counter = system.actor_of(Props::new(move || CounterActor { handled: Arc::clone(&actor_handled), target: 5 }));
 
   for n in 0..5_u32 {
     counter.tell(n, system.dead_letters());
@@ -559,11 +535,9 @@ fn isr_to_task_handoff_posts_from_preempting_context_without_deadlock() {
 
   let profile = EmbassyProfile::rp2040();
   let host = Arc::new(FakeEmbassyHost::default());
-  let mut system = ActorSystem::create_with_setup(
-    "embassy-isr-live",
-    EmbassyRuntimeSetup::new(host.clone()).with_profile(profile),
-  )
-  .expect("embassy system starts");
+  let mut system =
+    ActorSystem::create_with_setup("embassy-isr-live", EmbassyRuntimeSetup::new(host.clone()).with_profile(profile))
+      .expect("embassy system starts");
   let mut pump = EmbassyPump::attach(&system).expect("attach embassy pump");
   let isr_channel = Arc::new(IsrHandoffChannel::new(Arc::clone(pump.wake_signal())));
 
@@ -692,11 +666,9 @@ fn actor_error_supervision_recovers_under_panic_abort_contract() {
   let _guard = HookGuard::acquire();
   let profile = EmbassyProfile::rp2040();
   let host = Arc::new(FakeEmbassyHost::default());
-  let mut system = ActorSystem::create_with_setup(
-    "embassy-supervision",
-    EmbassyRuntimeSetup::new(host.clone()).with_profile(profile),
-  )
-  .expect("embassy system starts");
+  let mut system =
+    ActorSystem::create_with_setup("embassy-supervision", EmbassyRuntimeSetup::new(host.clone()).with_profile(profile))
+      .expect("embassy system starts");
 
   let pre_restarts = Arc::new(AtomicUsize::new(0));
   let post_restarts = Arc::new(AtomicUsize::new(0));

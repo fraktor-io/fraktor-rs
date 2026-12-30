@@ -19,19 +19,24 @@ use std::future::{poll_fn, Future};
 use std::pin::pin;
 use std::sync::LazyLock;
 use std::sync::{mpsc, Arc};
+use std::task::Poll;
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 use std::time::Instant;
 
-use fraktor_actor_adaptor_tokio::{TokioChannel, TokioSpawner};
-use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, DriveControl};
+use fraktor_actor_adaptor_std::StdThreadSpawner;
+use fraktor_actor_adaptor_tokio::TokioChannel;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::system_driver::{DriveStep, SystemDriver};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
+use fraktor_actor_port::thread::ThreadSpawner;
 use fraktor_actor_port::{AsyncWakeSignal, Transport, WakeSignal};
 use tokio::runtime::Builder;
 use tokio::sync::{oneshot, Notify};
-
+use tokio::task::JoinHandle;
 use tokio::time::timeout;
+
 pub(super) const DRIVER_TIMEOUT: Duration = Duration::from_secs(10);
 const CALLBACK_REPLY_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -53,6 +58,10 @@ impl ObservedBoundary {
 impl ShardBoundary for ObservedBoundary {
   fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
     Some(self.transport.wake_signal())
+  }
+
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    Some(Arc::new(StdThreadSpawner))
   }
 
   fn close(&self) {
@@ -112,14 +121,40 @@ impl CallbackProbe {
   }
 }
 
+/// Spawns a Tokio task that owns `system` and drives it through `SystemDriver`
+/// until finished or aborted.
+pub(super) fn spawn_driven_system(
+  runtime: &tokio::runtime::Runtime,
+  system: ActorSystem,
+  boundary: Arc<ObservedBoundary>,
+) -> JoinHandle<()> {
+  let mut driver = SystemDriver::attach(&system).expect("attach system driver");
+  runtime.spawn(async move {
+    let _owner = system;
+    loop {
+      match driver.step() {
+        | DriveStep::Finished(_) => return,
+        | DriveStep::Ready => tokio::task::yield_now().await,
+        | DriveStep::Idle(limit) => {
+          let mut wait = pin!(boundary.wait_async(limit));
+          poll_fn(|context| match driver.poll_end(context) {
+            | Poll::Ready(_) => Poll::Ready(()),
+            | Poll::Pending => wait.as_mut().poll(context),
+          })
+          .await;
+        },
+      }
+    }
+  })
+}
+
 #[test]
 fn aborting_an_idle_driver_leaves_the_runtime_free_for_termination_callbacks() {
   let runtime = Builder::new_current_thread().enable_time().build().unwrap();
   let boundary = Arc::new(ObservedBoundary::new());
   let system = ActorSystem::new("DriveCancellation", boundary.clone());
   let CallbackProbe { started, reply, outcome } = CallbackProbe::register(&system);
-  let tasks = TokioSpawner::new(runtime.handle());
-  let driver = runtime.spawn(system.drive_async(Arc::new(DriveControl::new(boundary.clone())), tasks));
+  let driver = spawn_driven_system(&runtime, system, boundary.clone());
 
   runtime.block_on(async {
     timeout(TestTimeFactor::from_env().dilated(DRIVER_TIMEOUT), async {
@@ -150,8 +185,7 @@ fn a_callback_can_finish_after_the_idle_runtime_stops() {
       let _reported = outcome.send(receive_reply.recv_timeout(TestTimeFactor::from_env().dilated(DRIVER_TIMEOUT)));
     })
     .expect("the system registers the callback");
-  let tasks = TokioSpawner::new(runtime.handle());
-  let driver = runtime.spawn(system.drive_async(Arc::new(DriveControl::new(boundary.clone())), tasks));
+  let driver = spawn_driven_system(&runtime, system, boundary.clone());
 
   runtime.block_on(async {
     timeout(TestTimeFactor::from_env().dilated(DRIVER_TIMEOUT), boundary.wait_until_idle()).await.unwrap()

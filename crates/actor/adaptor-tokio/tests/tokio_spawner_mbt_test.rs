@@ -14,369 +14,31 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests for [`TokioSpawner`] replaying `tokio_spawner.qnt`
+//! Real-path `quint-connect` replay of `specs/boundary/tokio_spawner_boundary.qnt`
 //! on a real multi-threaded Tokio runtime.
 
 use core::time::Duration;
-use std::env;
-use std::{
-  sync::{
-    atomic::{AtomicBool, Ordering},
-    mpsc, Arc,
-  },
-  thread::{self, ThreadId},
-};
+use std::{cell::RefCell, collections::BTreeSet, env, io, rc::Rc, sync::mpsc, thread};
 
 use fraktor_actor_adaptor_tokio::TokioSpawner;
 use fraktor_actor_port::TaskSpawner;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Config as DriverConfig, Driver, Result as QuintResult, State, Step,
+};
 use serde::Deserialize;
 use tokio::{
-  runtime::{Builder, Handle},
+  runtime::{Builder, Runtime},
   sync::oneshot,
   task::JoinHandle,
+  time::timeout,
 };
 
-use tokio::time::timeout;
+const SPEC: &str = "specs/boundary/tokio_spawner_boundary.qnt";
+const MAIN: &str = "tokio_spawner_boundary";
+const SEED: &str = "0x3605";
 const STEP_TIMEOUT: Duration = Duration::from_secs(5);
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct State {
-  async_task: String,
-  blocking_task: String,
-  blocking_on_worker: bool,
-  dropper: String,
-  dropper_returned: bool,
-  drop_on_worker: bool,
-  drop_has_runtime_context: bool,
-  worker_task_replied: bool,
-}
-
-#[derive(Deserialize)]
-struct Row {
-  action: String,
-  s: State,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Traces {
-  spawn_and_blocking_off_worker_test: Vec<Row>,
-  spawn_cancel_and_panic_test: Vec<Row>,
-  spawn_panic_test: Vec<Row>,
-  detached_dropper_completes_off_worker_with_context_test: Vec<Row>,
-  drop_inline_on_worker_control_test: Vec<Row>,
-  drop_without_handle_enter_control_test: Vec<Row>,
-  blocking_on_worker_control_test: Vec<Row>,
-}
-
-fn trace(name: &str) -> Vec<Row> {
-  let traces: Traces = itf::from_str(include_str!("tokio_spawner_traces.json")).expect("the Quint fixture decodes");
-  match name {
-    | "spawnAndBlockingOffWorkerTest" => traces.spawn_and_blocking_off_worker_test,
-    | "spawnCancelAndPanicTest" => traces.spawn_cancel_and_panic_test,
-    | "spawnPanicTest" => traces.spawn_panic_test,
-    | "detachedDropperCompletesOffWorkerWithContextTest" => {
-      traces.detached_dropper_completes_off_worker_with_context_test
-    },
-    | "dropInlineOnWorkerControlTest" => traces.drop_inline_on_worker_control_test,
-    | "dropWithoutHandleEnterControlTest" => traces.drop_without_handle_enter_control_test,
-    | "blockingOnWorkerControlTest" => traces.blocking_on_worker_control_test,
-    | _ => panic!("unknown Quint run {name}"),
-  }
-}
-
-enum AsyncCommand {
-  FinishOk,
-  Panic,
-}
-
-struct DropProbe {
-  caller_thread: ThreadId,
-  entered: Option<oneshot::Sender<(bool, bool)>>,
-  reply: Option<mpsc::Receiver<()>>,
-  completed: Option<oneshot::Sender<()>>,
-}
-
-impl Drop for DropProbe {
-  fn drop(&mut self) {
-    let on_worker = thread::current().id() == self.caller_thread;
-    let has_context = Handle::try_current().is_ok();
-    if let Some(entered) = self.entered.take() {
-      entered.send((on_worker, has_context)).ok();
-    }
-    if let Some(reply) = self.reply.take() {
-      if reply.recv_timeout(dilated(STEP_TIMEOUT)).is_ok() {
-        if let Some(completed) = self.completed.take() {
-          completed.send(()).ok();
-        }
-      }
-    }
-  }
-}
-
-struct ObservedSpawner {
-  async_task: &'static str,
-  blocking_task: &'static str,
-  blocking_on_worker: bool,
-  dropper: &'static str,
-  dropper_returned: bool,
-  drop_on_worker: bool,
-  drop_has_runtime_context: bool,
-  worker_task_replied: bool,
-}
-
-impl ObservedSpawner {
-  fn new() -> Self {
-    Self {
-      async_task: "NotSpawned",
-      blocking_task: "NotBlocking",
-      blocking_on_worker: false,
-      dropper: "Idle",
-      dropper_returned: false,
-      drop_on_worker: false,
-      drop_has_runtime_context: false,
-      worker_task_replied: false,
-    }
-  }
-
-  fn check_step(&self, row: &Row) -> Option<String> {
-    if self.async_task != row.s.async_task {
-      return Some(format!("asyncTask: observed={} expected={}", self.async_task, row.s.async_task));
-    }
-    if self.blocking_task != row.s.blocking_task {
-      return Some(format!("blockingTask: observed={} expected={}", self.blocking_task, row.s.blocking_task));
-    }
-    if self.blocking_on_worker != row.s.blocking_on_worker {
-      return Some(format!(
-        "blockingOnWorker: observed={} expected={}",
-        self.blocking_on_worker, row.s.blocking_on_worker
-      ));
-    }
-    if self.dropper != row.s.dropper {
-      return Some(format!("dropper: observed={} expected={}", self.dropper, row.s.dropper));
-    }
-    if self.dropper_returned != row.s.dropper_returned {
-      return Some(format!("dropperReturned: observed={} expected={}", self.dropper_returned, row.s.dropper_returned));
-    }
-    if self.drop_on_worker != row.s.drop_on_worker {
-      return Some(format!("dropOnWorker: observed={} expected={}", self.drop_on_worker, row.s.drop_on_worker));
-    }
-    if self.drop_has_runtime_context != row.s.drop_has_runtime_context {
-      return Some(format!(
-        "dropHasRuntimeContext: observed={} expected={}",
-        self.drop_has_runtime_context, row.s.drop_has_runtime_context
-      ));
-    }
-    if self.worker_task_replied != row.s.worker_task_replied {
-      return Some(format!(
-        "workerTaskReplied: observed={} expected={}",
-        self.worker_task_replied, row.s.worker_task_replied
-      ));
-    }
-    None
-  }
-}
-
-fn replay(name: &str) -> Option<String> {
-  let runtime =
-    Builder::new_multi_thread().worker_threads(2).enable_time().build().expect("multi-thread runtime builds");
-  let spawner = TokioSpawner::new(runtime.handle());
-  let mut observed = ObservedSpawner::new();
-
-  runtime.block_on(async {
-    let mut async_cmd_tx: Option<oneshot::Sender<AsyncCommand>> = None;
-    let mut async_handle: Option<JoinHandle<usize>> = None;
-    let mut blocking_release_tx: Option<mpsc::Sender<()>> = None;
-    let mut blocking_handle: Option<JoinHandle<()>> = None;
-    let mut dropper_entered_rx: Option<oneshot::Receiver<(bool, bool)>> = None;
-    let mut dropper_reply_tx: Option<mpsc::Sender<()>> = None;
-    let mut dropper_completed_rx: Option<oneshot::Receiver<()>> = None;
-    let mut disagreement: Option<String> = None;
-
-    for row in trace(name) {
-      match row.action.as_str() {
-        | "init" | "initDropInlineOnWorker" | "initDropWithoutHandleEnter" | "initBlockingOnWorker" => {},
-        | "spawnAsync" => {
-          let (cmd_tx, cmd_rx) = oneshot::channel();
-          let (started_tx, started_rx) = oneshot::channel();
-          let handle = spawner.spawn(async move {
-            started_tx.send(()).ok();
-            match cmd_rx.await {
-              | Ok(AsyncCommand::FinishOk) => 42,
-              | Ok(AsyncCommand::Panic) => panic!("scripted async panic"),
-              | Err(_) => 0,
-            }
-          });
-          timeout(dilated(STEP_TIMEOUT), started_rx).await.expect("async task starts").unwrap();
-          async_cmd_tx = Some(cmd_tx);
-          async_handle = Some(handle);
-          observed.async_task = "Running";
-        },
-        | "completeAsyncOk" => {
-          async_cmd_tx.take().expect("async cmd channel").send(AsyncCommand::FinishOk).ok();
-          let value = timeout(dilated(STEP_TIMEOUT), async_handle.take().expect("async handle"))
-            .await
-            .expect("async task completes")
-            .expect("async task succeeds");
-          assert_eq!(value, 42);
-          observed.async_task = "CompletedOk";
-        },
-        | "panicAsync" => {
-          async_cmd_tx.take().expect("async cmd channel").send(AsyncCommand::Panic).ok();
-          let err = timeout(dilated(STEP_TIMEOUT), async_handle.take().expect("async handle"))
-            .await
-            .expect("async task completes")
-            .expect_err("async task panics");
-          assert!(err.is_panic());
-          observed.async_task = "CompletedPanic";
-        },
-        | "cancelAsync" => {
-          let handle = async_handle.take().expect("async handle");
-          handle.abort();
-          let err = timeout(dilated(STEP_TIMEOUT), handle)
-            .await
-            .expect("cancelled task finishes")
-            .expect_err("cancelled task returns JoinError");
-          assert!(err.is_cancelled());
-          observed.async_task = "Cancelled";
-        },
-        | "spawnBlocking" => {
-          let spawner_clone = spawner.clone();
-          let (entered_tx, entered_rx) = oneshot::channel();
-          let (release_tx, release_rx) = mpsc::channel();
-          let (worker_tid, handle) = spawner
-            .spawn(async move {
-              let worker_tid = thread::current().id();
-              let handle = spawner_clone.spawn_blocking(move || {
-                let blocking_tid = thread::current().id();
-                entered_tx.send(blocking_tid).ok();
-                release_rx.recv_timeout(dilated(STEP_TIMEOUT)).ok();
-              });
-              (worker_tid, handle)
-            })
-            .await
-            .expect("worker spawns blocking task");
-          let blocking_tid = timeout(dilated(STEP_TIMEOUT), entered_rx).await.expect("blocking task starts").unwrap();
-          observed.blocking_task = "BlockingInFlight";
-          observed.blocking_on_worker = blocking_tid == worker_tid;
-          blocking_release_tx = Some(release_tx);
-          blocking_handle = Some(handle);
-        },
-        | "completeBlocking" => {
-          blocking_release_tx.take().expect("blocking release").send(()).ok();
-          timeout(dilated(STEP_TIMEOUT), blocking_handle.take().expect("blocking handle"))
-            .await
-            .expect("blocking task finishes")
-            .expect("blocking task succeeds");
-          observed.blocking_task = "BlockingDone";
-          observed.blocking_on_worker = false;
-        },
-        | "invokeDetachedDropper" => {
-          let spawner_clone = spawner.clone();
-          let (entered_tx, entered_rx) = oneshot::channel();
-          let (reply_tx, reply_rx) = mpsc::channel();
-          let (completed_tx, completed_rx) = oneshot::channel();
-          let returned_before_reply = Arc::new(AtomicBool::new(false));
-          let returned_flag = Arc::clone(&returned_before_reply);
-
-          spawner
-            .spawn(async move {
-              let caller_thread = thread::current().id();
-              let dropper = spawner_clone.detached_dropper::<DropProbe>();
-              dropper(DropProbe {
-                caller_thread,
-                entered: Some(entered_tx),
-                reply: Some(reply_rx),
-                completed: Some(completed_tx),
-              });
-              returned_flag.store(true, Ordering::Release);
-            })
-            .await
-            .expect("worker invokes detached_dropper");
-
-          let (on_worker, has_context) =
-            timeout(dilated(STEP_TIMEOUT), entered_rx).await.expect("detached drop thread enters Drop::drop").unwrap();
-          observed.dropper = "HandedOff";
-          observed.dropper_returned = returned_before_reply.load(Ordering::Acquire);
-          observed.drop_on_worker = on_worker;
-          observed.drop_has_runtime_context = has_context;
-          dropper_entered_rx = None;
-          dropper_reply_tx = Some(reply_tx);
-          dropper_completed_rx = Some(completed_rx);
-        },
-        | "enterDropperContext" => {
-          let _ = dropper_entered_rx.take();
-          observed.dropper = "DropRunning";
-        },
-        | "dropperAwaitsReply" => {
-          let completed_rx = dropper_completed_rx.as_mut().expect("completed receiver");
-          assert!(matches!(completed_rx.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
-          observed.dropper = "AwaitingRuntimeReply";
-        },
-        | "workerRepliesToDropper" => {
-          let reply_tx = dropper_reply_tx.take().expect("reply sender");
-          spawner
-            .spawn(async move {
-              reply_tx.send(()).expect("worker sends reply to detached drop");
-            })
-            .await
-            .expect("worker reply task runs");
-          timeout(dilated(STEP_TIMEOUT), dropper_completed_rx.take().expect("completed receiver"))
-            .await
-            .expect("detached drop completes after reply")
-            .unwrap();
-          observed.worker_task_replied = true;
-          observed.dropper = "DropCompleted";
-        },
-        | action => panic!("unmapped Quint action {action}"),
-      }
-
-      if let Some(reason) = observed.check_step(&row) {
-        disagreement = Some(format!("{}: {reason}", row.action));
-        break;
-      }
-    }
-
-    if let Some(tx) = blocking_release_tx.take() {
-      tx.send(()).ok();
-    }
-    if let Some(handle) = blocking_handle.take() {
-      let _ = timeout(dilated(STEP_TIMEOUT), handle).await;
-    }
-    if let Some(tx) = dropper_reply_tx.take() {
-      tx.send(()).ok();
-    }
-    if let Some(rx) = dropper_completed_rx.take() {
-      let _ = timeout(dilated(STEP_TIMEOUT), rx).await;
-    }
-    disagreement
-  })
-}
-
-#[test]
-fn tokio_spawner_replays_selected_runs() {
-  for name in [
-    "spawnAndBlockingOffWorkerTest",
-    "spawnCancelAndPanicTest",
-    "spawnPanicTest",
-    "detachedDropperCompletesOffWorkerWithContextTest",
-  ] {
-    assert_eq!(replay(name), None, "{name}");
-  }
-}
-
-#[test]
-fn tokio_spawner_rejects_control_mutants() {
-  let drop_inline = replay("dropInlineOnWorkerControlTest").expect("dropInlineOnWorker must diverge");
-  assert_eq!(drop_inline, "invokeDetachedDropper: dropperReturned: observed=true expected=false");
-
-  let drop_no_ctx = replay("dropWithoutHandleEnterControlTest").expect("dropWithoutHandleEnter must diverge");
-  assert_eq!(drop_no_ctx, "invokeDetachedDropper: dropHasRuntimeContext: observed=true expected=false");
-
-  let blocking_on_worker = replay("blockingOnWorkerControlTest").expect("blockingOnWorker must diverge");
-  assert_eq!(blocking_on_worker, "spawnBlocking: blockingOnWorker: observed=false expected=true");
-}
 
 fn dilated(duration: Duration) -> Duration {
   let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
@@ -388,4 +50,394 @@ fn dilated(duration: Duration) -> Duration {
     return Duration::ZERO;
   }
   Duration::try_from_secs_f64(duration.as_secs_f64() * factor).unwrap_or(Duration::MAX)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(tag = "tag")]
+enum CallerBlock {
+  Unknown,
+  Disallowed,
+  Allowed,
+}
+
+impl From<Option<bool>> for CallerBlock {
+  fn from(value: Option<bool>) -> Self {
+    match value {
+      | None => Self::Unknown,
+      | Some(false) => Self::Disallowed,
+      | Some(true) => Self::Allowed,
+    }
+  }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(tag = "tag")]
+enum SpawnTask {
+  NotSpawned,
+  Running,
+  CompletedOk,
+  CompletedPanic,
+  Cancelled,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(tag = "tag")]
+enum BlockingTask {
+  NotBlocking,
+  BlockingInFlight,
+  BlockingDone,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Snapshot {
+  async_task: SpawnTask,
+  blocking_task: BlockingTask,
+  blocking_on_worker: bool,
+  async_may_block: CallerBlock,
+  blocking_may_block: CallerBlock,
+}
+
+impl Default for Snapshot {
+  fn default() -> Self {
+    Self {
+      async_task: SpawnTask::NotSpawned,
+      blocking_task: BlockingTask::NotBlocking,
+      blocking_on_worker: false,
+      async_may_block: CallerBlock::Unknown,
+      blocking_may_block: CallerBlock::Unknown,
+    }
+  }
+}
+
+#[derive(Default)]
+struct Trail {
+  last_action: String,
+  diverged: bool,
+  divergences: BTreeSet<(String, &'static str)>,
+}
+
+struct Observed {
+  snapshot: Snapshot,
+  trail: Option<Rc<RefCell<Trail>>>,
+}
+
+impl<'de> Deserialize<'de> for Observed {
+  fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+  where
+    D: serde::Deserializer<'de>,
+  {
+    Snapshot::deserialize(deserializer).map(|snapshot| Self { snapshot, trail: None })
+  }
+}
+
+impl PartialEq for Observed {
+  fn eq(&self, other: &Self) -> bool {
+    let (model, real, trail) = match (&self.trail, &other.trail) {
+      | (Some(trail), None) => (&other.snapshot, &self.snapshot, trail),
+      | (None, Some(trail)) => (&self.snapshot, &other.snapshot, trail),
+      | _ => return self.snapshot == other.snapshot,
+    };
+    let mut trail = trail.borrow_mut();
+    if trail.diverged {
+      return true;
+    }
+    let field = if model.async_task != real.async_task {
+      Some("asyncTask")
+    } else if model.blocking_task != real.blocking_task {
+      Some("blockingTask")
+    } else if model.blocking_on_worker != real.blocking_on_worker {
+      Some("blockingOnWorker")
+    } else if model.async_may_block != real.async_may_block {
+      Some("asyncMayBlock")
+    } else if model.blocking_may_block != real.blocking_may_block {
+      Some("blockingMayBlock")
+    } else {
+      None
+    };
+    if let Some(field) = field {
+      let action = trail.last_action.clone();
+      trail.divergences.insert((action, field));
+      trail.diverged = true;
+    }
+    true
+  }
+}
+
+impl Eq for Observed {}
+
+impl core::fmt::Debug for Observed {
+  fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    self.snapshot.fmt(formatter)
+  }
+}
+
+enum AsyncCommand {
+  FinishOk,
+  Panic,
+}
+
+struct SpawnerDriver {
+  runtime: Runtime,
+  spawner: TokioSpawner,
+  async_cmd_tx: Option<oneshot::Sender<AsyncCommand>>,
+  async_handle: Option<JoinHandle<usize>>,
+  blocking_release_tx: Option<mpsc::Sender<()>>,
+  blocking_handle: Option<JoinHandle<()>>,
+  snapshot: Snapshot,
+  trail: Rc<RefCell<Trail>>,
+}
+
+impl SpawnerDriver {
+  fn new(trail: Rc<RefCell<Trail>>) -> Self {
+    let runtime =
+      Builder::new_multi_thread().worker_threads(2).enable_time().build().expect("multi-thread runtime builds");
+    let spawner = TokioSpawner::new(runtime.handle());
+    Self {
+      runtime,
+      spawner,
+      async_cmd_tx: None,
+      async_handle: None,
+      blocking_release_tx: None,
+      blocking_handle: None,
+      snapshot: Snapshot::default(),
+      trail,
+    }
+  }
+
+  fn cleanup(&mut self) {
+    if let Some(handle) = self.async_handle.take() {
+      handle.abort();
+      let _ = self.runtime.block_on(async { timeout(dilated(STEP_TIMEOUT), handle).await });
+    }
+    self.async_cmd_tx = None;
+    if let Some(tx) = self.blocking_release_tx.take() {
+      let _ = tx.send(());
+    }
+    if let Some(handle) = self.blocking_handle.take() {
+      let _ = self.runtime.block_on(async { timeout(dilated(STEP_TIMEOUT), handle).await });
+    }
+  }
+
+  fn reset(&mut self) {
+    self.cleanup();
+    self.snapshot = Snapshot::default();
+  }
+}
+
+impl Drop for SpawnerDriver {
+  fn drop(&mut self) {
+    self.cleanup();
+  }
+}
+
+impl ItfReplayDriver for SpawnerDriver {
+  type State = Observed;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["state"], ..ReplayConfig::default() }
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    let action = step.action_taken();
+    {
+      let mut trail = self.trail.borrow_mut();
+      if action == "init" {
+        trail.diverged = false;
+      } else if trail.diverged {
+        return Ok(());
+      }
+      trail.last_action = String::from(action);
+    }
+    match action {
+      | "init" => self.reset(),
+      | "spawnAsync" | "mutantAsyncMayBlock" => {
+        let (cmd_tx, cmd_rx) = oneshot::channel();
+        let (started_tx, started_rx) = oneshot::channel();
+        let spawner = self.spawner.clone();
+        let (may_block, handle) = self.runtime.block_on(async {
+          let handle = spawner.spawn(async move {
+            let may_block = CallerBlock::from(TokioSpawner::caller_may_block());
+            let _ = started_tx.send(may_block);
+            match cmd_rx.await {
+              | Ok(AsyncCommand::FinishOk) => 42,
+              | Ok(AsyncCommand::Panic) => panic!("scripted async panic"),
+              | Err(_) => 0,
+            }
+          });
+          let may_block =
+            timeout(dilated(STEP_TIMEOUT), started_rx).await.expect("async task starts").expect("started channel");
+          (may_block, handle)
+        });
+        self.async_cmd_tx = Some(cmd_tx);
+        self.async_handle = Some(handle);
+        self.snapshot.async_task = SpawnTask::Running;
+        self.snapshot.async_may_block = may_block;
+      },
+      | "completeAsyncOk" => {
+        self.async_cmd_tx.take().expect("async cmd channel").send(AsyncCommand::FinishOk).ok();
+        let handle = self.async_handle.take().expect("async handle");
+        let value = self
+          .runtime
+          .block_on(async { timeout(dilated(STEP_TIMEOUT), handle).await })
+          .expect("async task completes")
+          .expect("async task succeeds");
+        assert_eq!(value, 42);
+        self.snapshot.async_task = SpawnTask::CompletedOk;
+      },
+      | "panicAsync" => {
+        self.async_cmd_tx.take().expect("async cmd channel").send(AsyncCommand::Panic).ok();
+        let handle = self.async_handle.take().expect("async handle");
+        let err = self
+          .runtime
+          .block_on(async { timeout(dilated(STEP_TIMEOUT), handle).await })
+          .expect("async task completes")
+          .expect_err("async task panics");
+        assert!(err.is_panic());
+        self.snapshot.async_task = SpawnTask::CompletedPanic;
+      },
+      | "cancelAsync" => {
+        let handle = self.async_handle.take().expect("async handle");
+        handle.abort();
+        let err = self
+          .runtime
+          .block_on(async { timeout(dilated(STEP_TIMEOUT), handle).await })
+          .expect("cancelled task finishes")
+          .expect_err("cancelled task returns JoinError");
+        assert!(err.is_cancelled());
+        self.snapshot.async_task = SpawnTask::Cancelled;
+      },
+      | "spawnBlocking" | "mutantBlockingOnWorker" | "mutantBlockingDisallowed" => {
+        let spawner = self.spawner.clone();
+        let (entered_tx, entered_rx) = oneshot::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let (worker_tid, blocking_tid, may_block, handle) = self.runtime.block_on(async {
+          let spawner_inner = spawner.clone();
+          let (worker_tid, handle) = spawner
+            .spawn(async move {
+              let worker_tid = thread::current().id();
+              let handle = spawner_inner.spawn_blocking(move || {
+                let blocking_tid = thread::current().id();
+                let may_block = CallerBlock::from(TokioSpawner::caller_may_block());
+                let _ = entered_tx.send((blocking_tid, may_block));
+                let _ = release_rx.recv_timeout(dilated(STEP_TIMEOUT));
+              });
+              (worker_tid, handle)
+            })
+            .await
+            .expect("worker spawns blocking task");
+          let (blocking_tid, may_block) =
+            timeout(dilated(STEP_TIMEOUT), entered_rx).await.expect("blocking task starts").expect("blocking channel");
+          (worker_tid, blocking_tid, may_block, handle)
+        });
+        self.blocking_release_tx = Some(release_tx);
+        self.blocking_handle = Some(handle);
+        self.snapshot.blocking_task = BlockingTask::BlockingInFlight;
+        self.snapshot.blocking_on_worker = blocking_tid == worker_tid;
+        self.snapshot.blocking_may_block = may_block;
+      },
+      | "completeBlocking" => {
+        self.blocking_release_tx.take().expect("blocking release").send(()).ok();
+        let handle = self.blocking_handle.take().expect("blocking handle");
+        self
+          .runtime
+          .block_on(async { timeout(dilated(STEP_TIMEOUT), handle).await })
+          .expect("blocking task finishes")
+          .expect("blocking task succeeds");
+        self.snapshot.blocking_task = BlockingTask::BlockingDone;
+        self.snapshot.blocking_on_worker = false;
+      },
+      | "rest" => {},
+      | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SpawnerDriver {
+  type State = Observed;
+
+  fn config() -> DriverConfig {
+    <Self as ItfReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ItfReplayDriver::step(self, step)
+  }
+}
+
+impl State<SpawnerDriver> for Observed {
+  fn from_driver(driver: &SpawnerDriver) -> QuintResult<Self> {
+    Ok(Self { snapshot: driver.snapshot, trail: Some(Rc::clone(&driver.trail)) })
+  }
+}
+
+fn replay(mode: ReplayMode, step: &str, max_samples: usize, max_steps: usize) -> BTreeSet<(String, &'static str)> {
+  let trail = Rc::new(RefCell::new(Trail::default()));
+  let driver = SpawnerDriver::new(Rc::clone(&trail));
+  let config = Config {
+    test_name: format!("tokio_spawner {step}"),
+    gen_config: RunConfig {
+      spec: String::from(SPEC),
+      main: Some(String::from(MAIN)),
+      init: Some(String::from("init")),
+      step: Some(String::from(step)),
+      max_samples: Some(max_samples),
+      max_steps: Some(max_steps),
+      seed: String::from(SEED),
+    },
+  };
+  match mode {
+    | ReplayMode::Cache => ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver),
+    | ReplayMode::Live => run_test(driver, config),
+  }
+  .unwrap_or_else(|error| panic!("{step} replay failed: {error:#}"));
+  Rc::into_inner(trail).expect("replay finished").into_inner().divergences
+}
+
+fn run_positive(mode: ReplayMode) {
+  let divergences = replay(mode, "step", 40, 6);
+  assert!(divergences.is_empty(), "TokioSpawner diverged from model: {divergences:?}");
+}
+
+fn run_mutants(mode: ReplayMode) {
+  let mutants = [
+    ("BlockingOnWorker", "mutantBlockingOnWorker", "blockingOnWorker"),
+    ("BlockingDisallowed", "mutantBlockingDisallowed", "blockingMayBlock"),
+    ("AsyncMayBlock", "mutantAsyncMayBlock", "asyncMayBlock"),
+  ];
+  for (suffix, action, field) in mutants {
+    let divergences = replay(mode, &format!("mutantStep{suffix}"), 40, 6);
+    assert_eq!(
+      divergences,
+      BTreeSet::from([(String::from(action), field)]),
+      "mutantStep{suffix} must diverge specifically at ({action}, {field})"
+    );
+  }
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn tokio_spawner_matches_quint_spec() {
+  run_positive(ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"));
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn tokio_spawner_rejects_control_mutants() {
+  run_mutants(ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"));
+}
+
+#[test]
+fn tokio_spawner_matches_cached_walks() {
+  run_positive(ReplayMode::Cache);
+}
+
+#[test]
+fn tokio_spawner_rejects_cached_mutants() {
+  run_mutants(ReplayMode::Cache);
 }

@@ -171,11 +171,11 @@ fn poll_once<F: Future>(future: F) -> F::Output {
 
 /// Runs every task on the caller's thread before returning its join handle.
 ///
-/// This is narrower than the `TaskSpawner` contract in three ways: `spawn` polls the task once and
-/// panics unless it is ready at once, `spawn_blocking` runs the work on the caller's thread
-/// rather than away from the executor's workers, and `detached_dropper` drops the value in place
-/// and waits for its destructor. The example only spawns work that is ready at once. A real port
-/// hands tasks to an executor, as `crates/actor/adaptor-tokio/src/task_spawner.rs` does.
+/// This is narrower than the `TaskSpawner` contract in two ways: `spawn` polls the task once and
+/// panics unless it is ready at once, and `spawn_blocking` runs the work on the caller's thread
+/// rather than away from the executor's workers. The example only spawns work that is ready at
+/// once. A real port hands tasks to an executor, as `crates/actor/adaptor-tokio/src/tokio_spawner.rs`
+/// does.
 impl TaskSpawner for InlineTaskSpawner {
   type Error = Infallible;
   type Join<T: Send + 'static> = Ready<Result<T, Self::Error>>;
@@ -186,10 +186,6 @@ impl TaskSpawner for InlineTaskSpawner {
 
   fn spawn_blocking<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Self::Join<T> {
     future::ready(Ok(work()))
-  }
-
-  fn detached_dropper<T: Send + 'static>(&self) -> impl FnOnce(T) + Send + 'static + use<T> {
-    drop
   }
 }
 
