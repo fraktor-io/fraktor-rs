@@ -38,6 +38,10 @@ name = "test_publisher_probe_mbt_test"
 path = "tests/test_publisher_probe_mbt_test.rs"
 
 [[test]]
+name = "stream_test_kit_mbt_test"
+path = "tests/stream_test_kit_mbt_test.rs"
+
+[[test]]
 name = "substream_error_names_test"
 path = "tests/substream_error_names_test.rs"
 
