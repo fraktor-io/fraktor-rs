@@ -139,10 +139,10 @@ Draft を解除した PR は、必須チェックがすべて通り、すべて�
 
 ## 6. ローカル検査と作業環境の衛生
 
-- **PR 前のローカル検査**。新しい PR を作る前に手元で流すのは軽い検査（fmt・clippy・変えたところの試験・変えた `.qnt` の `quint test` と Apalache・Lean の対象の Rust を変えたときの抽出の再生成）だけにする。文書のみの変更には `bash scripts/check_fast_gates.sh` を使う。`bash scripts/check_pr.sh` がこの軽い検査を流す。重い検査（`scripts/check_pr.sh --full`・Lean の証明の検査）は PR の CI で流す。PR は Draft で開き、レビューに進む前に CI の結果を確認する。[PR 前の検査](enforcement.ja.md#pr-前の検査)
+- **PR 前のローカル検査**。新しい PR を作る前に手元で流すのは軽い検査（fmt・clippy・変えたところの試験・変えた `.qnt` の `quint test` と Apalache・Lean の対象の Rust を変えたときの抽出の再生成）だけにする。文書のみの変更には `bash scripts/check_fast_gates.sh` を使う。`bash scripts/check_pr.sh` がこの軽い検査を流す。重い検査（`scripts/check_pr.sh --full`・Lean の証明の検査）は、PR が Ready になってから PR の CI で流す。`main` 向けの Draft で動くのは、Bug PR MBT、変更した spec の Quint の検査、レビューの検査だけである。PR は Draft で開き、レビューに進む前にこれらの結果を確認する。[PR 前の検査](enforcement.ja.md#pr-前の検査)
 - **開いている PR の修正**。push 前に、変更箇所に絞った `cargo test`、変更した仕様の `quint test`、Lean の対象の Rust を変えたときの抽出の再生成など、該当する試験を実行する。差分の `check_fast_gates.sh` も通す。PR 全体の検査は更新後の CI で確認する。
 - **重い検査は PR の CI で流す**：
-  - Lean の抽出の再生成（Charon・Aeneas）は `tools/lean/scripts/build.sh` か対象の `extract.sh` から流す。機械全体で1つのロックを取るので、2本目の Lean は1本目が終わるまで待つ。Lean の証明の検査（`lake build`・公理の監査）は手元では流さず、Draft の PR の CI で流す（#632）。変えた `.qnt` の `quint verify`（Apalache）は時間の上限を付けて流す（`timeout 300 ...`）。重い処理を裏で流しっぱなしにしない。
+  - Lean の抽出の再生成（Charon・Aeneas）は `tools/lean/scripts/build.sh` か対象の `extract.sh` から流す。機械全体で1つのロックを取るので、2本目の Lean は1本目が終わるまで待つ。Lean の証明の検査（`lake build`・公理の監査）は手元では流さず、PR が Ready になってから PR の CI で流す（#632）。変えた `.qnt` の `quint verify`（Apalache）は時間の上限を付けて流す（`timeout 300 ...`）。重い処理を裏で流しっぱなしにしない。
   - 待機が長時間になる場合は `nohup ... > <ログ> 2>&1 &` で切り離して流し、停止するときは自分が起動した PID のみを指定する（`pkill -f` は他の作業ツリーのプロセスを巻き込むため禁止）。
   - 出どころ：オーナー・レビュー担当（2026-12-06、2026-12-07）、事故再発防止（2026-12-03）
 - **`target/` と `CARGO_TARGET_DIR`**：

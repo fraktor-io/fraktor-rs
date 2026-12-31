@@ -479,7 +479,7 @@ def review_gate.review_gate_allows_promotion
     ok false
 
 /-- [draft_ready_domain::skip_policy::allow_veil_spec_skip]:
-    Source: 'src/skip_policy.rs', lines 15:0-17:1
+    Source: 'src/skip_policy.rs', lines 19:0-21:1
     Visibility: public -/
 def skip_policy.allow_veil_spec_skip
   (counts : skip_policy.workflow_origin_counts.WorkflowOriginCounts) :
@@ -493,7 +493,7 @@ def skip_policy.allow_veil_spec_skip
   else ok false
 
 /-- [draft_ready_domain::skip_policy::allow_ci_success_tag_skip]:
-    Source: 'src/skip_policy.rs', lines 27:0-50:1
+    Source: 'src/skip_policy.rs', lines 31:0-54:1
     Visibility: public -/
 def skip_policy.allow_ci_success_tag_skip
   (kind : skip_policy.ci_success_tag_kind.CiSuccessTagKind) (ready : Bool)
@@ -523,7 +523,7 @@ def skip_policy.allow_ci_success_tag_skip
   else ok false
 
 /-- [draft_ready_domain::skip_policy::allow_route_skip]:
-    Source: 'src/skip_policy.rs', lines 56:0-61:1
+    Source: 'src/skip_policy.rs', lines 60:0-65:1
     Visibility: public -/
 def skip_policy.allow_route_skip
   (kind : skip_policy.route_job_kind.RouteJobKind) (docs_passed : Bool)
@@ -534,5 +534,63 @@ def skip_policy.allow_route_skip
   | skip_policy.route_job_kind.RouteJobKind.CodeJob => ok docs_passed
   | skip_policy.route_job_kind.RouteJobKind.FastGatesAislop => ok docs_passed
   | skip_policy.route_job_kind.RouteJobKind.DocsCheck => ok code_passed
+
+/-- [draft_ready_domain::skip_policy::draft_workflow_end]:
+    Source: 'src/skip_policy.rs', lines 71:0-77:1
+    Visibility: public -/
+def skip_policy.draft_workflow_end
+  (gate : skip_policy.check_end.CheckEnd)
+  (first_job : skip_policy.check_end.CheckEnd) :
+  Result skip_policy.check_end.CheckEnd
+  := do
+  match gate with
+  | skip_policy.check_end.CheckEnd.Passed =>
+    match first_job with
+    | skip_policy.check_end.CheckEnd.Passed =>
+      ok skip_policy.check_end.CheckEnd.Passed
+    | skip_policy.check_end.CheckEnd.Skipped =>
+      ok skip_policy.check_end.CheckEnd.Unsettled
+    | skip_policy.check_end.CheckEnd.Unsettled =>
+      ok skip_policy.check_end.CheckEnd.Unsettled
+  | skip_policy.check_end.CheckEnd.Skipped =>
+    match first_job with
+    | skip_policy.check_end.CheckEnd.Passed =>
+      ok skip_policy.check_end.CheckEnd.Unsettled
+    | skip_policy.check_end.CheckEnd.Skipped =>
+      ok skip_policy.check_end.CheckEnd.Skipped
+    | skip_policy.check_end.CheckEnd.Unsettled =>
+      ok skip_policy.check_end.CheckEnd.Unsettled
+  | skip_policy.check_end.CheckEnd.Unsettled =>
+    ok skip_policy.check_end.CheckEnd.Unsettled
+
+/-- [draft_ready_domain::skip_policy::draft_evidence_allows]:
+    Source: 'src/skip_policy.rs', lines 83:0-93:1
+    Visibility: public -/
+def skip_policy.draft_evidence_allows
+  (evidence : skip_policy.draft_evidence.DraftEvidence) : Result Bool := do
+  let main_ok ←
+    match evidence.main with
+    | skip_policy.check_end.CheckEnd.Passed => ok evidence.route_passed
+    | skip_policy.check_end.CheckEnd.Skipped => ok true
+    | skip_policy.check_end.CheckEnd.Unsettled => ok false
+  if main_ok
+  then
+    let b ←
+      match evidence.lean with
+      | skip_policy.check_end.CheckEnd.Passed => ok false
+      | skip_policy.check_end.CheckEnd.Skipped => ok false
+      | skip_policy.check_end.CheckEnd.Unsettled => ok true
+    if b
+    then ok false
+    else
+      let b1 ←
+        match evidence.docs with
+        | skip_policy.check_end.CheckEnd.Passed => ok false
+        | skip_policy.check_end.CheckEnd.Skipped => ok false
+        | skip_policy.check_end.CheckEnd.Unsettled => ok true
+      if b1
+      then ok false
+      else ok evidence.bug_passed
+  else ok false
 
 end draft_ready_domain

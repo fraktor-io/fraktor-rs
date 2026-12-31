@@ -38,7 +38,7 @@ scripts/build.sh run bash product/RestartHistory/extract.sh          # 訳し直
 cp product/RestartHistory/.extract/Types.lean product/RestartHistory/.extract/Funs.lean product/RestartHistory/
 ```
 
-証明と公理の確認は Draft の PR の CI（`lean-verify.yml`）が流す。次のブロックはその参考で、手元では流さない。
+証明と公理の確認は、PR が Ready になってから PR の CI（`lean-verify.yml`）が流す。次のブロックはその参考で、手元では流さない。
 
 ```sh
 scripts/build.sh lake build RestartHistory

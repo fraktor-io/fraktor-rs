@@ -17,7 +17,7 @@ Asynchronous `Terminated` notification races to stop listeners (category M) are 
 
 ## Running
 
-Locally, run only extraction regeneration (#632). Draft PR CI (`lean-verify.yml`) runs proof and axiom checks. The first block below is for reference only; do not run it locally.
+Locally, run only extraction regeneration (#632). PR CI (`lean-verify.yml`) runs proof and axiom checks once the PR is Ready. The first block below is for reference only; do not run it locally.
 
 ```sh
 # Run by CI (reference only; do not run locally)

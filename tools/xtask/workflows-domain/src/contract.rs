@@ -231,8 +231,8 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
   ("ci.yml", "8914459681577387580fca7622df87d3a6804ae2ee22317c2bf5a3e6f1c15962"),
-  ("lean-verify.yml", "d8a4ca85694fc4043dbda251b500959f4889e95f8120c1c695c90c9fefd25e6a"),
-  ("main-pr-ci.yml", "e5e61706baa470df233a1acd8a56c917eba14892bb5f45a07edd391a986442a9"),
+  ("lean-verify.yml", "6ef61a76c2e7231eb7a198461034185c2c2560a27328b41cf5837b4a189ea50b"),
+  ("main-pr-ci.yml", "b40b5bf9e0890bb545abfa1b47b45c5c8e5b4e44eaa79bbcfc09cc02a38e5c1d"),
   ("quint-verify.yml", "bf6dc2fb0512897e772c8504b5d29a9c60033bac2cafcf9fd98731b837506145"),
 ];
 /// `lean-verify.yml` job `verify`: the timeout its runs were measured against (#1335), its
@@ -421,13 +421,74 @@ pub const READY_JOBS: &[ReadyJob] = &[
 
 pub const READY_IF: &str = "github.event_name != 'pull_request' || github.event.pull_request.draft == false";
 
+/// Every job of the workflows that take no runner for a Draft pull request, with its whole `if`.
+/// `check-workflows` compares both, so a new job or a lost guard cannot bring a runner back to a
+/// Draft. A job without a guard of its own needs the first job of its workflow to succeed. No guard
+/// has an exception for a re-run, whose event still says `draft: true`.
+pub const DRAFT_IDLE: &[(&str, &[(&str, &str)])] = &[
+  (
+    "main-pr-ci.yml",
+    &[
+      ("ci", "${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}"),
+      (
+        "gate",
+        "${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}",
+      ),
+    ],
+  ),
+  (
+    "lean-verify.yml",
+    &[
+      ("changes", READY_IF),
+      (
+        "verify",
+        "needs.changes.outputs.should_run == 'true' && needs.changes.outputs.defer_schedule != 'true' && \
+         !(github.event_name == 'pull_request' && github.event.pull_request.draft)",
+      ),
+      ("veil-verify", "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"),
+      (
+        "gate",
+        "${{ always() && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && \
+         github.event.pull_request.draft == false) }}",
+      ),
+      (CI_SUCCESS_TAG_JOB, CI_SUCCESS_TAG_IF),
+    ],
+  ),
+  (
+    "docs-ci.yml",
+    &[
+      ("detect-doc-changes", READY_IF),
+      (
+        "docs-hygiene",
+        "${{ !cancelled() && needs.detect-doc-changes.result == 'success' && \
+         needs.detect-doc-changes.outputs.run_docs_hygiene == 'true' }}",
+      ),
+      (
+        "website-check",
+        "${{ !cancelled() && needs.detect-doc-changes.result == 'success' && \
+         needs.detect-doc-changes.outputs.run-website == 'true' }}",
+      ),
+      (
+        "doc-semantic-verify",
+        "${{ !cancelled() && needs.detect-doc-changes.result == 'success' && \
+         needs.detect-doc-changes.outputs.run-semantic-verify == 'true' }}",
+      ),
+      (
+        "gate",
+        "${{ always() && !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == \
+         false) }}",
+      ),
+    ],
+  ),
+];
+
 // The final four pr-ci-jobs steps run the domain tests, install Quint and run the CLI suite.
 pub const DRAFT_READINESS: &str = "8d59fff0e2a1a3aae9d402d3fa77c03a58d8d6507e874447f591126932d718bd";
 pub const SELECTOR_TIMEOUT_MINUTES: u64 = 10;
 
 // Pin scanner guards, both ends of workflow_run routing and the Docs selector.
 // Each digest covers triggers, run-name and each job's condition, needs and outputs.
-// Docs CI also pins the gate's hygiene requirement for partial reruns.
+// Docs CI also pins the gate's hygiene requirement.
 pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("codeql.yml", "1fd50aa62e290c510e8a9ae94df590e7645f6a0799cb4ed24c492f32ff4d3041"),
   ("codspeed.yml", "02a822f41bf5aa7a83aba850802d376d15f4ad4f93105249b089f837cbada648"),
@@ -435,7 +496,7 @@ pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
   ("quint-verify.yml", "447e21141fc80a63e9ffeafddbe3b7b8a957f9a96628897eddb92a4069962833"),
   ("quint-result-record.yml", "d536073a91cb4d2e700649ddd04c461305883b8ae593f8b2c2e49ad14dadad81"),
-  ("docs-ci.yml", "9427c7d49081e9b758e98ab8969ec66c0f040e61f364f4861641a2035e6909fa"),
+  ("docs-ci.yml", "76c0ed0a496f3fcd27f4703eb843fdbd2765b36018ef96bb71decf1d96f09fb9"),
 ];
 
 pub fn pinned_files() -> impl Iterator<Item = &'static str> {

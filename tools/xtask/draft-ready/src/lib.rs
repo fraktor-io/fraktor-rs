@@ -19,8 +19,8 @@ use draft_ready_domain::{
   },
   review_gate::{review_gate_allows_promotion, reviewer_check_is_terminal_ok, ReviewGateInput, ReviewerCheckState},
   skip_policy::{
-    allow_ci_success_tag_skip, allow_route_skip, allow_veil_spec_skip, CiSuccessTagKind, RouteJobKind,
-    WorkflowOriginCounts,
+    allow_ci_success_tag_skip, allow_route_skip, allow_veil_spec_skip, draft_evidence_allows, draft_workflow_end,
+    CheckEnd, CiSuccessTagKind, DraftEvidence, RouteJobKind, WorkflowOriginCounts,
   },
 };
 pub use limits::Limits;
@@ -43,8 +43,8 @@ pub struct Snapshot {
   pub threads: Nodes,
 }
 
-// Quint Verify no longer runs on a pull request (it runs hourly on main), so neither of its checks
-// is required.
+// What a Ready head needs. `draft_evidence` says what a Draft head needs. Quint Verify no longer runs
+// on a pull request (it runs hourly on main), so neither of its checks is required.
 const REQUIRED: &[(&str, &str)] = &[
   ("Fraktor CI Gate", "Main PR CI"),
   ("Lean Verify Gate", "Lean Verify"),
@@ -54,6 +54,10 @@ const REQUIRED: &[(&str, &str)] = &[
   ("Detect Lean Changes", "Lean Verify"),
   ("Detect doc changes", "Docs CI"),
 ];
+
+/// The job of Main PR CI that calls ci.yml. A Draft skips it, and GitHub then lists this check
+/// alone and none of the jobs behind it.
+const RUN_CI: (&str, &str) = ("Run CI", "Main PR CI");
 
 const CODE_JOBS: &[&str] = &["Run CI / fast-gates", "Run CI / windows", "Run CI / id-allocator"];
 
@@ -107,7 +111,9 @@ fn ready_only_matrix_main_ci(name: &str) -> bool {
 fn main_ci_optional_skip(name: &str) -> bool {
   matches!(
     name,
-    "Run CI / check-tools"
+    // The Draft run of a head that is Ready by now.
+    "Run CI"
+      | "Run CI / check-tools"
       | "Run CI / check-tools-gate"
       | "Run CI / merge-group-preflight"
       | "Run CI / merge-group-tests"
@@ -214,6 +220,7 @@ fn allowed_skip(
     && workflows_domain::contract::READY_JOBS
       .iter()
       .any(|job| job.check == name && runs.iter().all(|c| from_workflow(c, job.workflow)));
+  let draft_idle = !ready && REQUIRED.iter().any(|(n, w)| *n == name && runs.iter().all(|c| from_workflow(c, w)));
   let ci_tag = allowed_ci_tag_skip(name, runs, ready);
   let ready_only_scalar =
     (!ready || docs) && ready_only_scalar_main_ci(name) && runs.iter().all(|c| from_workflow(c, "Main PR CI"));
@@ -226,6 +233,7 @@ fn allowed_skip(
     && runs.iter().all(|c| from_workflow(c, "Quint Verify (Changed PR Specs)"));
   let reviewer_skip = review_config.is_automated_reviewer(name);
   deferred
+    || draft_idle
     || ci_tag
     || ready_only_scalar
     || ready_only_matrix
@@ -242,6 +250,32 @@ fn age(c: &Value) -> (u64, &str, &str) {
     c["startedAt"].as_str().or_else(|| c["completedAt"].as_str()).unwrap_or_default(),
     c["checkSuite"]["createdAt"].as_str().unwrap_or_default(),
   )
+}
+
+/// `groups` holds the newest runs of each check, which all ended alike.
+fn check_end(groups: &BTreeMap<&str, Vec<&Value>>, (name, workflow): (&str, &str)) -> CheckEnd {
+  match groups.get(name) {
+    | Some(runs) if runs.iter().all(|c| success(c, workflow)) => CheckEnd::Passed,
+    | Some(runs) if runs.iter().all(|c| c["conclusion"] == "SKIPPED" && from_workflow(c, workflow)) => {
+      CheckEnd::Skipped
+    },
+    | _ => CheckEnd::Unsettled,
+  }
+}
+
+fn draft_evidence(groups: &BTreeMap<&str, Vec<&Value>>, route_passed: bool) -> DraftEvidence {
+  let end = |name, workflow| check_end(groups, (name, workflow));
+  let main_gate = end("Fraktor CI Gate", "Main PR CI");
+  // A skipped run has no job of ci.yml, and a run that started has no `Run CI` check.
+  let main_first =
+    if main_gate == CheckEnd::Skipped { check_end(groups, RUN_CI) } else { end("Run CI / pr-ci-jobs", "Main PR CI") };
+  DraftEvidence {
+    main: draft_workflow_end(main_gate, main_first),
+    lean: draft_workflow_end(end("Lean Verify Gate", "Lean Verify"), end("Detect Lean Changes", "Lean Verify")),
+    docs: draft_workflow_end(end("Docs CI Gate", "Docs CI"), end("Detect doc changes", "Docs CI")),
+    bug_passed: end("Bug PR MBT evidence", "Bug PR MBT") == CheckEnd::Passed,
+    route_passed,
+  }
 }
 
 fn all_green(checks: &Nodes, ready: bool, review_config: &ReviewConfig) -> bool {
@@ -272,8 +306,12 @@ fn all_green(checks: &Nodes, ready: bool, review_config: &ReviewConfig) -> bool 
   let docs = passed(DOCS_CHECK, "Main PR CI");
   let code = CODE_JOBS.iter().all(|name| passed(name, "Main PR CI"));
   let passed_check = passed("Run CI / check", "Main PR CI");
-  REQUIRED.iter().all(|(name, workflow)| passed(name, workflow))
-    && (docs || (code && (!ready || passed_check)))
+  let required = if ready {
+    REQUIRED.iter().all(|(name, workflow)| passed(name, workflow)) && (docs || (code && passed_check))
+  } else {
+    draft_evidence_allows(draft_evidence(&groups, docs || code))
+  };
+  required
     && groups.iter().all(|(name, runs)| match runs[0]["conclusion"].as_str() {
       | Some("SUCCESS" | "NEUTRAL") => true,
       | Some("SKIPPED") => allowed_skip(name, runs, ready, docs, code, passed_check, review_config),

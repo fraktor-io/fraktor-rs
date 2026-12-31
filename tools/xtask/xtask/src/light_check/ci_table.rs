@@ -4,12 +4,11 @@
 
 use super::changes::Changes;
 
-/// A CI job that runs a check, and on which events.
+/// A CI job that runs a check, and on which events. None runs on a Draft pull request.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Job {
   pub(super) workflow: &'static str,
   pub(super) id: &'static str,
-  pub(super) draft_pr: bool,
   pub(super) ready_pr: bool,
   pub(super) merge_group: bool,
   /// ci.yml runs the job on a pull request only when it selects the job for the changed paths.
@@ -17,7 +16,7 @@ pub(super) struct Job {
 }
 
 const fn ready(id: &'static str) -> Job {
-  Job { workflow: "ci.yml", id, draft_pr: false, ready_pr: true, merge_group: false, selected: false }
+  Job { workflow: "ci.yml", id, ready_pr: true, merge_group: false, selected: false }
 }
 
 const fn selected(id: &'static str) -> Job {
@@ -28,8 +27,8 @@ const fn queued(id: &'static str) -> Job {
   Job { ready_pr: false, merge_group: true, ..ready(id) }
 }
 
-pub(super) const FAST_GATES: Job = Job { draft_pr: true, merge_group: true, ..ready("fast-gates") };
-const FAST_GATES_AISLOP: Job = Job { draft_pr: true, merge_group: true, ..ready("fast-gates-aislop") };
+pub(super) const FAST_GATES: Job = Job { merge_group: true, ..ready("fast-gates") };
+const FAST_GATES_AISLOP: Job = Job { merge_group: true, ..ready("fast-gates-aislop") };
 const CHECK_TESTS: Job = ready("check-tests");
 const CHECK_TESTS_WORKSPACE: Job = ready("check-tests-workspace");
 const CHECK_LOOM: Job = ready("check-loom");
@@ -38,15 +37,15 @@ const CHECK_TOOLS: Job = selected("check-tools");
 const KERNEL_NO_STD: Job = selected("kernel-no-std");
 const NO_STD_REENTRY: Job = selected("no-std-reentry");
 const EXECUTION_HOST: Job = selected("execution-host-link-check");
-const ID_ALLOCATOR: Job = Job { draft_pr: true, ..ready("id-allocator") };
+const ID_ALLOCATOR: Job = ready("id-allocator");
 const PREFLIGHT: Job = queued("merge-group-preflight");
 const MERGE_GROUP_TESTS: Job = queued("merge-group-tests");
 const LEAN_PROOFS: Job =
-  Job { workflow: "lean-verify.yml", id: "verify", draft_pr: false, ready_pr: true, merge_group: true, selected: true };
+  Job { workflow: "lean-verify.yml", id: "verify", ready_pr: true, merge_group: true, selected: true };
 
 impl Job {
   pub(super) fn describe(self) -> String {
-    let events: Vec<_> = [(self.draft_pr, "draft PR"), (self.ready_pr, "ready PR"), (self.merge_group, "merge group")]
+    let events: Vec<_> = [(self.ready_pr, "ready PR"), (self.merge_group, "merge group")]
       .into_iter()
       .filter_map(|(runs, event)| runs.then_some(event))
       .collect();

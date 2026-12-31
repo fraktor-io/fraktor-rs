@@ -77,7 +77,7 @@ scripts/build.sh run bash tooling/syn-check/extract.sh                        # 
 cp tooling/syn-check/.extract/Judge.lean tooling/syn-check/SynCheck/Judge.lean        # Only when re-extracted
 ```
 
-Draft PR CI (`lean-verify.yml`) runs proof and axiom checks. The next block is for reference only; do not run it locally.
+PR CI (`lean-verify.yml`) runs proof and axiom checks once the PR is Ready. The next block is for reference only; do not run it locally.
 
 ```sh
 scripts/build.sh lake build SynCheck                                  # Verify proofs

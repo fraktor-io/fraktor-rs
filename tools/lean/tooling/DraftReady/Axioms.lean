@@ -102,6 +102,13 @@ import DraftReady.QueuedRuns
 #print axioms DraftReady.fast_gates_aislop_skip_iff_docs
 #print axioms DraftReady.fast_gates_aislop_skip_rejected_for_code
 #print axioms DraftReady.route_skip_rejects_without_passed_route
+#print axioms DraftReady.draft_end_total
+#print axioms DraftReady.draft_end_passed_iff
+#print axioms DraftReady.draft_end_skipped_iff
+#print axioms DraftReady.draft_evidence_total
+#print axioms DraftReady.draft_evidence_iff
+#print axioms DraftReady.draft_idle_iff_bug_evidence
+#print axioms DraftReady.draft_half_run_holds
 #print axioms DraftReady.reviewer_check_terminal_ok_cases
 #print axioms DraftReady.review_gate_invalid_config_fail_closed
 #print axioms DraftReady.review_gate_incomplete_threads_fail_closed

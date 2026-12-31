@@ -618,6 +618,7 @@ pub(super) fn merge_group_pipeline_structural(jobs: &Value) -> bool {
   pre_ok && tests_ok
 }
 
+/// `DRAFT_IDLE` compares the `if` of the gate.
 pub(super) fn gate_structural(caller: &Value) -> bool {
   let gate = &caller["jobs"]["gate"];
   let Some(steps) = gate["steps"].as_array() else { return false };
@@ -627,7 +628,6 @@ pub(super) fn gate_structural(caller: &Value) -> bool {
   caller["jobs"]["ci"]["uses"] == "./.github/workflows/ci.yml"
     && gate["name"] == "Fraktor CI Gate"
     && gate["needs"] == "ci"
-    && gate["if"] == "${{ !cancelled() }}"
     && gate["runs-on"] == crate::workflow_route::render(Job::Light)
     && gate["permissions"] == json!({"pull-requests":"read"})
     && gate["continue-on-error"].is_null()

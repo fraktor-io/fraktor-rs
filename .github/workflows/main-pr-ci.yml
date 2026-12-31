@@ -28,8 +28,8 @@ permissions: {}
 # A re-run keeps the head of its first attempt, so it takes a group of its own
 # and neither cancels nor replaces the current head's run. A merge group run
 # also has a group of its own and is never cancelled. Marking a Draft ready
-# (ready_for_review, #640) starts a run in the same group that waits for the
-# Draft run, so its newer suite holds the required check on the same head.
+# (ready_for_review, #640) starts a run in the same group, so its newer suite
+# holds the required check on the same head.
 concurrency:
   group: >-
     ${{ github.event_name == 'merge_group'
@@ -39,8 +39,13 @@ concurrency:
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
 jobs:
+  # A Draft pull request starts no job here and takes no runner: both jobs are
+  # skipped, and GitHub lists `Run CI` without the jobs of ci.yml. The guard has
+  # no exception for a re-run, which repeats the Draft event of its first attempt.
+  # `ready_for_review` starts a run of its own with every job.
   ci:
     name: Run CI
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     # A merge group runs the jobs ci.yml selects for the diff between the
     # group's base and head, as a pull_request does for its change (#576).
     # The check job reads the issues the PR closes (#1557).
@@ -59,8 +64,8 @@ jobs:
   gate:
     name: Fraktor CI Gate
     needs: ci
-    # Runs when CI fails too, but not in a run a newer push cancelled (#1249).
-    if: ${{ !cancelled() }}
+    # Runs when CI fails too, but not in a run a newer push cancelled (#1249) or on a Draft.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     permissions:
       pull-requests: read
     # Keep the gate out of the queue behind later merge groups' builds (#852): no build takes
