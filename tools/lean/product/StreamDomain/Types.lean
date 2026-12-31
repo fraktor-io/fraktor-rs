@@ -929,6 +929,13 @@ structure traversal.island_cursor.IslandCursor where
   global_base : Std.U32
   skipped_slots : Std.U32
 
+/-- [fraktor_stream_domain::traversal::island_phase::IslandPhase]
+    Source: 'crates/stream/domain/src/traversal/island_phase.rs', lines 21:0-24:1
+    Visibility: public -/
+@[discriminant isize]
+inductive traversal.island_phase.IslandPhase where
+| GraphStage : traversal.island_phase.IslandPhase
+
 /-- [fraktor_stream_domain::traversal::keep_kind::KeepKind]
     Source: 'crates/stream/domain/src/traversal/keep_kind.rs', lines 21:0-30:1
     Visibility: public -/

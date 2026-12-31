@@ -4205,6 +4205,30 @@ def traversal.island_cursor.IslandCursor.exit_to_parent
   | none => ok none
   | some skipped_slots => ok (some { self with skipped_slots })
 
+/-- [fraktor_stream_domain::traversal::island_phase::{fraktor_stream_domain::traversal::island_phase::IslandPhase}::GRAPH_STAGE_TAG]
+    Source: 'crates/stream/domain/src/traversal/island_phase.rs', lines 28:2-28:58 -/
+@[global_simps, irreducible]
+def traversal.island_phase.IslandPhase.GRAPH_STAGE_TAG : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 13#usize [
+      71#u8, 114#u8, 97#u8, 112#u8, 104#u8, 83#u8, 116#u8, 97#u8, 103#u8,
+      101#u8, 84#u8, 97#u8, 103#u8
+      ])
+
+/-- [fraktor_stream_domain::traversal::island_phase::{fraktor_stream_domain::traversal::island_phase::IslandPhase}::of_tag]:
+    Source: 'crates/stream/domain/src/traversal/island_phase.rs', lines 35:2-41:3
+    Visibility: public -/
+def traversal.island_phase.IslandPhase.of_tag
+  («name» : Slice Std.U8) :
+  Result (Option traversal.island_phase.IslandPhase)
+  := do
+  let b ←
+    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 «name»
+      traversal.island_phase.IslandPhase.GRAPH_STAGE_TAG
+  if b
+  then ok (some traversal.island_phase.IslandPhase.GraphStage)
+  else ok none
+
 /-- [fraktor_stream_domain::traversal::mat_stack_delta::{fraktor_stream_domain::traversal::mat_stack_delta::MatStackDelta}::apply_delta]:
     Source: 'crates/stream/domain/src/traversal/mat_stack_delta.rs', lines 29:2-54:3
     Visibility: public -/

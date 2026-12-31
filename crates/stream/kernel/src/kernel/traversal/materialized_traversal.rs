@@ -19,7 +19,10 @@
 use alloc::{boxed::Box, collections::BTreeMap, format, vec, vec::Vec};
 use core::{any::Any, mem};
 
-use fraktor_stream_domain::{graph_ops::PortName, traversal::AssignedPort};
+use fraktor_stream_domain::{
+  graph_ops::PortName,
+  traversal::{AssignedPort, IslandPhase},
+};
 
 use super::{
   mat_value_stack::MatValueStack,
@@ -153,10 +156,10 @@ impl MaterializedTraversal {
 /// Refuses an island that the materializer cannot run (`phases(tag)`,
 /// `PhasedFusingActorMaterializer.scala:248`).
 fn require_phase(tag: IslandTag) -> Result<(), StreamError> {
-  if tag == IslandTag::GRAPH_STAGE {
-    return Ok(());
+  match IslandPhase::of_tag(tag.name().as_bytes()) {
+    | Some(IslandPhase::GraphStage) => Ok(()),
+    | None => Err(StreamError::from_message(format!("no phase for the island tag {}", tag.name()))),
   }
-  Err(StreamError::from_message(format!("no phase for the island tag {}", tag.name())))
 }
 
 impl Visit {

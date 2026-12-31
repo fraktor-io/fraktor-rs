@@ -17,8 +17,8 @@
 use alloc::{vec, vec::Vec};
 
 use super::{
-  AssignedPort, BidiAtopIdentity, BidiAtopStrategy, IslandCursor, KeepKind, KeepPlan, MatOpKind, MatStackDelta,
-  PortAssignment, WireLocality,
+  AssignedPort, BidiAtopIdentity, BidiAtopStrategy, IslandCursor, IslandPhase, KeepKind, KeepPlan, MatOpKind,
+  MatStackDelta, PortAssignment, WireLocality,
 };
 
 #[test]
@@ -79,6 +79,16 @@ fn island_cursor_rejects_child_slot_overflow() {
   assert_eq!(full.local_in_slot(u32::MAX), Some(0));
   assert_eq!(full.exit_to_parent(0), Some(full));
   assert_eq!(full.exit_to_parent(1), None);
+}
+
+#[test]
+fn only_the_whole_name_of_the_graph_stage_tag_selects_a_phase() {
+  assert_eq!(IslandPhase::of_tag(b"GraphStageTag"), Some(IslandPhase::GraphStage));
+  let others: [&[u8]; 7] =
+    [b"", b"GraphStageTa", b"GraphStageTags", b"raphStageTag", b"graphStageTag", b"GraphStageTaG", b"TestIsland1"];
+  for name in others {
+    assert_eq!(IslandPhase::of_tag(name), None, "{name:?}");
+  }
 }
 
 #[test]
