@@ -18,6 +18,7 @@
 
 use std::sync::Arc;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_typed_kernel::timer::TimerMode;
 
 /// An active timer: how to send its message to the actor, and its mode.
@@ -26,6 +27,21 @@ use fraktor_actor_typed_kernel::timer::TimerMode;
 /// started with its message type erased hands its timers to its test kit.
 #[derive(Clone)]
 pub(crate) struct ActiveTimer {
-  pub(crate) send: Arc<dyn Fn() + Send + Sync>,
+  /// Holds the message. It is dropped by itself, because its entry may be the last to hold the key too,
+  /// and both are values of the user.
+  send: DropOneByOne<Option<Arc<dyn Fn() + Send + Sync>>>,
   pub(crate) mode: TimerMode,
+}
+
+impl ActiveTimer {
+  pub(crate) fn new(send: Arc<dyn Fn() + Send + Sync>, mode: TimerMode) -> Self {
+    Self { send: DropOneByOne(Some(send)), mode }
+  }
+
+  /// Sends the message to the actor.
+  pub(crate) fn send(&self) {
+    if let Some(send) = &*self.send {
+      send();
+    }
+  }
 }
