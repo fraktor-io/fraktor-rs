@@ -14,7 +14,7 @@ use crate::{
   selection::Plan,
 };
 
-pub const EXECUTION_HOST_PLATFORMS: [&str; 2] = ["ubuntu-latest", "macos-15-intel"];
+pub const EXECUTION_HOST_PLATFORMS: [&str; 2] = ["ubuntu-latest", "macos-15"];
 pub const EXECUTION_HOST_OBLIGATION: &str = "heavy/execution-host-link-check";
 pub const EXECUTION_HOST_PREFIX: &str = "heavy/execution-host-link-check:";
 pub const MERGE_GROUP_PREFLIGHT_OBLIGATION: &str = "merge-group-preflight";
@@ -152,7 +152,7 @@ fn verify_execution_host(seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
     }
   }
   let has_linux = seen.contains("heavy/execution-host-link-check:ubuntu-latest");
-  let has_macos = seen.contains("heavy/execution-host-link-check:macos-15-intel");
+  let has_macos = seen.contains("heavy/execution-host-link-check:macos-15");
   match check_execution_host(unknown.is_some(), has_linux, has_macos) {
     | ExecutionHostVerdict::Ok => Ok(()),
     | ExecutionHostVerdict::UnknownPlatform => {

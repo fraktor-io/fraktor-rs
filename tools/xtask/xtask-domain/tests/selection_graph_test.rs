@@ -513,7 +513,7 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
   // Missing macOS execution-host platform fails.
   let mut no_mac = full_capture();
   no_mac.jobs.retain(|j| j.name != "Run CI / execution-host-link-check");
-  assert_eq!(audit(&plan, &no_mac), Err(VerifyError::MissingExecutionHostPlatform("macos-15-intel")));
+  assert_eq!(audit(&plan, &no_mac), Err(VerifyError::MissingExecutionHostPlatform("macos-15")));
 
   // Skipped required macOS execution-host platform still fails.
   let mut skipped_mac = full_capture();
@@ -523,7 +523,7 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
     .find(|j| j.name == "Run CI / execution-host-link-check")
     .unwrap()
     .conclusion = "skipped";
-  assert_eq!(audit(&plan, &skipped_mac), Err(VerifyError::MissingExecutionHostPlatform("macos-15-intel")));
+  assert_eq!(audit(&plan, &skipped_mac), Err(VerifyError::MissingExecutionHostPlatform("macos-15")));
 
   // Missing shard fails shard count check.
   let mut missing_shard = full_capture();
