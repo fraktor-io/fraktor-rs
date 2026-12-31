@@ -51,6 +51,10 @@ use fraktor_actor_port::{
 use fraktor_testkit::test_kit_extension::TestKitSettings;
 use tokio::runtime::{Builder, Handle, Runtime};
 
+/// The dispatcher of the executor under test. The actors of the system itself
+/// run on others, because a run of theirs would count as one more task that
+/// waits for the executor (#3838).
+const UNDER_TEST: &str = "executor-under-test";
 const LIMIT: Duration = Duration::from_secs(20);
 /// How many runs the two busy actors have together.
 const RUNS: usize = 20_000;
@@ -143,10 +147,16 @@ fn tokio(threads: usize) -> (Runtime, Arc<dyn DispatcherExecutorFactory>) {
   (runtime, Arc::new(executor))
 }
 
-fn system_on(executor: Arc<dyn DispatcherExecutorFactory>) -> ActorSystem {
-  let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, executor, Throughput::new(5));
+/// A system with `executor` for the actors of `props`, which are the only ones
+/// that use it.
+fn system_on(executor: Arc<dyn DispatcherExecutorFactory>, props: Props) -> (ActorSystem, ActorRef) {
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, fork_join(1), Throughput::new(5))
+    .with_executor(UNDER_TEST, executor, Throughput::new(5));
   let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
-  ActorSystem::with_setup("ExecutorOrder", Arc::new(ChannelBoundary::new()), setup)
+  let mut system = ActorSystem::with_setup("ExecutorOrder", Arc::new(ChannelBoundary::new()), setup);
+  let actor = system.actor_of(props.with_dispatcher(UNDER_TEST));
+  (system, actor)
 }
 
 /// Who wakes the third actor.
@@ -204,17 +214,38 @@ impl Actor for Third {
   }
 }
 
+/// Creates the other three and starts the busy ones, all in its own first run.
+/// So the worker submits every task of theirs, and none from outside waits
+/// ahead of the third actor when another thread wakes it.
+struct Parent {
+  runs: Arc<AtomicUsize>,
+  waited: Sender<(Waker, usize)>,
+}
+
+impl Actor for Parent {
+  fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let (runs, waited) = (Arc::clone(&self.runs), self.waited.clone());
+    let third = Props::new(move || Third { runs: Arc::clone(&runs), waited: waited.clone() });
+    let third = ctx.actor_of_anonymous(third.with_dispatcher(UNDER_TEST));
+    let runs = Arc::clone(&self.runs);
+    let busy = Props::new(move || Busy { runs: Arc::clone(&runs), third: third.clone() }).with_dispatcher(UNDER_TEST);
+    let (one, other) = (ctx.actor_of_anonymous(busy.clone()), ctx.actor_of_anonymous(busy));
+    one.tell("next", other);
+    Ok(())
+  }
+
+  fn receive(&mut self, _ctx: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
 /// Returns the most runs of the busy actors that an actor waited after each
 /// waker had woken it. `executor` has one worker, so runs do not overlap.
 fn longest_waits(executor: Arc<dyn DispatcherExecutorFactory>) -> [(Waker, usize); 2] {
-  let mut system = system_on(executor);
   let runs = Arc::new(AtomicUsize::new(0));
   let (waited, waits) = channel();
-  let counted = Arc::clone(&runs);
-  let third = system.actor_of(Props::new(move || Third { runs: Arc::clone(&counted), waited: waited.clone() }));
-  let busy = Props::new(move || Busy { runs: Arc::clone(&runs), third: third.clone() });
-  let (one, other) = (system.actor_of(busy.clone()), system.actor_of(busy));
-  one.tell("next", other);
+  let parent = Props::new(move || Parent { runs: Arc::clone(&runs), waited: waited.clone() });
+  let (system, _parent) = system_on(executor, parent);
 
   let limit = TestKitSettings::from_system(&system).dilated(LIMIT);
   let waits: Vec<_> = (0..RUNS / WAKES).map(|_| waits.recv_timeout(limit).expect("each wake gets a run")).collect();
@@ -263,9 +294,8 @@ impl Actor for Collector {
 }
 
 fn each_sender_keeps_its_order(executor: Arc<dyn DispatcherExecutorFactory>) {
-  let mut system = system_on(executor);
   let (seen, received) = channel();
-  let collector = system.actor_of(Props::new(move || Collector(seen.clone())));
+  let (system, collector) = system_on(executor, Props::new(move || Collector(seen.clone())));
   let dead_letters = system.dead_letters();
   let limit = TestKitSettings::from_system(&system).dilated(LIMIT);
   thread::scope(|scope| {
