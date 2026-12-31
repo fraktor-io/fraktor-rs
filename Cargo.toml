@@ -126,8 +126,8 @@ fraktor-stream-testkit = { version = "0.3.0", path = "crates/stream-testkit/bund
 fraktor-stream-typed = { version = "0.3.0", path = "crates/stream-typed/bundle" }
 fraktor-stream-typed-kernel = { version = "0.3.0", path = "crates/stream-typed/kernel" }
 fraktor-testkit = { version = "0.3.0", path = "crates/actor-testkit/bundle" }
-fraktor-testkit-itf = { version = "0.0.0", path = "tools/fraktor-testkit-itf" }
-fraktor-testkit-pbt = { version = "0.0.0", path = "tools/fraktor-testkit-pbt" }
+fraktor-testkit-itf = { path = "tools/fraktor-testkit-itf" }
+fraktor-testkit-pbt = { path = "tools/fraktor-testkit-pbt" }
 fraktor-testkit-typed = { version = "0.3.0", path = "crates/actor-testkit-typed/bundle" }
 
 [workspace.lints.rust]

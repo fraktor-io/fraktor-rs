@@ -24,12 +24,12 @@ fraktor-persistence-port.workspace = true
 fraktor-stream-kernel.workspace = true
 
 [dev-dependencies]
-fraktor-actor.workspace = true
-fraktor-persistence-tck.workspace = true
-fraktor-persistence-testkit.workspace = true
-fraktor-stream.workspace = true
-fraktor-stream-testkit.workspace = true
-fraktor-testkit.workspace = true
+fraktor-actor = { path = "../../actor/bundle", default-features = false }
+fraktor-persistence-tck = { path = "../../persistence-tck/bundle" }
+fraktor-persistence-testkit = { path = "../../persistence-testkit/bundle" }
+fraktor-stream = { path = "../../stream/bundle", default-features = false }
+fraktor-stream-testkit = { path = "../../stream-testkit/bundle" }
+fraktor-testkit = { path = "../../actor-testkit/bundle" }
 fraktor-testkit-itf.workspace = true
 quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }
