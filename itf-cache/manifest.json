@@ -68896,8 +68896,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "818ecdf3cf45a526bf6599f6c508b73bc96fd58b73b340d996403f3c1f22e9c7",
-      "itf_json_hash": "4dc11377325db69f07859f954c1029c58153b643514ef884ecd356663d7ea219"
+      "qnt_closure_hash": "80755f1b6d8bb64ad0fe2ffc9ed3347466a16c41a9e6134a8043cc5605830a01",
+      "itf_json_hash": "62d18a34c75a003d7e48acc6dcdb76643a99cdeeb429a250a25d5492b1644d74"
     },
     "tcp_pull_mode_contract/lastingStep": {
       "spec": "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt",
@@ -68909,8 +68909,21 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "818ecdf3cf45a526bf6599f6c508b73bc96fd58b73b340d996403f3c1f22e9c7",
-      "itf_json_hash": "052aa8793e64cfdb920c16807aad7631fc08aa306388d6f3d6bb2adaeecd0fd6"
+      "qnt_closure_hash": "80755f1b6d8bb64ad0fe2ffc9ed3347466a16c41a9e6134a8043cc5605830a01",
+      "itf_json_hash": "6437802cfee6b1ae297f965957d0baa2d0051b9381a6641edae62b52dc6b88eb"
+    },
+    "tcp_pull_mode_contract/mutantStepAcceptBeforeUnbind": {
+      "spec": "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt",
+      "trace": "itf-cache/traces/tcp_pull_mode_contract/mutantStepAcceptBeforeUnbind.itf.json",
+      "kind": "run",
+      "main": "tcp_pull_mode_contract",
+      "step": "mutantStepAcceptBeforeUnbind",
+      "seed": "0x62",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "80755f1b6d8bb64ad0fe2ffc9ed3347466a16c41a9e6134a8043cc5605830a01",
+      "itf_json_hash": "b4a18b0c0c382ccff0c73887fe37fe5bda0da9474350ada8c98cffa0c153d68f"
     },
     "tcp_pull_mode_contract/mutantStepAcceptUnasked": {
       "spec": "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt",
@@ -68922,8 +68935,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "818ecdf3cf45a526bf6599f6c508b73bc96fd58b73b340d996403f3c1f22e9c7",
-      "itf_json_hash": "9fab97f15656c3ee28122d59a231eb01ddcb1067e9e37cbe3a865d4ed6447dbe"
+      "qnt_closure_hash": "80755f1b6d8bb64ad0fe2ffc9ed3347466a16c41a9e6134a8043cc5605830a01",
+      "itf_json_hash": "781a48d4cc07bdca515ec2eed8d6078af18e29a848abe72ab1501ae1af963812"
     },
     "tcp_pull_mode_contract/mutantStepAddCredit": {
       "spec": "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt",
@@ -68935,8 +68948,21 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "818ecdf3cf45a526bf6599f6c508b73bc96fd58b73b340d996403f3c1f22e9c7",
-      "itf_json_hash": "9cf23135a49802afab83e0fff421062a42081055aa2ea2bd7f970b02ffa9f095"
+      "qnt_closure_hash": "80755f1b6d8bb64ad0fe2ffc9ed3347466a16c41a9e6134a8043cc5605830a01",
+      "itf_json_hash": "13710e1d9e59401a5df6cdfea207a45551d30e399b63670e0dc45e696962dbc5"
+    },
+    "tcp_pull_mode_contract/mutantStepIgnoreZeroCreditDeferral": {
+      "spec": "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt",
+      "trace": "itf-cache/traces/tcp_pull_mode_contract/mutantStepIgnoreZeroCreditDeferral.itf.json",
+      "kind": "run",
+      "main": "tcp_pull_mode_contract",
+      "step": "mutantStepIgnoreZeroCreditDeferral",
+      "seed": "0x62",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "80755f1b6d8bb64ad0fe2ffc9ed3347466a16c41a9e6134a8043cc5605830a01",
+      "itf_json_hash": "de544b385ff28d237d9a3ae2842f7533243d4b5cb9da2a7c85ed4c484897de68"
     },
     "tcp_pull_mode_contract/mutantStepLoseArrival": {
       "spec": "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt",
@@ -68948,8 +68974,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "818ecdf3cf45a526bf6599f6c508b73bc96fd58b73b340d996403f3c1f22e9c7",
-      "itf_json_hash": "bc0713064ce02a968f8239a00d1d132c09e4cdda59ed071891476b8e2eec4c82"
+      "qnt_closure_hash": "80755f1b6d8bb64ad0fe2ffc9ed3347466a16c41a9e6134a8043cc5605830a01",
+      "itf_json_hash": "c697f54c476c2515ddb7709dd7aa53e2129080df7b335db957e25332bb5dd19a"
     },
     "tcp_pull_mode_contract/mutantStepReadOn": {
       "spec": "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt",
@@ -68961,8 +68987,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "818ecdf3cf45a526bf6599f6c508b73bc96fd58b73b340d996403f3c1f22e9c7",
-      "itf_json_hash": "2278cd0bc9752fe64b39d99bb1f475731bae7d21c75ff4d964143339368c9a5c"
+      "qnt_closure_hash": "80755f1b6d8bb64ad0fe2ffc9ed3347466a16c41a9e6134a8043cc5605830a01",
+      "itf_json_hash": "fc90da79b42cccb16eb14c738a9f57315d63fcb200b27748c53d22fde463a10e"
     },
     "tcp_pull_mode_contract/mutantStepReadSuspended": {
       "spec": "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt",
@@ -68974,8 +69000,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "818ecdf3cf45a526bf6599f6c508b73bc96fd58b73b340d996403f3c1f22e9c7",
-      "itf_json_hash": "cc88b83e275b6fd04136a12d988cefc3b39129e0465114ffc5d28f45718d8613"
+      "qnt_closure_hash": "80755f1b6d8bb64ad0fe2ffc9ed3347466a16c41a9e6134a8043cc5605830a01",
+      "itf_json_hash": "436cfdb4be16b14f74cd7c481cd4d2dd2da354b502ecec05c7c6e4fed743a85c"
     },
     "tcp_pull_mode_contract/mutantStepRefundDropped": {
       "spec": "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt",
@@ -68987,8 +69013,21 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "818ecdf3cf45a526bf6599f6c508b73bc96fd58b73b340d996403f3c1f22e9c7",
-      "itf_json_hash": "f08484f9ba1982e62694630514867f21b7bfe2e12eb584df033809255d7cde03"
+      "qnt_closure_hash": "80755f1b6d8bb64ad0fe2ffc9ed3347466a16c41a9e6134a8043cc5605830a01",
+      "itf_json_hash": "dd77c0de794f2df67bb68af94150f4d1587819398b2a973f6d9f59c4a7519468"
+    },
+    "tcp_pull_mode_contract/turnStep": {
+      "spec": "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt",
+      "trace": "itf-cache/traces/tcp_pull_mode_contract/turnStep.itf.json",
+      "kind": "run",
+      "main": "tcp_pull_mode_contract",
+      "step": "turnStep",
+      "seed": "0x62",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "80755f1b6d8bb64ad0fe2ffc9ed3347466a16c41a9e6134a8043cc5605830a01",
+      "itf_json_hash": "45485c36f4559c80cfbf0896674a4b3c32e8e85880f229955e5d7dfd6da668b9"
     }
   }
 }

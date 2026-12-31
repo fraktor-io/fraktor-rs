@@ -1,18 +1,18 @@
 {
   "issue": 61,
   "tracking_issue": 61,
-  "behavior": "A listener in pull mode accepts as many connections as the last `ResumeAccepting` said, and a connection in pull mode hands on one part of the bytes for each `ResumeReading`, as Pekko does. A connection that arrives without a credit waits for the next one, and the end of the listener closes it",
+  "behavior": "A listener in pull mode accepts as many connections as the last `ResumeAccepting` said, and a connection in pull mode hands on one part of the bytes for each `ResumeReading`, as Pekko does. A connection that arrives without a credit waits for the next one, and the end of the listener closes it. In push mode a `ResumeAccepting` that is not positive makes the next accept turn accept nothing, so a command that comes before the turn after it is handled first",
   "spec": "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt",
   "module": "tcp_pull_mode_contract",
   "run": "acceptsOnlyWhatItIsAskedForTest",
   "replay": "actor-tcp-pull-mode",
   "evidence": {
     "operation": "Run the TCP extension with its real listener and connections in an actor system that the test drives, on a network in which a connection or bytes can also arrive while a command is on its way",
-    "observation": "After each step, the answers with their receivers, whether the listener has asked for a connection, the connections that wait, run and were dropped, the interest in reading and the bytes that nobody read equal the model. At the end of each walk nobody but the test holds the network",
+    "observation": "After each step, the answers with their receivers, whether the listener has asked for a connection, the connections that wait, run and were dropped, the interest in reading and the bytes that nobody read equal the model. A listener in push mode is also compared between the turn that accepts nothing and the next one. At the end of each walk nobody but the test holds the network",
     "pending": {
-      "quint": "Locally, quint test passes the 14 runs, and the invariant holds in 4,000 random walks of 25 steps; no CI run is recorded yet",
-      "reach": "Locally, tcp_pull_mode_matches_cached_walks passes on 80 cached walks that take each action; no CI run is recorded yet",
-      "rust": "Locally, tcp_pull_mode_rejects_each_cached_mutant stops at each of the six mutants and at no other step; no CI run is recorded yet",
+      "quint": "Locally, quint test passes the 19 runs, and the invariant holds in 4,000 random walks of 25 steps; no CI run is recorded yet",
+      "reach": "Locally, tcp_pull_mode_matches_cached_walks passes on 120 cached walks that take each action; no CI run is recorded yet",
+      "rust": "Locally, tcp_pull_mode_rejects_each_cached_mutant stops at each of the eight mutants and at no other step; no CI run is recorded yet",
       "before_fix": "Locally, with the commands in place and no behavior behind them, two of the seven cases of tcp_listener_spec failed, because a listener in pull mode asked for a connection at once; no CI run is recorded yet"
     }
   }
