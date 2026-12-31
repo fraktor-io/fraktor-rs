@@ -4172,6 +4172,26 @@ def tls.unwrap.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record
   | tls.unwrap.tls_unwrap_status.TlsUnwrapStatus.BufferUnderflow => ok true
   | tls.unwrap.tls_unwrap_status.TlsUnwrapStatus.Closed => ok false
 
+/-- [fraktor_stream_domain::traversal::island_choice::{fraktor_stream_domain::traversal::island_choice::IslandChoice}::first]:
+    Source: 'crates/stream/domain/src/traversal/island_choice.rs', lines 27:2-29:3
+    Visibility: public -/
+def traversal.island_choice.IslandChoice.first
+  {T : Type _} (held : Option T) (asked : T) : Result T := do
+  ok (core.option.Option.unwrap_or held asked)
+
+/-- [fraktor_stream_domain::traversal::island_choice::{fraktor_stream_domain::traversal::island_choice::IslandChoice}::with_attributes]:
+    Source: 'crates/stream/domain/src/traversal/island_choice.rs', lines 36:2-42:3
+    Visibility: public -/
+def traversal.island_choice.IslandChoice.with_attributes
+  {T : Type _} (held : Option T) (is_async : Bool) (stages : T) :
+  Result (Option T)
+  := do
+  if is_async
+  then
+    let t ← traversal.island_choice.IslandChoice.first held stages
+    ok (some t)
+  else ok held
+
 /-- [fraktor_stream_domain::traversal::island_cursor::{fraktor_stream_domain::traversal::island_cursor::IslandCursor}::new]:
     Source: 'crates/stream/domain/src/traversal/island_cursor.rs', lines 33:2-35:3
     Visibility: public -/
@@ -4416,6 +4436,70 @@ def traversal.port_assignment.PortAssignment.visit
     traversal.port_assignment.PortAssignment.assign_inlets self inlets sources
   traversal.port_assignment.PortAssignment.assign_outlets self outlets targets
     inlet assigned
+
+/-- [fraktor_stream_domain::traversal::source_finder::{fraktor_stream_domain::traversal::source_finder::SourceFinder}::new]:
+    Source: 'crates/stream/domain/src/traversal/source_finder.rs', lines 35:2-37:3
+    Visibility: public -/
+def traversal.source_finder.SourceFinder.new
+  (is_async : Bool) (stands_alone : Bool) :
+  Result traversal.source_finder.SourceFinder
+  := do
+  ok { is_async, stands_alone }
+
+/-- [fraktor_stream_domain::traversal::source_finder::{fraktor_stream_domain::traversal::source_finder::SourceFinder}::is_open]:
+    Source: 'crates/stream/domain/src/traversal/source_finder.rs', lines 60:2-62:3 -/
+def traversal.source_finder.SourceFinder.is_open
+  (self : traversal.source_finder.SourceFinder) : Result Bool := do
+  if self.stands_alone
+  then ok (¬ self.is_async)
+  else ok false
+
+/-- [fraktor_stream_domain::traversal::source_finder::{fraktor_stream_domain::traversal::source_finder::SourceFinder}::finds_single]:
+    Source: 'crates/stream/domain/src/traversal/source_finder.rs', lines 41:2-46:3
+    Visibility: public -/
+def traversal.source_finder.SourceFinder.finds_single
+  (self : traversal.source_finder.SourceFinder)
+  (kind : traversal.source_stage_kind.SourceStageKind) :
+  Result Bool
+  := do
+  match kind with
+  | traversal.source_stage_kind.SourceStageKind.Empty => ok false
+  | traversal.source_stage_kind.SourceStageKind.Single =>
+    traversal.source_finder.SourceFinder.is_open self
+  | traversal.source_stage_kind.SourceStageKind.Iterable => ok false
+  | traversal.source_stage_kind.SourceStageKind.Failed => ok false
+  | traversal.source_stage_kind.SourceStageKind.Other => ok false
+
+/-- [fraktor_stream_domain::traversal::source_finder::{fraktor_stream_domain::traversal::source_finder::SourceFinder}::finds_presented]:
+    Source: 'crates/stream/domain/src/traversal/source_finder.rs', lines 50:2-57:3
+    Visibility: public -/
+def traversal.source_finder.SourceFinder.finds_presented
+  (self : traversal.source_finder.SourceFinder)
+  (kind : traversal.source_stage_kind.SourceStageKind) :
+  Result Bool
+  := do
+  match kind with
+  | traversal.source_stage_kind.SourceStageKind.Empty =>
+    traversal.source_finder.SourceFinder.is_open self
+  | traversal.source_stage_kind.SourceStageKind.Single =>
+    traversal.source_finder.SourceFinder.is_open self
+  | traversal.source_stage_kind.SourceStageKind.Iterable =>
+    traversal.source_finder.SourceFinder.is_open self
+  | traversal.source_stage_kind.SourceStageKind.Failed =>
+    traversal.source_finder.SourceFinder.is_open self
+  | traversal.source_stage_kind.SourceStageKind.Other => ok false
+
+/-- [fraktor_stream_domain::traversal::source_stage_kind::{fraktor_stream_domain::traversal::source_stage_kind::SourceStageKind}::of_element_count]:
+    Source: 'crates/stream/domain/src/traversal/source_stage_kind.rs', lines 37:2-43:3
+    Visibility: public -/
+def traversal.source_stage_kind.SourceStageKind.of_element_count
+  (count : Std.Usize) :
+  Result traversal.source_stage_kind.SourceStageKind
+  := do
+  match count.val with
+  | 0 => ok traversal.source_stage_kind.SourceStageKind.Empty
+  | 1 => ok traversal.source_stage_kind.SourceStageKind.Single
+  | _ => ok traversal.source_stage_kind.SourceStageKind.Iterable
 
 /-- [fraktor_stream_domain::traversal::wire_locality::{fraktor_stream_domain::traversal::wire_locality::WireLocality}::classify]:
     Source: 'crates/stream/domain/src/traversal/wire_locality.rs', lines 32:2-38:3

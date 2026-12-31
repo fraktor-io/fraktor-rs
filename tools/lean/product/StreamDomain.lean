@@ -5,6 +5,7 @@ import StreamDomain.BoundarySubscriber
 import StreamDomain.FilterStep
 import StreamDomain.GroupWeight
 import StreamDomain.HeldBatch
+import StreamDomain.IslandChoice
 import StreamDomain.IslandPhase
 import StreamDomain.LatestInputs
 import StreamDomain.LimitBudget
@@ -15,6 +16,7 @@ import StreamDomain.PortAssignment
 import StreamDomain.PreviousElement
 import StreamDomain.RingBufferReaders
 import StreamDomain.EmitQueue
+import StreamDomain.SourceFinder
 import StreamDomain.SourceSink
 import StreamDomain.Split
 import StreamDomain.StagePanic

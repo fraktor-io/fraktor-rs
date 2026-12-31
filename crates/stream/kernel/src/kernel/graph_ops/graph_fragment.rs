@@ -117,12 +117,13 @@ impl<S, M> GraphFragment<S, M> {
     self.type_preserving_fan_out
   }
 
-  /// Returns the stage of this fragment if it is a `G`, and the fragment holds nothing else and is no island
-  /// of its own (`TraversalBuilder.getValuePresentedSource`, `TraversalBuilder.scala:417-430`).
-  pub(crate) fn bare_stage<G: 'static>(&self) -> Option<StageRef<G>> {
-    if self.attributes.is_async() {
-      return None;
-    }
+  /// Returns whether this fragment holds one stage and nothing else.
+  pub(crate) const fn holds_one_stage(&self) -> bool {
+    self.stage.is_some()
+  }
+
+  /// Returns the one stage of this fragment if it is a `G`.
+  pub(crate) fn stage<G: 'static>(&self) -> Option<StageRef<G>> {
     self.stage.as_ref()?.downcast_ref::<StageRef<G>>().cloned()
   }
 }
@@ -199,25 +200,22 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
   /// Replaces this fragment's attributes. An island that they asked for stays (`TraversalBuilder.scala:478-481`).
   #[must_use]
   pub fn with_attributes(self, attributes: Attributes) -> Self {
-    let island = attributes.is_async().then_some(IslandTag::GRAPH_STAGE);
-    self.decorated(attributes, island)
+    let partial = self.partial.map(|mut graph| {
+      graph.traversal.make_island_for(&attributes);
+      graph
+    });
+    Self { stage: self.stage, ..Self::from_parts(attributes, partial) }
   }
 
   /// Puts this fragment into an island of its own, unless it has one already: the first `tag` stays
   /// (`TraversalBuilder.makeIsland`, `TraversalBuilder.scala:549-552`).
   #[must_use]
-  pub fn make_island(mut self, tag: IslandTag) -> Self {
-    let attributes = mem::take(&mut self.attributes);
-    self.decorated(attributes, Some(tag))
-  }
-
-  /// This fragment as another one, with `attributes` and in the `island`.
-  fn decorated(self, attributes: Attributes, island: Option<IslandTag>) -> Self {
-    let mut partial = self.partial;
-    if let (Ok(graph), Some(tag)) = (&mut partial, island) {
+  pub fn make_island(self, tag: IslandTag) -> Self {
+    let partial = self.partial.map(|mut graph| {
       graph.traversal.make_island(tag);
-    }
-    Self { stage: self.stage, ..Self::from_parts(attributes, partial) }
+      graph
+    });
+    Self { stage: self.stage, ..Self::from_parts(self.attributes, partial) }
   }
 
   /// Appends attributes to this fragment.

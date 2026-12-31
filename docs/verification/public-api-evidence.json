@@ -8364,13 +8364,24 @@
     "scope": "Source::as_subscriber materializes a subscriber that connects one publisher with the consumer of the stream, whichever of the two comes first. Demand waits until the on_subscribe of the consumer has returned, a cancellation reaches the publisher, an end that comes early waits for the consumer, a second publisher is cancelled, and an element that nobody asked for is refused and fails the stream. VirtualProcessorPhase decides on every signal in every phase, and DemandGate on every request."
   },
   "stream-source-finders": {
+    "lean": [
+      "tools/lean/product/StreamDomain/IslandChoice.lean#the_first_tag_stays",
+      "tools/lean/product/StreamDomain/IslandChoice.lean#an_asynchronous_builder_has_an_island",
+      "tools/lean/product/StreamDomain/IslandChoice.lean#no_request_makes_no_island",
+      "tools/lean/product/StreamDomain/SourceFinder.lean#every_source_gets_an_answer",
+      "tools/lean/product/StreamDomain/SourceFinder.lean#a_found_stage_stands_alone",
+      "tools/lean/product/StreamDomain/SourceFinder.lean#a_bare_stage_is_found",
+      "tools/lean/product/StreamDomain/SourceFinder.lean#only_a_value_is_presented",
+      "tools/lean/product/StreamDomain/SourceFinder.lean#a_single_is_presented_too",
+      "tools/lean/product/StreamDomain/SourceFinder.lean#the_number_of_elements_selects_the_stage"
+    ],
     "mbt": [
       "stream-source-finders"
     ],
     "quint": [
       "crates/stream/kernel/specs/interface/source_finders_contract.qnt#invariant"
     ],
-    "scope": "TraversalBuilder::is_empty_source, get_single_source, and get_value_presented_source on real sources, and the IslandTag of the island that make_island or an asynchronous boundary puts around their stage: Source::empty is found only as long as it is unchanged, a stage that shows its elements is found behind other attributes and hidden by an asynchronous boundary, another materialized value, or another stage, and the first tag of an island stays when the attributes are replaced."
+    "scope": "TraversalBuilder::is_empty_source, get_single_source, and get_value_presented_source on real sources, and the IslandTag of the island that make_island or an asynchronous boundary puts around their stage: Source::empty is found only as long as it is unchanged, a stage that shows its elements is found behind other attributes and hidden by an asynchronous boundary, another materialized value, or another stage, and the first tag of an island stays when the attributes are replaced. The Lean proofs cover which stage is found for every kind of stage, the tag of the island for every order of requests, and the stage of a source of ready elements for every number of them."
   },
   "stream-source-materialization": {
     "mbt": [

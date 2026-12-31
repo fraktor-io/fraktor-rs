@@ -18,14 +18,17 @@
 
 use alloc::{boxed::Box, vec::Vec};
 
-use fraktor_stream_domain::{graph_ops::PortName, traversal::KeepKind};
+use fraktor_stream_domain::{
+  graph_ops::PortName,
+  traversal::{IslandChoice, KeepKind, SourceFinder, SourceStageKind},
+};
 
 use super::{IslandTag, MatValue, SinkModule, SourceModule, Traversal, TraversalBuilderError, TraversalStep};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   graph_ops::{GraphFragment, StageRef},
-  operators::value_presented::{SingleSource, ValuePresentedSource},
+  operators::value_presented::{EmptySource, FailedSource, IterableSource, SingleSource, ValuePresentedSource},
   shape::Outlet,
   stage::{CreateContext, StageLogic},
   sync::Arc,
@@ -275,17 +278,20 @@ impl TraversalBuilder {
   /// The island does not hold modules that are added later, as in `LinearTraversalBuilder.append`
   /// (`TraversalBuilder.scala:1118`).
   pub fn make_island(&mut self, tag: IslandTag) {
-    self.island_tag.get_or_insert(tag);
+    self.island_tag = Some(IslandChoice::first(self.island_tag, tag));
   }
 
   /// Gives everything built so far `attributes` in place of the ones that it had, and an island if they ask for
   /// one ([`Attributes::is_async`]). An island stays when the attributes that asked for it are replaced
   /// (`TraversalBuilder.scala:478-481,853-869`).
   pub fn set_attributes(&mut self, attributes: Attributes) {
-    if attributes.is_async() {
-      self.make_island(IslandTag::GRAPH_STAGE);
-    }
+    self.make_island_for(&attributes);
     self.attributes = Some(attributes);
+  }
+
+  /// Puts everything built so far into an island if `attributes` ask for one.
+  pub(crate) fn make_island_for(&mut self, attributes: &Attributes) {
+    self.island_tag = IslandChoice::with_attributes(self.island_tag, attributes.is_async(), IslandTag::GRAPH_STAGE);
   }
 
   /// Turns the attributes and the island around the current steps into steps, the attributes outside.
@@ -392,7 +398,11 @@ impl TraversalBuilder {
   pub fn get_single_source<T: 'static, M: Send + 'static>(
     graph: &GraphFragment<Outlet<T>, M>,
   ) -> Option<StageRef<SingleSource<T>>> {
-    Self::bare_stage(graph)
+    if Self::finder(graph).finds_single(Self::stage_kind(graph)) {
+      graph.stage()
+    } else {
+      None
+    }
   }
 
   /// Returns the stage of a source that shows its elements, under the conditions of
@@ -401,17 +411,35 @@ impl TraversalBuilder {
   pub fn get_value_presented_source<T: 'static, M: Send + 'static>(
     graph: &GraphFragment<Outlet<T>, M>,
   ) -> Option<ValuePresentedSource<T>> {
-    Self::bare_stage(graph)
-      .map(ValuePresentedSource::Single)
-      .or_else(|| Self::bare_stage(graph).map(ValuePresentedSource::Iterable))
-      .or_else(|| Self::bare_stage(graph).map(ValuePresentedSource::Empty))
-      .or_else(|| Self::bare_stage(graph).map(ValuePresentedSource::Failed))
-  }
-
-  fn bare_stage<G: 'static, T: 'static, M: Send + 'static>(graph: &GraphFragment<Outlet<T>, M>) -> Option<StageRef<G>> {
-    if graph.attributes().is_async() {
+    let kind = Self::stage_kind(graph);
+    if !Self::finder(graph).finds_presented(kind) {
       return None;
     }
-    graph.bare_stage()
+    match kind {
+      | SourceStageKind::Empty => graph.stage().map(ValuePresentedSource::Empty),
+      | SourceStageKind::Single => graph.stage().map(ValuePresentedSource::Single),
+      | SourceStageKind::Iterable => graph.stage().map(ValuePresentedSource::Iterable),
+      | SourceStageKind::Failed => graph.stage().map(ValuePresentedSource::Failed),
+      | SourceStageKind::Other => None,
+    }
+  }
+
+  fn finder<T, M: Send + 'static>(graph: &GraphFragment<Outlet<T>, M>) -> SourceFinder {
+    SourceFinder::new(graph.attributes().is_async(), graph.holds_one_stage())
+  }
+
+  /// Reads the kind of the stage off its type.
+  fn stage_kind<T: 'static, M>(graph: &GraphFragment<Outlet<T>, M>) -> SourceStageKind {
+    if graph.stage::<EmptySource<T>>().is_some() {
+      SourceStageKind::Empty
+    } else if graph.stage::<SingleSource<T>>().is_some() {
+      SourceStageKind::Single
+    } else if graph.stage::<IterableSource<T>>().is_some() {
+      SourceStageKind::Iterable
+    } else if graph.stage::<FailedSource<T>>().is_some() {
+      SourceStageKind::Failed
+    } else {
+      SourceStageKind::Other
+    }
   }
 }

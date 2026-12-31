@@ -312,3 +312,12 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.IslandPhase.lookup_answers_for_every_tag
 #print axioms StreamDomain.Proofs.IslandPhase.an_island_of_stages_has_its_phase
 #print axioms StreamDomain.Proofs.IslandPhase.every_other_tag_has_no_phase
+#print axioms StreamDomain.Proofs.IslandChoice.the_first_tag_stays
+#print axioms StreamDomain.Proofs.IslandChoice.an_asynchronous_builder_has_an_island
+#print axioms StreamDomain.Proofs.IslandChoice.no_request_makes_no_island
+#print axioms StreamDomain.Proofs.SourceFinder.every_source_gets_an_answer
+#print axioms StreamDomain.Proofs.SourceFinder.a_found_stage_stands_alone
+#print axioms StreamDomain.Proofs.SourceFinder.a_bare_stage_is_found
+#print axioms StreamDomain.Proofs.SourceFinder.only_a_value_is_presented
+#print axioms StreamDomain.Proofs.SourceFinder.a_single_is_presented_too
+#print axioms StreamDomain.Proofs.SourceFinder.the_number_of_elements_selects_the_stage
