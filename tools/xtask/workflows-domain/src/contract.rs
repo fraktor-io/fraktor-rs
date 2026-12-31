@@ -382,14 +382,8 @@ pub const PLATFORM_SCHEDULE: &str = "17 3 * * *";
 /// (#1217).
 pub const SMOKE_RUNNER: &[&str] = &["self-hosted", "linux", "fraktor", "fraktor-pr"];
 /// The only jobs of main-smoke.yml, the light test of each push to main. `fast-gates` and
-/// `fast-gates-aislop` repeat the steps of ci.yml's jobs; `build` runs the steps below.
+/// `fast-gates-aislop` repeat the steps of ci.yml's jobs; `build` is validated structurally.
 pub const SMOKE_JOBS: &[&str] = &["build", "fast-gates", "fast-gates-aislop"];
-pub const SMOKE_BUILD: &[(&str, &str)] = &[
-  ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),
-  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
-  ("Swatinem/rust-cache", "f92602bbbffd512604a5df678fa3723b05684e8db82f16eed7756d392016f9d5"),
-  ("cargo test --no-run", "94cfcbbd63fcceb19cd980a567a9c33acce385fd8d377e6191e1d93c5aec8ec5"),
-];
 
 /// Draft Ready uses the same job identities as the workflow checker.
 pub struct ReadyJob {

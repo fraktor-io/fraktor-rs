@@ -977,3 +977,40 @@ fn mq_concurrency_tune_job(job: &Value) -> Result<(), String> {
   }
   Ok(())
 }
+
+/// Structural contract for `main-smoke.yml`'s `build` job (#1217, #1344, #1983).
+/// Enforces `line-tables-only` debuginfo, `Swatinem/rust-cache` before `./.github/actions/cargo-build-jobs`
+/// so `CARGO_BUILD_JOBS` does not fragment cache keys across runner core counts, and exact
+/// `cargo test --locked --workspace --no-run`.
+pub(super) fn smoke_build_structural(job: &Value) -> bool {
+  if job["env"] != json!({ "CARGO_PROFILE_TEST_DEBUG": "line-tables-only" }) {
+    return false;
+  }
+  if !job_uses_cargo_build_jobs("build", job, None, None) {
+    return false;
+  }
+  let Some(steps) = job["steps"].as_array() else { return false };
+  if steps.len() != 5 {
+    return false;
+  }
+  let exact_keys = |step: &Value, expected: &[&str]| {
+    step
+      .as_object()
+      .is_some_and(|map| map.len() == expected.len() && expected.iter().all(|key| map.contains_key(*key)))
+  };
+  let checkout_ok = exact_keys(&steps[0], &["uses", "with"])
+    && steps[0]["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@"))
+    && steps[0]["with"] == json!({ "persist-credentials": false });
+  let rust_ok =
+    exact_keys(&steps[1], &["uses"]) && steps[1]["uses"] == "./.github/actions/workspace-rust";
+  let cache_ok = exact_keys(&steps[2], &["uses", "with"])
+    && steps[2]["uses"].as_str().is_some_and(|u| u.starts_with("Swatinem/rust-cache@"))
+    && steps[2]["with"]
+      == json!({ "save-if": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}" });
+  let jobs_ok =
+    exact_keys(&steps[3], &["uses"]) && steps[3]["uses"] == "./.github/actions/cargo-build-jobs";
+  let build_ok = exact_keys(&steps[4], &["name", "run"])
+    && steps[4]["name"] == "cargo test --no-run"
+    && steps[4]["run"] == "cargo test --locked --workspace --no-run";
+  checkout_ok && rust_ok && cache_ok && jobs_ok && build_ok
+}

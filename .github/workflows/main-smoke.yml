@@ -24,15 +24,21 @@ env:
 jobs:
   build:
     runs-on: [self-hosted, linux, fraktor, fraktor-pr]
-    timeout-minutes: 30
+    timeout-minutes: 40
+    env:
+      # Nobody debugs these test binaries, and line tables match ci.yml's test build.
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
+      # Before cargo-build-jobs because rust-cache hashes every CARGO_* variable into its key,
+      # so runners with another core count would never share a cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/cargo-build-jobs
       # The test build that the shards of PR CI's check-tests-workspace compile in parts (#2177). Not
       # cargo build --all-targets: its --benches builds a lib with test = false, such as the
       # kernel's, with the test harness and no execution host, and the link fails (#1344).

@@ -24,7 +24,7 @@ use workflows_domain::{
   MainPushConcurrency, MainPushFault, Policy, ShortCheckOutcomes, ShortCheckSelection, ShortChecksVerdict, StepOutcome,
   CHECK, CI_ONLY, DOCS_CHECK, EVENTS, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS,
   LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE,
-  SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
+  SELECT, SELECTED, SINGLE, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -568,7 +568,7 @@ fn main_cadence(ci: &Value) -> Check {
       .as_object()
       .is_some_and(|names| names.len() == SMOKE_JOBS.len() && SMOKE_JOBS.iter().all(|name| names.contains_key(*name)))
     && SMOKE_JOBS.iter().all(|name| pooled(&jobs[*name]))
-    && steps_match(&jobs["build"], SMOKE_BUILD)
+    && structural::smoke_build_structural(&jobs["build"])
     && ["fast-gates", "fast-gates-aislop"].iter().all(|name| {
       let gates = &ci["jobs"][*name];
       jobs[*name]["steps"] == gates["steps"] && jobs[*name]["env"] == gates["env"]
