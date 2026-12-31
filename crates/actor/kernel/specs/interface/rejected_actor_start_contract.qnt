@@ -2,9 +2,10 @@
 // spec-kind: interface
 // Pekko v2.0.0:
 // - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:52-54,146-171
-// - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:130-134
+// - actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:196-199
+// - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:130-134,136-149,172-179
 // - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:60-66,322-350
-// - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:97-137,224-250
+// - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:97-137,224-250,267-304
 // - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:525-529,752-762
 // - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:541-544,730-733
 // - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-299,311-325
@@ -15,6 +16,12 @@
 // it cannot be made, as a `thread-pool-executor` with a `fixed-pool-size` of 0: the
 // dispatcher makes it at its first use (`Dispatcher.scala:52-54`) and catches only
 // `RejectedExecutionException`, so it reports nothing (#3010).
+//
+// Only the start asks the executor for an attached actor. `point` replaces the
+// `UnstartedCell` after `cell.start()` has returned (`RepointableActorRef.scala:129-131`),
+// and until then a sender only leaves its message in that cell (`:267-304`). So a message
+// that comes while the refusal is still being reported adds no report, and the parent gets
+// the refusal (#3873).
 
 module rejected_actor_start_contract {
   var systemAlive: bool
@@ -221,6 +228,41 @@ module rejected_actor_start_contract {
     parentRestarts' = parentRestarts + 1,
     lastOutcome' = "attached_pool_start_failed_never_started",
     lastErrorCount' = 0,
+    attachedRouteeDelivered' = 0,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
+  // Somebody sends an attached child a message and a system message while the dispatcher
+  // reports that the executor refused its start. Both wait in the `UnstartedCell`, so there
+  // is no second report (RepointableActorRef.scala:129-131, 267-304,
+  // Dispatcher.scala:146-171, #3873).
+  action attachedChildRefusedWhileSending = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_child_refused_while_sending",
+    lastErrorCount' = 1,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
+  // The same for the head of an attached pool, whose routees get nothing either.
+  action attachedPoolHeadRefusedWhileSending = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_pool_head_refused_while_sending",
+    lastErrorCount' = 1,
     attachedRouteeDelivered' = 0,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = unregisteredSuperviseError,
@@ -460,6 +502,8 @@ module rejected_actor_start_contract {
     spawnWhileSuspended,
     attachedPoolHeadRejected,
     attachedPoolStartFails,
+    attachedChildRefusedWhileSending,
+    attachedPoolHeadRefusedWhileSending,
     refusedChildOutlivesParent,
     systemActorOfRejected,
     spawnPlainUnmakeable,
@@ -699,6 +743,38 @@ module rejected_actor_start_contract {
     startedHeadRunning' = false,
   }
 
+  // Negative controls for #3873: the actor counts as started before the executor has taken
+  // its first run, so the sender asks the executor as well and is refused once more.
+  action mutantSenderAsksForRefusedChild = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_child_refused_while_sending",
+    lastErrorCount' = 2,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
+  action mutantSenderAsksForRefusedPoolHead = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_pool_head_refused_while_sending",
+    lastErrorCount' = 2,
+    attachedRouteeDelivered' = 0,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
   pure val routerOutcomes = Set(
     "pool_head_rejected_config_err",
     "group_head_rejected_config_err",
@@ -724,6 +800,14 @@ module rejected_actor_start_contract {
     "pool_held_message_failed_config_err",
   )
 
+  // The attached actors whose start the executor refused.
+  pure val refusedAttachedOutcomes = Set(
+    "attached_pool_head_rejected_no_routee_delivery",
+    "attached_child_refused_while_sending",
+    "attached_pool_head_refused_while_sending",
+    "refused_child_outlived_parent",
+  )
+
   val inv_plain_keeps_child =
     Set("plain_rejected_retained", "plain_unmakeable_retained").contains(lastOutcome) implies childRegistered
 
@@ -740,7 +824,12 @@ module rejected_actor_start_contract {
     (lastOutcome == "unhandled_parent_restarted") implies (parentRestarts >= 1)
 
   val inv_attached_pool_no_routee_delivery =
-    (lastOutcome == "attached_pool_head_rejected_no_routee_delivery") implies (attachedRouteeDelivered == 0)
+    Set("attached_pool_head_rejected_no_routee_delivery", "attached_pool_head_refused_while_sending")
+      .contains(lastOutcome) implies (attachedRouteeDelivered == 0)
+
+  // Nobody but the start asks the executor for an attached actor that it refuses.
+  val inv_refused_attached_start_is_reported_once =
+    refusedAttachedOutcomes.contains(lastOutcome) implies (lastErrorCount == 1)
 
   val inv_failed_attached_pool_never_starts =
     (lastOutcome == "attached_pool_start_failed_never_started") implies
@@ -776,6 +865,7 @@ module rejected_actor_start_contract {
     inv_system_actor_of_terminates,
     inv_unhandled_restarts,
     inv_attached_pool_no_routee_delivery,
+    inv_refused_attached_start_is_reported_once,
     inv_failed_attached_pool_never_starts,
     inv_refused_pool_keeps_routees_and_reports_unregistered,
     inv_router_reports_unregistered,
@@ -819,6 +909,19 @@ module rejected_actor_start_contract {
     init
       .then(attachedPoolStartFails).expect(invariant and parentRestarts == 1)
       .then(attachedPoolStartFails).expect(invariant and parentRestarts == 2)
+
+  run refusedAttachedStartIsReportedOnceTest =
+    init
+      .then(attachedChildRefusedWhileSending).expect(invariant and lastErrorCount == 1)
+      .then(attachedPoolHeadRefusedWhileSending)
+      .expect(invariant and lastErrorCount == 1 and attachedRouteeDelivered == 0)
+      .then(attachedPoolHeadRejected).expect(invariant and lastErrorCount == 1)
+
+  run mutantSenderAsksForRefusedChildBreaksInvariantTest =
+    init.then(mutantSenderAsksForRefusedChild).expect(not(inv_refused_attached_start_is_reported_once))
+
+  run mutantSenderAsksForRefusedPoolHeadBreaksInvariantTest =
+    init.then(mutantSenderAsksForRefusedPoolHead).expect(not(inv_refused_attached_start_is_reported_once))
 
   run mutantAttachedPoolStartsAgainBreaksInvariantTest =
     init.then(mutantAttachedPoolStartsAgain).expect(not(inv_failed_attached_pool_never_starts))
