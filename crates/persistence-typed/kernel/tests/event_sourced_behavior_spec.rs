@@ -31,7 +31,7 @@ use effector::{lost_messages, persistence_setup, run_until_idle, test_kit_with_s
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
-  behavior::{Behaviors, SupervisorStrategy},
+  behavior::{poison_pill::PoisonPill, BackoffSupervisorStrategy, Behavior, Behaviors, SupervisorStrategy},
 };
 use fraktor_persistence_domain::event_sourcing::Recovery;
 use fraktor_persistence_port::PersistencePluginId;
@@ -443,4 +443,120 @@ fn stopping_one_actor_releases_only_its_own_stash() {
   second.tell(None);
   run_until_idle(&kit);
   assert_eq!(Arc::strong_count(&payload), 1);
+}
+
+/// Shorter than every backoff below, and longer than a tick of the scheduler.
+const MARGIN: Duration = Duration::from_millis(100);
+
+/// Stores "1" at 0, stores it and stops at 1, and answers with its state at any other command.
+fn failing_writer(to: ActorRef<String>, strategy: BackoffSupervisorStrategy) -> Behavior<u8> {
+  EventSourcedBehavior::new(
+    "failing-writer",
+    String::new(),
+    move |_, command: &u8| -> Effect<String, String> {
+      match command {
+        | 0 => Effect::persist("1".to_owned()).into(),
+        | 1 => Effect::persist("1".to_owned()).then_stop().into(),
+        | _ => Effect::none().then_reply(to.clone(), |state: &String| format!("state {state}")).into(),
+      }
+    },
+    APPEND,
+  )
+  .on_persist_failure(strategy)
+  .into_behavior()
+}
+
+fn is_terminated(kit: &TestKit, actor: &ActorRef<u8>) -> bool {
+  kit.system().classic().is_actor_terminated(&actor.to_classic().unwrap())
+}
+
+/// Lets `amount` of virtual time pass, and handles what became due.
+fn pass(kit: &TestKit, amount: Duration) {
+  ManualTime::from_system(kit.system()).time_passes(amount);
+  run_until_idle(kit);
+}
+
+/// The supervisor of `onPersistFailure` (`EventSourcedBehaviorImpl.scala:253`) doubles its delay up to the
+/// maximum (`Supervision.scala:189-200`), and gives up at the limit (`Supervision.scala:339-345`).
+#[test]
+fn failed_writes_double_the_backoff_up_to_its_maximum_and_stop_the_actor_at_the_limit() {
+  let (kit, journal) = system();
+  let (to, _) = probe(&kit);
+  let second = Duration::from_secs(1);
+  let strategy = SupervisorStrategy::restart_with_backoff(second, second * 3, 0.0)
+    .with_max_restarts(3)
+    .with_reset_backoff_after(second * 60);
+  let actor = kit.spawn(failing_writer(to, strategy));
+  answer(&kit, &journal, Answer::Accept);
+  for delay in [second, second * 2, second * 3] {
+    actor.tell(0);
+    answer(&kit, &journal, Answer::Fail);
+    pass(&kit, delay - MARGIN);
+    assert!(!journal.is_waiting(), "no recovery before {delay:?}");
+    pass(&kit, MARGIN * 2);
+    assert!(journal.is_waiting(), "a recovery after {delay:?}");
+    answer(&kit, &journal, Answer::Accept);
+    assert!(!is_terminated(&kit, &actor), "{delay:?}");
+  }
+  actor.tell(0);
+  answer(&kit, &journal, Answer::Fail);
+  assert!(is_terminated(&kit, &actor));
+  pass(&kit, second * 10);
+  assert!(!journal.is_waiting(), "a stopped actor does not recover");
+}
+
+/// A failed write runs no side effect (`Running.scala:859-867,873-875`), and takes the `PoisonPill` that
+/// waited for it along: the pill is part of the state that failed (`Running.scala:883-886`), and the
+/// next incarnation starts without one (`RequestingRecoveryPermit.scala:78`).
+#[test]
+fn a_stop_that_waits_for_a_write_does_not_outlive_the_failure_of_the_write() {
+  for poison in [false, true] {
+    let (kit, journal) = system();
+    let (to, log) = probe(&kit);
+    let delay = Duration::from_secs(1);
+    let actor = kit.spawn(failing_writer(to, SupervisorStrategy::restart_with_backoff(delay, delay, 0.0)));
+    answer(&kit, &journal, Answer::Accept);
+    actor.tell(u8::from(!poison));
+    run_until_idle(&kit);
+    if poison {
+      actor.unsafe_upcast::<PoisonPill>().tell(PoisonPill);
+    }
+    answer(&kit, &journal, Answer::Fail);
+    pass(&kit, delay * 2);
+    assert!(journal.is_waiting(), "the actor recovers, poison: {poison}");
+    answer(&kit, &journal, Answer::Accept);
+    actor.tell(2);
+    run_until_idle(&kit);
+    assert_eq!(*log.lock().unwrap(), ["state "], "poison: {poison}");
+    assert!(!is_terminated(&kit, &actor), "poison: {poison}");
+  }
+}
+
+/// A stop by the parent leaves the end of the backoff to the dead letters (`Supervision.scala:202-204`).
+/// A `PoisonPill` is a signal, so it waits for the restart (`Supervision.scala:269-274`) and stops the
+/// actor after the recovery (`RequestingRecoveryPermit.scala:71-72`, `ReplayingEvents.scala:307-308`).
+#[test]
+fn a_stop_during_the_backoff_of_a_failed_write_ends_the_actor() {
+  for poison in [false, true] {
+    let (kit, journal) = system();
+    let (to, _) = probe(&kit);
+    let delay = Duration::from_secs(1);
+    let actor = kit.spawn(failing_writer(to, SupervisorStrategy::restart_with_backoff(delay, delay, 0.0)));
+    answer(&kit, &journal, Answer::Accept);
+    actor.tell(0);
+    answer(&kit, &journal, Answer::Fail);
+    if poison {
+      actor.unsafe_upcast::<PoisonPill>().tell(PoisonPill);
+    } else {
+      kit.stop(&actor);
+    }
+    run_until_idle(&kit);
+    assert_eq!(is_terminated(&kit, &actor), !poison);
+    pass(&kit, delay * 2);
+    assert_eq!(journal.is_waiting(), poison, "only the actor with the pill recovers");
+    if poison {
+      answer(&kit, &journal, Answer::Accept);
+    }
+    assert!(is_terminated(&kit, &actor), "poison: {poison}");
+  }
 }

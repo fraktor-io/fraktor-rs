@@ -25812,6 +25812,15 @@ nodes:
     - test: stopping_one_actor_releases_only_its_own_stash
       kind: auxiliary
       reason: 'Checks isolation and destruction of actor-local stashes (#949).'
+    - test: failed_writes_double_the_backoff_up_to_its_maximum_and_stop_the_actor_at_the_limit
+      kind: auxiliary
+      reason: 'Covers on_persist_failure backoff doubling and restart limit after removing JournalFailureRestart (#3677).'
+    - test: a_stop_that_waits_for_a_write_does_not_outlive_the_failure_of_the_write
+      kind: auxiliary
+      reason: 'Covers on_persist_failure pending stop discard on write failure after removing JournalFailureRestart (#3677).'
+    - test: a_stop_during_the_backoff_of_a_failed_write_ends_the_actor
+      kind: auxiliary
+      reason: 'Covers on_persist_failure stop during backoff after removing JournalFailureRestart (#3677).'
   goal: null
   verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorRetentionSpec.scala
