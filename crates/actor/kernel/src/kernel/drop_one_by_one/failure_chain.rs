@@ -16,6 +16,7 @@
 
 //! A failure with the causes below it, as values to drop one by one.
 
+use alloc::vec::{self, Vec};
 use core::iter::{self, Successors};
 
 use crate::kernel::actor::supervision::{ActorError, FailureCause};
@@ -24,13 +25,18 @@ use crate::kernel::actor::supervision::{ActorError, FailureCause};
 #[path = "failure_chain_test.rs"]
 mod tests;
 
-/// A failure, if there is one, and every cause below it, the outermost first.
+/// A failure, if there is one, and every failure that it keeps alive, each one before the ones below
+/// it.
 ///
 /// An error that was given a cause holds the values of both, and its drop takes both along. When
 /// the first one panics, the second one goes while that panic unwinds, and a panic of it ends the
-/// process. The iterator of this collection holds the next cause before it hands out the failure
-/// around it. So in a [`DropOneByOne`](super::DropOneByOne) each drop frees one value of the user.
-#[derive(Clone, Debug)]
+/// process. The same goes for a failed restart, whose
+/// [`original_cause`](FailureCause::original_cause) may be a failed restart as well: all of them
+/// share one chain, which goes as a whole.
+///
+/// The iterator of this collection holds every failure behind the one that it hands out. So in a
+/// [`DropOneByOne`](super::DropOneByOne) each drop frees one value of the user.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FailureChain<F>(Option<F>);
 
 impl<F> FailureChain<F> {
@@ -61,10 +67,12 @@ impl IntoIterator for FailureChain<ActorError> {
 }
 
 impl IntoIterator for FailureChain<FailureCause> {
-  type IntoIter = Successors<FailureCause, fn(&FailureCause) -> Option<FailureCause>>;
+  type IntoIter = vec::IntoIter<FailureCause>;
   type Item = FailureCause;
 
+  /// Hands out each failure with nothing below it: neither a [`cause`](FailureCause::cause) nor an
+  /// [`original_cause`](FailureCause::original_cause).
   fn into_iter(self) -> Self::IntoIter {
-    iter::successors(self.0, |failure| failure.cause().cloned())
+    self.0.map_or_else(Vec::new, FailureCause::taken_apart).into_iter()
   }
 }

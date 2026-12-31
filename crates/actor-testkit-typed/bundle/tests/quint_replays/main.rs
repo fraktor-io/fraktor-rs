@@ -26,6 +26,7 @@ mod context_ask_status_reply_mbt_test;
 mod context_execution_context_mbt_test;
 mod ending_typed_actor;
 mod ending_typed_behavior;
+mod failed_restarts;
 mod failure_description_mbt_test;
 mod failure_log_scene;
 mod failure_log_test;

@@ -2442,7 +2442,7 @@
       "crates/actor-typed/kernel/specs/boundary/typed_leftover_drop_boundary.qnt#invariant",
       "crates/actor-typed/kernel/specs/boundary/typed_failure_log_drop_boundary.qnt#invariant"
     ],
-    "scope": "DropOneByOne and OneByOne drop the values that an ended owner still keeps one at a time and keep the panic of each drop inside. The replays end real owners whose two values both panic, and the public field, clear, and the loop over the values are covered by drop_one_by_one_test.rs. FailureChain gives an error and each cause below it as such values: typed-failure-log-drop replays an error with two causes whose drops all panic, and failure_chain_test.rs covers the order and both kinds of failure."
+    "scope": "DropOneByOne and OneByOne drop the values that an ended owner still keeps one at a time and keep the panic of each drop inside. The replays end real owners whose two values both panic, and the public field, clear, and the loop over the values are covered by drop_one_by_one_test.rs. FailureChain gives an error and each cause below it, and a failed restart with each failure that led to it, as such values: typed-failure-log-drop replays an error with two causes and the failure of two failed restarts, whose drops all panic, and failure_chain_test.rs covers the order and both kinds of failure."
   },
   "manual-runtime-setup": {
     "mbt": [

@@ -18,7 +18,10 @@
 
 use core::fmt;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{
+  actor::supervision::ActorError,
+  drop_one_by_one::{DropOneByOne, FailureChain},
+};
 
 /// Reports that a message adapter failed to adapt an incoming message, or
 /// that the actor was sent a message of another type.
@@ -28,35 +31,35 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 /// unhandled fails with its cause, so the failure is handled by the
 /// behavior's supervision. Two of them are equal when they carry the same
 /// failure instance, as Pekko compares the `Throwable` it holds.
-#[derive(Clone)]
+///
+/// It lets go of each value of the failure by itself, as
+/// [`ChildFailed`](crate::behavior::ChildFailed) does.
+#[derive(Clone, Eq, PartialEq)]
 pub struct MessageAdaptionFailure {
-  exception: ActorError,
+  exception: DropOneByOne<FailureChain<ActorError>>,
 }
 
 impl MessageAdaptionFailure {
   /// Creates the signal of the failure `exception`.
   #[must_use]
   pub const fn new(exception: ActorError) -> Self {
-    Self { exception }
+    Self { exception: DropOneByOne(FailureChain::new(Some(exception))) }
   }
 
   /// Returns the failure of the adaptation.
+  ///
+  /// # Panics
+  ///
+  /// Never panics in practice: every signal is made with a failure and keeps it
+  /// until it is dropped.
   #[must_use]
   pub const fn exception(&self) -> &ActorError {
-    &self.exception
+    self.exception.0.outermost().expect("the signal keeps its failure until it is dropped")
   }
 }
-
-impl PartialEq for MessageAdaptionFailure {
-  fn eq(&self, other: &Self) -> bool {
-    self.exception.same_instance(&other.exception)
-  }
-}
-
-impl Eq for MessageAdaptionFailure {}
 
 impl fmt::Debug for MessageAdaptionFailure {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    formatter.debug_struct("MessageAdaptionFailure").field("exception", &self.exception).finish()
+    formatter.debug_struct("MessageAdaptionFailure").field("exception", self.exception()).finish()
   }
 }
