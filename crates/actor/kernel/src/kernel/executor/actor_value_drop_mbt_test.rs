@@ -24,7 +24,9 @@
 //! - A stop: `target` fails, and its parent stops it for that. The system waits in `post_stop`,
 //!   and again where the function references of `target` stop. That is behind the end of the
 //!   values and before the close of the mailbox (`dungeon/FaultHandling.scala:259-261`).
-//! - A restart: `target` fails in a message or in its start, and its parent restarts it.
+//! - A restart: `target` fails in a message or in its start, and its parent restarts it. When a
+//!   frame leaves the stack while it runs, the system also waits where the parent decides on the
+//!   failure of the delivery.
 //! - A refused router head: the parent makes the pool `target`, and the executor refuses a run.
 //!   The system waits in the executor, and again in the drop of what the recipe holds.
 //! - An unstarted child: its parent stops before it has started `target`.
@@ -54,7 +56,7 @@ use crate::kernel::actor::logging::{EventSink, LogEvent};
 use crate::kernel::actor::supervision::SupervisorStrategy;
 use crate::kernel::actor::Terminated;
 use crate::kernel::executor::children::ChildrenHub;
-use crate::kernel::tests::{assert_all_rejected, rejected_as_named};
+use crate::kernel::tests::{assert_all_rejected, assert_rejects_broken_runs, rejected_as_named, BrokenRun};
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/actor_value_drop_impl.qnt";
 const SEED: &str = "0x2480";
@@ -77,6 +79,8 @@ enum Scenario {
   StopPostStopAndFramesPanicCatcherless,
   RestartFramesPanic,
   FailedStartFramesPanic,
+  LeavingFrameUnwinds,
+  LeavingFrameReturns,
   AbortRejectedHead,
   AbortUnnotedHead,
   AbortUnwindingHead,
@@ -95,8 +99,13 @@ impl Scenario {
     )
   }
 
+  /// Whether the running frame of `target` leaves the stack, with a drop that panics.
+  fn is_leaving(self) -> bool {
+    matches!(self, Self::LeavingFrameUnwinds | Self::LeavingFrameReturns)
+  }
+
   fn is_restart(self) -> bool {
-    matches!(self, Self::RestartFramesPanic | Self::FailedStartFramesPanic)
+    self.is_leaving() || matches!(self, Self::RestartFramesPanic | Self::FailedStartFramesPanic)
   }
 
   /// Whether the frames that `target` pushes in its `post_stop` panic when they are dropped.
@@ -112,6 +121,7 @@ impl Scenario {
 #[serde(tag = "tag", content = "value")]
 enum Phase {
   Ready,
+  DeliveryFailed,
   PostStopDone,
   ValuesCleared,
   ParentNotified,
@@ -318,6 +328,20 @@ impl Target {
       });
     }
   }
+
+  /// The frame leaves the stack while it runs, and goes when its delivery ends.
+  fn push_leaving_frame(&self, context: &mut ActorContext<'_>) {
+    let held = Volatile(Arc::clone(&self.probe));
+    let panics = self.scenario == Scenario::LeavingFrameUnwinds;
+    context.push_behavior(move |context, message| {
+      let _kept = &held;
+      if message.is::<Failing>() {
+        context.pop_behavior();
+        assert!(!panics, "the running frame panics (expected)");
+      }
+      Ok(())
+    });
+  }
 }
 
 impl Actor for Target {
@@ -340,6 +364,9 @@ impl Actor for Target {
       }
       Ok(())
     });
+    if self.scenario.is_leaving() {
+      self.push_leaving_frame(context);
+    }
     if self.scenario == Scenario::FailedStartFramesPanic {
       return Err(ActorError::message("the start fails (expected)"));
     }
@@ -378,12 +405,19 @@ impl Drop for Target {
 struct Parent {
   probe: Arc<Probe>,
   restarts: bool,
+  at_failure: Option<Arc<Halt>>,
 }
 
 impl Actor for Parent {
   fn supervisor_strategy(&self) -> SupervisorStrategy {
     if self.restarts {
-      return SupervisorStrategy::default_strategy().with_decider(|_, _| Directive::Restart);
+      let at_failure = self.at_failure.clone();
+      return SupervisorStrategy::default_strategy().with_decider(move |_, _| {
+        if let Some(halt) = &at_failure {
+          halt.here();
+        }
+        Directive::Restart
+      });
     }
     SupervisorStrategy::stopping_strategy()
   }
@@ -415,10 +449,11 @@ fn hand_driven(catches: bool) -> Arc<Executor> {
 }
 
 /// A system with the parent of `target`.
-fn with_parent(scenario: Scenario, probe: &Arc<Probe>) -> (Arc<Executor>, ActorRef) {
+fn with_parent(scenario: Scenario, probe: &Arc<Probe>, at_failure: Option<Halt>) -> (Arc<Executor>, ActorRef) {
   let executor = hand_driven(scenario.catches());
   let (told, restarts) = (Arc::clone(probe), scenario.is_restart());
-  let recipe = Props::new(move || Parent { probe: Arc::clone(&told), restarts });
+  let at_failure = at_failure.map(Arc::new);
+  let recipe = Props::new(move || Parent { probe: Arc::clone(&told), restarts, at_failure: at_failure.clone() });
   let parent = executor.try_spawn_user(recipe, Some("parent")).unwrap();
   executor.run_until_idle();
   (executor, parent)
@@ -426,7 +461,7 @@ fn with_parent(scenario: Scenario, probe: &Arc<Probe>) -> (Arc<Executor>, ActorR
 
 /// `target` fails, and its parent stops it for that.
 fn stop_target(scenario: Scenario, probe: &Arc<Probe>, halts: &mut Halts) -> Setting {
-  let (executor, parent) = with_parent(scenario, probe);
+  let (executor, parent) = with_parent(scenario, probe, None);
   let (ready, in_post_stop) = (halts.add(Phase::Ready), Arc::new(halts.add(Phase::PostStopDone)));
   let values_are_gone = halts.add(Phase::ValuesCleared);
 
@@ -456,8 +491,9 @@ fn stop_target(scenario: Scenario, probe: &Arc<Probe>, halts: &mut Halts) -> Set
 
 /// `target` fails, in a message or before that in its start, and its parent restarts it.
 fn restart_target(scenario: Scenario, probe: &Arc<Probe>, halts: &mut Halts) -> Setting {
-  let (executor, parent) = with_parent(scenario, probe);
   let ready = halts.add(Phase::Ready);
+  let at_failure = scenario.is_leaving().then(|| halts.add(Phase::DeliveryFailed));
+  let (executor, parent) = with_parent(scenario, probe, at_failure);
 
   let captured = Captured::below(&parent, probe, None);
   let (own, has_made_one) = (Arc::clone(probe), AtomicBool::new(false));
@@ -467,7 +503,7 @@ fn restart_target(scenario: Scenario, probe: &Arc<Probe>, halts: &mut Halts) -> 
     Target { scenario, probe: Arc::clone(&own), in_post_stop: None, is_second }
   });
   let target = executor.spawn_named_child(&parent, recipe, TARGET).unwrap();
-  let failing = (scenario == Scenario::RestartFramesPanic).then(|| {
+  let failing = (scenario != Scenario::FailedStartFramesPanic).then(|| {
     executor.run_until_idle();
     Failing { _mark: Mark::new(probe, |probe| &probe.failed_dropped) }
   });
@@ -552,7 +588,10 @@ impl Harness {
       | Scenario::StopFramesPanicCatching
       | Scenario::StopFramesPanicCatcherless
       | Scenario::StopPostStopAndFramesPanicCatcherless => stop_target(scenario, &probe, &mut next),
-      | Scenario::RestartFramesPanic | Scenario::FailedStartFramesPanic => restart_target(scenario, &probe, &mut next),
+      | Scenario::RestartFramesPanic
+      | Scenario::FailedStartFramesPanic
+      | Scenario::LeavingFrameUnwinds
+      | Scenario::LeavingFrameReturns => restart_target(scenario, &probe, &mut next),
       | Scenario::AbortRejectedHead | Scenario::AbortUnnotedHead | Scenario::AbortUnwindingHead => {
         refuse_head(scenario, &probe, &pool, &mut next)
       },
@@ -649,7 +688,7 @@ impl From<Vars> for Observed {
 #[derive(Default)]
 struct ValueDropDriver {
   harness: Option<Harness>,
-  walked: Rc<Cell<[usize; 13]>>,
+  walked: Rc<Cell<[usize; 15]>>,
 }
 
 impl State<ValueDropDriver> for Observed {
@@ -682,11 +721,14 @@ impl ReplayDriver for ValueDropDriver {
       | "runPostStop"
       | "clearForTermination"
       | "notifyParent"
+      | "failDelivery"
       | "restartActor"
       | "dropAbortedCell"
       | "freeAbortedName" => harness.go_on(),
       // The system comes to the same place, but with other counts.
       | "mutantOneErrorForEachStack" | "mutantUnwindKeepsFrames" => harness.go_on(),
+      // The model is not where the delivery ends: the process has gone, or the actor goes on.
+      | "mutantLeavingFrameAbortsTheUnwind" | "mutantReturnedFramePanicStaysInside" => harness.go_on(),
       // A broken order claims to be at the end, so the system goes there too.
       | "mutantValueGoesAfterTheParent"
       | "mutantCleanupDropsTwice"
@@ -850,6 +892,36 @@ fn rejects_each_frame_mutant(mode: ReplayMode) {
   }));
 }
 
+/// The controls of a frame that has left the stack while it ran. The delivery fails, and nothing
+/// but the phase is wrong in them. The first one is the system without the guard in the drop of
+/// `RunningRestore`, which then aborts the process.
+fn rejects_each_leaving_frame_mutant(mode: ReplayMode) {
+  let delivery_fails: Differs = |model, system| {
+    model.0.phase == Phase::Unwound
+      && system.0 == Seen { phase: Phase::DeliveryFailed, frames_dropped: 1, frame_errors: 0, ..model.0 }
+  };
+  let panic_fails_the_delivery: Differs = |model, system| {
+    model.0.phase == Phase::Ready
+      && system.0 == Seen { phase: Phase::DeliveryFailed, frames_dropped: 1, frame_errors: 0, ..model.0 }
+  };
+
+  let controls = [
+    BrokenRun {
+      run: "mutantStepLeavingFrameAbortsTheUnwind",
+      step: 1,
+      at: "mutantLeavingFrameAbortsTheUnwind",
+      differs: delivery_fails,
+    },
+    BrokenRun {
+      run: "mutantStepReturnedFramePanicStaysInside",
+      step: 1,
+      at: "mutantReturnedFramePanicStaysInside",
+      differs: panic_fails_the_delivery,
+    },
+  ];
+  assert_rejects_broken_runs(&controls, ValueDropDriver::default, |step, driver| replay(step, driver, mode));
+}
+
 #[test]
 fn actor_value_drop_matches_the_cached_walks() {
   matches_the_model(ReplayMode::Cache);
@@ -859,6 +931,7 @@ fn actor_value_drop_matches_the_cached_walks() {
 fn actor_value_drop_rejects_the_cached_mutants() {
   rejects_each_mutant(ReplayMode::Cache);
   rejects_each_frame_mutant(ReplayMode::Cache);
+  rejects_each_leaving_frame_mutant(ReplayMode::Cache);
 }
 
 #[test]
@@ -873,4 +946,5 @@ fn actor_value_drop_rejects_each_mutant() {
   let mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE");
   rejects_each_mutant(mode);
   rejects_each_frame_mutant(mode);
+  rejects_each_leaving_frame_mutant(mode);
 }
