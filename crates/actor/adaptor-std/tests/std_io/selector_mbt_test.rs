@@ -25,10 +25,13 @@ use std::collections::BTreeSet;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use fraktor_actor_adaptor_std::io::udp::StdUdpTransport;
+use fraktor_actor_port::io::errors::{IoError, IoErrorKind};
 use fraktor_actor_port::io::ids::{AcceptedId, ChannelKey, OperationId};
 use fraktor_actor_port::io::options::SocketOptions;
 use fraktor_actor_port::io::requests::{AcceptMode, CloseMode, ConnectRequest, Interest, ListenRequest};
@@ -87,6 +90,7 @@ struct Selector {
   is_running: bool,
   farewell: Farewell,
   is_refused: bool,
+  is_left_open: bool,
   told: Vec<Told>,
 }
 
@@ -96,11 +100,12 @@ struct Modelled {
 }
 
 /// What the owner of the selector and the peer see.
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(from = "Modelled")]
 struct Observed {
   is_running: bool,
   is_refused: bool,
+  is_left_open: bool,
   farewell: String,
   told: Vec<String>,
 }
@@ -110,6 +115,7 @@ impl From<Modelled> for Observed {
     Self {
       is_running: state.is_running,
       is_refused: state.is_refused,
+      is_left_open: state.is_left_open,
       farewell: format!("{:?}", state.farewell),
       told: state.told.iter().map(|told| format!("{told:?}")).collect(),
     }
@@ -121,6 +127,7 @@ impl Fields for Observed {
     vec![
       ("running", self.is_running.to_string()),
       ("refused", self.is_refused.to_string()),
+      ("left open", self.is_left_open.to_string()),
       ("farewell", self.farewell.clone()),
       ("told", self.told.join(", ")),
     ]
@@ -134,10 +141,47 @@ struct Listener {
   waiting: Option<OperationId>,
 }
 
+/// A connection that the test uses, and that the thread of the selector looks at.
+type Stream = Arc<Mutex<Box<dyn TcpStreamChannel>>>;
+
+/// Looks at the sockets of the selector when it begins to tell of its own end.
+#[derive(Default)]
+struct Watch {
+  /// Each answers whether its socket is open.
+  sockets: Mutex<Vec<Box<dyn Fn() -> bool + Send + Sync>>>,
+  is_ending: AtomicBool,
+  is_left_open: AtomicBool,
+}
+
+impl Watch {
+  fn stream(&self, stream: Box<dyn TcpStreamChannel>) -> Stream {
+    let stream = Arc::new(Mutex::new(stream));
+    let seen = Arc::clone(&stream);
+    self.add(move || is_open(&seen.lock().expect("no test panics with it").try_read(&mut [])));
+    stream
+  }
+
+  fn add(&self, is_open: impl Fn() -> bool + Send + Sync + 'static) {
+    self.sockets.lock().expect("no test panics with it").push(Box::new(is_open));
+  }
+
+  /// Runs on the thread of the selector for each event.
+  fn hears(&self) {
+    if self.is_ending.swap(false, Ordering::SeqCst) {
+      let is_left_open = self.sockets.lock().expect("no test panics with it").iter().any(|is_open| is_open());
+      self.is_left_open.store(is_left_open, Ordering::SeqCst);
+    }
+  }
+}
+
+fn is_open<T>(answer: &Result<T, IoError>) -> bool {
+  !matches!(answer, Err(error) if error.kind() == IoErrorKind::Closed)
+}
+
 /// The side of a connection that the selector has registered.
 struct Registered {
   key: ChannelKey,
-  channel: Box<dyn TcpStreamChannel>,
+  channel: Stream,
   is_reading: bool,
   is_aborted: bool,
 }
@@ -153,7 +197,6 @@ struct Peer {
 /// A connection that the selector made.
 struct Client {
   key: ChannelKey,
-  _channel: Box<dyn TcpStreamChannel>,
   /// The side of the server, which the test plays.
   server: TcpStream,
 }
@@ -162,6 +205,7 @@ struct Client {
 struct Scene {
   transport: StdUdpTransport,
   bench: Bench,
+  watch: Arc<Watch>,
   is_running: bool,
   listener: Option<Listener>,
   peer: Option<Peer>,
@@ -176,13 +220,22 @@ struct Scene {
 
 impl Scene {
   fn new() -> Self {
-    let observed = Observed { is_running: true, is_refused: false, farewell: String::new(), told: Vec::new() };
+    let observed =
+      Observed { is_running: true, is_refused: false, is_left_open: false, farewell: String::new(), told: Vec::new() };
+    let watch = Arc::<Watch>::default();
+    let watching = Arc::clone(&watch);
     let transport = StdUdpTransport::new();
-    let bench = Bench::open(|sink| transport.open_selector(SELECTOR, sink).expect("a selector opens"), |_, _| {});
+    let bench = Bench::open(
+      |sink| transport.open_selector(SELECTOR, sink).expect("a selector opens"),
+      move |_, _| {
+        watching.hears();
+      },
+    );
     let server = TcpListener::bind(ANY).expect("a free port");
     Self {
       transport,
       bench,
+      watch,
       is_running: true,
       listener: None,
       peer: None,
@@ -224,9 +277,13 @@ impl Scene {
   fn open_datagrams(&mut self) -> bool {
     let (key, op) = (self.bench.key(), self.bench.op());
     let request = UdpOpenRequest::Bind { local: ANY, options: Vec::new() };
-    let is_open = self.transport.open(key, op, request).is_ok();
-    self.datagrams = is_open.then_some(key);
-    !is_open
+    let Ok(channel) = self.transport.open(key, op, request) else {
+      return true;
+    };
+    let channel = Mutex::new(channel);
+    self.watch.add(move || is_open(&channel.lock().expect("no test panics with it").try_recv(&mut [])));
+    self.datagrams = Some(key);
+    false
   }
 
   /// Connects to the server of the test, and tells whether the selector refused.
@@ -238,7 +295,8 @@ impl Scene {
     };
     let (server, _) = self.server.accept()?;
     server.set_read_timeout(Some(dilated(Duration::from_secs(10))))?;
-    self.client = Some(Client { key, _channel: channel, server });
+    self.watch.stream(channel);
+    self.client = Some(Client { key, server });
     Ok(false)
   }
 
@@ -324,6 +382,7 @@ impl Scene {
         let stream = self.bench.selector.take_accepted(id).expect("nobody took it");
         let (key, op) = (self.bench.key(), self.bench.op());
         let channel = self.bench.selector.adopt(key, op, stream, SocketOptions::default())?;
+        let channel = self.watch.stream(channel);
         self.connection = Some(Registered { key, channel, is_reading: false, is_aborted: false });
         1
       },
@@ -361,7 +420,8 @@ impl Scene {
         self.bench.selector.cancel_and_close(key, CloseMode::Graceful);
         self.ends_of_listener()
       },
-      | "shutDown" | "mutantLeaveConnection" => {
+      | "shutDown" | "mutantLeaveConnection" | "mutantTellBetweenCloses" => {
+        self.watch.is_ending.store(true, Ordering::SeqCst);
         self.bench.selector.shutdown();
         self.is_running = false;
         self.ends_of_listener()
@@ -414,7 +474,7 @@ impl Scene {
   /// Reads the bytes that the peer sent. The last one may still be on its way.
   fn take_bytes(&mut self) {
     while self.peer().unread > 0 {
-      let read = self.connection().channel.try_read(&mut [0; 8]);
+      let read = self.connection().channel.lock().expect("no test panics with it").try_read(&mut [0; 8]);
       self.peer().unread -= read.unwrap_or(0);
       thread::yield_now();
     }
@@ -435,6 +495,7 @@ impl Scene {
     };
     self.observed.told = events.iter().map(|event| self.note(event)).collect();
     self.observed.is_running = self.is_running;
+    self.observed.is_left_open = self.watch.is_left_open.swap(false, Ordering::SeqCst);
     Ok(())
   }
 
@@ -561,10 +622,7 @@ impl ReplayDriver for RealSelector {
 
   fn observe_state(&self) -> ReplayResult<Self::State> {
     let scene = self.scene.as_ref().expect("a walk begins with a scene");
-    let Observed { is_running, is_refused, farewell, told } = &scene.observed;
-    let observed =
-      Observed { is_running: *is_running, is_refused: *is_refused, farewell: farewell.clone(), told: told.clone() };
-    Ok(Compared::observed(observed, &self.trail))
+    Ok(Compared::observed(scene.observed.clone(), &self.trail))
   }
 }
 
@@ -685,6 +743,7 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
       "mutantLeaveConnection",
       &[("farewell", "NothingFound", "FoundEnd"), ("told", "ListenerClosed", "ListenerClosed, ConnectionClosed")],
     ),
+    ("mutantTellBetweenCloses", &[("left open", "true", "false")]),
     ("mutantConnectTwice", &[("told", "ClientConnected", "ClientConnectFailed")]),
     ("mutantOpenAfterEnd", &[("refused", "false", "true"), ("told", "DatagramsBound", "")]),
   ] {

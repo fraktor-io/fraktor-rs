@@ -5,7 +5,8 @@
 // What a selector of the operating system owes to the owner of its sockets: every request that waits ends
 // once, every socket that it registered is closed once, and nothing is left when it ends.
 //
-// One listener with one connection, one outgoing connection and one datagram socket at a time. The replay plays the walks on real sockets of the loopback
+// One listener with one connection, one outgoing connection and one datagram socket at a time. The replay
+// plays the walks on real sockets of the loopback
 // (`crates/actor/adaptor-std/tests/std_io/selector_mbt_test.rs`), and compares what the selector told and what
 // the peer found at the end of its connection.
 //
@@ -63,7 +64,8 @@ module std_io_selector_boundary {
     | ClientConnectFailed
     | ClientClosed
 
-  // fraktor-added: one record for the selector, its sockets and what it told in the last step.
+  // fraktor-added: one record for the selector, its sockets and what it told in the last step. `isLeftOpen`
+  // says that a socket was still open when the selector began to tell of its own end.
   type State = {
     isRunning: bool,
     listener: Listener,
@@ -76,6 +78,7 @@ module std_io_selector_boundary {
     farewell: Farewell,
     isRefused: bool,
     told: List[Event],
+    isLeftOpen: bool,
     registered: int,
     closed: int,
   }
@@ -96,12 +99,14 @@ module std_io_selector_boundary {
     farewell: NothingFound,
     isRefused: false,
     told: [],
+    isLeftOpen: false,
     registered: 0,
     closed: 0,
   }
 
   // fraktor-added: the state in which a step begins.
-  pure def begun(s: State): State = { ...s, farewell: NothingFound, isRefused: false, told: [] }
+  pure def begun(s: State): State =
+    { ...s, farewell: NothingFound, isRefused: false, told: [], isLeftOpen: false }
 
   // fraktor-added: whether a read makes progress.
   pure def isReadable(s: State): bool = s.unread > 0 or s.peer != PeerOpen
@@ -459,6 +464,18 @@ module std_io_selector_boundary {
     state' = listenerClosed({ ...begun(state), isRunning: false }),
   }
 
+  // fraktor-added: negative control, a selector that tells of the end of a socket before it closes the next.
+  action mutantTellBetweenCloses: bool = all {
+    state.isRunning,
+    sockets(state) > 1,
+    state' = {
+      ...clientClosed(
+        datagramsClosed(connectionClosed(listenerClosed({ ...begun(state), isRunning: false }), false))
+      ),
+      isLeftOpen: true,
+    },
+  }
+
   // fraktor-added: negative control, a transport that still opens a socket at a selector that has ended.
   action mutantOpenAfterEnd: bool = all {
     not(state.isRunning),
@@ -491,6 +508,9 @@ module std_io_selector_boundary {
   action mutantStepLeaveConnection: bool = any { connectedStep, mutantLeaveConnection }
 
   // fraktor-added: the step of a negative control.
+  action mutantStepTellBetweenCloses: bool = any { step, mutantTellBetweenCloses }
+
+  // fraktor-added: the step of a negative control.
   action mutantStepOpenAfterEnd: bool = any { step, mutantOpenAfterEnd }
 
   // fraktor-added: the step of a negative control.
@@ -515,9 +535,13 @@ module std_io_selector_boundary {
   val nobodyKeepsAConnectionOfAClosedListener: bool =
     state.listener == NotBound implies (state.connection == NoConnection or state.connection == Registered)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:225-238
+  val theEndClosesBeforeItTells: bool = not(state.isLeftOpen)
+
   // fraktor-added: every rule of the model.
   val invariant: bool = and {
     contractKept,
+    theEndClosesBeforeItTells,
     aRequestWaitsOnlyForNothing,
     nobodyKeepsAConnectionOfAClosedListener,
   }
@@ -573,6 +597,10 @@ module std_io_selector_boundary {
   // fraktor-added: a negative control breaks the invariant.
   run mutantLeaveConnectionTest = init.then(bind).then(arrive).then(accept).then(adopt)
     .then(mutantLeaveConnection).expect(not(contractKept))
+
+  // fraktor-added: a negative control breaks the invariant.
+  run mutantTellBetweenClosesTest = init.then(connectClient).then(openDatagrams).then(mutantTellBetweenCloses)
+    .expect(not(theEndClosesBeforeItTells) and contractKept)
 
   // fraktor-added: a negative control breaks the invariant.
   run mutantOpenAfterEndTest = init.then(shutDown).then(mutantOpenAfterEnd).expect(not(contractKept))

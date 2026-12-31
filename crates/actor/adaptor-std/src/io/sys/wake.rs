@@ -16,13 +16,17 @@
 
 //! Ends the wait of a selector from another thread.
 
-use std::io::{Read, Result};
+use std::io::{ErrorKind, Read, Result};
 #[cfg(not(unix))]
 use std::net::{Ipv4Addr, UdpSocket};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 
 use socket2::Socket;
+
+#[cfg(all(test, unix))]
+#[path = "wake_test.rs"]
+mod tests;
 
 /// A socket that a selector waits for, and the one that makes it ready. Neither blocks.
 pub fn wake_pair() -> Result<(Socket, Socket)> {
@@ -32,9 +36,16 @@ pub fn wake_pair() -> Result<(Socket, Socket)> {
   Ok((receiver, sender))
 }
 
-/// Makes the other socket ready. A socket that has no room has been made ready before.
-pub fn wake_up(sender: &Socket) {
-  drop(sender.send(&[1]));
+/// Makes the other socket ready, and tells whether it is ready now. A host without a buffer left refuses.
+pub fn wake_up(sender: &Socket) -> bool {
+  loop {
+    match sender.send(&[1]) {
+      | Ok(_) => return true,
+      | Err(error) if error.kind() == ErrorKind::Interrupted => {},
+      // A socket that has no room has been made ready before.
+      | Err(error) => return error.kind() == ErrorKind::WouldBlock,
+    }
+  }
 }
 
 /// Takes what [`wake_up`] sent.

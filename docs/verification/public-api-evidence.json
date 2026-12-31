@@ -10825,7 +10825,7 @@
     "quint": [
       "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt#invariant"
     ],
-    "scope": "A selector on the sockets of the operating system. The std-io-selector MBT opens it with StdUdpTransport and plays one listener with its connection, one outgoing connection, and one datagram socket on the loopback. It compares every event that the selector tells and what the peer finds at the end of its connection, and refuses sockets at a selector that has ended. The integration tests cover the datagrams themselves, both address families, and the failures of an open."
+    "scope": "A selector on the sockets of the operating system. The std-io-selector MBT opens it with StdUdpTransport and plays one listener with its connection, one outgoing connection, and one datagram socket on the loopback. It compares every event that the selector tells, what the peer finds at the end of its connection, and that no socket is left open when the selector begins to tell of its own end, and refuses sockets at a selector that has ended. The integration tests cover the datagrams themselves, both address families, and the failures of an open."
   },
   "std-io-tcp": {
     "pbt": [

@@ -20,6 +20,8 @@ use std::any::Any;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::panic::panic_any;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, OnceLock};
 #[cfg(target_vendor = "apple")]
 use std::thread::sleep;
 use std::time::Duration;
@@ -28,7 +30,7 @@ use super::{read, Bench, ANY};
 use crate::test_support::dilated;
 use fraktor_actor_adaptor_std::io::tcp::StdTcpTransport;
 use fraktor_actor_port::io::errors::{IoErrorKind, IoPhase};
-use fraktor_actor_port::io::ids::OperationId;
+use fraktor_actor_port::io::ids::{ChannelKey, OperationId};
 #[cfg(unix)]
 use fraktor_actor_port::io::options::InetSocketOption;
 use fraktor_actor_port::io::options::SocketOptions;
@@ -347,6 +349,37 @@ fn closes_everything_when_it_ends() {
     assert_eq!(end_of(&mut peer), Ok(0));
     assert_eq!(stream.try_write(b"x").expect_err("the socket is gone").kind(), IoErrorKind::Closed);
     assert_eq!(Bench::tcp().listen(address).2, address, "the address is free");
+  }
+}
+
+/// The receiver of the first end may take the address of the second listener already.
+#[test]
+fn closes_every_socket_before_it_tells_of_one() {
+  for is_end in [false, true] {
+    let keys = Arc::new(OnceLock::<[ChannelKey; 2]>::new());
+    let taken = Arc::new(OnceLock::<SocketAddr>::new());
+    let (tell, told) = channel();
+    let (known, second) = (Arc::clone(&keys), Arc::clone(&taken));
+    let bench = Bench::calling_back(move |selector, event| match (event, known.get()) {
+      | (IoEvent::AcceptWouldBlock { .. }, _) if is_end => selector.shutdown(),
+      // Both requests come from the thread of the selector, so its next round has them both.
+      | (IoEvent::AcceptWouldBlock { .. }, Some(keys)) => {
+        keys.iter().for_each(|key| selector.cancel_and_close(*key, CloseMode::Graceful));
+      },
+      | (IoEvent::Closed { key }, Some([first, _])) if key == first => {
+        let address = *second.get().expect("the second listener has an address");
+        let bound = TcpListener::bind(address).map(drop).map_err(|error| error.kind());
+        tell.send(bound).expect("the test waits for it");
+      },
+      | _ => {},
+    });
+    let (first, listener, _) = bench.listen(ANY);
+    let (second, _second, address) = bench.listen(ANY);
+    taken.get_or_init(|| address);
+    keys.get_or_init(|| [first, second]);
+    listener.accept(bench.op(), AcceptMode::Try).expect("the listener is open");
+    let found = told.recv_timeout(dilated(Duration::from_secs(10))).expect("the first listener ends");
+    assert_eq!(found, Ok(()), "the address is free, at the end of the selector: {is_end}");
   }
 }
 

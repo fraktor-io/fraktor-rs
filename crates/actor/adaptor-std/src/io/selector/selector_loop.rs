@@ -18,6 +18,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Error;
+use std::mem::take;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 use std::thread;
@@ -34,6 +35,14 @@ use super::{Registration, SelectorCore};
 use crate::io::sys::{io_error, is_connected, local_address, retried, take_wakes, PollSet, Readiness};
 use crate::io::tcp::{self, StdAcceptedStream};
 
+#[cfg(all(test, unix))]
+#[path = "selector_loop_test.rs"]
+mod tests;
+
+/// The longest wait, so that a wake that was lost costs no more. The `MaxSelectMillis` of
+/// `SelectionHandler.scala:85-90`.
+const MAX_WAIT: Duration = Duration::from_secs(10);
+
 /// How long the thread rests when the operating system has no memory for a wait.
 const REST: Duration = Duration::from_millis(10);
 
@@ -44,6 +53,8 @@ pub struct SelectorLoop {
   core: Arc<SelectorCore>,
   wakes: Socket,
   registrations: BTreeMap<ChannelKey, Registration>,
+  /// What the closed sockets have still to be told of.
+  ended: Vec<IoEvent>,
   /// The last field, so that no socket is left when the receiver learns that the selector let go of it.
   sink: Box<dyn IoEventSink>,
 }
@@ -51,7 +62,7 @@ pub struct SelectorLoop {
 impl SelectorLoop {
   /// A loop that `wakes` interrupts.
   pub fn new(core: Arc<SelectorCore>, sink: Box<dyn IoEventSink>, wakes: Socket) -> Self {
-    Self { core, wakes, registrations: BTreeMap::new(), sink }
+    Self { core, wakes, registrations: BTreeMap::new(), ended: Vec::new(), sink }
   }
 
   /// Runs until the selector shuts down.
@@ -60,12 +71,13 @@ impl SelectorLoop {
     loop {
       let (commands, is_closing) = self.core.take_commands();
       for command in commands {
-        self.execute(command);
+        guarded(|| self.execute(command));
       }
       if is_closing {
         return;
       }
-      self.wait(&mut set, &mut waited);
+      self.tell_of_ends();
+      guarded(|| self.wait(&mut set, &mut waited));
     }
   }
 
@@ -85,7 +97,7 @@ impl SelectorLoop {
         waited.push(*key);
       }
     }
-    if set.wait().is_err() {
+    if set.wait(MAX_WAIT).is_err() {
       thread::sleep(REST);
       return;
     }
@@ -218,19 +230,26 @@ impl SelectorLoop {
     }
   }
 
+  /// Closes a socket. The receiver hears of it later, because it may run for long and other sockets wait to
+  /// be closed. Pekko gives a task of its own to each of the two (`SelectionHandler.scala:255-280`).
   fn close(&mut self, key: ChannelKey, mode: CloseMode) {
-    self.cancel_accept(key, |_| true);
     if let Some(registration) = self.registrations.remove(&key) {
       registration.socket.close(mode);
       self.core.drop_accepted(key);
-      self.post(IoEvent::Closed { key });
+      self.ended.extend(registration.accept.map(|op| IoEvent::AcceptCancelled { key, op }));
+      self.ended.push(IoEvent::Closed { key });
     }
   }
 
-  /// Goes on when the receiver fails, as Pekko does with a task (`SelectionHandler.scala:300-310`). The hook
-  /// for panics has reported the failure then.
+  /// Tells of the sockets that are closed.
+  fn tell_of_ends(&mut self) {
+    for event in take(&mut self.ended) {
+      self.post(event);
+    }
+  }
+
   fn post(&self, event: IoEvent) {
-    drop(catch_unwind(AssertUnwindSafe(|| self.sink.post(event))));
+    guarded(|| self.sink.post(event));
   }
 }
 
@@ -244,7 +263,14 @@ impl Drop for SelectorLoop {
     while let Some((&key, _)) = self.registrations.first_key_value() {
       self.close(key, CloseMode::Graceful);
     }
+    self.tell_of_ends();
   }
+}
+
+/// Goes on when `task` or a receiver fails, as Pekko does (`SelectionHandler.scala:194-198,300-309`). The hook
+/// for panics has reported the failure then.
+fn guarded(task: impl FnOnce()) {
+  drop(catch_unwind(AssertUnwindSafe(task)));
 }
 
 fn not_connecting() -> IoError {
