@@ -17,6 +17,7 @@
 //! A scheduler whose tasks run only when a test says so, one at a time.
 
 use std::{
+  collections::BTreeMap,
   sync::{
     atomic::{AtomicBool, Ordering::SeqCst},
     Arc, Mutex,
@@ -39,11 +40,15 @@ struct Held {
   over: Arc<Handle>,
 }
 
+/// Runs at each call of `cancel` for a task.
+type OnCancel = Arc<dyn Fn() + Send + Sync>;
+
 /// Whether the task was cancelled, or ran for the last time.
 #[derive(Default)]
 struct Handle {
   cancelled: AtomicBool,
   spent: AtomicBool,
+  on_cancel: Option<OnCancel>,
 }
 
 impl Handle {
@@ -54,7 +59,11 @@ impl Handle {
 
 impl Cancellable for Handle {
   fn cancel(&self) -> bool {
-    self.is_live() && !self.cancelled.swap(true, SeqCst)
+    let cancelled = self.is_live() && !self.cancelled.swap(true, SeqCst);
+    if let Some(on_cancel) = &self.on_cancel {
+      on_cancel();
+    }
+    cancelled
   }
 
   fn is_cancelled(&self) -> bool {
@@ -64,7 +73,10 @@ impl Cancellable for Handle {
 
 /// Keeps every task. A test names a task by the delay that it was scheduled with.
 #[derive(Clone, Default)]
-pub(crate) struct HeldScheduler(Arc<Mutex<Vec<Held>>>);
+pub(crate) struct HeldScheduler {
+  tasks: Arc<Mutex<Vec<Held>>>,
+  on_cancel: Arc<Mutex<BTreeMap<Duration, OnCancel>>>,
+}
 
 impl HeldScheduler {
   /// Returns a setup with nothing but this scheduler.
@@ -74,16 +86,21 @@ impl HeldScheduler {
       .with_setup(SchedulerSetup::new(move |_, _, _| Arc::new(scheduler.clone()) as Arc<dyn Scheduler>))
   }
 
+  /// Runs `on_cancel` when a task that is scheduled with `delay` from now on is cancelled.
+  pub(crate) fn when_cancelled(&self, delay: Duration, on_cancel: impl Fn() + Send + Sync + 'static) {
+    self.on_cancel.lock().unwrap().insert(delay, Arc::new(on_cancel));
+  }
+
   /// Returns how many tasks with `delay` still wait for their time.
   pub(crate) fn live(&self, delay: Duration) -> usize {
-    self.0.lock().unwrap().iter().filter(|held| held.delay == delay && held.over.is_live()).count()
+    self.tasks.lock().unwrap().iter().filter(|held| held.delay == delay && held.over.is_live()).count()
   }
 
   /// Runs the one live task with `delay`, as the wheel does once its time has come.
   pub(crate) fn run(&self, delay: Duration) {
     assert_eq!(self.live(delay), 1, "one task waits for {delay:?}");
     let (task, repeats, over) = {
-      let held = self.0.lock().unwrap();
+      let held = self.tasks.lock().unwrap();
       let held = held.iter().find(|held| held.delay == delay && held.over.is_live()).expect("a live task");
       (held.task.clone(), held.repeats, held.over.clone())
     };
@@ -105,8 +122,9 @@ impl HeldScheduler {
     if delay > LONGEST {
       return Err(ScheduleError::DelayTooLong(format!("{delay:?} is too far in the future")));
     }
-    let over = Arc::<Handle>::default();
-    self.0.lock().unwrap().push(Held { delay, repeats, task, over: over.clone() });
+    let on_cancel = self.on_cancel.lock().unwrap().get(&delay).cloned();
+    let over = Arc::new(Handle { on_cancel, ..Handle::default() });
+    self.tasks.lock().unwrap().push(Held { delay, repeats, task, over: over.clone() });
     Ok(over)
   }
 }

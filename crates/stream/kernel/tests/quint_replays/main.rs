@@ -112,6 +112,8 @@ mod stage_error_log_mbt_test;
 mod stage_handler_check_mbt_test;
 mod stage_read_n_mbt_test;
 mod stage_timer_cadence_mbt_test;
+mod stage_timer_release_mbt_test;
+mod stage_timer_release_test;
 mod stage_timer_tasks_test;
 mod started_supervisor;
 mod stateful_map_concat_mbt_test;

@@ -21,8 +21,9 @@ use core::time::Duration;
 
 use fraktor_stream_domain::async_time::TimerSlot;
 
-use super::{SharedClock, StageTimers, TimerFiring, TimerHandler, TimerKey, TimerRegistryState};
+use super::{timer_registry::TimerRegistryState, SharedClock, StageTimers, TimerFiring, TimerHandler, TimerKey};
 use crate::kernel::{
+  error::StreamError,
   fusing::TimerTasks,
   interpreter::GraphInterpreter,
   stage::StageLogic,
@@ -76,11 +77,11 @@ impl StageTimerRegistry {
   }
 
   /// Cancels every timer and drops their tasks, the handlers and the host outside internal locks.
+  ///
+  /// A destructor that panics keeps nothing, and its panic stays in here: the callers go on with the end of their
+  /// stages, islands and actors.
   pub(crate) fn clear_all(&self) {
-    let (tasks, handlers, host) = self.state.with(TimerRegistryState::clear_all);
-    drop(tasks);
-    drop(handlers);
-    drop(host);
+    self.state.with(TimerRegistryState::clear_all).discard();
   }
 
   /// Returns whether this is the last handle of a registry that no stage uses: nothing is registered
@@ -112,10 +113,12 @@ impl StageTimerRegistry {
   }
 
   /// Removes every timer and the handler of the stage at `stage_id` (`afterPostStop`).
+  ///
+  /// # Panics
+  ///
+  /// Goes on with the first panic of a destructor once every task and the handler are gone.
   pub fn detach(&self, stage_id: usize) {
-    let (tasks, handler) = self.state.with(|state| state.detach(stage_id));
-    drop(tasks);
-    drop(handler);
+    self.state.with(|state| state.detach(stage_id)).release();
   }
 
   /// Fires the timers due now on `interpreter`, running up to `event_limit` events after
@@ -144,8 +147,9 @@ impl StageTimerRegistry {
       return false;
     };
     interpreter.invoke_stage_callback(timer.stage_id, |cx| handler.on_timer(cx, timer.key));
+    // The stage has ended in the meantime if the handler comes back. The events behind it still run.
     let dropped = self.state.with(|state| state.restore(timer.stage_id, handler));
-    drop(dropped);
+    StreamError::run_cleanup(move || dropped);
     interpreter.execute(event_limit);
     true
   }

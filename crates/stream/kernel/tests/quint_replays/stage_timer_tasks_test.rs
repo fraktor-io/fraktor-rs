@@ -50,7 +50,7 @@ const SLOW: Duration = Duration::from_millis(20);
 /// The delay of the timer that [`LastWords`] schedules in its `post_stop`.
 const LAST: Duration = Duration::from_millis(30);
 /// The first stage behind the two timed ones.
-const SOURCE: usize = 2;
+pub(crate) const SOURCE: usize = 2;
 const TOO_LONG: Duration = Duration::from_secs(300 * 24 * 3600);
 
 type Work = Box<dyn FnOnce(&mut StageContext<'_>, &StageTimers) -> Result<(), StreamError> + Send>;
@@ -68,16 +68,16 @@ impl TimerHandler for Fired {
 }
 
 /// Two stages without ports in one island, on a clock and a scheduler that only the test moves.
-struct Island {
-  system: ActorSystem,
-  materializer: StreamMaterializer,
+pub(crate) struct Island {
+  pub(crate) system: ActorSystem,
+  pub(crate) materializer: StreamMaterializer,
   turns: StepExecutor,
-  tasks: HeldScheduler,
+  pub(crate) tasks: HeldScheduler,
   clock: Arc<ManualClock>,
   timers: StageTimerRegistry,
   stages: Vec<AsyncCallback<Work>>,
   fired: Arc<Mutex<Vec<usize>>>,
-  actor: ActorRef,
+  pub(crate) actor: ActorRef,
 }
 
 impl Island {
@@ -94,7 +94,7 @@ impl Island {
   }
 
   /// Puts the stages of `more`, which its connections connect, behind the two timed ones.
-  fn start_with(
+  pub(crate) fn start_with(
     more: impl FnOnce(&StageTimerRegistry, &ManualClock, &HeldScheduler) -> (Vec<StageLogic>, Vec<Connection>),
   ) -> Self {
     let (turns, tasks) = (StepExecutor::default(), HeldScheduler::default());
@@ -135,10 +135,15 @@ impl Island {
     work: impl FnOnce(&mut StageContext<'_>, &StageTimers) -> Result<(), StreamError> + Send + 'static,
   ) {
     self.stages[stage].invoke(Box::new(work));
+    self.settle();
+  }
+
+  /// Takes every turn that is left.
+  pub(crate) fn settle(&mut self) {
     self.turns.settle(&mut self.system);
   }
 
-  fn schedule_once(&mut self, stage: usize, delay: Duration) {
+  pub(crate) fn schedule_once(&mut self, stage: usize, delay: Duration) {
     self.on(stage, move |_, timers| once(timers, delay));
   }
 
@@ -147,13 +152,13 @@ impl Island {
     self.on(0, |_, _| Ok(()));
   }
 
-  fn run(&mut self, delay: Duration) {
+  pub(crate) fn run(&mut self, delay: Duration) {
     self.tasks.run(delay);
-    self.turns.settle(&mut self.system);
+    self.settle();
   }
 
   /// The stages whose timers fired since the last question.
-  fn fired(&self) -> Vec<usize> {
+  pub(crate) fn fired(&self) -> Vec<usize> {
     mem::take(&mut self.fired.lock().unwrap())
   }
 
@@ -187,7 +192,7 @@ impl OutHandler for CancelledSource {
   }
 }
 
-struct Discard;
+pub(crate) struct Discard;
 
 impl InHandler for Discard {
   fn on_push(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
@@ -335,7 +340,7 @@ fn a_shutdown_leaves_no_task() {
   island.schedule_once(0, FAST);
   island.schedule_once(1, SLOW);
   island.materializer.shutdown();
-  island.turns.settle(&mut island.system);
+  island.settle();
   assert!(island.actor.is_terminated());
   assert_eq!(island.live(), 0);
 }
@@ -397,7 +402,7 @@ fn a_task_from_the_post_stop_of_a_stage_ends_with_the_stage() {
       | Some(end) => ends.expect("the callback of the stage").invoke(end),
       | None => island.materializer.shutdown(),
     }
-    island.turns.settle(&mut island.system);
+    island.settle();
     assert_eq!(*waiting.lock().unwrap(), [1], "the scheduler has the task at the end of `post_stop`");
     assert_eq!(island.tasks.live(LAST), 0);
   }
