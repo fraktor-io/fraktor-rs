@@ -30,6 +30,7 @@ mod eager_future_sink_spec;
 mod expand_into_iter_panic_test;
 mod failed_source_spec;
 mod fanout_publisher_behavior_spec;
+mod fanout_publisher_bridge_test;
 mod fanout_publisher_sink_test;
 mod fixed_buffer_spec;
 mod flow_batch_spec;
