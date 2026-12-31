@@ -48,7 +48,7 @@ use support::{Failing, Handling, Holder, Kind, Source, Supervisor};
 const SPEC: &str = "../kernel/specs/boundary/handled_message_drop_boundary.qnt";
 const MAIN: &str = "handled_message_drop_boundary";
 const SEED: &str = "0x3907";
-const WALKS: (usize, usize) = (60, 10);
+const WALKS: (usize, usize) = (120, 10);
 /// A broken model starts the actor, and then takes its mutant.
 const MUTANT_WALKS: (usize, usize) = (1, 2);
 /// A broken model of a resumed actor fails it in between, once or twice.
@@ -235,6 +235,42 @@ fn the_errors_of_failed_restarts_are_dropped_one_by_one_by_the_next_message_of_a
   );
 }
 
+#[test]
+fn the_errors_of_failed_restarts_are_dropped_one_by_one_by_a_parent_that_stops() {
+  in_a_child_process("the_errors_of_failed_restarts_are_dropped_one_by_one_by_a_parent_that_stops", |handling| {
+    handling.stop_keeper(1);
+    assert_dropped(handling, 2, Source::Keeper);
+    assert_eq!(handling.decisions(), 1, "no drop is a failure of the child");
+  });
+}
+
+#[test]
+fn the_errors_of_failed_restarts_are_dropped_one_by_one_by_a_parent_that_restarts() {
+  in_a_child_process("the_errors_of_failed_restarts_are_dropped_one_by_one_by_a_parent_that_restarts", |handling| {
+    handling.restart_keeper(2);
+    assert_dropped(handling, 3, Source::Keeper);
+    assert_eq!(handling.decisions(), 1, "no drop is a failure of the child");
+  });
+}
+
+#[test]
+fn the_error_of_a_restarted_child_is_dropped_under_the_catcher() {
+  in_a_child_process("the_error_of_a_restarted_child_is_dropped_under_the_catcher", |handling| {
+    handling.recover_child(0);
+    assert_dropped(handling, 1, Source::Child);
+    assert_eq!((handling.decisions(), handling.resumed()), (1, 1), "the restart succeeds");
+  });
+}
+
+#[test]
+fn the_errors_of_failed_restarts_are_dropped_one_by_one_by_the_restarted_child() {
+  in_a_child_process("the_errors_of_failed_restarts_are_dropped_one_by_one_by_the_restarted_child", |handling| {
+    handling.recover_child(1);
+    assert_dropped(handling, 2, Source::Child);
+    assert_eq!((handling.decisions(), handling.resumed()), (1, 1), "the second restart succeeds");
+  });
+}
+
 /// What the values of the actors have shown so far.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -310,10 +346,13 @@ enum Act {
   FailChild,
   EndError(Holder),
   FailRestarts(Supervisor, usize),
+  StopKeeper(usize),
+  RestartKeeper(usize),
+  RecoverChild(usize),
 }
 
 impl Act {
-  const ALL: [Self; 17] = [
+  const ALL: [Self; 23] = [
     Self::Handle(Kind::Told),
     Self::Handle(Kind::Selected),
     Self::Handle(Kind::Identified),
@@ -331,11 +370,20 @@ impl Act {
     Self::FailRestarts(Supervisor::StoppingGuardian, 2),
     Self::FailRestarts(Supervisor::StoppingParent, 1),
     Self::FailRestarts(Supervisor::StoppingParent, 2),
+    Self::StopKeeper(1),
+    Self::StopKeeper(2),
+    Self::RestartKeeper(1),
+    Self::RestartKeeper(2),
+    Self::RecoverChild(0),
+    Self::RecoverChild(1),
   ];
 
   /// Tells whether other actors than the target take part, so that it keeps its failed message.
   const fn is_elsewhere(self) -> bool {
-    matches!(self, Self::EndError(_) | Self::FailRestarts(..))
+    matches!(
+      self,
+      Self::EndError(_) | Self::FailRestarts(..) | Self::StopKeeper(_) | Self::RestartKeeper(_) | Self::RecoverChild(_)
+    )
   }
 }
 
@@ -365,6 +413,9 @@ impl HandlingDriver {
       | Act::FailChild => handling.fail_child(),
       | Act::EndError(holder) => handling.end_error(holder),
       | Act::FailRestarts(supervisor, restarts) => handling.fail_restarts(supervisor, restarts),
+      | Act::StopKeeper(restarts) => handling.stop_keeper(restarts),
+      | Act::RestartKeeper(restarts) => handling.restart_keeper(restarts),
+      | Act::RecoverChild(restarts) => handling.recover_child(restarts),
     }
     self.acts.borrow_mut().insert((act, self.keeps_failed));
     self.keeps_failed = matches!(act, Act::Fail(_)) || (act.is_elsewhere() && self.keeps_failed);
@@ -385,6 +436,9 @@ fn act_of_mutant(action: &str) -> Option<Act> {
     | "mutantUnawareErrorEscapes" => Act::EndError(Holder::UnawareGuardian),
     | "mutantRestartErrorsShareCatcher" => Act::FailRestarts(Supervisor::StoppingGuardian, 2),
     | "mutantReplacedErrorsShareCatcher" => Act::FailRestarts(Supervisor::StoppingParent, 1),
+    | "mutantStoppedErrorsShareCatcher" => Act::StopKeeper(1),
+    | "mutantRestartedErrorsShareCatcher" => Act::RestartKeeper(2),
+    | "mutantRecoveredErrorsShareCatcher" => Act::RecoverChild(1),
     | "mutantPanicPassesForDrop" => Act::Fail(Failing::Panicked),
     | "mutantResumedEscapes" | "mutantFailedMessageStays" => Act::Answer,
     | "mutantReplacedEscapes" => Act::FailChild,
@@ -417,6 +471,9 @@ impl ReplayDriver for HandlingDriver {
       | "failChild" => self.act(Act::FailChild),
       | "endError" => self.act(Act::EndError(pick(step, "holder")?)),
       | "failRestarts" => self.act(Act::FailRestarts(pick(step, "supervisor")?, pick(step, "restarts")?)),
+      | "stopKeeper" => self.act(Act::StopKeeper(pick(step, "restarts")?)),
+      | "restartKeeper" => self.act(Act::RestartKeeper(pick(step, "restarts")?)),
+      | "recoverChild" => self.act(Act::RecoverChild(pick(step, "restarts")?)),
       | mutant => {
         let act = act_of_mutant(mutant).ok_or_else(|| io::Error::other(format!("unexpected action `{mutant}`")))?;
         self.act(act);
@@ -502,6 +559,11 @@ fn differences_of_first(mutant: &str) -> Vec<ExpectedDiff> {
     | "DecidedErrorEscapes" | "UnawareErrorEscapes" => escape_from("Guardian"),
     | "RestartErrorsShareCatcher" => vec![("errors", "0", "3"), ("source", "Nobody", "Guardian"), SYSTEM_ENDS],
     | "ReplacedErrorsShareCatcher" => vec![("errors", "0", "2"), ("source", "Nobody", "Parent"), SYSTEM_ENDS],
+    | "StoppedErrorsShareCatcher" => vec![("errors", "0", "2"), ("source", "Nobody", "Keeper"), SYSTEM_ENDS],
+    | "RestartedErrorsShareCatcher" => vec![("errors", "0", "3"), ("source", "Nobody", "Keeper"), SYSTEM_ENDS],
+    | "RecoveredErrorsShareCatcher" => {
+      vec![("errors", "0", "2"), ("source", "Nobody", "Child"), ("resumed", "0", "1"), SYSTEM_ENDS]
+    },
     | "DropFailsActor" | "LeavingErrorIsDecided" => vec![("decisions", "1", "0")],
     | "DropIsSilent" => vec![SILENT, ("source", "Nobody", "Target")],
     | "PanicPassesForDrop" => {
@@ -540,6 +602,9 @@ fn rejects_each_mutant(mode: ReplayMode) {
     "UnawareErrorEscapes",
     "RestartErrorsShareCatcher",
     "ReplacedErrorsShareCatcher",
+    "StoppedErrorsShareCatcher",
+    "RestartedErrorsShareCatcher",
+    "RecoveredErrorsShareCatcher",
     "DropFailsActor",
     "DropIsSilent",
     "PanicPassesForDrop",

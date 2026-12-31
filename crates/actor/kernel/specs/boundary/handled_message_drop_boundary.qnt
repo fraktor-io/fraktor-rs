@@ -13,16 +13,17 @@
 // does.
 //
 // The failure of a failed restart holds the error of the restart, and the one that led to it. After
-// two failed restarts in a row it holds three. Its supervisor drops all of them at once, each one
-// under a catcher of its own: a second panic behind the first in the same catcher would end the
-// process.
+// two failed restarts in a row it holds three. Its supervisor drops all of them at once: once it has
+// decided, with its next message, or with the incarnation that keeps them, as it stops or restarts.
+// When the next restart succeeds, the child itself may hold them last. Each one goes under a catcher
+// of its own: a second panic behind the first in the same catcher would end the process.
 //
 // The panic of a drop is published as an `Error` of the actor that dropped the value. It is no
 // failure: no supervisor decides on it, and the actor goes on with its state. A `receive` that
 // panics still is one.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:587-601, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:603-609, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:136-153, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-303, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-325
+// impl: actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:587-601, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:603-609, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:737-745, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-118, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:136-153, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-303, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-325
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala:817-831
 // Differences: a value may fail as it is dropped, which the garbage collector never does.
 module handled_message_drop_rules {
@@ -36,7 +37,7 @@ module handled_message_drop_rules {
   type Holder = ResumedChild | UncreatedChild | LeavingChild | DecidingGuardian | UnawareGuardian
 
   // fraktor-added: the actor that the last `Error` names.
-  type Source = Nobody | Target | Child | Guardian | Parent
+  type Source = Nobody | Target | Child | Guardian | Parent | Keeper
 
   // fraktor-added: who stops a child whose restarts fail. The guardian drops the errors once it has decided, and the parent does so with its next message.
   type Supervisor = StoppingGuardian | StoppingParent
@@ -94,6 +95,9 @@ module handled_message_drop_boundary {
 
   // fraktor-added: how many restarts of a child fail in a row before its supervisor stops it.
   pure val RESTARTS: Set[int] = Set(1, 2)
+
+  // fraktor-added: how many restarts of a child fail before one succeeds.
+  pure val RECOVERIES: Set[int] = Set(0, 1)
 
   // fraktor-added: whether the actor runs. It is `Gone` when a panic has left an actor.
   type Progress = Unstarted | Running | Gone
@@ -224,16 +228,20 @@ module handled_message_drop_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-303
   pure def errorsOf(restarts: int): int = restarts + 1
 
-  // fraktor-added: a child and its next `restarts` have failed with an error each, and `supervisor` has dropped them one by one. The model counts the last decision, which stops the child, as the one of the whole act.
-  pure def behindRestarts(s: State, supervisor: Supervisor, restarts: int): State = {
+  // fraktor-added: a child and its next `restarts` have failed with an error each, and `source` has dropped them one by one. The model counts the last decision as the one of the whole act.
+  pure def behindRestarts(s: State, source: Source, restarts: int): State = {
     ...s,
     given: s.given + errorsOf(restarts),
     failures: s.failures + 1,
     dropped: s.dropped + errorsOf(restarts),
     errors: s.errors + errorsOf(restarts),
-    source: stopperOf(supervisor),
+    source: source,
     decisions: s.decisions + 1,
   }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-114
+  pure def behindRecovery(s: State, restarts: int): State =
+    { ...behindRestarts(s, Child, restarts), resumed: s.resumed + 1 }
 
   // fraktor-added: one value is dropped outside of the catcher. The panic leaves the actor, nobody hears of it, and the process ends.
   pure def escaped(s: State): State =
@@ -327,7 +335,7 @@ module handled_message_drop_boundary {
   // fraktor-added: another child and its next `restarts` fail with errors that are values, all of which `supervisor` drops.
   action failRestartsOf(supervisor: Supervisor, restarts: int): bool = all {
     state.progress == Running,
-    state' = behindRestarts(state, supervisor, restarts),
+    state' = behindRestarts(state, stopperOf(supervisor), restarts),
   }
 
   // fraktor-added: any supervisor drops the errors of one failed restart, or of two in a row.
@@ -337,8 +345,56 @@ module handled_message_drop_boundary {
     failRestartsOf(supervisor, restarts)
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+  action stopKeeperOf(restarts: int): bool = all {
+    state.progress == Running,
+    state' = behindRestarts(state, Keeper, restarts),
+  }
+
+  // fraktor-added: a supervisor has stopped a child whose restarts failed, and stops before it gets another message.
+  action stopKeeper: bool = {
+    nondet restarts = RESTARTS.oneOf()
+    stopKeeperOf(restarts)
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:737-740
+  action restartKeeperOf(restarts: int): bool = all {
+    state.progress == Running,
+    state' = behindRestarts(state, Keeper, restarts),
+  }
+
+  // fraktor-added: a supervisor fails as it decides on a child whose restarts failed, and is restarted.
+  action restartKeeper: bool = {
+    nondet restarts = RESTARTS.oneOf()
+    restartKeeperOf(restarts)
+  }
+
+  // fraktor-added: a child whose first `restarts` failed is restarted once more, and holds the errors last.
+  action recoverChildOf(restarts: int): bool = all {
+    state.progress == Running,
+    state' = behindRecovery(state, restarts),
+  }
+
+  // fraktor-added: a restart of a child succeeds, the first one or the one behind a failed one.
+  action recoverChild: bool = {
+    nondet restarts = RECOVERIES.oneOf()
+    recoverChildOf(restarts)
+  }
+
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { start, handle, answer, failReceive, failByTimer, failChild, endError, failRestarts }
+  action step: bool = any {
+    start,
+    handle,
+    answer,
+    failReceive,
+    failByTimer,
+    failChild,
+    endError,
+    failRestarts,
+    stopKeeper,
+    restartKeeper,
+    recoverChild,
+  }
 
   // fraktor-added: a broken step of an actor that has got no message.
   action mutantOf(broken: State): bool = all {
@@ -384,6 +440,15 @@ module handled_message_drop_boundary {
 
   // fraktor-added: negative control, the next message of a parent drops the errors of a failed restart under a single catcher.
   action mutantReplacedErrorsShareCatcher: bool = mutantOf(restartsShareCatcher(1))
+
+  // fraktor-added: negative control, a supervisor that stops drops the errors of a failed restart under a single catcher.
+  action mutantStoppedErrorsShareCatcher: bool = mutantOf(restartsShareCatcher(1))
+
+  // fraktor-added: negative control, a supervisor that restarts drops the errors of two failed restarts under a single catcher.
+  action mutantRestartedErrorsShareCatcher: bool = mutantOf(restartsShareCatcher(2))
+
+  // fraktor-added: negative control, a child whose second restart succeeds drops the errors at once.
+  action mutantRecoveredErrorsShareCatcher: bool = mutantOf(restartsShareCatcher(1))
 
   // fraktor-added: negative control, the supervisor decides on the panic of a drop.
   action mutantDropFailsActor: bool = mutantOf({ ...behindHandled(fresh, Told), decisions: 1 })
@@ -438,6 +503,15 @@ module handled_message_drop_boundary {
 
   // fraktor-added: walks that take `mutantReplacedErrorsShareCatcher`.
   action mutantStepReplacedErrorsShareCatcher: bool = any { start, mutantReplacedErrorsShareCatcher }
+
+  // fraktor-added: walks that take `mutantStoppedErrorsShareCatcher`.
+  action mutantStepStoppedErrorsShareCatcher: bool = any { start, mutantStoppedErrorsShareCatcher }
+
+  // fraktor-added: walks that take `mutantRestartedErrorsShareCatcher`.
+  action mutantStepRestartedErrorsShareCatcher: bool = any { start, mutantRestartedErrorsShareCatcher }
+
+  // fraktor-added: walks that take `mutantRecoveredErrorsShareCatcher`.
+  action mutantStepRecoveredErrorsShareCatcher: bool = any { start, mutantRecoveredErrorsShareCatcher }
 
   // fraktor-added: walks that take `mutantDropFailsActor`.
   action mutantStepDropFailsActor: bool = any { start, mutantDropFailsActor }
@@ -554,6 +628,31 @@ module handled_message_drop_boundary {
     .then(failRestartsOf(StoppingParent, 1))
     .expect(state.errors == 5 and state.decisions == 3 and state.resumed == 0 and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+  run stoppedParentDropsRestartErrorsTest = init
+    .then(start)
+    .then(failWith(Returned))
+    .then(stopKeeperOf(1))
+    .expect(state.errors == 2 and state.source == Keeper and state.keepsFailed)
+    .then(stopKeeperOf(2))
+    .expect(state.errors == 5 and state.decisions == 3 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:737-740
+  run restartedParentDropsRestartErrorsTest = init
+    .then(start)
+    .then(restartKeeperOf(1))
+    .expect(state.errors == 2 and state.source == Keeper and state.decisions == 1)
+    .then(restartKeeperOf(2))
+    .expect(state.errors == 5 and state.decisions == 2 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-114
+  run restartedChildDropsErrorsTest = init
+    .then(start)
+    .then(recoverChildOf(0))
+    .expect(state.errors == 1 and state.source == Child and state.resumed == 1)
+    .then(recoverChildOf(1))
+    .expect(state.errors == 3 and state.decisions == 2 and state.resumed == 2 and invariant)
+
   // fraktor-added: negative control breaks `everyPanicIsPublished` and `systemGoesOn` through a handled message.
   run mutantHandledEscapesTest = init
     .then(start)
@@ -619,6 +718,27 @@ module handled_message_drop_boundary {
   run mutantReplacedErrorsShareCatcherTest = init
     .then(start)
     .then(mutantReplacedErrorsShareCatcher)
+    .expect(state.dropped == 2 and not(everyPanicIsPublished(view(state))))
+    .expect(state.decisions == 1 and not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `everyPanicIsPublished` and `systemGoesOn` through a supervisor that stops.
+  run mutantStoppedErrorsShareCatcherTest = init
+    .then(start)
+    .then(mutantStoppedErrorsShareCatcher)
+    .expect(state.dropped == 2 and not(everyPanicIsPublished(view(state))))
+    .expect(state.decisions == 1 and not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `everyPanicIsPublished` and `systemGoesOn` through a supervisor that restarts.
+  run mutantRestartedErrorsShareCatcherTest = init
+    .then(start)
+    .then(mutantRestartedErrorsShareCatcher)
+    .expect(state.dropped == 3 and not(everyPanicIsPublished(view(state))))
+    .expect(state.decisions == 1 and not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `everyPanicIsPublished` and `systemGoesOn` through a restarted child.
+  run mutantRecoveredErrorsShareCatcherTest = init
+    .then(start)
+    .then(mutantRecoveredErrorsShareCatcher)
     .expect(state.dropped == 2 and not(everyPanicIsPublished(view(state))))
     .expect(state.decisions == 1 and not(systemGoesOn(view(state))) and not(invariant))
 

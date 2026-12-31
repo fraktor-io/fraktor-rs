@@ -183,6 +183,7 @@ use crate::kernel::executor::ActorTree;
 use crate::kernel::executor::ArrivalNotice;
 use crate::kernel::executor::DeferredReply;
 use crate::kernel::executor::FailedMessage;
+use crate::kernel::executor::Leftover;
 use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::executor::TerminatedNotice;
 use crate::kernel::executor::WatchKey;
@@ -210,6 +211,7 @@ use crate::kernel::actor::supervision::GuardianSupervisorStrategy;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::execution_host;
 use crate::kernel::execution_host::catch_unwind;
+use crate::kernel::execution_host::KeptValues;
 use alloc::format;
 use alloc::vec;
 use core::any;
@@ -3125,7 +3127,7 @@ impl SharedTables {
         if self.owns(&parent) { parent.children_hub().and_then(|hub| hub.remove_child(child)) } else { None };
       let parent_leftovers = if let Some((record, ended, leftovers)) = removed {
         drop(record);
-        drop(ended);
+        self.drop_values(&parent, Leftover::of_wait(ended));
         leftovers
       } else {
         Vec::new()
@@ -3623,7 +3625,8 @@ impl SharedTables {
     let Some(hub) = parent.children_hub() else {
       return false;
     };
-    let (started, unstarted) = hub.begin_stop_children(reason);
+    let (started, unstarted, displaced) = hub.begin_stop_children(reason);
+    self.drop_values(parent, displaced);
     for child in &started {
       self.stop(child);
     }
@@ -4097,7 +4100,7 @@ impl SharedTables {
       return;
     };
     drop(record);
-    drop(ended);
+    self.drop_values(parent, Leftover::of_wait(ended));
     if !leftovers.is_empty() {
       self.teardown_leftover_children(leftovers, Vec::new());
     }
@@ -4283,7 +4286,7 @@ impl SharedTables {
   fn release_failed_message(&self, cell: &mut ActorCell, target: &ActorRef) {
     let Some(failed) = cell.take_failed_message() else { return };
     let frame = cell.enter_hook_frame(self.effective_context_id());
-    self.drop_termination_field(target, Some(failed));
+    self.drop_values(target, Leftover::of_message(failed));
     drop(frame);
   }
 
@@ -4368,12 +4371,12 @@ impl SharedTables {
     self.publish_hook_failure(self_ref, cancelled);
     self.drop_values(self_ref, cell.local.take_child_failures());
     self.drop_discarded_messages(self_ref, &mut cell.local);
-    let (behavior, stack, props, stash, failed_message) = cell.take_termination_values();
+    let (behavior, stack, props, stash, failures) = cell.take_termination_values();
     let mut stack = Some(stack);
     let mut post_stop_stack = Some(post_stop_stack);
     let mut props = Some(props);
     let mut stash = Some(stash);
-    let mut failed_message = failed_message;
+    let mut failures = Some(failures);
     execution_host::settle_unwind(
       || self.drop_termination_field(self_ref, behavior),
       || {
@@ -4381,7 +4384,7 @@ impl SharedTables {
         execution_host::ignore_unwind(|| drop(post_stop_stack.take()));
         execution_host::ignore_unwind(|| drop(props.take()));
         execution_host::ignore_unwind(|| drop(stash.take()));
-        execution_host::ignore_unwind(|| drop(failed_message.take()));
+        drop(failures.take());
       },
     );
     execution_host::settle_unwind(
@@ -4394,7 +4397,7 @@ impl SharedTables {
         execution_host::ignore_unwind(|| drop(post_stop_stack.take()));
         execution_host::ignore_unwind(|| drop(props.take()));
         execution_host::ignore_unwind(|| drop(stash.take()));
-        execution_host::ignore_unwind(|| drop(failed_message.take()));
+        drop(failures.take());
       },
     );
     execution_host::settle_unwind(
@@ -4406,23 +4409,23 @@ impl SharedTables {
       || {
         execution_host::ignore_unwind(|| drop(props.take()));
         execution_host::ignore_unwind(|| drop(stash.take()));
-        execution_host::ignore_unwind(|| drop(failed_message.take()));
+        drop(failures.take());
       },
     );
     execution_host::settle_unwind(
       || self.drop_termination_field(self_ref, props.take()),
       || {
         execution_host::ignore_unwind(|| drop(stash.take()));
-        execution_host::ignore_unwind(|| drop(failed_message.take()));
+        drop(failures.take());
       },
     );
     execution_host::settle_unwind(
       || self.drop_values(self_ref, stash.take().into_iter().flatten()),
       || {
-        execution_host::ignore_unwind(|| drop(failed_message.take()));
+        drop(failures.take());
       },
     );
-    self.drop_termination_field(self_ref, failed_message.take());
+    self.drop_values(self_ref, failures.take().into_iter().flatten());
   }
 
   /// Publishes every envelope in `envelopes` as a dead letter for
@@ -5020,34 +5023,27 @@ impl SharedTables {
   #[cold]
   #[inline(never)]
   fn replace_failed_message(&self, cell: &mut ActorCell, failed_message: Option<FailedMessage>) {
-    let Some(mut replaced) = cell.replace_failed_message(failed_message) else {
-      return;
-    };
-    if replaced.is_child_failure {
-      match replaced.message.take().map(Message::try_into_inner::<Failure>) {
-        | Some(Ok(failure)) => self.drop_failure(cell, failure),
-        | Some(Err(shared)) => self.drop_handled(cell, shared),
-        | None => {},
-      }
+    if let Some(replaced) = cell.replace_failed_message(failed_message) {
+      self.drop_leftovers(cell, Leftover::of_message(replaced));
     }
-    self.drop_handled(cell, replaced);
   }
 
   /// Drops `failure`, which the actor of `cell` is done with, each of its errors by itself. A
   /// second panic in the same run of the catcher would abort the process.
-  fn drop_failure(&self, cell: &ActorCell, mut failure: Failure) {
-    while let Some(cause) = failure.take_cause() {
-      self.drop_handled(cell, cause);
-    }
-    self.drop_handled(cell, failure);
+  fn drop_failure(&self, cell: &ActorCell, failure: Failure) {
+    self.drop_leftovers(cell, Leftover::of_failure(failure));
   }
 
-  /// Drops the cause of a `Resume` as [`drop_failure`](Self::drop_failure) does a failure.
-  fn drop_resume_cause(&self, cell: &ActorCell, mut cause: RestartCause) {
-    while let Some(error) = cause.take_cause() {
-      self.drop_handled(cell, error);
-    }
-    self.drop_handled(cell, cause);
+  /// Drops the cause of a restart or a resume as [`drop_failure`](Self::drop_failure) does a
+  /// failure.
+  fn drop_cause(&self, cell: &ActorCell, cause: RestartCause) {
+    self.drop_leftovers(cell, Leftover::of_restart(cause));
+  }
+
+  /// Drops `leftovers` one by one, as [`drop_handled`](Self::drop_handled) does a single value.
+  fn drop_leftovers(&self, cell: &ActorCell, leftovers: KeptValues<Leftover>) {
+    let _frame = CellFrame::enter(cell.activity(), self.effective_context_id());
+    self.drop_values(&cell.self_ref(), leftovers);
   }
 
   /// Drops `value`, which the actor of `cell` is done with, in a frame of the actor and under
@@ -5877,6 +5873,8 @@ impl SharedTables {
           self.manual.prioritize_run(&parent_mailbox);
         }
       }
+    } else {
+      self.drop_failure(cell, failure);
     }
   }
 
@@ -5937,7 +5935,7 @@ impl SharedTables {
       | Decision::Apply(directive, recorded_failure, strategy, all_for_one) => {
         if let Some(recorded_cause) = recorded_failure {
           let replaced = cell.local.record_child_failure(failure.child.clone(), recorded_cause);
-          self.drop_values(&self_ref, replaced);
+          self.drop_values(&self_ref, replaced.into_iter().flat_map(Leftover::of_cause));
         }
         if Self::same_watch_target(&self_ref, &self.root_guardian) && matches!(directive, Directive::Stop) {
           if Self::same_watch_target(&failure.child, &self.system_guardian)
@@ -6314,7 +6312,7 @@ impl SharedTables {
     if !cell.is_created() {
       self.publish_create_conversion(cell, "Resume", cause.as_ref());
       if let Some(cause) = cause {
-        self.drop_resume_cause(cell, cause);
+        self.drop_cause(cell, cause);
       }
       self.fault_create(cell, mailbox);
       return;
@@ -6331,7 +6329,7 @@ impl SharedTables {
     self.send_all(SupervisionSends::resume(self.children_of(&self_ref), perpetrator.as_ref(), cause.as_ref()));
     // The child may hold the last reference to the error that it failed with.
     if let Some(cause) = cause {
-      self.drop_resume_cause(cell, cause);
+      self.drop_cause(cell, cause);
     }
   }
 
@@ -6369,18 +6367,19 @@ impl SharedTables {
   fn fault_recreate(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, cause: RestartCause) {
     if !cell.is_created() {
       self.publish_create_conversion(cell, "Recreate", Some(&cause));
+      self.drop_cause(cell, cause);
       self.fault_create(cell, mailbox);
       return;
     }
     let target = cell.self_ref();
     if self.is_waiting(&target) {
+      self.drop_cause(cell, cause);
       self.fault_resume(cell, mailbox, None);
       return;
     }
     if self.is_debug_lifecycle() {
       self.publish_debug(&target, "restarting");
     }
-    let reason = Self::restart_reason(&target, &cause);
     let mut old_stack = cell.take_stack();
     let mut local = cell.take_local_state();
     let frame = cell.enter_hook_frame(self.effective_context_id());
@@ -6390,6 +6389,8 @@ impl SharedTables {
       self.publish_hook_failure(&target, cancelled);
       HookOutcome::Completed
     } else {
+      // It shares the errors of `cause`, which outlives it.
+      let reason = Self::restart_reason(&target, &cause);
       let failed_message = cell.failed_message();
       let failed_current = cell.failed_current_message();
       let outcome = match self.end_timers(&target, &mut local) {
@@ -6436,12 +6437,18 @@ impl SharedTables {
     if !mailbox.is_suspended() {
       // `clearActorFields` empties the behaviour stack (`ActorCell.scala:737-740`).
       self.drop_behavior_stack(&target, old_stack);
+      self.drop_cause(cell, cause);
       self.fail_unsuspended_restart(cell, mailbox);
       return;
     }
     cell.restore_stack(old_stack);
-    let waits = target.children_hub().is_some_and(|hub| hub.wait_if_dying(WaitReason::Recreation(cause.clone())));
+    let (waits, displaced) = target
+      .children_hub()
+      .map(|hub| hub.wait_if_dying(WaitReason::Recreation(cause.clone())))
+      .map_or((false, None), |(waits, displaced)| (waits, Some(displaced)));
+    self.drop_values(&target, displaced.into_iter().flatten());
     if waits {
+      self.drop_cause(cell, cause);
       #[cfg(feature = "test-support")]
       self.run_calling_thread_child_stops(cell);
     } else {
@@ -6491,8 +6498,8 @@ impl SharedTables {
     let mut stack = BehaviorStack::new();
     let frame = cell.enter_hook_frame(self.effective_context_id());
     let dead_letters = self.dead_letters();
-    let reason = Self::restart_reason(&target, &cause);
     let restarted = {
+      let reason = Self::restart_reason(&target, &cause);
       let mut context = ActorContext::new(&target, dead_letters, self, &mut stack, &mut local);
       self.run_actor_hook(|| cell.restart(&mut context, &reason))
     };
@@ -6556,7 +6563,8 @@ impl SharedTables {
     }
     // A failure handled inline can release its cause before the old behaviour is dropped.
     self.drop_behavior_stack(&target, old_stack);
-    drop(cause);
+    // The child may hold the last references to the errors that it was restarted for.
+    self.drop_cause(cell, cause);
   }
 
   /// Builds an `Error` event with `message` for the cause `cause_name`, whose own
