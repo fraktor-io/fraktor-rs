@@ -1,6 +1,6 @@
 # execution-host-link-check
 
-#931 の H4（設計 `docs/design/issue-931-crate-split.md` §2.8）を、分割の後と同じ依存の向きの最小の構成で確かめる。kernel は `extern "Rust"` の記号 `__fraktor_actor_port_execution_host_abi_v<番号>_<末尾>`（今は `abi_v4_stack_trace`。番号は ABI が変わるたびに1つ上がり、crate の版には従わない、#2882、#3295）を参照し、最終のバイナリの中でちょうど1つの crate がそれを定める。この形で、正しい host がちょうど1つ選ばれるかを、構成ごとに組んで、走らせて確かめる。#946 の確かめの2段目である。
+#931 の H4（設計 `docs/design/issue-931-crate-split.md` §2.8）を、分割の後と同じ依存の向きの最小の構成で確かめる。kernel は `extern "Rust"` の記号 `__fraktor_actor_port_execution_host_abi_v<番号>_<末尾>`（今は `abi_v5_stack_trace`。番号は ABI が変わるたびに1つ上がり、crate の版には従わない、#2882、#3295）を参照し、最終のバイナリの中でちょうど1つの crate がそれを定める。この形で、正しい host がちょうど1つ選ばれるかを、構成ごとに組んで、走らせて確かめる。#946 の確かめの2段目である。
 
 ## 構成
 

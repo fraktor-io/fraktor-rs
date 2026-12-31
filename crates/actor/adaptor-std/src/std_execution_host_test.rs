@@ -25,9 +25,13 @@ use super::StdExecutionHost;
 
 use std::{
   cell::Cell,
+  collections::BTreeSet,
   env,
   process::Command,
-  sync::mpsc::{channel, Sender},
+  sync::{
+    mpsc::{channel, Sender},
+    Barrier, Mutex,
+  },
   thread, thread_local,
 };
 
@@ -44,6 +48,27 @@ fn each_thread_keeps_a_context_of_its_own() {
   assert_eq!(here[0], here[1]);
   assert_eq!(there[0], there[1]);
   assert_ne!(here[0], there[0]);
+}
+
+/// The proof of a thread stays the same and differs from that of every other living thread.
+#[test]
+fn each_living_thread_has_a_proof_of_its_own() {
+  const THREADS: usize = 32;
+  let number = || StdExecutionHost.unique_context_id().expect("a std thread proves its context").number();
+  let (all_live, taken) = (Barrier::new(THREADS), Mutex::new(BTreeSet::from([number()])));
+  let prove = || {
+    let own = number();
+    let is_new = taken.lock().expect("the numbers").insert(own);
+    all_live.wait();
+    (is_new, own == number())
+  };
+
+  thread::scope(|scope| {
+    let threads: Vec<_> = (0..THREADS).map(|_| scope.spawn(prove)).collect();
+    for thread in threads {
+      assert_eq!(thread.join().expect("the thread ends"), (true, true), "a number of its own that stays");
+    }
+  });
 }
 
 /// A thread is live from its first question until it ends, whoever asks (#2882).

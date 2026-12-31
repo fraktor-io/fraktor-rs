@@ -19,13 +19,18 @@
 use core::ptr::NonNull;
 
 use fraktor_actor_kernel::kernel::sync::LendCell;
-use fraktor_actor_port::execution_context_id;
+use fraktor_actor_port::{execution_host, ExecutionHost, UniqueContextId};
 
 use super::{Arc, LockCell};
 
+#[cfg(test)]
+#[path = "clone_cell_test.rs"]
+mod tests;
+
 const STAYS: &str = "the value stays in its cell while somebody has the cell";
 
-/// The context that has the value, and where its nested calls find it.
+/// The number of the [`UniqueContextId`] of the context that has the value, and where its nested
+/// calls find it.
 struct Reader<T> {
   context: usize,
   value: NonNull<T>,
@@ -58,7 +63,8 @@ impl<T> Drop for Reading<'_, T> {
 /// another one waits for it, as [`LendCell`] has it. The `Clone` of the user runs meanwhile and may
 /// come back to the same cell: a nested call of the context that has the value gets a clone of its
 /// own and never waits. A `Clone` that waits for another context that reads or takes the same value
-/// waits for ever, and so does a nested call on a host that does not name its contexts.
+/// waits for ever, and so does a nested call on a host that does not vouch for its contexts
+/// (`ExecutionHost::unique_context_id` is `None`), as nobody can tell it from the read of another one.
 pub(crate) struct CloneCell<T> {
   value: LendCell<T>,
   clone: fn(&T) -> T,
@@ -76,14 +82,19 @@ impl<T> CloneCell<T> {
 
   /// Returns a clone of the value.
   pub(crate) fn read(&self) -> T {
-    let context = execution_context_id();
-    if let Some(copy) = self.clone_again(context) {
+    self.read_on(execution_host())
+  }
+
+  /// As [`read`](Self::read), for a caller that runs on `host`.
+  fn read_on(&self, host: &dyn ExecutionHost) -> T {
+    let context = host.unique_context_id();
+    if let Some(copy) = self.clone_again(context.as_ref()) {
       return copy;
     }
     let value = self.value.lend().expect(STAYS);
     // Goes before `value` does, so that no reader is recorded without the value.
     let _reading = context.map(|context| {
-      self.reader.with(|reader| *reader = Some(Reader { context, value: NonNull::from(&*value) }));
+      self.reader.with(|reader| *reader = Some(Reader { context: context.number(), value: NonNull::from(&*value) }));
       Reading(self)
     });
     (self.clone)(&value)
@@ -100,12 +111,14 @@ impl<T> CloneCell<T> {
   }
 
   /// Clones the value once more if `context` has it further out on its call stack.
-  fn clone_again(&self, context: Option<usize>) -> Option<T> {
-    let reader = self.reader.with(|reader| *reader).filter(|reader| Some(reader.context) == context)?;
-    // SAFETY: `read` recorded `context` while it has the value, and forgets it before it gives the
-    // value back. `ExecutionHost::context_id` promises that two contexts that live at once never have
-    // the same name, so that `read` is further out on this call stack: the value stays in place until
-    // this call returns, and only this context refers to it.
+  fn clone_again(&self, context: Option<&UniqueContextId>) -> Option<T> {
+    let context = context?.number();
+    let reader = self.reader.with(|reader| *reader).filter(|reader| reader.context == context)?;
+    // SAFETY: `read_on` recorded `reader` with the proof of its own context while it has the value, and
+    // forgets it before it gives the value back, so that context still lives. The caller has a proof
+    // with the same number, and `UniqueContextId::new` promises that no two living contexts have one.
+    // So `read_on` is further out on this call stack: the value stays in place until this call
+    // returns, and only this context refers to it.
     Some((self.clone)(unsafe { reader.value.as_ref() }))
   }
 }

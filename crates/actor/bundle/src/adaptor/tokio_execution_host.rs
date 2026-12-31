@@ -22,7 +22,7 @@ use core::time::Duration;
 
 use fraktor_actor_adaptor_std::StdExecutionHost;
 use fraktor_actor_adaptor_tokio::TokioSpawner;
-use fraktor_actor_port::{CompletionSignal, ExecutionHost, WakeSignal};
+use fraktor_actor_port::{CompletionSignal, ExecutionHost, UniqueContextId, WakeSignal};
 
 #[cfg(test)]
 #[path = "tokio_execution_host_test.rs"]
@@ -50,6 +50,10 @@ impl ExecutionHost for TokioExecutionHost {
   #[inline]
   fn context_id(&self) -> Option<usize> {
     StdExecutionHost.context_id()
+  }
+
+  fn unique_context_id(&self) -> Option<UniqueContextId> {
+    StdExecutionHost.unique_context_id()
   }
 
   fn is_context_live(&self, context_id: usize) -> Option<bool> {

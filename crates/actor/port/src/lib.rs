@@ -54,6 +54,7 @@ mod task_spawner;
 pub mod thread;
 pub mod timed_wait;
 mod transport;
+mod unique_context_id;
 mod wake_signal;
 mod wake_signal_factory;
 
@@ -74,5 +75,6 @@ pub use runnable::Runnable;
 pub use runnable_v_table::RunnableVTable;
 pub use task_spawner::TaskSpawner;
 pub use transport::Transport;
+pub use unique_context_id::UniqueContextId;
 pub use wake_signal::WakeSignal;
 pub use wake_signal_factory::WakeSignalFactory;

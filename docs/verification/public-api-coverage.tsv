@@ -771,6 +771,7 @@ pub const fn fraktor_actor_port::ConditionTicket::new(value: u64) -> Self	gap-po
 pub const fn fraktor_actor_port::ConditionTicket::value(self) -> u64	gap-ports
 pub const fn fraktor_actor_port::Runnable::affinity_key(&self) -> Option<usize>	runnable
 pub const fn fraktor_actor_port::Runnable::with_affinity_key(mut self, key: usize) -> Self	runnable
+pub const fn fraktor_actor_port::UniqueContextId::number(&self) -> usize	unique-context-id
 pub const fn fraktor_actor_port::executor::ExecutorSettings::empty() -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::has_executor_overrides(&self) -> bool	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_allow_core_timeout(mut self, allow_core_timeout: bool) -> Self	data-value
@@ -3043,6 +3044,7 @@ pub const fraktor_testkit::coroner::DEFAULT_START_AND_STOP_DURATION: Duration	ga
 pub const fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID: &str	gap-testkit-state
 pub const fraktor_testkit::test_kit::TestLatch::DEFAULT_TIMEOUT: Duration	gap-testkit-state
 pub const fraktor_testkit_typed::logging_test_kit::LoggingTestKit::UNLIMITED_OCCURRENCES: usize	gap-testkit-state
+pub const unsafe fn fraktor_actor_port::UniqueContextId::new(number: usize) -> Self	unique-context-id
 pub enum fraktor_actor_adaptor_embassy::EmbassyTaskJoin<T>	embassy-task-spawner
 pub enum fraktor_actor_adaptor_wasm::HostTaskJoin<T>	wasm-browser-host-adapter
 pub enum fraktor_actor_domain::actor::ClockVerdict	system-clock-requirement
@@ -5712,6 +5714,7 @@ pub fn fraktor_actor_port::ExecutionHost::new_completion_signal(&self) -> Option
 pub fn fraktor_actor_port::ExecutionHost::new_wait_signal(&self) -> Option<Box<dyn WakeSignal>>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::random_u64(&self) -> u64	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::resume(&self, payload: PanicPayload) -> !	gap-ports
+pub fn fraktor_actor_port::ExecutionHost::unique_context_id(&self) -> Option<UniqueContextId>	unique-context-id
 pub fn fraktor_actor_port::ExecutionHost::utc_offset_seconds(&self, _epoch_millis: i64) -> Option<i32>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::wait_time(&self) -> Option<Duration>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::wall_clock_millis(&self) -> Option<i64>	gap-ports
@@ -14218,6 +14221,7 @@ pub struct fraktor_actor_port::ConditionTicket	gap-ports
 pub struct fraktor_actor_port::RejectedExecution	runnable
 pub struct fraktor_actor_port::Runnable	runnable
 pub struct fraktor_actor_port::RunnableVTable	runnable
+pub struct fraktor_actor_port::UniqueContextId	unique-context-id
 pub struct fraktor_actor_port::dns::resolv_conf::ResolvConf	data-value
 pub struct fraktor_actor_port::dns::resolv_conf::ResolvConfParser	data-value
 pub struct fraktor_actor_port::executor::ExecutorSettings	data-value

@@ -21,6 +21,7 @@ use core::cell::Cell;
 use core::fmt::Display;
 use core::hash::{BuildHasher, Hasher};
 use core::panic::AssertUnwindSafe;
+use core::ptr;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 use std::backtrace::Backtrace;
@@ -37,7 +38,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use jiff::{tz::TimeZone, Timestamp};
 
-use fraktor_actor_port::{CompletionSignal, ExecutionHost, PanicPayload, WakeSignal};
+use fraktor_actor_port::{CompletionSignal, ExecutionHost, PanicPayload, UniqueContextId, WakeSignal};
 
 use crate::condvar::{CondvarCompletionSignal, CondvarSignal};
 
@@ -127,6 +128,15 @@ impl ExecutionHost for StdExecutionHost {
   fn context_id(&self) -> Option<usize> {
     let name = THREAD.get();
     Some(if name == UNNAMED { name_this_thread() } else { name })
+  }
+
+  /// The number is the address of a variable of the thread, and not the name of the thread: the names
+  /// are unique among the hosts of this crate only.
+  fn unique_context_id(&self) -> Option<UniqueContextId> {
+    let own = THREAD.with(|name| ptr::from_ref(name).addr());
+    // SAFETY: the caller runs in this thread, whose variable lives as long as the thread. Meanwhile
+    // nothing else has the same address.
+    Some(unsafe { UniqueContextId::new(own) })
   }
 
   /// A thread departs when its thread-local values drop. Another destructor of

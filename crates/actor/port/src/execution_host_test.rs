@@ -24,7 +24,7 @@ use crate::{define_execution_host, execution_context_id, ExecutionHost, PanicPay
 
 /// The ABI tag that every link name of the port carries. It goes up by one with every
 /// change of the ABI, whatever the version of the crate is, and is never used twice.
-const ABI_TAG: &str = "abi_v4";
+const ABI_TAG: &str = "abi_v5";
 
 /// The values of the attributes `attribute = "..."` in `source`, in their order.
 fn names<'a>(source: &'a str, attribute: &str) -> Vec<&'a str> {
@@ -73,10 +73,11 @@ fn every_name_from_before_the_abi_tag_carries_a_crate_version() {
 }
 
 /// The methods of [`ExecutionHost`] that [`ABI_TAG`] stands for, in their order.
-const METHODS_OF_THE_HOST: [&str; 15] = [
+const METHODS_OF_THE_HOST: [&str; 16] = [
   "catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload>",
   "resume(&self, payload: PanicPayload) -> !",
   "context_id(&self) -> Option<usize>",
+  "unique_context_id(&self) -> Option<UniqueContextId>",
   "is_context_live(&self, _context_id: usize) -> Option<bool>",
   "caller_may_block(&self) -> Option<bool>",
   "wait_time(&self) -> Option<Duration>",
@@ -162,6 +163,12 @@ fn a_host_that_tracks_no_departure_answers_none_for_every_context() {
   for context in [0, 1, usize::MAX] {
     assert_eq!(BareHost.is_context_live(context), None);
   }
+}
+
+/// A name alone proves nothing, whatever a host says.
+#[test]
+fn a_host_that_does_not_vouch_for_its_names_proves_no_context() {
+  assert_eq!(BareHost.unique_context_id(), None);
 }
 
 // The host of a `no_std` target keeps this default.
