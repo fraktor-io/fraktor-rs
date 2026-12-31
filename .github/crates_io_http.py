@@ -64,27 +64,38 @@ def _read_body(resp: object, deadline: Deadline, timeout: float) -> bytes:
                 raise TimeoutError(f"socket shutdown failed: {shut_err[0]}")
 
 
-def http(url: str, deadline: Deadline, timeout: float = 60.0, headers: dict[str, str] | None = None) -> Response:
+def http(
+    url: str,
+    deadline: Deadline,
+    timeout: float = 60.0,
+    headers: dict[str, str] | None = None,
+    method: str = "GET",
+    body: bytes | None = None,
+) -> Response:
     left = deadline.remaining()
     if left <= 0:
         return Response(None)
     outcome: list[object] = []
     hdrs = {"User-Agent": USER_AGENT, **(headers or {})}
+    credential = hdrs.pop("Authorization", None)
     step_t = min(timeout, left)
 
     def run() -> None:
         try:
-            req = urllib.request.Request(url, headers=hdrs)
+            req = urllib.request.Request(url, data=body, headers=hdrs, method=method)
+            if credential is not None:
+                # A redirect never gets the credential.
+                req.add_unredirected_header("Authorization", credential)
             try:
                 with urllib.request.urlopen(req, timeout=step_t) as r:
-                    body = _read_body(r, deadline, step_t)
-                    outcome.append(Response(r.status, body, parse_retry_after(r.headers)))
+                    answer = _read_body(r, deadline, step_t)
+                    outcome.append(Response(r.status, answer, parse_retry_after(r.headers)))
             except urllib.error.HTTPError as err:
                 with err:
                     ra = parse_retry_after(err.headers)
                     try:
-                        body = _read_body(getattr(err, "fp", None) or err, deadline, step_t)
-                        outcome.append(Response(err.code, body, ra))
+                        answer = _read_body(getattr(err, "fp", None) or err, deadline, step_t)
+                        outcome.append(Response(err.code, answer, ra))
                     except (urllib.error.URLError, http_client.HTTPException, TimeoutError, OSError, ValueError):
                         outcome.append(Response(err.code if err.code in RETRYABLE else None, b"", ra))
         except (urllib.error.URLError, http_client.HTTPException, TimeoutError, OSError, ValueError):

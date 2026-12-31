@@ -11,6 +11,7 @@ import threading
 from graphlib import TopologicalSorter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,6 +22,7 @@ LOOPBACK = "127.0.0.1,localhost"
 
 sys.path.insert(0, str(GITHUB))
 import crates_io_http  # noqa: F401 (for the tests, which do not set the path themselves)
+from crates_io_decide import Response
 from release_workspace import library_packages, offline_metadata
 
 
@@ -162,6 +164,62 @@ def workspace_cargo_lock(version: str = "0.1.0", ext_version: str = "1.0.0", ext
         'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
         f'checksum = "{ext_checksum}"\n'
     )
+
+
+class TrustedPublishingStub:
+    """The OIDC endpoint of GitHub and the token endpoint of crates.io, on a clock of their own."""
+
+    TOKENS_URL = "https://crates.io/api/v1/trusted_publishing/tokens"
+    LIFETIME = 30 * 60
+    ENV: ClassVar = {
+        "ACTIONS_ID_TOKEN_REQUEST_URL": "https://github.invalid/token?api-version=2.0",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "request-token",
+    }
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.jwts: list[str] = []
+        self.used_jwts: set[str] = set()
+        self.tokens: dict[str, float] = {}
+        self.revoked: list[str] = []
+        self.failures: list[tuple[str, int | None]] = []
+
+    def accepts(self, token: str | None) -> bool:
+        return token in self.tokens and token not in self.revoked and self.now - self.tokens[token] < self.LIFETIME
+
+    def http(
+        self, url: str, _deadline: object, headers: dict[str, str], method: str = "GET", body: bytes | None = None
+    ) -> Response:
+        """Stand in for `crates_io_http.http`, with the answers of `failures` first."""
+        if self.failures and self.failures[0][0] == method:
+            return Response(self.failures.pop(0)[1], b'{"errors": [{"detail": "asked for\\nby the test"}]}')
+        answer = {"GET": self._jwt, "POST": self._exchange, "DELETE": self._revoke}[method]
+        return answer(url, headers.get("Authorization", ""), body)
+
+    def _jwt(self, url: str, authorization: str, _body: bytes | None) -> Response:
+        if (url, authorization) != (
+            self.ENV["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=crates.io",
+            "bearer request-token",
+        ):
+            return Response(401)
+        self.jwts.append(f"jwt.{len(self.jwts)}")
+        return Response(200, json.dumps({"value": self.jwts[-1]}).encode())
+
+    def _exchange(self, url: str, _authorization: str, body: bytes | None) -> Response:
+        jwt = json.loads(body or b"{}").get("jwt")
+        if url != self.TOKENS_URL or jwt not in self.jwts or jwt in self.used_jwts:
+            return Response(400, b'{"errors": [{"detail": "JWT has already been used"}]}')
+        self.used_jwts.add(jwt)
+        token = f"cio_tp_{len(self.tokens)}"
+        self.tokens[token] = self.now
+        return Response(200, json.dumps({"token": token}).encode())
+
+    def _revoke(self, url: str, authorization: str, _body: bytes | None) -> Response:
+        scheme, _, token = authorization.partition(" ")
+        if url != self.TOKENS_URL or scheme != "Bearer" or token not in self.tokens:
+            return Response(401)
+        self.revoked.append(token)
+        return Response(204)
 
 
 class CratesStub:

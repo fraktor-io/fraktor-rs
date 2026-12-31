@@ -3,10 +3,10 @@ name: Lib Release
 
 # Two hardcoded switches:
 # - PUSH_RELEASE_TAG enables release verification, .crate packaging, and the GitHub Release for a vX.Y.Z tag.
-# - PUBLISH_CRATES_IO enables publish (OIDC), confirm, and docs-deploy. Keep 'false' until the crates.io cutover is approved.
+# - PUBLISH_CRATES_IO enables publish (OIDC), confirm, and docs-deploy.
 env:
   PUSH_RELEASE_TAG: 'true'
-  PUBLISH_CRATES_IO: 'false'
+  PUBLISH_CRATES_IO: 'true'
   CARGO_SEMVER_CHECKS_VERSION: 'v0.52.0'
   CARGO_SEMVER_CHECKS_ARCHIVE: 'cargo-semver-checks-x86_64-unknown-linux-gnu.tar.gz'
   CARGO_SEMVER_CHECKS_SHA256: '3240d156a489369b42e17dddced9cb4bb3e976dc4a84ab1d93e46e47115e0e4b'
@@ -379,13 +379,16 @@ jobs:
             printf "| \`%s\` | %s | %s |\n" "$crate" "$default_status" "$no_default_status" >> "$GITHUB_STEP_SUMMARY"
           done < <(python3 .github/crates-io.py plan --format lines)
 
-  # Isolated OIDC publish job: only job with id-token: write. Verifies SHA-256 manifest strictly before --no-verify publish.
+  # Isolated OIDC publish job: only job with id-token: write, and only job in the environment `release`, which the
+  # Trusted Publisher of every crate names. Verifies SHA-256 manifest strictly before --no-verify publish.
   publish:
     name: Publish crates via OIDC
     needs: [package]
     if: ${{ needs.package.outputs.live == 'true' && needs.package.outputs.publish-crates-io == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    environment: release
+    # The deadline of publish-loop is 60 minutes, so it ends by itself and the revocation still has time.
+    timeout-minutes: 75
     permissions:
       contents: read
       id-token: write
@@ -450,38 +453,22 @@ jobs:
             exit 1
           fi
 
-          jwt=$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
-            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=crates.io" \
-            | jq -er '.value')
-
-          api_url="${CRATES_IO_API_URL:-https://crates.io}"
-          token_payload=$(jq -nc --arg jwt "$jwt" '{jwt: $jwt}')
-          token=$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
-            -X POST \
-            -H "Content-Type: application/json" \
-            -H "User-Agent: fraktor-rs-release (+https://github.com/fraktor-io/fraktor-rs)" \
-            -d "$token_payload" \
-            "${api_url%/}/api/v1/trusted_publishing/tokens" \
-            | jq -er '.token')
-          echo "::add-mask::${token}"
-
-          revoke_token() {
-            curl --silent --show-error --proto '=https' --tlsv1.2 \
-              -X DELETE \
-              -H "Authorization: ${token}" \
-              -H "User-Agent: fraktor-rs-release (+https://github.com/fraktor-io/fraktor-rs)" \
-              "${api_url%/}/api/v1/trusted_publishing/tokens" > /dev/null || true
-          }
-          trap revoke_token EXIT
-
-          export CARGO_REGISTRY_TOKEN="$token"
+          # Gets a token of 30 minutes for the first upload, and replaces it before it is too old for the next one.
           python3 .github/crates-io.py publish-loop \
             --manifest "$RUNNER_TEMP/release-bundle/release-manifest.json" \
             --sha "$RELEASE_SHA" \
             --crates-dir "$RUNNER_TEMP/release-bundle/crates" \
             --manifest-path "$RUNNER_TEMP/release-src/Cargo.toml" \
-            --lockfile "$RUNNER_TEMP/release-src/Cargo.lock"
+            --lockfile "$RUNNER_TEMP/release-src/Cargo.lock" \
+            --token-file "$RUNNER_TEMP/crates-io-tokens"
+
+      # Also after a failure or a cancel.
+      - name: Revoke the crates.io tokens that are left
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/crates-io.py revoke-tokens --token-file "$RUNNER_TEMP/crates-io-tokens"
 
   # Read-only independent confirmation of every crate's sparse-index and API SHA-256 checksum.
   confirm:

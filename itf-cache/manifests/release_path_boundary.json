@@ -9,8 +9,8 @@
       "test": "allOffTest",
       "seed": "0x3295",
       "max_samples": 1,
-      "qnt_closure_hash": "22eb6cc414699580b5be46c3822b005e382958bfdcfdec6dfafb8ae2bec73b62",
-      "itf_json_hash": "197ca5fa00f859c625a2569bfa561f5b3c3d99b573b7e743b196108a373a9335"
+      "qnt_closure_hash": "6e07156c78cdfea8aa77a13cf92056b878f29f391c3bbb557762de83bdc67be4",
+      "itf_json_hash": "98aca87f39bacc61b27f85352772461f0be478cc8485463faad3f43737f25d2b"
     },
     "release_path_boundary/crashAndRerunTest": {
       "spec": "tools/xtask/specs/boundary/release_path_boundary.qnt",
@@ -20,8 +20,8 @@
       "test": "crashAndRerunTest",
       "seed": "0x3295",
       "max_samples": 1,
-      "qnt_closure_hash": "22eb6cc414699580b5be46c3822b005e382958bfdcfdec6dfafb8ae2bec73b62",
-      "itf_json_hash": "80f4837d96b8f568a7fa9eb38aa39543a1728b54fbe87ba500713c8a5db97878"
+      "qnt_closure_hash": "6e07156c78cdfea8aa77a13cf92056b878f29f391c3bbb557762de83bdc67be4",
+      "itf_json_hash": "f0ca220053d8560f21a48bb8ee842b0cac2ce791ad08f6369a0b572ffa1270c2"
     },
     "release_path_boundary/cratesIoAloneTest": {
       "spec": "tools/xtask/specs/boundary/release_path_boundary.qnt",
@@ -31,8 +31,8 @@
       "test": "cratesIoAloneTest",
       "seed": "0x3295",
       "max_samples": 1,
-      "qnt_closure_hash": "22eb6cc414699580b5be46c3822b005e382958bfdcfdec6dfafb8ae2bec73b62",
-      "itf_json_hash": "b356e75d91ce6d8abc01ccd32fe0d55eaf68fdb0add20e3d46f612b9db1674c1"
+      "qnt_closure_hash": "6e07156c78cdfea8aa77a13cf92056b878f29f391c3bbb557762de83bdc67be4",
+      "itf_json_hash": "d47ebd459c3162a34f8dd398720861a51dc6842e2dca0dac54f955479f0f7b8b"
     },
     "release_path_boundary/fullReleaseTest": {
       "spec": "tools/xtask/specs/boundary/release_path_boundary.qnt",
@@ -42,8 +42,19 @@
       "test": "fullReleaseTest",
       "seed": "0x3295",
       "max_samples": 1,
-      "qnt_closure_hash": "22eb6cc414699580b5be46c3822b005e382958bfdcfdec6dfafb8ae2bec73b62",
-      "itf_json_hash": "87aef09aca96ae4f00f14947a4dd5a9fd92e4d2404322805052d52e0e73942c0"
+      "qnt_closure_hash": "6e07156c78cdfea8aa77a13cf92056b878f29f391c3bbb557762de83bdc67be4",
+      "itf_json_hash": "0585912185c227e4f970ec1e556da6b83bac039c105cbd2a7d43e6e5a5c5e453"
+    },
+    "release_path_boundary/slowReleaseTest": {
+      "spec": "tools/xtask/specs/boundary/release_path_boundary.qnt",
+      "trace": "itf-cache/traces/release_path_boundary/slowReleaseTest.itf.json",
+      "kind": "test",
+      "main": "release_path_boundary",
+      "test": "slowReleaseTest",
+      "seed": "0x3295",
+      "max_samples": 1,
+      "qnt_closure_hash": "6e07156c78cdfea8aa77a13cf92056b878f29f391c3bbb557762de83bdc67be4",
+      "itf_json_hash": "811e6a5d674bb6ea909d6d7f11543a4bb4afd5b76cc51b2da35d512503617f82"
     },
     "release_path_boundary/tagOnlyFromOneTest": {
       "spec": "tools/xtask/specs/boundary/release_path_boundary.qnt",
@@ -53,8 +64,8 @@
       "test": "tagOnlyFromOneTest",
       "seed": "0x3295",
       "max_samples": 1,
-      "qnt_closure_hash": "22eb6cc414699580b5be46c3822b005e382958bfdcfdec6dfafb8ae2bec73b62",
-      "itf_json_hash": "a4cb0142a23a9ceccf8180bb1f2ecdfd99e3de3eb9fdfce36cb1c039d62e55a2"
+      "qnt_closure_hash": "6e07156c78cdfea8aa77a13cf92056b878f29f391c3bbb557762de83bdc67be4",
+      "itf_json_hash": "b2fbbfb8f6fb3429c2225d010149dc319ec7deb788d24ec53b334e9a13dc46f5"
     },
     "release_path_boundary/tagOnlyTest": {
       "spec": "tools/xtask/specs/boundary/release_path_boundary.qnt",
@@ -64,8 +75,8 @@
       "test": "tagOnlyTest",
       "seed": "0x3295",
       "max_samples": 1,
-      "qnt_closure_hash": "22eb6cc414699580b5be46c3822b005e382958bfdcfdec6dfafb8ae2bec73b62",
-      "itf_json_hash": "a07ec18903523f48eb8ab5547835a3bad7f390b76bdb12499ce53e7cf7bd63a2"
+      "qnt_closure_hash": "6e07156c78cdfea8aa77a13cf92056b878f29f391c3bbb557762de83bdc67be4",
+      "itf_json_hash": "2c93cdfae6cc72d036c92320f4420e1e3bc913646d2891550dbb81bc2cd35883"
     },
     "release_path_boundary/tamperedTest": {
       "spec": "tools/xtask/specs/boundary/release_path_boundary.qnt",
@@ -75,8 +86,8 @@
       "test": "tamperedTest",
       "seed": "0x3295",
       "max_samples": 1,
-      "qnt_closure_hash": "22eb6cc414699580b5be46c3822b005e382958bfdcfdec6dfafb8ae2bec73b62",
-      "itf_json_hash": "2ff34773ea38e9a28b8a0076f8cc00a4c1633cd9cf9fad721311e9ee754b0126"
+      "qnt_closure_hash": "6e07156c78cdfea8aa77a13cf92056b878f29f391c3bbb557762de83bdc67be4",
+      "itf_json_hash": "7f6d7dfbe893608c080fb03c7264ee62ab1ee208cb191ff8bcb42b3155e8f954"
     },
     "release_path_boundary/wrongTagTest": {
       "spec": "tools/xtask/specs/boundary/release_path_boundary.qnt",
@@ -86,8 +97,8 @@
       "test": "wrongTagTest",
       "seed": "0x3295",
       "max_samples": 1,
-      "qnt_closure_hash": "22eb6cc414699580b5be46c3822b005e382958bfdcfdec6dfafb8ae2bec73b62",
-      "itf_json_hash": "ceff85c8eee7c16cac7814d28fb714917895ffa18536bbaa1ac7a0db4a45cad6"
+      "qnt_closure_hash": "6e07156c78cdfea8aa77a13cf92056b878f29f391c3bbb557762de83bdc67be4",
+      "itf_json_hash": "1cdcd2b3c82e76608cd1da584422faa2219a231136e6751fea6d060859c4988b"
     }
   }
 }

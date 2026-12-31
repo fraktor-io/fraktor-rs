@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import random
@@ -12,11 +13,12 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from release_switch_support import (
     TAG_TOKEN_STEP,
+    field,
     job_violations,
     nightly_trigger_violations,
     nightly_violations,
@@ -136,8 +138,8 @@ class ReleaseSimulator:
     """Reference state machine for idempotent multi-crate release execution."""
 
     dag: dict[str, set[str]]
-    status: dict[str, str] = field(init=False)
-    publish_calls: dict[str, int] = field(init=False)
+    status: dict[str, str] = dataclasses.field(init=False)
+    publish_calls: dict[str, int] = dataclasses.field(init=False)
 
     def __post_init__(self) -> None:
         self.status = {crate: "pending" for crate in self.dag}
@@ -524,8 +526,8 @@ def validate_release_workflow_contract(bump_text: str, release_text: str) -> lis
     release_env = _parse_workflow_env(release_text)
     if release_env.get("PUSH_RELEASE_TAG") != "true":
         errors.append("lib-release.yml must hardcode PUSH_RELEASE_TAG to 'true'")
-    if release_env.get("PUBLISH_CRATES_IO") != "false":
-        errors.append("lib-release.yml must hardcode PUBLISH_CRATES_IO to 'false'")
+    if release_env.get("PUBLISH_CRATES_IO") != "true":
+        errors.append("lib-release.yml must hardcode PUBLISH_CRATES_IO to 'true'")
     for label, text in (("lib-bump-version.yml", bump_text), ("lib-release.yml", release_text)):
         for ref in _find_unpinned_uses(text):
             errors.append(f"{label} uses non-SHA-pinned action: {ref}")
@@ -545,6 +547,11 @@ def validate_release_workflow_contract(bump_text: str, release_text: str) -> lis
         if "package" not in _parse_job_needs(publish_job):
             errors.append("publish job must depend on package")
         errors.extend(_validate_publish_steps(publish_job))
+    # The Trusted Publisher of every crate names the environment, whose rules admit only `main` and release tags.
+    environments = {name: field(text, "environment", 4) for name, text in jobs.items()}
+    for name, environment in environments.items():
+        if environment != ("release" if name == "publish" else None):
+            errors.append(f"{name} job runs in the environment {environment}")
     if not confirm_job:
         errors.append("lib-release.yml missing confirm job")
     elif "publish" not in _parse_job_needs(confirm_job):
@@ -701,7 +708,7 @@ jobs:
 name: Release
 env:
   PUSH_RELEASE_TAG: 'true'
-  PUBLISH_CRATES_IO: 'false'
+  PUBLISH_CRATES_IO: 'true'
 jobs:
   package:
     runs-on: ubuntu-latest
@@ -712,6 +719,7 @@ jobs:
   publish:
     needs: [package]
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       id-token: write
     steps:
@@ -735,12 +743,37 @@ jobs:
     def test_negative_controls_catch_each_contract_violation(self) -> None:
         cases = [
             ("bump_tag_switch_off", self.VALID_BUMP.replace("'true'", "'false'"), self.VALID_RELEASE),
-            ("release_tag_switch_off", self.VALID_BUMP, self.VALID_RELEASE.replace("'true'", "'false'")),
-            ("crates_io_switch_on", self.VALID_BUMP, self.VALID_RELEASE.replace("'false'", "'true'")),
+            (
+                "release_tag_switch_off",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace("PUSH_RELEASE_TAG: 'true'", "PUSH_RELEASE_TAG: 'false'"),
+            ),
+            (
+                "crates_io_switch_off",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace("PUBLISH_CRATES_IO: 'true'", "PUBLISH_CRATES_IO: 'false'"),
+            ),
+            (
+                "publish_without_the_environment",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace("    environment: release\n", ""),
+            ),
+            (
+                "publish_in_another_environment",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace("environment: release", "environment: staging"),
+            ),
+            (
+                "another_job_in_the_environment",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    "    needs: [publish]\n", "    needs: [publish]\n    environment: release\n"
+                ),
+            ),
             (
                 "crates_io_switch_missing",
                 self.VALID_BUMP,
-                self.VALID_RELEASE.replace("  PUBLISH_CRATES_IO: 'false'\n", ""),
+                self.VALID_RELEASE.replace("  PUBLISH_CRATES_IO: 'true'\n", ""),
             ),
             (
                 "unpinned_action",
@@ -887,10 +920,10 @@ jobs:
                 ),
             ),
             (
-                "commented_false_crates_io_switch_with_effective_true",
+                "commented_true_crates_io_switch_with_effective_false",
                 self.VALID_BUMP,
                 self.VALID_RELEASE.replace(
-                    "  PUBLISH_CRATES_IO: 'false'", "  # PUBLISH_CRATES_IO: 'false'\n  PUBLISH_CRATES_IO: 'true'"
+                    "  PUBLISH_CRATES_IO: 'true'", "  # PUBLISH_CRATES_IO: 'true'\n  PUBLISH_CRATES_IO: 'false'"
                 ),
             ),
             ("missing_publish_package_dep", self.VALID_BUMP, self.VALID_RELEASE.replace("    needs: [package]\n", "")),
@@ -1021,6 +1054,13 @@ class ReleaseSwitchTests(unittest.TestCase):
             ('"${manifest}#${RELEASE_SHA}"', '"${manifest}"', "release-manifest.json is not attached"),
             (guard, "", "step has no PUBLISH_CRATES_IO guard: Record post-confirm documentation deploy hook state"),
             ("pkg_args+=(--exclude-lockfile)", ":", "cargo package resolves unpublished crates on crates.io"),
+            ("        if: ${{ always() }}\n", "", "the crates.io tokens are not revoked after a failure"),
+            ("if: ${{ always() }}", "if: ${{ !cancelled() }}", "the crates.io tokens are not revoked after a cancel"),
+            (
+                'revoke-tokens --token-file "$RUNNER_TEMP/crates-io-tokens"',
+                'revoke-tokens --token-file "$RUNNER_TEMP/other"',
+                "the revocation reads another token file than the publish loop writes",
+            ),
         ]
         for old, new, expected in cases:
             with self.subTest(expected=expected, new=new.strip()[:60]):

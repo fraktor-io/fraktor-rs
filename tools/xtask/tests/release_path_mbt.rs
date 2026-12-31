@@ -3,10 +3,10 @@
 //! `tools/xtask/specs/boundary/release_path_boundary.qnt` on `lib-release.yml` (#280, #3295).
 //!
 //! `observe.py` evaluates the job conditions of the workflow, runs the scripts of its steps, and
-//! plays the gate, the seal and the publish loop, without GitHub, crates.io or Cargo. A negative
-//! control breaks one of them, and names the step, the action and the fields at which the replay
-//! stops. The publish loop uploads in one fixed order, so the named runs are replayed and no random
-//! walks.
+//! plays the gate, the seal and the publish loop with its tokens, without GitHub, crates.io or
+//! Cargo. A negative control breaks one of them, and names the step, the action and the fields at
+//! which the replay stops. The publish loop uploads in one fixed order, so the named runs are
+//! replayed and no random walks.
 
 use std::{
   cell::RefCell,
@@ -34,10 +34,11 @@ const SPEC: &str = "specs/boundary/release_path_boundary.qnt";
 const MAIN: &str = "release_path_boundary";
 const SEED: &str = "0x3295";
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 8] = [
+const RUNS: [(&str, usize); 9] = [
   ("tagOnlyTest", 5),
   ("tagOnlyFromOneTest", 5),
   ("fullReleaseTest", 12),
+  ("slowReleaseTest", 15),
   ("crashAndRerunTest", 16),
   ("allOffTest", 5),
   ("cratesIoAloneTest", 5),
@@ -63,7 +64,9 @@ fn set<'de, D: Deserializer<'de>>(from: D) -> std::result::Result<BTreeSet<Strin
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 struct Contract {
   sealed:    bool,
-  token:     bool,
+  #[serde(deserialize_with = "tag")]
+  token:     String,
+  accepted:  i64,
   #[serde(deserialize_with = "tag")]
   package:   String,
   #[serde(deserialize_with = "tag")]
@@ -78,14 +81,17 @@ struct Contract {
   confirmed: BTreeSet<String>,
   #[serde(deserialize_with = "set")]
   repeated:  BTreeSet<String>,
+  #[serde(deserialize_with = "set")]
+  refused:   BTreeSet<String>,
 }
 
 impl Contract {
-  fn fields(&self) -> [(&'static str, String); 9] {
+  fn fields(&self) -> [(&'static str, String); 11] {
     let names = |crates: &BTreeSet<String>| crates.iter().map(String::as_str).collect::<Vec<_>>().join(" ");
     [
       ("sealed", self.sealed.to_string()),
-      ("token", self.token.to_string()),
+      ("token", self.token.clone()),
+      ("accepted", self.accepted.to_string()),
       ("package", self.package.clone()),
       ("publish", self.publish.clone()),
       ("confirm", self.confirm.clone()),
@@ -93,6 +99,7 @@ impl Contract {
       ("uploaded", names(&self.uploaded)),
       ("confirmed", names(&self.confirmed)),
       ("repeated", names(&self.repeated)),
+      ("refused", names(&self.refused)),
     ]
   }
 }
@@ -247,7 +254,7 @@ fn replays_both_switches() {
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn publishing_without_the_switch_diverges() {
-  let expected = at(2, "StartPublish", &[("token", "false", "true"), ("publish", "Skipped", "Running")]);
+  let expected = at(2, "StartPublish", &[("publish", "Skipped", "Running")]);
   assert_eq!(divergence("tagOnlyTest", "publishes_without_switch"), expected);
 }
 
@@ -303,6 +310,38 @@ fn ignoring_dependencies_diverges() {
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn republishing_diverges() {
-  let expected = at(10, "ConfirmCrate", &[("confirmed", "left right", "left"), ("repeated", "", "left")]);
+  let expected = at(10, "ConfirmCrate", &[
+    ("token", "Revoked", "Fresh"),
+    ("accepted", "0", "1"),
+    ("confirmed", "left right", "left"),
+    ("repeated", "", "left"),
+  ]);
   assert_eq!(divergence("crashAndRerunTest", "republishes"), expected);
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn keeping_an_old_token_diverges() {
+  let expected = at(7, "UploadCrate", &[
+    ("token", "Fresh", "Revoked"),
+    ("accepted", "1", "0"),
+    ("publish", "Running", "Failed"),
+    ("uploaded", "left right", "left"),
+    ("refused", "", "right"),
+  ]);
+  assert_eq!(divergence("slowReleaseTest", "keeps_old_token"), expected);
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn forgetting_a_replaced_token_diverges() {
+  let expected = at(10, "UploadCrate", &[("accepted", "1", "2")]);
+  assert_eq!(divergence("slowReleaseTest", "forgets_replaced_token"), expected);
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn leaving_a_token_after_a_failure_diverges() {
+  let expected = at(6, "CrashPublish", &[("token", "Revoked", "Fresh"), ("accepted", "0", "1")]);
+  assert_eq!(divergence("crashAndRerunTest", "leaves_token"), expected);
 }

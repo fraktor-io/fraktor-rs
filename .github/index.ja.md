@@ -12,14 +12,16 @@
 
 | パス | 種別 | 役割 |
 |---|---|---|
-| [`workflows/`](workflows/README.ja.md) | ディレクトリ | PR CI、マージキュー事前条件検証、Docs CI、Quint・Lean 形式検証、セキュリティスキャン（Trivy と `cargo-audit`）、OpenSSF Scorecard 分析、PR・Issue のパスラベル付け、CodSpeed ベンチマーク、[Linux の行カバレッジ測定](workflows/linux-coverage.yml)（`main` ブランチで手動実行）、可観測性、定期監査、ロックステップ版リリース自動化（`vX.Y.Z` タグの push と GitHub Release の作成を行う [`lib-bump-version.yml`](workflows/lib-bump-version.yml) と [`lib-release.yml`](workflows/lib-release.yml)、およびナイトリーのプレリリースを作る [`nightly-release.yml`](workflows/nightly-release.yml)。crates.io への公開は `PUBLISH_CRATES_IO: 'false'` で無効）を扱う 45 本のワークフロー定義。詳細は [workflows/README.ja.md](workflows/README.ja.md) を参照。 |
+| [`workflows/`](workflows/README.ja.md) | ディレクトリ | PR CI、マージキュー事前条件検証、Docs CI、Quint・Lean 形式検証、セキュリティスキャン（Trivy と `cargo-audit`）、OpenSSF Scorecard 分析、PR・Issue のパスラベル付け、CodSpeed ベンチマーク、[Linux の行カバレッジ測定](workflows/linux-coverage.yml)（`main` ブランチで手動実行）、可観測性、定期監査、ロックステップ版リリース自動化（`vX.Y.Z` タグの push と GitHub Release の作成を行う [`lib-bump-version.yml`](workflows/lib-bump-version.yml) と [`lib-release.yml`](workflows/lib-release.yml)、およびナイトリーのプレリリースを作る [`nightly-release.yml`](workflows/nightly-release.yml)。crates.io への公開は `lib-release.yml` が Trusted Publishing で行う）を扱う 45 本のワークフロー定義。詳細は [workflows/README.ja.md](workflows/README.ja.md) を参照。 |
 | [`actions/quint-evaluator/`](actions/quint-evaluator/action.yml) | ディレクトリ | Linux `X64`・`ARM64` 向けに固定バージョンの `quint_evaluator` バイナリをキャッシュ・取得する複合アクション。アーカイブと実行ファイルの両方を SHA-256 で照合する。 |
 | [`ISSUE_TEMPLATE/`](ISSUE_TEMPLATE/) | ディレクトリ | Issue 作成用のテンプレート（`bug_report.md`、`enhancement_request.md`）と `config.yml`（`blank_issues_enabled: false`）。 |
-| [`tests/`](tests/) | ディレクトリ | リリース用スクリプトとワークフロー契約のオフライン単体テスト・回帰テスト。`release_test_support.py`、`test_crates_io.py`、`test_crates_io_hardening.py`、`test_release_gate.py`、`test_release_standalone_locks.py`、`test_release_workflow_shape.py` を置く。 |
+| [`tests/`](tests/) | ディレクトリ | リリース用スクリプトとワークフロー契約のオフライン単体テスト・回帰テスト。`release_test_support.py`、`test_crates_io.py`、`test_crates_io_hardening.py`、`test_crates_io_token.py`、`test_release_gate.py`、`test_release_standalone_locks.py`、`test_release_workflow_shape.py` を置く。 |
 | [`CODEOWNERS`](CODEOWNERS) | 設定 | リポジトリ全体のデフォルトコードオーナー規則（`* @j5ik2o`）。プルリクエストがレビュー準備完了になったとき（ドラフト状態の間は対象外）に `@j5ik2o` へレビューを依頼する。 |
 | [`crates-io.py`](crates-io.py) | スクリプト | 公開対象の全クレートを依存順に crates.io へ公開し、SHA-256 検証と再試行を行う CLI。 |
 | [`crates_io_decide.py`](crates_io_decide.py) | モジュール | `crates-io.py` の純粋な判定ロジック。SemVer 検証、トポロジカル公開順序の計算、再試行対象の HTTP ステータス判定、フェイルクローズ停止（`Stop`）を担う。 |
 | [`crates_io_files.py`](crates_io_files.py) | モジュール | `crates-io.py` 向けの安全なファイル入出力（`O_NOFOLLOW` によるシンボリックリンク拒否）、マニフェスト記録、Cargo・Git サブプロセス呼び出しを提供する。 |
+| [`crates_io_http.py`](crates_io_http.py) | モジュール | `crates-io.py` 向けの HTTPS クライアント。応答サイズの上限、再試行、全体の期限を扱う。 |
+| [`crates_io_token.py`](crates_io_token.py) | モジュール | `crates-io.py` 向けの Trusted Publishing トークン。OIDC トークンの交換、crates.io トークンのマスクと取り直し、残ったトークンの失効を担う。 |
 | [`index.md`](index.md) / [`index.ja.md`](index.ja.md) | ドキュメント | `.github/` ディレクトリの概要（英語・日本語）。GitHub 上でリポジトリ直下の `README.md` を上書きしないよう、`README.md` ではなく `index.md` としている。 |
 | [`labeler.yml`](labeler.yml) | 設定 | 変更パスとラベルの対応を YAML の JSON 互換形式で定義する。[`workflows/labeler.yml`](workflows/labeler.yml)（PR 用）と [`workflows/issue-labeler.yml`](workflows/issue-labeler.yml)（Issue 用）がこのファイルを `main` から共有して読み、既存や同時追加のラベルを保ったまま不足分だけを追加する。 |
 | [`release-gate.py`](release-gate.py) | スクリプト | タグ付けや公開の前に、公開対象の全クレートのバージョンが一致することを確認する CLI。バージョン更新では、`update-lockfiles` がルートの `Cargo.lock` と、公開対象のクレートを記録している独立ワークスペースの `Cargo.lock` を書き換え、`verify-bump` がそれ以外の変更を拒否する。`tag-candidates` は、push に含まれるコミットのうちルートの `Cargo.toml` を変更するものを、タグの検証のために列挙する。 |

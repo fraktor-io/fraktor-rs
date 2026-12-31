@@ -5,6 +5,7 @@
   "target_crate": "workflow-verify",
   "target_files": [
     ".github/crates-io.py",
+    ".github/crates_io_token.py",
     ".github/release-gate.py",
     ".github/workflows/lib-release.yml"
   ],
@@ -19,7 +20,10 @@
     "workflow-release-path-accepts-another-version-negative",
     "workflow-release-path-accepts-changed-archive-negative",
     "workflow-release-path-ignores-dependencies-negative",
-    "workflow-release-path-republishes-negative"
+    "workflow-release-path-republishes-negative",
+    "workflow-release-path-keeps-old-token-negative",
+    "workflow-release-path-forgets-replaced-token-negative",
+    "workflow-release-path-leaves-token-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "release_path_mbt",
