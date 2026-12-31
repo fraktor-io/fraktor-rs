@@ -1,6 +1,6 @@
 {
   "issue": 3430,
-  "behavior": "A Ready product pull request counts the cached MBT replay as run only when Run CI / itf-cache-verify and all four shards of Run CI / itf-mbt passed",
+  "behavior": "A Ready product pull request counts the cached MBT replay as run only when Run CI / itf-cache-verify and every shard of Run CI / itf-mbt passed",
   "spec": "tools/xtask/specs/selection.qnt",
   "module": "selection",
   "run": "verdictsTest",
