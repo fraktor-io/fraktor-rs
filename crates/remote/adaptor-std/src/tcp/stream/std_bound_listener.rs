@@ -19,13 +19,13 @@
 use std::{
   future::{ready, Future},
   mem::replace,
-  net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream},
+  net::SocketAddr,
   pin::Pin,
   sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex, PoisonError,
   },
-  thread::{self, Builder, JoinHandle},
+  thread::{self, Builder, JoinHandle, Thread},
   time::Duration,
 };
 
@@ -42,8 +42,8 @@ mod tests;
 
 /// How long the listener rests after a failed `accept`, for example without a free file descriptor.
 const REST: Duration = Duration::from_millis(100);
-/// How long the end of the listener waits for the connection that wakes its thread.
-const WAKE_UP: Duration = Duration::from_secs(1);
+/// How long the thread waits before it looks for a connection again. The end of the listener does not wait for it.
+const POLL: Duration = Duration::from_millis(10);
 
 type Recorder = Arc<dyn RemoteFlightRecorderPort + Send + Sync>;
 
@@ -85,7 +85,9 @@ impl StdBoundListener {
       | State::Unbound => return Err("the listener is unbound".to_owned()),
     };
     let (is_closed, recorder) = (Arc::clone(&self.is_closed), Arc::clone(&self.recorder));
-    match builder.spawn(move || serve(listener, &*acceptor, &is_closed, &recorder)) {
+    let started =
+      listener.stop_blocking().and_then(|()| builder.spawn(move || serve(listener, &*acceptor, &is_closed, &recorder)));
+    match started {
       | Ok(thread) => {
         *state = State::Listening(thread);
         Ok(())
@@ -98,39 +100,33 @@ impl StdBoundListener {
     }
   }
 
-  /// `std` cannot interrupt an `accept`, so a connection of its own ends it.
-  fn wake(&self) {
-    let mut address = self.address;
-    if address.ip().is_unspecified() {
-      address.set_ip(if address.is_ipv4() { Ipv4Addr::LOCALHOST.into() } else { Ipv6Addr::LOCALHOST.into() });
-    }
-    // It is refused when the thread has ended, or when other connections wait. They end the `accept`, too.
-    drop(TcpStream::connect_timeout(&address, WAKE_UP));
+  /// Tells `thread` to end, whatever it waits for (`SelectionHandler.scala:293-297`). That takes no file descriptor and
+  /// no connection, so it cannot fail (#3832).
+  fn close(&self, thread: &Thread) {
+    self.is_closed.store(true, Ordering::Release);
+    thread.unpark();
   }
 }
 
 impl Drop for StdBoundListener {
   /// Ends the thread, but does not wait for it, because the thread itself may drop the last reference.
   fn drop(&mut self) {
-    if let State::Listening(_) = self.take() {
-      self.is_closed.store(true, Ordering::Release);
-      self.wake();
+    if let State::Listening(thread) = self.take() {
+      self.close(thread.thread());
     }
   }
 }
 
 /// Hands out the connections until `is_closed`, and frees the address then.
 fn serve(listener: StdTcpListener, acceptor: &dyn ConnectionAcceptor, is_closed: &AtomicBool, recorder: &Recorder) {
-  loop {
-    let accepted = listener.accept_incoming();
-    if is_closed.load(Ordering::Acquire) {
-      break;
-    }
-    match accepted {
-      | Ok(connection) => acceptor.accepted(Box::new(connection)),
+  // The flag is set before the thread is woken, so a wake-up that the acceptor has used up is not missed.
+  while !is_closed.load(Ordering::Acquire) {
+    match listener.poll_incoming() {
+      | Ok(Some(connection)) => acceptor.accepted(Box::new(connection)),
+      | Ok(None) => thread::park_timeout(POLL),
       | Err(error) => {
         recorder.transport_error(&listener.local_addr().to_string(), &error.to_string());
-        thread::sleep(REST);
+        thread::park_timeout(REST);
       },
     }
   }
@@ -143,11 +139,10 @@ impl RemoteTcpListenerPort for StdBoundListener {
   }
 
   fn unbind(&self) -> Pin<Box<dyn Future<Output = ()> + Send>> {
-    self.is_closed.store(true, Ordering::Release);
     match self.take() {
       | State::Bound(listener) => listener.close(&*self.recorder),
       | State::Listening(thread) => {
-        self.wake();
+        self.close(thread.thread());
         // A thread that has panicked has dropped its listener.
         if thread.join().is_err() {
           self.recorder.transport_error(&self.address.to_string(), "the thread of the listener has panicked");
