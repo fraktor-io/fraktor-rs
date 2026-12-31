@@ -125,6 +125,15 @@ impl EventAdapter {
   }
 }
 
+impl Drop for EventAdapter {
+  /// Drops the adapters of the user one by one. The drop of each may panic, and a journal drops the
+  /// adapters of all event types together.
+  fn drop(&mut self) {
+    drop(DropOneByOne(self.write.take()));
+    drop(DropOneByOne(mem::take(&mut self.read)));
+  }
+}
+
 impl fmt::Debug for EventAdapter {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(self.name)

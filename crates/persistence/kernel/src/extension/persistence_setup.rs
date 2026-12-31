@@ -23,7 +23,7 @@ use alloc::{
 };
 use core::time::Duration;
 
-use fraktor_actor_kernel::kernel::{actor::setup::Setup, dispatch::Dispatchers};
+use fraktor_actor_kernel::kernel::{actor::setup::Setup, dispatch::Dispatchers, drop_one_by_one::DropOneByOne};
 
 use super::{DurableStateStoreSettings, PersistenceDispatchers, PersistenceSettings, PluginSettings};
 use crate::{
@@ -48,7 +48,8 @@ const NO_SNAPSHOT_STORE: &str = "pekko.persistence.no-snapshot-store";
 #[derive(Clone, Debug)]
 pub struct PersistenceSetup {
   pub(super) max_concurrent_recoveries: usize,
-  pub(super) default_internal_stash_overflow_strategy: InternalStashOverflowStrategy,
+  /// `None` fails the actor. The drop of the response in a strategy of the user may panic.
+  default_internal_stash_overflow_strategy: DropOneByOne<Option<InternalStashOverflowStrategy>>,
   pub(super) journal: String,
   pub(super) snapshot_store: String,
   pub(super) auto_start_journals: Vec<String>,
@@ -68,7 +69,7 @@ impl Default for PersistenceSetup {
     plugins.insert(InmemJournal::PLUGIN_ID.to_string(), InmemJournal::plugin_settings());
     Self {
       max_concurrent_recoveries: DEFAULT_MAX_CONCURRENT_RECOVERIES,
-      default_internal_stash_overflow_strategy: InternalStashOverflowStrategy::ThrowOverflowException,
+      default_internal_stash_overflow_strategy: DropOneByOne(None),
       journal: String::new(),
       snapshot_store: String::new(),
       auto_start_journals: Vec::new(),
@@ -100,7 +101,7 @@ impl PersistenceSetup {
   /// `Persistence.scala:253-261`, `reference.conf:23`).
   #[must_use]
   pub fn with_default_internal_stash_overflow_strategy(mut self, strategy: InternalStashOverflowStrategy) -> Self {
-    self.default_internal_stash_overflow_strategy = strategy;
+    self.default_internal_stash_overflow_strategy = DropOneByOne(Some(strategy));
     self
   }
 
@@ -199,7 +200,10 @@ impl PersistenceSetup {
   /// Returns the default internal stash overflow strategy.
   #[must_use]
   pub const fn default_internal_stash_overflow_strategy(&self) -> &InternalStashOverflowStrategy {
-    &self.default_internal_stash_overflow_strategy
+    match &self.default_internal_stash_overflow_strategy.0 {
+      | Some(strategy) => strategy,
+      | None => &InternalStashOverflowStrategy::ThrowOverflowException,
+    }
   }
 
   /// Returns the default journal plugin path (`journal.plugin`), or `""` when unset.

@@ -148,7 +148,7 @@ impl Persistence {
   /// Returns the default internal stash overflow strategy (`Persistence.scala:253-261`).
   #[must_use]
   pub const fn default_internal_stash_overflow_strategy(&self) -> &InternalStashOverflowStrategy {
-    &self.setup.default_internal_stash_overflow_strategy
+    self.setup.default_internal_stash_overflow_strategy()
   }
 
   /// Returns `max-concurrent-recoveries` (`Persistence.scala:229-231`).

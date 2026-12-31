@@ -24,6 +24,7 @@ use alloc::{
 };
 use core::time::Duration;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_persistence_kernel::{
   classic::{AtLeastOnceDeliveryConfig, InternalStashOverflowStrategy},
   extension::{DurableStateStoreSettings, PluginSettings},
@@ -34,7 +35,8 @@ use fraktor_persistence_kernel::{
 #[derive(Clone, Debug, Default)]
 pub struct PersistenceSetupOverrides {
   pub(super) max_concurrent_recoveries: Option<usize>,
-  pub(super) default_internal_stash_overflow_strategy: Option<InternalStashOverflowStrategy>,
+  /// The drop of the response in it may panic.
+  pub(super) default_internal_stash_overflow_strategy: DropOneByOne<Option<InternalStashOverflowStrategy>>,
   pub(super) journal: Option<String>,
   pub(super) snapshot_store: Option<String>,
   pub(super) auto_start_journals: Option<Vec<String>>,
@@ -64,7 +66,7 @@ impl PersistenceSetupOverrides {
   /// Explicitly overrides `internal-stash-overflow-strategy`.
   #[must_use]
   pub fn with_default_internal_stash_overflow_strategy(mut self, strategy: InternalStashOverflowStrategy) -> Self {
-    self.default_internal_stash_overflow_strategy = Some(strategy);
+    self.default_internal_stash_overflow_strategy = DropOneByOne(Some(strategy));
     self
   }
 

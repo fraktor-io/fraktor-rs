@@ -25,6 +25,7 @@ use fraktor_actor_kernel::kernel::{
     supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
   },
+  drop_one_by_one::DropOneByOne,
   message::Message,
 };
 use fraktor_persistence_domain::effector::EventsourcedMode;
@@ -88,10 +89,11 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     self.state.recovery_permitter = Some(persistence.recovery_permitter());
     self.state.recovery_event_timeout = journal_settings.recovery_event_timeout();
     self.state.snapshot_is_optional = snapshot_settings.snapshot_is_optional();
-    self.state.internal_stash_overflow_strategy = self
+    let overflow_strategy = self
       .behavior
       .internal_stash_overflow_strategy()
       .unwrap_or_else(|| persistence.default_internal_stash_overflow_strategy().clone());
+    self.state.internal_stash_overflow_strategy = DropOneByOne(Some(overflow_strategy));
     // `AtLeastOnceDelivery.scala:181-241`: the extension gives the defaults, the actor may override
     // them.
     let delivery_defaults = persistence.settings().at_least_once_delivery();

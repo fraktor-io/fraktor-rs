@@ -52,6 +52,7 @@ mod persistence_state_and_delivery_mbt_test;
 mod persistence_state_error_mbt_test;
 mod persistence_state_port_mbt_test;
 mod plugin_breaker;
+mod plugin_drop;
 mod port_route;
 mod recovery_limit_mbt_test;
 mod recovery_permitter_mbt_test;
