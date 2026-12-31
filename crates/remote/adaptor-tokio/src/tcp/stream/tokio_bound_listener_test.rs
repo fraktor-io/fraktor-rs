@@ -14,7 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use std::net::{SocketAddr, TcpListener};
+use std::{
+  net::{SocketAddr, TcpListener, TcpStream},
+  sync::mpsc::{channel, Sender},
+  task::{Context, Poll, Waker},
+};
 
 use fraktor_remote_port::tcp::RemoteTcpIncomingPort;
 use tokio::{
@@ -29,6 +33,56 @@ struct Nobody;
 
 impl ConnectionAcceptor for Nobody {
   fn accepted(&self, _: Box<dyn RemoteTcpIncomingPort>) {}
+}
+
+type Unbinding = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+fn is_pending(unbinding: &mut Unbinding) -> bool {
+  unbinding.as_mut().poll(&mut Context::from_waker(Waker::noop())) == Poll::Pending
+}
+
+/// Unbinds its listener twice from the task that accepts, and hands out each future with whether it waits.
+struct Unbinds {
+  listener: Arc<Mutex<Option<TokioBoundListener>>>,
+  unbound: Sender<(TokioBoundListener, [(Unbinding, bool); 2])>,
+}
+
+impl ConnectionAcceptor for Unbinds {
+  fn accepted(&self, _: Box<dyn RemoteTcpIncomingPort>) {
+    let listener = self.listener.lock().expect("no test panics with the listener").take().expect("one connection");
+    let unbindings = [(); 2].map(|()| {
+      let mut unbinding = listener.unbind();
+      let waits = is_pending(&mut unbinding);
+      (unbinding, waits)
+    });
+    self.unbound.send((listener, unbindings)).expect("the test listens");
+  }
+}
+
+struct Panics;
+
+impl ConnectionAcceptor for Panics {
+  fn accepted(&self, _: Box<dyn RemoteTcpIncomingPort>) {
+    panic!("the acceptor fails");
+  }
+}
+
+/// Keeps the errors.
+#[derive(Default)]
+struct Errors(Mutex<Vec<String>>);
+
+impl RemoteFlightRecorderPort for Errors {
+  fn transport_lifecycle(&self, _: &str, _: &str) {}
+
+  fn handshake(&self, _: &str, _: Option<u64>) {}
+
+  fn quarantine(&self, _: &str, _: u64) {}
+
+  fn compression_table_updated(&self, _: u64, _: u8) {}
+
+  fn transport_error(&self, _: &str, error: &str) {
+    self.0.lock().expect("no test panics with the errors").push(error.to_owned());
+  }
 }
 
 struct Silent;
@@ -99,4 +153,94 @@ fn a_runtime_that_has_shut_down_is_an_error() {
   drop(runtime);
   assert_eq!(listener.listen(Box::new(Nobody)), Err("the runtime of the listener has shut down".to_owned()));
   drop(TcpListener::bind(address).expect("the address is free"));
+}
+
+/// A listener whose task is parked in `accept`.
+fn listen() -> (Runtime, TokioBoundListener, SocketAddr) {
+  let (runtime, listener, address) = bind();
+  listener.listen(Box::new(Nobody)).expect("it listens");
+  poll(&runtime);
+  (runtime, listener, address)
+}
+
+/// `ServerBinding.unbind` gives every caller the future of one promise (`TcpStages.scala:93-103`), and the address can
+/// be bound again once it completes (`TcpSpec.scala:716-723`) (#3896).
+#[test]
+fn every_caller_of_unbind_waits_until_the_address_is_free() {
+  let (runtime, listener, address) = listen();
+  let (mut first, mut second) = (listener.unbind(), listener.unbind());
+  assert!(TcpListener::bind(address).is_err(), "the task has let go of the address");
+  assert!(is_pending(&mut first), "the first `unbind` answers while the task holds the listener");
+  assert!(is_pending(&mut second), "the second `unbind` answers while the task holds the listener");
+  assert_eq!(listener.listen(Box::new(Nobody)), Err("the listener is unbound".to_owned()));
+  runtime.block_on(second);
+  drop(TcpListener::bind(address).expect("the address is free as soon as the second `unbind` is ready"));
+  runtime.block_on(first);
+  assert!(!is_pending(&mut listener.unbind()), "a late `unbind` has nothing to wait for");
+}
+
+/// The task that accepts cannot wait for its own end, and none of its futures says otherwise (#3896).
+#[test]
+fn an_unbind_of_the_acceptor_waits_for_the_end_of_its_task() {
+  let (runtime, listener, address) = bind();
+  let (kept, (unbound, unbinds)) = (Arc::new(Mutex::new(None)), channel());
+  listener.listen(Box::new(Unbinds { listener: Arc::clone(&kept), unbound })).expect("it listens");
+  *kept.lock().expect("no test panics with the listener") = Some(listener);
+  let peer = TcpStream::connect(address).expect("a connection");
+  let (_listener, [(first, first_waits), (second, second_waits)]) = runtime.block_on(async {
+    loop {
+      if let Ok(unbound) = unbinds.try_recv() {
+        break unbound;
+      }
+      yield_now().await;
+    }
+  });
+  assert!(first_waits, "the first `unbind` answers inside of `accepted`");
+  assert!(second_waits, "the second `unbind` answers inside of `accepted`");
+  runtime.block_on(second);
+  drop(TcpListener::bind(address).expect("the address is free as soon as the second `unbind` is ready"));
+  runtime.block_on(first);
+  drop(peer);
+}
+
+#[test]
+fn a_drop_answers_an_unbind_that_waits() {
+  let (runtime, listener, address) = listen();
+  let mut unbindings = [listener.unbind(), listener.unbind()];
+  drop(listener);
+  assert!(unbindings.iter_mut().all(is_pending), "an `unbind` answers while the task holds the listener");
+  let [first, second] = unbindings;
+  runtime.block_on(second);
+  drop(TcpListener::bind(address).expect("the address is free"));
+  runtime.block_on(first);
+}
+
+#[test]
+fn the_end_of_the_runtime_answers_an_unbind_that_waits() {
+  let (runtime, listener, address) = listen();
+  let mut unbindings = [listener.unbind(), listener.unbind()];
+  assert!(unbindings.iter_mut().all(is_pending), "an `unbind` answers while the task holds the listener");
+  drop(runtime);
+  assert!(!unbindings.iter_mut().any(is_pending), "nobody will ever answer");
+  drop(TcpListener::bind(address).expect("the address is free"));
+}
+
+#[test]
+fn the_end_of_a_listener_tells_of_its_panic() {
+  let (runtime, mut listener, address) = bind();
+  let errors = Arc::new(Errors::default());
+  listener.recorder = Arc::clone(&errors) as Recorder;
+  listener.listen(Box::new(Panics)).expect("it listens");
+  let peer = TcpStream::connect(address).expect("a connection");
+  runtime.block_on(async {
+    while listener.release.has_changed().is_ok() {
+      yield_now().await;
+    }
+  });
+  runtime.block_on(listener.unbind());
+  runtime.block_on(listener.unbind());
+  let errors = errors.0.lock().expect("no test panics with the errors");
+  assert!(matches!(&errors[..], [error] if error.contains("the acceptor fails")), "{errors:?}");
+  drop(TcpListener::bind(address).expect("the address is free"));
+  drop(peer);
 }

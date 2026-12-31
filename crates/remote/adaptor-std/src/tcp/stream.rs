@@ -16,7 +16,9 @@
 
 //! Connections for a stream: the blocking calls run on threads of their own.
 
+mod address_release;
 mod event_queue;
+mod held_listener;
 mod std_bound_listener;
 mod std_incoming_connection;
 mod std_stream_connection;

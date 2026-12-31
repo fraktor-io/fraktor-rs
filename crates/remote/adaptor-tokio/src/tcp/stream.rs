@@ -18,6 +18,7 @@
 
 mod command;
 mod connection_task;
+mod held_listener;
 mod open_socket;
 mod pending_observer;
 mod tokio_bound_listener;

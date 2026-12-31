@@ -17,7 +17,9 @@
 use std::{
   env,
   net::{TcpListener, TcpStream},
-  sync::mpsc::{channel, Sender},
+  sync::mpsc::{channel, Receiver, Sender},
+  task::{Context, Poll, Wake, Waker},
+  thread::Thread,
   time::Instant,
 };
 
@@ -39,6 +41,49 @@ impl ConnectionAcceptor for Panics {
     self.0.send(()).expect("the test listens");
     panic!("the acceptor fails");
   }
+}
+
+/// Keeps the thread of the listener inside `accepted` until the test sends, or goes away.
+struct Holds {
+  entered: Sender<()>,
+  resume: Mutex<Receiver<()>>,
+}
+
+impl ConnectionAcceptor for Holds {
+  fn accepted(&self, _: Box<dyn RemoteTcpIncomingPort>) {
+    self.entered.send(()).expect("the test listens");
+    hold(&self.resume);
+  }
+}
+
+/// Waits until the test sends, or goes away.
+fn hold(resume: &Mutex<Receiver<()>>) {
+  match resume.lock().expect("no test panics with the receiver").recv() {
+    | Ok(()) | Err(_) => {},
+  }
+}
+
+struct Unparks(Thread);
+
+impl Wake for Unparks {
+  fn wake(self: Arc<Self>) {
+    self.0.unpark();
+  }
+}
+
+type Unbinding = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// Polls `unbinding` when it wakes this thread, until it is ready.
+fn wait(mut unbinding: Unbinding) {
+  let (waker, started) = (Waker::from(Arc::new(Unparks(thread::current()))), Instant::now());
+  while unbinding.as_mut().poll(&mut Context::from_waker(&waker)).is_pending() {
+    let left = dilated(Duration::from_secs(10)).checked_sub(started.elapsed()).expect("`unbind` wakes who waits");
+    thread::park_timeout(left);
+  }
+}
+
+fn is_pending(unbinding: &mut Unbinding) -> bool {
+  unbinding.as_mut().poll(&mut Context::from_waker(Waker::noop())) == Poll::Pending
 }
 
 /// `duration` times `FRAKTOR_TEST_TIME_FACTOR`, so that a slow host gets more time.
@@ -103,12 +148,12 @@ fn unbind_ends_the_thread_without_a_connection() {
   let (listener, address, recorder) = listen_out_of_reach();
   let (ended, ends) = channel();
   let unbinding = thread::spawn(move || {
-    drop(listener.unbind());
-    ended.send(()).expect("the test waits");
+    wait(listener.unbind());
+    ended.send(TcpListener::bind(address).map(drop)).expect("the test waits");
   });
-  ends.recv_timeout(dilated(Duration::from_secs(10))).expect("`unbind` returns");
+  let rebinds = ends.recv_timeout(dilated(Duration::from_secs(10))).expect("`unbind` answers");
+  rebinds.expect("the address is free as soon as `unbind` answers");
   unbinding.join().expect("`unbind` does not panic");
-  drop(TcpListener::bind(address).expect("the address is free as soon as `unbind` returns"));
   assert_eq!(recorder.events().last().map(String::as_str), Some("transport_stopped:closed"));
 }
 
@@ -176,6 +221,94 @@ fn the_end_of_a_listener_tells_of_its_panic() {
   // The acceptor may reset the connection before the call comes back.
   drop(TcpStream::connect(listener.address));
   accepts.recv_timeout(dilated(Duration::from_secs(10))).expect("an accepted connection");
-  drop(listener.unbind());
+  wait(listener.unbind());
   assert_eq!(errors(&recorder), 1, "{:?}", recorder.events());
+}
+
+/// A listener whose thread is inside its acceptor. A send, or the drop of the sender, lets the thread go on.
+fn listen_with_a_held_thread() -> (Arc<StdBoundListener>, Arc<RecordingFlightRecorder>, Sender<()>) {
+  let (listener, recorder) = bind();
+  let ((entered, enters), (go_on, resume)) = (channel(), channel());
+  listener.listen(Box::new(Holds { entered, resume: Mutex::new(resume) })).expect("it listens");
+  drop(TcpStream::connect(listener.address));
+  enters.recv_timeout(dilated(Duration::from_secs(10))).expect("an accepted connection");
+  (Arc::new(listener), recorder, go_on)
+}
+
+/// `ServerBinding.unbind` gives every caller the future of one promise (`TcpStages.scala:93-103`), and the address can
+/// be bound again once it completes (`TcpSpec.scala:716-723`) (#3896).
+#[test]
+fn every_caller_of_unbind_waits_until_the_address_is_free() {
+  let (listener, recorder, go_on) = listen_with_a_held_thread();
+  let first = Arc::clone(&listener);
+  let first = thread::spawn(move || wait(first.unbind()));
+  while !listener.is_closed.load(Ordering::Acquire) {
+    thread::yield_now();
+  }
+  let mut second = listener.unbind();
+  assert!(is_pending(&mut second), "the second `unbind` answers while the thread holds the listener");
+  assert!(TcpListener::bind(listener.address).is_err(), "the thread has let go of the address");
+  assert_eq!(listener.listen(Box::new(Nobody)), Err("the listener is unbound".to_owned()));
+  go_on.send(()).expect("the acceptor waits");
+  wait(second);
+  drop(TcpListener::bind(listener.address).expect("the address is free as soon as the second `unbind` is ready"));
+  first.join().expect("the first `unbind` is ready, too");
+  assert!(!is_pending(&mut listener.unbind()), "a late `unbind` has nothing to wait for");
+  assert_eq!(errors(&recorder), 0, "{:?}", recorder.events());
+}
+
+/// The call of the acceptor cannot wait for its own thread, and its future does not say otherwise (#3896).
+#[test]
+fn an_unbind_of_the_acceptor_waits_for_the_end_of_its_thread() {
+  let (listener, recorder) = bind();
+  let (address, kept) = (listener.address, Arc::new(Mutex::new(None)));
+  let ((unbound, unbinds), (go_on, resume), (ended, ends)) = (channel(), channel(), channel());
+  let resume = Mutex::new(resume);
+  let end = move |listener: StdBoundListener| {
+    let mut unbinding = listener.unbind();
+    let has_waited = is_pending(&mut unbinding);
+    unbound.send((listener, unbinding, has_waited)).expect("the test listens");
+    hold(&resume);
+  };
+  let mut held = kept.lock().expect("no test panics with the listener");
+  listener.listen(Box::new(Ends { listener: Arc::clone(&kept), end, ended })).expect("it listens");
+  *held = Some(listener);
+  drop(held);
+  drop(TcpStream::connect(address));
+  let (listener, mut unbinding, has_waited) =
+    unbinds.recv_timeout(dilated(Duration::from_secs(10))).expect("the acceptor waits for its own thread");
+  assert!(has_waited && is_pending(&mut unbinding), "`unbind` answers while its caller holds the listener");
+  assert!(is_pending(&mut listener.unbind()), "another `unbind` answers while the acceptor holds the listener");
+  assert!(TcpListener::bind(address).is_err(), "the thread has let go of the address");
+  go_on.send(()).expect("the acceptor waits");
+  wait(unbinding);
+  drop(TcpListener::bind(address).expect("the address is free as soon as the `unbind` of the acceptor is ready"));
+  ends.recv_timeout(dilated(Duration::from_secs(10))).expect("the acceptor comes back");
+  assert_eq!(errors(&recorder), 0, "{:?}", recorder.events());
+}
+
+#[test]
+fn a_drop_answers_an_unbind_that_waits() {
+  let (listener, recorder, go_on) = listen_with_a_held_thread();
+  let (address, mut unbinding) = (listener.address, listener.unbind());
+  let (dropped, drops) = channel();
+  let dropping = thread::spawn(move || {
+    drop(listener);
+    dropped.send(TcpListener::bind(address).map(drop)).expect("the test waits");
+  });
+  assert!(is_pending(&mut unbinding), "`unbind` answers while the thread holds the listener");
+  go_on.send(()).expect("the acceptor waits");
+  wait(unbinding);
+  let rebinds = drops.recv_timeout(dilated(Duration::from_secs(10))).expect("the drop returns");
+  rebinds.expect("the address is free as soon as the drop returns");
+  dropping.join().expect("the drop does not panic");
+  assert_eq!(recorder.events().iter().filter(|event| *event == "transport_stopped:closed").count(), 1);
+}
+
+#[test]
+fn an_unbind_before_listen_is_ready_at_once() {
+  let (listener, _) = bind();
+  assert!(!is_pending(&mut listener.unbind()), "nobody holds the listener");
+  drop(TcpListener::bind(listener.address).expect("the address is free"));
+  assert!(!is_pending(&mut listener.unbind()), "nobody holds the listener");
 }
