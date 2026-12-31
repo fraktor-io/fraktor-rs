@@ -1,6 +1,6 @@
 /-
 The message `Slf4jLogger` hands on for a log event, as the tracing logger writes it and as the
-typed testkit converts and matches it (#1408). Translated from the Quint models
+typed testkit converts and matches it (#1408), with the throwable the typed testkit keeps (#3877). Translated from the Quint models
 `crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt` (replayed against `TracingLogger` by
 `crates/actor/bundle/tests/tracing_logger_message_mbt_test.rs`) and
 `crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt` (replayed against
@@ -19,6 +19,7 @@ What is translated:
 | typed `Contains`, `Pattern`, `Custom`, `Filter` | `Typed.Needle`, `Typed.Pattern`, `Typed.Custom`, `Typed.Kit` |
 | typed `converted`, `orEmpty`, `containsText`, `patternMatches`, `customHolds`, `matches` | `Typed.converted`, `Typed.orEmpty`, `Typed.containsText`, `Typed.patternMatches`, `Typed.customHolds`, `Typed.kitMatches` |
 | typed `presentMessageIsKept` ...         | `Typed.PresentMessageIsKept` ...         |
+| typed `Throwable`, `thrown`              | `Option Text`, `Typed.thrown`: `none` is `NoThrowable`, `some message` is `Thrown` |
 -/
 
 namespace Slf4jMessage.Spec
@@ -132,6 +133,14 @@ def converted (event : Event) : Text :=
   | .info => if event.message = .missing then .null else event.message
   | .debug => if event.message = .missing then .null else event.message
 
+/-- The throwable of the `LoggingEvent`, by its message (`Slf4jLogger.scala:94-128`). -/
+def thrown (event : Event) : Option Text :=
+  match event.level with
+  | .error => if event.cause = .real then some event.causeMessage else none
+  | .warning => if event.cause ≠ .absent then some event.causeMessage else none
+  | .info => none
+  | .debug => none
+
 /-- `messageOrEmpty`. -/
 def orEmpty (text : Text) : Text := if text = .missing then .empty else text
 
@@ -169,6 +178,22 @@ def WarningTakesAnyCauseMessage (event : Event) : Prop :=
 
 def InfoAndDebugFormatNull (event : Event) : Prop :=
   (event.level = .info ∨ event.level = .debug) → event.message = .missing → converted event = .null
+
+def ThrowableKeepsTheCauseMessage (event : Event) : Prop :=
+  (event.level = .error ∨ event.level = .warning) → event.cause = .real → thrown event = some event.causeMessage
+
+def OnlyAnErrorHidesNoCause (event : Event) : Prop :=
+  event.cause = .noCause →
+    (event.level = .error → thrown event = none) ∧
+    (event.level = .warning → thrown event = some event.causeMessage)
+
+def NoThrowableWithoutCause (event : Event) : Prop :=
+  event.cause = .absent → thrown event = none
+
+/-- The model gives no cause to an info or a debug event, so there it is a case of
+`noThrowableWithoutCause`; here it holds for any cause (`Slf4jLogger.scala:120-128`). -/
+def InfoAndDebugHaveNoThrowable (event : Event) : Prop :=
+  (event.level = .info ∨ event.level = .debug) → thrown event = none
 
 def TextAndPatternReadMissingAsEmpty (event : Event) (kit : Kit) : Prop :=
   converted event = .missing →

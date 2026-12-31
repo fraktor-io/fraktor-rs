@@ -1,7 +1,7 @@
 /-
 Proofs that the message rules satisfy the invariants of the Quint models
 `crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt` and
-`crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt` (#1408), for every event and every
+`crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt` (#1408, #3877), for every event and every
 set of test kit conditions:
 
 | `.qnt`                                             | theorem                                   |
@@ -14,6 +14,9 @@ set of test kit conditions:
 | typed `errorTakesRealCauseMessage`                 | `typed_error_takes_real_cause_message`    |
 | typed `warningTakesAnyCauseMessage`                | `typed_warning_takes_any_cause_message`   |
 | typed `infoAndDebugFormatNull`                     | `typed_info_and_debug_format_null`        |
+| typed `throwableKeepsTheCauseMessage`              | `typed_throwable_keeps_the_cause_message` |
+| typed `onlyAnErrorHidesNoCause`                    | `typed_only_an_error_hides_no_cause`      |
+| typed `noThrowableWithoutCause`                    | `typed_no_throwable_without_cause`, `typed_info_and_debug_have_no_throwable` |
 | typed `textAndPatternReadMissingAsEmpty`           | `typed_text_and_pattern_read_missing_as_empty` |
 
 The Rust code is checked against the same models step by step by the replays the Spec names.
@@ -76,6 +79,26 @@ theorem typed_info_and_debug_format_null (event : Event) : Typed.InfoAndDebugFor
   simp only at hLevel hMessage
   subst hMessage
   rcases hLevel with h | h <;> subst h <;> simp [Typed.converted]
+
+theorem typed_throwable_keeps_the_cause_message (event : Event) : Typed.ThrowableKeepsTheCauseMessage event := by
+  obtain ⟨level, message, cause, causeMessage⟩ := event
+  intro hLevel hCause
+  cases level <;> cases cause <;> simp_all [Typed.thrown]
+
+theorem typed_only_an_error_hides_no_cause (event : Event) : Typed.OnlyAnErrorHidesNoCause event := by
+  obtain ⟨level, message, cause, causeMessage⟩ := event
+  intro hCause
+  cases level <;> cases cause <;> simp_all [Typed.thrown]
+
+theorem typed_no_throwable_without_cause (event : Event) : Typed.NoThrowableWithoutCause event := by
+  obtain ⟨level, message, cause, causeMessage⟩ := event
+  intro hCause
+  cases level <;> cases cause <;> simp_all [Typed.thrown]
+
+theorem typed_info_and_debug_have_no_throwable (event : Event) : Typed.InfoAndDebugHaveNoThrowable event := by
+  obtain ⟨level, message, cause, causeMessage⟩ := event
+  intro hLevel
+  cases level <;> cases cause <;> simp_all [Typed.thrown]
 
 /-- Every condition of the test kit reads a missing text the same way. -/
 theorem missing_reads_as_empty (kit : Typed.Kit) :
