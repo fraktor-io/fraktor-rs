@@ -22,14 +22,14 @@ mod quint_replays {
   mod accumulator_probe;
   mod flow_bench;
 
-  pub(super) use accumulator_probe::{Probe, IN, OUT};
+  pub(super) use accumulator_probe::{Probe, IN};
 }
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes, dsl::Flow, error::StreamError, graph_ops::GraphFlow, operators::AccumulateStage,
   supervision::SupervisionDecider,
 };
-use quint_replays::{Probe, IN, OUT};
+use quint_replays::{Probe, IN};
 use std::io;
 use std::sync::{
   atomic::{AtomicUsize, Ordering},
@@ -109,8 +109,8 @@ fn upstream_failure_waits_for_tail_demand_or_discards_tail_on_cancel() {
     let closed = Arc::new(Mutex::new(vec![]));
     let mut probe = materialize(&tracked_map(closed.clone()), SupervisionDecider::stopping(), false);
     probe.push(2);
-    probe.graph.with_stage_context(0, |cx| cx.fail(OUT, StreamError::from_message("outer failed"))).unwrap();
-    probe.graph.execute(100);
+    let outer = StreamError::from_message("outer failed");
+    probe.fail(outer.clone());
     assert_eq!(*closed.lock().unwrap(), [2]);
     assert!(probe.signals.lock().unwrap().error.is_none());
     assert_eq!(probe.signals.lock().unwrap().values, [2]);
@@ -126,8 +126,7 @@ fn upstream_failure_waits_for_tail_demand_or_discards_tail_on_cancel() {
       assert!(!signals.completed && signals.error.is_none());
     } else {
       assert_eq!(signals.values, [2, -2]);
-      assert!(signals.error.is_some());
-      assert!(signals.error.as_deref().unwrap().contains("outer failed"));
+      assert!(signals.failure.as_ref().is_some_and(|error| error.same_instance(&outer)), "{:?}", signals.failure);
     }
     assert_eq!(*closed.lock().unwrap(), [2]);
   }

@@ -33082,6 +33082,12 @@ nodes:
     - test: non_clone_batch_restarts_without_the_partial_update
       kind: auxiliary
       reason: "Auxiliary Rust test added in #3171 verifying non-Clone &mut batch accumulators drop partial updates on Supervision::Restart."
+    - test: an_error_of_a_user_function_reaches_the_decider_and_the_receiver_as_it_is
+      kind: auxiliary
+      reason: "Auxiliary Rust test added in #3852: the decider and the receiver get the instance that costFn, seed, or aggregate raised, at each of the six places that call them (Ops.scala:1085-1194)."
+    - test: an_upstream_failure_passes_the_batch_as_it_is
+      kind: auxiliary
+      reason: "Auxiliary Rust test added in #3852: an upstream failure passes batch as the same instance and without the decider (GraphStage.scala:2134)."
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchWeightedSpec.scala
