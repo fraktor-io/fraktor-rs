@@ -43,7 +43,34 @@ use crate::kernel::routing::router_config::CustomRouterConfig;
 use crate::kernel::routing::router_config::FromConfig;
 use crate::kernel::routing::router_config::GroupRouterConfig;
 use crate::kernel::routing::router_config::RouterConfig;
-type ActorFactory = Arc<dyn Fn(&mut ActorContext<'_>) -> Box<dyn Actor> + Send + Sync>;
+
+type BuildActor = dyn Fn(&mut ActorContext<'_>) -> Box<dyn Actor> + Send + Sync;
+
+/// What builds the actor of a recipe.
+#[derive(Clone)]
+enum ActorFactory {
+  Given(Arc<BuildActor>),
+  /// Builds the actor of [`Props::empty`]. A cell that stops gets such a recipe
+  /// in place of its own, so making one must not allocate. Pekko's cells share
+  /// one object for that (`ActorCell.terminatedProps`, `ActorCell.scala:387,743`).
+  Empty,
+}
+
+impl ActorFactory {
+  fn given<F>(build: F) -> Self
+  where
+    F: Fn(&mut ActorContext<'_>) -> Box<dyn Actor> + Send + Sync + 'static,
+  {
+    Self::Given(Arc::from(Box::new(build) as Box<BuildActor>))
+  }
+
+  fn build(&self, context: &mut ActorContext<'_>) -> Box<dyn Actor> {
+    match self {
+      | Self::Given(build) => build(context),
+      | Self::Empty => Box::new(EmptyActor),
+    }
+  }
+}
 
 /// Built-in static mailbox identifier stored inline in `Props` padding bytes so
 /// default typed props allocate no `Arc<str>` and add zero bytes to `Props`.
@@ -140,7 +167,7 @@ impl Props {
   /// message `emptyBehavior` does not match. A subscriber that watches
   /// unhandled messages must handle or ignore them.
   pub fn empty() -> Self {
-    Self::new(|| EmptyActor)
+    Self::built_by::<EmptyActor>(ActorFactory::Empty)
   }
 
   /// Creates a recipe from a factory.
@@ -298,9 +325,12 @@ impl Props {
     F: Fn(&mut ActorContext<'_>) -> A + Send + Sync + 'static,
     A: Actor + 'static,
   {
+    Self::built_by::<A>(ActorFactory::given(move |context| Box::new(factory(context))))
+  }
+
+  fn built_by<A: Actor + 'static>(factory: ActorFactory) -> Self {
     Self {
-      factory: Arc::from(Box::new(move |context: &mut ActorContext<'_>| Box::new(factory(context)) as Box<dyn Actor>)
-        as Box<dyn Fn(&mut ActorContext<'_>) -> Box<dyn Actor> + Send + Sync>),
+      factory,
       actor_log_class: ActorLogClass::of::<A>(),
       actor_kind: ActorKind::Classic,
       has_delivery_hooks: false,
@@ -632,14 +662,14 @@ impl Props {
   /// plain cell (`routing/RoutedActorCell.scala:158-162`), so every later
   /// build of it fails instead of running a head without routees.
   pub(crate) fn failing_router_head_when(mut self, failed: impl Fn() -> bool + Send + Sync + 'static) -> Self {
-    let factory = Arc::clone(&self.factory);
-    self.factory = Arc::from(Box::new(move |context: &mut ActorContext<'_>| {
+    let factory = self.factory.clone();
+    self.factory = ActorFactory::given(move |context| {
       assert!(
         !failed(),
         "Router actor can only be used in RoutedActorRef, not in class org.apache.pekko.actor.ActorCell"
       );
-      factory(context)
-    }) as Box<dyn Fn(&mut ActorContext<'_>) -> Box<dyn Actor> + Send + Sync>);
+      factory.build(context)
+    });
     self
   }
 
@@ -660,7 +690,7 @@ impl Props {
   /// spawning individual routees under a router head.
   pub(crate) fn without_router(&self) -> Self {
     Self {
-      factory: Arc::clone(&self.factory),
+      factory: self.factory.clone(),
       actor_log_class: self.actor_log_class,
       actor_kind: self.actor_kind,
       has_delivery_hooks: self.has_delivery_hooks,
@@ -678,7 +708,7 @@ impl Props {
   }
 
   pub(crate) fn create_actor(&self, context: &mut ActorContext<'_>) -> Box<dyn Actor> {
-    (self.factory)(context)
+    self.factory.build(context)
   }
 
   pub(crate) fn actor_log_class(&self) -> ActorLogClass {
@@ -695,7 +725,7 @@ impl Props {
 impl Clone for Props {
   fn clone(&self) -> Self {
     Self {
-      factory: Arc::clone(&self.factory),
+      factory: self.factory.clone(),
       actor_log_class: self.actor_log_class,
       actor_kind: self.actor_kind,
       has_delivery_hooks: self.has_delivery_hooks,
