@@ -18,6 +18,9 @@
 // when the panic of a handler leaves the close, and a task that has failed drops before its failure
 // is logged. A value that such a task keeps may panic in its drop as well.
 //
+// The log of the system asks its filter before it publishes (#3990). A filter that refuses the event
+// leaves the reporter with a failure that nobody else holds, and its drop stays inside as well.
+//
 // Each handler panics once. The report of a refusal at the sender then works, as it does in Pekko
 // for a handler that fails for the first report only.
 //
@@ -29,7 +32,8 @@ module failure_report_drop_rules {
   // fraktor-added: who reports a failure. Each one is a path of its own in the kernel.
   // `BusyScheduler` closes while another task waits, `SchedulerOfLoudTask` closes with a task that
   // keeps a value whose drop panics like that of the failure, `RefusedMailbox` is refused twice at a
-  // send, and `RefusedRun` at the end of a run.
+  // send, and `RefusedRun` at the end of a run. `UncaughtRun` is a run that has failed where no
+  // supervisor answers for it.
   type Reporter =
     | DispatcherTask
     | DispatcherFailure
@@ -50,9 +54,11 @@ module failure_report_drop_rules {
     | InlineExecutor
     | TerminatedSystem
     | EventStream
+    | UncaughtRun
 
-  // fraktor-added: which code of the user panics in the report.
-  type Handler = Quiet | Filter | Subscriber | Sink
+  // fraktor-added: which code of the user panics in the report. `Refusal` is a filter that lets
+  // nothing pass and does not panic.
+  type Handler = Quiet | Filter | Refusal | Subscriber | Sink
 
   // fraktor-added: what reaches the caller of the reporter. `Aborted` stands for the end of the process.
   type Raised = NoPanic | ByHandler | ByDrop | Aborted
@@ -77,6 +83,10 @@ module failure_report_drop_rules {
   pure def isPublisher(reporter: Reporter): bool =
     Set(ThreadOfSystem, ExtensionScheduler, PublishedError, PublishedWarning).contains(reporter)
 
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:190-197
+  pure def asksFilter(reporter: Reporter): bool =
+    isPublisher(reporter) or Set(SystemScheduler, BusyScheduler, SchedulerOfLoudTask, UncaughtRun).contains(reporter)
+
   // fraktor-added: an executor of its own only prints a text, and the subscriber has stopped before
   // the executors of a terminated system shut down.
   pure def hasSubscriber(reporter: Reporter): bool =
@@ -90,7 +100,8 @@ module failure_report_drop_rules {
   // fraktor-added: which code of the user `reporter` runs.
   pure def runs(reporter: Reporter, handler: Handler): bool = match handler {
     | Quiet => true
-    | Filter => isPublisher(reporter) or reporter == RefusedRun
+    | Filter => asksFilter(reporter) or reporter == RefusedRun
+    | Refusal => asksFilter(reporter) or reporter == RefusedRun
     | Subscriber => hasSubscriber(reporter)
     | Sink => hasSink(reporter)
   }
@@ -105,10 +116,19 @@ module failure_report_drop_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1351-1354
   pure def endGoesOn(reporter: Reporter): bool = reporter == TerminatedSystem
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:875-880
+  pure def nobodyHears(reporter: Reporter): bool = reporter == UncaughtRun
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:94-101
   pure def handlerPanicGoesOn(c: Contract): bool = {
-    val staysInside = cellCatches(c.reporter, c.handler) or sendCatches(c.reporter) or endGoesOn(c.reporter)
-    (c.raised == ByHandler) == (c.isReported and c.handler != Quiet and not(staysInside))
+    val staysInside = or {
+      cellCatches(c.reporter, c.handler),
+      sendCatches(c.reporter),
+      endGoesOn(c.reporter),
+      nobodyHears(c.reporter),
+    }
+    val panics = c.handler != Quiet and c.handler != Refusal
+    (c.raised == ByHandler) == (c.isReported and panics and not(staysInside))
   }
 
   // fraktor-added: no panic of a drop leaves the reporter, alone or with that of a handler.
@@ -128,7 +148,7 @@ module failure_report_drop_rules {
   // so is the failure of each of two tasks, unless the panic of a handler ends the reporter before.
   pure def eventsOf(c: Contract): int = {
     val reportsTwice = Set(BusyScheduler, RefusedMailbox, RefusedRun).contains(c.reporter)
-    if (isPublisher(c.reporter) and c.handler == Filter) 0
+    if (asksFilter(c.reporter) and (c.handler == Filter or c.handler == Refusal)) 0
     else if (reportsTwice and (c.handler == Quiet or sendCatches(c.reporter))) 2
     else 1
   }
@@ -177,12 +197,13 @@ module failure_report_drop_boundary {
     OwnExecutor,
     InlineExecutor,
     TerminatedSystem,
-    EventStream
+    EventStream,
+    UncaughtRun
   )
 
   // fraktor-added: every reporter with each code of the user that it runs.
   pure val CASES: Set[Case] =
-    tuples(REPORTERS, Set(Quiet, Filter, Subscriber, Sink), Set(false, true))
+    tuples(REPORTERS, Set(Quiet, Filter, Refusal, Subscriber, Sink), Set(false, true))
       .filter(((r, h, _)) => runs(r, h))
       .map(((r, h, d)) => { reporter: r, handler: h, dropPanics: d })
 
@@ -249,11 +270,13 @@ module failure_report_drop_boundary {
     else { ...s, sunk: s.sunk + 1, raised: if (handler == Sink) ByHandler else NoPanic }
 
   // fraktor-added: one event goes to the log, where `handler` panics.
-  pure def logged(s: State, handler: Handler): State = {
-    val behindFilter = asked(s, handler)
-    val behindStream = published(behindFilter, handler)
-    handedToSink(behindStream, handler)
-  }
+  pure def logged(s: State, handler: Handler): State =
+    if (handler == Refusal) s
+    else {
+      val behindFilter = asked(s, handler)
+      val behindStream = published(behindFilter, handler)
+      handedToSink(behindStream, handler)
+    }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:188-205
   pure def loggedAgain(s: State): State =
@@ -269,14 +292,15 @@ module failure_report_drop_boundary {
   // asked. The dispatcher asks no filter about the end of a run, but the log of the system does.
   pure def reported(s: State): State = {
     val behindTask = if (s.reporter == SchedulerOfLoudTask) { ...s, otherDropped: 1 } else s
-    val first = logged(behindTask, if (s.reporter == RefusedRun and s.handler == Filter) Quiet else s.handler)
+    val asksLater = s.reporter == RefusedRun and (s.handler == Filter or s.handler == Refusal)
+    val first = logged(behindTask, if (asksLater) Quiet else s.handler)
     val last = loggedAgain(first)
     {
       ...last,
       progress: Reported,
       dropped: 1,
       otherDropped: if (s.reporter == BusyScheduler) 1 else last.otherDropped,
-      raised: if (endGoesOn(s.reporter)) NoPanic else last.raised,
+      raised: if (endGoesOn(s.reporter) or nobodyHears(s.reporter)) NoPanic else last.raised,
     }
   }
 
@@ -505,6 +529,26 @@ module failure_report_drop_boundary {
     .then(failWith({ reporter: TerminatedSystem, handler: Sink, dropPanics: true }))
     .then(report)
     .expect(state.raised == NoPanic and state.received == 0 and state.sunk == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:190-197
+  run closeRaisesPanicOfFilterTest = init
+    .then(failWith({ reporter: BusyScheduler, handler: Filter, dropPanics: true }))
+    .then(report)
+    .expect(state.raised == ByHandler and state.received == 0 and state.sunk == 0)
+    .expect(state.dropped == 1 and state.otherDropped == 1 and invariant)
+
+  // fraktor-added: the close goes on behind a failure that the filter refuses (#3990).
+  run refusedFailureGoesQuietlyTest = init
+    .then(failWith({ reporter: SystemScheduler, handler: Refusal, dropPanics: true }))
+    .then(report)
+    .expect(state.raised == NoPanic and state.received == 0 and state.sunk == 0)
+    .expect(state.dropped == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:875-880
+  run uncaughtRunKeepsPanicOfFilterTest = init
+    .then(failWith({ reporter: UncaughtRun, handler: Filter, dropPanics: true }))
+    .then(report)
+    .expect(state.raised == NoPanic and state.received == 0 and state.dropped == 1 and invariant)
 
   // fraktor-added: the panic of a drop alone changes nothing.
   run quietLogHearsNothingOfDropTest = init

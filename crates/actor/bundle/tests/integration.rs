@@ -24,9 +24,11 @@ mod support {
   mod joined_threads_factory;
   mod no_catcher_boundary;
   mod signal;
+  mod spawner_boundary;
   mod split_mix64;
   mod stepped_scheduler;
   mod stepped_scheduler_advance;
+  mod system_log;
 
   pub(super) use circuit_breaker_identified_cases::identified_cases;
   pub(super) use gzip::gzip;
@@ -37,6 +39,7 @@ mod support {
   pub(super) use signal::Signal;
   pub(super) use split_mix64::SplitMix64;
   pub(super) use stepped_scheduler::SteppedScheduler;
+  pub(super) use system_log::{Allowed, LogLine, SystemLog, DISPATCHER};
 }
 
 mod serialization_support {
@@ -382,6 +385,8 @@ mod switch_model_test;
 mod switch_spec;
 mod system_actor_of_test;
 mod system_end_wait_test;
+mod system_log_filter_life_test;
+mod system_log_filter_test;
 mod system_reentry_test;
 mod system_start;
 mod system_termination_test;

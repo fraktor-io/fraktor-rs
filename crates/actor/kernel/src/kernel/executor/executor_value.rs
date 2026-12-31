@@ -104,6 +104,7 @@ use crate::kernel::actor::error::ActorInitializationError;
 use crate::kernel::actor::error::ActorKilledError;
 use crate::kernel::actor::error::ActorSpawnError;
 use crate::kernel::actor::error::WatchMessageMismatchError;
+use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::logging::EventSink;
 use crate::kernel::actor::logging::LogClass;
@@ -598,6 +599,10 @@ pub(crate) struct SharedTables {
   pub(super) arrivals: Option<Arc<ArrivalNotice>>,
   pub(super) root: ActorPath,
   pub(super) event_sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>,
+  /// The filter that the system's own log asks (`ActorSystem.scala:987-994`). The
+  /// event stream lets go of it as its loggers stop, but the scheduler closes later
+  /// and still logs. It runs code of the user, so it is called with no lock held.
+  pub(super) logging_filter: Arc<dyn LoggingFilter>,
   pub(super) control_messages: Arc<LockCell<BTreeSet<TypeId>>>,
   pub(super) dead_letters: Arc<ActorRef>,
   pub(super) dead_letters_shared: Arc<DeadLettersShared>,
@@ -752,7 +757,7 @@ impl Executor {
   ) -> Self {
     let root = provider.root_path().clone();
     let user_guardian_provided = guardian.is_some();
-    let SystemParts { platform, locks, scheduler, failure_catcher: described_catcher, .. } = parts;
+    let SystemParts { platform, locks, logging_filter, scheduler, failure_catcher: described_catcher, .. } = parts;
     let described_catcher = described_catcher.or_else(|| failure_catcher.clone());
     let raw_catcher = failure_catcher;
     let dead_letters_shared = Arc::new(DeadLettersShared::new());
@@ -886,6 +891,7 @@ impl Executor {
         arrivals,
         root,
         event_sink,
+        logging_filter,
         control_messages: Arc::new(LockCell::new(locks.new_lock(), "SharedTables::control_messages", BTreeSet::new())),
         refused_route: SharedTables::dead_letter_route(Arc::clone(&dead_letters_shared), dead_letters.as_ref().clone()),
         refused_system_route: SharedTables::closed_mailbox_route(weak_shared.clone()),

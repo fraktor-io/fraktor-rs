@@ -31,22 +31,25 @@ use super::super::{
   dispatcher_execution_context::DISPATCHER_LOG_SOURCE,
   executor_value::{FailurePayload, SharedTables, ACTOR_LOG_CLASS},
 };
-use crate::kernel::actor::{
-  logging::{Error, Info},
-  scheduler::SchedulerLogEvent,
-  supervision::ErrorCause,
+use crate::kernel::{
+  actor::{
+    logging::{Error, Info, LogEvent},
+    scheduler::SchedulerLogEvent,
+    supervision::ErrorCause,
+  },
+  execution_host::with_quiet_drop,
 };
 
 impl SharedTables {
-  /// Publishes the failure of a task the scheduler ran while it closed to
-  /// the system's log, with the panic as its cause, as Pekko's
-  /// `LightArrayRevolverScheduler.close` logs
-  /// `log.error(e, "exception while executing timer task")`
-  /// (`LightArrayRevolverScheduler.scala:190-197`).
-  /// Publishes what the scheduler reports, as Pekko's
-  /// `LightArrayRevolverScheduler` writes it to the system's log, and as the
-  /// default dispatcher's `reportFailure` publishes the `TimeoutException`
-  /// its `close` throws (`AbstractDispatcher.scala:220-224`).
+  /// Publishes what the scheduler reports.
+  ///
+  /// Pekko's `LightArrayRevolverScheduler` writes it to the system's log, whose
+  /// `error` and `info` ask the logging filter of the system first
+  /// (`LightArrayRevolverScheduler.scala:190-197, 307-323`,
+  /// `ActorSystem.scala:987-996`, `Logging.scala:1238, 1400`). Only the
+  /// `TimeoutException` that its `close` throws is no log line: the default
+  /// dispatcher's `reportFailure` publishes that one without the filter
+  /// (`AbstractDispatcher.scala:220-224`).
   pub(in super::super) fn publish_scheduler_event(&self, event: SchedulerLogEvent) {
     match event {
       | SchedulerLogEvent::TaskFailed { message, cause_type, payload } => {
@@ -56,8 +59,10 @@ impl SharedTables {
         self.publish_timer_failure("exception on LARS’ timer thread", message, cause_type, payload);
       },
       | SchedulerLogEvent::DriverGoesOn => {
-        let info = Info::new(self.root_guardian.path().to_string(), ACTOR_LOG_CLASS, "starting new LARS thread");
-        self.publish_scheduler_info(info);
+        let source = self.root_guardian.path().to_string();
+        if self.logging_filter.is_info_enabled(None, &source) {
+          self.publish_scheduler_info(Info::new(source, ACTOR_LOG_CLASS, "starting new LARS thread"));
+        }
       },
       | SchedulerLogEvent::DriverRestartFailed { message, cause_type, payload } => {
         self.publish_timer_failure("LARS cannot start new thread, ship’s going down!", message, cause_type, payload);
@@ -89,6 +94,8 @@ impl SharedTables {
     }
   }
 
+  /// The filter is code of the user, as a subscriber is, so the failure is kept while it is asked.
+  /// The drop of a failure that it refuses fails nobody either.
   fn publish_timer_failure(
     &self,
     text: &str,
@@ -106,6 +113,10 @@ impl SharedTables {
     if let Some(payload) = payload {
       error = error.with_captured_cause(ErrorCause::from_payload(payload));
     }
-    self.publish_failure_event(error);
+    with_quiet_drop(error, |error| {
+      if self.logging_filter.is_error_enabled(None, error.log_source()) {
+        self.publish_failure_event(error.clone());
+      }
+    });
   }
 }

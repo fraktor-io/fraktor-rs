@@ -130,10 +130,20 @@ const STREAM_AND_SINK: [(Handler, Shown); 3] = [
   (Handler::Sink, shown(1, 1, Raised::ByHandler)),
 ];
 
+/// The scheduler writes to the log of the system, which asks the filter first (#3990).
+const FILTER_STREAM_AND_SINK: [(Handler, Shown); 5] = [
+  (Handler::Quiet, shown(1, 1, Raised::NoPanic)),
+  (Handler::Filter, shown(0, 0, Raised::ByHandler)),
+  (Handler::Refusal, shown(0, 0, Raised::NoPanic)),
+  (Handler::Subscriber, shown(1, 0, Raised::ByHandler)),
+  (Handler::Sink, shown(1, 1, Raised::ByHandler)),
+];
+
 /// A publisher asks its filter, and then hands the event to the event stream.
-const FILTER_AND_STREAM: [(Handler, Shown); 3] = [
+const FILTER_AND_STREAM: [(Handler, Shown); 4] = [
   (Handler::Quiet, shown(1, 0, Raised::NoPanic)),
   (Handler::Filter, shown(0, 0, Raised::ByHandler)),
+  (Handler::Refusal, shown(0, 0, Raised::NoPanic)),
   (Handler::Subscriber, shown(1, 0, Raised::ByHandler)),
 ];
 
@@ -164,7 +174,7 @@ fn a_task_failure_given_to_the_task_executor() {
 
 #[test]
 fn a_task_of_the_system_scheduler() {
-  assert_reports("a_task_of_the_system_scheduler", Reporter::SystemScheduler, &STREAM_AND_SINK);
+  assert_reports("a_task_of_the_system_scheduler", Reporter::SystemScheduler, &FILTER_STREAM_AND_SINK);
 }
 
 /// The panic of a handler leaves the scheduler, which drops the tasks that still wait.
@@ -172,6 +182,8 @@ fn a_task_of_the_system_scheduler() {
 fn a_scheduler_with_another_task() {
   let expected = [
     (Handler::Quiet, Shown { other_dropped: 1, ..shown(2, 2, Raised::NoPanic) }),
+    (Handler::Filter, Shown { other_dropped: 1, ..shown(0, 0, Raised::ByHandler) }),
+    (Handler::Refusal, Shown { other_dropped: 1, ..shown(0, 0, Raised::NoPanic) }),
     (Handler::Subscriber, Shown { other_dropped: 1, ..shown(1, 0, Raised::ByHandler) }),
     (Handler::Sink, Shown { other_dropped: 1, ..shown(1, 1, Raised::ByHandler) }),
   ];
@@ -181,7 +193,7 @@ fn a_scheduler_with_another_task() {
 /// The task drops behind its run and before the log is asked, while the failure waits for the log.
 #[test]
 fn a_scheduler_with_a_task_that_panics_as_it_drops() {
-  let expected = STREAM_AND_SINK.map(|(handler, shown)| (handler, Shown { other_dropped: 1, ..shown }));
+  let expected = FILTER_STREAM_AND_SINK.map(|(handler, shown)| (handler, Shown { other_dropped: 1, ..shown }));
   assert_reports("a_scheduler_with_a_task_that_panics_as_it_drops", Reporter::SchedulerOfLoudTask, &expected);
 }
 
@@ -216,6 +228,14 @@ fn the_last_hook_of_an_actor() {
   assert_reports("the_last_hook_of_an_actor", Reporter::StoppedActor, &expected);
 }
 
+/// Nobody hears of a panic in the handler of uncaught failures (`ActorSystem.scala:875-880`), as Java
+/// ignores what such a handler throws.
+#[test]
+fn a_run_that_fails_uncaught() {
+  let expected = FILTER_STREAM_AND_SINK.map(|(handler, shown)| (handler, Shown { raised: Raised::NoPanic, ..shown }));
+  assert_reports("a_run_that_fails_uncaught", Reporter::UncaughtRun, &expected);
+}
+
 /// The dispatcher reports the refusal, and the send reports what came out of the dispatcher: the
 /// refusal again, or the panic of the handler, which panics once.
 #[test]
@@ -234,6 +254,7 @@ fn a_mailbox_that_is_refused_twice_behind_a_run() {
   let expected = [
     (Handler::Quiet, shown(2, 2, Raised::NoPanic)),
     (Handler::Filter, shown(1, 1, Raised::ByHandler)),
+    (Handler::Refusal, shown(1, 1, Raised::NoPanic)),
     (Handler::Subscriber, shown(1, 0, Raised::ByHandler)),
     (Handler::Sink, shown(1, 1, Raised::ByHandler)),
   ];
@@ -294,19 +315,21 @@ impl Case {
   /// Every report of the model: each reporter with each handler that it runs.
   fn all() -> Vec<Self> {
     let sent = [Handler::Quiet, Handler::Subscriber, Handler::Sink].as_slice();
-    let published = [Handler::Quiet, Handler::Filter, Handler::Subscriber].as_slice();
+    let published = [Handler::Quiet, Handler::Filter, Handler::Refusal, Handler::Subscriber].as_slice();
+    let logged = [Handler::Quiet, Handler::Filter, Handler::Refusal, Handler::Subscriber, Handler::Sink].as_slice();
     let handlers = [
       (Reporter::DispatcherTask, sent),
       (Reporter::DispatcherFailure, sent),
       (Reporter::DispatcherTaskFailure, sent),
       (Reporter::ExecutorFailure, sent),
       (Reporter::ExecutorTaskFailure, sent),
-      (Reporter::SystemScheduler, sent),
-      (Reporter::BusyScheduler, sent),
-      (Reporter::SchedulerOfLoudTask, sent),
+      (Reporter::SystemScheduler, logged),
+      (Reporter::BusyScheduler, logged),
+      (Reporter::SchedulerOfLoudTask, logged),
       (Reporter::StoppedActor, sent),
       (Reporter::RefusedMailbox, sent),
-      (Reporter::RefusedRun, &[Handler::Quiet, Handler::Filter, Handler::Subscriber, Handler::Sink]),
+      (Reporter::RefusedRun, logged),
+      (Reporter::UncaughtRun, logged),
       (Reporter::ThreadOfSystem, published),
       (Reporter::ExtensionScheduler, published),
       (Reporter::PublishedError, published),

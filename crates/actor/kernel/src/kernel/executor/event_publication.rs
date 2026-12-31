@@ -61,18 +61,32 @@ const FAILED_SEND: &str = "swallowing exception during message send";
 impl SharedTables {
   /// Reports `failure`, a panic that no actor answers for, as Pekko's uncaught
   /// exception handler does: the system logs it with the name of the thread
-  /// (`ActorSystem.scala:875-880,992-994`). On a host that cannot name it, the
-  /// tag of the execution context stands there ([`EventThread::into_label`]). A
-  /// completed run reports nothing.
+  /// (`ActorSystem.scala:875-880,992-994`), when its logging filter lets an error
+  /// pass (`Logging.scala:1247`). On a host that cannot name it, the tag of the
+  /// execution context stands there ([`EventThread::into_label`]). A completed run
+  /// reports nothing.
+  ///
+  /// A filter that panics is caught, as a subscriber is, and the failure is not logged.
   pub(super) fn report_uncaught_error(&self, failure: RunOutcome, catcher: &dyn FailureCatcher) {
     let RunOutcome::Failed { message, cause_type, payload } = failure else {
       return;
     };
+    let source = system_log_source(self.root.root().address().system());
+    let mut is_enabled = false;
+    let asked = catcher.run(&mut || is_enabled = self.logging_filter.is_error_enabled(None, &source));
+    if let RunOutcome::Failed { payload: Some(thrown), .. } = asked {
+      Self::drop_caught(thrown, catcher);
+    }
+    if !is_enabled {
+      if let Some(payload) = payload {
+        Self::drop_caught(payload, catcher);
+      }
+      return;
+    }
     let text = format!(
       "Uncaught error from thread [{}]",
       EventThread::current().map(EventThread::into_label).unwrap_or_default()
     );
-    let source = system_log_source(self.root.root().address().system());
     let error = Error::with_cause_and_message(String::from(cause_type), message, source, SYSTEM_LOG_CLASS, Some(&text));
     self.report_caught_failure(error, payload, catcher);
   }
@@ -274,13 +288,18 @@ impl SharedTables {
   }
 
   /// Installs the event stream the system publishes its own events to.
+  ///
+  /// The scheduler may have raised its tick before the system had a stream. It
+  /// warns of that now, if the logging filter lets a warning pass
+  /// (`LightArrayRevolverScheduler.scala:63-91`).
   pub(crate) fn set_event_stream(&self, stream: EventStream) {
     self.dispatcher_task_executor.set_event_stream(stream.clone());
     self.dispatcher_execution_context.set_event_stream(stream.clone());
     let (previous, tick_duration_warning) =
       self.inner.with(|s| (s.event_stream.replace(stream), s.tick_duration_warning.take()));
     drop(previous);
-    if let Some(warning) = tick_duration_warning {
+    let asks = |_: &String| self.logging_filter.is_warning_enabled(None, &self.root_guardian.path().to_string());
+    if let Some(warning) = tick_duration_warning.filter(asks) {
       self.publish_warning(&self.root_guardian, &warning);
     }
   }

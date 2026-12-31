@@ -16,7 +16,7 @@
 
 //! Failures whose `Drop` panics, reported to a log handler that panics as well (#3960).
 
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::error::Error as StdError;
 use std::fmt;
 use std::panic::{catch_unwind, panic_any, resume_unwind, AssertUnwindSafe};
@@ -33,13 +33,14 @@ use fraktor_actor_kernel::kernel::actor::logging::filter::{LoggingFilter, Loggin
 use fraktor_actor_kernel::kernel::actor::logging::{
   ActorLogClass, Error, EventSink, LogClass, LogEvent, LogLevel, LogPublisher, LoggerSpec, LoggersSetup, Warning,
 };
+use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, Scheduler, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::EventClass;
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::message::{Message, MessageEnvelope};
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
@@ -101,9 +102,11 @@ pub(crate) enum Reporter {
   EventStream,
   /// An actor whose last hook has failed.
   StoppedActor,
+  /// A run of an actor that has failed where no supervisor answers for it.
+  UncaughtRun,
 }
 
-/// Which part of the log panics.
+/// Which part of the log panics, or refuses the event.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(tag = "tag")]
 pub(crate) enum Handler {
@@ -111,6 +114,8 @@ pub(crate) enum Handler {
   Sink,
   Subscriber,
   Filter,
+  /// The filter lets no error and no warning pass.
+  Refusal,
 }
 
 /// Which panic has reached the catcher around the reporter.
@@ -197,7 +202,7 @@ struct Asked(Arc<Log>);
 impl LoggingFilter for Asked {
   fn is_error_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
     self.0.pass(Handler::Filter);
-    true
+    self.0.panics != Handler::Refusal
   }
 
   fn is_warning_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool {
@@ -369,6 +374,36 @@ impl Actor for Idle {
       | Some(fault) => panic_any(fault),
       | None => Ok(()),
     }
+  }
+}
+
+/// Has a receive timeout, so the kernel looks at it for each message.
+struct Waiting;
+
+impl Actor for Waiting {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.set_receive_timeout(ReceiveTimeoutSetting::Finite(NEVER));
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// Fails when the receive timeout is looked at, which Pekko does outside the `try` of the actor
+/// (`ActorCell.scala:568-585`).
+struct Timeless(Mutex<Option<Fault>>);
+
+impl MessageEnvelope for Timeless {
+  type Message = String;
+
+  fn message_type_id(&self) -> TypeId {
+    TypeId::of::<String>()
+  }
+
+  fn receive_timeout_type_id(&self) -> TypeId {
+    panic_any(self.0.lock().expect("one reader").take().expect("one failure"))
   }
 }
 
@@ -592,6 +627,13 @@ fn hand_over(system: &mut ActorSystem, log: &Arc<Log>, threads: &Threads, report
       system.run_until_idle();
       arm();
       system.stop(&actor);
+      system.run_until_idle();
+    },
+    | Reporter::UncaughtRun => {
+      let actor = system.actor_of(Props::new(|| Waiting));
+      system.run_until_idle();
+      arm();
+      actor.tell(Message::from_envelope(Timeless(Mutex::new(Some(fault)))), actor.no_sender());
       system.run_until_idle();
     },
   }
