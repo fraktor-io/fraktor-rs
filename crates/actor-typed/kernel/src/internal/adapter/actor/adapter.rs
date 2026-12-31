@@ -46,7 +46,6 @@ use crate::{
       actor::{ActorAdapterState, ActorContextAdapter, ComposedStoppingBehavior, TypeMismatchMessage},
       carried::{CarriedMessage, ErasedCarriedMessage},
       guardian::GuardianStartupBehavior,
-      logger::KernelActorLogger,
       AdaptMessage, AdaptWithRegisteredMessageAdapter, ErasedWatchMessage,
     },
     behavior::PartialAnyReceive,
@@ -231,9 +230,10 @@ impl<T: Send + 'static> ActorAdapter<T> {
       let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
       self.behavior.interpret_message_in_place(&mut context, slot)?
     };
-    self.next(classic, next, || {
-      Some(slot.take().map_or_else(CarriedMessage::<T>::empty, CarriedMessage::new).into_message())
-    })
+    if self.next(classic, next)? {
+      classic.unhandled(slot.take().map_or_else(CarriedMessage::<T>::empty, CarriedMessage::new).into_message());
+    }
+    Ok(())
   }
 
   fn handle_any_message(
@@ -255,7 +255,9 @@ impl<T: Send + 'static> ActorAdapter<T> {
     };
     match interpreted {
       | PartialAnyReceive::Handled(next) => {
-        self.next(classic, next, || Some(CarriedMessage::<T>::empty().into_message()))
+        if self.next(classic, next)? {
+          classic.unhandled(CarriedMessage::<T>::empty().into_message());
+        }
       },
       | PartialAnyReceive::Unhandled(declined) => {
         let envelope = if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
@@ -266,9 +268,12 @@ impl<T: Send + 'static> ActorAdapter<T> {
             | Err(erased) => CarriedMessage::new(erased).into_message(),
           }
         };
-        self.next(classic, Behavior::unhandled(), || Some(envelope))
+        if self.next(classic, Behavior::unhandled())? {
+          classic.unhandled(envelope);
+        }
       },
     }
+    Ok(())
   }
 
   fn handle_type_mismatch(
@@ -292,10 +297,14 @@ impl<T: Send + 'static> ActorAdapter<T> {
       let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
       self.behavior.interpret_any_message_partial(&mut context, Box::new(mismatch))?
     };
-    match interpreted {
-      | PartialAnyReceive::Handled(next) => self.next(classic, next, || Some(message)),
-      | PartialAnyReceive::Unhandled(_) => self.next(classic, Behavior::unhandled(), || Some(message)),
+    let next = match interpreted {
+      | PartialAnyReceive::Handled(next) => next,
+      | PartialAnyReceive::Unhandled(_) => Behavior::unhandled(),
+    };
+    if self.next(classic, next)? {
+      classic.unhandled(message);
     }
+    Ok(())
   }
 
   fn adapt_and_handle(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
@@ -395,7 +404,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
       let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
       self.behavior.interpret_signal(&mut context, signal)?
     };
-    self.next(classic, next, || None)
+    self.next(classic, next).map(drop)
   }
 
   fn handle_supervisor_signal(
@@ -415,33 +424,26 @@ impl<T: Send + 'static> ActorAdapter<T> {
       let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
       self.behavior.interpret_supervisor_signal(&mut context, signal)?
     };
-    self.next(classic, next, || None)
+    self.next(classic, next).map(drop)
   }
 
   /// Moves on to `next`, the behavior the current behavior returned for an
-  /// input, and builds the message envelope only when the
-  /// behavior left it unhandled.
+  /// input, and tells whether the behavior left that input unhandled.
   ///
-  /// The envelope holds the message a behavior gave back, and is empty when
-  /// the behavior took the message by value. A signal has none.
+  /// The caller then builds the envelope for the unhandled message. It holds the
+  /// message a behavior gave back, and is empty when the behavior took the
+  /// message by value. A signal has none. This function takes no closure for
+  /// that, because each message type would get a copy of it for each closure.
   ///
   /// Mirrors `ActorAdapter.next` with `Behavior.canonicalize`: `same` and
   /// `unhandled` keep the current behavior as it is, without resolving it
   /// again.
-  fn next(
-    &mut self,
-    classic: &mut ClassicActorContext<'_>,
-    next: Behavior<T>,
-    unhandled: impl FnOnce() -> Option<Message>,
-  ) -> Result<(), ActorError> {
+  fn next(&mut self, classic: &mut ClassicActorContext<'_>, next: Behavior<T>) -> Result<bool, ActorError> {
     match NextBehaviorStep::of(next.tag()) {
       | NextBehaviorStep::KeepCurrent => {},
       | NextBehaviorStep::Unhandled => {
         self.clear_behavior_on_failure(classic);
-        if let Some(message) = unhandled() {
-          classic.unhandled(message);
-        }
-        return Ok(());
+        return Ok(true);
       },
       | NextBehaviorStep::Fail => {
         if let Some(cause) = next.failed_cause() {
@@ -473,7 +475,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
       | NextBehaviorStep::Replace => self.move_on_to(classic, next),
     }
     self.clear_behavior_on_failure(classic);
-    Ok(())
+    Ok(false)
   }
 
   /// Runs `next` from here on, and drops the behavior before it.
@@ -485,11 +487,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// Drops each value of the user that `behavior` owns by itself, and publishes each panic as an
   /// `Error` of the actor. In Pekko the garbage collector takes them, so a panic fails nobody.
   fn release(&self, classic: &ClassicActorContext<'_>, behavior: Behavior<T>) {
-    behavior.release(&mut |payload| {
-      let cold = self.state.ensure_cold();
-      let log = cold.logger.get_or_init(|| Box::new(KernelActorLogger::from_classic(classic)));
-      UserDrop::publish(log.as_ref(), payload);
-    });
+    behavior.release(&mut |payload| UserDrop::publish(self.state.logger(classic), payload));
   }
 
   /// Cancels every timer of the actor.
@@ -554,7 +552,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
       // asks the timers with `ctx.log` before the behavior sees a `TimerMsg`
       // and drops one they no longer stand for.
       let cold = self.state.ensure_cold();
-      let log = cold.logger.get_or_init(|| Box::new(KernelActorLogger::from_classic(classic))).as_ref();
+      let log = self.state.logger(classic);
       let payload = match cold.timers.as_ref() {
         | Some(timers) => timers.intercept(log, timer),
         | None => {

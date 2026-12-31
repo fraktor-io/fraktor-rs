@@ -359,7 +359,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   /// Mirrors `ActorContextImpl.log`, whose `loggingContext` makes the logger
   /// the first time it is asked for.
   fn log(&self) -> &dyn ActorLogger {
-    self.state.ensure_cold().logger.get_or_init(|| Box::new(KernelActorLogger::from_classic(self.classic))).as_ref()
+    self.state.logger(self.classic)
   }
 
   /// Mirrors `ActorContextImpl.setLoggerName`, which makes the logger first

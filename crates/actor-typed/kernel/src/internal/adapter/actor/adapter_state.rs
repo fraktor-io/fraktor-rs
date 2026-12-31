@@ -22,11 +22,14 @@ use core::cell::OnceCell;
 use fraktor_actor_kernel::kernel::actor::{
   actor_ref::ActorRef as ClassicActorRef,
   supervision::{ActorKind, Directive, FailureCause, SupervisionContext, SupervisorStrategy},
+  ActorContext as ClassicActorContext,
 };
 use fraktor_actor_typed_domain::supervision::ChildFailureDecision;
 
 use crate::internal::{
-  adapter::actor::ActorAdapterColdState, supervision::TypedActorFailedError, timer::actor::ActorTimersHandle,
+  adapter::{actor::ActorAdapterColdState, logger::KernelActorLogger},
+  supervision::TypedActorFailedError,
+  timer::actor::ActorTimersHandle,
 };
 
 #[cfg(test)]
@@ -71,6 +74,11 @@ impl<T: 'static> ActorAdapterState<T> {
   #[inline]
   pub(crate) fn ensure_cold(&self) -> &ActorAdapterColdState<T> {
     self.cold.get_or_init(|| Box::new(ActorAdapterColdState::new())).as_ref()
+  }
+
+  /// Returns the logger of the actor, which it makes the first time it is asked for.
+  pub(crate) fn logger(&self, classic: &ClassicActorContext<'_>) -> &KernelActorLogger {
+    self.ensure_cold().logger.get_or_init(|| Box::new(KernelActorLogger::from_classic(classic)))
   }
 
   /// Mutably returns the cold state, allocating it on first use.

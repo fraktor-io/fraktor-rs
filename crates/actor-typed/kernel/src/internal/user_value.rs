@@ -18,7 +18,6 @@
 
 use core::{mem::needs_drop, ops::Deref};
 
-use fraktor_actor_kernel::kernel::ignore_unwind;
 use fraktor_actor_port::PanicPayload;
 
 use crate::internal::UserDrop;
@@ -41,13 +40,22 @@ impl<V> UserValue<V> {
   }
 
   pub(crate) fn into_inner(mut self) -> V {
-    self.0.take().expect("the value stays until its owner goes")
+    let Some(value) = self.0.take() else { gone() };
+    value
   }
 
   /// Drops the value, and hands the panic of its `Drop` to `lost`.
   pub(crate) fn release(mut self, lost: &mut dyn FnMut(PanicPayload)) {
-    UserDrop::release(self.0.take(), lost);
+    if const { needs_drop::<V>() } {
+      UserDrop::empty(&mut self.0, lost);
+    }
   }
+}
+
+/// Fails for a value that is gone, which only its owner could still read.
+#[cold]
+fn gone() -> ! {
+  panic!("the value stays until its owner goes")
 }
 
 impl<V> Deref for UserValue<V> {
@@ -55,14 +63,15 @@ impl<V> Deref for UserValue<V> {
 
   #[inline]
   fn deref(&self) -> &V {
-    self.0.as_ref().expect("the value stays until its owner goes")
+    let Some(value) = &self.0 else { gone() };
+    value
   }
 }
 
 impl<V> Drop for UserValue<V> {
   fn drop(&mut self) {
-    if needs_drop::<V>() && self.0.is_some() {
-      ignore_unwind(|| drop(self.0.take()));
+    if const { needs_drop::<V>() } {
+      UserDrop::empty(&mut self.0, &mut UserDrop::discard);
     }
   }
 }

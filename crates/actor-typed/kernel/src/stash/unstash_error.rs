@@ -20,7 +20,7 @@ use alloc::{format, string::String};
 use core::{error::Error, fmt};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_port::execution_host;
+use fraktor_actor_port::{execution_host, PanicPayload};
 
 use crate::{behavior::Behavior, context::ActorContext, internal::supervision::FailureMatcher, stash::CaughtFailure};
 
@@ -82,7 +82,17 @@ impl UnstashError {
   /// caller to look at.
   pub(crate) fn catching(body: impl FnOnce() -> Result<(), ActorError>) -> Result<(), CaughtFailure> {
     let (mut body, mut outcome) = (Some(body), None);
-    match execution_host().catch(&mut || outcome = body.take().map(|run| run())) {
+    let caught = execution_host().catch(&mut || {
+      if let Some(run) = body.take() {
+        outcome = Some(run());
+      }
+    });
+    Self::caught(caught, outcome)
+  }
+
+  /// Tells how a body ended. It is apart from [`Self::catching`], which is compiled for each body.
+  fn caught(caught: Result<(), PanicPayload>, outcome: Option<Result<(), ActorError>>) -> Result<(), CaughtFailure> {
+    match caught {
       | Ok(()) => match outcome {
         | Some(returned) => returned.map_err(CaughtFailure::Returned),
         | None => Err(CaughtFailure::Returned(ActorError::message("intercepted closure did not run"))),
