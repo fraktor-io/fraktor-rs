@@ -124,6 +124,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "bidi_atop_identity_mbt_test",
       "--test",
+      "clone_host_mbt_test",
+      "--test",
       "graph_dsl_topology_mbt_test",
       "--test",
       "map_async_slot_pool_mbt_test",
