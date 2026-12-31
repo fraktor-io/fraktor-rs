@@ -347,7 +347,7 @@ impl World {
     self.system.run_until_idle();
     self.delivered.clear();
     self.senders.clear();
-    for (who, from) in self.inbox.try_iter().collect::<Vec<_>>() {
+    for (who, from) in self.inbox.try_iter() {
       self.delivered.push(who);
       self.senders.insert(match from {
         | None => Sender::NoSender,
@@ -360,7 +360,7 @@ impl World {
     self.start_debugs = self.debugs.try_iter().collect();
     self.asked_from.clear();
     let logger = &self.recipients[Recipient::Logger as usize];
-    for from in self.asks.try_iter().collect::<Vec<_>>() {
+    for from in self.asks.try_iter() {
       self.asked_from.insert(match from {
         | Some(from) if &from == logger => Asker::LoggerItself,
         | Some(from) if from.path().elements().first().map(String::as_str) == Some("temp") => Asker::TemporaryReply,

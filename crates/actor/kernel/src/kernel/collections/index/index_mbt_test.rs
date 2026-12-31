@@ -161,18 +161,14 @@ impl UserCode {
     // sees it as the caller's lock.
     let seen_table = index.table.try_with(|table| Arc::clone(table));
     let holds_lock = seen_table.is_none();
-    let remaining_in_attempt = seen_table
-      .as_ref()
-      .and_then(|table| table.get(&active_key))
-      .map(|values| {
-        let mut total_calls = 0usize;
-        let _ = values.binary_search_by(|candidate| {
-          total_calls += 1;
-          (**candidate).cmp(&target)
-        });
-        total_calls.saturating_sub(1)
-      })
-      .unwrap_or(0);
+    let remaining_in_attempt = seen_table.as_ref().and_then(|table| table.get(&active_key)).map_or(0, |values| {
+      let mut total_calls = 0usize;
+      let _ = values.binary_search_by(|candidate| {
+        total_calls += 1;
+        (**candidate).cmp(&target)
+      });
+      total_calls.saturating_sub(1)
+    });
     self.ack(Ack::InUserCode { holds_lock });
     while let Some(cmd) = self.recv() {
       match cmd {
@@ -265,7 +261,7 @@ impl IndexDriver {
   }
 
   fn exchange(&mut self, cmd: Cmd, name: &str) -> Result<Ack> {
-    let sent = self.cmd_tx.as_ref().map(|tx| tx.send(cmd).is_ok()).unwrap_or(false);
+    let sent = self.cmd_tx.as_ref().is_some_and(|tx| tx.send(cmd).is_ok());
     if !sent {
       return Err(io::Error::other(format!("the index worker is gone before `{name}`")).into());
     }

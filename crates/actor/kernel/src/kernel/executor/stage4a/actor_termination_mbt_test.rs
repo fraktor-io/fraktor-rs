@@ -291,7 +291,7 @@ fn actor_name(name: &str) -> &'static str {
 /// The quoted name and the other arguments of an action.
 fn parse(action: &str) -> (&str, &'static str, Vec<String>) {
   let kind = action.split('(').next().unwrap_or(action);
-  let name = action.split('"').nth(1).map(actor_name).unwrap_or(ROOT);
+  let name = action.split('"').nth(1).map_or(ROOT, actor_name);
   let args = action
     .split_once(')')
     .and_then(|(head, _)| head.split_once('('))
