@@ -147,6 +147,75 @@ inductive cargo_mutants.Fault where
 | Timeout : cargo_mutants.Fault
 | Missed : cargo_mutants.Fault
 
+/-- [workflows_domain::check_tests_setup::SetupAction]
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 10:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive check_tests_setup.SetupAction where
+| Checkout : check_tests_setup.SetupAction
+| WorkspaceRust : check_tests_setup.SetupAction
+| RustCache : check_tests_setup.SetupAction
+| CargoBuildJobs : check_tests_setup.SetupAction
+| DownloadArtifact : check_tests_setup.SetupAction
+| Other : check_tests_setup.SetupAction
+
+/-- [workflows_domain::check_tests_setup::CommandWord]
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 22:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive check_tests_setup.CommandWord where
+| Makers : check_tests_setup.CommandWord
+| Download : check_tests_setup.CommandWord
+| InstallNextest : check_tests_setup.CommandWord
+| Uv : check_tests_setup.CommandWord
+| Uvx : check_tests_setup.CommandWord
+| Other : check_tests_setup.CommandWord
+
+/-- [workflows_domain::registry_cache::RegistryCacheFault]
+    Source: 'workflows-domain/src/registry_cache.rs', lines 42:0-54:1
+    Visibility: public -/
+@[discriminant isize]
+inductive registry_cache.RegistryCacheFault where
+| StepCount : registry_cache.RegistryCacheFault
+| Workspaces : registry_cache.RegistryCacheFault
+| AfterBuildJobs : registry_cache.RegistryCacheFault
+| Conditional : registry_cache.RegistryCacheFault
+| SharedKey : registry_cache.RegistryCacheFault
+| Targets : registry_cache.RegistryCacheFault
+
+/-- [workflows_domain::check_tests_setup::SetupFault]
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 34:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive check_tests_setup.SetupFault where
+| UnusedAction : Std.Usize → check_tests_setup.SetupFault
+| ShardTool : Std.Usize → check_tests_setup.SetupFault
+| Cache : registry_cache.RegistryCacheFault → check_tests_setup.SetupFault
+
+/-- [workflows_domain::registry_cache::WorkspaceUse]
+    Source: 'workflows-domain/src/registry_cache.rs', lines 22:0-27:1
+    Visibility: public -/
+structure registry_cache.WorkspaceUse where
+  listed : Std.Usize
+  built : Bool
+
+/-- [workflows_domain::registry_cache::CacheStep]
+    Source: 'workflows-domain/src/registry_cache.rs', lines 8:0-18:1
+    Visibility: public -/
+structure registry_cache.CacheStep where
+  «at» : Std.Usize
+  conditional : Bool
+  own_key : Bool
+  keeps_targets : Bool
+
+/-- [workflows_domain::registry_cache::CacheUse]
+    Source: 'workflows-domain/src/registry_cache.rs', lines 31:0-38:1
+    Visibility: public -/
+structure registry_cache.CacheUse where
+  steps : Slice registry_cache.CacheStep
+  workspaces : Slice registry_cache.WorkspaceUse
+  jobs_at : Option Std.Usize
+
 /-- [workflows_domain::heavy::last_outcome::LastOutcome]
     Source: 'workflows-domain/src/heavy/last_outcome.rs', lines 6:0-12:1
     Visibility: public -/

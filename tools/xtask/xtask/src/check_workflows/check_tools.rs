@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{
-  collections::{BTreeMap, BTreeSet},
-  error::Error,
-  ops::RangeInclusive,
-};
+use std::{collections::BTreeMap, error::Error, ops::RangeInclusive};
 
 use check_domain::matrix_plan::MatrixSize;
 use serde_json::{json, Value};
@@ -13,7 +9,7 @@ use workflows_domain::{
   SELECT_TOOLS,
 };
 
-use super::{cargo_jobs::job_uses_cargo_build_jobs, matrix_plan, Check};
+use super::{cargo_jobs::job_uses_cargo_build_jobs, matrix_plan, registry_cache::JobCache, Check};
 
 /// The shards of the largest matrix. Each of them needs an output for its receipt.
 pub(super) fn most_shards() -> RangeInclusive<u32> {
@@ -225,36 +221,6 @@ fn has_shard_step(steps: &[Value], expected: &ShardStep) -> bool {
   })
 }
 
-/// The workspaces that the steps name with `--manifest-path`.
-fn built_workspaces(steps: &[Value]) -> BTreeSet<&str> {
-  steps
-    .iter()
-    .filter_map(|step| step["run"].as_str())
-    .flat_map(|run| run.split_whitespace().skip_while(|word| *word != "--manifest-path"))
-    .filter_map(|word| word.strip_suffix("/Cargo.toml"))
-    .collect()
-}
-
-/// One registry-only cache, for exactly the workspaces that the job builds. It comes
-/// before `cargo-build-jobs`, whose `CARGO_BUILD_JOBS` would split the key by the number of cores.
-pub(super) fn has_registry_cache(job: &str, shared_key: &str, steps: &[Value], jobs_at: Option<usize>) -> bool {
-  let mut caches = steps
-    .iter()
-    .enumerate()
-    .filter(|(_, step)| step["uses"].as_str().is_some_and(|uses| uses.starts_with("Swatinem/rust-cache@")));
-  let (Some((at, cache)), None) = (caches.next(), caches.next()) else { return false };
-  let listed: Vec<_> = cache["with"]["workspaces"].as_str().unwrap_or_default().split_whitespace().collect();
-  let built = built_workspaces(steps);
-  if listed.len() != built.len() || listed.iter().copied().collect::<BTreeSet<_>>() != built {
-    eprintln!("{job} caches the workspaces {listed:?} and builds {built:?}");
-    return false;
-  }
-  jobs_at.is_none_or(|jobs_at| at < jobs_at)
-    && cache.get("if").is_none()
-    && cache["with"]["shared-key"] == shared_key
-    && cache["with"]["cache-targets"] == false
-}
-
 /// All steps on one shard take about 20 minutes. The step that warns reads the same number.
 const TIMEOUT: &str = "${{ needs.matrix-plan.outputs.check-tools-shard-count == '1' && 60 || 30 }}";
 
@@ -312,7 +278,7 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
     && job_uses_cargo_build_jobs("check-tools", job, None, None)
     && SHARD_STEPS.iter().all(|step| has_shard_step(steps, step))
     && steps.iter().any(|s| s["name"] == "quint shards differential (#2620)" && s["if"] == step_if("Shards"))
-    && has_registry_cache("check-tools", &cache_key, steps, jobs_at)
+    && JobCache::read("check-tools", &cache_key, steps, jobs_at).accepted()
     && replays_ok
     && receipt_ok
 }

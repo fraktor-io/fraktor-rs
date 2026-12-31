@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import WorkflowsPolicy.Funs
+import WorkflowsPolicy.CheckTestsSetup
 import WorkflowsPolicy.ReleaseTags
 
 open Aeneas Aeneas.Std Result

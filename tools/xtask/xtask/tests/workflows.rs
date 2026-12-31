@@ -1555,6 +1555,19 @@ fn workflow_and_local_drift_are_rejected() {
       CHECK_TESTS_CACHE,
     ),
     (ci, CHECK_TESTS_SETUP, "      - uses: ./.github/actions/cargo-build-jobs\n", CHECK_TESTS_CACHE),
+    (
+      ci,
+      CHECK_TESTS_SETUP,
+      &*CHECK_TESTS_SETUP.replace("        with:\n", "        if: ${{ github.ref == 'refs/heads/main' }}\n        with:\n"),
+      CHECK_TESTS_CACHE,
+    ),
+    (
+      ci,
+      CHECK_TESTS_SETUP,
+      &*format!("      - uses: ./.github/actions/cargo-build-jobs\n{CHECK_TESTS_SETUP}"),
+      CHECK_TESTS_CACHE,
+    ),
+    (ci, CHECK_TESTS_SETUP, &*format!("{CHECK_TESTS_SETUP}{CHECK_TESTS_SETUP}"), CHECK_TESTS_CACHE),
     // What check-tests verifies stays required, and no default shell or directory changes it.
     (
       ci,
