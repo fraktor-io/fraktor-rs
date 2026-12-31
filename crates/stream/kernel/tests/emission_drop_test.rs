@@ -26,10 +26,11 @@ use std::{
   env,
   error::Error,
   fmt, iter,
+  panic::panic_any,
   process::Command,
   sync::{
     atomic::{AtomicUsize, Ordering},
-    Arc,
+    Arc, Mutex,
   },
 };
 
@@ -105,6 +106,24 @@ impl InHandler for Silent {
   }
 }
 
+/// Notes the failures of its upstream, and panics after that if it `panics`.
+struct Listener {
+  heard: Arc<Mutex<Vec<String>>>,
+  panics: bool,
+}
+
+impl InHandler for Listener {
+  fn on_push(&mut self, _cx: &mut StageContext<'_>) -> Outcome {
+    Ok(())
+  }
+
+  fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, error: StreamError) -> Outcome {
+    self.heard.lock().expect("the failures").push(error.to_string());
+    assert!(!self.panics, "the handler");
+    Ok(())
+  }
+}
+
 /// `source ~> sink` without demand. Both stages outlive their ports.
 struct Line {
   graph: GraphInterpreter,
@@ -113,10 +132,14 @@ struct Line {
 
 impl Line {
   fn new() -> Self {
+    Self::with_sink(Silent)
+  }
+
+  fn with_sink(handler: impl InHandler + 'static) -> Self {
     let mut source = StageLogic::new(vec![], vec![0]);
     source.set_out_handler(0, Box::new(Silent));
     let mut sink = StageLogic::new(vec![0], vec![]);
-    sink.set_in_handler(0, Box::new(Silent));
+    sink.set_in_handler(0, Box::new(handler));
     for stage in [&mut source, &mut sink] {
       stage.set_pre_start(|cx| {
         cx.set_keep_going(true);
@@ -170,6 +193,17 @@ fn counted(calls: &Arc<AtomicUsize>) -> Counted {
     calls.fetch_add(1, Ordering::SeqCst);
     element.to_string()
   }))
+}
+
+/// Ends at once and has elements behind that. Counts how often it is asked.
+struct Unfused(Arc<AtomicUsize>);
+
+impl Iterator for Unfused {
+  type Item = u32;
+
+  fn next(&mut self) -> Option<u32> {
+    (self.0.fetch_add(1, Ordering::SeqCst) > 0).then_some(7)
+  }
 }
 
 /// Ways to suspend one emission, each with the bombs in it. An iterator is dropped as a whole, so no more than one of
@@ -372,7 +406,8 @@ fn the_cause_of_a_cancellation_goes_behind_the_element() {
 #[test]
 fn a_failure_reaches_the_handler_behind_a_reading() {
   survives("a_failure_reaches_the_handler_behind_a_reading", || {
-    let mut line = Line::new();
+    let heard = Arc::new(Mutex::new(vec![]));
+    let mut line = Line::with_sink(Listener { heard: heard.clone(), panics: false });
     let (elements, error): ([Bomb; 2], _) = (line.bombs(), StreamError::from_error(line.bomb()));
     let read = |cx: &mut StageContext<'_>| cx.read_n(IN, 3, |_, _: Vec<Bomb>| Ok(()), |_, _| Ok(()));
     line.graph.with_stage_context(SINK, read).expect("the sink runs").expect("a reading");
@@ -386,9 +421,83 @@ fn a_failure_reaches_the_handler_behind_a_reading() {
       Ok(())
     });
     line.graph.execute(EVENTS);
+    assert_eq!(*heard.lock().expect("the failures"), ["bomb"], "the handler heard of the failure once");
     assert_eq!(line.drops(), 3);
     assert_eq!(line.graph.stage(SINK).post_stop_count(), 1, "the panic failed the stage");
   });
+}
+
+/// Throws an error with a destructor that panics.
+struct Throwing(Arc<AtomicUsize>);
+
+impl Drop for Throwing {
+  fn drop(&mut self) {
+    panic_any(StreamError::from_error(Bomb(self.0.clone())));
+  }
+}
+
+/// Fails the source of `source ~> reader ~> downstream` while the reader reads `element` and has a handler that
+/// panics. Returns the failure that the downstream hears of.
+fn failure_behind_a_reading<T: Send + 'static>(element: T) -> Vec<String> {
+  let [reader_heard, heard] = [(); 2].map(|()| Arc::new(Mutex::new(vec![])));
+  let mut source = StageLogic::new(vec![], vec![0]);
+  source.set_out_handler(0, Box::new(Silent));
+  let mut reader = StageLogic::new(vec![0], vec![1]);
+  reader.set_in_handler(0, Box::new(Listener { heard: reader_heard.clone(), panics: true }));
+  reader.set_out_handler(0, Box::new(Silent));
+  reader.set_pre_start(|cx| cx.read_n(IN, 2, |_, _: Vec<T>| Ok(()), |_, _| Ok(())));
+  let mut downstream = StageLogic::new(vec![1], vec![]);
+  downstream.set_in_handler(0, Box::new(Listener { heard: heard.clone(), panics: false }));
+  let connections = [0, 1].map(|stage| Connection::new(Some((stage, 0)), Some((stage + 1, 0))));
+  let mut graph = GraphInterpreter::new(vec![source, reader, downstream], connections.into());
+  graph.init();
+  graph.execute(EVENTS);
+  graph.with_stage_context(SOURCE, |cx| cx.push(OUT, element).expect("demand")).expect("the source runs");
+  graph.execute(EVENTS);
+  graph.with_stage_context(SOURCE, |cx| cx.fail(OUT, StreamError::from_message("failed"))).expect("the source runs");
+  graph.execute(EVENTS);
+  assert_eq!(*reader_heard.lock().expect("the failures"), ["failed"]);
+  let heard = heard.lock().expect("the failures").clone();
+  heard
+}
+
+/// The panic of the handler comes second, so it does not take the place of the panic of the element.
+#[test]
+fn the_first_failure_behind_a_reading_fails_the_stage() {
+  survives("the_first_failure_behind_a_reading_fails_the_stage", || {
+    assert_eq!(failure_behind_a_reading(Bomb(Arc::default())), ["bomb 0"]);
+  });
+}
+
+/// The error that the element throws has a destructor that panics. It does not go while the handler unwinds.
+#[test]
+fn an_error_thrown_by_an_element_outlives_the_panic_of_the_handler() {
+  survives("an_error_thrown_by_an_element_outlives_the_panic_of_the_handler", || {
+    let drops = Arc::new(AtomicUsize::new(0));
+    assert_eq!(failure_behind_a_reading(Throwing(drops.clone())), ["bomb"]);
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+  });
+}
+
+/// An iterator that is not fused may go on behind its end. The end of the elements is the first `None`.
+#[test]
+fn an_iterator_is_not_asked_again_behind_its_end() {
+  let emissions: [fn(&mut StageContext<'_>, Unfused) -> Outcome; 3] = [
+    |cx, elements| cx.emit_multiple(OUT, elements).map_err(StreamError::from_protocol),
+    |cx, elements| cx.emit_multiple_and_then(OUT, elements, |_| Ok(())),
+    |cx, elements| cx.emit_multiple_spliterator(OUT, elements, |_| Ok(())),
+  ];
+  for emission in emissions {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut line = Line::new();
+    line.pull();
+    line.source(|cx| {
+      assert!(cx.is_available_out(OUT));
+      emission(cx, Unfused(calls.clone()))
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert!(!line.graph.stage(SOURCE).emitting_state(0).pending_emit, "nothing waits");
+  }
 }
 
 /// Pekko never advances the iterator of an emission that ends early (`GraphStage.scala:1192-1203,1266-1270`). The

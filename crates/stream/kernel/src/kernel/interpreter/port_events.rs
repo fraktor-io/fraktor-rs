@@ -170,7 +170,9 @@ impl GraphInterpreter {
           if let Some(reading) = cx.reading_mut(InletId::new(in_idx)).take() {
             reading.release(&mut dropped);
           }
-          StreamError::keep_first(&mut dropped, handler.on_upstream_failure(cx, error));
+          // Caught here, because a panic that unwinds drops the first failure, whose destructor may panic too.
+          let handled = StreamError::catching(|| handler.on_upstream_failure(cx, error)).unwrap_or_else(Err);
+          StreamError::keep_first(&mut dropped, handled);
           dropped
         });
       }

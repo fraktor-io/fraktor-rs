@@ -301,9 +301,11 @@ impl<'a> StageContext<'a> {
   {
     let mut elements = PendingValues::new(elements);
     if self.is_available_out(outlet) {
-      if let Some(first) = elements.next() {
-        self.push(outlet, first)?;
-      }
+      let Some(first) = elements.next() else {
+        elements.discard();
+        return Ok(());
+      };
+      self.push(outlet, first)?;
     }
     let next = if self.is_closed_out(outlet) { None } else { elements.next() };
     if let Some(next) = next {
