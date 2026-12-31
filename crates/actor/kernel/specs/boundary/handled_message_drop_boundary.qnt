@@ -2,46 +2,53 @@
 // spec-kind: boundary
 // spec-version: 0.2.0
 //
-// Boundary between an actor that has handled a message, or was resumed after one, and the drop
-// of that message (#3907).
+// Boundary between an actor that is done with a message or with the error of a failure, and the
+// drop of that value (#3907).
 //
 // Pekko sets `currentMessage` to `null` once `receive` returns, and leaves the message to the
 // garbage collector. A message that failed the actor stays the current one until the next
-// envelope takes its place. Rust drops both on the thread that runs the actor, and a `Drop` of
-// the user may panic. Every value of this model does.
+// envelope takes its place. The error of a failure goes the same way, once the supervisor has
+// decided on it and the child has resumed. Rust drops each of them on the thread of the actor
+// that holds the last reference, and a `Drop` of the user may panic. Every value of this model
+// does.
 //
-// The panic of a drop is published as an `Error` of the actor. It is no failure: no supervisor
-// decides on it, and the actor goes on with its state. A `receive` that panics still is one.
+// The panic of a drop is published as an `Error` of the actor that dropped the value. It is no
+// failure: no supervisor decides on it, and the actor goes on with its state. A `receive` that
+// panics still is one.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:603-609, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:136-153, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-325
+// impl: actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:587-601, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:603-609, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:136-153, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-325
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala:817-831
-// Differences: a message may fail as it is dropped, which the garbage collector never does.
+// Differences: a value may fail as it is dropped, which the garbage collector never does.
 module handled_message_drop_rules {
-  // fraktor-added: how the last reference to a value goes. A message of `tell` is `Told`, one in the envelope of a selection is `Selected`, and one that failed the actor is `Failed`.
-  type Place = Told | Selected | Failed
+  // fraktor-added: a message that the actor handles. `Told` comes by `tell`, `Selected` in the envelope of a selection, and `Identified` is the identifier of an `Identify`.
+  type Kind = Told | Selected | Identified
 
-  // fraktor-added: how `receive` fails.
+  // fraktor-added: how `receive` fails with a message that the actor then keeps.
   type Failing = Returned | Panicked
 
-  // fraktor-added: what the messages of an actor show outside.
+  // fraktor-added: who holds the error of a failed child last. The child was resumed, was resumed before it had an instance, or has asked for its stop. The guardian has stopped the child, or no longer knows it.
+  type Holder = ResumedChild | UncreatedChild | LeavingChild | DecidingGuardian | UnawareGuardian
+
+  // fraktor-added: the actor that the last `Error` names.
+  type Source = Nobody | Target | Child | Guardian
+
+  // fraktor-added: what the values of the actors show outside.
   type Contract = {
     isStarted: bool,
-    handled: int,
-    failures: int,
+    given: int,
     keepsFailed: bool,
-    dropped: Place -> int,
-    errors: Place -> int,
+    dropped: int,
+    errors: int,
+    failures: int,
     decisions: int,
     instances: int,
     othersRun: bool,
   }
 
-  // fraktor-added: every handled message is gone, and of those that failed the actor at most the last one is left.
-  pure def onlyTheFailedMessageStays(c: Contract): bool = and {
-    c.dropped.get(Told) + c.dropped.get(Selected) == c.handled,
-    c.dropped.get(Failed) + (if (c.keepsFailed) 1 else 0) == c.failures,
-  }
+  // fraktor-added: every value is gone, but for the last message that failed the actor.
+  pure def onlyTheFailedMessageStays(c: Contract): bool =
+    c.dropped + (if (c.keepsFailed) 1 else 0) == c.given
 
   // fraktor-added: the panic of each drop is published once.
   pure def everyPanicIsPublished(c: Contract): bool = c.errors == c.dropped
@@ -52,7 +59,7 @@ module handled_message_drop_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:136-153
   pure def actorGoesOn(c: Contract): bool = c.instances == (if (c.isStarted) 1 else 0)
 
-  // fraktor-added: the drop of one message never ends the process.
+  // fraktor-added: the drop of one value never ends the process.
   pure def systemGoesOn(c: Contract): bool = c.othersRun
 
   // fraktor-added: all five rules together.
@@ -68,23 +75,29 @@ module handled_message_drop_rules {
 module handled_message_drop_boundary {
   import handled_message_drop_rules.*
 
-  // fraktor-added: every place where the last reference to a value goes.
-  pure val PLACES: Set[Place] = Set(Told, Selected, Failed)
+  // fraktor-added: every message that the actor handles.
+  pure val KINDS: Set[Kind] = Set(Told, Selected, Identified)
 
-  // fraktor-added: whether the actor runs. It is `Gone` when a panic has left it.
+  // fraktor-added: every actor that may hold the error of a child last.
+  pure val HOLDERS: Set[Holder] = Set(ResumedChild, UncreatedChild, LeavingChild, DecidingGuardian, UnawareGuardian)
+
+  // fraktor-added: whether the actor runs. It is `Gone` when a panic has left an actor.
   type Progress = Unstarted | Running | Gone
 
-  // fraktor-added: the actor, and what the system has shown of its messages.
+  // fraktor-added: the actor, and what the system has shown of the values so far. `resumed` counts the children that go on behind their error.
   type State = {
     progress: Progress,
     keepsFailed: bool,
+    given: int,
     failures: int,
     handled: int,
     answers: int,
-    dropped: Place -> int,
-    errors: Place -> int,
+    dropped: int,
+    errors: int,
+    source: Source,
     decisions: int,
     childDecisions: int,
+    resumed: int,
     instances: int,
     othersRun: bool,
   }
@@ -96,13 +109,16 @@ module handled_message_drop_boundary {
   pure val initial: State = {
     progress: Unstarted,
     keepsFailed: false,
+    given: 0,
     failures: 0,
     handled: 0,
     answers: 0,
-    dropped: PLACES.mapBy(_ => 0),
-    errors: PLACES.mapBy(_ => 0),
+    dropped: 0,
+    errors: 0,
+    source: Nobody,
     decisions: 0,
     childDecisions: 0,
+    resumed: 0,
     instances: 0,
     othersRun: true,
   }
@@ -113,33 +129,28 @@ module handled_message_drop_boundary {
   // fraktor-added: projects the state into the boundary contract.
   pure def view(s: State): Contract = {
     isStarted: s.progress != Unstarted,
-    handled: s.handled,
-    failures: s.failures,
+    given: s.given,
     keepsFailed: s.keepsFailed,
     dropped: s.dropped,
     errors: s.errors,
+    failures: s.failures,
     decisions: s.decisions,
     instances: s.instances,
     othersRun: s.othersRun,
   }
 
-  // fraktor-added: drops one value of `place` outside of the catcher or without a word.
-  pure def lost(s: State, place: Place): State = { ...s, dropped: s.dropped.setBy(place, n => n + 1) }
-
-  // fraktor-added: drops one value of `place` under the catcher.
-  pure def released(s: State, place: Place): State = {
-    ...lost(s, place),
-    errors: s.errors.setBy(place, n => n + 1),
-  }
+  // fraktor-added: `source` drops one value under the catcher.
+  pure def released(s: State, source: Source): State =
+    { ...s, dropped: s.dropped + 1, errors: s.errors + 1, source: source }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
   pure def withoutFailed(s: State): State =
-    if (s.keepsFailed) { ...released(s, Failed), keepsFailed: false } else s
+    if (s.keepsFailed) { ...released(s, Target), keepsFailed: false } else s
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
-  pure def behindHandled(s: State, place: Place): State = {
-    val gone = released(withoutFailed(s), place)
-    { ...gone, handled: s.handled + 1 }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:587-609
+  pure def behindHandled(s: State, kind: Kind): State = {
+    val gone = released(withoutFailed(s), Target)
+    { ...gone, given: s.given + 1, handled: s.handled + (if (kind == Identified) 0 else 1) }
   }
 
   // fraktor-added: the actor has answered a message without a value.
@@ -149,6 +160,15 @@ module handled_message_drop_boundary {
   pure def behindFailure(s: State): State = {
     ...withoutFailed(s),
     keepsFailed: true,
+    given: s.given + 1,
+    failures: s.failures + 1,
+    decisions: s.decisions + 1,
+  }
+
+  // fraktor-added: a selection of a timer has failed the actor. The message of the timer is the current one then, so nobody keeps the selection.
+  pure def behindTimer(s: State): State = {
+    ...released(withoutFailed(s), Target),
+    given: s.given + 1,
     failures: s.failures + 1,
     decisions: s.decisions + 1,
   }
@@ -159,8 +179,41 @@ module handled_message_drop_boundary {
     childDecisions: s.childDecisions + 1,
   }
 
-  // fraktor-added: the panic of a drop leaves the actor, and ends the process.
-  pure def escaped(s: State): State = { ...s, progress: Gone, othersRun: false }
+  // fraktor-added: whether a supervisor decides on the failure. A child that leaves has its stop queued, and the guardian drops the failure of a child that it no longer knows.
+  pure def isDecided(holder: Holder): bool = not(Set(LeavingChild, UnawareGuardian).contains(holder))
+
+  // fraktor-added: whether the child handles messages behind its failure.
+  pure def goesOn(holder: Holder): bool = Set(ResumedChild, UncreatedChild).contains(holder)
+
+  // fraktor-added: the actor that drops the error.
+  pure def sourceOf(holder: Holder): Source =
+    if (Set(DecidingGuardian, UnawareGuardian).contains(holder)) Guardian else Child
+
+  // fraktor-added: another child has failed with an error that is a value, and `holder` has dropped that error.
+  pure def behindError(s: State, holder: Holder): State = {
+    val decided = if (isDecided(holder)) 1 else 0
+    {
+      ...released(s, sourceOf(holder)),
+      given: s.given + 1,
+      failures: s.failures + decided,
+      decisions: s.decisions + decided,
+      resumed: s.resumed + (if (goesOn(holder)) 1 else 0),
+    }
+  }
+
+  // fraktor-added: one value is dropped outside of the catcher. The panic leaves the actor, nobody hears of it, and the process ends.
+  pure def escaped(s: State): State =
+    { ...s, progress: Gone, dropped: s.dropped + 1, othersRun: false }
+
+  // fraktor-added: the actor drops a handled message of `kind` outside of the catcher.
+  pure def handledEscaped(kind: Kind): State =
+    { ...escaped(fresh), given: 1, handled: if (kind == Identified) 0 else 1 }
+
+  // fraktor-added: `holder` drops the error of a child outside of the catcher.
+  pure def errorEscaped(holder: Holder): State = {
+    val decided = if (isDecided(holder)) 1 else 0
+    { ...escaped(fresh), given: 1, failures: decided, decisions: decided }
+  }
 
   // fraktor-added: no actor yet.
   action init: bool = state' = initial
@@ -172,15 +225,15 @@ module handled_message_drop_boundary {
   }
 
   // fraktor-added: the actor handles a message with a value.
-  action handleOf(place: Place): bool = all {
+  action handleOf(kind: Kind): bool = all {
     state.progress == Running,
-    state' = behindHandled(state, place),
+    state' = behindHandled(state, kind),
   }
 
-  // fraktor-added: the actor handles a message of either kind.
+  // fraktor-added: the actor handles a message of any kind.
   action handle: bool = {
-    nondet place = Set(Told, Selected).oneOf()
-    handleOf(place)
+    nondet kind = KINDS.oneOf()
+    handleOf(kind)
   }
 
   // fraktor-added: the actor handles a message whose drop does nothing.
@@ -202,92 +255,140 @@ module handled_message_drop_boundary {
     failWith(failing)
   }
 
+  // fraktor-added: a timer sends the actor a selection that nobody can resolve, which fails the actor.
+  action failByTimer: bool = all {
+    state.progress == Running,
+    state' = behindTimer(state),
+  }
+
   // fraktor-added: a child fails, and its failure becomes the current message of the actor.
   action failChild: bool = all {
     state.progress == Running,
     state' = behindFailureOfChild(state),
   }
 
-  // fraktor-added: next-state relation of the model.
-  action step: bool = any { start, handle, answer, failReceive, failChild }
+  // fraktor-added: another child fails with an error that is a value, which `holder` drops last.
+  action endErrorOf(holder: Holder): bool = all {
+    state.progress == Running,
+    state' = behindError(state, holder),
+  }
 
-  // fraktor-added: stutters behind a panic that left the actor, which only a negative control reaches.
-  action mutantRest: bool = all {
-    state.progress == Gone,
-    state' = state,
+  // fraktor-added: any holder drops the error of a child.
+  action endError: bool = {
+    nondet holder = HOLDERS.oneOf()
+    endErrorOf(holder)
+  }
+
+  // fraktor-added: next-state relation of the model.
+  action step: bool = any { start, handle, answer, failReceive, failByTimer, failChild, endError }
+
+  // fraktor-added: a broken step of an actor that has got no message.
+  action mutantOf(broken: State): bool = all {
+    state == fresh,
+    state' = broken,
+  }
+
+  // fraktor-added: a broken step of an actor that keeps a failed message.
+  action mutantBehindFailureOf(broken: State): bool = all {
+    state == behindFailure(fresh),
+    state' = broken,
   }
 
   // fraktor-added: negative control, a handled message is dropped outside of the catcher (#3907).
-  action mutantHandledEscapes: bool = all {
-    state == fresh,
-    state' = escaped({ ...lost(state, Told), handled: 1 }),
-  }
+  action mutantHandledEscapes: bool = mutantOf(handledEscaped(Told))
 
   // fraktor-added: negative control, the envelope of a selection is dropped outside of the catcher.
-  action mutantSelectedEscapes: bool = all {
-    state == fresh,
-    state' = escaped({ ...lost(state, Selected), handled: 1 }),
-  }
+  action mutantSelectedEscapes: bool = mutantOf(handledEscaped(Selected))
 
-  // fraktor-added: negative control, the next message of a resumed actor drops the failed one outside of the catcher (#3907).
-  action mutantResumedEscapes: bool = all {
-    state == behindFailure(fresh),
-    state' = escaped({ ...lost(state, Failed), keepsFailed: false }),
-  }
+  // fraktor-added: negative control, the identifier of an `Identify` is dropped outside of the catcher.
+  action mutantIdentifiedEscapes: bool = mutantOf(handledEscaped(Identified))
 
-  // fraktor-added: negative control, the failure of a child drops the failed message outside of the catcher.
-  action mutantReplacedEscapes: bool = all {
-    state == behindFailure(fresh),
-    state' = escaped({ ...lost(state, Failed), keepsFailed: false }),
-  }
+  // fraktor-added: negative control, the selection of a timer is dropped outside of the catcher as it fails the actor.
+  action mutantTimerSelectionEscapes: bool = mutantOf({ ...escaped(fresh), given: 1 })
+
+  // fraktor-added: negative control, a resumed child drops its error outside of the catcher.
+  action mutantResumedErrorEscapes: bool = mutantOf(errorEscaped(ResumedChild))
+
+  // fraktor-added: negative control, a child that is resumed before it has an instance drops its error outside of the catcher.
+  action mutantUncreatedErrorEscapes: bool = mutantOf(errorEscaped(UncreatedChild))
+
+  // fraktor-added: negative control, a child that has asked for its stop drops its error outside of the catcher.
+  action mutantLeavingErrorEscapes: bool = mutantOf(errorEscaped(LeavingChild))
+
+  // fraktor-added: negative control, the guardian drops the error that it has decided on outside of the catcher.
+  action mutantDecidedErrorEscapes: bool = mutantOf(errorEscaped(DecidingGuardian))
+
+  // fraktor-added: negative control, the guardian drops the error of a child that it no longer knows outside of the catcher.
+  action mutantUnawareErrorEscapes: bool = mutantOf(errorEscaped(UnawareGuardian))
 
   // fraktor-added: negative control, the supervisor decides on the panic of a drop.
-  action mutantDropFailsActor: bool = all {
-    state == fresh,
-    state' = { ...behindHandled(state, Told), decisions: 1 },
-  }
+  action mutantDropFailsActor: bool = mutantOf({ ...behindHandled(fresh, Told), decisions: 1 })
 
   // fraktor-added: negative control, nobody hears of the panic of a drop.
-  action mutantDropIsSilent: bool = all {
-    state == fresh,
-    state' = { ...lost(state, Told), handled: 1 },
-  }
+  action mutantDropIsSilent: bool = mutantOf({ ...behindHandled(fresh, Told), errors: 0, source: Nobody })
 
   // fraktor-added: negative control, a `receive` that panics counts as a drop that does.
-  action mutantPanicPassesForDrop: bool = all {
-    state == fresh,
-    state' = { ...released(state, Failed), failures: 1 },
-  }
+  action mutantPanicPassesForDrop: bool = mutantOf({ ...released(fresh, Target), given: 1, failures: 1 })
+
+  // fraktor-added: negative control, a supervisor decides on the error of a child that has asked for its stop.
+  action mutantLeavingErrorIsDecided: bool = mutantOf({ ...behindError(fresh, LeavingChild), decisions: 1 })
+
+  // fraktor-added: negative control, the next message of a resumed actor drops the failed one outside of the catcher (#3907).
+  action mutantResumedEscapes: bool = mutantBehindFailureOf({ ...escaped(behindFailure(fresh)), keepsFailed: false })
+
+  // fraktor-added: negative control, the failure of a child drops the failed message outside of the catcher.
+  action mutantReplacedEscapes: bool = mutantBehindFailureOf({ ...escaped(behindFailure(fresh)), keepsFailed: false })
 
   // fraktor-added: negative control, the failed message outlives the next one.
-  action mutantFailedMessageStays: bool = all {
-    state == behindFailure(fresh),
-    state' = { ...state, answers: 1 },
-  }
+  action mutantFailedMessageStays: bool = mutantBehindFailureOf({ ...behindFailure(fresh), answers: 1 })
 
-  // fraktor-added: walks that may take `mutantHandledEscapes`.
-  action mutantStepHandledEscapes: bool = any { step, mutantHandledEscapes, mutantRest }
+  // fraktor-added: walks that take `mutantHandledEscapes`.
+  action mutantStepHandledEscapes: bool = any { start, mutantHandledEscapes }
 
-  // fraktor-added: walks that may take `mutantSelectedEscapes`.
-  action mutantStepSelectedEscapes: bool = any { step, mutantSelectedEscapes, mutantRest }
+  // fraktor-added: walks that take `mutantSelectedEscapes`.
+  action mutantStepSelectedEscapes: bool = any { start, mutantSelectedEscapes }
 
-  // fraktor-added: walks that may take `mutantResumedEscapes`.
-  action mutantStepResumedEscapes: bool = any { step, mutantResumedEscapes, mutantRest }
+  // fraktor-added: walks that take `mutantIdentifiedEscapes`.
+  action mutantStepIdentifiedEscapes: bool = any { start, mutantIdentifiedEscapes }
 
-  // fraktor-added: walks that may take `mutantReplacedEscapes`.
-  action mutantStepReplacedEscapes: bool = any { step, mutantReplacedEscapes, mutantRest }
+  // fraktor-added: walks that take `mutantTimerSelectionEscapes`.
+  action mutantStepTimerSelectionEscapes: bool = any { start, mutantTimerSelectionEscapes }
 
-  // fraktor-added: walks that may take `mutantDropFailsActor`.
-  action mutantStepDropFailsActor: bool = any { step, mutantDropFailsActor }
+  // fraktor-added: walks that take `mutantResumedErrorEscapes`.
+  action mutantStepResumedErrorEscapes: bool = any { start, mutantResumedErrorEscapes }
 
-  // fraktor-added: walks that may take `mutantDropIsSilent`.
-  action mutantStepDropIsSilent: bool = any { step, mutantDropIsSilent }
+  // fraktor-added: walks that take `mutantUncreatedErrorEscapes`.
+  action mutantStepUncreatedErrorEscapes: bool = any { start, mutantUncreatedErrorEscapes }
 
-  // fraktor-added: walks that may take `mutantPanicPassesForDrop`.
-  action mutantStepPanicPassesForDrop: bool = any { step, mutantPanicPassesForDrop }
+  // fraktor-added: walks that take `mutantLeavingErrorEscapes`.
+  action mutantStepLeavingErrorEscapes: bool = any { start, mutantLeavingErrorEscapes }
 
-  // fraktor-added: walks that may take `mutantFailedMessageStays`.
-  action mutantStepFailedMessageStays: bool = any { step, mutantFailedMessageStays }
+  // fraktor-added: walks that take `mutantDecidedErrorEscapes`.
+  action mutantStepDecidedErrorEscapes: bool = any { start, mutantDecidedErrorEscapes }
+
+  // fraktor-added: walks that take `mutantUnawareErrorEscapes`.
+  action mutantStepUnawareErrorEscapes: bool = any { start, mutantUnawareErrorEscapes }
+
+  // fraktor-added: walks that take `mutantDropFailsActor`.
+  action mutantStepDropFailsActor: bool = any { start, mutantDropFailsActor }
+
+  // fraktor-added: walks that take `mutantDropIsSilent`.
+  action mutantStepDropIsSilent: bool = any { start, mutantDropIsSilent }
+
+  // fraktor-added: walks that take `mutantPanicPassesForDrop`.
+  action mutantStepPanicPassesForDrop: bool = any { start, mutantPanicPassesForDrop }
+
+  // fraktor-added: walks that take `mutantLeavingErrorIsDecided`.
+  action mutantStepLeavingErrorIsDecided: bool = any { start, mutantLeavingErrorIsDecided }
+
+  // fraktor-added: walks that may take `mutantResumedEscapes` behind a failure.
+  action mutantStepResumedEscapes: bool = any { start, failReceive, mutantResumedEscapes }
+
+  // fraktor-added: walks that may take `mutantReplacedEscapes` behind a failure.
+  action mutantStepReplacedEscapes: bool = any { start, failReceive, mutantReplacedEscapes }
+
+  // fraktor-added: walks that may take `mutantFailedMessageStays` behind a failure.
+  action mutantStepFailedMessageStays: bool = any { start, failReceive, mutantFailedMessageStays }
 
   // fraktor-added: all rules of the contract hold in every reachable state.
   val contractKept: bool = contractHolds(view(state))
@@ -305,30 +406,66 @@ module handled_message_drop_boundary {
     .then(handleOf(Told))
     .then(handleOf(Selected))
     .then(answer)
-    .expect(state.handled == 2 and state.errors.get(Told) == 1 and state.errors.get(Selected) == 1)
+    .expect(state.handled == 2 and state.errors == 2 and state.source == Target)
     .expect(state.decisions == 0 and state.instances == 1 and state.answers == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:587-601
+  run identifierDropsUnderCatcherTest = init
+    .then(start)
+    .then(handleOf(Identified))
+    .expect(state.errors == 1 and state.handled == 0 and state.source == Target)
+    .expect(state.decisions == 0 and state.instances == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:136-153
   run resumedActorDropsFailedMessageTest = init
     .then(start)
     .then(failWith(Returned))
-    .expect(state.keepsFailed and state.dropped.get(Failed) == 0)
+    .expect(state.keepsFailed and state.dropped == 0)
     .then(answer)
-    .expect(state.errors.get(Failed) == 1 and state.answers == 1 and state.decisions == 1 and invariant)
+    .expect(state.errors == 1 and state.answers == 1 and state.decisions == 1 and invariant)
 
   // fraktor-added: a second failure drops the message of the first one.
   run secondFailureDropsFirstMessageTest = init
     .then(start)
     .then(failWith(Panicked))
     .then(failWith(Returned))
-    .expect(state.errors.get(Failed) == 1 and state.keepsFailed and state.decisions == 2 and invariant)
+    .expect(state.errors == 1 and state.keepsFailed and state.decisions == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-325
   run failureOfChildReplacesFailedMessageTest = init
     .then(start)
     .then(failWith(Returned))
     .then(failChild)
-    .expect(state.errors.get(Failed) == 1 and state.childDecisions == 1 and state.decisions == 1 and invariant)
+    .expect(state.errors == 1 and state.childDecisions == 1 and state.decisions == 1 and invariant)
+
+  // fraktor-added: the selection of a timer goes as it fails the actor, and the next message finds nothing to drop.
+  run timerSelectionDropsUnderCatcherTest = init
+    .then(start)
+    .then(failByTimer)
+    .expect(state.errors == 1 and state.decisions == 1 and not(state.keepsFailed))
+    .then(answer)
+    .expect(state.errors == 1 and state.answers == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:136-153
+  run resumedChildDropsErrorTest = init
+    .then(start)
+    .then(endErrorOf(ResumedChild))
+    .then(endErrorOf(UncreatedChild))
+    .expect(state.errors == 2 and state.source == Child and state.decisions == 2 and state.resumed == 2 and invariant)
+
+  // fraktor-added: nobody decides on the error of a child that has asked for its stop, and the child still drops it.
+  run leavingChildDropsErrorTest = init
+    .then(start)
+    .then(endErrorOf(LeavingChild))
+    .expect(state.errors == 1 and state.source == Child and state.decisions == 0 and state.resumed == 0 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-325
+  run guardianDropsErrorTest = init
+    .then(start)
+    .then(endErrorOf(DecidingGuardian))
+    .expect(state.errors == 1 and state.source == Guardian and state.decisions == 1)
+    .then(endErrorOf(UnawareGuardian))
+    .expect(state.errors == 2 and state.source == Guardian and state.decisions == 1 and invariant)
 
   // fraktor-added: negative control breaks `everyPanicIsPublished` and `systemGoesOn` through a handled message.
   run mutantHandledEscapesTest = init
@@ -340,21 +477,49 @@ module handled_message_drop_boundary {
   run mutantSelectedEscapesTest = init
     .then(start)
     .then(mutantSelectedEscapes)
-    .expect(state.dropped.get(Selected) == 1 and not(systemGoesOn(view(state))) and not(invariant))
+    .expect(state.handled == 1 and not(systemGoesOn(view(state))) and not(invariant))
 
-  // fraktor-added: negative control breaks `systemGoesOn` through the message of a resumed actor.
-  run mutantResumedEscapesTest = init
+  // fraktor-added: negative control breaks `systemGoesOn` through an identifier.
+  run mutantIdentifiedEscapesTest = init
     .then(start)
-    .then(failWith(Returned))
-    .then(mutantResumedEscapes)
-    .expect(state.dropped.get(Failed) == 1 and not(systemGoesOn(view(state))) and not(invariant))
+    .then(mutantIdentifiedEscapes)
+    .expect(state.handled == 0 and not(systemGoesOn(view(state))) and not(invariant))
 
-  // fraktor-added: negative control breaks `systemGoesOn` through the failure of a child.
-  run mutantReplacedEscapesTest = init
+  // fraktor-added: negative control breaks `systemGoesOn` through the selection of a timer.
+  run mutantTimerSelectionEscapesTest = init
     .then(start)
-    .then(failWith(Returned))
-    .then(mutantReplacedEscapes)
-    .expect(state.childDecisions == 0 and not(systemGoesOn(view(state))) and not(invariant))
+    .then(mutantTimerSelectionEscapes)
+    .expect(state.decisions == 0 and not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `systemGoesOn` through the error of a resumed child.
+  run mutantResumedErrorEscapesTest = init
+    .then(start)
+    .then(mutantResumedErrorEscapes)
+    .expect(state.decisions == 1 and state.resumed == 0 and not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `systemGoesOn` through the error of a failed start.
+  run mutantUncreatedErrorEscapesTest = init
+    .then(start)
+    .then(mutantUncreatedErrorEscapes)
+    .expect(state.decisions == 1 and state.resumed == 0 and not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `systemGoesOn` through the error of a child that leaves.
+  run mutantLeavingErrorEscapesTest = init
+    .then(start)
+    .then(mutantLeavingErrorEscapes)
+    .expect(state.decisions == 0 and not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `systemGoesOn` through the error that the guardian has decided on.
+  run mutantDecidedErrorEscapesTest = init
+    .then(start)
+    .then(mutantDecidedErrorEscapes)
+    .expect(state.decisions == 1 and not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `systemGoesOn` through the error of a child that the guardian no longer knows.
+  run mutantUnawareErrorEscapesTest = init
+    .then(start)
+    .then(mutantUnawareErrorEscapes)
+    .expect(state.decisions == 0 and not(systemGoesOn(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `onlyReceiveFailsTheActor` by a decision too many.
   run mutantDropFailsActorTest = init
@@ -373,6 +538,26 @@ module handled_message_drop_boundary {
     .then(start)
     .then(mutantPanicPassesForDrop)
     .expect(not(onlyReceiveFailsTheActor(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `onlyReceiveFailsTheActor` by a decision on a child that leaves.
+  run mutantLeavingErrorIsDecidedTest = init
+    .then(start)
+    .then(mutantLeavingErrorIsDecided)
+    .expect(not(onlyReceiveFailsTheActor(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `systemGoesOn` through the message of a resumed actor.
+  run mutantResumedEscapesTest = init
+    .then(start)
+    .then(failWith(Returned))
+    .then(mutantResumedEscapes)
+    .expect(state.dropped == 1 and not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `systemGoesOn` through the failure of a child.
+  run mutantReplacedEscapesTest = init
+    .then(start)
+    .then(failWith(Returned))
+    .then(mutantReplacedEscapes)
+    .expect(state.childDecisions == 0 and not(systemGoesOn(view(state))) and not(invariant))
 
   // fraktor-added: negative control keeps the rules and leaves the model by an answer that drops nothing.
   run mutantFailedMessageStaysTest = init
