@@ -21,10 +21,23 @@
 //! nothing, names no execution context) and gives each draw of randomness a
 //! distinct value from a counter, since the tests need distinct system uids,
 //! not unpredictable ones; with `std` the std adaptor's host, as the bundle
-//! links it.
+//! links it. A test that compares hosts lets the first one name contexts, too
+//! (`name_contexts_with`).
 
 #[cfg(feature = "std")]
 use fraktor_actor_port::define_execution_host;
+
+/// Names the execution context of its caller, or none.
+#[cfg(not(feature = "std"))]
+pub type ContextProbe = fn() -> Option<usize>;
+
+/// Lets the host without `std` ask `probe` for the name of the caller's execution context, on
+/// every thread of the process. Until then it names none.
+#[cfg(not(feature = "std"))]
+pub fn name_contexts_with(probe: ContextProbe) {
+  *without_std::PROBE.lock() = Some(probe);
+}
+
 #[cfg(not(feature = "std"))]
 mod without_std {
   use alloc::boxed::Box;
@@ -34,6 +47,8 @@ mod without_std {
   use fraktor_actor_port::{define_execution_host, ExecutionHost};
 
   static NEXT_DRAW: AtomicU32 = AtomicU32::new(1);
+
+  pub(super) static PROBE: spin::Mutex<Option<super::ContextProbe>> = spin::Mutex::new(None);
 
   /// The verification's execution host without the standard library.
   pub(super) struct TestExecutionHost;
@@ -49,7 +64,8 @@ mod without_std {
     }
 
     fn context_id(&self) -> Option<usize> {
-      None
+      let probe = *PROBE.lock();
+      probe.and_then(|probe| probe())
     }
 
     fn random_u64(&self) -> u64 {

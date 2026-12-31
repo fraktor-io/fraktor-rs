@@ -148,6 +148,21 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(4),
     group:  Group::Stream,
+    step:   "Stream own turn MBT",
+    args:   &[
+      "--locked",
+      "--manifest-path",
+      "tools/no-std-reentry-verify/Cargo.toml",
+      "-p",
+      "no-std-reentry-verify",
+      "--test",
+      "stream_own_turn",
+    ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(4),
+    group:  Group::Stream,
     step:   "Stream kernel slot lease MBT",
     args:   &["-p", "fraktor-stream-kernel", "--lib"],
     filter: Some("_slot_lease_"),

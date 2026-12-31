@@ -25,13 +25,16 @@ fraktor-actor-port = { path = "../../crates/actor/port" }
 spin = { version = "0.9", default-features = false, features = ["mutex", "spin_mutex"] }
 
 [dev-dependencies]
+anyhow = "1.0"
 # The host's critical-section provider, as a board's HAL supplies one on
 # a target.
 critical-section = { version = "1.2", features = ["std"] }
 fraktor-actor-typed-kernel = { path = "../../crates/actor-typed/kernel" }
 fraktor-stream-kernel = { path = "../../crates/stream/kernel" }
+fraktor-testkit-itf = { path = "../fraktor-testkit-itf" }
 # Deserialize Quint traces for the dispatcher and typed pipe-to-self replays.
 itf = "0.4.0"
+quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }
 
 # The Cortex-M example of naming the execution context (src/lib.rs), and the kernels that only the
