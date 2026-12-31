@@ -26,12 +26,13 @@ use crate::kernel::{
   operators::{recover::RecoverSource, SourceStage},
   shape::Outlet,
   stage::{CreateContext, StageLogic},
+  sync::Arc,
   traversal::NotUsed,
 };
 
 /// Emits one element and completes.
 pub struct SingleSource<T> {
-  elem: T,
+  elem: Arc<T>,
   source: RecoverSource<T>,
 }
 
@@ -39,7 +40,8 @@ impl<T: Clone + Send + Sync + 'static> SingleSource<T> {
   /// Creates the source of `elem`.
   #[must_use]
   pub fn new(elem: T) -> Self {
-    Self { source: RecoverSource::single(elem.clone()), elem }
+    let elem = Arc::new(elem);
+    Self { source: RecoverSource::single_shared(elem.clone()), elem }
   }
 }
 
@@ -51,7 +53,7 @@ impl<T> SingleSource<T> {
 
   /// Returns the element.
   #[must_use]
-  pub const fn elem(&self) -> &T {
+  pub fn elem(&self) -> &T {
     &self.elem
   }
 }
