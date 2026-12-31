@@ -1,0 +1,18 @@
+{
+  "issue": 3832,
+  "behavior": "A listener over `std::net` ends without anything new from the operating system. In a process without a free file descriptor, `unbind` comes back and has freed the address by then, and a listener that is dropped while it listens lets go of its thread and its address",
+  "spec": "crates/remote/adaptor-std/specs/interface/std_bound_listener_contract.qnt",
+  "module": "std_bound_listener_contract",
+  "run": "unbindFreesTheAddressTest",
+  "replay": "std-bound-listener",
+  "evidence": {
+    "operation": "In a process that may open 256 files, bind a `StdBoundListener`, let peers connect before and after `listen`, and open files until the system answers `EMFILE`. Then call `unbind` or drop the listener, and close the files. Other walks do the same with free descriptors, call `listen` and `unbind` again, and bind another listener after a drop",
+    "observation": "The acceptor gets each connection once, `unbind` comes back, and the address can be bound again after `unbind` and after the drop, with and without a free descriptor",
+    "pending": {
+      "quint": "Locally, quint test passes the 6 runs, three of which break one rule each, and quint verify finds no violation of the invariant in 12 steps; no CI run is recorded yet",
+      "reach": "Locally, std_bound_listener_matches_the_cached_walks takes all nine actions in its 40 walks; no CI run is recorded yet",
+      "rust": "Locally, std_bound_listener_rejects_each_cached_mutant stops each of the four mutants at the action that breaks the rule; no CI run is recorded yet",
+      "before_fix": "Locally, with the product code before the fix, the replay of the walks stops at `unbind` on `state.answers` and `state.isAddressTaken`, and `mutantStepUnbindHangs` agrees with the implementation; no CI run is recorded"
+    }
+  }
+}
