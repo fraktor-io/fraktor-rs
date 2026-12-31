@@ -1,0 +1,18 @@
+{
+  "issue": 3925,
+  "behavior": "A context reads FlowMonitor.state and the value of a queue pull again from inside of the Clone of the element, as Pekko never waits there (GraphStages.scala:182-187, Sinks.scala:365-374), when its host proves the context; without a proof, two contexts of the same name never have the element at the same time",
+  "spec": "crates/stream/kernel/specs/boundary/clone_host_boundary.qnt",
+  "module": "clone_host_boundary",
+  "run": "monitorOnANamingHostTest",
+  "replay": "stream-clone-host",
+  "evidence": {
+    "operation": "Complete a FlowMonitor, a queue pull and a Sink.head with an element that is not Sync, stop its Clone in the middle, and read the same handle from inside of that Clone and from a second thread, on a host of the process that gives every thread the same context_id and proves a thread only when the trace says so",
+    "observation": "The last answer to the first context and the answer to the second one are the same as in the spec after every step. A context that waits says so when it asks the host for a signal, so no time limit decides",
+    "pending": {
+      "quint": "Locally, quint test passes the 10 runs, and the invariant holds in 5,000 random walks of 20 steps; no CI run is recorded yet",
+      "reach": "Locally, the replay of the 6 sound runs passes from the cache at time factors 1 and 3, and live; no CI run is recorded yet",
+      "rust": "Locally, the replay stops at each of the 4 defects on the step and the field that it names; no CI run is recorded yet",
+      "before_fix": "The cell itself was right before. Locally, with ExecutionHost::context_id put in the place of the proof, monitorOnAProvingHostTest stops at step 3, OtherReads.other, with Element in place of Waits; no CI run is recorded"
+    }
+  }
+}

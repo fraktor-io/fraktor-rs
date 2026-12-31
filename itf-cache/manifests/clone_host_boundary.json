@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "clone_host_boundary/monitorOnANamingHostTest": {
+      "spec": "crates/stream/kernel/specs/boundary/clone_host_boundary.qnt",
+      "trace": "itf-cache/traces/clone_host_boundary/monitorOnANamingHostTest.itf.json",
+      "kind": "test",
+      "test": "monitorOnANamingHostTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21c7a6891c00491371cf658ef73edcdaaa304f18aa5e75a1f03e9f0d49d6cc5",
+      "itf_json_hash": "9cc7fe5b1098819ea064552ad5e6b4d95cad761dd7ccb8df3638c57339b268c1"
+    },
+    "clone_host_boundary/monitorOnAProvingHostTest": {
+      "spec": "crates/stream/kernel/specs/boundary/clone_host_boundary.qnt",
+      "trace": "itf-cache/traces/clone_host_boundary/monitorOnAProvingHostTest.itf.json",
+      "kind": "test",
+      "test": "monitorOnAProvingHostTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21c7a6891c00491371cf658ef73edcdaaa304f18aa5e75a1f03e9f0d49d6cc5",
+      "itf_json_hash": "4d42415ec67ca86404ab897e79e9dcba12b133c81092689e05a7bba6ad3057cb"
+    },
+    "clone_host_boundary/mutantNameLetsAnotherIntoAMonitorTest": {
+      "spec": "crates/stream/kernel/specs/boundary/clone_host_boundary.qnt",
+      "trace": "itf-cache/traces/clone_host_boundary/mutantNameLetsAnotherIntoAMonitorTest.itf.json",
+      "kind": "test",
+      "test": "mutantNameLetsAnotherIntoAMonitorTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21c7a6891c00491371cf658ef73edcdaaa304f18aa5e75a1f03e9f0d49d6cc5",
+      "itf_json_hash": "15b53e5f1d3baff3664bbbed885c8a701831e720571b3c59279148d4adcbce80"
+    },
+    "clone_host_boundary/mutantNameLetsAnotherIntoAPullTest": {
+      "spec": "crates/stream/kernel/specs/boundary/clone_host_boundary.qnt",
+      "trace": "itf-cache/traces/clone_host_boundary/mutantNameLetsAnotherIntoAPullTest.itf.json",
+      "kind": "test",
+      "test": "mutantNameLetsAnotherIntoAPullTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21c7a6891c00491371cf658ef73edcdaaa304f18aa5e75a1f03e9f0d49d6cc5",
+      "itf_json_hash": "dd38b156619861d616fd9e3b083dc0838e7f76dd0ec539e9deecfe9b52f2e123"
+    },
+    "clone_host_boundary/mutantProofIsIgnoredByAMonitorTest": {
+      "spec": "crates/stream/kernel/specs/boundary/clone_host_boundary.qnt",
+      "trace": "itf-cache/traces/clone_host_boundary/mutantProofIsIgnoredByAMonitorTest.itf.json",
+      "kind": "test",
+      "test": "mutantProofIsIgnoredByAMonitorTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21c7a6891c00491371cf658ef73edcdaaa304f18aa5e75a1f03e9f0d49d6cc5",
+      "itf_json_hash": "f193b761d9d533e062d7e44f873d59c82b8d681ef5a5cfd8166f2e2cb2b8b14d"
+    },
+    "clone_host_boundary/mutantProofIsIgnoredByAPullTest": {
+      "spec": "crates/stream/kernel/specs/boundary/clone_host_boundary.qnt",
+      "trace": "itf-cache/traces/clone_host_boundary/mutantProofIsIgnoredByAPullTest.itf.json",
+      "kind": "test",
+      "test": "mutantProofIsIgnoredByAPullTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21c7a6891c00491371cf658ef73edcdaaa304f18aa5e75a1f03e9f0d49d6cc5",
+      "itf_json_hash": "90d56aed82ec7f0887cc690e576e544ddeab8a49daea5d4ca26ade90c6ea6195"
+    },
+    "clone_host_boundary/pullOnANamingHostTest": {
+      "spec": "crates/stream/kernel/specs/boundary/clone_host_boundary.qnt",
+      "trace": "itf-cache/traces/clone_host_boundary/pullOnANamingHostTest.itf.json",
+      "kind": "test",
+      "test": "pullOnANamingHostTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21c7a6891c00491371cf658ef73edcdaaa304f18aa5e75a1f03e9f0d49d6cc5",
+      "itf_json_hash": "905a0ac99dbe32a405e9ede66966d935f801e6f9c6254ff2aa01cbf26c7224fc"
+    },
+    "clone_host_boundary/pullOnAProvingHostTest": {
+      "spec": "crates/stream/kernel/specs/boundary/clone_host_boundary.qnt",
+      "trace": "itf-cache/traces/clone_host_boundary/pullOnAProvingHostTest.itf.json",
+      "kind": "test",
+      "test": "pullOnAProvingHostTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21c7a6891c00491371cf658ef73edcdaaa304f18aa5e75a1f03e9f0d49d6cc5",
+      "itf_json_hash": "68e87a7cf74faff5c82879e1782bc6d486533af03fa33784eede04d9f909de1b"
+    },
+    "clone_host_boundary/sinkOnANamingHostTest": {
+      "spec": "crates/stream/kernel/specs/boundary/clone_host_boundary.qnt",
+      "trace": "itf-cache/traces/clone_host_boundary/sinkOnANamingHostTest.itf.json",
+      "kind": "test",
+      "test": "sinkOnANamingHostTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21c7a6891c00491371cf658ef73edcdaaa304f18aa5e75a1f03e9f0d49d6cc5",
+      "itf_json_hash": "a2735c523d2110a1c2112312aa37abdf31a313b28ebd4380581a5b68081cc844"
+    },
+    "clone_host_boundary/sinkOnAProvingHostTest": {
+      "spec": "crates/stream/kernel/specs/boundary/clone_host_boundary.qnt",
+      "trace": "itf-cache/traces/clone_host_boundary/sinkOnAProvingHostTest.itf.json",
+      "kind": "test",
+      "test": "sinkOnAProvingHostTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21c7a6891c00491371cf658ef73edcdaaa304f18aa5e75a1f03e9f0d49d6cc5",
+      "itf_json_hash": "30c9f055f519dd4b981f9061cc4d0b3e195d9c181e2119ba82105aec1ce7841c"
+    }
+  }
+}
