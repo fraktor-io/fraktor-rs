@@ -67,6 +67,23 @@ fn testkit_event_output_keeps_level_marker_mdc_message_and_error_cause() {
   assert_eq!(output, "[WARN] [sample] null");
 }
 
+/// `TestEventListener` prints through `StdOutLogger`, whose `stackTraceFor`
+/// writes nothing for `Error.NoCause` (Logging.scala:1033-1041, 1165-1166).
+#[test]
+fn testkit_event_output_leaves_out_the_null_cause_of_an_error() {
+  let error = FormattedEvent {
+    level: LogLevel::Error,
+    marker: None,
+    mdc: empty_mdc(),
+    message: Some("request failed"),
+    cause_name: Some(Error::NO_CAUSE_NAME),
+    cause_message: None,
+  };
+  let mut output = String::new();
+  EventSinkRegistry::format_event(&error, &mut output).unwrap();
+  assert_eq!(output, "[ERROR] [sample] request failed");
+}
+
 struct FormattedEvent {
   level: LogLevel,
   marker: Option<&'static str>,
