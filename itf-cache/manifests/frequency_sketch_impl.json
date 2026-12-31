@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "frequency_sketch_impl/frequency_sketch_model_broken_model_firstRowSize": {
+      "spec": "crates/actor/kernel/specs/impl/frequency_sketch_impl.qnt",
+      "trace": "itf-cache/traces/frequency_sketch_impl/frequency_sketch_model_broken_model_firstRowSize.itf.json",
+      "kind": "run",
+      "main": "frequency_sketch",
+      "init": "init",
+      "seed": "0x2a01",
+      "max_samples": 10,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "5f772fad90a98733bbab8d14d280439c367833f27bb45d570ce635fbc9649cc2",
+      "itf_json_hash": "eb6ddcf1de11a201631ac2acf8229c36e47f22427889e4d891938d2f56d85829"
+    },
+    "frequency_sketch_impl/frequency_sketch_model_broken_model_noOddAdjust": {
+      "spec": "crates/actor/kernel/specs/impl/frequency_sketch_impl.qnt",
+      "trace": "itf-cache/traces/frequency_sketch_impl/frequency_sketch_model_broken_model_noOddAdjust.itf.json",
+      "kind": "run",
+      "main": "frequency_sketch",
+      "init": "init",
+      "seed": "0x2a01",
+      "max_samples": 10,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "5f772fad90a98733bbab8d14d280439c367833f27bb45d570ce635fbc9649cc2",
+      "itf_json_hash": "8af265f937d972821768b25e84812739c48697e85748d91d6e19c9917917ef5d"
+    },
+    "frequency_sketch_impl/frequency_sketch_model_broken_model_noSaturation": {
+      "spec": "crates/actor/kernel/specs/impl/frequency_sketch_impl.qnt",
+      "trace": "itf-cache/traces/frequency_sketch_impl/frequency_sketch_model_broken_model_noSaturation.itf.json",
+      "kind": "run",
+      "main": "frequency_sketch",
+      "init": "init",
+      "seed": "0x2a01",
+      "max_samples": 10,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "5f772fad90a98733bbab8d14d280439c367833f27bb45d570ce635fbc9649cc2",
+      "itf_json_hash": "1ed6eba1930c911aa0ec2bb5c7180223c7eb31774542bd949e2a21f8aa83e159"
+    },
+    "frequency_sketch_impl/frequency_sketch_model_broken_model_staleSize": {
+      "spec": "crates/actor/kernel/specs/impl/frequency_sketch_impl.qnt",
+      "trace": "itf-cache/traces/frequency_sketch_impl/frequency_sketch_model_broken_model_staleSize.itf.json",
+      "kind": "run",
+      "main": "frequency_sketch",
+      "init": "init",
+      "seed": "0x2a01",
+      "max_samples": 10,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "5f772fad90a98733bbab8d14d280439c367833f27bb45d570ce635fbc9649cc2",
+      "itf_json_hash": "e7d96b6080e85221851ef05e1258790c2cc05250d7cb0ed6a190c6183681fe22"
+    },
+    "frequency_sketch_impl/frequency_sketch_model_matches_rust": {
+      "spec": "crates/actor/kernel/specs/impl/frequency_sketch_impl.qnt",
+      "trace": "itf-cache/traces/frequency_sketch_impl/frequency_sketch_model_matches_rust.itf.json",
+      "kind": "run",
+      "main": "frequency_sketch",
+      "init": "init",
+      "seed": "0x31",
+      "max_samples": 10,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "5f772fad90a98733bbab8d14d280439c367833f27bb45d570ce635fbc9649cc2",
+      "itf_json_hash": "f7ee026f4d4311a5a211dd69776d7ba95ebc69037ea4f79863c2294af2bff5c3"
+    },
+    "frequency_sketch_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/frequency_sketch_impl.qnt",
+      "trace": "itf-cache/traces/frequency_sketch_impl/init.itf.json",
+      "kind": "run",
+      "main": "frequency_sketch",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "5f772fad90a98733bbab8d14d280439c367833f27bb45d570ce635fbc9649cc2",
+      "itf_json_hash": "37e4b14269ff39872d03ceaae6253fccdee8ae3c2d9eefc51f56ce9de6e5e44b"
+    },
+    "frequency_sketch_impl/stepAndReset": {
+      "spec": "crates/actor/kernel/specs/impl/frequency_sketch_impl.qnt",
+      "trace": "itf-cache/traces/frequency_sketch_impl/stepAndReset.itf.json",
+      "kind": "run",
+      "main": "frequency_sketch",
+      "init": "init",
+      "step": "stepAndReset",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "5f772fad90a98733bbab8d14d280439c367833f27bb45d570ce635fbc9649cc2",
+      "itf_json_hash": "edc07b2caaa23a75a8ad5f092898da992d42521ce02d1e511cb0411ce4cd19d9"
+    },
+    "frequency_sketch_impl/stepNoReset": {
+      "spec": "crates/actor/kernel/specs/impl/frequency_sketch_impl.qnt",
+      "trace": "itf-cache/traces/frequency_sketch_impl/stepNoReset.itf.json",
+      "kind": "run",
+      "main": "frequency_sketch",
+      "init": "init",
+      "step": "stepNoReset",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "5f772fad90a98733bbab8d14d280439c367833f27bb45d570ce635fbc9649cc2",
+      "itf_json_hash": "d9a4a88ed0877548c473d3442c4162fdf2b799e828622c9a7a5cb4976c252e70"
+    }
+  }
+}

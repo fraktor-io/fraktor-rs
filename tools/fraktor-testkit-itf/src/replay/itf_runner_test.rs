@@ -80,7 +80,7 @@ fn replays_bundled_itf_traces_and_detects_divergence_and_tampering() {
       }
     ]
   }"##;
-  write(&dir, "itf-cache/traces/counter.itf.json", good_bundle);
+  write(&dir, "itf-cache/traces/counter/init.itf.json", good_bundle);
 
   let closure = QntClosure::collect(&dir, "counter/init", "specs/counter.qnt").expect("collect closure");
   let mut entries = BTreeMap::new();
@@ -88,7 +88,7 @@ fn replays_bundled_itf_traces_and_detects_divergence_and_tampering() {
     "counter/init".to_owned(),
     ManifestEntry {
       spec: "specs/counter.qnt".to_owned(),
-      trace: "itf-cache/traces/counter.itf.json".to_owned(),
+      trace: "itf-cache/traces/counter/init.itf.json".to_owned(),
       kind: TraceKind::Run,
       main: None,
       init: Some("init".to_owned()),
@@ -103,7 +103,7 @@ fn replays_bundled_itf_traces_and_detects_divergence_and_tampering() {
     },
   );
   let manifest = Manifest { schema_version: Manifest::SCHEMA_VERSION, entries };
-  write(&dir, Manifest::DEFAULT_REL_PATH, &serde_json::to_string_pretty(&manifest).expect("manifest json"));
+  write(&dir, "itf-cache/manifests/counter.json", &serde_json::to_string_pretty(&manifest).expect("manifest json"));
 
   // Positive cached replay passes.
   ItfRunner::replay_entry_in(&dir, "counter/init", CounterDriver::default()).expect("positive replay passes");
@@ -122,13 +122,13 @@ fn replays_bundled_itf_traces_and_detects_divergence_and_tampering() {
   assert!(err.to_string().contains("state invariant failed at step 1"), "{err}");
 
   // Tampering the cached JSON file is rejected BEFORE replay via TRACE_TAMPER.
-  write(&dir, "itf-cache/traces/counter.itf.json", diverging_trace);
+  write(&dir, "itf-cache/traces/counter/init.itf.json", diverging_trace);
   let tamper_err = ItfRunner::replay_entry_in(&dir, "counter/init", CounterDriver::default())
     .expect_err("tampered trace must be rejected by hash verifier");
   assert!(tamper_err.to_string().contains("[TRACE_TAMPER]"), "{tamper_err}");
 
   // Restoring trace and tampering `.qnt` is rejected BEFORE replay via QNT_DRIFT.
-  write(&dir, "itf-cache/traces/counter.itf.json", good_bundle);
+  write(&dir, "itf-cache/traces/counter/init.itf.json", good_bundle);
   write(&dir, "specs/counter.qnt", "module counter { var count: int pure val X = 1 }\n");
   let drift_err = ItfRunner::replay_entry_in(&dir, "counter/init", CounterDriver::default())
     .expect_err("edited spec must be rejected by hash verifier");
@@ -159,8 +159,8 @@ fn records_trace_evidence_for_verified_replays_and_not_for_tampered_entries() {
       { "#meta": { "index": 1 }, "count": 99, "mbt::actionTaken": "inc", "mbt::nondetPicks": { "delta": { "tag": "Some", "value": 2 } } }
     ]
   }"##;
-  write(&dir, "itf-cache/traces/counter_ok.itf.json", good_trace);
-  write(&dir, "itf-cache/traces/counter_mutant.itf.json", mutant_trace);
+  write(&dir, "itf-cache/traces/counter/init.itf.json", good_trace);
+  write(&dir, "itf-cache/traces/counter/mutant.itf.json", mutant_trace);
 
   let closure = QntClosure::collect(&dir, "counter/init", "specs/counter.qnt").expect("collect closure");
   let mut entries = BTreeMap::new();
@@ -168,7 +168,7 @@ fn records_trace_evidence_for_verified_replays_and_not_for_tampered_entries() {
     "counter/init".to_owned(),
     ManifestEntry {
       spec: "specs/counter.qnt".to_owned(),
-      trace: "itf-cache/traces/counter_ok.itf.json".to_owned(),
+      trace: "itf-cache/traces/counter/init.itf.json".to_owned(),
       kind: TraceKind::Run,
       main: None,
       init: Some("init".to_owned()),
@@ -186,7 +186,7 @@ fn records_trace_evidence_for_verified_replays_and_not_for_tampered_entries() {
     "counter/mutant".to_owned(),
     ManifestEntry {
       spec: "specs/counter.qnt".to_owned(),
-      trace: "itf-cache/traces/counter_mutant.itf.json".to_owned(),
+      trace: "itf-cache/traces/counter/mutant.itf.json".to_owned(),
       kind: TraceKind::Run,
       main: None,
       init: Some("initMutant".to_owned()),
@@ -201,7 +201,7 @@ fn records_trace_evidence_for_verified_replays_and_not_for_tampered_entries() {
     },
   );
   let manifest = Manifest { schema_version: Manifest::SCHEMA_VERSION, entries };
-  write(&dir, Manifest::DEFAULT_REL_PATH, &serde_json::to_string_pretty(&manifest).expect("manifest json"));
+  write(&dir, "itf-cache/manifests/counter.json", &serde_json::to_string_pretty(&manifest).expect("manifest json"));
 
   // Positive verified replay records 2 executed steps.
   ItfRunner::replay_entry_with_evidence(
@@ -235,7 +235,7 @@ fn records_trace_evidence_for_verified_replays_and_not_for_tampered_entries() {
   .expect_err("unknown entry fails closed");
   assert!(missing_err.to_string().contains("[UNKNOWN_ENTRY]"), "{missing_err}");
 
-  write(&dir, "itf-cache/traces/counter_ok.itf.json", mutant_trace);
+  write(&dir, "itf-cache/traces/counter/init.itf.json", mutant_trace);
   let tamper_err = ItfRunner::replay_entry_with_evidence(
     &dir,
     "counter/init",

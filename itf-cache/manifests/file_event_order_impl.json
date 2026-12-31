@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "file_event_order_impl/mutantFailStep": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/file_event_order_impl.qnt",
+      "trace": "itf-cache/traces/file_event_order_impl/mutantFailStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantFailStep",
+      "seed": "0x952",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7f1adfc5219997f9fe07f4652046bb07f71a75074f2b66dc2f8389e8202df1a8",
+      "itf_json_hash": "a515b1cbc1630fb0be2814a939b88d60fa909b75a8b832d850b9edba7719ff89"
+    },
+    "file_event_order_impl/mutantFollowStep": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/file_event_order_impl.qnt",
+      "trace": "itf-cache/traces/file_event_order_impl/mutantFollowStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantFollowStep",
+      "seed": "0x952",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7f1adfc5219997f9fe07f4652046bb07f71a75074f2b66dc2f8389e8202df1a8",
+      "itf_json_hash": "702473693d0b54f06dffa3186943014a1d79a0fd09d6cc1516e26be8a164d4a8"
+    },
+    "file_event_order_impl/mutantReopenStep": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/file_event_order_impl.qnt",
+      "trace": "itf-cache/traces/file_event_order_impl/mutantReopenStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantReopenStep",
+      "seed": "0x952",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7f1adfc5219997f9fe07f4652046bb07f71a75074f2b66dc2f8389e8202df1a8",
+      "itf_json_hash": "8fc5c986ecfbcbaf7b0e16eca6257daaaba4f54761adedb8b25a8e7e496d9976"
+    },
+    "file_event_order_impl/step": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/file_event_order_impl.qnt",
+      "trace": "itf-cache/traces/file_event_order_impl/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x952",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7f1adfc5219997f9fe07f4652046bb07f71a75074f2b66dc2f8389e8202df1a8",
+      "itf_json_hash": "2a0c266b884c2d93b00614df54a34534ecbc23c18f19e88d010184de62dbb6e4"
+    }
+  }
+}

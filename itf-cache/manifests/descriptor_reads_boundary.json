@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "descriptor_reads_boundary/divide-with-missing-limit": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/descriptor_reads_boundary.qnt",
+      "trace": "itf-cache/traces/descriptor_reads_boundary/divide-with-missing-limit.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x1265",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "8ac0ad21b851739af99a487468ca7ba39dcddc8d4dcd6dc4ca42ad5a3f1a9de0",
+      "itf_json_hash": "b032a691d04cf29af300ff92db531b5762fa627d9b2f70e9ed31d98237dcef81"
+    },
+    "descriptor_reads_boundary/init": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/descriptor_reads_boundary.qnt",
+      "trace": "itf-cache/traces/descriptor_reads_boundary/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "8ac0ad21b851739af99a487468ca7ba39dcddc8d4dcd6dc4ca42ad5a3f1a9de0",
+      "itf_json_hash": "748d40baeebdb11bca827a28b83053b891930c4348f754594dbc02feeca3247b"
+    },
+    "descriptor_reads_boundary/readsTest": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/descriptor_reads_boundary.qnt",
+      "trace": "itf-cache/traces/descriptor_reads_boundary/readsTest.itf.json",
+      "kind": "test",
+      "test": "readsTest",
+      "seed": "0x1265",
+      "max_samples": 1,
+      "qnt_closure_hash": "8ac0ad21b851739af99a487468ca7ba39dcddc8d4dcd6dc4ca42ad5a3f1a9de0",
+      "itf_json_hash": "1dc55be035716e26744be60b33293be4467df3c7b44271184b20667b54685189"
+    }
+  }
+}

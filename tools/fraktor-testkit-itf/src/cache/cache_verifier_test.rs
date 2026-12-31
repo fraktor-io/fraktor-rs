@@ -33,7 +33,7 @@ fn setup_valid_repo(root: &Path) -> String {
   write(root, "specs/dep.qnt", "module dep { pure val K = 1 }\n");
   write(root, "specs/root.qnt", "module root { import dep.* from \"./dep\" }\n");
   let trace = r##"{"#meta":{"format":"ITF"},"vars":[],"states":[{"#meta":{"index":0}}]}"##;
-  write(root, "itf-cache/traces/root.itf.json", trace);
+  write(root, "itf-cache/traces/demo/root.itf.json", trace);
 
   let closure = QntClosure::collect(root, "demo/root", "specs/root.qnt").expect("collect closure");
   let qnt_hash = closure.sha256_hex();
@@ -44,7 +44,7 @@ fn setup_valid_repo(root: &Path) -> String {
     "demo/root".to_owned(),
     ManifestEntry {
       spec: "specs/root.qnt".to_owned(),
-      trace: "itf-cache/traces/root.itf.json".to_owned(),
+      trace: "itf-cache/traces/demo/root.itf.json".to_owned(),
       kind: TraceKind::Run,
       main: None,
       init: Some("init".to_owned()),
@@ -59,7 +59,7 @@ fn setup_valid_repo(root: &Path) -> String {
     },
   );
   let manifest = Manifest { schema_version: Manifest::SCHEMA_VERSION, entries };
-  write(root, Manifest::DEFAULT_REL_PATH, &serde_json::to_string_pretty(&manifest).expect("serialize manifest"));
+  write(root, "itf-cache/manifests/demo.json", &serde_json::to_string_pretty(&manifest).expect("serialize manifest"));
   trace.to_owned()
 }
 
@@ -85,14 +85,67 @@ fn verifies_valid_entry_and_catches_root_drift_import_drift_tamper_and_missing_f
   write(&dir, "specs/root.qnt", "module root { import dep.* from \"./dep\" }\n");
 
   // 3. Tamper cached `.itf.json`
-  write(&dir, "itf-cache/traces/root.itf.json", r#"{"states":[{"tampered":true}]}"#);
+  write(&dir, "itf-cache/traces/demo/root.itf.json", r#"{"states":[{"tampered":true}]}"#);
   let err = verifier.verify_and_load_trace("demo/root").expect_err("trace tamper must fail");
   assert!(matches!(err, CacheError::TraceTamper { ref entry_id, .. } if entry_id == "demo/root"), "{err}");
 
   // 4. Delete cached `.itf.json`
-  fs::remove_file(dir.join("itf-cache/traces/root.itf.json")).expect("remove trace");
+  fs::remove_file(dir.join("itf-cache/traces/demo/root.itf.json")).expect("remove trace");
   let err = verifier.verify_and_load_trace("demo/root").expect_err("missing trace must fail");
   assert!(matches!(err, CacheError::MissingTrace { ref entry_id, .. } if entry_id == "demo/root"), "{err}");
 
+  drop(fs::remove_dir_all(&dir));
+}
+
+#[test]
+fn reads_only_the_manifest_of_the_stem_that_the_entry_id_names() {
+  let dir = fresh_temp_dir("one-manifest");
+  let expected_trace = setup_valid_repo(&dir);
+  // No lookup of `demo/root` reads the manifest of another stem.
+  write(&dir, "itf-cache/manifests/other.json", "not json");
+  let verifier = CacheVerifier::open(&dir).expect("open verifier");
+  assert_eq!(verifier.verify_and_load_trace("demo/root").expect("demo verifies"), expected_trace.as_bytes());
+  let err = verifier.verify_and_load_trace("other/root").expect_err("the other manifest is broken");
+  assert!(matches!(err, CacheError::InvalidManifest { .. }), "{err}");
+
+  let (entry, _) = verifier.verify_and_load_entry("demo/root").expect("demo verifies");
+  assert_eq!(entry.spec, "specs/root.qnt");
+  drop(fs::remove_dir_all(&dir));
+}
+
+#[test]
+fn unknown_or_unsafe_entry_ids_name_the_manifest_that_lacks_them() {
+  let dir = fresh_temp_dir("unknown");
+  setup_valid_repo(&dir);
+  // A real manifest outside the directory, which `../demo` would reach.
+  fs::copy(dir.join("itf-cache/manifests/demo.json"), dir.join("itf-cache/demo.json")).expect("copy manifest");
+  let verifier = CacheVerifier::open(&dir).expect("open verifier");
+  for (entry_id, manifest) in [
+    ("demo/missing", "itf-cache/manifests/demo.json"),
+    ("absent/root", "itf-cache/manifests/absent.json"),
+    ("demo", "itf-cache/manifests"),
+    ("demo/", "itf-cache/manifests"),
+    ("/root", "itf-cache/manifests"),
+    ("../demo/root", "itf-cache/manifests"),
+    ("..\\demo/root", "itf-cache/manifests"),
+  ] {
+    let err = verifier.verify_and_load_trace(entry_id).expect_err("unknown entry must fail");
+    let expected = CacheError::UnknownEntry { entry_id: entry_id.to_owned(), manifest: manifest.to_owned() };
+    assert_eq!(err, expected);
+  }
+  drop(fs::remove_dir_all(&dir));
+}
+
+#[test]
+fn repository_root_is_the_ancestor_with_the_manifest_directory() {
+  let dir = fresh_temp_dir("discover");
+  setup_valid_repo(&dir);
+  assert_eq!(CacheVerifier::discover_repo_root(&dir.join("specs")).expect("find the root"), dir);
+
+  fs::remove_dir_all(dir.join("itf-cache/manifests")).expect("remove the manifests");
+  write(&dir, "itf-cache/manifest.json", r#"{"schema_version":1,"entries":{}}"#);
+  let err = CacheVerifier::discover_repo_root(&dir.join("specs")).expect_err("the former manifest is no root");
+  assert!(matches!(err, CacheError::ManifestIo { .. }), "{err}");
+  assert!(matches!(CacheVerifier::open(&dir), Err(CacheError::ManifestIo { .. })));
   drop(fs::remove_dir_all(&dir));
 }

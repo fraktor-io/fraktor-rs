@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "unattended_progress_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/unattended_progress_boundary.qnt",
+      "trace": "itf-cache/traces/unattended_progress_boundary/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3601",
+      "max_samples": 100,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "60c8845c652c5575ac8345f33ec3ade17123d8e58892f95060e983fe6958fb65",
+      "itf_json_hash": "e40e79dbe3dc5be987c6ff80fd6d743f748eeb73aca75e6d68180afe3093f476"
+    },
+    "unattended_progress_boundary/mutantStepAskTimeoutsWaitForACaller": {
+      "spec": "crates/actor/kernel/specs/boundary/unattended_progress_boundary.qnt",
+      "trace": "itf-cache/traces/unattended_progress_boundary/mutantStepAskTimeoutsWaitForACaller.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepAskTimeoutsWaitForACaller",
+      "seed": "0x3601",
+      "max_samples": 100,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "60c8845c652c5575ac8345f33ec3ade17123d8e58892f95060e983fe6958fb65",
+      "itf_json_hash": "44443681ac50c4d1b8a8053be986c819bb5fe45c456e3f11962bcd1206174734"
+    },
+    "unattended_progress_boundary/mutantStepCallbacksInOrder": {
+      "spec": "crates/actor/kernel/specs/boundary/unattended_progress_boundary.qnt",
+      "trace": "itf-cache/traces/unattended_progress_boundary/mutantStepCallbacksInOrder.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepCallbacksInOrder",
+      "seed": "0x3601",
+      "max_samples": 100,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "60c8845c652c5575ac8345f33ec3ade17123d8e58892f95060e983fe6958fb65",
+      "itf_json_hash": "35fcf5ee3d5e973d66f0b9b713a7e4dafc3ed8a8ee765a4361b55cc5c97a1ef5"
+    },
+    "unattended_progress_boundary/mutantStepEndWaitsForACaller": {
+      "spec": "crates/actor/kernel/specs/boundary/unattended_progress_boundary.qnt",
+      "trace": "itf-cache/traces/unattended_progress_boundary/mutantStepEndWaitsForACaller.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepEndWaitsForACaller",
+      "seed": "0x3601",
+      "max_samples": 100,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "60c8845c652c5575ac8345f33ec3ade17123d8e58892f95060e983fe6958fb65",
+      "itf_json_hash": "5843d52836bae79b120d4d1486002b05a8f63efb961ba83522685727f4a368c7"
+    },
+    "unattended_progress_boundary/mutantStepMessagesWaitForACaller": {
+      "spec": "crates/actor/kernel/specs/boundary/unattended_progress_boundary.qnt",
+      "trace": "itf-cache/traces/unattended_progress_boundary/mutantStepMessagesWaitForACaller.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepMessagesWaitForACaller",
+      "seed": "0x3601",
+      "max_samples": 100,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "60c8845c652c5575ac8345f33ec3ade17123d8e58892f95060e983fe6958fb65",
+      "itf_json_hash": "288d4d905a2c1e7ed41cc739632ae8d1271d147318528fbf470b4dd4464bf17a"
+    },
+    "unattended_progress_boundary/mutantStepReceiveTimeoutsWaitForACaller": {
+      "spec": "crates/actor/kernel/specs/boundary/unattended_progress_boundary.qnt",
+      "trace": "itf-cache/traces/unattended_progress_boundary/mutantStepReceiveTimeoutsWaitForACaller.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepReceiveTimeoutsWaitForACaller",
+      "seed": "0x3601",
+      "max_samples": 100,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "60c8845c652c5575ac8345f33ec3ade17123d8e58892f95060e983fe6958fb65",
+      "itf_json_hash": "815611cf412083be1491568d3b90060563b9fb677ad03e790a4f12f5899d73df"
+    }
+  }
+}

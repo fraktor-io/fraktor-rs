@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "persistence_file_store_refused_impl/mutantDeleteStep": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/persistence_file_store_refused_impl.qnt",
+      "trace": "itf-cache/traces/persistence_file_store_refused_impl/mutantDeleteStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantDeleteStep",
+      "seed": "0x739",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "28986c9ff2c93421089a12b4b3fd4cae2013a1fbaecdd353e65d6adf855bf32f",
+      "itf_json_hash": "0aa70a9255cb066ef4a385bee9c7b3416a8263e673d88deeff80bbd067592138"
+    },
+    "persistence_file_store_refused_impl/mutantReplayStep": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/persistence_file_store_refused_impl.qnt",
+      "trace": "itf-cache/traces/persistence_file_store_refused_impl/mutantReplayStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantReplayStep",
+      "seed": "0x739",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "28986c9ff2c93421089a12b4b3fd4cae2013a1fbaecdd353e65d6adf855bf32f",
+      "itf_json_hash": "54c5bc1f866829b4dfdfb8e7f3a2da3c954029011c262a3ed9e49e48f2fea2a6"
+    },
+    "persistence_file_store_refused_impl/mutantWriteStep": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/persistence_file_store_refused_impl.qnt",
+      "trace": "itf-cache/traces/persistence_file_store_refused_impl/mutantWriteStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantWriteStep",
+      "seed": "0x739",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "28986c9ff2c93421089a12b4b3fd4cae2013a1fbaecdd353e65d6adf855bf32f",
+      "itf_json_hash": "d69173e27495c139395c4525ce242dac6a5b5984ee1208f12c10eea590dbb525"
+    },
+    "persistence_file_store_refused_impl/step": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/persistence_file_store_refused_impl.qnt",
+      "trace": "itf-cache/traces/persistence_file_store_refused_impl/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x739",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "28986c9ff2c93421089a12b4b3fd4cae2013a1fbaecdd353e65d6adf855bf32f",
+      "itf_json_hash": "b0f8c738c06a9cccc32f921ae0a7a5fcf8b53af38cdf0754d604c585ab594ba3"
+    }
+  }
+}

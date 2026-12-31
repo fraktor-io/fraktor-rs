@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "never_source_contract/cancellationWithoutDemandTest": {
+      "spec": "crates/stream/kernel/specs/interface/never_source_contract.qnt",
+      "trace": "itf-cache/traces/never_source_contract/cancellationWithoutDemandTest.itf.json",
+      "kind": "test",
+      "test": "cancellationWithoutDemandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c160204312cda0ec07f9e1a0c9faa6500e751c49797fd9fee7072110787703e3",
+      "itf_json_hash": "a147ab3a7d46db29fb79958655b3854ef819dde973999bb4e72b5c77af85b7e6"
+    },
+    "never_source_contract/mutant/BugADemandGetsAnElement": {
+      "spec": "crates/stream/kernel/specs/interface/never_source_contract.qnt",
+      "trace": "itf-cache/traces/never_source_contract/mutant/BugADemandGetsAnElement.itf.json",
+      "kind": "test",
+      "test": "neverCompletesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c160204312cda0ec07f9e1a0c9faa6500e751c49797fd9fee7072110787703e3",
+      "itf_json_hash": "850938001378c2fc375869eacc80b23df91bae5ef6667d8d08475fa67138a180"
+    },
+    "never_source_contract/mutant/BugADemandGetsTheCompletion": {
+      "spec": "crates/stream/kernel/specs/interface/never_source_contract.qnt",
+      "trace": "itf-cache/traces/never_source_contract/mutant/BugADemandGetsTheCompletion.itf.json",
+      "kind": "test",
+      "test": "neverCompletesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c160204312cda0ec07f9e1a0c9faa6500e751c49797fd9fee7072110787703e3",
+      "itf_json_hash": "d99600468d10476f0d523a073508b2c564fa8f2dc60daea18f892fdf2e94889c"
+    },
+    "never_source_contract/mutant/BugTheStageOutlivesTheCancellation": {
+      "spec": "crates/stream/kernel/specs/interface/never_source_contract.qnt",
+      "trace": "itf-cache/traces/never_source_contract/mutant/BugTheStageOutlivesTheCancellation.itf.json",
+      "kind": "test",
+      "test": "cancellationWithoutDemandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c160204312cda0ec07f9e1a0c9faa6500e751c49797fd9fee7072110787703e3",
+      "itf_json_hash": "955b721a987e0cbde48b0e8a935e6c31da85055ccef5104453558f512287083a"
+    },
+    "never_source_contract/neverCompletesTest": {
+      "spec": "crates/stream/kernel/specs/interface/never_source_contract.qnt",
+      "trace": "itf-cache/traces/never_source_contract/neverCompletesTest.itf.json",
+      "kind": "test",
+      "test": "neverCompletesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c160204312cda0ec07f9e1a0c9faa6500e751c49797fd9fee7072110787703e3",
+      "itf_json_hash": "987f1b2c0201134726073ecfcf775752d1902978c43b26e8bb2fc9b6e22574a2"
+    }
+  }
+}

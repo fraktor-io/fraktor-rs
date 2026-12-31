@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "byte_string_reads_contract/init": {
+      "spec": "crates/actor/domain/specs/interface/byte_string_reads_contract.qnt",
+      "trace": "itf-cache/traces/byte_string_reads_contract/init.itf.json",
+      "kind": "run",
+      "main": "byte_string_reads_contract",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3040",
+      "max_samples": 30,
+      "max_steps": 40,
+      "mbt": true,
+      "qnt_closure_hash": "bcbc0a3a770918aad524a7eb6fb0748d00b1fc7a655c3d1bf73ffa9d4b9c08f7",
+      "itf_json_hash": "b6b178b7cb8a605a2575d045746317ec4a9f58f4dac3517a58cd06fb1048318f"
+    },
+    "byte_string_reads_contract/mutantLooseBound": {
+      "spec": "crates/actor/domain/specs/interface/byte_string_reads_contract.qnt",
+      "trace": "itf-cache/traces/byte_string_reads_contract/mutantLooseBound.itf.json",
+      "kind": "run",
+      "main": "byte_string_reads_contract",
+      "step": "mutantLooseBound",
+      "seed": "0x3040",
+      "max_samples": 30,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "bcbc0a3a770918aad524a7eb6fb0748d00b1fc7a655c3d1bf73ffa9d4b9c08f7",
+      "itf_json_hash": "3632c9b022b3ef4df9f032a1d636cff774f08c053c5e98a32576a478da552d1d"
+    },
+    "byte_string_reads_contract/mutantTightBound": {
+      "spec": "crates/actor/domain/specs/interface/byte_string_reads_contract.qnt",
+      "trace": "itf-cache/traces/byte_string_reads_contract/mutantTightBound.itf.json",
+      "kind": "run",
+      "main": "byte_string_reads_contract",
+      "step": "mutantTightBound",
+      "seed": "0x3040",
+      "max_samples": 30,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "bcbc0a3a770918aad524a7eb6fb0748d00b1fc7a655c3d1bf73ffa9d4b9c08f7",
+      "itf_json_hash": "964314e5cd73f7d9f5e7e437620a4a7358797ee3630ea3574bbd2022bb704841"
+    },
+    "byte_string_reads_contract/mutantWrappedEnd": {
+      "spec": "crates/actor/domain/specs/interface/byte_string_reads_contract.qnt",
+      "trace": "itf-cache/traces/byte_string_reads_contract/mutantWrappedEnd.itf.json",
+      "kind": "run",
+      "main": "byte_string_reads_contract",
+      "step": "mutantWrappedEnd",
+      "seed": "0x3040",
+      "max_samples": 30,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "bcbc0a3a770918aad524a7eb6fb0748d00b1fc7a655c3d1bf73ffa9d4b9c08f7",
+      "itf_json_hash": "fe07cbcc77d1bcf900376b7706b3ea79cfc94cd436e7397e06ee8e33e14ce0c3"
+    }
+  }
+}

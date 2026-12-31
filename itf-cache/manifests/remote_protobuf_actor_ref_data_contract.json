@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "remote_protobuf_actor_ref_data_contract/mutantStepDeserializeBypassesCache": {
+      "spec": "crates/remote/kernel/specs/interface/remote_protobuf_actor_ref_data_contract.qnt",
+      "trace": "itf-cache/traces/remote_protobuf_actor_ref_data_contract/mutantStepDeserializeBypassesCache.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepDeserializeBypassesCache",
+      "seed": "0x445",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7ceefa9a0e9a4c575230adb2d3777d4c11ee356b1f7eeb6ef081a6e9637395cc",
+      "itf_json_hash": "365a1e5afbcbc9cf75432d3854052940759b4a9180e3f82f5f5854d8de2075e8"
+    },
+    "remote_protobuf_actor_ref_data_contract/mutantStepDeserializeForgetsStopped": {
+      "spec": "crates/remote/kernel/specs/interface/remote_protobuf_actor_ref_data_contract.qnt",
+      "trace": "itf-cache/traces/remote_protobuf_actor_ref_data_contract/mutantStepDeserializeForgetsStopped.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepDeserializeForgetsStopped",
+      "seed": "0x445",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7ceefa9a0e9a4c575230adb2d3777d4c11ee356b1f7eeb6ef081a6e9637395cc",
+      "itf_json_hash": "35005f8fdb6e539c9bad1ce9c38b266597d733975cd647bc755d39f269843cc2"
+    },
+    "remote_protobuf_actor_ref_data_contract/mutantStepDeserializeIgnoresUid": {
+      "spec": "crates/remote/kernel/specs/interface/remote_protobuf_actor_ref_data_contract.qnt",
+      "trace": "itf-cache/traces/remote_protobuf_actor_ref_data_contract/mutantStepDeserializeIgnoresUid.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepDeserializeIgnoresUid",
+      "seed": "0x445",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7ceefa9a0e9a4c575230adb2d3777d4c11ee356b1f7eeb6ef081a6e9637395cc",
+      "itf_json_hash": "85fbedd05ea75133fc8be18646a35bdccf4099dd572bdb61af83250f5c0d257d"
+    },
+    "remote_protobuf_actor_ref_data_contract/mutantStepDeserializeKeepsNobody": {
+      "spec": "crates/remote/kernel/specs/interface/remote_protobuf_actor_ref_data_contract.qnt",
+      "trace": "itf-cache/traces/remote_protobuf_actor_ref_data_contract/mutantStepDeserializeKeepsNobody.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepDeserializeKeepsNobody",
+      "seed": "0x445",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7ceefa9a0e9a4c575230adb2d3777d4c11ee356b1f7eeb6ef081a6e9637395cc",
+      "itf_json_hash": "39c057c2e6286d6446539f134e83516ed1c70f1fe346f4b0b61cfa18dd114549"
+    },
+    "remote_protobuf_actor_ref_data_contract/mutantStepSerializeDropsAddress": {
+      "spec": "crates/remote/kernel/specs/interface/remote_protobuf_actor_ref_data_contract.qnt",
+      "trace": "itf-cache/traces/remote_protobuf_actor_ref_data_contract/mutantStepSerializeDropsAddress.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepSerializeDropsAddress",
+      "seed": "0x445",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7ceefa9a0e9a4c575230adb2d3777d4c11ee356b1f7eeb6ef081a6e9637395cc",
+      "itf_json_hash": "2bcbd7b190c80acc41d632daba1bd9c3cb0749d591b9f0351d4f4d9b31360c62"
+    },
+    "remote_protobuf_actor_ref_data_contract/mutantStepSerializeDropsUid": {
+      "spec": "crates/remote/kernel/specs/interface/remote_protobuf_actor_ref_data_contract.qnt",
+      "trace": "itf-cache/traces/remote_protobuf_actor_ref_data_contract/mutantStepSerializeDropsUid.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepSerializeDropsUid",
+      "seed": "0x445",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7ceefa9a0e9a4c575230adb2d3777d4c11ee356b1f7eeb6ef081a6e9637395cc",
+      "itf_json_hash": "df9004d505cd0869786eb08dd15b28762201581a93cf1f660ded56ce9ac69213"
+    },
+    "remote_protobuf_actor_ref_data_contract/step": {
+      "spec": "crates/remote/kernel/specs/interface/remote_protobuf_actor_ref_data_contract.qnt",
+      "trace": "itf-cache/traces/remote_protobuf_actor_ref_data_contract/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x445",
+      "max_samples": 100,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7ceefa9a0e9a4c575230adb2d3777d4c11ee356b1f7eeb6ef081a6e9637395cc",
+      "itf_json_hash": "1bc24057bbac161525ef6414d31f5b7c2c93ad75f0c601f7dd28be2c02974ca4"
+    }
+  }
+}

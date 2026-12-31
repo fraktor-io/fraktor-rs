@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_delivery_failed_read_contract/mutant/confirmation_undone": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_failed_read_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_failed_read_contract/mutant/confirmation_undone.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_failed_read_contract",
+      "step": "walk",
+      "seed": "0x3168",
+      "max_samples": 12,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "8225f0e316a2e7304711f5a28a897af01c1674fe6ffbe853837d03aebddc611a",
+      "itf_json_hash": "bbb1d503cf50a46ca21e71d386d990ac9013239ab15dec7998bfd204b3d3eab8"
+    },
+    "typed_delivery_failed_read_contract/mutant/interval_kept": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_failed_read_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_failed_read_contract/mutant/interval_kept.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_failed_read_contract",
+      "step": "walk",
+      "seed": "0x3168",
+      "max_samples": 12,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "8225f0e316a2e7304711f5a28a897af01c1674fe6ffbe853837d03aebddc611a",
+      "itf_json_hash": "ef6291bcda8675d00cc17c729fbd03074a088938ad8dc1d0bd86c78875135b37"
+    },
+    "typed_delivery_failed_read_contract/walk": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_failed_read_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_failed_read_contract/walk.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_failed_read_contract",
+      "step": "walk",
+      "seed": "0x3168",
+      "max_samples": 12,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "8225f0e316a2e7304711f5a28a897af01c1674fe6ffbe853837d03aebddc611a",
+      "itf_json_hash": "77a9c71d6b1a2f0ea5631ec98a87749c78e28f5f5d6ae46d1e93f394b47d3b0e"
+    }
+  }
+}

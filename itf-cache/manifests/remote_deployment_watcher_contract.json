@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "remote_deployment_watcher_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/remote_deployment_watcher_contract.qnt",
+      "trace": "itf-cache/traces/remote_deployment_watcher_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2804",
+      "max_samples": 8,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "6684086eab2f77bc63fbc2961d73fb8e0ddf6fb81461e080a5d5b4dcf55cd514",
+      "itf_json_hash": "53e1fcf01e2e719b434547d7cfee14faed04a18003fc2cfaaee1c9aead93ec67"
+    }
+  }
+}

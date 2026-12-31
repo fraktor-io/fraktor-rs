@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "event_storage_tag_query_contract/mutantDeleteStep": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/event_storage_tag_query_contract.qnt",
+      "trace": "itf-cache/traces/event_storage_tag_query_contract/mutantDeleteStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantDeleteStep",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "329945e8504a46b4cfcdc192ea663611b2b883213a2719f280dd422f91ba6f22",
+      "itf_json_hash": "3d162e78cbec4d7dc4f077ac16d087e207329353e3eb27e42a3fb2448069c82f"
+    },
+    "event_storage_tag_query_contract/mutantFollowStep": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/event_storage_tag_query_contract.qnt",
+      "trace": "itf-cache/traces/event_storage_tag_query_contract/mutantFollowStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantFollowStep",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "329945e8504a46b4cfcdc192ea663611b2b883213a2719f280dd422f91ba6f22",
+      "itf_json_hash": "e9d110e05da53f1b4189bb2e9865204a32a90d4102f8faedd994ad5497d2a9a1"
+    },
+    "event_storage_tag_query_contract/mutantRejectStep": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/event_storage_tag_query_contract.qnt",
+      "trace": "itf-cache/traces/event_storage_tag_query_contract/mutantRejectStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantRejectStep",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "329945e8504a46b4cfcdc192ea663611b2b883213a2719f280dd422f91ba6f22",
+      "itf_json_hash": "9180842d336a6567d1a391259b2184d8defffefa4728bece824b36753171e1f6"
+    },
+    "event_storage_tag_query_contract/step": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/event_storage_tag_query_contract.qnt",
+      "trace": "itf-cache/traces/event_storage_tag_query_contract/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "329945e8504a46b4cfcdc192ea663611b2b883213a2719f280dd422f91ba6f22",
+      "itf_json_hash": "65973069cfc35c99053cf7271b512a5f18f9cec489e84ef18843cf031cded32a"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "selection/verdictsTest": {
+      "spec": "tools/xtask/specs/selection.qnt",
+      "trace": "itf-cache/traces/selection/verdictsTest.itf.json",
+      "kind": "test",
+      "main": "selection",
+      "test": "verdictsTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "69ac778a73c782f7f587099b8add8414ca28dfd2730a15d37a3aa42ca45fb72c",
+      "itf_json_hash": "d8d456ae02e4c06d9fde5ce3a85ec8176f2713684f079510a2c2fa35bf3367dc"
+    }
+  }
+}

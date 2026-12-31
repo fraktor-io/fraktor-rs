@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "context_execution_context_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/context_execution_context_contract.qnt",
+      "trace": "itf-cache/traces/context_execution_context_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "413c127f88d465e683f0674b44a8c79b8eb5463457077cab33b33f243a64078e",
+      "itf_json_hash": "7dd8fd285475ec3c8618962256453217064fc966d63cf10aede3c96e5442a914"
+    },
+    "context_execution_context_contract/initAfterTheTurn": {
+      "spec": "crates/actor-typed/kernel/specs/interface/context_execution_context_contract.qnt",
+      "trace": "itf-cache/traces/context_execution_context_contract/initAfterTheTurn.itf.json",
+      "kind": "run",
+      "init": "initAfterTheTurn",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "413c127f88d465e683f0674b44a8c79b8eb5463457077cab33b33f243a64078e",
+      "itf_json_hash": "323c74f33811008f43238f051a402d19c0e49ae6f68595769acba48d2ced7c33"
+    },
+    "context_execution_context_contract/initGoWithTheActor": {
+      "spec": "crates/actor-typed/kernel/specs/interface/context_execution_context_contract.qnt",
+      "trace": "itf-cache/traces/context_execution_context_contract/initGoWithTheActor.itf.json",
+      "kind": "run",
+      "init": "initGoWithTheActor",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "413c127f88d465e683f0674b44a8c79b8eb5463457077cab33b33f243a64078e",
+      "itf_json_hash": "02989945a6e163ea3837b5a1725573d4395269f03fcf8db42c660f57f827c337"
+    },
+    "context_execution_context_contract/initSystemContext": {
+      "spec": "crates/actor-typed/kernel/specs/interface/context_execution_context_contract.qnt",
+      "trace": "itf-cache/traces/context_execution_context_contract/initSystemContext.itf.json",
+      "kind": "run",
+      "init": "initSystemContext",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "413c127f88d465e683f0674b44a8c79b8eb5463457077cab33b33f243a64078e",
+      "itf_json_hash": "2610a364ad5bd56a6a5cac3e9cc14ad2d04208fdc651ad0ffc7754741b58db48"
+    }
+  }
+}

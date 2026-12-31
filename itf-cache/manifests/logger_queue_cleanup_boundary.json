@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "logger_queue_cleanup_boundary/noLogger": {
+      "spec": "crates/actor/kernel/specs/boundary/logger_queue_cleanup_boundary.qnt",
+      "trace": "itf-cache/traces/logger_queue_cleanup_boundary/noLogger.itf.json",
+      "kind": "run",
+      "main": "logger_queue_cleanup_boundary",
+      "init": "noLogger",
+      "seed": "0x2871",
+      "max_samples": 100,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "d7782b68a1078c0fa1659831e831eb3b5615d827466cc6ade3a6463dddb19b0d",
+      "itf_json_hash": "d5c9bf74b2ab1dbdace7275f80de8ef06141a6d5dc5a05c41af951161220510d"
+    },
+    "logger_queue_cleanup_boundary/noLogger__mutantStepCleanUpIgnoresOff": {
+      "spec": "crates/actor/kernel/specs/boundary/logger_queue_cleanup_boundary.qnt",
+      "trace": "itf-cache/traces/logger_queue_cleanup_boundary/noLogger__mutantStepCleanUpIgnoresOff.itf.json",
+      "kind": "run",
+      "main": "logger_queue_cleanup_boundary",
+      "init": "noLogger",
+      "step": "mutantStepCleanUpIgnoresOff",
+      "seed": "0x2871",
+      "max_samples": 100,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "d7782b68a1078c0fa1659831e831eb3b5615d827466cc6ade3a6463dddb19b0d",
+      "itf_json_hash": "b76ab39188df5435970d7d5d4a05d986f6e4da5c095fbc1fca66a904a6b5462e"
+    },
+    "logger_queue_cleanup_boundary/noLogger__mutantStepCleanUpNeedsASink": {
+      "spec": "crates/actor/kernel/specs/boundary/logger_queue_cleanup_boundary.qnt",
+      "trace": "itf-cache/traces/logger_queue_cleanup_boundary/noLogger__mutantStepCleanUpNeedsASink.itf.json",
+      "kind": "run",
+      "main": "logger_queue_cleanup_boundary",
+      "init": "noLogger",
+      "step": "mutantStepCleanUpNeedsASink",
+      "seed": "0x2871",
+      "max_samples": 100,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "d7782b68a1078c0fa1659831e831eb3b5615d827466cc6ade3a6463dddb19b0d",
+      "itf_json_hash": "7bd4a18fa44eb9e3809c5772b68c656651edac2c50ee9dbf0fa6a394d7c4eeac"
+    },
+    "logger_queue_cleanup_boundary/noLogger__mutantStepCleanUpPrintsBesideTheSink": {
+      "spec": "crates/actor/kernel/specs/boundary/logger_queue_cleanup_boundary.qnt",
+      "trace": "itf-cache/traces/logger_queue_cleanup_boundary/noLogger__mutantStepCleanUpPrintsBesideTheSink.itf.json",
+      "kind": "run",
+      "main": "logger_queue_cleanup_boundary",
+      "init": "noLogger",
+      "step": "mutantStepCleanUpPrintsBesideTheSink",
+      "seed": "0x2871",
+      "max_samples": 100,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "d7782b68a1078c0fa1659831e831eb3b5615d827466cc6ade3a6463dddb19b0d",
+      "itf_json_hash": "ee7e7ebbfa727188600c09560f69b7ff5c356a9fa6b733b55ebc349f8d7e6d35"
+    },
+    "logger_queue_cleanup_boundary/noLogger__mutantStepCleanUpWritesDeadLetters": {
+      "spec": "crates/actor/kernel/specs/boundary/logger_queue_cleanup_boundary.qnt",
+      "trace": "itf-cache/traces/logger_queue_cleanup_boundary/noLogger__mutantStepCleanUpWritesDeadLetters.itf.json",
+      "kind": "run",
+      "main": "logger_queue_cleanup_boundary",
+      "init": "noLogger",
+      "step": "mutantStepCleanUpWritesDeadLetters",
+      "seed": "0x2871",
+      "max_samples": 100,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "d7782b68a1078c0fa1659831e831eb3b5615d827466cc6ade3a6463dddb19b0d",
+      "itf_json_hash": "f0400e3c5d27d5d3210f31e7f65ca4271e3f5549d028b75e422a0e9d37d3c546"
+    }
+  }
+}

@@ -2,7 +2,7 @@
 import ItfCache.Funs
 
 /-!
-Which entry IDs of `itf-cache/manifest.json` name a mutant entry (#2957).
+Which entry IDs of `itf-cache/manifests/*.json` name a mutant entry (#2957).
 
 `IsMutantEntry` states the documented rule on the `/`-separated segments of the ID. The extracted
 `is_mutant_entry_bytes` never splits the ID; it scans the offsets once. The proof goes in three steps:

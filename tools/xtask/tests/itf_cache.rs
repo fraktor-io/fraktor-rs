@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! End-to-end CLI tests for `xtask itf-cache verify` and `xtask itf-cache generate` (#2879, #2887,
-//! #2888).
+//! #2888, #3889).
 
 use std::{fs, path::Path};
 
@@ -128,7 +128,7 @@ fn setup_repo(root: &Path) {
   });
   write_file(
     root,
-    "itf-cache/manifest.json",
+    "itf-cache/manifests/demo.json",
     &format!("{}\n", serde_json::to_string_pretty(&manifest).expect("format manifest")),
   );
 }
@@ -449,7 +449,7 @@ fn verify_rejects_traversal_paths_before_touching_filesystem() {
   });
   write_file(
     &root,
-    "itf-cache/manifest.json",
+    "itf-cache/manifests/escape.json",
     &format!("{}\n", serde_json::to_string_pretty(&manifest).expect("format manifest")),
   );
 
@@ -542,7 +542,7 @@ fn setup_repo_with_mutants(root: &Path) {
   write_file(root, "itf-cache/traces/demo/mutant/BugOne.itf.json", sentinel_bug);
   write_file(root, "itf-cache/traces/demo/invariant_mutant/InvBug.itf.json", sentinel_inv);
 
-  let manifest_path = root.join("itf-cache/manifest.json");
+  let manifest_path = root.join("itf-cache/manifests/demo.json");
   let mut manifest: Value =
     serde_json::from_str(&fs::read_to_string(&manifest_path).expect("read manifest")).expect("parse manifest");
   let entries = manifest["entries"].as_object_mut().expect("entries object");
@@ -775,7 +775,7 @@ fn generate_refuses_unmutated_mutant_overwrite_and_supports_edits_spec_and_skip_
 
   // 11. Simulating a silent baseline overwrite (both exact bytes and timestamp-shifted semantic
   // copy with updated `itf_json_hash` in manifest) is caught by `itf-cache verify --entry`.
-  let manifest_path = root.join("itf-cache/manifest.json");
+  let manifest_path = root.join("itf-cache/manifests/demo.json");
   let mut manifest: Value =
     serde_json::from_str(&fs::read_to_string(&manifest_path).expect("read manifest")).expect("parse manifest");
   let baseline_bytes = fs::read(root.join("itf-cache/traces/demo/single.itf.json")).expect("read baseline trace");
@@ -862,18 +862,22 @@ fn unselected_sibling_baseline_outside_the_repo_is_rejected_without_reading_it()
   write_file(outer.path(), "outside.json", "{\"states\":[{\"#meta\":{\"index\":0},\"x\":100}]}\n");
   let bin = root.join("spec-aware-stub-quint");
   let bin = bin.to_str().expect("utf-8 stub path");
-  let absolute = outer.path().join("outside.json").to_string_lossy().into_owned();
-  let manifest_path = root.join("itf-cache/manifest.json");
+  let manifest_path = root.join("itf-cache/manifests/demo.json");
   let raw = fs::read_to_string(&manifest_path).expect("read manifest");
 
-  for escaping in ["../outside.json", absolute.as_str()] {
+  // The first path starts with the trace directory of `demo`, so only the check of the path itself
+  // can stop `generate`. The layout check stops it for the other two.
+  let within_the_stem = "itf-cache/traces/demo/../../../../outside.json";
+  let absolute = outer.path().join("outside.json").to_string_lossy().into_owned();
+  for escaping in [within_the_stem, "../outside.json", absolute.as_str()] {
     let mut manifest: Value = serde_json::from_str(&raw).expect("parse manifest");
     manifest["entries"]["demo/single"]["trace"] = json!(escaping);
     fs::write(&manifest_path, manifest.to_string()).expect("write manifest");
-    let expected = format!("`demo/single`: `trace` must be a safe repo-relative `.json` path, got `{escaping}`");
-    assert_itf_cache_fails_with(&root, &["verify", "--entry", "demo/mutant/BugOne"], &expected);
+    let unsafe_path = format!("`demo/single`: `trace` must be a safe repo-relative `.json` path, got `{escaping}`");
+    assert_itf_cache_fails_with(&root, &["verify", "--entry", "demo/mutant/BugOne"], &unsafe_path);
     let generate = ["generate", "--quint-bin", bin, "--mutant-spec", "bug.qnt", "demo/mutant/BugOne"];
-    assert_itf_cache_fails_with(&root, &generate, &expected);
+    let refusal = if escaping == within_the_stem { unsafe_path.as_str() } else { "[FOREIGN_TRACE] demo/single" };
+    assert_itf_cache_fails_with(&root, &generate, refusal);
   }
 }
 
@@ -910,7 +914,7 @@ fn stale_sibling_baseline_fails_the_divergence_guard() {
   setup_generated_mutant_repo(root);
   let bin = root.join("spec-aware-stub-quint");
   let bin = bin.to_str().expect("utf-8 stub path");
-  let manifest = root.join("itf-cache/manifest.json");
+  let manifest = root.join("itf-cache/manifests/demo.json");
   let mutant = root.join("itf-cache/traces/demo/mutant/BugOne.itf.json");
   let mutant_before = fs::read(&mutant).expect("read mutant trace");
   let manifest_before = fs::read(&manifest).expect("read manifest");
@@ -938,7 +942,7 @@ fn baseline_regeneration_rechecks_preserved_mutants_before_writing_anything() {
   let bin = write_spec_aware_stub_quint(root);
   let bin = bin.to_str().expect("utf-8 stub path");
   let mutant = "itf-cache/traces/demo/mutant/BugOne.itf.json";
-  let manifest_before = fs::read(root.join("itf-cache/manifest.json")).expect("read manifest");
+  let manifest_before = fs::read(root.join("itf-cache/manifests/demo.json")).expect("read manifest");
   let by_spec = ["generate", "--quint-bin", bin, "--skip-mutants", "crates/demo/specs/model.qnt"];
   let by_id = ["generate", "--quint-bin", bin, "demo/single"];
 
@@ -948,7 +952,7 @@ fn baseline_regeneration_rechecks_preserved_mutants_before_writing_anything() {
     assert_itf_cache_fails_with(root, args, "[MUTANT_MATCHES_BASELINE] demo/mutant/BugOne");
     assert!(!root.join("itf-cache/traces/demo/single.itf.json").exists(), "{args:?} wrote the refused baseline");
     assert!(!root.join("itf-cache/traces/demo/init.itf.json").exists(), "{args:?} wrote a part of the run");
-    assert_eq!(fs::read(root.join("itf-cache/manifest.json")).expect("read manifest"), manifest_before);
+    assert_eq!(fs::read(root.join("itf-cache/manifests/demo.json")).expect("read manifest"), manifest_before);
   }
 
   // A preserved mutant that cannot be compared is refused as well.
@@ -958,4 +962,190 @@ fn baseline_regeneration_rechecks_preserved_mutants_before_writing_anything() {
   // A mutant that has no trace yet cannot block the first generation of its baselines.
   fs::remove_file(root.join(mutant)).expect("remove mutant trace");
   assert_itf_cache_ok(root, &by_spec);
+}
+
+/// Generated repo with the specs `demo` and `other`, whose manifests and traces are complete.
+#[cfg(unix)]
+fn setup_two_generated_specs(root: &Path) {
+  setup_repo(root);
+  let model = fs::read_to_string(root.join("crates/demo/specs/model.qnt")).expect("read model.qnt");
+  write_file(root, "crates/demo/specs/other.qnt", &model.replace("module model", "module other"));
+  let zero = "0".repeat(64);
+  let other = json!({
+    "schema_version": 1,
+    "entries": {
+      "other/single": {
+        "spec": "crates/demo/specs/other.qnt",
+        "trace": "itf-cache/traces/other/single.itf.json",
+        "kind": "test",
+        "test": "smokeTest",
+        "qnt_closure_hash": zero,
+        "itf_json_hash": zero
+      }
+    }
+  });
+  write_file(root, OTHER_MANIFEST, &other.to_string());
+  write_stub_quint(root);
+  let bin = root.join("stub-quint");
+  assert_itf_cache_ok(root, &["generate", "--quint-bin", bin.to_str().expect("utf-8 stub path"), "--all"]);
+  assert_itf_cache_ok(root, &["verify"]);
+}
+
+#[cfg(unix)]
+const DEMO_MANIFEST: &str = "itf-cache/manifests/demo.json";
+#[cfg(unix)]
+const OTHER_MANIFEST: &str = "itf-cache/manifests/other.json";
+
+#[cfg(unix)]
+fn edit_manifest(root: &Path, rel: &str, edit: impl FnOnce(&mut Value)) {
+  let raw = fs::read_to_string(root.join(rel)).expect("read manifest");
+  let mut manifest: Value = serde_json::from_str(&raw).expect("parse manifest");
+  edit(&mut manifest);
+  write_file(root, rel, &manifest.to_string());
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_and_generate_reject_every_fault_of_the_manifest_layout() {
+  let fixture = TempDir::new().expect("tempdir");
+  setup_two_generated_specs(fixture.path());
+  let demo = fs::read_to_string(fixture.path().join(DEMO_MANIFEST)).expect("read demo manifest");
+
+  type Fault<'a> = (&'a str, Box<dyn Fn(&Path) + 'a>);
+  let faults: Vec<Fault<'_>> = vec![
+    (
+      "[LEGACY_MANIFEST] `itf-cache/manifest.json`",
+      Box::new(|root| write_file(root, "itf-cache/manifest.json", &demo)),
+    ),
+    (
+      "[LEGACY_MANIFEST] `itf-cache/manifest.json`",
+      Box::new(|root| fs::create_dir(root.join("itf-cache/manifest.json")).expect("create a directory")),
+    ),
+    (
+      "[STRAY_FILE] `itf-cache/manifests/demo.json.orig`",
+      Box::new(|root| write_file(root, "itf-cache/manifests/demo.json.orig", &demo)),
+    ),
+    ("[STRAY_FILE] `itf-cache/manifests/.json`", Box::new(|root| write_file(root, "itf-cache/manifests/.json", &demo))),
+    (
+      "[STRAY_FILE] `itf-cache/manifests/nested.json`",
+      Box::new(|root| write_file(root, "itf-cache/manifests/nested.json/demo.json", &demo)),
+    ),
+    (
+      "[NO_MANIFESTS] `itf-cache/manifests`",
+      Box::new(|root| {
+        for rel in [DEMO_MANIFEST, OTHER_MANIFEST] {
+          fs::remove_file(root.join(rel)).expect("remove manifest");
+        }
+      }),
+    ),
+    (
+      "[EMPTY_MANIFEST] `itf-cache/manifests/none.json`",
+      Box::new(|root| write_file(root, "itf-cache/manifests/none.json", "{\"schema_version\":1,\"entries\":{}}")),
+    ),
+    (
+      "parse manifest itf-cache/manifests/none.json",
+      Box::new(|root| write_file(root, "itf-cache/manifests/none.json", "")),
+    ),
+    (
+      "[INVALID_MANIFEST] unsupported schema_version `2` (expected `1`) in `itf-cache/manifests/other.json`",
+      Box::new(|root| edit_manifest(root, OTHER_MANIFEST, |manifest| manifest["schema_version"] = json!(2))),
+    ),
+    (
+      "[FOREIGN_ENTRY] demo/moved: `itf-cache/manifests/other.json` may hold only entry IDs that start with `other/`",
+      Box::new(|root| {
+        edit_manifest(root, OTHER_MANIFEST, |manifest| {
+          let entry = manifest["entries"]["other/single"].clone();
+          manifest["entries"]["demo/moved"] = entry;
+        });
+      }),
+    ),
+    (
+      "[DUPLICATE_ENTRY] demo/single: `itf-cache/manifests/other.json` repeats an entry of another manifest file",
+      Box::new(|root| {
+        edit_manifest(root, OTHER_MANIFEST, |manifest| {
+          let entry = manifest["entries"]["other/single"].clone();
+          manifest["entries"]["demo/single"] = entry;
+        });
+      }),
+    ),
+    (
+      "duplicate entry ID `other/single`",
+      Box::new(|root| {
+        let raw = fs::read_to_string(root.join(OTHER_MANIFEST)).expect("read manifest");
+        let twice = raw.replacen("\"entries\": {", "\"entries\": { \"other/single\": ENTRY,", 1);
+        let entry = serde_json::from_str::<Value>(&raw).expect("parse manifest")["entries"]["other/single"].to_string();
+        assert_ne!(raw, twice, "the manifest is printed in another form");
+        write_file(root, OTHER_MANIFEST, &twice.replace("ENTRY", &entry));
+      }),
+    ),
+    (
+      "[FOREIGN_TRACE] other/single: `itf-cache/manifests/other.json` may hold only traces under \
+       `itf-cache/traces/other/`, got `itf-cache/traces/demo/single.itf.json`",
+      Box::new(|root| {
+        edit_manifest(root, OTHER_MANIFEST, |manifest| {
+          manifest["entries"]["other/single"]["trace"] = json!("itf-cache/traces/demo/single.itf.json");
+        });
+      }),
+    ),
+  ];
+  let expected_traces = ["demo/init", "demo/single", "other/single"];
+  for (expected, inject) in faults {
+    let tmp = TempDir::new().expect("tempdir");
+    let root = tmp.path();
+    setup_two_generated_specs(root);
+    inject(root);
+    assert_itf_cache_fails_with(root, &["verify"], expected);
+    let trace = |id: &str| fs::read(root.join(format!("itf-cache/traces/{id}.itf.json"))).expect("read trace");
+    let before = expected_traces.map(trace);
+    let bin = root.join("stub-quint");
+    let bin = bin.to_str().expect("utf-8 stub path");
+    assert_itf_cache_fails_with(root, &["generate", "--quint-bin", bin, "demo/init"], expected);
+    assert_eq!(expected_traces.map(trace), before, "a refused `generate` changed a trace");
+  }
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_rejects_a_trace_file_without_an_entry() {
+  let tmp = TempDir::new().expect("tempdir");
+  let root = tmp.path();
+  setup_two_generated_specs(root);
+  for orphan in ["demo/left_over.itf.json", "demo/mutant/left_over.itf.json", "unknown/init.itf.json", "top.itf.json"] {
+    let path = format!("itf-cache/traces/{orphan}");
+    write_file(root, &path, "{\"states\":[{\"x\":0}]}\n");
+    let expected = format!("[ORPHAN_TRACE] `{path}` belongs to no manifest entry");
+    assert_itf_cache_fails_with(root, &["verify"], &expected);
+    fs::remove_file(root.join(&path)).expect("remove orphan");
+  }
+  assert_itf_cache_ok(root, &["verify"]);
+
+  // Deleting a manifest leaves the traces of its spec without an entry.
+  fs::remove_file(root.join(OTHER_MANIFEST)).expect("remove manifest");
+  assert_itf_cache_fails_with(root, &["verify"], "[ORPHAN_TRACE] `itf-cache/traces/other/single.itf.json`");
+}
+
+#[cfg(unix)]
+#[test]
+fn generate_writes_only_the_manifests_of_the_generated_entries() {
+  let tmp = TempDir::new().expect("tempdir");
+  let root = tmp.path();
+  setup_two_generated_specs(root);
+  let bin = root.join("stub-quint");
+  let bin = bin.to_str().expect("utf-8 stub path");
+  let demo_before = fs::read(root.join(DEMO_MANIFEST)).expect("read demo manifest");
+
+  // `generate` would print the other manifest in its canonical form, so this one shows a write.
+  let raw = fs::read_to_string(root.join(OTHER_MANIFEST)).expect("read other manifest");
+  let compact = serde_json::from_str::<Value>(&raw).expect("parse other manifest").to_string();
+  write_file(root, OTHER_MANIFEST, &compact);
+  edit_manifest(root, DEMO_MANIFEST, |manifest| {
+    manifest["entries"]["demo/init"]["itf_json_hash"] = json!("0".repeat(64))
+  });
+
+  assert_itf_cache_ok(root, &["generate", "--quint-bin", bin, "demo/init"]);
+  assert_eq!(fs::read(root.join(DEMO_MANIFEST)).expect("read demo manifest"), demo_before, "one canonical form");
+  assert_eq!(fs::read_to_string(root.join(OTHER_MANIFEST)).expect("read other manifest"), compact);
+  let files = fs::read_dir(root.join("itf-cache/manifests")).expect("list manifests").count();
+  assert_eq!(files, 2, "`generate` left a temporary file");
+  assert_itf_cache_ok(root, &["verify"]);
 }

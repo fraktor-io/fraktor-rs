@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "mailbox_throughput_contract/any_settledStep_turnBugForgetsActor": {
+      "spec": "crates/actor/kernel/specs/interface/mailbox_throughput_contract.qnt",
+      "trace": "itf-cache/traces/mailbox_throughput_contract/any_settledStep_turnBugForgetsActor.itf.json",
+      "kind": "run",
+      "main": "mailbox_throughput",
+      "init": "init",
+      "step": "any { settledStep, turnBugForgetsActor }",
+      "seed": "0x2403",
+      "max_samples": 40,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "2d50ccc7b8ca31e635535a3dc756d1f52be4e5395a79a0f2ea8e254ae30e6c50",
+      "itf_json_hash": "41285ec6bda0f3b8926512df32ec90c4dcaa3942fed01456d9476ec4a0b374d6"
+    },
+    "mailbox_throughput_contract/any_settledStep_turnBugHasNoLimit": {
+      "spec": "crates/actor/kernel/specs/interface/mailbox_throughput_contract.qnt",
+      "trace": "itf-cache/traces/mailbox_throughput_contract/any_settledStep_turnBugHasNoLimit.itf.json",
+      "kind": "run",
+      "main": "mailbox_throughput",
+      "init": "init",
+      "step": "any { settledStep, turnBugHasNoLimit }",
+      "seed": "0x2403",
+      "max_samples": 40,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "2d50ccc7b8ca31e635535a3dc756d1f52be4e5395a79a0f2ea8e254ae30e6c50",
+      "itf_json_hash": "ab3525243892c7e686a71fd12d013844035da80670b24f527b0bf7e3cf315898"
+    },
+    "mailbox_throughput_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/mailbox_throughput_contract.qnt",
+      "trace": "itf-cache/traces/mailbox_throughput_contract/init.itf.json",
+      "kind": "run",
+      "main": "mailbox_throughput",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "2d50ccc7b8ca31e635535a3dc756d1f52be4e5395a79a0f2ea8e254ae30e6c50",
+      "itf_json_hash": "a73cd76f4264dd67646512b4c6ccc09b23cc4ae830fe30e6534da474fe327d35"
+    },
+    "mailbox_throughput_contract/settledStep": {
+      "spec": "crates/actor/kernel/specs/interface/mailbox_throughput_contract.qnt",
+      "trace": "itf-cache/traces/mailbox_throughput_contract/settledStep.itf.json",
+      "kind": "run",
+      "main": "mailbox_throughput",
+      "init": "init",
+      "step": "settledStep",
+      "seed": "0x2403",
+      "max_samples": 80,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "2d50ccc7b8ca31e635535a3dc756d1f52be4e5395a79a0f2ea8e254ae30e6c50",
+      "itf_json_hash": "1f3df3b94eba918a3897d27c0e96f64762c99c29e61e0eef4e9a5c62fe356757"
+    }
+  }
+}

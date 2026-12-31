@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "mailbox_close_drain_impl/currentOrderTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_close_drain_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_close_drain_impl/currentOrderTest.itf.json",
+      "kind": "test",
+      "test": "currentOrderTest",
+      "seed": "0x323",
+      "max_samples": 1,
+      "qnt_closure_hash": "89b912ea3fe3bca6dc78eada752b52f64e0f92febbdcd908361c6a518f9dc1b5",
+      "itf_json_hash": "2f59371544769d494c0c4042b9e224315a80674b1ff024b463a3bb37ef974b12"
+    },
+    "mailbox_close_drain_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_close_drain_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_close_drain_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "89b912ea3fe3bca6dc78eada752b52f64e0f92febbdcd908361c6a518f9dc1b5",
+      "itf_json_hash": "f327018184258b5e9dffe9d1a56e49817aa23f0675b7e599b95b71e6d77653fd"
+    },
+    "mailbox_close_drain_impl/sameDrain_twoListsAndClosedSend_nonFatalHook_childWait_Test": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_close_drain_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_close_drain_impl/sameDrain_twoListsAndClosedSend_nonFatalHook_childWait_Test.itf.json",
+      "kind": "test",
+      "main": "mailbox_close_drain",
+      "test": "(sameDrain|twoListsAndClosedSend|nonFatalHook|childWait)Test",
+      "seed": "0x323",
+      "max_samples": 1,
+      "qnt_closure_hash": "89b912ea3fe3bca6dc78eada752b52f64e0f92febbdcd908361c6a518f9dc1b5",
+      "itf_json_hash": "5343dec778cfe338f18c0f5b3805491f030ca10b13cfaa51bcb542dced47379d"
+    }
+  }
+}

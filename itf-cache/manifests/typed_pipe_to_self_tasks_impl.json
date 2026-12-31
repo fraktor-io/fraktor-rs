@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_pipe_to_self_tasks_impl/brokenKeepsAbandonedFutureTest": {
+      "spec": "crates/actor-typed/kernel/specs/impl/typed_pipe_to_self_tasks_impl.qnt",
+      "trace": "itf-cache/traces/typed_pipe_to_self_tasks_impl/brokenKeepsAbandonedFutureTest.itf.json",
+      "kind": "test",
+      "test": "brokenKeepsAbandonedFutureTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f1b4c1bfe6e537c8ddae78169c3b8d8f30f017fb78a9fc334ec405835d645cb5",
+      "itf_json_hash": "e2033f559f5bca40db3db07fb7406865a822e75a412db5ad8a8c31ca04bc0dc1"
+    },
+    "typed_pipe_to_self_tasks_impl/brokenKeepsDoneFutureTest": {
+      "spec": "crates/actor-typed/kernel/specs/impl/typed_pipe_to_self_tasks_impl.qnt",
+      "trace": "itf-cache/traces/typed_pipe_to_self_tasks_impl/brokenKeepsDoneFutureTest.itf.json",
+      "kind": "test",
+      "test": "brokenKeepsDoneFutureTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f1b4c1bfe6e537c8ddae78169c3b8d8f30f017fb78a9fc334ec405835d645cb5",
+      "itf_json_hash": "40f37ec7854774055e3b7afddd825d35f06959460166d284f083e171e7c791ae"
+    },
+    "typed_pipe_to_self_tasks_impl/brokenLosesWakeDuringPollTest": {
+      "spec": "crates/actor-typed/kernel/specs/impl/typed_pipe_to_self_tasks_impl.qnt",
+      "trace": "itf-cache/traces/typed_pipe_to_self_tasks_impl/brokenLosesWakeDuringPollTest.itf.json",
+      "kind": "test",
+      "test": "brokenLosesWakeDuringPollTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f1b4c1bfe6e537c8ddae78169c3b8d8f30f017fb78a9fc334ec405835d645cb5",
+      "itf_json_hash": "c4cad15ca3d46b1bb9daea63bc184a9cdd47ead89c60d0b23069e7e20ba46b8c"
+    },
+    "typed_pipe_to_self_tasks_impl/brokenPollsOnEveryWakeTest": {
+      "spec": "crates/actor-typed/kernel/specs/impl/typed_pipe_to_self_tasks_impl.qnt",
+      "trace": "itf-cache/traces/typed_pipe_to_self_tasks_impl/brokenPollsOnEveryWakeTest.itf.json",
+      "kind": "test",
+      "test": "brokenPollsOnEveryWakeTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f1b4c1bfe6e537c8ddae78169c3b8d8f30f017fb78a9fc334ec405835d645cb5",
+      "itf_json_hash": "99376b792e584ef0d5a50bdc8b5be379937419e9d55eb8892b5ea2004ae64a3b"
+    },
+    "typed_pipe_to_self_tasks_impl/brokenSwallowsRefusalTest": {
+      "spec": "crates/actor-typed/kernel/specs/impl/typed_pipe_to_self_tasks_impl.qnt",
+      "trace": "itf-cache/traces/typed_pipe_to_self_tasks_impl/brokenSwallowsRefusalTest.itf.json",
+      "kind": "test",
+      "test": "brokenSwallowsRefusalTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f1b4c1bfe6e537c8ddae78169c3b8d8f30f017fb78a9fc334ec405835d645cb5",
+      "itf_json_hash": "5d1f48afe72fadeb7ed059562428b54e38c325e341ca0c16bc496937d2f531d5"
+    },
+    "typed_pipe_to_self_tasks_impl/init": {
+      "spec": "crates/actor-typed/kernel/specs/impl/typed_pipe_to_self_tasks_impl.qnt",
+      "trace": "itf-cache/traces/typed_pipe_to_self_tasks_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2065",
+      "max_samples": 400,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "f1b4c1bfe6e537c8ddae78169c3b8d8f30f017fb78a9fc334ec405835d645cb5",
+      "itf_json_hash": "07468b7bbbabba58884c021ca24d76b01862d0f70a720b112ba85723f1b9d019"
+    }
+  }
+}

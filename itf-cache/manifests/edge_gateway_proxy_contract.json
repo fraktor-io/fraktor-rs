@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "edge_gateway_proxy_contract/init": {
+      "spec": "crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt",
+      "trace": "itf-cache/traces/edge_gateway_proxy_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "82c12823d194bf9aae9b6c78deab6369609c1445767b3e755208e57c17ea10aa",
+      "itf_json_hash": "4f1c1724da44e4e162c45fde183b337d2af31047b7bac0d61ccaf992e2d3e02a"
+    },
+    "edge_gateway_proxy_contract/initDeliversToTheWrongActor": {
+      "spec": "crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt",
+      "trace": "itf-cache/traces/edge_gateway_proxy_contract/initDeliversToTheWrongActor.itf.json",
+      "kind": "run",
+      "init": "initDeliversToTheWrongActor",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "82c12823d194bf9aae9b6c78deab6369609c1445767b3e755208e57c17ea10aa",
+      "itf_json_hash": "ad9f634aefc93e5ebd0be69ccc965db8e716345853c0bca85b1478772dcc2bf7"
+    },
+    "edge_gateway_proxy_contract/initDropsWithoutCredit": {
+      "spec": "crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt",
+      "trace": "itf-cache/traces/edge_gateway_proxy_contract/initDropsWithoutCredit.itf.json",
+      "kind": "run",
+      "init": "initDropsWithoutCredit",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "82c12823d194bf9aae9b6c78deab6369609c1445767b3e755208e57c17ea10aa",
+      "itf_json_hash": "21f17bd870a420b9dd2793537c060f9d1c6c00d16ac7ee3b786b290c19410cea"
+    },
+    "edge_gateway_proxy_contract/initForgetsItsQueueOnReject": {
+      "spec": "crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt",
+      "trace": "itf-cache/traces/edge_gateway_proxy_contract/initForgetsItsQueueOnReject.itf.json",
+      "kind": "run",
+      "init": "initForgetsItsQueueOnReject",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "82c12823d194bf9aae9b6c78deab6369609c1445767b3e755208e57c17ea10aa",
+      "itf_json_hash": "532d69a335ecd963c919f516b21650fa49f5e79250b257ca54c5e3af213d9c47"
+    },
+    "edge_gateway_proxy_contract/initGrantsAgainOnARepeatedHandshake": {
+      "spec": "crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt",
+      "trace": "itf-cache/traces/edge_gateway_proxy_contract/initGrantsAgainOnARepeatedHandshake.itf.json",
+      "kind": "run",
+      "init": "initGrantsAgainOnARepeatedHandshake",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "82c12823d194bf9aae9b6c78deab6369609c1445767b3e755208e57c17ea10aa",
+      "itf_json_hash": "ee2f94516a81e79d6955a5d847e5907c8261d0c0119195952184f0c80dcb21de"
+    },
+    "edge_gateway_proxy_contract/initKeepsCreditsOnDetach": {
+      "spec": "crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt",
+      "trace": "itf-cache/traces/edge_gateway_proxy_contract/initKeepsCreditsOnDetach.itf.json",
+      "kind": "run",
+      "init": "initKeepsCreditsOnDetach",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "82c12823d194bf9aae9b6c78deab6369609c1445767b3e755208e57c17ea10aa",
+      "itf_json_hash": "3a94e562694992401c643546762e08991c7d73724e19672adcc76bedda58d52c"
+    },
+    "edge_gateway_proxy_contract/initKeepsTheFlushedQueue": {
+      "spec": "crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt",
+      "trace": "itf-cache/traces/edge_gateway_proxy_contract/initKeepsTheFlushedQueue.itf.json",
+      "kind": "run",
+      "init": "initKeepsTheFlushedQueue",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "82c12823d194bf9aae9b6c78deab6369609c1445767b3e755208e57c17ea10aa",
+      "itf_json_hash": "626d068c37de0f5b314d33a8a97f0544f3b705322c1d3a73894f8235ed388adf"
+    },
+    "edge_gateway_proxy_contract/initLeavesTheQueueOnGrant": {
+      "spec": "crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt",
+      "trace": "itf-cache/traces/edge_gateway_proxy_contract/initLeavesTheQueueOnGrant.itf.json",
+      "kind": "run",
+      "init": "initLeavesTheQueueOnGrant",
+      "seed": "0x2879",
+      "max_samples": 60,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "82c12823d194bf9aae9b6c78deab6369609c1445767b3e755208e57c17ea10aa",
+      "itf_json_hash": "978f1bf173457f4d52fb103500a8edb7d9b974568eb20204f8c297db623de0e7"
+    },
+    "edge_gateway_proxy_contract/initLosesDeadLetters": {
+      "spec": "crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt",
+      "trace": "itf-cache/traces/edge_gateway_proxy_contract/initLosesDeadLetters.itf.json",
+      "kind": "run",
+      "init": "initLosesDeadLetters",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "82c12823d194bf9aae9b6c78deab6369609c1445767b3e755208e57c17ea10aa",
+      "itf_json_hash": "bc03b9bd269ac711ad02da85736d85fa204bbc93a936b8a41aa2a1782303393a"
+    },
+    "edge_gateway_proxy_contract/initQueuesPastCapacity": {
+      "spec": "crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt",
+      "trace": "itf-cache/traces/edge_gateway_proxy_contract/initQueuesPastCapacity.itf.json",
+      "kind": "run",
+      "init": "initQueuesPastCapacity",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "82c12823d194bf9aae9b6c78deab6369609c1445767b3e755208e57c17ea10aa",
+      "itf_json_hash": "e22c71d1be9d437fc627b4ecfef423b62147ec7221a7f4450fee571520cd0d35"
+    },
+    "edge_gateway_proxy_contract/initReportsALostMessageAsDropped": {
+      "spec": "crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt",
+      "trace": "itf-cache/traces/edge_gateway_proxy_contract/initReportsALostMessageAsDropped.itf.json",
+      "kind": "run",
+      "init": "initReportsALostMessageAsDropped",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "82c12823d194bf9aae9b6c78deab6369609c1445767b3e755208e57c17ea10aa",
+      "itf_json_hash": "572fab079acf8f37abc2f67037338fdb8d4ab6c0fc015d3b896bdbec2e992cd9"
+    },
+    "edge_gateway_proxy_contract/initSendsWithoutCredit": {
+      "spec": "crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt",
+      "trace": "itf-cache/traces/edge_gateway_proxy_contract/initSendsWithoutCredit.itf.json",
+      "kind": "run",
+      "init": "initSendsWithoutCredit",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "82c12823d194bf9aae9b6c78deab6369609c1445767b3e755208e57c17ea10aa",
+      "itf_json_hash": "d2282429d3a983fe3e7bfaf133084bc2751ab109fcac42b25cc8902db2ff5890"
+    }
+  }
+}

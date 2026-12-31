@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "pool_drain_idle_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt",
+      "trace": "itf-cache/traces/pool_drain_idle_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "1a6ff656716469df83aefe804c5279307cc826ce3db43ad4e69c0cb43eb753ad",
+      "itf_json_hash": "57781a7a24632b4bea46909eabdc150621bafa69ca7150ebfb59ed83c463c48c"
+    },
+    "pool_drain_idle_impl/initIgnoreDeferred": {
+      "spec": "crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt",
+      "trace": "itf-cache/traces/pool_drain_idle_impl/initIgnoreDeferred.itf.json",
+      "kind": "run",
+      "init": "initIgnoreDeferred",
+      "seed": "0x2242",
+      "max_samples": 27,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "1a6ff656716469df83aefe804c5279307cc826ce3db43ad4e69c0cb43eb753ad",
+      "itf_json_hash": "74f28335d437c36ccbb051a3371419599b53aab7ab97fcc44fe85f4c3741850e"
+    },
+    "pool_drain_idle_impl/initIgnoreEpoch": {
+      "spec": "crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt",
+      "trace": "itf-cache/traces/pool_drain_idle_impl/initIgnoreEpoch.itf.json",
+      "kind": "run",
+      "init": "initIgnoreEpoch",
+      "seed": "0x2242",
+      "max_samples": 27,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "1a6ff656716469df83aefe804c5279307cc826ce3db43ad4e69c0cb43eb753ad",
+      "itf_json_hash": "c97baf5ab3754deae11b467be2bdac40d95a6eed21f1f94d632f77ef1475350f"
+    },
+    "pool_drain_idle_impl/initIgnoreInFlight": {
+      "spec": "crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt",
+      "trace": "itf-cache/traces/pool_drain_idle_impl/initIgnoreInFlight.itf.json",
+      "kind": "run",
+      "init": "initIgnoreInFlight",
+      "seed": "0x2242",
+      "max_samples": 27,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "1a6ff656716469df83aefe804c5279307cc826ce3db43ad4e69c0cb43eb753ad",
+      "itf_json_hash": "a8470b81560e3a2231ed7e1a518c4c876a69dc29aa01b7754fc3911076d4d60b"
+    },
+    "pool_drain_idle_impl/initIgnoreMoving": {
+      "spec": "crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt",
+      "trace": "itf-cache/traces/pool_drain_idle_impl/initIgnoreMoving.itf.json",
+      "kind": "run",
+      "init": "initIgnoreMoving",
+      "seed": "0x2242",
+      "max_samples": 27,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "1a6ff656716469df83aefe804c5279307cc826ce3db43ad4e69c0cb43eb753ad",
+      "itf_json_hash": "044ad90c3b0378d0039242427866a74c7821783f202f31582294dc715d4a02aa"
+    },
+    "pool_drain_idle_impl/pool_drain_idle_matches_quint_spec_ignore-deferred": {
+      "spec": "crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt",
+      "trace": "itf-cache/traces/pool_drain_idle_impl/pool_drain_idle_matches_quint_spec_ignore-deferred.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2242",
+      "max_samples": 27,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "1a6ff656716469df83aefe804c5279307cc826ce3db43ad4e69c0cb43eb753ad",
+      "itf_json_hash": "d7350af4275c71da1410e4faeff346a71aa9dcd832cc147b2565e10e2c316e15"
+    },
+    "pool_drain_idle_impl/pool_drain_idle_matches_quint_spec_ignore-epoch": {
+      "spec": "crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt",
+      "trace": "itf-cache/traces/pool_drain_idle_impl/pool_drain_idle_matches_quint_spec_ignore-epoch.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2242",
+      "max_samples": 27,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "1a6ff656716469df83aefe804c5279307cc826ce3db43ad4e69c0cb43eb753ad",
+      "itf_json_hash": "284b2bfc0c81d4989ce3bb22f1bee5a0f97184f6ad899d6f055dbe251b50e842"
+    },
+    "pool_drain_idle_impl/pool_drain_idle_matches_quint_spec_ignore-in-flight": {
+      "spec": "crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt",
+      "trace": "itf-cache/traces/pool_drain_idle_impl/pool_drain_idle_matches_quint_spec_ignore-in-flight.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2242",
+      "max_samples": 27,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "1a6ff656716469df83aefe804c5279307cc826ce3db43ad4e69c0cb43eb753ad",
+      "itf_json_hash": "4501ec17a84af170164eba21f5d3f06f69f7c58c2b0a180f6140e66a9bdf02e0"
+    },
+    "pool_drain_idle_impl/pool_drain_idle_matches_quint_spec_ignore-moving": {
+      "spec": "crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt",
+      "trace": "itf-cache/traces/pool_drain_idle_impl/pool_drain_idle_matches_quint_spec_ignore-moving.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2242",
+      "max_samples": 27,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "1a6ff656716469df83aefe804c5279307cc826ce3db43ad4e69c0cb43eb753ad",
+      "itf_json_hash": "34070aa1c3ec2659bc792a4f31485b63b737a184ce800d474de2cd6b569f6e30"
+    }
+  }
+}

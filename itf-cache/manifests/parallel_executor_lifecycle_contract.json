@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "parallel_executor_lifecycle_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x1224",
+      "max_samples": 100,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "4170f852b51b25ed20805e867b4cd645a2363bebbe567b8aca7fd5cf8903601b",
+      "itf_json_hash": "8f84f5f413b839ad94ca9d087c83b1ec3d3311b32f5d8c3a7cb1668b2d3bf222"
+    },
+    "parallel_executor_lifecycle_contract/mutantBeginWaitsStep": {
+      "spec": "crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_contract/mutantBeginWaitsStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantBeginWaitsStep",
+      "seed": "0x1224",
+      "max_samples": 60,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "4170f852b51b25ed20805e867b4cd645a2363bebbe567b8aca7fd5cf8903601b",
+      "itf_json_hash": "0576693e03f9a1c07aa5b43221f0663ed2c3a23c909aad96701b84cad5d5b39c"
+    },
+    "parallel_executor_lifecycle_contract/mutantEndBeforeCallbacksStep": {
+      "spec": "crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_contract/mutantEndBeforeCallbacksStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantEndBeforeCallbacksStep",
+      "seed": "0x1224",
+      "max_samples": 60,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "4170f852b51b25ed20805e867b4cd645a2363bebbe567b8aca7fd5cf8903601b",
+      "itf_json_hash": "aff0560b8c8b4a81a7402c32e7d385cd9d9d3299cbbbf87f0663a513500ee7f6"
+    },
+    "parallel_executor_lifecycle_contract/mutantEndForgetsActorStep": {
+      "spec": "crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_contract/mutantEndForgetsActorStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantEndForgetsActorStep",
+      "seed": "0x1224",
+      "max_samples": 60,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "4170f852b51b25ed20805e867b4cd645a2363bebbe567b8aca7fd5cf8903601b",
+      "itf_json_hash": "ea7c5531033a088be72107b099ee35d021bb7878e6d12ea1242ea5cb55bd3c9a"
+    },
+    "parallel_executor_lifecycle_contract/mutantFatalFailureEndsNothingStep": {
+      "spec": "crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_contract/mutantFatalFailureEndsNothingStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantFatalFailureEndsNothingStep",
+      "seed": "0x1224",
+      "max_samples": 60,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "4170f852b51b25ed20805e867b4cd645a2363bebbe567b8aca7fd5cf8903601b",
+      "itf_json_hash": "209507ee5919866b8a9770f6f0c04ca3b92d0f26778fbcc42e48ab2353045b0f"
+    },
+    "parallel_executor_lifecycle_contract/mutantFirstCallbackFirstStep": {
+      "spec": "crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_contract/mutantFirstCallbackFirstStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantFirstCallbackFirstStep",
+      "seed": "0x1224",
+      "max_samples": 60,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "4170f852b51b25ed20805e867b4cd645a2363bebbe567b8aca7fd5cf8903601b",
+      "itf_json_hash": "06f2dfbc740befed841d388609b6691718e0d8eee774b9b96404f643bd549881"
+    },
+    "parallel_executor_lifecycle_contract/mutantLateCallbackAcceptedStep": {
+      "spec": "crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_contract/mutantLateCallbackAcceptedStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantLateCallbackAcceptedStep",
+      "seed": "0x1224",
+      "max_samples": 60,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "4170f852b51b25ed20805e867b4cd645a2363bebbe567b8aca7fd5cf8903601b",
+      "itf_json_hash": "4aec6eb0e9d505c3b4b3f6fe1e7514e13b84fc46aecd632a6ffaca9fd6299fb6"
+    }
+  }
+}

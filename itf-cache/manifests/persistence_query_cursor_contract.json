@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "persistence_query_cursor_contract/cursorTest": {
+      "spec": "crates/persistence-query/bundle/specs/interface/persistence_query_cursor_contract.qnt",
+      "trace": "itf-cache/traces/persistence_query_cursor_contract/cursorTest.itf.json",
+      "kind": "test",
+      "main": "persistence_query_cursor_contract",
+      "test": "cursorTest",
+      "seed": "0x951",
+      "max_samples": 1,
+      "qnt_closure_hash": "5aeccea4427d47d2d68319cb6a103a29ecc08d19c3ab5a6fbb83b45f02441e36",
+      "itf_json_hash": "c692d2c5c981ec353a01cb63c67547ee060d9870db78f9d33d2979e505837028"
+    }
+  }
+}

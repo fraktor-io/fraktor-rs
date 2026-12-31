@@ -110,7 +110,7 @@ fn scan(root: &Path, filter: Option<&str>) -> Result<WorkspaceReport, String> {
   let paths = spec_paths(root)?;
   let sources = paths.iter().map(|path| Ok((path.clone(), read_source(root, path)?))).collect::<Result<_, String>>()?;
   let selected = at_or_below(paths, filter)?;
-  let traces = trace::read_manifest(root)?;
+  let traces = trace::read_manifests(root)?;
   Ok(WorkspaceReport::new(measure_all(root, &selected, &sources, &traces)?))
 }
 

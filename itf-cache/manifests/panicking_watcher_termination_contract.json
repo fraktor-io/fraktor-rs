@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "panicking_watcher_termination_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/panicking_watcher_termination_contract.qnt",
+      "trace": "itf-cache/traces/panicking_watcher_termination_contract/init.itf.json",
+      "kind": "run",
+      "main": "panicking_watcher_termination_contract",
+      "init": "init",
+      "seed": "0x2657",
+      "max_samples": 8,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "f9719753a88edb5ad2b154cb39fce68d4a7357cf216e36852f36aee8b3d4cb1e",
+      "itf_json_hash": "e8d774f84a3325e552c78fd83f12f9af120a20d58b176ac854b365a3a48d4509"
+    },
+    "panicking_watcher_termination_contract/mutantCatcherLeavesActorInTable": {
+      "spec": "crates/actor/kernel/specs/interface/panicking_watcher_termination_contract.qnt",
+      "trace": "itf-cache/traces/panicking_watcher_termination_contract/mutantCatcherLeavesActorInTable.itf.json",
+      "kind": "run",
+      "main": "panicking_watcher_termination_contract",
+      "init": "init",
+      "step": "mutantCatcherLeavesActorInTable",
+      "seed": "0x2657",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "f9719753a88edb5ad2b154cb39fce68d4a7357cf216e36852f36aee8b3d4cb1e",
+      "itf_json_hash": "204cc9fd3706f0ae5b4e21083ee37d294ce14e6e4315ace8cbdcef8381226019"
+    },
+    "panicking_watcher_termination_contract/mutantCatcherlessSwallowsPanic": {
+      "spec": "crates/actor/kernel/specs/interface/panicking_watcher_termination_contract.qnt",
+      "trace": "itf-cache/traces/panicking_watcher_termination_contract/mutantCatcherlessSwallowsPanic.itf.json",
+      "kind": "run",
+      "main": "panicking_watcher_termination_contract",
+      "init": "init",
+      "step": "mutantCatcherlessSwallowsPanic",
+      "seed": "0x2657",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "f9719753a88edb5ad2b154cb39fce68d4a7357cf216e36852f36aee8b3d4cb1e",
+      "itf_json_hash": "29476f64f4962acfd834c144321e4422d55d1a02c819b04c3a97b35de5e263ed"
+    },
+    "panicking_watcher_termination_contract/mutantUserWatcherStallsTermination": {
+      "spec": "crates/actor/kernel/specs/interface/panicking_watcher_termination_contract.qnt",
+      "trace": "itf-cache/traces/panicking_watcher_termination_contract/mutantUserWatcherStallsTermination.itf.json",
+      "kind": "run",
+      "main": "panicking_watcher_termination_contract",
+      "init": "init",
+      "step": "mutantUserWatcherStallsTermination",
+      "seed": "0x2657",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "f9719753a88edb5ad2b154cb39fce68d4a7357cf216e36852f36aee8b3d4cb1e",
+      "itf_json_hash": "651739e4fe5c14a39dd225855131f418e083928c81eeba2962d8f000d9fab7fd"
+    },
+    "panicking_watcher_termination_contract/stopWatchedWithoutCatcher": {
+      "spec": "crates/actor/kernel/specs/interface/panicking_watcher_termination_contract.qnt",
+      "trace": "itf-cache/traces/panicking_watcher_termination_contract/stopWatchedWithoutCatcher.itf.json",
+      "kind": "run",
+      "main": "panicking_watcher_termination_contract",
+      "init": "init",
+      "step": "stopWatchedWithoutCatcher",
+      "seed": "0x2657",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "f9719753a88edb5ad2b154cb39fce68d4a7357cf216e36852f36aee8b3d4cb1e",
+      "itf_json_hash": "c1e4d6137d744b7ae9a16db580868208eaf0976598887d4791694a6b92af0b2c"
+    }
+  }
+}

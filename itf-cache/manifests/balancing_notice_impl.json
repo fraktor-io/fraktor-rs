@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "balancing_notice_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/balancing_notice_impl.qnt",
+      "trace": "itf-cache/traces/balancing_notice_impl/init.itf.json",
+      "kind": "run",
+      "main": "balancing_notice",
+      "init": "init",
+      "seed": "0x70",
+      "max_samples": 200,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "b809a124f581e5476e5cfc101360edf39792f264f5687b47b5ec5b67a6ed4f5c",
+      "itf_json_hash": "05ae2868985cf7bcef38952b4b5fb41b91c03dd103bac0b888d6f305ae44856f"
+    },
+    "balancing_notice_impl/startCountsShared": {
+      "spec": "crates/actor/kernel/specs/impl/balancing_notice_impl.qnt",
+      "trace": "itf-cache/traces/balancing_notice_impl/startCountsShared.itf.json",
+      "kind": "run",
+      "main": "balancing_notice",
+      "init": "startCountsShared",
+      "seed": "0x70",
+      "max_samples": 200,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "b809a124f581e5476e5cfc101360edf39792f264f5687b47b5ec5b67a6ed4f5c",
+      "itf_json_hash": "7837d13c31c8c2c45b9836901001ddde14ef7619b4f5ce9b978adb2bf437899e"
+    },
+    "balancing_notice_impl/startCountsUnstash": {
+      "spec": "crates/actor/kernel/specs/impl/balancing_notice_impl.qnt",
+      "trace": "itf-cache/traces/balancing_notice_impl/startCountsUnstash.itf.json",
+      "kind": "run",
+      "main": "balancing_notice",
+      "init": "startCountsUnstash",
+      "seed": "0x70",
+      "max_samples": 200,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "b809a124f581e5476e5cfc101360edf39792f264f5687b47b5ec5b67a6ed4f5c",
+      "itf_json_hash": "f41fa6aba5f6de65ad3d9dd9d17706a82f997d512e30694875558acd00d9a411"
+    },
+    "balancing_notice_impl/startNeverCounts": {
+      "spec": "crates/actor/kernel/specs/impl/balancing_notice_impl.qnt",
+      "trace": "itf-cache/traces/balancing_notice_impl/startNeverCounts.itf.json",
+      "kind": "run",
+      "main": "balancing_notice",
+      "init": "startNeverCounts",
+      "seed": "0x70",
+      "max_samples": 200,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "b809a124f581e5476e5cfc101360edf39792f264f5687b47b5ec5b67a6ed4f5c",
+      "itf_json_hash": "3be4c7954919773934d45c55075568c3b2d9812bcb5481398992617c589d3856"
+    }
+  }
+}

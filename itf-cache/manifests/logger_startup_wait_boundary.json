@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "logger_startup_wait_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/logger_startup_wait_boundary.qnt",
+      "trace": "itf-cache/traces/logger_startup_wait_boundary/init.itf.json",
+      "kind": "run",
+      "main": "logger_startup_wait_boundary",
+      "init": "init",
+      "seed": "0x2871",
+      "max_samples": 100,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "499261db420020ee8100e62a40c6deb276177c9a0baba4373e79f1c65e1d5e52",
+      "itf_json_hash": "49f0e1027a66ee34488d051a9fd245bd7ff3122606bb023a9652e0c39698df86"
+    },
+    "logger_startup_wait_boundary/mutantStepLookOnlySleeps": {
+      "spec": "crates/actor/kernel/specs/boundary/logger_startup_wait_boundary.qnt",
+      "trace": "itf-cache/traces/logger_startup_wait_boundary/mutantStepLookOnlySleeps.itf.json",
+      "kind": "run",
+      "main": "logger_startup_wait_boundary",
+      "init": "init",
+      "step": "mutantStepLookOnlySleeps",
+      "seed": "0x2871",
+      "max_samples": 100,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "499261db420020ee8100e62a40c6deb276177c9a0baba4373e79f1c65e1d5e52",
+      "itf_json_hash": "9ce4f86d2b0fbc12cfaa072dba500a16b1b9c35d41ce2c7ac502419fca88b99f"
+    },
+    "logger_startup_wait_boundary/mutantStepLookStartsWithoutAnAnswer": {
+      "spec": "crates/actor/kernel/specs/boundary/logger_startup_wait_boundary.qnt",
+      "trace": "itf-cache/traces/logger_startup_wait_boundary/mutantStepLookStartsWithoutAnAnswer.itf.json",
+      "kind": "run",
+      "main": "logger_startup_wait_boundary",
+      "init": "init",
+      "step": "mutantStepLookStartsWithoutAnAnswer",
+      "seed": "0x2871",
+      "max_samples": 100,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "499261db420020ee8100e62a40c6deb276177c9a0baba4373e79f1c65e1d5e52",
+      "itf_json_hash": "32c0cd0389fd0f684f1641054406f95731f3ae2a721e77ee75e0951bf901d532"
+    },
+    "logger_startup_wait_boundary/mutantStepLookStopsAtIdle": {
+      "spec": "crates/actor/kernel/specs/boundary/logger_startup_wait_boundary.qnt",
+      "trace": "itf-cache/traces/logger_startup_wait_boundary/mutantStepLookStopsAtIdle.itf.json",
+      "kind": "run",
+      "main": "logger_startup_wait_boundary",
+      "init": "init",
+      "step": "mutantStepLookStopsAtIdle",
+      "seed": "0x2871",
+      "max_samples": 100,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "499261db420020ee8100e62a40c6deb276177c9a0baba4373e79f1c65e1d5e52",
+      "itf_json_hash": "d0bb431cdb50bb94dfcaebb050ce9876c7e43831cd5f17c86ac4b066d1472093"
+    }
+  }
+}

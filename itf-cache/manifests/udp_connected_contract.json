@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "udp_connected_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/udp_connected_contract.qnt",
+      "trace": "itf-cache/traces/udp_connected_contract/init.itf.json",
+      "kind": "run",
+      "main": "udp_connected_contract",
+      "step": "step",
+      "seed": "0x63",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "0a881a166bad3b08c2851a4019e705ac3016185f57badb015d0e5e5bb73df4d1",
+      "itf_json_hash": "12c05472e52e71d9618f380165da58cabeb4507cc4fe6de0747ee534352c37a2"
+    },
+    "udp_connected_contract/mutantStepConnectToName": {
+      "spec": "crates/actor/kernel/specs/interface/udp_connected_contract.qnt",
+      "trace": "itf-cache/traces/udp_connected_contract/mutantStepConnectToName.itf.json",
+      "kind": "run",
+      "main": "udp_connected_contract",
+      "step": "mutantStepConnectToName",
+      "seed": "0x63",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "0a881a166bad3b08c2851a4019e705ac3016185f57badb015d0e5e5bb73df4d1",
+      "itf_json_hash": "fa910c1b651fdeb1d955c86d143f6376ca27ac30dcf65d323efde40da2a3aab5"
+    },
+    "udp_connected_contract/mutantStepDeliverEmpty": {
+      "spec": "crates/actor/kernel/specs/interface/udp_connected_contract.qnt",
+      "trace": "itf-cache/traces/udp_connected_contract/mutantStepDeliverEmpty.itf.json",
+      "kind": "run",
+      "main": "udp_connected_contract",
+      "step": "mutantStepDeliverEmpty",
+      "seed": "0x63",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "0a881a166bad3b08c2851a4019e705ac3016185f57badb015d0e5e5bb73df4d1",
+      "itf_json_hash": "596520864b1d2f5236a5b0611583a49f26434382b4378d82b1167f03cc667899"
+    },
+    "udp_connected_contract/mutantStepDisconnectedEarly": {
+      "spec": "crates/actor/kernel/specs/interface/udp_connected_contract.qnt",
+      "trace": "itf-cache/traces/udp_connected_contract/mutantStepDisconnectedEarly.itf.json",
+      "kind": "run",
+      "main": "udp_connected_contract",
+      "step": "mutantStepDisconnectedEarly",
+      "seed": "0x63",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "0a881a166bad3b08c2851a4019e705ac3016185f57badb015d0e5e5bb73df4d1",
+      "itf_json_hash": "7b3b3bd30f5bc67dfea6ca9b9d0ad37721967e5c8a3b6d4dd4aa3eab59566f51"
+    },
+    "udp_connected_contract/mutantStepEndWithPeer": {
+      "spec": "crates/actor/kernel/specs/interface/udp_connected_contract.qnt",
+      "trace": "itf-cache/traces/udp_connected_contract/mutantStepEndWithPeer.itf.json",
+      "kind": "run",
+      "main": "udp_connected_contract",
+      "step": "mutantStepEndWithPeer",
+      "seed": "0x63",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "0a881a166bad3b08c2851a4019e705ac3016185f57badb015d0e5e5bb73df4d1",
+      "itf_json_hash": "0c35b82521b99763b609faa33cda8bc903a58e9ef27002d8877391188f8a2bc9"
+    },
+    "udp_connected_contract/mutantStepLimitBatch": {
+      "spec": "crates/actor/kernel/specs/interface/udp_connected_contract.qnt",
+      "trace": "itf-cache/traces/udp_connected_contract/mutantStepLimitBatch.itf.json",
+      "kind": "run",
+      "main": "udp_connected_contract",
+      "step": "mutantStepLimitBatch",
+      "seed": "0x63",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "0a881a166bad3b08c2851a4019e705ac3016185f57badb015d0e5e5bb73df4d1",
+      "itf_json_hash": "7353f104397646ae13d4c8e15d534b518ce82df758f647f8831215f16301fbd3"
+    },
+    "udp_connected_contract/mutantStepSecondTry": {
+      "spec": "crates/actor/kernel/specs/interface/udp_connected_contract.qnt",
+      "trace": "itf-cache/traces/udp_connected_contract/mutantStepSecondTry.itf.json",
+      "kind": "run",
+      "main": "udp_connected_contract",
+      "step": "mutantStepSecondTry",
+      "seed": "0x63",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "0a881a166bad3b08c2851a4019e705ac3016185f57badb015d0e5e5bb73df4d1",
+      "itf_json_hash": "1ff228c617f70e23e614dc76e9336718ef82c01636636f6f653de2b50383bc40"
+    },
+    "udp_connected_contract/mutantStepSendAtOnce": {
+      "spec": "crates/actor/kernel/specs/interface/udp_connected_contract.qnt",
+      "trace": "itf-cache/traces/udp_connected_contract/mutantStepSendAtOnce.itf.json",
+      "kind": "run",
+      "main": "udp_connected_contract",
+      "step": "mutantStepSendAtOnce",
+      "seed": "0x63",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "0a881a166bad3b08c2851a4019e705ac3016185f57badb015d0e5e5bb73df4d1",
+      "itf_json_hash": "9a4d620c0e753547d908a180792d3c261a66505f44c4af2873b8eb94ca39f6de"
+    },
+    "udp_connected_contract/transferStep": {
+      "spec": "crates/actor/kernel/specs/interface/udp_connected_contract.qnt",
+      "trace": "itf-cache/traces/udp_connected_contract/transferStep.itf.json",
+      "kind": "run",
+      "main": "udp_connected_contract",
+      "step": "transferStep",
+      "seed": "0x63",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "0a881a166bad3b08c2851a4019e705ac3016185f57badb015d0e5e5bb73df4d1",
+      "itf_json_hash": "3271c788d62775055de0764c9a82482cdbb647014a602d9e866b974fffb3fa78"
+    }
+  }
+}

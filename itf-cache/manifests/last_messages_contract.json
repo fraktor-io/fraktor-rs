@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "last_messages_contract/bug_Test": {
+      "spec": "crates/actor/kernel/specs/interface/last_messages_contract.qnt",
+      "trace": "itf-cache/traces/last_messages_contract/bug_Test.itf.json",
+      "kind": "test",
+      "test": "bug.*Test",
+      "seed": "0x271",
+      "max_samples": 1,
+      "qnt_closure_hash": "74a2eedd35d69d680e214b9bf8511dab997e84a2f27ad58acf96d45c4177a4e9",
+      "itf_json_hash": "0beb24aa4ce4d4b06c6a9d290dad39ac5ea7a29bc976adaa535dceab26c98307"
+    },
+    "last_messages_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/last_messages_contract.qnt",
+      "trace": "itf-cache/traces/last_messages_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x271",
+      "max_samples": 300,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "74a2eedd35d69d680e214b9bf8511dab997e84a2f27ad58acf96d45c4177a4e9",
+      "itf_json_hash": "75712eb934299034849ff540ce8e3fcb912cc534a655447f3554eb82105e3d3b"
+    }
+  }
+}

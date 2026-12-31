@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "std_shutdown_hook_thread_boundary/init": {
+      "spec": "crates/actor/adaptor-std/specs/boundary/std_shutdown_hook_thread_boundary.qnt",
+      "trace": "itf-cache/traces/std_shutdown_hook_thread_boundary/init.itf.json",
+      "kind": "run",
+      "main": "std_shutdown_hook_thread_boundary",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "f5a9799d9329b90b7393070c4f3dc12119c36851c8d0db409388486ec1e92cd0",
+      "itf_json_hash": "4eecedae6c66406bb08a2bb2ad465356a171137c9ca02a37fb55ac523592cbed"
+    },
+    "std_shutdown_hook_thread_boundary/initFirstHookOnCaller": {
+      "spec": "crates/actor/adaptor-std/specs/boundary/std_shutdown_hook_thread_boundary.qnt",
+      "trace": "itf-cache/traces/std_shutdown_hook_thread_boundary/initFirstHookOnCaller.itf.json",
+      "kind": "run",
+      "main": "std_shutdown_hook_thread_boundary",
+      "init": "initFirstHookOnCaller",
+      "seed": "0x2714",
+      "max_samples": 48,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "f5a9799d9329b90b7393070c4f3dc12119c36851c8d0db409388486ec1e92cd0",
+      "itf_json_hash": "0ccdcdeee63249ab7c855df262ae48f242516e7e1fcef3fc614d4181579840a1"
+    }
+  }
+}

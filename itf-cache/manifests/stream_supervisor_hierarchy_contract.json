@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "stream_supervisor_hierarchy_contract/childFailureStopsNotRestartsTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_supervisor_hierarchy_contract.qnt",
+      "trace": "itf-cache/traces/stream_supervisor_hierarchy_contract/childFailureStopsNotRestartsTest.itf.json",
+      "kind": "test",
+      "test": "childFailureStopsNotRestartsTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "771b59202a3cc6483fe778a3aa4aa9e72fb52018ec336f750c183771e4da819e",
+      "itf_json_hash": "a7f4b0cd8f77e0adde7a7373b62237005465307a5bd6abc4f03b0c9e8af0cde8"
+    },
+    "stream_supervisor_hierarchy_contract/init": {
+      "spec": "crates/stream/kernel/specs/interface/stream_supervisor_hierarchy_contract.qnt",
+      "trace": "itf-cache/traces/stream_supervisor_hierarchy_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "771b59202a3cc6483fe778a3aa4aa9e72fb52018ec336f750c183771e4da819e",
+      "itf_json_hash": "7338e3cc763917238c1bdcb3ae61293603bce3142f822d888f9b56063470fe20"
+    },
+    "stream_supervisor_hierarchy_contract/mutant/DefaultStrategyRestartMutant": {
+      "spec": "crates/stream/kernel/specs/interface/stream_supervisor_hierarchy_contract.qnt",
+      "trace": "itf-cache/traces/stream_supervisor_hierarchy_contract/mutant/DefaultStrategyRestartMutant.itf.json",
+      "kind": "test",
+      "test": "childFailureStopsNotRestartsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "771b59202a3cc6483fe778a3aa4aa9e72fb52018ec336f750c183771e4da819e",
+      "itf_json_hash": "d49b2b83db500203f39a6f94a33ce290545eb7d262345aef255f8f947ab688b3"
+    },
+    "stream_supervisor_hierarchy_contract/mutant/DropPreSuperviseMutant": {
+      "spec": "crates/stream/kernel/specs/interface/stream_supervisor_hierarchy_contract.qnt",
+      "trace": "itf-cache/traces/stream_supervisor_hierarchy_contract/mutant/DropPreSuperviseMutant.itf.json",
+      "kind": "test",
+      "test": "preSuperviseStopNotifiesUnstartedSlotTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "771b59202a3cc6483fe778a3aa4aa9e72fb52018ec336f750c183771e4da819e",
+      "itf_json_hash": "5a9cbdecd6aeb1a7165b0503ba44117972e8c68c044e86e27125575b89cb9e63"
+    },
+    "stream_supervisor_hierarchy_contract/mutant/SiblingSpawnMutant": {
+      "spec": "crates/stream/kernel/specs/interface/stream_supervisor_hierarchy_contract.qnt",
+      "trace": "itf-cache/traces/stream_supervisor_hierarchy_contract/mutant/SiblingSpawnMutant.itf.json",
+      "kind": "test",
+      "test": "spawnAndQueryChildrenTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "771b59202a3cc6483fe778a3aa4aa9e72fb52018ec336f750c183771e4da819e",
+      "itf_json_hash": "774a20d21c94a14bc84a47617c7a45982d398b16ca448c1afb1467ff1f75c565"
+    },
+    "stream_supervisor_hierarchy_contract/mutant/StopChildrenKillsSupervisorMutant": {
+      "spec": "crates/stream/kernel/specs/interface/stream_supervisor_hierarchy_contract.qnt",
+      "trace": "itf-cache/traces/stream_supervisor_hierarchy_contract/mutant/StopChildrenKillsSupervisorMutant.itf.json",
+      "kind": "test",
+      "test": "stopChildrenAloneTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "771b59202a3cc6483fe778a3aa4aa9e72fb52018ec336f750c183771e4da819e",
+      "itf_json_hash": "8db083aaf43909692041c239d7aa2a533519e62194da1c214e8a21c764277d60"
+    },
+    "stream_supervisor_hierarchy_contract/preSuperviseStopNotifiesUnstartedSlotTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_supervisor_hierarchy_contract.qnt",
+      "trace": "itf-cache/traces/stream_supervisor_hierarchy_contract/preSuperviseStopNotifiesUnstartedSlotTest.itf.json",
+      "kind": "test",
+      "test": "preSuperviseStopNotifiesUnstartedSlotTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "771b59202a3cc6483fe778a3aa4aa9e72fb52018ec336f750c183771e4da819e",
+      "itf_json_hash": "f1658a81a498bb0b9a40f19e8864574816cd56bbd44847da8ea12b3f842f358f"
+    },
+    "stream_supervisor_hierarchy_contract/shutdownPropagatesToChildrenTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_supervisor_hierarchy_contract.qnt",
+      "trace": "itf-cache/traces/stream_supervisor_hierarchy_contract/shutdownPropagatesToChildrenTest.itf.json",
+      "kind": "test",
+      "test": "shutdownPropagatesToChildrenTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "771b59202a3cc6483fe778a3aa4aa9e72fb52018ec336f750c183771e4da819e",
+      "itf_json_hash": "bfa4dff09ff2a142abc88da5f556c8fd78d20a777ef78a2e8c716a8aedd57d03"
+    },
+    "stream_supervisor_hierarchy_contract/spawnAndQueryChildrenTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_supervisor_hierarchy_contract.qnt",
+      "trace": "itf-cache/traces/stream_supervisor_hierarchy_contract/spawnAndQueryChildrenTest.itf.json",
+      "kind": "test",
+      "test": "spawnAndQueryChildrenTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "771b59202a3cc6483fe778a3aa4aa9e72fb52018ec336f750c183771e4da819e",
+      "itf_json_hash": "fb81d6b5869684606a4c15e5e68cfe5837d9e33cf8ae161c405901e98ee6acdb"
+    },
+    "stream_supervisor_hierarchy_contract/stopChildrenAloneTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_supervisor_hierarchy_contract.qnt",
+      "trace": "itf-cache/traces/stream_supervisor_hierarchy_contract/stopChildrenAloneTest.itf.json",
+      "kind": "test",
+      "test": "stopChildrenAloneTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "771b59202a3cc6483fe778a3aa4aa9e72fb52018ec336f750c183771e4da819e",
+      "itf_json_hash": "6fdc3811666d8ed0561a1b3d24e41a04cad27619dd2a6ad314150f97477637a7"
+    },
+    "stream_supervisor_hierarchy_contract/stopChildrenKeepsSupervisorAliveTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_supervisor_hierarchy_contract.qnt",
+      "trace": "itf-cache/traces/stream_supervisor_hierarchy_contract/stopChildrenKeepsSupervisorAliveTest.itf.json",
+      "kind": "test",
+      "test": "stopChildrenKeepsSupervisorAliveTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "771b59202a3cc6483fe778a3aa4aa9e72fb52018ec336f750c183771e4da819e",
+      "itf_json_hash": "6cfcafec80a8eb4bb894e388ee4b602f81d1d0674abe82f0ad4d697309532c02"
+    }
+  }
+}

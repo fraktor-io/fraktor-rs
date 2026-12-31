@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "persistence_typed_recovery_state_contract/happyPathMultiEventReplayTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/persistence_typed_recovery_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_recovery_state_contract/happyPathMultiEventReplayTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_recovery_state_contract",
+      "test": "happyPathMultiEventReplayTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "9b014507de3582dae68a9da238039724875ab405b713ea3fca3076681f69f379",
+      "itf_json_hash": "8cae53fb7c22ce8f6853ded558ed09da1444114053377c481cf3b577337654c3"
+    },
+    "persistence_typed_recovery_state_contract/midRecoverySignalThenReplayTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/persistence_typed_recovery_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_recovery_state_contract/midRecoverySignalThenReplayTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_recovery_state_contract",
+      "test": "midRecoverySignalThenReplayTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "9b014507de3582dae68a9da238039724875ab405b713ea3fca3076681f69f379",
+      "itf_json_hash": "7c61c2d6f2624db0491e5204f3cfc8f128266a4e90877763e5827892d80e726f"
+    },
+    "persistence_typed_recovery_state_contract/panicOnSecondEventStopsWithSignalsTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/persistence_typed_recovery_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_recovery_state_contract/panicOnSecondEventStopsWithSignalsTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_recovery_state_contract",
+      "test": "panicOnSecondEventStopsWithSignalsTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "9b014507de3582dae68a9da238039724875ab405b713ea3fca3076681f69f379",
+      "itf_json_hash": "619eecfb457245ce8294c165c9c0979a223985731b99749c99ce9bfaef29dd63"
+    },
+    "persistence_typed_recovery_state_contract/panicUnderOuterResumeDiscardsAndStopsOnPoisonPillTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/persistence_typed_recovery_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_recovery_state_contract/panicUnderOuterResumeDiscardsAndStopsOnPoisonPillTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_recovery_state_contract",
+      "test": "panicUnderOuterResumeDiscardsAndStopsOnPoisonPillTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "9b014507de3582dae68a9da238039724875ab405b713ea3fca3076681f69f379",
+      "itf_json_hash": "b4ca8a634f0e4ab2d2fb5b5b25e7d1440f04c79cf96de45717acde89cbdcf4a4"
+    },
+    "persistence_typed_recovery_state_contract/panicWithBackoffRestartRecoversCleanlyTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/persistence_typed_recovery_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_recovery_state_contract/panicWithBackoffRestartRecoversCleanlyTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_recovery_state_contract",
+      "test": "panicWithBackoffRestartRecoversCleanlyTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "9b014507de3582dae68a9da238039724875ab405b713ea3fca3076681f69f379",
+      "itf_json_hash": "5d3e3465962c811fb13ae0270e45fab084e2cd7459df71e3b5e0f70118a6d556"
+    },
+    "persistence_typed_recovery_state_contract/snapshotPlusEventsReplayTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/persistence_typed_recovery_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_recovery_state_contract/snapshotPlusEventsReplayTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_recovery_state_contract",
+      "test": "snapshotPlusEventsReplayTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "9b014507de3582dae68a9da238039724875ab405b713ea3fca3076681f69f379",
+      "itf_json_hash": "dc52a89d6b969fe66c42715955b25fe6f912f479e1b36ff3b410ec6dc0195ab9"
+    }
+  }
+}

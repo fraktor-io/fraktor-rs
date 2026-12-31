@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "retry_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/retry_contract.qnt",
+      "trace": "itf-cache/traces/retry_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x303",
+      "max_samples": 1000,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "fe8d3a07aa09a980e07d437c516525147c4522cff34b3764378a1ac257ed71e8",
+      "itf_json_hash": "3cafc1a68e9708de81d61f396930c0290d0a85c2e67799fe2ff9cfa01c3d8fba"
+    }
+  }
+}

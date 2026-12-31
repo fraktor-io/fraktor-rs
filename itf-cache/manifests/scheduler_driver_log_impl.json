@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "scheduler_driver_log_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/scheduler_driver_log_impl.qnt",
+      "trace": "itf-cache/traces/scheduler_driver_log_impl/init.itf.json",
+      "kind": "run",
+      "main": "scheduler_driver_log_impl",
+      "init": "init",
+      "seed": "0x2829",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "02b9a25db7f31e0ae4d53935f3654d991c84c1602b15f796edc4c1fc61be9d33",
+      "itf_json_hash": "9b1688d0e8d7fc82f3b3c1316230a8a78013654e6607147f2a494cc39cea35a3"
+    },
+    "scheduler_driver_log_impl/mutantStepLateFailureIsSilent": {
+      "spec": "crates/actor/kernel/specs/impl/scheduler_driver_log_impl.qnt",
+      "trace": "itf-cache/traces/scheduler_driver_log_impl/mutantStepLateFailureIsSilent.itf.json",
+      "kind": "run",
+      "main": "scheduler_driver_log_impl",
+      "init": "init",
+      "step": "mutantStepLateFailureIsSilent",
+      "seed": "0x2829",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "02b9a25db7f31e0ae4d53935f3654d991c84c1602b15f796edc4c1fc61be9d33",
+      "itf_json_hash": "88e6fdeae894358f298aa0cc9ac0a75994ac6a36f4e09ce02daabba63c63e38c"
+    },
+    "scheduler_driver_log_impl/mutantStepSecondCloseTakesLog": {
+      "spec": "crates/actor/kernel/specs/impl/scheduler_driver_log_impl.qnt",
+      "trace": "itf-cache/traces/scheduler_driver_log_impl/mutantStepSecondCloseTakesLog.itf.json",
+      "kind": "run",
+      "main": "scheduler_driver_log_impl",
+      "init": "init",
+      "step": "mutantStepSecondCloseTakesLog",
+      "seed": "0x2829",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "02b9a25db7f31e0ae4d53935f3654d991c84c1602b15f796edc4c1fc61be9d33",
+      "itf_json_hash": "a052909c14b097e77d63f9cae1d99aeb597b837ba6a7cd4131a82ea95d409927"
+    },
+    "scheduler_driver_log_impl/mutantStepStoppedKeepsLog": {
+      "spec": "crates/actor/kernel/specs/impl/scheduler_driver_log_impl.qnt",
+      "trace": "itf-cache/traces/scheduler_driver_log_impl/mutantStepStoppedKeepsLog.itf.json",
+      "kind": "run",
+      "main": "scheduler_driver_log_impl",
+      "init": "init",
+      "step": "mutantStepStoppedKeepsLog",
+      "seed": "0x2829",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "02b9a25db7f31e0ae4d53935f3654d991c84c1602b15f796edc4c1fc61be9d33",
+      "itf_json_hash": "e73287a4850d438e09d3231246231f43465640322b60a2a76e82c489c1c3eb2e"
+    },
+    "scheduler_driver_log_impl/mutantStepTimeoutKeepsLog": {
+      "spec": "crates/actor/kernel/specs/impl/scheduler_driver_log_impl.qnt",
+      "trace": "itf-cache/traces/scheduler_driver_log_impl/mutantStepTimeoutKeepsLog.itf.json",
+      "kind": "run",
+      "main": "scheduler_driver_log_impl",
+      "init": "init",
+      "step": "mutantStepTimeoutKeepsLog",
+      "seed": "0x2829",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "02b9a25db7f31e0ae4d53935f3654d991c84c1602b15f796edc4c1fc61be9d33",
+      "itf_json_hash": "a8a79e50dc30659353876f169d9a35fe042c73abe79e831b4f0c403a9e0bd1c5"
+    }
+  }
+}

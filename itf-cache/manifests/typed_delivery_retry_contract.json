@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_delivery_retry_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_retry_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_retry_contract/init.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_retry",
+      "step": "step",
+      "seed": "0x672795",
+      "max_samples": 5,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "1f337942900da492b2a8138305bb25167623bd7b0640050d507dbe2dc3ef5d21",
+      "itf_json_hash": "55dd211484a4fb257878a0d53d0a1e8f105552977e5f1c83cc2c6257cdbc215a"
+    },
+    "typed_delivery_retry_contract/mutant/delivery_instead_of_resending": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_retry_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_retry_contract/mutant/delivery_instead_of_resending.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_retry",
+      "step": "step",
+      "seed": "0x672795",
+      "max_samples": 5,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "1f337942900da492b2a8138305bb25167623bd7b0640050d507dbe2dc3ef5d21",
+      "itf_json_hash": "c6a8c2d9ff046730aeab25d392ed125128f5a151b631da82a6439eb5f98c4dfc"
+    },
+    "typed_delivery_retry_contract/mutant/dropped_unconfirmed_on_late_confirmation": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_retry_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_retry_contract/mutant/dropped_unconfirmed_on_late_confirmation.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_retry",
+      "step": "step",
+      "seed": "0x672795",
+      "max_samples": 5,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "1f337942900da492b2a8138305bb25167623bd7b0640050d507dbe2dc3ef5d21",
+      "itf_json_hash": "2a8c1bfdcbd6cc582a7d8be637d68185e3ead7e187bebacac1eda5b94d70d1f3"
+    },
+    "typed_delivery_retry_contract/mutant/endless_resending": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_retry_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_retry_contract/mutant/endless_resending.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_retry",
+      "step": "step",
+      "seed": "0x672795",
+      "max_samples": 5,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "1f337942900da492b2a8138305bb25167623bd7b0640050d507dbe2dc3ef5d21",
+      "itf_json_hash": "e4a6893554f4915db43800568ff9581ca144de568ccf0d11343ac3463c4a7c1b"
+    },
+    "typed_delivery_retry_contract/mutant/missing_full_resend": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_retry_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_retry_contract/mutant/missing_full_resend.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_retry",
+      "step": "step",
+      "seed": "0x672795",
+      "max_samples": 5,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "1f337942900da492b2a8138305bb25167623bd7b0640050d507dbe2dc3ef5d21",
+      "itf_json_hash": "66fb935fd54f5f16705a3da9b3dfd67951b682f1780effcb66f3d49403118ded"
+    },
+    "typed_delivery_retry_contract/mutant/missing_gap_resend": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_retry_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_retry_contract/mutant/missing_gap_resend.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_retry",
+      "step": "step",
+      "seed": "0x672795",
+      "max_samples": 5,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "1f337942900da492b2a8138305bb25167623bd7b0640050d507dbe2dc3ef5d21",
+      "itf_json_hash": "bc333bb6d87a1d9e61bec50a1fdae04fccb1f9a2558a7fb39c036cf390c4181f"
+    },
+    "typed_delivery_retry_contract/mutant/missing_retry_timer_recovery": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_retry_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_retry_contract/mutant/missing_retry_timer_recovery.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_retry",
+      "step": "step",
+      "seed": "0x672795",
+      "max_samples": 5,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "1f337942900da492b2a8138305bb25167623bd7b0640050d507dbe2dc3ef5d21",
+      "itf_json_hash": "fecaf85f26e2be5982c2866b42e2a1b06c72b5c2fc3d6483a39fc6a8f0212c2b"
+    },
+    "typed_delivery_retry_contract/mutant/stash_kept_by_full_resend": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_retry_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_retry_contract/mutant/stash_kept_by_full_resend.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_retry",
+      "step": "step",
+      "seed": "0x672795",
+      "max_samples": 5,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "1f337942900da492b2a8138305bb25167623bd7b0640050d507dbe2dc3ef5d21",
+      "itf_json_hash": "4fe2cbef5f9ae1f2d224dc613bcf2ac6b1af104c94474f83fb2a53e7cea80a59"
+    }
+  }
+}

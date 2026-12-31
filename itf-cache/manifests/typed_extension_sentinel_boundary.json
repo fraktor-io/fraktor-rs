@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_extension_sentinel_boundary/init": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_extension_sentinel_boundary.qnt",
+      "trace": "itf-cache/traces/typed_extension_sentinel_boundary/init.itf.json",
+      "kind": "run",
+      "main": "typed_extension_sentinel_boundary",
+      "init": "init",
+      "seed": "0x2456",
+      "max_samples": 100,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "f6e47ec990d4b9d1bbf73a7bd8b3cec97c657db9963a6e0247a0014a2a16ca9a",
+      "itf_json_hash": "c5a264fc2beb4298fa6e890fecf3a44bbc9898fcd88043e53e1e8d26dca8bcdd"
+    },
+    "typed_extension_sentinel_boundary/mutantStepLookupWaits": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_extension_sentinel_boundary.qnt",
+      "trace": "itf-cache/traces/typed_extension_sentinel_boundary/mutantStepLookupWaits.itf.json",
+      "kind": "run",
+      "main": "typed_extension_sentinel_boundary",
+      "init": "init",
+      "step": "mutantStepLookupWaits",
+      "seed": "0x2456",
+      "max_samples": 100,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "f6e47ec990d4b9d1bbf73a7bd8b3cec97c657db9963a6e0247a0014a2a16ca9a",
+      "itf_json_hash": "8e114744a069589672692d72a75957b961bb3b7fb8928ab799e1ae391afa43c4"
+    },
+    "typed_extension_sentinel_boundary/mutantStepRegistrationWaits": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_extension_sentinel_boundary.qnt",
+      "trace": "itf-cache/traces/typed_extension_sentinel_boundary/mutantStepRegistrationWaits.itf.json",
+      "kind": "run",
+      "main": "typed_extension_sentinel_boundary",
+      "init": "init",
+      "step": "mutantStepRegistrationWaits",
+      "seed": "0x2456",
+      "max_samples": 100,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "f6e47ec990d4b9d1bbf73a7bd8b3cec97c657db9963a6e0247a0014a2a16ca9a",
+      "itf_json_hash": "266d993f86e27c0c60962c05c1ae1c7b5f38e4071aff5e4e3228da8e092ada1b"
+    }
+  }
+}

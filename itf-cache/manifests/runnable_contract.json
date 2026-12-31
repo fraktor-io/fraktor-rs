@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "runnable_contract/init": {
+      "spec": "crates/actor/adaptor-std/specs/interface/runnable_contract.qnt",
+      "trace": "itf-cache/traces/runnable_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "2fbc70917726e6d86fb0fee0020e4a364c4ff1e1d77e4ba204f483a62f1618c7",
+      "itf_json_hash": "ca53fc625727842c6434ea2d6319b783f8d77019bcfd29a1a2620f380cd65f6d"
+    },
+    "runnable_contract/stepBugLeaveRuns": {
+      "spec": "crates/actor/adaptor-std/specs/interface/runnable_contract.qnt",
+      "trace": "itf-cache/traces/runnable_contract/stepBugLeaveRuns.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugLeaveRuns",
+      "seed": "0x2480",
+      "max_samples": 200,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "2fbc70917726e6d86fb0fee0020e4a364c4ff1e1d77e4ba204f483a62f1618c7",
+      "itf_json_hash": "9a0176da1d3347946484a8079995f6e82fe7b3f7a90f3c4614cff3515fe30c39"
+    },
+    "runnable_contract/stepBugRefusesWithoutTask": {
+      "spec": "crates/actor/adaptor-std/specs/interface/runnable_contract.qnt",
+      "trace": "itf-cache/traces/runnable_contract/stepBugRefusesWithoutTask.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugRefusesWithoutTask",
+      "seed": "0x2480",
+      "max_samples": 200,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "2fbc70917726e6d86fb0fee0020e4a364c4ff1e1d77e4ba204f483a62f1618c7",
+      "itf_json_hash": "bc853d7345661f1afe81e3891dc67b0c4f08283026dabced329b60bddde9bbe5"
+    },
+    "runnable_contract/stepBugReleasesAgain": {
+      "spec": "crates/actor/adaptor-std/specs/interface/runnable_contract.qnt",
+      "trace": "itf-cache/traces/runnable_contract/stepBugReleasesAgain.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugReleasesAgain",
+      "seed": "0x2480",
+      "max_samples": 200,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "2fbc70917726e6d86fb0fee0020e4a364c4ff1e1d77e4ba204f483a62f1618c7",
+      "itf_json_hash": "6b6257b6b95107e5d31141883c38f285fd264a331a400aa15a6179abbd1dea76"
+    },
+    "runnable_contract/stepBugRunsTwice": {
+      "spec": "crates/actor/adaptor-std/specs/interface/runnable_contract.qnt",
+      "trace": "itf-cache/traces/runnable_contract/stepBugRunsTwice.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugRunsTwice",
+      "seed": "0x2480",
+      "max_samples": 200,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "2fbc70917726e6d86fb0fee0020e4a364c4ff1e1d77e4ba204f483a62f1618c7",
+      "itf_json_hash": "327dcf937ee23f1ede731395a123fa59140f0afe6896fbfb2266d4a82f215867"
+    }
+  }
+}

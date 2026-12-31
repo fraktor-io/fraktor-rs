@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_event_subclass_links_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_event_subclass_links_contract.qnt",
+      "trace": "itf-cache/traces/typed_event_subclass_links_contract/init.itf.json",
+      "kind": "run",
+      "main": "typed_event_subclass_links",
+      "init": "init",
+      "step": "step",
+      "seed": "0x431",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "95f32e2eefb6cd49f1bb228efa32473ec56c8f60155e8cea16ae8ed8422b4e12",
+      "itf_json_hash": "021a624b0a7c3729c9e3d23a99cdf1f49614887ef750068ec7ecfe1ceeb52ec3"
+    },
+    "typed_event_subclass_links_contract/mutant/drops_self_reaches": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_event_subclass_links_contract.qnt",
+      "trace": "itf-cache/traces/typed_event_subclass_links_contract/mutant/drops_self_reaches.itf.json",
+      "kind": "run",
+      "main": "typed_event_subclass_links",
+      "init": "init",
+      "step": "step",
+      "seed": "0x431",
+      "max_samples": 1,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "95f32e2eefb6cd49f1bb228efa32473ec56c8f60155e8cea16ae8ed8422b4e12",
+      "itf_json_hash": "b72ae492606464c1d4cefec4abf45ae07b0789db60eb7ba5251ac8be916e86c8"
+    },
+    "typed_event_subclass_links_contract/mutant/keeps_self_routes": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_event_subclass_links_contract.qnt",
+      "trace": "itf-cache/traces/typed_event_subclass_links_contract/mutant/keeps_self_routes.itf.json",
+      "kind": "run",
+      "main": "typed_event_subclass_links",
+      "init": "init",
+      "step": "step",
+      "seed": "0x435",
+      "max_samples": 1,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "95f32e2eefb6cd49f1bb228efa32473ec56c8f60155e8cea16ae8ed8422b4e12",
+      "itf_json_hash": "14039e7dbc498082c5f280856da3e7fb6f7b79ecca7f88ea6eeed20f1c8c319f"
+    },
+    "typed_event_subclass_links_contract/mutant/skips_above": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_event_subclass_links_contract.qnt",
+      "trace": "itf-cache/traces/typed_event_subclass_links_contract/mutant/skips_above.itf.json",
+      "kind": "run",
+      "main": "typed_event_subclass_links",
+      "init": "init",
+      "step": "step",
+      "seed": "0x431",
+      "max_samples": 1,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "95f32e2eefb6cd49f1bb228efa32473ec56c8f60155e8cea16ae8ed8422b4e12",
+      "itf_json_hash": "5dee3198b01e05667d82438a78bd99b15f7fcaf7c675790773e9ea4305a6683b"
+    },
+    "typed_event_subclass_links_contract/mutant/skips_below": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_event_subclass_links_contract.qnt",
+      "trace": "itf-cache/traces/typed_event_subclass_links_contract/mutant/skips_below.itf.json",
+      "kind": "run",
+      "main": "typed_event_subclass_links",
+      "init": "init",
+      "step": "step",
+      "seed": "0x431",
+      "max_samples": 1,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "95f32e2eefb6cd49f1bb228efa32473ec56c8f60155e8cea16ae8ed8422b4e12",
+      "itf_json_hash": "0be35a1475918293d2d3524646e39ed383900e5a4d7b5091d651bb61bc217f2c"
+    }
+  }
+}

@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "system_scheduler_drive_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/system_scheduler_drive_contract.qnt",
+      "trace": "itf-cache/traces/system_scheduler_drive_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "2b5e147d9e56aecf2eb8183fb6315ba1cf89ed53ec277e1edca81c1d3e376074",
+      "itf_json_hash": "a721794daf8f7fb231dbba1416592746178f4c6b734688e8f2771cc781461a54"
+    },
+    "system_scheduler_drive_contract/stepBugFiresInCallOrder": {
+      "spec": "crates/actor/kernel/specs/interface/system_scheduler_drive_contract.qnt",
+      "trace": "itf-cache/traces/system_scheduler_drive_contract/stepBugFiresInCallOrder.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugFiresInCallOrder",
+      "seed": "0x938",
+      "max_samples": 10,
+      "max_steps": 40,
+      "mbt": true,
+      "qnt_closure_hash": "2b5e147d9e56aecf2eb8183fb6315ba1cf89ed53ec277e1edca81c1d3e376074",
+      "itf_json_hash": "54c97ca557492b9df84e89b6ab75b109e0029ae0698b12b5741100554bba15a2"
+    },
+    "system_scheduler_drive_contract/stepBugFiresLast": {
+      "spec": "crates/actor/kernel/specs/interface/system_scheduler_drive_contract.qnt",
+      "trace": "itf-cache/traces/system_scheduler_drive_contract/stepBugFiresLast.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugFiresLast",
+      "seed": "0x938",
+      "max_samples": 10,
+      "max_steps": 40,
+      "mbt": true,
+      "qnt_closure_hash": "2b5e147d9e56aecf2eb8183fb6315ba1cf89ed53ec277e1edca81c1d3e376074",
+      "itf_json_hash": "e52ac47aca5449150d3980ae180926f79bd2bb2a6db8bfb33978da4c1ae9d5c7"
+    },
+    "system_scheduler_drive_contract/stepBugFiresOnce": {
+      "spec": "crates/actor/kernel/specs/interface/system_scheduler_drive_contract.qnt",
+      "trace": "itf-cache/traces/system_scheduler_drive_contract/stepBugFiresOnce.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugFiresOnce",
+      "seed": "0x938",
+      "max_samples": 10,
+      "max_steps": 40,
+      "mbt": true,
+      "qnt_closure_hash": "2b5e147d9e56aecf2eb8183fb6315ba1cf89ed53ec277e1edca81c1d3e376074",
+      "itf_json_hash": "780bfe1baffa5388d976247281e3a9d1f0a0453f2bb9cd61c1e911623e0ff8a9"
+    },
+    "system_scheduler_drive_contract/stepBugFiresTableInWait": {
+      "spec": "crates/actor/kernel/specs/interface/system_scheduler_drive_contract.qnt",
+      "trace": "itf-cache/traces/system_scheduler_drive_contract/stepBugFiresTableInWait.itf.json",
+      "kind": "run",
+      "main": "system_scheduler_drive",
+      "step": "stepBugFiresTableInWait",
+      "seed": "0x938",
+      "max_samples": 120,
+      "max_steps": 40,
+      "mbt": true,
+      "qnt_closure_hash": "2b5e147d9e56aecf2eb8183fb6315ba1cf89ed53ec277e1edca81c1d3e376074",
+      "itf_json_hash": "b645eddce38d36aa1a4347ddc47377b10909ee112f801eacf32e4cd83b2f927a"
+    },
+    "system_scheduler_drive_contract/stepBugFiresTickBackwards": {
+      "spec": "crates/actor/kernel/specs/interface/system_scheduler_drive_contract.qnt",
+      "trace": "itf-cache/traces/system_scheduler_drive_contract/stepBugFiresTickBackwards.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugFiresTickBackwards",
+      "seed": "0x938",
+      "max_samples": 10,
+      "max_steps": 40,
+      "mbt": true,
+      "qnt_closure_hash": "2b5e147d9e56aecf2eb8183fb6315ba1cf89ed53ec277e1edca81c1d3e376074",
+      "itf_json_hash": "76f3abe88fe6100e9d2cf7f6fd9a6af5c23f929311b49e3069d68fac74af2a08"
+    },
+    "system_scheduler_drive_contract/stepBugFiresWheelFirst": {
+      "spec": "crates/actor/kernel/specs/interface/system_scheduler_drive_contract.qnt",
+      "trace": "itf-cache/traces/system_scheduler_drive_contract/stepBugFiresWheelFirst.itf.json",
+      "kind": "run",
+      "main": "system_scheduler_drive",
+      "step": "stepBugFiresWheelFirst",
+      "seed": "0x938",
+      "max_samples": 40,
+      "max_steps": 40,
+      "mbt": true,
+      "qnt_closure_hash": "2b5e147d9e56aecf2eb8183fb6315ba1cf89ed53ec277e1edca81c1d3e376074",
+      "itf_json_hash": "d78faa4d7955a74fd66de36f75991267f5d68b6d74624cfe4460e4ee6b97be92"
+    },
+    "system_scheduler_drive_contract/stepBugIgnoresWheel": {
+      "spec": "crates/actor/kernel/specs/interface/system_scheduler_drive_contract.qnt",
+      "trace": "itf-cache/traces/system_scheduler_drive_contract/stepBugIgnoresWheel.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugIgnoresWheel",
+      "seed": "0x938",
+      "max_samples": 10,
+      "max_steps": 40,
+      "mbt": true,
+      "qnt_closure_hash": "2b5e147d9e56aecf2eb8183fb6315ba1cf89ed53ec277e1edca81c1d3e376074",
+      "itf_json_hash": "17b92072b872cadeb9428670a4df3b756d97ff22a473d8312c5435c454214c8d"
+    },
+    "system_scheduler_drive_contract/stepBugSkipsWheel": {
+      "spec": "crates/actor/kernel/specs/interface/system_scheduler_drive_contract.qnt",
+      "trace": "itf-cache/traces/system_scheduler_drive_contract/stepBugSkipsWheel.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugSkipsWheel",
+      "seed": "0x938",
+      "max_samples": 10,
+      "max_steps": 40,
+      "mbt": true,
+      "qnt_closure_hash": "2b5e147d9e56aecf2eb8183fb6315ba1cf89ed53ec277e1edca81c1d3e376074",
+      "itf_json_hash": "43455ce8a41180f5cef40217a1e50c48cc79d1ecb28f7324b4b5bc02d895c2f2"
+    }
+  }
+}

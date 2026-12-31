@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "actor_adapter_supervision_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/actor_adapter_supervision_contract.qnt",
+      "trace": "itf-cache/traces/actor_adapter_supervision_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7132d9cfa4f6ff7110a9986d246dfd932ecbf884e33c624e2f5db572ba4a9b89",
+      "itf_json_hash": "eeb882daad2a82314b978b11e502542465651ba3000f484882348553ece612c5"
+    },
+    "actor_adapter_supervision_contract/initClassic": {
+      "spec": "crates/actor-typed/kernel/specs/interface/actor_adapter_supervision_contract.qnt",
+      "trace": "itf-cache/traces/actor_adapter_supervision_contract/initClassic.itf.json",
+      "kind": "run",
+      "init": "initClassic",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7132d9cfa4f6ff7110a9986d246dfd932ecbf884e33c624e2f5db572ba4a9b89",
+      "itf_json_hash": "4ee21692b19a55402a0b6108f72ea56b3f148b732f663e2622e8b115fbfc0eb8"
+    },
+    "actor_adapter_supervision_contract/initEscalatesError": {
+      "spec": "crates/actor-typed/kernel/specs/interface/actor_adapter_supervision_contract.qnt",
+      "trace": "itf-cache/traces/actor_adapter_supervision_contract/initEscalatesError.itf.json",
+      "kind": "run",
+      "init": "initEscalatesError",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7132d9cfa4f6ff7110a9986d246dfd932ecbf884e33c624e2f5db572ba4a9b89",
+      "itf_json_hash": "b7552e5823f1170ca2f5c94d6764afc5d7aca610328a6ae29b1119ad386cbc9d"
+    },
+    "actor_adapter_supervision_contract/initIgnoresWatch": {
+      "spec": "crates/actor-typed/kernel/specs/interface/actor_adapter_supervision_contract.qnt",
+      "trace": "itf-cache/traces/actor_adapter_supervision_contract/initIgnoresWatch.itf.json",
+      "kind": "run",
+      "init": "initIgnoresWatch",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7132d9cfa4f6ff7110a9986d246dfd932ecbf884e33c624e2f5db572ba4a9b89",
+      "itf_json_hash": "33e4af6776ee84bc1b473911494035a34178bcb73382875cffe8b2eeef482dec"
+    },
+    "actor_adapter_supervision_contract/initRestartsTyped": {
+      "spec": "crates/actor-typed/kernel/specs/interface/actor_adapter_supervision_contract.qnt",
+      "trace": "itf-cache/traces/actor_adapter_supervision_contract/initRestartsTyped.itf.json",
+      "kind": "run",
+      "init": "initRestartsTyped",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7132d9cfa4f6ff7110a9986d246dfd932ecbf884e33c624e2f5db572ba4a9b89",
+      "itf_json_hash": "7a49a3b5941f8f6a7ecfc81dcb70ce00e1b3eb9655db1a2d7b652c059c3f79e2"
+    },
+    "actor_adapter_supervision_contract/initStopsClassic": {
+      "spec": "crates/actor-typed/kernel/specs/interface/actor_adapter_supervision_contract.qnt",
+      "trace": "itf-cache/traces/actor_adapter_supervision_contract/initStopsClassic.itf.json",
+      "kind": "run",
+      "init": "initStopsClassic",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7132d9cfa4f6ff7110a9986d246dfd932ecbf884e33c624e2f5db572ba4a9b89",
+      "itf_json_hash": "bf2b25065dded4aefcd3a4db4a49dbe4ccb0bfb136b95eacc7bd65a4433ccba4"
+    },
+    "actor_adapter_supervision_contract/initTyped": {
+      "spec": "crates/actor-typed/kernel/specs/interface/actor_adapter_supervision_contract.qnt",
+      "trace": "itf-cache/traces/actor_adapter_supervision_contract/initTyped.itf.json",
+      "kind": "run",
+      "init": "initTyped",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7132d9cfa4f6ff7110a9986d246dfd932ecbf884e33c624e2f5db572ba4a9b89",
+      "itf_json_hash": "224d5faa48acba2604ef9491b2993415ca8861ff67fdadda6a33ff532e5661c2"
+    }
+  }
+}

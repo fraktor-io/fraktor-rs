@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_stash_overflow_contract/dropTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/typed_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/typed_stash_overflow_contract/dropTest.itf.json",
+      "kind": "test",
+      "test": "dropTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "5419076e2f423e2ffe668ace57c0022cd8af385544f8637c1622a4640d828e9f",
+      "itf_json_hash": "136ad8134cb9aeaae4faa5e1c166df8919293189172a49361e252e1f35a3e0ae"
+    },
+    "typed_stash_overflow_contract/failTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/typed_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/typed_stash_overflow_contract/failTest.itf.json",
+      "kind": "test",
+      "test": "failTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "5419076e2f423e2ffe668ace57c0022cd8af385544f8637c1622a4640d828e9f",
+      "itf_json_hash": "eb4849ec3a02341e23b73bfe7e303008427fbb098e8da09d4a06a7c5d2c2d618"
+    },
+    "typed_stash_overflow_contract/mutant/BugIgnoredFail": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/typed_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/typed_stash_overflow_contract/mutant/BugIgnoredFail.itf.json",
+      "kind": "test",
+      "test": "failTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "5419076e2f423e2ffe668ace57c0022cd8af385544f8637c1622a4640d828e9f",
+      "itf_json_hash": "dbea119636eefe299c73528be3960615a83672ef14c2b4ca5994c2d1b2277c21"
+    },
+    "typed_stash_overflow_contract/mutant/BugMissingType": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/typed_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/typed_stash_overflow_contract/mutant/BugMissingType.itf.json",
+      "kind": "test",
+      "test": "dropTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "5419076e2f423e2ffe668ace57c0022cd8af385544f8637c1622a4640d828e9f",
+      "itf_json_hash": "9f048377a8246bcf335ab5a8019ae7ce31f5edd0037da5c30295571562efc9b2"
+    },
+    "typed_stash_overflow_contract/mutant/BugPrematureTeardown": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/typed_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/typed_stash_overflow_contract/mutant/BugPrematureTeardown.itf.json",
+      "kind": "test",
+      "test": "resumeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "5419076e2f423e2ffe668ace57c0022cd8af385544f8637c1622a4640d828e9f",
+      "itf_json_hash": "5b2674dd459e93eddaa6192ab6a22aeacfbabd51e6784e85bc9adbdb044729d9"
+    },
+    "typed_stash_overflow_contract/mutant/BugSilentLoss": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/typed_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/typed_stash_overflow_contract/mutant/BugSilentLoss.itf.json",
+      "kind": "test",
+      "test": "dropTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "5419076e2f423e2ffe668ace57c0022cd8af385544f8637c1622a4640d828e9f",
+      "itf_json_hash": "c89fe937fc491e0df28f4fbc2e16419a38d94e30518f834f8e3de06f730bb09d"
+    },
+    "typed_stash_overflow_contract/restartTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/typed_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/typed_stash_overflow_contract/restartTest.itf.json",
+      "kind": "test",
+      "test": "restartTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "5419076e2f423e2ffe668ace57c0022cd8af385544f8637c1622a4640d828e9f",
+      "itf_json_hash": "a2ca2032559985fa53986873024858a57306b1a2573d74f7188bd59d5aae0e20"
+    },
+    "typed_stash_overflow_contract/resumeTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/typed_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/typed_stash_overflow_contract/resumeTest.itf.json",
+      "kind": "test",
+      "test": "resumeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "5419076e2f423e2ffe668ace57c0022cd8af385544f8637c1622a4640d828e9f",
+      "itf_json_hash": "e6d7049bf86bf9a64173585eaf57e98e53e4463db128da7cf41b6da94a4c8a38"
+    }
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "behavior_test_kit_tasks_contract/init": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/behavior_test_kit_tasks_contract.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_tasks_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "20f577e3f49bbebad6b212de22f4e581031c8f61e4705791f1763eb3db86e708",
+      "itf_json_hash": "010ba4ef0b5886d768c8c2995dcca5cd849241820be18e333036e44fb9f65855"
+    },
+    "behavior_test_kit_tasks_contract/initAfterSignals": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/behavior_test_kit_tasks_contract.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_tasks_contract/initAfterSignals.itf.json",
+      "kind": "run",
+      "init": "initAfterSignals",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "20f577e3f49bbebad6b212de22f4e581031c8f61e4705791f1763eb3db86e708",
+      "itf_json_hash": "f4d6e2a93a16ea3a0fdfbe66a5e154e2bd5e50fb672b7a5083d2ed29578ecab0"
+    },
+    "behavior_test_kit_tasks_contract/initChildWaits": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/behavior_test_kit_tasks_contract.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_tasks_contract/initChildWaits.itf.json",
+      "kind": "run",
+      "init": "initChildWaits",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "20f577e3f49bbebad6b212de22f4e581031c8f61e4705791f1763eb3db86e708",
+      "itf_json_hash": "58ae63448a7b8d7ccdb7324cf2f21368871b70fd9be1dbd9a1cf440df9ca3f5f"
+    },
+    "behavior_test_kit_tasks_contract/initForgetsTheRest": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/behavior_test_kit_tasks_contract.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_tasks_contract/initForgetsTheRest.itf.json",
+      "kind": "run",
+      "init": "initForgetsTheRest",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "20f577e3f49bbebad6b212de22f4e581031c8f61e4705791f1763eb3db86e708",
+      "itf_json_hash": "21c895b21ac4e92bf86a061a1c979d8bb673f0a36b893cf864306fc5d1c0be9e"
+    },
+    "behavior_test_kit_tasks_contract/initInPlace": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/behavior_test_kit_tasks_contract.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_tasks_contract/initInPlace.itf.json",
+      "kind": "run",
+      "init": "initInPlace",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "20f577e3f49bbebad6b212de22f4e581031c8f61e4705791f1763eb3db86e708",
+      "itf_json_hash": "5a5a16746f789fc47f06fff70036ce58b62bb4d613be72a552f625a97f0855e3"
+    },
+    "behavior_test_kit_tasks_contract/initNestedFirst": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/behavior_test_kit_tasks_contract.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_tasks_contract/initNestedFirst.itf.json",
+      "kind": "run",
+      "init": "initNestedFirst",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "20f577e3f49bbebad6b212de22f4e581031c8f61e4705791f1763eb3db86e708",
+      "itf_json_hash": "0010701927a6531be8a22b127118a90f16d733f6e4c5b82427c07646ceb4a567"
+    },
+    "behavior_test_kit_tasks_contract/initSwallows": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/behavior_test_kit_tasks_contract.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_tasks_contract/initSwallows.itf.json",
+      "kind": "run",
+      "init": "initSwallows",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "20f577e3f49bbebad6b212de22f4e581031c8f61e4705791f1763eb3db86e708",
+      "itf_json_hash": "32ceba8036e34b8ba4fd9e8e4a87c013bd4e587dfeb51c61e665f93df3c10344"
+    },
+    "behavior_test_kit_tasks_contract/initWaitForTheNext": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/behavior_test_kit_tasks_contract.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_tasks_contract/initWaitForTheNext.itf.json",
+      "kind": "run",
+      "init": "initWaitForTheNext",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "20f577e3f49bbebad6b212de22f4e581031c8f61e4705791f1763eb3db86e708",
+      "itf_json_hash": "34865842cf394ce7268be3525d9bbc2e738e4c1b98146508c763bb5ffe2c7035"
+    }
+  }
+}

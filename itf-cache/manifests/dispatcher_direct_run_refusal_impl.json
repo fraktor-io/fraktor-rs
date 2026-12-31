@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "dispatcher_direct_run_refusal_impl/closeKeepsLinkTest": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/closeKeepsLinkTest.itf.json",
+      "kind": "test",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "test": "closeKeepsLinkTest",
+      "seed": "0x105",
+      "max_samples": 1,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "0734436a98c2f25711d6bbbfe992e8fffe27f8fad7edbf4aaa5f4c63cf77048e"
+    },
+    "dispatcher_direct_run_refusal_impl/closeKeepsNumberTest": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/closeKeepsNumberTest.itf.json",
+      "kind": "test",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "test": "closeKeepsNumberTest",
+      "seed": "0x105",
+      "max_samples": 1,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "d46ec41ead8466eb6e48ff62191f90265d6c345ef6679dc5895a8af47947b194"
+    },
+    "dispatcher_direct_run_refusal_impl/closeKeepsShareTest": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/closeKeepsShareTest.itf.json",
+      "kind": "test",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "test": "closeKeepsShareTest",
+      "seed": "0x105",
+      "max_samples": 1,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "cd2351ad302950264268a352a58ca1dd6e6b362bdf6a40916b8b755a9eb60e60"
+    },
+    "dispatcher_direct_run_refusal_impl/closedBoxTest": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/closedBoxTest.itf.json",
+      "kind": "test",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "test": "closedBoxTest",
+      "seed": "0x105",
+      "max_samples": 1,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "e1b42d077c67fc6fb643cb862a233c70578b51812f03c040873dc5c4df4d2778"
+    },
+    "dispatcher_direct_run_refusal_impl/closedLateTest": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/closedLateTest.itf.json",
+      "kind": "test",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "test": "closedLateTest",
+      "seed": "0x105",
+      "max_samples": 1,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "441e1534c33b6cc07414c93c66600629dc8bcd05b5a8579abfe4263bb3bc16bb"
+    },
+    "dispatcher_direct_run_refusal_impl/noRecheckTest": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/noRecheckTest.itf.json",
+      "kind": "test",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "test": "noRecheckTest",
+      "seed": "0x105",
+      "max_samples": 1,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "aaa9dee3d769c58826b3973f6afb0c0f900cdb3a2700d385e4c6368802edb277"
+    },
+    "dispatcher_direct_run_refusal_impl/refusedAfterCloseTest": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/refusedAfterCloseTest.itf.json",
+      "kind": "test",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "test": "refusedAfterCloseTest",
+      "seed": "0x105",
+      "max_samples": 1,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "db5f982177c213d5a1a61b7a3352003bcda478b1f1777bb6e184eb8c3aab6b07"
+    },
+    "dispatcher_direct_run_refusal_impl/refusedKeepsNumberTest": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/refusedKeepsNumberTest.itf.json",
+      "kind": "test",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "test": "refusedKeepsNumberTest",
+      "seed": "0x105",
+      "max_samples": 1,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "f4a5e443a812fb07a7399fafee023a382945c048c980ecfa26434452ca462c93"
+    },
+    "dispatcher_direct_run_refusal_impl/refusedLeavesTest": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/refusedLeavesTest.itf.json",
+      "kind": "test",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "test": "refusedLeavesTest",
+      "seed": "0x105",
+      "max_samples": 1,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "b9ef70200f53788b289c664b0e632bf42dc53cfc0e2f1da3fb9438f5a8e006b6"
+    },
+    "dispatcher_direct_run_refusal_impl/refusedStaysScheduledTest": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/refusedStaysScheduledTest.itf.json",
+      "kind": "test",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "test": "refusedStaysScheduledTest",
+      "seed": "0x105",
+      "max_samples": 1,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "49206b6753d98997217f2ec75c78066f3c569e975724327c9e28c716d0a1d043"
+    },
+    "dispatcher_direct_run_refusal_impl/refusedTwiceTest": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/refusedTwiceTest.itf.json",
+      "kind": "test",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "test": "refusedTwiceTest",
+      "seed": "0x105",
+      "max_samples": 1,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "40a7c685ed7182be813fa3f37c7e2ffb3c1c028b8c03e38aa7203bac95b3aea4"
+    },
+    "dispatcher_direct_run_refusal_impl/replayInit__replayStep": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/replayInit__replayStep.itf.json",
+      "kind": "run",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "init": "replayInit",
+      "step": "replayStep",
+      "seed": "0x105",
+      "max_samples": 50,
+      "max_steps": 40,
+      "mbt": true,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "82a7390a1ad3607988a62aa619e56f505c962cbfa6e621baa4fc9f2aad80a2ee"
+    },
+    "dispatcher_direct_run_refusal_impl/staleExecutorTest": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/staleExecutorTest.itf.json",
+      "kind": "test",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "test": "staleExecutorTest",
+      "seed": "0x105",
+      "max_samples": 1,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "55acdc719939cad4fe3d4d5edcaa21e22c52d5e81d63ab7288862f46283b1f2f"
+    },
+    "dispatcher_direct_run_refusal_impl/staleGivesUpTest": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_refusal_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_direct_run_refusal_impl/staleGivesUpTest.itf.json",
+      "kind": "test",
+      "main": "dispatcher_direct_run_refusal_replay",
+      "test": "staleGivesUpTest",
+      "seed": "0x105",
+      "max_samples": 1,
+      "qnt_closure_hash": "5a1aaebd3997a92d6cf7b07dc54411df67d4fef0a143800e70e32a0c316c683e",
+      "itf_json_hash": "032d48411e538cea18d4c57fbf384d67b8e808d3a17f2f24af3c02e574abb544"
+    }
+  }
+}

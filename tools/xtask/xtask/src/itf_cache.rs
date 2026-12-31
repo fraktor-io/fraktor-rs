@@ -4,18 +4,20 @@
 
 mod domain;
 mod generate;
+mod layout_issue;
+mod manifest_dir;
 mod qnt_closure;
 mod verify;
 
 use std::path::PathBuf;
 
-use domain::DEFAULT_MANIFEST_REL;
+pub(crate) use domain::DEFAULT_MANIFEST_DIR_REL;
 use generate::{run_generate, GenerateOptions};
+pub(crate) use manifest_dir::read_manifest_dir;
 use verify::{run_verify, VerifyOptions};
 
-const USAGE: &str =
-  "usage:\n  xtask itf-cache verify [--root <dir>] [--manifest <rel-path>] [--require-full-coverage] \
-                     [--entry <id>]...\n  xtask itf-cache generate [--root <dir>] [--manifest <rel-path>] [--quint-bin \
+const USAGE: &str = "usage:\n  xtask itf-cache verify [--root <dir>] [--manifest <rel-dir>] [--require-full-coverage] \
+                     [--entry <id>]...\n  xtask itf-cache generate [--root <dir>] [--manifest <rel-dir>] [--quint-bin \
                      <path>] [--skip-mutants] [--mutant-spec <path> | --mutant-edits <json-path>] (--all | \
                      <entry-or-spec>...)";
 
@@ -32,7 +34,7 @@ pub fn execute(args: &[String]) -> Result<(), String> {
 
 fn execute_verify(args: &[String]) -> Result<(), String> {
   let mut root = PathBuf::from(".");
-  let mut manifest_rel = DEFAULT_MANIFEST_REL.to_owned();
+  let mut manifests_rel = DEFAULT_MANIFEST_DIR_REL.to_owned();
   let mut require_full_coverage = false;
   let mut entries = Vec::new();
   let mut iter = args.iter();
@@ -45,7 +47,7 @@ fn execute_verify(args: &[String]) -> Result<(), String> {
       },
       | "--manifest" => {
         let value = iter.next().ok_or_else(|| format!("missing value for `--manifest`\n{USAGE}"))?;
-        manifest_rel = value.clone();
+        manifests_rel = value.clone();
       },
       | "--require-full-coverage" => require_full_coverage = true,
       | "--entry" => {
@@ -64,12 +66,12 @@ fn execute_verify(args: &[String]) -> Result<(), String> {
     ));
   }
 
-  run_verify(&VerifyOptions { root, manifest_rel, selected_entries: entries, require_full_coverage })
+  run_verify(&VerifyOptions { root, manifests_rel, selected_entries: entries, require_full_coverage })
 }
 
 fn execute_generate(args: &[String]) -> Result<(), String> {
   let mut root = PathBuf::from(".");
-  let mut manifest_rel = DEFAULT_MANIFEST_REL.to_owned();
+  let mut manifests_rel = DEFAULT_MANIFEST_DIR_REL.to_owned();
   let mut quint_bin = None;
   let mut skip_mutants = false;
   let mut mutant_spec = None;
@@ -86,7 +88,7 @@ fn execute_generate(args: &[String]) -> Result<(), String> {
       },
       | "--manifest" => {
         let value = iter.next().ok_or_else(|| format!("missing value for `--manifest`\n{USAGE}"))?;
-        manifest_rel = value.clone();
+        manifests_rel = value.clone();
       },
       | "--quint-bin" => {
         let value = iter.next().ok_or_else(|| format!("missing value for `--quint-bin`\n{USAGE}"))?;
@@ -116,7 +118,7 @@ fn execute_generate(args: &[String]) -> Result<(), String> {
 
   run_generate(&GenerateOptions {
     root,
-    manifest_rel,
+    manifests_rel,
     targets,
     all,
     quint_bin,

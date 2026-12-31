@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "crate_layout_boundary/depthTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/depthTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "depthTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "552fe08e584502fb7a40a4dcfd2c2717e6e64784a83accb93aaceb6cf7780ceb",
+      "itf_json_hash": "dd93308541705f011677dd03eb74bb710d327740356309d006180bf7ee174cf9"
+    },
+    "crate_layout_boundary/init": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/init.itf.json",
+      "kind": "run",
+      "main": "crate_layout_boundary",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3362",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "552fe08e584502fb7a40a4dcfd2c2717e6e64784a83accb93aaceb6cf7780ceb",
+      "itf_json_hash": "30bf38fc11b158d0667d240f296ee35357bc71d84d35cd9c583d99c4eae792fe"
+    },
+    "crate_layout_boundary/mutantOneLevelPassesTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/mutantOneLevelPassesTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "mutantOneLevelPassesTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "552fe08e584502fb7a40a4dcfd2c2717e6e64784a83accb93aaceb6cf7780ceb",
+      "itf_json_hash": "7fa24b2861f0edfa06c718a3b80a3f1a1f85d33b2124e32c4963e856a3e94312"
+    },
+    "crate_layout_boundary/mutantOpenRolePassesTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/mutantOpenRolePassesTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "mutantOpenRolePassesTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "552fe08e584502fb7a40a4dcfd2c2717e6e64784a83accb93aaceb6cf7780ceb",
+      "itf_json_hash": "0a3e5c52e2a2c42fc13a3c63226522550737471a656035fbc5432229873dccbb"
+    },
+    "crate_layout_boundary/mutantPinnedPathKeepsBothNamesTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/mutantPinnedPathKeepsBothNamesTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "mutantPinnedPathKeepsBothNamesTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "552fe08e584502fb7a40a4dcfd2c2717e6e64784a83accb93aaceb6cf7780ceb",
+      "itf_json_hash": "273a08950ba805a4f8047885cff9006d1281687d8b213fc01222a526a55563ec"
+    },
+    "crate_layout_boundary/mutantStaleRowIsKeptTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/mutantStaleRowIsKeptTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "mutantStaleRowIsKeptTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "552fe08e584502fb7a40a4dcfd2c2717e6e64784a83accb93aaceb6cf7780ceb",
+      "itf_json_hash": "06fa91d1826df796c2bfe73f2ef336c3b8d645ab64c621fb961b33616b31681a"
+    },
+    "crate_layout_boundary/nameTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/nameTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "nameTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "552fe08e584502fb7a40a4dcfd2c2717e6e64784a83accb93aaceb6cf7780ceb",
+      "itf_json_hash": "62e541738a8dae26a2b556cced844e32c0b3568b92bfead7d0702d00e9f15218"
+    },
+    "crate_layout_boundary/roleTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/roleTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "roleTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "552fe08e584502fb7a40a4dcfd2c2717e6e64784a83accb93aaceb6cf7780ceb",
+      "itf_json_hash": "f0dd7351a606711b7dc697e9b4f045761920cf8542009d487d53e82610334123"
+    }
+  }
+}

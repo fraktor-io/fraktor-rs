@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "persistence_port_future_contract/delayedWakeTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_port_future_contract.qnt",
+      "trace": "itf-cache/traces/persistence_port_future_contract/delayedWakeTest.itf.json",
+      "kind": "test",
+      "test": "delayedWakeTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "35ff2322f80d6bbb2b89e62bbb0dc1998c8688f44efe4a070728d36400539bdf",
+      "itf_json_hash": "287957ad29ca58e1d46ff6cd88b4c29ec15a20ff3013f4531063325399498872"
+    },
+    "persistence_port_future_contract/immediateTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_port_future_contract.qnt",
+      "trace": "itf-cache/traces/persistence_port_future_contract/immediateTest.itf.json",
+      "kind": "test",
+      "test": "immediateTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "35ff2322f80d6bbb2b89e62bbb0dc1998c8688f44efe4a070728d36400539bdf",
+      "itf_json_hash": "8fecef34c26c2e436d5c851c29ec08918e8abb5659d3c40e62dab8d8783ad4cd"
+    },
+    "persistence_port_future_contract/init": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_port_future_contract.qnt",
+      "trace": "itf-cache/traces/persistence_port_future_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "35ff2322f80d6bbb2b89e62bbb0dc1998c8688f44efe4a070728d36400539bdf",
+      "itf_json_hash": "8d100f9036e008e698324b0b42e27e2894122999d07656ecb66d05f4f8bfcf9b"
+    },
+    "persistence_port_future_contract/mutant/BugSkippedWait": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_port_future_contract.qnt",
+      "trace": "itf-cache/traces/persistence_port_future_contract/mutant/BugSkippedWait.itf.json",
+      "kind": "test",
+      "test": "delayedWakeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "35ff2322f80d6bbb2b89e62bbb0dc1998c8688f44efe4a070728d36400539bdf",
+      "itf_json_hash": "9f6f3099efb03fa08189f2435a5eb4f0c2eb2ae497fb8dcc2911f2ad486280e3"
+    },
+    "persistence_port_future_contract/mutant/BugStickyWake": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_port_future_contract.qnt",
+      "trace": "itf-cache/traces/persistence_port_future_contract/mutant/BugStickyWake.itf.json",
+      "kind": "test",
+      "test": "wakeBeforeWaitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "35ff2322f80d6bbb2b89e62bbb0dc1998c8688f44efe4a070728d36400539bdf",
+      "itf_json_hash": "d41263035470914f97b9d6fff2408d7421efb8c29cdbb4319d3b8494821e4726"
+    },
+    "persistence_port_future_contract/mutant/BugWakeCompletes": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_port_future_contract.qnt",
+      "trace": "itf-cache/traces/persistence_port_future_contract/mutant/BugWakeCompletes.itf.json",
+      "kind": "test",
+      "test": "wakeBeforeWaitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "35ff2322f80d6bbb2b89e62bbb0dc1998c8688f44efe4a070728d36400539bdf",
+      "itf_json_hash": "79d046844e484cf7edcc2b36d46f93f5a6c6db84574690053d486d3c01c65988"
+    },
+    "persistence_port_future_contract/shutdownTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_port_future_contract.qnt",
+      "trace": "itf-cache/traces/persistence_port_future_contract/shutdownTest.itf.json",
+      "kind": "test",
+      "test": "shutdownTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "35ff2322f80d6bbb2b89e62bbb0dc1998c8688f44efe4a070728d36400539bdf",
+      "itf_json_hash": "46dee3acdd7c057cc7e9acbb714629ae5216e693591ed0b60940dfd54a5feaf2"
+    },
+    "persistence_port_future_contract/timeoutTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_port_future_contract.qnt",
+      "trace": "itf-cache/traces/persistence_port_future_contract/timeoutTest.itf.json",
+      "kind": "test",
+      "test": "timeoutTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "35ff2322f80d6bbb2b89e62bbb0dc1998c8688f44efe4a070728d36400539bdf",
+      "itf_json_hash": "52965c158b6b4f4f6b22c47c261a9a81f173b05014310da8e40a06db03e46306"
+    },
+    "persistence_port_future_contract/wakeBeforeWaitTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_port_future_contract.qnt",
+      "trace": "itf-cache/traces/persistence_port_future_contract/wakeBeforeWaitTest.itf.json",
+      "kind": "test",
+      "test": "wakeBeforeWaitTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "35ff2322f80d6bbb2b89e62bbb0dc1998c8688f44efe4a070728d36400539bdf",
+      "itf_json_hash": "e90cb823128bdb804219a91e4fabc37c19d3cbc7edfb54d7eabcee6e6992e020"
+    }
+  }
+}

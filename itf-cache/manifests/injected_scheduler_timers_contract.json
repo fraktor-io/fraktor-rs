@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "injected_scheduler_timers_contract/init": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/injected_scheduler_timers_contract.qnt",
+      "trace": "itf-cache/traces/injected_scheduler_timers_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "4c84c630e755941f782d502db9845b13c0b7c898098724ef3a00efc23672bc70",
+      "itf_json_hash": "031c2de9822384afdbbc049e3a7b3d99c9b302a7cdd82f5d6afe3c076d0e5b2e"
+    },
+    "injected_scheduler_timers_contract/invariant_mutant/system_clock_fires_receive_timeout": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/injected_scheduler_timers_contract.qnt",
+      "trace": "itf-cache/traces/injected_scheduler_timers_contract/invariant_mutant/system_clock_fires_receive_timeout.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x575",
+      "max_samples": 200,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "4c84c630e755941f782d502db9845b13c0b7c898098724ef3a00efc23672bc70",
+      "itf_json_hash": "3b5e08918c610aa2cfbd2bd813110b1630e7abb87adc8ca4746326c444829bad"
+    },
+    "injected_scheduler_timers_contract/system_clock_fires_receive_timeout": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/injected_scheduler_timers_contract.qnt",
+      "trace": "itf-cache/traces/injected_scheduler_timers_contract/system_clock_fires_receive_timeout.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x575",
+      "max_samples": 60,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "4c84c630e755941f782d502db9845b13c0b7c898098724ef3a00efc23672bc70",
+      "itf_json_hash": "d3f39c36b10f39e9461f446766078fcf0083c08be437db16d4f5a0da2b740dfe"
+    }
+  }
+}

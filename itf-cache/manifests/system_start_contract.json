@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "system_start_contract/mutantGivenUserStartsLastStep": {
+      "spec": "crates/actor/kernel/specs/interface/system_start_contract.qnt",
+      "trace": "itf-cache/traces/system_start_contract/mutantGivenUserStartsLastStep.itf.json",
+      "kind": "run",
+      "step": "mutantGivenUserStartsLastStep",
+      "seed": "0x2446",
+      "max_samples": 60,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "9862361e63b24f923f3b0b02da8b5c1944ced94d98f0074d5b4b9b46adf3f7c1",
+      "itf_json_hash": "38019748f3d6e813144ae0c9feca57f47992ec44f344d06856ab4ded678277e7"
+    },
+    "system_start_contract/mutantListenerAlwaysStartsStep": {
+      "spec": "crates/actor/kernel/specs/interface/system_start_contract.qnt",
+      "trace": "itf-cache/traces/system_start_contract/mutantListenerAlwaysStartsStep.itf.json",
+      "kind": "run",
+      "step": "mutantListenerAlwaysStartsStep",
+      "seed": "0x2446",
+      "max_samples": 60,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "9862361e63b24f923f3b0b02da8b5c1944ced94d98f0074d5b4b9b46adf3f7c1",
+      "itf_json_hash": "ed2463c0a7cc6da9593ca81dd69a3efe217be08546c96b417c92afb6849c181f"
+    },
+    "system_start_contract/mutantStartWaitsForNoLoggerStep": {
+      "spec": "crates/actor/kernel/specs/interface/system_start_contract.qnt",
+      "trace": "itf-cache/traces/system_start_contract/mutantStartWaitsForNoLoggerStep.itf.json",
+      "kind": "run",
+      "step": "mutantStartWaitsForNoLoggerStep",
+      "seed": "0x2446",
+      "max_samples": 60,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "9862361e63b24f923f3b0b02da8b5c1944ced94d98f0074d5b4b9b46adf3f7c1",
+      "itf_json_hash": "10888117fa019da988139b6e33f21fd048ae8a7a6604c8c5bf85d7b97b5aef7b"
+    },
+    "system_start_contract/step": {
+      "spec": "crates/actor/kernel/specs/interface/system_start_contract.qnt",
+      "trace": "itf-cache/traces/system_start_contract/step.itf.json",
+      "kind": "run",
+      "step": "step",
+      "seed": "0x2446",
+      "max_samples": 60,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "9862361e63b24f923f3b0b02da8b5c1944ced94d98f0074d5b4b9b46adf3f7c1",
+      "itf_json_hash": "9c71a8d387e2b1dac30d7b5116477b663156eef749015acfade9a102c8369472"
+    }
+  }
+}

@@ -1,0 +1,336 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "mailbox_send_admission_impl/aDrainedSenderCarriesTheLateMessageOfAnotherTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/aDrainedSenderCarriesTheLateMessageOfAnotherTest.itf.json",
+      "kind": "test",
+      "test": "aDrainedSenderCarriesTheLateMessageOfAnotherTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "13c7f8ff0edebbd68cf706ec02667ec0e8887843ed7714e4f433ba32023cd2a6"
+    },
+    "mailbox_send_admission_impl/aQueueCallsBackWhileTheClosePassesTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/aQueueCallsBackWhileTheClosePassesTest.itf.json",
+      "kind": "test",
+      "test": "aQueueCallsBackWhileTheClosePassesTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "4415317ec9a730786f3841a018e9517a40d4fa2d7b6a70cf5b3dd2b6ac523992"
+    },
+    "mailbox_send_admission_impl/aSenderAfterTheCloseIsRefusedImmediatelyTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/aSenderAfterTheCloseIsRefusedImmediatelyTest.itf.json",
+      "kind": "test",
+      "test": "aSenderAfterTheCloseIsRefusedImmediatelyTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "f167158adcf0f7641ae1454eec8b9975953c3d60b4d03fcf120b5336440dd5df"
+    },
+    "mailbox_send_admission_impl/aSenderClosesFromInsideItsQueueTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/aSenderClosesFromInsideItsQueueTest.itf.json",
+      "kind": "test",
+      "test": "aSenderClosesFromInsideItsQueueTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "b17f4d59843b03f0e86a27804fc5e831a4c7d064b7dd94bbef088a2c16119abb"
+    },
+    "mailbox_send_admission_impl/blockInsideQueueTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/blockInsideQueueTest.itf.json",
+      "kind": "test",
+      "test": "blockInsideQueueTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "987a07fbbe20c680367f4750156d3807bf3b3e85dfba43de19bfa7af2c7683fc"
+    },
+    "mailbox_send_admission_impl/closePassesAHeldSenderTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/closePassesAHeldSenderTest.itf.json",
+      "kind": "test",
+      "test": "closePassesAHeldSenderTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "bb98abf39c975234851a19b9545fe2acc18ab72443c58ecc2352af2d53eb77f8"
+    },
+    "mailbox_send_admission_impl/doubleReserveTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/doubleReserveTest.itf.json",
+      "kind": "test",
+      "test": "doubleReserveTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "2562fab218e8a23fc6dc36339279f40d8624d244f67b9259aac1d86db92f395b"
+    },
+    "mailbox_send_admission_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/init.itf.json",
+      "kind": "run",
+      "main": "mailbox_send_admission",
+      "init": "init",
+      "seed": "0x2325",
+      "max_samples": 600,
+      "max_steps": 18,
+      "mbt": true,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "879cd2a2eefde0ecf3060c595f05f148df8f58172c94269ab35aeebfcb9f4c9f"
+    },
+    "mailbox_send_admission_impl/keepQueueTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/keepQueueTest.itf.json",
+      "kind": "test",
+      "test": "keepQueueTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "acaa7ea672ef53112bfe129282d7f155c4169b048579fca653a95eec32c7f9e8"
+    },
+    "mailbox_send_admission_impl/mailbox_send_admission_blockInsideQueueTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/mailbox_send_admission_blockInsideQueueTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_send_admission",
+      "seed": "0x2325",
+      "max_samples": 120,
+      "max_steps": 18,
+      "mbt": true,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "e141661633e1fedeb5320ff8cb2e4ddef58d3f29d098e38640ff48ef0b13bdb1"
+    },
+    "mailbox_send_admission_impl/mailbox_send_admission_doubleReserveTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/mailbox_send_admission_doubleReserveTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_send_admission",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "max_steps": 18,
+      "mbt": true,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "7d493f4a2b541d64f9ecaa979491bd9cfda566c8d7a1a9ffbf3b614ccf73130f"
+    },
+    "mailbox_send_admission_impl/mailbox_send_admission_keepQueueTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/mailbox_send_admission_keepQueueTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_send_admission",
+      "seed": "0x2325",
+      "max_samples": 120,
+      "max_steps": 18,
+      "mbt": true,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "aa01e0a426f45d358816b99b2ee01a9a61a59231f58cb00dd29312e46e344c12"
+    },
+    "mailbox_send_admission_impl/mailbox_send_admission_putFirstInsideTheGateTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/mailbox_send_admission_putFirstInsideTheGateTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_send_admission",
+      "seed": "0x2325",
+      "max_samples": 120,
+      "max_steps": 18,
+      "mbt": true,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "480b1f2a43506315bea08ceab21c278eed3768823866b9851b26c756df0b4605"
+    },
+    "mailbox_send_admission_impl/mailbox_send_admission_skipLateDrainTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/mailbox_send_admission_skipLateDrainTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_send_admission",
+      "seed": "0x2325",
+      "max_samples": 120,
+      "max_steps": 18,
+      "mbt": true,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "bfee0785bcf60ec1269a5b969235cf8501fd2b5769668489473a1633fa3818be"
+    },
+    "mailbox_send_admission_impl/mailbox_send_admission_skipPreCloseCheckTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/mailbox_send_admission_skipPreCloseCheckTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_send_admission",
+      "seed": "0x2325",
+      "max_samples": 30,
+      "max_steps": 18,
+      "mbt": true,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "2366d291bd217f141bd6ed20296482c46f2525e27b2c2b49024b5e9665c14abb"
+    },
+    "mailbox_send_admission_impl/mailbox_send_admission_skipRescheduleTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/mailbox_send_admission_skipRescheduleTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_send_admission",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "max_steps": 18,
+      "mbt": true,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "d41f2e0ad9fee919c4126cf53c0e769321a20eb91c560697d174d05aa05b8cdc"
+    },
+    "mailbox_send_admission_impl/mailbox_send_admission_skipSecondDrainTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/mailbox_send_admission_skipSecondDrainTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_send_admission",
+      "seed": "0x2325",
+      "max_samples": 120,
+      "max_steps": 18,
+      "mbt": true,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "e0173cc4bce39fc924713a683d56feae6fedc429451c3d245b48127fb8c00654"
+    },
+    "mailbox_send_admission_impl/mailbox_send_admission_waitForTheSenderInsideTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/mailbox_send_admission_waitForTheSenderInsideTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_send_admission",
+      "seed": "0x2325",
+      "max_samples": 120,
+      "max_steps": 18,
+      "mbt": true,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "2a66992527e43c3ef7b645c1ef554898edff2d0bde2049302519c52878f3b1d1"
+    },
+    "mailbox_send_admission_impl/putFirstInsideTheGateTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/putFirstInsideTheGateTest.itf.json",
+      "kind": "test",
+      "test": "putFirstInsideTheGateTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "306c9c0a045fe63682d15d119b9a7650f6acac5b88c1ce901a258bbe13f691c0"
+    },
+    "mailbox_send_admission_impl/racingSendersHandOutOneRunTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/racingSendersHandOutOneRunTest.itf.json",
+      "kind": "test",
+      "test": "racingSendersHandOutOneRunTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "22821e5e2ee1ce14b16638cafda9aefc7b909b7674b726e5a4dc5b44f3bf1648"
+    },
+    "mailbox_send_admission_impl/secondDrainTakesAMessageBetweenDrainsTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/secondDrainTakesAMessageBetweenDrainsTest.itf.json",
+      "kind": "test",
+      "test": "secondDrainTakesAMessageBetweenDrainsTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "afe50b6c133d4dc4bf10a1c2d95f01ee168c58e9f82991504876f77262ab3577"
+    },
+    "mailbox_send_admission_impl/skipLateDrainTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/skipLateDrainTest.itf.json",
+      "kind": "test",
+      "test": "skipLateDrainTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "2f80f444cebe9dac1673811e98497f31e62f998b298f97826ab20aa8cb1a54f5"
+    },
+    "mailbox_send_admission_impl/skipPreCloseCheckTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/skipPreCloseCheckTest.itf.json",
+      "kind": "test",
+      "test": "skipPreCloseCheckTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "718cc70049820a64c5518d8ee9bbc0a0ff4aaf0f55e2c05e16559f00193d854c"
+    },
+    "mailbox_send_admission_impl/skipRescheduleTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/skipRescheduleTest.itf.json",
+      "kind": "test",
+      "test": "skipRescheduleTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "9ba59024597b64a69313c61525971eef77f4185652e9dd3975cb931fae8e3fdd"
+    },
+    "mailbox_send_admission_impl/skipSecondDrainTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/skipSecondDrainTest.itf.json",
+      "kind": "test",
+      "test": "skipSecondDrainTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "664e8e384000723704e0b3e2224566521280b23e5187618249904c5dc5644ad4"
+    },
+    "mailbox_send_admission_impl/theActorClosesFromInsideItsQueueTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/theActorClosesFromInsideItsQueueTest.itf.json",
+      "kind": "test",
+      "test": "theActorClosesFromInsideItsQueueTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "369af5c5c8c7f198360efa9da37a4d4101470ab5389680b2c916817af958880c"
+    },
+    "mailbox_send_admission_impl/theActorPutsItsMessageFirstTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/theActorPutsItsMessageFirstTest.itf.json",
+      "kind": "test",
+      "test": "theActorPutsItsMessageFirstTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "bd0bb1b5552ab95560e9bc2c32fa86b52c39d337f5e95c9f553c11d83f298bee"
+    },
+    "mailbox_send_admission_impl/theDrainTakesWhatTheActorPutFirstTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/theDrainTakesWhatTheActorPutFirstTest.itf.json",
+      "kind": "test",
+      "test": "theDrainTakesWhatTheActorPutFirstTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "f928169c93be77253c4a72b42e68c607213572c5db66e2b20a31ddae174e05c5"
+    },
+    "mailbox_send_admission_impl/theEndOfARunReservesForTheRestTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/theEndOfARunReservesForTheRestTest.itf.json",
+      "kind": "test",
+      "test": "theEndOfARunReservesForTheRestTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "432c44dfe089d8f00a64989821ca3fa6adb13a58d185fcce4e54bb550222c29f"
+    },
+    "mailbox_send_admission_impl/twoLateSendersLoseNothingAfterCloseTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/twoLateSendersLoseNothingAfterCloseTest.itf.json",
+      "kind": "test",
+      "test": "twoLateSendersLoseNothingAfterCloseTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "d396dbb3a45a2211f0366ea2155477704f74b2b2a13fbb8355ee33b4e2875b1b"
+    },
+    "mailbox_send_admission_impl/waitForTheSenderInsideTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_send_admission_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_send_admission_impl/waitForTheSenderInsideTest.itf.json",
+      "kind": "test",
+      "test": "waitForTheSenderInsideTest",
+      "seed": "0x2325",
+      "max_samples": 1,
+      "qnt_closure_hash": "e5190219032f0db33bd4359115fef628ad04d53dffc382fa006bc6033d207b99",
+      "itf_json_hash": "14c4eef2fabd507a9c025e3630ce6a1f0f6c534e2006a0395109209d574c8f47"
+    }
+  }
+}

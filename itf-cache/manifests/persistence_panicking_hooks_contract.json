@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "persistence_panicking_hooks_contract/mutant/BugPanicInRecoveryCompletedKeepsThePermit": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt",
+      "trace": "itf-cache/traces/persistence_panicking_hooks_contract/mutant/BugPanicInRecoveryCompletedKeepsThePermit.itf.json",
+      "kind": "test",
+      "test": "panicInRecoveryCompletedReturnsThePermitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe0199d7977969f8464e91f39dcd5ae1c6f828b0283dc1a78c6942888de722a5",
+      "itf_json_hash": "9055f4aa5eae96eb0acc448db5fb44ceea60519250cd15f1dc47f6eed8681c25"
+    },
+    "persistence_panicking_hooks_contract/mutant/BugPanicInReplaySuccessKeepsThePermit": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt",
+      "trace": "itf-cache/traces/persistence_panicking_hooks_contract/mutant/BugPanicInReplaySuccessKeepsThePermit.itf.json",
+      "kind": "test",
+      "test": "panicInReplaySuccessReturnsThePermitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe0199d7977969f8464e91f39dcd5ae1c6f828b0283dc1a78c6942888de722a5",
+      "itf_json_hash": "2fbb4f5c84b5e56e96ea9e2fb2aabd28b4eab7fa9d00441d7303d4388332e323"
+    },
+    "persistence_panicking_hooks_contract/mutant/BugPanickedEventIsSkipped": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt",
+      "trace": "itf-cache/traces/persistence_panicking_hooks_contract/mutant/BugPanickedEventIsSkipped.itf.json",
+      "kind": "test",
+      "test": "panicInEventStopsTheActorTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe0199d7977969f8464e91f39dcd5ae1c6f828b0283dc1a78c6942888de722a5",
+      "itf_json_hash": "0208eaa31feb633c152dbbc678bec13c351bd51cbd177ffe7bba17ede25e6c13"
+    },
+    "persistence_panicking_hooks_contract/mutant/BugPanickingPersistHookKeepsTheActor": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt",
+      "trace": "itf-cache/traces/persistence_panicking_hooks_contract/mutant/BugPanickingPersistHookKeepsTheActor.itf.json",
+      "kind": "test",
+      "test": "panicInPersistFailureStopsTheActorTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe0199d7977969f8464e91f39dcd5ae1c6f828b0283dc1a78c6942888de722a5",
+      "itf_json_hash": "c2bd48767e48c35249e4fd4fcef694f5e0a7e91abf34e210619b943a2c4357b6"
+    },
+    "persistence_panicking_hooks_contract/mutant/BugPanickingRecoveryHookKeepsTheActor": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt",
+      "trace": "itf-cache/traces/persistence_panicking_hooks_contract/mutant/BugPanickingRecoveryHookKeepsTheActor.itf.json",
+      "kind": "test",
+      "test": "panicInRecoveryFailureStopsTheActorTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe0199d7977969f8464e91f39dcd5ae1c6f828b0283dc1a78c6942888de722a5",
+      "itf_json_hash": "b72696dad0b0e39f7ada69452c7695ccd53f419a0a325a29fb67c3db9b419001"
+    },
+    "persistence_panicking_hooks_contract/mutant/BugPanickingRecoveryHookKeepsThePermit": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt",
+      "trace": "itf-cache/traces/persistence_panicking_hooks_contract/mutant/BugPanickingRecoveryHookKeepsThePermit.itf.json",
+      "kind": "test",
+      "test": "panicInRecoveryFailureStopsTheActorTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe0199d7977969f8464e91f39dcd5ae1c6f828b0283dc1a78c6942888de722a5",
+      "itf_json_hash": "888c73b8565955fee5ced5fe89cffa79e78c645f58303740b3011701dec0519c"
+    },
+    "persistence_panicking_hooks_contract/panicInEventAndRecoveryFailureStopsTheActorTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt",
+      "trace": "itf-cache/traces/persistence_panicking_hooks_contract/panicInEventAndRecoveryFailureStopsTheActorTest.itf.json",
+      "kind": "test",
+      "test": "panicInEventAndRecoveryFailureStopsTheActorTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe0199d7977969f8464e91f39dcd5ae1c6f828b0283dc1a78c6942888de722a5",
+      "itf_json_hash": "7f46bdcc3a51842fec199de759523ab886afbd47a8d16721af7070061455c5b6"
+    },
+    "persistence_panicking_hooks_contract/panicInEventStopsTheActorTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt",
+      "trace": "itf-cache/traces/persistence_panicking_hooks_contract/panicInEventStopsTheActorTest.itf.json",
+      "kind": "test",
+      "test": "panicInEventStopsTheActorTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe0199d7977969f8464e91f39dcd5ae1c6f828b0283dc1a78c6942888de722a5",
+      "itf_json_hash": "7b9f1368a40032a1ade2ed91138e2728f0deb5601cdf0450af265bec5a728c61"
+    },
+    "persistence_panicking_hooks_contract/panicInPersistFailureStopsTheActorTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt",
+      "trace": "itf-cache/traces/persistence_panicking_hooks_contract/panicInPersistFailureStopsTheActorTest.itf.json",
+      "kind": "test",
+      "test": "panicInPersistFailureStopsTheActorTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe0199d7977969f8464e91f39dcd5ae1c6f828b0283dc1a78c6942888de722a5",
+      "itf_json_hash": "ca822a0d1f9be7d23ebfceeac044042bf4641c5b98228fe73a54e3c29134b386"
+    },
+    "persistence_panicking_hooks_contract/panicInRecoveryCompletedReturnsThePermitTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt",
+      "trace": "itf-cache/traces/persistence_panicking_hooks_contract/panicInRecoveryCompletedReturnsThePermitTest.itf.json",
+      "kind": "test",
+      "test": "panicInRecoveryCompletedReturnsThePermitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe0199d7977969f8464e91f39dcd5ae1c6f828b0283dc1a78c6942888de722a5",
+      "itf_json_hash": "82e488f3cf8f3350d5f0660d6a92466688b1b1e87fac0d6edf01047af6abe88d"
+    },
+    "persistence_panicking_hooks_contract/panicInRecoveryFailureStopsTheActorTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt",
+      "trace": "itf-cache/traces/persistence_panicking_hooks_contract/panicInRecoveryFailureStopsTheActorTest.itf.json",
+      "kind": "test",
+      "test": "panicInRecoveryFailureStopsTheActorTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe0199d7977969f8464e91f39dcd5ae1c6f828b0283dc1a78c6942888de722a5",
+      "itf_json_hash": "69df5036f30eac49af176ff198b7ec6cee7957df9aaad6c85b95c347f6008201"
+    },
+    "persistence_panicking_hooks_contract/panicInReplaySuccessReturnsThePermitTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt",
+      "trace": "itf-cache/traces/persistence_panicking_hooks_contract/panicInReplaySuccessReturnsThePermitTest.itf.json",
+      "kind": "test",
+      "test": "panicInReplaySuccessReturnsThePermitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe0199d7977969f8464e91f39dcd5ae1c6f828b0283dc1a78c6942888de722a5",
+      "itf_json_hash": "d3e77ae4123192dda734f33ccb8c143164694d465ff2db5a0125ebc3ab7531bf"
+    }
+  }
+}

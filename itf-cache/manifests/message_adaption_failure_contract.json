@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "message_adaption_failure_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/message_adaption_failure_contract.qnt",
+      "trace": "itf-cache/traces/message_adaption_failure_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2065",
+      "max_samples": 120,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "5c1b3c5079fca09ac27ccba89b76e54c89e0ff68d56109c0a374dbe4d6a5e2df",
+      "itf_json_hash": "d7e99a30765dd91c230bbab71a0c0de86ad3d473584aacdf8223fe2a4618a5d5"
+    },
+    "message_adaption_failure_contract/initFailureSkipsBehavior": {
+      "spec": "crates/actor-typed/kernel/specs/interface/message_adaption_failure_contract.qnt",
+      "trace": "itf-cache/traces/message_adaption_failure_contract/initFailureSkipsBehavior.itf.json",
+      "kind": "run",
+      "init": "initFailureSkipsBehavior",
+      "seed": "0x2065",
+      "max_samples": 120,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "5c1b3c5079fca09ac27ccba89b76e54c89e0ff68d56109c0a374dbe4d6a5e2df",
+      "itf_json_hash": "6981150f12be1a1cc3f03fd88ea4f5a1cbd448cb4c9503ed4d4d2565622663eb"
+    },
+    "message_adaption_failure_contract/initHandlesBehindStopped": {
+      "spec": "crates/actor-typed/kernel/specs/interface/message_adaption_failure_contract.qnt",
+      "trace": "itf-cache/traces/message_adaption_failure_contract/initHandlesBehindStopped.itf.json",
+      "kind": "run",
+      "init": "initHandlesBehindStopped",
+      "seed": "0x2065",
+      "max_samples": 120,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "5c1b3c5079fca09ac27ccba89b76e54c89e0ff68d56109c0a374dbe4d6a5e2df",
+      "itf_json_hash": "1457bbab6f0b71c4353a68ab80a666b6aa37dc8c3be96c206b68ca5473152c5e"
+    },
+    "message_adaption_failure_contract/initNamedFailsToParent": {
+      "spec": "crates/actor-typed/kernel/specs/interface/message_adaption_failure_contract.qnt",
+      "trace": "itf-cache/traces/message_adaption_failure_contract/initNamedFailsToParent.itf.json",
+      "kind": "run",
+      "init": "initNamedFailsToParent",
+      "seed": "0x2065",
+      "max_samples": 120,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "5c1b3c5079fca09ac27ccba89b76e54c89e0ff68d56109c0a374dbe4d6a5e2df",
+      "itf_json_hash": "8b37a0818fc412f9e9b4bdd9ec28a1e83a14e2f3cf9243a0116651a02a075c7d"
+    },
+    "message_adaption_failure_contract/initWrongTypeSignalsAdaptionFailure": {
+      "spec": "crates/actor-typed/kernel/specs/interface/message_adaption_failure_contract.qnt",
+      "trace": "itf-cache/traces/message_adaption_failure_contract/initWrongTypeSignalsAdaptionFailure.itf.json",
+      "kind": "run",
+      "init": "initWrongTypeSignalsAdaptionFailure",
+      "seed": "0x2065",
+      "max_samples": 120,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "5c1b3c5079fca09ac27ccba89b76e54c89e0ff68d56109c0a374dbe4d6a5e2df",
+      "itf_json_hash": "267a60489026c18b1673c2007f9449e1152ff46e04685f8f0bde477e8c0b12e5"
+    }
+  }
+}

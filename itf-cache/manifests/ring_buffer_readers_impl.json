@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "ring_buffer_readers_impl/joiningLeavingAndGrowthKeepTheCountTest": {
+      "spec": "crates/stream/kernel/specs/impl/ring_buffer_readers_impl.qnt",
+      "trace": "itf-cache/traces/ring_buffer_readers_impl/joiningLeavingAndGrowthKeepTheCountTest.itf.json",
+      "kind": "test",
+      "test": "joiningLeavingAndGrowthKeepTheCountTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1b9970d7acfb9b7f5b5ea7adf80250007b8127a89b7069d1c34b779fae923693",
+      "itf_json_hash": "0c41e823f66c99a9a85b6624b248058031679de7e89e55e090a476851b2b4b60"
+    },
+    "ring_buffer_readers_impl/mutantLeaveIsNotCountedTest": {
+      "spec": "crates/stream/kernel/specs/impl/ring_buffer_readers_impl.qnt",
+      "trace": "itf-cache/traces/ring_buffer_readers_impl/mutantLeaveIsNotCountedTest.itf.json",
+      "kind": "test",
+      "test": "mutantLeaveIsNotCountedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1b9970d7acfb9b7f5b5ea7adf80250007b8127a89b7069d1c34b779fae923693",
+      "itf_json_hash": "3f1fcaccb6c79f9205e5b19329c9064f095e462dbbc41af6ae42d86052068221"
+    },
+    "ring_buffer_readers_impl/mutantReadAlwaysScansTest": {
+      "spec": "crates/stream/kernel/specs/impl/ring_buffer_readers_impl.qnt",
+      "trace": "itf-cache/traces/ring_buffer_readers_impl/mutantReadAlwaysScansTest.itf.json",
+      "kind": "test",
+      "test": "mutantReadAlwaysScansTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1b9970d7acfb9b7f5b5ea7adf80250007b8127a89b7069d1c34b779fae923693",
+      "itf_json_hash": "2f24d00e116643aae8556c0770abf39df93d0b6b8f87603e3d5d971eb8e5b951"
+    },
+    "ring_buffer_readers_impl/mutantReadFreesForAllTest": {
+      "spec": "crates/stream/kernel/specs/impl/ring_buffer_readers_impl.qnt",
+      "trace": "itf-cache/traces/ring_buffer_readers_impl/mutantReadFreesForAllTest.itf.json",
+      "kind": "test",
+      "test": "mutantReadFreesForAllTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1b9970d7acfb9b7f5b5ea7adf80250007b8127a89b7069d1c34b779fae923693",
+      "itf_json_hash": "7d4cd744ed8cadae59e2fadee02c8849457f1779051feed109162f9d710584db"
+    },
+    "ring_buffer_readers_impl/onlyTheLastReaderScansTest": {
+      "spec": "crates/stream/kernel/specs/impl/ring_buffer_readers_impl.qnt",
+      "trace": "itf-cache/traces/ring_buffer_readers_impl/onlyTheLastReaderScansTest.itf.json",
+      "kind": "test",
+      "test": "onlyTheLastReaderScansTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1b9970d7acfb9b7f5b5ea7adf80250007b8127a89b7069d1c34b779fae923693",
+      "itf_json_hash": "93e53f8c252fea9c4a6fa44793e97eba7b27127a07106edc551c79cbf9d6cbb5"
+    }
+  }
+}

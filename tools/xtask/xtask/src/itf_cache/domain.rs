@@ -25,11 +25,11 @@ use crate::qnt_imports::{lex_quint, Token};
 #[path = "domain_test.rs"]
 mod tests;
 
-/// Supported schema version of `itf-cache/manifest.json`.
+/// Supported schema version of `itf-cache/manifests/<spec_stem>.json`.
 pub(crate) const SCHEMA_VERSION: u32 = itf_cache_domain::SCHEMA_VERSION;
 
-/// Default repository-relative path of the ITF trace cache manifest.
-pub(crate) const DEFAULT_MANIFEST_REL: &str = itf_cache_domain::DEFAULT_MANIFEST_REL;
+/// Default repository-relative directory of the ITF trace cache manifests.
+pub(crate) const DEFAULT_MANIFEST_DIR_REL: &str = itf_cache_domain::DEFAULT_MANIFEST_DIR_REL;
 
 /// Domain-separation prefix for deterministic `.qnt` closure hashing.
 pub(crate) const CLOSURE_DOMAIN_TAG: &[u8] = itf_cache_domain::CLOSURE_DOMAIN_TAG;
@@ -73,11 +73,13 @@ impl TraceKind {
   }
 }
 
-/// Top-level manifest binding `.qnt` specs and their transitive imports to cached ITF traces.
+/// Manifest binding `.qnt` specs and their transitive imports to cached ITF traces: one file, or
+/// the entries of all files.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Manifest {
   pub(crate) schema_version: u32,
+  #[serde(deserialize_with = "super::manifest_dir::distinct_entries")]
   pub(crate) entries:        BTreeMap<String, ManifestEntry>,
 }
 
@@ -212,7 +214,7 @@ impl fmt::Display for VerificationIssue {
       | Self::UncoveredTarget { spec } => write!(
         f,
         "[UNCOVERED_TARGET] `{spec}` is registered in `mbt-replays/` (`job: \"quint\"`) but missing from \
-         `itf-cache/manifest.json`"
+         `{DEFAULT_MANIFEST_DIR_REL}/`"
       ),
       | Self::OrphanedEntry { entry_id, spec } => {
         write!(

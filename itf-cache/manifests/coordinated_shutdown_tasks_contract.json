@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "coordinated_shutdown_tasks_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/coordinated_shutdown_tasks_contract.qnt",
+      "trace": "itf-cache/traces/coordinated_shutdown_tasks_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x727",
+      "max_samples": 30,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "838f3ca5cbb485b354989975e6337835cc4fdea6c6e610aa512bc2e6893a849d",
+      "itf_json_hash": "11dd10ffc8ca1e316e5a2e036333fbf195145a5d9ba2bdb600a8f0377a2ffd1c"
+    }
+  }
+}

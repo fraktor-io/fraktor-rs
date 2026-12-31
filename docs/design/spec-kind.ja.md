@@ -498,7 +498,7 @@ base は、`xtask mbt-replay-policy` が比べる commit である。Pull Reques
 
 上のファイルは 9 節より古い。`0.2.x` の仕様では、主モジュールの隣に置くモジュールの名前は `<base>_rules` なので（9.2 節）、共有の型はそこに置く。
 
-2 つ目のモジュールを加えたファイルでは、再生（`main`）と `itf-cache/manifest.json` の項目に、主モジュールの名前が要る。この節の規則を検査するコマンドはない。レビューで確かめる。
+2 つ目のモジュールを加えたファイルでは、再生（`main`）と、マニフェスト `itf-cache/manifests/<spec_stem>.json` の項目に、主モジュールの名前が要る。この節の規則を検査するコマンドはない。レビューで確かめる。
 
 ## 9. 仕様の書き方：`// spec-version: 0.2.0` と `xtask qnt-spec-lint`（#3000）
 

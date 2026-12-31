@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "death_pact_supervision_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt",
+      "trace": "itf-cache/traces/death_pact_supervision_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "f4140f4d11fce1ef906cd2f13fd75fa6874489609446aefe5a1b1eb748159516",
+      "itf_json_hash": "015e049580874b06f415993caa5c51182a9bafd5c327d3faca883c2282d03478"
+    },
+    "death_pact_supervision_contract/initCurrentBug": {
+      "spec": "crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt",
+      "trace": "itf-cache/traces/death_pact_supervision_contract/initCurrentBug.itf.json",
+      "kind": "run",
+      "init": "initCurrentBug",
+      "seed": "0x219",
+      "max_samples": 60,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "f4140f4d11fce1ef906cd2f13fd75fa6874489609446aefe5a1b1eb748159516",
+      "itf_json_hash": "36c258bf3741098ad0745c14bd14a8b172c5502ec0f0d2c4c870a333c470fbfe"
+    },
+    "death_pact_supervision_contract/initDefaultRestartsDeathPact": {
+      "spec": "crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt",
+      "trace": "itf-cache/traces/death_pact_supervision_contract/initDefaultRestartsDeathPact.itf.json",
+      "kind": "run",
+      "init": "initDefaultRestartsDeathPact",
+      "seed": "0x219",
+      "max_samples": 60,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "f4140f4d11fce1ef906cd2f13fd75fa6874489609446aefe5a1b1eb748159516",
+      "itf_json_hash": "53086e35df585e5cf0e0009f312b3a989c561f5f9d36a8015f0819d66513b467"
+    }
+  }
+}

@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "version_vector_contract/branchesTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/branchesTest.itf.json",
+      "kind": "test",
+      "main": "version_vector_contract",
+      "test": "branchesTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "a0967d64bafbdf64861e5256a8664866d3d8f41e1ca82cdec339287aacbaed5b"
+    },
+    "version_vector_contract/compareTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/compareTest.itf.json",
+      "kind": "test",
+      "main": "version_vector_contract",
+      "test": "compareTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "4af0f6526a12e7ef7cee35a46270ec17f8339df219a70620486d3545ba0f3880"
+    },
+    "version_vector_contract/incrementTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/incrementTest.itf.json",
+      "kind": "test",
+      "main": "version_vector_contract",
+      "test": "incrementTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "3456fb499177ed740c6d9d9f5bf68a1c0ec444fcc69eb6836644cc0123e3f464"
+    },
+    "version_vector_contract/mergeDisjointTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/mergeDisjointTest.itf.json",
+      "kind": "test",
+      "main": "version_vector_contract",
+      "test": "mergeDisjointTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "653dc26897fb944254f339d4cbdaa92be5e7dd25736c828a933ddad90a3017cf"
+    },
+    "version_vector_contract/mergeTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/mergeTest.itf.json",
+      "kind": "test",
+      "main": "version_vector_contract",
+      "test": "mergeTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "b66f4a91968f2e127db019acb1ae1b900cc9006f89cf0e2a255e4763f143c6f3"
+    },
+    "version_vector_contract/mergeZeroTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/mergeZeroTest.itf.json",
+      "kind": "test",
+      "main": "version_vector_contract",
+      "test": "mergeZeroTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "172db026a790cccd3472428c83d96f21eb3ba61704aa7b3bf597e2a019f8bdbc"
+    },
+    "version_vector_contract/mutantLowerVersionWinsTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/mutantLowerVersionWinsTest.itf.json",
+      "kind": "test",
+      "main": "version_vector_contract",
+      "test": "mutantLowerVersionWinsTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "2704fa809bdf16acf23cd07f079eb6e1cdd330286d10fc52dc81e6132f488366"
+    },
+    "version_vector_contract/mutantMissingNodeIsSameTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/mutantMissingNodeIsSameTest.itf.json",
+      "kind": "test",
+      "main": "version_vector_contract",
+      "test": "mutantMissingNodeIsSameTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "d30365308e8bb44d24c0e62b2e2304caa35e0f36b509bb995f5964217b7d87fc"
+    },
+    "version_vector_contract/mutantPruneForgetsWriteTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/mutantPruneForgetsWriteTest.itf.json",
+      "kind": "test",
+      "main": "version_vector_contract",
+      "test": "mutantPruneForgetsWriteTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "f2f651ad292c12b3187a84ad0b8efccfde4f7425a41949061a215a124cff29ea"
+    },
+    "version_vector_contract/mutantPruneKeepsNodeTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/mutantPruneKeepsNodeTest.itf.json",
+      "kind": "test",
+      "main": "version_vector_contract",
+      "test": "mutantPruneKeepsNodeTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "c9d48cdd20d9720c77af4acd13ebd066e5cdbe772c5b0029ea07099e2fed23e1"
+    },
+    "version_vector_contract/mutantZeroIsKeptTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/mutantZeroIsKeptTest.itf.json",
+      "kind": "test",
+      "main": "version_vector_contract",
+      "test": "mutantZeroIsKeptTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "63a003eee8fb8f33966f299a2ac1b43a70322350b92f24efd00e89a57e29bed6"
+    },
+    "version_vector_contract/mutantZeroOutlivesEmptyTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/mutantZeroOutlivesEmptyTest.itf.json",
+      "kind": "test",
+      "main": "version_vector_contract",
+      "test": "mutantZeroOutlivesEmptyTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "bc16c727db7aa19c80770c4fe1f216baeac0780dac85c5608fa5057edef1257e"
+    },
+    "version_vector_contract/pruneTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/pruneTest.itf.json",
+      "kind": "test",
+      "main": "version_vector_contract",
+      "test": "pruneTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "a71e33b61f3fc9bd6df587befff104f00d84c842131cba1c42ee08d820cf6cca"
+    },
+    "version_vector_contract/start": {
+      "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+      "trace": "itf-cache/traces/version_vector_contract/start.itf.json",
+      "kind": "run",
+      "main": "version_vector_contract",
+      "init": "start",
+      "step": "step",
+      "seed": "0x884",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "4bf481208a8f877d27353fe28b836c1bf503eac8f18e2d4c5160e4eed1e08920",
+      "itf_json_hash": "7b848e4a481af3202b7d814dc5ba962e68124731af66886e48cd119426da0ed9"
+    }
+  }
+}

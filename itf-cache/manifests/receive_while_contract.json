@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "receive_while_contract/init": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/receive_while_contract.qnt",
+      "trace": "itf-cache/traces/receive_while_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "669cd8ad96683fbf85aab3afd35641efded86823700d58a745d3b9b52e904485",
+      "itf_json_hash": "1c87fa7482ccafe85842d3d00ecbb84b6fac00ef3db880a265f1abbbeb3a2594"
+    },
+    "receive_while_contract/receive_while_expect_no_message_keeps_head": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/receive_while_contract.qnt",
+      "trace": "itf-cache/traces/receive_while_contract/receive_while_expect_no_message_keeps_head.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x5ec",
+      "max_samples": 34,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "669cd8ad96683fbf85aab3afd35641efded86823700d58a745d3b9b52e904485",
+      "itf_json_hash": "6e6040dbb3e28b078269093277879c451dba7e87331fb72b1a387a0dafe435cd"
+    },
+    "receive_while_contract/receive_while_fish_keeps_non_matching": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/receive_while_contract.qnt",
+      "trace": "itf-cache/traces/receive_while_contract/receive_while_fish_keeps_non_matching.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x5ec",
+      "max_samples": 34,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "669cd8ad96683fbf85aab3afd35641efded86823700d58a745d3b9b52e904485",
+      "itf_json_hash": "e50543431b1448d8e8e31feb6020e03fa24d6319c4f599c903d97f48b256a819"
+    },
+    "receive_while_contract/receive_while_past_limit": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/receive_while_contract.qnt",
+      "trace": "itf-cache/traces/receive_while_contract/receive_while_past_limit.itf.json",
+      "kind": "run",
+      "main": "receive_while",
+      "seed": "0x5ec",
+      "max_samples": 90,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "669cd8ad96683fbf85aab3afd35641efded86823700d58a745d3b9b52e904485",
+      "itf_json_hash": "7af2090babdc3c37737fa145d5e4d4269a1d019433aafc061320f4eb66c7eb65"
+    }
+  }
+}

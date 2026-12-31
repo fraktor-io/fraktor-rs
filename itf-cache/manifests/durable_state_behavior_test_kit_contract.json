@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "durable_state_behavior_test_kit_contract/clearOpenWriteTest": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/clearOpenWriteTest.itf.json",
+      "kind": "test",
+      "test": "clearOpenWriteTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c038c2b18cf7c3cd18a2c84af8e16461577854613a5245aa0d886ec84a38de46",
+      "itf_json_hash": "95cb213a234e846206e2f3ee931c5d6e45a48c0f6095b7df2f32ec70031fe8a2"
+    },
+    "durable_state_behavior_test_kit_contract/clearTest": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/clearTest.itf.json",
+      "kind": "test",
+      "test": "clearTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c038c2b18cf7c3cd18a2c84af8e16461577854613a5245aa0d886ec84a38de46",
+      "itf_json_hash": "ef41c2314ba3432f3fe236100996f2f206cb9d8136bf83c11f3fe40b54bcebc6"
+    },
+    "durable_state_behavior_test_kit_contract/commandTest": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/commandTest.itf.json",
+      "kind": "test",
+      "test": "commandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c038c2b18cf7c3cd18a2c84af8e16461577854613a5245aa0d886ec84a38de46",
+      "itf_json_hash": "8d24154bd1c7fa9e019a27433c1140618dcd1311da1266a3eb25b4907f188bf9"
+    },
+    "durable_state_behavior_test_kit_contract/createAgainOpenWriteTest": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/createAgainOpenWriteTest.itf.json",
+      "kind": "test",
+      "test": "createAgainOpenWriteTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c038c2b18cf7c3cd18a2c84af8e16461577854613a5245aa0d886ec84a38de46",
+      "itf_json_hash": "aef1789c3a27f31ff9fbb3b0556bbb895440247cf95cc64648d09727ef1cc588"
+    },
+    "durable_state_behavior_test_kit_contract/createAgainTest": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/createAgainTest.itf.json",
+      "kind": "test",
+      "test": "createAgainTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c038c2b18cf7c3cd18a2c84af8e16461577854613a5245aa0d886ec84a38de46",
+      "itf_json_hash": "eb8fc2c661a04fdf4e71fca4d840cea03cd46bd4a328e0a6b5346b4fca7e2250"
+    },
+    "durable_state_behavior_test_kit_contract/mutant/BugClearKeepsTheState": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/mutant/BugClearKeepsTheState.itf.json",
+      "kind": "test",
+      "test": "clearTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c038c2b18cf7c3cd18a2c84af8e16461577854613a5245aa0d886ec84a38de46",
+      "itf_json_hash": "65ff7c9344fc2da7d3b22c24214dae54326be5056d39a65075d3674131b3a925"
+    },
+    "durable_state_behavior_test_kit_contract/mutant/BugNewKitKeepsTheStore": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/mutant/BugNewKitKeepsTheStore.itf.json",
+      "kind": "test",
+      "test": "createAgainTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c038c2b18cf7c3cd18a2c84af8e16461577854613a5245aa0d886ec84a38de46",
+      "itf_json_hash": "a7041bf12892ccf448e9b0f8a434656e2d8f9ad2631ea7abf8db0e008067569b"
+    },
+    "durable_state_behavior_test_kit_contract/mutant/BugOpenWriteReachesTheNewKit": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/mutant/BugOpenWriteReachesTheNewKit.itf.json",
+      "kind": "test",
+      "test": "createAgainOpenWriteTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c038c2b18cf7c3cd18a2c84af8e16461577854613a5245aa0d886ec84a38de46",
+      "itf_json_hash": "1446d0cb583e773889941d3ed1c818c636b3e2016ea18ea753bba0a53c7c8122"
+    },
+    "durable_state_behavior_test_kit_contract/mutant/BugOpenWriteUndoesTheClear": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/mutant/BugOpenWriteUndoesTheClear.itf.json",
+      "kind": "test",
+      "test": "clearOpenWriteTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c038c2b18cf7c3cd18a2c84af8e16461577854613a5245aa0d886ec84a38de46",
+      "itf_json_hash": "7ddbe1cdb535a433bd00188d799457dcf85f86fef1db2a048b11b6b227709422"
+    },
+    "durable_state_behavior_test_kit_contract/mutant/BugRestartForgets": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/mutant/BugRestartForgets.itf.json",
+      "kind": "test",
+      "test": "restartTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c038c2b18cf7c3cd18a2c84af8e16461577854613a5245aa0d886ec84a38de46",
+      "itf_json_hash": "78347473ba1b93dd432e88494b226c7de7f0ca7f148ab37386af60d9943aae5b"
+    },
+    "durable_state_behavior_test_kit_contract/mutant/BugStateBeforeTheWrite": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/mutant/BugStateBeforeTheWrite.itf.json",
+      "kind": "test",
+      "test": "commandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c038c2b18cf7c3cd18a2c84af8e16461577854613a5245aa0d886ec84a38de46",
+      "itf_json_hash": "faeb91a0d2d17bf4efc96de986a69a526308ab65db0bd2e86066f69f3ad31f69"
+    },
+    "durable_state_behavior_test_kit_contract/openWriteTest": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/openWriteTest.itf.json",
+      "kind": "test",
+      "test": "openWriteTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c038c2b18cf7c3cd18a2c84af8e16461577854613a5245aa0d886ec84a38de46",
+      "itf_json_hash": "452d8520bbb693adfe7c279a7266ac73cf2f91cdb1db739556db83a3b6109985"
+    },
+    "durable_state_behavior_test_kit_contract/restartTest": {
+      "spec": "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/restartTest.itf.json",
+      "kind": "test",
+      "test": "restartTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c038c2b18cf7c3cd18a2c84af8e16461577854613a5245aa0d886ec84a38de46",
+      "itf_json_hash": "193c6a7c57d90255e52fdaa03085067d8165b7520224186669ce833efdb703a2"
+    }
+  }
+}

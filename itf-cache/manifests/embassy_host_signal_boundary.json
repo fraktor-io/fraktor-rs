@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "embassy_host_signal_boundary/init": {
+      "spec": "crates/actor/adaptor-embassy/specs/boundary/embassy_host_signal_boundary.qnt",
+      "trace": "itf-cache/traces/embassy_host_signal_boundary/init.itf.json",
+      "kind": "run",
+      "main": "embassy_host_signal",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "fdb10834a71a7a6265c1822443df2262844229938445c7cb4d1f373b423736bc",
+      "itf_json_hash": "63d9695944d47181d62d02563b4bc01ace2ceb791926a6ffdd4aeb25ed39a840"
+    },
+    "embassy_host_signal_boundary/initKeepsEndedTimer": {
+      "spec": "crates/actor/adaptor-embassy/specs/boundary/embassy_host_signal_boundary.qnt",
+      "trace": "itf-cache/traces/embassy_host_signal_boundary/initKeepsEndedTimer.itf.json",
+      "kind": "run",
+      "main": "embassy_host_signal",
+      "init": "initKeepsEndedTimer",
+      "seed": "0x2063",
+      "max_samples": 60,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "fdb10834a71a7a6265c1822443df2262844229938445c7cb4d1f373b423736bc",
+      "itf_json_hash": "7922986970406b0495ef31d249db5a9b98d91cac5bde964dadcbacc4b030f6f6"
+    },
+    "embassy_host_signal_boundary/initLosesEarlyRaise": {
+      "spec": "crates/actor/adaptor-embassy/specs/boundary/embassy_host_signal_boundary.qnt",
+      "trace": "itf-cache/traces/embassy_host_signal_boundary/initLosesEarlyRaise.itf.json",
+      "kind": "run",
+      "main": "embassy_host_signal",
+      "init": "initLosesEarlyRaise",
+      "seed": "0x2063",
+      "max_samples": 19,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "fdb10834a71a7a6265c1822443df2262844229938445c7cb4d1f373b423736bc",
+      "itf_json_hash": "be2472f661f99eacc53ba426b8fd1a86fc9a35b39d68525ffeabba320b8213af"
+    },
+    "embassy_host_signal_boundary/initWakesDroppedWait": {
+      "spec": "crates/actor/adaptor-embassy/specs/boundary/embassy_host_signal_boundary.qnt",
+      "trace": "itf-cache/traces/embassy_host_signal_boundary/initWakesDroppedWait.itf.json",
+      "kind": "run",
+      "main": "embassy_host_signal",
+      "init": "initWakesDroppedWait",
+      "seed": "0x2063",
+      "max_samples": 100,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "fdb10834a71a7a6265c1822443df2262844229938445c7cb4d1f373b423736bc",
+      "itf_json_hash": "2c37dacd74b46402d8120efa4b336dcd54c7ea0abef3e076bb28e5a022c4f77b"
+    }
+  }
+}

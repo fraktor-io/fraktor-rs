@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "remote_system_daemon_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
+      "trace": "itf-cache/traces/remote_system_daemon_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x453",
+      "max_samples": 30,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "29f90cf8c26c058bcf56bc61554c10d5750729022ab0be1809006f3b84a352e1",
+      "itf_json_hash": "51527944a27035e7814f61f5376c46fdd8e7a16551335058e410570f7efea7c1"
+    },
+    "remote_system_daemon_contract/mutantEarlyDoneStep": {
+      "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
+      "trace": "itf-cache/traces/remote_system_daemon_contract/mutantEarlyDoneStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantEarlyDoneStep",
+      "seed": "0x453",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "29f90cf8c26c058bcf56bc61554c10d5750729022ab0be1809006f3b84a352e1",
+      "itf_json_hash": "7c5138b6678a33ed99a788ca014a56aeb67f4cee9821c775abc84e6a068b693a"
+    },
+    "remote_system_daemon_contract/mutantHookPassesStep": {
+      "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
+      "trace": "itf-cache/traces/remote_system_daemon_contract/mutantHookPassesStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantHookPassesStep",
+      "seed": "0x453",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "29f90cf8c26c058bcf56bc61554c10d5750729022ab0be1809006f3b84a352e1",
+      "itf_json_hash": "6ea7484d501fb8166d76406ac48fab9d4ef01a6ac6ee63479802fe4b73fb300a"
+    },
+    "remote_system_daemon_contract/mutantKeepWatchStep": {
+      "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
+      "trace": "itf-cache/traces/remote_system_daemon_contract/mutantKeepWatchStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantKeepWatchStep",
+      "seed": "0x453",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "29f90cf8c26c058bcf56bc61554c10d5750729022ab0be1809006f3b84a352e1",
+      "itf_json_hash": "50ae465d4e95d0b574bfecc99fe2eabab7d2abdbef3ce5febc7a070db019bc82"
+    },
+    "remote_system_daemon_contract/mutantTerminatingStep": {
+      "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
+      "trace": "itf-cache/traces/remote_system_daemon_contract/mutantTerminatingStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantTerminatingStep",
+      "seed": "0x453",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "29f90cf8c26c058bcf56bc61554c10d5750729022ab0be1809006f3b84a352e1",
+      "itf_json_hash": "c74d66b55921d0f63686e6e20049b7630d880189e58fcde51d13e4c637c4c4b8"
+    },
+    "remote_system_daemon_contract/mutantUntrustedStep": {
+      "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
+      "trace": "itf-cache/traces/remote_system_daemon_contract/mutantUntrustedStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantUntrustedStep",
+      "seed": "0x453",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "29f90cf8c26c058bcf56bc61554c10d5750729022ab0be1809006f3b84a352e1",
+      "itf_json_hash": "1cb997143f9c86eacf17017b2ad74df20bf4f3bbb2adb2edd645346ccd761fd1"
+    },
+    "remote_system_daemon_contract/mutantUnwindStep": {
+      "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
+      "trace": "itf-cache/traces/remote_system_daemon_contract/mutantUnwindStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantUnwindStep",
+      "seed": "0x453",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "29f90cf8c26c058bcf56bc61554c10d5750729022ab0be1809006f3b84a352e1",
+      "itf_json_hash": "4aa26e206d40435dd1a63aad372edbd42197b2cb63a7149f6cbcc0840cd0f84b"
+    },
+    "remote_system_daemon_contract/mutantWatchTooLateStep": {
+      "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
+      "trace": "itf-cache/traces/remote_system_daemon_contract/mutantWatchTooLateStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantWatchTooLateStep",
+      "seed": "0x453",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "29f90cf8c26c058bcf56bc61554c10d5750729022ab0be1809006f3b84a352e1",
+      "itf_json_hash": "30317cae30057bb123f165910d77365d4b453d5f91578c1b24b267aa24160960"
+    }
+  }
+}

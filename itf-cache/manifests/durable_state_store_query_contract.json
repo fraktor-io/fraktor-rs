@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "durable_state_store_query_contract/changesTest": {
+      "spec": "crates/persistence-query/bundle/specs/interface/durable_state_store_query_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_store_query_contract/changesTest.itf.json",
+      "kind": "test",
+      "main": "durable_state_store_query_contract",
+      "test": "changesTest",
+      "seed": "0x952",
+      "max_samples": 1,
+      "qnt_closure_hash": "b5dc25b3012b8d42a251d21eed8ca97b1f8934b3b9a828c95cf0d9cde6e12acc",
+      "itf_json_hash": "1dfa2271fc94b574620554c008e04c02eea2aaa23e96b165174ba2e8a950512d"
+    },
+    "durable_state_store_query_contract/currentChangesTest": {
+      "spec": "crates/persistence-query/bundle/specs/interface/durable_state_store_query_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_store_query_contract/currentChangesTest.itf.json",
+      "kind": "test",
+      "main": "durable_state_store_query_contract",
+      "test": "currentChangesTest",
+      "seed": "0x952",
+      "max_samples": 1,
+      "qnt_closure_hash": "b5dc25b3012b8d42a251d21eed8ca97b1f8934b3b9a828c95cf0d9cde6e12acc",
+      "itf_json_hash": "cb0f0cb13ffe5a345034cce1b9165f7f8b382761f47943f675d7b920aa508d06"
+    }
+  }
+}

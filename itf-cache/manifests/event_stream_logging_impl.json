@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "event_stream_logging_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/event_stream_logging_impl.qnt",
+      "trace": "itf-cache/traces/event_stream_logging_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "cbec441ca05d880e8b252ca2675b6f8696e6cf7ab33f4f6d879dc6249e9b4180",
+      "itf_json_hash": "cad88608f3c2750edb75eea711836768081f5f0191df4376fdf9ee33f2b63e17"
+    },
+    "event_stream_logging_impl/stepBugForwarderSplit": {
+      "spec": "crates/actor/kernel/specs/impl/event_stream_logging_impl.qnt",
+      "trace": "itf-cache/traces/event_stream_logging_impl/stepBugForwarderSplit.itf.json",
+      "kind": "run",
+      "main": "event_stream_logging",
+      "step": "stepBugForwarderSplit",
+      "seed": "0x462",
+      "max_samples": 80,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "cbec441ca05d880e8b252ca2675b6f8696e6cf7ab33f4f6d879dc6249e9b4180",
+      "itf_json_hash": "1ca18236a4268553a5064280524e4af186306d39de4fc37420f00590c2869431"
+    },
+    "event_stream_logging_impl/stepBugNonReentrant": {
+      "spec": "crates/actor/kernel/specs/impl/event_stream_logging_impl.qnt",
+      "trace": "itf-cache/traces/event_stream_logging_impl/stepBugNonReentrant.itf.json",
+      "kind": "run",
+      "main": "event_stream_logging",
+      "step": "stepBugNonReentrant",
+      "seed": "0x462",
+      "max_samples": 80,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "cbec441ca05d880e8b252ca2675b6f8696e6cf7ab33f4f6d879dc6249e9b4180",
+      "itf_json_hash": "eead107ce5d937d1b67d1d88cfab63975bf390fdae5f14201f06987a99afe564"
+    },
+    "event_stream_logging_impl/stepBugSplitLocks": {
+      "spec": "crates/actor/kernel/specs/impl/event_stream_logging_impl.qnt",
+      "trace": "itf-cache/traces/event_stream_logging_impl/stepBugSplitLocks.itf.json",
+      "kind": "run",
+      "main": "event_stream_logging",
+      "step": "stepBugSplitLocks",
+      "seed": "0x462",
+      "max_samples": 80,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "cbec441ca05d880e8b252ca2675b6f8696e6cf7ab33f4f6d879dc6249e9b4180",
+      "itf_json_hash": "dc7e8180a763b156da31f48ca7d415e4815d4ce6b31243a558ad0bbc863464b2"
+    }
+  }
+}

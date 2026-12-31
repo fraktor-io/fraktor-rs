@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "fsm_termination_contract/fsm_termination_matches_quint_spec_handler-hears-normal-for-a-named-reason": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_termination_contract.qnt",
+      "trace": "itf-cache/traces/fsm_termination_contract/fsm_termination_matches_quint_spec_handler-hears-normal-for-a-named-reason.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x302",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "2e5890d07d57bbd5b08bf71e06b6757f7f503e2cd0846429e5f13fcba2910109",
+      "itf_json_hash": "ea5043b446db8e2ee6863cf1ada819ad54e1df49d1f6d4a1d4414dc243d4785e"
+    },
+    "fsm_termination_contract/fsm_termination_matches_quint_spec_handler-sees-the-old-data": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_termination_contract.qnt",
+      "trace": "itf-cache/traces/fsm_termination_contract/fsm_termination_matches_quint_spec_handler-sees-the-old-data.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x302",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "2e5890d07d57bbd5b08bf71e06b6757f7f503e2cd0846429e5f13fcba2910109",
+      "itf_json_hash": "05f1da45a472d7e2e8840a4f467f9e066fd03ce0c0673dc13d7c363c562d82df"
+    },
+    "fsm_termination_contract/fsm_termination_matches_quint_spec_stay-keeps-the-reason": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_termination_contract.qnt",
+      "trace": "itf-cache/traces/fsm_termination_contract/fsm_termination_matches_quint_spec_stay-keeps-the-reason.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x302",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "2e5890d07d57bbd5b08bf71e06b6757f7f503e2cd0846429e5f13fcba2910109",
+      "itf_json_hash": "8037be056ca2aa2411280a322ae1f003077c759de05d33b5009d4131fdd8dc71"
+    },
+    "fsm_termination_contract/fsm_termination_matches_quint_spec_terminate-ignores-the-recorded-reason": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_termination_contract.qnt",
+      "trace": "itf-cache/traces/fsm_termination_contract/fsm_termination_matches_quint_spec_terminate-ignores-the-recorded-reason.itf.json",
+      "kind": "run",
+      "main": "fsm_termination",
+      "init": "init",
+      "seed": "0x302",
+      "max_samples": 200,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "2e5890d07d57bbd5b08bf71e06b6757f7f503e2cd0846429e5f13fcba2910109",
+      "itf_json_hash": "4e363f191fa89b144ad7c23381647a2b41c58dfc94f10c60043e90d0b10249ea"
+    },
+    "fsm_termination_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_termination_contract.qnt",
+      "trace": "itf-cache/traces/fsm_termination_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "2e5890d07d57bbd5b08bf71e06b6757f7f503e2cd0846429e5f13fcba2910109",
+      "itf_json_hash": "464ca9ead00298870a6a36b96f6d2352d71602918d960bc59283a97e6f6b4147"
+    }
+  }
+}

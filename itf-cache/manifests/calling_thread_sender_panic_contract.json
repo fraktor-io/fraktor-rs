@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "calling_thread_sender_panic_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/calling_thread_sender_panic_contract.qnt",
+      "trace": "itf-cache/traces/calling_thread_sender_panic_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "f7c4968a7d285b724c535dcfe3d1504ad798d237a74683058e85f3a71e86d321",
+      "itf_json_hash": "dfd39a04bcee712052418978c43464080c0b1eade97b6daa1eb77b3727ac3eba"
+    },
+    "calling_thread_sender_panic_contract/stepMutantExternalPanicClosesSystem": {
+      "spec": "crates/actor/kernel/specs/interface/calling_thread_sender_panic_contract.qnt",
+      "trace": "itf-cache/traces/calling_thread_sender_panic_contract/stepMutantExternalPanicClosesSystem.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepMutantExternalPanicClosesSystem",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "f7c4968a7d285b724c535dcfe3d1504ad798d237a74683058e85f3a71e86d321",
+      "itf_json_hash": "7685ad05c7e682af5126c1a4700e69d202232f94583bf25eaffea5cab5dd0401"
+    },
+    "calling_thread_sender_panic_contract/stepMutantPanicKeepsLock": {
+      "spec": "crates/actor/kernel/specs/interface/calling_thread_sender_panic_contract.qnt",
+      "trace": "itf-cache/traces/calling_thread_sender_panic_contract/stepMutantPanicKeepsLock.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepMutantPanicKeepsLock",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "f7c4968a7d285b724c535dcfe3d1504ad798d237a74683058e85f3a71e86d321",
+      "itf_json_hash": "70d32861228f086d6adb62be8e3a362127e0374475b98c852624aa575c7665e9"
+    },
+    "calling_thread_sender_panic_contract/stepMutantSystemRunPanicLeavesSystemOpen": {
+      "spec": "crates/actor/kernel/specs/interface/calling_thread_sender_panic_contract.qnt",
+      "trace": "itf-cache/traces/calling_thread_sender_panic_contract/stepMutantSystemRunPanicLeavesSystemOpen.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepMutantSystemRunPanicLeavesSystemOpen",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "f7c4968a7d285b724c535dcfe3d1504ad798d237a74683058e85f3a71e86d321",
+      "itf_json_hash": "76b12ecde9f0e821b0e2203fce67ff0545c95a1af17dacb7ad86d2547a6cb5c0"
+    }
+  }
+}

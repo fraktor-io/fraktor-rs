@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "std_retry_jitter_seed_impl/init": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_retry_jitter_seed_impl.qnt",
+      "trace": "itf-cache/traces/std_retry_jitter_seed_impl/init.itf.json",
+      "kind": "run",
+      "main": "std_retry_jitter_seed",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "1a1a986532b73946ed918ea018974e564de481093b773c2ec49d4a6a9b7742eb",
+      "itf_json_hash": "1c959408f566ab7cbf52e4f4dbcd86d45cdfc95aa71d2031a5b36f310208c6cf"
+    },
+    "std_retry_jitter_seed_impl/start": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_retry_jitter_seed_impl.qnt",
+      "trace": "itf-cache/traces/std_retry_jitter_seed_impl/start.itf.json",
+      "kind": "run",
+      "main": "std_retry_jitter_seed_replay",
+      "init": "start",
+      "seed": "0x42",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "1a1a986532b73946ed918ea018974e564de481093b773c2ec49d4a6a9b7742eb",
+      "itf_json_hash": "5fe2f55114f04425771ec14f88e27ab46c185ad59cbe62c8e566ec7a0bbe125a"
+    },
+    "std_retry_jitter_seed_impl/startMarkFirst": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_retry_jitter_seed_impl.qnt",
+      "trace": "itf-cache/traces/std_retry_jitter_seed_impl/startMarkFirst.itf.json",
+      "kind": "run",
+      "main": "std_retry_jitter_seed_replay",
+      "init": "startMarkFirst",
+      "seed": "0x42",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "1a1a986532b73946ed918ea018974e564de481093b773c2ec49d4a6a9b7742eb",
+      "itf_json_hash": "f0a92f4a4c9b3041107a6b9e7eb99a73b1d7c48c1a140343e7161c83a2ba7826"
+    },
+    "std_retry_jitter_seed_impl/startNeverMark": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_retry_jitter_seed_impl.qnt",
+      "trace": "itf-cache/traces/std_retry_jitter_seed_impl/startNeverMark.itf.json",
+      "kind": "run",
+      "main": "std_retry_jitter_seed_replay",
+      "init": "startNeverMark",
+      "seed": "0x42",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "1a1a986532b73946ed918ea018974e564de481093b773c2ec49d4a6a9b7742eb",
+      "itf_json_hash": "c4ee8b51fbd75f7ad80362ea612f6b68ca00aca376ba2525e867b6cf638cccc9"
+    }
+  }
+}

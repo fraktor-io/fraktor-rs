@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "frequency_list_boundary/agingCanFallAfterSkippingTest": {
+      "spec": "crates/actor/kernel/specs/boundary/frequency_list_boundary.qnt",
+      "trace": "itf-cache/traces/frequency_list_boundary/agingCanFallAfterSkippingTest.itf.json",
+      "kind": "test",
+      "test": "agingCanFallAfterSkippingTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "c4726b5dc7d310c769d8a5f0e631f78a7fb3020c2c0130f334879cc8d03da334",
+      "itf_json_hash": "2d81e080edf3898b9b5396f5b4fe5716b96cc852343c903dd510a07f803c00dc"
+    },
+    "frequency_list_boundary/agingPromotesNewKeysPastOlderEntriesTest": {
+      "spec": "crates/actor/kernel/specs/boundary/frequency_list_boundary.qnt",
+      "trace": "itf-cache/traces/frequency_list_boundary/agingPromotesNewKeysPastOlderEntriesTest.itf.json",
+      "kind": "test",
+      "test": "agingPromotesNewKeysPastOlderEntriesTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "c4726b5dc7d310c769d8a5f0e631f78a7fb3020c2c0130f334879cc8d03da334",
+      "itf_json_hash": "fddc8bc6ff64b142e104f69e7be3eb27d416ed29cb72e170bf0ce75ca5f343a6"
+    },
+    "frequency_list_boundary/disabledRecencyRejectsRemovalTest": {
+      "spec": "crates/actor/kernel/specs/boundary/frequency_list_boundary.qnt",
+      "trace": "itf-cache/traces/frequency_list_boundary/disabledRecencyRejectsRemovalTest.itf.json",
+      "kind": "test",
+      "test": "disabledRecencyRejectsRemovalTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "c4726b5dc7d310c769d8a5f0e631f78a7fb3020c2c0130f334879cc8d03da334",
+      "itf_json_hash": "a0fcd1166b80fc438a800060b218b8bf6c32183d9608d715b09d8818457d9137"
+    },
+    "frequency_list_boundary/movesBetweenBucketsTest": {
+      "spec": "crates/actor/kernel/specs/boundary/frequency_list_boundary.qnt",
+      "trace": "itf-cache/traces/frequency_list_boundary/movesBetweenBucketsTest.itf.json",
+      "kind": "test",
+      "test": "movesBetweenBucketsTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "c4726b5dc7d310c769d8a5f0e631f78a7fb3020c2c0130f334879cc8d03da334",
+      "itf_json_hash": "2c36505aa6647b26b3eb4d0b8378bb72f06b333ff079f2696ecd6f76d2b38e8e"
+    },
+    "frequency_list_boundary/mutantLeastKeepsTheAgeTest": {
+      "spec": "crates/actor/kernel/specs/boundary/frequency_list_boundary.qnt",
+      "trace": "itf-cache/traces/frequency_list_boundary/mutantLeastKeepsTheAgeTest.itf.json",
+      "kind": "test",
+      "test": "mutantLeastKeepsTheAgeTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "c4726b5dc7d310c769d8a5f0e631f78a7fb3020c2c0130f334879cc8d03da334",
+      "itf_json_hash": "3bf0befa71a9297688e503c2123bb10b108383d57ad76683c38b8595b4ebdbbd"
+    },
+    "frequency_list_boundary/mutantUpdateKeepsTheFrequencyTest": {
+      "spec": "crates/actor/kernel/specs/boundary/frequency_list_boundary.qnt",
+      "trace": "itf-cache/traces/frequency_list_boundary/mutantUpdateKeepsTheFrequencyTest.itf.json",
+      "kind": "test",
+      "test": "mutantUpdateKeepsTheFrequencyTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "c4726b5dc7d310c769d8a5f0e631f78a7fb3020c2c0130f334879cc8d03da334",
+      "itf_json_hash": "288a64fd126548deb4d453de5c56b468701074e6a1a8959f0b3f4f1de791ba3e"
+    },
+    "frequency_list_boundary/mutantUpdateLeavesTheReverseRecencyTest": {
+      "spec": "crates/actor/kernel/specs/boundary/frequency_list_boundary.qnt",
+      "trace": "itf-cache/traces/frequency_list_boundary/mutantUpdateLeavesTheReverseRecencyTest.itf.json",
+      "kind": "test",
+      "test": "mutantUpdateLeavesTheReverseRecencyTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "c4726b5dc7d310c769d8a5f0e631f78a7fb3020c2c0130f334879cc8d03da334",
+      "itf_json_hash": "65006e9d912cfe94a6f9b4babe57d7548929aab02abb737328479ea602992e35"
+    },
+    "frequency_list_boundary/recencyWindowsExcludeTheCutoffTest": {
+      "spec": "crates/actor/kernel/specs/boundary/frequency_list_boundary.qnt",
+      "trace": "itf-cache/traces/frequency_list_boundary/recencyWindowsExcludeTheCutoffTest.itf.json",
+      "kind": "test",
+      "test": "recencyWindowsExcludeTheCutoffTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "c4726b5dc7d310c769d8a5f0e631f78a7fb3020c2c0130f334879cc8d03da334",
+      "itf_json_hash": "aba23c02cedee6acdb772d3adfd28db8a6023e44cb9809fd6d5bed7d79f69907"
+    },
+    "frequency_list_boundary/updatesBothRecencyDirectionsTest": {
+      "spec": "crates/actor/kernel/specs/boundary/frequency_list_boundary.qnt",
+      "trace": "itf-cache/traces/frequency_list_boundary/updatesBothRecencyDirectionsTest.itf.json",
+      "kind": "test",
+      "test": "updatesBothRecencyDirectionsTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "c4726b5dc7d310c769d8a5f0e631f78a7fb3020c2c0130f334879cc8d03da334",
+      "itf_json_hash": "6a20f5e52e79e101db34c1024c54b7f403abf3148ba9bd957044a8a3c04c63e0"
+    }
+  }
+}

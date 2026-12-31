@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -69,8 +69,15 @@ impl Fixture {
   }
 
   fn scan_at(&self, filter: Option<&str>) -> Result<WorkspaceReport, String> {
-    let manifest = json!({ "schema_version": 1, "entries": self.entries });
-    self.write("itf-cache/manifest.json", &manifest.to_string());
+    let mut manifests: BTreeMap<&str, serde_json::Map<String, Value>> = BTreeMap::new();
+    for (id, entry) in &self.entries {
+      let (stem, _) = id.split_once('/').expect("a spec stem");
+      manifests.entry(stem).or_default().insert(id.clone(), entry.clone());
+    }
+    for (stem, entries) in manifests {
+      let manifest = json!({ "schema_version": 1, "entries": entries });
+      self.write(&format!("itf-cache/manifests/{stem}.json"), &manifest.to_string());
+    }
     scan(self.root.path(), filter)
   }
 }

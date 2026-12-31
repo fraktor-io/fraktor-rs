@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "outbound_timers_boundary/mutantStepKeepIdleTimer": {
+      "spec": "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt",
+      "trace": "itf-cache/traces/outbound_timers_boundary/mutantStepKeepIdleTimer.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepKeepIdleTimer",
+      "seed": "0x2802",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "6ee5f58b09cf3c40687aa963b34fdd09f7029bddf111b38139a95439c05d660e",
+      "itf_json_hash": "f473d5b9311ab09c85b481fa9a7538edc557c947611e16835b3af46fc00106c5"
+    },
+    "outbound_timers_boundary/mutantStepKeepStopTimer": {
+      "spec": "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt",
+      "trace": "itf-cache/traces/outbound_timers_boundary/mutantStepKeepStopTimer.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepKeepStopTimer",
+      "seed": "0x2802",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "6ee5f58b09cf3c40687aa963b34fdd09f7029bddf111b38139a95439c05d660e",
+      "itf_json_hash": "fbda0dec9eaf8056ad5dfedb0dbed064ce1d2497f181cf3b46d9e06f8a23b037"
+    },
+    "outbound_timers_boundary/mutantStepKeepStreamsWithoutUid": {
+      "spec": "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt",
+      "trace": "itf-cache/traces/outbound_timers_boundary/mutantStepKeepStreamsWithoutUid.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepKeepStreamsWithoutUid",
+      "seed": "0x2802",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "6ee5f58b09cf3c40687aa963b34fdd09f7029bddf111b38139a95439c05d660e",
+      "itf_json_hash": "0e56fbc7b107b9941f31bcbd9ece5216927164fd7c9b952f7387741a2f5da062"
+    },
+    "outbound_timers_boundary/mutantStepQuarantineTwice": {
+      "spec": "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt",
+      "trace": "itf-cache/traces/outbound_timers_boundary/mutantStepQuarantineTwice.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepQuarantineTwice",
+      "seed": "0x2802",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "6ee5f58b09cf3c40687aa963b34fdd09f7029bddf111b38139a95439c05d660e",
+      "itf_json_hash": "2b063ffee8306fa407064d3fd4b0db3eadd734a73f13b887d6c255c1dd7a0357"
+    },
+    "outbound_timers_boundary/mutantStepRestartWithoutTimer": {
+      "spec": "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt",
+      "trace": "itf-cache/traces/outbound_timers_boundary/mutantStepRestartWithoutTimer.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepRestartWithoutTimer",
+      "seed": "0x2802",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "6ee5f58b09cf3c40687aa963b34fdd09f7029bddf111b38139a95439c05d660e",
+      "itf_json_hash": "e2eaac5d69677a69d07c8c08dea4741d5c17f754a0243c692dc21e4441c72c81"
+    },
+    "outbound_timers_boundary/mutantStepStopInUse": {
+      "spec": "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt",
+      "trace": "itf-cache/traces/outbound_timers_boundary/mutantStepStopInUse.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepStopInUse",
+      "seed": "0x2802",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "6ee5f58b09cf3c40687aa963b34fdd09f7029bddf111b38139a95439c05d660e",
+      "itf_json_hash": "501dd289c2fced4cbff2ddfb6bfa9b2cfe83309b2c99851c1421b9653e177176"
+    },
+    "outbound_timers_boundary/mutantStepTickAfterRemoval": {
+      "spec": "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt",
+      "trace": "itf-cache/traces/outbound_timers_boundary/mutantStepTickAfterRemoval.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepTickAfterRemoval",
+      "seed": "0x2802",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "6ee5f58b09cf3c40687aa963b34fdd09f7029bddf111b38139a95439c05d660e",
+      "itf_json_hash": "2606375dbb4d534c846bbc71721421c1f65034a283da332760f12b89e823e7c9"
+    },
+    "outbound_timers_boundary/step": {
+      "spec": "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt",
+      "trace": "itf-cache/traces/outbound_timers_boundary/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2802",
+      "max_samples": 200,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "6ee5f58b09cf3c40687aa963b34fdd09f7029bddf111b38139a95439c05d660e",
+      "itf_json_hash": "163615110e3a821860fd0282a1e98cb509e53e62875e22ff7d6ba9793aabeb7f"
+    }
+  }
+}

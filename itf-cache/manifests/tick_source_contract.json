@@ -1,0 +1,155 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "tick_source_contract/aCancellationHidesAZeroIntervalTest": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/aCancellationHidesAZeroIntervalTest.itf.json",
+      "kind": "test",
+      "test": "aCancellationHidesAZeroIntervalTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "b747e8fc94667e032c4aa32512bc8eb8c9d2e8cc165a508c6ad83105b750f659"
+    },
+    "tick_source_contract/aLeaverDoesNotCancelTest": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/aLeaverDoesNotCancelTest.itf.json",
+      "kind": "test",
+      "test": "aLeaverDoesNotCancelTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "e5c466d1b09314e22f2c97b847f1879a4c8be511589b56de96651be9d858f192"
+    },
+    "tick_source_contract/aTickWithoutADemandIsLostTest": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/aTickWithoutADemandIsLostTest.itf.json",
+      "kind": "test",
+      "test": "aTickWithoutADemandIsLostTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "c802561049f9c83d47f4bc93d381789b5f468c5a2f55d0ff621feb54f51ac32d"
+    },
+    "tick_source_contract/aZeroIntervalFailsAtTheStartTest": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/aZeroIntervalFailsAtTheStartTest.itf.json",
+      "kind": "test",
+      "test": "aZeroIntervalFailsAtTheStartTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "862daffca27ec29ce2a1b0a9a4066c42b83e9102dbd8d4f83c2faa32d0da3daa"
+    },
+    "tick_source_contract/cancellationEndsADemandTest": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/cancellationEndsADemandTest.itf.json",
+      "kind": "test",
+      "test": "cancellationEndsADemandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "b8fc5b8cb9b407c15d43c61187fc3d95956ab6589517d51c0614d388f17f2744"
+    },
+    "tick_source_contract/cancellationRightAfterTheMaterializationTest": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/cancellationRightAfterTheMaterializationTest.itf.json",
+      "kind": "test",
+      "test": "cancellationRightAfterTheMaterializationTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "39a29f69b6cdf515490852593f5e51957e178d7d2d78fe235ea8b5fffd76e7d9"
+    },
+    "tick_source_contract/mutant/BugALeaverCancels": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/mutant/BugALeaverCancels.itf.json",
+      "kind": "test",
+      "test": "aLeaverDoesNotCancelTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "bb4b508bbb1a60f662d193497d32232edbce4860e6725d9b2df1b47805fcdea8"
+    },
+    "tick_source_contract/mutant/BugAMissedTickWaits": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/mutant/BugAMissedTickWaits.itf.json",
+      "kind": "test",
+      "test": "aTickWithoutADemandIsLostTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "14a0d5c43f48195918e228cb616219940ae21ef5fe717d77beb211c4552e5544"
+    },
+    "tick_source_contract/mutant/BugAZeroIntervalRuns": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/mutant/BugAZeroIntervalRuns.itf.json",
+      "kind": "test",
+      "test": "aZeroIntervalFailsAtTheStartTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "d9fbb54378bfabaeec52d57be9c2279a85dc67e26f041c447a8830106fc8ea56"
+    },
+    "tick_source_contract/mutant/BugChecksTheIntervalBeforeTheCancellation": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/mutant/BugChecksTheIntervalBeforeTheCancellation.itf.json",
+      "kind": "test",
+      "test": "aCancellationHidesAZeroIntervalTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "235443567dac3693469f6400da907ffeff4a0a50c60942a44f4cb668fbda6603"
+    },
+    "tick_source_contract/mutant/BugEveryCancellationIsAccepted": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/mutant/BugEveryCancellationIsAccepted.itf.json",
+      "kind": "test",
+      "test": "onlyTheFirstCancellationCountsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "9ba8d7b69e8bdb6b6dcca872d413d277bdc886e2f01f9b8b71e4bc7a1d8375ee"
+    },
+    "tick_source_contract/mutant/BugForgetsACancellationBeforeTheStart": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/mutant/BugForgetsACancellationBeforeTheStart.itf.json",
+      "kind": "test",
+      "test": "cancellationRightAfterTheMaterializationTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "95250930f52f7595f3beab433ab86817fb2e08118ae34e5a0102d61bb88ab382"
+    },
+    "tick_source_contract/mutant/BugSwapsTheDelayAndTheInterval": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/mutant/BugSwapsTheDelayAndTheInterval.itf.json",
+      "kind": "test",
+      "test": "ticksAnswerTheDemandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "4a7d2c744ff702135bb3672ecbbf29d9cadd7774c1939d22e9caa2e89bc4ecd6"
+    },
+    "tick_source_contract/onlyTheFirstCancellationCountsTest": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/onlyTheFirstCancellationCountsTest.itf.json",
+      "kind": "test",
+      "test": "onlyTheFirstCancellationCountsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "b5b9683afddc8aeb2944ee1b09f70fe24d668fb2046528833e75bda68d47bdc5"
+    },
+    "tick_source_contract/ticksAnswerTheDemandTest": {
+      "spec": "crates/stream/kernel/specs/interface/tick_source_contract.qnt",
+      "trace": "itf-cache/traces/tick_source_contract/ticksAnswerTheDemandTest.itf.json",
+      "kind": "test",
+      "test": "ticksAnswerTheDemandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "42c03093b32c2ae39ea3bb7ab33e10a4eb5c1e45e1b9eb9473adf38f973a2334",
+      "itf_json_hash": "782fac2f8ad9d8240566c4c38c730a84c48943ba53b9d7dac3381085078a492a"
+    }
+  }
+}

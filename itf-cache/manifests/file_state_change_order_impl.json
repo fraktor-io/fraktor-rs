@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "file_state_change_order_impl/mutantFlushStep": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/file_state_change_order_impl.qnt",
+      "trace": "itf-cache/traces/file_state_change_order_impl/mutantFlushStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantFlushStep",
+      "seed": "0x952",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0856ab8edac479b400fda3b4d5bda57bbc649c0d1855b5c9e6eb0743237bb741",
+      "itf_json_hash": "9b03dc6778242178a6606d4963db8f1d2afa5dfb22f5a1964aec1cf62a53a206"
+    },
+    "file_state_change_order_impl/mutantFollowStep": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/file_state_change_order_impl.qnt",
+      "trace": "itf-cache/traces/file_state_change_order_impl/mutantFollowStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantFollowStep",
+      "seed": "0x952",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0856ab8edac479b400fda3b4d5bda57bbc649c0d1855b5c9e6eb0743237bb741",
+      "itf_json_hash": "75b60fd8fa5449ccf0e3e197fceeba8b5ea0d6e1733383f1d49c234ea08b8ab2"
+    },
+    "file_state_change_order_impl/mutantPublishStep": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/file_state_change_order_impl.qnt",
+      "trace": "itf-cache/traces/file_state_change_order_impl/mutantPublishStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantPublishStep",
+      "seed": "0x952",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0856ab8edac479b400fda3b4d5bda57bbc649c0d1855b5c9e6eb0743237bb741",
+      "itf_json_hash": "421884aef9825a249cda1743160e448474f90cf61d8fc4e5afc3e7925d8f70e1"
+    },
+    "file_state_change_order_impl/step": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/file_state_change_order_impl.qnt",
+      "trace": "itf-cache/traces/file_state_change_order_impl/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x952",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0856ab8edac479b400fda3b4d5bda57bbc649c0d1855b5c9e6eb0743237bb741",
+      "itf_json_hash": "e4c7c3c45e92526ed7bfee3c7bf71825fc14ed4f5d6e7c0cb9c157f137051639"
+    }
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_supervision_contract/initRestartSignals__stepRestartSignals": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt",
+      "trace": "itf-cache/traces/typed_supervision_contract/initRestartSignals__stepRestartSignals.itf.json",
+      "kind": "run",
+      "main": "typed_supervision",
+      "init": "initRestartSignals",
+      "step": "stepRestartSignals",
+      "seed": "0x2818",
+      "max_samples": 12,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "66fae5bb6414cac7bda580c8b1b22e0cfa7761eb63be6e5959873953a0f8f686",
+      "itf_json_hash": "4d6c6d1f3e85158fb7bf700a0714bb19cb27d70a4e70ea25a44183741743f180"
+    },
+    "typed_supervision_contract/initSetupUnstash__stepSetupUnstash": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt",
+      "trace": "itf-cache/traces/typed_supervision_contract/initSetupUnstash__stepSetupUnstash.itf.json",
+      "kind": "run",
+      "main": "typed_supervision",
+      "init": "initSetupUnstash",
+      "step": "stepSetupUnstash",
+      "seed": "0x2878",
+      "max_samples": 5,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "66fae5bb6414cac7bda580c8b1b22e0cfa7761eb63be6e5959873953a0f8f686",
+      "itf_json_hash": "d9c5ddcec831095edeaf4ee7585160f537e495410161e0054d7a301a79c767c8"
+    },
+    "typed_supervision_contract/mutant/early_deferred_signal_delivery": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt",
+      "trace": "itf-cache/traces/typed_supervision_contract/mutant/early_deferred_signal_delivery.itf.json",
+      "kind": "run",
+      "main": "typed_supervision",
+      "init": "initRestartSignals",
+      "step": "stepRestartSignals",
+      "seed": "0x2818",
+      "max_samples": 1,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "66fae5bb6414cac7bda580c8b1b22e0cfa7761eb63be6e5959873953a0f8f686",
+      "itf_json_hash": "3aa45dc1ad69783796b3e8f5cf1f60fce984045a96c6dc5847fcae3b3f640709"
+    },
+    "typed_supervision_contract/mutant/ignored_unexpected_own_scheduled_restart": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt",
+      "trace": "itf-cache/traces/typed_supervision_contract/mutant/ignored_unexpected_own_scheduled_restart.itf.json",
+      "kind": "run",
+      "main": "typed_supervision",
+      "init": "initRestartSignals",
+      "step": "stepRestartSignals",
+      "seed": "0x2818",
+      "max_samples": 1,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "66fae5bb6414cac7bda580c8b1b22e0cfa7761eb63be6e5959873953a0f8f686",
+      "itf_json_hash": "fb4b5bc6d7eb4c857de2def6e23d449e01a53dfd0449f2925f95b350a3da51f3"
+    },
+    "typed_supervision_contract/mutant/missing_setup_unstash_pre_restart": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt",
+      "trace": "itf-cache/traces/typed_supervision_contract/mutant/missing_setup_unstash_pre_restart.itf.json",
+      "kind": "run",
+      "main": "typed_supervision",
+      "init": "initSetupUnstash",
+      "step": "stepSetupUnstash",
+      "seed": "0x2878",
+      "max_samples": 1,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "66fae5bb6414cac7bda580c8b1b22e0cfa7761eb63be6e5959873953a0f8f686",
+      "itf_json_hash": "0f250980407dd794019a7a0b27a2918c470ebd7631fd81ab30a8ad45e486c50c"
+    }
+  }
+}

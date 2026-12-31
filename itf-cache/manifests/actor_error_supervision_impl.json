@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "actor_error_supervision_impl/actor_error_supervision_matches_quint_spec_actor-error-loses-type-id": {
+      "spec": "crates/actor/kernel/specs/impl/actor_error_supervision_impl.qnt",
+      "trace": "itf-cache/traces/actor_error_supervision_impl/actor_error_supervision_matches_quint_spec_actor-error-loses-type-id.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2193",
+      "max_samples": 25,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "773625172cd843ae80e1155b8a773e6642a7184e816470c9c6c654e9773a5496",
+      "itf_json_hash": "61440fd6fdd298e85ac4ed739492dd64e761754e0a4a107a7e42ab41887e15f5"
+    },
+    "actor_error_supervision_impl/actor_error_supervision_matches_quint_spec_no-catcher-drops-actor-error": {
+      "spec": "crates/actor/kernel/specs/impl/actor_error_supervision_impl.qnt",
+      "trace": "itf-cache/traces/actor_error_supervision_impl/actor_error_supervision_matches_quint_spec_no-catcher-drops-actor-error.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2193",
+      "max_samples": 25,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "773625172cd843ae80e1155b8a773e6642a7184e816470c9c6c654e9773a5496",
+      "itf_json_hash": "e4084ac160ad7b6d10159199a5a233bee313440effc6cf5bd9207085e7c074e9"
+    },
+    "actor_error_supervision_impl/actor_error_supervision_matches_quint_spec_returned-panic-stays-an-error": {
+      "spec": "crates/actor/kernel/specs/impl/actor_error_supervision_impl.qnt",
+      "trace": "itf-cache/traces/actor_error_supervision_impl/actor_error_supervision_matches_quint_spec_returned-panic-stays-an-error.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2193",
+      "max_samples": 25,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "773625172cd843ae80e1155b8a773e6642a7184e816470c9c6c654e9773a5496",
+      "itf_json_hash": "0c1da986499f32246047bef52fc6e2b9133c1b5765d0de4935be78b6b07b031a"
+    },
+    "actor_error_supervision_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/actor_error_supervision_impl.qnt",
+      "trace": "itf-cache/traces/actor_error_supervision_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "773625172cd843ae80e1155b8a773e6642a7184e816470c9c6c654e9773a5496",
+      "itf_json_hash": "043aed7e22e515116afe1bb97d157ff996d704b6fec45aff1e7c609d0799c42e"
+    }
+  }
+}

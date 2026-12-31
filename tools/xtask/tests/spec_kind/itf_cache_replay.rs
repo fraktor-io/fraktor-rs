@@ -66,13 +66,15 @@ where
     .parent()
     .and_then(Path::parent)
     .ok_or_else(|| format!("cannot resolve repo root from {}", manifest_dir.display()))?;
-  let manifest_raw = fs::read_to_string(repo_root.join("itf-cache/manifest.json"))
-    .map_err(|e| format!("read itf-cache/manifest.json: {e}"))?;
-  let manifest: Value = serde_json::from_str(&manifest_raw).map_err(|e| format!("parse manifest: {e}"))?;
+  let (stem, _) = entry_id.split_once('/').ok_or_else(|| format!("entry `{entry_id}` has no spec stem"))?;
+  let manifest_rel = format!("{}/{stem}.json", itf_cache_domain::DEFAULT_MANIFEST_DIR_REL);
+  let manifest_raw =
+    fs::read_to_string(repo_root.join(&manifest_rel)).map_err(|e| format!("read {manifest_rel}: {e}"))?;
+  let manifest: Value = serde_json::from_str(&manifest_raw).map_err(|e| format!("parse {manifest_rel}: {e}"))?;
   let entry = manifest
     .get("entries")
     .and_then(|e| e.get(entry_id))
-    .ok_or_else(|| format!("missing manifest entry `{entry_id}`"))?;
+    .ok_or_else(|| format!("missing entry `{entry_id}` in {manifest_rel}"))?;
   let spec_rel = entry.get("spec").and_then(Value::as_str).ok_or_else(|| "missing spec".to_owned())?;
   let trace_rel = entry.get("trace").and_then(Value::as_str).ok_or_else(|| "missing trace".to_owned())?;
   let want_qnt =

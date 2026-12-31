@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "selection_cellless_anchor_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/selection_cellless_anchor_contract.qnt",
+      "trace": "itf-cache/traces/selection_cellless_anchor_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "f6572dca8a1ce8f8794a5bf18d8076555cf47e21c3abbdd1e128f4e63150224e",
+      "itf_json_hash": "76dfeaa0f05b78ca71482f5ac7027b29623beb0c3f5ba235a702ac8644403510"
+    },
+    "selection_cellless_anchor_contract/stepBugFunction": {
+      "spec": "crates/actor/kernel/specs/interface/selection_cellless_anchor_contract.qnt",
+      "trace": "itf-cache/traces/selection_cellless_anchor_contract/stepBugFunction.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugFunction",
+      "seed": "0x1919",
+      "max_samples": 51,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "f6572dca8a1ce8f8794a5bf18d8076555cf47e21c3abbdd1e128f4e63150224e",
+      "itf_json_hash": "70e3455e0f1f7ba151d63be138830228269a38204ff1f9be420cc24ad5d69430"
+    },
+    "selection_cellless_anchor_contract/stepBugReply": {
+      "spec": "crates/actor/kernel/specs/interface/selection_cellless_anchor_contract.qnt",
+      "trace": "itf-cache/traces/selection_cellless_anchor_contract/stepBugReply.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugReply",
+      "seed": "0x1919",
+      "max_samples": 53,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "f6572dca8a1ce8f8794a5bf18d8076555cf47e21c3abbdd1e128f4e63150224e",
+      "itf_json_hash": "00000158a714efa9fcc5ea8ef2f9e302843489084d856af880ac83218bf6e517"
+    },
+    "selection_cellless_anchor_contract/stepBugScatterGather": {
+      "spec": "crates/actor/kernel/specs/interface/selection_cellless_anchor_contract.qnt",
+      "trace": "itf-cache/traces/selection_cellless_anchor_contract/stepBugScatterGather.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugScatterGather",
+      "seed": "0x1919",
+      "max_samples": 51,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "f6572dca8a1ce8f8794a5bf18d8076555cf47e21c3abbdd1e128f4e63150224e",
+      "itf_json_hash": "174a0fba57fe49a92c361d8c5c7533a0bfb79cc4dcd67b1597c1d872a820eca8"
+    }
+  }
+}

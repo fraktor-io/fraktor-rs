@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "remote_compression_advertise_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_advertise_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2600",
+      "max_samples": 15,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "a7a2063045bb6da4a104bbaa79175d84473fd1873b27ffb148af5b529dfac662",
+      "itf_json_hash": "f2ca0e9a24f1dce5818667d16a7fad19c0efb59f4256f2453b5d5bc05c9982b8"
+    },
+    "remote_compression_advertise_contract/initCountsEmptyManifest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_advertise_contract/initCountsEmptyManifest.itf.json",
+      "kind": "run",
+      "init": "initCountsEmptyManifest",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "a7a2063045bb6da4a104bbaa79175d84473fd1873b27ffb148af5b529dfac662",
+      "itf_json_hash": "8909b91bfd64a47cefec4eb14787dac972bab983491b2ed410bedd10a36a408b"
+    },
+    "remote_compression_advertise_contract/initIgnoresEarlyLookup": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_advertise_contract/initIgnoresEarlyLookup.itf.json",
+      "kind": "run",
+      "init": "initIgnoresEarlyLookup",
+      "seed": "0x2600",
+      "max_samples": 15,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "a7a2063045bb6da4a104bbaa79175d84473fd1873b27ffb148af5b529dfac662",
+      "itf_json_hash": "1451cb8c4ff5335480d1d0afdf5899e787f54374a69ca6efc3c2cf982fbc2343"
+    },
+    "remote_compression_advertise_contract/initIgnoresUnknownId": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_advertise_contract/initIgnoresUnknownId.itf.json",
+      "kind": "run",
+      "init": "initIgnoresUnknownId",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "a7a2063045bb6da4a104bbaa79175d84473fd1873b27ffb148af5b529dfac662",
+      "itf_json_hash": "4b0010188125959026e5a13adafb3fcb9104e0cd28513d92ac24aa816ba320ed"
+    },
+    "remote_compression_advertise_contract/initKeepsCountsOfEarlierPeer": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_advertise_contract/initKeepsCountsOfEarlierPeer.itf.json",
+      "kind": "run",
+      "init": "initKeepsCountsOfEarlierPeer",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "a7a2063045bb6da4a104bbaa79175d84473fd1873b27ffb148af5b529dfac662",
+      "itf_json_hash": "cdc4f78bf5cd0052c815acd133f1a0207fc50da934e9ed08eff59a67fbc266e2"
+    },
+    "remote_compression_advertise_contract/initOffersToIdlePeer": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_advertise_contract/initOffersToIdlePeer.itf.json",
+      "kind": "run",
+      "init": "initOffersToIdlePeer",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "a7a2063045bb6da4a104bbaa79175d84473fd1873b27ffb148af5b529dfac662",
+      "itf_json_hash": "f4c64753f4305c5999e3badf2729fe6306c08145b8deede312c6a631dc0489f8"
+    },
+    "remote_compression_advertise_contract/initOffersWithoutLane": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_advertise_contract/initOffersWithoutLane.itf.json",
+      "kind": "run",
+      "init": "initOffersWithoutLane",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "a7a2063045bb6da4a104bbaa79175d84473fd1873b27ffb148af5b529dfac662",
+      "itf_json_hash": "2947d16618961767cce86f25e5e5c5e7189c5096992f62d8b89a25b194284883"
+    },
+    "remote_compression_advertise_contract/initRefreshesTableOnResend": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_advertise_contract/initRefreshesTableOnResend.itf.json",
+      "kind": "run",
+      "init": "initRefreshesTableOnResend",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "a7a2063045bb6da4a104bbaa79175d84473fd1873b27ffb148af5b529dfac662",
+      "itf_json_hash": "395b38f77d2ab052d95cb205cc1a52f9189797653974bd5ecd09c29d33dfd2aa"
+    },
+    "remote_compression_advertise_contract/initResendsForever": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_advertise_contract/initResendsForever.itf.json",
+      "kind": "run",
+      "init": "initResendsForever",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "a7a2063045bb6da4a104bbaa79175d84473fd1873b27ffb148af5b529dfac662",
+      "itf_json_hash": "e06f4b86af2d0bf3461e4d1cc4a4ea6d83a6bc4f16d3dab5afde0b09f6ff7a7b"
+    },
+    "remote_compression_advertise_contract/initRetainsEarlyLookup": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_advertise_contract/initRetainsEarlyLookup.itf.json",
+      "kind": "run",
+      "init": "initRetainsEarlyLookup",
+      "seed": "0x2879",
+      "max_samples": 8,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "a7a2063045bb6da4a104bbaa79175d84473fd1873b27ffb148af5b529dfac662",
+      "itf_json_hash": "46d73152935baf31e309fd6fe1c72357326cbda3c77d19ffe1365a6b79e44d54"
+    }
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "remoting_terminator_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/remoting_terminator_contract.qnt",
+      "trace": "itf-cache/traces/remoting_terminator_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x453",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "789ab7c7522c49045634180968712426636c0227c944ef1fa2259a4ceb45d968",
+      "itf_json_hash": "7173ea4f69e389994adc2cd064222e3e8c50711c19d7098bef24936ba9564a9f"
+    },
+    "remoting_terminator_contract/mutantDropStep": {
+      "spec": "crates/remote/kernel/specs/interface/remoting_terminator_contract.qnt",
+      "trace": "itf-cache/traces/remoting_terminator_contract/mutantDropStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantDropStep",
+      "seed": "0x453",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "789ab7c7522c49045634180968712426636c0227c944ef1fa2259a4ceb45d968",
+      "itf_json_hash": "fffe513f00ac737b223838581a2936f24782650e1f1876e7cd56b9f504f15638"
+    },
+    "remoting_terminator_contract/mutantFlushStep": {
+      "spec": "crates/remote/kernel/specs/interface/remoting_terminator_contract.qnt",
+      "trace": "itf-cache/traces/remoting_terminator_contract/mutantFlushStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantFlushStep",
+      "seed": "0x453",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "789ab7c7522c49045634180968712426636c0227c944ef1fa2259a4ceb45d968",
+      "itf_json_hash": "d0ca100ae21fb9faf782165c5c92b0c0fc7797f622876bb5c7bbe5a98b4fe33c"
+    },
+    "remoting_terminator_contract/mutantRegisterBeforeInternals": {
+      "spec": "crates/remote/kernel/specs/interface/remoting_terminator_contract.qnt",
+      "trace": "itf-cache/traces/remoting_terminator_contract/mutantRegisterBeforeInternals.itf.json",
+      "kind": "run",
+      "init": "mutantRegisterBeforeInternals",
+      "step": "step",
+      "seed": "0x453",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "789ab7c7522c49045634180968712426636c0227c944ef1fa2259a4ceb45d968",
+      "itf_json_hash": "a3ad9a2e25ad8d628506dbc3ca5f4ff589f978374e1b3299e1eb79f41540b1b8"
+    }
+  }
+}

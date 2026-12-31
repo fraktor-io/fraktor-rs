@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "remote_compression_wire_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_wire_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_wire_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "90055c3f23a1c7f983225f338de8becae6b45c6ff4b4e6e50a6dca0ad03d6802",
+      "itf_json_hash": "0dbbc78e3c1037921cb1f3c84cb1fe7b533ec9f2e92d005b519c1b990ee30d29"
+    },
+    "remote_compression_wire_contract/initInstallsForeignTable": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_wire_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_wire_contract/initInstallsForeignTable.itf.json",
+      "kind": "run",
+      "init": "initInstallsForeignTable",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "90055c3f23a1c7f983225f338de8becae6b45c6ff4b4e6e50a6dca0ad03d6802",
+      "itf_json_hash": "dc6651d5bb979a5d0ddc69f8082a54c1343157e490cf3fd5a9a1b13933fd1fe9"
+    },
+    "remote_compression_wire_contract/initRefusesEarlierSender": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_wire_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_wire_contract/initRefusesEarlierSender.itf.json",
+      "kind": "run",
+      "init": "initRefusesEarlierSender",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "90055c3f23a1c7f983225f338de8becae6b45c6ff4b4e6e50a6dca0ad03d6802",
+      "itf_json_hash": "fa315c4a31cbe64d23a56e27eb2b117effe5a81a4359b7330b12e179544ea6ee"
+    },
+    "remote_compression_wire_contract/initRefusesTableBeforeAck": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_wire_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_wire_contract/initRefusesTableBeforeAck.itf.json",
+      "kind": "run",
+      "init": "initRefusesTableBeforeAck",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "90055c3f23a1c7f983225f338de8becae6b45c6ff4b4e6e50a6dca0ad03d6802",
+      "itf_json_hash": "22441c146ca609d00df70b15e58a5aa1a585766b2684f061f585595dc055156f"
+    },
+    "remote_compression_wire_contract/initResolvesClosedTable": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_wire_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_wire_contract/initResolvesClosedTable.itf.json",
+      "kind": "run",
+      "init": "initResolvesClosedTable",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "90055c3f23a1c7f983225f338de8becae6b45c6ff4b4e6e50a6dca0ad03d6802",
+      "itf_json_hash": "f34c87ff98b0b3c9af64f304f255bffb6e26a851129035fcdfe6f41f07cd5871"
+    },
+    "remote_compression_wire_contract/initSendsLiteralWithTable": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_wire_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_wire_contract/initSendsLiteralWithTable.itf.json",
+      "kind": "run",
+      "init": "initSendsLiteralWithTable",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "90055c3f23a1c7f983225f338de8becae6b45c6ff4b4e6e50a6dca0ad03d6802",
+      "itf_json_hash": "18e43eb9bd1a10bc8ce9defd20d5add5df75b2b2ea363d137e626747ca2fd09f"
+    },
+    "remote_compression_wire_contract/initTakesAckOfEarlierSender": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_wire_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_wire_contract/initTakesAckOfEarlierSender.itf.json",
+      "kind": "run",
+      "init": "initTakesAckOfEarlierSender",
+      "seed": "0x2879",
+      "max_samples": 60,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "90055c3f23a1c7f983225f338de8becae6b45c6ff4b4e6e50a6dca0ad03d6802",
+      "itf_json_hash": "b647cd39ee3cb6c72423c8040881720ebefa951da7756e303f558c5a4ded5426"
+    },
+    "remote_compression_wire_contract/initWithholdsAck": {
+      "spec": "crates/remote/kernel/specs/interface/remote_compression_wire_contract.qnt",
+      "trace": "itf-cache/traces/remote_compression_wire_contract/initWithholdsAck.itf.json",
+      "kind": "run",
+      "init": "initWithholdsAck",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "90055c3f23a1c7f983225f338de8becae6b45c6ff4b4e6e50a6dca0ad03d6802",
+      "itf_json_hash": "715688a2cee6e01ea3cc33dc150a664414ff7500203649e4eaa3860050374a5c"
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "address_terminated_impl/address_terminated_rejects_each_mutant_child-is-not-confirmed": {
+      "spec": "crates/actor/kernel/specs/impl/address_terminated_impl.qnt",
+      "trace": "itf-cache/traces/address_terminated_impl/address_terminated_rejects_each_mutant_child-is-not-confirmed.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x37848",
+      "max_samples": 25,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "cba92c9ce394065cb40c54efb839d2ad6dc96234f6c22726eaa7c493075ccf3f",
+      "itf_json_hash": "24abaaf1cae088aaaf79e90d33596e1b1105ebeb36a24bd29c59f2c1b64ddd30"
+    },
+    "address_terminated_impl/address_terminated_rejects_each_mutant_dead-watcher-stays": {
+      "spec": "crates/actor/kernel/specs/impl/address_terminated_impl.qnt",
+      "trace": "itf-cache/traces/address_terminated_impl/address_terminated_rejects_each_mutant_dead-watcher-stays.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x37848",
+      "max_samples": 25,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "cba92c9ce394065cb40c54efb839d2ad6dc96234f6c22726eaa7c493075ccf3f",
+      "itf_json_hash": "4dbc8f9a2af641f0f94a06b08166a72270d5e66b59c2e77ef040959829a5dabd"
+    },
+    "address_terminated_impl/address_terminated_rejects_each_mutant_stopped-watcher-stays-subscribed": {
+      "spec": "crates/actor/kernel/specs/impl/address_terminated_impl.qnt",
+      "trace": "itf-cache/traces/address_terminated_impl/address_terminated_rejects_each_mutant_stopped-watcher-stays-subscribed.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x37848",
+      "max_samples": 25,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "cba92c9ce394065cb40c54efb839d2ad6dc96234f6c22726eaa7c493075ccf3f",
+      "itf_json_hash": "896924de2d7e9cd6f1c0786f9f47f3aeaff0abbb60456710a442192076a04146"
+    },
+    "address_terminated_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/address_terminated_impl.qnt",
+      "trace": "itf-cache/traces/address_terminated_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x37848",
+      "max_samples": 25,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "cba92c9ce394065cb40c54efb839d2ad6dc96234f6c22726eaa7c493075ccf3f",
+      "itf_json_hash": "c1cb40137fb51ce52d546c7b15b61c103458fbf84379e8d02df99592b5d9c1e4"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "calling_thread_start_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_start_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_start_impl/init.itf.json",
+      "kind": "run",
+      "main": "calling_thread_start_impl",
+      "init": "init",
+      "seed": "0x2658",
+      "max_samples": 100,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "7a7a8ea0ea9f83d55fe3182344d5b8eff91c0c8368f2543bdf9b56fc0b577d1b",
+      "itf_json_hash": "d217c24f4931ec0668eb15fb5c46461bb54c02cac7241174b38a19baf2121498"
+    },
+    "calling_thread_start_impl/initCreateOnly": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_start_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_start_impl/initCreateOnly.itf.json",
+      "kind": "run",
+      "init": "initCreateOnly",
+      "seed": "0x2406",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7a7a8ea0ea9f83d55fe3182344d5b8eff91c0c8368f2543bdf9b56fc0b577d1b",
+      "itf_json_hash": "22cf827a53f1edbba6323311a0528f628acb0e4f0cf4e5c407e321603e7d1221"
+    }
+  }
+}

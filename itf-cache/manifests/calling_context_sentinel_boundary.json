@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "calling_context_sentinel_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/calling_context_sentinel_boundary.qnt",
+      "trace": "itf-cache/traces/calling_context_sentinel_boundary/init.itf.json",
+      "kind": "run",
+      "main": "calling_context_sentinel_boundary",
+      "init": "init",
+      "seed": "0x2456",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "ceff3b6607d63f9acf84f5589802b0eb8f7a12c06abc25ea6a6704f79fef970b",
+      "itf_json_hash": "240c65b2ac9953994125f1373467a4a164aca681f33b4a6d2a5829f7e7e9ae48"
+    },
+    "calling_context_sentinel_boundary/mutantStepSecondTakesOfFirst": {
+      "spec": "crates/actor/kernel/specs/boundary/calling_context_sentinel_boundary.qnt",
+      "trace": "itf-cache/traces/calling_context_sentinel_boundary/mutantStepSecondTakesOfFirst.itf.json",
+      "kind": "run",
+      "main": "calling_context_sentinel_boundary",
+      "init": "init",
+      "step": "mutantStepSecondTakesOfFirst",
+      "seed": "0x2456",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "ceff3b6607d63f9acf84f5589802b0eb8f7a12c06abc25ea6a6704f79fef970b",
+      "itf_json_hash": "bef12b698b5f561a4e0ab4cf4259378e7635ccb13e548a8456790a76f3f18071"
+    }
+  }
+}

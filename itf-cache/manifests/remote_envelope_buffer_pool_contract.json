@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "remote_envelope_buffer_pool_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt",
+      "trace": "itf-cache/traces/remote_envelope_buffer_pool_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2803",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "2e5ec4485bc4d8588fbd310809498fc7da4ee2909226f1acdb5c85f21802fae0",
+      "itf_json_hash": "74db4374e644098365c0db9b78f24ffeffa0d63e54e7a749dd056208ab5cc3f8"
+    },
+    "remote_envelope_buffer_pool_contract/initIgnoresTheMaximum": {
+      "spec": "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt",
+      "trace": "itf-cache/traces/remote_envelope_buffer_pool_contract/initIgnoresTheMaximum.itf.json",
+      "kind": "run",
+      "init": "initIgnoresTheMaximum",
+      "step": "step",
+      "seed": "0x2803",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "2e5ec4485bc4d8588fbd310809498fc7da4ee2909226f1acdb5c85f21802fae0",
+      "itf_json_hash": "9ae2e53391e11fa4d6ddf4494a2cbf68dd4596ea9a35a518014dbe9507fe8b34"
+    },
+    "remote_envelope_buffer_pool_contract/initKeepsContents": {
+      "spec": "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt",
+      "trace": "itf-cache/traces/remote_envelope_buffer_pool_contract/initKeepsContents.itf.json",
+      "kind": "run",
+      "init": "initKeepsContents",
+      "step": "step",
+      "seed": "0x2803",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "2e5ec4485bc4d8588fbd310809498fc7da4ee2909226f1acdb5c85f21802fae0",
+      "itf_json_hash": "85adea8d09340f8c57e60d6a774ed885b3b63db9d24c17119e105ecbea38596b"
+    },
+    "remote_envelope_buffer_pool_contract/initLosesTheBufferOfAFailure": {
+      "spec": "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt",
+      "trace": "itf-cache/traces/remote_envelope_buffer_pool_contract/initLosesTheBufferOfAFailure.itf.json",
+      "kind": "run",
+      "init": "initLosesTheBufferOfAFailure",
+      "step": "step",
+      "seed": "0x2803",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "2e5ec4485bc4d8588fbd310809498fc7da4ee2909226f1acdb5c85f21802fae0",
+      "itf_json_hash": "086492c13696f19a5bd15485f19b8c3ea0a6923c99687144a869250e8185afcd"
+    },
+    "remote_envelope_buffer_pool_contract/initPoolsTheAbandoned": {
+      "spec": "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt",
+      "trace": "itf-cache/traces/remote_envelope_buffer_pool_contract/initPoolsTheAbandoned.itf.json",
+      "kind": "run",
+      "init": "initPoolsTheAbandoned",
+      "step": "step",
+      "seed": "0x2803",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "2e5ec4485bc4d8588fbd310809498fc7da4ee2909226f1acdb5c85f21802fae0",
+      "itf_json_hash": "d867d37d3e2def1d3e1e52c2284b71d3174324079342e918bde9e22796cbbd91"
+    }
+  }
+}

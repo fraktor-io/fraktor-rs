@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "unfold_resource_detached_cleanup_contract/cancelAndSystemDropStillClosesTest": {
+      "spec": "crates/stream/kernel/specs/interface/unfold_resource_detached_cleanup_contract.qnt",
+      "trace": "itf-cache/traces/unfold_resource_detached_cleanup_contract/cancelAndSystemDropStillClosesTest.itf.json",
+      "kind": "test",
+      "test": "cancelAndSystemDropStillClosesTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "049b3108c94d9114f53977650d96f6bf1e0fe22f5d6c03add203ab193b0f3cf3",
+      "itf_json_hash": "4af6e1eb950e422c6c265d4842d61ead2a5b34c4e8015023ae7f95b61c2876bf"
+    },
+    "unfold_resource_detached_cleanup_contract/cancelAndSystemDropWitnessTest": {
+      "spec": "crates/stream/kernel/specs/interface/unfold_resource_detached_cleanup_contract.qnt",
+      "trace": "itf-cache/traces/unfold_resource_detached_cleanup_contract/cancelAndSystemDropWitnessTest.itf.json",
+      "kind": "test",
+      "test": "cancelAndSystemDropWitnessTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "049b3108c94d9114f53977650d96f6bf1e0fe22f5d6c03add203ab193b0f3cf3",
+      "itf_json_hash": "4af6e1eb950e422c6c265d4842d61ead2a5b34c4e8015023ae7f95b61c2876bf"
+    },
+    "unfold_resource_detached_cleanup_contract/cancelAndWakeUnderLockClosesWithoutReentrancyTest": {
+      "spec": "crates/stream/kernel/specs/interface/unfold_resource_detached_cleanup_contract.qnt",
+      "trace": "itf-cache/traces/unfold_resource_detached_cleanup_contract/cancelAndWakeUnderLockClosesWithoutReentrancyTest.itf.json",
+      "kind": "test",
+      "test": "cancelAndWakeUnderLockClosesWithoutReentrancyTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "049b3108c94d9114f53977650d96f6bf1e0fe22f5d6c03add203ab193b0f3cf3",
+      "itf_json_hash": "2be61de74306737cd10092ac0ca914942b838a01c58b6f5c1f4bb9004a0cf9b3"
+    },
+    "unfold_resource_detached_cleanup_contract/cancelAndWakeUnderLockWitnessTest": {
+      "spec": "crates/stream/kernel/specs/interface/unfold_resource_detached_cleanup_contract.qnt",
+      "trace": "itf-cache/traces/unfold_resource_detached_cleanup_contract/cancelAndWakeUnderLockWitnessTest.itf.json",
+      "kind": "test",
+      "test": "cancelAndWakeUnderLockWitnessTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "049b3108c94d9114f53977650d96f6bf1e0fe22f5d6c03add203ab193b0f3cf3",
+      "itf_json_hash": "2be61de74306737cd10092ac0ca914942b838a01c58b6f5c1f4bb9004a0cf9b3"
+    },
+    "unfold_resource_detached_cleanup_contract/init": {
+      "spec": "crates/stream/kernel/specs/interface/unfold_resource_detached_cleanup_contract.qnt",
+      "trace": "itf-cache/traces/unfold_resource_detached_cleanup_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "049b3108c94d9114f53977650d96f6bf1e0fe22f5d6c03add203ab193b0f3cf3",
+      "itf_json_hash": "7b0f40085d752b726ef0b47a1a0a69a77b8c2494ca5c9add45480e8d9ae92af9"
+    },
+    "unfold_resource_detached_cleanup_contract/mutant/BugDropDiscardsClose": {
+      "spec": "crates/stream/kernel/specs/interface/unfold_resource_detached_cleanup_contract.qnt",
+      "trace": "itf-cache/traces/unfold_resource_detached_cleanup_contract/mutant/BugDropDiscardsClose.itf.json",
+      "kind": "test",
+      "test": "cancelAndSystemDropWitnessTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "049b3108c94d9114f53977650d96f6bf1e0fe22f5d6c03add203ab193b0f3cf3",
+      "itf_json_hash": "1eb101ed455bdfa77df3318df4d9a6848bb0bf30d9af348aa2f695a01f6388d9"
+    },
+    "unfold_resource_detached_cleanup_contract/mutant/BugInlineWakeUnderLockReenters": {
+      "spec": "crates/stream/kernel/specs/interface/unfold_resource_detached_cleanup_contract.qnt",
+      "trace": "itf-cache/traces/unfold_resource_detached_cleanup_contract/mutant/BugInlineWakeUnderLockReenters.itf.json",
+      "kind": "test",
+      "test": "cancelAndWakeUnderLockWitnessTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "049b3108c94d9114f53977650d96f6bf1e0fe22f5d6c03add203ab193b0f3cf3",
+      "itf_json_hash": "7b563ffe91b1767c852fb9ce0df8768d61f75257396f95413e836e7b14447469"
+    },
+    "unfold_resource_detached_cleanup_contract/restsAfterTheSystemDropTest": {
+      "spec": "crates/stream/kernel/specs/interface/unfold_resource_detached_cleanup_contract.qnt",
+      "trace": "itf-cache/traces/unfold_resource_detached_cleanup_contract/restsAfterTheSystemDropTest.itf.json",
+      "kind": "test",
+      "test": "restsAfterTheSystemDropTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "049b3108c94d9114f53977650d96f6bf1e0fe22f5d6c03add203ab193b0f3cf3",
+      "itf_json_hash": "78adbee9cf89a0bdd3ffc80a465bb478bf60e0a653e7b3ee74d3d96b6ad29def"
+    },
+    "unfold_resource_detached_cleanup_contract/restsAfterTheWakeTest": {
+      "spec": "crates/stream/kernel/specs/interface/unfold_resource_detached_cleanup_contract.qnt",
+      "trace": "itf-cache/traces/unfold_resource_detached_cleanup_contract/restsAfterTheWakeTest.itf.json",
+      "kind": "test",
+      "test": "restsAfterTheWakeTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "049b3108c94d9114f53977650d96f6bf1e0fe22f5d6c03add203ab193b0f3cf3",
+      "itf_json_hash": "e5cd7a93f859a522cc4074b2dec45bd2a31e9e1daa484a5c3d9f59e63852d912"
+    }
+  }
+}

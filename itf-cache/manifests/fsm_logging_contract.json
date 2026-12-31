@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "fsm_logging_contract/depthZeroRecordsNothingTest": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_logging_contract.qnt",
+      "trace": "itf-cache/traces/fsm_logging_contract/depthZeroRecordsNothingTest.itf.json",
+      "kind": "test",
+      "test": "depthZeroRecordsNothingTest",
+      "seed": "0x2474",
+      "max_samples": 1,
+      "qnt_closure_hash": "4edc321ca5652f31b5b9537564a20e7e5ef76f692f1eeb264a86552536ede1d3",
+      "itf_json_hash": "1579a70df087f3992e53c1bab723ef21fa7bd7b28a2a55b61be38115d1e43f3c"
+    },
+    "fsm_logging_contract/disabledDebugLinesTest": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_logging_contract.qnt",
+      "trace": "itf-cache/traces/fsm_logging_contract/disabledDebugLinesTest.itf.json",
+      "kind": "test",
+      "test": "disabledDebugLinesTest",
+      "seed": "0x2474",
+      "max_samples": 1,
+      "qnt_closure_hash": "4edc321ca5652f31b5b9537564a20e7e5ef76f692f1eeb264a86552536ede1d3",
+      "itf_json_hash": "5a63e36d3169800adeb86f2e8548812be1e9033dc5071732b3bd0a6358f86350"
+    },
+    "fsm_logging_contract/disabledDebugLinesTest_ignore-debug-config": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_logging_contract.qnt",
+      "trace": "itf-cache/traces/fsm_logging_contract/disabledDebugLinesTest_ignore-debug-config.itf.json",
+      "kind": "test",
+      "test": "disabledDebugLinesTest",
+      "seed": "0x2474",
+      "max_samples": 1,
+      "qnt_closure_hash": "4edc321ca5652f31b5b9537564a20e7e5ef76f692f1eeb264a86552536ede1d3",
+      "itf_json_hash": "1c2249fd5ef2fb610182e34bc696d0dcb85905b2650ff6a62c7cac82ceb35492"
+    },
+    "fsm_logging_contract/enableOnlyDebugLinesTest": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_logging_contract.qnt",
+      "trace": "itf-cache/traces/fsm_logging_contract/enableOnlyDebugLinesTest.itf.json",
+      "kind": "test",
+      "test": "enableOnlyDebugLinesTest",
+      "seed": "0x2474",
+      "max_samples": 1,
+      "qnt_closure_hash": "4edc321ca5652f31b5b9537564a20e7e5ef76f692f1eeb264a86552536ede1d3",
+      "itf_json_hash": "bca8f591280f91c91fddbf727d3969682127ad44fd1e6bddb696716f6519306c"
+    },
+    "fsm_logging_contract/enableOnlyDebugLinesTest_enable-only-is-a-plain-fsm": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_logging_contract.qnt",
+      "trace": "itf-cache/traces/fsm_logging_contract/enableOnlyDebugLinesTest_enable-only-is-a-plain-fsm.itf.json",
+      "kind": "test",
+      "test": "enableOnlyDebugLinesTest",
+      "seed": "0x2474",
+      "max_samples": 1,
+      "qnt_closure_hash": "4edc321ca5652f31b5b9537564a20e7e5ef76f692f1eeb264a86552536ede1d3",
+      "itf_json_hash": "908a20374b68bce5a047c9b371be74b2c31e76b7e43d8dd6d40c3728198bcd79"
+    },
+    "fsm_logging_contract/enabledDebugLinesTest": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_logging_contract.qnt",
+      "trace": "itf-cache/traces/fsm_logging_contract/enabledDebugLinesTest.itf.json",
+      "kind": "test",
+      "test": "enabledDebugLinesTest",
+      "seed": "0x2474",
+      "max_samples": 1,
+      "qnt_closure_hash": "4edc321ca5652f31b5b9537564a20e7e5ef76f692f1eeb264a86552536ede1d3",
+      "itf_json_hash": "0b69b7ff212a3e7c5b4f864ffc9a9f31cd0131bc5180ce807a414b0675c0fd67"
+    },
+    "fsm_logging_contract/infoLevelDoesNotPublishDebugTest": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_logging_contract.qnt",
+      "trace": "itf-cache/traces/fsm_logging_contract/infoLevelDoesNotPublishDebugTest.itf.json",
+      "kind": "test",
+      "test": "infoLevelDoesNotPublishDebugTest",
+      "seed": "0x2474",
+      "max_samples": 1,
+      "qnt_closure_hash": "4edc321ca5652f31b5b9537564a20e7e5ef76f692f1eeb264a86552536ede1d3",
+      "itf_json_hash": "b132195e7d121e0ffba631c7c8a2f3ec7ebad0086575bff87dbe66ec06315ff3"
+    },
+    "fsm_logging_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_logging_contract.qnt",
+      "trace": "itf-cache/traces/fsm_logging_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "4edc321ca5652f31b5b9537564a20e7e5ef76f692f1eeb264a86552536ede1d3",
+      "itf_json_hash": "132dc2b7e8c704e16b1574f069df5032e5de30355cde9ad6cd97ae5d5cc2180a"
+    },
+    "fsm_logging_contract/plainFsmDoesNotLogTest": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_logging_contract.qnt",
+      "trace": "itf-cache/traces/fsm_logging_contract/plainFsmDoesNotLogTest.itf.json",
+      "kind": "test",
+      "test": "plainFsmDoesNotLogTest",
+      "seed": "0x2474",
+      "max_samples": 1,
+      "qnt_closure_hash": "4edc321ca5652f31b5b9537564a20e7e5ef76f692f1eeb264a86552536ede1d3",
+      "itf_json_hash": "f46aa4a27fdf7a5ffd0666b53e3fcba0149d09260744096cb0f42cde6b18160a"
+    },
+    "fsm_logging_contract/rollingLogHandsOutLatestEventsTest": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_logging_contract.qnt",
+      "trace": "itf-cache/traces/fsm_logging_contract/rollingLogHandsOutLatestEventsTest.itf.json",
+      "kind": "test",
+      "test": "rollingLogHandsOutLatestEventsTest",
+      "seed": "0x2474",
+      "max_samples": 1,
+      "qnt_closure_hash": "4edc321ca5652f31b5b9537564a20e7e5ef76f692f1eeb264a86552536ede1d3",
+      "itf_json_hash": "2b535f6a8b8f391384e78725446a335b64888459abe8d08dbcf617c02edf23c9"
+    },
+    "fsm_logging_contract/rollingLogHandsOutLatestEventsTest_return-newest-events-first": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_logging_contract.qnt",
+      "trace": "itf-cache/traces/fsm_logging_contract/rollingLogHandsOutLatestEventsTest_return-newest-events-first.itf.json",
+      "kind": "test",
+      "test": "rollingLogHandsOutLatestEventsTest",
+      "seed": "0x2474",
+      "max_samples": 1,
+      "qnt_closure_hash": "4edc321ca5652f31b5b9537564a20e7e5ef76f692f1eeb264a86552536ede1d3",
+      "itf_json_hash": "014aefcdbdf1f4a516cc706ca5756863bf4c5a66fe0d0ee039f84714d7025139"
+    }
+  }
+}

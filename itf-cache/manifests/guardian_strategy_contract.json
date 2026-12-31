@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "guardian_strategy_contract/guardian_strategy_matches_quint_spec_a-guardian-that-escalates-goes-on": {
+      "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
+      "trace": "itf-cache/traces/guardian_strategy_contract/guardian_strategy_matches_quint_spec_a-guardian-that-escalates-goes-on.itf.json",
+      "kind": "run",
+      "main": "guardian_strategy",
+      "init": "init",
+      "seed": "0x2606",
+      "max_samples": 24,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "34031057fb29201def9a82afda894e0dfc190641d8263b8c2dc39700763d041d",
+      "itf_json_hash": "ca26b75549f9892384bdb7d286ece44d3d0b3854fce9d99ac89989064c55cffb"
+    },
+    "guardian_strategy_contract/guardian_strategy_matches_quint_spec_the-first-child-decides-for-system": {
+      "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
+      "trace": "itf-cache/traces/guardian_strategy_contract/guardian_strategy_matches_quint_spec_the-first-child-decides-for-system.itf.json",
+      "kind": "run",
+      "main": "guardian_strategy",
+      "init": "init",
+      "seed": "0x2606",
+      "max_samples": 40,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "34031057fb29201def9a82afda894e0dfc190641d8263b8c2dc39700763d041d",
+      "itf_json_hash": "f7972f7de564ee885160ad19ea5f2a3c21b01517bf4b4a215eac521b73e001bd"
+    },
+    "guardian_strategy_contract/guardian_strategy_matches_quint_spec_the-setup-decides-for-both": {
+      "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
+      "trace": "itf-cache/traces/guardian_strategy_contract/guardian_strategy_matches_quint_spec_the-setup-decides-for-both.itf.json",
+      "kind": "run",
+      "main": "guardian_strategy",
+      "init": "init",
+      "seed": "0x2606",
+      "max_samples": 40,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "34031057fb29201def9a82afda894e0dfc190641d8263b8c2dc39700763d041d",
+      "itf_json_hash": "98138a93e8684b794779bb0642e8bdcff0e24a48d7a9765dc7cbc08cbae8d681"
+    },
+    "guardian_strategy_contract/guardian_strategy_matches_quint_spec_the-setup-decides-for-none": {
+      "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
+      "trace": "itf-cache/traces/guardian_strategy_contract/guardian_strategy_matches_quint_spec_the-setup-decides-for-none.itf.json",
+      "kind": "run",
+      "main": "guardian_strategy",
+      "init": "init",
+      "seed": "0x2606",
+      "max_samples": 40,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "34031057fb29201def9a82afda894e0dfc190641d8263b8c2dc39700763d041d",
+      "itf_json_hash": "2775c915e8d0ebcbed240e033cce2a707dbdd140f5ab9251c7b88e40ab490338"
+    },
+    "guardian_strategy_contract/guardian_strategy_matches_quint_spec_the-setup-decides-for-the-listener": {
+      "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
+      "trace": "itf-cache/traces/guardian_strategy_contract/guardian_strategy_matches_quint_spec_the-setup-decides-for-the-listener.itf.json",
+      "kind": "run",
+      "main": "guardian_strategy",
+      "init": "init",
+      "seed": "0x2606",
+      "max_samples": 30,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "34031057fb29201def9a82afda894e0dfc190641d8263b8c2dc39700763d041d",
+      "itf_json_hash": "bcd36db033626196dbc5e8cb6afde333eaf055073bccc7b620b7bc537f466711"
+    },
+    "guardian_strategy_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
+      "trace": "itf-cache/traces/guardian_strategy_contract/init.itf.json",
+      "kind": "run",
+      "main": "guardian_strategy",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "34031057fb29201def9a82afda894e0dfc190641d8263b8c2dc39700763d041d",
+      "itf_json_hash": "51eac4056d5572f505af7276fb217b3f0de7b9e124c3ffc101cd5081bd722f7c"
+    }
+  }
+}

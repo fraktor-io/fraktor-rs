@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "segmented_recency_list_boundary/deferredLimitsTest": {
+      "spec": "crates/actor/kernel/specs/boundary/segmented_recency_list_boundary.qnt",
+      "trace": "itf-cache/traces/segmented_recency_list_boundary/deferredLimitsTest.itf.json",
+      "kind": "test",
+      "test": "deferredLimitsTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf0881f36be6eb1fe6b4ce6a456437a2ad57b463ba642d4f785c269dc2c1c717",
+      "itf_json_hash": "1b098cbc5503bf58c7262b26a00389d92201a9d62b77460a150f20b899b6213c"
+    },
+    "segmented_recency_list_boundary/fourSegmentsTest": {
+      "spec": "crates/actor/kernel/specs/boundary/segmented_recency_list_boundary.qnt",
+      "trace": "itf-cache/traces/segmented_recency_list_boundary/fourSegmentsTest.itf.json",
+      "kind": "test",
+      "test": "fourSegmentsTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf0881f36be6eb1fe6b4ce6a456437a2ad57b463ba642d4f785c269dc2c1c717",
+      "itf_json_hash": "8c8669efd5699089546aac48ee78dd4ff9b51387897859d6d44394c1b188f641"
+    },
+    "segmented_recency_list_boundary/mutantEvictSkipsTheRebalanceTest": {
+      "spec": "crates/actor/kernel/specs/boundary/segmented_recency_list_boundary.qnt",
+      "trace": "itf-cache/traces/segmented_recency_list_boundary/mutantEvictSkipsTheRebalanceTest.itf.json",
+      "kind": "test",
+      "test": "mutantEvictSkipsTheRebalanceTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf0881f36be6eb1fe6b4ce6a456437a2ad57b463ba642d4f785c269dc2c1c717",
+      "itf_json_hash": "dda575e383bd90dfe928b4110483eb740b0310196ec052df24d342aa65f3e06f"
+    },
+    "segmented_recency_list_boundary/mutantExpireReversesTheOrderTest": {
+      "spec": "crates/actor/kernel/specs/boundary/segmented_recency_list_boundary.qnt",
+      "trace": "itf-cache/traces/segmented_recency_list_boundary/mutantExpireReversesTheOrderTest.itf.json",
+      "kind": "test",
+      "test": "mutantExpireReversesTheOrderTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf0881f36be6eb1fe6b4ce6a456437a2ad57b463ba642d4f785c269dc2c1c717",
+      "itf_json_hash": "2b137c8d9fff1d48831b3530c1c6ac3284ef29cecde7b064ccac7ff72d11008f"
+    },
+    "segmented_recency_list_boundary/mutantUpdateDemotesTheNewestTest": {
+      "spec": "crates/actor/kernel/specs/boundary/segmented_recency_list_boundary.qnt",
+      "trace": "itf-cache/traces/segmented_recency_list_boundary/mutantUpdateDemotesTheNewestTest.itf.json",
+      "kind": "test",
+      "test": "mutantUpdateDemotesTheNewestTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf0881f36be6eb1fe6b4ce6a456437a2ad57b463ba642d4f785c269dc2c1c717",
+      "itf_json_hash": "aee8f920f1983546c5c914f3302d08af39a45f181e915dbf7bb58e182597035f"
+    },
+    "segmented_recency_list_boundary/overallRecencyTest": {
+      "spec": "crates/actor/kernel/specs/boundary/segmented_recency_list_boundary.qnt",
+      "trace": "itf-cache/traces/segmented_recency_list_boundary/overallRecencyTest.itf.json",
+      "kind": "test",
+      "test": "overallRecencyTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf0881f36be6eb1fe6b4ce6a456437a2ad57b463ba642d4f785c269dc2c1c717",
+      "itf_json_hash": "3ea0852074eb4b1d379da8206d89bb3ed397791da039a35321e80e74c06b8c53"
+    },
+    "segmented_recency_list_boundary/twoSegmentsTest": {
+      "spec": "crates/actor/kernel/specs/boundary/segmented_recency_list_boundary.qnt",
+      "trace": "itf-cache/traces/segmented_recency_list_boundary/twoSegmentsTest.itf.json",
+      "kind": "test",
+      "test": "twoSegmentsTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf0881f36be6eb1fe6b4ce6a456437a2ad57b463ba642d4f785c269dc2c1c717",
+      "itf_json_hash": "a9380ace9f83fd30fd6811448860da257562a51e7a8c943a4c594a7e000f8bd9"
+    },
+    "segmented_recency_list_boundary/updatedLimitsTest": {
+      "spec": "crates/actor/kernel/specs/boundary/segmented_recency_list_boundary.qnt",
+      "trace": "itf-cache/traces/segmented_recency_list_boundary/updatedLimitsTest.itf.json",
+      "kind": "test",
+      "test": "updatedLimitsTest",
+      "seed": "0x1203",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf0881f36be6eb1fe6b4ce6a456437a2ad57b463ba642d4f785c269dc2c1c717",
+      "itf_json_hash": "46be48ddbf3c2ae389dd4808628aa2e19ce656538aa3e896844087599954a0f8"
+    }
+  }
+}

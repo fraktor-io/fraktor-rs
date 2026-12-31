@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "scheduler_thread_start_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/scheduler_thread_start_boundary.qnt",
+      "trace": "itf-cache/traces/scheduler_thread_start_boundary/init.itf.json",
+      "kind": "run",
+      "main": "scheduler_thread_start_boundary",
+      "init": "init",
+      "seed": "0x3601",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "8b8257e7f75661033902aefe4f10f3eeb43386d79930f5ccdc048e829031e326",
+      "itf_json_hash": "ea3df214e4dd0032ad8bcdae730f711198f12f5ceba658042dd05f4be9cc0d6e"
+    },
+    "scheduler_thread_start_boundary/mutantStepClockTakesTheThread": {
+      "spec": "crates/actor/kernel/specs/boundary/scheduler_thread_start_boundary.qnt",
+      "trace": "itf-cache/traces/scheduler_thread_start_boundary/mutantStepClockTakesTheThread.itf.json",
+      "kind": "run",
+      "main": "scheduler_thread_start_boundary",
+      "init": "init",
+      "step": "mutantStepClockTakesTheThread",
+      "seed": "0x3601",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "8b8257e7f75661033902aefe4f10f3eeb43386d79930f5ccdc048e829031e326",
+      "itf_json_hash": "f1acea3124c4257e3f2f3327f6ce632867326ee5ef58d84edcc31f8db2fd4ac1"
+    },
+    "scheduler_thread_start_boundary/mutantStepExtensionHasNoThread": {
+      "spec": "crates/actor/kernel/specs/boundary/scheduler_thread_start_boundary.qnt",
+      "trace": "itf-cache/traces/scheduler_thread_start_boundary/mutantStepExtensionHasNoThread.itf.json",
+      "kind": "run",
+      "main": "scheduler_thread_start_boundary",
+      "init": "init",
+      "step": "mutantStepExtensionHasNoThread",
+      "seed": "0x3601",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "8b8257e7f75661033902aefe4f10f3eeb43386d79930f5ccdc048e829031e326",
+      "itf_json_hash": "c6493f9a31507fcc7e31013788d91502bad54a69ee337c22a561922c2e4029ca"
+    },
+    "scheduler_thread_start_boundary/mutantStepExtensionOutranksTheCaller": {
+      "spec": "crates/actor/kernel/specs/boundary/scheduler_thread_start_boundary.qnt",
+      "trace": "itf-cache/traces/scheduler_thread_start_boundary/mutantStepExtensionOutranksTheCaller.itf.json",
+      "kind": "run",
+      "main": "scheduler_thread_start_boundary",
+      "init": "init",
+      "step": "mutantStepExtensionOutranksTheCaller",
+      "seed": "0x3601",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "8b8257e7f75661033902aefe4f10f3eeb43386d79930f5ccdc048e829031e326",
+      "itf_json_hash": "32da066f15e75df6e23204073eafaeddf953dd33953bfb4efabf5592686db998"
+    },
+    "scheduler_thread_start_boundary/mutantStepSignalsOutrankTheCaller": {
+      "spec": "crates/actor/kernel/specs/boundary/scheduler_thread_start_boundary.qnt",
+      "trace": "itf-cache/traces/scheduler_thread_start_boundary/mutantStepSignalsOutrankTheCaller.itf.json",
+      "kind": "run",
+      "main": "scheduler_thread_start_boundary",
+      "init": "init",
+      "step": "mutantStepSignalsOutrankTheCaller",
+      "seed": "0x3601",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "8b8257e7f75661033902aefe4f10f3eeb43386d79930f5ccdc048e829031e326",
+      "itf_json_hash": "b962f9a6813e59d51968e877c504969d95f6e531fee8202561740953e7bdb96d"
+    },
+    "scheduler_thread_start_boundary/mutantStepThreadSleepsOnAnotherClock": {
+      "spec": "crates/actor/kernel/specs/boundary/scheduler_thread_start_boundary.qnt",
+      "trace": "itf-cache/traces/scheduler_thread_start_boundary/mutantStepThreadSleepsOnAnotherClock.itf.json",
+      "kind": "run",
+      "main": "scheduler_thread_start_boundary",
+      "init": "init",
+      "step": "mutantStepThreadSleepsOnAnotherClock",
+      "seed": "0x3601",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "8b8257e7f75661033902aefe4f10f3eeb43386d79930f5ccdc048e829031e326",
+      "itf_json_hash": "1e810c2946082322f7e418172ed88578bf46d1eb7781f6518779804917b39086"
+    }
+  }
+}

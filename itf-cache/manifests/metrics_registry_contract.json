@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "metrics_registry_contract/339-retains-late-gauge": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/metrics_registry_contract.qnt",
+      "trace": "itf-cache/traces/metrics_registry_contract/339-retains-late-gauge.itf.json",
+      "kind": "run",
+      "main": "metrics_registry",
+      "init": "init",
+      "seed": "0x899",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "be5867b0df42bc90266c7ff17bf137099da148bebec3c8956b0ed4fae245e818",
+      "itf_json_hash": "638ef7e9578d025508748b8e782702374b1156802bd7995957509ee8bcb3a7e1"
+    },
+    "metrics_registry_contract/530-restores-after-flush-error": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/metrics_registry_contract.qnt",
+      "trace": "itf-cache/traces/metrics_registry_contract/530-restores-after-flush-error.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x899",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "be5867b0df42bc90266c7ff17bf137099da148bebec3c8956b0ed4fae245e818",
+      "itf_json_hash": "bc846e63f69323ec8f1527bf8452f6d3f27ccc11514b0baf8576f6eba2d624e5"
+    },
+    "metrics_registry_contract/530-restores-after-write-error": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/metrics_registry_contract.qnt",
+      "trace": "itf-cache/traces/metrics_registry_contract/530-restores-after-write-error.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x899",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "be5867b0df42bc90266c7ff17bf137099da148bebec3c8956b0ed4fae245e818",
+      "itf_json_hash": "ae46700a69584b992d9d557c9475f0470511b7a135fe3c9c4e264920153e736c"
+    },
+    "metrics_registry_contract/531-returns-a-different-gauge": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/metrics_registry_contract.qnt",
+      "trace": "itf-cache/traces/metrics_registry_contract/531-returns-a-different-gauge.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x899",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "be5867b0df42bc90266c7ff17bf137099da148bebec3c8956b0ed4fae245e818",
+      "itf_json_hash": "61ed945760bd4e484a5201c5b33cb6471c1f2332967d89d26abccaab037b58a6"
+    },
+    "metrics_registry_contract/clearsAfterFlushErrorTest": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/metrics_registry_contract.qnt",
+      "trace": "itf-cache/traces/metrics_registry_contract/clearsAfterFlushErrorTest.itf.json",
+      "kind": "test",
+      "test": "clearsAfterFlushErrorTest",
+      "seed": "0x899",
+      "max_samples": 1,
+      "qnt_closure_hash": "be5867b0df42bc90266c7ff17bf137099da148bebec3c8956b0ed4fae245e818",
+      "itf_json_hash": "4959b298c7bb42c2ac315228370d1f02a51bbba546796dd12e8e47f6d4d776bb"
+    },
+    "metrics_registry_contract/clearsAfterWriteErrorTest": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/metrics_registry_contract.qnt",
+      "trace": "itf-cache/traces/metrics_registry_contract/clearsAfterWriteErrorTest.itf.json",
+      "kind": "test",
+      "test": "clearsAfterWriteErrorTest",
+      "seed": "0x899",
+      "max_samples": 1,
+      "qnt_closure_hash": "be5867b0df42bc90266c7ff17bf137099da148bebec3c8956b0ed4fae245e818",
+      "itf_json_hash": "695e79c989ee571a5b9db9b83b7d99b028af44bc4021830c2391707a73926b89"
+    },
+    "metrics_registry_contract/clearsLateGaugeTest": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/metrics_registry_contract.qnt",
+      "trace": "itf-cache/traces/metrics_registry_contract/clearsLateGaugeTest.itf.json",
+      "kind": "test",
+      "test": "clearsLateGaugeTest",
+      "seed": "0x899",
+      "max_samples": 1,
+      "qnt_closure_hash": "be5867b0df42bc90266c7ff17bf137099da148bebec3c8956b0ed4fae245e818",
+      "itf_json_hash": "6800019ae56c64e3fb46d7c887fb2f7419f0916f5b4594967d036839066c321d"
+    },
+    "metrics_registry_contract/init": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/metrics_registry_contract.qnt",
+      "trace": "itf-cache/traces/metrics_registry_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "be5867b0df42bc90266c7ff17bf137099da148bebec3c8956b0ed4fae245e818",
+      "itf_json_hash": "09a93b513a96e550fede918a545da8080ad8e35d025d629a60708d762d3174f5"
+    },
+    "metrics_registry_contract/reportsUntilClearedTest": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/metrics_registry_contract.qnt",
+      "trace": "itf-cache/traces/metrics_registry_contract/reportsUntilClearedTest.itf.json",
+      "kind": "test",
+      "test": "reportsUntilClearedTest",
+      "seed": "0x899",
+      "max_samples": 1,
+      "qnt_closure_hash": "be5867b0df42bc90266c7ff17bf137099da148bebec3c8956b0ed4fae245e818",
+      "itf_json_hash": "45344d15e437759474af21b869d087cd15dce6db4feef0b547574607a4bbf818"
+    },
+    "metrics_registry_contract/sharesGaugeDuringReportTest": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/metrics_registry_contract.qnt",
+      "trace": "itf-cache/traces/metrics_registry_contract/sharesGaugeDuringReportTest.itf.json",
+      "kind": "test",
+      "test": "sharesGaugeDuringReportTest",
+      "seed": "0x899",
+      "max_samples": 1,
+      "qnt_closure_hash": "be5867b0df42bc90266c7ff17bf137099da148bebec3c8956b0ed4fae245e818",
+      "itf_json_hash": "0aa3bb33c65b648b87beced9d0628e0f0f4d4701cdbd92e49dafa7e7ab3ed04f"
+    }
+  }
+}

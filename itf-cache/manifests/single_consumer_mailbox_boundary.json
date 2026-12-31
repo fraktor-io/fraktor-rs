@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "single_consumer_mailbox_boundary/boundedTest": {
+      "spec": "crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/single_consumer_mailbox_boundary/boundedTest.itf.json",
+      "kind": "test",
+      "test": "boundedTest",
+      "seed": "0x60",
+      "max_samples": 1,
+      "qnt_closure_hash": "105fc6c3107daebc3e929b4856e45abe184a75698f9d012861e44ef44cc4054c",
+      "itf_json_hash": "fce714b56158c1de4b43f7f182fcc4fb14b8175b34956e335db478162fdbd78c"
+    },
+    "single_consumer_mailbox_boundary/boundedTest_lost-overflow": {
+      "spec": "crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/single_consumer_mailbox_boundary/boundedTest_lost-overflow.itf.json",
+      "kind": "test",
+      "test": "boundedTest",
+      "seed": "0x60",
+      "max_samples": 1,
+      "qnt_closure_hash": "105fc6c3107daebc3e929b4856e45abe184a75698f9d012861e44ef44cc4054c",
+      "itf_json_hash": "98c22d7aaf5c715b3ab373c29ae6b9126b74675bf06aff5bf2839e1b182534e6"
+    },
+    "single_consumer_mailbox_boundary/boundedTest_sharing": {
+      "spec": "crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/single_consumer_mailbox_boundary/boundedTest_sharing.itf.json",
+      "kind": "test",
+      "test": "boundedTest",
+      "seed": "0x60",
+      "max_samples": 1,
+      "qnt_closure_hash": "105fc6c3107daebc3e929b4856e45abe184a75698f9d012861e44ef44cc4054c",
+      "itf_json_hash": "bf4fac2d93d610ee5bd285332ebf0cfb9613d0b390857684bf9703bff5156788"
+    },
+    "single_consumer_mailbox_boundary/boundedTest_unbounded-capacity": {
+      "spec": "crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/single_consumer_mailbox_boundary/boundedTest_unbounded-capacity.itf.json",
+      "kind": "test",
+      "test": "boundedTest",
+      "seed": "0x60",
+      "max_samples": 1,
+      "qnt_closure_hash": "105fc6c3107daebc3e929b4856e45abe184a75698f9d012861e44ef44cc4054c",
+      "itf_json_hash": "1c52400281a9e17a92a1aacba89bda489a82096f222da3847acf7ce0f4e07898"
+    },
+    "single_consumer_mailbox_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/single_consumer_mailbox_boundary/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "105fc6c3107daebc3e929b4856e45abe184a75698f9d012861e44ef44cc4054c",
+      "itf_json_hash": "59319dfe2905bbf25e54a15c5ae12718a82d1f2ae45cb5e78e6aad2ee6d7d0ac"
+    },
+    "single_consumer_mailbox_boundary/unboundedTest": {
+      "spec": "crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/single_consumer_mailbox_boundary/unboundedTest.itf.json",
+      "kind": "test",
+      "test": "unboundedTest",
+      "seed": "0x60",
+      "max_samples": 1,
+      "qnt_closure_hash": "105fc6c3107daebc3e929b4856e45abe184a75698f9d012861e44ef44cc4054c",
+      "itf_json_hash": "0df0ea15f16909d51d553d3943c3c188633fc052e4f2f87723a0a31c577dff09"
+    },
+    "single_consumer_mailbox_boundary/unboundedTest_missing-unbounded-marker": {
+      "spec": "crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/single_consumer_mailbox_boundary/unboundedTest_missing-unbounded-marker.itf.json",
+      "kind": "test",
+      "test": "unboundedTest",
+      "seed": "0x60",
+      "max_samples": 1,
+      "qnt_closure_hash": "105fc6c3107daebc3e929b4856e45abe184a75698f9d012861e44ef44cc4054c",
+      "itf_json_hash": "24991e9cbcbe73e5d46471e3dd0096a34dbca5bf655f58c51f580d61dede3805"
+    },
+    "single_consumer_mailbox_boundary/unboundedTest_peer-running": {
+      "spec": "crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/single_consumer_mailbox_boundary/unboundedTest_peer-running.itf.json",
+      "kind": "test",
+      "test": "unboundedTest",
+      "seed": "0x60",
+      "max_samples": 1,
+      "qnt_closure_hash": "105fc6c3107daebc3e929b4856e45abe184a75698f9d012861e44ef44cc4054c",
+      "itf_json_hash": "cf0708c309c49f72efbfbbb70f50b83c022f79e05c004152b0c93d51e7816735"
+    },
+    "single_consumer_mailbox_boundary/unboundedTest_reverse": {
+      "spec": "crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/single_consumer_mailbox_boundary/unboundedTest_reverse.itf.json",
+      "kind": "test",
+      "test": "unboundedTest",
+      "seed": "0x60",
+      "max_samples": 1,
+      "qnt_closure_hash": "105fc6c3107daebc3e929b4856e45abe184a75698f9d012861e44ef44cc4054c",
+      "itf_json_hash": "0b1bda32f3cfe5756ed4ca3d18ddd54b11b3e9e1363c2d25131c017182202015"
+    }
+  }
+}

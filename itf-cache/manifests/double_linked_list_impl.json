@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "double_linked_list_impl/double_linked_list_append_first": {
+      "spec": "crates/actor/kernel/specs/impl/double_linked_list_impl.qnt",
+      "trace": "itf-cache/traces/double_linked_list_impl/double_linked_list_append_first.itf.json",
+      "kind": "run",
+      "main": "double_linked_list",
+      "init": "init",
+      "seed": "0x29",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "77dd600f8083a564b2cec0ce94c7d1711203cbed0d5691036bb50b1025a374a6",
+      "itf_json_hash": "6c2aa73d13c1a8cc3289cb23211ad12aae39b2a5a07c924fd0b8920fd4737da9"
+    },
+    "double_linked_list_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/double_linked_list_impl.qnt",
+      "trace": "itf-cache/traces/double_linked_list_impl/init.itf.json",
+      "kind": "run",
+      "main": "double_linked_list",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "77dd600f8083a564b2cec0ce94c7d1711203cbed0d5691036bb50b1025a374a6",
+      "itf_json_hash": "a01f593e21c7b020f6eb9b6459c08038c248e24a2465f67c24666c55ba23127e"
+    }
+  }
+}

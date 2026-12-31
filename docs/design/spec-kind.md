@@ -497,7 +497,7 @@ Types that only share a name stay apart. `State`, `Action`, `Phase` and similar 
 
 The files above are older than section 9. In a `0.2.x` spec the module beside the primary one has the name `<base>_rules` (section 9.2), so the shared types go there.
 
-A file that gets a second module needs the name of its main module in the replays (`main`) and in the entries of `itf-cache/manifest.json`. No command checks the rules of this section. Review does.
+A file that gets a second module needs the name of its main module in the replays (`main`) and in the entries of its manifest `itf-cache/manifests/<spec_stem>.json`. No command checks the rules of this section. Review does.
 
 ## 9. The form of a spec: `// spec-version: 0.2.0` and `xtask qnt-spec-lint` (#3000)
 

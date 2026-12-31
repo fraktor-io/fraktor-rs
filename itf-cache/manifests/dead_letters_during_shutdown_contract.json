@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "dead_letters_during_shutdown_contract/mutantKeepsTheListenerStep": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letters_during_shutdown_contract.qnt",
+      "trace": "itf-cache/traces/dead_letters_during_shutdown_contract/mutantKeepsTheListenerStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantKeepsTheListenerStep",
+      "seed": "0x1801",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "e159ad7f15aa9e031d0fae15d7d88e17cd43cc8623d0fd5318c03bfe08d7b5c8",
+      "itf_json_hash": "ef7d1f61785a7874aa2e1f738d7ea79253529c3931d61b0cad0012ea5886f89c"
+    },
+    "dead_letters_during_shutdown_contract/mutantLogsWhileTerminatingStep": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letters_during_shutdown_contract.qnt",
+      "trace": "itf-cache/traces/dead_letters_during_shutdown_contract/mutantLogsWhileTerminatingStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantLogsWhileTerminatingStep",
+      "seed": "0x1801",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "e159ad7f15aa9e031d0fae15d7d88e17cd43cc8623d0fd5318c03bfe08d7b5c8",
+      "itf_json_hash": "7024e1fe43715a258e3d3329406be12471894b6121d9bffc1a61dcad0be13347"
+    },
+    "dead_letters_during_shutdown_contract/mutantSilentInEveryShutdownStep": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letters_during_shutdown_contract.qnt",
+      "trace": "itf-cache/traces/dead_letters_during_shutdown_contract/mutantSilentInEveryShutdownStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantSilentInEveryShutdownStep",
+      "seed": "0x1801",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "e159ad7f15aa9e031d0fae15d7d88e17cd43cc8623d0fd5318c03bfe08d7b5c8",
+      "itf_json_hash": "9ab85dce6ab9f844a88b8c18f8e6fc170994a7dbcc60e1a058db3576c5735d10"
+    },
+    "dead_letters_during_shutdown_contract/mutantStopsTheLoggingListenerStep": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letters_during_shutdown_contract.qnt",
+      "trace": "itf-cache/traces/dead_letters_during_shutdown_contract/mutantStopsTheLoggingListenerStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStopsTheLoggingListenerStep",
+      "seed": "0x1801",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "e159ad7f15aa9e031d0fae15d7d88e17cd43cc8623d0fd5318c03bfe08d7b5c8",
+      "itf_json_hash": "077c92a0d18af7400186ff5673892e722fdc145bce49abc201fc32904a917f1f"
+    },
+    "dead_letters_during_shutdown_contract/step": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letters_during_shutdown_contract.qnt",
+      "trace": "itf-cache/traces/dead_letters_during_shutdown_contract/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x1801",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "e159ad7f15aa9e031d0fae15d7d88e17cd43cc8623d0fd5318c03bfe08d7b5c8",
+      "itf_json_hash": "43d717d5d416a4139078fb0c8b991eb28157ddeca14b72e7312ceda1a4abbd37"
+    }
+  }
+}

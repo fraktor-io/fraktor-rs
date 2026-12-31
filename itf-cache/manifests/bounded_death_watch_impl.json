@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "bounded_death_watch_impl/callingThreadDeliversTest": {
+      "spec": "crates/actor/kernel/specs/impl/bounded_death_watch_impl.qnt",
+      "trace": "itf-cache/traces/bounded_death_watch_impl/callingThreadDeliversTest.itf.json",
+      "kind": "test",
+      "test": "callingThreadDeliversTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "95b2e5f3ea715a1d2a3ef6674b3828f3daaf67916110a185190f830a3cd2050b",
+      "itf_json_hash": "dbc75a35e00d3504269f866540059cd07df8d98ccb0fdd5b68c9fcd2143d9861"
+    },
+    "bounded_death_watch_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/bounded_death_watch_impl.qnt",
+      "trace": "itf-cache/traces/bounded_death_watch_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "95b2e5f3ea715a1d2a3ef6674b3828f3daaf67916110a185190f830a3cd2050b",
+      "itf_json_hash": "61fed1e59991d2bd11bcfebe6b5913014ba7f2e86854a3b5a1c2b0cbc924f4b0"
+    },
+    "bounded_death_watch_impl/retainsOldValueTest": {
+      "spec": "crates/actor/kernel/specs/impl/bounded_death_watch_impl.qnt",
+      "trace": "itf-cache/traces/bounded_death_watch_impl/retainsOldValueTest.itf.json",
+      "kind": "test",
+      "test": "retainsOldValueTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "95b2e5f3ea715a1d2a3ef6674b3828f3daaf67916110a185190f830a3cd2050b",
+      "itf_json_hash": "d26fdc961397eabc513a65a130fac8a3d22008c1e507fe8999bb62d4d4ad58ed"
+    },
+    "bounded_death_watch_impl/unwatchClearsOldValueTest": {
+      "spec": "crates/actor/kernel/specs/impl/bounded_death_watch_impl.qnt",
+      "trace": "itf-cache/traces/bounded_death_watch_impl/unwatchClearsOldValueTest.itf.json",
+      "kind": "test",
+      "test": "unwatchClearsOldValueTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "95b2e5f3ea715a1d2a3ef6674b3828f3daaf67916110a185190f830a3cd2050b",
+      "itf_json_hash": "e5523d1e13e72a0ebdc13fd507ef0e5b5bec3d2475f6abdaf1e52a5d6f799b59"
+    }
+  }
+}

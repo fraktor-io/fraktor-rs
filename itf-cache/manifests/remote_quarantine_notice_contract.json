@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "remote_quarantine_notice_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/remote_quarantine_notice_contract.qnt",
+      "trace": "itf-cache/traces/remote_quarantine_notice_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "186a544016db4c0a584bb805c3875c38abeeb5c01ad1582667aa718810d337bb",
+      "itf_json_hash": "8f12d268b90eff26cc0ed9abced5b1b3dfddd773e67567eca10d1fa0637c9d2b"
+    },
+    "remote_quarantine_notice_contract/initBreaksKnownOriginRule": {
+      "spec": "crates/remote/kernel/specs/interface/remote_quarantine_notice_contract.qnt",
+      "trace": "itf-cache/traces/remote_quarantine_notice_contract/initBreaksKnownOriginRule.itf.json",
+      "kind": "run",
+      "init": "initBreaksKnownOriginRule",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "186a544016db4c0a584bb805c3875c38abeeb5c01ad1582667aa718810d337bb",
+      "itf_json_hash": "f67e3d2eb1d318758a42fc047372b3f83e6e9eab7a933a0347f100e310eb1add"
+    },
+    "remote_quarantine_notice_contract/initBreaksPublication": {
+      "spec": "crates/remote/kernel/specs/interface/remote_quarantine_notice_contract.qnt",
+      "trace": "itf-cache/traces/remote_quarantine_notice_contract/initBreaksPublication.itf.json",
+      "kind": "run",
+      "init": "initBreaksPublication",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "186a544016db4c0a584bb805c3875c38abeeb5c01ad1582667aa718810d337bb",
+      "itf_json_hash": "3c74ea63f2914211ec0d903bdbdf1ea5cd6fd402239a72ad3db44701f8f94883"
+    },
+    "remote_quarantine_notice_contract/initBreaksQuarantineRule": {
+      "spec": "crates/remote/kernel/specs/interface/remote_quarantine_notice_contract.qnt",
+      "trace": "itf-cache/traces/remote_quarantine_notice_contract/initBreaksQuarantineRule.itf.json",
+      "kind": "run",
+      "init": "initBreaksQuarantineRule",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "186a544016db4c0a584bb805c3875c38abeeb5c01ad1582667aa718810d337bb",
+      "itf_json_hash": "cadabd3e2e065558dda3bd7ed4caf425c3f995ebb5978944a152e33908a3417c"
+    },
+    "remote_quarantine_notice_contract/initBreaksReason": {
+      "spec": "crates/remote/kernel/specs/interface/remote_quarantine_notice_contract.qnt",
+      "trace": "itf-cache/traces/remote_quarantine_notice_contract/initBreaksReason.itf.json",
+      "kind": "run",
+      "init": "initBreaksReason",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "186a544016db4c0a584bb805c3875c38abeeb5c01ad1582667aa718810d337bb",
+      "itf_json_hash": "8b743b8e5869d309576f5465cbfadb7fb788b9a19ededc50c98d1110065218fe"
+    },
+    "remote_quarantine_notice_contract/initBreaksRefusal": {
+      "spec": "crates/remote/kernel/specs/interface/remote_quarantine_notice_contract.qnt",
+      "trace": "itf-cache/traces/remote_quarantine_notice_contract/initBreaksRefusal.itf.json",
+      "kind": "run",
+      "init": "initBreaksRefusal",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "186a544016db4c0a584bb805c3875c38abeeb5c01ad1582667aa718810d337bb",
+      "itf_json_hash": "e23150b59ba9bf8abb5a5f991bca526adc9e90f2e3c49b73fe9831bb075be280"
+    },
+    "remote_quarantine_notice_contract/initBreaksStreamRule": {
+      "spec": "crates/remote/kernel/specs/interface/remote_quarantine_notice_contract.qnt",
+      "trace": "itf-cache/traces/remote_quarantine_notice_contract/initBreaksStreamRule.itf.json",
+      "kind": "run",
+      "init": "initBreaksStreamRule",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "186a544016db4c0a584bb805c3875c38abeeb5c01ad1582667aa718810d337bb",
+      "itf_json_hash": "beb5549f9850cacb1aa8bb670714d36e00f50eb97a70dffccdecdd2c181fc0b7"
+    },
+    "remote_quarantine_notice_contract/initBreaksTargetRule": {
+      "spec": "crates/remote/kernel/specs/interface/remote_quarantine_notice_contract.qnt",
+      "trace": "itf-cache/traces/remote_quarantine_notice_contract/initBreaksTargetRule.itf.json",
+      "kind": "run",
+      "init": "initBreaksTargetRule",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "186a544016db4c0a584bb805c3875c38abeeb5c01ad1582667aa718810d337bb",
+      "itf_json_hash": "94851ce3b77ea402e4be9a16c47f388bf3cceba61908405e8941196a28fdb9fd"
+    },
+    "remote_quarantine_notice_contract/initForgetsEarlierPeer": {
+      "spec": "crates/remote/kernel/specs/interface/remote_quarantine_notice_contract.qnt",
+      "trace": "itf-cache/traces/remote_quarantine_notice_contract/initForgetsEarlierPeer.itf.json",
+      "kind": "run",
+      "init": "initForgetsEarlierPeer",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "186a544016db4c0a584bb805c3875c38abeeb5c01ad1582667aa718810d337bb",
+      "itf_json_hash": "3de91d3534ffa22959d2f7c8dac89775f2f7b89426666ade3e8b4718eb72f934"
+    },
+    "remote_quarantine_notice_contract/initTakesTableOfEarlierPeer": {
+      "spec": "crates/remote/kernel/specs/interface/remote_quarantine_notice_contract.qnt",
+      "trace": "itf-cache/traces/remote_quarantine_notice_contract/initTakesTableOfEarlierPeer.itf.json",
+      "kind": "run",
+      "init": "initTakesTableOfEarlierPeer",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "186a544016db4c0a584bb805c3875c38abeeb5c01ad1582667aa718810d337bb",
+      "itf_json_hash": "1d36ddc89dba174ce150a4371973e79497eea2781e7e453abadb897274a688cf"
+    }
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "event_sourced_behavior_bridge_contract/bridgeTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/bridgeTest.itf.json",
+      "kind": "test",
+      "test": "bridgeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e6f46a3c8ad5ece642c4619f53a9740ed4400bbd38fc391d61acc4fd78b407b5",
+      "itf_json_hash": "e42ad1b463a2ca9364e1383c3cbce4aab8ef37d2e0a572ba4de0e74db53bed71"
+    },
+    "event_sourced_behavior_bridge_contract/mutant/BugEarlyReply": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/mutant/BugEarlyReply.itf.json",
+      "kind": "test",
+      "test": "bridgeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e6f46a3c8ad5ece642c4619f53a9740ed4400bbd38fc391d61acc4fd78b407b5",
+      "itf_json_hash": "72a419956884c71ba3a205ac309a52754e9e774f6e7c751c4764764e38ca9dec"
+    },
+    "event_sourced_behavior_bridge_contract/mutant/BugLostTail": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/mutant/BugLostTail.itf.json",
+      "kind": "test",
+      "test": "restartTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e6f46a3c8ad5ece642c4619f53a9740ed4400bbd38fc391d61acc4fd78b407b5",
+      "itf_json_hash": "9589d2388f0de45422e8f1dd6a3acbdff41da7db17ff456c5ea25245cbad0f6f"
+    },
+    "event_sourced_behavior_bridge_contract/mutant/BugPoisonSkipsTail": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/mutant/BugPoisonSkipsTail.itf.json",
+      "kind": "test",
+      "test": "poisonTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e6f46a3c8ad5ece642c4619f53a9740ed4400bbd38fc391d61acc4fd78b407b5",
+      "itf_json_hash": "4b965b40e07fb2d317d70d698b032cbec3865ef75bb7153570f0bcfa9bc75b41"
+    },
+    "event_sourced_behavior_bridge_contract/mutant/BugSkipCallback": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/mutant/BugSkipCallback.itf.json",
+      "kind": "test",
+      "test": "bridgeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e6f46a3c8ad5ece642c4619f53a9740ed4400bbd38fc391d61acc4fd78b407b5",
+      "itf_json_hash": "fb10b0601bff20ed334ae37a6f8d07279f59e7ee5f6c44cd1a57b8b96eba8bc9"
+    },
+    "event_sourced_behavior_bridge_contract/mutant/BugSkipDrain": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/mutant/BugSkipDrain.itf.json",
+      "kind": "test",
+      "test": "bridgeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e6f46a3c8ad5ece642c4619f53a9740ed4400bbd38fc391d61acc4fd78b407b5",
+      "itf_json_hash": "0d4f8c74b2305723efffa41f6d2a23175b2be5a7cfc30cc518f34e8481b6039f"
+    },
+    "event_sourced_behavior_bridge_contract/mutant/BugSkipStoppedHead": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/mutant/BugSkipStoppedHead.itf.json",
+      "kind": "test",
+      "test": "stopDrainTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e6f46a3c8ad5ece642c4619f53a9740ed4400bbd38fc391d61acc4fd78b407b5",
+      "itf_json_hash": "0b33cb0ef17ba7f211e5b842958cbb9a0d848298791fb53bb239be3fa843d754"
+    },
+    "event_sourced_behavior_bridge_contract/poisonTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/poisonTest.itf.json",
+      "kind": "test",
+      "test": "poisonTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e6f46a3c8ad5ece642c4619f53a9740ed4400bbd38fc391d61acc4fd78b407b5",
+      "itf_json_hash": "38ced12fc57fa1c86ae0a6e9251a83f560dfa888951b2904133203f673fcf04e"
+    },
+    "event_sourced_behavior_bridge_contract/restartTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/restartTest.itf.json",
+      "kind": "test",
+      "test": "restartTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e6f46a3c8ad5ece642c4619f53a9740ed4400bbd38fc391d61acc4fd78b407b5",
+      "itf_json_hash": "2f1001d2ab3aa8dfda2caa443a0f4cc3a082393cf60449451d525e39b3a7e8f2"
+    },
+    "event_sourced_behavior_bridge_contract/stopDrainTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/stopDrainTest.itf.json",
+      "kind": "test",
+      "test": "stopDrainTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e6f46a3c8ad5ece642c4619f53a9740ed4400bbd38fc391d61acc4fd78b407b5",
+      "itf_json_hash": "4658d255e7018bd5d39c1ae2b9226e2bf42bf1c4364cd0100ee43a1e09172366"
+    }
+  }
+}

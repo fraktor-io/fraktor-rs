@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "circuit_breaker_factors_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/circuit_breaker_factors_contract.qnt",
+      "trace": "itf-cache/traces/circuit_breaker_factors_contract/init.itf.json",
+      "kind": "run",
+      "main": "circuit_breaker_factors_contract",
+      "init": "init",
+      "seed": "0x3040",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "d57ccda543e35e1ec3839c5f81975ec44cf3ff450666644f2cd5276dd6b5c953",
+      "itf_json_hash": "7bf16dce01be74167bc3294a093d3f82599c7f5902d56d9e2b3d95835f4ae31c"
+    },
+    "circuit_breaker_factors_contract/mutantStepAcceptsNotANumber": {
+      "spec": "crates/actor/kernel/specs/interface/circuit_breaker_factors_contract.qnt",
+      "trace": "itf-cache/traces/circuit_breaker_factors_contract/mutantStepAcceptsNotANumber.itf.json",
+      "kind": "run",
+      "main": "circuit_breaker_factors_contract",
+      "init": "init",
+      "step": "mutantStepAcceptsNotANumber",
+      "seed": "0x3040",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "d57ccda543e35e1ec3839c5f81975ec44cf3ff450666644f2cd5276dd6b5c953",
+      "itf_json_hash": "76a98ce31d4a9ea9a9785323afd196c30ea44be01a287a2a5f362c86c6f0cff3"
+    },
+    "circuit_breaker_factors_contract/mutantStepChecksRandomFirst": {
+      "spec": "crates/actor/kernel/specs/interface/circuit_breaker_factors_contract.qnt",
+      "trace": "itf-cache/traces/circuit_breaker_factors_contract/mutantStepChecksRandomFirst.itf.json",
+      "kind": "run",
+      "main": "circuit_breaker_factors_contract",
+      "init": "init",
+      "step": "mutantStepChecksRandomFirst",
+      "seed": "0x3040",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "d57ccda543e35e1ec3839c5f81975ec44cf3ff450666644f2cd5276dd6b5c953",
+      "itf_json_hash": "4c05e12c0b37e44241ecf15758355c9625c83da12c2f7f206bc80319e0aeb5d9"
+    },
+    "circuit_breaker_factors_contract/mutantStepExcludesOne": {
+      "spec": "crates/actor/kernel/specs/interface/circuit_breaker_factors_contract.qnt",
+      "trace": "itf-cache/traces/circuit_breaker_factors_contract/mutantStepExcludesOne.itf.json",
+      "kind": "run",
+      "main": "circuit_breaker_factors_contract",
+      "init": "init",
+      "step": "mutantStepExcludesOne",
+      "seed": "0x3040",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "d57ccda543e35e1ec3839c5f81975ec44cf3ff450666644f2cd5276dd6b5c953",
+      "itf_json_hash": "4b5d2127d450f5f714fbdb8da44096fa0634af0b969a1eef8077c4db6f583245"
+    },
+    "circuit_breaker_factors_contract/mutantStepRefusesInfinity": {
+      "spec": "crates/actor/kernel/specs/interface/circuit_breaker_factors_contract.qnt",
+      "trace": "itf-cache/traces/circuit_breaker_factors_contract/mutantStepRefusesInfinity.itf.json",
+      "kind": "run",
+      "main": "circuit_breaker_factors_contract",
+      "init": "init",
+      "step": "mutantStepRefusesInfinity",
+      "seed": "0x3040",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "d57ccda543e35e1ec3839c5f81975ec44cf3ff450666644f2cd5276dd6b5c953",
+      "itf_json_hash": "abea742241711d9b47c1ded6308016d11bb99177bf08f209f817ba651600254b"
+    }
+  }
+}

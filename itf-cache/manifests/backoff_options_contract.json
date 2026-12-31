@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "backoff_options_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/backoff_options_contract.qnt",
+      "trace": "itf-cache/traces/backoff_options_contract/init.itf.json",
+      "kind": "run",
+      "main": "backoff_options_contract",
+      "init": "init",
+      "seed": "0x3040",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "d3611b6c9a272b28dc12baadd240a077d8dab6c979cf6dafc81d48e697a77183",
+      "itf_json_hash": "526e60d5174b9b0e77d769d3bb21591503d7327fd30caa55dd9da0f9faba9d51"
+    },
+    "backoff_options_contract/mutantStepAcceptsNotANumber": {
+      "spec": "crates/actor/kernel/specs/interface/backoff_options_contract.qnt",
+      "trace": "itf-cache/traces/backoff_options_contract/mutantStepAcceptsNotANumber.itf.json",
+      "kind": "run",
+      "main": "backoff_options_contract",
+      "init": "init",
+      "step": "mutantStepAcceptsNotANumber",
+      "seed": "0x3040",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "d3611b6c9a272b28dc12baadd240a077d8dab6c979cf6dafc81d48e697a77183",
+      "itf_json_hash": "160e0bb476b9d89daaa4365ff92b8540d78ad328e81d65ea8cb703cfd72984e8"
+    },
+    "backoff_options_contract/mutantStepChecksFactorFirst": {
+      "spec": "crates/actor/kernel/specs/interface/backoff_options_contract.qnt",
+      "trace": "itf-cache/traces/backoff_options_contract/mutantStepChecksFactorFirst.itf.json",
+      "kind": "run",
+      "main": "backoff_options_contract",
+      "init": "init",
+      "step": "mutantStepChecksFactorFirst",
+      "seed": "0x3040",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "d3611b6c9a272b28dc12baadd240a077d8dab6c979cf6dafc81d48e697a77183",
+      "itf_json_hash": "91a7b4687b025afa27184d622e6e94f4c8e1fa304a696906e03ba6fc625e8864"
+    },
+    "backoff_options_contract/mutantStepDefaultsToManualReset": {
+      "spec": "crates/actor/kernel/specs/interface/backoff_options_contract.qnt",
+      "trace": "itf-cache/traces/backoff_options_contract/mutantStepDefaultsToManualReset.itf.json",
+      "kind": "run",
+      "main": "backoff_options_contract",
+      "init": "init",
+      "step": "mutantStepDefaultsToManualReset",
+      "seed": "0x3040",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "d3611b6c9a272b28dc12baadd240a077d8dab6c979cf6dafc81d48e697a77183",
+      "itf_json_hash": "6de1cd7b88bdb07efd13883fbc147ada556f6be9cd591082bd91acee9f4b1e03"
+    },
+    "backoff_options_contract/mutantStepExcludesOne": {
+      "spec": "crates/actor/kernel/specs/interface/backoff_options_contract.qnt",
+      "trace": "itf-cache/traces/backoff_options_contract/mutantStepExcludesOne.itf.json",
+      "kind": "run",
+      "main": "backoff_options_contract",
+      "init": "init",
+      "step": "mutantStepExcludesOne",
+      "seed": "0x3040",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "d3611b6c9a272b28dc12baadd240a077d8dab6c979cf6dafc81d48e697a77183",
+      "itf_json_hash": "1ff5487563497bd46b171f6412087cd90235420058a0be6016e9d967714d514f"
+    },
+    "backoff_options_contract/mutantStepIgnoresResetBounds": {
+      "spec": "crates/actor/kernel/specs/interface/backoff_options_contract.qnt",
+      "trace": "itf-cache/traces/backoff_options_contract/mutantStepIgnoresResetBounds.itf.json",
+      "kind": "run",
+      "main": "backoff_options_contract",
+      "init": "init",
+      "step": "mutantStepIgnoresResetBounds",
+      "seed": "0x3040",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "d3611b6c9a272b28dc12baadd240a077d8dab6c979cf6dafc81d48e697a77183",
+      "itf_json_hash": "603c3db3c0a351e56dbbe2e8f078f672ea7fb9ce8bf14e80a9094521dec149e7"
+    },
+    "backoff_options_contract/mutantStepRefusesMinusZero": {
+      "spec": "crates/actor/kernel/specs/interface/backoff_options_contract.qnt",
+      "trace": "itf-cache/traces/backoff_options_contract/mutantStepRefusesMinusZero.itf.json",
+      "kind": "run",
+      "main": "backoff_options_contract",
+      "init": "init",
+      "step": "mutantStepRefusesMinusZero",
+      "seed": "0x3040",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "d3611b6c9a272b28dc12baadd240a077d8dab6c979cf6dafc81d48e697a77183",
+      "itf_json_hash": "9097a1c7e17338f6456a49dc2d7a9f930436c7d05539ec08595b6da977dbc012"
+    }
+  }
+}

@@ -7,7 +7,7 @@ use check_domain::qnt_coverage::names_mutant;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-const MANIFEST: &str = "itf-cache/manifest.json";
+use crate::itf_cache::{read_manifest_dir, DEFAULT_MANIFEST_DIR_REL};
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -60,18 +60,20 @@ struct Trace {
   states: Vec<State>,
 }
 
-/// The trace files that the manifest names, by spec.
-pub(super) fn read_manifest(root: &Path) -> Result<BTreeMap<String, SpecTraces>, String> {
-  let text = fs::read_to_string(root.join(MANIFEST)).map_err(|e| format!("cannot read `{MANIFEST}`: {e}"))?;
-  let manifest: Manifest = serde_json::from_str(&text).map_err(|e| format!("cannot parse `{MANIFEST}`: {e}"))?;
+/// The trace files that the manifests name, by spec.
+pub(super) fn read_manifests(root: &Path) -> Result<BTreeMap<String, SpecTraces>, String> {
   let mut specs: BTreeMap<String, SpecTraces> = BTreeMap::new();
-  for (id, entry) in manifest.entries {
-    let mutant = entry.is_mutant(&id);
-    let traces = specs.entry(entry.spec).or_default();
-    if mutant {
-      traces.mutant_count += 1;
-    } else {
-      traces.positive.push(TracePath { path: entry.trace, main: entry.main });
+  for (stem, text) in read_manifest_dir(root, DEFAULT_MANIFEST_DIR_REL)?.texts {
+    let manifest: Manifest =
+      serde_json::from_str(&text).map_err(|e| format!("cannot parse `{DEFAULT_MANIFEST_DIR_REL}/{stem}.json`: {e}"))?;
+    for (id, entry) in manifest.entries {
+      let mutant = entry.is_mutant(&id);
+      let traces = specs.entry(entry.spec).or_default();
+      if mutant {
+        traces.mutant_count += 1;
+      } else {
+        traces.positive.push(TracePath { path: entry.trace, main: entry.main });
+      }
     }
   }
   Ok(specs)

@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "durable_state_user_stash_overflow_contract/dropTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/durable_state_user_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_user_stash_overflow_contract/dropTest.itf.json",
+      "kind": "test",
+      "test": "dropTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6897f20cc7b48f7dd71d8053f646d3f45f4510552f82c23ef3de6f25c8aa64b4",
+      "itf_json_hash": "67c30c0a124d65d51c87c13736933b0b95f5707c137638376aebad21ef263a6c"
+    },
+    "durable_state_user_stash_overflow_contract/failAfterReleaseTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/durable_state_user_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_user_stash_overflow_contract/failAfterReleaseTest.itf.json",
+      "kind": "test",
+      "test": "failAfterReleaseTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6897f20cc7b48f7dd71d8053f646d3f45f4510552f82c23ef3de6f25c8aa64b4",
+      "itf_json_hash": "8233df833712ed9927c22a7ab175aed3cd03539aaa5870ad6fff9f877bd38bb0"
+    },
+    "durable_state_user_stash_overflow_contract/failTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/durable_state_user_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_user_stash_overflow_contract/failTest.itf.json",
+      "kind": "test",
+      "test": "failTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6897f20cc7b48f7dd71d8053f646d3f45f4510552f82c23ef3de6f25c8aa64b4",
+      "itf_json_hash": "8971cf066e5e09069263a05f3d7b08c4de952204096bc8642e0187a12f8221e6"
+    },
+    "durable_state_user_stash_overflow_contract/fullTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/durable_state_user_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_user_stash_overflow_contract/fullTest.itf.json",
+      "kind": "test",
+      "test": "fullTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6897f20cc7b48f7dd71d8053f646d3f45f4510552f82c23ef3de6f25c8aa64b4",
+      "itf_json_hash": "442d8013e2dfdebcd87e79f1883ecbcd43fbd711c1686ae6edf5a187ee22cc06"
+    },
+    "durable_state_user_stash_overflow_contract/mutant/BugIgnoredFailure": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/durable_state_user_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_user_stash_overflow_contract/mutant/BugIgnoredFailure.itf.json",
+      "kind": "test",
+      "test": "failTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6897f20cc7b48f7dd71d8053f646d3f45f4510552f82c23ef3de6f25c8aa64b4",
+      "itf_json_hash": "ca27b785f225b83d04823c2b033b1372dc7fcf49692904746d3889a9db1eea62"
+    },
+    "durable_state_user_stash_overflow_contract/mutant/BugRetainedCommand": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/durable_state_user_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_user_stash_overflow_contract/mutant/BugRetainedCommand.itf.json",
+      "kind": "test",
+      "test": "dropTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6897f20cc7b48f7dd71d8053f646d3f45f4510552f82c23ef3de6f25c8aa64b4",
+      "itf_json_hash": "32056c15e8f7aa026b78a789e250c572c503eb8e2a42e78bff9748dcba3d8544"
+    },
+    "durable_state_user_stash_overflow_contract/mutant/BugStoppedByADrop": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/durable_state_user_stash_overflow_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_user_stash_overflow_contract/mutant/BugStoppedByADrop.itf.json",
+      "kind": "test",
+      "test": "fullTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6897f20cc7b48f7dd71d8053f646d3f45f4510552f82c23ef3de6f25c8aa64b4",
+      "itf_json_hash": "bd5b21c74c7ecc00e2194f9f45cca22d3b5f72e014a8c21e3de2e4acde015a64"
+    }
+  }
+}
