@@ -38,7 +38,7 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{ClosedGraph, GraphDsl, GraphStage},
   operators::{OverflowStrategy, SourceStage},
   shape::{Inlet, Outlet},
-  stage::{CreateContext, MaterializationEnv, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
   traversal::NotUsed,
 };
@@ -123,7 +123,9 @@ impl GraphStage for SideProbeSource {
     _cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     self.0.lock().unwrap().push(SideEvent::CreatedSlot0);
-    Ok((StageLogic::new(inputs, outputs), NotUsed))
+    let mut logic = StageLogic::new(inputs, outputs);
+    logic.set_out_handler(0, Box::new(Idle));
+    Ok((logic, NotUsed))
   }
 }
 
@@ -156,7 +158,23 @@ impl GraphStage for DownstreamObserverSink {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let saw_side = self.flag.load(Ordering::SeqCst);
     self.events.lock().unwrap().push(SideEvent::CreatedDownstream(saw_side));
-    Ok((StageLogic::new(inputs, outputs), saw_side))
+    let mut logic = StageLogic::new(inputs, outputs);
+    logic.set_in_handler(0, Box::new(Idle));
+    Ok((logic, saw_side))
+  }
+}
+
+struct Idle;
+
+impl OutHandler for Idle {
+  fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+impl InHandler for Idle {
+  fn on_push(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
   }
 }
 
@@ -217,7 +235,9 @@ impl GraphStage for DummySink {
     outputs: Vec<usize>,
     _cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    Ok((StageLogic::new(inputs, outputs), NotUsed))
+    let mut logic = StageLogic::new(inputs, outputs);
+    logic.set_in_handler(0, Box::new(Idle));
+    Ok((logic, NotUsed))
   }
 }
 

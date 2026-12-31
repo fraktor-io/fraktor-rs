@@ -27,8 +27,8 @@ use alloc::{collections::BTreeSet, vec, vec::Vec};
 use fraktor_stream_domain::traversal::WireLocality;
 
 use super::{
-  atomic_wiring::AtomicWiring, boundary_wire::BoundaryWire, island_tracking::IslandTracking, wire_end::WireEnd,
-  Traversal, TraversalStep,
+  assigned_port::AssignedPort, atomic_wiring::AtomicWiring, boundary_wire::BoundaryWire,
+  island_tracking::IslandTracking, wire_end::WireEnd, Traversal, TraversalStep,
 };
 use crate::kernel::{error::StreamError, interpreter::Connection};
 
@@ -59,6 +59,8 @@ pub(crate) struct TraversalWiring {
   /// For each island the number of the `EnterIsland` that made it, or `0` for the default island.
   pub(crate) islands: Vec<usize>,
   pub(crate) boundary_wires: Vec<BoundaryWire>,
+  /// The wired ports of the stages in the order in which they get their connections.
+  pub(crate) assigned_ports: Vec<AssignedPort>,
   /// For each island the number of its stages, with its boundary stages.
   stage_counts: Vec<usize>,
   connections: Vec<Vec<(Owner, Owner)>>,
@@ -75,6 +77,7 @@ impl TraversalWiring {
     let mut tracking = IslandTracking::new();
     let mut ports = visit(traversal, &mut tracking)?;
     let wires = resolve_wires(traversal.wires(), &ports)?;
+    let assigned_ports = assigned_ports(&ports, &wires);
 
     let entered: BTreeSet<usize> = ports.atomics.iter().filter_map(|atomic| atomic.island).collect();
     let islands: Vec<usize> = if ports.atomics.is_empty() { vec![0] } else { entered.into_iter().collect() };
@@ -143,7 +146,7 @@ impl TraversalWiring {
         own.push((Some((source.stage_id, outlet.index)), None));
       }
     }
-    Ok(Self { atomics: ports.atomics, islands, boundary_wires, stage_counts: logics, connections })
+    Ok(Self { atomics: ports.atomics, islands, boundary_wires, assigned_ports, stage_counts: logics, connections })
   }
 
   /// The number of wires between two islands that an actor runs.
@@ -222,6 +225,40 @@ fn visit(traversal: &Traversal, tracking: &mut IslandTracking) -> Result<Visited
     return Err(StreamError::from_message("unbalanced island nesting in Traversal"));
   }
   Ok(ports)
+}
+
+/// The ports of the stages that are wired, by the visit that gives them their connection. A visit starts with
+/// the inlets of its module, each followed by the outlet of an earlier module that leads to it, and ends with
+/// the outlets of its module that lead back (`PhasedFusingActorMaterializer.scala:275-405,535-541`).
+///
+/// An outlet without a wire is not among them.
+fn assigned_ports(ports: &VisitedPorts, wires: &[(usize, usize)]) -> Vec<AssignedPort> {
+  let (mut sources, mut targets) = (vec![None; ports.inlets.len()], vec![None; ports.outlets.len()]);
+  for &(out, input) in wires {
+    sources[input] = Some(&ports.outlets[out]);
+    targets[out] = Some(&ports.inlets[input]);
+  }
+  let mut assigned = Vec::with_capacity(ports.inlets.len() + wires.len());
+  let mut assign = |port: &Port, assigned_port| {
+    if ports.atomics[port.atomic].island.is_some() {
+      assigned.push(assigned_port);
+    }
+  };
+  for (inlet, source) in ports.inlets.iter().zip(sources) {
+    let visit = inlet.atomic;
+    assign(inlet, AssignedPort::Inlet { atomic: visit, index: inlet.index });
+    if let Some(from) = source.filter(|from| from.atomic < visit) {
+      assign(from, AssignedPort::Outlet { atomic: from.atomic, index: from.index, visit });
+    }
+  }
+  for (outlet, target) in ports.outlets.iter().zip(targets) {
+    let visit = outlet.atomic;
+    if target.is_some_and(|to| to.atomic <= visit) {
+      assign(outlet, AssignedPort::Outlet { atomic: visit, index: outlet.index, visit });
+    }
+  }
+  assigned.sort_by_key(AssignedPort::visit);
+  assigned
 }
 
 /// The explicit wires between visited ports, then the linear ones between ports that are still open.

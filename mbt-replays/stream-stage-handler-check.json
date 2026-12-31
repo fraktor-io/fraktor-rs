@@ -1,0 +1,16 @@
+{
+  "spec": "crates/stream/kernel/specs/interface/stage_handler_check_contract.qnt",
+  "source": "crates/stream/kernel/tests/quint_replays/stage_handler_check_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "stream-stage-handler-check-mutants"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "stage_handler_check_mbt_test::stage_handler_check_replays_the_runs"
+}

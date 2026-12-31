@@ -36,6 +36,8 @@ pub(crate) enum Emission {
     /// Runs once the last element is pushed (`andThen`).
     and_then: Option<AndThen>,
   },
+  /// The elements of an `emit_multiple_spliterator` call that are not pushed yet (`EmittingSpliterator`).
+  Advancing { elements: Rest, and_then: AndThen },
   /// `EmittingCompletion`.
   Completion,
 }

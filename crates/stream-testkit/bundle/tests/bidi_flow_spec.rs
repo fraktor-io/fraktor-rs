@@ -31,7 +31,7 @@ use fraktor_stream_kernel::kernel::{
     BidiFlow, GraphDsl, GraphFlow, GraphFragment, GraphStage,
   },
   shape::{BidiShape, FlowShape, Inlet, Outlet},
-  stage::{CancellationStrategy, CreateContext, MaterializationEnv, StageLogic},
+  stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::{Keep, NotUsed},
 };
 use fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult;
@@ -219,7 +219,26 @@ impl GraphStage for AttributeObservingBidi {
       cancellation: attrs.effective_cancellation_strategy(),
     };
     *self.observed.lock().unwrap() = Some(entry);
-    Ok((StageLogic::new(in_connections, out_connections), NotUsed))
+    let mut logic = StageLogic::new(in_connections, out_connections);
+    for index in 0..2 {
+      logic.set_in_handler(index, Box::new(Idle));
+      logic.set_out_handler(index, Box::new(Idle));
+    }
+    Ok((logic, NotUsed))
+  }
+}
+
+struct Idle;
+
+impl InHandler for Idle {
+  fn on_push(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+impl OutHandler for Idle {
+  fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
   }
 }
 

@@ -332,6 +332,20 @@ impl OutHandler for Peer {
   }
 }
 
+/// The user inlet, which is cancelled before anything arrives.
+struct UserInlet;
+
+impl InHandler for UserInlet {
+  fn on_push(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn on_upstream_finish(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    // The end of the user channel must not close the transport before its final record.
+    Ok(())
+  }
+}
+
 impl GraphStage for Peer {
   type Mat = AsyncCallback<Signal>;
   type Shape = BidiShape<TlsInbound, ByteString, ByteString, ByteString>;
@@ -358,6 +372,7 @@ impl GraphStage for Peer {
     _: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(ins, outs);
+    logic.set_in_handler(0, Box::new(UserInlet));
     logic.set_in_handler(1, Box::new(self.clone()));
     logic.set_out_handler(0, Box::new(self.clone()));
     logic.set_out_handler(1, Box::new(self.clone()));

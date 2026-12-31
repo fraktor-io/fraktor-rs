@@ -744,6 +744,14 @@ impl GraphInterpreter {
         // the timer cancels the inlet (`GraphStage.scala:142-145,775-788`).
         return;
       }
+      if self.stages[stage_id].is_reading(in_idx) {
+        self.active_silent_stop = false;
+        let inlet = InletId::new(in_idx);
+        self.run_without_handler(stage_id, |cx| {
+          cx.reading_mut(inlet).take().map_or(Ok(()), |reading| reading.on_push(cx, inlet))
+        });
+        return;
+      }
       self.active_silent_stop = self.stages[stage_id].silent_stop_on_push();
       self.run_in_handler(stage_id, in_idx, |mut handler, cx| handler.on_push(cx));
     }
@@ -806,7 +814,10 @@ impl GraphInterpreter {
           Ok(())
         });
       } else {
-        self.run_in_handler(stage_id, in_idx, |mut handler, cx| handler.on_upstream_finish(cx));
+        self.run_in_handler(stage_id, in_idx, |mut handler, cx| {
+          cx.reading_mut(InletId::new(in_idx)).take().map_or(Ok(()), |reading| reading.on_upstream_finish(cx))?;
+          handler.on_upstream_finish(cx)
+        });
       }
     }
   }
@@ -833,7 +844,10 @@ impl GraphInterpreter {
           Ok(())
         });
       } else {
-        self.run_in_handler(stage_id, in_idx, |mut handler, cx| handler.on_upstream_failure(cx, error));
+        self.run_in_handler(stage_id, in_idx, |mut handler, cx| {
+          drop(cx.reading_mut(InletId::new(in_idx)).take());
+          handler.on_upstream_failure(cx, error)
+        });
       }
     }
   }

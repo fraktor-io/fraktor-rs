@@ -8891,6 +8891,8 @@ pub fn fraktor_stream_kernel::kernel::stage::StageContext::complete_stage(&mut s
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::emit<T: Send + 'static>(&mut self, outlet: OutletId, element: T) -> Result<(), PortProtocolError>	stream-stage-emit-callback
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::emit_and_then<T: Send + 'static>(&mut self, outlet: OutletId, element: T, and_then: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send + 'static) -> Result<(), StreamError>	stream-stage-emit-callback
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::emit_multiple<T, I>(&mut self, outlet: OutletId, elements: I) -> Result<(), PortProtocolError> where T: Send + 'static, I: IntoIterator<Item = T>, I::IntoIter: Send + 'static	stream-stage-emit-callback
+pub fn fraktor_stream_kernel::kernel::stage::StageContext::emit_multiple_and_then<T, I>(&mut self, outlet: OutletId, elements: I, and_then: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send + 'static) -> Result<(), StreamError> where T: Send + 'static, I: IntoIterator<Item = T>, I::IntoIter: Send + 'static	stream-stage-emit-multiple
+pub fn fraktor_stream_kernel::kernel::stage::StageContext::emit_multiple_spliterator<T, I>(&mut self, outlet: OutletId, elements: I, and_then: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send + 'static) -> Result<(), StreamError> where T: Send + 'static, I: IntoIterator<Item = T>, I::IntoIter: Send + 'static	stream-stage-emit-multiple
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::fail(&mut self, outlet: OutletId, error: StreamError)	stream-port-protocol
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::fail_stage(&mut self, error: StreamError)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::fire_deferred_cancellation(&mut self, inlet: InletId) -> bool	gap-stream-runtime
@@ -8907,6 +8909,7 @@ pub fn fraktor_stream_kernel::kernel::stage::StageContext::is_closed_out(&self, 
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::pull(&mut self, inlet: InletId) -> Result<(), PortProtocolError>	stream-port-protocol
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::push<T: Send + 'static>(&mut self, outlet: OutletId, element: T) -> Result<(), PortProtocolError>	stream-port-protocol
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::push_any(&mut self, outlet: OutletId, element: Box<dyn Any + Send>) -> Result<(), PortProtocolError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::stage::StageContext::read_n<T: Send + 'static>(&mut self, inlet: InletId, count: usize, and_then: impl FnOnce(&mut StageContext<'_>, Vec<T>) -> Result<(), StreamError> + Send + 'static, on_close: impl FnOnce(&mut StageContext<'_>, Vec<T>) -> Result<(), StreamError> + Send + 'static) -> Result<(), StreamError>	stream-stage-read-n
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::set_keep_going(&mut self, enabled: bool)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::stage_actor(&self) -> Option<&StageActor>	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::sub_fusing_materializer(&self) -> Option<&SubFusingActorMaterializer>	stream-sub-fusing-boundary
@@ -8921,6 +8924,8 @@ pub fn fraktor_stream_kernel::kernel::stage::StageLogic::label(&self) -> &str	ga
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::new(in_connections: Vec<usize>, out_connections: Vec<usize>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::own_actor(&mut self, actor: ActorRef)	stream-typed-actor-source-sink
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::pending_cancellation_inlets(&self) -> Vec<InletId>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::stage::StageLogic::pull(&mut self, _inlet: InletId) -> Result<(), StreamError>	stream-stage-handler-check
+pub fn fraktor_stream_kernel::kernel::stage::StageLogic::push<T>(&mut self, _outlet: OutletId, _element: T) -> Result<(), StreamError>	stream-stage-handler-check
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_attributes(&mut self, effective: &Attributes)	stream-stage-error-log
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_boundary_abort(&mut self, hook: impl FnOnce(StreamError) -> Result<(), StreamError> + Send + 'static)	stream-graph-interpreter-abort
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_in_handler(&mut self, index: usize, handler: Box<dyn InHandler>)	gap-stream-runtime
@@ -13066,7 +13071,7 @@ pub fraktor_stream_kernel::kernel::traversal::TraversalBuilderError::UnwiredOutp
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::Compose { combine: ComposeFn, reverse: bool }	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::EnterIsland(u32)	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::ExitIsland	gap-stream-runtime
-pub fraktor_stream_kernel::kernel::traversal::TraversalStep::MaterializeAtomic { module_id: usize, inlets: usize, outlets: usize, input_offset: isize, factory: AtomicFactory }	stream-traversal-phase-island
+pub fraktor_stream_kernel::kernel::traversal::TraversalStep::MaterializeAtomic { module_id: usize, inlets: usize, outlets: usize, input_offset: isize, port_names: Arc<[PortName]>, factory: AtomicFactory }	stream-stage-handler-check
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::MaterializeSink(SinkModule)	stream-dsl-materialization
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::MaterializeSource(SourceModule)	stream-dsl-materialization
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::Pop	gap-stream-runtime

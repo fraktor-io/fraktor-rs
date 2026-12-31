@@ -6186,6 +6186,35 @@
     ],
     "scope": "A system on a StdRuntimeSetup does all its work on threads of its own (#3601). unattended_progress_mbt_test replays messages, new actors, receive timeouts, timeouts of asks, termination and its callbacks without a caller that drives the system. system_drop_mbt_test replays the drop of such a system on plain threads, in tasks of real runtimes, in a receive, while its owner unwinds, and after a failed start, with and without the feature tokio."
   },
+  "stream-stage-emit-multiple": {
+    "mbt": [
+      "stream-stage-emit-multiple",
+      "stream-stage-emit-multiple-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stage_emit_multiple_contract.qnt#invariant"
+    ],
+    "scope": "A stage in a running graph emits several elements with emit_multiple_and_then and emit_multiple_spliterator. Each step compares what the receiver has got, how often and_then has run, whether the outlet is completed and whether a demand waits. The iterator ends with its last element, the split form ends at the pull behind it. Negative controls let an empty emission wait for a pull, drop and_then, let the end of the split form take the demand, let it look ahead and let a completion wait for one more pull."
+  },
+  "stream-stage-handler-check": {
+    "mbt": [
+      "stream-stage-handler-check"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stage_handler_check_contract.qnt#invariant"
+    ],
+    "scope": "A graph of a source, a fan stage and two sinks is materialized with handlers missing, or with a constructor that calls push or pull of StageLogic. Each run compares the port that the error names, how many stages were created and how many started. The port names of TraversalStep::MaterializeAtomic are what the error shows. Negative controls skip the check of an outlet, let a constructor pull, start the stages of a refused graph, name the connected port and check an outlet too early."
+  },
+  "stream-stage-read-n": {
+    "mbt": [
+      "stream-stage-read-n",
+      "stream-stage-read-n-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stage_read_n_contract.qnt#invariant"
+    ],
+    "scope": "A stage in a running graph calls read_n with elements waiting, with none, and from and_then. Each step compares how often and_then and on_close ran, the elements that they got, the answer to a second read and what reached the handler of the inlet. Negative controls leave the handler in charge, overlook a waiting element, keep the end from the handler, run on_close after the handler, close the read on a failure, replace a running read and refuse a read from and_then."
+  },
   "system-drop-decision": {
     "lean": [
       "tools/lean/product/SystemDropDecision/Proofs.lean#classify_host",

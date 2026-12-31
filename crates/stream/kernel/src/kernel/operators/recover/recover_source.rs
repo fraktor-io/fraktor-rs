@@ -333,6 +333,7 @@ impl<T: Send + 'static> SourceStage for RecoverSource<T> {
     let decider = cx.inherited().supervision_decider();
     match &self.kind {
       | BlueprintKind::Empty => {
+        logic.set_out_handler(0, Box::new(FiniteOutHandler::<T> { items: VecDeque::new() }));
         logic.set_pre_start(|cx| {
           cx.complete_stage();
           Ok(())
@@ -345,12 +346,13 @@ impl<T: Send + 'static> SourceStage for RecoverSource<T> {
             cx.complete_stage();
             Ok(())
           });
-        } else {
-          logic.set_out_handler(0, Box::new(FiniteOutHandler { items }));
         }
+        logic.set_out_handler(0, Box::new(FiniteOutHandler { items }));
       },
       | BlueprintKind::Failed(err) => {
         let err = err.clone();
+        // The stage fails before its first pull, but every port needs a handler.
+        logic.set_out_handler(0, Box::new(FiniteOutHandler::<T> { items: VecDeque::new() }));
         logic.set_pre_start(move |cx| {
           cx.fail_stage(err);
           Ok(())

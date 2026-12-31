@@ -145,14 +145,11 @@ impl GraphDsl {
   ) -> (G::Shape, Mat<G::Mat>) {
     let index = self.nodes.len();
     let shape = stage_ref.shape(index);
-    let (inlets, outlets) = (stage_ref.inlet_count(), stage_ref.outlet_count());
-    self.nodes.push(StageNode::new(
-      (0..inlets).map(|port| stage_ref.inlet_name(port)),
-      (0..outlets).map(|port| stage_ref.outlet_name(port)),
-      self.traversal.in_slots(),
-      self.traversal.out_slots(),
-    ));
-    let mut atomic = TraversalBuilder::atomic(index, inlets, outlets, move |ins, outs, cx| {
+    let inlets: Vec<PortName> = (0..stage_ref.inlet_count()).map(|port| stage_ref.inlet_name(port)).collect();
+    let outlets: Vec<PortName> = (0..stage_ref.outlet_count()).map(|port| stage_ref.outlet_name(port)).collect();
+    let (in_slots, out_slots) = (self.traversal.in_slots(), self.traversal.out_slots());
+    self.nodes.push(StageNode::new(inlets.iter().copied(), outlets.iter().copied(), in_slots, out_slots));
+    let mut atomic = TraversalBuilder::named_atomic(index, &inlets, &outlets, move |ins, outs, cx| {
       let (mut logic, mat) = stage_ref.create_logic_and_materialized_value(ins, outs, cx)?;
       logic.complete_with(type_name::<G>(), cx.inherited());
       Ok((logic, MatValue::new(mat)))

@@ -30,11 +30,10 @@ use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute},
   dsl::{Flow, Sink, Source},
   materializer::StreamMaterializer,
-  stage::StageLogic,
   traversal::{MatValue, NotUsed, TraversalBuilder},
 };
 
-use crate::support::{started_system_with_dispatchers, TestTime};
+use crate::support::{idle_logic, started_system_with_dispatchers, TestTime};
 
 const STREAM_DISPATCHER: &str = "pekko.test.stream-dispatcher";
 const DISPATCHER1: &str = "my-dispatcher1";
@@ -130,7 +129,7 @@ fn nested_sections_isolate_dispatcher_and_name_scopes() {
     let attrs = cx.inherited();
     let disp = attrs.get::<DispatcherAttribute>().unwrap().dispatcher().to_string();
     let name = attrs.name_lifted().unwrap_or_default();
-    Ok((StageLogic::new(ins, outs), MatValue::new((disp, name))))
+    Ok((idle_logic(ins, outs), MatValue::new((disp, name))))
   });
   inner.set_attributes(Attributes::dispatcher("inner-disp").and(&Attributes::name("inner")));
 
@@ -140,7 +139,7 @@ fn nested_sections_isolate_dispatcher_and_name_scopes() {
     let attrs = cx.inherited();
     let disp = attrs.get::<DispatcherAttribute>().unwrap().dispatcher().to_string();
     let name = attrs.name_lifted().unwrap_or_default();
-    Ok((StageLogic::new(ins, outs), MatValue::new((disp, name))))
+    Ok((idle_logic(ins, outs), MatValue::new((disp, name))))
   });
   outer.add_keep_both();
   outer.set_attributes(Attributes::dispatcher("outer-disp").and(&Attributes::name("outer")));
