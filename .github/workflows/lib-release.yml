@@ -387,26 +387,31 @@ jobs:
     if: ${{ needs.package.outputs.live == 'true' && needs.package.outputs.publish-crates-io == 'true' }}
     runs-on: ubuntu-latest
     environment: release
-    # The deadline of publish-loop is 60 minutes, so it ends by itself and the revocation still has time.
-    timeout-minutes: 75
+    # Every step has a limit, and their sum is below the limit of the job. A limit of a step still lets the last
+    # step revoke the token, but the limit of the job does not.
+    timeout-minutes: 90
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        timeout-minutes: 5
         with:
           ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
 
       - uses: ./.github/actions/workspace-rust
+        timeout-minutes: 10
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        timeout-minutes: 3
         with:
           name: ${{ needs.package.outputs.artifact-name }}
           path: ${{ runner.temp }}/release-bundle
 
       - name: Verify sealed SHA-256 manifest and .crate archives before publishing
+        timeout-minutes: 3
         shell: bash
         env:
           TAG: ${{ needs.package.outputs.tag }}
@@ -443,6 +448,7 @@ jobs:
             --manifest "$RUNNER_TEMP/release-bundle/release-manifest.json"
 
       - name: Exchange OIDC token and run idempotent --no-verify publish loop
+        timeout-minutes: 62
         shell: bash
         env:
           RELEASE_SHA: ${{ needs.package.outputs.sha }}
@@ -460,15 +466,17 @@ jobs:
             --crates-dir "$RUNNER_TEMP/release-bundle/crates" \
             --manifest-path "$RUNNER_TEMP/release-src/Cargo.toml" \
             --lockfile "$RUNNER_TEMP/release-src/Cargo.lock" \
-            --token-file "$RUNNER_TEMP/crates-io-tokens"
+            --token-file "$RUNNER_TEMP/crates-io-tokens" \
+            --deadline 3600
 
-      # Also after a failure or a cancel.
+      # Also after a failure, a cancel, or the time limit of an earlier step.
       - name: Revoke the crates.io tokens that are left
         if: ${{ always() }}
+        timeout-minutes: 3
         shell: bash
         run: |
           set -euo pipefail
-          python3 .github/crates-io.py revoke-tokens --token-file "$RUNNER_TEMP/crates-io-tokens"
+          python3 .github/crates-io.py revoke-tokens --token-file "$RUNNER_TEMP/crates-io-tokens" --deadline 120
 
   # Read-only independent confirmation of every crate's sparse-index and API SHA-256 checksum.
   confirm:

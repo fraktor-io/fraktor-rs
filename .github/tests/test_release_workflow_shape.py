@@ -17,11 +17,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from release_switch_support import (
+    REVOKE_STEP,
     TAG_TOKEN_STEP,
+    UPLOAD_STEP,
     field,
     job_violations,
     nightly_trigger_violations,
     nightly_violations,
+    publish_violations,
     step_violations,
     tag_token_violations,
 )
@@ -1024,7 +1027,9 @@ class ReleaseSwitchTests(unittest.TestCase):
 
     @staticmethod
     def violations(text: str) -> set[str]:
-        return job_violations(text, _parse_job_needs, _split_workflow_jobs(text)) | step_violations(text)
+        jobs = _split_workflow_jobs(text)
+        found = job_violations(text, _parse_job_needs, jobs) | step_violations(text)
+        return found | publish_violations(text, jobs["publish"])
 
     def test_live_workflow_keeps_the_switch_contract(self) -> None:
         self.assertEqual(self.violations(RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")), set())
@@ -1037,6 +1042,7 @@ class ReleaseSwitchTests(unittest.TestCase):
             return text, text.replace(self.LIVE_AND_PUBLISH, "needs.package.outputs.live == 'true' }}\n")
 
         guard = ' || [ "${PUBLISH_CRATES_IO:-false}" != "true" ]'
+        outlast = "the steps of the publish job can outlast it, and the revocation is then skipped"
         cases = [
             (*ungate("publish"), "publish runs without PUBLISH_CRATES_IO"),
             (*ungate("confirm"), "confirm runs without PUBLISH_CRATES_IO"),
@@ -1061,6 +1067,11 @@ class ReleaseSwitchTests(unittest.TestCase):
                 'revoke-tokens --token-file "$RUNNER_TEMP/other"',
                 "the revocation reads another token file than the publish loop writes",
             ),
+            ("        timeout-minutes: 62\n", "", "a step of the publish job has no time limit"),
+            ("    timeout-minutes: 90\n", "    timeout-minutes: 75\n", outlast),
+            ("        timeout-minutes: 62\n", "        timeout-minutes: 70\n", outlast),
+            ("--deadline 3600", "--deadline 3900", f"step does not end by itself within its time limit: {UPLOAD_STEP}"),
+            (" --deadline 120", "", f"step does not end by itself within its time limit: {REVOKE_STEP}"),
         ]
         for old, new, expected in cases:
             with self.subTest(expected=expected, new=new.strip()[:60]):
