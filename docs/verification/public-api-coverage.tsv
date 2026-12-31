@@ -5358,6 +5358,7 @@ pub fn fraktor_actor_kernel::kernel::pattern::PipeableFuture::to_selection(self,
 pub fn fraktor_actor_kernel::kernel::pattern::StatusAskFuture::try_await_result(&self, max: Duration) -> Result<Message, StatusAskError>	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::error<E: Error + Send + Sync + 'static>(error: E) -> Self	status-reply
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::error_message(message: impl Into<String>) -> Self	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::failed_copy(&self) -> Option<Self>	status-reply
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::from_message(message: &Message) -> Option<Self>	status-reply
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::from_result<E: Error>(result: Result<T, E>) -> Self	status-reply
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::from_result_keep_error<E: Error + Send + Sync + 'static>(result: Result<T, E>) -> Self	status-reply
@@ -5366,6 +5367,7 @@ pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::get_value(&self) -> R
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::into_result(self) -> Result<T, Arc<dyn Error + Send + Sync>>	status-reply
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::is_error(&self) -> bool	status-reply
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::is_success(&self) -> bool	status-reply
+pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::is_typed_in(message: &Message) -> bool	status-reply
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::match_reply(reply: Option<&Self>) -> Option<Result<&T, &(dyn Error + Send + Sync + 'static)>>	status-reply
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::retyped(target: TypeId, message: Message) -> Message	status-reply
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::try_from_message(message: Message) -> Result<Self, Message>	status-reply

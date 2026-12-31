@@ -26,7 +26,7 @@ use crate::kernel::message::Message;
 use crate::kernel::pattern::{ErrorMessage, StatusReplyAck};
 use crate::kernel::sync::Arc;
 
-use core::any::{self, TypeId};
+use core::any::{self, Any, TypeId};
 
 #[cfg(test)]
 #[path = "status_reply_test.rs"]
@@ -159,6 +159,12 @@ impl<T> StatusReply<T> {
     self.error_type
   }
 
+  /// Returns another handle on the error, if this is a failed reply. The value needs no `Clone`.
+  pub fn failed_copy(&self) -> Option<Self> {
+    let error = self.result.as_ref().err()?;
+    Some(Self { result: Err(Arc::clone(error)), error_type: self.error_type })
+  }
+
   /// Returns the outcome of a present reply. An absent reply matches neither outcome.
   pub fn match_reply(reply: Option<&Self>) -> Option<Result<&T, &(dyn Error + Send + Sync + 'static)>> {
     reply.map(Self::get_value)
@@ -232,31 +238,61 @@ impl StatusReply {
 impl<T: Clone + 'static> StatusReply<T> {
   /// Returns the status reply that `message` is, for a receiver that knows the type `T` of the value.
   ///
-  /// `message` can hold a `StatusReply<T>`, or a `StatusReply<Message>` that is failed or has a `T`
-  /// in its [`Message`]. A classic actor and the remote serializer give the second one.
+  /// `message` can hold a `StatusReply<T>`, or a reply that [`from_message`](Self::from_message) knows
+  /// and that is failed or has a `T` as its value. A classic actor and the remote serializer give the
+  /// second one.
   pub fn typed_from_message(message: &Message) -> Option<Self> {
     message.downcast_ref::<Self>().cloned().or_else(|| {
-      let reply = message.downcast_ref::<StatusReply>()?.clone();
-      reply.try_cast(|value| value.downcast_ref::<T>().cloned().ok_or(value)).ok()
+      let clone = |value: Message| value.downcast_ref::<T>().cloned().ok_or(value);
+      StatusReply::from_message(message)?.try_cast(|value| into_value(value).or_else(clone)).ok()
     })
   }
 }
 
 impl<T: 'static> StatusReply<T> {
   /// Takes the status reply out of `message`, as [`typed_from_message`](Self::typed_from_message)
-  /// does, for a value that cannot be cloned.
+  /// does, for a value that cannot be cloned. A failed reply has no value, so it is always taken.
   ///
   /// # Errors
   ///
   /// Returns the message when it is no such reply, or when others hold the value too.
+  /// [`is_typed_in`](Self::is_typed_in) tells the two apart.
   pub fn try_from_message(message: Message) -> Result<Self, Message> {
-    message.try_into_inner::<Self>().or_else(|message| {
-      let reply = match message.try_into_inner::<StatusReply>() {
-        | Ok(reply) => reply,
-        | Err(shared) => shared.downcast_ref::<StatusReply>().cloned().ok_or(shared)?,
-      };
-      reply.try_cast(Message::try_into_inner).map_err(Message::new)
-    })
+    let message = match message.try_into_inner::<Self>() {
+      | Ok(reply) => return Ok(reply),
+      | Err(message) => message,
+    };
+    if let Some(failed) = message.downcast_ref::<Self>().and_then(Self::failed_copy) {
+      return Ok(failed);
+    }
+    match message.try_into_inner::<StatusReply>() {
+      | Ok(reply) => reply.try_cast(into_value).map_err(Message::new),
+      | Err(message) => {
+        StatusReply::from_message(&message).and_then(|reply| reply.try_cast(into_value).ok()).ok_or(message)
+      },
+    }
+  }
+
+  /// Returns whether `message` is a status reply for a receiver that knows the type `T` of the value,
+  /// also while others hold it.
+  ///
+  /// [`try_from_message`](Self::try_from_message) refuses such a message only because it is shared.
+  pub fn is_typed_in(message: &Message) -> bool {
+    let is_value = |value: &Message| value.is::<T>() || TypeId::of::<T>() == TypeId::of::<Message>();
+    message.is::<Self>()
+      || StatusReply::from_message(message).is_some_and(|reply| reply.get_value().map_or(true, is_value))
+  }
+}
+
+/// Moves a `T` out of `value`. A `Message` is the value itself, whoever else holds it.
+fn into_value<T: 'static>(value: Message) -> Result<T, Message> {
+  let mut own: Option<T> = None;
+  match (&mut own as &mut dyn Any).downcast_mut::<Option<Message>>() {
+    | Some(message) => {
+      *message = Some(value.clone());
+      own.ok_or(value)
+    },
+    | None => value.try_into_inner(),
   }
 }
 

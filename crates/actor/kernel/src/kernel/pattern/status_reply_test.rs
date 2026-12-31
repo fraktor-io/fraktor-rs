@@ -189,3 +189,48 @@ fn a_receiver_that_names_the_value_takes_it_out_of_its_message() {
     assert_eq!(reply.error_type(), Some(any::type_name::<Unnamed>()));
   }
 }
+
+#[test]
+fn a_refused_message_is_shared_or_has_another_type() {
+  let is_u32 = StatusReply::<u32>::is_typed_in;
+  let in_message = |value| Message::new(StatusReply::success(value));
+  let value = Message::new(42_u32);
+  let typed = Message::new(StatusReply::success(42_u32));
+  for (message, _held) in [(in_message(value.clone()), value), (typed.clone(), typed)] {
+    let refused = StatusReply::<u32>::try_from_message(message).expect_err("others hold the value");
+    assert!(is_u32(&refused));
+  }
+  for message in [in_message(Message::new("woho")), Message::new(StatusReply::ack()), Message::new(42_u32)] {
+    let refused = StatusReply::<u32>::try_from_message(message).expect_err("no reply for a `u32`");
+    assert!(!is_u32(&refused));
+  }
+}
+
+#[test]
+fn a_shared_error_is_taken_with_its_type() {
+  let in_message = Message::new(StatusReply::<Message>::error(Unnamed("boo")));
+  let acknowledgement = Message::new(StatusReply::<StatusReplyAck>::error(Unnamed("boo")));
+  let typed = Message::new(StatusReply::<u32>::error(Unnamed("boo")));
+  for shared in [in_message, acknowledgement, typed] {
+    let reply = StatusReply::<u32>::try_from_message(shared.clone()).expect("an error needs no value");
+    assert!(StatusReply::<u32>::is_typed_in(&shared));
+    assert_eq!(reply.get_error().and_then(|error| error.downcast_ref()), Some(&Unnamed("boo")));
+    assert_eq!(reply.error_type(), Some(any::type_name::<Unnamed>()));
+  }
+  assert!(StatusReply::success(42_u32).failed_copy().is_none());
+}
+
+#[test]
+fn a_shared_message_or_acknowledgement_is_taken() {
+  let shared = Message::new(StatusReply::success(Message::new(42_u32)));
+  let reply = StatusReply::<Message>::try_from_message(shared.clone()).map(StatusReply::into_result);
+  assert!(matches!(reply, Ok(Ok(value)) if value.is::<u32>()));
+  assert!(StatusReply::<u32>::is_typed_in(&shared));
+  let shared = Message::new(StatusReply::ack());
+  let reply = StatusReply::<StatusReplyAck>::try_from_message(shared.clone()).map(StatusReply::into_result);
+  assert!(matches!(reply, Ok(Ok(StatusReplyAck))));
+  for reply in [StatusReply::<Message>::try_from_message(shared.clone()).ok(), StatusReply::typed_from_message(&shared)]
+  {
+    assert!(matches!(reply.map(StatusReply::into_result), Some(Ok(value)) if value.is::<StatusReplyAck>()));
+  }
+}

@@ -82,6 +82,7 @@ mod classic_watching_typed_test;
 mod consistent_hashing_logic_test;
 mod context_ask_delivery_test;
 mod context_ask_failure_test;
+mod context_ask_shared_reply_test;
 mod context_ask_terminated_test;
 mod coordinated_actor_shutdown_spec;
 mod deferred_spec;
