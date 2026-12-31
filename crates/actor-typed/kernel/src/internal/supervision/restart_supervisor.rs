@@ -40,7 +40,7 @@ use crate::{
     PreStartTarget, ReceiveTarget, RestartSupervisorStrategy, Signal, SignalTarget,
   },
   context::{ActorContext, EffectorScope},
-  internal::supervision::{FailureMatcher, RestartSupervisorError, StashedInput, SupervisorSignal},
+  internal::supervision::{CaughtFailure, FailureMatcher, RestartSupervisorError, StashedInput, SupervisorSignal},
   logging::LogLevel,
 };
 
@@ -209,18 +209,18 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     Self::u8_to_log_level(selected)
   }
 
-  fn log_restart_failure(&self, ctx: &dyn ActorContext<T>, count_for_log: u32, error: &ActorError) {
+  fn log_restart_failure(&self, ctx: &dyn ActorContext<T>, count_for_log: u32, failure: &CaughtFailure) {
     FailureMatcher::log_failure(
       ctx,
       self.config.logging_enabled,
       self.effective_log_level(count_for_log),
       "RestartSupervisor",
       self.config.is_backoff.then_some(count_for_log),
-      error,
+      failure,
     );
   }
 
-  /// Sends `PreRestart` to `target`, and logs `error` after it.
+  /// Sends `PreRestart` to `target`, and logs `failure` after it.
   ///
   /// `handleException` signals before `prepareRestart` logs
   /// (`Supervision.scala:348-361`), so a behavior gets `PreRestart` also when
@@ -230,16 +230,17 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     ctx: &mut dyn ActorContext<T>,
     target: Option<Behavior<T>>,
     count_for_log: u32,
-    error: &ActorError,
+    failure: &CaughtFailure,
   ) {
     if let Some(target) = target {
       if let Err(pre_err) = FailureMatcher::run_intercepted(|| target.interpret_signal(ctx, &Signal::PreRestart)) {
+        let pre_err = CaughtFailure::new(pre_err);
         let logger = ctx.log();
-        let pre_err = logger.describe_failure(&pre_err).unwrap_or(pre_err);
-        logger.log(LogLevel::Error, "failure during PreRestart", Some(FailureCause::from(pre_err)), None);
+        let described = logger.describe_failure(pre_err.error()).unwrap_or_else(|| pre_err.error().clone());
+        logger.log(LogLevel::Error, "failure during PreRestart", Some(FailureCause::from(described)), None);
       }
     }
-    self.log_restart_failure(ctx, count_for_log, error);
+    self.log_restart_failure(ctx, count_for_log, failure);
   }
 
   fn is_restarting(&self) -> bool {
@@ -418,9 +419,10 @@ impl<T: Send + 'static> RestartSupervisor<T> {
   /// Decides on a failure of the first start of the behavior, as
   /// `handleExceptionOnStart` does (`Supervision.scala:298-315`).
   fn handle_start_failure(&self, ctx: &mut dyn ActorContext<T>, error: ActorError) -> Result<Behavior<T>, ActorError> {
-    if !self.matcher.matches(&error) {
+    let failure = CaughtFailure::new(error);
+    if !self.matcher.matches(failure.error()) {
       self.clear_in_progress();
-      return Err(error);
+      return Err(failure.into_error());
     }
     ctx.cancel_all_timers();
     let now = ctx.now_monotonic();
@@ -439,15 +441,15 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     match Self::unless_refused(ctx, decision) {
       | SupervisorDecision::Propagate => {
         self.clear_in_progress();
-        Err(error)
+        Err(failure.into_error())
       },
       | SupervisorDecision::FailStopped => {
         self.clear_in_progress();
-        self.log_restart_failure(ctx, count_for_log, &error);
-        Ok(Behavior::failed(error))
+        self.log_restart_failure(ctx, count_for_log, &failure);
+        Ok(Behavior::failed(failure.into_error()))
       },
       | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare => {
-        self.log_restart_failure(ctx, count_for_log, &error);
+        self.log_restart_failure(ctx, count_for_log, &failure);
         self.prepare_restart(ctx, true)
       },
     }
@@ -469,9 +471,10 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     error: ActorError,
     synchronous: bool,
   ) -> Result<Behavior<T>, ActorError> {
-    if !self.matcher.matches(&error) {
+    let failure = CaughtFailure::new(error);
+    if !self.matcher.matches(failure.error()) {
       self.clear_in_progress();
-      return Err(error);
+      return Err(failure.into_error());
     }
     ctx.cancel_all_timers();
     let now = ctx.now_monotonic();
@@ -493,16 +496,16 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     match Self::unless_refused(ctx, decision) {
       | SupervisorDecision::Propagate => {
         self.clear_in_progress();
-        Err(error)
+        Err(failure.into_error())
       },
       | SupervisorDecision::FailStopped => {
         self.clear_in_progress();
-        self.log_restart_failure(ctx, count_for_log, &error);
-        Ok(Behavior::failed(error))
+        self.log_restart_failure(ctx, count_for_log, &failure);
+        Ok(Behavior::failed(failure.into_error()))
       },
       | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare => {
         let target = ctx.take_behavior_on_failure();
-        self.signal_pre_restart_and_log(ctx, target, count_for_log, &error);
+        self.signal_pre_restart_and_log(ctx, target, count_for_log, &failure);
         self.prepare_restart(ctx, !synchronous)
       },
     }
@@ -540,9 +543,10 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     error: ActorError,
     failed_behavior: Option<&Behavior<T>>,
   ) -> Result<Behavior<T>, ActorError> {
-    if !self.matcher.matches(&error) {
+    let failure = CaughtFailure::new(error);
+    if !self.matcher.matches(failure.error()) {
       self.clear_in_progress();
-      return Err(error);
+      return Err(failure.into_error());
     }
     ctx.cancel_all_timers();
     let now = ctx.now_monotonic();
@@ -561,16 +565,16 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     match Self::unless_refused(ctx, decision) {
       | SupervisorDecision::Propagate => {
         self.clear_in_progress();
-        Err(error)
+        Err(failure.into_error())
       },
       | SupervisorDecision::FailStopped => {
         self.clear_in_progress();
-        self.log_restart_failure(ctx, count_for_log, &error);
-        Ok(Behavior::failed(error))
+        self.log_restart_failure(ctx, count_for_log, &failure);
+        Ok(Behavior::failed(failure.into_error()))
       },
       | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare => {
         let target = Self::take_pre_restart_target(ctx, failed_behavior);
-        self.signal_pre_restart_and_log(ctx, target, count_for_log, &error);
+        self.signal_pre_restart_and_log(ctx, target, count_for_log, &failure);
         self.prepare_restart(ctx, true)
       },
     }

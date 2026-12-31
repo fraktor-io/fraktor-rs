@@ -30,7 +30,7 @@ use crate::{
     SignalTarget,
   },
   context::ActorContext,
-  internal::supervision::{FailureMatcher, SupervisorSignal},
+  internal::supervision::{CaughtFailure, FailureMatcher, SupervisorSignal},
   logging::LogLevel,
 };
 
@@ -52,11 +52,12 @@ impl<T: 'static> StopSupervisor<T> {
   }
 
   fn handle_error(&self, ctx: &mut dyn ActorContext<T>, error: ActorError) -> Result<Behavior<T>, ActorError> {
-    if self.matcher.matches(&error) {
-      FailureMatcher::log_failure(ctx, self.logging_enabled, self.log_level, "StopSupervisor", None, &error);
-      Ok(Behavior::failed(error))
+    let failure = CaughtFailure::new(error);
+    if self.matcher.matches(failure.error()) {
+      FailureMatcher::log_failure(ctx, self.logging_enabled, self.log_level, "StopSupervisor", None, &failure);
+      Ok(Behavior::failed(failure.into_error()))
     } else {
-      Err(error)
+      Err(failure.into_error())
     }
   }
 }

@@ -34,6 +34,7 @@ use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Terminated as ClassicTerminated;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::StatusReply;
 use fraktor_actor_typed_domain::behavior::NextBehaviorStep;
@@ -531,11 +532,10 @@ impl<T: Send + 'static> ActorAdapter<T> {
     }
   }
 
-  fn terminated(classic: &mut ClassicActorContext<'_>, terminated: &ClassicTerminated) -> Signal {
+  fn terminated(terminated: &ClassicTerminated, cause: Option<&FailureCause>) -> Signal {
     let actor_ref: ActorRef<Infallible> = ActorRef::from_classic(terminated.target().clone());
-    let cause = classic.take_child_failure(terminated.target());
     if let Some(cause) = cause {
-      Signal::ChildFailed(ChildFailed::new(&actor_ref, cause))
+      Signal::ChildFailed(ChildFailed::new(&actor_ref, cause.clone()))
     } else {
       Signal::Terminated(Terminated::new(&actor_ref))
     }
@@ -548,7 +548,9 @@ impl<T: Send + 'static> ActorAdapter<T> {
   #[inline(never)]
   fn receive_other(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(terminated) = message.downcast_ref::<ClassicTerminated>() {
-      let signal = Self::terminated(classic, terminated);
+      // The signal goes before `cause`, so a panic of the behavior never meets the drop of the failure.
+      let cause = DropOneByOne(classic.take_child_failure(terminated.target()));
+      let signal = Self::terminated(terminated, cause.as_ref());
       self.handle_signal(classic, &signal)?;
     } else if let Some(signal) = message.downcast_ref::<SupervisorSignal>() {
       self.handle_supervisor_signal(classic, *signal)?;
