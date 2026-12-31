@@ -1,18 +1,18 @@
 {
   "issue": 3944,
-  "behavior": "A typed supervisor logs a failure, a behavior that fails at PreRestart is logged, and a behavior logs a failure of its own. A logger that panics fails the actor, because Pekko calls the logger without a try (Pekko v2.0.0 typed/internal/Supervision.scala:103-121, 166-182, 336-355). A Drop of the failure that panics is never seen, neither beside the panic of the logger, where it aborted the process, nor with a logger that works",
+  "behavior": "A typed supervisor logs a failure, a behavior that fails at PreRestart is logged, and a behavior logs a failure of its own. A logger that panics fails the actor, because Pekko calls the logger without a try (Pekko v2.0.0 typed/internal/Supervision.scala:103-121, 166-182, 336-355). A Drop of the failure that panics is never seen, neither beside the panic of the logger, where it aborted the process, nor with a logger that works, nor when the default logger, which is an actor, drops the event with the last handle of the failure",
   "spec": "crates/actor-typed/kernel/specs/boundary/typed_failure_log_drop_boundary.qnt",
   "module": "typed_failure_log_drop_boundary",
   "run": "loggerPanicStopsActorTest",
   "replay": "typed-failure-log-drop",
   "evidence": {
-    "operation": "A typed actor below another one that watches it fails at each of the nine places where the typed kernel logs a failure, with a logging filter that panics or works, and with a failure whose Drop panics or does not",
-    "observation": "The life, the starts, the drops and the log of the actor do not depend on the Drop of the failure, and the other actor still answers. The five broken models differ at their own action in the other actor, the life, the errors or the drops",
+    "operation": "A typed actor below another one that watches it fails at each of the nine places where the typed kernel logs a failure, with the standard output logger or the default one, with a logging filter that panics or works, and with a failure whose Drop panics or does not",
+    "observation": "The life, the starts, the drops and the log of the actor do not depend on the Drop of the failure, and the other actor still answers. The six broken models differ at their own action in the other actor, the life, the errors or the drops",
     "pending": {
-      "quint": "Locally, quint test passes all 11 runs. The URL of the CI job for Apalache is filled in after the merge.",
-      "reach": "Locally, typed_failure_log_drop_matches_the_cached_walks passes, and its walks take every place with every pair of faults. The URL of the CI job is filled in after the merge.",
+      "quint": "Locally, quint test passes all 13 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, typed_failure_log_drop_matches_the_cached_walks passes, and its walks take every place with both loggers and every pair of faults, 72 cases. The URL of the CI job is filled in after the merge.",
       "rust": "Locally, typed_failure_log_drop_rejects_each_cached_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
-      "before_fix": "Locally, with the production code of main at 7deafcde42, all 10 regression tests of failure_log_test fail: the process aborts, or an actor that Pekko lets go on stops. The URL of a CI job is not available for that state."
+      "before_fix": "Locally, with the production code of main at 7deafcde42, all 10 regression tests of failure_log_test fail: the process aborts, or an actor that Pekko lets go on stops. Without the release inside the Error event, 8 of the 10 fail with the default logger, and the process ends with exit code 255. The URL of a CI job is not available for that state."
     }
   }
 }

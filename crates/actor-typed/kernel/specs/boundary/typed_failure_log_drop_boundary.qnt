@@ -18,14 +18,20 @@
 // drops that one last, where the panic stays inside. An actor that stops hands its failure
 // to the actor that watches it, which lets go of it in the same way after `ChildFailed`.
 //
+// The logger may be done with the failure after all of them. The standard output logger prints the
+// `Error` event where it is published. The default logger is an actor: it prints the event when its
+// turn comes, and then nobody but the event holds the failure (#3927). So the event lets go of the
+// failure itself, where the panic stays inside. The contract does not know `logger` either.
+//
 // Rust-specific abnormal transitions checked for this model (#2254):
-// - in-flight: a restart that fails at `setup` or at `PreRestart` has the failure before it still
-//   at hand, so up to three failures are let go in one unwind (`raisedAt`).
+// - in-flight: the default logger still has the event when the supervisor is done (`DefaultActor`).
+//   A restart that fails at `setup` or at `PreRestart` has the failure before it still at hand, so
+//   up to three failures are let go in one unwind (`raisedAt`).
 // - un-run `Drop`: every failure is dropped once (`everyFailureGoesOnce`), also behind a panic.
 // - re-entry: the logger gets no way back into the supervisor.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:100-121, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:166-182, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:298-361, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:396-423
+// impl: actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:100-121, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:166-182, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:298-361, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:396-423, actor/src/main/scala/org/apache/pekko/event/Logging.scala:1155-1160
 // spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:399-408, actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:518-532, actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:785-835, actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:840-853
 // Differences: a failure may panic as it is dropped, which the garbage collector never does.
 module typed_failure_log_drop_rules {
@@ -127,9 +133,17 @@ module typed_failure_log_drop_boundary {
   // fraktor-added: the places where a message makes the behavior fail.
   pure val SITES_OF_MESSAGES: Set[Site] = SITES.exclude(Set(FirstStart))
 
+  // fraktor-added: every logger.
+  pure val LOGGERS: Set[Logger] = Set(StandardOut, DefaultActor)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1155-1160
+  // The logger of the system: the standard output one, or the default one, which is an actor.
+  type Logger = StandardOut | DefaultActor
+
   // fraktor-added: the actor with what goes wrong beside its failure, and what is seen of it.
   type State = {
     site: Site,
+    logger: Logger,
     loggerPanics: bool,
     dropPanics: bool,
     hasFailed: bool,
@@ -145,9 +159,10 @@ module typed_failure_log_drop_boundary {
   // fraktor-added: the single state variable.
   var state: State
 
-  // fraktor-added: a system without the actor. `site` stands for nothing until it starts.
+  // fraktor-added: a system without the actor. `site` and `logger` stand for nothing until it starts.
   pure val initial: State = {
     site: Resumes,
+    logger: StandardOut,
     loggerPanics: false,
     dropPanics: false,
     hasFailed: false,
@@ -160,7 +175,7 @@ module typed_failure_log_drop_boundary {
     othersRun: true,
   }
 
-  // fraktor-added: projects the state into the boundary contract, without `dropPanics`.
+  // fraktor-added: projects the state into the boundary contract, without `logger` and `dropPanics`.
   pure def view(s: State): Contract = {
     site: s.site,
     loggerPanics: s.loggerPanics,
@@ -207,11 +222,13 @@ module typed_failure_log_drop_boundary {
   // fraktor-added: no actor has started.
   action init: bool = state' = initial
 
-  // fraktor-added: the actor starts, and fails at once when its first `setup` is the site.
-  action spawnAs(actorSite: Site, withLoggerPanic: bool, withDropPanic: bool): bool = {
+  // fraktor-added: the actor starts in a system with `systemLogger`, and fails at once when its
+  // first `setup` is the site.
+  action spawnAs(actorSite: Site, systemLogger: Logger, withLoggerPanic: bool, withDropPanic: bool): bool = {
     val started = {
       ...initial,
       site: actorSite,
+      logger: systemLogger,
       loggerPanics: withLoggerPanic,
       dropPanics: withDropPanic,
       life: Running,
@@ -223,16 +240,17 @@ module typed_failure_log_drop_boundary {
     }
   }
 
-  // fraktor-added: an actor of one of `sites` starts, with one of the given faults.
-  action spawnWith(sites: Set[Site], loggers: Set[bool], drops: Set[bool]): bool = {
+  // fraktor-added: an actor of one of `sites` starts, with one of `loggers` and of the given faults.
+  action spawnWith(sites: Set[Site], loggers: Set[Logger], panics: Set[bool], drops: Set[bool]): bool = {
     nondet site = sites.oneOf()
-    nondet loggerPanics = loggers.oneOf()
+    nondet logger = loggers.oneOf()
+    nondet loggerPanics = panics.oneOf()
     nondet dropPanics = drops.oneOf()
-    spawnAs(site, loggerPanics, dropPanics)
+    spawnAs(site, logger, loggerPanics, dropPanics)
   }
 
-  // fraktor-added: any actor starts, with any fault.
-  action spawn: bool = spawnWith(SITES, Set(false, true), Set(false, true))
+  // fraktor-added: any actor starts, with any logger and any fault.
+  action spawn: bool = spawnWith(SITES, LOGGERS, Set(false, true), Set(false, true))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:336-355
   action failAtMessage: bool = all {
@@ -289,25 +307,38 @@ module typed_failure_log_drop_boundary {
     state' = { ...failed(state), dropped: raisedAt(state.site) - 1 },
   }
 
+  // fraktor-added: negative control, the default logger drops the last handle of the failure with
+  // the event it has printed, and that panic ends the system (#3927).
+  action mutantLoggerActorEndsSystem: bool = all {
+    awaitsMessage(state),
+    state.logger == DefaultActor,
+    state.dropPanics and not(state.loggerPanics),
+    state' = { ...failed(state), othersRun: false },
+  }
+
   // fraktor-added: walks with both faults that take `mutantBothPanicsAbort`.
   action mutantStepBothPanicsAbort: bool =
-    any { spawnWith(SITES_OF_MESSAGES, Set(true), Set(true)), mutantBothPanicsAbort, rest }
+    any { spawnWith(SITES_OF_MESSAGES, LOGGERS, Set(true), Set(true)), mutantBothPanicsAbort, rest }
 
   // fraktor-added: walks with more than one failure that take `mutantTwoFailuresAbort`.
   action mutantStepTwoFailuresAbort: bool =
-    any { spawnWith(Set(LaterStart, PreRestart, PreRestartOfStart), Set(false), Set(true)), mutantTwoFailuresAbort, rest }
+    any { spawnWith(Set(LaterStart, PreRestart, PreRestartOfStart), LOGGERS, Set(false), Set(true)), mutantTwoFailuresAbort, rest }
 
   // fraktor-added: walks of an actor that goes on that take `mutantDropFailsActor`.
   action mutantStepDropFailsActor: bool =
-    any { spawnWith(Set(Resumes, Restarts, LogsItself), Set(false), Set(true)), mutantDropFailsActor, rest }
+    any { spawnWith(Set(Resumes, Restarts, LogsItself), LOGGERS, Set(false), Set(true)), mutantDropFailsActor, rest }
 
   // fraktor-added: walks with a logger that panics that take `mutantLoggerPanicIsSwallowed`.
   action mutantStepLoggerPanicIsSwallowed: bool =
-    any { spawnWith(Set(Resumes, Restarts, LogsItself), Set(true), Set(true)), mutantLoggerPanicIsSwallowed, rest }
+    any { spawnWith(Set(Resumes, Restarts, LogsItself), LOGGERS, Set(true), Set(true)), mutantLoggerPanicIsSwallowed, rest }
 
   // fraktor-added: walks of any actor that take `mutantFailureLeaks`.
   action mutantStepFailureLeaks: bool =
-    any { spawnWith(SITES_OF_MESSAGES, Set(false, true), Set(true)), mutantFailureLeaks, rest }
+    any { spawnWith(SITES_OF_MESSAGES, LOGGERS, Set(false, true), Set(true)), mutantFailureLeaks, rest }
+
+  // fraktor-added: walks with the default logger that take `mutantLoggerActorEndsSystem`.
+  action mutantStepLoggerActorEndsSystem: bool =
+    any { spawnWith(SITES_OF_MESSAGES, Set(DefaultActor), Set(false), Set(true)), mutantLoggerActorEndsSystem, rest }
 
   // fraktor-added: all rules of the contract hold in every reachable state.
   val contractKept: bool = contractHolds(view(state))
@@ -320,68 +351,82 @@ module typed_failure_log_drop_boundary {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:840-853
   run resumedActorGoesOnTest = init
-    .then(spawnAs(Resumes, false, true))
+    .then(spawnAs(Resumes, StandardOut, false, true))
     .then(failAtMessage)
     .expect(state.life == Running and state.starts == 1 and state.logged == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:399-408
   run stoppedActorIsLoggedTest = init
-    .then(spawnAs(Stops, false, true))
+    .then(spawnAs(Stops, StandardOut, false, true))
     .then(failAtMessage)
     .expect(state.life == Stopped and state.logged == 1 and state.dropped == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:518-532
   run restartedActorStartsAgainTest = init
-    .then(spawnAs(Restarts, false, true))
+    .then(spawnAs(Restarts, StandardOut, false, true))
     .then(failAtMessage)
     .expect(state.life == Running and state.starts == 2 and state.logged == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:785-835
   run laterStartDropsBothFailuresTest = init
-    .then(spawnAs(LaterStart, false, true))
+    .then(spawnAs(LaterStart, StandardOut, false, true))
     .then(failAtMessage)
     .expect(state.life == Running and state.starts == 3 and state.dropped == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:103-121
   // The drop of the failure changes nothing about the end that the panic of the logger brings.
   run loggerPanicStopsActorTest = init
-    .then(spawnAs(PreRestartOfStart, true, true))
+    .then(spawnAs(PreRestartOfStart, StandardOut, true, true))
     .then(failAtMessage)
     .expect(state.life == Stopped and state.starts == 2 and state.dropped == 3)
     .expect(state.loggerFailures == 1 and state.logged == 0 and state.othersRun and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:298-315
   run firstStartFailsAtOnceTest = init
-    .then(spawnAs(FirstStart, false, true))
+    .then(spawnAs(FirstStart, StandardOut, false, true))
     .expect(state.hasFailed and state.life == Running and state.starts == 2 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1155-1160
+  // The actor goes on, and the default logger drops the failure once it has printed it.
+  run defaultLoggerDropsTheFailureTest = init
+    .then(spawnAs(Resumes, DefaultActor, false, true))
+    .then(failAtMessage)
+    .expect(state.life == Running and state.logged == 1 and state.dropped == 1)
+    .expect(state.othersRun and invariant)
 
   // fraktor-added: negative control breaks `systemGoesOn`.
   run mutantBothPanicsAbortTest = init
-    .then(spawnAs(Resumes, true, true))
+    .then(spawnAs(Resumes, StandardOut, true, true))
     .then(mutantBothPanicsAbort)
     .expect(not(systemGoesOn(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `systemGoesOn` with a logger that works.
   run mutantTwoFailuresAbortTest = init
-    .then(spawnAs(PreRestart, false, true))
+    .then(spawnAs(PreRestart, StandardOut, false, true))
     .then(mutantTwoFailuresAbort)
+    .expect(not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `systemGoesOn` with the default logger.
+  run mutantLoggerActorEndsSystemTest = init
+    .then(spawnAs(Resumes, DefaultActor, false, true))
+    .then(mutantLoggerActorEndsSystem)
     .expect(not(systemGoesOn(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `supervisorDecides`.
   run mutantDropFailsActorTest = init
-    .then(spawnAs(Restarts, false, true))
+    .then(spawnAs(Restarts, StandardOut, false, true))
     .then(mutantDropFailsActor)
     .expect(not(supervisorDecides(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `loggerPanicFailsActor`.
   run mutantLoggerPanicIsSwallowedTest = init
-    .then(spawnAs(Resumes, true, true))
+    .then(spawnAs(Resumes, StandardOut, true, true))
     .then(mutantLoggerPanicIsSwallowed)
     .expect(not(loggerPanicFailsActor(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `everyFailureGoesOnce`.
   run mutantFailureLeaksTest = init
-    .then(spawnAs(Stops, false, true))
+    .then(spawnAs(Stops, StandardOut, false, true))
     .then(mutantFailureLeaks)
     .expect(not(everyFailureGoesOnce(view(state))) and not(invariant))
 }

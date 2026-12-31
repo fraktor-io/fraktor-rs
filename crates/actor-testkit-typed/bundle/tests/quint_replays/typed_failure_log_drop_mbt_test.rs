@@ -16,8 +16,8 @@
 
 //! Replays crates/actor-typed/kernel/specs/boundary/typed_failure_log_drop_boundary.qnt on the
 //! system of a real `ActorTestKit` (#3944): an actor fails at each place where the typed kernel
-//! logs a failure, and what is seen of it must follow the model whether the logger or the drop of
-//! the failure panics.
+//! logs a failure, and what is seen of it must follow the model whichever logger the system has, and
+//! whether the logger or the drop of the failure panics.
 
 use std::{cell::RefCell, collections::BTreeSet, io, rc::Rc, time::Duration};
 
@@ -30,7 +30,7 @@ use quint_connect::{
 use serde::{de::DeserializeOwned, Deserialize};
 
 use crate::{
-  failure_log_scene::{Faults, Observed, Scene},
+  failure_log_scene::{Faults, Logger, Observed, Scene},
   walks::{Recorder, Walks},
 };
 
@@ -38,8 +38,8 @@ const SPEC: &str = "../../actor-typed/kernel/specs/boundary/typed_failure_log_dr
 const MAIN: &str = "typed_failure_log_drop_boundary";
 const SEED: &str = "0x3944";
 const STEPS: usize = 3;
-/// Enough walks for every site with every pair of faults.
-const SAMPLES: usize = 300;
+/// Enough walks for every site with every logger and every pair of faults.
+const SAMPLES: usize = 600;
 const SAMPLES_OF_MUTANTS: usize = 40;
 
 /// Longer than any test, for a limit or a backoff that must not end.
@@ -100,8 +100,8 @@ impl Site {
   }
 }
 
-/// A site with whether the logger panics and whether the drop panics.
-type Case = (Site, bool, bool);
+/// A site and a logger, with whether the logger panics and whether the drop panics.
+type Case = (Site, Logger, bool, bool);
 
 struct FailureLog {
   scene: Option<Scene>,
@@ -123,20 +123,25 @@ impl ReplayDriver for FailureLog {
 
   fn step(&mut self, step: &dyn StepView) -> Result {
     if step.action_taken() == "init" {
-      self.scene = Some(Scene::new());
+      self.scene = Some(Scene::new(Logger::StandardOut));
       return Ok(());
+    }
+    if matches!(step.action_taken(), "spawn" | "spawnWith") {
+      // The system gets its logger as it starts, so the picked one needs a system of its own.
+      self.scene = Some(Scene::new(pick(step, "logger")?));
     }
     let scene = self.scene.as_ref().ok_or_else(|| io::Error::other("a walk starts with `init`"))?;
     match step.action_taken() {
       | "spawn" | "spawnWith" => {
         let (site, logger_panics, drop_panics) =
           (pick(step, "site")?, pick(step, "loggerPanics")?, pick(step, "dropPanics")?);
-        self.cases.borrow_mut().insert((site, logger_panics, drop_panics));
+        self.cases.borrow_mut().insert((site, pick(step, "logger")?, logger_panics, drop_panics));
         scene.spawn(site, Faults { logger_panics, drop_panics });
       },
       | "failAtMessage"
       | "mutantBothPanicsAbort"
       | "mutantTwoFailuresAbort"
+      | "mutantLoggerActorEndsSystem"
       | "mutantDropFailsActor"
       | "mutantLoggerPanicIsSwallowed"
       | "mutantFailureLeaks" => scene.fail(),
@@ -201,14 +206,16 @@ fn assert_matches_the_model(mode: ReplayMode) {
   let (walks, cases) = replay(mode, "step", SAMPLES);
   assert!(walks.divergences.is_empty(), "the actor differs from the model after {:?}", walks.divergences);
   let faults = [(false, false), (false, true), (true, false), (true, true)];
-  let every = Site::ALL.iter().flat_map(|site| faults.map(|(logger, drop)| (*site, logger, drop)));
-  assert_eq!(cases, every.collect(), "the walks take every site with every pair of faults");
+  let places = Site::ALL.into_iter().flat_map(|site| Logger::ALL.map(|logger| (site, logger)));
+  let every = places.flat_map(|(site, logger)| faults.map(|(panics, drop)| (site, logger, panics, drop)));
+  assert_eq!(cases, every.collect(), "the walks take every site with every logger and every pair of faults");
 }
 
 fn assert_rejects_each_mutant(mode: ReplayMode) {
   for (mutant, fields) in [
     ("BothPanicsAbort", &["othersRun"][..]),
     ("TwoFailuresAbort", &["othersRun"]),
+    ("LoggerActorEndsSystem", &["othersRun"]),
     ("DropFailsActor", &["life"]),
     ("LoggerPanicIsSwallowed", &["life", "loggerFailures"]),
     ("FailureLeaks", &["dropped"]),
