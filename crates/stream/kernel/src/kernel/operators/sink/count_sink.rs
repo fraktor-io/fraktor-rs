@@ -64,7 +64,8 @@ struct CountInHandler<T> {
 
 impl<T: Send + 'static> InHandler for CountInHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    drop(cx.grab::<T>(InletId::new(0))?);
+    let element = cx.grab::<T>(InletId::new(0))?;
+    StreamError::run_cleanup(move || element);
     self.counter = self.counter.wrapping_add(1);
     cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
   }

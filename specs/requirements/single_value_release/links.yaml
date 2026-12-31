@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: single_value_release
+domain_code: SVR
+quint:
+  spec: crates/stream/kernel/specs/interface/single_value_release_contract.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+scenarios:
+  SCN-SVR-001:
+    quint_runs:
+    - aFailedSeqSinkReleasesEveryValueTest
+    - aStoppedSeqSinkReleasesEveryValueTest
+    - anUnreadCollectionReleasesEveryValueTest
+    - onePanicKeepsNoQuietValueTest
+    - theLastElementAndTheFailureGoOneByOneTest
+    quint_invariants:
+    - aPanicKeepsNoOtherValue
+    - onlyBrittleValuesPanic
+    - noTwoPanicsMeet
+    quint_actions:
+    - letGo
+    - release
+    - releasePanics
+    mbt_replays:
+    - mbt-replays/stream-single-value-release.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/single_value_release_mbt_test.rs::single_value_release_replays_the_runs
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:244-273
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2487-2529
+  SCN-SVR-002:
+    quint_runs:
+    - aDetacherPassesTheFailureOnTest
+    - aPartitionPassesTheFailureOfItsFunctionOnTest
+    quint_invariants:
+    - aPanicReplacesNoSignal
+    quint_actions:
+    - releasePanics
+    - finish
+    mbt_replays:
+    - mbt-replays/stream-single-value-release.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/single_value_release_mbt_test.rs::single_value_release_replays_the_runs
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:95-130
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:887-905
+  SCN-SVR-003:
+    quint_runs:
+    - aPartitionAsksAgainAfterASkippedValueTest
+    - aPartitionAsksAgainAfterAValueForAClosedOutletTest
+    - aPartitionAsksAgainAfterTheOutletOfItsValueLeftTest
+    - aQuietValueGoesWithoutAPanicTest
+    quint_invariants:
+    - aPanicReplacesNoSignal
+    quint_actions:
+    - releasePanics
+    - finish
+    mbt_replays:
+    - mbt-replays/stream-single-value-release.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/single_value_release_mbt_test.rs::single_value_release_replays_the_runs
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:887-966
+negative_control_runs:
+  aFailedSeqSinkReleasesEveryValueTest:
+    ears_ids: [EARS-SVR-001]
+    breaks: [noTwoPanicsMeet]
+    mbt_replays: [mbt-replays/stream-single-value-release-mutants.json]
+  onePanicKeepsNoQuietValueTest:
+    ears_ids: [EARS-SVR-001]
+    breaks: [aPanicKeepsNoOtherValue]
+    mbt_replays: [mbt-replays/stream-single-value-release-mutants.json]
+  aDetacherPassesTheFailureOnTest:
+    ears_ids: [EARS-SVR-002]
+    breaks: [aPanicReplacesNoSignal]
+    mbt_replays: [mbt-replays/stream-single-value-release-mutants.json]
+  aPartitionPassesTheFailureOfItsFunctionOnTest:
+    ears_ids: [EARS-SVR-001]
+    breaks: [onlyBrittleValuesPanic]
+    mbt_replays: [mbt-replays/stream-single-value-release-mutants.json]
+  aPartitionAsksAgainAfterAValueForAClosedOutletTest:
+    ears_ids: [EARS-SVR-003]
+    breaks: [aPanicReplacesNoSignal]
+    mbt_replays: [mbt-replays/stream-single-value-release-mutants.json]

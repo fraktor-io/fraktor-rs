@@ -97,7 +97,7 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> ScanCore<In, Out> {
       state.element_handled = false;
       mem::replace(&mut state.current, zero)
     });
-    drop(previous);
+    StreamError::run_cleanup(move || previous);
   }
 
   fn set_element_handled(&self, handled: bool) {
@@ -126,7 +126,7 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> ScanCore<In, Out> {
     match result {
       | Ok(Some(next)) => {
         let previous = self.state.with(|state| mem::replace(&mut state.current, next.clone()));
-        drop(previous);
+        StreamError::run_cleanup(move || previous);
         cx.push(OUT, next).map_err(protocol_failure)?;
         let outcome = safe_pull(cx);
         self.set_element_handled(true);
@@ -143,13 +143,13 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> ScanCore<In, Out> {
     pending.gate.reopen();
     match poll_user(&mut pending.future, &pending.waker) {
       | Poll::Ready(result) => {
-        drop(pending);
+        StreamError::run_cleanup(move || pending);
         self.on_result(cx, result)
       },
       | Poll::Pending => {
         let mut kept = Some(pending);
         self.state.with(|state| state.pending = kept.take());
-        drop(kept);
+        StreamError::run_cleanup(move || kept);
         Ok(())
       },
     }

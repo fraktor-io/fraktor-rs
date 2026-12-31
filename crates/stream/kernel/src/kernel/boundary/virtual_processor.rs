@@ -54,7 +54,7 @@ impl<T: Send + 'static> VirtualProcessor<T> {
 
   /// `set(Inert)`. What the processor held is dropped outside the lock.
   fn end(&self) {
-    drop(self.state.with(ProcessorState::end));
+    self.state.with(ProcessorState::end).release();
   }
 
   /// `establishSubscription` (`StreamLayout.scala:202-254`).
@@ -106,7 +106,7 @@ impl<T: Send + 'static> VirtualProcessor<T> {
 
   /// `onError` and `onComplete` (`StreamLayout.scala:256-323`).
   fn finish(&self, end: StreamEnd) -> Result<(), StreamError> {
-    let (verdict, subscriber, _forgotten) = self.state.with(|state| {
+    let (verdict, subscriber, forgotten) = self.state.with(|state| {
       let (next, verdict) = state.phase.on_end();
       state.phase = next;
       match verdict {
@@ -118,6 +118,7 @@ impl<T: Send + 'static> VirtualProcessor<T> {
         | EndArrival::Ignore => (verdict, None, None),
       }
     });
+    StreamError::run_cleanup(move || forgotten);
     let Some(subscriber) = subscriber else { return Ok(()) };
     if verdict == EndArrival::Forward {
       return end.tell(&*subscriber);
@@ -206,7 +207,7 @@ impl<T: Send + 'static> Subscriber<T> for VirtualProcessor<T> {
         | ElementArrival::Ignore => (verdict, None, None, None),
       }
     });
-    drop(forgotten);
+    StreamError::run_cleanup(move || forgotten);
     if let (ElementArrival::Forward, Some(subscriber)) = (verdict, &subscriber) {
       return StreamError::catching(|| subscriber.on_next(element)).flatten().map_err(|cause| {
         self.end();

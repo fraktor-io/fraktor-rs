@@ -73,11 +73,12 @@ impl<T: Send + 'static> InHandler for ThrottleInHandler<T> {
         // token bucket is deliberately not reset (`Throttle.scala:76-90`).
         return match self.decider.resolve_outcome(&error) {
           | SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull => {
-            drop(element);
+            StreamError::run_cleanup(move || element);
+            StreamError::run_cleanup(move || error);
             cx.pull(IN).map_err(protocol_failure)
           },
           | SupervisionOutcome::FailStage => {
-            drop(element);
+            StreamError::run_cleanup(move || element);
             cx.fail_stage(error);
             Ok(())
           },
@@ -89,14 +90,14 @@ impl<T: Send + 'static> InHandler for ThrottleInHandler<T> {
     match ThrottleDecision::decide(self.rate.mode(), delay) {
       | ThrottleDecision::Emit => cx.push_any(OUT, element).map_err(protocol_failure),
       | ThrottleDecision::Fail => {
-        drop(element);
+        StreamError::run_cleanup(move || element);
         cx.fail_stage(StreamError::from_error(RateExceededError::new("Maximum throttle throughput exceeded.")));
         Ok(())
       },
       | ThrottleDecision::Delay { nanos } => {
         let mut pending = Some(element);
         let previous = self.shared.with(|shared| pending.take().and_then(|element| shared.delayed.replace(element)));
-        drop(previous);
+        StreamError::run_cleanup(move || previous);
         // A delay that wrapped negative is due at once, as Pekko's scheduler runs a negative delay.
         self
           .timers

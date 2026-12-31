@@ -1,0 +1,18 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala": {
+      "lines": 773
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala": {
+      "lines": 550
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala": {
+      "lines": 2625
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala": {
+      "lines": 2094
+    }
+  },
+  "ref": "v2.0.0"
+}

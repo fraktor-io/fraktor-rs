@@ -82,7 +82,7 @@ impl<In: Clone + Send + 'static> Coordinator<In> {
       | Some(element) => state.element_in_progress.replace(element),
       | None => None,
     });
-    drop(displaced);
+    StreamError::run_cleanup(move || displaced);
     copy
   }
 
@@ -94,7 +94,7 @@ impl<In: Clone + Send + 'static> Coordinator<In> {
   // `pushExternal`
   fn push_external<Out: Send + 'static>(&self, cx: &mut StageContext<'_>, result: Out) -> Result<(), StreamError> {
     let finished = self.state.with(|state| state.element_in_progress.take());
-    drop(finished);
+    StreamError::run_cleanup(move || finished);
     cx.push(EXTERNAL_OUT, result).map_err(protocol_failure)?;
     if cx.is_closed_in(EXTERNAL_IN) {
       cx.complete_stage();
@@ -115,7 +115,7 @@ impl<In: Clone + Send + 'static> Coordinator<In> {
       state.budget = state.budget.plan_retry();
       (delay, pending.take().and_then(|element| state.element_in_progress.replace(element)))
     });
-    drop(previous);
+    StreamError::run_cleanup(move || previous);
     cx.pull(INTERNAL_IN).map_err(protocol_failure)?;
     self.timers.schedule_once(TimerKey::STAGE, Duration::from_nanos(delay)).map_err(StreamError::from_error)
   }
@@ -131,7 +131,7 @@ impl<In: Clone + Send + 'static> InHandler for ExternalIn<In> {
       state.budget = RetryBudget::new();
       pending.take().and_then(|element| state.element_in_progress.replace(element))
     });
-    drop(previous);
+    StreamError::run_cleanup(move || previous);
     Coordinator::push_internal(cx, element)
   }
 
@@ -174,17 +174,18 @@ impl<In: Clone + Send + 'static, Out: Send + 'static> InHandler for InternalIn<I
     let result: Out = cx.grab(INTERNAL_IN)?;
     let max_retries = self.coordinator.backoff.max_retries;
     let exhausted = self.coordinator.state.with(|state| state.budget.is_exhausted(max_retries));
-    let in_progress = self.coordinator.element_in_progress();
-    match in_progress {
-      | Some(_) if exhausted => self.coordinator.push_external(cx, result),
-      | Some(element) => match (self.decide_retry)(&element, &result) {
-        | None => self.coordinator.push_external(cx, result),
-        | Some(next) => self.coordinator.plan_retry(cx, next),
-      },
-      | None => {
-        drop(result);
-        cx.fail_stage(StreamError::from_error(RetryFlowError::UnexpectedElement));
-        Ok(())
+    let Some(element) = self.coordinator.element_in_progress() else {
+      StreamError::run_cleanup(move || result);
+      cx.fail_stage(StreamError::from_error(RetryFlowError::UnexpectedElement));
+      return Ok(());
+    };
+    let next = if exhausted { None } else { (self.decide_retry)(&element, &result) };
+    StreamError::run_cleanup(move || element);
+    match next {
+      | None => self.coordinator.push_external(cx, result),
+      | Some(next) => {
+        StreamError::run_cleanup(move || result);
+        self.coordinator.plan_retry(cx, next)
       },
     }
   }

@@ -24,11 +24,9 @@
 
 use std::{
   collections::VecDeque,
-  env,
   error::Error,
   fmt,
   panic::{catch_unwind, panic_any, AssertUnwindSafe},
-  process::Command,
   sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
@@ -53,9 +51,8 @@ use fraktor_stream_kernel::kernel::{
   traversal::Keep,
 };
 
-use super::step_executor::StepExecutor;
+use super::{child_process, step_executor::StepExecutor};
 
-const IN_CHILD: &str = "FRAKTOR_USER_VALUE_RELEASE_CHILD";
 const STEPPED: &str = "stream-test.user-value-release";
 
 /// What the user values have seen.
@@ -284,21 +281,8 @@ impl<T> Subscriber<T> for Protesting {
   }
 }
 
-/// Runs `body` in a child process of this binary, and fails when it ends with an error.
 fn in_a_child_process(name: &str, body: fn()) {
-  if env::var_os(IN_CHILD).is_some() {
-    return body();
-  }
-  let (_, module) = module_path!().split_once("::").expect("a module of the test binary");
-  let child = Command::new(env::current_exe().expect("the path of the test binary"))
-    .args(["--exact", &format!("{module}::{name}"), "--nocapture"])
-    .env(IN_CHILD, "1")
-    .output()
-    .expect("run the test binary");
-  let errors = String::from_utf8_lossy(&child.stderr);
-  assert!(child.status.success(), "{name} ended with {}: {errors}", child.status);
-  let output = String::from_utf8_lossy(&child.stdout);
-  assert!(output.contains("1 passed"), "the child ran no test: {output}");
+  child_process::run(module_path!(), name, body);
 }
 
 /// Runs the guardians and the supervisor on the thread that sends to them, one run after the other. The pool that the

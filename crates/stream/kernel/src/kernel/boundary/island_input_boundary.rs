@@ -93,7 +93,7 @@ impl Subscriber<Box<dyn Any + Send>> for BoundarySubscriber {
       }
       (false, st.to_upstream.replace(UpstreamLink::Subscription(subscription.clone())))
     });
-    drop(publisher);
+    StreamError::run_cleanup(move || publisher);
     if refused {
       subscription.cancel()?;
     } else {
@@ -216,7 +216,7 @@ fn cancel_upstream(state: &Arc<LockCell<InputState>>, cause: Option<StreamError>
     st.budget = st.budget.on_cancel();
     (dropped, (!st.upstream_completed).then(|| st.to_upstream.clone()).flatten())
   });
-  drop(dropped);
+  StreamError::run_cleanup(move || dropped);
   if let Some(cb) = cb {
     cb.cancel(cause)?;
   }
@@ -232,7 +232,7 @@ fn on_internal_error(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_
     (st.upstream_completed, st.budget) = (true, st.budget.on_cancel());
     (st.buffer.take(), live.then(|| st.to_upstream.clone()).flatten())
   });
-  drop(dropped);
+  StreamError::run_cleanup(move || dropped);
   if let Some(cb) = cb {
     // A failed cancellation must not replace the original cause.
     StreamError::run_cleanup(|| cb.cancel(None));
@@ -276,7 +276,8 @@ fn receive_next(
     | Admission::Room => (Admission::Room, element.take().and_then(|element| st.buffer.push(element))),
     | refused => (refused, None),
   });
-  drop((element, emptied));
+  StreamError::run_cleanup(move || element);
+  StreamError::run_cleanup(move || emptied);
   after_next(state, cx, admission).map(drop)
 }
 
@@ -327,7 +328,8 @@ fn handle_downstream_event(
         (st.upstream_completed, st.budget) = (true, st.budget.on_complete());
         (Some(st.buffer.take()), slot.take())
       });
-      drop((dropped, slot));
+      StreamError::run_cleanup(move || dropped);
+      StreamError::run_cleanup(move || slot);
       if let Some(err) = fail_err {
         cx.fail(OutletId::new(0), err);
         cx.complete_stage();

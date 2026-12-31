@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: single_value_release
+domain_code: SVR
+requirements:
+- id: EARS-SVR-001
+  parent: SRS-SVR-001
+  pattern: event_driven
+  text: When a stage has no use for its user values any more, the stage shall release every one of them alone.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:260-267
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2515-2521
+- id: EARS-SVR-002
+  parent: SRS-SVR-002
+  pattern: unwanted
+  text: If the destructor of a released value panics, then the stage shall still send the failure that its neighbour waits for.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:260-267
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:898-900
+- id: EARS-SVR-003
+  parent: SRS-SVR-002
+  pattern: unwanted
+  text: If the destructor of an element that goes nowhere panics, then the partition shall still ask for the next element.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:901-902
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:917-918
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:959-964

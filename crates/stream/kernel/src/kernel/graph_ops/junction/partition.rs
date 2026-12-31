@@ -135,17 +135,20 @@ impl<T: Send + 'static> InHandler for PartitionInHandler<T> {
     let index = match routed {
       | Ok(index) => index,
       | Err(error) => {
-        drop(element);
+        StreamError::run_cleanup(move || element);
         match self.decider.decide(&error) {
           | SupervisionDirective::Stop => cx.fail_stage(error),
-          | SupervisionDirective::Resume | SupervisionDirective::Restart => pull_inlet(cx, InletId::new(0))?,
+          | SupervisionDirective::Resume | SupervisionDirective::Restart => {
+            StreamError::run_cleanup(move || error);
+            pull_inlet(cx, InletId::new(0))?;
+          },
         }
         return Ok(());
       },
     };
     let outlet = OutletId::new(index);
     if cx.is_closed_out(outlet) {
-      drop(element);
+      StreamError::run_cleanup(move || element);
       return self.pull_if_any_out_is_available(cx);
     }
     if cx.is_available_out(outlet) {
@@ -154,7 +157,7 @@ impl<T: Send + 'static> InHandler for PartitionInHandler<T> {
     }
     let mut parked = Some((element, index));
     let replaced = self.state.with(|state| mem::replace(&mut state.pending, parked.take()));
-    drop(replaced);
+    StreamError::run_cleanup(move || replaced);
     Ok(())
   }
 
@@ -209,12 +212,12 @@ impl<T: Send + 'static> OutHandler for PartitionOutHandler<T> {
     });
     let (running, dropped) = outcome;
     if !running {
-      drop(dropped);
+      StreamError::run_cleanup(move || dropped);
       cancel_stage(cx, cause);
       return Ok(());
     }
     if let Some(element) = dropped {
-      drop(element);
+      StreamError::run_cleanup(move || element);
       let inlet = InletId::new(0);
       if cx.is_closed_in(inlet) {
         cancel_stage(cx, cause);

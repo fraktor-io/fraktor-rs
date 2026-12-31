@@ -110,6 +110,11 @@ impl<T> CloneCell<T> {
     }
   }
 
+  /// Takes the value out if nobody else has `cell`, and never clones it.
+  pub(super) fn into_sole(cell: Arc<Self>) -> Option<T> {
+    Arc::into_inner(cell).and_then(|cell| cell.value.take())
+  }
+
   /// Clones the value once more if `context` has it further out on its call stack.
   fn clone_again(&self, context: Option<&UniqueContextId>) -> Option<T> {
     let context = context?.number();

@@ -85,6 +85,15 @@ impl<T> SinkValue<T> {
     self.complete(Err(StreamError::from_error(AbruptStageTerminationError::new(stage))));
   }
 
+  /// Returns the outcome that would drop with this handle, because nobody else has it.
+  pub(crate) fn into_sole(self) -> Option<Result<T, StreamError>> {
+    let cell = Arc::into_inner(self.outcome)?;
+    match cell.with(|cell| mem::replace(&mut cell.slot, ValueSlot::Taken)) {
+      | ValueSlot::Ready(outcome) => outcome.into_sole(),
+      | ValueSlot::Pending | ValueSlot::Taken => None,
+    }
+  }
+
   /// Returns `true` once a terminal outcome has been recorded.
   #[must_use]
   pub fn is_completed(&self) -> bool {

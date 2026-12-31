@@ -17,11 +17,11 @@
 //! The sink that collects every element (`impl/Sinks.scala:230-274`).
 
 use alloc::{boxed::Box, vec, vec::Vec};
-use core::{marker::PhantomData, mem};
+use core::{any::Any, marker::PhantomData, mem};
 
 use super::SinkValue;
 use crate::kernel::{
-  error::StreamError,
+  error::{OneByOne, StreamError},
   operators::SinkStage,
   shape::InletId,
   stage::{CreateContext, InHandler, StageContext, StageLogic},
@@ -44,26 +44,62 @@ impl<T, That> SeqStage<T, That> {
   }
 }
 
-struct SeqInHandler<T, That> {
-  collected: That,
-  result: SinkValue<That>,
+/// Drops a collection that nobody gets.
+///
+/// The elements of a `Vec` go one by one. Any other `That` hides its elements and is one value of the user.
+fn release<T: 'static, That: 'static>(mut collected: That) {
+  if let Some(elements) = (&mut collected as &mut dyn Any).downcast_mut::<Vec<T>>() {
+    OneByOne::release(mem::take(elements));
+  }
+  StreamError::run_cleanup(move || collected);
+}
+
+struct SeqInHandler<T: 'static, That: 'static> {
+  /// Taken when the upstream completes.
+  collected: Option<That>,
+  /// Taken when the stage is over.
+  result: Option<SinkValue<That>>,
   _element: PhantomData<fn(T)>,
+}
+
+impl<T: 'static, That: 'static> SeqInHandler<T, That> {
+  fn complete(&self, result: Result<That, StreamError>) {
+    if let Some(value) = &self.result {
+      value.complete(result);
+    }
+  }
+}
+
+impl<T: 'static, That: 'static> Drop for SeqInHandler<T, That> {
+  /// Nobody gets the collection of a stream that has not completed, and nobody has read the one that drops with
+  /// the last handle of the result.
+  fn drop(&mut self) {
+    let unread = self.result.take().and_then(SinkValue::into_sole);
+    for collected in self.collected.take().into_iter().chain(unread.and_then(Result::ok)) {
+      release::<T, That>(collected);
+    }
+  }
 }
 
 impl<T: Send + 'static, That: Default + Extend<T> + Send + 'static> InHandler for SeqInHandler<T, That> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.collected.extend(Some(cx.grab::<T>(IN)?));
+    let element = cx.grab::<T>(IN)?;
+    if let Some(collected) = &mut self.collected {
+      collected.extend(Some(element));
+    }
     cx.pull(IN).map_err(StreamError::from_protocol)
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.result.complete(Ok(mem::take(&mut self.collected)));
+    if let Some(collected) = self.collected.take() {
+      self.complete(Ok(collected));
+    }
     cx.complete_stage();
     Ok(())
   }
 
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    self.result.complete(Err(error.clone()));
+    self.complete(Err(error.clone()));
     cx.fail_stage(error);
     Ok(())
   }
@@ -84,7 +120,8 @@ impl<T: Send + 'static, That: Default + Extend<T> + Send + 'static> SinkStage fo
     logic.set_attributes(cx.inherited());
     logic.set_pre_start(|stage_cx| stage_cx.pull(IN).map_err(StreamError::from_protocol));
     logic.set_post_stop(move || stop_result.abort("seqSink"));
-    let handler = SeqInHandler { collected: That::default(), result: result.clone(), _element: PhantomData::<fn(T)> };
+    let handler =
+      SeqInHandler { collected: Some(That::default()), result: Some(result.clone()), _element: PhantomData::<fn(T)> };
     logic.set_in_handler(0, Box::new(handler));
     Ok((logic, result))
   }
