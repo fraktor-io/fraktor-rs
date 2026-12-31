@@ -19,3 +19,9 @@ kernel-test-host = { path = "../kernel-test-host" }
 # A workspace of its own, as the other tools crates: the prototypes are not
 # part of the product.
 [workspace]
+
+[lints.rust]
+unused_crate_dependencies = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"

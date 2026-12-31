@@ -46,7 +46,11 @@ portable-atomic-util = { version = "0.2", default-features = false, features = [
 critical-section = { version = "1.2", default-features = false }
 
 [lints.rust]
+unused_crate_dependencies = "deny"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
+
+[lints.cargo]
+unused_dependencies = "deny"
 
 # A resolution of its own: the models run with `RUSTFLAGS="--cfg loom"`, by
 # hand and in the job `check` of CI (#1915), and never join the root workspace.

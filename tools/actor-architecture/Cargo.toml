@@ -23,3 +23,9 @@ serde = { version = "1.0", features = ["derive"] }
 syn = { version = "2", features = ["extra-traits", "full"] }
 
 [workspace]
+
+[lints.rust]
+unused_crate_dependencies = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"

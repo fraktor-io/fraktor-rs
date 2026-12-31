@@ -8,3 +8,6 @@ license = "Apache-2.0"
 
 [dependencies]
 retry-backoff-domain = { path = "../retry-backoff-domain" }
+
+[lints]
+workspace = true

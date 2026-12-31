@@ -9,3 +9,9 @@ publish = false
 [[bin]]
 name = "quint-shards-verdicts"
 path = "src/main.rs"
+
+[lints.rust]
+unused_crate_dependencies = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"

@@ -29,3 +29,9 @@ lto = true
 
 # Outside the root workspace, so that fraktor-actor is built without std.
 [workspace]
+
+[lints.rust]
+unused_crate_dependencies = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"

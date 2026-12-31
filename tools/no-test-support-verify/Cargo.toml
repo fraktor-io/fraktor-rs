@@ -22,3 +22,9 @@ fraktor-actor-port = { path = "../../crates/actor/port" }
 # Keep this crate outside the root workspace so fraktor-actor's dev-dependencies
 # (which include fraktor-testkit) do not unify the `test-support` feature here.
 [workspace]
+
+[lints.rust]
+unused_crate_dependencies = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"

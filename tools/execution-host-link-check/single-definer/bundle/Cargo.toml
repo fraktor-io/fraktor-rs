@@ -20,3 +20,6 @@ tokio = ["std"]
 fraktor-actor-kernel = { path = "../../kernel" }
 fraktor-actor-port = { path = "../../../../crates/actor/port" }
 fraktor-actor-adaptor-std = { path = "../../adaptor-std", optional = true }
+
+[lints]
+workspace = true

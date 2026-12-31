@@ -25,3 +25,11 @@ syn = { version = "2", features = ["full", "visit"] }
 members = [".", "cohesion-domain", "complexity-domain", "exception-type-name-domain", "judge", "type-file-name-domain"]
 default-members = [".", "cohesion-domain", "complexity-domain", "exception-type-name-domain", "judge", "type-file-name-domain"]
 
+[workspace.lints.rust]
+unused_crate_dependencies = "deny"
+
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+
+[lints]
+workspace = true

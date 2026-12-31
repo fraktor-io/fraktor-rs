@@ -12,3 +12,9 @@ serde_json = "1"
 draft-ready-domain = { path = "../draft-ready-domain" }
 retry-backoff-domain = { path = "../retry-backoff-domain" }
 workflows-domain = { path = "../workflows-domain" }
+
+[lints.rust]
+unused_crate_dependencies = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"

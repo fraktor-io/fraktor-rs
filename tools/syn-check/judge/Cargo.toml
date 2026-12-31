@@ -6,3 +6,6 @@ publish = false
 description = "Rules of syn-check written as data, and the small engine that reads them. Aeneas translates the engine to Lean (tools/lean/tooling/syn-check)."
 
 [dependencies]
+
+[lints]
+workspace = true

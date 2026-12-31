@@ -44,3 +44,9 @@ fraktor-stream-kernel = { path = "../../crates/stream/kernel" }
 # Keep this crate outside the root workspace so that no crate of the
 # workspace unifies the kernel's std-only features back in.
 [workspace]
+
+[lints.rust]
+unused_crate_dependencies = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"

@@ -12,3 +12,6 @@ std = ["fraktor-actor/std"]
 
 [dependencies]
 fraktor-actor = { path = "../bundle", default-features = false }
+
+[lints]
+workspace = true
