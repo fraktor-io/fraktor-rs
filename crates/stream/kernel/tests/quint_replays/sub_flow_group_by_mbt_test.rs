@@ -24,7 +24,7 @@ use std::{
   fmt,
   num::NonZeroUsize,
   sync::{
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
   },
 };
@@ -80,6 +80,8 @@ const RUNS: &[(&str, usize)] = &[
   ("sinkEachKeepsNestedSupervisionTest", 5),
   ("mergeCarriesEnclosingSupervisionTest", 3),
   ("nestedSupervisionWinsInMergeTest", 3),
+  ("refusedSinkKeepsRunnerWhenResumingTest", 3),
+  ("refusedSinkFailsRunnerWhenStoppingTest", 3),
 ];
 
 const MUTANTS: &[Mutant<'_>] = &[
@@ -139,6 +141,13 @@ const MUTANTS: &[Mutant<'_>] = &[
     violates: ("nestedSupervisionWins", "sendFailing0"),
     diverges: "nestedSupervisionWinsInMergeTest step 2 SendFailing0.phase: expected {\"tag\":\"Open\"}, got {\"tag\":\"FailedInSubstream\"}",
   },
+  Mutant {
+    name: "BugRunnerFollowsNestedSupervision",
+    run: "refusedSinkFailsRunnerWhenStoppingTest",
+    edits: &[("if (state.resuming) {\n      state' = { ...state, sub0: Refused }", "if (substreamResumes(state)) {\n      state' = { ...state, sub0: Refused }")],
+    violates: ("runnerFollowsEnclosingSupervision", "sendRefused0"),
+    diverges: "refusedSinkFailsRunnerWhenStoppingTest step 2 SendRefused0.phase: expected {\"tag\":\"Open\"}, got {\"tag\":\"RunnerFailed\"}",
+  },
 ];
 
 /// The runs that end the substreams of `to(sink)`, when the sink of the second substream never hears
@@ -165,6 +174,12 @@ const SHARED_SINK: &[(&str, &str)] = &[
 const CARRIED_SUPERVISION: &[(&str, &str)] =
   &[("sinkEachHidesEnclosingSupervisionTest", "step 3 SendFailing0.failedSubstreams: expected 1, got 0")];
 
+/// The run of `to(sink)` that refuses a sink under a resuming graph, when the runner stops at it.
+const STOPPED_RUNNER: &[(&str, &str)] = &[(
+  "refusedSinkKeepsRunnerWhenResumingTest",
+  r#"step 1 SendRefused0.phase: expected {"tag":"Open"}, got {"tag":"RunnerFailed"}"#,
+)];
+
 /// What a negative control breaks in the substreams of `to(sink)`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SinkFault {
@@ -174,6 +189,8 @@ enum SinkFault {
   SharedSink,
   /// The substreams see the supervision strategy of the enclosing graph.
   CarriedSupervision,
+  /// The runner of the substreams stops at a sink that cannot be materialized, whatever the strategy is.
+  StoppedRunner,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -194,6 +211,7 @@ enum Phase {
   FailedTooMany,
   FailedUpstream,
   FailedInSubstream,
+  RunnerFailed,
   Cancelled,
 }
 
@@ -222,6 +240,7 @@ enum SubState {
   NotOpened,
   Active,
   Closed,
+  Refused,
 }
 
 /// The fields of the model's state that the replay reads.
@@ -251,11 +270,15 @@ struct Seen {
   failed_substreams: usize,
   /// The sinks that `SubFlow::to` has materialized: one for each substream that has been opened.
   sinks: usize,
+  /// The substreams of `SubFlow::to` whose sink could not be materialized.
+  refused: usize,
 }
 
 impl From<ModelState> for Seen {
   fn from(model: ModelState) -> Self {
-    let opened = [model.sub0, model.sub1].into_iter().filter(|sub| *sub != SubState::NotOpened).count();
+    let subs = [model.sub0, model.sub1];
+    let refused = subs.iter().filter(|sub| **sub == SubState::Refused).count();
+    let opened = subs.iter().filter(|sub| **sub != SubState::NotOpened).count() - refused;
     Self {
       phase: model.phase,
       count0: model.count0,
@@ -264,6 +287,7 @@ impl From<ModelState> for Seen {
       upstream_cancelled: model.upstream_cancelled,
       failed_substreams: model.failed_substreams,
       sinks: if model.mode == Mode::SinkEach { opened } else { 0 },
+      refused,
     }
   }
 }
@@ -289,6 +313,17 @@ impl fmt::Display for SubstreamFail {
 }
 
 impl Error for SubstreamFail {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SinkRefused;
+
+impl fmt::Display for SinkRefused {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("the sink of the substream cannot be materialized")
+  }
+}
+
+impl Error for SinkRefused {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct UpstreamBoom;
@@ -380,10 +415,18 @@ impl InHandler for CountingHandler {
 type SinkCompletions = Arc<Mutex<Vec<SinkCompletion>>>;
 
 /// `Sink.foreach`, which records the completion of each of its materializations: `SubFlow::to` runs
-/// the sink once per substream and drops what it materializes.
+/// the sink once per substream and drops what it materializes. It cannot be materialized while the
+/// refusals say so.
 struct ForeachGraph {
   sink: ForeachSink<u32>,
   completions: SinkCompletions,
+  refusals: Arc<Refusals>,
+}
+
+#[derive(Default)]
+struct Refusals {
+  on: AtomicBool,
+  count: AtomicUsize,
 }
 
 impl GraphStage for ForeachGraph {
@@ -408,6 +451,10 @@ impl GraphStage for ForeachGraph {
     _out_connections: Vec<usize>,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    if self.refusals.on.load(Ordering::SeqCst) {
+      self.refusals.count.fetch_add(1, Ordering::SeqCst);
+      return Err(StreamError::from_error(SinkRefused));
+    }
     let (logic, completion) = self.sink.create_logic_and_materialized_value(in_connections[0], cx)?;
     self.completions.lock().expect("sink completions").push(completion);
     Ok((logic, NotUsed))
@@ -484,6 +531,7 @@ struct GroupedDriver {
   nested: Nested,
   /// The completions of the sinks that `SubFlow::to` has materialized, one per substream.
   sink_completions: SinkCompletions,
+  refusals: Arc<Refusals>,
   sink_fault: Option<SinkFault>,
 }
 
@@ -500,6 +548,7 @@ impl GroupedDriver {
       mode: Mode::MergeAll,
       nested: Nested::Unset,
       sink_completions: SinkCompletions::default(),
+      refusals: Arc::default(),
       sink_fault: None,
     }
   }
@@ -516,6 +565,10 @@ impl GroupedDriver {
       .map(|x| x)
       .via_stage(MapStage::try_new(|elem| if elem == ELEM_FAILING0 { Err(SubstreamFail) } else { Ok(elem) }))
       .add_attributes(self.nested.attributes());
+    if !matches!(self.front, Front::Source) {
+      // An island of its own for each substream changes nothing that the model shows.
+      sub = sub.async_boundary();
+    }
     if self.sink_fault == Some(SinkFault::CarriedSupervision) {
       sub = sub.add_attributes(Nested::Resumes.attributes());
     }
@@ -552,8 +605,8 @@ impl GroupedDriver {
       },
       | other => panic!("unexpected element {other}"),
     });
-    let completions = self.sink_completions.clone();
-    Sink::from_graph(GraphFragment::from_stage(ForeachGraph { sink, completions }))
+    let (completions, refusals) = (self.sink_completions.clone(), self.refusals.clone());
+    Sink::from_graph(GraphFragment::from_stage(ForeachGraph { sink, completions, refusals }))
   }
 
   fn begin(&mut self, max_substreams: usize, recreate: bool, sub_take: usize, resuming: bool, mode: Mode) {
@@ -563,7 +616,7 @@ impl GroupedDriver {
     let source = Source::from_graph(GraphFragment::from_stage(
       self.upstream.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0)),
     ));
-    let attrs = if resuming {
+    let attrs = if resuming && self.sink_fault != Some(SinkFault::StoppedRunner) {
       Attributes::supervision_strategy(SupervisionDecider::resuming())
     } else {
       Attributes::supervision_strategy(SupervisionDecider::stopping())
@@ -666,8 +719,12 @@ impl GroupedDriver {
   }
 
   /// What the sinks of the substreams have been told: `Open` until every one of them has ended. A
-  /// substream that failed on its own says nothing about the stream.
+  /// substream that failed on its own says nothing about the stream. A runner that has stopped at a
+  /// refused sink shows itself by the demand: it alone asks for the element after that sink.
   fn sink_each_phase(&self) -> Phase {
+    if self.refusals.count.load(Ordering::SeqCst) > 0 && !self.upstream.sight().asked {
+      return Phase::RunnerFailed;
+    }
     let ends: Option<Vec<Phase>> =
       self.sink_ends().into_iter().filter(|end| *end != Some(Phase::FailedInSubstream)).collect();
     match ends.as_deref() {
@@ -694,6 +751,7 @@ impl GroupedDriver {
       upstream_cancelled,
       failed_substreams: self.sink_ends().iter().filter(|end| **end == Some(Phase::FailedInSubstream)).count(),
       sinks: self.sink_completions.lock().expect("sink completions").len(),
+      refused: self.refusals.count.load(Ordering::SeqCst),
     }
   }
 }
@@ -772,6 +830,12 @@ impl ReplayDriver for GroupedDriver {
       | "SendKey0" => self.upstream.act(Act::Give(ELEM_KEY0)),
       | "SendKey1" => self.upstream.act(Act::Give(ELEM_KEY1)),
       | "SendFailing0" => self.upstream.act(Act::Give(ELEM_FAILING0)),
+      | "SendRefused0" => {
+        self.refusals.on.store(true, Ordering::SeqCst);
+        self.upstream.act(Act::Give(ELEM_KEY0));
+        self.system.rest();
+        self.refusals.on.store(false, Ordering::SeqCst);
+      },
       | "SendNullKey" => self.upstream.act(Act::Give(ELEM_NULL_KEY)),
       | "SendKeyError" => self.upstream.act(Act::Give(ELEM_KEY_ERROR)),
       | "UpstreamComplete" => self.upstream.act(Act::Complete),
@@ -841,6 +905,7 @@ fn sub_flow_group_by_rejects_the_mutants() {
     (SinkFault::MissedEnd, MISSED_SINK_END),
     (SinkFault::SharedSink, SHARED_SINK),
     (SinkFault::CarriedSupervision, CARRIED_SUPERVISION),
+    (SinkFault::StoppedRunner, STOPPED_RUNNER),
   ] {
     for (front, threads) in [(Front::Source, false), (Front::Flow, true), (Front::PortOps, false)] {
       assert_rejects_run_mutants(SPEC, runs, || GroupedDriver::with_sink_fault(fault, front, threads));

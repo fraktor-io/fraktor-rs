@@ -8406,11 +8406,11 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::zip_latest_with_mat<Out2, Out
 pub fn fraktor_stream_kernel::kernel::dsl::Source::zip_with_index(self) -> Source<(Out, i64), Mat>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::add_attributes(self, attributes: Attributes) -> Self	stream-sub-flow-group-by
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::async_boundary(self) -> Self	stream-sub-flow-group-by
-pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::buffer(self, size: u32, strategy: OverflowStrategy) -> Self	stream-sub-flow-group-by
+pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::buffer(self, size: u32, strategy: OverflowStrategy) -> Self	stream-rate-buffer-ops
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::concat_substreams(self) -> Flow<Up, Out, Mat>	stream-sub-flow-group-by
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::concat_substreams(self) -> Result<PortOps<'a, Out>, GraphWiringError>	stream-sub-flow-group-by
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::concat_substreams(self) -> Source<Out, Mat>	stream-sub-flow-group-by
-pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::grouped(self, n: i64) -> Result<SubFlow<Parent, In, Vec<Out>>, IllegalArgumentError>	stream-sub-flow-group-by
+pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::grouped(self, n: i64) -> Result<SubFlow<Parent, In, Vec<Out>>, IllegalArgumentError>	stream-grouped-weighted
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::map<Next: Send + 'static>(self, f: impl Fn(Out) -> Next + Send + Sync + 'static) -> SubFlow<Parent, In, Next>	stream-sub-flow-group-by
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::merge_substreams(self) -> Flow<Up, Out, Mat>	stream-sub-flow-group-by
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::merge_substreams(self) -> Result<PortOps<'a, Out>, GraphWiringError>	stream-sub-flow-group-by
@@ -8419,9 +8419,9 @@ pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::merge_substreams_with_parall
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::merge_substreams_with_parallelism(self, parallelism: NonZeroUsize) -> Result<PortOps<'a, Out>, GraphWiringError>	stream-sub-flow-group-by
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::merge_substreams_with_parallelism(self, parallelism: NonZeroUsize) -> Source<Out, Mat>	stream-sub-flow-group-by
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::named(self, name: impl Into<String>) -> Self	stream-sub-flow-group-by
-pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::prefix_and_tail(self, n: usize) -> SubFlow<Parent, In, (Vec<Out>, Source<Out>)>	stream-sub-flow-group-by
+pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::prefix_and_tail(self, n: usize) -> SubFlow<Parent, In, (Vec<Out>, Source<Out>)>	stream-substream-prefix-tail
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::take(self, count: i64) -> Self	stream-sub-flow-group-by
-pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::take_while(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static, inclusive: bool) -> Self	stream-sub-flow-group-by
+pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::take_while(self, p: impl Fn(&Out) -> bool + Send + Sync + 'static, inclusive: bool) -> Self	stream-take-while
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::to<Mat2: Send + 'static>(self, sink: Sink<Out, Mat2>) -> Result<(), GraphWiringError>	stream-sub-flow-group-by
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::to<Mat2: Send + 'static>(self, sink: Sink<Out, Mat2>) -> RunnableGraph<Mat>	stream-sub-flow-group-by
 pub fn fraktor_stream_kernel::kernel::dsl::SubFlow::to<Mat2: Send + 'static>(self, sink: Sink<Out, Mat2>) -> Sink<Up, Mat>	stream-sub-flow-group-by
