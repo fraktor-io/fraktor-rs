@@ -585,6 +585,8 @@ pub const fn fraktor_actor_kernel::kernel::dispatch::Throughput::messages(self) 
 pub const fn fraktor_actor_kernel::kernel::dispatch::Throughput::new(messages: u32) -> Self	gap-actor-mailbox
 pub const fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessagePriority::new(rank: i32) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessagePriority::rank(self) -> i32	data-value
+pub const fn fraktor_actor_kernel::kernel::drop_one_by_one::FailureChain::new(failure: Option<F>) -> Self	leftover-drops
+pub const fn fraktor_actor_kernel::kernel::drop_one_by_one::FailureChain::outermost(&self) -> Option<&F>	leftover-drops
 pub const fn fraktor_actor_kernel::kernel::io::BufferAllocationError::buffer_size(&self) -> usize	io-buffer-pool
 pub const fn fraktor_actor_kernel::kernel::io::dns::Message::flags(&self) -> MessageFlags	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::Message::id(&self) -> u16	gap-host-sync
@@ -14183,6 +14185,7 @@ pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::PriorityQueue	
 pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::UnboundedQueue	unbounded-queue
 pub struct fraktor_actor_kernel::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory	thread-names
 pub struct fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne<C: Default + IntoIterator>	leftover-drops
+pub struct fraktor_actor_kernel::kernel::drop_one_by_one::FailureChain<F>	leftover-drops
 pub struct fraktor_actor_kernel::kernel::drop_one_by_one::OneByOne<I: Iterator>	leftover-drops
 pub struct fraktor_actor_kernel::kernel::event::ActorEventBus<E: Clone + Send + Sync + 'static>	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::DeadLetterListener	gap-actor-event

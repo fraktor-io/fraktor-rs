@@ -30,7 +30,7 @@ use quint_connect::{
 use serde::{de::DeserializeOwned, Deserialize};
 
 use crate::{
-  failure_log_scene::{Faults, Logger, Observed, Scene},
+  failure_log_scene::{Drops, Faults, Logger, Observed, Scene},
   walks::{Recorder, Walks},
 };
 
@@ -39,7 +39,7 @@ const MAIN: &str = "typed_failure_log_drop_boundary";
 const SEED: &str = "0x3944";
 const STEPS: usize = 3;
 /// Enough walks for every site with every logger and every pair of faults.
-const SAMPLES: usize = 600;
+const SAMPLES: usize = 1100;
 const SAMPLES_OF_MUTANTS: usize = 40;
 
 /// Longer than any test, for a limit or a backoff that must not end.
@@ -79,8 +79,9 @@ impl Site {
     Self::LogsItself,
   ];
 
-  /// Puts the supervisor of the typed kernel that logs the failure here around `behavior`.
-  pub(crate) fn supervise<T: Send + 'static>(self, behavior: Behavior<T>) -> Behavior<T> {
+  /// Puts the supervisor of the typed kernel that logs the failure here, if it `logs` at all, around
+  /// `behavior`.
+  pub(crate) fn supervise<T: Send + 'static>(self, behavior: Behavior<T>, logs: bool) -> Behavior<T> {
     let strategy = match self {
       | Self::LogsItself => return behavior,
       | Self::Resumes => SupervisorStrategy::resume(),
@@ -91,7 +92,7 @@ impl Site {
         SupervisorStrategy::restart().with_limit(5, LONG).into()
       },
     };
-    Behaviors::supervise(behavior).on_failure_any(strategy)
+    Behaviors::supervise(behavior).on_failure_any(strategy.with_logging_enabled(logs))
   }
 
   /// Returns whether a message makes the running behavior fail where its failure is logged.
@@ -100,8 +101,8 @@ impl Site {
   }
 }
 
-/// A site and a logger, with whether the logger panics and whether the drop panics.
-type Case = (Site, Logger, bool, bool);
+/// A site and a logger, with whether the logger panics and what the drop does.
+type Case = (Site, Logger, bool, Drops);
 
 struct FailureLog {
   scene: Option<Scene>,
@@ -133,15 +134,15 @@ impl ReplayDriver for FailureLog {
     let scene = self.scene.as_ref().ok_or_else(|| io::Error::other("a walk starts with `init`"))?;
     match step.action_taken() {
       | "spawn" | "spawnWith" => {
-        let (site, logger_panics, drop_panics) =
-          (pick(step, "site")?, pick(step, "loggerPanics")?, pick(step, "dropPanics")?);
-        self.cases.borrow_mut().insert((site, pick(step, "logger")?, logger_panics, drop_panics));
-        scene.spawn(site, Faults { logger_panics, drop_panics });
+        let (site, logger_panics, drops) = (pick(step, "site")?, pick(step, "loggerPanics")?, pick(step, "drops")?);
+        self.cases.borrow_mut().insert((site, pick(step, "logger")?, logger_panics, drops));
+        scene.spawn(site, Faults { logger_panics, drops });
       },
       | "failAtMessage"
       | "mutantBothPanicsAbort"
       | "mutantTwoFailuresAbort"
       | "mutantLoggerActorEndsSystem"
+      | "mutantFailureGoesAsAWhole"
       | "mutantDropFailsActor"
       | "mutantLoggerPanicIsSwallowed"
       | "mutantFailureLeaks" => scene.fail(),
@@ -205,9 +206,11 @@ fn from_env() -> ReplayMode {
 fn assert_matches_the_model(mode: ReplayMode) {
   let (walks, cases) = replay(mode, "step", SAMPLES);
   assert!(walks.divergences.is_empty(), "the actor differs from the model after {:?}", walks.divergences);
-  let faults = [(false, false), (false, true), (true, false), (true, true)];
+  let faults = [false, true].into_iter().flat_map(|panics| Drops::ALL.map(|drops| (panics, drops)));
+  let faults: Vec<_> = faults.collect();
   let places = Site::ALL.into_iter().flat_map(|site| Logger::ALL.map(|logger| (site, logger)));
-  let every = places.flat_map(|(site, logger)| faults.map(|(panics, drop)| (site, logger, panics, drop)));
+  let every =
+    places.flat_map(|(site, logger)| faults.iter().map(move |&(panics, drops)| (site, logger, panics, drops)));
   assert_eq!(cases, every.collect(), "the walks take every site with every logger and every pair of faults");
 }
 
@@ -215,10 +218,11 @@ fn assert_matches_the_model(mode: ReplayMode) {
 type Values = (&'static str, &'static str, &'static str);
 
 /// Each mutant with the fields that differ after it. The two states agree in every other field.
-const MUTANTS: [(&str, &[Values]); 6] = [
+const MUTANTS: [(&str, &[Values]); 7] = [
   ("BothPanicsAbort", &[("othersRun", "false", "true")]),
   ("TwoFailuresAbort", &[("othersRun", "false", "true")]),
   ("LoggerActorEndsSystem", &[("othersRun", "false", "true")]),
+  ("FailureGoesAsAWhole", &[("othersRun", "false", "true")]),
   ("DropFailsActor", &[("life", r#"{"tag":"Stopped"}"#, r#"{"tag":"Running"}"#)]),
   ("LoggerPanicIsSwallowed", &[("life", r#"{"tag":"Running"}"#, r#"{"tag":"Stopped"}"#), ("loggerFailures", "0", "1")]),
   // One, two or three failures are raised at a site, and the model leaks one of them.

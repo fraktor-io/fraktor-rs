@@ -16,7 +16,8 @@
 
 //! A failure whose value panics as it is dropped, at every place where the typed kernel logs one,
 //! with a logger that works and with one that panics (#3944). The system has the standard output
-//! logger or the default one, which is an actor and may drop the failure last (#3927).
+//! logger or the default one, which is an actor and may drop the failure last (#3927), or the
+//! supervisor logs nothing. The failure is one value, or an error with causes that panic as well.
 //!
 //! A second panic while the first one unwinds would abort the process. So every case runs in a
 //! child process of this binary, whose end is part of the check. Pekko leaves the failure to the
@@ -26,7 +27,7 @@ use std::env;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::process::Command;
 
-use crate::failure_log_scene::{Faults, Logger, Observed, Scene};
+use crate::failure_log_scene::{Drops, Faults, Life, Logger, Observed, Scene};
 use crate::typed_failure_log_drop_mbt_test::Site;
 
 const IN_CHILD: &str = "FRAKTOR_FAILURE_LOG_CHILD";
@@ -50,27 +51,36 @@ fn in_child_processes(name: &str, body: impl FnOnce(Logger)) {
   }
 }
 
-fn seen(logger: Logger, site: Site, faults: Faults) -> Observed {
+fn seen(logger: Logger, site: Site, faults: Faults, fail: fn(&Scene)) -> Observed {
   let scene = Scene::new(logger);
   scene.spawn(site, faults);
   if site != Site::FirstStart {
-    scene.fail();
+    fail(&scene);
   }
   scene.observe()
 }
 
 /// The drop of the failure changes nothing that is seen, and the failure reaches the log or, when
 /// the logger panics, its panic reaches the parent.
+fn assert_that_drops_change_nothing(logger: Logger, site: Site, fail: fn(&Scene)) {
+  for logger_panics in [false, true] {
+    let [ordinary, brittle, nested] = Drops::ALL.map(|drops| seen(logger, site, Faults { logger_panics, drops }, fail));
+    assert_eq!(brittle, ordinary, "{site:?}, the logger panics: {logger_panics}");
+    let values = 3 * ordinary.raised;
+    let expected = Observed { raised: values, dropped: values, ..ordinary };
+    assert_eq!(nested, expected, "{site:?} with causes, the logger panics: {logger_panics}");
+    assert_eq!(brittle.dropped, brittle.raised, "{site:?}: every failure goes once");
+    let expected = match (logger.hears(site), logger_panics) {
+      | (false, _) => (0, 0),
+      | (true, false) => (1, 0),
+      | (true, true) => (0, 1),
+    };
+    assert_eq!((brittle.logged, brittle.logger_failures), expected, "{site:?}");
+  }
+}
+
 fn a_brittle_failure_changes_nothing(name: &str, site: Site) {
-  in_child_processes(name, |logger| {
-    for logger_panics in [false, true] {
-      let [ordinary, brittle] =
-        [false, true].map(|drop_panics| seen(logger, site, Faults { logger_panics, drop_panics }));
-      assert_eq!(brittle, ordinary, "{site:?}, the logger panics: {logger_panics}");
-      assert_eq!(brittle.dropped, brittle.raised, "{site:?}: every failure goes once");
-      assert_eq!((brittle.logged, brittle.logger_failures), if logger_panics { (0, 1) } else { (1, 0) }, "{site:?}");
-    }
-  });
+  in_child_processes(name, |logger| assert_that_drops_change_nothing(logger, site, Scene::fail));
 }
 
 #[test]
@@ -121,14 +131,65 @@ fn logger_of_an_actor() {
 #[test]
 fn logger_of_the_system() {
   in_child_processes("logger_of_the_system", |logger| {
-    for logger_panics in [false, true] {
+    for (logger_panics, drops, values) in [
+      (false, Drops::Panics, 1),
+      (true, Drops::Panics, 1),
+      (false, Drops::EachCausePanics, 3),
+      (true, Drops::EachCausePanics, 3),
+    ] {
       let scene = Scene::new(logger);
-      let logged = catch_unwind(AssertUnwindSafe(|| {
-        scene.log_at_the_system(Faults { logger_panics, drop_panics: true });
-      }));
+      let logged = catch_unwind(AssertUnwindSafe(|| scene.log_at_the_system(Faults { logger_panics, drops })));
       assert_eq!(logged.is_err(), logger_panics, "only the panic of the logger reaches the caller");
       let seen = scene.observe();
-      assert_eq!((seen.raised, seen.dropped, seen.logged), (1, 1, u32::from(!logger_panics)));
+      assert_eq!((seen.raised, seen.dropped, seen.logged), (values, values, u32::from(!logger_panics)));
+    }
+  });
+}
+
+/// The signal of the failed adaption holds the failure, and the supervisor gets it as well.
+#[test]
+fn message_adapter() {
+  in_child_processes("message_adapter", |logger| {
+    for site in [Site::Resumes, Site::Stops, Site::Restarts, Site::GivesUp] {
+      assert_that_drops_change_nothing(logger, site, Scene::fail_to_adapt);
+    }
+    // The behavior handles the signal itself, so nobody else gets the failure.
+    let [ordinary, brittle, nested] = Drops::ALL
+      .map(|drops| seen(logger, Site::LogsItself, Faults { logger_panics: false, drops }, Scene::fail_to_adapt));
+    assert_eq!((ordinary.life, ordinary.raised, ordinary.dropped), (Life::Running, 1, 1));
+    assert_eq!(brittle, ordinary);
+    assert_eq!(nested, Observed { raised: 3, dropped: 3, ..ordinary });
+  });
+}
+
+/// Nobody is told of the failure that stops the actor, so the kernel or the behavior lets go of it.
+#[test]
+fn stop_that_nobody_watches() {
+  in_child_processes("stop_that_nobody_watches", |logger| {
+    for spawn in [Scene::spawn_unwatched, Scene::spawn_below_the_system] {
+      for (site, drops) in
+        [Site::Stops, Site::GivesUp].into_iter().flat_map(|site| Drops::ALL.map(|drops| (site, drops)))
+      {
+        let scene = Scene::new(logger);
+        spawn(&scene, site, Faults { logger_panics: false, drops });
+        scene.fail();
+        let seen = scene.observe();
+        assert!(seen.others_run, "{site:?}, {drops:?}");
+        assert_eq!(seen.dropped, seen.raised, "{site:?}, {drops:?}: every value goes once: {seen:?}");
+      }
+    }
+  });
+}
+
+#[test]
+fn stop_at_the_first_setup() {
+  in_child_processes("stop_at_the_first_setup", |logger| {
+    for drops in Drops::ALL {
+      let scene = Scene::new(logger);
+      scene.spawn_that_never_starts(Faults { logger_panics: false, drops });
+      let seen = scene.observe();
+      assert!(seen.others_run, "{drops:?}");
+      assert_eq!(seen.dropped, seen.raised, "{drops:?}: every value goes once");
     }
   });
 }

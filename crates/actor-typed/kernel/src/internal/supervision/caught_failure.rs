@@ -16,23 +16,28 @@
 
 //! The failure that a supervisor holds while it decides, logs and restarts.
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
+use fraktor_actor_kernel::kernel::{
+  actor::supervision::ActorError,
+  drop_one_by_one::{DropOneByOne, FailureChain},
+};
 
-/// A caught failure, whose value goes behind everything the supervisor does with it.
+/// A caught failure, whose values go behind everything the supervisor does with it.
 ///
 /// The value of a panic belongs to the user, and its drop may panic. The logger gets a clone. When
 /// a log handler panics, its clone goes while that panic unwinds, but it is never the last one. The
-/// last one goes here, where the panic of the drop stays inside. Pekko leaves the failure to the
-/// garbage collector, which fails nobody.
+/// last one goes here, where the panic of the drop stays inside. An error with a cause holds several
+/// values, and each of them goes by itself. Pekko leaves the failure to the garbage collector, which
+/// fails nobody.
+#[derive(Clone, Debug)]
 pub(crate) struct CaughtFailure {
   error: ActorError,
   /// Declared behind `error`, so that it is dropped as the last one.
-  _last: DropOneByOne<Option<ActorError>>,
+  _last: DropOneByOne<FailureChain<ActorError>>,
 }
 
 impl CaughtFailure {
   pub(crate) fn new(error: ActorError) -> Self {
-    Self { _last: DropOneByOne(Some(error.clone())), error }
+    Self { _last: DropOneByOne(FailureChain::new(Some(error.clone()))), error }
   }
 
   pub(crate) const fn error(&self) -> &ActorError {
