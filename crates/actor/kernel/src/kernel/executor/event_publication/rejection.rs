@@ -99,8 +99,7 @@ impl SharedTables {
   pub(crate) fn report_uncaught_rejection(&self, refusal: SecondRefusal) {
     with_quiet_drop(refusal, |refusal| {
       let source = system_log_source(self.root.root().address().system());
-      let stream = self.inner.with(|s| s.event_stream.clone());
-      if stream.is_some_and(|stream| !stream.logging_filter().is_error_enabled(None, &source)) {
+      if !self.logging_filter.is_error_enabled(None, &source) {
         return;
       }
       let thread = EventThread::current().map(EventThread::into_label).unwrap_or_default();

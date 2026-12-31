@@ -16,7 +16,6 @@
 
 use super::*;
 
-use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::logging::{LogEvent, LogLevel};
 
 use crate::kernel::actor::actor_path::RootActorPath;
@@ -39,32 +38,27 @@ impl EventSink for WarningSink {
   }
 }
 
-fn executor_with(settings: SchedulerSettings) -> Executor {
-  let address = Address::new("pekko", "TickDuration");
-  let root = RootActorPath::new(address);
-  Executor::new_with_scheduler(
-    ActorPath::from_root(root),
-    Arc::new(ChannelBoundary::new()),
-    settings,
+/// Makes the executor of a system, and returns the event stream of that system, which is
+/// not installed yet.
+fn executor_with(settings: SchedulerSettings) -> (Executor, EventStream) {
+  let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "TickDuration")));
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(ChannelBoundary::new());
+  let setup = ActorSystemSetup::empty().with_setup(settings);
+  let parts = SystemParts::new("TickDuration", &boundary, &setup, None);
+  let stream = parts.event_stream.clone();
+  let executor = Executor::new_for_system(
+    SystemProvider::local(root),
+    boundary,
+    parts,
     None,
     FatalErrorSettings::defaults(),
-    false,
-  )
-}
-
-fn install_event_stream(executor: &Executor, handle: &Arc<Executor>) {
-  let stream = EventStream::new(
-    WeakActorSystem::new(
-      "TickDuration".to_string(),
-      Arc::downgrade(handle),
-      Arc::downgrade(&executor.boundary),
-      executor.dead_letters_weak(),
-      executor.scheduler_weak(),
-      executor.default_task_executor_weak(),
-    ),
-    false,
+    &setup,
+    None,
+    Weak::new(),
+    None,
   );
-  executor.set_event_stream(stream);
+  executor.start_guardians();
+  (executor, stream)
 }
 
 fn expected_minimum() -> (Duration, &'static str) {
@@ -84,7 +78,7 @@ fn expected_minimum() -> (Duration, &'static str) {
 #[test]
 fn a_raised_tick_warns_once_when_the_event_stream_is_installed() {
   let settings = SchedulerSettings::new(Duration::from_nanos(1)).with_error_on_tick_duration_verification_failed(false);
-  let executor = executor_with(settings);
+  let (executor, stream) = executor_with(settings);
   let (minimum, warning) = expected_minimum();
   assert_eq!(executor.scheduler.wheel().expect("the system has a wheel").tick_duration(), minimum);
   assert!(
@@ -96,9 +90,8 @@ fn a_raised_tick_warns_once_when_the_event_stream_is_installed() {
   executor.set_event_sink(sink.clone());
   assert!(sink.warnings.lock().unwrap().is_empty());
 
-  let handle = Arc::new(Executor { shared: executor.shared.clone() });
-  install_event_stream(&executor, &handle);
-  install_event_stream(&executor, &handle);
+  executor.set_event_stream(stream.clone());
+  executor.set_event_stream(stream);
 
   assert_eq!(*sink.warnings.lock().unwrap(), vec![Some(warning.to_string())]);
 }
@@ -107,13 +100,12 @@ fn a_raised_tick_warns_once_when_the_event_stream_is_installed() {
 fn a_supported_tick_does_not_warn() {
   let (minimum, _) = expected_minimum();
   let settings = SchedulerSettings::new(minimum).with_error_on_tick_duration_verification_failed(false);
-  let executor = executor_with(settings);
+  let (executor, stream) = executor_with(settings);
   assert_eq!(executor.scheduler.wheel().expect("the system has a wheel").tick_duration(), minimum);
 
   let sink = Arc::new(WarningSink::default());
   executor.set_event_sink(sink.clone());
-  let handle = Arc::new(Executor { shared: executor.shared.clone() });
-  install_event_stream(&executor, &handle);
+  executor.set_event_stream(stream);
 
   assert!(sink.warnings.lock().unwrap().is_empty());
 }
