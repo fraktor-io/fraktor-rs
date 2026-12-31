@@ -20,6 +20,7 @@
 //! `org.apache.pekko.actor.testkit.typed.LoggingEvent`.
 
 use crate::logging_test_kit::cause_filter::CauseFilter;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_typed_kernel::logging::LogLevel;
 use fraktor_testkit::event_filter::CauseHierarchy;
 use regex_lite::Regex;
@@ -64,5 +65,7 @@ pub struct LoggingTestKit {
   typed_causes: Vec<(TypeId, &'static str)>,
   mdc: BTreeMap<String, String>,
   check_excess: bool,
-  custom: Option<CustomPredicate>,
+  /// The last clone of the test kit drops the function, and keeps a panic of
+  /// that drop inside.
+  custom: DropOneByOne<Option<CustomPredicate>>,
 }

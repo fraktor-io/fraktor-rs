@@ -24,6 +24,7 @@ use std::{
   sync::Arc,
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_typed_kernel::{actor_system::ActorSystem, logging::LogLevel};
 use fraktor_testkit::event_filter::CauseHierarchy;
 use regex_lite::Regex;
@@ -67,7 +68,7 @@ impl LoggingTestKit {
       typed_causes: vec![(TypeId::of::<TestError>(), type_name::<TestError>())],
       mdc: BTreeMap::new(),
       check_excess: true,
-      custom: None,
+      custom: DropOneByOne(None),
     }
   }
 
@@ -299,7 +300,7 @@ impl LoggingTestKit {
   /// Mirrors `withCustom`.
   #[must_use]
   pub fn with_custom(mut self, test: impl Fn(&LoggingEvent) -> bool + Send + Sync + 'static) -> Self {
-    self.custom = Some(Arc::new(test));
+    self.custom = DropOneByOne(Some(Arc::new(test)));
     self
   }
 
@@ -382,7 +383,8 @@ impl LoggingTestKit {
     let armed = ArmedExpectation::arm(classic, Arc::clone(&filter));
     // The stream hands an event to the listener as it is published, as
     // Logback hands it to the appender, so the count is up to date here.
-    let result = code();
+    // The value belongs to the test kit until the call returns.
+    let mut result = DropOneByOne(Some(code()));
     // Wait some more when occurrences is zero to find asynchronous excess
     // events.
     if self.occurrences == 0 {
@@ -397,7 +399,7 @@ impl LoggingTestKit {
       }
     }
     drop(armed);
-    result
+    result.take().expect("nobody else takes the value")
   }
 }
 

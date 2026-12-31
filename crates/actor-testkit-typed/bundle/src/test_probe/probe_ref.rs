@@ -18,7 +18,10 @@
 
 use core::any::{Any, TypeId};
 
-use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef},
+  drop_one_by_one::DropOneByOne,
+};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   internal::actor_ref::{ActorRefImpl, ErasedMessage},
@@ -52,7 +55,10 @@ impl<M: Send + 'static> ActorRefImpl<M> for ProbeRef<M> {
     } else {
       match message.downcast::<M>() {
         | Ok(typed) => *typed,
-        | Err(_) => {
+        | Err(other) => {
+          // The drop of the message may panic, too, and must not meet the panic
+          // below.
+          drop(DropOneByOne(Some(other)));
           panic!("ProbeRef expecting {} received a message of an incompatible type", core::any::type_name::<M>())
         },
       }
