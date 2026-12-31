@@ -933,10 +933,12 @@ pub const fn fraktor_actor_typed_kernel::logging::LogOptions::level(&self) -> Lo
 pub const fn fraktor_actor_typed_kernel::logging::LogOptions::new() -> Self	data-value
 pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::actor_log_class(&self) -> Option<ActorLogClass>	gap-actor-event
 pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::cause_type_id(&self) -> Option<TypeId>	gap-actor-event
+pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::context_id(&self) -> Option<usize>	stored-value
 pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::level(&self) -> LogLevel	gap-actor-event
 pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::marker(&self) -> Option<&LogMarker>	gap-actor-event
 pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::mdc(&self) -> &Mdc	gap-actor-event
 pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::timestamp(&self) -> Option<i64>	gap-actor-event
+pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::uptime(&self) -> Option<Duration>	stored-value
 pub const fn fraktor_actor_typed_kernel::props::DispatcherSelector::kind_code(&self) -> u8	data-value
 pub const fn fraktor_actor_typed_kernel::props::PropsEntry::dispatcher_code(&self) -> u8	data-value
 pub const fn fraktor_actor_typed_kernel::props::PropsEntry::kind(&self) -> PropsEntryKind	data-value
