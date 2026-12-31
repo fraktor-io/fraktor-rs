@@ -79,7 +79,7 @@ impl<T: Clone> PullFuture<T> {
       | PullSlot::Ready(result) => Some(result.share()),
       | PullSlot::Pending(_) | PullSlot::Taken => None,
     });
-    shared.and_then(|cell| cell.read())
+    shared.map(|cell| cell.read())
   }
 }
 
@@ -98,6 +98,6 @@ impl<T> Future for PullFuture<T> {
     });
     drop(previous);
     drop(fresh);
-    ready.and_then(CloneSlot::take).map_or(Poll::Pending, Poll::Ready)
+    ready.map(CloneSlot::take).map_or(Poll::Pending, Poll::Ready)
   }
 }

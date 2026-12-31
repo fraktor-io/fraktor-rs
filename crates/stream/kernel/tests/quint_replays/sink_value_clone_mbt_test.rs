@@ -15,7 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `specs/boundary/sink_value_clone_boundary.qnt` on the `SinkValue` of a running `Sink.head`, whose element
-//! has a `Clone` that stops in the middle and asks the same handle what the spec says (#3842).
+//! has a `Clone` that stops in the middle and asks the same handle what the spec says (#3842). A poll stops the same way
+//! between its look at the handle and its read, where it drops its waker.
 
 use std::{
   future::Future,
@@ -38,6 +39,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
   curious_element::{returns, CuriousElement, ElementBench, ElementHooks},
   drive::dilated,
+  drop_waker::waker_with_drop,
   mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
 };
 
@@ -50,10 +52,16 @@ const RUNS: &[(&str, usize)] = &[
   ("cloneTakesTheValueTest", 9),
   ("otherThreadAsksMeanwhileTest", 9),
   ("cloneUnwindsTest", 8),
+  ("otherThreadTakesMeanwhileTest", 8),
+  ("cloneUnwindsBeforeATakeTest", 6),
+  ("pollKeepsWhatItSawTest", 7),
+  ("pollTakesWhatItSawTest", 8),
 ];
 
 const COMPLETION: &str = "pure def completionOf(s: State): Answer = if (s.place == Pending)";
 const INSIDE_READ: &str = "pure def insideReadOf(s: State, by: Read): Answer = if (s.place == Ready) Element else";
+const TAKE: &str = "pure def takenFrom(s: State): Answer = if (s.place == Ready)";
+const NOTHING: &str = "pure def nothingFor(s: State, by: Read): Answer = match by {";
 
 const MUTANTS: &[Mutant<'_>] = &[
   // The bug of #3842: the handle answers only when the `Clone` has let go of its lock.
@@ -100,8 +108,8 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "BugTheHandleKeepsATakenElement",
     run: "cloneTakesTheValueTest",
-    edits: &[("live: if (s.place == Taken) 0 else s.seen.live,", "live: s.seen.live,")],
-    violates: ("nobodyKeepsATakenElement", "cloneReturns"),
+    edits: &[("pure def leftOf(s: State): int = if (s.place == Taken) 0 else", "pure def leftOf(s: State): int =")],
+    violates: ("nobodyKeepsATakenElement", "pollReads"),
     diverges: "cloneTakesTheValueTest step 7 CloneReturns.live: expected 1, got 0",
   },
   Mutant {
@@ -114,6 +122,35 @@ const MUTANTS: &[Mutant<'_>] = &[
     violates: ("nobodyKeepsATakenElement", "cloneUnwinds"),
     diverges: "cloneUnwindsTest step 4 CloneUnwinds.live: expected 0, got 1",
   },
+  // The value goes with the one who takes it, though a poll has seen it.
+  Mutant {
+    name: "BugATakeLosesTheValueThatAPollSaw",
+    run: "pollKeepsWhatItSawTest",
+    edits: &[
+      (
+        "answer: Element, live: leftOf(state)",
+        "answer: if (state.place == Taken) Gone else Element, live: leftOf(state)",
+      ),
+      ("endsRead(state.contract, Element)", "endsRead(state.contract, if (state.place == Taken) Gone else Element)"),
+    ],
+    violates: ("valueIsNotLost", "pollReads"),
+    diverges: r#"pollKeepsWhatItSawTest step 5 PollReads.answer: expected {"tag":"Gone"}, got {"tag":"Element"}"#,
+  },
+  // A take that waits until every reader has ended waits for the poll that it is in.
+  Mutant {
+    name: "BugATakeWaitsForThePollThatItIsIn",
+    run: "pollTakesWhatItSawTest",
+    edits: &[(TAKE, "pure def takenFrom(s: State): Answer = if (s.polling) Waits else if (s.place == Ready)")],
+    violates: ("insideNeverWaits", "takesInside"),
+    diverges: r#"pollTakesWhatItSawTest step 4 TakesInside.answer: expected {"tag":"Waits"}, got {"tag":"Element"}"#,
+  },
+  Mutant {
+    name: "BugAWaitingTakeLeavesTheValueInTheHandle",
+    run: "otherThreadTakesMeanwhileTest",
+    edits: &[(NOTHING, "pure def nothingFor(s: State, by: Read): Answer = if (s.cloning) Element else match by {")],
+    violates: ("takenValueStaysAway", "readsInside"),
+    diverges: r#"otherThreadTakesMeanwhileTest step 4 ReadsInside.answer: expected {"tag":"Element"}, got {"tag":"NoElement"}"#,
+  },
 ];
 
 type Head = SinkValue<CuriousElement>;
@@ -123,6 +160,7 @@ type Head = SinkValue<CuriousElement>;
 enum Answer {
   NotAsked,
   Clones,
+  Sees,
   IsOpen,
   IsCompleted,
   Element,
@@ -163,13 +201,17 @@ impl Ask {
       | Self::Completion => Answer::IsOpen,
       | Self::Read(Read::Value) => Self::element(head.value().map(|outcome| outcome.is_ok())),
       | Self::Take => Self::element(head.take_value().map(|outcome| outcome.is_ok())),
-      | Self::Read(Read::Poll) => match pin!(head.clone()).poll(&mut Context::from_waker(Waker::noop())) {
-        | Poll::Pending => Answer::NotYet,
-        | Poll::Ready(Ok(_)) => Answer::Element,
-        | Poll::Ready(Err(error)) => {
-          assert_eq!(error.to_string(), "the sink value was already taken", "the spec has no such failure");
-          Answer::Gone
-        },
+      | Self::Read(Read::Poll) => Self::poll(head, Waker::noop()),
+    }
+  }
+
+  fn poll(head: &Head, waker: &Waker) -> Answer {
+    match pin!(head.clone()).poll(&mut Context::from_waker(waker)) {
+      | Poll::Pending => Answer::NotYet,
+      | Poll::Ready(Ok(_)) => Answer::Element,
+      | Poll::Ready(Err(error)) => {
+        assert_eq!(error.to_string(), "the sink value was already taken", "the spec has no such failure");
+        Answer::Gone
       },
     }
   }
@@ -182,16 +224,16 @@ impl Ask {
   }
 }
 
-/// What the spec lets the running `Clone` do next. It returns when nobody tells it anything any more.
+/// What the spec lets the running `Clone`, or the stopped poll, do next. It returns when nobody tells it anything any more.
 enum Order {
   Ask(Ask),
   Return,
   Unwind,
 }
 
-/// The body of the `Clone` that the spec moves.
-fn clone_on_orders(head: &Head, orders: &Receiver<Order>, answers: &Sender<Answer>) {
-  answers.send(Answer::Clones).expect("the replay waits for the clone");
+/// Says that it has `arrived` in the code of the user, and does there what the spec says.
+fn follow_orders(arrived: Answer, head: &Head, orders: &Receiver<Order>, answers: &Sender<Answer>) {
+  answers.send(arrived).expect("the replay waits for the arrival");
   while let Ok(order) = orders.recv() {
     match order {
       | Order::Ask(ask) => answers.send(ask.of(head)).expect("the replay waits for the answer"),
@@ -211,11 +253,11 @@ fn awaited(answers: &Receiver<Answer>, limit: Duration) -> Answer {
 }
 
 /// Makes the call `ask` on a thread of its own.
-fn call(head: &Head, ask: Ask) -> Receiver<Answer> {
+fn call(head: &Head, ask: impl FnOnce(&Head) -> Answer + Send + 'static) -> Receiver<Answer> {
   let (answer, answered) = channel();
   let head = head.clone();
   thread::spawn(move || {
-    let outcome = catch_unwind(AssertUnwindSafe(|| ask.of(&head)));
+    let outcome = catch_unwind(AssertUnwindSafe(|| ask(&head)));
     drop(head);
     answer.send(outcome.unwrap_or(Answer::Unwound))
   });
@@ -226,8 +268,8 @@ const LONG: Duration = Duration::from_secs(5);
 /// How long a call that has to wait is watched.
 const SHORT: Duration = Duration::from_millis(50);
 
-/// A read whose `Clone` runs on a thread of its own.
-struct RunningClone {
+/// A read on a thread of its own that has stopped in the code of the user: in `Clone`, or in the drop of a waker.
+struct StoppedRead {
   orders: Sender<Order>,
   answers: Receiver<Answer>,
   outer: Receiver<Answer>,
@@ -244,7 +286,7 @@ struct CloneBench {
   hooks: ElementHooks,
   stream: ElementBench,
   head: Head,
-  running: Option<RunningClone>,
+  stopped: Option<StoppedRead>,
   waiting: Option<Receiver<Answer>>,
   answer: Answer,
   other: Answer,
@@ -254,7 +296,7 @@ impl CloneBench {
   fn start() -> Self {
     let (stream, head) = ElementBench::sink(|input, cx| HeadSink::new().create_logic_and_materialized_value(input, cx));
     let (answer, other) = (Answer::NotAsked, Answer::NotAsked);
-    Self { hooks: ElementHooks::default(), stream, head, running: None, waiting: None, answer, other }
+    Self { hooks: ElementHooks::default(), stream, head, stopped: None, waiting: None, answer, other }
   }
 
   fn play(&mut self, step: &dyn StepView) {
@@ -273,13 +315,20 @@ impl CloneBench {
       | "ReadsInside" => self.ask_inside(Ask::Read(pick(step, "by"))),
       | "TakesInside" => self.ask_inside(Ask::Take),
       | "OtherReads" => {
-        let waiting = call(&self.head, Ask::Read(Read::Value));
-        self.other = awaited(&waiting, SHORT);
-        self.waiting = Some(waiting);
+        self.call_from_another_thread(Ask::Read(Read::Value));
         self.answer
       },
-      | "CloneReturns" => self.end_clone(Order::Return),
-      | "CloneUnwinds" => self.end_clone(Order::Unwind),
+      | "OtherTakes" => {
+        self.call_from_another_thread(Ask::Take);
+        // The other thread waits for the clone at the earliest when it has emptied the handle.
+        while self.ask_inside(Ask::Read(Read::Value)) == Answer::Element {
+          thread::yield_now();
+        }
+        self.answer
+      },
+      | "PollSees" => self.stop_poll(),
+      | "CloneReturns" | "PollReads" => self.end_read(Order::Return),
+      | "CloneUnwinds" => self.end_read(Order::Unwind),
       | other => panic!("the driver does not know the action `{other}`"),
     };
   }
@@ -289,26 +338,45 @@ impl CloneBench {
     returns(move || ask.of(&head)).unwrap_or(Answer::Waits)
   }
 
+  fn call_from_another_thread(&mut self, ask: Ask) {
+    let waiting = call(&self.head, move |head| ask.of(head));
+    self.other = awaited(&waiting, SHORT);
+    self.waiting = Some(waiting);
+  }
+
   fn start_clone(&mut self, by: Read) -> Answer {
     let ((orders, told), (answer, answers)) = (channel(), channel());
     let inner = self.head.clone();
-    self.hooks.on_clone(move || clone_on_orders(&inner, &told, &answer));
-    let outer = call(&self.head, Ask::Read(by));
-    let started = awaited(&answers, LONG);
-    self.running = Some(RunningClone { orders, answers, outer });
-    started
+    self.hooks.on_clone(move || follow_orders(Answer::Clones, &inner, &told, &answer));
+    let outer = call(&self.head, move |head| Ask::Read(by).of(head));
+    self.stop(StoppedRead { orders, answers, outer })
+  }
+
+  /// The poll has seen the value when it drops its waker, and has not read it yet.
+  fn stop_poll(&mut self) -> Answer {
+    let ((orders, told), (answer, answers)) = (channel(), channel());
+    let inner = self.head.clone();
+    let waker = waker_with_drop(move || follow_orders(Answer::Sees, &inner, &told, &answer));
+    let outer = call(&self.head, move |head| Ask::poll(head, &waker));
+    self.stop(StoppedRead { orders, answers, outer })
+  }
+
+  fn stop(&mut self, read: StoppedRead) -> Answer {
+    let arrived = awaited(&read.answers, LONG);
+    self.stopped = Some(read);
+    arrived
   }
 
   fn ask_inside(&self, ask: Ask) -> Answer {
-    let running = self.running.as_ref().expect("a clone runs");
-    running.orders.send(Order::Ask(ask)).expect("the clone listens");
-    awaited(&running.answers, LONG)
+    let read = self.stopped.as_ref().expect("a read has stopped");
+    read.orders.send(Order::Ask(ask)).expect("the read listens");
+    awaited(&read.answers, LONG)
   }
 
-  fn end_clone(&mut self, order: Order) -> Answer {
-    let running = self.running.take().expect("a clone runs");
-    running.orders.send(order).expect("the clone listens");
-    let answer = awaited(&running.outer, LONG);
+  fn end_read(&mut self, order: Order) -> Answer {
+    let read = self.stopped.take().expect("a read has stopped");
+    read.orders.send(order).expect("the read listens");
+    let answer = awaited(&read.outer, LONG);
     if let Some(waiting) = self.waiting.take() {
       self.other = awaited(&waiting, LONG);
     }
