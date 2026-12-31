@@ -37,7 +37,10 @@ use std::{
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
+  actor::{
+    actor_system::ActorSystem,
+    setup::{ActorSystemSetup, ClockSetup},
+  },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
 };
@@ -350,10 +353,15 @@ fn setup_system(
     .with_executor(INTERNAL_DISPATCHER_ID, boundary.internal_dispatcher_executor_factory().unwrap(), Throughput::new(5))
     .with_executor(DISP_A, Arc::new(CountingExecutor(count_a.clone())), Throughput::new(5))
     .with_executor(DISP_B, Arc::new(CountingExecutor(count_b.clone())), Throughput::new(5));
-  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  // The timers of a hosted island are tasks of the scheduler of the system
+  // (`PhasedFusingActorMaterializer.scala:460-473`), so the scheduler reads the clock of the test too.
+  let clock = Arc::new(ManualClock::new(Duration::ZERO));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(dispatchers)
+    .with_setup(ClockSetup::new(clock.clone()));
   let sys = ActorSystem::with_setup(name, boundary, setup);
   let sup = StreamSupervisor::start(&sys).expect("supervisor");
-  let clock = Arc::new(ManualClock::new(Duration::ZERO));
   let mat = StreamMaterializer::defaults().with_supervisor(&sup).with_clock(SharedClock::new(clock.clone()));
   (sys, sup, mat, clock, count_a, count_b)
 }
@@ -368,6 +376,17 @@ fn wait_until(sys: &mut ActorSystem, mut cond: impl FnMut() -> bool, what: &str)
     assert!(Instant::now() < deadline, "timed out waiting for: {what}");
     thread::sleep(TestTime::dilated(POLL_STEP));
   }
+}
+
+/// Lets the time of `clock` pass until the timer that sets `fired` has run. One step of the clock is not
+/// enough: the thread of the scheduler counts the delay of a task from the moment it takes the task in
+/// (`LightArrayRevolverScheduler.scala:285-305`), and that may be after the step.
+fn wait_for_timer(sys: &mut ActorSystem, clock: &ManualClock, fired: &AtomicBool, what: &str) {
+  let time_passes = || {
+    clock.advance(TIMER_DELAY);
+    fired.load(SeqCst)
+  };
+  wait_until(sys, time_passes, what);
 }
 
 struct MbtHarness {
@@ -505,8 +524,7 @@ impl MbtHarness {
         );
       },
       | Action::FireIsland1Timer => {
-        self.clock.advance(TIMER_DELAY + Duration::from_millis(5));
-        wait_until(&mut self.sys, || self.i1_timer_fired.load(SeqCst), "island 1 timer fired");
+        wait_for_timer(&mut self.sys, &self.clock, &self.i1_timer_fired, "island 1 timer fired");
       },
       | Action::StopIsland1 => {
         self.callbacks.as_ref().expect("callbacks").1.invoke(false);
@@ -680,8 +698,7 @@ fn multi_island_graph_resolves_distinct_per_island_dispatchers_and_isolated_time
   assert_eq!(reg_0.lock().unwrap().as_ref().unwrap().queued(), 0, "island 0 timers cleared on stop");
   assert_eq!(reg_1.lock().unwrap().as_ref().unwrap().queued(), 1, "sibling island 1 timers preserved");
 
-  clock.advance(TIMER_DELAY + Duration::from_millis(5));
-  wait_until(&mut sys, || i1_fired.load(SeqCst), "sibling island 1 timer fires after island 0 stop");
+  wait_for_timer(&mut sys, &clock, &i1_fired, "sibling island 1 timer fires after island 0 stop");
   sink_cb.invoke(false);
   wait_until(&mut sys, || i1_stopped.load(SeqCst) && mat.retained_count() == 0, "island 1 stopped");
 }
@@ -878,10 +895,13 @@ fn failed_island_timers_are_cleared_synchronously_when_hosting_fails_after_actor
     .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(CountingExecutor::default()), Throughput::new(5))
     .with_executor(DISP_A, Arc::new(CountingExecutor::default()), Throughput::new(5))
     .with_executor(PAUSED_DISP, Arc::new(paused.clone()), Throughput::new(5));
-  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let clock = Arc::new(ManualClock::new(Duration::ZERO));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(dispatchers)
+    .with_setup(ClockSetup::new(clock.clone()));
   let mut sys = ActorSystem::with_setup("MultiIslandPostSpawnFailure", boundary, setup);
   let sup = StreamSupervisor::start(&sys).expect("supervisor");
-  let clock = Arc::new(ManualClock::new(Duration::ZERO));
   let mat = Arc::new(StreamMaterializer::defaults().with_supervisor(&sup).with_clock(SharedClock::new(clock)));
 
   let reg_0 = Arc::new(Mutex::new(None));
