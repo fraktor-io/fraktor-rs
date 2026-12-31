@@ -161,3 +161,30 @@ fn the_name_displays_as_its_text() {
   let name = parse(&[label("www"), label("example"), vec![0]].concat()).unwrap();
   assert_eq!(alloc::format!("{name}"), String::from("www.example"));
 }
+
+fn written(name: &str) -> Vec<u8> {
+  let mut message = vec![0xAB];
+  DomainName::new(name).write(&mut message);
+  message.split_off(1)
+}
+
+#[test]
+fn a_written_name_has_a_length_before_each_label_and_a_zero_at_the_end() {
+  assert_eq!(written("www.pekko.io"), [label("www"), label("pekko"), label("io"), vec![0]].concat());
+}
+
+// The original splits the text with `split('.')`, which leaves out the empty labels at the end only.
+#[test]
+fn empty_labels_are_written_except_at_the_end() {
+  assert_eq!(written("a.."), written("a"));
+  assert_eq!(written(".a"), [vec![0], label("a"), vec![0]].concat());
+  assert_eq!(written("."), [0]);
+  assert_eq!(written(""), [0, 0]);
+}
+
+// The original writes `label.length.toByte` and `label.map(_.toByte)`.
+#[test]
+fn a_written_length_and_a_written_character_keep_their_low_byte() {
+  assert_eq!(written("\u{e9}\u{1041}"), [2, 0xE9, 0x41, 0]);
+  assert_eq!(written(&"a".repeat(257)), [vec![1], vec![b'a'; 257], vec![0]].concat());
+}

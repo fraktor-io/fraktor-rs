@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use super::Message;
-use crate::kernel::io::dns::{RecordType, WireFormatError};
+use crate::kernel::io::dns::{DomainName, MessageFlags, Question, RecordClass, RecordType, WireFormatError};
 
 fn header(flags: u16, counts: [u16; 4]) -> Vec<u8> {
   let mut bytes = Vec::from(7_u16.to_be_bytes());
@@ -107,4 +107,20 @@ fn a_section_count_from_0x8000_up_reads_no_entries() {
   let message = Message::parse(&bytes).unwrap();
   assert!(message.questions().is_empty());
   assert!(message.answer_records().is_empty());
+}
+
+#[test]
+fn a_written_query_has_its_header_and_its_questions() {
+  let asked = |name| Question::new(DomainName::new(name), RecordType::A, RecordClass::IN);
+  let query = Message::new(7, MessageFlags::query(), Vec::from([asked("a"), asked("a")]));
+  let bytes = query.write().to_vec();
+  assert_eq!(bytes, [header(0x0100, [2, 0, 0, 0]), question(1), question(1)].concat());
+  assert_eq!(Message::parse(&bytes), Ok(query));
+}
+
+// The original counts no records, because it writes none.
+#[test]
+fn a_response_is_written_without_its_records() {
+  let response = Message::parse(&[header(ANSWER, [1, 1, 0, 0]), question(1), a_record()].concat()).unwrap();
+  assert_eq!(response.write(), [header(ANSWER, [1, 0, 0, 0]), question(1)].concat()[..]);
 }

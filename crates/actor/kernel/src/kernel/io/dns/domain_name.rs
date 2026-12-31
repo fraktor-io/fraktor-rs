@@ -14,9 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A domain name read from a DNS message.
+//! A domain name in a DNS message.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt;
 
 use super::{WireFormatError, WireReader};
@@ -40,15 +41,21 @@ const POINTER_TAG: u8 = 0xC0;
 
 /// A domain name in its dotted text form, such as `www.example.com`.
 ///
-/// Mirrors the `String` that `org.apache.pekko.io.dns.internal.DomainName.parse`
-/// returns. Writing a name into a message (`DomainName.write`) is not part of
-/// this port.
+/// Mirrors the `String` that `org.apache.pekko.io.dns.internal.DomainName`
+/// reads and writes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DomainName {
   text: String,
 }
 
 impl DomainName {
+  /// Wraps a name in its dotted text form. As in the original, the text is not
+  /// checked.
+  #[must_use]
+  pub fn new(text: impl Into<String>) -> Self {
+    Self { text: text.into() }
+  }
+
   /// Reads a domain name at the reader's position, following compression
   /// pointers into the rest of the message.
   ///
@@ -95,6 +102,25 @@ impl DomainName {
         | reserved => return Err(WireFormatError::ReservedLabelType(reserved >> 6)),
       }
     }
+  }
+
+  /// Adds this name to `message`, without compression.
+  ///
+  /// Mirrors `DomainName.write(it, name)`: for each label its length and its
+  /// characters, and a zero byte at the end. Empty labels at the end are left
+  /// out, as `split('.')` does, but an empty name has one empty label. A length
+  /// or a character that needs more than one byte loses its upper bits, as
+  /// `toByte` does.
+  pub(crate) fn write(&self, message: &mut Vec<u8>) {
+    let labels = self.text.trim_end_matches('.');
+    if !labels.is_empty() || self.text.is_empty() {
+      for label in labels.split('.') {
+        let characters = label.encode_utf16().map(|unit| unit as u8);
+        message.push(characters.clone().count() as u8);
+        message.extend(characters);
+      }
+    }
+    message.push(0);
   }
 
   /// Returns the name in its dotted text form.

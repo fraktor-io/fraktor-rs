@@ -16,10 +16,14 @@
 
 //! Unit tests for [`ResourceRecord`](super::ResourceRecord).
 
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::net::Ipv4Addr;
 use core::time::Duration;
 
-use super::ResourceRecord;
+use super::{DecodedRecord, ResourceRecord};
+use crate::kernel::bytes::byte_string::ByteString;
+use crate::kernel::io::dns::settings::Ttl;
 use crate::kernel::io::dns::{RecordClass, RecordClassCode, RecordType, RecordTypeCode, WireFormatError, WireReader};
 
 fn record_bytes(record_type: u16, ttl: i32, data_length: u16, data: &[u8]) -> Vec<u8> {
@@ -56,8 +60,12 @@ fn a_record_of_a_type_without_a_constant_is_kept() {
 // The original reads a zero time to live as `Ttl.never`.
 #[test]
 fn a_zero_time_to_live_is_zero() {
-  let record = ResourceRecord::parse(&mut WireReader::new(&record_bytes(1, 0, 0, &[]))).unwrap();
+  let record = ResourceRecord::parse(&mut WireReader::new(&record_bytes(1, 0, 4, &[192, 0, 2, 1]))).unwrap();
   assert_eq!(record.ttl(), Duration::ZERO);
+  let DecodedRecord::A { ttl, .. } = record.decoded() else {
+    panic!("an A record");
+  };
+  assert_eq!(*ttl, Ttl::never());
 }
 
 // The original's `Ttl.fromPositive` throws for a negative time to live.
@@ -94,4 +102,81 @@ fn a_data_length_from_0x8000_up_reads_no_data() {
 fn a_record_cut_inside_its_fixed_fields_is_truncated() {
   let bytes = record_bytes(1, 300, 4, &[]);
   assert_eq!(ResourceRecord::parse(&mut WireReader::new(&bytes[..12])), Err(WireFormatError::Truncated));
+}
+
+fn decoded(record_type: u16, data: &[u8]) -> Result<DecodedRecord, WireFormatError> {
+  let bytes = record_bytes(record_type, 60, data.len() as u16, data);
+  ResourceRecord::parse(&mut WireReader::new(&bytes)).map(|record| record.decoded().clone())
+}
+
+fn minute() -> Ttl {
+  Ttl::from_positive(Duration::from_secs(60)).unwrap()
+}
+
+#[test]
+fn the_data_of_each_known_type_is_decoded() {
+  let name = || String::from("www");
+  let ip = [0x20, 1, 0x0D, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+  assert_eq!(
+    decoded(1, &[192, 0, 2, 1]),
+    Ok(DecodedRecord::A { name: name(), ttl: minute(), ip: [192, 0, 2, 1].into() })
+  );
+  assert_eq!(decoded(28, &ip), Ok(DecodedRecord::Aaaa { name: name(), ttl: minute(), ip: ip.into(), scope_id: None }));
+  assert_eq!(
+    decoded(5, &[1, b'c', 0]),
+    Ok(DecodedRecord::CName { name: name(), ttl: minute(), canonical_name: "c".into() })
+  );
+  assert_eq!(
+    decoded(33, &[0, 1, 0x80, 0, 0xFF, 0xFF, 1, b'h', 0]),
+    Ok(DecodedRecord::Srv {
+      name: name(),
+      ttl: minute(),
+      priority: 1,
+      weight: 0x8000,
+      port: 0xFFFF,
+      target: "h".into()
+    })
+  );
+  assert_eq!(
+    decoded(16, &[1, b't']),
+    Ok(DecodedRecord::Unknown {
+      name: name(),
+      ttl: minute(),
+      record_type_code: RecordType::TXT.into(),
+      record_class_code: RecordClass::IN.into(),
+      data: ByteString::from(Vec::from([1, b't'])),
+    })
+  );
+}
+
+// The name in the data starts at offset 0 of the message, before the data.
+#[test]
+fn a_compression_pointer_in_the_data_leads_out_of_the_data() {
+  let Ok(DecodedRecord::CName { canonical_name, .. }) = decoded(5, &[1, b'c', 0xC0, 0]) else {
+    panic!("a CNAME record");
+  };
+  assert_eq!(canonical_name, "c.www");
+}
+
+#[test]
+fn data_after_what_the_type_needs_is_ignored() {
+  assert_eq!(decoded(1, &[192, 0, 2, 1, 9]), decoded(1, &[192, 0, 2, 1]));
+  assert_eq!(decoded(5, &[1, b'c', 0, 9]), decoded(5, &[1, b'c', 0]));
+}
+
+// The bytes after the data belong to the next record, so they do not help a record that is too short.
+#[test]
+fn data_that_is_too_short_for_its_type_rejects_the_record() {
+  for (record_type, needed) in [(1, 4), (28, 16), (33, 7), (5, 1)] {
+    let bytes = record_bytes(record_type, 60, needed - 1, &[0; 32]);
+    let parsed = ResourceRecord::parse(&mut WireReader::new(&bytes));
+    assert_eq!(parsed, Err(WireFormatError::Truncated), "type {record_type}");
+    let bytes = record_bytes(record_type, 60, needed, &[0; 32]);
+    assert!(ResourceRecord::parse(&mut WireReader::new(&bytes)).is_ok(), "type {record_type}");
+  }
+}
+
+#[test]
+fn an_ipv4_mapped_address_rejects_an_aaaa_record() {
+  assert_eq!(decoded(28, &Ipv4Addr::LOCALHOST.to_ipv6_mapped().octets()), Err(WireFormatError::MappedIpv4Address));
 }

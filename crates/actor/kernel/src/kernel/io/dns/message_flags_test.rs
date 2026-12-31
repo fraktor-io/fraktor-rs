@@ -17,6 +17,7 @@
 //! Unit tests for [`MessageFlags`](super::MessageFlags).
 
 use super::MessageFlags;
+use crate::kernel::io::dns::{ResponseCode, WireFormatError};
 
 #[test]
 fn a_truncated_recursive_answer_has_its_bits_set() {
@@ -44,4 +45,26 @@ fn a_recursive_query_has_only_the_rd_bit() {
 fn the_aa_bit_is_bit_ten() {
   assert!(MessageFlags::new(1 << 10).is_authoritative_answer());
   assert!(!MessageFlags::new(1 << 9).is_authoritative_answer());
+}
+
+#[test]
+fn the_flags_of_a_query_have_only_the_rd_bit() {
+  assert_eq!(MessageFlags::query().bits(), 0x0100);
+}
+
+#[test]
+fn the_response_code_is_in_the_low_four_bits() {
+  let codes = [
+    ResponseCode::Success,
+    ResponseCode::FormatError,
+    ResponseCode::ServerFailure,
+    ResponseCode::NameError,
+    ResponseCode::NotImplemented,
+    ResponseCode::Refused,
+  ];
+  for bits in 0..=u16::MAX {
+    let code = bits & 0x0F;
+    let expected = codes.get(usize::from(code)).copied().ok_or(WireFormatError::UnknownResponseCode(code));
+    assert_eq!(MessageFlags::new(bits).response_code(), expected, "flags {bits:#06x}");
+  }
 }

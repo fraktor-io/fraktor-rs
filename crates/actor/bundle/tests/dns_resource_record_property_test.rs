@@ -19,10 +19,16 @@
 // `ResourceRecord::parse` (reached through `Message::parse`) against
 // independent reference models of Apache Pekko v2.0.0 `RecordType` and
 // `ResourceRecord.parse`, with mutated models as negative controls.
+//
+// The records of the four types whose data the original reads have a property
+// of their own. The other properties leave those types out.
 
+use core::net::Ipv6Addr;
 use core::slice;
 use core::time::Duration;
 
+use fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord as DecodedRecord;
+use fraktor_actor_kernel::kernel::io::dns::settings::Ttl;
 use fraktor_actor_kernel::kernel::io::dns::{
   Message, RecordClassCode, RecordType, RecordTypeCode, ResourceRecord, WireFormatError,
 };
@@ -31,6 +37,8 @@ const ROUND_TRIP_CASES: usize = 1024;
 const WIRE_CASES: usize = 512;
 const LARGEST_DATA_LENGTH: u16 = 0x7FFF;
 const TC_FLAG: u16 = 0x0200;
+/// `A`, `CNAME`, `AAAA` and `SRV`.
+const DECODED_TYPES: [u16; 4] = [1, 5, 28, 33];
 
 const REGISTERED_RECORD_TYPES: [(u16, RecordType); 22] = [
   (1, RecordType::A),
@@ -165,11 +173,17 @@ fn random_labels(rng: &mut SplitMix64) -> Vec<String> {
   (0..count).map(|_| random_label(rng)).collect()
 }
 
+/// Returns the code of a type whose data is kept as it is.
 fn random_type_code(rng: &mut SplitMix64) -> u16 {
-  if rng.below(3) == 0 {
-    REGISTERED_RECORD_TYPES[rng.below(REGISTERED_RECORD_TYPES.len())].0
-  } else {
-    rng.next_u16()
+  loop {
+    let code = if rng.below(3) == 0 {
+      REGISTERED_RECORD_TYPES[rng.below(REGISTERED_RECORD_TYPES.len())].0
+    } else {
+      rng.next_u16()
+    };
+    if !DECODED_TYPES.contains(&code) {
+      return code;
+    }
   }
 }
 
@@ -481,4 +495,127 @@ fn mutated_resource_record_models_are_rejected_by_random_wire_cases() {
     });
     assert!(divergence.is_some(), "{mutant:?}: expected at least one wire case to distinguish mutant from production");
   }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum DataMutant {
+  None,
+  ReadsPastTheDataLength,
+  AcceptsMappedAddress,
+  SwapsPriorityAndWeight,
+  PointsIntoTheData,
+}
+
+/// The name at `at`, whose labels end at `end`. A pointer in the data leads to a place counted from `base`.
+fn model_name(wire: &[u8], mut at: usize, mut end: usize, mut base: usize) -> Result<String, WireFormatError> {
+  let mut labels = Vec::new();
+  loop {
+    let length = usize::from(*wire[..end].get(at).ok_or(WireFormatError::Truncated)?);
+    if length == 0 {
+      return Ok(labels.join("."));
+    }
+    if length >= 0xC0 {
+      let low = usize::from(*wire[..end].get(at + 1).ok_or(WireFormatError::Truncated)?);
+      at = (base + ((length & 0x3F) << 8 | low)).min(wire.len());
+      (end, base) = (wire.len(), 0);
+      continue;
+    }
+    let after = end.min(at + 1 + length);
+    labels.push(String::from_utf8_lossy(&wire[at + 1..after]).into_owned());
+    at = after;
+  }
+}
+
+/// What `DnsResourceRecords.scala` makes of the data at `start` of a message.
+fn model_decode(
+  wire: &[u8],
+  record: &EncodedRecord,
+  start: usize,
+  mutant: DataMutant,
+) -> Result<DecodedRecord, WireFormatError> {
+  let end = if mutant == DataMutant::ReadsPastTheDataLength {
+    wire.len()
+  } else {
+    wire.len().min(start + usize::from(record.declared_len))
+  };
+  let data = &wire[start..end];
+  let field = |at: usize| {
+    data.get(at..at + 2).map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]])).ok_or(WireFormatError::Truncated)
+  };
+  let base = if mutant == DataMutant::PointsIntoTheData { start } else { 0 };
+  let ttl = Ttl::from_positive(Duration::from_secs(record.ttl as u64)).unwrap_or(Ttl::never());
+  let name = record.dotted_name();
+  Ok(match record.type_code {
+    | 1 => {
+      let ip: [u8; 4] = *data.first_chunk().ok_or(WireFormatError::Truncated)?;
+      DecodedRecord::A { name, ttl, ip: ip.into() }
+    },
+    | 5 => DecodedRecord::CName { name, ttl, canonical_name: model_name(wire, start, end, base)? },
+    | 28 => {
+      let ip = Ipv6Addr::from(*data.first_chunk::<16>().ok_or(WireFormatError::Truncated)?);
+      if ip.to_ipv4_mapped().is_some() && mutant != DataMutant::AcceptsMappedAddress {
+        return Err(WireFormatError::MappedIpv4Address);
+      }
+      DecodedRecord::Aaaa { name, ttl, ip, scope_id: None }
+    },
+    | _ => {
+      let [first, second, port] = [field(0)?, field(2)?, field(4)?];
+      let (priority, weight) =
+        if mutant == DataMutant::SwapsPriorityAndWeight { (second, first) } else { (first, second) };
+      DecodedRecord::Srv { name, ttl, priority, weight, port, target: model_name(wire, start + 6, end, base)? }
+    },
+  })
+}
+
+fn random_wire_name(rng: &mut SplitMix64) -> Vec<u8> {
+  let mut bytes = Vec::new();
+  for label in random_labels(rng) {
+    bytes.push(label.len() as u8);
+    bytes.extend_from_slice(label.as_bytes());
+  }
+  // The owner name of the record is at offset 12.
+  if rng.below(2) == 0 {
+    bytes.extend([0xC0, 12])
+  } else {
+    bytes.push(0)
+  }
+  bytes
+}
+
+fn random_decoded_record(rng: &mut SplitMix64) -> EncodedRecord {
+  let mut record = random_valid_record(rng);
+  record.type_code = DECODED_TYPES[rng.below(DECODED_TYPES.len())];
+  record.data = match record.type_code {
+    | 5 => random_wire_name(rng),
+    | 28 if rng.below(4) == 0 => [vec![0; 10], vec![0xFF; 2], vec![rng.next_u8(); 4]].concat(),
+    | 33 => [(0..6).map(|_| rng.next_u8()).collect(), random_wire_name(rng)].concat(),
+    | _ => (0..16).map(|_| rng.next_u8()).collect(),
+  };
+  // The data length may be shorter or longer than what the type needs.
+  record.declared_len = match rng.below(3) {
+    | 0 => rng.below(record.data.len()) as u16,
+    | 1 => (record.data.len() + rng.below(8)) as u16,
+    | _ => record.data.len() as u16,
+  };
+  record
+}
+
+#[test]
+fn typed_record_data_matches_pekko_and_leaves_each_mutated_model() {
+  use DataMutant::{AcceptsMappedAddress, PointsIntoTheData, ReadsPastTheDataLength, SwapsPriorityAndWeight};
+  let mut rng = SplitMix64::new(0x1320_0004);
+  let mutants = [ReadsPastTheDataLength, AcceptsMappedAddress, SwapsPriorityAndWeight, PointsIntoTheData];
+  let mut left = [0_usize; 4];
+  for case in 0..WIRE_CASES * 4 {
+    let record = random_decoded_record(&mut rng);
+    let wire = encode_message(case as u16, 0x8180, Section::Answer, 1, slice::from_ref(&record));
+    let start = 12 + record.wire_name_len() + 10;
+    let actual = Message::parse(&wire).map(|message| message.answer_records()[0].decoded().clone());
+    let model = |mutant| model_decode(&wire, &record, start, mutant);
+    assert_eq!(actual, model(DataMutant::None), "case {case}: {record:?}");
+    for (mutant, left) in mutants.into_iter().zip(&mut left) {
+      *left += usize::from(actual != model(mutant));
+    }
+  }
+  assert!(left.iter().all(|cases| *cases > 0), "the parser leaves each of {mutants:?}: {left:?}");
 }

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A strictly positive cache time-to-live.
+//! A cache time-to-live.
 
 use core::time::Duration;
 
@@ -24,7 +24,7 @@ use super::NonPositiveTtlError;
 #[path = "ttl_test.rs"]
 mod tests;
 
-/// A cache time-to-live that is strictly greater than zero.
+/// A cache time-to-live. Only [`never`](Self::never) is zero.
 ///
 /// Mirrors `org.apache.pekko.io.dns.CachePolicy.Ttl`, whose `fromPositive`
 /// rejects a non-positive value. A [`Duration`] cannot be negative, so the type
@@ -53,6 +53,14 @@ impl Ttl {
   #[must_use]
   pub const fn effectively_forever() -> Self {
     Self { value: Duration::from_secs(i32::MAX as u64) }
+  }
+
+  /// Returns the TTL of a record that must not be cached.
+  ///
+  /// Mirrors `Ttl.never`, the zero that a DNS record may have.
+  #[must_use]
+  pub const fn never() -> Self {
+    Self { value: Duration::ZERO }
   }
 
   /// Returns the TTL duration.

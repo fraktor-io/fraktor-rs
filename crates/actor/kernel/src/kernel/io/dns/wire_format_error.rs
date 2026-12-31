@@ -16,6 +16,7 @@
 
 //! The error a DNS wire format parser reports.
 
+use core::error::Error;
 use core::fmt;
 
 /// The reason a DNS message, or a part of one, could not be read.
@@ -24,7 +25,8 @@ use core::fmt;
 /// `Question`, `RecordTypeSerializer`, `RecordClassSerializer`, `ResourceRecord`
 /// and `Message` throw while reading a message: a read past the end of the
 /// message (`NoSuchElementException`), and the rejections of malformed data
-/// (`IllegalArgumentException`, and `RuntimeException` for a record class).
+/// (`IllegalArgumentException`, `RuntimeException` for a record class, and
+/// `NoSuchElementException` for a response code).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WireFormatError {
   /// The message ended before the value being read was complete.
@@ -44,6 +46,12 @@ pub enum WireFormatError {
   UnknownRecordClass(u16),
   /// A resource record holds a negative time to live.
   NegativeTtl(i32),
+  /// The data of an `AAAA` record is an IPv4-mapped address. The JVM makes an
+  /// IPv4 address of it, which the original cannot use as an IPv6 one
+  /// (`ClassCastException`).
+  MappedIpv4Address,
+  /// The flags hold a response code that has no name.
+  UnknownResponseCode(u16),
 }
 
 impl fmt::Display for WireFormatError {
@@ -60,6 +68,10 @@ impl fmt::Display for WireFormatError {
       | Self::UnknownRecordType(code) => write!(formatter, "illegal id [{code}] for a DNS record type"),
       | Self::UnknownRecordClass(code) => write!(formatter, "unexpected DNS record class {code}"),
       | Self::NegativeTtl(seconds) => write!(formatter, "DNS record time to live {seconds} is negative"),
+      | Self::MappedIpv4Address => formatter.write_str("the address of an AAAA record is an IPv4-mapped address"),
+      | Self::UnknownResponseCode(code) => write!(formatter, "unknown DNS response code {code}"),
     }
   }
 }
+
+impl Error for WireFormatError {}

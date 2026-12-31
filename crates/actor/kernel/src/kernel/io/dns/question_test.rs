@@ -19,7 +19,7 @@
 use alloc::vec::Vec;
 
 use super::Question;
-use crate::kernel::io::dns::{RecordClass, RecordType, WireFormatError, WireReader};
+use crate::kernel::io::dns::{DomainName, RecordClass, RecordType, WireFormatError, WireReader};
 
 fn question_bytes(record_type: u16, record_class: u16) -> Vec<u8> {
   let mut bytes = Vec::from([3, b'w', b'w', b'w', 0]);
@@ -55,4 +55,13 @@ fn an_unknown_record_class_fails_the_question() {
 #[test]
 fn a_question_cut_after_its_name_is_truncated() {
   assert_eq!(Question::parse(&mut WireReader::new(&[3, b'w', b'w', b'w', 0, 0])), Err(WireFormatError::Truncated));
+}
+
+#[test]
+fn a_written_question_reads_back() {
+  let question = Question::new(DomainName::new("www"), RecordType::AAAA, RecordClass::WILDCARD);
+  let mut bytes = Vec::new();
+  question.write(&mut bytes);
+  assert_eq!(bytes, question_bytes(28, 255));
+  assert_eq!(Question::parse(&mut WireReader::new(&bytes)), Ok(question));
 }

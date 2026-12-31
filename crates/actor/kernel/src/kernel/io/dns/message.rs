@@ -14,11 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A DNS message read from its wire format.
+//! A DNS message.
 
 use alloc::vec::Vec;
 
 use super::{MessageFlags, Question, ResourceRecord, WireFormatError, WireReader};
+use crate::kernel::bytes::byte_string::ByteString;
 
 #[cfg(test)]
 #[path = "message_test.rs"]
@@ -31,13 +32,11 @@ const LARGEST_SECTION_COUNT: u16 = 0x7FFF;
 /// A DNS message: the header's id and flags, the questions, and the answer,
 /// authority and additional records.
 ///
-/// Mirrors `org.apache.pekko.io.dns.internal.Message`. Writing a message
-/// (`write`) belongs to sending queries and is not part of this port.
+/// Mirrors `org.apache.pekko.io.dns.internal.Message`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
-  // A plain `u16`: the id is an opaque value with no rule beyond its width,
-  // and nothing in this port matches it against a query yet. The original's
-  // `Short` holds the same 16 bits.
+  // A plain `u16`: the id is an opaque value with no rule beyond its width.
+  // The original's `Short` holds the same 16 bits.
   id: u16,
   flags: MessageFlags,
   questions: Vec<Question>,
@@ -47,6 +46,35 @@ pub struct Message {
 }
 
 impl Message {
+  /// Makes a message with `questions` and without records.
+  #[must_use]
+  pub const fn new(id: u16, flags: MessageFlags, questions: Vec<Question>) -> Self {
+    Self {
+      id,
+      flags,
+      questions,
+      answer_records: Vec::new(),
+      authority_records: Vec::new(),
+      additional_records: Vec::new(),
+    }
+  }
+
+  /// Returns the wire format of the header and the questions.
+  ///
+  /// Mirrors `Message.write()`. As in the original, the records are not
+  /// written and the header counts none, because only queries are sent.
+  #[must_use]
+  pub fn write(&self) -> ByteString {
+    let mut message = Vec::new();
+    for field in [self.id, self.flags.bits(), self.questions.len() as u16, 0, 0, 0] {
+      message.extend(field.to_be_bytes());
+    }
+    for question in &self.questions {
+      question.write(&mut message);
+    }
+    ByteString::from(message)
+  }
+
   /// Reads a whole DNS message.
   ///
   /// Mirrors `Message.parse(msg)`. The header holds the id, the flags and the
