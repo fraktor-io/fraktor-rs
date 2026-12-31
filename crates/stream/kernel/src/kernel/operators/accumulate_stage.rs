@@ -345,11 +345,18 @@ impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
     Ok(())
   }
 
-  /// Emits what the old state left before it creates the new one, so that a seed function that throws does
-  /// not take the element with it (`resetStateAndPull`, `Ops.scala:2497-2505`).
+  /// A stage that closes its state emits what the old one left, or else pulls, before it creates the new one,
+  /// so that a seed function that throws takes neither the element nor the demand with it
+  /// (`resetStateAndPull`, `Ops.scala:2497-2505`). The others reset before they push the seed or pull
+  /// (`Ops.scala:456-458,627-631,2325-2332`).
   fn restart(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if let Some(value) = self.close()? {
-      cx.push(OUT, value).map_err(StreamError::from_protocol)?;
+    if self.close_on_stop {
+      match self.close()? {
+        | Some(value) => cx.push(OUT, value),
+        | None => cx.pull(IN),
+      }
+      .map_err(StreamError::from_protocol)?;
+      return self.start(cx);
     }
     self.start(cx)?;
     if cx.is_available_out(OUT) {
