@@ -21,7 +21,7 @@ use core::time::Duration;
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_stream_domain::async_time::TimerCadence;
 
-use super::{SharedClock, TimerKey, TimerRegistryState};
+use super::{timer_registry::TimerRegistryState, SharedClock, TimerKey};
 use crate::kernel::sync::{LockCell, Weak};
 
 /// The timer operations a timed stage calls from its handlers.
@@ -118,11 +118,14 @@ impl StageTimers {
   }
 
   /// Cancels every timer of the stage with its task and drops its `onTimer` handler (`afterPostStop`).
+  ///
+  /// # Panics
+  ///
+  /// Goes on with the first panic of a destructor once every task and the handler are gone. Behind the `postStop`
+  /// of the stage the interpreter logs it as a failure of that end (`GraphInterpreter.scala:859-868`).
   pub fn release(&self) {
     if let Some(registry) = self.registry.upgrade() {
-      let (tasks, handler) = registry.with(|state| state.detach(self.stage_id));
-      drop(tasks);
-      drop(handler);
+      registry.with(|state| state.detach(self.stage_id)).release();
     }
   }
 

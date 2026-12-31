@@ -216,10 +216,14 @@ impl GraphInterpreterShell {
     }
   }
 
-  /// Cancels every timer and every delayed cancellation, once all stages have stopped.
+  /// Cancels every timer and every delayed cancellation, once all stages have stopped. A cancellation that panics
+  /// keeps none of the others.
   fn cancel_tasks(&mut self) {
-    self.cancellations.clear();
-    self.tasks = None;
+    for (_, _, task) in mem::take(&mut self.cancellations) {
+      StreamError::run_cleanup(move || task);
+    }
+    let host = self.tasks.take();
+    StreamError::run_cleanup(move || host);
     if let Some(timers) = self.timers.as_ref() {
       timers.clear_all();
     }

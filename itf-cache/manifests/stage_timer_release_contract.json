@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "stage_timer_release_contract/aDroppedGraphKeepsItsPanicTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/aDroppedGraphKeepsItsPanicTest.itf.json",
+      "kind": "test",
+      "test": "aDroppedGraphKeepsItsPanicTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "dce9ad8c150a704bba28990e762000b9302b83fe7a43313af98b1dc2155b4da4"
+    },
+    "stage_timer_release_contract/aHandlerGoesBehindTheExceptionOfItsTimerTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/aHandlerGoesBehindTheExceptionOfItsTimerTest.itf.json",
+      "kind": "test",
+      "test": "aHandlerGoesBehindTheExceptionOfItsTimerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "e0caac51fad1f0bac2cf250a76fafae5adb070b8095dbce92a9db39420597742"
+    },
+    "stage_timer_release_contract/aShutdownGoesOnBehindPanicsTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/aShutdownGoesOnBehindPanicsTest.itf.json",
+      "kind": "test",
+      "test": "aShutdownGoesOnBehindPanicsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "880892865d2ab385b014c20a45a1903cff2d918130b36e466e5bbc443e76af5a"
+    },
+    "stage_timer_release_contract/aStageThatCompletesLeavesNoTimerTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/aStageThatCompletesLeavesNoTimerTest.itf.json",
+      "kind": "test",
+      "test": "aStageThatCompletesLeavesNoTimerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "df458215fb0e916ab0b451331c6eaf5229af688ee28daff4a0935f571aa00887"
+    },
+    "stage_timer_release_contract/aStageWhoseTimerThrowsLeavesNoTimerTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/aStageWhoseTimerThrowsLeavesNoTimerTest.itf.json",
+      "kind": "test",
+      "test": "aStageWhoseTimerThrowsLeavesNoTimerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "32c5c346a1a6c35b1077382e95937071f3330092c80244b3e3545ff354d8070b"
+    },
+    "stage_timer_release_contract/aTimerThatHasFiredFailsNoStageTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/aTimerThatHasFiredFailsNoStageTest.itf.json",
+      "kind": "test",
+      "test": "aTimerThatHasFiredFailsNoStageTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "e527a96315de2f20c8f2f5ef12b6d6891aa7b3f51f89ee7559cbcee3c4c23b39"
+    },
+    "stage_timer_release_contract/anEndedGraphKeepsItsPanicTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/anEndedGraphKeepsItsPanicTest.itf.json",
+      "kind": "test",
+      "test": "anEndedGraphKeepsItsPanicTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "126e384cff0d4e145b2b976ac31e2face02c33779a48bba64b5edff3d8d71426"
+    },
+    "stage_timer_release_contract/everyPartOfAStageGoesBehindPanicsTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/everyPartOfAStageGoesBehindPanicsTest.itf.json",
+      "kind": "test",
+      "test": "everyPartOfAStageGoesBehindPanicsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "71008227e5752bd4a17d2a8cf55d0ac77886d779d9b7ec84bf41dbb62cf38cf8"
+    },
+    "stage_timer_release_contract/mutant/BugAFailedReleaseIsSilent": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/mutant/BugAFailedReleaseIsSilent.itf.json",
+      "kind": "test",
+      "test": "everyPartOfAStageGoesBehindPanicsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "403275c724a308190533687ac964e114e54bbae4aa42209af67f02258f57c229"
+    },
+    "stage_timer_release_contract/mutant/BugAPanicKeepsTheRestOfTheStage": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/mutant/BugAPanicKeepsTheRestOfTheStage.itf.json",
+      "kind": "test",
+      "test": "oneBrittleTaskKeepsNothingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "3053d56ff7fcff7e02312b0dcc1e2ad8e3049ad233a23615da29e856d2431881"
+    },
+    "stage_timer_release_contract/mutant/BugAPanicLeavesAnAbandonedGraph": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/mutant/BugAPanicLeavesAnAbandonedGraph.itf.json",
+      "kind": "test",
+      "test": "anEndedGraphKeepsItsPanicTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "1cd9fa7d853dc7c0a49ba4093ad24621c902158ff81b84a6d93d48a2f5da5909"
+    },
+    "stage_timer_release_contract/mutant/BugTheNeighbourLosesItsTimers": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/mutant/BugTheNeighbourLosesItsTimers.itf.json",
+      "kind": "test",
+      "test": "aStageThatCompletesLeavesNoTimerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "79027d75881aad975eae21d27fc08a4490ba223dfbc293f868b88b065f45a734"
+    },
+    "stage_timer_release_contract/mutant/BugTwoPanicsOfAStageMeet": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/mutant/BugTwoPanicsOfAStageMeet.itf.json",
+      "kind": "test",
+      "test": "everyPartOfAStageGoesBehindPanicsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "104cccbc386ce5ed6c3c02bda901780f4972ffef12ee2c02d38502f9f7f79c81"
+    },
+    "stage_timer_release_contract/noTwoPanicsMeetInADroppedGraphTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/noTwoPanicsMeetInADroppedGraphTest.itf.json",
+      "kind": "test",
+      "test": "noTwoPanicsMeetInADroppedGraphTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "017059c7497015d3a9a642328d0354caf5d7a722c8f9d0ce6f6aac311edad88e"
+    },
+    "stage_timer_release_contract/noTwoPanicsMeetInAnEndedGraphTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/noTwoPanicsMeetInAnEndedGraphTest.itf.json",
+      "kind": "test",
+      "test": "noTwoPanicsMeetInAnEndedGraphTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "039f05d050e0b32141d652c145761135c4a4ec983e91e9fa4f72d09bb6542438"
+    },
+    "stage_timer_release_contract/oneBrittleTaskKeepsNothingTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/oneBrittleTaskKeepsNothingTest.itf.json",
+      "kind": "test",
+      "test": "oneBrittleTaskKeepsNothingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "aa89c374d9b8554c4ee7223621e3e872d146018db82476c9efa55c0489b1c5d3"
+    }
+  }
+}

@@ -42,7 +42,7 @@ pub mod throttle;
 mod timer_firing;
 mod timer_handler;
 mod timer_key;
-mod timer_registry_state;
+mod timer_registry;
 pub mod timers;
 
 pub(crate) use context_operator::ContextOperator;
@@ -64,4 +64,3 @@ pub use stage_timers::StageTimers;
 pub use timer_firing::TimerFiring;
 pub use timer_handler::TimerHandler;
 pub use timer_key::TimerKey;
-pub(crate) use timer_registry_state::TimerRegistryState;

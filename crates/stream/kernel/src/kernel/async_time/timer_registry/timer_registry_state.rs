@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Locked state of a [`StageTimerRegistry`](super::StageTimerRegistry).
+//! Locked state of a [`StageTimerRegistry`](crate::kernel::async_time::StageTimerRegistry).
 
 use alloc::{
   boxed::Box,
@@ -26,8 +26,9 @@ use core::{mem, time::Duration};
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_stream_domain::async_time::{TimerCadence, TimerSlot};
 
-use super::{ScheduledTimer, TimerHandler, TimerKey};
+use super::ReleasedTimers;
 use crate::kernel::{
+  async_time::{ScheduledTimer, TimerHandler, TimerKey},
   error::StreamError,
   fusing::{TimerTask, TimerTasks},
   stage::StageContext,
@@ -36,9 +37,6 @@ use crate::kernel::{
 
 /// The scheduler tasks of the active timers (`keyToTimers`, `GraphStage.scala:1955`).
 type Tasks = BTreeMap<(usize, TimerKey), TimerTask>;
-
-/// What [`TimerRegistryState::clear_all`] hands out: the tasks, the handlers and the host.
-type Cleared = (Tasks, Vec<Box<dyn TimerHandler>>, Option<TimerTasks>);
 
 /// The timer slots, the tasks or the queue, and the attached handlers of every timed stage of a stream.
 ///
@@ -85,7 +83,8 @@ impl TimerRegistryState {
     (mem::take(&mut self.queue), self.host.replace(host))
   }
 
-  pub(crate) fn clear_all(&mut self) -> Cleared {
+  /// Ends every timer for good and returns the tasks, the handlers and the host to release.
+  pub(crate) fn clear_all(&mut self) -> ReleasedTimers {
     self.closed = true;
     self.queue.clear();
     self.slots.clear();
@@ -93,14 +92,14 @@ impl TimerRegistryState {
       self.detached_while_firing = true;
     }
     let handlers = mem::take(&mut self.handlers).into_values().collect();
-    (mem::take(&mut self.tasks), handlers, self.host.take())
+    ReleasedTimers::new(mem::take(&mut self.tasks), handlers, self.host.take())
   }
 
   /// Starts a timer for `key` of `stage_id`, which has none after [`cancel`](Self::cancel). With a host
   /// the caller [arms](Self::arm) the returned timer. Otherwise the timer waits in the queue.
   ///
   /// Ignores registrations for a stage that has already detached (`afterPostStop`) or after the
-  /// registry has been cleared, so a retained [`StageTimers`](super::StageTimers) handle cannot
+  /// registry has been cleared, so a retained [`StageTimers`](crate::kernel::async_time::StageTimers) handle cannot
   /// leak an active scheduler task or queue entry.
   pub(crate) fn schedule(
     &mut self,
@@ -153,15 +152,19 @@ impl TimerRegistryState {
 
   /// Runs `onTimer` for one run of the task of `timer`, unless the timer was cancelled or replaced in the
   /// meantime (`onInternalTimer`, `GraphStage.scala:1966-1975`).
+  ///
+  /// The handler goes back also when `onTimer` panics, which fails the stage. So the end of the stage drops it like
+  /// every other handler, and not the unwinding, where a second panic would abort the process.
   fn fire(registry: &LockCell<Self>, timer: ScheduledTimer, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let (handler, spent) = registry.with(|state| (state.deliver(timer), state.take_spent_task(timer)));
-    drop(spent);
+    // Pekko only forgets the task of a timer that has fired, so its cancellation cannot fail the stage.
+    StreamError::run_cleanup(move || spent);
     let Some(mut handler) = handler else {
       return Ok(());
     };
-    let outcome = handler.on_timer(cx, timer.key);
+    let outcome = StreamError::catching(|| handler.on_timer(cx, timer.key)).flatten();
     let dropped = registry.with(|state| state.restore(timer.stage_id, handler));
-    drop(dropped);
+    StreamError::run_cleanup(move || dropped);
     outcome
   }
 
@@ -225,9 +228,9 @@ impl TimerRegistryState {
     self.handlers.insert(stage_id, handler)
   }
 
-  /// Removes every timer and the handler of `stage_id` and returns the tasks and the handler to drop
+  /// Removes every timer and the handler of `stage_id` and returns the tasks and the handler to release
   /// (`afterPostStop`, `GraphStage.scala:1986-1992`).
-  pub(crate) fn detach(&mut self, stage_id: usize) -> (Tasks, Option<Box<dyn TimerHandler>>) {
+  pub(crate) fn detach(&mut self, stage_id: usize) -> ReleasedTimers {
     self.detached.insert(stage_id);
     self.queue.retain(|timer| timer.stage_id != stage_id);
     self.slots.retain(|(owner, _), _| *owner != stage_id);
@@ -236,7 +239,7 @@ impl TimerRegistryState {
     }
     let (own, others) = mem::take(&mut self.tasks).into_iter().partition(|((owner, _), _)| *owner == stage_id);
     self.tasks = others;
-    (own, self.handlers.remove(&stage_id))
+    ReleasedTimers::new(own, self.handlers.remove(&stage_id).into_iter().collect(), None)
   }
 
   /// Takes the first `limit` firings due at `now` out of the queue in firing order; a repeating
@@ -309,5 +312,12 @@ impl TimerRegistryState {
     let seq = self.next_seq;
     self.next_seq = self.next_seq.wrapping_add(1);
     seq
+  }
+}
+
+impl Drop for TimerRegistryState {
+  /// Nobody ended the registry of a graph that never ran, so its handlers are still here.
+  fn drop(&mut self) {
+    self.clear_all().discard();
   }
 }
