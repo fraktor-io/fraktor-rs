@@ -27,14 +27,14 @@ fn without_a_variable_the_weights_give_the_size() {
   for (weights, expected) in [
     (vec![], 1),
     (vec![0, 0, 0], 1),
-    (vec![780], 1),
+    (vec![540], 1),
     (vec![5000], 1),
-    (vec![390, 390], 1),
-    (vec![390, 391], 2),
-    (vec![780; 3], 4),
-    (vec![780; 5], 8),
-    (vec![780; 9], 8),
-    (vec![780; 100], 8),
+    (vec![270, 270], 1),
+    (vec![270, 271], 2),
+    (vec![540; 3], 4),
+    (vec![540; 5], 8),
+    (vec![540; 9], 8),
+    (vec![540; 100], 8),
     (vec![u64::MAX; 3], 1),
   ] {
     assert_eq!(

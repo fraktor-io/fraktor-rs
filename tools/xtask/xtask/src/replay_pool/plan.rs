@@ -22,22 +22,22 @@ use super::{
 struct Cost {
   /// Seconds to build and list the suites.
   build:  u64,
-  /// Hundredths of a second for each registered replay, with two at once.
+  /// Hundredths of a second for each registered replay, with two to four at once.
   replay: u64,
 }
 
-/// Measured in a run of all four shards of `itf-mbt` on 2026-12-30.
+/// The medians of eight pull request runs of `itf-mbt` of 2026-12-31.
 const fn cost(group: Group) -> Cost {
   match group {
-    | Group::Actor => Cost { build: 264, replay: 75 },
-    | Group::ActorAdaptor => Cost { build: 45, replay: 131 },
-    | Group::ActorTyped => Cost { build: 75, replay: 180 },
-    | Group::Edge => Cost { build: 64, replay: 123 },
-    | Group::KernelSource => Cost { build: 65, replay: 111 },
-    | Group::Persistence => Cost { build: 48, replay: 115 },
-    | Group::Remote => Cost { build: 128, replay: 252 },
-    | Group::Stream => Cost { build: 123, replay: 92 },
-    | Group::Tools => Cost { build: 42, replay: 29 },
+    | Group::Actor => Cost { build: 248, replay: 45 },
+    | Group::ActorAdaptor => Cost { build: 45, replay: 89 },
+    | Group::ActorTyped => Cost { build: 106, replay: 114 },
+    | Group::Edge => Cost { build: 60, replay: 71 },
+    | Group::KernelSource => Cost { build: 59, replay: 66 },
+    | Group::Persistence => Cost { build: 94, replay: 74 },
+    | Group::Remote => Cost { build: 122, replay: 197 },
+    | Group::Stream => Cost { build: 130, replay: 42 },
+    | Group::Tools => Cost { build: 45, replay: 13 },
   }
 }
 

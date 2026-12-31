@@ -29,7 +29,7 @@ module matrix_plan_rules {
   pure val READY: int = 4
 
   // fraktor-added: the seconds of work for one shard.
-  pure val BUDGET: int = 780
+  pure val BUDGET: int = 540
 
   // fraktor-added: the variable: not set or empty, a number in plain digits, or any other text.
   type Setting = Unset | Digits(int) | Text(str)
@@ -167,8 +167,8 @@ module matrix_plan_boundary {
   // budget, a part above it, sums at and just above a number of shards, uneven parts, and more than
   // eight shards could take.
   pure val WORKS: Set[List[int]] = Set(
-    [], [0, 0], [780], [5000, 1], [390, 390], [390, 391], [780, 780, 780], [780, 780, 780, 781],
-    [264, 128, 123, 75, 65, 64, 48, 45, 42], [780, 780, 780, 780, 780, 780, 780, 780, 780]
+    [], [0, 0], [540], [5000, 1], [270, 270], [270, 271], [540, 540, 540], [540, 540, 540, 541],
+    [264, 128, 123, 75, 65, 64, 48, 45, 42], [540, 540, 540, 540, 540, 540, 540, 540, 540]
   )
 
   // fraktor-added: no part has a shard.
@@ -368,7 +368,7 @@ module matrix_plan_boundary {
     state' = {
       matrix: {
         ...state.matrix,
-        weights: [780, 780, 780, 780, 780, 780, 780, 780, 780],
+        weights: [540, 540, 540, 540, 540, 540, 540, 540, 540],
         plan: Planned({ count: 16, matrix: shardsOf(16) }),
       },
     },
@@ -412,19 +412,19 @@ module matrix_plan_boundary {
     .then(planMatrix(Unset, [])).expect(countOf(state.matrix.plan) == 1 and invariant)
     .then(runShards(1, Success)).then(joinShards)
     .expect(state.matrix.gate == Success and invariant)
-    .then(planMatrix(Unset, [780])).expect(countOf(state.matrix.plan) == 1 and invariant)
+    .then(planMatrix(Unset, [540])).expect(countOf(state.matrix.plan) == 1 and invariant)
     .then(assignPart(0, 1)).then(runShards(1, Success)).then(joinShards)
     .then(planMatrix(Unset, [5000, 1])).expect(countOf(state.matrix.plan) == 2 and invariant)
     .then(assignPart(0, 1)).then(assignPart(1, 2)).then(runShards(2, Success)).then(joinShards)
-    .then(planMatrix(Unset, [390, 390])).expect(countOf(state.matrix.plan) == 1 and invariant)
+    .then(planMatrix(Unset, [270, 270])).expect(countOf(state.matrix.plan) == 1 and invariant)
     .then(assignPart(0, 1)).then(assignPart(1, 1)).then(runShards(1, Success)).then(joinShards)
-    .then(planMatrix(Unset, [390, 391])).expect(countOf(state.matrix.plan) == 2 and invariant)
+    .then(planMatrix(Unset, [270, 271])).expect(countOf(state.matrix.plan) == 2 and invariant)
     .then(assignPart(1, 1)).then(assignPart(0, 2)).then(runShards(1, Success)).then(joinShards)
-    .then(planMatrix(Unset, [780, 780, 780])).expect(countOf(state.matrix.plan) == 4 and invariant)
+    .then(planMatrix(Unset, [540, 540, 540])).expect(countOf(state.matrix.plan) == 4 and invariant)
     .then(assignPart(0, 1)).then(assignPart(1, 2)).then(assignPart(2, 3))
     .then(runShards(4, Success)).then(joinShards)
     .expect(state.matrix.gate == Success and invariant)
-    .then(planMatrix(Unset, [780, 780, 780, 780, 780, 780, 780, 780, 780]))
+    .then(planMatrix(Unset, [540, 540, 540, 540, 540, 540, 540, 540, 540]))
     .expect(countOf(state.matrix.plan) == 8 and invariant)
 
   // fraktor-added: the heaviest part first, each to the shard with the smallest load.
@@ -450,12 +450,12 @@ module matrix_plan_boundary {
     .expect(state.matrix.gate == Success and invariant)
     .then(planMatrix(Digits(8), [])).then(runShards(8, Success)).then(joinShards)
     .expect(state.matrix.gate == Success and invariant)
-    .then(planMatrix(Digits(16), [780])).then(assignPart(0, 1)).then(runShards(16, Success))
+    .then(planMatrix(Digits(16), [540])).then(assignPart(0, 1)).then(runShards(16, Success))
     .then(joinShards).expect(state.matrix.gate == Success and invariant)
 
   // fraktor-added: every other value stops the run before a shard starts.
   run otherValuesAreRefusedTest = init
-    .then(planMatrix(Digits(3), [780])).expect(state.matrix.plan == Refused and invariant)
+    .then(planMatrix(Digits(3), [540])).expect(state.matrix.plan == Refused and invariant)
     .then(joinShards).expect(state.matrix.gate == Skipped and invariant)
     .then(planMatrix(Digits(-4), [])).expect(state.matrix.plan == Refused and invariant)
     .then(planMatrix(Digits(0), [])).expect(state.matrix.plan == Refused and invariant)
@@ -503,7 +503,7 @@ module matrix_plan_boundary {
 
   // fraktor-added: the third negative control breaks the balance.
   run mutantHeavyShardTest = init
-    .then(planMatrix(Digits(2), [780, 780, 780])).then(assignPart(0, 1))
+    .then(planMatrix(Digits(2), [540, 540, 540])).then(assignPart(0, 1))
     .then(mutantHeavyShard(1, 1)).expect(not(shardsAreBalanced(state.matrix)))
 
   // fraktor-added: the fourth negative control breaks the contract.

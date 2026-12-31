@@ -10,9 +10,9 @@ pub const RUNNERS: u32 = 38;
 /// Pull requests that may be Ready at the same time (`DRAFT_READY_MAX_ACTIVE_READY`).
 pub const READY: u32 = 4;
 
-/// Seconds of work for one shard. With two minutes of setup, a shard then ends after half of its
-/// limit of 30 minutes.
-pub const BUDGET: u64 = 780;
+/// Seconds of work for one shard. With about three minutes of setup, a shard then ends after 12
+/// minutes, well before its limit of 30.
+pub const BUDGET: u64 = 540;
 
 /// The number of shards. A power of two, so that a step to the next number doubles the shards.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
