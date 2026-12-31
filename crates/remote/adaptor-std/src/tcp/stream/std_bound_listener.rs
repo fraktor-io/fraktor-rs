@@ -25,7 +25,7 @@ use std::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex, PoisonError,
   },
-  thread::{self, Builder, JoinHandle, Thread},
+  thread::{self, Builder, JoinHandle},
   time::Duration,
 };
 
@@ -100,19 +100,26 @@ impl StdBoundListener {
     }
   }
 
-  /// Tells `thread` to end, whatever it waits for (`SelectionHandler.scala:293-297`). That takes no file descriptor and
-  /// no connection, so it cannot fail (#3832).
-  fn close(&self, thread: &Thread) {
+  /// Ends `thread`, whatever it waits for, and waits until it has freed the address (`SelectionHandler.scala:293-297`).
+  /// That takes no file descriptor and no connection, so it cannot fail (#3832).
+  ///
+  /// The acceptor may be the caller, for example with the last reference to its transport. Its thread cannot wait for
+  /// itself, and frees the address when the acceptor comes back.
+  fn end(&self, thread: JoinHandle<()>) {
     self.is_closed.store(true, Ordering::Release);
-    thread.unpark();
+    thread.thread().unpark();
+    // A thread that has panicked has dropped its listener.
+    if thread.thread().id() != thread::current().id() && thread.join().is_err() {
+      self.recorder.transport_error(&self.address.to_string(), "the thread of the listener has panicked");
+    }
   }
 }
 
 impl Drop for StdBoundListener {
-  /// Ends the thread, but does not wait for it, because the thread itself may drop the last reference.
+  /// Frees the address before it returns, as `unbind` does (#3868).
   fn drop(&mut self) {
     if let State::Listening(thread) = self.take() {
-      self.close(thread.thread());
+      self.end(thread);
     }
   }
 }
@@ -141,13 +148,7 @@ impl RemoteTcpListenerPort for StdBoundListener {
   fn unbind(&self) -> Pin<Box<dyn Future<Output = ()> + Send>> {
     match self.take() {
       | State::Bound(listener) => listener.close(&*self.recorder),
-      | State::Listening(thread) => {
-        self.close(thread.thread());
-        // A thread that has panicked has dropped its listener.
-        if thread.join().is_err() {
-          self.recorder.transport_error(&self.address.to_string(), "the thread of the listener has panicked");
-        }
-      },
+      | State::Listening(thread) => self.end(thread),
       | State::Unbound => {},
     }
     Box::pin(ready(()))

@@ -70,7 +70,8 @@ impl TokioBoundListener {
 }
 
 impl Drop for TokioBoundListener {
-  /// A task goes on without its handle, so it is aborted.
+  /// A task goes on without its handle, so it is aborted. The runtime drops it, and frees the address with it, but a
+  /// drop cannot wait for that, because it may run on the only thread of the runtime. `unbind` tells when.
   fn drop(&mut self) {
     if let State::Listening(task) = self.take() {
       task.abort();
