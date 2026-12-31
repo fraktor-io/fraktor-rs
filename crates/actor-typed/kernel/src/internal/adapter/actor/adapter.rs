@@ -493,10 +493,15 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// Cancels every timer of the actor.
   ///
   /// Mirrors `ctx.cancelAllTimers()` in `ActorAdapter.preRestart` and
-  /// `ActorAdapter.postStop`.
-  fn cancel_timers(&self) {
-    if let Some(timers) = self.state.cold().and_then(|cold| cold.timers.as_ref()) {
-      timers.cancel_every_timer();
+  /// `ActorAdapter.postStop` (`ActorAdapter.scala:313-339`). A task whose
+  /// `cancel()` panics takes the place of the last signal there, and nothing
+  /// cancels the tasks behind it. So the timers only come back for the signal.
+  fn cancel_timers(&mut self) {
+    if let Some(cold) = self.state.cold_mut() {
+      if let Some(timers) = cold.timers.take() {
+        timers.cancel_every_timer();
+        cold.timers = Some(timers);
+      }
     }
   }
 

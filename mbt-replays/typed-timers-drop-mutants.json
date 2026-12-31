@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/boundary/typed_timers_drop_boundary.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/typed_timers_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "test": "typed_timers_drop_mbt_test::typed_timers_drop_rejects_each_mutant",
+  "job": "quint",
+  "step": "Typed actor MBT"
+}

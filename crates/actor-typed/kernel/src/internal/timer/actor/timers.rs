@@ -87,16 +87,27 @@ impl<T: Clone + Send + Sync + 'static> ActorTimers<T> {
     Self { owner, self_ref, scheduler, timers: Mutex::new((TimerGeneration::initial(), TimerMap::empty())) }
   }
 
+  /// Starts a timer in place of the one that `key` names so far.
+  ///
+  /// Mirrors `startTimer` (`TimerSchedulerImpl.scala:112-138`): a task that
+  /// refuses its cancel leaves the old timer in place, and a scheduler that
+  /// fails leaves no timer.
+  ///
+  /// `cancel()` of the old task and the scheduler are code of the user, which
+  /// may start `key` again. The timer of this call then takes the place of that
+  /// one, whose task is not cancelled (`TimerSchedulerImpl.scala:136-137,150-153`).
+  ///
+  /// The drop of an old message may start `key` as well. So the old timers go
+  /// last, and that start finds the timer of this call.
   fn start_timer(&self, key: TimerKey, msg: T, delay: Duration, repeat: Repeat) -> Result<(), ScheduleError> {
     let message_type = (&msg as &dyn Any)
       .downcast_ref::<ErasedTimerPayload>()
       .map_or_else(|| ErasedTimerPayload::unwrapped_type_id(&msg), ErasedTimerPayload::message_type_id);
-    let named = self.timers().get(&key).cloned();
-    if let Some(old_timer) = named {
-      self.cancel_timer(&old_timer);
-    }
-    let generation = self.next_generation();
-    let timer_msg = TimerMsg::new(key.clone(), generation, self.owner, message_type);
+    let mut next_timer = ActorTimer::new(key, msg, !matches!(repeat, Repeat::Once));
+    let named = self.timers().get(next_timer.key()).cloned();
+    let replaced = named.map(|old_timer| (self.cancel_timer(&old_timer), old_timer));
+    next_timer.generation = self.next_generation();
+    let timer_msg = TimerMsg::new(next_timer.key().clone(), next_timer.generation, self.owner, message_type);
     let self_ref = self.self_ref.clone();
     let task =
       Arc::new(FnSchedulerTask::new(move || self_ref.tell(timer_msg.clone().into_message(), self_ref.no_sender())));
@@ -111,16 +122,20 @@ impl<T: Clone + Send + Sync + 'static> ActorTimers<T> {
       },
       | Repeat::FixedRate(initial_delay) => self.scheduler.schedule_at_fixed_rate(initial_delay, delay, task, executor),
     };
-    let next_timer = ActorTimer { key, msg, repeat: !matches!(repeat, Repeat::Once), generation, task: scheduled? };
-    self.set_timers(self.timers().updated(next_timer));
+    let next_timer = next_timer.started(scheduled?);
+    drop(self.set_timers(self.timers().updated(next_timer)));
+    drop(replaced);
     Ok(())
   }
 
-  /// Cancels the reservation of `timer`, and takes away what its key names by
-  /// then. Mirrors `cancelTimer` (`TimerSchedulerImpl.scala:150-153`).
-  fn cancel_timer(&self, timer: &ActorTimer<T>) {
-    timer.task.cancel();
-    self.set_timers(self.timers().removed(&timer.key));
+  /// Cancels the reservation of `timer`, takes away what its key names by then,
+  /// and returns the last map. Mirrors `cancelTimer`
+  /// (`TimerSchedulerImpl.scala:150-153`).
+  ///
+  /// A `cancel()` that panics leaves here, and the timer stays.
+  fn cancel_timer(&self, timer: &ActorTimer<T>) -> TimerMap<T> {
+    timer.cancel();
+    self.set_timers(self.timers().removed(timer.key()))
   }
 
   /// Reads the variable `timers`.
@@ -128,11 +143,10 @@ impl<T: Clone + Send + Sync + 'static> ActorTimers<T> {
     self.timers.lock().1.clone()
   }
 
-  /// Writes the variable `timers`. What only the last map held is dropped behind
-  /// the lock.
-  fn set_timers(&self, timers: TimerMap<T>) {
-    let last = mem::replace(&mut self.timers.lock().1, timers);
-    drop(last);
+  /// Writes the variable `timers`, and returns the last map. What only that map
+  /// holds is dropped behind the lock, where the caller lets go of it.
+  fn set_timers(&self, timers: TimerMap<T>) -> TimerMap<T> {
+    mem::replace(&mut self.timers.lock().1, timers)
   }
 
   fn next_generation(&self) -> u64 {
@@ -183,7 +197,7 @@ impl<T: Clone + Send + Sync + 'static> TimerSchedulerImpl<T> for ActorTimers<T> 
   fn cancel(&self, key: &TimerKey) {
     let named = self.timers().get(key).cloned();
     if let Some(timer) = named {
-      self.cancel_timer(&timer);
+      drop(self.cancel_timer(&timer));
     }
   }
 
@@ -201,7 +215,7 @@ impl<T: Clone + Send + Sync + 'static> ActorTimersHandle<T> for ActorTimers<T> {
       | TimerInterceptDecision::DeliverAndKeep => named,
       | TimerInterceptDecision::DeliverAndRemove => {
         if let Some(timer) = &named {
-          self.set_timers(self.timers().removed(&timer.key));
+          drop(self.set_timers(self.timers().removed(timer.key())));
         }
         named
       },
@@ -242,13 +256,17 @@ impl<T: Clone + Send + Sync + 'static> ActorTimersHandle<T> for ActorTimers<T> {
         None,
       );
     }
-    handed.map(|timer| Arc::try_unwrap(timer).map_or_else(|shared| shared.msg.clone(), |ended| ended.msg))
+    handed.map(|timer| Arc::try_unwrap(timer).map_or_else(|shared| shared.msg().clone(), ActorTimer::into_msg))
   }
 
+  /// Mirrors `cancelAll` (`TimerSchedulerImpl.scala:155-160`). A timer that a
+  /// `cancel()` starts meanwhile leaves the map as well, but nobody cancels its
+  /// task. The timers go last, so one that the drop of a message starts stays.
   fn cancel_every_timer(&self) {
-    for timer in self.timers().iter() {
-      timer.task.cancel();
+    let timers = self.timers();
+    for timer in timers.iter() {
+      timer.cancel();
     }
-    self.set_timers(TimerMap::empty());
+    drop(self.set_timers(TimerMap::empty()));
   }
 }

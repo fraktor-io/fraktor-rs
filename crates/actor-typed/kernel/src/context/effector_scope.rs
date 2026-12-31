@@ -11,7 +11,7 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::{any::Any, mem};
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, message::Message};
 
 use crate::{
   behavior::Behavior,
@@ -39,7 +39,8 @@ pub struct EffectorScope {
 struct Running {
   allow_restart: bool,
   refused_restart: bool,
-  unstashes: Vec<EffectorUnstash>,
+  /// Each holds a stash and a function of the user.
+  unstashes: DropOneByOne<Vec<EffectorUnstash>>,
 }
 
 impl EffectorScope {
@@ -51,7 +52,13 @@ impl EffectorScope {
   /// Returns the scope of an effector that runs the code of its aggregate while permitting inner
   /// restart supervisors (state is owned by the effector host and plugin actors live under `/system`).
   pub fn running_allowing_restart() -> Self {
-    Self { running: Some(Box::new(Running { allow_restart: true, refused_restart: false, unstashes: Vec::new() })) }
+    Self {
+      running: Some(Box::new(Running {
+        allow_restart: true,
+        refused_restart: false,
+        unstashes: DropOneByOne::default(),
+      })),
+    }
   }
 
   /// Extracts the classic [`Message`] carried inside an incoming type-mismatched message delivered
@@ -93,7 +100,7 @@ impl EffectorScope {
 
   /// Takes the unstashes that the code of the aggregate asked for, oldest first.
   pub fn take_unstashes(&mut self) -> Vec<EffectorUnstash> {
-    self.running.as_mut().map(|running| mem::take(&mut running.unstashes)).unwrap_or_default()
+    self.running.as_mut().map(|running| mem::take(&mut running.unstashes.0)).unwrap_or_default()
   }
 
   /// Returns whether a supervisor that decided to restart may do so, and records a refusal.
