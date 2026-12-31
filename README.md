@@ -98,8 +98,8 @@ fn greeter() -> Behavior<Greet> {
   })
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
-  let guardian = Behaviors::setup(|ctx| {
+fn guardian() -> Behavior<String> {
+  Behaviors::setup(|ctx| {
     let greeter = ctx.spawn(greeter(), "greeter");
     let bot = ctx.spawn(
       Behaviors::receive_message(|msg: Greeted| {
@@ -120,16 +120,39 @@ fn main() -> Result<(), Box<dyn Error>> {
         _ => Behaviors::unhandled(),
       },
     )
-  });
+  })
+}
 
-  let system = ActorSystem::create(guardian, "hello")?;
+fn main() -> Result<(), Box<dyn Error>> {
+  let system = ActorSystem::create(guardian(), "hello")?;
   system.tell(String::from("fraktor"));
   system.when_terminated().try_await_result(Duration::from_secs(5))?;
   Ok(())
 }
 ```
 
-`use fraktor_actor_typed as _;` links the default `std` runtime and execution host, and `ActorSystem::create` starts the system on its background thread pool without manual driving. `system.tell` sends a message to the guardian, and `system.when_terminated().try_await_result(...)` waits for shutdown to finish. To run the same guardian on another runtime (such as `TokioRuntimeSetup`, `ManualRuntimeSetup`, `EmbassyRuntimeSetup`, or `WasmRuntimeSetup`), pass that setup to `ActorSystem::create_with_setup`. See the [Guides](website/docs/user/guides.md).
+`use fraktor_actor_typed as _;` links the default `std` runtime and execution host, and `ActorSystem::create` starts the system on its background thread pool without manual driving. `system.tell` sends a message to the guardian, and `system.when_terminated().try_await_result(...)` waits for shutdown to finish.
+
+### Run the same guardian on Tokio
+
+Add `fraktor-actor = { git = "https://github.com/fraktor-io/fraktor-rs", features = ["tokio"] }` and `tokio = { version = "1", features = ["macros", "rt-multi-thread"] }` to `Cargo.toml`, then pass `TokioRuntimeSetup::try_current()?` to `ActorSystem::create_with_setup`:
+
+```rust
+use std::error::Error;
+
+use fraktor_actor::adaptor::TokioRuntimeSetup;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn Error>> {
+  let system = ActorSystem::create_with_setup(guardian(), "hello", TokioRuntimeSetup::try_current()?)?;
+  system.tell(String::from("fraktor"));
+  system.when_terminated().await;
+  Ok(())
+}
+```
+
+To run the same guardian on other runtimes (`ManualRuntimeSetup`, `EmbassyRuntimeSetup`, `WasmRuntimeSetup`, or `BoundaryRuntimeSetup`), see the [Guides](website/docs/user/guides.md).
 
 ## Crate groups
 
