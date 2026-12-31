@@ -1772,13 +1772,13 @@ fn a_panicking_child_terminated_hook_leaves_the_parent_alive_and_logs_once() {
   assert_eq!(*replies.lock().unwrap(), alloc::vec!["pong"], "the parent did not answer after its hook panicked");
 
   let events = events.lock().unwrap();
-  let failures: Vec<_> = events
+  let failure_count = events
     .iter()
     .filter(|(cause, message)| {
       cause.as_deref() == Some("&str") && message.as_deref() == Some("handleChildTerminated failed")
     })
-    .collect();
-  assert_eq!(failures.len(), 1, "the hook failure was not logged exactly once: {events:?}");
+    .count();
+  assert_eq!(failure_count, 1, "the hook failure was not logged exactly once: {events:?}");
 }
 
 /// The message every panicking decider raises, so a test can count its log.

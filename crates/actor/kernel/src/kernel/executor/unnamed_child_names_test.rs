@@ -138,9 +138,10 @@ fn unnamed_children_created_from_several_threads_never_share_a_name() {
   let shared = executor.self_shared().upgrade().expect("the executor is alive");
 
   let names: Vec<String> = thread::scope(|scope| {
-    let workers: Vec<_> = (0..THREADS)
-      .map(|_| scope.spawn(|| (0..PER_THREAD).map(|_| unnamed_child(&shared, &parent)).collect::<Vec<_>>()))
-      .collect();
+    let mut workers = Vec::with_capacity(THREADS);
+    for _ in 0..THREADS {
+      workers.push(scope.spawn(|| (0..PER_THREAD).map(|_| unnamed_child(&shared, &parent)).collect::<Vec<_>>()));
+    }
     workers.into_iter().flat_map(|worker| worker.join().unwrap()).collect()
   });
 

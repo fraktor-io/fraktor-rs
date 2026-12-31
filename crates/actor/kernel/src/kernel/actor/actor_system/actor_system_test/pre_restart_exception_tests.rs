@@ -295,14 +295,14 @@ fn child_terminated_hook_refusal_reports_the_spawn_refusal_as_cause_type() {
   system.run_until_idle();
 
   let recorded = errors.lock().unwrap().clone();
-  let hook_errors: Vec<&RecordedError> = recorded
+  let hook_errors_count = recorded
     .iter()
     .filter(|error| {
       error.cause_name.as_deref() == Some(type_name::<ActorSpawnError>())
         && error.message.as_deref() == Some("handleChildTerminated failed")
     })
-    .collect();
-  assert_eq!(hook_errors.len(), 1, "{recorded:?}");
+    .count();
+  assert_eq!(hook_errors_count, 1, "{recorded:?}");
 
   let pre_restart: Vec<&RecordedError> =
     recorded.iter().filter(|error| error.cause_name.as_deref() == Some("PreRestartException")).collect();

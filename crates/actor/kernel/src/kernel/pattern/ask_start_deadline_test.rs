@@ -150,8 +150,8 @@ fn a_dropped_ask_ends_at_its_deadline() {
   assert_eq!(ask.rig.armed(), 0, "the deadline ran");
   ask.reply("after drop");
 
-  let letters: Vec<Message> = ask.dead.lock().unwrap().iter().map(|letter| letter.message().clone()).collect();
-  assert_eq!(letters.len(), 1, "the reply after timeout goes to dead letters");
+  let dead_letter_count = ask.dead.lock().unwrap().len();
+  assert_eq!(dead_letter_count, 1, "the reply after timeout goes to dead letters");
   ask.assert_released();
 }
 
