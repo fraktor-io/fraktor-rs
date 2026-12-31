@@ -1,0 +1,18 @@
+{
+  "issue": 3949,
+  "behavior": "The functions and adapters by which a user describes a persistent aggregate (initial state, event handler, adapters, tagger, snapshot predicate, signal handler, clock, store factory and command handler) are dropped one by one with their last owner, so several values that panic as they are dropped do not end the process. A restart or the end of one of several owners drops none of them. PostStop still reaches the signal handler, and a stop is told to the parent and the watchers.",
+  "spec": "crates/persistence-typed/kernel/specs/boundary/effector_closure_drop_boundary.qnt",
+  "module": "effector_closure_drop_boundary",
+  "run": "eventEffectorStopsTest",
+  "replay": "effector-closure-drop",
+  "evidence": {
+    "operation": "The test describes an event-sourced or a state-sourced aggregate, as an effector or as a behavior, whose functions and adapters own nine or six values. Every value panics as it is dropped. Up to two real actors share the description. A command handler fails, the parent stops an actor, or the test drops its handle",
+    "observation": "All values are dropped once with the last owner and none before, PreRestart comes once for each failure, PostStop once for each stop, the parent and the watcher get Terminated once for each stop, no Error is published, and the system goes on. The nine broken models differ at their own step, action and field",
+    "pending": {
+      "quint": "Locally, quint test passes all 8 runs and the invariant holds in 5,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, the_owners_of_a_description_follow_the_cached_walks passes at time factors 1 and 3 on the registered traces. The URL of the CI job of the live replay is filled in after the merge.",
+      "rust": "Locally, the_owners_of_a_description_reject_the_cached_broken_walks names the step, the action and the field of each broken model. The URL of the CI job of the live replay is filled in after the merge.",
+      "before_fix": "Locally, on the code before the fix, all 15 child processes of closure_drop::child_process_test fail. 14 of them end with SIGABRT, `panic in a destructor during cleanup`, and the case with one value at a time publishes an Error. The URL of a CI job is not available for that state."
+    }
+  }
+}

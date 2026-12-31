@@ -480,6 +480,10 @@ impl Stage {
     Self { kit, journal, store, kind, behavior: Some(behavior), children, parent, watcher, notes }
   }
 
+  pub(super) const fn kind(&self) -> Kind {
+    self.kind
+  }
+
   /// Starts an aggregate, which recovers and then waits for commands.
   pub(super) fn start(&self) {
     self.parent.tell(Ask::Start(self.behavior.clone().expect("the test still holds the behavior")));

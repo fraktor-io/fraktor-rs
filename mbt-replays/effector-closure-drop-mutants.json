@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence-typed/kernel/specs/boundary/effector_closure_drop_boundary.qnt",
+  "source": "crates/persistence-typed/kernel/tests/closure_drop/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-typed-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-typed-kernel",
+  "target": "durable_state_behavior_mbt_test",
+  "job": "quint",
+  "step": "Persistence typed durable state behavior MBT",
+  "test": "closure_drop::replay::the_owners_of_a_description_reject_broken_specs"
+}
