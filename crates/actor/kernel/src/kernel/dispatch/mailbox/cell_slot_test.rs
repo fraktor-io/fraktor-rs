@@ -159,3 +159,79 @@ fn zero_sized_cells_round_trip_cleanly() {
   drop(closed);
   assert!(DROPPED.load(Ordering::SeqCst));
 }
+
+fn parked(id: usize) -> CellSlot<usize> {
+  CellSlot::new(Some(Box::new(id)))
+}
+
+fn taken(slot: &CellSlot<usize>) -> Box<usize> {
+  let AcquireCell::Acquired(cell) = slot.acquire() else {
+    panic!("expected parked cell");
+  };
+  cell
+}
+
+// #3870: a run that is cut off still has the cell, so its actor ends with the run.
+#[test]
+fn a_cell_that_is_cut_off_in_a_run_ends_once_the_run_releases_it() {
+  let slot = parked(5);
+  let cell = taken(&slot);
+  assert!(!slot.has_ended());
+
+  assert!(slot.cut_off().is_none(), "cell is out with the run");
+  assert!(!slot.has_ended(), "the run still has the cell");
+  assert!(!slot.has_cell());
+  assert!(matches!(slot.acquire(), AcquireCell::Closed), "no other run gets the cell");
+  assert!(slot.with_cell_mut(|_| (), drop).is_none());
+  assert!(slot.cut_off().is_none());
+  assert!(!slot.has_ended(), "a second cut-off does not end the run either");
+
+  assert_eq!(slot.release(cell), Some(Box::new(5)), "a closed slot refuses the cell");
+  assert!(slot.has_ended());
+  assert!(slot.cut_off().is_none());
+  assert!(slot.has_ended(), "a later cut-off does not take the end back");
+}
+
+// `finishTerminate` closes the mailbox before it tells anybody
+// (`dungeon/FaultHandling.scala:247-276`), so the end does not wait for the release.
+#[test]
+fn the_run_of_a_cell_that_is_cut_off_can_end_it_before_the_release() {
+  let slot = parked(6);
+  let cell = taken(&slot);
+  assert!(slot.cut_off().is_none());
+
+  slot.end_run();
+
+  assert!(slot.has_ended());
+  assert_eq!(slot.release(cell), Some(Box::new(6)));
+  assert!(slot.has_ended());
+}
+
+#[test]
+fn a_parked_cell_that_is_cut_off_ends_at_once() {
+  let slot = parked(7);
+  slot.end_run();
+  assert!(slot.has_cell(), "no run has the cell, so no run ends it");
+
+  assert_eq!(slot.cut_off(), Some(Box::new(7)));
+  assert!(slot.has_ended());
+}
+
+// A borrow runs no code of the actor, so nobody has to wait for its end.
+#[test]
+fn a_borrowed_cell_that_is_cut_off_ends_at_once_and_the_borrower_gets_it() {
+  let slot = parked(8);
+  let mut orphan = None;
+
+  let ended = slot.with_cell_mut(
+    |_| {
+      assert!(slot.cut_off().is_none());
+      slot.has_ended()
+    },
+    |cell| orphan = Some(cell),
+  );
+
+  assert_eq!(ended, Some(true));
+  assert_eq!(orphan, Some(Box::new(8)));
+  assert!(slot.has_ended());
+}

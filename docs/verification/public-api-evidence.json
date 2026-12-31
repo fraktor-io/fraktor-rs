@@ -456,6 +456,27 @@
     ],
     "scope": "Full-domain u128 capped exponential backoff delay min(max_nanos, min_nanos * 2^restart_count) shared by Classic RetrySupport::calculate_delay and Typed RestartSupervisor (#3757). Lean proves exactness across all (u32, u128, u128) inputs without u64 truncation, and both Classic and Typed supervision MBTs exercise backoff restarts through calculate_delay."
   },
+  "cell-place": {
+    "lean": [
+      "tools/lean/product/CellPlace/Proofs.lean#has_ended_refines",
+      "tools/lean/product/CellPlace/Proofs.lean#cut_off_refines",
+      "tools/lean/product/CellPlace/Proofs.lean#cut_off_again_changes_nothing",
+      "tools/lean/product/CellPlace/Proofs.lean#end_run_refines",
+      "tools/lean/product/CellPlace/Proofs.lean#an_open_mailbox_means_live",
+      "tools/lean/product/CellPlace/Proofs.lean#a_run_that_is_cut_off_lives",
+      "tools/lean/product/CellPlace/Proofs.lean#cut_off_ends_unless_a_run_has_it",
+      "tools/lean/product/CellPlace/Proofs.lean#the_end_of_a_run_ends_the_actor",
+      "tools/lean/product/CellPlace/Proofs.lean#an_end_is_final"
+    ],
+    "mbt": [
+      "actor-liveness"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/impl/actor_liveness_impl.qnt#isLive",
+      "crates/actor/kernel/specs/impl/actor_liveness_impl.qnt#anEndIsFinal"
+    ],
+    "scope": "Whether an actor has ended, once its mailbox closes (Dispatch.scala:71, FaultHandling.scala:247-276). The Lean proofs cover every place of CellPlace and every list of steps, and the actor-liveness replay asks SharedTables::is_live of real actors that a forced end cuts off at each place of a run (#3870)."
+  },
   "cluster-sharding-coordinator-state": {
     "lean": [
       "tools/lean/product/ClusterShardingDomain/CoordinatorProofs.lean#first_state_consistent",

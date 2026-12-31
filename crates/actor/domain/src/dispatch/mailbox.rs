@@ -17,8 +17,10 @@
 //! Pure transitions of a mailbox's status word, waiting run and queue use, and routing
 //! decisions for the envelopes that closed and overflowing mailboxes reject and
 //! for the messages told and the system messages sent to a reference that
-//! names no actor. Also which system messages an actor sets aside.
+//! names no actor. Also which system messages an actor sets aside, and where the cell
+//! of an actor is once its mailbox closes.
 
+mod cell_place;
 mod closed_system_message_kind;
 mod closed_system_message_route;
 mod empty_reference_route;
@@ -40,6 +42,7 @@ mod mailbox_routing_test;
 #[cfg(test)]
 mod system_stash_level_test;
 
+pub use cell_place::CellPlace;
 pub use closed_system_message_kind::ClosedSystemMessageKind;
 pub use closed_system_message_route::ClosedSystemMessageRoute;
 pub use empty_reference_route::EmptyReferenceRoute;

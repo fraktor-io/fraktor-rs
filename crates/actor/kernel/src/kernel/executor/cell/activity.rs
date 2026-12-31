@@ -94,7 +94,7 @@ impl CellActivity {
 
   /// Returns whether `context` currently runs a frame on this actor's cell.
   pub(crate) fn runs_on(&self, context: Option<usize>) -> bool {
-    if self.frames.load(Ordering::Acquire) == 0 {
+    if !self.runs_frame() {
       return false;
     }
     match context {

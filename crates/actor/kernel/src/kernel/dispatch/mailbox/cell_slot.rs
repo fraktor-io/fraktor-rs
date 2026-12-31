@@ -22,6 +22,7 @@ use core::marker::PhantomData;
 use core::mem::{self, ManuallyDrop};
 use core::ptr::{self, NonNull};
 
+use fraktor_actor_domain::dispatch::mailbox::CellPlace;
 use portable_atomic::{AtomicPtr, Ordering};
 
 use crate::kernel::dispatch::mailbox::AcquireCell;
@@ -32,6 +33,9 @@ mod tests;
 
 /// Sentinel address marking a permanently closed slot. Never dereferenced.
 static CLOSED_MARK: u8 = 0;
+/// Sentinel address marking a slot that somebody else has closed while a run has
+/// the cell. Never dereferenced.
+static CUT_OFF_MARK: u8 = 0;
 /// Sentinel address marking a slot temporarily borrowed for a brief field read
 /// or pre-start mutation. Never dereferenced.
 static BORROWED_MARK: u8 = 0;
@@ -47,6 +51,10 @@ fn closed_ptr<C>() -> *mut C {
   (&raw const CLOSED_MARK).cast::<C>().cast_mut()
 }
 
+fn cut_off_ptr<C>() -> *mut C {
+  (&raw const CUT_OFF_MARK).cast::<C>().cast_mut()
+}
+
 fn borrowed_ptr<C>() -> *mut C {
   (&raw const BORROWED_MARK).cast::<C>().cast_mut()
 }
@@ -55,8 +63,22 @@ fn zst_present_ptr<C>() -> *mut C {
   (&raw const ZST_PRESENT_MARK).cast::<C>().cast_mut()
 }
 
+fn place_of<C>(ptr: *mut C) -> CellPlace {
+  if ptr.is_null() {
+    CellPlace::Out
+  } else if ptr == closed_ptr() {
+    CellPlace::Ended
+  } else if ptr == cut_off_ptr() {
+    CellPlace::CutOff
+  } else if ptr == borrowed_ptr() {
+    CellPlace::Borrowed
+  } else {
+    CellPlace::Parked
+  }
+}
+
 fn is_present<C>(ptr: *mut C) -> bool {
-  !ptr.is_null() && ptr != closed_ptr() && ptr != borrowed_ptr()
+  matches!(place_of(ptr), CellPlace::Parked)
 }
 
 fn into_raw<C>(cell: Box<C>) -> *mut C {
@@ -88,6 +110,8 @@ unsafe fn from_raw<C>(ptr: *mut C) -> Box<C> {
 /// States encoded in the single [`AtomicPtr`]:
 /// - `null`: open and empty (before installation or while a run owns the cell).
 /// - `CLOSED_MARK`: permanently closed; no cell may be acquired or reinserted.
+/// - `CUT_OFF_MARK`: closed as well, by somebody else than the run that still has
+///   the cell. It becomes `CLOSED_MARK` when that run is done with the cell.
 /// - `BORROWED_MARK`: temporarily borrowed for a short non-reentrant read or
 ///   pre-start write; a concurrent [`close`](Self::close) moves it straight to
 ///   `CLOSED_MARK` without waiting, and the borrower gets the cell when done.
@@ -117,7 +141,7 @@ impl<C> CellSlot<C> {
   pub(crate) fn acquire(&self) -> AcquireCell<C> {
     loop {
       let current = self.slot.load(Ordering::Acquire);
-      if current == closed_ptr() {
+      if current == closed_ptr() || current == cut_off_ptr() {
         return AcquireCell::Closed;
       }
       if current.is_null() {
@@ -135,15 +159,17 @@ impl<C> CellSlot<C> {
   }
 
   /// Returns `cell` to an empty open slot, or hands it back when the slot has
-  /// closed (so the caller drops it outside any critical section).
+  /// closed (so the caller drops it outside any critical section). The actor of
+  /// a cell that is handed back has ended.
   pub(crate) fn release(&self, cell: Box<C>) -> Option<Box<C>> {
     let raw = into_raw(cell);
     match self.slot.compare_exchange(empty_ptr(), raw, Ordering::AcqRel, Ordering::Acquire) {
       | Ok(_) => None,
       | Err(actual) => {
-        if actual != closed_ptr() {
+        if actual != closed_ptr() && actual != cut_off_ptr() {
           debug_assert!(false, "the cell was put back twice");
         }
+        self.end_run();
         // SAFETY: `raw` was just created by `into_raw` and was not published.
         Some(unsafe { from_raw(raw) })
       },
@@ -153,23 +179,55 @@ impl<C> CellSlot<C> {
   /// Permanently closes the slot without waiting, returning any parked cell
   /// for the caller to drop.
   pub(crate) fn close(&self) -> Option<Box<C>> {
+    self.close_to(|_| CellPlace::Ended)
+  }
+
+  /// Closes the slot as [`close`](Self::close) does, for somebody other than the
+  /// run that may have the cell. That run keeps it, and the actor has ended only
+  /// once the run is done with it.
+  pub(crate) fn cut_off(&self) -> Option<Box<C>> {
+    self.close_to(CellPlace::cut_off)
+  }
+
+  fn close_to(&self, next: impl Fn(CellPlace) -> CellPlace) -> Option<Box<C>> {
     loop {
       let current = self.slot.load(Ordering::Acquire);
       if current == closed_ptr() {
         return None;
       }
-      if self.slot.compare_exchange_weak(current, closed_ptr(), Ordering::AcqRel, Ordering::Acquire).is_ok() {
+      let mark = if next(place_of(current)).has_ended() { closed_ptr() } else { cut_off_ptr() };
+      if self.slot.compare_exchange_weak(current, mark, Ordering::AcqRel, Ordering::Acquire).is_ok() {
         // SAFETY: if `is_present(current)`, ownership moved exclusively to this caller.
         return is_present(current).then(|| unsafe { from_raw(current) });
       }
     }
   }
 
+  /// Records that the run that has the cell of a closed mailbox is done with it. A
+  /// slot that still holds its cell stays as it is, for whoever closes it.
+  pub(crate) fn end_run(&self) {
+    loop {
+      let current = self.slot.load(Ordering::Acquire);
+      if current == closed_ptr() || !place_of(current).end_run().has_ended() {
+        return;
+      }
+      if self.slot.compare_exchange_weak(current, closed_ptr(), Ordering::AcqRel, Ordering::Acquire).is_ok() {
+        return;
+      }
+    }
+  }
+
+  /// Returns whether no run has the cell any more and none gets it again. One
+  /// atomic word tells it, and its last value is the end, so nobody who has read
+  /// `true` reads `false` later.
+  pub(crate) fn has_ended(&self) -> bool {
+    place_of(self.slot.load(Ordering::Acquire)).has_ended()
+  }
+
   /// Returns whether a cell is currently parked (or briefly inspected) in the
   /// slot, and neither out in a run nor closed.
   pub(crate) fn has_cell(&self) -> bool {
-    let current = self.slot.load(Ordering::Acquire);
-    !current.is_null() && current != closed_ptr()
+    matches!(place_of(self.slot.load(Ordering::Acquire)), CellPlace::Parked | CellPlace::Borrowed)
   }
 
   /// Runs `change` on the parked cell while holding a brief exclusive borrow,
@@ -202,7 +260,7 @@ impl<C> CellSlot<C> {
     }
     loop {
       let current = self.slot.load(Ordering::Acquire);
-      if current.is_null() || current == closed_ptr() {
+      if current.is_null() || current == closed_ptr() || current == cut_off_ptr() {
         return None;
       }
       if current == borrowed_ptr() {

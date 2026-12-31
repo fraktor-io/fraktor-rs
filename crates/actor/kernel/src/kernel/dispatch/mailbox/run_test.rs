@@ -301,6 +301,32 @@ fn the_actor_is_put_back_when_receive_panics() {
   fixture.mailbox.put_back_cell(actor);
 }
 
+// #3870: somebody else closes the mailbox while the actor receives. The actor lives until
+// its run is over, and its end is final, whether the run returns or unwinds.
+#[test]
+fn a_cut_off_actor_ends_with_its_run_also_when_receive_panics() {
+  for receive_fails in [false, true] {
+    let fixture = Fixture::with_hook(
+      RunLimits::new(Throughput::new(5)),
+      Box::new(move |mailbox, _| {
+        drop(mailbox.cut_off());
+        assert!(mailbox.is_closed());
+        assert!(!mailbox.has_ended(), "the run still has the actor");
+        assert!(!receive_fails, "receive fails");
+      }),
+    );
+    fixture.send(1);
+    let run = Mailbox::try_schedule(&fixture.mailbox).expect("there is work");
+
+    let unwound = panic::catch_unwind(panic::AssertUnwindSafe(|| run.run(&mut (), None).outcome));
+
+    assert_eq!(unwound.is_err(), receive_fails);
+    assert!(fixture.mailbox.has_ended());
+    drop(fixture.mailbox.cut_off());
+    assert!(fixture.mailbox.has_ended());
+  }
+}
+
 #[derive(Default)]
 struct HandClock(AtomicU64);
 
