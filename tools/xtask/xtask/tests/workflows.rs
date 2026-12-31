@@ -1833,6 +1833,20 @@ fn workflow_and_local_drift_are_rejected() {
        windows-latest",
       "routing=false",
     ),
+    // A pull request runs the windows job, so its std_io step has a guard of its own (#3861).
+    (
+      ci,
+      "        if: ${{ github.event_name == 'schedule' && github.event.schedule == '17 3 * * *' }}\n",
+      "",
+      "ci.yml: the std_io tests on Windows must run only in the daily PLATFORM_SCHEDULE run (#1217)",
+    ),
+    (
+      ci,
+      "        if: ${{ github.event_name == 'schedule' && github.event.schedule == '17 3 * * *' }}\n",
+      "        if: ${{ github.event_name == 'schedule' && github.event.schedule == '17 3 * * *' || github.event_name == \
+       'pull_request' }}\n",
+      "ci.yml: the std_io tests on Windows must run only in the daily PLATFORM_SCHEDULE run (#1217)",
+    ),
     (
       ci,
       "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != \

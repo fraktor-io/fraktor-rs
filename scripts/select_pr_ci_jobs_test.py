@@ -1167,6 +1167,16 @@ class CiWorkflowWiringTests(unittest.TestCase):
         self.assertFalse(self._runs("fast-gates", _context("workflow_dispatch", None, "docs-check")))
         self.assertFalse(self._runs("fast-gates-aislop", _context("workflow_dispatch", None, "docs-check")))
 
+    def test_no_selection_starts_the_std_io_tests_on_windows(self) -> None:
+        (step,) = [step for step in self.jobs["windows"]["steps"] if "std_io" in str(step)]
+        for event in ("pull_request", "merge_group"):
+            for outputs in (ALL_TRUE_OUTPUTS, {job: "false" for job in mod.HEAVY_JOBS}, None):
+                for docs_only in ("true", "false", "", None):
+                    context = _context(event, outputs, docs_only=docs_only)
+                    # A step without a status function runs only after success().
+                    context["success()"] = "true"
+                    self.assertFalse(evaluate_if(step.get("if", "true"), context), (event, outputs, docs_only))
+
     def test_workflow_call_exports_docs_only_and_the_docs_check_result(self) -> None:
         outputs = _load("ci.yml")[True]["workflow_call"]["outputs"]
         self.assertEqual(outputs["docs-only"]["value"], f"${{{{ jobs.{SELECTOR}.outputs.{mod.DOCS_ONLY} }}}}")
