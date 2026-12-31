@@ -14,21 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The timers of one typed actor: each active timer, the per-actor timer
-//! table, and the handle the actor runs them through.
+//! The timers of one typed actor: each active timer, the immutable map
+//! of them, and the handle the actor runs them through.
 //!
 //! Mirrors `TimerSchedulerImpl`, its `Timer` and its `TimerMode`.
 
-mod key_claim;
-mod open_claim;
-mod table;
 mod timer;
+mod timer_map;
 mod timers;
 mod timers_handle;
 
-pub(crate) use key_claim::KeyClaim;
-pub(crate) use open_claim::OpenClaim;
-pub(crate) use table::TimerTable;
 pub(crate) use timer::ActorTimer;
+pub(crate) use timer_map::TimerMap;
 pub(crate) use timers::ActorTimers;
 pub(crate) use timers_handle::ActorTimersHandle;

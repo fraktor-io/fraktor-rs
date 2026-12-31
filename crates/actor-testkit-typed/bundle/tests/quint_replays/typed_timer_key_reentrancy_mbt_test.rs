@@ -17,9 +17,10 @@
 //! Replays crates/actor-typed/kernel/specs/boundary/typed_timer_key_reentrancy_boundary.qnt on the
 //! timers of a typed actor that runs on a thread pool (#3916).
 //!
-//! `Eq` of the timer keys holds the run of the actor at the first comparison of each lookup. The
-//! replay then has it call the same timers, or lets it answer. Only the clock of the scheduler is
-//! moved by hand. A run that does not come to rest in time shows as `Hangs`.
+//! One call has up to three lookups: `timers.get`, `timers -= key` and `timers.updated`. `Eq` of the
+//! timer keys holds the run of the actor at the first comparison of each of them. The replay then has
+//! it call the same timers, or lets it answer. Only the clock of the scheduler is moved by hand. A run
+//! that does not come to rest in time shows as `Hangs`.
 
 use std::{
   cell::RefCell,
@@ -61,12 +62,13 @@ const SPEC: &str = "../../actor-typed/kernel/specs/boundary/typed_timer_key_reen
 const MAIN: &str = "typed_timer_key_reentrancy_boundary";
 const SEED: &str = "0x3916";
 /// The random walks of the replay, and the steps of each.
-const WALKS: (usize, usize) = (100, 9);
+const WALKS: (usize, usize) = (100, 12);
 
-const DELAY: Duration = Duration::from_millis(100);
+/// The timer of number `n` comes due in the `n`th of these times. The scheduler sends its message in the
+/// middle of it, however the wheel rounds.
+const TURN: Duration = Duration::from_millis(100);
 const TICK: Duration = Duration::from_millis(10);
-/// Every timer comes due in this time, however the wheel rounds.
-const TICKS_OF_AN_ELAPSE: usize = 20;
+const TICKS_OF_A_TURN: usize = 10;
 
 const KEYS: [&str; 2] = ["First", "Second"];
 
@@ -86,7 +88,7 @@ enum Answer {
 }
 
 /// What the replay sees: whether the run stands in `Eq`, which keys have a timer, the last answer,
-/// how many calls of `Eq` have returned, and the messages of the timers.
+/// how many calls of `Eq` have returned, and the messages of the timers, sorted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Observed {
   phase: Phase,
@@ -109,15 +111,16 @@ struct Tagged {
 }
 
 #[derive(Deserialize)]
-struct SpecTimer {
-  key: Tagged,
+struct SpecTimers {
+  first: u32,
+  second: u32,
 }
 
 #[derive(Deserialize)]
 struct SpecContract {
-  timers: Vec<SpecTimer>,
+  timers: SpecTimers,
   returned: u32,
-  heard: Vec<u32>,
+  heard: BTreeSet<u32>,
 }
 
 #[derive(Deserialize)]
@@ -140,8 +143,9 @@ impl From<SpecVariables> for Observed {
       | "Hangs" => Phase::Hangs,
       | other => panic!("the spec has no phase `{other}`"),
     };
-    let active = KEYS.map(|key| state.seen.timers.iter().any(|timer| timer.key.tag == key));
-    Self { phase, active, answer: state.answer, returned: state.seen.returned, heard: state.seen.heard }
+    let SpecTimers { first, second } = state.seen.timers;
+    let heard = state.seen.heard.into_iter().collect();
+    Self { phase, active: [first != 0, second != 0], answer: state.answer, returned: state.seen.returned, heard }
   }
 }
 
@@ -159,19 +163,32 @@ enum Command {
   Due(u32),
 }
 
+/// The comparisons of one lookup so far.
+struct Lookup {
+  /// The number of the key that is looked up.
+  wanted: u32,
+  /// The number of the last start when the lookup began.
+  last: u32,
+  /// The names that it has been compared with. A map has each of them once.
+  compared: Vec<&'static str>,
+  /// The last comparison has found the timer.
+  found: bool,
+}
+
 /// What the actor, `Eq` of the keys and the replay share.
 #[derive(Default)]
 struct Shared {
   timers: Option<TimerScheduler<Command>>,
   seen: Observed,
+  /// The number of the last start.
+  last: u32,
+  /// How many turns of the clock are over.
+  now: u32,
   /// What `Eq` calls when the replay lets it go on, or nothing when it is to answer.
   next: Option<Call>,
   /// `Eq` compares inside a call that it made itself.
   inside: bool,
-  /// The actor handles a command, whose lookup has been held already or not.
-  command: Option<bool>,
-  /// The messages of ended timers whose lookup has been held.
-  discarded: BTreeSet<u32>,
+  lookup: Option<Lookup>,
 }
 
 #[derive(Clone)]
@@ -193,9 +210,16 @@ impl Journal {
   fn make(&self, call: Call) {
     let timers = self.with(|shared| shared.timers.clone()).expect("the actor has started");
     match call {
-      | Call::Start(key, number) => timers
-        .start_single_timer(self.key(key, number), Command::Due(number), DELAY)
-        .expect("the scheduler takes the timer"),
+      | Call::Start(key, number) => {
+        let turns = self.with(|shared| {
+          shared.last = number;
+          number - shared.now
+        });
+        let delay = TURN * turns - TURN / 2;
+        timers
+          .start_single_timer(self.key(key, number), Command::Due(number), delay)
+          .expect("the scheduler takes the timer");
+      },
       | Call::Cancel(key) => timers.cancel(self.key(key, 0)),
       | Call::Ask(key) => {
         let answer = if timers.is_timer_active(self.key(key, 0)) { Answer::Active } else { Answer::Inactive };
@@ -214,17 +238,42 @@ impl Journal {
     });
   }
 
-  /// Whether a comparison with the key of `number` is the first one of a lookup of the actor.
-  fn begins_a_lookup(&self, number: u32) -> bool {
-    self.with(|shared| match &mut shared.command {
-      | _ if shared.inside => false,
-      | Some(held) => !mem::replace(held, true),
-      | None => shared.discarded.insert(number),
+  /// Whether `wanted` begins another lookup when it is compared with `timer`, unless a call from `Eq`
+  /// compares them.
+  ///
+  /// It does when the last lookup had another key, or was over. That one was over when it had found its
+  /// timer, or had compared all of its map. In that case the next map begins with a name that the last
+  /// one had, or with a timer that `Eq` has started since.
+  fn begins_a_lookup(&self, wanted: u32, timer: &HeldKey) -> bool {
+    self.with(|shared| {
+      let goes_on = shared.lookup.as_ref().is_some_and(|lookup| {
+        lookup.wanted == wanted
+          && !lookup.found
+          && timer.number <= lookup.last
+          && !lookup.compared.contains(&timer.name)
+      });
+      if shared.inside || goes_on {
+        return false;
+      }
+      shared.lookup = Some(Lookup { wanted, last: shared.last, compared: Vec::new(), found: false });
+      true
     })
+  }
+
+  fn has_compared(&self, name: &'static str, found: bool) {
+    self.with(|shared| {
+      if let Some(lookup) = shared.lookup.as_mut().filter(|_| !shared.inside) {
+        lookup.compared.push(name);
+        lookup.found = found;
+      }
+    });
   }
 
   /// Holds the run of the actor, and makes the calls of the replay until it lets `Eq` answer.
   fn hold(&self) {
+    // The lookup before this one may have changed the timers.
+    let timers = self.with(|shared| shared.timers.clone()).expect("the actor has started");
+    self.look(&timers);
     loop {
       self.with(|shared| shared.seen.phase = Phase::Comparing);
       self.pool.hold_run();
@@ -248,12 +297,14 @@ impl Journal {
       Behaviors::receive_message(move |command: Command| {
         match command {
           | Command::Use(call) => {
-            journal.with(|shared| shared.command = Some(false));
+            journal.with(|shared| shared.lookup = None);
             journal.make(call);
-            journal.with(|shared| shared.command = None);
           },
           | Command::Due(number) => {
-            journal.with(|shared| shared.seen.heard.push(number));
+            journal.with(|shared| {
+              shared.seen.heard.push(number);
+              shared.seen.heard.sort_unstable();
+            });
             journal.look(&timers);
           },
         }
@@ -272,13 +323,14 @@ struct HeldKey {
 }
 
 impl PartialEq for HeldKey {
-  /// The timers compare the key of a timer with the key that is looked up. A timer that is compared
-  /// with itself is no lookup of an older one.
-  fn eq(&self, wanted: &Self) -> bool {
-    if self.number != wanted.number && self.journal.begins_a_lookup(wanted.number) {
+  /// The timers compare the key that is looked up with the key of a timer.
+  fn eq(&self, timer: &Self) -> bool {
+    if self.journal.begins_a_lookup(self.number, timer) {
       self.journal.hold();
     }
-    self.name == wanted.name
+    let equal = self.name == timer.name;
+    self.journal.has_compared(timer.name, equal);
+    equal
   }
 }
 
@@ -360,7 +412,8 @@ impl Running {
   }
 
   fn elapse(&self) {
-    for _ in 0..TICKS_OF_AN_ELAPSE {
+    self.journal.with(|shared| shared.now += 1);
+    for _ in 0..TICKS_OF_A_TURN {
       self.clock.0.fetch_add(u64::try_from(TICK.as_nanos()).expect("a tick is short"), Ordering::Relaxed);
       while let TickOutcome::Advanced = self.system.classic().advance_scheduler_tick() {}
     }
@@ -386,9 +439,7 @@ impl Running {
     match action {
       | "elapse" | "elapseMeanwhile" => self.elapse(),
       // The real system does here what the correct step does.
-      | "finish" | "mutantStartKeepsInnerTimer" | "mutantCancelKeepsInnerTimer" | "mutantAnswerSeesInnerCalls" => {
-        self.go_on(None)?;
-      },
+      | "finish" | "mutantFinishReadsTheMapOfNow" => self.go_on(None)?,
       | "mutantReentrantCallHangs" => self.go_on(Some(Call::Ask(KEYS[0])))?,
       | other => match self.call_of(other) {
         | Some(call) if other.starts_with("reenter") => self.go_on(Some(call))?,
@@ -574,12 +625,17 @@ fn assert_matches_the_model(mode: ReplayMode) {
     "startSecond",
   ];
   assert_eq!(walks.actions, expected.map(str::to_owned).into(), "the walks take every action");
+  // What `Eq` changes while a map is about to be written back is lost, as in Pekko.
+  for (walk, steps) in [("stepUpdateOverwrites", 12), ("stepTakenMessageOverwrites", 10)] {
+    let overwritten = replay(walk, (1, steps), mode);
+    assert_eq!((overwritten.partings, overwritten.step), (vec![], steps), "`{walk}` parts from the spec");
+  }
 }
 
 /// Each broken step parts from the timers in the one place where its rule shows.
 fn assert_rejects_each_mutant(mode: ReplayMode) {
   let comparing = Observed { phase: Phase::Comparing, active: [true, false], ..Observed::default() };
-  let resting = Observed { phase: Phase::Rests, returned: 1, ..comparing.clone() };
+  let resting = Observed { returned: 1, ..Observed::default() };
   for (walk, step, action, spec, system) in [
     (
       "mutantStepReentrantCallHangs",
@@ -588,27 +644,28 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
       Observed { phase: Phase::Hangs, ..comparing.clone() },
       Observed { answer: Answer::Active, returned: 1, ..comparing },
     ),
-    // Both timers have the same key, so the second one shows when they come due.
+    // `Eq` cancels the first timer while `updated` compares the keys for the second one.
     (
-      "mutantStepStartKeepsInnerTimer",
+      "mutantStepUpdateKeepsInnerChange",
       5,
-      "elapse",
-      Observed { active: [false; 2], heard: vec![3, 2], ..resting.clone() },
-      Observed { active: [false; 2], heard: vec![2], ..resting.clone() },
+      "mutantFinishReadsTheMapOfNow",
+      Observed { active: [false, true], ..resting.clone() },
+      Observed { active: [true, true], ..resting.clone() },
     ),
+    // `Eq` cancels the second timer while `timers -= key` compares the keys for the first one.
     (
-      "mutantStepCancelKeepsInnerTimer",
-      4,
-      "mutantCancelKeepsInnerTimer",
+      "mutantStepRemovalKeepsInnerChange",
+      8,
+      "mutantFinishReadsTheMapOfNow",
       resting.clone(),
-      Observed { active: [false; 2], ..resting.clone() },
+      Observed { active: [false, true], ..resting.clone() },
     ),
     (
       "mutantStepAnswerSeesInnerCalls",
       4,
-      "mutantAnswerSeesInnerCalls",
-      Observed { active: [false; 2], answer: Answer::Inactive, ..resting.clone() },
-      Observed { active: [false; 2], answer: Answer::Active, ..resting },
+      "mutantFinishReadsTheMapOfNow",
+      Observed { answer: Answer::Inactive, ..resting.clone() },
+      Observed { answer: Answer::Active, ..resting },
     ),
   ] {
     let expected = Parting { step, action: action.to_owned(), spec, system };
