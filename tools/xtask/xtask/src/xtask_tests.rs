@@ -101,7 +101,7 @@ const EXECUTION_HOST_LINK_TARGETS: &[(&str, &str, &str, &str)] = &[
   ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-unified-user", "bin", "example1"),
   ("tools/execution-host-link-check/real-kernel/Cargo.toml", "real-kernel-user", "bin", "start"),
 ];
-const ALSO_LINK_MACOS: &str = "aarch64-apple-darwin";
+const ALSO_LINK_MACOS: &str = "x86_64-apple-darwin";
 const EXECUTION_HOST_CHECK_CMD: &str =
   "python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target \"$ALSO_LINK\"}";
 const KERNEL_NO_STD_STEP_IF: &str = "${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}";

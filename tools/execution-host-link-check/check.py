@@ -13,8 +13,8 @@ Usage: python3 tools/execution-host-link-check/check.py [--profiles debug,releas
        [--label TEXT] [--also-link-target TRIPLE]
 
 `--also-link-target` links every scenario a second time for another target
-of the same system, link only, since the machine cannot run it: on macOS the
-Intel runner links aarch64-apple-darwin with the same ld64 (#1974). Each of
+of the same system, link only, so nothing has to run it: on macOS the Apple
+Silicon runner links x86_64-apple-darwin with the same ld64 (#1974). Each of
 those links must come to what the scenario's own link came to, so the
 duplicate scenarios of #999 show the same silent choice on both targets.
 """

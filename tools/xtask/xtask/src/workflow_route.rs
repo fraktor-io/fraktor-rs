@@ -176,7 +176,7 @@ pub(crate) fn job_runner_shape(job: &Value) -> JobRunnerShape {
 }
 
 /// Whether a job is guaranteed to run only on explicitly allowed GitHub-hosted runners
-/// (`ubuntu-latest`, `ubuntu-24.04`, `windows-latest`, `macos-latest`), or delegates via `uses:`.
+/// (`ubuntu-latest`, `ubuntu-24.04`, `windows-latest`, `macos-latest`, `macos-15`), or delegates via `uses:`.
 pub(crate) fn job_uses_hosted_runner_only(job: &Value) -> bool {
   is_github_hosted_allowed(job_runner_shape(job))
 }

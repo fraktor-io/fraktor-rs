@@ -127,13 +127,13 @@ class OtherTargetTest(unittest.TestCase):
 
     def test_the_other_target_is_linked_only(self):
         scenario = link_common.Scenario("x", (), ("example1",), "std", kind="start")
-        other = check.other_target(scenario, "aarch64-apple-darwin")
-        self.assertEqual((other.target, other.kind, other.expect), ("aarch64-apple-darwin", "host", "std"))
+        other = check.other_target(scenario, "x86_64-apple-darwin")
+        self.assertEqual((other.target, other.kind, other.expect), ("x86_64-apple-darwin", "host", "std"))
         self.assertIn("--target", link_common.cargo_build(other, "debug"))
 
-    def test_the_macos_row_links_aarch64_apple_darwin_too(self):
+    def test_the_macos_row_links_x86_64_apple_darwin_too(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        self.assertIn("ALSO_LINK: aarch64-apple-darwin", workflow)
+        self.assertIn("ALSO_LINK: x86_64-apple-darwin", workflow)
         self.assertIn('--also-link-target "$ALSO_LINK"', workflow)
 
     def test_the_duplicate_scenarios_of_999_are_linked_again(self):

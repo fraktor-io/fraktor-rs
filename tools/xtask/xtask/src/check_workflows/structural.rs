@@ -822,9 +822,8 @@ pub(super) fn ci_events_structural(jobs: &serde_json::Map<String, Value>) -> boo
     hosted_platform_jobs.contains(&id.as_str())
       || !j["if"].as_str().is_some_and(|cond| cond.contains("PR_CI_HOSTED_PLATFORM_CHECKS_MODE"))
   });
-  let macos_ok = jobs
-    .get("execution-host-link-check")
-    .is_some_and(|j| j["runs-on"] == "macos-15-intel" && j.get("strategy").is_none());
+  let macos_ok =
+    jobs.get("execution-host-link-check").is_some_and(|j| j["runs-on"] == "macos-15" && j.get("strategy").is_none());
   mg_ok && daily_ok && hosted_ok && hosted_scoped_only_to_four && macos_ok
 }
 

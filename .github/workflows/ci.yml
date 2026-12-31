@@ -2115,7 +2115,7 @@ jobs:
           fi
           python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" --selection-job kernel-no-std | tee -a "$GITHUB_STEP_SUMMARY"
       # Linux execution host link check (#946, #999); macOS ld64 stays in the
-      # separate `execution-host-link-check` job on `macos-15-intel`.
+      # separate `execution-host-link-check` job on `macos-15`.
       - name: execution host link check (#946)
         id: execution_host_link
         if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}
@@ -2215,13 +2215,14 @@ jobs:
   # The macOS (Apple ld64) execution host symbol check of #931 (design §2.8,
   # #946, #999). The Linux half runs inside `kernel-no-std` (#2187). On main
   # schedules there is no self-hosted macOS runner, so it runs only in the daily
-  # 03:17 UTC platform run (#1217, #1349). It uses `macos-15-intel` (#1971) and
-  # also links every scenario for `aarch64-apple-darwin` (#1974).
+  # 03:17 UTC platform run (#1217, #1349). It uses `macos-15` (Apple Silicon) and
+  # also links every scenario for `x86_64-apple-darwin` (#1974), so both Apple
+  # architectures stay covered. #1971 had moved it to the Intel pool.
   execution-host-link-check:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && !(github.event_name == 'pull_request' && vars.PR_CI_HOSTED_PLATFORM_CHECKS_MODE == 'off') }}
-    runs-on: macos-15-intel
-    # Raised from 17 to 25 minutes after macos-15-intel runs reached p95 ~14.2m and max ~15.1m.
+    runs-on: macos-15
+    # Set when the job ran on the Intel pool (p95 ~14.2m, max ~15.1m), and kept for macos-15.
     timeout-minutes: 25
     permissions:
       contents: read
@@ -2232,7 +2233,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
         with:
-          targets: thumbv7em-none-eabihf aarch64-apple-darwin
+          targets: thumbv7em-none-eabihf x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
@@ -2241,13 +2242,13 @@ jobs:
             tools/execution-host-link-check/single-definer
             tools/execution-host-link-check/deadline
             tools/execution-host-link-check/real-kernel
-      # On macOS the Intel runner also links every scenario for
-      # aarch64-apple-darwin with the same ld64, link only (#1974): the arm64
-      # link #1971 moved off, without an arm64 runner.
+      # The Apple Silicon runner also links every scenario for
+      # x86_64-apple-darwin with the same ld64, link only (#1974): the Intel
+      # link stays covered without an Intel runner.
       - name: execution host link check (#946)
         shell: bash
         env:
-          ALSO_LINK: aarch64-apple-darwin
+          ALSO_LINK: x86_64-apple-darwin
         run: |
           python3 tools/execution-host-link-check/check_test.py
           python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target "$ALSO_LINK"}

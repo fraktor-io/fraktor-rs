@@ -1712,7 +1712,7 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "    runs-on: macos-15-intel\n",
+      "    runs-on: macos-15\n",
       "    runs-on: macos-14\n",
       "can take a self-hosted runner without a row in the workflow routing table",
     ),

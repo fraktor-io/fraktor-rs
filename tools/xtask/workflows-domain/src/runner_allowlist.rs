@@ -92,8 +92,8 @@ pub fn classify_runner_label(raw: &str) -> HostedRunnerLabel {
     | "ubuntu-latest" => HostedRunnerLabel::UbuntuLatest,
     | "ubuntu-24.04" => HostedRunnerLabel::Ubuntu2404,
     | "windows-latest" => HostedRunnerLabel::WindowsLatest,
-    // `macos-15-intel` is GitHub's hosted Intel macOS 15 pool (#1971, #2187).
-    | "macos-latest" | "macos-15-intel" => HostedRunnerLabel::MacosLatest,
+    // `macos-15` is GitHub's hosted Apple Silicon macOS 15 pool.
+    | "macos-latest" | "macos-15" => HostedRunnerLabel::MacosLatest,
     | _ => HostedRunnerLabel::Other,
   }
 }
@@ -123,12 +123,12 @@ mod tests {
 
   #[test]
   fn hosted_labels_are_allowed_and_self_hosted_labels_are_rejected() {
-    for raw in ["ubuntu-latest", "ubuntu-24.04", "windows-latest", "macos-latest", "macos-15-intel"] {
+    for raw in ["ubuntu-latest", "ubuntu-24.04", "windows-latest", "macos-latest", "macos-15"] {
       let label = classify_runner_label(raw);
       assert!(is_hosted_runner_label(label), "{raw} should be hosted");
       assert_eq!(runner_allowlist_verdict(JobRunnerShape::Literal(label)), RunnerAllowlistVerdict::Allowed);
     }
-    for raw in ["fraktor-pr", "fraktor-mq", "self-hosted", "linux", "fraktor", "ubuntu-22.04", ""] {
+    for raw in ["fraktor-pr", "fraktor-mq", "self-hosted", "linux", "fraktor", "ubuntu-22.04", "macos-15-intel", ""] {
       let label = classify_runner_label(raw);
       assert!(!is_hosted_runner_label(label), "{raw} should not be hosted");
       assert_eq!(runner_allowlist_verdict(JobRunnerShape::Literal(label)), RunnerAllowlistVerdict::Rejected);

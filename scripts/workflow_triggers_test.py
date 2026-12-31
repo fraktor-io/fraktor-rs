@@ -1735,8 +1735,8 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 self.assertEqual(evaluate(runs_on, {**ci_context("push"), **matrix}), "ubuntu-latest", (name, row))
                 self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), **matrix}), labels, (name, row))
 
-        # execution-host-link-check runs on macos-15-intel only (#2187; Linux runs in kernel-no-std).
-        self.assertEqual(self.ci["jobs"]["execution-host-link-check"]["runs-on"], "macos-15-intel")
+        # execution-host-link-check runs on macos-15 only (#2187; Linux runs in kernel-no-std).
+        self.assertEqual(self.ci["jobs"]["execution-host-link-check"]["runs-on"], "macos-15")
 
         # Negative control: stripping the head.repo guard leaks self-hosted to fork PRs.
         unguarded = self.ci["jobs"]["no-std-reentry"]["runs-on"].replace(
@@ -2745,19 +2745,23 @@ class MergeGroupSweep(unittest.TestCase):
 
 
 class ExecutionHostLinkCheckRunners(unittest.TestCase):
-    """The macOS execution-host-link-check job takes the Intel pool of macOS 15 (#1971, #2187)."""
+    """The macOS execution-host-link-check job takes the Apple Silicon pool of macOS 15 (#2187)."""
 
-    def test_the_macos_job_is_macos_15_intel(self):
+    def test_the_macos_job_is_macos_15(self):
         job = load("ci.yml")["jobs"]["execution-host-link-check"]
-        self.assertEqual(job["runs-on"], "macos-15-intel")
+        self.assertEqual(job["runs-on"], "macos-15")
         self.assertNotIn("strategy", job)
 
     def test_the_macos_job_timeout_minutes_is_25(self):
         limit = load("ci.yml")["jobs"]["execution-host-link-check"]["timeout-minutes"]
         self.assertEqual(limit, 25)
 
-    def test_before_the_row_took_the_arm64_pool(self):
-        self.assertNotEqual(load("ci.yml")["jobs"]["execution-host-link-check"]["runs-on"], "macos-15")
+    def test_the_macos_job_installs_and_links_the_intel_target_too(self):
+        # The runner is arm64, so the x86_64 half of the ld64 coverage is the link-only pass (#1974).
+        steps = load("ci.yml")["jobs"]["execution-host-link-check"]["steps"]
+        targets = [s["with"]["targets"] for s in steps if s.get("uses") == "./.github/actions/workspace-rust"]
+        self.assertEqual([t.split() for t in targets], [["thumbv7em-none-eabihf", "x86_64-apple-darwin"]])
+        self.assertEqual([s["env"] for s in steps if "env" in s], [{"ALSO_LINK": "x86_64-apple-darwin"}])
 
 
 class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
