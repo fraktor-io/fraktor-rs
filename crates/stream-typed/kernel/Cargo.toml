@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "no_std typed stream materializer and actor interop for fraktor-rs"
 keywords = ["stream", "typed", "actor", "no-std", "fraktor"]
 categories = ["concurrency", "no-std"]

@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Pure-Rust deflate and gzip codec adaptor for fraktor-rs streams"
 keywords = ["stream", "deflate", "gzip", "compression", "fraktor"]
 categories = ["compression", "no-std"]

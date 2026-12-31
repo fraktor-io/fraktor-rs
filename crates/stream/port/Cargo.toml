@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "no_std sans-IO port traits for the fraktor-rs stream kernel"
 keywords = ["stream", "ports", "sans-io", "no-std", "fraktor"]
 categories = ["concurrency", "no-std"]

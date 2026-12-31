@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Typed actor layer for fraktor-rs with compile-time message protocols"
 keywords = ["actor", "typed", "no-std", "concurrency", "fraktor"]
 categories = ["concurrency", "no-std"]

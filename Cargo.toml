@@ -67,6 +67,7 @@ license = "Apache-2.0"
 authors = ["Junichi Kato <j5ik2o@gmail.com>"]
 repository = "https://github.com/fraktor-io/fraktor-rs"
 homepage = "https://github.com/fraktor-io/fraktor-rs"
+readme = "README.md"
 
 [workspace.dependencies]
 fraktor-actor = { version = "0.3.0", path = "crates/actor/bundle", default-features = false }

@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "no_std sans-IO port traits and wire envelope types for fraktor-edge"
 keywords = ["actor", "edge", "ports", "no-std", "fraktor"]
 categories = ["concurrency", "embedded", "no-std"]

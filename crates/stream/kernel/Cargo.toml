@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "no_std reactive stream execution kernel for fraktor-rs"
 keywords = ["stream", "reactive", "no-std", "concurrency", "fraktor"]
 categories = ["concurrency", "no-std"]

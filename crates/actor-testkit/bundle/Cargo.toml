@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Test probes, test actors, and testing utilities for fraktor-rs classic actors"
 keywords = ["actor", "testing", "testkit", "probes", "fraktor"]
 categories = ["development-tools::testing", "concurrency"]

@@ -7,6 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
 description = "Pure no_std value objects and decision logic for fraktor-rs clusters"
 keywords = ["actor", "cluster", "no-std", "domain", "fraktor"]
 categories = ["concurrency", "no-std"]

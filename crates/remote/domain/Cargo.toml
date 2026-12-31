@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Pure no_std domain models and decision logic for the fraktor-rs Artery remote kernel"
 keywords = ["actor", "remoting", "no-std", "domain", "fraktor"]
 categories = ["concurrency", "network-programming", "no-std"]

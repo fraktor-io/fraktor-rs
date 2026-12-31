@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Reactive stream bundle for fraktor-rs wiring std and codec adaptors into the stream kernel"
 keywords = ["stream", "reactive", "actor", "concurrency", "fraktor"]
 categories = ["concurrency", "asynchronous"]

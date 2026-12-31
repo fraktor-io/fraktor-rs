@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "BehaviorTestKit, ActorTestKit, and test probes for fraktor-rs typed actors"
 keywords = ["actor", "typed", "testing", "testkit", "fraktor"]
 categories = ["development-tools::testing", "concurrency"]

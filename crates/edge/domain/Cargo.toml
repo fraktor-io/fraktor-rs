@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Pure no_std zero-alloc domain models and decision logic for fraktor-edge"
 keywords = ["actor", "edge", "embedded", "no-std", "fraktor"]
 categories = ["concurrency", "embedded", "no-std"]

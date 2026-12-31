@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "no_std sans-IO port traits for the fraktor-rs Artery remote kernel"
 keywords = ["actor", "remoting", "ports", "no-std", "fraktor"]
 categories = ["concurrency", "network-programming", "no-std"]

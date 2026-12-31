@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Single-threaded browser WebAssembly host adapter for fraktor-rs actors"
 keywords = ["actor", "wasm", "webassembly", "adaptor", "fraktor"]
 categories = ["concurrency", "asynchronous", "wasm"]
