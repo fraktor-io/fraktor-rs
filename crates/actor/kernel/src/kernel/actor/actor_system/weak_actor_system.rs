@@ -40,6 +40,7 @@ use crate::kernel::actor::scheduler::{Scheduler, SystemScheduler, TaskExecutor};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::{ActorError, SupervisorStrategy};
 use crate::kernel::actor::Props;
+use crate::kernel::execution_host;
 use crate::kernel::executor::BoundaryGate;
 use crate::kernel::executor::Executor;
 use crate::kernel::executor::ShardBoundary;
@@ -432,6 +433,21 @@ impl WeakActorSystem {
       || Self::create_extension::<E>(self, create),
       on_complete,
     )
+  }
+
+  /// Names the execution context of the caller as the kernel does: by the
+  /// execution host, or else by the boundary of the system
+  /// (`ShardBoundary::reentry_context_id`).
+  ///
+  /// Returns `None` when neither names it, and never `Some(usize::MAX)`. Once
+  /// nothing of the system is left, the execution host alone names the caller.
+  #[doc(hidden)]
+  #[must_use]
+  pub fn caller_context_id(&self) -> Option<usize> {
+    match self.upgrade_optional() {
+      | Some(executor) => executor.effective_context_id(),
+      | None => execution_host::context_id(),
+    }
   }
 
   fn register_extension_using<E: ExtensionId>(

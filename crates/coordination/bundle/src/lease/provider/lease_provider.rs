@@ -78,8 +78,8 @@ impl LeaseProvider {
   ///
   /// Fails when the section is missing or not valid, when it names no registered implementation, or
   /// when the implementation fails. The last two are logged as an error. An implementation that
-  /// looks up the lease that it is making gets [`LeaseProviderError::RecursiveLookup`]. On a host
-  /// that does not name its execution contexts, that lookup never returns.
+  /// looks up the lease that it is making gets [`LeaseProviderError::RecursiveLookup`]. When neither
+  /// the execution host nor the boundary of the system names the caller, that lookup never returns.
   pub fn get_lease(
     &self,
     lease_name: &str,
@@ -91,9 +91,10 @@ impl LeaseProvider {
       config_path: config_path.to_owned(),
       owner_name: owner_name.to_owned(),
     };
+    let caller = self.system.caller_context_id();
     loop {
       let slot = self.slot(&key);
-      let answer = slot.get_or_create(|| self.make_lease(&key));
+      let answer = slot.get_or_create(caller, || self.make_lease(&key));
       let retired = match &answer {
         // The slot is still in use: a caller further up this stack makes the lease.
         | Some(Ok(_) | Err(LeaseProviderError::RecursiveLookup)) => false,

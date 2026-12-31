@@ -39,6 +39,7 @@ use fraktor_coordination::lease::{
   provider::{LeaseProvider, LeaseProviderError},
   Lease, LeaseError, LeaseSettings,
 };
+use itf::Value;
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result as QuintResult, State, Step,
@@ -46,8 +47,8 @@ use quint_connect::{
 use serde::Deserialize;
 
 use crate::{
-  cached_walks,
-  host::{watch_this_thread, Resource, ResourceLease, SleepWatch, TestSystem},
+  cached_walks::{self, CachedStep},
+  host::{name_this_thread_by, watch_this_thread, NamedBy, Resource, ResourceLease, SleepWatch, TestSystem},
 };
 
 const SPEC: &str = "specs/boundary/lease_construction_boundary.qnt";
@@ -218,12 +219,14 @@ impl SleepWatch for Sleeper {
 struct Real {
   provider: Arc<LeaseProvider>,
   stage: Arc<Stage>,
+  /// Who names the threads of the callers.
+  named_by: NamedBy,
   threads: Vec<JoinHandle<()>>,
   _system: TestSystem,
 }
 
 impl Real {
-  fn new() -> Self {
+  fn new(named_by: NamedBy) -> Self {
     let stage = Arc::new(Stage::default());
     let implementation = Arc::clone(&stage);
     let setup = CoordinationSetup::new()
@@ -231,7 +234,7 @@ impl Real {
       .with_lease_config(CONFIG_PATH, LeaseConfig::new().with_lease_class("Staged"));
     let system = TestSystem::new(setup);
     let provider = LeaseProvider::get(&system.system.downgrade()).expect("the provider");
-    Self { provider, stage, threads: Vec::new(), _system: system }
+    Self { provider, stage, named_by, threads: Vec::new(), _system: system }
   }
 
   fn ask(&mut self) {
@@ -244,7 +247,9 @@ impl Real {
       return;
     }
     let (stage, provider) = (Arc::clone(&self.stage), Arc::clone(&self.provider));
+    let named_by = self.named_by;
     let caller = thread::spawn(move || {
+      name_this_thread_by(named_by);
       let sleeper = Sleeper { stage: Arc::clone(&stage), thread: thread::current().id() };
       watch_this_thread(Arc::new(sleeper));
       stage.look_up(&provider);
@@ -300,7 +305,29 @@ struct Seen {
 enum Phase {
   Vacant,
   Making,
+  WaitsForItself,
   Made,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(tag = "tag")]
+enum Naming {
+  #[serde(rename = "ByHost")]
+  Host,
+  #[serde(rename = "ByBoundary")]
+  Boundary,
+  #[serde(rename = "ByNobody")]
+  Nobody,
+}
+
+impl From<Naming> for NamedBy {
+  fn from(naming: Naming) -> Self {
+    match naming {
+      | Naming::Host => Self::Host,
+      | Naming::Boundary => Self::Boundary,
+      | Naming::Nobody => Self::Nobody,
+    }
+  }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -330,6 +357,8 @@ impl From<Model> for Shown {
   fn from(Model { phase, waiting, refused, seen }: Model) -> Self {
     let Seen { asked, begun, made, found, failed, unwound } = seen;
     let making = usize::from(phase == Phase::Making);
+    // A maker that waits for itself sleeps as every other caller does.
+    let waiting = waiting + usize::from(phase == Phase::WaitsForItself);
     Self { making, waiting, refused, asked, begun, made, found, failed, unwound }
   }
 }
@@ -413,14 +442,23 @@ struct ReplayDriver {
   trail: Rc<RefCell<Trail>>,
 }
 
+/// Finds what a step has picked, in a walk of `quint` or in a cached one.
+type Picks<'a> = &'a dyn Fn(&str) -> Option<&'a Value>;
+
+fn naming(picks: Picks<'_>) -> NamedBy {
+  let naming = picks("naming").expect("init picks who names the callers");
+  Naming::deserialize(naming.clone()).expect("a naming of the model").into()
+}
+
 impl ReplayDriver {
   fn play(&mut self, action: &str) {
     match action {
-      | "ask" | "mutantRefusalFreesKey" | "mutantPanicKeepsKey" => self.real.ask(),
-      | "askAgainInside" => self.real.order(Order::AskAgain),
+      | "ask" | "mutantRefusalFreesKey" | "mutantPanicKeepsKey" | "mutantUnnamedCallerIsRefused" => self.real.ask(),
+      | "askAgainInside" | "askAgainUnnamed" | "mutantBoundaryNameIsIgnored" => self.real.order(Order::AskAgain),
       | "makeLease" | "mutantSleepsAfterLease" => self.real.order(Order::Make),
       | "failToMake" | "mutantSleepsAfterFailure" => self.real.order(Order::Fail),
       | "unwindMaker" | "mutantSleepsAfterPanic" => self.real.order(Order::Panic),
+      | "rest" => {},
       | other => panic!("unexpected Quint action: {other}"),
     }
     self.shown = self.real.shown();
@@ -429,8 +467,13 @@ impl ReplayDriver {
   /// Names what the callers were doing when `action` was taken.
   fn situation(&self, action: &str) -> String {
     let Shown { making, waiting, made, .. } = self.shown;
+    let named_by = self.real.named_by;
     let refused = if self.refused_now { " after a refusal" } else { "" };
     match (making, made) {
+      | (1, _) if matches!((action, named_by), ("ask", NamedBy::Nobody) | ("askAgainInside", NamedBy::Boundary)) => {
+        format!("{action}, named by {named_by:?}, {waiting} waiting{refused}")
+      },
+      | (0, 0) if waiting > 0 => format!("{action}, the maker waits for itself, {waiting} waiting"),
       | (0, 0) if self.unwound_last => format!("{action}, nobody makes it after a panic"),
       | (0, 0) => format!("{action}, nobody makes it"),
       | (0, _) => format!("{action}, it is made"),
@@ -438,7 +481,7 @@ impl ReplayDriver {
     }
   }
 
-  fn take(&mut self, action: &str) {
+  fn take(&mut self, action: &str, picks: Picks<'_>) {
     let begins = action == "init";
     let diverged = {
       let mut trail = self.trail.borrow_mut();
@@ -448,7 +491,7 @@ impl ReplayDriver {
       trail.diverged
     };
     if begins {
-      self.real = Real::new();
+      self.real = Real::new(naming(picks));
       self.shown = self.real.shown();
       self.refused_now = false;
       self.unwound_last = false;
@@ -464,9 +507,9 @@ impl ReplayDriver {
   fn replay_cached(mut self, step: &str) {
     let steps = cached_walks::steps("lease_construction_boundary", step);
     let taken = steps.len();
-    for step in steps {
-      self.take(&step.action);
-      let Observed { state: model, .. } = Observed::deserialize(step.state).expect("a state of the model");
+    for CachedStep { action, picks, state } in steps {
+      self.take(&action, &|name| picks.get(name));
+      let Observed { state: model, .. } = Observed::deserialize(state).expect("a state of the model");
       self.trail.borrow_mut().compare(model, self.shown);
     }
     cached_walks::record_evidence(SPEC, taken);
@@ -477,7 +520,7 @@ impl Driver for ReplayDriver {
   type State = Observed;
 
   fn step(&mut self, step: &Step) -> QuintResult {
-    self.take(&step.action_taken);
+    self.take(&step.action_taken, &|name| step.nondet_picks.get(name));
     Ok(())
   }
 }
@@ -491,7 +534,7 @@ impl State<ReplayDriver> for Observed {
 fn replay(step: &str, max_samples: usize, max_steps: usize) -> Trail {
   let trail = Rc::new(RefCell::new(Trail::default()));
   let driver = ReplayDriver {
-    real: Real::new(),
+    real: Real::new(NamedBy::Host),
     shown: Shown::default(),
     refused_now: false,
     unwound_last: false,
@@ -520,7 +563,7 @@ fn replay(step: &str, max_samples: usize, max_steps: usize) -> Trail {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn lease_construction_matches_quint() {
-  let trail = replay("step", 60, 14);
+  let trail = replay("step", 120, 14);
   assert!(trail.divergences.is_empty(), "the real provider left the model: {:#?}", trail.divergences);
   let needed = [
     "ask, nobody makes it",
@@ -533,6 +576,12 @@ fn lease_construction_matches_quint() {
     "failToMake, 0 waiting",
     "failToMake, 2 waiting",
     "failToMake, 2 waiting after a refusal",
+    "askAgainInside, 2 waiting",
+    "askAgainInside, named by Boundary, 2 waiting",
+    "ask, named by Nobody, 1 waiting",
+    "askAgainUnnamed, 0 waiting",
+    "askAgainUnnamed, 2 waiting",
+    "ask, the maker waits for itself, 1 waiting",
     "unwindMaker, 0 waiting",
     "unwindMaker, 2 waiting",
     "unwindMaker, 2 waiting after a refusal",
@@ -546,12 +595,14 @@ fn lease_construction_matches_quint() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn lease_construction_rejects_each_mutant() {
-  let mutants: [(&str, &[&str]); 5] = [
+  let mutants: [(&str, &[&str]); 7] = [
     ("RefusalFreesKey", &["begun", "waiting"]),
     ("SleepsAfterLease", &["found", "waiting"]),
     ("SleepsAfterFailure", &["begun", "making", "waiting"]),
     ("SleepsAfterPanic", &["begun", "making", "waiting"]),
     ("PanicKeepsKey", &["begun", "making", "waiting"]),
+    ("BoundaryNameIsIgnored", &["refused", "waiting"]),
+    ("UnnamedCallerIsRefused", &["refused", "waiting"]),
   ];
   for (name, fields) in mutants {
     let trail = replay(&format!("mutantStep{name}"), 10, 8);

@@ -1,0 +1,27 @@
+category: Temporary (goes when every host names its callers)
+topic: A lookup of a lease from inside its own creation, when nothing names the caller
+pekko_source: >-
+  `coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:65-66`
+  (`internalGetLease` makes the lease inside `leases.computeIfAbsent`, on the `ConcurrentHashMap` of :47). A lookup
+  of the same lease from inside its constructor throws `IllegalStateException` ("Recursive update"), and a lookup
+  from another thread waits until the lease is made
+current_behavior: >-
+  `LeaseProvider::get_lease` knows the caller by the name that the execution host gives it
+  (`ExecutionHost::context_id`), or else by the name that the boundary of the system gives it
+  (`ShardBoundary::reentry_context_id`). With either name a lookup from inside the creation fails with
+  `LeaseProviderError::RecursiveLookup`, and a lookup of another caller waits, as in Pekko. The hosts for std and wasm
+  name every caller. The host for embassy does so unless the application registers a provider that does not.
+  When neither gives a name, the provider cannot tell a lookup from inside the creation from one of another caller. It
+  lets both wait. So the lookup from inside waits for itself and never returns. On a host that cannot block its callers
+  it spins. A refusal instead would fail every caller that only has to wait for another one, and Pekko waits there.
+  The owner approved this rule (2027-01-01, #3938).
+  `lease_lookup_naming_test.rs` tests both lookups with each source of the name, and the replay of
+  `lease_construction_boundary.qnt` plays them. docs/pekko-differences/1767-no-std-reentry.yaml and
+  docs/pekko-differences/2535-no-std-logging-guard-reentry.yaml record the same constraint for the bounded blocking
+  queue and for the loggers of `EventStream`.
+issue: '#2741'
+resolution_plan: >-
+  #2741 examines whether `ExecutionHost::context_id` can return a `usize` instead of an `Option<usize>` on
+  every target. Then no caller is without a name, a lookup from inside the creation is refused as in Pekko, and this
+  entry is deleted.
+status: open

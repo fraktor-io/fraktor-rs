@@ -27,7 +27,7 @@
 //! execution host.
 
 use std::{
-  cell::RefCell,
+  cell::{Cell, RefCell},
   future::{ready, Future},
   mem,
   panic::{self, AssertUnwindSafe},
@@ -135,8 +135,27 @@ struct Host;
 static CONTEXTS: AtomicUsize = AtomicUsize::new(1);
 static DRAWN: AtomicUsize = AtomicUsize::new(1);
 
+/// Who tells the kernel which thread calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NamedBy {
+  Host,
+  /// The host names nobody, as one for `no_std` may, and the boundary of the system does.
+  Boundary,
+  Nobody,
+}
+
 thread_local! {
   static CONTEXT: usize = CONTEXTS.fetch_add(1, Ordering::Relaxed);
+  static NAMED_BY: Cell<NamedBy> = const { Cell::new(NamedBy::Host) };
+}
+
+/// Lets `named_by` name this thread from now on.
+pub(crate) fn name_this_thread_by(named_by: NamedBy) {
+  NAMED_BY.set(named_by);
+}
+
+fn name_from(named_by: NamedBy) -> Option<usize> {
+  (NAMED_BY.get() == named_by).then(|| CONTEXT.with(|id| *id))
 }
 
 impl ExecutionHost for Host {
@@ -149,7 +168,7 @@ impl ExecutionHost for Host {
   }
 
   fn context_id(&self) -> Option<usize> {
-    Some(CONTEXT.with(|id| *id))
+    name_from(NamedBy::Host)
   }
 
   fn new_wait_signal(&self) -> Option<Box<dyn WakeSignal>> {
@@ -177,7 +196,7 @@ struct Boundary;
 
 impl ShardBoundary for Boundary {
   fn reentry_context_id(&self) -> Option<usize> {
-    Host.context_id()
+    name_from(NamedBy::Boundary)
   }
 
   fn close(&self) {}

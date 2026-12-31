@@ -7,10 +7,15 @@
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:47, coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:63-97
 // spec: coordination/src/test/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProviderSpec.scala:105-109
-// Differences: none.
+// Differences: when nothing names the callers, the maker that looks its own lease up waits for itself and is not refused
+// (2027-01-01, #3938). Open until #2741 (docs/pekko-differences/3938-no-std-lease-reentry.yaml).
 //
 // Every lookup here has the same key. `computeIfAbsent` makes the lease of a key once, so a second caller waits.
 // Who makes it next after a failure is not said, so the model counts the callers and does not name them.
+//
+// `computeIfAbsent` knows the thread that calls. Here the execution host names the caller, or else the boundary of the
+// actor system does. The maker is refused its own lease whichever of the two names it. When neither does, its lookup
+// looks the same as one of another caller, which has to wait.
 module lease_construction_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:65-97
   type Contract = { asked: int, begun: int, made: int, found: int, failed: int, unwound: int }
@@ -59,17 +64,22 @@ module lease_construction_boundary {
   pure val MAX_WAITING = 2
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:65
-  type Phase = Vacant | Making | Made
+  // `WaitsForItself` is the difference: the maker sleeps until it has made the lease itself.
+  type Phase = Vacant | Making | WaitsForItself | Made
+
+  // fraktor-added: who names the callers. The host comes first, so with `ByBoundary` the host names nobody.
+  type Naming = ByHost | ByBoundary | ByNobody
 
   // fraktor-added: one record. `waiting` counts the callers that sleep until the maker has ended, `refused` the lookups
   // of the maker for the lease that it makes, and `seen` is the state of the contract.
-  type State = { phase: Phase, waiting: int, refused: int, seen: contract::Contract }
+  type State = { naming: Naming, phase: Phase, waiting: int, refused: int, seen: contract::Contract }
 
   // fraktor-added: the one state variable.
   var state: State
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:47
-  pure val initial: State = { phase: Vacant, waiting: 0, refused: 0, seen: contract::initial }
+  pure def initial(naming: Naming): State =
+    { naming: naming, phase: Vacant, waiting: 0, refused: 0, seen: contract::initial }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:65
   pure def afterAsk(s: State): State = {
@@ -77,6 +87,7 @@ module lease_construction_boundary {
     match s.phase {
       | Vacant => { ...s, phase: Making, seen: contract::begin(asked) }
       | Making => { ...s, waiting: s.waiting + 1, seen: asked }
+      | WaitsForItself => { ...s, waiting: s.waiting + 1, seen: asked }
       | Made => { ...s, seen: contract::find(asked, 1) }
     }
   }
@@ -88,7 +99,19 @@ module lease_construction_boundary {
     else { ...s, phase: Vacant, seen: ended }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:47
-  action init: bool = state' = initial
+  action init: bool = {
+    nondet naming = Set(ByHost, ByBoundary, ByNobody).oneOf()
+    state' = initial(naming)
+  }
+
+  // fraktor-added: as `init`, but only with callers that the boundary names.
+  action initByBoundary: bool = state' = initial(ByBoundary)
+
+  // fraktor-added: as `init`, but only with callers that nothing names.
+  action initByNobody: bool = state' = initial(ByNobody)
+
+  // fraktor-added: as `init`, but only with callers that the host names.
+  action initByHost: bool = state' = initial(ByHost)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:63-65
   action ask: bool = all {
@@ -100,6 +123,7 @@ module lease_construction_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:65
   action askAgainInside: bool = all {
     state.phase == Making,
+    state.naming != ByNobody,
     state' = { ...state, refused: state.refused + 1 },
   }
 
@@ -127,8 +151,22 @@ module lease_construction_boundary {
     state' = withoutLease(state, contract::unwind(state.seen)),
   }
 
+  // fraktor-added: the difference. Nothing tells the maker from another caller, so its lookup waits as theirs do.
+  action askAgainUnnamed: bool = all {
+    state.phase == Making,
+    state.naming == ByNobody,
+    state' = { ...state, phase: WaitsForItself },
+  }
+
+  // fraktor-added: nothing happens any more once the maker waits for itself and every other caller waits, too.
+  action rest: bool = all {
+    state.phase == WaitsForItself,
+    state.waiting == MAX_WAITING,
+    state' = state,
+  }
+
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { ask, askAgainInside, makeLease, failToMake, unwindMaker }
+  action step: bool = any { ask, askAgainInside, askAgainUnnamed, makeLease, failToMake, unwindMaker, rest }
 
   // fraktor-added: negative control, a refused lookup frees the key, so the next caller makes a second lease.
   action mutantRefusalFreesKey: bool = all {
@@ -166,25 +204,48 @@ module lease_construction_boundary {
     state' = { ...state, waiting: state.waiting + 1, seen: contract::ask(state.seen) },
   }
 
+  // fraktor-added: negative control, the name that the boundary gives is not used, so the maker waits for itself.
+  action mutantBoundaryNameIsIgnored: bool = all {
+    state.naming == ByBoundary,
+    state.phase == Making,
+    state' = { ...state, waiting: state.waiting + 1 },
+  }
+
+  // fraktor-added: negative control, a caller without a name counts as the maker, so another caller is refused and does
+  // not wait.
+  action mutantUnnamedCallerIsRefused: bool = all {
+    state.phase == Making,
+    state.naming == ByNobody,
+    state' = { ...state, refused: state.refused + 1, seen: contract::ask(state.seen) },
+  }
+
   // fraktor-added: next-state relation with `mutantRefusalFreesKey`.
-  action mutantStepRefusalFreesKey: bool = any { ask, askAgainInside, mutantRefusalFreesKey }
+  action mutantStepRefusalFreesKey: bool = any { step, mutantRefusalFreesKey }
 
   // fraktor-added: next-state relation with `mutantSleepsAfterLease`.
-  action mutantStepSleepsAfterLease: bool = any { ask, askAgainInside, mutantSleepsAfterLease }
+  action mutantStepSleepsAfterLease: bool = any { step, mutantSleepsAfterLease }
 
   // fraktor-added: next-state relation with `mutantSleepsAfterFailure`.
-  action mutantStepSleepsAfterFailure: bool = any { ask, askAgainInside, mutantSleepsAfterFailure }
+  action mutantStepSleepsAfterFailure: bool = any { step, mutantSleepsAfterFailure }
 
   // fraktor-added: next-state relation with `mutantSleepsAfterPanic`.
-  action mutantStepSleepsAfterPanic: bool = any { ask, askAgainInside, mutantSleepsAfterPanic }
+  action mutantStepSleepsAfterPanic: bool = any { step, mutantSleepsAfterPanic }
 
   // fraktor-added: next-state relation with `mutantPanicKeepsKey`.
-  action mutantStepPanicKeepsKey: bool = any { ask, askAgainInside, unwindMaker, mutantPanicKeepsKey }
+  action mutantStepPanicKeepsKey: bool = any { step, mutantPanicKeepsKey }
+
+  // fraktor-added: next-state relation with `mutantBoundaryNameIsIgnored`.
+  action mutantStepBoundaryNameIsIgnored: bool = any { step, mutantBoundaryNameIsIgnored }
+
+  // fraktor-added: next-state relation with `mutantUnnamedCallerIsRefused`.
+  action mutantStepUnnamedCallerIsRefused: bool = any { step, mutantUnnamedCallerIsRefused }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:65-97
   val invariant: bool = and {
     contractHolds(state.seen, state.waiting),
-    state.phase == Making iff contract::making(state.seen) == 1,
+    (state.phase == Making or state.phase == WaitsForItself) iff contract::making(state.seen) == 1,
+    state.phase == WaitsForItself implies state.naming == ByNobody,
+    state.refused > 0 implies state.naming != ByNobody,
     state.phase == Made iff state.seen.made == 1,
   }
 
@@ -195,10 +256,16 @@ module lease_construction_boundary {
     .then(ask).expect(state.seen.found == 4 and state.seen.begun == 1 and invariant)
 
   // fraktor-added: a refused lookup leaves the maker and those who wait as they are.
-  run refusalKeepsTheMakerTest = init
+  run refusalKeepsTheMakerTest = initByHost
     .then(ask).then(askAgainInside).then(ask)
     .expect(state.refused == 1 and state.waiting == 1 and state.seen.begun == 1 and invariant)
     .then(makeLease).expect(state.seen.found == 2 and invariant)
+
+  // fraktor-added: the name that the boundary gives is enough for the refusal, and another caller still waits.
+  run boundaryNameRefusesTheMakerTest = initByBoundary
+    .then(ask).then(ask).then(askAgainInside)
+    .expect(state.refused == 1 and state.waiting == 1 and state.seen.begun == 1 and invariant)
+    .then(makeLease).expect(state.waiting == 0 and state.seen.found == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:65-97
   run oneWaiterTriesAgainTest = init
@@ -208,8 +275,19 @@ module lease_construction_boundary {
     .then(unwindMaker).expect(state.phase == Vacant and invariant)
     .then(ask).then(makeLease).expect(state.seen.found == 1 and invariant)
 
+  // fraktor-added: the difference. Without a name the maker waits for itself, and another caller waits as in Pekko.
+  run unnamedMakerWaitsForItselfTest = initByNobody
+    .then(ask).then(askAgainUnnamed).then(ask).then(ask)
+    .expect(state.phase == WaitsForItself and state.refused == 0 and state.waiting == 2 and invariant)
+    .then(rest).expect(state.seen.found == 0 and invariant)
+
+  // fraktor-added: without a name another caller still waits for the maker and gets its lease.
+  run unnamedCallerWaitsTest = initByNobody
+    .then(ask).then(ask).expect(state.waiting == 1 and state.refused == 0 and invariant)
+    .then(makeLease).expect(state.waiting == 0 and state.seen.found == 2 and invariant)
+
   // fraktor-added: the negative control breaks the contract.
-  run mutantRefusalFreesKeyTest = init
+  run mutantRefusalFreesKeyTest = initByHost
     .then(ask).then(askAgainInside).then(mutantRefusalFreesKey).expect(not(invariant))
 
   // fraktor-added: the negative control breaks the contract.
@@ -223,4 +301,12 @@ module lease_construction_boundary {
 
   // fraktor-added: the negative control breaks the contract.
   run mutantPanicKeepsKeyTest = init.then(ask).then(unwindMaker).then(mutantPanicKeepsKey).expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the contract.
+  run mutantBoundaryNameIsIgnoredTest = initByBoundary
+    .then(ask).then(mutantBoundaryNameIsIgnored).expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the contract.
+  run mutantUnnamedCallerIsRefusedTest = initByNobody
+    .then(ask).then(mutantUnnamedCallerIsRefused).expect(not(invariant))
 }
