@@ -1,0 +1,18 @@
+{
+  "issue": 3974,
+  "behavior": "The persistence setup of a user and the actor system that gets it drop the plugin factories, the event adapters, the durable state stores and their factories, and the response of the default overflow strategy one by one, so two values that panic as they are dropped do not end the process. The end of one of the two owners drops nothing that the other one still has, and a second look-up makes no second adapter or store. A persistent actor drops its behavior and the response of its own overflow strategy one by one as well. Pekko leaves such values to the garbage collector (Pekko v2.0.0 Persistence.scala:255-266,386-451, PersistencePlugin.scala:57-81, DurableStateStoreRegistry.scala:57-107, EventAdapters.scala:32-108, Eventsourced.scala:222-236)",
+  "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+  "module": "persistence_plugin_drop_boundary",
+  "run": "systemEndsLastTest",
+  "replay": "persistence-plugin-drop",
+  "evidence": {
+    "operation": "A setup holds two plugin factories, two adapter factories, two store factories and a response. Every value panics as it is dropped. An actor system gets the setup, makes the adapters and the stores, and runs a persistent actor with a response of its own. The test releases the setup, and the system ends, in any order",
+    "observation": "Each value is dropped once with its last owner and none before, only the panic of the actor's behavior is an Error, and another system goes on. The eight broken models differ at their own step, action and field",
+    "pending": {
+      "quint": "Locally, quint test passes all 6 runs, the invariant holds in 10,000 random walks of 20 steps, and quint verify finds no violation in 6 steps. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, plugin_drops_follow_the_cached_runs passes at time factors 1 and 3 on the registered traces. The URL of the CI job of the live replay is filled in after the merge.",
+      "rust": "Locally, plugin_drops_reject_each_cached_mutant names the step, the action and the field of each broken model. The URL of the CI job of the live replay is filled in after the merge.",
+      "before_fix": "Locally, on the code before the fix, 10 of the 15 child processes of plugin_drop::child_process_test fail, 7 of them with SIGABRT, `panic in a destructor during cleanup`, and 3 because the panic of one drop escapes. The five that pass hold only plugin factories or store factories, which are fixed already. The cached replays end with the same abort. The URL of a CI job is not available for that state."
+    }
+  }
+}

@@ -21,4 +21,5 @@ mod child_process;
 mod child_process_test;
 mod notes;
 mod part;
+mod replay;
 mod stage;

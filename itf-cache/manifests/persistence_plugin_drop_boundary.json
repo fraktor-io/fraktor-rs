@@ -1,0 +1,157 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "persistence_plugin_drop_boundary/actorStopsTest": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/actorStopsTest.itf.json",
+      "kind": "test",
+      "test": "actorStopsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "92196b3522807cc191d21e129acd2b3a70c4f81e14a88062b7c3891357e46c07"
+    },
+    "persistence_plugin_drop_boundary/mutant/BugActorLeavesItsResponse": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/mutant/BugActorLeavesItsResponse.itf.json",
+      "kind": "test",
+      "test": "actorStopsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "9ccf9ce82a4af3423f6831cc9d7675a5dfa0a4cb04d1bc83507bb606d015d10f"
+    },
+    "persistence_plugin_drop_boundary/mutant/BugLookUpDropsAdapters": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/mutant/BugLookUpDropsAdapters.itf.json",
+      "kind": "test",
+      "test": "secondLookUpMakesNothingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "7edbdb85d0ff455acba42466a75436355c91e570a31e3df9105df50e89680d71"
+    },
+    "persistence_plugin_drop_boundary/mutant/BugPanicIsPublished": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/mutant/BugPanicIsPublished.itf.json",
+      "kind": "test",
+      "test": "nothingIsMadeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "c2f2a2b4d63d8fdff2f1bb502f2cd1c7bc8f560496d8255a655a38edccd0e503"
+    },
+    "persistence_plugin_drop_boundary/mutant/BugPanicLeavesTheRest": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/mutant/BugPanicLeavesTheRest.itf.json",
+      "kind": "test",
+      "test": "setupIsUnusedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "67a83ac2a19e8cf348a2a212fc361f3cef334d80a185d7ad184332d401ecb00c"
+    },
+    "persistence_plugin_drop_boundary/mutant/BugSecondPanicAborts": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/mutant/BugSecondPanicAborts.itf.json",
+      "kind": "test",
+      "test": "systemEndsLastTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "fcc4463f3576dc6300ce3a48f18ba942df1c837c3aa0d46c99a5e5e1db72fdd0"
+    },
+    "persistence_plugin_drop_boundary/mutant/BugSetupTakesTheSystem": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/mutant/BugSetupTakesTheSystem.itf.json",
+      "kind": "test",
+      "test": "systemEndsLastTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "61173a2a798ddf1475dcac2e5f2f205d2985b4ae36a3f9b5bf1e0bc5a6dd0f26"
+    },
+    "persistence_plugin_drop_boundary/mutant/BugStoresOutliveTheSystem": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/mutant/BugStoresOutliveTheSystem.itf.json",
+      "kind": "test",
+      "test": "setupEndsLastTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "36ea70cfe16cc4fde0447f6ba06d0c229ebbd9ad18c8103e03aaca3c96133d2f"
+    },
+    "persistence_plugin_drop_boundary/mutant/BugSystemTakesTheSetup": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/mutant/BugSystemTakesTheSetup.itf.json",
+      "kind": "test",
+      "test": "setupEndsLastTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "297e083dc05df563edb3a7861b1155b67795efb51af4932227450a887d924a8c"
+    },
+    "persistence_plugin_drop_boundary/nothingIsMadeTest": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/nothingIsMadeTest.itf.json",
+      "kind": "test",
+      "test": "nothingIsMadeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "19c2b3f952ee8c5391de4f103c95f5103f71a25088ef75a2f5bc1334caa83e9e"
+    },
+    "persistence_plugin_drop_boundary/secondLookUpMakesNothingTest": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/secondLookUpMakesNothingTest.itf.json",
+      "kind": "test",
+      "test": "secondLookUpMakesNothingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "47c2684c7cd5980237526f5c83b718cb764a67b5b9a263656c5288ffcb4d73b4"
+    },
+    "persistence_plugin_drop_boundary/setupEndsLastTest": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/setupEndsLastTest.itf.json",
+      "kind": "test",
+      "test": "setupEndsLastTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "5b07a0d2dd8578489da740bca7ac83cc52f2aebce64a4d6bcd5a67c2f3b1e6e2"
+    },
+    "persistence_plugin_drop_boundary/setupIsUnusedTest": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/setupIsUnusedTest.itf.json",
+      "kind": "test",
+      "test": "setupIsUnusedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "e4c0248ff0cc567da3c20d27c03eea74bda87106a0f61ffef07aad69681fff5c"
+    },
+    "persistence_plugin_drop_boundary/step": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/step.itf.json",
+      "kind": "run",
+      "step": "step",
+      "seed": "0x739",
+      "max_samples": 40,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "1160e9def9d418758981d56527c8aa9d9fbc338e98fce5b4c0cb71372f82ac31"
+    },
+    "persistence_plugin_drop_boundary/systemEndsLastTest": {
+      "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_drop_boundary/systemEndsLastTest.itf.json",
+      "kind": "test",
+      "test": "systemEndsLastTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "bf37cdd9f9dcfe14c35dfb308b3f9d3d64a5cab3b2cbde919e92ece50d03b4d2",
+      "itf_json_hash": "4201306f0879ac858008fde6ddf806abb8ccc586fdd67db1b86ac6e07fb25db8"
+    }
+  }
+}
