@@ -103,12 +103,15 @@ fn testkit_dead_letter_warning_prints_only_unfiltered_events() {
   for muted in ["ordinary muted warning", "letter muted at first stage", "letter muted at second stage"] {
     assert!(!stdout.contains(muted), "printed muted warning {muted}:\n{stdout}");
   }
-  for expected in [
-    "[ERROR] [sample] boom\nTestCause\n",
-    "[ERROR] [AUDIT] [sample][requestId:7][user:alice] request failed\nDiagnosticCause: permission denied\n",
-  ] {
-    assert_eq!(stdout.matches(expected).count(), 1, "expected {expected:?} once in stdout:\n{stdout}");
-  }
+  // The line, the class of the cause, and its frames (Logging.scala:1168-1173).
+  let (_, boom) =
+    stdout.split_once(" [sample] boom\nTestCause\n").unwrap_or_else(|| panic!("no stack trace:\n{stdout}"));
+  assert!(boom.trim_start().starts_with("0: "), "the frames follow the class:\n{stdout}");
+  // `DiagnosticError` has no time, no thread, and no stack trace.
+  let diagnostic =
+    "[ERROR] [AUDIT][] [] [sample][requestId:7][user:alice] request failed (DiagnosticCause: permission \
+                    denied)\n";
+  assert_eq!(stdout.matches(diagnostic).count(), 1, "expected {diagnostic:?} once in stdout:\n{stdout}");
 }
 
 fn exercise_warning_output() {
