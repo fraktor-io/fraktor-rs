@@ -214,3 +214,40 @@ fn a_forced_end_drops_each_value_by_itself() {
   assert_eq!(fixture.dropped(), 6, "two timers, two stashed messages and two failures go");
   assert!(!fixture.executor.is_live(&actor), "the actor has ended");
 }
+
+/// The message that failed an actor goes with its cell. That of the next cell panics behind it.
+#[test]
+fn a_forced_end_drops_the_failed_message_of_each_actor_by_itself() {
+  let fixture = Fixture::new();
+  let actors = ["first", "second"].map(|name| {
+    let actor = fixture.executor.try_spawn_user(fixture.recipe(), Some(name)).unwrap();
+    let mailbox = fixture.executor.mailbox_of(&actor).unwrap();
+    let message = Message::new(Frail(Arc::clone(&fixture.dropped)));
+    let failed = FailedMessage::new(actor.no_sender(), message, 1);
+    assert!(mailbox.with_cell_mut(|cell| cell.set_failed_message(Some(failed))).is_some(), "{name} rests");
+    actor
+  });
+
+  fixture.executor.shared_arc().force_release();
+
+  assert_eq!(fixture.dropped(), 2, "each message goes, and no panic leaves the end");
+  assert!(actors.iter().all(|actor| !fixture.executor.is_live(actor)), "the actors have ended");
+}
+
+/// The messages that an actor is done with go with its cell, each by itself.
+#[test]
+fn a_forced_end_drops_the_discarded_messages_of_each_actor_by_itself() {
+  let fixture = Fixture::new();
+  for name in ["first", "second"] {
+    let actor = fixture.executor.try_spawn_user(fixture.recipe(), Some(name)).unwrap();
+    let mailbox = fixture.executor.mailbox_of(&actor).unwrap();
+    for _ in 0..2 {
+      let message = Message::new(Frail(Arc::clone(&fixture.dropped)));
+      assert!(mailbox.with_cell_mut(|cell| cell.local.discarded.push(message)).is_some(), "{name} rests");
+    }
+  }
+
+  fixture.executor.shared_arc().force_release();
+
+  assert_eq!(fixture.dropped(), 4, "each message goes, and no panic leaves the end");
+}

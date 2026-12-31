@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The drops of what an ended incarnation leaves behind (#3871), on a thread pool.
+//! The drops of what an ended incarnation leaves behind (#3871), on a thread pool. Without a
+//! failure catcher, and at a forced end, the test drives the system.
 //!
 //! Also replays `../kernel/specs/boundary/ended_incarnation_drop_boundary.qnt` against real systems.
 
@@ -22,7 +23,7 @@ mod support {
   mod ended_incarnation;
   mod replay_trail;
   mod stuck_scheduler;
-  pub(super) use ended_incarnation::{Ending, Holder, Incarnation};
+  pub(super) use ended_incarnation::{Ending, Holder, Incarnation, Raised};
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
   pub(super) use stuck_scheduler::StuckScheduler;
 }
@@ -41,12 +42,14 @@ use quint_connect::{Config as DriverConfig, Driver, Result as QuintResult, State
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
-use support::{differences_after, Compared, Differences, Ending, Fields, Holder, Incarnation, StuckScheduler, Trail};
+use support::{
+  differences_after, Compared, Differences, Ending, Fields, Holder, Incarnation, Raised, StuckScheduler, Trail,
+};
 
 const SPEC: &str = "../kernel/specs/boundary/ended_incarnation_drop_boundary.qnt";
 const MAIN: &str = "ended_incarnation_drop_boundary";
 const SEED: &str = "0x3871";
-const WALKS: (usize, usize) = (150, 4);
+const WALKS: (usize, usize) = (300, 4);
 const MUTANT_WALKS: (usize, usize) = (160, 3);
 const HOLDERS: [Holder; 5] =
   [Holder::Timers, Holder::LateTimers, Holder::Stash, Holder::ChildFailures, Holder::FailedMessage];
@@ -146,6 +149,34 @@ fn an_incarnation_drops_everything_it_keeps() {
   assert_restarted(&end_with(Ending::Restart, &HOLDERS));
 }
 
+/// The panic of the hook goes on, and those of the values behind it stay inside.
+#[test]
+fn an_unwinding_hook_takes_every_value_along() {
+  for ending in [Ending::UnwoundStop, Ending::UnwoundRestart] {
+    let mut incarnation = Incarnation::start(ending, None);
+    HOLDERS.into_iter().filter(|holder| *holder != Holder::Timers).for_each(|holder| incarnation.hold(holder));
+    incarnation.end();
+    assert_eq!(incarnation.raised(), Raised::ByHook, "{ending:?}: the first panic goes on");
+    for holder in HOLDERS {
+      let expected = if holder == Holder::Timers { 0 } else { values_in(holder) };
+      assert_eq!(incarnation.dropped(holder), expected, "{ending:?}, {holder:?}: every value is gone once");
+    }
+  }
+}
+
+/// The blocked child keeps the actor from its last hook, which would start the late timers.
+#[test]
+fn a_forced_end_drops_every_value_and_raises_nothing() {
+  let mut incarnation = Incarnation::start(Ending::ForcedEnd, None);
+  HOLDERS.into_iter().for_each(|holder| incarnation.hold(holder));
+  incarnation.end();
+  assert_eq!((incarnation.raised(), incarnation.last_hooks()), (Raised::NoPanic, 0), "nobody hears of the end");
+  for holder in HOLDERS {
+    let expected = if holder == Holder::LateTimers { 0 } else { values_in(holder) };
+    assert_eq!(incarnation.dropped(holder), expected, "{holder:?}: every value is gone once");
+  }
+}
+
 #[test]
 fn a_replaced_child_failure_is_dropped_under_the_catcher() {
   let incarnation = Incarnation::start(Ending::Stop, None);
@@ -216,6 +247,7 @@ struct Observed {
   dropped: Values,
   errors: Values,
   cancel_errors: usize,
+  raised: Raised,
   last_hooks: usize,
   parent_told: bool,
   watcher_told: bool,
@@ -229,6 +261,7 @@ impl Observed {
       dropped: Values::default(),
       errors: Values::default(),
       cancel_errors: 0,
+      raised: Raised::NoPanic,
       last_hooks: 0,
       parent_told: false,
       watcher_told: false,
@@ -242,6 +275,7 @@ impl Observed {
       dropped: Values::count(|holder| incarnation.dropped(holder)),
       errors: Values::count(|holder| incarnation.errors(holder)),
       cancel_errors: incarnation.cancel_errors(),
+      raised: incarnation.raised(),
       last_hooks: incarnation.last_hooks(),
       parent_told: incarnation.parent_is_told(),
       watcher_told: incarnation.watcher_is_told(),
@@ -265,6 +299,7 @@ impl Fields for Observed {
       ("errorsChildFailures", self.errors.child_failures.to_string()),
       ("errorsFailedMessage", self.errors.failed_message.to_string()),
       ("cancelErrors", self.cancel_errors.to_string()),
+      ("raised", format!("{:?}", self.raised)),
       ("lastHooks", self.last_hooks.to_string()),
       ("parentTold", self.parent_told.to_string()),
       ("watcherTold", self.watcher_told.to_string()),
@@ -327,7 +362,7 @@ impl ReplayDriver for IncarnationDriver {
         self.live = None;
         self.held.clear();
       },
-      | "start" => self.start(pick(step, "ending")?, pick(step, "tasks")?),
+      | "start" | "startAbnormal" => self.start(pick(step, "ending")?, pick(step, "tasks")?),
       | "mutantFailedStartEscapes" => self.start(Ending::FailedStart, Tasks::Cancellable),
       | "hold" | "holdOne" => self.hold(pick(step, "holders")?),
       | "end"
@@ -338,7 +373,11 @@ impl ReplayDriver for IncarnationDriver {
       | "mutantOneCatcherForAll"
       | "mutantLateTimersStay"
       | "mutantDropReplacesHook"
-      | "mutantHookRunsBehindStuckTask" => self.end(),
+      | "mutantHookRunsBehindStuckTask"
+      | "mutantUnwindKeepsLateTimers"
+      | "mutantDropReplacesHookPanic"
+      | "mutantForcedEndKeepsStash"
+      | "mutantForcedEndRaisesDrop" => self.end(),
       | "rest" => {},
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
@@ -400,7 +439,8 @@ fn matches_the_spec(mode: ReplayMode) {
   assert_eq!(differences, Differences::new(), "the end of an incarnation follows {MAIN}.qnt");
   for tasks in [Tasks::Cancellable, Tasks::Stuck] {
     assert!(ends.contains(&(Ending::FailedStart, tasks, Holder::Timers)), "walks fail a start with {tasks:?}");
-    for (ending, holder) in [Ending::Stop, Ending::Restart].into_iter().flat_map(|end| HOLDERS.map(|at| (end, at))) {
+    let endings = [Ending::Stop, Ending::Restart, Ending::UnwoundStop, Ending::UnwoundRestart, Ending::ForcedEnd];
+    for (ending, holder) in endings.into_iter().flat_map(|end| HOLDERS.map(|at| (end, at))) {
       assert!(ends.contains(&(ending, tasks, holder)), "walks end with {ending:?}, {tasks:?} and {holder:?}");
     }
   }
@@ -409,7 +449,7 @@ fn matches_the_spec(mode: ReplayMode) {
 type ExpectedDiff = (&'static str, &'static str, &'static str);
 
 fn rejects_each_mutant(mode: ReplayMode) {
-  let mutants: [(&str, &[ExpectedDiff]); 9] = [
+  let mutants: [(&str, &[ExpectedDiff]); 13] = [
     (
       "StopTimersEscape",
       &[
@@ -440,6 +480,10 @@ fn rejects_each_mutant(mode: ReplayMode) {
     ("LateTimersStay", &[("droppedLateTimers", "0", "2"), ("errorsLateTimers", "0", "2")]),
     ("DropReplacesHook", &[("lastHooks", "0", "1")]),
     ("HookRunsBehindStuckTask", &[("lastHooks", "1", "0")]),
+    ("UnwindKeepsLateTimers", &[("droppedLateTimers", "0", "2")]),
+    ("DropReplacesHookPanic", &[("raised", "ByValue", "ByHook")]),
+    ("ForcedEndKeepsStash", &[("droppedStash", "0", "2")]),
+    ("ForcedEndRaisesDrop", &[("raised", "ByValue", "NoPanic")]),
   ];
   for (mutant, expected) in mutants {
     let (differences, _) = replay(mode, &format!("mutantStep{mutant}"), MUTANT_WALKS);

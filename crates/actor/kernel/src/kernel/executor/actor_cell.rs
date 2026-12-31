@@ -157,7 +157,7 @@ impl CellLocalState {
 
 impl Drop for CellLocalState {
   /// Drops what no transition has taken: a hook that unwinds takes the state
-  /// lent to it along, and a system that ends by force drops its cells.
+  /// lent to it along.
   fn drop(&mut self) {
     drop(self.reset_incarnation());
   }
@@ -329,6 +329,15 @@ pub(crate) struct ActorCell {
   /// Restarts used when a parent without a child table (guardian) decides.
   #[cfg(feature = "test-support")]
   handle: Option<ActorHandle>,
+}
+
+impl Drop for ActorCell {
+  /// Drops what no stop has taken, one value at a time. A system that ends by force drops its
+  /// cells one after another, and a second panic during the unwind of a first one ends the
+  /// process. Nobody is left to hear of them (#3871).
+  fn drop(&mut self) {
+    self.clear_for_termination();
+  }
 }
 
 impl ActorCell {
