@@ -186,8 +186,7 @@ fn opens_sockets_only_at_a_selector_that_runs() {
 
   let (key, mut channel, address) = udp.bind(ANY);
   udp.bench.selector.shutdown();
-  udp.bench.has_ended();
-  assert_eq!(udp.bench.log.drain(), [IoEvent::Closed { key }]);
+  assert_eq!(udp.bench.last_events(), [IoEvent::Closed { key }]);
   assert_eq!(channel.try_send_to(b"x", address).expect_err("the socket is gone").kind(), IoErrorKind::Closed);
   let Err(error) = udp.transport.open(udp.bench.key(), udp.bench.op(), request()) else { panic!("it has ended") };
   assert_eq!((error.kind(), error.phase()), (IoErrorKind::Closed, IoPhase::Open));

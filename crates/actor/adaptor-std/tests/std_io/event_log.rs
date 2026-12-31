@@ -17,7 +17,8 @@
 //! What a selector posts, in its order.
 
 use std::collections::VecDeque;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use fraktor_actor_port::io::{IoEvent, IoEventSink};
@@ -37,16 +38,18 @@ pub struct EventLog {
 struct LogSink {
   log: Arc<EventLog>,
   hook: Hook,
-  /// Tells the test when the selector lets go of the sink.
-  _life: Arc<()>,
+  /// Hangs up when the selector lets go of the sink.
+  _life: Sender<()>,
 }
 
 impl EventLog {
-  /// A sink that calls `hook` after it has noted an event, and a handle that dies with the sink.
-  pub fn sink(log: &Arc<Self>, hook: impl Fn(&IoEvent) + Send + Sync + 'static) -> (Box<dyn IoEventSink>, Weak<()>) {
-    let life = Arc::new(());
-    let gone = Arc::downgrade(&life);
-    (Box::new(LogSink { log: Arc::clone(log), hook: Box::new(hook), _life: life }), gone)
+  /// A sink that calls `hook` after it has noted an event, and a channel that ends with the sink.
+  pub fn sink(
+    log: &Arc<Self>,
+    hook: impl Fn(&IoEvent) + Send + Sync + 'static,
+  ) -> (Box<dyn IoEventSink>, Receiver<()>) {
+    let (life, end) = channel();
+    (Box::new(LogSink { log: Arc::clone(log), hook: Box::new(hook), _life: life }), end)
   }
 
   fn events(&self) -> MutexGuard<'_, VecDeque<IoEvent>> {
