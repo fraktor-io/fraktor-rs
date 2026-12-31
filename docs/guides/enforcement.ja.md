@@ -4,7 +4,7 @@
 
 検査コマンドと各ゲートが強制する規約は、[ルールと強制手段の対応表](../../AGENTS.ja.md#ルールと強制手段の対応表)を参照する。
 
-- 手元で流すのは軽い検査（fmt・clippy・変えたところの試験・変えた `.qnt` の `quint test` と Apalache・Lean の対象の Rust を変えたときの抽出の再生成）だけにする。`check_pr.sh --full` や Lean の証明の検査などの重い検査は PR の CI で流す。PR を Draft で開く。Ready への昇格は landing automation か maintainer が行う。自分では `gh pr ready` を打たない（#632）。
+- 手元で流すのは軽い検査（fmt・clippy・変えたところの試験・変えた `.qnt` の `quint test` と Apalache・Lean の対象の Rust を変えたときの抽出の再生成）だけにする。`check_pr.sh --full` や Lean の証明の検査などの重い検査は、PR が Ready になってから PR の CI で流す。`main` 向けの Draft では Main PR CI・Lean Verify・Docs CI は動かない。PR を Draft で開く。Ready への昇格は landing automation か maintainer が行う。自分では `gh pr ready` を打たない（#632）。
 
 - `bash scripts/check_pr.sh` の既定は軽い検査である（#2363）。整形、変更した crate の clippy と試験、軽いゲート、構造検査、変更した仕様の Quint Verify、変更した Lean の対象の抽出と lint を流す。ソースを変えるとその crate の単体試験（`fraktor-actor-kernel` は `tools/kernel-source-tests` を通す）、試験のファイルを変えるとその試験、仕様を変えるとそれを再生する試験が流れる。変更した crate に依存する crate はビルドしない。
 - 軽い検査は最後に、省いた検査の一覧と、それぞれを流す CI のジョブとイベントを出す。省くのは CI のジョブが流す検査だけである。CI のどのジョブも流さない検査は軽い検査に残す。今は `fraktor-stream-kernel` の `thumbv7em-none-eabihf` 向けの検査がこれに当たる。表は `tools/xtask/xtask/src/light_check/ci_table.rs` にあり、その試験が全ての行をワークフローのファイルと突き合わせる。文書だけの変更では、CI は `scripts/select_pr_ci_jobs.py` の判定で fast-gates ジョブを飛ばす。そのとき軽い検査は、`check:aislop` と Python の試験を含め、変更が選ぶ fast gates をすべて流す。

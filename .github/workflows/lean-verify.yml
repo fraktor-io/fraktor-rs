@@ -46,8 +46,11 @@ env:
   LEAN_DIR: tools/lean
 
 jobs:
+  # A Draft pull request takes no runner: every job of this workflow is skipped, in a re-run
+  # too. `ready_for_review` starts a run of its own on the same head.
   changes:
     name: Detect Lean Changes
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     # Rendered by `xtask workflow-route render light-queue` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -388,7 +391,10 @@ jobs:
   gate:
     name: Lean Verify Gate
     needs: [changes, verify]
-    if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+    if: >-
+      ${{ always()
+        && (github.event_name == 'merge_group'
+          || github.event_name == 'pull_request' && github.event.pull_request.draft == false) }}
     permissions:
       pull-requests: read
     # Rendered by `xtask workflow-route render light-queue` from the routing table (#1319).
@@ -398,10 +404,11 @@ jobs:
         || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
-      # A pull_request and a merge group pass on the same terms (#576). A
-      # Draft PR passes with the self-hosted proofs skipped and says so (#640).
-      # As lean_verify_gate does, any other event fails, and only a pull_request
-      # takes the Draft branches (#1880).
+      # A pull_request and a merge group pass on the same terms (#576). As
+      # lean_verify_gate does, any other event fails, and only a pull_request
+      # takes the Draft branches (#1880). The `if` of this job keeps Drafts away,
+      # so nothing reaches those branches; a Draft that did would pass only with
+      # a passed detection and the proofs skipped (#640).
       - name: Require Lean Verify success
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}

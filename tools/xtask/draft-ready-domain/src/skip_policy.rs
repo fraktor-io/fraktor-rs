@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Pure skipped-check workflow-origin, cardinality, and route rules for Draft Ready.
 
+mod check_end;
 mod ci_success_tag_kind;
+mod draft_evidence;
 mod route_job_kind;
 mod workflow_origin_counts;
 
+pub use check_end::CheckEnd;
 pub use ci_success_tag_kind::CiSuccessTagKind;
+pub use draft_evidence::DraftEvidence;
 pub use route_job_kind::RouteJobKind;
 pub use workflow_origin_counts::WorkflowOriginCounts;
 
@@ -58,4 +62,32 @@ pub fn allow_route_skip(kind: RouteJobKind, docs_passed: bool, code_passed: bool
     | RouteJobKind::CodeJob | RouteJobKind::FastGatesAislop => docs_passed,
     | RouteJobKind::DocsCheck => code_passed,
   }
+}
+
+/// How one required workflow ended on a Draft head, by its gate and its first job.
+///
+/// A Draft skips every job of Main PR CI, Lean Verify and Docs CI, so both checks say so. A gate
+/// that was skipped beside a first job that ran shows a run that somebody stopped.
+pub fn draft_workflow_end(gate: CheckEnd, first_job: CheckEnd) -> CheckEnd {
+  match (gate, first_job) {
+    | (CheckEnd::Passed, CheckEnd::Passed) => CheckEnd::Passed,
+    | (CheckEnd::Skipped, CheckEnd::Skipped) => CheckEnd::Skipped,
+    | _ => CheckEnd::Unsettled,
+  }
+}
+
+/// Whether the required workflows allow the promotion of a Draft.
+///
+/// `Bug PR MBT` must have passed. Each other workflow either skipped the Draft or passed, and a
+/// Main PR CI that ran needs its code jobs or `docs-check` as well.
+pub fn draft_evidence_allows(evidence: DraftEvidence) -> bool {
+  let main_ok = match evidence.main {
+    | CheckEnd::Passed => evidence.route_passed,
+    | CheckEnd::Skipped => true,
+    | CheckEnd::Unsettled => false,
+  };
+  main_ok
+    && !matches!(evidence.lean, CheckEnd::Unsettled)
+    && !matches!(evidence.docs, CheckEnd::Unsettled)
+    && evidence.bug_passed
 }

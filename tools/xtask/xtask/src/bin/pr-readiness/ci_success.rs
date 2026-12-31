@@ -393,9 +393,12 @@ fn job(run: &Value) -> Option<Job> {
 }
 
 /// A successful suite still needs its own terminal Fraktor CI Gate. A missing job holds the run
-/// open, even beside a second run whose gate passed.
+/// open, even beside a second run whose gate passed. A Draft-time run skips the job `Run CI`, which
+/// calls ci.yml, and GitHub then lists that one check and none of the jobs behind it. Each of them
+/// was skipped with it, which gives the run the Draft-time shape that `main_state` leaves out.
 fn main_run(state: Run, named: &BTreeMap<String, Job>) -> (Run, Core) {
-  let read = |name: &str| named.get(name).copied().unwrap_or(Job::Missing);
+  let unlisted = if named.get("Run CI") == Some(&Job::Skipped) { Job::Skipped } else { Job::Missing };
+  let read = |name: &str| named.get(name).copied().unwrap_or(unlisted);
   let jobs = core(
     read("Run CI / check-tests"),
     read("Run CI / check-lints"),

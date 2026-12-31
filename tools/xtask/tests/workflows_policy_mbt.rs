@@ -1183,8 +1183,7 @@ fn rejects_draft_routing_drift() {
     ("security.yml", "&& 'Draft'", "&& 'Ready'"),
     ("quint-verify.yml", "&& 'Draft'", "&& 'Ready'"),
     ("quint-result-record.yml", marker, "true"),
-    ("docs-ci.yml", " && github.run_attempt == '1') }}", ") }}"),
-    ("docs-ci.yml", " && github.run_attempt == '1'\n            && 'false'", "\n            && 'false'"),
+    ("docs-ci.yml", "RUN_HYGIENE: ${{ needs.detect-doc-changes.outputs.run_docs_hygiene }}", "RUN_HYGIENE: 'false'"),
   ] {
     let path = workflows.join(file);
     let original = fs::read_to_string(&path).unwrap();

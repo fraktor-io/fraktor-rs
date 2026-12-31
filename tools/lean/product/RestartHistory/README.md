@@ -38,7 +38,7 @@ scripts/build.sh run bash product/RestartHistory/extract.sh          # Regenerat
 cp product/RestartHistory/.extract/Types.lean product/RestartHistory/.extract/Funs.lean product/RestartHistory/
 ```
 
-Draft PR CI (`lean-verify.yml`) runs proof and axiom checks. The next block is for reference only; do not run it locally.
+PR CI (`lean-verify.yml`) runs proof and axiom checks once the PR is Ready. The next block is for reference only; do not run it locally.
 
 ```sh
 scripts/build.sh lake build RestartHistory

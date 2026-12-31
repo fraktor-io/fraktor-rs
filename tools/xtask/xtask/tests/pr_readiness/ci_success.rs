@@ -226,7 +226,8 @@ fn jobs(kind: &str) -> [&'static str; 5] {
       ["SUCCESS", "SUCCESS", "SUCCESS", "SUCCESS", "SKIPPED"]
     },
     | "docs" => ["SKIPPED", "SKIPPED", "SKIPPED", "SKIPPED", "SUCCESS"],
-    | "skipped" => ["SKIPPED", "SKIPPED", "SUCCESS", "SKIPPED", "SKIPPED"],
+    // A Draft-time run skips the caller of ci.yml, so GitHub lists none of its jobs.
+    | "skipped" => ["none", "none", "none", "none", "none"],
     | "nocheck" => ["SUCCESS", "SUCCESS", "SUCCESS", "none", "SKIPPED"],
     | "checkrunning" => ["SUCCESS", "SUCCESS", "SUCCESS", "IN_PROGRESS", "SKIPPED"],
     | "fastskipped" => ["SUCCESS", "SUCCESS", "SKIPPED", "SUCCESS", "SKIPPED"],
@@ -253,6 +254,10 @@ fn check_runs(s: &Suite, kind: &str) -> Value {
     }
     match kind {
       | "none" | "nogate" => {},
+      | "skipped" => {
+        runs.push(run("Run CI".into(), "SKIPPED"));
+        runs.push(run("Fraktor CI Gate".into(), "SKIPPED"));
+      },
       | "gaterunning" => runs.push(run("Fraktor CI Gate".into(), "IN_PROGRESS")),
       | "gatecancelled" => runs.push(run("Fraktor CI Gate".into(), "CANCELLED")),
       | "gateskipped" => runs.push(run("Fraktor CI Gate".into(), "SKIPPED")),
@@ -316,6 +321,7 @@ fn publish(cli: &Cli, world: &[Suite], open: bool, skipped_passes: bool) -> (Str
       let (status, conclusion) = match s.state {
         | "queued" => ("QUEUED", Value::Null),
         | "running" => ("IN_PROGRESS", Value::Null),
+        | "success" if kind == "skipped" => ("COMPLETED", json!("SKIPPED")),
         | "success" => ("COMPLETED", json!("SUCCESS")),
         | "cancelled" => ("COMPLETED", json!("CANCELLED")),
         | _ => ("COMPLETED", json!("FAILURE")),

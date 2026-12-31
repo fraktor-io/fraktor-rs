@@ -15,9 +15,10 @@ use sha2::{Digest, Sha256};
 use workflows_domain::{
   accepts_workflow, action_allowed, base_syn_fault,
   contract::{
-    pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CI_SUCCESS_TAG_JOB, DRAFT_READINESS, DRAFT_ROUTES,
-    IGNORED_TEST_SHARDS, ITF_MBT_IF, LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF, QUINT_PR_CHECKS_IF,
-    QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
+    pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CI_SUCCESS_TAG_JOB, DRAFT_IDLE, DRAFT_READINESS,
+    DRAFT_ROUTES, IGNORED_TEST_SHARDS, ITF_MBT_IF, LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF,
+    QUINT_PR_CHECKS_IF, QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS,
+    SELECTOR_TIMEOUT_MINUTES,
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, short_checks_complete, should_run_workflows,
   BaseSynFault, GateCall, Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault,
@@ -537,6 +538,7 @@ fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
     if name == "claude-review.yml" {
       claude_review::check(&doc)?;
     }
+    draft_idle(name, &doc)?;
     if !events(name, &doc) {
       return Err(format!("runner or event contract changed in {name}").into());
     }
@@ -791,6 +793,22 @@ fn ready_job(name: &str, doc: &Value) -> Check {
       || job["if"] != READY_IF
     {
       return Err(error().into());
+    }
+  }
+  Ok(())
+}
+
+fn draft_idle(name: &str, doc: &Value) -> Check {
+  let Some((_, expected)) = DRAFT_IDLE.iter().find(|(file, _)| *file == name) else { return Ok(()) };
+  let jobs = doc["jobs"].as_object().ok_or_else(|| format!("{name}: missing jobs"))?;
+  if let Some(id) = jobs.keys().find(|id| !expected.iter().any(|(job, _)| job == id)) {
+    return Err(format!("{name}: job {id} has no row in DRAFT_IDLE, so a Draft may start it").into());
+  }
+  for (id, condition) in *expected {
+    let actual = jobs.get(*id).and_then(|job| job["if"].as_str());
+    let actual = actual.map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "));
+    if actual.as_deref() != Some(*condition) {
+      return Err(format!("{name}: job {id} must have `if: {condition}`, so a Draft takes no runner").into());
     }
   }
   Ok(())

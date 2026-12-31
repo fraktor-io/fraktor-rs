@@ -24,12 +24,10 @@ fn faults(job: &Job, step: &str, workflow: &Value) -> Vec<String> {
     | None => faults.push(format!("{name}: no such step")),
   }
   let condition = body["if"].as_str().unwrap_or_default();
-  let excludes_draft = condition.contains("!(github.event_name == 'pull_request' && github.event.pull_request.draft)");
   let only_merge_group = condition.contains("github.event_name == 'merge_group' &&");
   let excludes_merge_group = condition.contains("github.event_name != 'merge_group'");
   let selected = condition.contains("!= 'false'") || condition.contains("should_run == 'true'");
   let expected = [
-    ("draft PR", !excludes_draft && !only_merge_group, job.draft_pr),
     ("ready PR", !only_merge_group, job.ready_pr),
     ("merge group", !excludes_merge_group, job.merge_group),
     ("selected by the change", selected, job.selected),

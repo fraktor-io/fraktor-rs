@@ -1216,6 +1216,65 @@ theorem route_skip_rejects_without_passed_route (kind : skip_policy.route_job_ki
     skip_policy.allow_route_skip kind false false = ok false := by
   cases kind <;> rfl
 
+/-! ### A Draft whose heavy workflows skipped it
+
+`workflowEnd` and `answerFor` of `tools/xtask/specs/boundary/draft_ready_skipped_ci_boundary.qnt:89`
+let a Draft through when each of the three workflows skipped the Draft or passed as a whole and
+`Bug PR MBT` passed. The theorems range over every end of both checks and over every evidence. -/
+
+/-- `draft_workflow_end` gives an end on every input. -/
+theorem draft_end_total (gate firstJob : skip_policy.check_end.CheckEnd) :
+    ∃ e, skip_policy.draft_workflow_end gate firstJob = ok e := by
+  cases gate <;> cases firstJob <;> exact ⟨_, rfl⟩
+
+/-- A workflow passed iff its gate and its first job both passed. -/
+theorem draft_end_passed_iff (gate firstJob : skip_policy.check_end.CheckEnd) :
+    skip_policy.draft_workflow_end gate firstJob = ok .Passed ↔
+      gate = .Passed ∧ firstJob = .Passed := by
+  cases gate <;> cases firstJob <;> simp [skip_policy.draft_workflow_end]
+
+/-- A workflow skipped the Draft iff its gate and its first job were both skipped. -/
+theorem draft_end_skipped_iff (gate firstJob : skip_policy.check_end.CheckEnd) :
+    skip_policy.draft_workflow_end gate firstJob = ok .Skipped ↔
+      gate = .Skipped ∧ firstJob = .Skipped := by
+  cases gate <;> cases firstJob <;> simp [skip_policy.draft_workflow_end]
+
+/-- `draft_evidence_allows` gives a verdict on every input. -/
+theorem draft_evidence_total (evidence : skip_policy.draft_evidence.DraftEvidence) :
+    ∃ b : Bool, skip_policy.draft_evidence_allows evidence = ok b := by
+  obtain ⟨main, lean, docs, bug, route⟩ := evidence
+  cases main <;> cases lean <;> cases docs <;> cases bug <;> cases route <;>
+    simp [skip_policy.draft_evidence_allows]
+
+/-- A Draft is let through iff `Bug PR MBT` passed, Lean Verify and Docs CI are settled, and Main PR
+CI either skipped the Draft or passed together with the jobs of its route. -/
+theorem draft_evidence_iff (evidence : skip_policy.draft_evidence.DraftEvidence) :
+    skip_policy.draft_evidence_allows evidence = ok true ↔
+      evidence.bug_passed = true ∧ evidence.lean ≠ .Unsettled ∧ evidence.docs ≠ .Unsettled ∧
+        (evidence.main = .Skipped ∨ evidence.main = .Passed ∧ evidence.route_passed = true) := by
+  obtain ⟨main, lean, docs, bug, route⟩ := evidence
+  cases main <;> cases lean <;> cases docs <;> cases bug <;> cases route <;>
+    simp [skip_policy.draft_evidence_allows]
+
+/-- A Draft on which the three workflows skipped every job needs `Bug PR MBT` and nothing else. -/
+theorem draft_idle_iff_bug_evidence (bug route : Bool) :
+    skip_policy.draft_evidence_allows ⟨.Skipped, .Skipped, .Skipped, bug, route⟩ = ok true ↔
+      bug = true := by
+  cases bug <;> cases route <;> simp [skip_policy.draft_evidence_allows]
+
+/-- A workflow whose gate and first job ended differently holds the Draft, whichever of the three
+workflows it is and whatever the others say. -/
+theorem draft_half_run_holds (gate firstJob e x y : skip_policy.check_end.CheckEnd) (bug route : Bool)
+    (hne : gate ≠ firstJob) (he : skip_policy.draft_workflow_end gate firstJob = ok e) :
+    skip_policy.draft_evidence_allows ⟨e, x, y, bug, route⟩ = ok false ∧
+      skip_policy.draft_evidence_allows ⟨x, e, y, bug, route⟩ = ok false ∧
+        skip_policy.draft_evidence_allows ⟨x, y, e, bug, route⟩ = ok false := by
+  have hun : e = .Unsettled := by
+    cases gate <;> cases firstJob <;> simp_all [skip_policy.draft_workflow_end]
+  subst hun
+  cases x <;> cases y <;> cases bug <;> cases route <;>
+    simp [skip_policy.draft_evidence_allows]
+
 theorem reviewer_check_terminal_ok_cases :
     review_gate.reviewer_check_is_terminal_ok
       review_gate.reviewer_check_state.ReviewerCheckState.Success = ok true ∧

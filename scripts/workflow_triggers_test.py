@@ -2792,11 +2792,7 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
         gate = jobs["gate"]
         self.assertIn("docs-hygiene", gate["needs"])
         env = gate["steps"][0]["env"]
-        self.assertEqual(
-            env["RUN_HYGIENE"],
-            "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && github.run_attempt == '1' "
-            "&& 'false' || needs.detect-doc-changes.outputs.run_docs_hygiene }}",
-        )
+        self.assertEqual(env["RUN_HYGIENE"], "${{ needs.detect-doc-changes.outputs.run_docs_hygiene }}")
         self.assertEqual(env["HYGIENE_RESULT"], "${{ needs.docs-hygiene.result }}")
 
 
@@ -3729,8 +3725,14 @@ class ScorecardWorkflowTests(unittest.TestCase):
         self.assertIn("github.ref", concurrency["group"])
 
 
-# A Draft PR runs only the jobs on GitHub's runners; marking it ready runs the
-# heavy jobs on the self-hosted runners (#640).
+# A Draft PR into main starts no job of these workflows, so it takes no runner of
+# any kind. The guard below stands in the first job of each.
+DRAFT_IDLE_WORKFLOWS = ("main-pr-ci.yml", "lean-verify.yml", "docs-ci.yml")
+READY_GUARD = "github.event_name != 'pull_request' || github.event.pull_request.draft == false"
+FIRST_JOBS = {"main-pr-ci.yml": "ci", "lean-verify.yml": "changes", "docs-ci.yml": "detect-doc-changes"}
+# ci.yml runs on its own only for a PR into another branch. A Draft then runs only
+# the jobs on GitHub's runners; marking it ready runs the heavy jobs on the
+# self-hosted runners (#640).
 PR_WORKFLOWS = ("main-pr-ci.yml", "ci.yml", "lean-verify.yml")
 HEAVY_WORKFLOWS = ("ci.yml", "lean-verify.yml")
 # Needs outputs of a change that touches every input: every heavy job is chosen.
@@ -3738,6 +3740,7 @@ EVERY_INPUT_CHANGED = {
     "pr-ci-jobs": {"docs-only": "false", **{job: "true" for job in HEAVY_SELECTED_CI_JOBS}},
     "quint-parts": {"specs": "true", "matrix": "[]"},
     "changes": {"should_run": "true", "full_count": "1", "full_minutes": "30"},
+    "detect-doc-changes": {"run_docs_hygiene": "true", "run-website": "true", "run-semantic-verify": "true"},
     "quint-full-specs": {},
 }
 LEAN_LABELS = ["self-hosted", "linux", "fraktor-lean"]
@@ -3749,8 +3752,7 @@ DRAFT_RUNNERS = {
         "id-allocator": ["ubuntu-latest"],
         "windows": ["windows-latest"],
     },
-    "quint-verify.yml": {"changes": ["ubuntu-latest"], "gate": ["ubuntu-latest"]},
-    "lean-verify.yml": {"changes": ["ubuntu-latest"], "gate": ["ubuntu-latest"]},
+    "lean-verify.yml": {},
 }
 
 
@@ -3768,7 +3770,8 @@ def started_jobs(workflow: dict, ctx: dict) -> dict[str, list]:
     """The jobs a run starts, with the runner of each matrix row, for a change touching every input.
 
     A job whose `if` holds no `always()` or `cancelled()` is skipped when a need
-    was skipped, as GitHub skips it.
+    was skipped, as GitHub skips it. A skipped need has no outputs. A job that calls
+    a workflow has the path of that workflow in place of a runner.
     """
     jobs = workflow["jobs"]
     ran: dict[str, bool] = {}
@@ -3783,7 +3786,9 @@ def started_jobs(workflow: dict, ctx: dict) -> dict[str, list]:
                 ran[name] = False
                 return False
             results = {
-                need: {"result": "success" if runs(need) else "skipped", "outputs": EVERY_INPUT_CHANGED.get(need, {})}
+                need: {"result": "success", "outputs": EVERY_INPUT_CHANGED.get(need, {})}
+                if runs(need)
+                else {"result": "skipped", "outputs": {}}
                 for need in direct
             }
             for call, value in STATUS_FUNCTIONS:
@@ -3793,7 +3798,10 @@ def started_jobs(workflow: dict, ctx: dict) -> dict[str, list]:
 
     started = {}
     for name, job in jobs.items():
-        if "runs-on" not in job or not runs(name):
+        if not runs(name):
+            continue
+        if "uses" in job:
+            started[name] = [job["uses"]]
             continue
         rows = (job.get("strategy") or {}).get("matrix", {}).get("os") or [None]
         runs_on = job["runs-on"]
@@ -4042,10 +4050,65 @@ class CodspeedWorkflowTests(unittest.TestCase):
 
 
 class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
-    """A Draft PR takes no self-hosted runner; ready_for_review and later pushes run the heavy jobs (#640)."""
+    """A Draft PR starts no heavy workflow; ready_for_review and later pushes run the heavy jobs (#640)."""
 
     def setUp(self):
-        self.workflows = {name: load(name) for name in PR_WORKFLOWS}
+        self.workflows = {name: load(name) for name in {*PR_WORKFLOWS, *DRAFT_IDLE_WORKFLOWS}}
+
+    def test_a_draft_pr_starts_no_job_of_the_heavy_workflows(self):
+        # A re-run repeats the event of its first attempt, so it stays a Draft run.
+        for name in DRAFT_IDLE_WORKFLOWS:
+            for action in ("opened", "synchronize", "reopened"):
+                for attempt in ("1", "2"):
+                    with self.subTest(workflow=name, action=action, attempt=attempt):
+                        ctx = run_context("pull_request", action, draft=True, attempt=attempt)
+                        self.assertEqual(started_jobs(self.workflows[name], ctx), {})
+
+    def test_every_other_event_starts_the_heavy_workflows(self):
+        for name in DRAFT_IDLE_WORKFLOWS:
+            on = self.workflows[name]["on"]
+            contexts = [run_context(event) for event in on if event != "pull_request"]
+            for action in ("opened", "synchronize", "reopened", "ready_for_review"):
+                contexts.append(run_context("pull_request", action, draft=False))
+            self.assertIn("merge_group", on)
+            for ctx in contexts:
+                event = ctx["github"]["event_name"]
+                with self.subTest(workflow=name, event=event, action=ctx["github"]["event"]["action"]):
+                    started = started_jobs(self.workflows[name], ctx)
+                    self.assertIn(FIRST_JOBS[name], started)
+                    # Lean Verify has no gate on the schedule and on a manual run.
+                    gated = name != "lean-verify.yml" or event in ("pull_request", "merge_group")
+                    self.assertEqual("gate" in started, gated)
+                    if name == "docs-ci.yml":
+                        self.assertEqual(set(started), set(self.workflows[name]["jobs"]))
+
+    def test_a_fork_pr_starts_the_heavy_workflows_once_it_is_ready(self):
+        for name in DRAFT_IDLE_WORKFLOWS:
+            for draft in (True, False):
+                with self.subTest(workflow=name, draft=draft):
+                    ctx = run_context("pull_request", "opened", draft=draft)
+                    ctx["github"]["event"]["pull_request"]["head"]["repo"]["full_name"] = "fork/fraktor-rs"
+                    started = started_jobs(self.workflows[name], ctx)
+                    self.assertEqual(bool(started), not draft)
+                    self.assertEqual(self_hosted(started), [])
+
+    def test_a_job_without_its_guard_starts_on_a_draft(self):
+        # Negative control: the test above sees a runner that comes back.
+        for name in DRAFT_IDLE_WORKFLOWS:
+            for job in (FIRST_JOBS[name], "gate"):
+                with self.subTest(workflow=name, job=job):
+                    workflow = load(name)
+                    workflow["jobs"][job]["if"] = "always()"
+                    started = started_jobs(workflow, run_context("pull_request", "opened", draft=True))
+                    self.assertIn(job, started)
+
+    def test_the_light_workflows_still_run_on_a_draft(self):
+        for name in ("pr-review-signal.yml", "bug-pr-mbt.yml", "quint-verify-pr.yml"):
+            with self.subTest(workflow=name):
+                workflow = load(name)
+                self.assertIn("synchronize", (workflow["on"]["pull_request"] or {}).get("types", DEFAULT_PR_TYPES))
+                started = started_jobs(workflow, run_context("pull_request", "synchronize", draft=True))
+                self.assertNotEqual(started, {})
 
     def test_a_draft_pr_takes_no_self_hosted_runner(self):
         for action in ("opened", "synchronize", "reopened"):
@@ -4066,8 +4129,8 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
 
     def test_the_ready_run_waits_for_the_draft_run_instead_of_cancelling_it(self):
         # Both runs share the PR's group, so the ready run's suite is the
-        # newest on the head and holds the required check; the Draft run is
-        # short and is not cancelled midway.
+        # newest on the head and holds the required check; the Draft run, whose
+        # jobs are all skipped, is not cancelled midway.
         for name in PR_WORKFLOWS:
             if name == "ci.yml":
                 continue
@@ -4078,6 +4141,8 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                 self.assertEqual(evaluate(concurrency["group"], ready), evaluate(concurrency["group"], draft))
                 self.assertFalse(evaluate(str(concurrency["cancel-in-progress"]), ready))
 
+    # No Draft starts a gate any more. The next tests hold what the gate script says if
+    # one did: it passes a Draft only with a passed run of the light jobs.
     def test_each_gate_passes_a_draft_and_says_why_the_heavy_checks_were_skipped(self):
         for name in ("main-pr-ci.yml", "lean-verify.yml"):
             with self.subTest(workflow=name):
@@ -4155,9 +4220,9 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                     self.assertNotIn(DRAFT_REASON, result.stdout + result.summary)
 
     def test_dropping_the_draft_guard_puts_a_draft_back_on_the_self_hosted_runners(self):
-        # Negative control: the guards each heavy job carries, its `if` and the
-        # Ready clause of its runs-on route (#1319), keep a Draft off the
-        # self-hosted runners.
+        # Negative control: the guards each heavy job carries, its `if`, the Ready
+        # clause of its runs-on route (#1319) and the guard of the first job, keep
+        # a Draft off the self-hosted runners.
         guard = "&& !(github.event_name == 'pull_request' && github.event.pull_request.draft)"
         route_guard = "\n        && !github.event.pull_request.draft"
         for name in HEAVY_WORKFLOWS:
@@ -4165,7 +4230,7 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                 text = (WORKFLOWS / name).read_text(encoding="utf-8")
                 self.assertIn(guard, text)
                 self.assertIn(route_guard, text)
-                unguarded = parse(text.replace(guard, "").replace(route_guard, ""))
+                unguarded = parse(text.replace(guard, "").replace(route_guard, "").replace(READY_GUARD, "always()"))
                 started = started_jobs(unguarded, run_context("pull_request", "opened", draft=True))
                 self.assertNotEqual(self_hosted(started), [])
 

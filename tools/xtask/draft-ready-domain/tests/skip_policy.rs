@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use draft_ready_domain::skip_policy::{
-  allow_ci_success_tag_skip, allow_route_skip, allow_veil_spec_skip, CiSuccessTagKind, RouteJobKind,
-  WorkflowOriginCounts,
+  allow_ci_success_tag_skip, allow_route_skip, allow_veil_spec_skip, draft_evidence_allows, draft_workflow_end,
+  CheckEnd, CiSuccessTagKind, DraftEvidence, RouteJobKind, WorkflowOriginCounts,
 };
 
 fn counts(lean_verify: u32, pr_readiness_tests: u32, other: u32) -> WorkflowOriginCounts {
@@ -80,4 +80,35 @@ fn route_skip_needs_the_other_route_to_have_passed() {
       "docs={docs_passed} code={code_passed}"
     );
   }
+}
+
+const ENDS: [CheckEnd; 3] = [CheckEnd::Passed, CheckEnd::Skipped, CheckEnd::Unsettled];
+
+#[test]
+fn a_draft_workflow_ends_as_its_gate_and_first_job_agree() {
+  for gate in ENDS {
+    for first_job in ENDS {
+      let wanted = if gate == first_job { gate } else { CheckEnd::Unsettled };
+      assert_eq!(draft_workflow_end(gate, first_job), wanted, "{gate:?} {first_job:?}");
+    }
+  }
+}
+
+#[test]
+fn draft_evidence_needs_bug_pr_mbt_and_no_unsettled_workflow() {
+  let mut allowed = 0;
+  for main in ENDS {
+    for lean in ENDS {
+      for docs in ENDS {
+        for (bug_passed, route_passed) in [(false, false), (false, true), (true, false), (true, true)] {
+          let evidence = DraftEvidence { main, lean, docs, bug_passed, route_passed };
+          let settled = ![main, lean, docs].contains(&CheckEnd::Unsettled);
+          let ran_without_a_route = main == CheckEnd::Passed && !route_passed;
+          assert_eq!(draft_evidence_allows(evidence), settled && bug_passed && !ran_without_a_route, "{evidence:?}");
+          allowed += usize::from(draft_evidence_allows(evidence));
+        }
+      }
+    }
+  }
+  assert_eq!(allowed, 12);
 }

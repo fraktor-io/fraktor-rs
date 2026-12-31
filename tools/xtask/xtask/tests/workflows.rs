@@ -2287,7 +2287,8 @@ fn workflow_and_local_drift_are_rejected() {
       lean,
       "    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'\n",
       "    if: github.event_name == 'pull_request' || github.event_name == 'schedule'\n",
-      "lean-verify.yml: veil-verify condition must run only on schedule and workflow_dispatch (#1353)",
+      "lean-verify.yml: job veil-verify must have `if: github.event_name == 'schedule' || github.event_name == \
+       'workflow_dispatch'`, so a Draft takes no runner",
     ),
     (
       lean,
@@ -2702,6 +2703,49 @@ fn workflow_and_local_drift_are_rejected() {
   let error = String::from_utf8_lossy(&output.stderr);
   assert!(!output.status.success() && error.contains("layout=false"), "{error}");
   fs::write(target, original).unwrap();
+}
+
+/// Main PR CI, Lean Verify and Docs CI take no runner for a Draft, so each of their jobs keeps its
+/// guard, without an exception for a re-run, and a new job needs a row.
+#[test]
+fn a_job_that_a_draft_may_start_is_rejected() {
+  const GUARD: &str = "github.event_name != 'pull_request' || github.event.pull_request.draft == false";
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = copy_workflow_repo(&repo);
+  let bare = format!("    if: {GUARD}\n");
+  let wrapped = format!("    if: ${{{{ {GUARD} }}}}\n");
+  let rerun = format!("    if: {GUARD} || github.run_attempt != '1'\n");
+  let grouped = format!(" && ({GUARD})");
+  let new_job = "jobs:\n  light:\n    runs-on: ubuntu-latest\n    steps:\n      - run: 'true'\n";
+  let lean_gate = " && github.event.pull_request.draft == false) }}";
+  for (file, job, from, to) in [
+    ("main-pr-ci.yml", "ci", wrapped.as_str(), ""),
+    ("main-pr-ci.yml", "gate", &grouped, ""),
+    ("lean-verify.yml", "changes", &bare, ""),
+    ("lean-verify.yml", "changes", &bare, &rerun),
+    ("lean-verify.yml", "gate", lean_gate, ") }}"),
+    ("docs-ci.yml", "detect-doc-changes", &bare, ""),
+    ("docs-ci.yml", "detect-doc-changes", &bare, &rerun),
+    ("docs-ci.yml", "gate", &grouped, ""),
+    ("main-pr-ci.yml", "light", "jobs:\n", new_job),
+    ("lean-verify.yml", "light", "jobs:\n", new_job),
+    ("docs-ci.yml", "light", "jobs:\n", new_job),
+  ] {
+    let path = root.path().join(".github/workflows").join(file);
+    let original = fs::read_to_string(&path).unwrap();
+    assert_eq!(original.matches(from).count(), 1, "{file}: {from}");
+    fs::write(&path, original.replace(from, to)).unwrap();
+    let output =
+      Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    let reason = if job == "light" {
+      format!("{file}: job light has no row in DRAFT_IDLE")
+    } else {
+      format!("{file}: job {job} must have `if: ")
+    };
+    assert!(!output.status.success() && error.starts_with(&reason), "{file} {job} with {to:?}: {error}");
+    fs::write(path, original).unwrap();
+  }
 }
 
 fn copy_workflow_repo(repo: &Path) -> tempfile::TempDir {

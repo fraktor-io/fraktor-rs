@@ -1185,8 +1185,8 @@ fn lean_verify_conditional_jobs_are_recognized_by_draft_ready() {
   let mut checked_conditional = 0usize;
   for (id, name, cond) in &jobs {
     let Some(expr) = cond else { continue };
-    // Lean Verify Gate always runs on pull_request and merge_group; it is a required gate.
-    if id == "gate" {
+    // These two say how the whole run ended, so neither may skip alone (`draft_workflow_end`).
+    if ["changes", "gate"].contains(&id.as_str()) {
       continue;
     }
     checked_conditional += 1;
@@ -1222,6 +1222,151 @@ fn lean_verify_conditional_jobs_are_recognized_by_draft_ready() {
   unknown["conclusion"] = json!("SKIPPED");
   unregistered.checks.insert("unknown-lean".into(), unknown);
   assert!(!unregistered.eligible(), "unregistered skipped Lean Verify job must be rejected");
+}
+
+/// The three workflows that a Draft skips, with every check that their skipped runs list.
+fn skipped_draft_checks() -> Vec<(&'static str, String)> {
+  let mut checks = Vec::new();
+  for (file, workflow) in
+    [("main-pr-ci.yml", "Main PR CI"), ("lean-verify.yml", "Lean Verify"), ("docs-ci.yml", "Docs CI")]
+  {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/workflows").join(file);
+    let jobs = parse_workflow_jobs(&std::fs::read_to_string(&path).unwrap());
+    assert!(!jobs.is_empty(), "{file} must have jobs");
+    checks.extend(jobs.into_iter().map(|(_, name, _)| (workflow, name)));
+  }
+  checks
+}
+
+/// A Draft head on which the three workflows skipped every job. `Bug PR MBT` and the reviewer
+/// passed.
+fn idle_draft() -> Snapshot {
+  let mut s = clean();
+  s.checks.retain(|_, c| ["Bug PR MBT evidence", "CodeRabbit"].contains(&c["name"].as_str().unwrap_or_default()));
+  for (workflow, name) in skipped_draft_checks() {
+    let mut c = job(&name, workflow);
+    c["conclusion"] = json!("SKIPPED");
+    s.checks.insert(format!("idle {name}"), c);
+  }
+  s
+}
+
+#[test]
+fn draft_that_skipped_every_heavy_job_is_promoted() {
+  let s = idle_draft();
+  for name in ["Run CI", "Fraktor CI Gate", "Lean Verify Gate", "Docs CI Gate"] {
+    assert_eq!(s.checks[&format!("idle {name}")]["conclusion"], "SKIPPED", "{name}");
+  }
+  assert!(s.eligible());
+}
+
+#[test]
+fn draft_needs_the_gate_and_the_first_job_of_each_skipped_workflow() {
+  type Change = fn(&mut Value);
+  for name in [
+    "Run CI",
+    "Fraktor CI Gate",
+    "Lean Verify Gate",
+    "Detect Lean Changes",
+    "Docs CI Gate",
+    "Detect doc changes",
+    "Bug PR MBT evidence",
+  ] {
+    let changes: [(&str, Change); 5] = [
+      ("in progress", |c| c["status"] = json!("IN_PROGRESS")),
+      ("failed", |c| c["conclusion"] = json!("FAILURE")),
+      ("cancelled", |c| c["conclusion"] = json!("CANCELLED")),
+      ("skipped by another workflow", |c| {
+        c["conclusion"] = json!("SKIPPED");
+        c["checkSuite"]["workflowRun"]["workflow"]["name"] = json!("other");
+      }),
+      ("skipped on another event", |c| {
+        c["conclusion"] = json!("SKIPPED");
+        c["checkSuite"]["workflowRun"]["event"] = json!("push");
+      }),
+    ];
+    for (what, change) in changes {
+      let mut s = idle_draft();
+      change(s.checks.values_mut().find(|c| c["name"] == name).unwrap());
+      assert!(!s.eligible(), "{name} {what}");
+    }
+    let mut s = idle_draft();
+    s.checks.retain(|_, c| c["name"] != name);
+    assert!(!s.eligible(), "{name} absent");
+  }
+  let mut s = idle_draft();
+  assert!(s.eligible(), "the cases above must differ from a head that passes");
+  s.checks.get_mut("bug").unwrap()["conclusion"] = json!("SKIPPED");
+  assert!(!s.eligible(), "Bug PR MBT runs on a Draft, so its skip is no evidence");
+}
+
+/// A gate that skipped beside a first job that ran, as after a cancelled run, says nothing.
+#[test]
+fn draft_with_half_a_run_is_not_promoted() {
+  for name in ["Fraktor CI Gate", "Lean Verify Gate", "Docs CI Gate", "Detect Lean Changes", "Detect doc changes"] {
+    let mut s = clean();
+    s.checks.values_mut().find(|c| c["name"] == name).unwrap()["conclusion"] = json!("SKIPPED");
+    assert!(!s.eligible(), "{name} skipped alone");
+  }
+}
+
+/// The names and ends of the checks of `s` as the list of pull requests carries them.
+fn rollup(s: &Snapshot) -> Value {
+  let nodes: Vec<_> =
+    s.checks.values().map(|c| json!({"name": c["name"], "conclusion": c["conclusion"], "state": c["state"]})).collect();
+  json!({"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"totalCount": nodes.len(), "nodes": nodes}}}}]})
+}
+
+/// The list of pull requests names no job of ci.yml for a Draft that took no runner. That must not
+/// drop the Draft before its checks are read, and a Ready head in the same shape keeps its slot
+/// until its own run reports.
+#[test]
+fn reconcile_promotes_an_idle_draft_and_waits_for_the_run_of_a_ready_head() {
+  for (first_is_draft, wanted) in [(true, vec!["1"]), (false, vec![])] {
+    let mut prs = listing(["1".into(), "2".into()]);
+    for pr in prs.values_mut() {
+      pr["commits"] = rollup(&idle_draft());
+    }
+    prs.get_mut("1").unwrap()["isDraft"] = json!(first_is_draft);
+    let mut writes = Vec::new();
+    reconcile(
+      prs,
+      static_limits("1"),
+      true,
+      |id| {
+        let mut s = idle_draft();
+        s.pr["isDraft"] = json!(id != "1" || first_is_draft);
+        s.pr["isInMergeQueue"] = json!(false);
+        Ok(s)
+      },
+      |id| {
+        writes.push(id.to_owned());
+        Ok(())
+      },
+    )
+    .unwrap();
+    assert_eq!(writes, wanted, "first pull request is a Draft: {first_is_draft}");
+  }
+}
+
+/// A head that became Ready keeps the checks of its Draft run until the jobs of the Ready run
+/// report. The Ready run decides, and skipped checks alone never make a Ready head green.
+#[test]
+fn ready_head_needs_its_own_run_beside_the_skipped_draft_run() {
+  assert!(ready_pr_releases_slot(|s| {
+    for (workflow, name) in skipped_draft_checks() {
+      let mut c = job(&name, workflow);
+      c["conclusion"] = json!("SKIPPED");
+      c["databaseId"] = json!(1);
+      s.checks.insert(format!("idle {name}"), c);
+    }
+    for (key, c) in &mut s.checks {
+      if !key.starts_with("idle ") {
+        c["databaseId"] = json!(2);
+      }
+    }
+  }));
+  assert!(!ready_pr_releases_slot(|s| s.checks = idle_draft().checks));
 }
 
 fn insert_check(s: &mut Snapshot, name: &str, conclusion: &str) {

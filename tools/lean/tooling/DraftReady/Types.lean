@@ -131,6 +131,15 @@ inductive review_gate.reviewer_check_state.ReviewerCheckState where
 | Skipped : review_gate.reviewer_check_state.ReviewerCheckState
 | Failed : review_gate.reviewer_check_state.ReviewerCheckState
 
+/-- [draft_ready_domain::skip_policy::check_end::CheckEnd]
+    Source: 'src/skip_policy/check_end.rs', lines 5:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive skip_policy.check_end.CheckEnd where
+| Passed : skip_policy.check_end.CheckEnd
+| Skipped : skip_policy.check_end.CheckEnd
+| Unsettled : skip_policy.check_end.CheckEnd
+
 /-- [draft_ready_domain::skip_policy::ci_success_tag_kind::CiSuccessTagKind]
     Source: 'src/skip_policy/ci_success_tag_kind.rs', lines 5:0-10:1
     Visibility: public -/
@@ -138,6 +147,16 @@ inductive review_gate.reviewer_check_state.ReviewerCheckState where
 inductive skip_policy.ci_success_tag_kind.CiSuccessTagKind where
 | Unexpanded : skip_policy.ci_success_tag_kind.CiSuccessTagKind
 | Expanded : skip_policy.ci_success_tag_kind.CiSuccessTagKind
+
+/-- [draft_ready_domain::skip_policy::draft_evidence::DraftEvidence]
+    Source: 'src/skip_policy/draft_evidence.rs', lines 6:0-17:1
+    Visibility: public -/
+structure skip_policy.draft_evidence.DraftEvidence where
+  main : skip_policy.check_end.CheckEnd
+  lean : skip_policy.check_end.CheckEnd
+  docs : skip_policy.check_end.CheckEnd
+  bug_passed : Bool
+  route_passed : Bool
 
 /-- [draft_ready_domain::skip_policy::route_job_kind::RouteJobKind]
     Source: 'src/skip_policy/route_job_kind.rs', lines 5:0-13:1

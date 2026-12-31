@@ -77,7 +77,7 @@ scripts/build.sh run bash tooling/syn-check/extract.sh                        # 
 cp tooling/syn-check/.extract/Judge.lean tooling/syn-check/SynCheck/Judge.lean        # 訳し直したときだけ
 ```
 
-証明と公理の確認は Draft の PR の CI（`lean-verify.yml`）が流す。次のブロックはその参考で、手元では流さない。
+証明と公理の確認は、PR が Ready になってから PR の CI（`lean-verify.yml`）が流す。次のブロックはその参考で、手元では流さない。
 
 ```sh
 scripts/build.sh lake build SynCheck                                  # 証明を確かめる
