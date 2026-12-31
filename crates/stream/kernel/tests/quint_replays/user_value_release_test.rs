@@ -58,7 +58,7 @@ const STEPPED: &str = "stream-test.user-value-release";
 
 /// What the user values have seen.
 #[derive(Clone, Default)]
-struct Seen {
+pub(super) struct Seen {
   released: Arc<AtomicUsize>,
   failed: Arc<AtomicUsize>,
   completed: Arc<AtomicUsize>,
@@ -130,7 +130,13 @@ impl Subscription for Loud {
 }
 
 /// A subscriber, or the publisher of a [`Loud`] subscription, whose destructor does nothing.
-struct Quiet(Seen);
+pub(super) struct Quiet(Seen);
+
+impl Quiet {
+  pub(super) fn new() -> Self {
+    Self(Seen::default())
+  }
+}
 
 impl Publisher<u32> for Quiet {
   fn subscribe(&self, subscriber: Arc<dyn Subscriber<u32>>) -> Result<(), StreamError> {
@@ -266,19 +272,19 @@ impl DispatcherExecutorFactory for OnTheCaller {
 }
 
 /// A materializer whose islands take a turn only when the test says so.
-struct Bench {
-  system: ActorSystem,
-  turns: StepExecutor,
-  materializer: StreamMaterializer,
+pub(super) struct Bench {
+  pub(super) system: ActorSystem,
+  pub(super) turns: StepExecutor,
+  pub(super) materializer: StreamMaterializer,
 }
 
 impl Bench {
-  fn start() -> Self {
+  pub(super) fn start() -> Self {
     Self::with_limit(SyncProcessingLimitAttribute::DEFAULT_LIMIT)
   }
 
   /// The islands handle up to `limit` events in a turn.
-  fn with_limit(limit: u32) -> Self {
+  pub(super) fn with_limit(limit: u32) -> Self {
     let turns = StepExecutor::default();
     let dispatchers = Dispatchers::with_defaults()
       .with_executor(STEPPED, Arc::new(turns.clone()), Throughput::new(1))
@@ -293,11 +299,11 @@ impl Bench {
     Self { system, turns, materializer }
   }
 
-  fn settle(&mut self) {
+  pub(super) fn settle(&mut self) {
     self.turns.settle(&mut self.system);
   }
 
-  fn host(&mut self, logic: StageLogic) -> ActorRef {
+  pub(super) fn host(&mut self, logic: StageLogic) -> ActorRef {
     let interpreter = GraphInterpreter::new(vec![logic], vec![]);
     let island = self.materializer.materialize_interpreter(interpreter, None).expect("host the island");
     self.settle();
@@ -305,7 +311,7 @@ impl Bench {
   }
 
   /// Stops the islands before they take another message, because the end of the supervisor overtakes those.
-  fn shut_down(&mut self) {
+  pub(super) fn shut_down(&mut self) {
     self.materializer.shutdown();
     self.settle();
   }
@@ -593,7 +599,7 @@ fn keeps_going() -> StageLogic {
 }
 
 /// A stage that sends `values` to itself in the turn of its other callback, and completes there when that says so.
-fn sends_to_itself<V: Send + 'static>(values: Vec<V>) -> (StageLogic, AsyncCallback<bool>) {
+pub(super) fn sends_to_itself<V: Send + 'static>(values: Vec<V>) -> (StageLogic, AsyncCallback<bool>) {
   let mut logic = keeps_going();
   let events: AsyncCallback<V> = logic.async_callback(|_, event| {
     drop(event);
