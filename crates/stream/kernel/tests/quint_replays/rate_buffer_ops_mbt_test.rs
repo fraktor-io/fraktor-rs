@@ -17,7 +17,7 @@
 //! Replay buffering, batching, conflation and expansion on a live graph interpreter.
 
 use std::{
-  io,
+  panic::panic_any,
   sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -29,7 +29,7 @@ use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::Flow,
-  error::StreamError,
+  error::{BufferOverflowError, StreamError},
   graph_ops::GraphFlow,
   operators::{expand::ExpandStage, BatchStage, BufferStage, FlowStage, OverflowStrategy, TypedFlowStage},
   stage::{CreateContext, StageLogic},
@@ -77,6 +77,10 @@ const RUNS: &[(&str, usize)] = &[
   ("batchCostRestartTest", 3),
   ("batchSeedRestartTest", 2),
   ("conflateSeedRestartTest", 2),
+  ("batchUpstreamFailureTest", 5),
+  ("conflateUpstreamFailureTest", 3),
+  ("bufferUpstreamFailureTest", 3),
+  ("expandUpstreamFailureTest", 3),
 ];
 
 const MUTANTS: &[Mutant<'_>] = &[
@@ -208,6 +212,52 @@ const MUTANTS: &[Mutant<'_>] = &[
     violates: ("resumeKeepsBatch", "conflatePushAggregateFail"),
     diverges: "conflateAggregateResumeKeepsAggTest step 2 ConflatePushAggregateFail.hasAgg: expected false, got true",
   },
+  Mutant {
+    name: "BugBatchCostFailureIsSubstituted",
+    run: "batchCostStopTest",
+    edits: &[("raised(state, OfCost)", "raised(state, Substituted)")],
+    violates: ("failuresKeepTheirInstance", "batchPushCostFail"),
+    diverges: "batchCostStopTest step 2 BatchPushCostFail.reason: \
+               expected {\"tag\":\"Substituted\"}, got {\"tag\":\"OfCost\"}",
+  },
+  Mutant {
+    name: "BugBatchSeedFailureIsSubstituted",
+    run: "batchSeedStopTest",
+    edits: &[(
+      "raised(state, OfSeed)),\n    lastAction' = BatchPushSeedFail",
+      "raised(state, Substituted)),\n    lastAction' = BatchPushSeedFail",
+    )],
+    violates: ("failuresKeepTheirInstance", "batchPushSeedFail"),
+    diverges: "batchSeedStopTest step 1 BatchPushSeedFail.reason: \
+               expected {\"tag\":\"Substituted\"}, got {\"tag\":\"OfSeed\"}",
+  },
+  Mutant {
+    name: "BugBatchAggregateFailureIsSubstituted",
+    run: "batchAggregateStopFailsTest",
+    edits: &[(
+      "failed(updated),\n    lastAction' = BatchPushAggregateFail",
+      "failed(raised(updated, Substituted)),\n    lastAction' = BatchPushAggregateFail",
+    )],
+    violates: ("failuresKeepTheirInstance", "batchPushAggregateFail"),
+    diverges: "batchAggregateStopFailsTest step 2 BatchPushAggregateFail.reason: \
+               expected {\"tag\":\"Substituted\"}, got {\"tag\":\"OfAggregate\"}",
+  },
+  Mutant {
+    name: "BugBatchFlushFailureIsSubstituted",
+    run: "batchPendingFlushStopTest",
+    edits: &[("raised(emptyBatch(state), OfCost)", "raised(emptyBatch(state), Substituted)")],
+    violates: ("failuresKeepTheirInstance", "batchPullPendingFail"),
+    diverges: "batchPendingFlushStopTest step 3 BatchPullPendingFail.reason: \
+               expected {\"tag\":\"Substituted\"}, got {\"tag\":\"OfCost\"}",
+  },
+  Mutant {
+    name: "BugUpstreamFailureIsSubstituted",
+    run: "batchUpstreamFailureTest",
+    edits: &[("reason: OfUpstream", "reason: Substituted")],
+    violates: ("failuresKeepTheirInstance", "upstreamFail"),
+    diverges: "batchUpstreamFailureTest step 3 UpstreamFail.reason: \
+               expected {\"tag\":\"Substituted\"}, got {\"tag\":\"OfUpstream\"}",
+  },
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -235,6 +285,60 @@ enum Phase {
   Completed,
   Failed,
 }
+
+/// Where the error that the receiver got was raised.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "tag")]
+enum Reason {
+  NoFailure,
+  OfOperator,
+  OfCost,
+  OfSeed,
+  OfAggregate,
+  OfUpstream,
+  Substituted,
+}
+
+/// The errors of one stream. They read the same, so only the instance tells where one was raised.
+#[derive(Clone)]
+struct Errors {
+  cost: StreamError,
+  seed: StreamError,
+  aggregate: StreamError,
+  upstream: StreamError,
+}
+
+impl Errors {
+  fn new() -> Self {
+    let error = || StreamError::from_message("a failure");
+    Self { cost: error(), seed: error(), aggregate: error(), upstream: error() }
+  }
+
+  fn reason_of(&self, received: Option<&StreamError>) -> Reason {
+    let Some(received) = received else {
+      return Reason::NoFailure;
+    };
+    if received.downcast_ref::<BufferOverflowError>().is_some() {
+      return Reason::OfOperator;
+    }
+    let raised = [
+      (&self.cost, Reason::OfCost),
+      (&self.seed, Reason::OfSeed),
+      (&self.aggregate, Reason::OfAggregate),
+      (&self.upstream, Reason::OfUpstream),
+    ];
+    raised.iter().find(|(error, _)| error.same_instance(received)).map_or(Reason::Substituted, |(_, reason)| *reason)
+  }
+}
+
+/// How a function of the user hands over its error: `try_weighted` takes a returned one, `weighted` a thrown one.
+#[derive(Clone, Copy)]
+enum Raise {
+  Returned,
+  Thrown,
+}
+
+const RAISES: [Raise; 2] = [Raise::Returned, Raise::Thrown];
 
 const COST_ERROR: i32 = -1;
 const SEED_ERROR: i32 = -2;
@@ -294,6 +398,7 @@ struct Seen {
   pending_cost: i32,
   expand_iter_rem: usize,
   expanded: bool,
+  reason: Reason,
 }
 
 // The untyped FlowStage constructors below all accept and emit i32.
@@ -317,24 +422,78 @@ impl FlowStage for Numbers {
   }
 }
 
-fn seed(n: i32) -> Result<i32, io::Error> {
-  if n == SEED_ERROR {
-    Err(io::Error::other("seed"))
-  } else {
-    Ok(n)
+/// The functions that the stream gives to `batchWeighted`. An input tells which of them fails.
+#[derive(Clone)]
+struct Functions {
+  errors: Errors,
+  fail_cost: Arc<AtomicBool>,
+}
+
+impl Functions {
+  fn cost(&self, n: i32) -> Result<i64, StreamError> {
+    if n == COST_ERROR || self.fail_cost.swap(false, Ordering::Relaxed) {
+      Err(self.errors.cost.clone())
+    } else {
+      Ok(i64::from(n.max(1)))
+    }
+  }
+
+  fn seed(&self, n: i32) -> Result<i32, StreamError> {
+    if n == SEED_ERROR {
+      Err(self.errors.seed.clone())
+    } else {
+      Ok(n)
+    }
+  }
+
+  fn aggregate(&self, sum: &mut i32, n: i32) -> Result<(), StreamError> {
+    if n == AGGREGATE_ERROR {
+      return Err(self.errors.aggregate.clone());
+    }
+    if n == PARTIAL_AGGREGATE_ERROR {
+      *sum += PARTIAL_MARK;
+      return Err(self.errors.aggregate.clone());
+    }
+    *sum += n;
+    Ok(())
+  }
+
+  fn batch(&self, raise: Raise) -> BatchStage<i32, i32> {
+    let (cost, seed, aggregate) = (self.clone(), self.clone(), self.clone());
+    let max = i64::from(MAX);
+    match raise {
+      | Raise::Returned => BatchStage::try_weighted(
+        max,
+        move |n: &i32| cost.cost(*n),
+        move |n| seed.seed(n),
+        move |sum: &mut i32, n| aggregate.aggregate(sum, n),
+      ),
+      | Raise::Thrown => BatchStage::weighted(
+        max,
+        move |n: &i32| or_throw(cost.cost(*n)),
+        move |n| or_throw(seed.seed(n)),
+        move |sum: &mut i32, n| or_throw(aggregate.aggregate(sum, n)),
+      ),
+    }
+  }
+
+  fn conflate(&self, raise: Raise) -> BatchStage<i32, i32> {
+    let (seed, aggregate) = (self.clone(), self.clone());
+    match raise {
+      | Raise::Returned => {
+        BatchStage::try_conflate_with_seed(move |n| seed.seed(n), move |sum: &mut i32, n| aggregate.aggregate(sum, n))
+      },
+      | Raise::Thrown => BatchStage::conflate_with_seed(
+        move |n| or_throw(seed.seed(n)),
+        move |sum: &mut i32, n| or_throw(aggregate.aggregate(sum, n)),
+      ),
+    }
   }
 }
 
-fn aggregate(sum: &mut i32, n: i32) -> Result<(), io::Error> {
-  if n == AGGREGATE_ERROR {
-    return Err(io::Error::other("aggregate"));
-  }
-  if n == PARTIAL_AGGREGATE_ERROR {
-    *sum += PARTIAL_MARK;
-    return Err(io::Error::other("aggregate after partial mutation"));
-  }
-  *sum += n;
-  Ok(())
+/// `if (i == 3) throw ex` (`FlowBatchSpec.scala:130`).
+fn or_throw<T>(result: Result<T, StreamError>) -> T {
+  result.unwrap_or_else(|error| panic_any(error))
 }
 
 #[derive(Clone, Copy)]
@@ -342,39 +501,30 @@ enum Turn {
   Push(i32),
   Pull,
   FailPending,
+  FailUpstream,
   Complete,
   Idle,
 }
 
 struct Stream {
   probe: Probe<i32, i32>,
-  fail_cost: Arc<AtomicBool>,
+  functions: Functions,
   upstream_done: bool,
   expansion_start: Option<usize>,
 }
 
 impl Stream {
-  fn new(op: Operator, overflow: Overflow, strategy: Strategy) -> Self {
+  fn new(op: Operator, overflow: Overflow, strategy: Strategy, raise: Raise) -> Self {
     let attrs = Attributes::supervision_strategy(strategy.decider());
-    let fail_cost = Arc::new(AtomicBool::new(false));
-    let pending = fail_cost.clone();
-    let cost = move |n: &i32| {
-      if *n == COST_ERROR || pending.swap(false, Ordering::Relaxed) {
-        Err(io::Error::other("cost"))
-      } else {
-        Ok(i64::from((*n).max(1)))
-      }
-    };
+    let functions = Functions { errors: Errors::new(), fail_cost: Arc::default() };
     let stage: Box<dyn FlowStage<Mat = NotUsed>> = match op {
       | Operator::Buffer => Box::new(BufferStage::<i32>::new(2, overflow.policy())),
-      | Operator::Batch => {
-        Box::new(BatchStage::try_weighted(i64::from(MAX), cost, seed, aggregate).with_attributes(attrs))
-      },
-      | Operator::Conflate => Box::new(BatchStage::try_conflate_with_seed(seed, aggregate).with_attributes(attrs)),
+      | Operator::Batch => Box::new(functions.batch(raise).with_attributes(attrs)),
+      | Operator::Conflate => Box::new(functions.conflate(raise).with_attributes(attrs)),
       | Operator::Expand => Box::new(ExpandStage::new(|n: i32| [n, n].into_iter())),
     };
     let flow = Flow::from_graph(GraphFlow::from_flow_stage(Numbers(stage)));
-    Self { probe: Probe::new(&flow, false), fail_cost, upstream_done: false, expansion_start: None }
+    Self { probe: Probe::new(&flow, false), functions, upstream_done: false, expansion_start: None }
   }
 
   fn delivered(&self) -> usize {
@@ -395,12 +545,17 @@ impl Stream {
       },
       | Turn::Pull => self.probe.request(),
       | Turn::FailPending => {
-        self.fail_cost.store(true, Ordering::Relaxed);
+        self.functions.fail_cost.store(true, Ordering::Relaxed);
         self.probe.request();
-        assert!(!self.fail_cost.load(Ordering::Relaxed), "flush must reweigh the pending input");
+        assert!(!self.functions.fail_cost.load(Ordering::Relaxed), "flush must reweigh the pending input");
       },
+      | Turn::FailUpstream => self.probe.fail(self.functions.errors.upstream.clone()),
       | Turn::Idle => {},
     }
+  }
+
+  fn reason(&self) -> Reason {
+    self.functions.errors.reason_of(self.probe.signals.lock().unwrap().failure.as_ref())
   }
 
   fn phase(&self) -> Phase {
@@ -441,6 +596,7 @@ struct Bench {
   operator: Operator,
   overflow: Overflow,
   strategy: Strategy,
+  raise: Raise,
   stream: Stream,
   turns: Vec<Turn>,
   queued: Vec<i32>,
@@ -449,11 +605,11 @@ struct Bench {
 }
 
 impl Bench {
-  fn start(operator: Operator, overflow: Overflow, strategy: Strategy) -> Self {
-    let mut stream = Stream::new(operator, overflow, strategy);
+  fn start(operator: Operator, overflow: Overflow, strategy: Strategy, raise: Raise) -> Self {
+    let mut stream = Stream::new(operator, overflow, strategy, raise);
     let in_pulled = stream.probe.pulled();
     let out_available = stream.demand();
-    Self { operator, overflow, strategy, stream, turns: vec![], queued: vec![], in_pulled, out_available }
+    Self { operator, overflow, strategy, raise, stream, turns: vec![], queued: vec![], in_pulled, out_available }
   }
 
   fn drive(&mut self, step: &dyn StepView) {
@@ -472,6 +628,7 @@ impl Bench {
       | "BufPull" | "BatchPullFlush" | "ConflatePull" | "ExpandPullFromIter" => Turn::Pull,
       | "BatchPullPendingFail" => Turn::FailPending,
       | "BufUpstreamComplete" | "ExpandUpstreamComplete" => Turn::Complete,
+      | "UpstreamFail" => Turn::FailUpstream,
       | "Idle" => Turn::Idle,
       | other => panic!("unknown action {other}"),
     };
@@ -488,6 +645,10 @@ impl Bench {
       assert_eq!(signals.values[before..], [self.queued[0]], "flush emits the held value before reseeding");
     }
     if self.stream.phase() == Phase::Failed {
+      if matches!(turn, Turn::FailUpstream | Turn::Idle) {
+        // What the operator held before the failure is lost with it.
+        return;
+      }
       if matches!(turn, Turn::FailPending) {
         self.queued.clear();
       } else if matches!(self.operator, Operator::Batch | Operator::Conflate) && self.strategy == Strategy::Stop {
@@ -506,7 +667,7 @@ impl Bench {
   }
 
   fn replay_prefix_with(&self, strategy: Strategy) -> Stream {
-    let mut other = Stream::new(self.operator, self.overflow, strategy);
+    let mut other = Stream::new(self.operator, self.overflow, strategy, self.raise);
     for &t in &self.turns {
       other.play(self.operator, t);
     }
@@ -553,12 +714,21 @@ impl Bench {
       pending_cost: if batching { self.queued.get(1).copied().unwrap_or_default() } else { 0 },
       expand_iter_rem: remaining,
       expanded,
+      reason: self.stream.reason(),
     }
   }
 }
 
-#[derive(Default)]
-struct Replay(Option<Bench>);
+struct Replay {
+  raise: Raise,
+  bench: Option<Bench>,
+}
+
+impl Replay {
+  const fn new(raise: Raise) -> Self {
+    Self { raise, bench: None }
+  }
+}
 
 impl ReplayDriver for Replay {
   type State = Seen;
@@ -567,14 +737,15 @@ impl ReplayDriver for Replay {
   }
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     if step.action_taken() == "Start" {
-      self.0 = Some(Bench::start(pick(step, "operator"), pick(step, "overflow"), pick(step, "strategy")));
+      let (operator, overflow) = (pick(step, "operator"), pick(step, "overflow"));
+      self.bench = Some(Bench::start(operator, overflow, pick(step, "strategy"), self.raise));
     } else {
-      self.0.as_mut().expect("Start").drive(step);
+      self.bench.as_mut().expect("Start").drive(step);
     }
     Ok(())
   }
   fn observe_state(&self) -> QuintResult<Seen> {
-    Ok(self.0.as_ref().expect("Start").seen())
+    Ok(self.bench.as_ref().expect("Start").seen())
   }
 }
 
@@ -597,11 +768,15 @@ impl State<Replay> for Seen {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rate_buffer_ops_runs_replay() {
-  replay_mbt(SPEC, RUNS, Replay::default);
+  for raise in RAISES {
+    replay_mbt(SPEC, RUNS, || Replay::new(raise));
+  }
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rate_buffer_ops_rejects_mutants() {
-  assert_rejects_mutants(SPEC, MUTANTS, Replay::default);
+  for raise in RAISES {
+    assert_rejects_mutants(SPEC, MUTANTS, || Replay::new(raise));
+  }
 }

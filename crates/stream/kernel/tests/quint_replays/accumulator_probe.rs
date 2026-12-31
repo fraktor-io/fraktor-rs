@@ -38,6 +38,8 @@ pub(crate) struct Signals<T> {
   pub(crate) error: Option<String>,
   /// The error with which the input was cancelled.
   pub(crate) cancel_cause: Option<String>,
+  /// The very error behind `error`, for a check of its instance.
+  pub(crate) failure: Option<StreamError>,
 }
 
 struct Sink<T> {
@@ -64,6 +66,7 @@ impl<T: Send + 'static> InHandler for Sink<T> {
   fn on_upstream_failure(&mut self, _: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
     let mut signals = self.signals.lock().unwrap();
     signals.error = Some(error.to_string());
+    signals.failure = Some(error);
     Ok(())
   }
 }
@@ -91,7 +94,13 @@ pub(crate) struct Probe<I, O> {
 
 impl<I: Send + 'static, O: Send + 'static> Probe<I, O> {
   pub(crate) fn new(operator: &Flow<I, O, NotUsed>, auto_pull: bool) -> Self {
-    let signals = Arc::new(Mutex::new(Signals { values: vec![], completed: false, error: None, cancel_cause: None }));
+    let signals = Arc::new(Mutex::new(Signals {
+      values: vec![],
+      completed: false,
+      error: None,
+      cancel_cause: None,
+      failure: None,
+    }));
     let (cancelled, seen) = (signals.clone(), signals.clone());
     let (mut graph, sink) =
       flow_between(operator, move || Source(cancelled.clone()), move || Sink { signals: seen.clone(), auto_pull });
@@ -112,6 +121,11 @@ impl<I: Send + 'static, O: Send + 'static> Probe<I, O> {
 
   pub(crate) fn finish(&mut self) {
     self.graph.with_stage_context(0, |cx| cx.complete(OUT)).unwrap();
+    self.graph.execute(100);
+  }
+
+  pub(crate) fn fail(&mut self, error: StreamError) {
+    self.graph.with_stage_context(0, |cx| cx.fail(OUT, error)).unwrap();
     self.graph.execute(100);
   }
 

@@ -295,6 +295,9 @@
     },
     "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala": {
       "lines": 4574
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala": {
+      "lines": 2176
     }
   },
   "ref": "v2.0.0"

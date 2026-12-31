@@ -41,3 +41,11 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1219-1319
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2555-2610
+- id: EARS-SRB-006
+  parent: SRS-SRB-002
+  pattern: event_driven
+  text: Batch または Conflate の重み関数・seed・aggregate・上流が失敗してステージが止まるとき、ステージは発生したその例外インスタンスを包まず複製せずに下流へ渡さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1194
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:2130-2134
