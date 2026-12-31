@@ -51,10 +51,10 @@ use rustls::{version::TLS13, ServerConnection};
 
 use super::{
   super::remote_tls::{dilated, patience, Certificates},
-  eventually,
+  drain, eventually, is_over_in_time,
   node::{settings, HOST},
   outbound_starts::{CONTROL_QUEUE, ORDINARY_QUEUE},
-  Adaptor, Node, Peer, Seen,
+  reset, Adaptor, Node, Peer, Seen,
 };
 
 type Streams = Arc<OutboundStreams<Vec<u8>>>;
@@ -118,6 +118,17 @@ struct Outbound {
   switch: TransportKillSwitch,
   /// The peer accepts here.
   listener: TcpListener,
+}
+
+impl Drop for Outbound {
+  /// Ends the streams, and only then the listener, so that none of them leaves a connection in its queue (#3868).
+  fn drop(&mut self) {
+    let is_first = self.switch.begin_shutdown();
+    self.switch.abort_streams();
+    let have_ended = is_over_in_time(self.streams.streams_completed());
+    drain(&self.listener);
+    assert!(have_ended || thread::panicking(), "the streams do not end (first shutdown: {is_first})");
+  }
 }
 
 fn backoff() -> Duration {
@@ -364,7 +375,7 @@ fn stop_an_idle_stream_until_the_next_message() {
     if stream != StreamId::Control {
       eventually("the stream does not end", || outbound.told.restarts().iter().any(|(ended, _)| *ended == stream));
     }
-    drop(outbound.send_until_connected(stream));
+    reset(outbound.send_until_connected(stream));
   }
   // The control stream only closes its connection, and an idle stop is no reason for a quarantine.
   let ended: Vec<_> = outbound.told.restarts().into_iter().map(|(stream, _)| stream).collect();
@@ -594,7 +605,7 @@ fn stop_all_lanes_until_a_message_for_the_first() {
     });
   }
   assert_eq!(outbound.streams.send_to_running(true, || HINT.to_vec()), 3, "the large stream and two ended lanes");
-  drop(outbound.accept());
+  reset(outbound.accept());
   assert!(outbound.try_accept().is_none(), "the ended stream connects");
 
   let messages = send_to_lanes(&outbound, 1..2);
@@ -617,6 +628,12 @@ fn flush_all_lanes_before_a_shutdown() {
     let (done, flush) = flush(&node, &peer, move || streams.send_to_running(false, || HINT.to_vec()));
     messages.extend(vec![HINT.to_vec(); LANES.len()]);
     expect_frames(&ordinary, messages);
+    let others = [(); 2].map(|()| Peer::new(outbound.accept(), None));
+    for connection in &others {
+      eventually("no connection header", || connection.len() >= 5);
+      let stream = StreamId::from_byte(connection.bytes()[4]).expect("a stream");
+      expect_bytes(connection, &wire(stream, &[HINT]));
+    }
     // The control stream, the large one, and three lanes.
     for _ in 0..5 {
       assert_eq!(done.outcome(), None, "{adaptor:?}: a lane is not counted");
@@ -630,7 +647,10 @@ fn flush_all_lanes_before_a_shutdown() {
       let refused = outbound.streams.offer(lane, vec![1]);
       assert_eq!(refused, Err((OutboundOfferError::Stopped, vec![1])), "{adaptor:?}: {lane} runs after the end");
     }
-    eventually("the connection stays open", || ordinary.seen() != Seen::Nothing);
+    for connection in others.iter().chain([&ordinary]) {
+      eventually("a connection stays open", || connection.seen() != Seen::Nothing);
+    }
+    assert!(outbound.try_accept().is_none(), "{adaptor:?}: a stream connects again");
     assert_eq!((outbound.told.restarts(), outbound.told.quarantines()), (vec![], vec![]));
   }
 }

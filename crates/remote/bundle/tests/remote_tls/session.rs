@@ -131,11 +131,15 @@ pub(crate) struct Attempt {
 }
 
 /// An open session: the client writes, and a reader takes the frames on the other side.
+///
+/// Its end closes the client and waits for the reader, also when nobody asks how the reader ended (#3868).
 pub(crate) struct Session {
-  client: Client,
+  /// `None` once it is closed.
+  client: Option<Client>,
   runtime: Arc<Runtime>,
   frames: Receiver<Frame>,
-  reader: JoinHandle<FirstRead>,
+  /// `None` once somebody has waited for it.
+  reader: Option<JoinHandle<FirstRead>>,
   bad_record: BadRecord,
 }
 
@@ -186,20 +190,42 @@ impl Session {
   pub(crate) fn fail_during_alert(mut self) -> FailedSession {
     self.bad_record.arm();
     self.write(&frame(b"bad"));
-    let first_read = self.reader.join().expect("reader");
+    let first_read = self.first_read();
     assert!(self.frames.try_recv().is_err(), "a bad record delivers nothing");
-    if matches!(self.client, Client::Tokio(_)) {
+    let client = self.client.take().expect("an open client");
+    if matches!(client, Client::Tokio(_)) {
       assert!(matches!(first_read, FirstRead::Cancelled(_)), "the alert was not held up");
     }
-    FailedSession { _client: self.client, runtime: self.runtime, first_read }
+    FailedSession { _client: client, runtime: Arc::clone(&self.runtime), first_read }
+  }
+
+  fn client(&mut self) -> &mut Client {
+    self.client.as_mut().expect("an open client")
+  }
+
+  /// Waits for the reader.
+  fn first_read(&mut self) -> FirstRead {
+    self.reader.take().expect("a reader").join().expect("reader")
+  }
+
+  fn close_client(&mut self) {
+    match self.client.take() {
+      | Some(Client::Std(mut client)) => client.close(),
+      | Some(Client::Tokio(mut client)) => {
+        let _context = self.runtime.enter();
+        client.close();
+      },
+      | None => {},
+    }
   }
 
   pub(crate) fn write(&mut self, bytes: &[u8]) {
-    match &mut self.client {
+    let runtime = Arc::clone(&self.runtime);
+    match self.client() {
       | Client::Std(client) => client.write(bytes),
       | Client::Tokio(client) => {
         client.write(bytes);
-        self.runtime.block_on(client.flush_outbound()).expect("flush");
+        runtime.block_on(client.flush_outbound()).expect("flush");
       },
     }
   }
@@ -210,23 +236,28 @@ impl Session {
 
   /// Closes the client. Returns how many frames the server had when it saw the end.
   pub(crate) fn close(mut self) -> Result<usize, Refusal> {
-    match &mut self.client {
-      | Client::Std(client) => client.close(),
-      | Client::Tokio(client) => {
-        let _context = self.runtime.enter();
-        client.close();
-      },
-    }
-    self.reader.join().expect("reader").ended()
+    self.close_client();
+    self.first_read().ended()
   }
 
   /// Ends the output of the client.
   pub(crate) fn shutdown_write(mut self) -> Result<usize, Refusal> {
-    match &mut self.client {
+    let runtime = Arc::clone(&self.runtime);
+    match self.client() {
       | Client::Std(client) => client.shutdown_write().expect("shutdown"),
-      | Client::Tokio(client) => self.runtime.block_on(client.shutdown_write()).expect("shutdown"),
+      | Client::Tokio(client) => runtime.block_on(client.shutdown_write()).expect("shutdown"),
     }
-    self.reader.join().expect("reader").ended()
+    self.first_read().ended()
+  }
+}
+
+impl Drop for Session {
+  fn drop(&mut self) {
+    self.close_client();
+    if let Some(reader) = self.reader.take() {
+      // Whoever asks how the reader ended calls `close`.
+      drop(reader.join());
+    }
   }
 }
 
@@ -392,6 +423,7 @@ impl Connector {
     };
     let (sender, frames) = channel();
     let reader = thread::spawn(move || read(server, FrameSender(sender)));
+    let (client, reader) = (Some(client), Some(reader));
     let session = Session { client, runtime: Arc::clone(&self.runtime), frames, reader, bad_record };
     Attempt { client: Ok(()), server: Ok(()), session: Some(session) }
   }

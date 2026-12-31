@@ -47,6 +47,7 @@ use super::{
   super::remote_tls::{drive, drive_broken_watched, patience, replay_cached, Picks, Replayed, Watch},
   node::{settings, HOST},
   outbound_replay::Variant,
+  reset,
 };
 
 /// Set in the process that has the low limit.
@@ -183,6 +184,13 @@ impl Walk {
         "isAddressTaken": TcpListener::bind(address).is_err(),
       } })
     }
+  }
+}
+
+impl Drop for Walk {
+  /// The walk looks at the listener, and not at the ends of its peers.
+  fn drop(&mut self) {
+    self.peers.drain(..).for_each(reset);
   }
 }
 

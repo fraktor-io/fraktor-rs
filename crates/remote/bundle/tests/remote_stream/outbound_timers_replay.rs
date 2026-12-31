@@ -267,9 +267,10 @@ impl Drop for Walk {
   }
 }
 
+/// The walk ends before the node under it.
 struct Harness {
-  node: Node,
   walk: Walk,
+  node: Node,
 }
 
 impl Harness {

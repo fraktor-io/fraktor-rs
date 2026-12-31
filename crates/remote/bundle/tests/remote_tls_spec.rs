@@ -49,8 +49,8 @@ mod remote_stream {
   mod probes;
   mod replay;
 
-  use node::{eventually, Adaptor, Node, StreamedConnection};
-  use peer::{Peer, Seen};
+  use node::{eventually, is_over_in_time, Adaptor, Node, StreamedConnection};
+  use peer::{drain, reset, Peer, Seen};
   use probes::{Input, Output};
 }
 
