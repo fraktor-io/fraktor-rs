@@ -49,6 +49,7 @@ mod publisher_queue;
 mod python_debt;
 mod quint_job;
 mod quint_net;
+mod registry_cache;
 mod sccache;
 mod structural;
 mod syn_scan;

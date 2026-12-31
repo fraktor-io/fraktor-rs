@@ -109,3 +109,12 @@ import WorkflowsPolicy
 #print axioms workflows_domain.ReleaseTags.quoted_paragraph
 #print axioms workflows_domain.ReleaseTags.prose_paragraph
 #print axioms workflows_domain.ReleaseTags.depths_spec
+#print axioms workflows_domain.CheckTestsSetup.registry_cache_spec
+#print axioms workflows_domain.CheckTestsSetup.registry_cache_iff
+#print axioms workflows_domain.CheckTestsSetup.setup_spec
+#print axioms workflows_domain.CheckTestsSetup.setup_iff
+#print axioms workflows_domain.CheckTestsSetup.setup_accepted_iff
+#print axioms workflows_domain.CheckTestsSetup.other_action_rejected
+#print axioms workflows_domain.CheckTestsSetup.shard_tool_rejected
+#print axioms workflows_domain.CheckTestsSetup.late_cache_rejected
+#print axioms workflows_domain.CheckTestsSetup.every_cache_answer_happens

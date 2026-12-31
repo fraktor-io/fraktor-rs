@@ -231,3 +231,6 @@ pub use runner_allowlist::{
   classify_runner_label, evaluate_matrix_labels, fold_matrix_label, is_github_hosted_allowed, is_hosted_runner_label,
   runner_allowlist_verdict, HostedRunnerLabel, JobRunnerShape, RunnerAllowlistVerdict,
 };
+
+pub mod check_tests_setup;
+pub mod registry_cache;

@@ -726,6 +726,180 @@ def cargo_mutants.fault
     else ok (some cargo_mutants.Fault.ShardJobFailed)
   else ok (some cargo_mutants.Fault.BaselineFailed)
 
+/-- [workflows_domain::check_tests_setup::is_needed]:
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 64:0-73:1 -/
+def check_tests_setup.is_needed
+  (action : check_tests_setup.SetupAction) : Result Bool := do
+  match action with
+  | check_tests_setup.SetupAction.Checkout => ok true
+  | check_tests_setup.SetupAction.WorkspaceRust => ok true
+  | check_tests_setup.SetupAction.RustCache => ok true
+  | check_tests_setup.SetupAction.CargoBuildJobs => ok true
+  | check_tests_setup.SetupAction.DownloadArtifact => ok true
+  | check_tests_setup.SetupAction.Other => ok false
+
+/-- [workflows_domain::check_tests_setup::is_shard_tool]:
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 75:0-80:1 -/
+def check_tests_setup.is_shard_tool
+  (word : check_tests_setup.CommandWord) : Result Bool := do
+  match word with
+  | check_tests_setup.CommandWord.Makers => ok true
+  | check_tests_setup.CommandWord.Download => ok true
+  | check_tests_setup.CommandWord.InstallNextest => ok true
+  | check_tests_setup.CommandWord.Uv => ok true
+  | check_tests_setup.CommandWord.Uvx => ok true
+  | check_tests_setup.CommandWord.Other => ok false
+
+/-- [workflows_domain::check_tests_setup::first_unused_action]: loop 0:
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 84:2-91:1 -/
+@[rust_loop]
+def check_tests_setup.first_unused_action_loop
+  (actions : Slice check_tests_setup.SetupAction) (index : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let i := Slice.len actions
+  if index < i
+  then
+    let sa ← Slice.index_usize actions index
+    let b ← check_tests_setup.is_needed sa
+    if b
+    then
+      let index1 ← index + 1#usize
+      check_tests_setup.first_unused_action_loop actions index1
+    else ok (some index)
+  else ok none
+partial_fixpoint
+
+/-- [workflows_domain::check_tests_setup::first_unused_action]:
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 82:0-91:1 -/
+@[reducible]
+def check_tests_setup.first_unused_action
+  (actions : Slice check_tests_setup.SetupAction) :
+  Result (Option Std.Usize)
+  := do
+  check_tests_setup.first_unused_action_loop actions 0#usize
+
+/-- [workflows_domain::check_tests_setup::first_shard_tool]: loop 0:
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 95:2-102:1 -/
+@[rust_loop]
+def check_tests_setup.first_shard_tool_loop
+  (words : Slice check_tests_setup.CommandWord) (index : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let i := Slice.len words
+  if index < i
+  then
+    let cw ← Slice.index_usize words index
+    let b ← check_tests_setup.is_shard_tool cw
+    if b
+    then ok (some index)
+    else
+      let index1 ← index + 1#usize
+      check_tests_setup.first_shard_tool_loop words index1
+  else ok none
+partial_fixpoint
+
+/-- [workflows_domain::check_tests_setup::first_shard_tool]:
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 93:0-102:1 -/
+@[reducible]
+def check_tests_setup.first_shard_tool
+  (words : Slice check_tests_setup.CommandWord) :
+  Result (Option Std.Usize)
+  := do
+  check_tests_setup.first_shard_tool_loop words 0#usize
+
+/-- [workflows_domain::registry_cache::lists_built_workspaces]: loop 0:
+    Source: 'workflows-domain/src/registry_cache.rs', lines 59:2-67:1 -/
+@[rust_loop]
+def registry_cache.lists_built_workspaces_loop
+  (workspaces : Slice registry_cache.WorkspaceUse) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len workspaces
+  if index < i
+  then
+    let wu ← Slice.index_usize workspaces index
+    let expected ← if wu.built
+                     then ok 1#usize
+                     else ok 0#usize
+    if wu.listed != expected
+    then ok false
+    else
+      let index1 ← index + 1#usize
+      registry_cache.lists_built_workspaces_loop workspaces index1
+  else ok true
+partial_fixpoint
+
+/-- [workflows_domain::registry_cache::lists_built_workspaces]:
+    Source: 'workflows-domain/src/registry_cache.rs', lines 57:0-67:1 -/
+@[reducible]
+def registry_cache.lists_built_workspaces
+  (workspaces : Slice registry_cache.WorkspaceUse) : Result Bool := do
+  registry_cache.lists_built_workspaces_loop workspaces 0#usize
+
+/-- [workflows_domain::registry_cache::registry_cache_fault]:
+    Source: 'workflows-domain/src/registry_cache.rs', lines 71:0-93:1
+    Visibility: public -/
+def registry_cache.registry_cache_fault
+  (cache : registry_cache.CacheUse) :
+  Result (Option registry_cache.RegistryCacheFault)
+  := do
+  let i := Slice.len cache.steps
+  if i != 1#usize
+  then ok (some registry_cache.RegistryCacheFault.StepCount)
+  else
+    let step ← Slice.index_usize cache.steps 0#usize
+    let b ← registry_cache.lists_built_workspaces cache.workspaces
+    if b
+    then
+      match cache.jobs_at with
+      | none =>
+        if step.conditional
+        then ok (some registry_cache.RegistryCacheFault.Conditional)
+        else
+          if step.own_key
+          then
+            if step.keeps_targets
+            then ok (some registry_cache.RegistryCacheFault.Targets)
+            else ok none
+          else ok (some registry_cache.RegistryCacheFault.SharedKey)
+      | some jobs_at =>
+        if step.at >= jobs_at
+        then ok (some registry_cache.RegistryCacheFault.AfterBuildJobs)
+        else
+          if step.conditional
+          then ok (some registry_cache.RegistryCacheFault.Conditional)
+          else
+            if step.own_key
+            then
+              if step.keeps_targets
+              then ok (some registry_cache.RegistryCacheFault.Targets)
+              else ok none
+            else ok (some registry_cache.RegistryCacheFault.SharedKey)
+    else ok (some registry_cache.RegistryCacheFault.Workspaces)
+
+/-- [workflows_domain::check_tests_setup::setup_fault]:
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 106:0-117:1
+    Visibility: public -/
+def check_tests_setup.setup_fault
+  (actions : Slice check_tests_setup.SetupAction)
+  (words : Slice check_tests_setup.CommandWord)
+  (cache : registry_cache.CacheUse) :
+  Result (Option check_tests_setup.SetupFault)
+  := do
+  let o ← check_tests_setup.first_unused_action actions
+  match o with
+  | none =>
+    let o1 ← check_tests_setup.first_shard_tool words
+    match o1 with
+    | none =>
+      let o2 ← registry_cache.registry_cache_fault cache
+      match o2 with
+      | none => ok none
+      | some fault => ok (some (check_tests_setup.SetupFault.Cache fault))
+    | some index => ok (some (check_tests_setup.SetupFault.ShardTool index))
+  | some index => ok (some (check_tests_setup.SetupFault.UnusedAction index))
+
 /-- [workflows_domain::contract::CI_SUCCESS_APP_ID]
     Source: 'workflows-domain/src/contract.rs', lines 6:0-6:43
     Visibility: public -/
