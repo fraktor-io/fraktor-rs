@@ -48,6 +48,13 @@ where
   fn on_upstream_finish(self: Box<Self>, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     (self.on_close)(cx, self.elements)
   }
+
+  fn release(self: Box<Self>, outcome: &mut Result<(), StreamError>) {
+    let Self { elements, and_then, on_close, .. } = *self;
+    StreamError::release_each(outcome, elements);
+    StreamError::release(outcome, || drop(and_then));
+    StreamError::release(outcome, || drop(on_close));
+  }
 }
 
 impl StageContext<'_> {

@@ -23,11 +23,17 @@ use alloc::{
   vec,
   vec::Vec,
 };
-use core::ptr::from_ref;
+use core::{
+  ptr::from_ref,
+  sync::atomic::{AtomicUsize, Ordering},
+};
 use std::panic;
 
 use super::{ElementBatch, ElementCell, ElementPayload};
-use crate::kernel::interpreter::{typed_cell::TypedCell, typed_run::TypedRun};
+use crate::kernel::{
+  error::StreamError,
+  interpreter::{typed_cell::TypedCell, typed_run::TypedRun},
+};
 
 const CAPACITY: usize = 4;
 
@@ -168,4 +174,27 @@ fn a_taken_batch_holds_the_elements_and_a_dropped_one_drops_them() {
     drop(taken);
     assert_eq!(Arc::strong_count(&element), 1);
   }
+}
+
+/// Panics when it is dropped, also while another panic unwinds.
+struct Bomb(Arc<AtomicUsize>);
+
+impl Drop for Bomb {
+  fn drop(&mut self) {
+    panic!("bomb {}", self.0.fetch_add(1, Ordering::SeqCst));
+  }
+}
+
+/// A dropped batch drops each element alone, so that two panics never meet (#3885).
+#[test]
+fn a_dropped_batch_drops_every_element_when_every_destructor_panics() {
+  let drops = Arc::new(AtomicUsize::new(0));
+  let mut batch = ElementBatch::new(CAPACITY);
+  for _ in 0..2 {
+    batch.push(typed(Bomb(drops.clone())));
+    batch.push(boxed(Bomb(drops.clone())));
+  }
+  let panic = panic::catch_unwind(panic::AssertUnwindSafe(|| drop(batch))).expect_err("the first panic goes on");
+  assert_eq!(StreamError::from_panic_payload(panic).to_string(), "bomb 0");
+  assert_eq!(drops.load(Ordering::SeqCst), 4);
 }

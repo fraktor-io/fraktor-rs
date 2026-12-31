@@ -185,15 +185,16 @@ impl StageActor {
 
   /// Removes the function reference, drops the queued messages, and releases the behaviour
   /// (`StageActor.stop`, `GraphStage.scala:299-301`, and `afterPostStop` clearing `_stageActor`).
-  pub(crate) fn stop(&mut self) {
+  /// `outcome` keeps the first panic of a destructor.
+  pub(crate) fn stop(&mut self, outcome: &mut Result<(), StreamError>) {
     if self.stopped {
       return;
     }
     self.stopped = true;
     let queued = self.mailbox.as_ref().map(|mailbox| mailbox.close());
     let behaviour = self.behaviour.take();
-    self.supervisor.remove_function_ref(&self.function_ref);
-    drop(queued);
-    drop(behaviour);
+    StreamError::release(outcome, || self.supervisor.remove_function_ref(&self.function_ref));
+    StreamError::release_each(outcome, queued.into_iter().flatten());
+    StreamError::release_each(outcome, behaviour);
   }
 }

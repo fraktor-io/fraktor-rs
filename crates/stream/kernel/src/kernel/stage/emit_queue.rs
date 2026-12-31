@@ -21,6 +21,7 @@ use alloc::collections::VecDeque;
 use fraktor_stream_domain::lifecycle::{AddedFollowUps, FollowUpsTail};
 
 use super::Emission;
+use crate::kernel::error::StreamError;
 
 /// The emission that handles the next pull, and what `followUps` leads to from there.
 #[derive(Default)]
@@ -40,9 +41,10 @@ impl EmitQueue {
     self.completions > 0
   }
 
-  pub(crate) fn clear(&mut self) {
-    self.emissions.clear();
+  /// Empties the queue, whichever destructor panics.
+  pub(crate) fn clear(&mut self, outcome: &mut Result<(), StreamError>) {
     self.completions = 0;
+    self.emissions.drain(..).for_each(|emission| emission.release(outcome));
   }
 
   /// Takes the head out while it pushes. Its tail stays here until [`dequeue`](Self::dequeue).
@@ -64,7 +66,9 @@ impl EmitQueue {
       let added = self.tail.add(waiting, 1);
       self.cut_behind(1 + added.kept, added);
       if !added.joins {
-        return;
+        let mut dropped = Ok(());
+        emission.release(&mut dropped);
+        return StreamError::raise(dropped);
       }
     } else {
       self.tail = FollowUpsTail::new();
@@ -113,8 +117,20 @@ impl EmitQueue {
   }
 
   fn cut_behind(&mut self, kept: usize, added: AddedFollowUps) {
-    let cut = self.emissions.drain(kept..).filter(|emission| matches!(emission, Emission::Completion)).count();
-    self.completions -= cut;
+    let completes = |emission: &&Emission| matches!(emission, Emission::Completion);
+    self.completions -= self.emissions.range(kept..).filter(completes).count();
     self.tail = added.tail;
+    let mut dropped = Ok(());
+    self.emissions.drain(kept..).for_each(|emission| emission.release(&mut dropped));
+    StreamError::raise(dropped);
+  }
+}
+
+impl Drop for EmitQueue {
+  /// Drops what a queue still holds that nothing leads to any more.
+  fn drop(&mut self) {
+    let mut dropped = Ok(());
+    self.clear(&mut dropped);
+    StreamError::raise(dropped);
   }
 }

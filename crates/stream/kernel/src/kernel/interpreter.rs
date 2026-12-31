@@ -26,6 +26,7 @@ mod graph_interpreter;
 mod port_events;
 mod running_interpreter_snapshot;
 mod stage_error_log;
+mod stage_release;
 mod typed_cell;
 mod typed_run;
 

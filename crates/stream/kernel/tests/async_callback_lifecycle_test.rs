@@ -316,3 +316,61 @@ fn a_substream_closes_even_when_dropping_a_captured_value_panics() {
   assert!(outlet.is_closed(), "the substream outlived its stage");
   assert_eq!(interpreter.connection(0).out_owner(), None);
 }
+
+/// Counts itself and panics when it is dropped, also while another panic unwinds.
+struct Bomb(Arc<AtomicUsize>);
+
+impl Drop for Bomb {
+  fn drop(&mut self) {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    panic!("the event does not want to go");
+  }
+}
+
+/// Work queued for a stage that stops never runs. Two panics at once would abort the process (#3885).
+#[test]
+fn every_queued_event_goes_when_the_stage_completes_and_every_destructor_panics() {
+  let (mut interpreter, callback) = interpreter_with(|_cx, _event: Bomb| Ok(()));
+  interpreter.init();
+  let drops = Arc::new(AtomicUsize::new(0));
+  for _ in 0..3 {
+    callback.invoke(Bomb(drops.clone()));
+  }
+  assert_eq!(interpreter.async_inputs().len(), 3);
+  stop_source(&mut interpreter);
+  assert_eq!(drops.load(Ordering::SeqCst), 3);
+  assert_eq!(interpreter.async_inputs().len(), 0);
+  assert!(interpreter.stage(0).is_finalized());
+  assert_eq!(interpreter.connection(0).out_owner(), None);
+  assert!(interpreter.is_completed(), "the sink stopped behind the source");
+}
+
+/// `afterPostStop` fails every early event and releases every callback (`GraphStage.scala:1654-1667`, #3885).
+#[test]
+fn every_early_event_and_handler_goes_when_every_destructor_panics() {
+  for finish in [true, false] {
+    let drops = Arc::new(AtomicUsize::new(0));
+    let mut source = StageLogic::new(vec![], vec![0]);
+    source.set_out_handler(0, Box::new(Silent));
+    let mut feedbacks = Vec::new();
+    for _ in 0..2 {
+      let captured = Bomb(drops.clone());
+      let callback = source.async_callback(move |_cx, _event: Bomb| {
+        let _keep = &captured;
+        Ok(())
+      });
+      feedbacks.extend([0, 1].map(|_| callback.invoke_with_feedback(Bomb(drops.clone()))));
+    }
+    let mut sink = StageLogic::new(vec![0], vec![]);
+    sink.set_in_handler(0, Box::new(Silent));
+    let connection = Connection::new(Some((0, 0)), Some((1, 0)));
+    let mut interpreter = GraphInterpreter::new(vec![source, sink], vec![connection]);
+    if finish {
+      interpreter.finish();
+    }
+    // The interpreter of a graph that never ran is dropped without `finish`.
+    drop(interpreter);
+    assert_eq!(drops.load(Ordering::SeqCst), 6, "four events and two handlers");
+    assert!(feedbacks.iter().all(|feedback| matches!(feedback.value(), Some(Err(_)))));
+  }
+}

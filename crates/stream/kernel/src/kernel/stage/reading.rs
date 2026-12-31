@@ -29,4 +29,7 @@ pub(crate) trait Reading: Send {
 
   /// Ends the reading of an inlet that completed too early. The handler hears of the completion after this.
   fn on_upstream_finish(self: Box<Self>, cx: &mut StageContext<'_>) -> Result<(), StreamError>;
+
+  /// Drops a reading that does not end, each value of the user in a step of its own.
+  fn release(self: Box<Self>, outcome: &mut Result<(), StreamError>);
 }

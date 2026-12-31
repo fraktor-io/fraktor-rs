@@ -17,7 +17,11 @@
 //! What one async callback held when its stage stopped (`GraphStageLogic.afterPostStop`).
 
 use super::{CallbackShared, FeedbackPromise, PendingWakers};
+use crate::kernel::error::StreamError;
 use alloc::{boxed::Box, vec::Vec};
+
+/// Drops what a callback held, each value in a step of its own.
+pub(crate) type ReleaseHeld = Box<dyn FnOnce(&mut Result<(), StreamError>) + Send>;
 
 /// The feedbacks still waiting, and everything else the callback held (its handler, the events
 /// that never ran, its binding).
@@ -28,19 +32,24 @@ use alloc::{boxed::Box, vec::Vec};
 /// stored.
 pub(crate) struct StopLeftovers {
   waiting: Vec<FeedbackPromise>,
-  held: Box<dyn Send>,
+  held: ReleaseHeld,
 }
 
 impl StopLeftovers {
-  pub(crate) fn new(waiting: Vec<FeedbackPromise>, held: Box<dyn Send>) -> Self {
+  pub(crate) fn new(waiting: Vec<FeedbackPromise>, held: ReleaseHeld) -> Self {
     Self { waiting, held }
   }
 
   /// Fails the waiting feedbacks, releases the stage's remaining async resources and callback
   /// state, then notifies the waiters
   /// (`afterPostStop`, `GraphStage.scala:1654-1667`).
-  pub(crate) fn release(all: Vec<Self>, release_stage: impl FnOnce()) {
-    // Declare the guard before the held state so unwinding drops the state before waking.
+  ///
+  /// `outcome` keeps the first panic of a destructor. Such a panic stops nothing here.
+  pub(crate) fn release(
+    all: Vec<Self>,
+    outcome: &mut Result<(), StreamError>,
+    release_stage: impl FnOnce(&mut Result<(), StreamError>),
+  ) {
     let mut notify = PendingWakers::new();
     let mut held = Vec::with_capacity(all.len());
     for leftovers in all {
@@ -49,8 +58,8 @@ impl StopLeftovers {
       }
       held.push(leftovers.held);
     }
-    release_stage();
-    drop(held);
+    release_stage(outcome);
+    held.into_iter().for_each(|release| release(outcome));
     drop(notify);
   }
 }

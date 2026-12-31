@@ -21,6 +21,7 @@ use alloc::{boxed::Box, collections::VecDeque};
 use core::mem;
 
 use super::{element_cell::ElementCell, element_payload::ElementPayload, element_run::ElementRun};
+use crate::kernel::error::StreamError;
 
 #[cfg(test)]
 #[path = "element_batch_test.rs"]
@@ -127,5 +128,23 @@ impl ElementBatch {
     let run_len = self.run_len();
     self.others.push_back((run_len - self.counted, payload));
     self.counted = run_len;
+  }
+}
+
+impl Drop for ElementBatch {
+  /// Drops the elements one by one, so that one whose destructor panics keeps no other, and goes on with the
+  /// first panic after that.
+  fn drop(&mut self) {
+    let (mut outcome, mut spare) = (Ok(()), None);
+    while let Some(payload) = self.pop(&mut spare) {
+      StreamError::release(&mut outcome, || match payload {
+        | ElementPayload::Boxed(element) => drop(element),
+        | ElementPayload::Cell(mut cell) => {
+          cell.clear();
+          spare = Some(cell);
+        },
+      });
+    }
+    StreamError::raise(outcome);
   }
 }

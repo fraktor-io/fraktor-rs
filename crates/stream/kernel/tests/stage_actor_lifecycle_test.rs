@@ -336,6 +336,31 @@ fn a_panicking_lazy_message_drop_cannot_leave_the_function_ref_registered() {
   assert!(system.is_actor_terminated(&reference), "function ref survived its stage");
 }
 
+/// The messages and the behaviour go one by one, so that two panics never meet (#3885).
+#[test]
+fn every_lazy_message_and_the_behaviour_go_when_every_destructor_panics() {
+  let (system, supervisor) = TestSystem::start("StageActorLifecycle-drop-panics");
+  let (mut interpreter, _) = interpreter(&supervisor, Arc::new(()));
+  let released = Arc::new(());
+  let held = Arc::downgrade(&released);
+  let reference = interpreter
+    .with_stage_context(1, move |cx| {
+      let capture = (PanicOnDrop, released);
+      cx.get_stage_actor(StageActorReceive::new(move |_, _, _| {
+        let _capture = &capture;
+        Ok(())
+      }))
+      .expect("stage actor")
+    })
+    .expect("active stage");
+  reference.tell(PanicOnDrop, reference.no_sender());
+  reference.tell(PanicOnDrop, reference.no_sender());
+  interpreter.finish();
+  assert!(interpreter.stage(1).post_stop_error_seen(), "the payloads were dropped with a panic");
+  assert!(held.upgrade().is_none(), "the behaviour survived its stage");
+  assert!(system.is_actor_terminated(&reference), "function ref survived its stage");
+}
+
 #[test]
 fn a_panicking_stage_actor_behaviour_drop_cannot_leave_feedback_pending() {
   let (_system, supervisor) = TestSystem::start("StageActorLifecycle-feedback-drop-panic");
