@@ -386,7 +386,9 @@ impl StreamSupervisor {
     let begun = host.wait_time().unwrap_or_default();
     let answer = Arc::clone(&answered);
     let question = Identify::new(Option::<()>::None);
-    self.actor.ask_with_timeout(question, Timeout::new(timeout)).into_on_complete(move |_| answer.complete(()));
+    self.actor.ask_with_timeout(question, Timeout::new(timeout)).into_on_complete(move |_| {
+      answer.complete(());
+    });
     loop {
       // The answer only ends the sleep early. What counts is the cell.
       answered.await_started(timeout.min(CELL_POLL));

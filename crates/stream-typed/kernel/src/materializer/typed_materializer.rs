@@ -62,7 +62,9 @@ impl TypedMaterializer {
   /// # Errors
   ///
   /// Returns [`SystemMaterializerError`] if the actor system refuses the `/system/Materializers` child
-  /// supervisor, for example because it has terminated.
+  /// supervisor, for example because it has terminated. A dispatcher in `default_attributes` that is not
+  /// registered ends every system materializer, see
+  /// [`SystemMaterializer::create_additional_system_materializer_with_attributes`].
   pub fn from_system_with_attributes(
     system: &(impl ClassicActorSystemProvider + ?Sized),
     default_attributes: Attributes,

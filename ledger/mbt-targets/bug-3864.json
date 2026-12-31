@@ -1,0 +1,18 @@
+{
+  "issue": 3864,
+  "behavior": "MaterializerGuardian does not answer a question for a materializer on an unregistered dispatcher. It fails, and `/system` restarts and then stops it, so that every system materializer shuts down and the caller waits for the creation timeout (MaterializerGuardian.scala:62-72, ActorRefProvider.scala:539,711-712, dungeon/FaultHandling.scala:298-302)",
+  "spec": "crates/stream/kernel/specs/interface/materializer_guardian_failure_contract.qnt",
+  "module": "materializer_guardian_failure_contract",
+  "run": "anUnregisteredDispatcherStopsTheGuardianTest",
+  "replay": "stream-materializer-guardian-failure",
+  "evidence": {
+    "operation": "Start a system on threads and one that is driven by hand, and create additional system materializers with a registered and with an unregistered dispatcher. Other walks start a system whose deployment gives the supervisors of `/system/Materializers` an unregistered dispatcher",
+    "observation": "On threads the caller still waits when the guardian has terminated, `/system` has logged the missing dispatcher and then the promise that is completed already, no system materializer runs any more, and the next call fails at once. By hand the caller gets the configuration error at once, and the guardian and its materializers run on",
+    "pending": {
+      "quint": "Locally, quint test passes the 15 runs, nine of which are negative controls, and the invariant holds in 2,000 random walks of 14 steps; no CI run is recorded yet",
+      "reach": "Locally, materializer_guardian_failure_replays_all_runs passes from the cache and live, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, materializer_guardian_failure_rejects_mutants stops at each of the nine mutants on the step and the field that it names, mutantAnswersTheRefusal and mutantAnswersTheStart among them; no CI run is recorded yet",
+      "before_fix": "Locally, anUnregisteredDispatcherStopsTheGuardianTest failed before the fix at step 2, Create.caller, with Refused in place of Waiting, and the implementation agreed with mutantAnswersTheRefusal and mutantAnswersTheStart; no CI run is recorded"
+    }
+  }
+}

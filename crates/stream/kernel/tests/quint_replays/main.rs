@@ -73,6 +73,7 @@ mod log_records;
 mod map_async_user_panic_mbt_test;
 mod map_concat_mbt_test;
 mod map_null_element_mbt_test;
+mod materializer_guardian_failure_mbt_test;
 mod materializer_shutdown_race_mbt_test;
 mod mbt_support_test;
 mod merge_hub_mbt_test;

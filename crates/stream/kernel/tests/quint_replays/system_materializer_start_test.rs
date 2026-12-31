@@ -29,7 +29,12 @@ use std::{
 
 use fraktor_actor::adaptor::{ChannelBoundary, TokioRuntimeSetup};
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, error::ActorCreationError, setup::ActorSystemSetup},
+  actor::{
+    actor_system::ActorSystem,
+    deploy::{Deployer, DeploymentSection},
+    error::ActorCreationError,
+    setup::ActorSystemSetup,
+  },
   dispatch::INTERNAL_DISPATCHER_ID,
   pattern::AskError,
 };
@@ -222,21 +227,91 @@ fn tokio_system_from_an_empty_setup_starts_on_a_worker_of_its_runtime() {
   }
 }
 
-#[test]
-fn auto_driven_guardian_reports_a_refused_supervisor_and_goes_on() {
-  let system = GatedExecutor::new().start_system("GuardianReportsRefusal");
-  let sys_mat = SystemMaterializer::get(&system);
-  let missing = Attributes::none().and_attribute(DispatcherAttribute::new("missing-stream-dispatcher"));
+const UNREGISTERED: &str = "missing-stream-dispatcher";
 
-  let refused = sys_mat.create_additional_system_materializer_with_attributes(missing);
+fn on_unregistered_dispatcher() -> Attributes {
+  Attributes::none().and_attribute(DispatcherAttribute::new(UNREGISTERED))
+}
+
+/// Asks the guardian of `system` for a materializer on an unregistered dispatcher. The guardian fails on it,
+/// `/system` restarts it, and the restart fails on the promise of the default materializer.
+fn assert_refusal_stops_the_guardian(system: &ActorSystem) {
+  let sys_mat = SystemMaterializer::get(system);
+  let additional = sys_mat.create_additional_system_materializer().expect("additional materializer");
+  let supervisor = sys_mat.materializer().supervisor().expect("supervisor").actor_ref().path();
+  let guardian = system.resolve_actor_ref(&supervisor.parent());
+
+  let started = Instant::now();
+  let refused = sys_mat.create_additional_system_materializer_with_attributes(on_unregistered_dispatcher());
+
+  assert_gave_up(&refused);
+  assert!(started.elapsed() >= dilated(CONFIGURED_TIMEOUT), "nobody tells the caller why it gets no materializer");
+  assert!(guardian.is_terminated(), "/system stops a guardian whose restart failed");
+  assert!(sys_mat.materializer().is_shutdown(), "the restart stops the default materializer");
+  assert!(additional.is_shutdown(), "the restart stops the additional materializers");
+
+  let started = Instant::now();
+  let refused = sys_mat.create_additional_system_materializer().err();
+  assert!(
+    matches!(&refused, Some(SystemMaterializerError::Ask(AskError::AskTimedOut(cause)))
+      if cause.message().contains("had already been terminated")),
+    "{refused:?}"
+  );
+  assert!(started.elapsed() < dilated(CONFIGURED_TIMEOUT), "a guardian that has terminated keeps nobody waiting");
+}
+
+// MaterializerGuardian.scala:62-63,68-72, ActorRefProvider.scala:539,711-712, dungeon/FaultHandling.scala:298-302 (#3864)
+#[test]
+fn auto_driven_guardian_fails_on_an_unregistered_dispatcher_and_system_stops_it() {
+  let setup = setup_with_creation_timeout(&GatedExecutor::new());
+  let system = ActorSystem::with_setup("GuardianFails", Arc::new(ChannelBoundary::new()), setup);
+  assert_refusal_stops_the_guardian(&system);
+}
+
+#[test]
+fn tokio_guardian_fails_on_an_unregistered_dispatcher_and_system_stops_it() {
+  let runtime = tokio_runtime();
+  let settings = MaterializerSettings::defaults().with_creation_timeout(dilated(CONFIGURED_TIMEOUT));
+  let setup =
+    ActorSystemSetup::empty().with_setup(settings).with_setup(TokioRuntimeSetup::new(runtime.handle().clone()));
+  let system = ActorSystem::create_with_setup("TokioGuardianFails", setup).expect("the system starts");
+  assert_refusal_stops_the_guardian(&system);
+  runtime.block_on(assert_ends(&system));
+}
+
+// docs/pekko-differences/2787-materializer-guardian-nonblocking-attach.yaml (#3022)
+#[test]
+fn manually_driven_system_refuses_an_unregistered_dispatcher_at_once_and_keeps_its_guardian() {
+  let mut system = ActorSystem::new("CallerAttaches", Arc::new(ChannelBoundary::new()));
+  let sys_mat = SystemMaterializer::get(&system);
+  system.run_until_idle();
+
+  let refused = sys_mat.create_additional_system_materializer_with_attributes(on_unregistered_dispatcher());
 
   assert!(
     matches!(refused, Err(SystemMaterializerError::Supervisor(ActorCreationError::Configuration(_)))),
     "{:?}",
     refused.err()
   );
-  assert!(!sys_mat.materializer().is_shutdown(), "a refusal leaves the default materializer alone");
-  sys_mat.create_additional_system_materializer().expect("the guardian still answers");
+  system.run_until_idle();
+  assert!(!sys_mat.materializer().is_shutdown(), "the guardian takes no part in the refusal");
+  let additional = sys_mat.create_additional_system_materializer().expect("the guardian still takes a child");
+  system.run_until_idle();
+  assert!(!additional.is_shutdown());
+}
+
+// MaterializerGuardian.scala:62-63, SystemMaterializer.scala:106-113, ActorSystem.scala:1107-1112 (#3864)
+#[test]
+fn auto_driven_start_times_out_when_the_guardian_fails_on_the_default_materializer() {
+  let section = DeploymentSection { dispatcher: UNREGISTERED.into(), ..DeploymentSection::empty() };
+  let deployer = Deployer::from_sections([("/Materializers/*".to_string(), section)]).expect("a deployment");
+  let setup = setup_with_creation_timeout(&GatedExecutor::new()).with_setup(deployer);
+
+  let start = move || ActorSystem::with_setup("GuardianFailsAtStart", Arc::new(ChannelBoundary::new()), setup);
+  let panic = thread::spawn(start).join().expect_err("the system has no default materializer");
+
+  let message = panic.downcast_ref::<String>().expect("panic message");
+  assert!(message.contains("/system/Materializers did not answer within"), "{message}");
 }
 
 #[test]
@@ -276,6 +351,17 @@ fn outcome_when_the_guardian_runs_late<T: Send + 'static>(
 }
 
 /// The question and the wait for its answer have the same limit, so either may expire first.
+fn assert_gave_up(created: &Result<StreamMaterializer, SystemMaterializerError>) {
+  assert!(
+    matches!(
+      created,
+      Err(SystemMaterializerError::TimedOut(_) | SystemMaterializerError::Ask(AskError::AskTimedOut(_)))
+    ),
+    "the call did not end at the configured creation-timeout: {:?}",
+    created.as_ref().err()
+  );
+}
+
 fn assert_additional_creation_gives_up(
   name: &str,
   create: fn(&SystemMaterializer) -> Result<StreamMaterializer, SystemMaterializerError>,
@@ -285,14 +371,7 @@ fn assert_additional_creation_gives_up(
   let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
   let sys_mat = SystemMaterializer::get(&system);
   let created = outcome_when_the_guardian_runs_late(&internal, move || create(&sys_mat)).expect("no panic");
-  assert!(
-    matches!(
-      created,
-      Err(SystemMaterializerError::TimedOut(_) | SystemMaterializerError::Ask(AskError::AskTimedOut(_)))
-    ),
-    "the call waited longer than the configured creation-timeout: {:?}",
-    created.err()
-  );
+  assert_gave_up(&created);
 }
 
 // SystemMaterializer.scala:61-62,77-81

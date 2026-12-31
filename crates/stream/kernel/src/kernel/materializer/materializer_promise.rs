@@ -32,7 +32,9 @@ const LONGEST_SLEEP: Duration = Duration::from_secs(1);
 
 /// Completed once, with a started materializer unless `T` says otherwise, and awaited by one thread.
 pub(crate) struct MaterializerPromise<T = Started> {
-  started: LockCell<Option<T>>,
+  /// `None` until the promise is completed. The awaiting thread takes the inner value, and the outer one
+  /// stays, so that the promise is not completed twice.
+  started: LockCell<Option<Option<T>>>,
   completed: Box<dyn WakeSignal>,
 }
 
@@ -44,11 +46,21 @@ impl<T> MaterializerPromise<T> {
     Some(Arc::new(Self { started: LockCell::new(None), completed: host.new_wait_signal()? }))
   }
 
-  /// Completes the promise and wakes the caller that awaits it.
-  pub(crate) fn complete(&self, started: T) {
-    let replaced = self.started.with(|slot| slot.replace(started));
-    drop(replaced);
-    self.completed.notify();
+  /// Completes the promise and wakes the caller that awaits it, or returns `false` when the promise was
+  /// completed before (`Promise.tryComplete`).
+  pub(crate) fn complete(&self, started: T) -> bool {
+    let refused = self.started.with(|slot| {
+      if slot.is_some() {
+        return Some(started);
+      }
+      *slot = Some(Some(started));
+      None
+    });
+    let completes = refused.is_none();
+    if completes {
+      self.completed.notify();
+    }
+    completes
   }
 
   /// Blocks until the promise is completed, or returns `None` after `max`.
@@ -56,7 +68,7 @@ impl<T> MaterializerPromise<T> {
     let host = execution_host();
     let begun = host.wait_time()?;
     loop {
-      if let Some(started) = self.started.with(Option::take) {
+      if let Some(started) = self.started.with(|slot| slot.as_mut().and_then(Option::take)) {
         return Some(started);
       }
       let left = max.checked_sub(host.wait_time()?.saturating_sub(begun)).filter(|left| !left.is_zero())?;
