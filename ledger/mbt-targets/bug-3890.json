@@ -6,12 +6,12 @@
   "run": "consecutiveFramePanicsNotifyParentTest",
   "replay": "actor-value-drop",
   "evidence": {
-    "operation": "Let an actor push two behaviours whose drops panic, and two more in its post_stop. Stop it with and without a failure catcher, let its post_stop panic too, restart it, and let its start fail",
+    "operation": "Let an actor push two behaviours whose drops panic, and two more in its post_stop. Stop it with and without a failure catcher, let its post_stop panic too, restart it, and let its start fail. Let a running behaviour leave the stack and then panic or return",
     "observation": "The process goes on, every frame is dropped once, the log has one error for each frame when there is a failure catcher, and the parent gets Terminated, or the next instance starts",
     "pending": {
-      "quint": "Locally, quint test passes the 26 runs, five of them for the new scenarios and five for their broken orders, and the invariant holds in 3,000 random walks; no CI run is recorded yet",
-      "reach": "Locally, actor_value_drop_matches_quint_spec passes live and from the cache, at time factors 1 and 3, and its walks take each of the 13 scenarios; no CI run is recorded yet",
-      "rust": "Locally, actor_value_drop_rejects_each_mutant names the action and the fields of each control. mutantSecondFrameStopsTheEnd, mutantUnwindingPostStopAborts and mutantOldFramesStopTheRestart are the process before the fix, mutantOneErrorForEachStack reports a stack once, and mutantUnwindKeepsFrames leaves frames behind; no CI run is recorded yet",
+      "quint": "Locally, quint test passes the 30 runs, seven of them for the new scenarios and seven for their broken orders, and the invariant holds in 3,000 random walks; no CI run is recorded yet",
+      "reach": "Locally, actor_value_drop_matches_quint_spec passes live and from the cache, at time factors 1 and 3, and its walks take each of the 15 scenarios; no CI run is recorded yet",
+      "rust": "Locally, actor_value_drop_rejects_each_mutant names the action and the fields of each control. mutantSecondFrameStopsTheEnd, mutantUnwindingPostStopAborts and mutantOldFramesStopTheRestart are the process before the fix, mutantOneErrorForEachStack reports a stack once, and mutantUnwindKeepsFrames leaves frames behind. mutantLeavingFrameAbortsTheUnwind is the process without the guard in the drop of RunningRestore, and mutantReturnedFramePanicStaysInside is a guard that hides the panic of a behaviour that has returned; both differ at step 1 in the phase; no CI run is recorded yet",
       "before_fix": "Locally, with the product code before the fix, the replay and each of the eight tests of crates/actor/bundle/tests/behavior_stack_drop_test.rs end with SIGABRT, `panic in a destructor during cleanup`, and the parent hears nothing; no CI run is recorded"
     }
   }

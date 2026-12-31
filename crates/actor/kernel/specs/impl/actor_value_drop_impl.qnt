@@ -20,8 +20,12 @@
 // `post_stop` pushes. A restart (`finish_recreate`) and a failed start (`create_now`), which the
 // supervisor answers with a restart, drop the old stack in the same way.
 //
+// `RunningRestore` drops a frame that has left the stack while it ran. When the frame panics
+// (`LeavingFrameUnwinds`), the panic of its drop stays inside the unwind of the delivery, and nothing
+// reports it. When the frame returns (`LeavingFrameReturns`), the panic of its drop is the failure.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:110, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-303, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:662-666, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:712-745, actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-352, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:95-104
+// impl: actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:110, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-245, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-303, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:629-634, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:662-666, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:712-745, actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-352, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:95-104
 // spec: no counterpart.
 // Differences: Rust drops all five user-holding fields right after `post_stop` and before mailbox close or parent notification (`docs/pekko-differences/2480-actor-value-drop-before-parent-notification.yaml`, approved 2026-12-31, #2480).
 module actor_value_drop_impl {
@@ -38,6 +42,8 @@ module actor_value_drop_impl {
     | StopPostStopAndFramesPanicCatcherless
     | RestartFramesPanic
     | FailedStartFramesPanic
+    | LeavingFrameUnwinds
+    | LeavingFrameReturns
     | AbortRejectedHead
     | AbortUnnotedHead
     | AbortUnwindingHead
@@ -65,8 +71,12 @@ module actor_value_drop_impl {
       StopPostStopAndFramesPanicCatcherless,
     ).contains(scenario)
 
+  // fraktor-added: whether a frame leaves the stack while it runs, and its delivery fails.
+  pure def isLeaving(scenario: Scenario): bool = Set(LeavingFrameUnwinds, LeavingFrameReturns).contains(scenario)
+
   // fraktor-added: whether `scenario` replaces the instance of the actor, whose frames panic.
-  pure def isRestart(scenario: Scenario): bool = Set(RestartFramesPanic, FailedStartFramesPanic).contains(scenario)
+  pure def isRestart(scenario: Scenario): bool =
+    isLeaving(scenario) or Set(RestartFramesPanic, FailedStartFramesPanic).contains(scenario)
 
   // fraktor-added: whether a panic leaves the run, on a host without a failure catcher.
   pure def isUnwindingStop(scenario: Scenario): bool =
@@ -77,13 +87,22 @@ module actor_value_drop_impl {
       StopPostStopAndFramesPanicCatcherless,
     ).contains(scenario)
 
-  // fraktor-added: how many frames of the behaviour stacks panic when they are dropped.
+  // fraktor-added: how many frames panic when they are dropped with their stack.
   pure def panickingFrames(scenario: Scenario): int =
     if (isRestart(scenario)) 2
     else if (
       Set(StopFramesPanicCatching, StopFramesPanicCatcherless, StopPostStopAndFramesPanicCatcherless).contains(scenario)
     ) 4
     else 0
+
+  // fraktor-added: how many frames have panicked in their drop once `scenario` is over, a leaving one with them.
+  pure def allPanickingFrames(scenario: Scenario): int =
+    panickingFrames(scenario) + (if (isLeaving(scenario)) 1 else 0)
+
+  // fraktor-added: how many of these panics are reported. The failure of the delivery reports the drop of a leaving frame that has returned.
+  pure def reportedFrames(scenario: Scenario): int =
+    if (isUnwindingStop(scenario)) 0
+    else panickingFrames(scenario) + (if (scenario == LeavingFrameReturns) 1 else 0)
 
   // fraktor-added: whether `scenario` aborts an unstarted actor before `Create`.
   pure def isUnstartedAbort(scenario: Scenario): bool =
@@ -105,6 +124,16 @@ module actor_value_drop_impl {
       not(isUnwindingStop(s.scenario)),
     )
 
+  // fraktor-added: the frame that has left the stack goes with its delivery. The supervisor reports the failure later.
+  pure def leavingFrameDropped(s: State): contract::Contract = contract::panickingFramesDropped(s.seen, 1, false)
+
+  // fraktor-added: the supervisor has reported the failure, and the old stack has gone with every frame that panics.
+  pure def replaced(s: State): contract::Contract = {
+    ...contract::restarted(s.seen, s.scenario != FailedStartFramesPanic),
+    framesDropped: s.seen.framesDropped + panickingFrames(s.scenario),
+    frameErrors: s.seen.frameErrors + reportedFrames(s.scenario),
+  }
+
   // fraktor-added: whether the end or the restart of the actor has finished.
   pure def isOver(s: State): bool =
     Set(contract::ParentNotified, contract::Unwound, contract::Restarted).contains(s.seen.phase)
@@ -112,7 +141,7 @@ module actor_value_drop_impl {
   // fraktor-added: start of a named witness run.
   action begins(scenario: Scenario): bool = state' = initial(scenario)
 
-  // fraktor-added: non-deterministic start across all thirteen scenarios.
+  // fraktor-added: non-deterministic start across all fifteen scenarios.
   action init: bool = {
     nondet scenario = oneOf(Set(
       StopClean,
@@ -124,6 +153,8 @@ module actor_value_drop_impl {
       StopPostStopAndFramesPanicCatcherless,
       RestartFramesPanic,
       FailedStartFramesPanic,
+      LeavingFrameUnwinds,
+      LeavingFrameReturns,
       AbortRejectedHead,
       AbortUnnotedHead,
       AbortUnwindingHead,
@@ -153,18 +184,18 @@ module actor_value_drop_impl {
     state' = { ...state, seen: contract::parentTold(state.seen, isUnwindingStop(state.scenario)) },
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-245
+  action failDelivery: bool = all {
+    isLeaving(state.scenario),
+    state.seen.phase == contract::Ready,
+    state' = { ...state, seen: contract::deliveryFailed(leavingFrameDropped(state)) },
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-303
   action restartActor: bool = all {
     isRestart(state.scenario),
-    state.seen.phase == contract::Ready,
-    state' = {
-      ...state,
-      seen: contract::panickingFramesDropped(
-        contract::restarted(state.seen, state.scenario == RestartFramesPanic),
-        panickingFrames(state.scenario),
-        true,
-      ),
-    },
+    state.seen.phase == (if (isLeaving(state.scenario)) contract::DeliveryFailed else contract::Ready),
+    state' = { ...state, seen: replaced(state) },
   }
 
   // fraktor-added: `abort_rejected_router_head` / `abort_unstarted_child` drops the cell (`Props`) first.
@@ -195,6 +226,7 @@ module actor_value_drop_impl {
     runPostStop,
     clearForTermination,
     notifyParent,
+    failDelivery,
     restartActor,
     dropAbortedCell,
     freeAbortedName,
@@ -291,6 +323,20 @@ module actor_value_drop_impl {
     state' = { ...state, seen: contract::abortedByFrames(state.seen, 2) },
   }
 
+  // fraktor-added: negative control — the drop of the leaving frame panics into the unwind of its delivery, and ends the process.
+  action mutantLeavingFrameAbortsTheUnwind: bool = all {
+    state.scenario == LeavingFrameUnwinds,
+    state.seen.phase == contract::Ready,
+    state' = { ...state, seen: contract::unwoundWithTheName(leavingFrameDropped(state)) },
+  }
+
+  // fraktor-added: negative control — the drop of a leaving frame that has returned panics, and nobody hears of it.
+  action mutantReturnedFramePanicStaysInside: bool = all {
+    state.scenario == LeavingFrameReturns,
+    state.seen.phase == contract::Ready,
+    state' = { ...state, seen: leavingFrameDropped(state) },
+  }
+
   // fraktor-added: walks exercising `mutantValueGoesAfterTheParent`.
   action mutantStepValueGoesAfterTheParent: bool = any { step, mutantValueGoesAfterTheParent }
 
@@ -330,6 +376,12 @@ module actor_value_drop_impl {
   // fraktor-added: walks exercising `mutantOldFramesStopTheRestart`.
   action mutantStepOldFramesStopTheRestart: bool = any { step, mutantOldFramesStopTheRestart }
 
+  // fraktor-added: walks exercising `mutantLeavingFrameAbortsTheUnwind`.
+  action mutantStepLeavingFrameAbortsTheUnwind: bool = any { step, mutantLeavingFrameAbortsTheUnwind }
+
+  // fraktor-added: walks exercising `mutantReturnedFramePanicStaysInside`.
+  action mutantStepReturnedFramePanicStaysInside: bool = any { step, mutantReturnedFramePanicStaysInside }
+
   // fraktor-added: catching-host destructor panics publish an error event once cleared.
   val catchingPanicPublishesError: bool =
     (state.scenario == StopDropPanicsCatching and state.seen.phase == contract::ParentNotified)
@@ -341,12 +393,15 @@ module actor_value_drop_impl {
 
   // fraktor-added: every frame goes, however many of them panic.
   val everyFrameGoes: bool =
-    isOver(state) implies state.seen.framesDropped == panickingFrames(state.scenario)
+    isOver(state) implies state.seen.framesDropped == allPanickingFrames(state.scenario)
 
-  // fraktor-added: a failure catcher reports every frame that panics, and nothing reports one without it.
+  // fraktor-added: a failure catcher reports every frame that panics, but for one that goes in the unwind of its own delivery.
   val everyCaughtFrameIsReported: bool =
-    isOver(state)
-      implies state.seen.frameErrors == (if (isUnwindingStop(state.scenario)) 0 else panickingFrames(state.scenario))
+    isOver(state) implies state.seen.frameErrors == reportedFrames(state.scenario)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-245
+  val leavingFrameFailsItsActor: bool =
+    (isLeaving(state.scenario) and state.seen.framesDropped > 0) implies state.seen.phase != contract::Ready
 
   // fraktor-added: contract invariants plus error-publication guarantee.
   val invariant: bool = and {
@@ -355,6 +410,7 @@ module actor_value_drop_impl {
     refusedHeadIsReported,
     everyFrameGoes,
     everyCaughtFrameIsReported,
+    leavingFrameFailsItsActor,
   }
 
   // fraktor-added: normal stop clears all five fields before notifying the parent.
@@ -416,6 +472,20 @@ module actor_value_drop_impl {
   run failedStartFramePanicsRestartTest = begins(FailedStartFramesPanic)
     .then(restartActor)
     .expect(state.seen.phase == contract::Restarted and not(state.seen.failedDropped) and invariant)
+
+  // fraktor-added: a frame that leaves the stack and panics fails its actor, although its drop panics too.
+  run leavingFrameUnwindsAndRestartsTest = begins(LeavingFrameUnwinds)
+    .then(failDelivery)
+    .expect(state.seen.phase == contract::DeliveryFailed and state.seen.framesDropped == 1 and invariant)
+    .then(restartActor)
+    .expect(state.seen.phase == contract::Restarted and state.seen.framesDropped == 3 and state.seen.frameErrors == 2 and invariant)
+
+  // fraktor-added: a frame that leaves the stack and returns fails its actor with the panic of its drop.
+  run leavingFrameReturnsAndRestartsTest = begins(LeavingFrameReturns)
+    .then(failDelivery)
+    .expect(state.seen.phase == contract::DeliveryFailed and state.seen.framesDropped == 1 and invariant)
+    .then(restartActor)
+    .expect(state.seen.phase == contract::Restarted and state.seen.framesDropped == 3 and state.seen.frameErrors == 3 and invariant)
 
   // fraktor-added: aborted router head drops `Props` before freeing the child name.
   run abortRejectedHeadDropsBeforeNameFreeTest = begins(AbortRejectedHead)
@@ -520,4 +590,14 @@ module actor_value_drop_impl {
   run mutantOldFramesStopTheRestartTest = begins(RestartFramesPanic)
     .then(mutantOldFramesStopTheRestart)
     .expect(not(contract::completedReleasesParent(state.seen)) and not(everyCaughtFrameIsReported) and not(invariant))
+
+  // fraktor-added: negative control witness for `mutantLeavingFrameAbortsTheUnwind`.
+  run mutantLeavingFrameAbortsTheUnwindTest = begins(LeavingFrameUnwinds)
+    .then(mutantLeavingFrameAbortsTheUnwind)
+    .expect(not(contract::completedReleasesParent(state.seen)) and not(everyFrameGoes) and not(invariant))
+
+  // fraktor-added: negative control witness for `mutantReturnedFramePanicStaysInside`.
+  run mutantReturnedFramePanicStaysInsideTest = begins(LeavingFrameReturns)
+    .then(mutantReturnedFramePanicStaysInside)
+    .expect(not(leavingFrameFailsItsActor) and not(invariant))
 }
