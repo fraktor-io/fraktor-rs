@@ -14,13 +14,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What a mailbox runs: the actor's side of a run.
+//! What a mailbox runs: the actor's side of a run, and how the mailbox lends it.
 
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec::Vec};
 
+use crate::kernel::dispatch::mailbox::own_queue::Seat;
+use crate::kernel::dispatch::mailbox::AcquireCell;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::execution_host;
 use crate::kernel::message::Envelope;
 
 /// The actor that a mailbox holds and a run hands messages to.
@@ -63,5 +66,66 @@ pub(crate) trait MailboxCell: Send + Sized + 'static {
   /// when somebody else closed the mailbox.
   fn route_closed_messages(&mut self, mailbox: &Mailbox<Self>, rest: Vec<Envelope>) {
     rest.into_iter().for_each(|envelope| mailbox.route_refused(envelope));
+  }
+}
+
+impl<C: MailboxCell> Mailbox<C> {
+  /// Acquires the actor cell for a run atomically without a lock,
+  /// distinguishing a closed mailbox from an invariant I1 collision.
+  pub(crate) fn acquire_cell_for_run(&self) -> AcquireCell<Seat<C>> {
+    if self.status.is_closed() {
+      return AcquireCell::Closed;
+    }
+    self.cell.acquire()
+  }
+
+  /// Puts the actor into its slot for the first time, before anybody else
+  /// knows the mailbox, or drops it if the mailbox has closed.
+  pub(crate) fn install_cell(&self, cell: C) {
+    self.put_back_cell(Box::new(Seat::new(cell, self.queue.take_consumer())));
+  }
+
+  /// Returns the actor cell to its atomic slot. If the mailbox closed while
+  /// the cell was out, leaves the slot closed, takes what is left in the buffer
+  /// to dead letters, and hands the cell back so the caller drops it.
+  pub(crate) fn release_cell(&self, cell: Box<Seat<C>>) -> Option<Box<Seat<C>>> {
+    let mut seat = self.cell.release(cell)?;
+    self.route_rest(&mut seat);
+    Some(seat)
+  }
+
+  /// Takes what is left in the buffer beside the actor of a closed mailbox to dead
+  /// letters. The close drained the lists alone, because the actor was out: in a run, or
+  /// with somebody who borrowed it (`Mailbox.scala:354-370`).
+  pub(super) fn route_rest(&self, seat: &mut Seat<C>) {
+    let rest = seat.take_consumer().map(|consumer| consumer.into_rest()).unwrap_or_default();
+    if !rest.is_empty() {
+      execution_host::ignore_unwind(|| seat.route_closed_messages(self, rest));
+    }
+  }
+
+  /// Lends the consumer in `seat` to the mailbox, where a close finds it. A mailbox that
+  /// has closed already leaves it in the seat.
+  pub(super) fn lend_consumer(&self, seat: &mut Seat<C>) {
+    if let Some(unlent) = seat.take_consumer().and_then(|consumer| self.lent.release(consumer)) {
+      seat.put_consumer(unlent);
+    }
+  }
+
+  /// Takes the consumer back, unless a close has it.
+  pub(super) fn take_consumer_back(&self, seat: &mut Seat<C>) {
+    if let AcquireCell::Acquired(consumer) = self.lent.acquire() {
+      seat.put_consumer(consumer);
+    }
+  }
+
+  /// Returns whether the actor is in its slot.
+  pub(crate) fn has_cell(&self) -> bool {
+    self.cell.has_cell()
+  }
+
+  /// Puts the actor back after a run, or drops it if the mailbox has closed.
+  pub(crate) fn put_back_cell(&self, cell: Box<Seat<C>>) {
+    drop(self.release_cell(cell));
   }
 }
