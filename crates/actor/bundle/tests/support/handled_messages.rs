@@ -14,10 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! An actor on the threads of its runtime that handles messages whose `Drop` panics (#3907).
+//! Actors on the threads of their runtime that are done with values whose `Drop` panics (#3907).
 
 use std::any::Any;
 use std::fmt;
+use std::panic::panic_any;
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -32,24 +34,28 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{
   ActorError, Directive, GuardianSupervisorStrategy, SupervisorStrategy,
 };
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Identify, Props};
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Identify, PoisonPill, Props};
+use fraktor_actor_kernel::kernel::dispatch::Dispatchers;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings, FixedPoolSize};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;
 
 /// How long the test waits for the system.
 const LIMIT: Duration = Duration::from_secs(10);
+/// A dispatcher with a single thread, which the gate can hold.
+const ONE_THREAD: &str = "one-thread";
 
-/// What the actor does with a value, or who holds the last reference to it.
+/// A message with a value that the target handles.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(tag = "tag")]
-pub(crate) enum Place {
-  /// A message of `tell`, which `receive` handles.
+pub(crate) enum Kind {
+  /// A message of `tell`.
   Told,
-  /// The same message inside the envelope of a selection that ends at the actor.
+  /// The same message inside the envelope of a selection that ends at the target.
   Selected,
-  /// The message whose handling failed.
-  Failed,
+  /// The identifier of an `Identify`.
+  Identified,
 }
 
 /// How `receive` fails.
@@ -60,6 +66,32 @@ pub(crate) enum Failing {
   Panicked,
 }
 
+/// The actor that holds the error of a failed child last.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(tag = "tag")]
+pub(crate) enum Holder {
+  /// The child, which its parent has resumed.
+  ResumedChild,
+  /// The child, which its parent has resumed before it had an instance.
+  UncreatedChild,
+  /// The child, which has asked for its stop, so that nobody decides.
+  LeavingChild,
+  /// `/user`, which has stopped the child.
+  DecidingGuardian,
+  /// `/user`, which no longer knows the child.
+  UnawareGuardian,
+}
+
+/// The actor that an `Error` names.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag")]
+pub(crate) enum Source {
+  Nobody,
+  Target,
+  Child,
+  Guardian,
+}
+
 #[derive(Default)]
 struct Journal {
   entries: Mutex<Vec<String>>,
@@ -67,13 +99,22 @@ struct Journal {
 }
 
 impl Journal {
-  fn note(&self, entry: String) {
-    self.entries.lock().expect("no panic holds the journal").push(entry);
+  fn note(&self, entry: impl Into<String>) {
+    self.entries.lock().expect("no panic holds the journal").push(entry.into());
     self.changed.notify_all();
   }
 
   fn count(&self, entry: &str) -> usize {
-    self.entries.lock().expect("no panic holds the journal").iter().filter(|noted| *noted == entry).count()
+    self.count_where(|noted| noted == entry)
+  }
+
+  fn count_where(&self, is_counted: impl Fn(&str) -> bool) -> usize {
+    self.entries.lock().expect("no panic holds the journal").iter().filter(|noted| is_counted(noted)).count()
+  }
+
+  fn last_behind(&self, prefix: &str) -> Option<String> {
+    let entries = self.entries.lock().expect("no panic holds the journal");
+    entries.iter().rev().find_map(|noted| noted.strip_prefix(prefix)).map(String::from)
   }
 
   fn wait_for(&self, entry: &str, times: usize) {
@@ -83,15 +124,22 @@ impl Journal {
     let (entries, waited) = self.changed.wait_timeout_while(entries, limit, is_missing).expect("wait for the system");
     assert!(!waited.timed_out(), "`{entry}` did not happen {times} times; the system did {entries:?}");
   }
+
+  /// Runs `act`, and waits until `entry` is noted once more.
+  fn wait_behind(&self, entry: &str, act: impl FnOnce()) {
+    let times = self.count(entry) + 1;
+    act();
+    self.wait_for(entry, times);
+  }
 }
 
-/// Notes each `Error` that tells of a dropped value, with the path of its source and without it.
+/// Notes each `Error` that tells of a dropped value: first its source, and then the value.
 impl EventSink for Journal {
   fn publish(&self, event: &dyn LogEvent) {
     let text = event.message().unwrap_or_default();
-    if event.level() == LogLevel::Error && text.starts_with("the drop of ") {
-      self.note(text.to_string());
-      self.note(format!("{}: {text}", event.log_source()));
+    if let Some(name) = text.strip_prefix(DROP_PANIC).filter(|_| event.level() == LogLevel::Error) {
+      self.note(format!("source {}", event.log_source()));
+      self.note(format!("error {name}"));
     }
   }
 
@@ -99,6 +147,8 @@ impl EventSink for Journal {
     self
   }
 }
+
+const DROP_PANIC: &str = "expected panic of the drop of ";
 
 /// A value of the user. Its drop panics, whoever drops it.
 struct Frail {
@@ -109,7 +159,7 @@ struct Frail {
 impl Drop for Frail {
   fn drop(&mut self) {
     self.journal.note(format!("dropped {}", self.name));
-    panic!("{}", drop_panic(&self.name));
+    panic!("{DROP_PANIC}{}", self.name);
   }
 }
 
@@ -125,32 +175,54 @@ impl fmt::Display for Frail {
   }
 }
 
-fn drop_panic(name: &str) -> String {
-  format!("the drop of {name} panics (expected)")
+/// A value that one actor takes out of a message.
+struct Once(Mutex<Option<Frail>>);
+
+impl Once {
+  fn new(value: Frail) -> Self {
+    Self(Mutex::new(Some(value)))
+  }
+
+  fn take(&self) -> Frail {
+    self.0.lock().expect("one reader").take().expect("one message")
+  }
 }
 
 /// Fails the actor that gets it.
 struct Fail(Failing, #[expect(dead_code, reason = "the message only has to hold it")] Option<Frail>);
-/// Fails the actor that gets it with the value, which may ask for its end before.
-struct FailWith(Mutex<Option<Frail>>, Then);
+/// Fails the leaf that gets it with the value as its error.
+struct FailWith(Once, Behind);
 /// Starts a timer whose message is a selection with a uid that is no number.
-struct SelectNobody(Mutex<Option<Frail>>);
+struct SelectNobody(Once);
+/// Starts a leaf under the parent, and hands it over.
+struct Spawn(Props, String, Sender<ActorRef>);
+/// Holds the thread of the gate until the next release.
+struct Hold;
 struct Ping;
 
-/// What becomes of an actor that fails.
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum Then {
-  GoOn,
-  /// The actor has asked for its end, and for an answer to its sender behind it.
-  Stop,
-}
-
-fn take(value: &Mutex<Option<Frail>>) -> Frail {
-  value.lock().expect("one reader").take().expect("one message")
+/// What a leaf has done before it fails.
+#[derive(Clone, Copy)]
+enum Behind {
+  Nothing,
+  /// It has closed the gate, so its thread does not come back to it until the release.
+  ClosedGate,
+  /// It has asked for its end, and for an answer to its sender behind it.
+  QueuedStop,
 }
 
 fn selection_of(value: Frail, elements: Vec<SelectionPathElement>) -> ActorSelectionMessage {
   ActorSelectionMessage::new(Message::new(value), elements, false)
+}
+
+/// Takes `directive` for every child that fails, and notes `decided` each time.
+fn deciding(directive: Directive, journal: &Arc<Journal>, decided: &'static str) -> SupervisorStrategy {
+  let journal = Arc::clone(journal);
+  SupervisorStrategy::one_for_one(3)
+    .with_decider(move |_, _| {
+      journal.note(decided);
+      directive
+    })
+    .with_logging_enabled(false)
 }
 
 /// The actor that handles the messages. Its child fails when it is told to.
@@ -161,8 +233,7 @@ struct Target {
 
 impl Actor for Target {
   fn supervisor_strategy(&self) -> SupervisorStrategy {
-    let journal = Arc::clone(&self.journal);
-    resuming(move || journal.note(String::from("child decided")))
+    deciding(Directive::Resume, &self.journal, "child decided")
   }
 
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
@@ -170,50 +241,33 @@ impl Actor for Target {
       let journal = Arc::clone(&self.journal);
       let props = Props::new(move || Self { journal: Arc::clone(&journal), is_child: true });
       context.actor_of(props, "child").expect("a free name");
-      self.journal.note(String::from("started"));
+      self.journal.note("started");
     }
     Ok(())
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if let Some(FailWith(value, then)) = message.downcast_ref::<FailWith>() {
-      if *then == Then::Stop {
-        context.stop_and_reply_after_termination(context.sender(), Ping);
-      }
-      return Err(ActorError::custom(take(value)));
-    }
     if let Some(SelectNobody(value)) = message.downcast_ref::<SelectNobody>() {
-      let selection = selection_of(take(value), vec![SelectionPathElement::parse("child#uid")]);
+      let selection = selection_of(value.take(), vec![SelectionPathElement::parse("child#uid")]);
       return Ok(context.timers().start_single_timer("selection", Message::new(selection), Duration::ZERO)?);
     }
     match message.downcast_ref::<Fail>() {
       | Some(Fail(Failing::Returned, _)) => Err(ActorError::message("the handling fails (expected)")),
       | Some(Fail(Failing::Panicked, _)) => panic!("the handling panics (expected)"),
       | None => {
-        self.journal.note(String::from(if message.is::<Ping>() { "answered" } else { "handled" }));
+        self.journal.note(if message.is::<Ping>() { "answered" } else { "handled" });
         Ok(())
       },
     }
   }
 }
 
-/// Resumes every child that fails, and calls `decided` each time.
-fn resuming(decided: impl Fn() + Send + Sync + 'static) -> SupervisorStrategy {
-  SupervisorStrategy::one_for_one(3)
-    .with_decider(move |_, _| {
-      decided();
-      Directive::Resume
-    })
-    .with_logging_enabled(false)
-}
-
-/// The supervisor of the target.
+/// The supervisor of the target and of the leaves that it resumes.
 struct Parent(Arc<Journal>);
 
 impl Actor for Parent {
   fn supervisor_strategy(&self) -> SupervisorStrategy {
-    let journal = Arc::clone(&self.0);
-    resuming(move || journal.note(String::from("decided")))
+    deciding(Directive::Resume, &self.0, "decided")
   }
 
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
@@ -223,8 +277,64 @@ impl Actor for Parent {
     Ok(())
   }
 
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(Spawn(props, name, hand_over)) = message.downcast_ref::<Spawn>() {
+      let leaf = context.actor_of(props.clone(), name).expect("a free name");
+      hand_over.send(leaf).expect("the test waits for the leaf");
+    } else {
+      self.0.note("parent answered");
+    }
+    Ok(())
+  }
+}
+
+/// A child for one failure with an error that is a value.
+struct Leaf {
+  journal: Arc<Journal>,
+  gate: ActorRef,
+  /// The error of its first start.
+  start_error: Arc<Mutex<Option<Frail>>>,
+}
+
+impl Leaf {
+  fn close_gate(&self) {
+    self.gate.tell(Hold, self.gate.no_sender());
+  }
+}
+
+impl Actor for Leaf {
+  fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let error = self.start_error.lock().expect("one reader").take();
+    error.map_or(Ok(()), |error| {
+      self.close_gate();
+      Err(ActorError::custom(error))
+    })
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let Some(FailWith(error, behind)) = message.downcast_ref::<FailWith>() else {
+      self.journal.note("leaf answered");
+      return Ok(());
+    };
+    match behind {
+      | Behind::Nothing => {},
+      | Behind::ClosedGate => self.close_gate(),
+      | Behind::QueuedStop => context.stop_and_reply_after_termination(context.sender(), Ping),
+    }
+    Err(ActorError::custom(error.take()))
+  }
+}
+
+/// Holds the thread that it shares with the leaves from each `Hold` to the release of it.
+struct Gate {
+  journal: Arc<Journal>,
+  holds: usize,
+}
+
+impl Actor for Gate {
   fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    self.0.note(String::from("parent answered"));
+    self.holds += 1;
+    self.journal.wait_for("released", self.holds);
     Ok(())
   }
 }
@@ -235,21 +345,31 @@ pub(crate) struct Handling {
   parent: ActorRef,
   target: ActorRef,
   child: ActorRef,
+  gate: ActorRef,
+  leaves: usize,
   journal: Arc<Journal>,
 }
 
 impl Handling {
   /// Starts the actors. `fatal_errors` tells whether a panic that nobody catches ends the process.
-  /// No listener keeps a dead letter, and `/user` resumes who fails too.
+  /// No listener keeps a dead letter, and `/user` stops who fails.
   pub(crate) fn start(fatal_errors: FatalErrorSettings) -> Self {
+    let journal = Arc::new(Journal::default());
+    let guardian = Arc::clone(&journal);
+    let one_thread =
+      ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(FixedPoolSize::Threads(1));
     let setup = ActorSystemSetup::empty()
       .with_setup(StdRuntimeSetup)
+      .with_setup(Dispatchers::with_defaults().with_executor_settings(ONE_THREAD, one_thread))
       .with_setup(fatal_errors)
       .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
-      .with_setup(GuardianSupervisorStrategy::new(|| resuming(|| ())));
+      .with_setup(GuardianSupervisorStrategy::new(move || deciding(Directive::Stop, &guardian, "decided")));
     let mut system = ActorSystem::create_with_setup("HandledMessages", setup).expect("the system starts");
-    let journal = Arc::new(Journal::default());
     system.set_event_sink(Arc::clone(&journal) as Arc<dyn EventSink>);
+    let gate = {
+      let journal = Arc::clone(&journal);
+      system.actor_of(Props::new(move || Gate { journal: Arc::clone(&journal), holds: 0 }).with_dispatcher(ONE_THREAD))
+    };
     let parent = {
       let journal = Arc::clone(&journal);
       system.actor_of_named(Props::new(move || Parent(Arc::clone(&journal))), "parent").expect("a free name")
@@ -258,112 +378,150 @@ impl Handling {
     let resolve = |path: String| system.resolve_actor_ref(&ActorPath::from_string(&path).expect("a valid path"));
     let target = resolve(format!("{}/target", parent.path()));
     let child = resolve(format!("{}/child", target.path()));
-    Self { system, parent, target, child, journal }
+    Self { system, parent, target, child, gate, leaves: 0, journal }
   }
 
   fn value(&self, name: impl fmt::Debug) -> Frail {
     Frail { name: format!("{name:?}"), journal: Arc::clone(&self.journal) }
   }
 
-  /// Sends the target a value that it handles, and waits until the value is gone.
-  pub(crate) fn handle(&self, place: Place) {
-    let (value, nobody) = (self.value(place), self.target.no_sender());
-    let gone = self.errors(place) + 1;
-    match place {
-      | Place::Told => self.target.tell(value, nobody),
-      | Place::Selected => {
-        self.target.tell(selection_of(value, Vec::new()), nobody);
-      },
-      | Place::Failed => panic!("the target does not handle a message that fails it"),
-    }
-    self.wait_for_errors(place, gone);
+  /// Runs `act`, and waits until an `Error` tells of the drop of one more value of `name`.
+  fn wait_for_drop(&self, name: impl fmt::Debug, act: impl FnOnce()) {
+    self.journal.wait_behind(&format!("error {name:?}"), act);
   }
 
-  /// Asks the target for its identity with a value as the identifier.
-  pub(crate) fn identify(&self) {
-    self.target.tell(Identify::new(self.value("Identify")), self.target.no_sender());
-    self.journal.wait_for(&self.error_of("\"Identify\""), 1);
+  /// Sends the target a value that it handles, and waits until the value is gone.
+  pub(crate) fn handle(&self, kind: Kind) {
+    let (value, nobody) = (self.value(kind), self.target.no_sender());
+    self.wait_for_drop(kind, || match kind {
+      | Kind::Told => self.target.tell(value, nobody),
+      | Kind::Selected => self.target.tell(selection_of(value, Vec::new()), nobody),
+      | Kind::Identified => self.target.tell(Identify::new(value), nobody),
+    });
   }
 
   /// Fails the target with a message that holds a value, and waits for the decision to resume it.
   pub(crate) fn fail(&self, failing: Failing) {
-    let decided = self.decisions() + 1;
-    self.target.tell(Fail(failing, Some(self.value(Place::Failed))), self.target.no_sender());
-    self.journal.wait_for("decided", decided);
-  }
-
-  /// Fails the child of the target, which then keeps that failure in the place of its own message.
-  pub(crate) fn fail_child(&self) {
-    let decided = self.child_decisions() + 1;
-    self.child.tell(Fail(Failing::Returned, None), self.child.no_sender());
-    self.journal.wait_for("child decided", decided);
-  }
-
-  /// Fails the target with an error that is a value, and lets the parent go on, which has kept it.
-  pub(crate) fn fail_with_error(&self) {
-    self.target.tell(FailWith(self.error(), Then::GoOn), self.target.no_sender());
-    self.journal.wait_for("decided", 1);
-    self.ping();
-    self.parent.tell(Ping, self.parent.no_sender());
-    self.journal.wait_for(&drop_panic("\"Error\""), 1);
-  }
-
-  /// Fails the target with an error that is a value behind its own stop, so that nobody decides.
-  pub(crate) fn fail_with_error_behind_the_stop(&self) {
-    self.target.tell(FailWith(self.error(), Then::Stop), self.parent.clone());
-    self.journal.wait_for("parent answered", 1);
-    self.journal.wait_for(&self.error_of("\"Error\""), 1);
-  }
-
-  /// Fails a child of `/user` with an error that is a value, `times` times. Either of the two may
-  /// hold the last reference to it.
-  pub(crate) fn fail_under_the_guardian(&mut self, times: usize) {
-    let journal = Arc::clone(&self.journal);
-    let actor = self.system.actor_of(Props::new(move || Target { journal: Arc::clone(&journal), is_child: true }));
-    for time in 1..=times {
-      actor.tell(FailWith(self.error(), Then::GoOn), actor.no_sender());
-      self.journal.wait_for(&drop_panic("\"Error\""), time);
-    }
-    actor.tell(Ping, actor.no_sender());
-    self.journal.wait_for("answered", 1);
-  }
-
-  fn error(&self) -> Mutex<Option<Frail>> {
-    Mutex::new(Some(self.value("Error")))
+    let message = Fail(failing, Some(self.value("Failed")));
+    self.journal.wait_behind("decided", || self.target.tell(message, self.target.no_sender()));
   }
 
   /// Lets a timer send the target a selection that fails it. The timer's own message becomes the
   /// current one, so nobody keeps the value.
-  pub(crate) fn fail_with_a_selection_of_a_timer(&self) {
-    self.target.tell(SelectNobody(Mutex::new(Some(self.value("Timer")))), self.target.no_sender());
-    self.journal.wait_for("decided", 1);
-    self.journal.wait_for(&self.error_of("\"Timer\""), 1);
+  pub(crate) fn fail_by_timer(&self) {
+    let message = SelectNobody(Once::new(self.value("Timer")));
+    self.wait_for_drop("Timer", || {
+      self.journal.wait_behind("decided", || self.target.tell(message, self.target.no_sender()));
+    });
+  }
+
+  /// Fails the child of the target, which then keeps that failure in the place of its own message.
+  pub(crate) fn fail_child(&self) {
+    let message = Fail(Failing::Returned, None);
+    self.journal.wait_behind("child decided", || self.child.tell(message, self.child.no_sender()));
+  }
+
+  /// Fails a new child with an error that is a value, and waits until `holder` has dropped it.
+  pub(crate) fn end_error(&mut self, holder: Holder) {
+    let error = self.value(holder);
+    match holder {
+      | Holder::ResumedChild => {
+        let leaf = self.leaf_below_parent(None);
+        let message = FailWith(Once::new(error), Behind::ClosedGate);
+        self.journal.wait_behind("decided", || leaf.tell(message, leaf.no_sender()));
+        self.drop_behind_the_gate(holder, &leaf);
+      },
+      | Holder::UncreatedChild => {
+        let decided = self.decisions() + 1;
+        let leaf = self.leaf_below_parent(Some(error));
+        self.journal.wait_for("decided", decided);
+        self.drop_behind_the_gate(holder, &leaf);
+      },
+      | Holder::LeavingChild => {
+        let leaf = self.leaf_below_parent(None);
+        let message = FailWith(Once::new(error), Behind::QueuedStop);
+        self.wait_for_drop(holder, || {
+          self.journal.wait_behind("parent answered", || leaf.tell(message, self.parent.clone()));
+        });
+      },
+      | Holder::DecidingGuardian => {
+        let leaf = self.leaf_below_guardian();
+        let message = FailWith(Once::new(error), Behind::Nothing);
+        self.wait_for_drop(holder, || {
+          self.journal.wait_behind("decided", || leaf.tell(message, leaf.no_sender()));
+        });
+      },
+      | Holder::UnawareGuardian => {
+        let leaf = self.leaf_below_guardian();
+        let error = Once::new(error);
+        let watcher =
+          self.system.function_ref(&format!("watcher-{}", self.leaves), move |_, _| panic_any(error.take()));
+        self.system.watch(&watcher, &leaf);
+        self.wait_for_drop(holder, || leaf.tell(PoisonPill, leaf.no_sender()));
+      },
+    }
+  }
+
+  /// Lets the parent forget the error that it has decided on, so that `leaf`, which waits behind
+  /// the gate, holds the last reference to it. Then `leaf` goes on.
+  fn drop_behind_the_gate(&self, holder: Holder, leaf: &ActorRef) {
+    self.ping_parent();
+    self.wait_for_drop(holder, || self.journal.note("released"));
+    self.journal.wait_behind("leaf answered", || leaf.tell(Ping, leaf.no_sender()));
+  }
+
+  fn leaf(&mut self, start_error: Option<Frail>) -> Props {
+    self.leaves += 1;
+    let (journal, gate) = (Arc::clone(&self.journal), self.gate.clone());
+    let start_error = Arc::new(Mutex::new(start_error));
+    let new = move || Leaf { journal: Arc::clone(&journal), gate: gate.clone(), start_error: Arc::clone(&start_error) };
+    Props::new(new).with_dispatcher(ONE_THREAD)
+  }
+
+  fn leaf_below_parent(&mut self, start_error: Option<Frail>) -> ActorRef {
+    let props = self.leaf(start_error);
+    let (hand_over, leaf) = channel();
+    self.parent.tell(Spawn(props, format!("leaf-{}", self.leaves), hand_over), self.parent.no_sender());
+    leaf.recv_timeout(TestTimeFactor::from_env().dilated(LIMIT)).expect("the parent starts the leaf")
+  }
+
+  fn leaf_below_guardian(&mut self) -> ActorRef {
+    let props = self.leaf(None);
+    self.system.actor_of(props)
   }
 
   /// Sends the target a message whose drop does nothing, and waits until it is handled.
   pub(crate) fn ping(&self) {
-    let answered = self.answers() + 1;
-    self.target.tell(Ping, self.target.no_sender());
-    self.journal.wait_for("answered", answered);
+    self.journal.wait_behind("answered", || self.target.tell(Ping, self.target.no_sender()));
   }
 
-  /// Waits until the target has told of `times` drops of a value of `place`.
-  pub(crate) fn wait_for_errors(&self, place: Place, times: usize) {
-    self.journal.wait_for(&self.error_of(&format!("{place:?}")), times);
+  fn ping_parent(&self) {
+    self.journal.wait_behind("parent answered", || self.parent.tell(Ping, self.parent.no_sender()));
   }
 
-  fn error_of(&self, name: &str) -> String {
-    format!("{}: {}", self.target.path(), drop_panic(name))
+  /// Returns how many values are gone.
+  pub(crate) fn dropped(&self) -> usize {
+    self.journal.count_where(|noted| noted.starts_with("dropped "))
   }
 
-  /// Returns how many values of `place` are gone.
-  pub(crate) fn dropped(&self, place: Place) -> usize {
-    self.journal.count(&format!("dropped {place:?}"))
+  /// Returns how many `Error`s tell of the drop of a value.
+  pub(crate) fn errors(&self) -> usize {
+    self.journal.count_where(|noted| noted.starts_with("error "))
   }
 
-  /// Returns how many `Error`s of the target tell of the drop of a value of `place`.
-  pub(crate) fn errors(&self, place: Place) -> usize {
-    self.journal.count(&self.error_of(&format!("{place:?}")))
+  /// Returns the actor that the last of these `Error`s names.
+  pub(crate) fn source(&self) -> Source {
+    let Some(source) = self.journal.last_behind("source ") else { return Source::Nobody };
+    let parent = self.parent.path().to_string();
+    if source == self.target.path().to_string() {
+      Source::Target
+    } else if source.starts_with(&format!("{parent}/leaf-")) {
+      Source::Child
+    } else if parent.strip_suffix("/parent") == Some(source.as_str()) {
+      Source::Guardian
+    } else {
+      panic!("no value of the test belongs to {source}")
+    }
   }
 
   /// Returns how many messages with a value the target has handled.
@@ -376,7 +534,7 @@ impl Handling {
     self.journal.count("answered")
   }
 
-  /// Returns how often the parent was asked about a failure of the target.
+  /// Returns how often a supervisor was asked about a failure of the target or of a leaf.
   pub(crate) fn decisions(&self) -> usize {
     self.journal.count("decided")
   }
@@ -386,6 +544,11 @@ impl Handling {
     self.journal.count("child decided")
   }
 
+  /// Returns how many leaves have gone on behind their error.
+  pub(crate) fn resumed(&self) -> usize {
+    self.journal.count("leaf answered")
+  }
+
   /// Returns how many instances of the target have started.
   pub(crate) fn instances(&self) -> usize {
     self.journal.count("started")
@@ -393,9 +556,7 @@ impl Handling {
 
   /// Returns whether the other actors of the system still run.
   pub(crate) fn others_run(&self) -> bool {
-    let answers = self.journal.count("parent answered");
-    self.parent.tell(Ping, self.parent.no_sender());
-    self.journal.wait_for("parent answered", answers + 1);
+    self.ping_parent();
     !self.system.is_terminated()
   }
 }

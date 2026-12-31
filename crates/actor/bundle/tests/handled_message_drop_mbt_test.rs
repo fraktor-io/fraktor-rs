@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The drops of messages that an actor has handled, or was resumed after (#3907).
+//! The drops of messages and errors that an actor is done with (#3907).
 //!
 //! A panic that nobody catches ends the process, so each regression test runs its case in a child
 //! process with the default settings of a system. Also replays
@@ -23,12 +23,12 @@
 mod support {
   mod handled_messages;
   mod replay_trail;
-  pub(super) use handled_messages::{Failing, Handling, Place};
+  pub(super) use handled_messages::{Failing, Handling, Holder, Kind, Source};
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
 }
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::env;
 use std::io;
 use std::process::Command;
@@ -41,14 +41,16 @@ use quint_connect::{Config as DriverConfig, Driver, Result as QuintResult, State
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
-use support::{differences_after, Compared, Differences, Failing, Fields, Handling, Place, Trail};
+use support::{differences_after, Compared, Differences, Failing, Fields, Handling, Holder, Kind, Source, Trail};
 
 const SPEC: &str = "../kernel/specs/boundary/handled_message_drop_boundary.qnt";
 const MAIN: &str = "handled_message_drop_boundary";
 const SEED: &str = "0x3907";
-const WALKS: (usize, usize) = (60, 8);
-const MUTANT_WALKS: (usize, usize) = (160, 3);
-const PLACES: [Place; 3] = [Place::Told, Place::Selected, Place::Failed];
+const WALKS: (usize, usize) = (60, 10);
+/// A broken model starts the actor, and then takes its mutant.
+const MUTANT_WALKS: (usize, usize) = (1, 2);
+/// A broken model of a resumed actor fails it in between, once or twice.
+const RESUMED_MUTANT_WALKS: (usize, usize) = (8, 3);
 
 const IN_CHILD: &str = "FRAKTOR_HANDLED_MESSAGE_DROP_CHILD";
 
@@ -70,6 +72,11 @@ fn in_a_child_process(name: &str, case: fn(&mut Handling)) {
   assert!(stdout.contains("1 passed"), "the child ran no test:\n{stdout}\n{stderr}");
 }
 
+/// Checks that `times` values are gone, each with an `Error`, and that `source` told of the last.
+fn assert_dropped(handling: &Handling, times: usize, source: Source) {
+  assert_eq!((handling.dropped(), handling.errors(), handling.source()), (times, times, source));
+}
+
 fn assert_goes_on(handling: &Handling) {
   handling.ping();
   assert_eq!(handling.instances(), 1, "the actor goes on with its state");
@@ -79,11 +86,9 @@ fn assert_goes_on(handling: &Handling) {
 fn a_handled_message_is_dropped_under_the_catcher() {
   in_a_child_process("a_handled_message_is_dropped_under_the_catcher", |handling| {
     for times in 1..=2 {
-      handling.handle(Place::Told);
-      assert_eq!(
-        (handling.handled(), handling.dropped(Place::Told), handling.errors(Place::Told)),
-        (times, times, times)
-      );
+      handling.handle(Kind::Told);
+      assert_dropped(handling, times, Source::Target);
+      assert_eq!(handling.handled(), times);
     }
     assert_eq!(handling.decisions(), 0, "the drop is no failure of the actor");
     assert_goes_on(handling);
@@ -93,9 +98,9 @@ fn a_handled_message_is_dropped_under_the_catcher() {
 #[test]
 fn a_selected_message_is_dropped_under_the_catcher() {
   in_a_child_process("a_selected_message_is_dropped_under_the_catcher", |handling| {
-    handling.handle(Place::Selected);
-    assert_eq!((handling.handled(), handling.dropped(Place::Selected), handling.errors(Place::Selected)), (1, 1, 1));
-    assert_eq!(handling.decisions(), 0, "the drop is no failure of the actor");
+    handling.handle(Kind::Selected);
+    assert_dropped(handling, 1, Source::Target);
+    assert_eq!((handling.handled(), handling.decisions()), (1, 0), "the drop is no failure of the actor");
     assert_goes_on(handling);
   });
 }
@@ -103,7 +108,8 @@ fn a_selected_message_is_dropped_under_the_catcher() {
 #[test]
 fn an_identifier_is_dropped_under_the_catcher() {
   in_a_child_process("an_identifier_is_dropped_under_the_catcher", |handling| {
-    handling.identify();
+    handling.handle(Kind::Identified);
+    assert_dropped(handling, 1, Source::Target);
     assert_eq!(handling.decisions(), 0, "the drop is no failure of the actor");
     assert_goes_on(handling);
   });
@@ -114,9 +120,9 @@ fn the_failed_message_of_a_resumed_actor_is_dropped_under_the_catcher() {
   in_a_child_process("the_failed_message_of_a_resumed_actor_is_dropped_under_the_catcher", |handling| {
     for (times, failing) in [(1, Failing::Returned), (2, Failing::Panicked)] {
       handling.fail(failing);
-      assert_eq!(handling.dropped(Place::Failed), times - 1, "the actor keeps the message until the next one");
+      assert_eq!(handling.dropped(), times - 1, "the actor keeps the message until the next one");
       handling.ping();
-      assert_eq!((handling.dropped(Place::Failed), handling.errors(Place::Failed)), (times, times));
+      assert_dropped(handling, times, Source::Target);
       assert_eq!(handling.decisions(), times, "only the handling is a failure of the actor");
     }
     assert_goes_on(handling);
@@ -130,7 +136,7 @@ fn a_failed_message_that_the_failure_of_a_child_replaces_is_dropped_under_the_ca
     |handling| {
       handling.fail(Failing::Returned);
       handling.fail_child();
-      assert_eq!((handling.dropped(Place::Failed), handling.errors(Place::Failed)), (1, 1));
+      assert_dropped(handling, 1, Source::Target);
       assert_eq!((handling.decisions(), handling.child_decisions()), (1, 1), "each handling is one failure");
       assert_goes_on(handling);
     },
@@ -138,62 +144,90 @@ fn a_failed_message_that_the_failure_of_a_child_replaces_is_dropped_under_the_ca
 }
 
 #[test]
-fn the_error_of_a_resumed_actor_is_dropped_under_the_catcher() {
-  in_a_child_process("the_error_of_a_resumed_actor_is_dropped_under_the_catcher", |handling| {
-    handling.fail_with_error();
-    assert_eq!(handling.decisions(), 1, "only the handling is a failure of the actor");
+fn a_selection_of_a_timer_that_fails_the_actor_is_dropped_under_the_catcher() {
+  in_a_child_process("a_selection_of_a_timer_that_fails_the_actor_is_dropped_under_the_catcher", |handling| {
+    handling.fail_by_timer();
+    assert_dropped(handling, 1, Source::Target);
+    assert_eq!(handling.decisions(), 1, "only the selection is a failure of the actor");
     assert_goes_on(handling);
   });
 }
 
 #[test]
-fn the_error_of_an_actor_that_the_guardian_resumes_is_dropped_under_the_catcher() {
-  in_a_child_process("the_error_of_an_actor_that_the_guardian_resumes_is_dropped_under_the_catcher", |handling| {
-    handling.fail_under_the_guardian(20);
+fn the_error_of_a_resumed_child_is_dropped_under_the_catcher() {
+  in_a_child_process("the_error_of_a_resumed_child_is_dropped_under_the_catcher", |handling| {
+    handling.end_error(Holder::ResumedChild);
+    assert_dropped(handling, 1, Source::Child);
+    assert_eq!((handling.decisions(), handling.resumed()), (1, 1), "only the handling is a failure of the child");
+  });
+}
+
+#[test]
+fn the_error_of_a_failed_start_is_dropped_under_the_catcher() {
+  in_a_child_process("the_error_of_a_failed_start_is_dropped_under_the_catcher", |handling| {
+    handling.end_error(Holder::UncreatedChild);
+    assert_dropped(handling, 1, Source::Child);
+    assert_eq!((handling.decisions(), handling.resumed()), (1, 1), "the second start succeeds");
   });
 }
 
 #[test]
 fn an_error_that_nobody_decides_on_is_dropped_under_the_catcher() {
   in_a_child_process("an_error_that_nobody_decides_on_is_dropped_under_the_catcher", |handling| {
-    handling.fail_with_error_behind_the_stop();
-    assert_eq!(handling.decisions(), 0, "the actor stops as it has asked");
+    handling.end_error(Holder::LeavingChild);
+    assert_dropped(handling, 1, Source::Child);
+    assert_eq!((handling.decisions(), handling.resumed()), (0, 0), "the child stops as it has asked");
   });
 }
 
 #[test]
-fn a_selection_of_a_timer_that_fails_the_actor_is_dropped_under_the_catcher() {
-  in_a_child_process("a_selection_of_a_timer_that_fails_the_actor_is_dropped_under_the_catcher", |handling| {
-    handling.fail_with_a_selection_of_a_timer();
-    assert_eq!(handling.decisions(), 1, "only the selection is a failure of the actor");
-    assert_goes_on(handling);
+fn an_error_that_the_guardian_has_decided_on_is_dropped_under_the_catcher() {
+  in_a_child_process("an_error_that_the_guardian_has_decided_on_is_dropped_under_the_catcher", |handling| {
+    handling.end_error(Holder::DecidingGuardian);
+    assert_dropped(handling, 1, Source::Guardian);
+    assert_eq!(handling.decisions(), 1, "only the handling is a failure of the child");
   });
 }
 
-/// What the messages of the actor have shown so far.
+#[test]
+fn an_error_of_a_child_that_the_guardian_no_longer_knows_is_dropped_under_the_catcher() {
+  in_a_child_process(
+    "an_error_of_a_child_that_the_guardian_no_longer_knows_is_dropped_under_the_catcher",
+    |handling| {
+      handling.end_error(Holder::UnawareGuardian);
+      assert_dropped(handling, 1, Source::Guardian);
+      assert_eq!(handling.decisions(), 0, "nobody decides on a child that is gone");
+    },
+  );
+}
+
+/// What the values of the actors have shown so far.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Observed {
   handled: usize,
   answers: usize,
-  dropped: BTreeMap<Place, usize>,
-  errors: BTreeMap<Place, usize>,
+  dropped: usize,
+  errors: usize,
+  source: Source,
   decisions: usize,
   child_decisions: usize,
+  resumed: usize,
   instances: usize,
   others_run: bool,
 }
 
 impl Observed {
   fn before_the_start() -> Self {
-    let none = BTreeMap::from(PLACES.map(|place| (place, 0)));
     Self {
       handled: 0,
       answers: 0,
-      dropped: none.clone(),
-      errors: none,
+      dropped: 0,
+      errors: 0,
+      source: Source::Nobody,
       decisions: 0,
       child_decisions: 0,
+      resumed: 0,
       instances: 0,
       others_run: true,
     }
@@ -203,10 +237,12 @@ impl Observed {
     Self {
       handled: handling.handled(),
       answers: handling.answers(),
-      dropped: BTreeMap::from(PLACES.map(|place| (place, handling.dropped(place)))),
-      errors: BTreeMap::from(PLACES.map(|place| (place, handling.errors(place)))),
+      dropped: handling.dropped(),
+      errors: handling.errors(),
+      source: handling.source(),
       decisions: handling.decisions(),
       child_decisions: handling.child_decisions(),
+      resumed: handling.resumed(),
       instances: handling.instances(),
       others_run: handling.others_run(),
     }
@@ -215,41 +251,47 @@ impl Observed {
 
 impl Fields for Observed {
   fn fields(&self) -> Vec<(&'static str, String)> {
-    let of = |counts: &BTreeMap<Place, usize>, place| counts[&place].to_string();
     vec![
       ("handled", self.handled.to_string()),
       ("answers", self.answers.to_string()),
-      ("droppedTold", of(&self.dropped, Place::Told)),
-      ("droppedSelected", of(&self.dropped, Place::Selected)),
-      ("droppedFailed", of(&self.dropped, Place::Failed)),
-      ("errorsTold", of(&self.errors, Place::Told)),
-      ("errorsSelected", of(&self.errors, Place::Selected)),
-      ("errorsFailed", of(&self.errors, Place::Failed)),
+      ("dropped", self.dropped.to_string()),
+      ("errors", self.errors.to_string()),
+      ("source", format!("{:?}", self.source)),
       ("decisions", self.decisions.to_string()),
       ("childDecisions", self.child_decisions.to_string()),
+      ("resumed", self.resumed.to_string()),
       ("instances", self.instances.to_string()),
       ("othersRun", self.others_run.to_string()),
     ]
   }
 }
 
-/// What the actor does with a message.
+/// What the walk lets the system do.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum Act {
-  Handle(Place),
+  Handle(Kind),
   Answer,
   Fail(Failing),
+  FailByTimer,
   FailChild,
+  EndError(Holder),
 }
 
 impl Act {
-  const ALL: [Self; 6] = [
-    Self::Handle(Place::Told),
-    Self::Handle(Place::Selected),
+  const ALL: [Self; 13] = [
+    Self::Handle(Kind::Told),
+    Self::Handle(Kind::Selected),
+    Self::Handle(Kind::Identified),
     Self::Answer,
     Self::Fail(Failing::Returned),
     Self::Fail(Failing::Panicked),
+    Self::FailByTimer,
     Self::FailChild,
+    Self::EndError(Holder::ResumedChild),
+    Self::EndError(Holder::UncreatedChild),
+    Self::EndError(Holder::LeavingChild),
+    Self::EndError(Holder::DecidingGuardian),
+    Self::EndError(Holder::UnawareGuardian),
   ];
 }
 
@@ -270,16 +312,37 @@ fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> QuintResult<T> 
 
 impl HandlingDriver {
   fn act(&mut self, act: Act) {
-    let handling = self.live.as_ref().expect("the walk has started the actor");
+    let handling = self.live.as_mut().expect("the walk has started the actor");
     match act {
-      | Act::Handle(place) => handling.handle(place),
+      | Act::Handle(kind) => handling.handle(kind),
       | Act::Answer => handling.ping(),
       | Act::Fail(failing) => handling.fail(failing),
+      | Act::FailByTimer => handling.fail_by_timer(),
       | Act::FailChild => handling.fail_child(),
+      | Act::EndError(holder) => handling.end_error(holder),
     }
     self.acts.borrow_mut().insert((act, self.keeps_failed));
-    self.keeps_failed = matches!(act, Act::Fail(_));
+    self.keeps_failed = matches!(act, Act::Fail(_)) || (matches!(act, Act::EndError(_)) && self.keeps_failed);
   }
+}
+
+/// Returns what a broken model calls for in its mutant.
+fn act_of_mutant(action: &str) -> Option<Act> {
+  Some(match action {
+    | "mutantHandledEscapes" | "mutantDropFailsActor" | "mutantDropIsSilent" => Act::Handle(Kind::Told),
+    | "mutantSelectedEscapes" => Act::Handle(Kind::Selected),
+    | "mutantIdentifiedEscapes" => Act::Handle(Kind::Identified),
+    | "mutantTimerSelectionEscapes" => Act::FailByTimer,
+    | "mutantResumedErrorEscapes" => Act::EndError(Holder::ResumedChild),
+    | "mutantUncreatedErrorEscapes" => Act::EndError(Holder::UncreatedChild),
+    | "mutantLeavingErrorEscapes" | "mutantLeavingErrorIsDecided" => Act::EndError(Holder::LeavingChild),
+    | "mutantDecidedErrorEscapes" => Act::EndError(Holder::DecidingGuardian),
+    | "mutantUnawareErrorEscapes" => Act::EndError(Holder::UnawareGuardian),
+    | "mutantPanicPassesForDrop" => Act::Fail(Failing::Panicked),
+    | "mutantResumedEscapes" | "mutantFailedMessageStays" => Act::Answer,
+    | "mutantReplacedEscapes" => Act::FailChild,
+    | _ => return None,
+  })
 }
 
 impl ReplayDriver for HandlingDriver {
@@ -300,15 +363,16 @@ impl ReplayDriver for HandlingDriver {
         self.keeps_failed = false;
       },
       | "start" => self.live = Some(Handling::start(FatalErrorSettings::new(false))),
-      | "handle" => self.act(Act::Handle(pick(step, "place")?)),
-      | "answer" | "mutantResumedEscapes" | "mutantFailedMessageStays" => self.act(Act::Answer),
+      | "handle" => self.act(Act::Handle(pick(step, "kind")?)),
+      | "answer" => self.act(Act::Answer),
       | "failReceive" => self.act(Act::Fail(pick(step, "failing")?)),
-      | "failChild" | "mutantReplacedEscapes" => self.act(Act::FailChild),
-      | "mutantHandledEscapes" | "mutantDropFailsActor" | "mutantDropIsSilent" => self.act(Act::Handle(Place::Told)),
-      | "mutantSelectedEscapes" => self.act(Act::Handle(Place::Selected)),
-      | "mutantPanicPassesForDrop" => self.act(Act::Fail(Failing::Panicked)),
-      | "mutantRest" => {},
-      | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
+      | "failByTimer" => self.act(Act::FailByTimer),
+      | "failChild" => self.act(Act::FailChild),
+      | "endError" => self.act(Act::EndError(pick(step, "holder")?)),
+      | mutant => {
+        let act = act_of_mutant(mutant).ok_or_else(|| io::Error::other(format!("unexpected action `{mutant}`")))?;
+        self.act(act);
+      },
     }
     Ok(())
   }
@@ -364,7 +428,7 @@ fn replay(mode: ReplayMode, step: &str, (samples, steps): (usize, usize)) -> (Di
 
 fn matches_the_spec(mode: ReplayMode) {
   let (differences, acts) = replay(mode, "step", WALKS);
-  assert_eq!(differences, Differences::new(), "the drops of messages follow {MAIN}.qnt");
+  assert_eq!(differences, Differences::new(), "the drops of messages and errors follow {MAIN}.qnt");
   for (act, keeps_failed) in Act::ALL.into_iter().flat_map(|act| [(act, false), (act, true)]) {
     assert!(acts.contains(&(act, keeps_failed)), "walks take {act:?} with a failed message kept: {keeps_failed}");
   }
@@ -372,20 +436,66 @@ fn matches_the_spec(mode: ReplayMode) {
 
 type ExpectedDiff = (&'static str, &'static str, &'static str);
 
+const SILENT: ExpectedDiff = ("errors", "0", "1");
+const SYSTEM_ENDS: ExpectedDiff = ("othersRun", "false", "true");
+
+/// Returns the differences of a model in which the panic of a drop by `source` leaves the actor.
+fn escape_from(source: &'static str) -> Vec<ExpectedDiff> {
+  vec![SILENT, ("source", "Nobody", source), SYSTEM_ENDS]
+}
+
+/// Returns the differences of a model that takes `mutant` in the first message of the actor.
+fn differences_of_first(mutant: &str) -> Vec<ExpectedDiff> {
+  match mutant {
+    | "HandledEscapes" | "SelectedEscapes" | "IdentifiedEscapes" => escape_from("Target"),
+    | "TimerSelectionEscapes" => [escape_from("Target"), vec![("decisions", "0", "1")]].concat(),
+    | "ResumedErrorEscapes" | "UncreatedErrorEscapes" => [escape_from("Child"), vec![("resumed", "0", "1")]].concat(),
+    | "LeavingErrorEscapes" => escape_from("Child"),
+    | "DecidedErrorEscapes" | "UnawareErrorEscapes" => escape_from("Guardian"),
+    | "DropFailsActor" | "LeavingErrorIsDecided" => vec![("decisions", "1", "0")],
+    | "DropIsSilent" => vec![SILENT, ("source", "Nobody", "Target")],
+    | "PanicPassesForDrop" => {
+      vec![("dropped", "1", "0"), ("errors", "1", "0"), ("source", "Target", "Nobody"), ("decisions", "0", "1")]
+    },
+    | other => panic!("no differences of {other}"),
+  }
+}
+
+/// Returns the differences of a model that takes `mutant` behind a failed message.
+fn differences_of_resumed(mutant: &str) -> Vec<ExpectedDiff> {
+  match mutant {
+    | "ResumedEscapes" => [escape_from("Target"), vec![("answers", "0", "1")]].concat(),
+    | "ReplacedEscapes" => [escape_from("Target"), vec![("childDecisions", "0", "1")]].concat(),
+    | "FailedMessageStays" => vec![("dropped", "0", "1"), SILENT, ("source", "Nobody", "Target")],
+    | other => panic!("no differences of {other}"),
+  }
+}
+
+fn rejects(mode: ReplayMode, mutant: &str, expected: &[ExpectedDiff], walks: (usize, usize)) {
+  let (differences, _) = replay(mode, &format!("mutantStep{mutant}"), walks);
+  assert_eq!(differences, differences_after(&format!("mutant{mutant}"), expected), "walks with mutant{mutant}");
+}
+
 fn rejects_each_mutant(mode: ReplayMode) {
-  let mutants: [(&str, &[ExpectedDiff]); 8] = [
-    ("HandledEscapes", &[("errorsTold", "0", "1"), ("othersRun", "false", "true")]),
-    ("SelectedEscapes", &[("errorsSelected", "0", "1"), ("othersRun", "false", "true")]),
-    ("ResumedEscapes", &[("answers", "0", "1"), ("errorsFailed", "0", "1"), ("othersRun", "false", "true")]),
-    ("ReplacedEscapes", &[("errorsFailed", "0", "1"), ("childDecisions", "0", "1"), ("othersRun", "false", "true")]),
-    ("DropFailsActor", &[("decisions", "1", "0")]),
-    ("DropIsSilent", &[("errorsTold", "0", "1")]),
-    ("PanicPassesForDrop", &[("droppedFailed", "1", "0"), ("errorsFailed", "1", "0"), ("decisions", "0", "1")]),
-    ("FailedMessageStays", &[("droppedFailed", "0", "1"), ("errorsFailed", "0", "1")]),
-  ];
-  for (mutant, expected) in mutants {
-    let (differences, _) = replay(mode, &format!("mutantStep{mutant}"), MUTANT_WALKS);
-    assert_eq!(differences, differences_after(&format!("mutant{mutant}"), expected), "walks with mutant{mutant}");
+  for mutant in [
+    "HandledEscapes",
+    "SelectedEscapes",
+    "IdentifiedEscapes",
+    "TimerSelectionEscapes",
+    "ResumedErrorEscapes",
+    "UncreatedErrorEscapes",
+    "LeavingErrorEscapes",
+    "DecidedErrorEscapes",
+    "UnawareErrorEscapes",
+    "DropFailsActor",
+    "DropIsSilent",
+    "PanicPassesForDrop",
+    "LeavingErrorIsDecided",
+  ] {
+    rejects(mode, mutant, &differences_of_first(mutant), MUTANT_WALKS);
+  }
+  for mutant in ["ResumedEscapes", "ReplacedEscapes", "FailedMessageStays"] {
+    rejects(mode, mutant, &differences_of_resumed(mutant), RESUMED_MUTANT_WALKS);
   }
 }
 
