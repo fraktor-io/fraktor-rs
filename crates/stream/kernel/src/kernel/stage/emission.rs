@@ -52,7 +52,7 @@ impl Emission {
     Self::Elements { next: element, rest: None, and_then: None }
   }
 
-  /// Drops what will not be pushed any more, each value in a step of its own.
+  /// Drops what will not be pushed any more: `next`, the iterator behind it and `and_then`, each in a step of its own.
   pub(crate) fn release(self, outcome: &mut Result<(), StreamError>) {
     let (next, rest, and_then) = match self {
       | Self::Elements { next, rest, and_then } => (Some(next), rest, and_then),

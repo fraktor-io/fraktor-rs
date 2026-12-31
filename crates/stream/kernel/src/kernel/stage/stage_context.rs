@@ -289,8 +289,7 @@ impl<'a> StageContext<'a> {
   /// Emits multiple elements on `outlet`, consuming the iterator lazily on demand. What cannot be
   /// pushed at once is a single entry of the emit queue (`GraphStage.scala:1147-1232`).
   ///
-  /// Elements that are never pushed are dropped one by one. An iterator that knows how many it has is asked for
-  /// them once more then, so a lazy one may still create some.
+  /// If the emission ends early, the iterator is dropped without another call of its `next`.
   ///
   /// # Errors
   /// Propagates the protocol error if the outlet rejects an immediate push.
