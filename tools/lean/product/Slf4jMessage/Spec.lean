@@ -1,12 +1,12 @@
 /-
 The message `Slf4jLogger` hands on for a log event, as the tracing logger writes it and as the
-typed testkit converts and matches it (#1408), with the throwable the typed testkit keeps (#3877). Translated from the Quint models
+typed testkit converts and matches it (#1408), with the throwable that both hand on (#3877, #3931). Translated from the Quint models
 `crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt` (replayed against `TracingLogger` by
 `crates/actor/bundle/tests/tracing_logger_message_mbt_test.rs`) and
 `crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt` (replayed against
 `LoggingEvent::from_log_event` and `LoggingTestKit::matches` by
 `crates/actor-testkit-typed/bundle/tests/quint_replays/logging_event_message_mbt_test.rs`). The models name the lines
-of Pekko v2.0.0 they follow (`Slf4jLogger.scala:94-127`, `TestAppender.scala:104`,
+of Pekko v2.0.0 they follow (`Slf4jLogger.scala:94-128`, `TestAppender.scala:104`,
 `LoggingTestKitImpl.scala:64-74`).
 
 What is translated:
@@ -19,7 +19,7 @@ What is translated:
 | typed `Contains`, `Pattern`, `Custom`, `Filter` | `Typed.Needle`, `Typed.Pattern`, `Typed.Custom`, `Typed.Kit` |
 | typed `converted`, `orEmpty`, `containsText`, `patternMatches`, `customHolds`, `matches` | `Typed.converted`, `Typed.orEmpty`, `Typed.containsText`, `Typed.patternMatches`, `Typed.customHolds`, `Typed.kitMatches` |
 | typed `presentMessageIsKept` ...         | `Typed.PresentMessageIsKept` ...         |
-| typed `Throwable`, `thrown`              | `Option Text`, `Typed.thrown`: `none` is `NoThrowable`, `some message` is `Thrown` |
+| tracing and typed `Throwable`, `thrown`  | `Option Text`, `Typed.thrown`: `none` is `NoThrowable`, `some message` is `Thrown` |
 -/
 
 namespace Slf4jMessage.Spec
@@ -133,7 +133,7 @@ def converted (event : Event) : Text :=
   | .info => if event.message = .missing then .null else event.message
   | .debug => if event.message = .missing then .null else event.message
 
-/-- The throwable of the `LoggingEvent`, by its message (`Slf4jLogger.scala:94-128`). -/
+/-- The throwable of an event in both models, by its message (`Slf4jLogger.scala:94-128`). -/
 def thrown (event : Event) : Option Text :=
   match event.level with
   | .error => if event.cause = .real then some event.causeMessage else none

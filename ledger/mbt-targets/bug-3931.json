@@ -1,0 +1,18 @@
+{
+  "issue": 3931,
+  "behavior": "TracingLogger writes the cause of an error unless it is Error.NoCause, the cause of a warning in every case, and no cause of an info or a debug event (Slf4jLogger.scala:94-128)",
+  "spec": "crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt",
+  "module": "tracing_logger_message_contract",
+  "run": "onlyAnErrorHidesNoCauseTest",
+  "replay": "tracing-logger-message",
+  "evidence": {
+    "operation": "Publish the event that the spec picks on the event stream of a system whose default logger is TracingLogger",
+    "observation": "The fields message and cause that the logger writes are the same as in the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 10 runs, and quint run finds no violation of the invariant in 3,000 walks of 5 steps. quint verify has not run locally; no CI run is recorded yet",
+      "reach": "Locally, tracing_logger_message_matches_cached_walks passes and replays 10 walks of 30 steps; no CI run is recorded yet",
+      "rust": "Locally, tracing_logger_message_rejects_each_cached_mutant names the action, the field and both values for the 5 broken models; no CI run is recorded yet",
+      "before_fix": "Locally, with the logger before the fix, the cached walks leave the model after log in the field throwable: Thrown in the model, no cause in the logger; no CI run is recorded"
+    }
+  }
+}

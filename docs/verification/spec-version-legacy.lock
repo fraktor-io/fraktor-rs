@@ -130,7 +130,6 @@ crates/actor/adaptor-tokio/specs/interface/tokio_tick_driver_contract.qnt
 crates/actor/adaptor-tokio/specs/interface/tokio_tick_shutdown_contract.qnt
 crates/actor/adaptor-wasm/specs/boundary/wasm_host_signal_boundary.qnt
 crates/actor/bundle/specs/interface/tracing_logger_marker_contract.qnt
-crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt
 crates/actor/kernel/specs/boundary/calling_thread_per_thread_queue_boundary.qnt
 crates/actor/kernel/specs/boundary/calling_thread_queue_overflow_boundary.qnt
 crates/actor/kernel/specs/boundary/calling_thread_start_boundary.qnt

@@ -457,6 +457,13 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(2),
     group:  Group::Actor,
+    step:   "Actor bundle tracing MBT",
+    args:   &["-p", "fraktor-actor", "--features", "tracing", "--test", "tracing_logger_message_mbt_test"],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(2),
+    group:  Group::Actor,
     step:   "Actor bundle MBT",
     args:   &[
       "-p",
