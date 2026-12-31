@@ -83,7 +83,7 @@ impl EventAdapters {
     settings.check()?;
     let serialization = system.extension(&SerializationExtension)?;
     let mut adapters = BTreeMap::new();
-    for (name, create) in &settings.adapters {
+    for (name, create) in settings.adapters.iter() {
       adapters.insert(name.as_str(), create(system)?);
     }
     let mut bindings = Vec::new();
