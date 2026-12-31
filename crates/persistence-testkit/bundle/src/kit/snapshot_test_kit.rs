@@ -106,14 +106,13 @@ impl SnapshotTestKit {
   }
 
   /// Preloads `(SnapshotMeta, payload)` entries into snapshot storage for `persistence_id`,
-  /// advancing the expectation cursor past the preloaded entries
-  /// (`PersistenceTestKit.scala:385-397`).
+  /// advancing the expectation cursor past each entry as it is stored
+  /// (`PersistenceTestKit.scala:384-389`). If an entry fails, the ones before it stay stored.
   ///
   /// # Panics
   ///
   /// Panics if any snapshot payload cannot be serialized by the actor system's [`Serialization`].
   pub fn persist_for_recovery(&mut self, persistence_id: &str, snapshots: Vec<(SnapshotMeta, Message)>) {
-    let count = snapshots.len();
     for (meta, payload) in DropOneByOne(snapshots) {
       let payload = UserValue::new(payload);
       let serializer = self.serialization.find_serializer_for(&payload).expect("find snapshot serializer");
@@ -130,9 +129,9 @@ impl SnapshotTestKit {
         manifest,
       };
       self.storage.add_record(record);
+      let next = self.next_index(persistence_id).saturating_add(1);
+      self.indices.insert(persistence_id.to_owned(), next);
     }
-    let next = self.next_index(persistence_id).saturating_add(count);
-    self.indices.insert(persistence_id.to_owned(), next);
   }
 
   /// Returns all snapshots currently stored for `persistence_id`

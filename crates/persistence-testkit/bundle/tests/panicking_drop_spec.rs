@@ -351,6 +351,10 @@ child_process_tests! {
     fails_with(message, Given, || kit.persist_for_recovery(ID, snapshots(&[Unwritable, Sound])));
     fails_with(message, Given, || kit.persist_for_recovery("other", snapshots(&[Sound, Unwritable])));
     assert_eq!((ALIVE.load(Ordering::SeqCst), kit.persisted_in_storage(ID).len()), (0, 0));
+    // Both calls stored their first snapshot, and nobody waits for a snapshot that a call stored.
+    assert_eq!(kit.persisted_in_storage("other").len(), 2);
+    let message = "assertion `left == right` failed: Could read only 0 snapshots for [other]";
+    fails_holding(ALL, message, || kit.receive_persisted::<Held>("other", 1));
     passes(|| kit.persist_for_recovery(ID, snapshots(&[Sound, Sound])));
     assert_eq!((ALIVE.load(Ordering::SeqCst), kit.persisted_in_storage(ID).len()), (0, 2));
   }
