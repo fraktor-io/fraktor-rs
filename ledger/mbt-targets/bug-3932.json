@@ -1,18 +1,18 @@
 {
   "issue": 3932,
-  "behavior": "What an attached actor sends itself in its first run waits until the dispatcher has taken that run. A Terminate that comes before the end of the start goes ahead of the message, so the actor only runs post_stop, and the message goes to the dead letters. On a balancing dispatcher the rest of the team gets the message, and not before the end of the start",
+  "behavior": "What an attached actor sends itself in its first run waits until the dispatcher has taken that run. A Terminate that comes before the end of the start goes ahead of the message, so the actor only runs post_stop, and the message goes to the dead letters. On a balancing dispatcher the rest of the team gets the message, and not before the end of the start. That also holds when the first run is still under way as the start puts the message on the queue of the team: a member that is stopped or suspended by then hands the message back, and a full queue refuses it",
   "spec": "crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt",
   "module": "rejected_actor_start_contract",
   "run": "terminateGoesAheadOfOwnMessageTest",
   "replay": "rejected-actor-start",
   "evidence": {
-    "operation": "Attach an actor that sends itself a message in pre_start, on a dispatcher whose executor runs the first task to its end and then stops the actor from another thread, before it returns to the start",
-    "observation": "The actor handles no message, post_stop runs, and the dead letters get the message that the actor has sent itself. In attachedTeamMemberLeavesOwnMessageToTeam, the executor is asked for one run before the end of the start, and an idle teammate handles the message afterwards",
+    "operation": "Attach an actor that sends itself a message in pre_start, on a dispatcher whose executor runs the first task to its end and then stops the actor from another thread, before it returns to the start. For a first run beside the start, the queue of a balancing team holds the run between its look at the system messages and its message, until the start has ended",
+    "observation": "The actor handles no message, post_stop runs, and the dead letters get the message that the actor has sent itself. In attachedTeamMemberLeavesOwnMessageToTeam, the executor is asked for one run before the end of the start, and an idle teammate handles the message afterwards. In attachedTeamMemberHandsBackOwnMessage and suspendedTeamMemberHandsBackOwnMessage, the idle teammate handles the message and the member does not. In fullTeamQueueRefusesOwnMessage, the dead letters get it, and the teammate handles only the message that has filled the queue",
     "pending": {
-      "quint": "Locally, quint test passes terminateGoesAheadOfOwnMessageTest, teamWaitsForTheStartTest and the runs of the two mutants. The CI Apalache job URL is filled in after merge.",
+      "quint": "Locally, quint test passes terminateGoesAheadOfOwnMessageTest, teamWaitsForTheStartTest, overlappingFirstRunLeavesOwnMessageToTeamTest and the runs of the six mutants. The CI Apalache job URL is filled in after merge.",
       "reach": "Locally, rejected_actor_start_matches_quint passes in live and cache mode. The CI job URL is filled in after merge.",
-      "rust": "Locally, rejected_actor_start_rejects_mutants names the step, action and field of mutantOwnMessageOvertakesTerminate and mutantTeamTakesMessageBeforeStart. The CI job URL is filled in after merge.",
-      "before_fix": "Without the fix the replay diverges at attachedChildStoppedAheadOfOwnMessage (lastOutcome) in every run, because the actor handles its own message before post_stop. When only the first run leaves the message alone, it diverges at attachedTeamMemberLeavesOwnMessageToTeam (lastOutcome), because a teammate is asked for a run before the end of the start."
+      "rust": "Locally, rejected_actor_start_rejects_mutants names the step, action and field of mutantOwnMessageOvertakesTerminate, mutantTeamTakesMessageBeforeStart, mutantStoppedMemberKeepsOwnMessage, mutantSuspendedMemberKeepsOwnMessage, mutantNobodyRunsForHandedBackMessage and mutantRefusedOwnMessageIsLost. The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay diverges at attachedChildStoppedAheadOfOwnMessage (lastOutcome) in every run, because the actor handles its own message before post_stop. When only the first run leaves the message alone, it diverges at attachedTeamMemberLeavesOwnMessageToTeam (lastOutcome), because a teammate is asked for a run before the end of the start. When a run beside the start keeps its message, or when nobody is woken for the message that it hands back, the replay diverges at attachedTeamMemberHandsBackOwnMessage (lastOutcome). When the refused message is dropped, it diverges at fullTeamQueueRefusesOwnMessage (lastOutcome)."
     }
   }
 }

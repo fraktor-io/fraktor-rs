@@ -19,7 +19,7 @@
 //! #3932).
 
 use std::{
-  cell::RefCell,
+  cell::{Cell, RefCell},
   collections::BTreeMap,
   mem,
   num::NonZeroUsize,
@@ -27,7 +27,7 @@ use std::{
   rc::Rc,
   sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
-    Arc, Mutex,
+    Arc, Mutex, OnceLock,
   },
   thread,
   time::{Duration, Instant},
@@ -38,9 +38,10 @@ use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::Thre
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::{configuration::LoggingSettings, ActorSystem, RejectedExecutionError},
+    actor_system::{configuration::LoggingSettings, ActorSystem, RejectedExecutionError, WeakActorSystem},
     dead_letter::DeadLetter,
     deploy::{DefaultResizer, GroupKind},
+    dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
     error::ActorCreationError,
     logging::{Error, LogEvent, LoggerSpec, LoggersSetup},
     setup::ActorSystemSetup,
@@ -48,11 +49,12 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, Props, Terminated,
   },
   dispatch::{
+    message_queue::{BoundedQueue, ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
     DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, SystemMessage, Throughput,
     DEFAULT_DISPATCHER_ID,
   },
   event::EventClass,
-  message::Message,
+  message::{Envelope, Message},
   routing::{
     management::{GetRoutees, Routees},
     router_config::{GroupRouterConfig, PoolKind, RouterConfig},
@@ -60,6 +62,7 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings, FixedPoolSize};
+use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
 };
@@ -102,6 +105,9 @@ struct Rejecting {
   /// Runs once behind the first task it takes, which has ended by then, and before the
   /// dispatcher hears that it was taken.
   behind_first: Arc<Mutex<Option<Hook>>>,
+  /// Runs once beside the first task it takes, which a [`TeamQueue`] holds, and before the
+  /// dispatcher hears that it was taken.
+  beside_first: Arc<Mutex<Option<Hook>>>,
   /// How many tasks it was asked to take.
   asked: Arc<AtomicUsize>,
 }
@@ -149,6 +155,14 @@ impl DispatcherExecutor for RejectingExecutor {
     if self.switch.rejects_next() {
       return Err(RejectedExecution::new(task).into());
     }
+    if let Some(beside_first) = self.switch.beside_first.lock().unwrap().take() {
+      thread::spawn(|| {
+        IS_HELD.set(true);
+        task.run();
+      });
+      thread::spawn(beside_first).join().expect("the hook returns");
+      return Ok(());
+    }
     let Some(behind_first) = self.switch.behind_first.lock().unwrap().take() else {
       return self.underlying.execute(task);
     };
@@ -174,6 +188,98 @@ impl DispatcherExecutorFactory for Rejecting {
 
 fn pool(threads: usize) -> ThreadPoolExecutorFactory {
   ThreadPoolExecutorFactory::new(NonZeroUsize::new(threads).expect("non-zero thread count"))
+}
+
+thread_local! {
+  /// Whether this thread makes the run that a [`TeamQueue`] holds.
+  static IS_HELD: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The first run of a member that goes on beside its start.
+#[derive(Default)]
+struct HeldRun {
+  /// The run has looked at the system messages and comes for a message.
+  has_looked: AtomicBool,
+  /// The start has put the message of the member on the queue.
+  is_moved: AtomicBool,
+  /// The run has that message.
+  has_message: AtomicBool,
+  /// Runs while the run has the message, before it goes on.
+  with_message: Mutex<Option<Hook>>,
+  /// The queue of the team, once it is made.
+  queue: OnceLock<Arc<dyn MessageQueue>>,
+  /// How many messages the queue has room for, if there is a limit.
+  capacity: Option<usize>,
+}
+
+fn await_flag(flag: &AtomicBool, what: &str) {
+  assert!(wait_until(|| flag.load(Ordering::SeqCst)), "{what}");
+}
+
+/// The queue of a team. It holds the run of a [`HeldRun`] between its look at the system messages
+/// and the message, until the start has put that message here.
+struct TeamQueue {
+  inner: Arc<dyn MessageQueue>,
+  held: Arc<HeldRun>,
+}
+
+impl MessageQueue for TeamQueue {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    let put = self.inner.enqueue_classified(envelope);
+    // Nobody but the start sends while the run waits. The teammate must not be faster than the run.
+    if self.held.has_looked.load(Ordering::SeqCst) && !self.held.has_message.load(Ordering::SeqCst) {
+      self.held.is_moved.store(true, Ordering::SeqCst);
+      await_flag(&self.held.has_message, "the run takes the message");
+    }
+    put
+  }
+
+  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
+    self.inner.enqueue_first(envelopes)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    if !IS_HELD.replace(false) {
+      return self.inner.dequeue();
+    }
+    self.held.has_looked.store(true, Ordering::SeqCst);
+    await_flag(&self.held.is_moved, "the start puts the message on the queue");
+    let envelope = self.inner.dequeue();
+    self.held.has_message.store(true, Ordering::SeqCst);
+    let with_message = self.held.with_message.lock().unwrap().take().expect("the hook of the held run");
+    with_message();
+    envelope
+  }
+
+  fn has_messages(&self) -> bool {
+    self.inner.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.inner.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.inner.drain()
+  }
+}
+
+struct TeamQueueType(Arc<HeldRun>);
+
+impl MessageQueueFactory for TeamQueueType {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
+    let inner: Arc<dyn MessageQueue> = match self.0.capacity {
+      | Some(capacity) => Arc::new(BoundedQueue::new(capacity, locks)),
+      | None => Arc::new(UnboundedQueue::new(locks)),
+    };
+    assert!(self.0.queue.set(Arc::clone(&inner)).is_ok(), "the team has one queue");
+    Arc::new(TeamQueue { inner, held: Arc::clone(&self.0) })
+  }
 }
 
 /// The dispatchers of a system with one named [`REJECTING_DISPATCHER`] whose pool
@@ -203,6 +309,10 @@ fn answers(actor: &ActorRef, system: &ActorSystem) -> bool {
 }
 
 fn pooled_system(dispatchers: Dispatchers) -> ActorSystem {
+  pooled_system_with(dispatchers, DispatchSettings::new())
+}
+
+fn pooled_system_with(dispatchers: Dispatchers, settings: DispatchSettings) -> ActorSystem {
   let guardian =
     GuardianSupervisorStrategy::new(|| SupervisorStrategy::default_strategy().with_decider(|_, _| Directive::Restart));
   let setup = ActorSystemSetup::empty()
@@ -210,6 +320,7 @@ fn pooled_system(dispatchers: Dispatchers) -> ActorSystem {
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
     .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
     .with_setup(dispatchers)
+    .with_setup(settings)
     .with_setup(guardian);
   ActorSystem::with_setup("RejectedStartMbt", Arc::new(ChannelBoundary::new()), setup)
 }
@@ -279,12 +390,25 @@ impl Actor for SendsItself {
   }
 }
 
+/// Keeps the [`Teammate`] that takes it busy.
+#[derive(Default)]
+struct KeepBusy {
+  is_busy: AtomicBool,
+  may_go_on: AtomicBool,
+}
+
 /// Notes what it takes from the queue of its team, and sets the flag it is sent.
 struct Teammate(Arc<Mutex<Vec<&'static str>>>);
 
 impl Actor for Teammate {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     self.0.lock().unwrap().extend(message.downcast_ref::<&'static str>());
+    if let Some(busy) = message.downcast_ref::<Arc<KeepBusy>>() {
+      busy.is_busy.store(true, Ordering::SeqCst);
+      // The test may wait for a lost message to its limit before it lets the teammate go on.
+      let may_go_on = || wait_until(|| busy.may_go_on.load(Ordering::SeqCst));
+      assert!(may_go_on() || may_go_on(), "the teammate may go on");
+    }
     Answers.receive(context, message)
   }
 }
@@ -297,12 +421,12 @@ impl Actor for CountingActor {
   }
 }
 
-/// Counts its restarts, and keeps its children over them.
+/// Counts its restarts, keeps its children over them, and sets the flag it is sent.
 struct SurvivingParent(Arc<AtomicUsize>);
 
 impl Actor for SurvivingParent {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    Ok(())
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    Answers.receive(context, message)
   }
 
   fn pre_restart(
@@ -408,6 +532,61 @@ fn pool_with_refused_head(routee: &CountRoutee) -> Props {
 fn attach(system: &ActorSystem, parent: &ActorRef, props: Props) -> ActorRef {
   let strategy = SupervisorStrategy::default_strategy();
   system.downgrade().try_spawn_child(parent, props, Some("attached"), strategy).expect("attach returns ref")
+}
+
+/// Counts how often what [`SendsItself`] has sent itself becomes a dead letter.
+fn count_own_letters(system: &mut ActorSystem) -> Arc<AtomicUsize> {
+  let own_letters = Arc::new(AtomicUsize::new(0));
+  let letters = system.function_ref("own-letters", {
+    let own_letters = Arc::clone(&own_letters);
+    move |_, message: Message| {
+      let letter = message.downcast_ref::<DeadLetter>();
+      if letter.is_some_and(|letter| letter.message().downcast_ref::<&'static str>() == Some(&OWN_MESSAGE)) {
+        own_letters.fetch_add(1, Ordering::SeqCst);
+      }
+    }
+  });
+  system.event_stream().subscribe(Some(letters), EventClass::of::<DeadLetter>());
+  own_letters
+}
+
+/// What comes while the first run of a member of a team goes on beside its start.
+#[derive(Clone, Copy, PartialEq)]
+enum Meanwhile {
+  Terminate,
+  Suspend,
+  /// `Terminate`, and then a message for the busy teammate that fills the queue.
+  TerminateAndFull,
+}
+
+/// Fills the queue of a team that has room for one message.
+const FILLER: &str = "for the team";
+
+/// Where the messages of a team have ended.
+struct Ended {
+  by_itself: Vec<&'static str>,
+  by_teammate: Vec<&'static str>,
+  own_letters: usize,
+  queued: usize,
+}
+
+impl Ended {
+  fn outcome(&self, meanwhile: Meanwhile) -> &'static str {
+    match (meanwhile, &*self.by_itself, &*self.by_teammate, self.own_letters, self.queued) {
+      | (Meanwhile::Terminate, ["post_stop"], [OWN_MESSAGE], 0, 0) => "attached_team_member_handed_back_own_message",
+      | (Meanwhile::Terminate, [OWN_MESSAGE, "post_stop"], [], 0, 0) => {
+        "attached_team_member_own_message_overtook_terminate"
+      },
+      | (Meanwhile::Suspend, [], [OWN_MESSAGE], 0, 0) => "suspended_team_member_handed_back_own_message",
+      | (Meanwhile::Suspend, [OWN_MESSAGE], [], 0, 0) => "suspended_team_member_handled_own_message",
+      | (Meanwhile::Terminate, ["post_stop"], [], 0, 1) | (Meanwhile::Suspend, [], [], 0, 1) => {
+        "handed_back_message_left_on_the_queue"
+      },
+      | (Meanwhile::TerminateAndFull, ["post_stop"], [FILLER], 1, 0) => "full_team_queue_refused_own_message",
+      | (Meanwhile::TerminateAndFull, ["post_stop"], [FILLER], 0, 0) => "refused_own_message_lost",
+      | _ => "unexpected",
+    }
+  }
 }
 
 /// Lets `rejecting` stop the actor that the caller puts into the returned place, behind the
@@ -1051,17 +1230,7 @@ impl Harness {
     let rejecting = Rejecting::default();
     let mut system = pooled_system(rejecting.dispatchers());
     let reports = record_reports(&mut system);
-    let own_letters = Arc::new(AtomicUsize::new(0));
-    let letters = system.function_ref("own-letters", {
-      let own_letters = Arc::clone(&own_letters);
-      move |_, message: Message| {
-        let letter = message.downcast_ref::<DeadLetter>();
-        if letter.is_some_and(|letter| letter.message().downcast_ref::<&'static str>() == Some(&OWN_MESSAGE)) {
-          own_letters.fetch_add(1, Ordering::SeqCst);
-        }
-      }
-    });
-    system.event_stream().subscribe(Some(letters), EventClass::of::<DeadLetter>());
+    let own_letters = count_own_letters(&mut system);
 
     let attached = stop_behind_first(&rejecting);
     let restarts = Arc::new(AtomicUsize::new(0));
@@ -1140,6 +1309,89 @@ impl Harness {
       | 2 => "attached_team_member_message_taken_before_start",
       | _ => "unexpected",
     });
+  }
+
+  /// Attaches an actor that sends itself a message in its first run to a team, and lets that run
+  /// go on beside the start. The run has looked at the system messages before `meanwhile`
+  /// comes, and has the message of the actor until the start has ended.
+  fn run_first_run_beside_start(&mut self, meanwhile: Meanwhile) {
+    let is_full = meanwhile == Meanwhile::TerminateAndFull;
+    let rejecting = Rejecting::default();
+    let held = Arc::new(HeldRun { capacity: is_full.then_some(1), ..HeldRun::default() });
+    let queue_type = MailboxKind::Custom(Arc::new(TeamQueueType(Arc::clone(&held))), MailboxSemantics::Unbounded);
+    let mut settings = DispatchSettings::new();
+    settings.set_dispatcher_mailbox_kind(REJECTING_DISPATCHER, queue_type);
+    let mut system = pooled_system_with(rejecting.team_dispatchers(), settings);
+    let reports = record_reports(&mut system);
+    let own_letters = count_own_letters(&mut system);
+    let [by_teammate, by_itself] = [(); 2].map(|()| Arc::new(Mutex::new(Vec::new())));
+    let teammate = system.actor_of(
+      Props::new({
+        let by_teammate = Arc::clone(&by_teammate);
+        move || Teammate(Arc::clone(&by_teammate))
+      })
+      .with_dispatcher(REJECTING_DISPATCHER),
+    );
+    assert!(answers(&teammate, &system), "the teammate has started");
+    let busy = Arc::new(KeepBusy::default());
+    if is_full {
+      teammate.tell(Arc::clone(&busy), system.dead_letters());
+      await_flag(&busy.is_busy, "the teammate is busy");
+    }
+    let restarts = Arc::new(AtomicUsize::new(0));
+    let parent = system.actor_of(Props::new({
+      let restarts = Arc::clone(&restarts);
+      move || SurvivingParent(Arc::clone(&restarts))
+    }));
+
+    let attached: Arc<Mutex<Option<ActorRef>>> = Arc::default();
+    *rejecting.beside_first.lock().unwrap() = Some(Box::new({
+      let (attached, held) = (Arc::clone(&attached), Arc::clone(&held));
+      move || {
+        await_flag(&held.has_looked, "the first run looks at the system messages");
+        assert!(wait_until(|| attached.lock().unwrap().is_some()), "the caller has the reference");
+        let actor = attached.lock().unwrap().clone().expect("the attached actor");
+        let message = if meanwhile == Meanwhile::Suspend { SystemMessage::Suspend } else { SystemMessage::Terminate };
+        assert!(matches!(actor.send_system_message(message), Ok(true)), "the actor is not closed");
+      }
+    }));
+    *held.with_message.lock().unwrap() = Some(Box::new({
+      let (parent, teammate, nobody) = (parent.clone(), teammate, system.dead_letters());
+      move || {
+        // The parent starts the actor in a turn of its own and answers behind it.
+        let has_started = Arc::new(AtomicBool::new(false));
+        parent.tell(Arc::clone(&has_started), nobody.clone());
+        await_flag(&has_started, "the start ends");
+        if is_full {
+          teammate.tell(FILLER, nobody);
+        }
+      }
+    }));
+    let props = Props::new({
+      let by_itself = Arc::clone(&by_itself);
+      move || SendsItself(Arc::clone(&by_itself))
+    });
+    *attached.lock().unwrap() = Some(attach(&system, &parent, props.with_dispatcher(REJECTING_DISPATCHER)));
+
+    let has_ended = || meanwhile == Meanwhile::Suspend || by_itself.lock().unwrap().last() == Some(&"post_stop");
+    let has = |handled: &Mutex<Vec<&'static str>>, text| handled.lock().unwrap().contains(&text);
+    let own_message_ends =
+      || has(&by_itself, OWN_MESSAGE) || has(&by_teammate, OWN_MESSAGE) || own_letters.load(Ordering::SeqCst) > 0;
+    // What neither ends nor comes to the dead letters shows below.
+    let _is_over = wait_until(|| has_ended() && own_message_ends());
+    busy.may_go_on.store(true, Ordering::SeqCst);
+    assert!(!is_full || wait_until(|| has(&by_teammate, FILLER)), "the teammate takes what fills the queue");
+
+    self.state.parent_restarts += restarts.load(Ordering::SeqCst) as i64;
+    self.state.last_error_count = count_rejection_reports(&reports);
+    self.state.system_alive = !system.is_terminated();
+    let ended = Ended {
+      by_itself: by_itself.lock().unwrap().clone(),
+      by_teammate: by_teammate.lock().unwrap().clone(),
+      own_letters: own_letters.load(Ordering::SeqCst),
+      queued: held.queue.get().expect("the queue of the team").number_of_messages(),
+    };
+    self.state.last_outcome = ended.outcome(meanwhile).to_owned();
   }
 
   fn run_attached_pool_start_fails(&mut self) {
@@ -1268,6 +1520,15 @@ impl Harness {
       },
       | "attachedTeamMemberLeavesOwnMessageToTeam" | "mutantTeamTakesMessageBeforeStart" => {
         self.run_attached_team_member_leaves_own_message_to_team();
+      },
+      | "attachedTeamMemberHandsBackOwnMessage"
+      | "mutantStoppedMemberKeepsOwnMessage"
+      | "mutantNobodyRunsForHandedBackMessage" => self.run_first_run_beside_start(Meanwhile::Terminate),
+      | "suspendedTeamMemberHandsBackOwnMessage" | "mutantSuspendedMemberKeepsOwnMessage" => {
+        self.run_first_run_beside_start(Meanwhile::Suspend);
+      },
+      | "fullTeamQueueRefusesOwnMessage" | "mutantRefusedOwnMessageIsLost" => {
+        self.run_first_run_beside_start(Meanwhile::TerminateAndFull);
       },
       | "attachedPoolStartFails" | "mutantAttachedPoolStartsAgain" => self.run_attached_pool_start_fails(),
       | "refusedChildOutlivesParent" | "mutantRefusedChildReleased" => self.run_refused_child_outlives_parent(),
@@ -1435,6 +1696,9 @@ fn rejected_actor_start_matches_quint() {
     "attachedChildKeptMessagesRefused",
     "attachedChildStoppedAheadOfOwnMessage",
     "attachedTeamMemberLeavesOwnMessageToTeam",
+    "attachedTeamMemberHandsBackOwnMessage",
+    "suspendedTeamMemberHandsBackOwnMessage",
+    "fullTeamQueueRefusesOwnMessage",
     "refusedChildOutlivesParent",
     "systemActorOfRejected",
     "spawnPlainUnmakeable",
@@ -1476,6 +1740,19 @@ fn rejected_actor_start_rejects_mutants() {
       "mutantTeamTakesMessageBeforeStart",
       [("attached_team_member_message_taken_before_start", 0), ("attached_team_member_left_own_message_to_team", 0)],
     ),
+    (
+      "mutantStoppedMemberKeepsOwnMessage",
+      [("attached_team_member_own_message_overtook_terminate", 0), ("attached_team_member_handed_back_own_message", 0)],
+    ),
+    (
+      "mutantSuspendedMemberKeepsOwnMessage",
+      [("suspended_team_member_handled_own_message", 0), ("suspended_team_member_handed_back_own_message", 0)],
+    ),
+    (
+      "mutantNobodyRunsForHandedBackMessage",
+      [("handed_back_message_left_on_the_queue", 0), ("attached_team_member_handed_back_own_message", 0)],
+    ),
+    ("mutantRefusedOwnMessageIsLost", [("refused_own_message_lost", 0), ("full_team_queue_refused_own_message", 0)]),
   ];
   let mutants = [
     ("mutantPlainFreesChild", vec!["childRegistered"]),
@@ -1488,6 +1765,10 @@ fn rejected_actor_start_rejects_mutants() {
     ("mutantOneRunForKeptMessages", vec!["lastOutcome", "lastErrorCount"]),
     ("mutantOwnMessageOvertakesTerminate", vec!["lastOutcome"]),
     ("mutantTeamTakesMessageBeforeStart", vec!["lastOutcome"]),
+    ("mutantStoppedMemberKeepsOwnMessage", vec!["lastOutcome"]),
+    ("mutantSuspendedMemberKeepsOwnMessage", vec!["lastOutcome"]),
+    ("mutantNobodyRunsForHandedBackMessage", vec!["lastOutcome"]),
+    ("mutantRefusedOwnMessageIsLost", vec!["lastOutcome"]),
     ("mutantAttachedPoolStartsAgain", vec!["parentRestarts", "attachedRouteeDelivered"]),
     ("mutantRefusedChildReleased", vec!["refusedChildReleased"]),
     ("mutantRefusedPoolOmitsUnregisteredError", vec!["refusedPoolRouteesAlive", "unregisteredSuperviseError"]),

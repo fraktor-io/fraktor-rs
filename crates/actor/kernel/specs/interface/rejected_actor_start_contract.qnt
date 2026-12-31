@@ -6,6 +6,8 @@
 // - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:130-134,136-149,172-179
 // - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:60-66,322-350
 // - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:97-137,224-250,267-304
+// - actor/src/main/scala/org/apache/pekko/dispatch/BalancingDispatcher.scala:73-124
+// - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-347,581-595
 // - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:525-529,752-762
 // - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:541-544,730-733
 // - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-299,311-325
@@ -36,6 +38,16 @@
 // `cell.start()` returned ends the actor ahead of its own message (#3932). On a balancing
 // dispatcher `replaceWith` puts that message on the queue of the team, and only then may a
 // teammate take it (`dispatch/BalancingDispatcher.scala:106-109`).
+//
+// The first run of a balancing member can still be under way when `replaceWith` hands on
+// what waited. `replaceWith` hands the system messages to the cell first and then puts the
+// member's own message on the queue of the team. A run that takes the message has these
+// system messages waiting. Pekko looks at them before or behind the message, as the threads
+// happen to meet (`dispatch/Mailbox.scala:262-301`). The contract asks for the order in
+// which `replaceWith` hands them on: the system message goes first. A member that it stops
+// or suspends does not handle the message. The team has it, and a teammate that is idle is
+// asked to run (`dispatch/BalancingDispatcher.scala:100-124`). A bounded queue that is full
+// by then refuses it, and it is a dead letter (`dispatch/Mailbox.scala:581-592`).
 
 module rejected_actor_start_contract {
   var systemAlive: bool
@@ -343,6 +355,64 @@ module rejected_actor_start_contract {
     startedHeadRunning' = startedHeadRunning,
   }
 
+  // The first run of a balancing member is under way when `replaceWith` hands `Terminate` to its
+  // cell and then puts its own message on the queue of the team. The run has looked at the
+  // system messages before that, and it takes the message. The member runs its `postStop` and
+  // does not handle the message. The teammate, idle all the time, is asked to run and takes it
+  // (RepointableActorRef.scala:224-250, dispatch/Mailbox.scala:262-347,
+  // dispatch/BalancingDispatcher.scala:100-124, #3932).
+  action attachedTeamMemberHandsBackOwnMessage = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_team_member_handed_back_own_message",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
+  // The same with `Suspend`. The member lives on and may not handle a message, so the teammate
+  // takes this one as well (dispatch/Mailbox.scala:262-301,
+  // dispatch/BalancingDispatcher.scala:106-124, #3932).
+  action suspendedTeamMemberHandsBackOwnMessage = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "suspended_team_member_handed_back_own_message",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
+  // The same with `Terminate` and a bounded queue, which another message has filled by the time
+  // the member's own message comes to it. The queue refuses the message, which is a dead letter.
+  // The busy teammate takes the other one later, and nothing else (dispatch/Mailbox.scala:581-592,
+  // dispatch/BalancingDispatcher.scala:106-109, #3932).
+  action fullTeamQueueRefusesOwnMessage = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "full_team_queue_refused_own_message",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
   // The parent of a refused attached child ends. `Terminate` waits in the
   // `UnstartedCell` for ever: the parent does not wait for the child, no watcher
   // is told, and nothing goes to dead letters (dungeon/Children.scala:132-146,
@@ -580,6 +650,9 @@ module rejected_actor_start_contract {
     attachedChildKeptMessagesRefused,
     attachedChildStoppedAheadOfOwnMessage,
     attachedTeamMemberLeavesOwnMessageToTeam,
+    attachedTeamMemberHandsBackOwnMessage,
+    suspendedTeamMemberHandsBackOwnMessage,
+    fullTeamQueueRefusesOwnMessage,
     refusedChildOutlivesParent,
     systemActorOfRejected,
     spawnPlainUnmakeable,
@@ -902,6 +975,72 @@ module rejected_actor_start_contract {
     startedHeadRunning' = startedHeadRunning,
   }
 
+  // Negative control for #3932: the member does not hand its message back. It handles the
+  // message ahead of the `Terminate` that waits for it.
+  action mutantStoppedMemberKeepsOwnMessage = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_team_member_own_message_overtook_terminate",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
+  // Negative control for #3932: the same ahead of `Suspend`.
+  action mutantSuspendedMemberKeepsOwnMessage = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "suspended_team_member_handled_own_message",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
+  // Negative control for #3932: the message is back on the queue of the team, and the idle
+  // teammate is not asked to run. It stays there.
+  action mutantNobodyRunsForHandedBackMessage = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "handed_back_message_left_on_the_queue",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
+  // Negative control for #3932: the full queue refuses the message, and nobody hears of it.
+  action mutantRefusedOwnMessageIsLost = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "refused_own_message_lost",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
   pure val routerOutcomes = Set(
     "pool_head_rejected_config_err",
     "group_head_rejected_config_err",
@@ -964,9 +1103,12 @@ module rejected_actor_start_contract {
     (lastOutcome == "attached_child_handles_kept_messages") implies (lastErrorCount == 2),
   }
 
-  // `Terminate` ends the actor ahead of what it sent itself, and no run is refused.
+  // `Terminate` ends the actor ahead of what it sent itself, and no run is refused. `Suspend`
+  // keeps a balancing member from its message in the same way.
   val inv_own_message_never_overtakes_terminate = and {
     lastOutcome != "attached_child_own_message_overtook_terminate",
+    lastOutcome != "attached_team_member_own_message_overtook_terminate",
+    lastOutcome != "suspended_team_member_handled_own_message",
     (lastOutcome == "attached_child_stopped_ahead_of_own_message") implies (lastErrorCount == 0),
   }
 
@@ -974,6 +1116,19 @@ module rejected_actor_start_contract {
   val inv_team_waits_for_the_start = and {
     lastOutcome != "attached_team_member_message_taken_before_start",
     (lastOutcome == "attached_team_member_left_own_message_to_team") implies (lastErrorCount == 0),
+  }
+
+  // What a member hands back does not wait beside an idle teammate, and no run is refused.
+  val inv_team_runs_for_a_handed_back_message = and {
+    lastOutcome != "handed_back_message_left_on_the_queue",
+    Set("attached_team_member_handed_back_own_message", "suspended_team_member_handed_back_own_message")
+      .contains(lastOutcome) implies (lastErrorCount == 0),
+  }
+
+  // A message that the full queue of the team refuses is a dead letter.
+  val inv_refused_own_message_is_a_dead_letter = and {
+    lastOutcome != "refused_own_message_lost",
+    (lastOutcome == "full_team_queue_refused_own_message") implies (lastErrorCount == 0),
   }
 
   val inv_failed_attached_pool_never_starts =
@@ -1014,6 +1169,8 @@ module rejected_actor_start_contract {
     inv_kept_messages_are_sent_one_by_one,
     inv_own_message_never_overtakes_terminate,
     inv_team_waits_for_the_start,
+    inv_team_runs_for_a_handed_back_message,
+    inv_refused_own_message_is_a_dead_letter,
     inv_failed_attached_pool_never_starts,
     inv_refused_pool_keeps_routees_and_reports_unregistered,
     inv_router_reports_unregistered,
@@ -1086,6 +1243,28 @@ module rejected_actor_start_contract {
 
   run mutantTeamTakesMessageBeforeStartBreaksInvariantTest =
     init.then(mutantTeamTakesMessageBeforeStart).expect(not(inv_team_waits_for_the_start))
+
+  run overlappingFirstRunLeavesOwnMessageToTeamTest =
+    init
+      .then(attachedTeamMemberHandsBackOwnMessage)
+      .expect(invariant and lastErrorCount == 0 and parentRestarts == 0)
+      .then(suspendedTeamMemberHandsBackOwnMessage)
+      .expect(invariant and lastErrorCount == 0 and parentRestarts == 0)
+      .then(fullTeamQueueRefusesOwnMessage)
+      .expect(invariant and lastErrorCount == 0 and parentRestarts == 0)
+      .then(attachedTeamMemberLeavesOwnMessageToTeam).expect(invariant)
+
+  run mutantStoppedMemberKeepsOwnMessageBreaksInvariantTest =
+    init.then(mutantStoppedMemberKeepsOwnMessage).expect(not(inv_own_message_never_overtakes_terminate))
+
+  run mutantSuspendedMemberKeepsOwnMessageBreaksInvariantTest =
+    init.then(mutantSuspendedMemberKeepsOwnMessage).expect(not(inv_own_message_never_overtakes_terminate))
+
+  run mutantNobodyRunsForHandedBackMessageBreaksInvariantTest =
+    init.then(mutantNobodyRunsForHandedBackMessage).expect(not(inv_team_runs_for_a_handed_back_message))
+
+  run mutantRefusedOwnMessageIsLostBreaksInvariantTest =
+    init.then(mutantRefusedOwnMessageIsLost).expect(not(inv_refused_own_message_is_a_dead_letter))
 
   run mutantOneRunForKeptMessagesBreaksInvariantTest =
     init.then(mutantOneRunForKeptMessages).expect(not(inv_kept_messages_are_sent_one_by_one))
