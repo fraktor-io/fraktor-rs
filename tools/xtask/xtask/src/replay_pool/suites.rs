@@ -142,7 +142,14 @@ pub(super) const SUITES: &[Suite] = &[
     shards: Shards::One(4),
     group:  Group::Stream,
     step:   "Stream testkit MBT",
-    args:   &["-p", "fraktor-stream-testkit", "--test", "test_publisher_probe_mbt_test"],
+    args:   &[
+      "-p",
+      "fraktor-stream-testkit",
+      "--test",
+      "stream_test_kit_mbt_test",
+      "--test",
+      "test_publisher_probe_mbt_test",
+    ],
     filter: None,
   },
   Suite {

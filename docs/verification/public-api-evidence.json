@@ -6556,8 +6556,13 @@
     "scope": "\u901a\u5e38\u306e actorRef \u30bd\u30fc\u30b9\u306f\u9700\u8981\u3001\u30d0\u30c3\u30d5\u30a1\u306e\u4e0a\u9650\u3001\u8d85\u904e\u6226\u7565\u306b\u5f93\u3063\u3066\u8981\u7d20\u3092\u914d\u9001\u3059\u308b\u3002Backpressure \u306f\u751f\u6210\u6642\u306b\u62d2\u5426\u3059\u308b\u3002\u5931\u6557\u30de\u30c3\u30c1\u30e3\u30fc\u304c\u4e00\u81f4\u3057\u305f\u3068\u304d\u306f\u5b8c\u4e86\u30de\u30c3\u30c1\u30e3\u30fc\u3092\u547c\u3070\u305a\u3001draining \u306e\u5b8c\u4e86\u306f\u30d0\u30c3\u30d5\u30a1\u3092\u7a7a\u306b\u3057\u3066\u304b\u3089\u901a\u77e5\u3059\u308b\u3002"
   },
   "stream-all-stages-stopped-test-harness": {
-    "exclude": "test-harness",
-    "reason": "StreamTestKit.assertAllStagesStopped and the StreamSpec per-test check: runs a test block, then waits until the materializer retains no running stream. stream_test_kit_all_stages_stopped_test.rs covers the pass path, a stream that stops after the block, and a negative control with a stream left running (#677)."
+    "mbt": [
+      "stream-test-kit"
+    ],
+    "quint": [
+      "crates/stream-testkit/bundle/specs/interface/stream_test_kit_contract.qnt#invariant"
+    ],
+    "scope": "StreamTestKit.assertAllStagesStopped and the StreamSpec per-test check: stops every child of the stream supervisor, runs the block on the same materializer, and then waits until the supervisor has no child. The failure names the children that are left. A direct connection of a publisher with a subscriber has no child, and a materializer without a supervisor only runs the block (#677, #3886)."
   },
   "stream-ask-watch": {
     "lean": [

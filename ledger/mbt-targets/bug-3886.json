@@ -1,0 +1,18 @@
+{
+  "issue": 3886,
+  "behavior": "StreamTestKit.assertAllStagesStopped stops the children of the stream supervisor before the block without a shutdown of the materializer, and fails after the block while the supervisor has a child or does not answer (StreamTestKit.scala:38-96, ActorMaterializerImpl.scala:242-254)",
+  "spec": "crates/stream-testkit/bundle/specs/interface/stream_test_kit_contract.qnt",
+  "module": "stream_test_kit_contract",
+  "run": "stopsTheStreamsThatRanBeforeTest",
+  "replay": "stream-test-kit",
+  "evidence": {
+    "operation": "Run two streams on a real materializer, call StreamTestKit::assert_all_stages_stopped_within, run and end another stream in the block, and end the block. Other runs leave streams of the block running, connect a publisher with a subscriber directly, shut the materializer down in the block, and call the assertion for a materializer without a supervisor",
+    "observation": "The actors of the two streams have terminated when the block runs, the materializer is not shut down, and the call returns after the block. A stream that is left fails the call at the timeout with its actor in the message. A direct connection does not. After the shutdown the call fails because the supervisor does not answer",
+    "pending": {
+      "quint": "Locally, quint test passes the 15 runs, nine of which are negative controls, and the invariant holds in 2,000 random walks of 14 steps; no CI run is recorded yet",
+      "reach": "Locally, stream_test_kit_replays_all_runs passes from the cache and live, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, stream_test_kit_rejects_mutants stops at each of the nine mutants on the step and the field that it names, mutantOmitsTheStop and mutantOmitsTheCheck among them; no CI run is recorded yet",
+      "before_fix": "Locally, stopsTheStreamsThatRanBeforeTest failed before the fix at step 3, Begin.hosted, with 2 in place of 0, and the implementation agreed with mutantOmitsTheStop, mutantCountsDirect and mutantPassesAfterShutDown; no CI run is recorded"
+    }
+  }
+}
