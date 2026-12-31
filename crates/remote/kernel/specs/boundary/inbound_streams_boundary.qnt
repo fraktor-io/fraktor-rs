@@ -13,8 +13,10 @@
 // association have ended, too. A stream that fails after the shutdown has begun stays down.
 //
 // The owner may also drop a transport that nobody has shut down. In Pekko the hook of the JVM ends such a transport,
-// and here its drop does (#3868). It asks no peer and waits for nobody: the streams, their connections, and the
-// address go at once.
+// and here its drop does (#3868). It asks no peer and waits for nobody: the streams and their connections end, and the
+// listener is told to unbind, at once. The address is free when the listener has closed its socket, which is a moment
+// later if its acceptor or its runtime is busy. The model shows the request and the release as one step (`isBound`),
+// and the replay waits for the release. `std_bound_listener_contract.qnt` has the time between them.
 //
 // Left out: a shutdown that is given up on its way (`crates/remote/kernel/tests/tcp_transport_drop_spec.rs`),
 // the large stream, which follows the rules of the others, the lanes of the ordinary stream, the two timeouts of the
@@ -27,7 +29,8 @@
 // impl: remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:499-517, remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:603-744, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:244-367, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:498-524, remote/src/main/scala/org/apache/pekko/remote/artery/FlushOnShutdown.scala:43-101
 // spec: no counterpart.
 // Differences: the hook of Pekko waits for the streams, for `shutdown-streams-timeout` at most, and frees the address
-// then. A drop in Rust cannot wait, and frees the address at once.
+// then. A drop in Rust cannot wait for the streams, and tells the listener to unbind at once. This is about the request.
+// Nobody is told that the address is free before it is, neither here nor in Pekko.
 module inbound_streams_rules {
   // fraktor-added: how far the shutdown has come, and a flag for each broken promise.
   type Contract = {
