@@ -995,7 +995,7 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
                 )
                 self.assertIn("specs=true", res.stdout.splitlines())
                 self.assertNotIn("skip-mbt=", res.stdout)
-        self.assertTrue(ci_quint_parts.touches_spec_inputs(["itf-cache/manifest.json"]))
+        self.assertTrue(ci_quint_parts.touches_spec_inputs(["itf-cache/manifests/demo.json"]))
 
     def test_the_quint_matrix_comes_from_the_chosen_parts(self):
         workflow = load("ci.yml")

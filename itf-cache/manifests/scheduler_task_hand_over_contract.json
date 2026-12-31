@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "scheduler_task_hand_over_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/scheduler_task_hand_over_contract.qnt",
+      "trace": "itf-cache/traces/scheduler_task_hand_over_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "a6f217fefa8889ea166e1a58f3d5737620061d49f51766e37030a82eae734b46",
+      "itf_json_hash": "f796562dc118dbbba5cacd9acc2120663dcdd2643269143fbcc2cedf06362b1c"
+    },
+    "scheduler_task_hand_over_contract/initRunsInline": {
+      "spec": "crates/actor/kernel/specs/interface/scheduler_task_hand_over_contract.qnt",
+      "trace": "itf-cache/traces/scheduler_task_hand_over_contract/initRunsInline.itf.json",
+      "kind": "run",
+      "init": "initRunsInline",
+      "seed": "0x2396",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "a6f217fefa8889ea166e1a58f3d5737620061d49f51766e37030a82eae734b46",
+      "itf_json_hash": "f118d519536d129087e58aafd445e49d7cc05b525160f7aed845e0665ff141ba"
+    }
+  }
+}

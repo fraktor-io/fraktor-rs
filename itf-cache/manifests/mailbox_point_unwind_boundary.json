@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "mailbox_point_unwind_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/mailbox_point_unwind_boundary.qnt",
+      "trace": "itf-cache/traces/mailbox_point_unwind_boundary/init.itf.json",
+      "kind": "run",
+      "main": "mailbox_point_unwind_boundary",
+      "seed": "0x3553",
+      "max_samples": 1,
+      "max_steps": 2,
+      "mbt": true,
+      "qnt_closure_hash": "6697ce5fdcf44e491425830641e70e07d36ee62e76d6158f068862e0f89a076d",
+      "itf_json_hash": "e65ceb2348a78c3bddbe8833283880a5cc85140f717f4593a2b32cb1c01bfbc4"
+    },
+    "mailbox_point_unwind_boundary/mutantKeepsQueue": {
+      "spec": "crates/actor/kernel/specs/boundary/mailbox_point_unwind_boundary.qnt",
+      "trace": "itf-cache/traces/mailbox_point_unwind_boundary/mutantKeepsQueue.itf.json",
+      "kind": "run",
+      "main": "mailbox_point_unwind_boundary",
+      "step": "mutantKeepsQueue",
+      "seed": "0x3553",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "6697ce5fdcf44e491425830641e70e07d36ee62e76d6158f068862e0f89a076d",
+      "itf_json_hash": "d45164bff75ef434a64be18ccfac12d76d4d516aef58304b2c4ba5aff62915cd"
+    },
+    "mailbox_point_unwind_boundary/mutantLosesCause": {
+      "spec": "crates/actor/kernel/specs/boundary/mailbox_point_unwind_boundary.qnt",
+      "trace": "itf-cache/traces/mailbox_point_unwind_boundary/mutantLosesCause.itf.json",
+      "kind": "run",
+      "main": "mailbox_point_unwind_boundary",
+      "step": "mutantLosesCause",
+      "seed": "0x3553",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "6697ce5fdcf44e491425830641e70e07d36ee62e76d6158f068862e0f89a076d",
+      "itf_json_hash": "8247d47e13e227ef2746de7480c13036c5e56188c53451d217383ed7c0a965f0"
+    }
+  }
+}

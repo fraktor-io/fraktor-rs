@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "receive_timeout_calling_thread_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_calling_thread_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_calling_thread_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "e6f1856b2efcfddef6e3e6128fc1f96b444d95abccafce1fbe95b29ef72784cc",
+      "itf_json_hash": "fc87729fc46631ec4813d1befe8f605a7910bd9d8ace5b8bdeba50d32dc464a4"
+    },
+    "receive_timeout_calling_thread_impl/initSkipCallingThread": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_calling_thread_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_calling_thread_impl/initSkipCallingThread.itf.json",
+      "kind": "run",
+      "main": "receive_timeout_calling_thread_impl",
+      "init": "initSkipCallingThread",
+      "seed": "0x2519",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "e6f1856b2efcfddef6e3e6128fc1f96b444d95abccafce1fbe95b29ef72784cc",
+      "itf_json_hash": "53d57580f0336a6021179ce58202e453ec2ceac3a08c39d50571a7079169acda"
+    }
+  }
+}

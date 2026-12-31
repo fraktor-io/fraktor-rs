@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "context_ask_status_reply_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/context_ask_status_reply_contract.qnt",
+      "trace": "itf-cache/traces/context_ask_status_reply_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "41f9e32c4a7a7430e7589887bd163cb81e340d7d404bc6eceb89655620953d77",
+      "itf_json_hash": "44838dd2af04bbaa0ae4d91b562aef954e19635df200081e7f607763fe100bf4"
+    },
+    "context_ask_status_reply_contract/mutantStepAnotherTypeIsOnlyHeld": {
+      "spec": "crates/actor-typed/kernel/specs/interface/context_ask_status_reply_contract.qnt",
+      "trace": "itf-cache/traces/context_ask_status_reply_contract/mutantStepAnotherTypeIsOnlyHeld.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepAnotherTypeIsOnlyHeld",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "41f9e32c4a7a7430e7589887bd163cb81e340d7d404bc6eceb89655620953d77",
+      "itf_json_hash": "c70a275723b65160ee7c81a164b7dc90f28e1cdecaae3c33dda54f157d17f108"
+    },
+    "context_ask_status_reply_contract/mutantStepHeldErrorIsLost": {
+      "spec": "crates/actor-typed/kernel/specs/interface/context_ask_status_reply_contract.qnt",
+      "trace": "itf-cache/traces/context_ask_status_reply_contract/mutantStepHeldErrorIsLost.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepHeldErrorIsLost",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "41f9e32c4a7a7430e7589887bd163cb81e340d7d404bc6eceb89655620953d77",
+      "itf_json_hash": "c53d1938956934bb8ed86d290112f8721edb4cec0d71345a60dc5c9a1f727e14"
+    },
+    "context_ask_status_reply_contract/mutantStepHeldValueArrives": {
+      "spec": "crates/actor-typed/kernel/specs/interface/context_ask_status_reply_contract.qnt",
+      "trace": "itf-cache/traces/context_ask_status_reply_contract/mutantStepHeldValueArrives.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepHeldValueArrives",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "41f9e32c4a7a7430e7589887bd163cb81e340d7d404bc6eceb89655620953d77",
+      "itf_json_hash": "42242f8388802efc7f641a3781895e5b343f16de06af7014340bb71be9aa5094"
+    },
+    "context_ask_status_reply_contract/mutantStepHeldValueHasAnotherType": {
+      "spec": "crates/actor-typed/kernel/specs/interface/context_ask_status_reply_contract.qnt",
+      "trace": "itf-cache/traces/context_ask_status_reply_contract/mutantStepHeldValueHasAnotherType.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepHeldValueHasAnotherType",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "41f9e32c4a7a7430e7589887bd163cb81e340d7d404bc6eceb89655620953d77",
+      "itf_json_hash": "299744848f150d1c1c67f590591ce161722b8409ea1675d8251de209d71e14d6"
+    },
+    "context_ask_status_reply_contract/mutantStepOwnValueIsShared": {
+      "spec": "crates/actor-typed/kernel/specs/interface/context_ask_status_reply_contract.qnt",
+      "trace": "itf-cache/traces/context_ask_status_reply_contract/mutantStepOwnValueIsShared.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepOwnValueIsShared",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "41f9e32c4a7a7430e7589887bd163cb81e340d7d404bc6eceb89655620953d77",
+      "itf_json_hash": "26fa4ad1f3304309d3af95817d663e111e53d2a558a24a60f1a5ef997c6c1b02"
+    }
+  }
+}

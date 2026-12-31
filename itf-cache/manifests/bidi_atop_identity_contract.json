@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "bidi_atop_identity_contract/droppedValueMakesAnotherFlowTest": {
+      "spec": "crates/stream/kernel/specs/interface/bidi_atop_identity_contract.qnt",
+      "trace": "itf-cache/traces/bidi_atop_identity_contract/droppedValueMakesAnotherFlowTest.itf.json",
+      "kind": "test",
+      "test": "droppedValueMakesAnotherFlowTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6788d48f88a38f87694062c51d1945de261b85b3a194108711ad53d9cfa59f69",
+      "itf_json_hash": "bd87b21b3ed472693ba2f6fab2be440cb2ec0246ec1d9ece25538aa3522ecc19"
+    },
+    "bidi_atop_identity_contract/keptFlowIsReturnedItselfTest": {
+      "spec": "crates/stream/kernel/specs/interface/bidi_atop_identity_contract.qnt",
+      "trace": "itf-cache/traces/bidi_atop_identity_contract/keptFlowIsReturnedItselfTest.itf.json",
+      "kind": "test",
+      "test": "keptFlowIsReturnedItselfTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6788d48f88a38f87694062c51d1945de261b85b3a194108711ad53d9cfa59f69",
+      "itf_json_hash": "65f95a1a1cbceb4cf3bf9d5d05b8fe44a2ffbc4cacf33bd78926cb5c103de9e1"
+    },
+    "bidi_atop_identity_contract/mutantCopiesTheKeptFlowTest": {
+      "spec": "crates/stream/kernel/specs/interface/bidi_atop_identity_contract.qnt",
+      "trace": "itf-cache/traces/bidi_atop_identity_contract/mutantCopiesTheKeptFlowTest.itf.json",
+      "kind": "test",
+      "test": "mutantCopiesTheKeptFlowTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6788d48f88a38f87694062c51d1945de261b85b3a194108711ad53d9cfa59f69",
+      "itf_json_hash": "a545a0aaeb4f4adebcdbf3628587ac2b74659e8e8a76c0683c6fd29f4b112b97"
+    },
+    "bidi_atop_identity_contract/mutantKeepsTheDroppedValueTest": {
+      "spec": "crates/stream/kernel/specs/interface/bidi_atop_identity_contract.qnt",
+      "trace": "itf-cache/traces/bidi_atop_identity_contract/mutantKeepsTheDroppedValueTest.itf.json",
+      "kind": "test",
+      "test": "mutantKeepsTheDroppedValueTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6788d48f88a38f87694062c51d1945de261b85b3a194108711ad53d9cfa59f69",
+      "itf_json_hash": "01dfe90453818c178d626ec15bc74e3c0f30a86d936bcbdfe2c7e454f7ab940f"
+    },
+    "bidi_atop_identity_contract/mutantLeavesTheNamedIdentityOutTest": {
+      "spec": "crates/stream/kernel/specs/interface/bidi_atop_identity_contract.qnt",
+      "trace": "itf-cache/traces/bidi_atop_identity_contract/mutantLeavesTheNamedIdentityOutTest.itf.json",
+      "kind": "test",
+      "test": "mutantLeavesTheNamedIdentityOutTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6788d48f88a38f87694062c51d1945de261b85b3a194108711ad53d9cfa59f69",
+      "itf_json_hash": "9b0db4b0f0c5a4ae2161b354b4c03c6a1bf4b13c8e49bdf6f722614663647968"
+    },
+    "bidi_atop_identity_contract/mutantWiresTheIdentityTest": {
+      "spec": "crates/stream/kernel/specs/interface/bidi_atop_identity_contract.qnt",
+      "trace": "itf-cache/traces/bidi_atop_identity_contract/mutantWiresTheIdentityTest.itf.json",
+      "kind": "test",
+      "test": "mutantWiresTheIdentityTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6788d48f88a38f87694062c51d1945de261b85b3a194108711ad53d9cfa59f69",
+      "itf_json_hash": "ce42f00d81b6c60376b40b287b09cace4b5cec729d74e25f05235e0c89ef9c58"
+    },
+    "bidi_atop_identity_contract/namedIdentityIsAFlowLikeAnyOtherTest": {
+      "spec": "crates/stream/kernel/specs/interface/bidi_atop_identity_contract.qnt",
+      "trace": "itf-cache/traces/bidi_atop_identity_contract/namedIdentityIsAFlowLikeAnyOtherTest.itf.json",
+      "kind": "test",
+      "test": "namedIdentityIsAFlowLikeAnyOtherTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6788d48f88a38f87694062c51d1945de261b85b3a194108711ad53d9cfa59f69",
+      "itf_json_hash": "3c347c7d6fdd06ecb124c4ef28a4c3791ead60b869081b08d3b0b01109894a58"
+    },
+    "bidi_atop_identity_contract/otherCombinerSeesNotUsedTest": {
+      "spec": "crates/stream/kernel/specs/interface/bidi_atop_identity_contract.qnt",
+      "trace": "itf-cache/traces/bidi_atop_identity_contract/otherCombinerSeesNotUsedTest.itf.json",
+      "kind": "test",
+      "test": "otherCombinerSeesNotUsedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6788d48f88a38f87694062c51d1945de261b85b3a194108711ad53d9cfa59f69",
+      "itf_json_hash": "330b2fe6bbf621b02bfa800cfb572568455d2296b116ac02bd53e9b0c3caf33e"
+    },
+    "bidi_atop_identity_contract/twoIdentitiesTest": {
+      "spec": "crates/stream/kernel/specs/interface/bidi_atop_identity_contract.qnt",
+      "trace": "itf-cache/traces/bidi_atop_identity_contract/twoIdentitiesTest.itf.json",
+      "kind": "test",
+      "test": "twoIdentitiesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6788d48f88a38f87694062c51d1945de261b85b3a194108711ad53d9cfa59f69",
+      "itf_json_hash": "bf1838c062a3ab9943976c48c6f978f1caac620daaacb88165fe7b365c37baa4"
+    },
+    "bidi_atop_identity_contract/userFlowsAreWiredTest": {
+      "spec": "crates/stream/kernel/specs/interface/bidi_atop_identity_contract.qnt",
+      "trace": "itf-cache/traces/bidi_atop_identity_contract/userFlowsAreWiredTest.itf.json",
+      "kind": "test",
+      "test": "userFlowsAreWiredTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6788d48f88a38f87694062c51d1945de261b85b3a194108711ad53d9cfa59f69",
+      "itf_json_hash": "16aefdabe13831ae12d62b387abfb901e322ee52f46ce132c41bd0f47f98a68c"
+    }
+  }
+}

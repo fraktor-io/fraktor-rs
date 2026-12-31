@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "test_latch_contract/init": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/test_latch_contract.qnt",
+      "trace": "itf-cache/traces/test_latch_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "71ae5abc50ff7a2c3f8c005d0ca0e5bcb3a154ccd33c283738abaa38d3dae773",
+      "itf_json_hash": "5125d2374ae957dcfd2137ca427dabe974c4852a9588daaacdb9f0eec2b7a287"
+    },
+    "test_latch_contract/test_latch_reset_opens": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/test_latch_contract.qnt",
+      "trace": "itf-cache/traces/test_latch_contract/test_latch_reset_opens.itf.json",
+      "kind": "run",
+      "main": "test_latch",
+      "init": "init",
+      "seed": "0x25",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "71ae5abc50ff7a2c3f8c005d0ca0e5bcb3a154ccd33c283738abaa38d3dae773",
+      "itf_json_hash": "01e132d8e0cd4a1f3f626797c971d389e788307c304ec187f8ddf5bd648266a7"
+    }
+  }
+}

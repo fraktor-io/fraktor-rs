@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "token_bucket_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/token_bucket_contract.qnt",
+      "trace": "itf-cache/traces/token_bucket_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "1b9b71adeef1bdf96fd98d8a0803374b5fd1eb67adb02fb0164ef01200aef693",
+      "itf_json_hash": "3ba4bfa609d23396aa4ea2e9d01ce8a7692f799d9f8e4d3aeb3752d9d15c43aa"
+    },
+    "token_bucket_contract/token_bucket_matches_quint_spec_extra-period": {
+      "spec": "crates/actor/kernel/specs/interface/token_bucket_contract.qnt",
+      "trace": "itf-cache/traces/token_bucket_contract/token_bucket_matches_quint_spec_extra-period.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "1b9b71adeef1bdf96fd98d8a0803374b5fd1eb67adb02fb0164ef01200aef693",
+      "itf_json_hash": "5ea9f334d401d7aa4f09b46004fec2c2b8dca259e4a513722b0e47096ba0114e"
+    },
+    "token_bucket_contract/token_bucket_matches_quint_spec_naive-delay": {
+      "spec": "crates/actor/kernel/specs/interface/token_bucket_contract.qnt",
+      "trace": "itf-cache/traces/token_bucket_contract/token_bucket_matches_quint_spec_naive-delay.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "1b9b71adeef1bdf96fd98d8a0803374b5fd1eb67adb02fb0164ef01200aef693",
+      "itf_json_hash": "0cc9a41a0c85bc761d9461bc00a25692a3b1b4e1b00c1a56363a54355d11e6d6"
+    },
+    "token_bucket_contract/token_bucket_matches_quint_spec_no-cap": {
+      "spec": "crates/actor/kernel/specs/interface/token_bucket_contract.qnt",
+      "trace": "itf-cache/traces/token_bucket_contract/token_bucket_matches_quint_spec_no-cap.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "1b9b71adeef1bdf96fd98d8a0803374b5fd1eb67adb02fb0164ef01200aef693",
+      "itf_json_hash": "7e8c6e57edb858a7677aa94afd8a62de478de52ed110cec027478f3064f0bac7"
+    }
+  }
+}

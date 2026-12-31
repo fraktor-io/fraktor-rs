@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "watch_handle_contract/init": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/watch_handle_contract.qnt",
+      "trace": "itf-cache/traces/watch_handle_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "38f34277ccd8e17be772f1acbd7f8aca866f998050a8d068fb7d8f4e8a1db979",
+      "itf_json_hash": "4f9b256f6288bba437b65b5c91a887dd8313d97d05c7fe4a84a4ab790b3f9617"
+    },
+    "watch_handle_contract/watch_handle_cancel_overrides": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/watch_handle_contract.qnt",
+      "trace": "itf-cache/traces/watch_handle_contract/watch_handle_cancel_overrides.itf.json",
+      "kind": "run",
+      "main": "watch_handle",
+      "init": "init",
+      "seed": "0x20",
+      "max_samples": 60,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "38f34277ccd8e17be772f1acbd7f8aca866f998050a8d068fb7d8f4e8a1db979",
+      "itf_json_hash": "13a5a7707321e86c6e30d9f982c53aab9ce53ae29f0d975a29ff498b1c159e31"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "scheduler_driver_restart_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/scheduler_driver_restart_impl.qnt",
+      "trace": "itf-cache/traces/scheduler_driver_restart_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "4441007ded8d8ee21a48724c9a178ce7852c5bb10c7fef23bcc0fc5dc5ca34a0",
+      "itf_json_hash": "cc150bc7e32de907e81e6931cff3babf0bd8c7869defbc3db98c3016ecc3c0ea"
+    },
+    "scheduler_driver_restart_impl/initReuseSameThread": {
+      "spec": "crates/actor/kernel/specs/impl/scheduler_driver_restart_impl.qnt",
+      "trace": "itf-cache/traces/scheduler_driver_restart_impl/initReuseSameThread.itf.json",
+      "kind": "run",
+      "main": "scheduler_driver_restart_impl",
+      "init": "initReuseSameThread",
+      "seed": "0x2723",
+      "max_samples": 30,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "4441007ded8d8ee21a48724c9a178ce7852c5bb10c7fef23bcc0fc5dc5ca34a0",
+      "itf_json_hash": "621e0ce001fe7afb29df4b13e8ff36ef57031a3f83039423358fa78f84cfae87"
+    }
+  }
+}

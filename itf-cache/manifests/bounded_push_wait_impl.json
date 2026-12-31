@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "bounded_push_wait_impl/bounded_push_wait_matches_quint_spec_close-no-wake": {
+      "spec": "crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt",
+      "trace": "itf-cache/traces/bounded_push_wait_impl/bounded_push_wait_matches_quint_spec_close-no-wake.itf.json",
+      "kind": "run",
+      "seed": "0x1223",
+      "max_samples": 120,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7e017da2cbac057647683283b29802435adb954decf7b076974dbf04dae61a61",
+      "itf_json_hash": "cc83c7120172120cefdb85de772d2cab56bb23b318ebf3ff5aba43f7fd8dc0ad"
+    },
+    "bounded_push_wait_impl/bounded_push_wait_matches_quint_spec_immediate-waits": {
+      "spec": "crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt",
+      "trace": "itf-cache/traces/bounded_push_wait_impl/bounded_push_wait_matches_quint_spec_immediate-waits.itf.json",
+      "kind": "run",
+      "seed": "0x1223",
+      "max_samples": 120,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7e017da2cbac057647683283b29802435adb954decf7b076974dbf04dae61a61",
+      "itf_json_hash": "fad299a405f935ef475eed861abcd855d0a5c04d5cac0696622d0498bd3abbf3"
+    },
+    "bounded_push_wait_impl/bounded_push_wait_matches_quint_spec_infinite-times-out": {
+      "spec": "crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt",
+      "trace": "itf-cache/traces/bounded_push_wait_impl/bounded_push_wait_matches_quint_spec_infinite-times-out.itf.json",
+      "kind": "run",
+      "seed": "0x1223",
+      "max_samples": 120,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7e017da2cbac057647683283b29802435adb954decf7b076974dbf04dae61a61",
+      "itf_json_hash": "28ecf0aca75a337c854a38a0b6ff0d6e6772ee8c3547cbd6ceb7374f911817e7"
+    },
+    "bounded_push_wait_impl/bounded_push_wait_matches_quint_spec_late-enqueue": {
+      "spec": "crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt",
+      "trace": "itf-cache/traces/bounded_push_wait_impl/bounded_push_wait_matches_quint_spec_late-enqueue.itf.json",
+      "kind": "run",
+      "seed": "0x1223",
+      "max_samples": 120,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7e017da2cbac057647683283b29802435adb954decf7b076974dbf04dae61a61",
+      "itf_json_hash": "c90783e9cc11d19718df380f558b7648adbd279f5598db087754b5656b7e96ae"
+    },
+    "bounded_push_wait_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt",
+      "trace": "itf-cache/traces/bounded_push_wait_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7e017da2cbac057647683283b29802435adb954decf7b076974dbf04dae61a61",
+      "itf_json_hash": "9d709fd55f7e38cef01346be08e2b55fdb695ee775d2c51c82c0ea7f79c40d62"
+    }
+  }
+}

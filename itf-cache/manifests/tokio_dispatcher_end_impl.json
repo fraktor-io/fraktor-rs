@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "tokio_dispatcher_end_impl/start": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/start.itf.json",
+      "kind": "run",
+      "init": "start",
+      "step": "step",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
+      "itf_json_hash": "6fd3545261c14b0a89034509d7070f4872c4b76bf2b03b33966eef3eabba9c90"
+    },
+    "tokio_dispatcher_end_impl/startWithoutThreads": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/startWithoutThreads.itf.json",
+      "kind": "run",
+      "init": "startWithoutThreads",
+      "step": "step",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
+      "itf_json_hash": "41fe8f92afba438cd7ed48dd7a847390a308c9070fbf832349a32c6065226522"
+    },
+    "tokio_dispatcher_end_impl/start__mutantStepCloseRetires": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/start__mutantStepCloseRetires.itf.json",
+      "kind": "run",
+      "init": "start",
+      "step": "mutantStepCloseRetires",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
+      "itf_json_hash": "e4cd134a8040071d1fd89e78f21241cef9aa5314c900565d7f3050a9125b2cec"
+    },
+    "tokio_dispatcher_end_impl/start__mutantStepEndDropsTasks": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/start__mutantStepEndDropsTasks.itf.json",
+      "kind": "run",
+      "init": "start",
+      "step": "mutantStepEndDropsTasks",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
+      "itf_json_hash": "5bff925f8b8791dc106335443a55fdc97bb738157c2c609583adc4a4e79e64b8"
+    },
+    "tokio_dispatcher_end_impl/start__mutantStepEndUnheard": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/start__mutantStepEndUnheard.itf.json",
+      "kind": "run",
+      "init": "start",
+      "step": "mutantStepEndUnheard",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
+      "itf_json_hash": "a8a5f57ccd588db3dc91d4e94b676e129d47152428020404e78f199e177bad93"
+    },
+    "tokio_dispatcher_end_impl/start__mutantStepWaitForLast": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/start__mutantStepWaitForLast.itf.json",
+      "kind": "run",
+      "init": "start",
+      "step": "mutantStepWaitForLast",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
+      "itf_json_hash": "2ade2f4f8faff0aaa3ceca741881c647278c792b1cfcbe7a29eecd0ad264dee2"
+    },
+    "tokio_dispatcher_end_impl/start__retirementStep": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/start__retirementStep.itf.json",
+      "kind": "run",
+      "init": "start",
+      "step": "retirementStep",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
+      "itf_json_hash": "3cb469c904d5b4f3a3e65df25c2032da40fdd2a025e8fe200870b7c014a92eb0"
+    }
+  }
+}

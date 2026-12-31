@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "user_boundary_end_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/user_boundary_end_contract.qnt",
+      "trace": "itf-cache/traces/user_boundary_end_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "e9fa477d78ec0147f0bb5ff6c0a05de78521c990d4134ec1b7cecfc6e9f2ca45",
+      "itf_json_hash": "fdb4177bf71b4869660defa2fece4ad8ba48ff5f85bdde421927db4795344600"
+    },
+    "user_boundary_end_contract/stepMutantEndLosesWaiting": {
+      "spec": "crates/actor/kernel/specs/interface/user_boundary_end_contract.qnt",
+      "trace": "itf-cache/traces/user_boundary_end_contract/stepMutantEndLosesWaiting.itf.json",
+      "kind": "run",
+      "main": "user_boundary_end",
+      "step": "stepMutantEndLosesWaiting",
+      "seed": "0x2611",
+      "max_samples": 59,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "e9fa477d78ec0147f0bb5ff6c0a05de78521c990d4134ec1b7cecfc6e9f2ca45",
+      "itf_json_hash": "f29533b0c4e4b1e13163dfa364cef5feee6b741a4e4a7316de22aedcf0b90a8f"
+    },
+    "user_boundary_end_contract/stepMutantEndSkipsFailure": {
+      "spec": "crates/actor/kernel/specs/interface/user_boundary_end_contract.qnt",
+      "trace": "itf-cache/traces/user_boundary_end_contract/stepMutantEndSkipsFailure.itf.json",
+      "kind": "run",
+      "main": "user_boundary_end",
+      "step": "stepMutantEndSkipsFailure",
+      "seed": "0x2611",
+      "max_samples": 8,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "e9fa477d78ec0147f0bb5ff6c0a05de78521c990d4134ec1b7cecfc6e9f2ca45",
+      "itf_json_hash": "a9c21288689114889bad25fd297b5d9f7052ff5dcfcd8cd38271d4fcf71edd7e"
+    },
+    "user_boundary_end_contract/stepMutantFatalErrorSkipsFailure": {
+      "spec": "crates/actor/kernel/specs/interface/user_boundary_end_contract.qnt",
+      "trace": "itf-cache/traces/user_boundary_end_contract/stepMutantFatalErrorSkipsFailure.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepMutantFatalErrorSkipsFailure",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "e9fa477d78ec0147f0bb5ff6c0a05de78521c990d4134ec1b7cecfc6e9f2ca45",
+      "itf_json_hash": "a3ad66d865da78754f3cc3b6483f2d6962414abceb77c38a2dca5887ca20ba82"
+    }
+  }
+}

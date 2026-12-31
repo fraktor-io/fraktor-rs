@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "calling_thread_per_thread_queue_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_per_thread_queue_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_per_thread_queue_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "b2b1ee379f3213a6b8f49aca176870c4b23435377ea9a23ca9b5b7936d99c053",
+      "itf_json_hash": "2551f89da208c2a792be54d2662799104d86c42f729a63d55ccba9b1d55d4ac8"
+    },
+    "calling_thread_per_thread_queue_impl/initLostNotification": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_per_thread_queue_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_per_thread_queue_impl/initLostNotification.itf.json",
+      "kind": "run",
+      "init": "initLostNotification",
+      "seed": "0x2613",
+      "max_samples": 30,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "b2b1ee379f3213a6b8f49aca176870c4b23435377ea9a23ca9b5b7936d99c053",
+      "itf_json_hash": "39f11d6a0cc12f27a91e502b26f3d48ea8b93fd8564e13e49b96f5276a0f4545"
+    },
+    "calling_thread_per_thread_queue_impl/initOneSharedQueue": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_per_thread_queue_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_per_thread_queue_impl/initOneSharedQueue.itf.json",
+      "kind": "run",
+      "init": "initOneSharedQueue",
+      "seed": "0x2406",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "b2b1ee379f3213a6b8f49aca176870c4b23435377ea9a23ca9b5b7936d99c053",
+      "itf_json_hash": "3aec09ad33940b94126f5feb9178674f5fc6723dde2af374cd1d95467a37021f"
+    },
+    "calling_thread_per_thread_queue_impl/initSpinOnly": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_per_thread_queue_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_per_thread_queue_impl/initSpinOnly.itf.json",
+      "kind": "run",
+      "init": "initSpinOnly",
+      "seed": "0x2613",
+      "max_samples": 30,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "b2b1ee379f3213a6b8f49aca176870c4b23435377ea9a23ca9b5b7936d99c053",
+      "itf_json_hash": "0a5f59ada3c3295ceadf2f3c04a8d7f57da478e1c79980900360d5ffa1a61844"
+    }
+  }
+}

@@ -272,7 +272,7 @@ fn partition_hub_cached_itf_positive_negative_and_transitive_tamper_checks() {
     fs::copy(repo_root.join(rel), &dst).expect("copy file");
     dst
   };
-  let _manifest = copy_rel("itf-cache/manifest.json");
+  let _manifest = copy_rel("itf-cache/manifests/partition_hub_impl.json");
   let _impl_qnt = copy_rel("crates/stream/kernel/specs/impl/partition_hub_impl.qnt");
   let contract_qnt = copy_rel("crates/stream/kernel/specs/interface/partition_hub_contract.qnt");
   let trace_copy = copy_rel("itf-cache/traces/partition_hub_impl/elementsGoToTheChosenTest.itf.json");

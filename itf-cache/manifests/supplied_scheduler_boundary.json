@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "supplied_scheduler_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/supplied_scheduler_boundary.qnt",
+      "trace": "itf-cache/traces/supplied_scheduler_boundary/init.itf.json",
+      "kind": "run",
+      "main": "supplied_scheduler_boundary",
+      "init": "init",
+      "seed": "0x2724",
+      "max_samples": 30,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "c44c1e7b2192db8b0081b0d790f5fc2fb8b16feb30d43578a769ea7c7130a227",
+      "itf_json_hash": "63dbabc72f19a8f5e52f7d4bee8199d06c6148d74ea04e4998c77522a9fde09f"
+    },
+    "supplied_scheduler_boundary/mutantStepCreateLimitsTheDelay": {
+      "spec": "crates/actor/kernel/specs/boundary/supplied_scheduler_boundary.qnt",
+      "trace": "itf-cache/traces/supplied_scheduler_boundary/mutantStepCreateLimitsTheDelay.itf.json",
+      "kind": "run",
+      "main": "supplied_scheduler_boundary",
+      "init": "init",
+      "step": "mutantStepCreateLimitsTheDelay",
+      "seed": "0x2724",
+      "max_samples": 30,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "c44c1e7b2192db8b0081b0d790f5fc2fb8b16feb30d43578a769ea7c7130a227",
+      "itf_json_hash": "900ccc939b869e89654bd5b0881c6fa4984613cc1a417352dcd02c8342992417"
+    },
+    "supplied_scheduler_boundary/mutantStepCreateVerifiesTheTick": {
+      "spec": "crates/actor/kernel/specs/boundary/supplied_scheduler_boundary.qnt",
+      "trace": "itf-cache/traces/supplied_scheduler_boundary/mutantStepCreateVerifiesTheTick.itf.json",
+      "kind": "run",
+      "main": "supplied_scheduler_boundary",
+      "init": "init",
+      "step": "mutantStepCreateVerifiesTheTick",
+      "seed": "0x2724",
+      "max_samples": 30,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "c44c1e7b2192db8b0081b0d790f5fc2fb8b16feb30d43578a769ea7c7130a227",
+      "itf_json_hash": "1132dacd212516ccb0fc1babcc191a5cc3deb849fcb365835353f8280f73a11b"
+    },
+    "supplied_scheduler_boundary/mutantStepPassTimeTurnsAnIdleWheel": {
+      "spec": "crates/actor/kernel/specs/boundary/supplied_scheduler_boundary.qnt",
+      "trace": "itf-cache/traces/supplied_scheduler_boundary/mutantStepPassTimeTurnsAnIdleWheel.itf.json",
+      "kind": "run",
+      "main": "supplied_scheduler_boundary",
+      "init": "init",
+      "step": "mutantStepPassTimeTurnsAnIdleWheel",
+      "seed": "0x2724",
+      "max_samples": 30,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "c44c1e7b2192db8b0081b0d790f5fc2fb8b16feb30d43578a769ea7c7130a227",
+      "itf_json_hash": "b0d85b59eb42d3afcf7c0d0ddda650986c4200614e6abab5ed9f25511efabb65"
+    }
+  }
+}

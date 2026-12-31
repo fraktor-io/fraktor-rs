@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "actor_system_abort_contract/mutantAbortRunsShutdownStep": {
+      "spec": "crates/actor/kernel/specs/interface/actor_system_abort_contract.qnt",
+      "trace": "itf-cache/traces/actor_system_abort_contract/mutantAbortRunsShutdownStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantAbortRunsShutdownStep",
+      "seed": "0x459",
+      "max_samples": 60,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "568d8ebdb3d7ba86b78fc16ca1841cfaebf5fbbffb9926e151fb395c3d442383",
+      "itf_json_hash": "4f5625ff56fecd138b2b529dc6c398f037d0cacd031faf67f344cbe9413c7f15"
+    },
+    "actor_system_abort_contract/mutantAbortWaitsForShutdownStep": {
+      "spec": "crates/actor/kernel/specs/interface/actor_system_abort_contract.qnt",
+      "trace": "itf-cache/traces/actor_system_abort_contract/mutantAbortWaitsForShutdownStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantAbortWaitsForShutdownStep",
+      "seed": "0x459",
+      "max_samples": 60,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "568d8ebdb3d7ba86b78fc16ca1841cfaebf5fbbffb9926e151fb395c3d442383",
+      "itf_json_hash": "18699e37c848787e3ac193e4cef8e92a32ce915e2ac03f7207cc7bc62433d77f"
+    },
+    "actor_system_abort_contract/mutantTerminateForgetsAbortStep": {
+      "spec": "crates/actor/kernel/specs/interface/actor_system_abort_contract.qnt",
+      "trace": "itf-cache/traces/actor_system_abort_contract/mutantTerminateForgetsAbortStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantTerminateForgetsAbortStep",
+      "seed": "0x459",
+      "max_samples": 60,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "568d8ebdb3d7ba86b78fc16ca1841cfaebf5fbbffb9926e151fb395c3d442383",
+      "itf_json_hash": "1a624affb58257f539612ca4409a0105fde7301320b7ef4138a6fb5446b6e125"
+    },
+    "actor_system_abort_contract/step": {
+      "spec": "crates/actor/kernel/specs/interface/actor_system_abort_contract.qnt",
+      "trace": "itf-cache/traces/actor_system_abort_contract/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x459",
+      "max_samples": 60,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "568d8ebdb3d7ba86b78fc16ca1841cfaebf5fbbffb9926e151fb395c3d442383",
+      "itf_json_hash": "9822732c52b45e90970c876914720e23df39fae00b5feb0a59e1e7fc1dbde047"
+    }
+  }
+}

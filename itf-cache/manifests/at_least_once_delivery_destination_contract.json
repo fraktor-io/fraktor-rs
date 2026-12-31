@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "at_least_once_delivery_destination_contract/mutantLimitHidesTheWildcardStep": {
+      "spec": "crates/persistence/kernel/specs/interface/at_least_once_delivery_destination_contract.qnt",
+      "trace": "itf-cache/traces/at_least_once_delivery_destination_contract/mutantLimitHidesTheWildcardStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantLimitHidesTheWildcardStep",
+      "seed": "0x739",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "bb7309ee4f11b4a34b6ae35a1a239daea1d0bf82f9477b1632464c41ed07ad12",
+      "itf_json_hash": "dbde365f89390a1129c58da255aac6d38008c8bda63af2b78323a3b3ce5febd4"
+    },
+    "at_least_once_delivery_destination_contract/mutantRecoverySkipsTheDeliveryStep": {
+      "spec": "crates/persistence/kernel/specs/interface/at_least_once_delivery_destination_contract.qnt",
+      "trace": "itf-cache/traces/at_least_once_delivery_destination_contract/mutantRecoverySkipsTheDeliveryStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantRecoverySkipsTheDeliveryStep",
+      "seed": "0x739",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "bb7309ee4f11b4a34b6ae35a1a239daea1d0bf82f9477b1632464c41ed07ad12",
+      "itf_json_hash": "2e7cfaa05569ac9947ea28a7945bbfb04a18cb5e8c9eb0008f2edc596a3858aa"
+    },
+    "at_least_once_delivery_destination_contract/mutantRefusalTakesAnIdStep": {
+      "spec": "crates/persistence/kernel/specs/interface/at_least_once_delivery_destination_contract.qnt",
+      "trace": "itf-cache/traces/at_least_once_delivery_destination_contract/mutantRefusalTakesAnIdStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantRefusalTakesAnIdStep",
+      "seed": "0x739",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "bb7309ee4f11b4a34b6ae35a1a239daea1d0bf82f9477b1632464c41ed07ad12",
+      "itf_json_hash": "0b35252ac57242cd80696f79e06b3ab1f6fe931f2a248f57b10855e709842c49"
+    },
+    "at_least_once_delivery_destination_contract/mutantTickIsADeadLetterStep": {
+      "spec": "crates/persistence/kernel/specs/interface/at_least_once_delivery_destination_contract.qnt",
+      "trace": "itf-cache/traces/at_least_once_delivery_destination_contract/mutantTickIsADeadLetterStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantTickIsADeadLetterStep",
+      "seed": "0x739",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "bb7309ee4f11b4a34b6ae35a1a239daea1d0bf82f9477b1632464c41ed07ad12",
+      "itf_json_hash": "9f961918e0cb91f83ca6dac90f0ca429f732ea5505a0cba795d8b0dbeda071e1"
+    },
+    "at_least_once_delivery_destination_contract/mutantTickKeepsTheActorAwakeStep": {
+      "spec": "crates/persistence/kernel/specs/interface/at_least_once_delivery_destination_contract.qnt",
+      "trace": "itf-cache/traces/at_least_once_delivery_destination_contract/mutantTickKeepsTheActorAwakeStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantTickKeepsTheActorAwakeStep",
+      "seed": "0x739",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "bb7309ee4f11b4a34b6ae35a1a239daea1d0bf82f9477b1632464c41ed07ad12",
+      "itf_json_hash": "4824637bebae5b54debaa4f884d7ceb3209953fad396aad3cd779b0e96a0829a"
+    },
+    "at_least_once_delivery_destination_contract/step": {
+      "spec": "crates/persistence/kernel/specs/interface/at_least_once_delivery_destination_contract.qnt",
+      "trace": "itf-cache/traces/at_least_once_delivery_destination_contract/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x739",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "bb7309ee4f11b4a34b6ae35a1a239daea1d0bf82f9477b1632464c41ed07ad12",
+      "itf_json_hash": "2277999a9dfbd68fa17e5882110cac4347abc907487d8efbcc4367d608d1b443"
+    }
+  }
+}

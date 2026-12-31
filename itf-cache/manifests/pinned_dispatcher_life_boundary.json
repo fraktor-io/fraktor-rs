@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "pinned_dispatcher_life_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/pinned_dispatcher_life_boundary.qnt",
+      "trace": "itf-cache/traces/pinned_dispatcher_life_boundary/init.itf.json",
+      "kind": "run",
+      "main": "pinned_dispatcher_life_boundary",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3051",
+      "max_samples": 60,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "038695f304eaddfbdc520999c798cfb39e83ad22b6639624f25936d60e7a01ec",
+      "itf_json_hash": "446310b86c91ed9054993086af9a82528220c75bdb3cd1529a56274ce5fab7d2"
+    },
+    "pinned_dispatcher_life_boundary/mutantStepStopShutsDown": {
+      "spec": "crates/actor/kernel/specs/boundary/pinned_dispatcher_life_boundary.qnt",
+      "trace": "itf-cache/traces/pinned_dispatcher_life_boundary/mutantStepStopShutsDown.itf.json",
+      "kind": "run",
+      "main": "pinned_dispatcher_life_boundary",
+      "init": "init",
+      "step": "mutantStepStopShutsDown",
+      "seed": "0x3051",
+      "max_samples": 60,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "038695f304eaddfbdc520999c798cfb39e83ad22b6639624f25936d60e7a01ec",
+      "itf_json_hash": "b8c5a3086d78e61a589415742b6907f32017c893f26c46bcfea204164d124c44"
+    },
+    "pinned_dispatcher_life_boundary/mutantStepTaskElsewhere": {
+      "spec": "crates/actor/kernel/specs/boundary/pinned_dispatcher_life_boundary.qnt",
+      "trace": "itf-cache/traces/pinned_dispatcher_life_boundary/mutantStepTaskElsewhere.itf.json",
+      "kind": "run",
+      "main": "pinned_dispatcher_life_boundary",
+      "init": "init",
+      "step": "mutantStepTaskElsewhere",
+      "seed": "0x3051",
+      "max_samples": 60,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "038695f304eaddfbdc520999c798cfb39e83ad22b6639624f25936d60e7a01ec",
+      "itf_json_hash": "3b94929668fb3807941bae6a991fa722668ebc575d9daf0879828ae0862b508b"
+    },
+    "pinned_dispatcher_life_boundary/mutantStepTimeoutForgetsTheTask": {
+      "spec": "crates/actor/kernel/specs/boundary/pinned_dispatcher_life_boundary.qnt",
+      "trace": "itf-cache/traces/pinned_dispatcher_life_boundary/mutantStepTimeoutForgetsTheTask.itf.json",
+      "kind": "run",
+      "main": "pinned_dispatcher_life_boundary",
+      "init": "init",
+      "step": "mutantStepTimeoutForgetsTheTask",
+      "seed": "0x3051",
+      "max_samples": 60,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "038695f304eaddfbdc520999c798cfb39e83ad22b6639624f25936d60e7a01ec",
+      "itf_json_hash": "56750da28c30362047e8ad4c266b182b4dc1085a6103281ee84091226e7bd2a9"
+    }
+  }
+}

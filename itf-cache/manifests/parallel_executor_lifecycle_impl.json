@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "parallel_executor_lifecycle_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/parallel_executor_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2179",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "dc0824bda4710321bfd2e35d831d9f04c8c545db4e811b9c28b40a596e6a3999",
+      "itf_json_hash": "c2efe83dce4da95d9c607b0bed8db19189dff992580883a3ba33e24c61c183bf"
+    },
+    "parallel_executor_lifecycle_impl/mutantEndForgetsRunStep": {
+      "spec": "crates/actor/kernel/specs/impl/parallel_executor_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_impl/mutantEndForgetsRunStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantEndForgetsRunStep",
+      "seed": "0x2179",
+      "max_samples": 40,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "dc0824bda4710321bfd2e35d831d9f04c8c545db4e811b9c28b40a596e6a3999",
+      "itf_json_hash": "1a795b9b41973fc0ab86ee113b4026dfa6b37781c0672cfc52c5964a6e2b9e82"
+    },
+    "parallel_executor_lifecycle_impl/mutantHandlerForgetsEndStep": {
+      "spec": "crates/actor/kernel/specs/impl/parallel_executor_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_impl/mutantHandlerForgetsEndStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantHandlerForgetsEndStep",
+      "seed": "0x2179",
+      "max_samples": 40,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "dc0824bda4710321bfd2e35d831d9f04c8c545db4e811b9c28b40a596e6a3999",
+      "itf_json_hash": "479ba4f3404f37f7d929e6f8bc4623c6d768f1329949b3200118ca6ee7334653"
+    },
+    "parallel_executor_lifecycle_impl/mutantLockIsIgnoredStep": {
+      "spec": "crates/actor/kernel/specs/impl/parallel_executor_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_impl/mutantLockIsIgnoredStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantLockIsIgnoredStep",
+      "seed": "0x2179",
+      "max_samples": 40,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "dc0824bda4710321bfd2e35d831d9f04c8c545db4e811b9c28b40a596e6a3999",
+      "itf_json_hash": "436b841cc007d0839b64b8975f08d41afb6801e738497bb3544915738372d2b6"
+    },
+    "parallel_executor_lifecycle_impl/mutantReentryRunsStep": {
+      "spec": "crates/actor/kernel/specs/impl/parallel_executor_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_impl/mutantReentryRunsStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantReentryRunsStep",
+      "seed": "0x2179",
+      "max_samples": 40,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "dc0824bda4710321bfd2e35d831d9f04c8c545db4e811b9c28b40a596e6a3999",
+      "itf_json_hash": "2c42a519b4cf5799eccd9659c245e60bf559b94af81d01d83515f701ba8eeea4"
+    },
+    "parallel_executor_lifecycle_impl/mutantUnrelatedRunDefersStep": {
+      "spec": "crates/actor/kernel/specs/impl/parallel_executor_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_impl/mutantUnrelatedRunDefersStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantUnrelatedRunDefersStep",
+      "seed": "0x2179",
+      "max_samples": 40,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "dc0824bda4710321bfd2e35d831d9f04c8c545db4e811b9c28b40a596e6a3999",
+      "itf_json_hash": "3b63ece6c5e89e66d9e968ce1b21bb2aa40af3ea721e535e2edbd10aebb2e7ca"
+    },
+    "parallel_executor_lifecycle_impl/mutantWaiterSleepsOnStep": {
+      "spec": "crates/actor/kernel/specs/impl/parallel_executor_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_impl/mutantWaiterSleepsOnStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantWaiterSleepsOnStep",
+      "seed": "0x2179",
+      "max_samples": 40,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "dc0824bda4710321bfd2e35d831d9f04c8c545db4e811b9c28b40a596e6a3999",
+      "itf_json_hash": "8271364f88e792d013b6625af08c047df6f50d1ceb3c0cbf760087baf97e72e6"
+    },
+    "parallel_executor_lifecycle_impl/threadStep": {
+      "spec": "crates/actor/kernel/specs/impl/parallel_executor_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/parallel_executor_lifecycle_impl/threadStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "threadStep",
+      "seed": "0x2179",
+      "max_samples": 60,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "dc0824bda4710321bfd2e35d831d9f04c8c545db4e811b9c28b40a596e6a3999",
+      "itf_json_hash": "fdff5dceee3acfefe22c8a4fa001d02b8fe80170b7b291880948290f18e78d7a"
+    }
+  }
+}

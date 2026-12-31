@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "dead_letter_listener_contract/dead_letter_listener_matches_quint_spec_count-suppressed": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/dead_letter_listener_matches_quint_spec_count-suppressed.itf.json",
+      "kind": "run",
+      "main": "dead_letter_listener",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "197122c7586469f69729624790f738ff9c33b58d8c755a35a269250fcb7a7bc5"
+    },
+    "dead_letter_listener_contract/dead_letter_listener_matches_quint_spec_log-while-terminating": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/dead_letter_listener_matches_quint_spec_log-while-terminating.itf.json",
+      "kind": "run",
+      "main": "dead_letter_listener",
+      "init": "init",
+      "seed": "0x12345",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "7b26e1a847b31b3b1405aed73c152994e64a6f25ed40394a4c0988989b40589b"
+    },
+    "dead_letter_listener_contract/dead_letter_listener_matches_quint_spec_omit-dead-letter-log": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/dead_letter_listener_matches_quint_spec_omit-dead-letter-log.itf.json",
+      "kind": "run",
+      "main": "dead_letter_listener",
+      "init": "init",
+      "seed": "0x12345",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "2fa186f4d268c253cb6f6b4bad56354f03684324adb1c34ce61f82874baa6bb0"
+    },
+    "dead_letter_listener_contract/dead_letter_listener_matches_quint_spec_suppress-while-not-terminating": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/dead_letter_listener_matches_quint_spec_suppress-while-not-terminating.itf.json",
+      "kind": "run",
+      "main": "dead_letter_listener",
+      "init": "init",
+      "seed": "0x12345",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "1777f8b39acce880aba4fe36c4bf4a7e411ca3d4ba12af73d482186b1d6d0772"
+    },
+    "dead_letter_listener_contract/dead_letter_listener_matches_quint_spec_suppress-with-logging-on": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/dead_letter_listener_matches_quint_spec_suppress-with-logging-on.itf.json",
+      "kind": "run",
+      "main": "dead_letter_listener",
+      "init": "init",
+      "seed": "0x12345",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "b9f6bd6b835a9f6132b715a1d38322bd562d2b9711d4b9a8b10adc4fdccffb0a"
+    },
+    "dead_letter_listener_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/init.itf.json",
+      "kind": "run",
+      "main": "dead_letter_listener",
+      "init": "init",
+      "seed": "0x12345",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "3457967bdecd028b17e558d334aa9f6b78b9e6ce7875c0a671e9f91b50b43cb3"
+    },
+    "dead_letter_listener_contract/noLogWhileSuspendedTest": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/noLogWhileSuspendedTest.itf.json",
+      "kind": "test",
+      "main": "dead_letter_listener_test",
+      "test": "noLogWhileSuspendedTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "0d35f4a103eece3522c6090bfb06f328b69c12cf953106c92a8a8cc665eb2e5e"
+    },
+    "dead_letter_listener_contract/resetAfterDeadlineTest": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/resetAfterDeadlineTest.itf.json",
+      "kind": "test",
+      "main": "dead_letter_listener_test",
+      "test": "resetAfterDeadlineTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "0215bc0f0f80973f49802723dff0aa7b8d91e64f7c28238df52a48d61e4b3299"
+    },
+    "dead_letter_listener_contract/resumeNotLoggedCountTest": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/resumeNotLoggedCountTest.itf.json",
+      "kind": "test",
+      "main": "dead_letter_listener_test",
+      "test": "resumeNotLoggedCountTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "e873b81c5bd665f11110387551da6dab23130ddcd613b34a3f7efc4adc097f9b"
+    },
+    "dead_letter_listener_contract/staleListenerStopTest": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/staleListenerStopTest.itf.json",
+      "kind": "test",
+      "main": "dead_letter_listener",
+      "test": "staleListenerStopTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "1beeada111e02ede6539a83b2faaf65724859ba36978d9c4d3d97c0fcb081a71"
+    },
+    "dead_letter_listener_contract/staleListenerStopTest_stale-stop-kills-replacement": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/staleListenerStopTest_stale-stop-kills-replacement.itf.json",
+      "kind": "test",
+      "main": "dead_letter_listener_test",
+      "test": "staleListenerStopTest",
+      "seed": "0x887",
+      "max_samples": 1,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "73ff97412e63ecd44efe0e92c948fd54dd7cd249645d237c5647890593112f29"
+    },
+    "dead_letter_listener_contract/staysSuspendedAtDeadlineTest": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/staysSuspendedAtDeadlineTest.itf.json",
+      "kind": "test",
+      "main": "dead_letter_listener_test",
+      "test": "staysSuspendedAtDeadlineTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "11ddfea7cd0be34ac28868fa80b483c764557cfcf27260c708acc10e687c6575"
+    },
+    "dead_letter_listener_contract/suppressedEventTest": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/suppressedEventTest.itf.json",
+      "kind": "test",
+      "main": "dead_letter_listener_test",
+      "test": "suppressedEventTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "9ff859f7198391efa3d60ffd275415c4c8b377a8ab29710121cc734084449751"
+    },
+    "dead_letter_listener_contract/unlimitedStoppedSubscriberTest": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/unlimitedStoppedSubscriberTest.itf.json",
+      "kind": "test",
+      "main": "dead_letter_listener",
+      "test": "unlimitedStoppedSubscriberTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "15011187cbba70074ac4a95b86d326c0e2d49ef066dd206232f068c95b193975"
+    },
+    "dead_letter_listener_contract/unlimitedStoppedSubscriberTest_unlimited-info-cycle": {
+      "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_listener_contract/unlimitedStoppedSubscriberTest_unlimited-info-cycle.itf.json",
+      "kind": "test",
+      "main": "dead_letter_listener_test",
+      "test": "unlimitedStoppedSubscriberTest",
+      "seed": "0x887",
+      "max_samples": 1,
+      "qnt_closure_hash": "dc72d78fff157cf00ca4a09c321d40f25cb49fb329889a995d40454f928f468d",
+      "itf_json_hash": "e1b66ecc7f6cb5b94ded51ca44ad76baf21dcb38e93d9514ff671d51ce09a473"
+    }
+  }
+}

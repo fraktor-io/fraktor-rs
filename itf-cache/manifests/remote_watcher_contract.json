@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "remote_watcher_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/remote_watcher_contract.qnt",
+      "trace": "itf-cache/traces/remote_watcher_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "0fc27d65be9614c28644b091a9b39b5fef7d585552ce08721ab479e088b855b2",
+      "itf_json_hash": "5ba1d972c777193583a9a26f0deefa1ffd0773d591812d5f4b4cf9a76cf6fa6b"
+    },
+    "remote_watcher_contract/initForgetsOnAnyWatch": {
+      "spec": "crates/remote/kernel/specs/interface/remote_watcher_contract.qnt",
+      "trace": "itf-cache/traces/remote_watcher_contract/initForgetsOnAnyWatch.itf.json",
+      "kind": "run",
+      "init": "initForgetsOnAnyWatch",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0fc27d65be9614c28644b091a9b39b5fef7d585552ce08721ab479e088b855b2",
+      "itf_json_hash": "ffd9d19e2302c28242904096b7d300636cff0be79b9fa7b7495715904e16aa34"
+    },
+    "remote_watcher_contract/initForgetsOnLastUnwatch": {
+      "spec": "crates/remote/kernel/specs/interface/remote_watcher_contract.qnt",
+      "trace": "itf-cache/traces/remote_watcher_contract/initForgetsOnLastUnwatch.itf.json",
+      "kind": "run",
+      "init": "initForgetsOnLastUnwatch",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0fc27d65be9614c28644b091a9b39b5fef7d585552ce08721ab479e088b855b2",
+      "itf_json_hash": "6ef15d63068a072f4989f9d3ef2377068223c9ad0bb338729b86b322bb115cb8"
+    },
+    "remote_watcher_contract/initHeartbeatsUnreachable": {
+      "spec": "crates/remote/kernel/specs/interface/remote_watcher_contract.qnt",
+      "trace": "itf-cache/traces/remote_watcher_contract/initHeartbeatsUnreachable.itf.json",
+      "kind": "run",
+      "init": "initHeartbeatsUnreachable",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0fc27d65be9614c28644b091a9b39b5fef7d585552ce08721ab479e088b855b2",
+      "itf_json_hash": "b1c94ad8cc4dde275e71ecad59961e591f7361aa40d70f8e36f880dfe83be292"
+    },
+    "remote_watcher_contract/initHeartbeatsUnwatched": {
+      "spec": "crates/remote/kernel/specs/interface/remote_watcher_contract.qnt",
+      "trace": "itf-cache/traces/remote_watcher_contract/initHeartbeatsUnwatched.itf.json",
+      "kind": "run",
+      "init": "initHeartbeatsUnwatched",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0fc27d65be9614c28644b091a9b39b5fef7d585552ce08721ab479e088b855b2",
+      "itf_json_hash": "831b78362a730da86d640636bf1297b05ad5fe5890e480227b329437eebc03cd"
+    },
+    "remote_watcher_contract/initNeverForgetsUnreachable": {
+      "spec": "crates/remote/kernel/specs/interface/remote_watcher_contract.qnt",
+      "trace": "itf-cache/traces/remote_watcher_contract/initNeverForgetsUnreachable.itf.json",
+      "kind": "run",
+      "init": "initNeverForgetsUnreachable",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0fc27d65be9614c28644b091a9b39b5fef7d585552ce08721ab479e088b855b2",
+      "itf_json_hash": "f2d5ab0fe97d3d749e097293b734091963416d6e02233f254e4ae11a3de0b762"
+    },
+    "remote_watcher_contract/initReportsTwice": {
+      "spec": "crates/remote/kernel/specs/interface/remote_watcher_contract.qnt",
+      "trace": "itf-cache/traces/remote_watcher_contract/initReportsTwice.itf.json",
+      "kind": "run",
+      "init": "initReportsTwice",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0fc27d65be9614c28644b091a9b39b5fef7d585552ce08721ab479e088b855b2",
+      "itf_json_hash": "909cba09349d8d2160fd4ec1407348239bc2bc5e67c33a7fb02c45058bca858b"
+    },
+    "remote_watcher_contract/initTakesLateAnswers": {
+      "spec": "crates/remote/kernel/specs/interface/remote_watcher_contract.qnt",
+      "trace": "itf-cache/traces/remote_watcher_contract/initTakesLateAnswers.itf.json",
+      "kind": "run",
+      "init": "initTakesLateAnswers",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0fc27d65be9614c28644b091a9b39b5fef7d585552ce08721ab479e088b855b2",
+      "itf_json_hash": "b61f4f1e448a31cbc2e3ab78daa5019e07a222b4d4ad3425e1c44a8ace86e7fa"
+    }
+  }
+}

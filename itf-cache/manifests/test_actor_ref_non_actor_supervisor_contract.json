@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "test_actor_ref_non_actor_supervisor_contract/failure_stops_instead_of_suspending": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/test_actor_ref_non_actor_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/test_actor_ref_non_actor_supervisor_contract/failure_stops_instead_of_suspending.itf.json",
+      "kind": "run",
+      "main": "test_actor_ref_non_actor_supervisor_contract",
+      "init": "init",
+      "seed": "0x2623",
+      "max_samples": 64,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "c50501c16133bb20117821eb969b365d39b3e3dbe7a82197b3632c2b48a9e431",
+      "itf_json_hash": "d82daac9f86ba18cc246d760d7dc2fa200cf5cdd253f3f721ef84edacebf02ba"
+    },
+    "test_actor_ref_non_actor_supervisor_contract/grandchild_gets_dead_letters_parent": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/test_actor_ref_non_actor_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/test_actor_ref_non_actor_supervisor_contract/grandchild_gets_dead_letters_parent.itf.json",
+      "kind": "run",
+      "main": "test_actor_ref_non_actor_supervisor_contract",
+      "init": "init",
+      "seed": "0x2623",
+      "max_samples": 64,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "c50501c16133bb20117821eb969b365d39b3e3dbe7a82197b3632c2b48a9e431",
+      "itf_json_hash": "a2c23e7891fd8a99cdb3b5c9c65ae56310f3bf3c917d5b7e9e96345d0b2632be"
+    },
+    "test_actor_ref_non_actor_supervisor_contract/init": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/test_actor_ref_non_actor_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/test_actor_ref_non_actor_supervisor_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "c50501c16133bb20117821eb969b365d39b3e3dbe7a82197b3632c2b48a9e431",
+      "itf_json_hash": "8383d866a990112f039b8c11c68e9ad24d906180649feaffb2242c43320a88d8"
+    },
+    "test_actor_ref_non_actor_supervisor_contract/panicking_supervisor_notified_twice": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/test_actor_ref_non_actor_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/test_actor_ref_non_actor_supervisor_contract/panicking_supervisor_notified_twice.itf.json",
+      "kind": "run",
+      "main": "test_actor_ref_non_actor_supervisor_contract",
+      "init": "init",
+      "seed": "0x2623",
+      "max_samples": 64,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "c50501c16133bb20117821eb969b365d39b3e3dbe7a82197b3632c2b48a9e431",
+      "itf_json_hash": "da3e9317514bdafebb1159a51c0d001af50af02c8097d5cdc4256e744baede42"
+    },
+    "test_actor_ref_non_actor_supervisor_contract/rejected_start_leaves_leaked_cell": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/test_actor_ref_non_actor_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/test_actor_ref_non_actor_supervisor_contract/rejected_start_leaves_leaked_cell.itf.json",
+      "kind": "run",
+      "main": "test_actor_ref_non_actor_supervisor_contract",
+      "init": "init",
+      "seed": "0x2623",
+      "max_samples": 64,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "c50501c16133bb20117821eb969b365d39b3e3dbe7a82197b3632c2b48a9e431",
+      "itf_json_hash": "a138d38574003e47e04ebc097a8ae181aa61e6d717d6cc21ba85e65dea732fbd"
+    },
+    "test_actor_ref_non_actor_supervisor_contract/unstopped_shutdown_leaks": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/test_actor_ref_non_actor_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/test_actor_ref_non_actor_supervisor_contract/unstopped_shutdown_leaks.itf.json",
+      "kind": "run",
+      "main": "test_actor_ref_non_actor_supervisor_contract",
+      "init": "init",
+      "seed": "0x2623",
+      "max_samples": 64,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "c50501c16133bb20117821eb969b365d39b3e3dbe7a82197b3632c2b48a9e431",
+      "itf_json_hash": "50f638a59893d1633c2dfa3297ebfbb4c559121a4e5b5859a2db0218c2289c7e"
+    }
+  }
+}

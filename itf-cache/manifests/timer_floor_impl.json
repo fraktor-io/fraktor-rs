@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "timer_floor_impl/start": {
+      "spec": "crates/actor/kernel/specs/impl/timer_floor_impl.qnt",
+      "trace": "itf-cache/traces/timer_floor_impl/start.itf.json",
+      "kind": "run",
+      "main": "timer_floor_impl",
+      "init": "start",
+      "seed": "0x2322",
+      "max_samples": 40,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "36cf81876313afbb58a6850a58d7912931f9a5eaa608296ae07a8f1b82d1ed94",
+      "itf_json_hash": "b0fa99f6f95618cb6c82028ca07a9167dcd73de1de98fa23cbbe8580314d42b4"
+    },
+    "timer_floor_impl/start__mutantStepLookClearsFloor": {
+      "spec": "crates/actor/kernel/specs/impl/timer_floor_impl.qnt",
+      "trace": "itf-cache/traces/timer_floor_impl/start__mutantStepLookClearsFloor.itf.json",
+      "kind": "run",
+      "main": "timer_floor_impl",
+      "init": "start",
+      "step": "mutantStepLookClearsFloor",
+      "seed": "0x2322",
+      "max_samples": 40,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "36cf81876313afbb58a6850a58d7912931f9a5eaa608296ae07a8f1b82d1ed94",
+      "itf_json_hash": "2bcf55dc2489d909cd0a9d89141a959f6605651d2c11b47bac123990d1d3b2d5"
+    },
+    "timer_floor_impl/start__mutantStepReserveKeepsFloor": {
+      "spec": "crates/actor/kernel/specs/impl/timer_floor_impl.qnt",
+      "trace": "itf-cache/traces/timer_floor_impl/start__mutantStepReserveKeepsFloor.itf.json",
+      "kind": "run",
+      "main": "timer_floor_impl",
+      "init": "start",
+      "step": "mutantStepReserveKeepsFloor",
+      "seed": "0x2322",
+      "max_samples": 40,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "36cf81876313afbb58a6850a58d7912931f9a5eaa608296ae07a8f1b82d1ed94",
+      "itf_json_hash": "67fcf5fc121ef134287c472a02f4279bcf37424f54b71a2929c767fb5380d59e"
+    },
+    "timer_floor_impl/start__mutantStepReserveRaisesFloor": {
+      "spec": "crates/actor/kernel/specs/impl/timer_floor_impl.qnt",
+      "trace": "itf-cache/traces/timer_floor_impl/start__mutantStepReserveRaisesFloor.itf.json",
+      "kind": "run",
+      "main": "timer_floor_impl",
+      "init": "start",
+      "step": "mutantStepReserveRaisesFloor",
+      "seed": "0x2322",
+      "max_samples": 40,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "36cf81876313afbb58a6850a58d7912931f9a5eaa608296ae07a8f1b82d1ed94",
+      "itf_json_hash": "9044948457fff8057f0b6db8d96b81ad56e412358d65e5c8632d0e517cd9a07b"
+    }
+  }
+}

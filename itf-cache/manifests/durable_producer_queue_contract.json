@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "durable_producer_queue_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/durable_producer_queue_contract.qnt",
+      "trace": "itf-cache/traces/durable_producer_queue_contract/init.itf.json",
+      "kind": "run",
+      "main": "durable_producer_queue_contract",
+      "seed": "0x434",
+      "max_samples": 16,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "4b35516a0ed3125a4f8903f86e5225c726f4878950047015ec175c5ade349597",
+      "itf_json_hash": "252f8d215f450fc10fccf960074239c41e81ec94c9b6c71def91e8a00d4fc055"
+    },
+    "durable_producer_queue_contract/mutant/highest_confirmation_lowered": {
+      "spec": "crates/actor-typed/kernel/specs/interface/durable_producer_queue_contract.qnt",
+      "trace": "itf-cache/traces/durable_producer_queue_contract/mutant/highest_confirmation_lowered.itf.json",
+      "kind": "run",
+      "main": "durable_producer_queue_contract",
+      "seed": "0x434",
+      "max_samples": 16,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "4b35516a0ed3125a4f8903f86e5225c726f4878950047015ec175c5ade349597",
+      "itf_json_hash": "f4b834c57fda0ccf64015aa69b6c6e275a130354705d29a990ae700fb1298208"
+    },
+    "durable_producer_queue_contract/mutant/qualifier_ignored": {
+      "spec": "crates/actor-typed/kernel/specs/interface/durable_producer_queue_contract.qnt",
+      "trace": "itf-cache/traces/durable_producer_queue_contract/mutant/qualifier_ignored.itf.json",
+      "kind": "run",
+      "main": "durable_producer_queue_contract",
+      "seed": "0x434",
+      "max_samples": 16,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "4b35516a0ed3125a4f8903f86e5225c726f4878950047015ec175c5ade349597",
+      "itf_json_hash": "45d6fa5782ed006fb3eff243b88f0c470e7ad754b3ea473da68127828d45f31e"
+    },
+    "durable_producer_queue_contract/mutant/sequence_kept_after_cleanup": {
+      "spec": "crates/actor-typed/kernel/specs/interface/durable_producer_queue_contract.qnt",
+      "trace": "itf-cache/traces/durable_producer_queue_contract/mutant/sequence_kept_after_cleanup.itf.json",
+      "kind": "run",
+      "main": "durable_producer_queue_contract",
+      "seed": "0x434",
+      "max_samples": 16,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "4b35516a0ed3125a4f8903f86e5225c726f4878950047015ec175c5ade349597",
+      "itf_json_hash": "bea3f69b4be19640be7acd21c77ddda451e656e66f71afe9bafe597c78bcd0e0"
+    }
+  }
+}

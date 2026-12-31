@@ -1,0 +1,267 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "wildcard_index_contract/doubleWildcardAsSuffixTest": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/doubleWildcardAsSuffixTest.itf.json",
+      "kind": "test",
+      "test": "doubleWildcardAsSuffixTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "d0e059c6370407fb897e788459831d1338082a4d405bd52e7577a0d5089102b9"
+    },
+    "wildcard_index_contract/emptyIndexTest": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/emptyIndexTest.itf.json",
+      "kind": "test",
+      "test": "emptyIndexTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "2230c3e29f58a373bdb17d09cc3062aed95ac20a40678fee527791ef3a1c6a82"
+    },
+    "wildcard_index_contract/fallbackTest": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/fallbackTest.itf.json",
+      "kind": "test",
+      "test": "fallbackTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "918ac3618ccb6e25231ec708dbc80587956dd2a83793ad903f3fb5c1b28410fa"
+    },
+    "wildcard_index_contract/fallbackTest_alternative-over-reached-node": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/fallbackTest_alternative-over-reached-node.itf.json",
+      "kind": "test",
+      "test": "fallbackTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "29d74463ad42f526648643fe2d8f752cec71d52696de59f72538f8c443dbea70"
+    },
+    "wildcard_index_contract/fallbackTest_double-walk-follows-suffix": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/fallbackTest_double-walk-follows-suffix.itf.json",
+      "kind": "test",
+      "test": "fallbackTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "2bde23a3b84d7fc72cb7f7b6231f768fab1045a9c944376e8b3f5fc73f3cf46b"
+    },
+    "wildcard_index_contract/fallbackTest_no-fallback": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/fallbackTest_no-fallback.itf.json",
+      "kind": "test",
+      "test": "fallbackTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "8ff834c6189b5b7cf18fe0f57309ebdc757017b0bbb74bf1ca591dc86e58eef6"
+    },
+    "wildcard_index_contract/fallbackTest_node-counts-suffix-children": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/fallbackTest_node-counts-suffix-children.itf.json",
+      "kind": "test",
+      "test": "fallbackTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "36bced255a673c5b768cab43dcf8b9b27173117c376d9b2e8748f2f46488bbab"
+    },
+    "wildcard_index_contract/findInsertedTest": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/findInsertedTest.itf.json",
+      "kind": "test",
+      "test": "findInsertedTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "522bfb3eff39d7c5870e8e561fa1d9e4dacb02899a5ed34c032569b815516c5e"
+    },
+    "wildcard_index_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "23a64e134e09cc98e1f16a9d93bb92168bea721984895eaa5f5fb2d76997ac42"
+    },
+    "wildcard_index_contract/insertArraysTest": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/insertArraysTest.itf.json",
+      "kind": "test",
+      "test": "insertArraysTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "b43cf0a7556dd8a907f9ae34fbd646c0acd649adfc24f43131b5cc4b016a5576"
+    },
+    "wildcard_index_contract/insertArraysTest_insert-changes-receiver": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/insertArraysTest_insert-changes-receiver.itf.json",
+      "kind": "test",
+      "test": "insertArraysTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "b53cd0cc0e81731ed8e9e25f65d6b42d02b37ba022c077bc4bda9d14def389e5"
+    },
+    "wildcard_index_contract/nonTerminalDoubleWildcardTest": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/nonTerminalDoubleWildcardTest.itf.json",
+      "kind": "test",
+      "test": "nonTerminalDoubleWildcardTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "3c336d275d43157cf1eefde3e7c697496d53b3552401212fe968483c3818d064"
+    },
+    "wildcard_index_contract/portRulesTest": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/portRulesTest.itf.json",
+      "kind": "test",
+      "test": "portRulesTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "03b91bd8a14980f55583a03a4ea27056cfb0d318ffd2b4d83e17b1b9b84f9530"
+    },
+    "wildcard_index_contract/portRulesTest_last-suffix-wins": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/portRulesTest_last-suffix-wins.itf.json",
+      "kind": "test",
+      "test": "portRulesTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "4f765043e2566cf256b0016a4b6cbad1bfa9274467c89af7b2ed16dfe5a8ec70"
+    },
+    "wildcard_index_contract/portRulesTest_rejects-first-element": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/portRulesTest_rejects-first-element.itf.json",
+      "kind": "test",
+      "test": "portRulesTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "2739e6636416d9ee2711c9d545fd1b1c7906bc6c0524e44d12f386b2209f072a"
+    },
+    "wildcard_index_contract/portRulesTest_suffix-reinsert-drops-subtree": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/portRulesTest_suffix-reinsert-drops-subtree.itf.json",
+      "kind": "test",
+      "test": "portRulesTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "cfcee4f2f4b8ceeb9c96e76b6dbb27b36a14faab2645d618afea0492ebbab50c"
+    },
+    "wildcard_index_contract/precedenceTest": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/precedenceTest.itf.json",
+      "kind": "test",
+      "test": "precedenceTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "3d4190423a3881251f0ddce5e6fdcb79b0dc84472719f471bcfb7fcc432b56cf"
+    },
+    "wildcard_index_contract/precedenceTest_first-value-kept": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/precedenceTest_first-value-kept.itf.json",
+      "kind": "test",
+      "test": "precedenceTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "6bbdc919a79edbe5158cd5518499e1a24c0cf5e2b1bde19a4d0e9263abae8585"
+    },
+    "wildcard_index_contract/precedenceTest_star-before-exact": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/precedenceTest_star-before-exact.itf.json",
+      "kind": "test",
+      "test": "precedenceTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "b326ea31c812ef04189fbfd60dbae3dc317a12150609b6d24c20c73410f2dc6f"
+    },
+    "wildcard_index_contract/precedenceTest_suffix-before-star": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/precedenceTest_suffix-before-star.itf.json",
+      "kind": "test",
+      "test": "precedenceTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "31cfeb80f1640e7e1462615aa646187a07e272da774e23e501966e2c192a9296"
+    },
+    "wildcard_index_contract/singleWildcardTest": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/singleWildcardTest.itf.json",
+      "kind": "test",
+      "test": "singleWildcardTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "a22cd8acd3ad4e84b6a8ccb2e28187631fb392f27b0ae04e0425bc7ae1dcff7e"
+    },
+    "wildcard_index_contract/terminalDoubleWildcardTest": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/terminalDoubleWildcardTest.itf.json",
+      "kind": "test",
+      "test": "terminalDoubleWildcardTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "29f8490ac24be3f26f5ba0048e4e654156b6b195d3b64e4a3393194a3a8181f4"
+    },
+    "wildcard_index_contract/terminalDoubleWildcardTest_alternative-dropped": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/terminalDoubleWildcardTest_alternative-dropped.itf.json",
+      "kind": "test",
+      "test": "terminalDoubleWildcardTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "38eaca840826753ef52ea17df6e6b03942c6e71ec47ffc372dca6afca0a5d0e5"
+    },
+    "wildcard_index_contract/wildcardSuffixTest": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/wildcardSuffixTest.itf.json",
+      "kind": "test",
+      "test": "wildcardSuffixTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "3eea94f8ece42531c2529c3d0ea196227e838480fe331a03e326bfad7ea4998c"
+    },
+    "wildcard_index_contract/wildcardSuffixTest_root-ignores-suffix-children": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/wildcardSuffixTest_root-ignores-suffix-children.itf.json",
+      "kind": "test",
+      "test": "wildcardSuffixTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "9eb6b0356da0c2cef72c208a64de595b72339fc9d475e98f15864272c78f7d4f"
+    },
+    "wildcard_index_contract/wildcardSuffixTest_single-pattern-in-double-tree": {
+      "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
+      "trace": "itf-cache/traces/wildcard_index_contract/wildcardSuffixTest_single-pattern-in-double-tree.itf.json",
+      "kind": "test",
+      "test": "wildcardSuffixTest",
+      "seed": "0x1922",
+      "max_samples": 1,
+      "qnt_closure_hash": "119cb10e0a1ce67ed884b9d10d5e3ff6b00e3a8cac41e1af0cfc98fd9bc96b67",
+      "itf_json_hash": "a1311b9ef0ca077a7e05d41e95264c3589c9bbca8ea57c2aad3ee977719480cc"
+    }
+  }
+}

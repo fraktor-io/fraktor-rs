@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "final_wake_boundary/dispatcherDrainTest": {
+      "spec": "crates/actor/kernel/specs/boundary/final_wake_boundary.qnt",
+      "trace": "itf-cache/traces/final_wake_boundary/dispatcherDrainTest.itf.json",
+      "kind": "test",
+      "main": "final_wake_boundary",
+      "test": "dispatcherDrainTest",
+      "seed": "0x3601",
+      "max_samples": 1,
+      "qnt_closure_hash": "f9c1b40fd0d0c54f999204d7019c801a446cb99b0bde481dc347e0add4d3cb37",
+      "itf_json_hash": "cf359c93daf384fb2a2a06a964fb739fcf73725ad9e1deb115a60f8983363fbc"
+    },
+    "final_wake_boundary/mailboxTest": {
+      "spec": "crates/actor/kernel/specs/boundary/final_wake_boundary.qnt",
+      "trace": "itf-cache/traces/final_wake_boundary/mailboxTest.itf.json",
+      "kind": "test",
+      "main": "final_wake_boundary",
+      "test": "mailboxTest",
+      "seed": "0x3601",
+      "max_samples": 1,
+      "qnt_closure_hash": "f9c1b40fd0d0c54f999204d7019c801a446cb99b0bde481dc347e0add4d3cb37",
+      "itf_json_hash": "281aa1c160e65d237e9cf6ab5e79373f98a06f9e558bd205f70ad34d27e7e1e7"
+    },
+    "final_wake_boundary/terminationTest": {
+      "spec": "crates/actor/kernel/specs/boundary/final_wake_boundary.qnt",
+      "trace": "itf-cache/traces/final_wake_boundary/terminationTest.itf.json",
+      "kind": "test",
+      "main": "final_wake_boundary",
+      "test": "terminationTest",
+      "seed": "0x3601",
+      "max_samples": 1,
+      "qnt_closure_hash": "f9c1b40fd0d0c54f999204d7019c801a446cb99b0bde481dc347e0add4d3cb37",
+      "itf_json_hash": "372c7783dacb2e2b3582eaff9d69b59186018b6fa579d9ccde359132635dc14e"
+    },
+    "final_wake_boundary/tickDrainTest": {
+      "spec": "crates/actor/kernel/specs/boundary/final_wake_boundary.qnt",
+      "trace": "itf-cache/traces/final_wake_boundary/tickDrainTest.itf.json",
+      "kind": "test",
+      "main": "final_wake_boundary",
+      "test": "tickDrainTest",
+      "seed": "0x3601",
+      "max_samples": 1,
+      "qnt_closure_hash": "f9c1b40fd0d0c54f999204d7019c801a446cb99b0bde481dc347e0add4d3cb37",
+      "itf_json_hash": "d8d677684827f255e2cf02f44994dae7716cf80d70391134d6d9db6daae0619a"
+    }
+  }
+}

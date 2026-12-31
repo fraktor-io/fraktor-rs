@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "tokio_timed_wait_contract/init": {
+      "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_timed_wait_contract.qnt",
+      "trace": "itf-cache/traces/tokio_timed_wait_contract/init.itf.json",
+      "kind": "run",
+      "main": "tokio_timed_wait_contract",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3287",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "4275abba867506f040bd1d604c7199d8c993c7a19b3e4d3c3c9641bbe767a743",
+      "itf_json_hash": "4e7619d97f25b54ef9a267c5adc1fd53079b0325fefcdf5c0b010caa8c9be633"
+    },
+    "tokio_timed_wait_contract/mutantStepBlocksCurrentThread": {
+      "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_timed_wait_contract.qnt",
+      "trace": "itf-cache/traces/tokio_timed_wait_contract/mutantStepBlocksCurrentThread.itf.json",
+      "kind": "run",
+      "main": "tokio_timed_wait_contract",
+      "init": "init",
+      "step": "mutantStepBlocksCurrentThread",
+      "seed": "0x3287",
+      "max_samples": 40,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "4275abba867506f040bd1d604c7199d8c993c7a19b3e4d3c3c9641bbe767a743",
+      "itf_json_hash": "ba4b7ddff21ccaf212222cc2ee01c14d27a894e930a0d4401680a45e961a416f"
+    },
+    "tokio_timed_wait_contract/mutantStepKeepsRaise": {
+      "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_timed_wait_contract.qnt",
+      "trace": "itf-cache/traces/tokio_timed_wait_contract/mutantStepKeepsRaise.itf.json",
+      "kind": "run",
+      "main": "tokio_timed_wait_contract",
+      "init": "init",
+      "step": "mutantStepKeepsRaise",
+      "seed": "0x3287",
+      "max_samples": 40,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "4275abba867506f040bd1d604c7199d8c993c7a19b3e4d3c3c9641bbe767a743",
+      "itf_json_hash": "fc1e74c6edf277a636adf292c51ef7fe38829f9f51a96b81c42e42c9f6c1bcd9"
+    },
+    "tokio_timed_wait_contract/mutantStepRefusalAsTimeout": {
+      "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_timed_wait_contract.qnt",
+      "trace": "itf-cache/traces/tokio_timed_wait_contract/mutantStepRefusalAsTimeout.itf.json",
+      "kind": "run",
+      "main": "tokio_timed_wait_contract",
+      "init": "init",
+      "step": "mutantStepRefusalAsTimeout",
+      "seed": "0x3287",
+      "max_samples": 40,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "4275abba867506f040bd1d604c7199d8c993c7a19b3e4d3c3c9641bbe767a743",
+      "itf_json_hash": "8d06387de276e0d654198f7c965025b75b57107eeeeafe327a9b382003ba010c"
+    },
+    "tokio_timed_wait_contract/mutantStepRefusalTakesRaise": {
+      "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_timed_wait_contract.qnt",
+      "trace": "itf-cache/traces/tokio_timed_wait_contract/mutantStepRefusalTakesRaise.itf.json",
+      "kind": "run",
+      "main": "tokio_timed_wait_contract",
+      "init": "init",
+      "step": "mutantStepRefusalTakesRaise",
+      "seed": "0x3287",
+      "max_samples": 40,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "4275abba867506f040bd1d604c7199d8c993c7a19b3e4d3c3c9641bbe767a743",
+      "itf_json_hash": "7322cb7f68c710dee4a10c54ddb81dff45498fa27fac75c745b91616a07a4992"
+    },
+    "tokio_timed_wait_contract/mutantStepRefusesMultiThread": {
+      "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_timed_wait_contract.qnt",
+      "trace": "itf-cache/traces/tokio_timed_wait_contract/mutantStepRefusesMultiThread.itf.json",
+      "kind": "run",
+      "main": "tokio_timed_wait_contract",
+      "init": "init",
+      "step": "mutantStepRefusesMultiThread",
+      "seed": "0x3287",
+      "max_samples": 40,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "4275abba867506f040bd1d604c7199d8c993c7a19b3e4d3c3c9641bbe767a743",
+      "itf_json_hash": "a6ba06a2da57c71ba42b80a518fecde711a808c77dd6789900ff3d5068ecc06c"
+    },
+    "tokio_timed_wait_contract/mutantStepStarvesTask": {
+      "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_timed_wait_contract.qnt",
+      "trace": "itf-cache/traces/tokio_timed_wait_contract/mutantStepStarvesTask.itf.json",
+      "kind": "run",
+      "main": "tokio_timed_wait_contract",
+      "init": "init",
+      "step": "mutantStepStarvesTask",
+      "seed": "0x3287",
+      "max_samples": 40,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "4275abba867506f040bd1d604c7199d8c993c7a19b3e4d3c3c9641bbe767a743",
+      "itf_json_hash": "9e58539276cf78837ee936a4b87d7e693801ad77386989fe4354a4f493191d79"
+    }
+  }
+}

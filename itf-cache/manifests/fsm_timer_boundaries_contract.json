@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "fsm_timer_boundaries_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_timer_boundaries_contract.qnt",
+      "trace": "itf-cache/traces/fsm_timer_boundaries_contract/init.itf.json",
+      "kind": "run",
+      "main": "fsm_timer_boundaries",
+      "init": "init",
+      "seed": "0x2474",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "d04e63610210f61bc39f1c52c8357cad7a895f75fd47e6c90a2a7eed274f50ea",
+      "itf_json_hash": "b4f2c4beeb13999dab075a156592291efa87fe1d67be80d47bc4bafadc8cf954"
+    },
+    "fsm_timer_boundaries_contract/stepEarlyState": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_timer_boundaries_contract.qnt",
+      "trace": "itf-cache/traces/fsm_timer_boundaries_contract/stepEarlyState.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepEarlyState",
+      "seed": "0x2474",
+      "max_samples": 28,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "d04e63610210f61bc39f1c52c8357cad7a895f75fd47e6c90a2a7eed274f50ea",
+      "itf_json_hash": "9bf929d7746d9ab14ca3a7d7c88824c7b9efe8bbcdbbaf73d67c4201bc138e5c"
+    },
+    "fsm_timer_boundaries_contract/stepLongNamed": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_timer_boundaries_contract.qnt",
+      "trace": "itf-cache/traces/fsm_timer_boundaries_contract/stepLongNamed.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepLongNamed",
+      "seed": "0x2474",
+      "max_samples": 27,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "d04e63610210f61bc39f1c52c8357cad7a895f75fd47e6c90a2a7eed274f50ea",
+      "itf_json_hash": "6bca9012dac8a3fd2c23d855afd3997d98663b71e39c70c5fe0604c8170a4be5"
+    },
+    "fsm_timer_boundaries_contract/stepRepeatTable": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_timer_boundaries_contract.qnt",
+      "trace": "itf-cache/traces/fsm_timer_boundaries_contract/stepRepeatTable.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepRepeatTable",
+      "seed": "0x2474",
+      "max_samples": 28,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "d04e63610210f61bc39f1c52c8357cad7a895f75fd47e6c90a2a7eed274f50ea",
+      "itf_json_hash": "5e8c6f428b51b7008c822e8187bd4e9ff8ade0533a592a003cb649c22399c065"
+    },
+    "fsm_timer_boundaries_contract/stepSingleDuplicate": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_timer_boundaries_contract.qnt",
+      "trace": "itf-cache/traces/fsm_timer_boundaries_contract/stepSingleDuplicate.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepSingleDuplicate",
+      "seed": "0x2474",
+      "max_samples": 27,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "d04e63610210f61bc39f1c52c8357cad7a895f75fd47e6c90a2a7eed274f50ea",
+      "itf_json_hash": "6bc8e036385b2a9d503bdddb16d334f9a2f50a3bbece425c68582ec8a0a3cad1"
+    },
+    "fsm_timer_boundaries_contract/stepSingleTable": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_timer_boundaries_contract.qnt",
+      "trace": "itf-cache/traces/fsm_timer_boundaries_contract/stepSingleTable.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepSingleTable",
+      "seed": "0x2474",
+      "max_samples": 28,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "d04e63610210f61bc39f1c52c8357cad7a895f75fd47e6c90a2a7eed274f50ea",
+      "itf_json_hash": "1d69f6f6e01d0571001dbfddb81a45a7f4ef3e94146768ab7908d4b654c99535"
+    },
+    "fsm_timer_boundaries_contract/stepStopNamed": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_timer_boundaries_contract.qnt",
+      "trace": "itf-cache/traces/fsm_timer_boundaries_contract/stepStopNamed.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepStopNamed",
+      "seed": "0x2474",
+      "max_samples": 28,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "d04e63610210f61bc39f1c52c8357cad7a895f75fd47e6c90a2a7eed274f50ea",
+      "itf_json_hash": "1fed3893458ff3fdff2952a67951ce5f2a3906c036c59a304f5128cf79ac90c1"
+    },
+    "fsm_timer_boundaries_contract/stepStopState": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_timer_boundaries_contract.qnt",
+      "trace": "itf-cache/traces/fsm_timer_boundaries_contract/stepStopState.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepStopState",
+      "seed": "0x2474",
+      "max_samples": 28,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "d04e63610210f61bc39f1c52c8357cad7a895f75fd47e6c90a2a7eed274f50ea",
+      "itf_json_hash": "994329e0d431b217516dc181d4e64d61582cfcf3ed59ef0f779177ddb1f425d4"
+    },
+    "fsm_timer_boundaries_contract/stepWrongSender": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_timer_boundaries_contract.qnt",
+      "trace": "itf-cache/traces/fsm_timer_boundaries_contract/stepWrongSender.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepWrongSender",
+      "seed": "0x2474",
+      "max_samples": 28,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "d04e63610210f61bc39f1c52c8357cad7a895f75fd47e6c90a2a7eed274f50ea",
+      "itf_json_hash": "a163e5e215bbbfe2f3324617ce6420a9cd33557e6bcb61f7e8f7ef480355bf7b"
+    }
+  }
+}

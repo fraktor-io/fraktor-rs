@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "router_delivery_paths_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/router_delivery_paths_contract.qnt",
+      "trace": "itf-cache/traces/router_delivery_paths_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7d46be8c78cc8bbac824f3629eae20ef1d8c7664046e0ee4dba85784466527f1",
+      "itf_json_hash": "09d2fdcb2b7147255ce6c4b4ab3f1ae9ac1710fc96cf9cb1d053c3845d1c0f56"
+    },
+    "router_delivery_paths_contract/router_delivery_paths_broadcast-ask-fails-when-stopped": {
+      "spec": "crates/actor/kernel/specs/interface/router_delivery_paths_contract.qnt",
+      "trace": "itf-cache/traces/router_delivery_paths_contract/router_delivery_paths_broadcast-ask-fails-when-stopped.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x148",
+      "max_samples": 37,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7d46be8c78cc8bbac824f3629eae20ef1d8c7664046e0ee4dba85784466527f1",
+      "itf_json_hash": "258bd2c900d75f37d04f8323c2199ba6db5df66319d8a1197d37fd9f887405e0"
+    },
+    "router_delivery_paths_contract/router_delivery_paths_broadcast-ask-picks-stopped": {
+      "spec": "crates/actor/kernel/specs/interface/router_delivery_paths_contract.qnt",
+      "trace": "itf-cache/traces/router_delivery_paths_contract/router_delivery_paths_broadcast-ask-picks-stopped.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x148",
+      "max_samples": 37,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7d46be8c78cc8bbac824f3629eae20ef1d8c7664046e0ee4dba85784466527f1",
+      "itf_json_hash": "7eddf5d54184f85d50721d7f43116290fec64bb48d435d2bde95773411026454"
+    },
+    "router_delivery_paths_contract/router_delivery_paths_no-router-drops-message": {
+      "spec": "crates/actor/kernel/specs/interface/router_delivery_paths_contract.qnt",
+      "trace": "itf-cache/traces/router_delivery_paths_contract/router_delivery_paths_no-router-drops-message.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x148",
+      "max_samples": 38,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7d46be8c78cc8bbac824f3629eae20ef1d8c7664046e0ee4dba85784466527f1",
+      "itf_json_hash": "a3d2c5eef60a7fe5d6e6e98036a0efaea0895b4135721a9b173bc381f5cb973b"
+    },
+    "router_delivery_paths_contract/router_delivery_paths_no-router-reorders-message": {
+      "spec": "crates/actor/kernel/specs/interface/router_delivery_paths_contract.qnt",
+      "trace": "itf-cache/traces/router_delivery_paths_contract/router_delivery_paths_no-router-reorders-message.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x148",
+      "max_samples": 37,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7d46be8c78cc8bbac824f3629eae20ef1d8c7664046e0ee4dba85784466527f1",
+      "itf_json_hash": "af2c34502f9f319422656e2cb6732ce224c42f250cc65dbd842737f9d6ef1991"
+    }
+  }
+}

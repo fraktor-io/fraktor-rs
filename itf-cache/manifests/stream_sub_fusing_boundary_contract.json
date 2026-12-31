@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "stream_sub_fusing_boundary_contract/boundaryBatchesTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/boundaryBatchesTest.itf.json",
+      "kind": "test",
+      "test": "boundaryBatchesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "048c454a50cd3827291095455fc6740e147ec10e04e0ab81bc5ab543b2a489fe"
+    },
+    "stream_sub_fusing_boundary_contract/callInsideTurnTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/callInsideTurnTest.itf.json",
+      "kind": "test",
+      "test": "callInsideTurnTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "12854b4ddd4ee3506dca0455f883b697cafaa2caea5ac24b0148a2b4d0104740"
+    },
+    "stream_sub_fusing_boundary_contract/cancelledBoundaryTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/cancelledBoundaryTest.itf.json",
+      "kind": "test",
+      "test": "cancelledBoundaryTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "5fdeebf36b913e6fa194d796ea12aaa69fce813623c2b13fe3d393165efa4542"
+    },
+    "stream_sub_fusing_boundary_contract/endedRootTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/endedRootTest.itf.json",
+      "kind": "test",
+      "test": "endedRootTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "774ac03fd19db0fbedc17f963a530384e1ce5956876c7f627618eba81078cfdc"
+    },
+    "stream_sub_fusing_boundary_contract/idleShellsTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/idleShellsTest.itf.json",
+      "kind": "test",
+      "test": "idleShellsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "1b14d2656701ced58d2ea2d63caa00da2a6669d3dd4e77abbd8654936492b353"
+    },
+    "stream_sub_fusing_boundary_contract/init": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/init.itf.json",
+      "kind": "run",
+      "main": "stream_sub_fusing_boundary_contract",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "df73c766db6e78c659aefb51cd4c6c2924783a50c25a08c1656bc5cf0ea6f163"
+    },
+    "stream_sub_fusing_boundary_contract/lowLimitTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/lowLimitTest.itf.json",
+      "kind": "test",
+      "test": "lowLimitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "8088708cb26ddab23690bb22d33df6194aa70c1fdf0e05f95fda1055ac6b1dcc"
+    },
+    "stream_sub_fusing_boundary_contract/mutant/CancelledBoundarySendsMutant": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/mutant/CancelledBoundarySendsMutant.itf.json",
+      "kind": "test",
+      "test": "cancelledBoundaryTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "d692961b4540e122785a3796512a8585a9f39de155f32b48cc4126d07a3a5879"
+    },
+    "stream_sub_fusing_boundary_contract/mutant/EventLostWhileResumePendingMutant": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/mutant/EventLostWhileResumePendingMutant.itf.json",
+      "kind": "test",
+      "test": "lowLimitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "c04e04a37f8e856a37664b79c0aca6ca1d23eecaaebde96bb0d64cef1af5fd0c"
+    },
+    "stream_sub_fusing_boundary_contract/mutant/FlushSendsOneElementMutant": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/mutant/FlushSendsOneElementMutant.itf.json",
+      "kind": "test",
+      "test": "boundaryBatchesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "7772e55c33f1b0a1e8e21d9f6e07bd3a24960d4a8c24811afee02274d5c2c7f5"
+    },
+    "stream_sub_fusing_boundary_contract/mutant/IdleShellCostsAnEventMutant": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/mutant/IdleShellCostsAnEventMutant.itf.json",
+      "kind": "test",
+      "test": "idleShellsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "07673652486d4afbf51a19148057f873779b1cc8efff01384b257b72b61fd9a6"
+    },
+    "stream_sub_fusing_boundary_contract/mutant/MissingShellLimitCapMutant": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/mutant/MissingShellLimitCapMutant.itf.json",
+      "kind": "test",
+      "test": "turnBudgetTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "98b85a31680cd419159900aca19d82ae38d8b8faf85207da936f37585de22a37"
+    },
+    "stream_sub_fusing_boundary_contract/mutant/OldestShellStartsFirstMutant": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/mutant/OldestShellStartsFirstMutant.itf.json",
+      "kind": "test",
+      "test": "startOrderTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "bd447e172c151bf345ad4e72abf99590df454930c2d7cbffa40cf3478124e3d7"
+    },
+    "stream_sub_fusing_boundary_contract/mutant/SameActorCallbackTakesATurnMutant": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/mutant/SameActorCallbackTakesATurnMutant.itf.json",
+      "kind": "test",
+      "test": "callInsideTurnTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "fc0bea3fc5099149e00936f91f94052c56fec0a1cab0ff01abb79daa92e5be2f"
+    },
+    "stream_sub_fusing_boundary_contract/mutant/StoppedHostStartsNestedShellMutant": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/mutant/StoppedHostStartsNestedShellMutant.itf.json",
+      "kind": "test",
+      "test": "endedRootTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "8725cf0cc7cb4c671171e7c475af137ba14dd7f7df8ec63b01504d8627adc593"
+    },
+    "stream_sub_fusing_boundary_contract/nestedShellTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/nestedShellTest.itf.json",
+      "kind": "test",
+      "test": "nestedShellTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "a1e1229841c7c0c1cf227ad29a350a79672fc4a13d61ee2041c03823eb439857"
+    },
+    "stream_sub_fusing_boundary_contract/startOrderTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/startOrderTest.itf.json",
+      "kind": "test",
+      "test": "startOrderTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "ef06f910d596b36939e17ab41848ff5981fa024553adcd6ba73c81803863bdc1"
+    },
+    "stream_sub_fusing_boundary_contract/turnBudgetTest": {
+      "spec": "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt",
+      "trace": "itf-cache/traces/stream_sub_fusing_boundary_contract/turnBudgetTest.itf.json",
+      "kind": "test",
+      "test": "turnBudgetTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "3054e72e03c0259e457495c468bba10da2898eace4fb345ce09ce2923f7f27fd",
+      "itf_json_hash": "b04f5b368ca14c3361c50fe0382447ab5a922fd80f58b5c6cc4325fea2cd1603"
+    }
+  }
+}

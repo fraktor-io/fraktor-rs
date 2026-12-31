@@ -75,17 +75,11 @@ impl ItfRunner {
     test_name: Option<&str>,
   ) -> Result<()> {
     let verifier = CacheVerifier::open(repo_root)?;
-    let trace_bytes = verifier.verify_and_load_trace(entry_id)?;
-    let spec = verifier
-      .manifest()
-      .entries
-      .get(entry_id)
-      .map(|entry| entry.spec.as_str())
-      .ok_or_else(|| anyhow!("verified manifest entry `{entry_id}` disappeared"))?;
+    let (entry, trace_bytes) = verifier.verify_and_load_entry(entry_id)?;
     let (steps_executed, replay_result) = replay_bytes_counting(&trace_bytes, driver);
     if steps_executed > 0 {
       if let Some(path) = evidence_path {
-        record_trace_evidence(path, spec, test_name, steps_executed)?;
+        record_trace_evidence(path, &entry.spec, test_name, steps_executed)?;
       }
     }
     replay_result.with_context(|| format!("cached ITF replay failed for manifest entry `{entry_id}`"))
@@ -160,13 +154,7 @@ impl ItfRunner {
   ) -> Result<()> {
     let repo_root = resolve_repo_root(start_dir.as_ref())?;
     let verifier = CacheVerifier::open(&repo_root)?;
-    let trace_bytes = verifier.verify_and_load_trace(entry_id)?;
-    let spec = verifier
-      .manifest()
-      .entries
-      .get(entry_id)
-      .map(|entry| entry.spec.as_str())
-      .ok_or_else(|| anyhow!("verified manifest entry `{entry_id}` disappeared"))?;
+    let (entry, trace_bytes) = verifier.verify_and_load_entry(entry_id)?;
     let traces = parse_traces(&trace_bytes)?;
     ensure!(!traces.is_empty(), "cached counterexample `{entry_id}` contains zero traces");
     let mut total_steps = 0_usize;
@@ -186,7 +174,7 @@ impl ItfRunner {
       let evidence_path = env::var_os(EVIDENCE_ENV_VAR).filter(|v| !v.is_empty()).map(PathBuf::from);
       let test_name = resolve_test_name()?;
       if let Some(path) = evidence_path.as_deref() {
-        record_trace_evidence(path, spec, test_name.as_deref(), total_steps)?;
+        record_trace_evidence(path, &entry.spec, test_name.as_deref(), total_steps)?;
       }
     }
     ensure!(

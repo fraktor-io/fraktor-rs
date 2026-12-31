@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "system_guardian_impl/bugHookNotNotifiedTest": {
+      "spec": "crates/actor/kernel/specs/impl/system_guardian_impl.qnt",
+      "trace": "itf-cache/traces/system_guardian_impl/bugHookNotNotifiedTest.itf.json",
+      "kind": "test",
+      "test": "bugHookNotNotifiedTest",
+      "seed": "0x2446",
+      "max_samples": 1,
+      "qnt_closure_hash": "8d4f3a74080171562cdf9235d58ce139ef25e3797197e20d80997138c6162a87",
+      "itf_json_hash": "5e32e8b2520ec2a18f400e4f565f504a9082fb842e74ada36b807b4e5254694f"
+    },
+    "system_guardian_impl/bugLateFunctionRefAcceptedTest": {
+      "spec": "crates/actor/kernel/specs/impl/system_guardian_impl.qnt",
+      "trace": "itf-cache/traces/system_guardian_impl/bugLateFunctionRefAcceptedTest.itf.json",
+      "kind": "test",
+      "test": "bugLateFunctionRefAcceptedTest",
+      "seed": "0x2446",
+      "max_samples": 1,
+      "qnt_closure_hash": "8d4f3a74080171562cdf9235d58ce139ef25e3797197e20d80997138c6162a87",
+      "itf_json_hash": "66e99dc98bd7708e57a8a7d93302bedde7d69d885aa8135583f631544a4bf5db"
+    },
+    "system_guardian_impl/bugOrdinaryOvertakesSystemMessageTest": {
+      "spec": "crates/actor/kernel/specs/impl/system_guardian_impl.qnt",
+      "trace": "itf-cache/traces/system_guardian_impl/bugOrdinaryOvertakesSystemMessageTest.itf.json",
+      "kind": "test",
+      "test": "bugOrdinaryOvertakesSystemMessageTest",
+      "seed": "0x2446",
+      "max_samples": 1,
+      "qnt_closure_hash": "8d4f3a74080171562cdf9235d58ce139ef25e3797197e20d80997138c6162a87",
+      "itf_json_hash": "b27e37f70ca1b33200cccd293460b11cf20038dfc472e9fbd87a5a5bffd5e591"
+    },
+    "system_guardian_impl/bugSystemStopsWhileHookPendingTest": {
+      "spec": "crates/actor/kernel/specs/impl/system_guardian_impl.qnt",
+      "trace": "itf-cache/traces/system_guardian_impl/bugSystemStopsWhileHookPendingTest.itf.json",
+      "kind": "test",
+      "test": "bugSystemStopsWhileHookPendingTest",
+      "seed": "0x2446",
+      "max_samples": 1,
+      "qnt_closure_hash": "8d4f3a74080171562cdf9235d58ce139ef25e3797197e20d80997138c6162a87",
+      "itf_json_hash": "b3edbb031e3a05f90a22235c3ce6eafa1d53c74d05392342ea07a7a450d3713f"
+    },
+    "system_guardian_impl/functionRefClosesBeforeSystemEndsTest": {
+      "spec": "crates/actor/kernel/specs/impl/system_guardian_impl.qnt",
+      "trace": "itf-cache/traces/system_guardian_impl/functionRefClosesBeforeSystemEndsTest.itf.json",
+      "kind": "test",
+      "test": "functionRefClosesBeforeSystemEndsTest",
+      "seed": "0x2446",
+      "max_samples": 1,
+      "qnt_closure_hash": "8d4f3a74080171562cdf9235d58ce139ef25e3797197e20d80997138c6162a87",
+      "itf_json_hash": "7ac9e5b533506e494bf642ecea913090e0dffdd715872f39d883aa85cf17ec9c"
+    },
+    "system_guardian_impl/functionThatComesAfterTheStopIsRefusedTest": {
+      "spec": "crates/actor/kernel/specs/impl/system_guardian_impl.qnt",
+      "trace": "itf-cache/traces/system_guardian_impl/functionThatComesAfterTheStopIsRefusedTest.itf.json",
+      "kind": "test",
+      "test": "functionThatComesAfterTheStopIsRefusedTest",
+      "seed": "0x2446",
+      "max_samples": 1,
+      "qnt_closure_hash": "8d4f3a74080171562cdf9235d58ce139ef25e3797197e20d80997138c6162a87",
+      "itf_json_hash": "ec2214bd0a81a16d3b85c56c7ab9bfc831bd04ae6740b112cc9d493ea608f569"
+    },
+    "system_guardian_impl/hooksDelayStopUntilAllDoneTest": {
+      "spec": "crates/actor/kernel/specs/impl/system_guardian_impl.qnt",
+      "trace": "itf-cache/traces/system_guardian_impl/hooksDelayStopUntilAllDoneTest.itf.json",
+      "kind": "test",
+      "test": "hooksDelayStopUntilAllDoneTest",
+      "seed": "0x2446",
+      "max_samples": 1,
+      "qnt_closure_hash": "8d4f3a74080171562cdf9235d58ce139ef25e3797197e20d80997138c6162a87",
+      "itf_json_hash": "ca9559e1c06bde5a093473da7829f3e1044bfb368cf9166200c8ccafbf23c0dc"
+    },
+    "system_guardian_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/system_guardian_impl.qnt",
+      "trace": "itf-cache/traces/system_guardian_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "8d4f3a74080171562cdf9235d58ce139ef25e3797197e20d80997138c6162a87",
+      "itf_json_hash": "1a6977784625f9519f7907386decfded6c1da3e835ae4f812c5409372538cc9b"
+    },
+    "system_guardian_impl/stopOfAnEmptySystemGuardianEndsTheSystemTest": {
+      "spec": "crates/actor/kernel/specs/impl/system_guardian_impl.qnt",
+      "trace": "itf-cache/traces/system_guardian_impl/stopOfAnEmptySystemGuardianEndsTheSystemTest.itf.json",
+      "kind": "test",
+      "test": "stopOfAnEmptySystemGuardianEndsTheSystemTest",
+      "seed": "0x2446",
+      "max_samples": 1,
+      "qnt_closure_hash": "8d4f3a74080171562cdf9235d58ce139ef25e3797197e20d80997138c6162a87",
+      "itf_json_hash": "478781fe7600fcbc1f5360cf49239282e8fa71537d3f978f44e382d099da34a2"
+    },
+    "system_guardian_impl/stopOfAnEmptyUserGuardianEndsTheSystemTest": {
+      "spec": "crates/actor/kernel/specs/impl/system_guardian_impl.qnt",
+      "trace": "itf-cache/traces/system_guardian_impl/stopOfAnEmptyUserGuardianEndsTheSystemTest.itf.json",
+      "kind": "test",
+      "test": "stopOfAnEmptyUserGuardianEndsTheSystemTest",
+      "seed": "0x2446",
+      "max_samples": 1,
+      "qnt_closure_hash": "8d4f3a74080171562cdf9235d58ce139ef25e3797197e20d80997138c6162a87",
+      "itf_json_hash": "2a2a247cd4caf18f812f1cb7fa4531c8b1286e282e325e64abe9c1893d602ea4"
+    },
+    "system_guardian_impl/systemMessageOvertakesOrdinaryInGuardianMailboxTest": {
+      "spec": "crates/actor/kernel/specs/impl/system_guardian_impl.qnt",
+      "trace": "itf-cache/traces/system_guardian_impl/systemMessageOvertakesOrdinaryInGuardianMailboxTest.itf.json",
+      "kind": "test",
+      "test": "systemMessageOvertakesOrdinaryInGuardianMailboxTest",
+      "seed": "0x2446",
+      "max_samples": 1,
+      "qnt_closure_hash": "8d4f3a74080171562cdf9235d58ce139ef25e3797197e20d80997138c6162a87",
+      "itf_json_hash": "e18aecc3d03c1aa8e8f7abfd26c43813f6b176f703018e7fc0e951c457e179d8"
+    }
+  }
+}

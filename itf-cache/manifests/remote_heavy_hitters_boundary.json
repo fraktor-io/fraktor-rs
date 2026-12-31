@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "remote_heavy_hitters_boundary/disabledMaxZeroTest": {
+      "spec": "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt",
+      "trace": "itf-cache/traces/remote_heavy_hitters_boundary/disabledMaxZeroTest.itf.json",
+      "kind": "test",
+      "test": "disabledMaxZeroTest",
+      "seed": "0x3491",
+      "max_samples": 1,
+      "qnt_closure_hash": "f9061e941cf3d94ddbcf7627f8b8cce375a619bf8b201e1e9e504084a29d624b",
+      "itf_json_hash": "eab8ddf1e2a3cc6804c7fa420673cf944783f49c1b909b9bbed85dd20643d02e"
+    },
+    "remote_heavy_hitters_boundary/discardZeroWeightTest": {
+      "spec": "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt",
+      "trace": "itf-cache/traces/remote_heavy_hitters_boundary/discardZeroWeightTest.itf.json",
+      "kind": "test",
+      "test": "discardZeroWeightTest",
+      "seed": "0x3491",
+      "max_samples": 1,
+      "qnt_closure_hash": "f9061e941cf3d94ddbcf7627f8b8cce375a619bf8b201e1e9e504084a29d624b",
+      "itf_json_hash": "7e15e5197c6ed40b84306c8c52ee682450d76abc18fefba5d54829fc8ba2f92f"
+    },
+    "remote_heavy_hitters_boundary/evictLowestAndRejectSmallTest": {
+      "spec": "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt",
+      "trace": "itf-cache/traces/remote_heavy_hitters_boundary/evictLowestAndRejectSmallTest.itf.json",
+      "kind": "test",
+      "test": "evictLowestAndRejectSmallTest",
+      "seed": "0x3491",
+      "max_samples": 1,
+      "qnt_closure_hash": "f9061e941cf3d94ddbcf7627f8b8cce375a619bf8b201e1e9e504084a29d624b",
+      "itf_json_hash": "acd2bd1d6a684edf6615af20c445f5436ab85b83686c0b09e5f2c719a692bff1"
+    },
+    "remote_heavy_hitters_boundary/mutantAdmitZeroWeightTest": {
+      "spec": "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt",
+      "trace": "itf-cache/traces/remote_heavy_hitters_boundary/mutantAdmitZeroWeightTest.itf.json",
+      "kind": "test",
+      "test": "mutantAdmitZeroWeightTest",
+      "seed": "0x3491",
+      "max_samples": 1,
+      "qnt_closure_hash": "f9061e941cf3d94ddbcf7627f8b8cce375a619bf8b201e1e9e504084a29d624b",
+      "itf_json_hash": "8dd29781e9a7ad6593cd2181da8dbd3893f1b3c03b9066d68f152e16226442c4"
+    },
+    "remote_heavy_hitters_boundary/mutantDropHeaviestTest": {
+      "spec": "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt",
+      "trace": "itf-cache/traces/remote_heavy_hitters_boundary/mutantDropHeaviestTest.itf.json",
+      "kind": "test",
+      "test": "mutantDropHeaviestTest",
+      "seed": "0x3491",
+      "max_samples": 1,
+      "qnt_closure_hash": "f9061e941cf3d94ddbcf7627f8b8cce375a619bf8b201e1e9e504084a29d624b",
+      "itf_json_hash": "72812be705bc5af0d7385f4fdf3d2ec7526c3556aaf07c4b1895840ac0230363"
+    },
+    "remote_heavy_hitters_boundary/mutantKeepStaleLowestWeightTest": {
+      "spec": "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt",
+      "trace": "itf-cache/traces/remote_heavy_hitters_boundary/mutantKeepStaleLowestWeightTest.itf.json",
+      "kind": "test",
+      "test": "mutantKeepStaleLowestWeightTest",
+      "seed": "0x3491",
+      "max_samples": 1,
+      "qnt_closure_hash": "f9061e941cf3d94ddbcf7627f8b8cce375a619bf8b201e1e9e504084a29d624b",
+      "itf_json_hash": "4a7c16cce7e59ee5a35d5a0c3dbfac4657cac67b2b805d42e6f9f8d74a15c603"
+    },
+    "remote_heavy_hitters_boundary/mutantSketchSizeOfOneCallTest": {
+      "spec": "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt",
+      "trace": "itf-cache/traces/remote_heavy_hitters_boundary/mutantSketchSizeOfOneCallTest.itf.json",
+      "kind": "test",
+      "test": "mutantSketchSizeOfOneCallTest",
+      "seed": "0x3491",
+      "max_samples": 1,
+      "qnt_closure_hash": "f9061e941cf3d94ddbcf7627f8b8cce375a619bf8b201e1e9e504084a29d624b",
+      "itf_json_hash": "50cb488d62feceba74c990d38531d802498113a0c060e4d6fe4922a8f10d4a4f"
+    },
+    "remote_heavy_hitters_boundary/sketchMonotonicityTest": {
+      "spec": "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt",
+      "trace": "itf-cache/traces/remote_heavy_hitters_boundary/sketchMonotonicityTest.itf.json",
+      "kind": "test",
+      "test": "sketchMonotonicityTest",
+      "seed": "0x3491",
+      "max_samples": 1,
+      "qnt_closure_hash": "f9061e941cf3d94ddbcf7627f8b8cce375a619bf8b201e1e9e504084a29d624b",
+      "itf_json_hash": "06cd895b7aee39a975020c4dc29af02020bfa707b612e49946b5a5c310e1d5f4"
+    },
+    "remote_heavy_hitters_boundary/weightDecreaseBubblesUpTest": {
+      "spec": "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt",
+      "trace": "itf-cache/traces/remote_heavy_hitters_boundary/weightDecreaseBubblesUpTest.itf.json",
+      "kind": "test",
+      "test": "weightDecreaseBubblesUpTest",
+      "seed": "0x3491",
+      "max_samples": 1,
+      "qnt_closure_hash": "f9061e941cf3d94ddbcf7627f8b8cce375a619bf8b201e1e9e504084a29d624b",
+      "itf_json_hash": "5306b03a85cf144bf9d4ac57bc6be901327a41116f6a7031f7555343c446e2c2"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "simple_dns_cache_snapshot_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/simple_dns_cache_snapshot_impl.qnt",
+      "trace": "itf-cache/traces/simple_dns_cache_snapshot_impl/init.itf.json",
+      "kind": "run",
+      "main": "simple_dns_cache_snapshot_impl",
+      "step": "step",
+      "seed": "0x35",
+      "max_samples": 8,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "e4af5eeffa2fa94c7bc24420575f9356e6b89277d6f915e495348c68dc56d0be",
+      "itf_json_hash": "9068a59c17f9dfe3b20b9a37f09bc914d69f8d9398e69dd99e6628cacea8242f"
+    },
+    "simple_dns_cache_snapshot_impl/mutantStep": {
+      "spec": "crates/actor/kernel/specs/impl/simple_dns_cache_snapshot_impl.qnt",
+      "trace": "itf-cache/traces/simple_dns_cache_snapshot_impl/mutantStep.itf.json",
+      "kind": "run",
+      "main": "simple_dns_cache_snapshot_impl",
+      "step": "mutantStep",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "e4af5eeffa2fa94c7bc24420575f9356e6b89277d6f915e495348c68dc56d0be",
+      "itf_json_hash": "9c5b87231866fd8d0e1e723167b287e713175b19322cd3c3c6d80d392155c412"
+    }
+  }
+}

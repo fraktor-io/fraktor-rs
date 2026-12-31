@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "edge_frame_stream_contract/initKeepsHeaderOfTakenFrame": {
+      "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
+      "trace": "itf-cache/traces/edge_frame_stream_contract/initKeepsHeaderOfTakenFrame.itf.json",
+      "kind": "run",
+      "init": "initKeepsHeaderOfTakenFrame",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0eb8f9b6e8b32a70b696caa7bbe380c78d72658697212f1dc2cd19957157a13a",
+      "itf_json_hash": "83395b2a1d0057df8895fef9f1afc6e5a691f9badb215aa92630b0c2f2a72366"
+    },
+    "edge_frame_stream_contract/initLosesFrameAfterFrame": {
+      "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
+      "trace": "itf-cache/traces/edge_frame_stream_contract/initLosesFrameAfterFrame.itf.json",
+      "kind": "run",
+      "init": "initLosesFrameAfterFrame",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0eb8f9b6e8b32a70b696caa7bbe380c78d72658697212f1dc2cd19957157a13a",
+      "itf_json_hash": "6f24f6a418d7b79db693ac8049f0422db9b531d68a6e657473c1890c6ffdeed1"
+    },
+    "edge_frame_stream_contract/initRefusesLargestPayload": {
+      "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
+      "trace": "itf-cache/traces/edge_frame_stream_contract/initRefusesLargestPayload.itf.json",
+      "kind": "run",
+      "init": "initRefusesLargestPayload",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0eb8f9b6e8b32a70b696caa7bbe380c78d72658697212f1dc2cd19957157a13a",
+      "itf_json_hash": "c889dc6386fd6e3fa90a39eaedcf81d2e58d8222a0e1e286996389bb38cb00a7"
+    },
+    "edge_frame_stream_contract/initSkipsUnknownKind": {
+      "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
+      "trace": "itf-cache/traces/edge_frame_stream_contract/initSkipsUnknownKind.itf.json",
+      "kind": "run",
+      "init": "initSkipsUnknownKind",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0eb8f9b6e8b32a70b696caa7bbe380c78d72658697212f1dc2cd19957157a13a",
+      "itf_json_hash": "646f7a9ba5e52340e137eb93c5936744e5fcabaeae18c4a492d32bed9d656b93"
+    },
+    "edge_frame_stream_contract/initTakesCutOffPayload": {
+      "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
+      "trace": "itf-cache/traces/edge_frame_stream_contract/initTakesCutOffPayload.itf.json",
+      "kind": "run",
+      "init": "initTakesCutOffPayload",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0eb8f9b6e8b32a70b696caa7bbe380c78d72658697212f1dc2cd19957157a13a",
+      "itf_json_hash": "e4c02d8246e6d8a21bb3d4d9f6ecc9ccb83f8edf40d0bb913f36032146303e6f"
+    },
+    "edge_frame_stream_contract/initWaitsForOversizedPayload": {
+      "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
+      "trace": "itf-cache/traces/edge_frame_stream_contract/initWaitsForOversizedPayload.itf.json",
+      "kind": "run",
+      "init": "initWaitsForOversizedPayload",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "0eb8f9b6e8b32a70b696caa7bbe380c78d72658697212f1dc2cd19957157a13a",
+      "itf_json_hash": "7218b622796cd0051c7c42e40188b7801a398edb443c30b0ed3060300cbeed54"
+    }
+  }
+}

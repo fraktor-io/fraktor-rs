@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "lend_cell_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/lend_cell_impl.qnt",
+      "trace": "itf-cache/traces/lend_cell_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2535",
+      "max_samples": 80,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "ca2ec2c3e53fdfe0deebf43898e2c99b14fa646b32dee91e1fe8a7760c54b422",
+      "itf_json_hash": "c57ac9f03d817571f709cb5624992002170d06284f55b832e989cfbdf874a197"
+    },
+    "lend_cell_impl/initLeaksTheValue": {
+      "spec": "crates/actor/kernel/specs/impl/lend_cell_impl.qnt",
+      "trace": "itf-cache/traces/lend_cell_impl/initLeaksTheValue.itf.json",
+      "kind": "run",
+      "init": "initLeaksTheValue",
+      "seed": "0x2535",
+      "max_samples": 59,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "ca2ec2c3e53fdfe0deebf43898e2c99b14fa646b32dee91e1fe8a7760c54b422",
+      "itf_json_hash": "6e2de7c7aeaf2ed19178d9d4f700f364cc483f404c90e92ce9b73eb40aa09a53"
+    },
+    "lend_cell_impl/initLendsTwice": {
+      "spec": "crates/actor/kernel/specs/impl/lend_cell_impl.qnt",
+      "trace": "itf-cache/traces/lend_cell_impl/initLendsTwice.itf.json",
+      "kind": "run",
+      "init": "initLendsTwice",
+      "seed": "0x2535",
+      "max_samples": 60,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "ca2ec2c3e53fdfe0deebf43898e2c99b14fa646b32dee91e1fe8a7760c54b422",
+      "itf_json_hash": "eb67fc3d76f7247da9662dc44afea456afb13bd757ae716506d81ccb4700c4f9"
+    },
+    "lend_cell_impl/initSleepsWithoutLooking": {
+      "spec": "crates/actor/kernel/specs/impl/lend_cell_impl.qnt",
+      "trace": "itf-cache/traces/lend_cell_impl/initSleepsWithoutLooking.itf.json",
+      "kind": "run",
+      "init": "initSleepsWithoutLooking",
+      "seed": "0x2535",
+      "max_samples": 50,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "ca2ec2c3e53fdfe0deebf43898e2c99b14fa646b32dee91e1fe8a7760c54b422",
+      "itf_json_hash": "4591a36f04f7089afc5ea2ba07ead7dcc66cb17a4e10153d0ac2af8d121cd5df"
+    },
+    "lend_cell_impl/initTakeLeavesTheValue": {
+      "spec": "crates/actor/kernel/specs/impl/lend_cell_impl.qnt",
+      "trace": "itf-cache/traces/lend_cell_impl/initTakeLeavesTheValue.itf.json",
+      "kind": "run",
+      "init": "initTakeLeavesTheValue",
+      "seed": "0x2535",
+      "max_samples": 48,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "ca2ec2c3e53fdfe0deebf43898e2c99b14fa646b32dee91e1fe8a7760c54b422",
+      "itf_json_hash": "77e511e64a60cf858c3f5faac837ef68c72590662d9637d06c860da4b937fb31"
+    },
+    "lend_cell_impl/initWakesNobody": {
+      "spec": "crates/actor/kernel/specs/impl/lend_cell_impl.qnt",
+      "trace": "itf-cache/traces/lend_cell_impl/initWakesNobody.itf.json",
+      "kind": "run",
+      "init": "initWakesNobody",
+      "seed": "0x2535",
+      "max_samples": 55,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "ca2ec2c3e53fdfe0deebf43898e2c99b14fa646b32dee91e1fe8a7760c54b422",
+      "itf_json_hash": "15b8fbd1d17bcefe46e754d386b46d11147e80aab95a7c9f351c25fdc86ad925"
+    }
+  }
+}

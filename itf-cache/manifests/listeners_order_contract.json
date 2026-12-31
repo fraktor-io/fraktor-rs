@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "listeners_order_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/listeners_order_contract.qnt",
+      "trace": "itf-cache/traces/listeners_order_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "2f23a99da6cf56c82c3ae066f7f64fbdf7786b2dbfdd05427f226fc9d37db0c3",
+      "itf_json_hash": "c6f6958b044d7207cf24e7b4ea5880b226822fdad5e7747930c919ab19446ff2"
+    },
+    "listeners_order_contract/stepBugRegistrationOrder": {
+      "spec": "crates/actor/kernel/specs/interface/listeners_order_contract.qnt",
+      "trace": "itf-cache/traces/listeners_order_contract/stepBugRegistrationOrder.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepBugRegistrationOrder",
+      "seed": "0x1510",
+      "max_samples": 43,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "2f23a99da6cf56c82c3ae066f7f64fbdf7786b2dbfdd05427f226fc9d37db0c3",
+      "itf_json_hash": "96387e75972bd2484ab01a2bc125f72f8be344c56e9223472b0fc832e03285c5"
+    }
+  }
+}

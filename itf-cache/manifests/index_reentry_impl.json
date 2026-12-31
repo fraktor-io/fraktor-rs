@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "index_reentry_impl/index_mbt_clear-leaves-entries": {
+      "spec": "crates/actor/kernel/specs/impl/index_reentry_impl.qnt",
+      "trace": "itf-cache/traces/index_reentry_impl/index_mbt_clear-leaves-entries.itf.json",
+      "kind": "run",
+      "seed": "0x2528",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "b9c2f001c13a9e2c0c2ce144576dbc1aeb4cf4e5a9566e425bad744ecb98656f",
+      "itf_json_hash": "6728c8adff62b4c77f96b8246184442c288e058af48b62999077aa07b66d45cd"
+    },
+    "index_reentry_impl/index_mbt_find-value-wrong-order": {
+      "spec": "crates/actor/kernel/specs/impl/index_reentry_impl.qnt",
+      "trace": "itf-cache/traces/index_reentry_impl/index_mbt_find-value-wrong-order.itf.json",
+      "kind": "run",
+      "seed": "0x1283",
+      "max_samples": 50,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "b9c2f001c13a9e2c0c2ce144576dbc1aeb4cf4e5a9566e425bad744ecb98656f",
+      "itf_json_hash": "1bae8a6a7ff7541cfac2add02302693387970e507f7be4d7ecea10097b9aebd3"
+    },
+    "index_reentry_impl/index_mbt_publish-over-a-newer-table": {
+      "spec": "crates/actor/kernel/specs/impl/index_reentry_impl.qnt",
+      "trace": "itf-cache/traces/index_reentry_impl/index_mbt_publish-over-a-newer-table.itf.json",
+      "kind": "run",
+      "seed": "0x2528",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "b9c2f001c13a9e2c0c2ce144576dbc1aeb4cf4e5a9566e425bad744ecb98656f",
+      "itf_json_hash": "a140654fc42641568e47ee6096bd1b1e20ba4c59e0fdef316a055fd39747cea5"
+    },
+    "index_reentry_impl/index_mbt_remove-key-leaves-value": {
+      "spec": "crates/actor/kernel/specs/impl/index_reentry_impl.qnt",
+      "trace": "itf-cache/traces/index_reentry_impl/index_mbt_remove-key-leaves-value.itf.json",
+      "kind": "run",
+      "seed": "0x2528",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "b9c2f001c13a9e2c0c2ce144576dbc1aeb4cf4e5a9566e425bad744ecb98656f",
+      "itf_json_hash": "d39d4ce0287d2d43bbba7320744a45c90763acad30ae1612364eeb6be3cb4aa2"
+    },
+    "index_reentry_impl/index_mbt_user-code-under-the-lock": {
+      "spec": "crates/actor/kernel/specs/impl/index_reentry_impl.qnt",
+      "trace": "itf-cache/traces/index_reentry_impl/index_mbt_user-code-under-the-lock.itf.json",
+      "kind": "run",
+      "seed": "0x2528",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "b9c2f001c13a9e2c0c2ce144576dbc1aeb4cf4e5a9566e425bad744ecb98656f",
+      "itf_json_hash": "5013b750498df95a502caf41a162d8da0df54c4bce2776c8e262f801f3e59cf2"
+    },
+    "index_reentry_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/index_reentry_impl.qnt",
+      "trace": "itf-cache/traces/index_reentry_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "b9c2f001c13a9e2c0c2ce144576dbc1aeb4cf4e5a9566e425bad744ecb98656f",
+      "itf_json_hash": "328aa6fc3055546e2c73e326c18ace9ad88ab041339938d1f539485941dcc91e"
+    }
+  }
+}

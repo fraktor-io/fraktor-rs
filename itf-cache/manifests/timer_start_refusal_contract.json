@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "timer_start_refusal_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/timer_start_refusal_contract.qnt",
+      "trace": "itf-cache/traces/timer_start_refusal_contract/init.itf.json",
+      "kind": "run",
+      "main": "timer_start_refusal_contract",
+      "init": "init",
+      "seed": "0x2065",
+      "max_samples": 80,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "615ada9e949c612028bca293407de941ad8003c3877b1b507f5d9ea1b44f9a89",
+      "itf_json_hash": "bfed6a20059497e0d745f51e3e213bfe99ac4d1bec89341137fdb12b8bf5c8dd"
+    },
+    "timer_start_refusal_contract/mutantStepNewTimerIsAdded": {
+      "spec": "crates/actor/kernel/specs/interface/timer_start_refusal_contract.qnt",
+      "trace": "itf-cache/traces/timer_start_refusal_contract/mutantStepNewTimerIsAdded.itf.json",
+      "kind": "run",
+      "main": "timer_start_refusal_contract",
+      "step": "mutantStepNewTimerIsAdded",
+      "seed": "0x2065",
+      "max_samples": 80,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "615ada9e949c612028bca293407de941ad8003c3877b1b507f5d9ea1b44f9a89",
+      "itf_json_hash": "b9a04b5ae64ebeed3b4f7c245b15ebc914e46ba13058a2afceb18fb13c8b1a12"
+    },
+    "timer_start_refusal_contract/mutantStepOldTimerStays": {
+      "spec": "crates/actor/kernel/specs/interface/timer_start_refusal_contract.qnt",
+      "trace": "itf-cache/traces/timer_start_refusal_contract/mutantStepOldTimerStays.itf.json",
+      "kind": "run",
+      "main": "timer_start_refusal_contract",
+      "step": "mutantStepOldTimerStays",
+      "seed": "0x2065",
+      "max_samples": 80,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "615ada9e949c612028bca293407de941ad8003c3877b1b507f5d9ea1b44f9a89",
+      "itf_json_hash": "8520eee03ae156dae3a0f723570f05f6b488da1728fa36b7d9ce7653277ccfe0"
+    },
+    "timer_start_refusal_contract/mutantStepOtherTimerIsCancelled": {
+      "spec": "crates/actor/kernel/specs/interface/timer_start_refusal_contract.qnt",
+      "trace": "itf-cache/traces/timer_start_refusal_contract/mutantStepOtherTimerIsCancelled.itf.json",
+      "kind": "run",
+      "main": "timer_start_refusal_contract",
+      "step": "mutantStepOtherTimerIsCancelled",
+      "seed": "0x2065",
+      "max_samples": 80,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "615ada9e949c612028bca293407de941ad8003c3877b1b507f5d9ea1b44f9a89",
+      "itf_json_hash": "6da4b8bbcf300b9917f10de2b3bb89422fd949df58c68ef823998a4705f7b8fc"
+    },
+    "timer_start_refusal_contract/mutantStepRefusalIsHidden": {
+      "spec": "crates/actor/kernel/specs/interface/timer_start_refusal_contract.qnt",
+      "trace": "itf-cache/traces/timer_start_refusal_contract/mutantStepRefusalIsHidden.itf.json",
+      "kind": "run",
+      "main": "timer_start_refusal_contract",
+      "step": "mutantStepRefusalIsHidden",
+      "seed": "0x2065",
+      "max_samples": 80,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "615ada9e949c612028bca293407de941ad8003c3877b1b507f5d9ea1b44f9a89",
+      "itf_json_hash": "ba401aab73029d26ece5d968600c4c58265f360e1af081bc512dd4e01572fe24"
+    },
+    "timer_start_refusal_contract/mutantStepSupervisorHearsNothing": {
+      "spec": "crates/actor/kernel/specs/interface/timer_start_refusal_contract.qnt",
+      "trace": "itf-cache/traces/timer_start_refusal_contract/mutantStepSupervisorHearsNothing.itf.json",
+      "kind": "run",
+      "main": "timer_start_refusal_contract",
+      "step": "mutantStepSupervisorHearsNothing",
+      "seed": "0x2065",
+      "max_samples": 80,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "615ada9e949c612028bca293407de941ad8003c3877b1b507f5d9ea1b44f9a89",
+      "itf_json_hash": "b8035476d9b64fc790dde80381d77cb6f86b17dbf3cd2ed2becc64c5605e501c"
+    }
+  }
+}

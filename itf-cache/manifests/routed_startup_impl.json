@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "routed_startup_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/routed_startup_impl.qnt",
+      "trace": "itf-cache/traces/routed_startup_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "2b1133719542f273b4be0ba5ab263c4d85b677264808f3ba8aa801860c58cb5f",
+      "itf_json_hash": "5065a6c7b77c6cf3e8a990b4cf96e5c44a498cefa8d824fd5e282342ae8685ff"
+    },
+    "routed_startup_impl/startupHandoffTest": {
+      "spec": "crates/actor/kernel/specs/impl/routed_startup_impl.qnt",
+      "trace": "itf-cache/traces/routed_startup_impl/startupHandoffTest.itf.json",
+      "kind": "test",
+      "test": "startupHandoffTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "2b1133719542f273b4be0ba5ab263c4d85b677264808f3ba8aa801860c58cb5f",
+      "itf_json_hash": "3ac56a68681d494c89a32b994b6081af51adbb71923f9a4d3958655b58966f3b"
+    }
+  }
+}

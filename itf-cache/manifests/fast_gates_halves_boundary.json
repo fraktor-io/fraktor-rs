@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "fast_gates_halves_boundary/everyCaptureTest": {
+      "spec": "tools/xtask/specs/boundary/fast_gates_halves_boundary.qnt",
+      "trace": "itf-cache/traces/fast_gates_halves_boundary/everyCaptureTest.itf.json",
+      "kind": "test",
+      "main": "fast_gates_halves_boundary",
+      "test": "everyCaptureTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "7df01fe6c3ea4280cd7cb17671b215bf7b832bd21b680dc30f869f62fb0b0bbc",
+      "itf_json_hash": "5fd387c7a1aa8dbeff96194339080de7665af37ab2913770772f80a0c4a206c9"
+    }
+  }
+}

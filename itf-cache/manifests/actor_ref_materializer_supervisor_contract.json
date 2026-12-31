@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "actor_ref_materializer_supervisor_contract/init": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "81af39c1f9f757599bfdb72d714fd81b804a7d4bc435918920dd1f291efc4b0d"
+    },
+    "actor_ref_materializer_supervisor_contract/mutant/KeepRefAfterRelease": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/mutant/KeepRefAfterRelease.itf.json",
+      "kind": "test",
+      "test": "releaseBeforeStopTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "6b167b3e7959624a9276d937d26f5b823d305275e5e031d4ff4557f2c7105b73"
+    },
+    "actor_ref_materializer_supervisor_contract/mutant/KeepRefAfterStop": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/mutant/KeepRefAfterStop.itf.json",
+      "kind": "test",
+      "test": "registrationBeforeStopTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "faf05ac3af700fff17dc14f2d1466388cf8d025f8d82086494b2ed6996708d8c"
+    },
+    "actor_ref_materializer_supervisor_contract/mutant/KeepRefAfterSystemEnd": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/mutant/KeepRefAfterSystemEnd.itf.json",
+      "kind": "test",
+      "test": "systemEndAfterRegistrationTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "62aa69f182137e34ba4b42b7d7931a00a130fdf4e7d3da161b5e0effa2e943ba"
+    },
+    "actor_ref_materializer_supervisor_contract/mutant/KeepRefInDroppedStage": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/mutant/KeepRefInDroppedStage.itf.json",
+      "kind": "test",
+      "test": "shutdownDuringMaterializationTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "27ec539b9b1d3ed345d3506cc7746583c0a4d020b9415bfeeef35f2c9427e075"
+    },
+    "actor_ref_materializer_supervisor_contract/mutant/StoppedOwnerLeavesMaterializerOpen": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/mutant/StoppedOwnerLeavesMaterializerOpen.itf.json",
+      "kind": "test",
+      "test": "registrationBeforeStopTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "1d8d4efeaa111dbde2f6b7c9ba3a3b3d62aa3640aa63c8647866d789d20dc668"
+    },
+    "actor_ref_materializer_supervisor_contract/registrationBeforeStopTest": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/registrationBeforeStopTest.itf.json",
+      "kind": "test",
+      "test": "registrationBeforeStopTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "5a46b335e9a981d232b5c4ebf5ead498fcf52057225403d773d8a8595d7d76c8"
+    },
+    "actor_ref_materializer_supervisor_contract/registrationWhileStoppingTest": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/registrationWhileStoppingTest.itf.json",
+      "kind": "test",
+      "test": "registrationWhileStoppingTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "ff7047e76b0980368206b25643547245029e987196e193c73393bb0f2c8dd77b"
+    },
+    "actor_ref_materializer_supervisor_contract/releaseBeforeStopTest": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/releaseBeforeStopTest.itf.json",
+      "kind": "test",
+      "test": "releaseBeforeStopTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "33a313f85e67c900962bb91b092abec1f9b8afde05fdf07f0ebdfa1c825c0547"
+    },
+    "actor_ref_materializer_supervisor_contract/shutdownDuringMaterializationTest": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/shutdownDuringMaterializationTest.itf.json",
+      "kind": "test",
+      "test": "shutdownDuringMaterializationTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "ebd75a497fbcf962922c1ece06036ebf2d9e64586f91e8710e5e4da4fc85ebde"
+    },
+    "actor_ref_materializer_supervisor_contract/stopDuringMaterializationTest": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/stopDuringMaterializationTest.itf.json",
+      "kind": "test",
+      "test": "stopDuringMaterializationTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "ca96f3c694974d8517e3d2110af33f01686c8fb8fc31a7add86305b36dc278fe"
+    },
+    "actor_ref_materializer_supervisor_contract/stopThenRegisterTest": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/stopThenRegisterTest.itf.json",
+      "kind": "test",
+      "test": "stopThenRegisterTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "cf2e6d8e1415a71b51a4f36f6f63eac99b54220cb8fdf89824d83bdc72851b6d"
+    },
+    "actor_ref_materializer_supervisor_contract/stoppingOwnerRefusesTheIslandTest": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/stoppingOwnerRefusesTheIslandTest.itf.json",
+      "kind": "test",
+      "test": "stoppingOwnerRefusesTheIslandTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "a9012a114dfee0d710689730d39dee5de7146055eb4129c1fffeac3024aed533"
+    },
+    "actor_ref_materializer_supervisor_contract/systemEndAfterRegistrationTest": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/systemEndAfterRegistrationTest.itf.json",
+      "kind": "test",
+      "test": "systemEndAfterRegistrationTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "cda485156d073027cf84d481bfe80c804303ffbdaa17081f687438fccbfdef06"
+    },
+    "actor_ref_materializer_supervisor_contract/systemEndBeforeRegistrationTest": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/systemEndBeforeRegistrationTest.itf.json",
+      "kind": "test",
+      "test": "systemEndBeforeRegistrationTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "332b62db347521add486795e729705a31a3c143aaf25318676f25139dffc706a"
+    },
+    "actor_ref_materializer_supervisor_contract/systemEndDuringMaterializationTest": {
+      "spec": "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt",
+      "trace": "itf-cache/traces/actor_ref_materializer_supervisor_contract/systemEndDuringMaterializationTest.itf.json",
+      "kind": "test",
+      "test": "systemEndDuringMaterializationTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "f3a561f38e538084a649d9bce25881ce634f1fdaa164222469312f65e669dde3",
+      "itf_json_hash": "fdc02cea10230461c18497ae810d508e4eb897d64705ac8dd0dac006e95f4ec1"
+    }
+  }
+}

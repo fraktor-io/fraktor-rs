@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "crate_maturity_boundary/init": {
+      "spec": "tools/xtask/specs/boundary/crate_maturity_boundary.qnt",
+      "trace": "itf-cache/traces/crate_maturity_boundary/init.itf.json",
+      "kind": "run",
+      "main": "crate_maturity_boundary",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3535",
+      "max_samples": 8,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "82dd84b284e078bb748e966ec79eb7fc4217fe23eb1e6e7886ac5f563b2a81c2",
+      "itf_json_hash": "20f6068ca65f0435eda48d0409bb45bfe61924e8e3ca7e0af71016daf8b37cff"
+    },
+    "crate_maturity_boundary/levelsTest": {
+      "spec": "tools/xtask/specs/boundary/crate_maturity_boundary.qnt",
+      "trace": "itf-cache/traces/crate_maturity_boundary/levelsTest.itf.json",
+      "kind": "test",
+      "main": "crate_maturity_boundary",
+      "test": "levelsTest",
+      "seed": "0x3535",
+      "max_samples": 1,
+      "qnt_closure_hash": "82dd84b284e078bb748e966ec79eb7fc4217fe23eb1e6e7886ac5f563b2a81c2",
+      "itf_json_hash": "3da84482323046f35722b540c49142dd49bf7080baa9d6d3fcee45e3ee12faf7"
+    },
+    "crate_maturity_boundary/mutantPromoteTest": {
+      "spec": "tools/xtask/specs/boundary/crate_maturity_boundary.qnt",
+      "trace": "itf-cache/traces/crate_maturity_boundary/mutantPromoteTest.itf.json",
+      "kind": "test",
+      "main": "crate_maturity_boundary",
+      "test": "mutantPromoteTest",
+      "seed": "0x3535",
+      "max_samples": 1,
+      "qnt_closure_hash": "82dd84b284e078bb748e966ec79eb7fc4217fe23eb1e6e7886ac5f563b2a81c2",
+      "itf_json_hash": "f254e660abeb6934bc013949d7282c92e89e54606032e335ed304694cb75d062"
+    }
+  }
+}

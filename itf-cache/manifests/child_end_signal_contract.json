@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "child_end_signal_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/child_end_signal_contract.qnt",
+      "trace": "itf-cache/traces/child_end_signal_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2065",
+      "max_samples": 400,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "2e9a8bf10112c0a901bb9cc809aee9cd70125ce57748af93c16878be393ac6ff",
+      "itf_json_hash": "2bcea179cdfa68972fe57634aff5b286f4d8af31997ab967bb6361d2c98df7d6"
+    },
+    "child_end_signal_contract/initBackoff": {
+      "spec": "crates/actor-typed/kernel/specs/interface/child_end_signal_contract.qnt",
+      "trace": "itf-cache/traces/child_end_signal_contract/initBackoff.itf.json",
+      "kind": "run",
+      "init": "initBackoff",
+      "seed": "0x2065",
+      "max_samples": 400,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "2e9a8bf10112c0a901bb9cc809aee9cd70125ce57748af93c16878be393ac6ff",
+      "itf_json_hash": "7cb6490a35203eaf123f5e0d3abca106665c72ce186067e3aa7068f312278f30"
+    },
+    "child_end_signal_contract/initFailureIsSilent": {
+      "spec": "crates/actor-typed/kernel/specs/interface/child_end_signal_contract.qnt",
+      "trace": "itf-cache/traces/child_end_signal_contract/initFailureIsSilent.itf.json",
+      "kind": "run",
+      "init": "initFailureIsSilent",
+      "seed": "0x2065",
+      "max_samples": 400,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "2e9a8bf10112c0a901bb9cc809aee9cd70125ce57748af93c16878be393ac6ff",
+      "itf_json_hash": "8f9493f1017a767b82de350c02dc3f766f16035ef67ee3b46662e5db82da0bb5"
+    },
+    "child_end_signal_contract/initRestart": {
+      "spec": "crates/actor-typed/kernel/specs/interface/child_end_signal_contract.qnt",
+      "trace": "itf-cache/traces/child_end_signal_contract/initRestart.itf.json",
+      "kind": "run",
+      "init": "initRestart",
+      "seed": "0x2065",
+      "max_samples": 400,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "2e9a8bf10112c0a901bb9cc809aee9cd70125ce57748af93c16878be393ac6ff",
+      "itf_json_hash": "ae734ccfb28ac2fe28b43ab24d2db752babdd2a297eb863f55b359cdc61cff97"
+    },
+    "child_end_signal_contract/initResume": {
+      "spec": "crates/actor-typed/kernel/specs/interface/child_end_signal_contract.qnt",
+      "trace": "itf-cache/traces/child_end_signal_contract/initResume.itf.json",
+      "kind": "run",
+      "init": "initResume",
+      "seed": "0x2065",
+      "max_samples": 400,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "2e9a8bf10112c0a901bb9cc809aee9cd70125ce57748af93c16878be393ac6ff",
+      "itf_json_hash": "b6d5a81feb69bcf9a6ff959b5231d8e8ff62f9ffe0320795842e4cbd26416aed"
+    },
+    "child_end_signal_contract/initStartThrows": {
+      "spec": "crates/actor-typed/kernel/specs/interface/child_end_signal_contract.qnt",
+      "trace": "itf-cache/traces/child_end_signal_contract/initStartThrows.itf.json",
+      "kind": "run",
+      "init": "initStartThrows",
+      "seed": "0x2065",
+      "max_samples": 400,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "2e9a8bf10112c0a901bb9cc809aee9cd70125ce57748af93c16878be393ac6ff",
+      "itf_json_hash": "d75cd54c683d705740d9974d29c40d04d944293438a4248e2374a257c02612ac"
+    },
+    "child_end_signal_contract/initStop": {
+      "spec": "crates/actor-typed/kernel/specs/interface/child_end_signal_contract.qnt",
+      "trace": "itf-cache/traces/child_end_signal_contract/initStop.itf.json",
+      "kind": "run",
+      "init": "initStop",
+      "seed": "0x2065",
+      "max_samples": 400,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "2e9a8bf10112c0a901bb9cc809aee9cd70125ce57748af93c16878be393ac6ff",
+      "itf_json_hash": "d1685db607b71680f8fd489e3b3de8584bcf4895e6c063eef988753a73e3212e"
+    },
+    "child_end_signal_contract/initUnsupervised": {
+      "spec": "crates/actor-typed/kernel/specs/interface/child_end_signal_contract.qnt",
+      "trace": "itf-cache/traces/child_end_signal_contract/initUnsupervised.itf.json",
+      "kind": "run",
+      "init": "initUnsupervised",
+      "seed": "0x2065",
+      "max_samples": 400,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "2e9a8bf10112c0a901bb9cc809aee9cd70125ce57748af93c16878be393ac6ff",
+      "itf_json_hash": "8e3ca170c5b0127f9265d81f124b521412fe7c62c056ebc56d54498f8d04e10e"
+    }
+  }
+}

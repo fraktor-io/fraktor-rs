@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "fsm_failed_initialize_timers_contract/bugKeepsTimersTest": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_failed_initialize_timers_contract.qnt",
+      "trace": "itf-cache/traces/fsm_failed_initialize_timers_contract/bugKeepsTimersTest.itf.json",
+      "kind": "test",
+      "test": "bugKeepsTimersTest",
+      "seed": "0x1209",
+      "max_samples": 1,
+      "qnt_closure_hash": "48ae355b2e3e67a38751f1e6f9ceb2ce86b6bb8d6187758c4dbb65c4eb1f9c6a",
+      "itf_json_hash": "cbff3d76e07f02d0f68b7ef9c37d53c6f9bae0e8f39f394fce8ea228fd65d1a1"
+    },
+    "fsm_failed_initialize_timers_contract/bugStopEndsLaterTimersTest": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_failed_initialize_timers_contract.qnt",
+      "trace": "itf-cache/traces/fsm_failed_initialize_timers_contract/bugStopEndsLaterTimersTest.itf.json",
+      "kind": "test",
+      "test": "bugStopEndsLaterTimersTest",
+      "seed": "0x1209",
+      "max_samples": 1,
+      "qnt_closure_hash": "48ae355b2e3e67a38751f1e6f9ceb2ce86b6bb8d6187758c4dbb65c4eb1f9c6a",
+      "itf_json_hash": "bf8273aa268c5dfd4cb7ffd5a1f1976b3d033668bc1f3e1a43714d01cb2068f6"
+    },
+    "fsm_failed_initialize_timers_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_failed_initialize_timers_contract.qnt",
+      "trace": "itf-cache/traces/fsm_failed_initialize_timers_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "48ae355b2e3e67a38751f1e6f9ceb2ce86b6bb8d6187758c4dbb65c4eb1f9c6a",
+      "itf_json_hash": "1a67742186072962d2fca94c29b7e21d24c8afa5811acff835eacdd25f465e46"
+    },
+    "fsm_failed_initialize_timers_contract/stopAfterAFailedInitializeKeepsLaterTimersTest": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_failed_initialize_timers_contract.qnt",
+      "trace": "itf-cache/traces/fsm_failed_initialize_timers_contract/stopAfterAFailedInitializeKeepsLaterTimersTest.itf.json",
+      "kind": "test",
+      "test": "stopAfterAFailedInitializeKeepsLaterTimersTest",
+      "seed": "0x1209",
+      "max_samples": 1,
+      "qnt_closure_hash": "48ae355b2e3e67a38751f1e6f9ceb2ce86b6bb8d6187758c4dbb65c4eb1f9c6a",
+      "itf_json_hash": "6593f1e66a50e995f2f293bf851868f6af673da7edb3b84ae09db51905391720"
+    },
+    "fsm_failed_initialize_timers_contract/stopAfterAFailedInitializeKeepsLaterTimersTest_stop-cancels-timers-started-after-initialize": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_failed_initialize_timers_contract.qnt",
+      "trace": "itf-cache/traces/fsm_failed_initialize_timers_contract/stopAfterAFailedInitializeKeepsLaterTimersTest_stop-cancels-timers-started-after-initialize.itf.json",
+      "kind": "test",
+      "test": "stopAfterAFailedInitializeKeepsLaterTimersTest",
+      "seed": "0x1209",
+      "max_samples": 1,
+      "qnt_closure_hash": "48ae355b2e3e67a38751f1e6f9ceb2ce86b6bb8d6187758c4dbb65c4eb1f9c6a",
+      "itf_json_hash": "0e9d4da2543920429c542163ef0c1b3dd06b6ec689e40f92ce72b37a19399af9"
+    },
+    "fsm_failed_initialize_timers_contract/timersAfterAFailedInitializeStandTest": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_failed_initialize_timers_contract.qnt",
+      "trace": "itf-cache/traces/fsm_failed_initialize_timers_contract/timersAfterAFailedInitializeStandTest.itf.json",
+      "kind": "test",
+      "test": "timersAfterAFailedInitializeStandTest",
+      "seed": "0x1209",
+      "max_samples": 1,
+      "qnt_closure_hash": "48ae355b2e3e67a38751f1e6f9ceb2ce86b6bb8d6187758c4dbb65c4eb1f9c6a",
+      "itf_json_hash": "16fed8d89e4311fac90d08c4990641f2dcb4021bee8665dfbc9df2bb843b6757"
+    },
+    "fsm_failed_initialize_timers_contract/timersAfterAFailedInitializeStandTest_keep-timers-started-before-initialize": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_failed_initialize_timers_contract.qnt",
+      "trace": "itf-cache/traces/fsm_failed_initialize_timers_contract/timersAfterAFailedInitializeStandTest_keep-timers-started-before-initialize.itf.json",
+      "kind": "test",
+      "test": "timersAfterAFailedInitializeStandTest",
+      "seed": "0x1209",
+      "max_samples": 1,
+      "qnt_closure_hash": "48ae355b2e3e67a38751f1e6f9ceb2ce86b6bb8d6187758c4dbb65c4eb1f9c6a",
+      "itf_json_hash": "f91205912f22efff68aedc2de35597ab630fca79d0ad26824d13fbe00cb672af"
+    }
+  }
+}

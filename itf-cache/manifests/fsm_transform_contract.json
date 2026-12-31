@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "fsm_transform_contract/fsm_transform_matches_quint_spec_and-then-runs-for-an-unhandled-event": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_transform_contract.qnt",
+      "trace": "itf-cache/traces/fsm_transform_contract/fsm_transform_matches_quint_spec_and-then-runs-for-an-unhandled-event.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x1659",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "a433c9c4e266f1fc5c0b9c73b68339faff9adadd3aef581b8c71d4ffd3814b1a",
+      "itf_json_hash": "30189ef6f48b641cb7bd6b0a33630dee18430cf1ce21c8869bf940e6ba858898"
+    },
+    "fsm_transform_contract/fsm_transform_matches_quint_spec_using-drops-and-then": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_transform_contract.qnt",
+      "trace": "itf-cache/traces/fsm_transform_contract/fsm_transform_matches_quint_spec_using-drops-and-then.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x1659",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "a433c9c4e266f1fc5c0b9c73b68339faff9adadd3aef581b8c71d4ffd3814b1a",
+      "itf_json_hash": "a96f4267c6c3d1e13a4f09247e6355d608e96a50ad02c295eb8996bfb5f862f5"
+    },
+    "fsm_transform_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/fsm_transform_contract.qnt",
+      "trace": "itf-cache/traces/fsm_transform_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "a433c9c4e266f1fc5c0b9c73b68339faff9adadd3aef581b8c71d4ffd3814b1a",
+      "itf_json_hash": "2f7ef8e7052ef957a84da1c779035542ee91f904b761264bdcec8faca37acddc"
+    }
+  }
+}

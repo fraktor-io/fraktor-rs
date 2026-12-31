@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "unstarted_queue_takeover_impl/start": {
+      "spec": "crates/actor/kernel/specs/impl/unstarted_queue_takeover_impl.qnt",
+      "trace": "itf-cache/traces/unstarted_queue_takeover_impl/start.itf.json",
+      "kind": "run",
+      "main": "unstarted_queue_takeover_impl",
+      "init": "start",
+      "seed": "0x2945",
+      "max_samples": 60,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "190a86e55ead4d70770545bcd66370802f7871ce03fb563fc882c4bf3580626a",
+      "itf_json_hash": "45f90ef7927c75832022497c9c4a77124ee5c6eedb882a435356f1744309563e"
+    },
+    "unstarted_queue_takeover_impl/start__mutantStepKeepsBlindly": {
+      "spec": "crates/actor/kernel/specs/impl/unstarted_queue_takeover_impl.qnt",
+      "trace": "itf-cache/traces/unstarted_queue_takeover_impl/start__mutantStepKeepsBlindly.itf.json",
+      "kind": "run",
+      "main": "unstarted_queue_takeover_impl",
+      "init": "start",
+      "step": "mutantStepKeepsBlindly",
+      "seed": "0x2945",
+      "max_samples": 12,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "190a86e55ead4d70770545bcd66370802f7871ce03fb563fc882c4bf3580626a",
+      "itf_json_hash": "5ff82dacd4a1288d4f162906397402b4a19632d4e312fd7c6e2181df4631a40d"
+    },
+    "unstarted_queue_takeover_impl/start__mutantStepLooksAtTheStart": {
+      "spec": "crates/actor/kernel/specs/impl/unstarted_queue_takeover_impl.qnt",
+      "trace": "itf-cache/traces/unstarted_queue_takeover_impl/start__mutantStepLooksAtTheStart.itf.json",
+      "kind": "run",
+      "main": "unstarted_queue_takeover_impl",
+      "init": "start",
+      "step": "mutantStepLooksAtTheStart",
+      "seed": "0x2945",
+      "max_samples": 12,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "190a86e55ead4d70770545bcd66370802f7871ce03fb563fc882c4bf3580626a",
+      "itf_json_hash": "b16bc58c3bcc2a437d4fc8a904780d754864a6605c48af747c5771dfc31327c0"
+    },
+    "unstarted_queue_takeover_impl/start__mutantStepOvertakes": {
+      "spec": "crates/actor/kernel/specs/impl/unstarted_queue_takeover_impl.qnt",
+      "trace": "itf-cache/traces/unstarted_queue_takeover_impl/start__mutantStepOvertakes.itf.json",
+      "kind": "run",
+      "main": "unstarted_queue_takeover_impl",
+      "init": "start",
+      "step": "mutantStepOvertakes",
+      "seed": "0x2945",
+      "max_samples": 12,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "190a86e55ead4d70770545bcd66370802f7871ce03fb563fc882c4bf3580626a",
+      "itf_json_hash": "0e53f23143076aace98b34988ec7fd2214fad81f39553b57ddc7c7926b71a758"
+    },
+    "unstarted_queue_takeover_impl/start__mutantStepTakesOverEarly": {
+      "spec": "crates/actor/kernel/specs/impl/unstarted_queue_takeover_impl.qnt",
+      "trace": "itf-cache/traces/unstarted_queue_takeover_impl/start__mutantStepTakesOverEarly.itf.json",
+      "kind": "run",
+      "main": "unstarted_queue_takeover_impl",
+      "init": "start",
+      "step": "mutantStepTakesOverEarly",
+      "seed": "0x2945",
+      "max_samples": 12,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "190a86e55ead4d70770545bcd66370802f7871ce03fb563fc882c4bf3580626a",
+      "itf_json_hash": "f00660e738806cf83b33c3e386805df33a5f5ba32e8308920575a9999e261901"
+    }
+  }
+}

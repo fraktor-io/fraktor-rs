@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "edge_gateway_lifecycle_example_impl/comeAndGoStep": {
+      "spec": "crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt",
+      "trace": "itf-cache/traces/edge_gateway_lifecycle_example_impl/comeAndGoStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "comeAndGoStep",
+      "seed": "0x3413",
+      "max_samples": 80,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "0e6b31200ea865cc18e63001999164ca65caff7827a16ea31fe097c8bf0d5bcd",
+      "itf_json_hash": "441634f2888572140067d8fa58b2be249d8a000d98f89ec0a799132cc4a4eb5b"
+    },
+    "edge_gateway_lifecycle_example_impl/mutantAcceptKeepsQueueStep": {
+      "spec": "crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt",
+      "trace": "itf-cache/traces/edge_gateway_lifecycle_example_impl/mutantAcceptKeepsQueueStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantAcceptKeepsQueueStep",
+      "seed": "0x3413",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "0e6b31200ea865cc18e63001999164ca65caff7827a16ea31fe097c8bf0d5bcd",
+      "itf_json_hash": "232df16c3064fa3685a0cb01afe5f1e491e4cef0294c401c519fef8261cc208f"
+    },
+    "edge_gateway_lifecycle_example_impl/mutantAnswerKeepsQueueStep": {
+      "spec": "crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt",
+      "trace": "itf-cache/traces/edge_gateway_lifecycle_example_impl/mutantAnswerKeepsQueueStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantAnswerKeepsQueueStep",
+      "seed": "0x3413",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "0e6b31200ea865cc18e63001999164ca65caff7827a16ea31fe097c8bf0d5bcd",
+      "itf_json_hash": "28da709fcdc8f6ed6109e948b9a2d6e7048f261ad18473bbd1f6a060ad18bda9"
+    },
+    "edge_gateway_lifecycle_example_impl/mutantDeadlineIgnoresAnswerStep": {
+      "spec": "crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt",
+      "trace": "itf-cache/traces/edge_gateway_lifecycle_example_impl/mutantDeadlineIgnoresAnswerStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantDeadlineIgnoresAnswerStep",
+      "seed": "0x3413",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "0e6b31200ea865cc18e63001999164ca65caff7827a16ea31fe097c8bf0d5bcd",
+      "itf_json_hash": "07b87ef49999c33319176778b8fae573f5b92ae295f8d6a9903c3eb2a409fffb"
+    },
+    "edge_gateway_lifecycle_example_impl/mutantForwardStopsAtStrayStep": {
+      "spec": "crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt",
+      "trace": "itf-cache/traces/edge_gateway_lifecycle_example_impl/mutantForwardStopsAtStrayStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantForwardStopsAtStrayStep",
+      "seed": "0x3413",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "0e6b31200ea865cc18e63001999164ca65caff7827a16ea31fe097c8bf0d5bcd",
+      "itf_json_hash": "56b1b2690c6c739d12de2bf74fabc2ac149d9beb2ac075d88a4c247bcad66c59"
+    },
+    "edge_gateway_lifecycle_example_impl/mutantLoseLinkForgetsArrivedStep": {
+      "spec": "crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt",
+      "trace": "itf-cache/traces/edge_gateway_lifecycle_example_impl/mutantLoseLinkForgetsArrivedStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantLoseLinkForgetsArrivedStep",
+      "seed": "0x3413",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "0e6b31200ea865cc18e63001999164ca65caff7827a16ea31fe097c8bf0d5bcd",
+      "itf_json_hash": "9d59e9e26e6d0b49a88fae7825d2eb0eafcd2ca3497da3b08679b3e88df91999"
+    },
+    "edge_gateway_lifecycle_example_impl/mutantPollReportsEndAgainStep": {
+      "spec": "crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt",
+      "trace": "itf-cache/traces/edge_gateway_lifecycle_example_impl/mutantPollReportsEndAgainStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantPollReportsEndAgainStep",
+      "seed": "0x3413",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "0e6b31200ea865cc18e63001999164ca65caff7827a16ea31fe097c8bf0d5bcd",
+      "itf_json_hash": "de2997a9a25c52cac27073f0f8770f0c2f4536660dcecc6847299847a0654e57"
+    },
+    "edge_gateway_lifecycle_example_impl/mutantStopForgetsUnreadStep": {
+      "spec": "crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt",
+      "trace": "itf-cache/traces/edge_gateway_lifecycle_example_impl/mutantStopForgetsUnreadStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStopForgetsUnreadStep",
+      "seed": "0x3413",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "0e6b31200ea865cc18e63001999164ca65caff7827a16ea31fe097c8bf0d5bcd",
+      "itf_json_hash": "0d5ba3fba158eb63f30d9852193c61bac42a5af43910a52331bcd3818d86e036"
+    },
+    "edge_gateway_lifecycle_example_impl/step": {
+      "spec": "crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt",
+      "trace": "itf-cache/traces/edge_gateway_lifecycle_example_impl/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3413",
+      "max_samples": 80,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "0e6b31200ea865cc18e63001999164ca65caff7827a16ea31fe097c8bf0d5bcd",
+      "itf_json_hash": "84d40c6d51e5dcbfeaaf4c01d177969fafe2110d3670f968d71a2e82eee89b93"
+    }
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "dns_id_generator_contract/init": {
+      "spec": "crates/actor/adaptor-std/specs/interface/dns_id_generator_contract.qnt",
+      "trace": "itf-cache/traces/dns_id_generator_contract/init.itf.json",
+      "kind": "run",
+      "main": "dns_id_generator_contract",
+      "step": "step",
+      "seed": "0x35",
+      "max_samples": 60,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "9507a6c9d08615193e45ed09f2acd28926321fa797e724a2e274fb8215d2e7b9",
+      "itf_json_hash": "c7b92d914d33a74115566119141571f950ab8fb045f05503bffc98b62ecfd969"
+    },
+    "dns_id_generator_contract/mutantCounterIsLeftOut": {
+      "spec": "crates/actor/adaptor-std/specs/interface/dns_id_generator_contract.qnt",
+      "trace": "itf-cache/traces/dns_id_generator_contract/mutantCounterIsLeftOut.itf.json",
+      "kind": "run",
+      "main": "dns_id_generator_contract",
+      "step": "mutantCounterIsLeftOut",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "9507a6c9d08615193e45ed09f2acd28926321fa797e724a2e274fb8215d2e7b9",
+      "itf_json_hash": "493c4691d24f4996ac8db9bc9d2afd16834176c080ed73efe878ec38dd147f2a"
+    },
+    "dns_id_generator_contract/mutantDrawsAfterMove": {
+      "spec": "crates/actor/adaptor-std/specs/interface/dns_id_generator_contract.qnt",
+      "trace": "itf-cache/traces/dns_id_generator_contract/mutantDrawsAfterMove.itf.json",
+      "kind": "run",
+      "main": "dns_id_generator_contract",
+      "step": "mutantDrawsAfterMove",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "9507a6c9d08615193e45ed09f2acd28926321fa797e724a2e274fb8215d2e7b9",
+      "itf_json_hash": "2de3e6a37811ec78d0cfedb300a8478d5e118123c57b360dbf2cc98f9a57b86e"
+    },
+    "dns_id_generator_contract/mutantIncrementChangesFirst": {
+      "spec": "crates/actor/adaptor-std/specs/interface/dns_id_generator_contract.qnt",
+      "trace": "itf-cache/traces/dns_id_generator_contract/mutantIncrementChangesFirst.itf.json",
+      "kind": "run",
+      "main": "dns_id_generator_contract",
+      "step": "mutantIncrementChangesFirst",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "9507a6c9d08615193e45ed09f2acd28926321fa797e724a2e274fb8215d2e7b9",
+      "itf_json_hash": "29794ab32178a2686bcd0eab10ed11f0749c1d08c6dcbcd89382271c088bcee1"
+    }
+  }
+}

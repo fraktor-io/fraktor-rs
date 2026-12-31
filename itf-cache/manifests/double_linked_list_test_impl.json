@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "double_linked_list_test_impl/buggy__foreignHandleProbe": {
+      "spec": "crates/actor/kernel/specs/impl/double_linked_list_test_impl.qnt",
+      "trace": "itf-cache/traces/double_linked_list_test_impl/buggy__foreignHandleProbe.itf.json",
+      "kind": "run",
+      "main": "buggy",
+      "init": "init",
+      "step": "foreignHandleProbe",
+      "seed": "0x29",
+      "max_samples": 1,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "8e36b5e9f49769ff7c6a0aa8d41782ebaa8b637a03093fe6e64999160300b360",
+      "itf_json_hash": "cd8f413b76d7175db3865d4f7c88cee7ca841698f2299e1a5c354309edb17069"
+    },
+    "double_linked_list_test_impl/fixed": {
+      "spec": "crates/actor/kernel/specs/impl/double_linked_list_test_impl.qnt",
+      "trace": "itf-cache/traces/double_linked_list_test_impl/fixed.itf.json",
+      "kind": "run",
+      "main": "fixed",
+      "init": "init",
+      "seed": "0x29",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "8e36b5e9f49769ff7c6a0aa8d41782ebaa8b637a03093fe6e64999160300b360",
+      "itf_json_hash": "7edccc43cfb1d32b6b0aea0f515a477f723097f2faef114c6e1a6390e7f337e9"
+    },
+    "double_linked_list_test_impl/fixed__foreignHandleProbe": {
+      "spec": "crates/actor/kernel/specs/impl/double_linked_list_test_impl.qnt",
+      "trace": "itf-cache/traces/double_linked_list_test_impl/fixed__foreignHandleProbe.itf.json",
+      "kind": "run",
+      "main": "fixed",
+      "init": "init",
+      "step": "foreignHandleProbe",
+      "seed": "0x29",
+      "max_samples": 1,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "8e36b5e9f49769ff7c6a0aa8d41782ebaa8b637a03093fe6e64999160300b360",
+      "itf_json_hash": "209738e8846071ad9819606d4f70d1d2b0abcf6ad6ec5dbc4a9d77298994fb1e"
+    },
+    "double_linked_list_test_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/double_linked_list_test_impl.qnt",
+      "trace": "itf-cache/traces/double_linked_list_test_impl/init.itf.json",
+      "kind": "run",
+      "main": "double_linked_list_test",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "8e36b5e9f49769ff7c6a0aa8d41782ebaa8b637a03093fe6e64999160300b360",
+      "itf_json_hash": "9b74601252682c52cb23c3af59454b3fcb640c476c7ac07ed2cd4bb143602443"
+    }
+  }
+}

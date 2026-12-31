@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "failure_description_contract/init": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/failure_description_contract.qnt",
+      "trace": "itf-cache/traces/failure_description_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "d18c372b4a9381bc37aacf3a2b16a71c4844532003406b8bd933c9a08fbc7943",
+      "itf_json_hash": "714d1cd4742c6d211b5ee6947af6731b78981b88f19d39aca25d7eb4f0ba6dd5"
+    },
+    "failure_description_contract/initKitListsNothing": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/failure_description_contract.qnt",
+      "trace": "itf-cache/traces/failure_description_contract/initKitListsNothing.itf.json",
+      "kind": "run",
+      "init": "initKitListsNothing",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "d18c372b4a9381bc37aacf3a2b16a71c4844532003406b8bd933c9a08fbc7943",
+      "itf_json_hash": "23c3b2b712566098212fb1dc67e7557e206f6236bf7b99fde67c9d47e1c94edf"
+    },
+    "failure_description_contract/initSupervisorHides": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/failure_description_contract.qnt",
+      "trace": "itf-cache/traces/failure_description_contract/initSupervisorHides.itf.json",
+      "kind": "run",
+      "init": "initSupervisorHides",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "d18c372b4a9381bc37aacf3a2b16a71c4844532003406b8bd933c9a08fbc7943",
+      "itf_json_hash": "50615c92655897aa5e4daa59c5b0fe5d1b578564e0b60bf5688c9e870a1aa3c7"
+    },
+    "failure_description_contract/initUnstashHides": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/failure_description_contract.qnt",
+      "trace": "itf-cache/traces/failure_description_contract/initUnstashHides.itf.json",
+      "kind": "run",
+      "init": "initUnstashHides",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "d18c372b4a9381bc37aacf3a2b16a71c4844532003406b8bd933c9a08fbc7943",
+      "itf_json_hash": "38cff94bc83cc62d1150355b0f0865e0a0b8e1ce19e941429ba5cda6fbd7a35f"
+    }
+  }
+}

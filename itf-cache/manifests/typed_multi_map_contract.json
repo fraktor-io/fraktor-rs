@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_multi_map_contract/mutant_Test": {
+      "spec": "crates/actor/kernel/specs/interface/typed_multi_map_contract.qnt",
+      "trace": "itf-cache/traces/typed_multi_map_contract/mutant_Test.itf.json",
+      "kind": "test",
+      "test": "mutant.*Test",
+      "seed": "0x7a11",
+      "max_samples": 1,
+      "qnt_closure_hash": "bd02f4a8062e8ace391e0f049afa438c7ed72916cfc589c36a619ab0b1e9a3f9",
+      "itf_json_hash": "e697665496de9a44298652778182d402ae50cc7429f141f7f30369663f11b588"
+    },
+    "typed_multi_map_contract/sameKey_multipleKeys_valueFromAllKeys_allValuesOfAKey_keyWithoutAValue_concat_Test": {
+      "spec": "crates/actor/kernel/specs/interface/typed_multi_map_contract.qnt",
+      "trace": "itf-cache/traces/typed_multi_map_contract/sameKey_multipleKeys_valueFromAllKeys_allValuesOfAKey_keyWithoutAValue_concat_Test.itf.json",
+      "kind": "test",
+      "test": "(sameKey|multipleKeys|valueFromAllKeys|allValuesOfAKey|keyWithoutAValue|concat)Test",
+      "seed": "0x7a11",
+      "max_samples": 1,
+      "qnt_closure_hash": "bd02f4a8062e8ace391e0f049afa438c7ed72916cfc589c36a619ab0b1e9a3f9",
+      "itf_json_hash": "4067c1fdb4f053b970259557810bc0f0b1bb6893dce9b205a5d8c9497d6cac00"
+    }
+  }
+}

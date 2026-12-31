@@ -1,0 +1,274 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "mailbox_closing_queue_impl/aDrainLeavesTheRunNothingTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/aDrainLeavesTheRunNothingTest.itf.json",
+      "kind": "test",
+      "test": "aDrainLeavesTheRunNothingTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "ff64cd59ef4b0850daf54d76107957eae87231464e8ff5f9a5109a3dfbe8d4c5"
+    },
+    "mailbox_closing_queue_impl/aQueueBuiltAfterTheCloseTakesNothingTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/aQueueBuiltAfterTheCloseTakesNothingTest.itf.json",
+      "kind": "test",
+      "test": "aQueueBuiltAfterTheCloseTakesNothingTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "0680a04e787eb26b776875c6a857bd1d3e93011685938fbb542438e8d5c4403c"
+    },
+    "mailbox_closing_queue_impl/aQueueBuiltDuringTheCloseHandsBackWhatWasKeptTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/aQueueBuiltDuringTheCloseHandsBackWhatWasKeptTest.itf.json",
+      "kind": "test",
+      "test": "aQueueBuiltDuringTheCloseHandsBackWhatWasKeptTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "a1e0f6cb5e2e5921e715ec0277b1c2d9dfb05f09ae3979f76e3c15895b3e90c1"
+    },
+    "mailbox_closing_queue_impl/aRunTakesOneMessageOnceTheStatusHasClosedTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/aRunTakesOneMessageOnceTheStatusHasClosedTest.itf.json",
+      "kind": "test",
+      "test": "aRunTakesOneMessageOnceTheStatusHasClosedTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "5a91b7966b6d9b9668114dade82db732d4b23dffd46e0fd7be15bb63d10b489f"
+    },
+    "mailbox_closing_queue_impl/aSendAfterTheDrainIsRefusedTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/aSendAfterTheDrainIsRefusedTest.itf.json",
+      "kind": "test",
+      "test": "aSendAfterTheDrainIsRefusedTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "89f4d12e4ec739c184695d7735b02fd7169a6d06df7c2007173a37a6543c30ce"
+    },
+    "mailbox_closing_queue_impl/aSendDuringTheCloseIsDrainedTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/aSendDuringTheCloseIsDrainedTest.itf.json",
+      "kind": "test",
+      "test": "aSendDuringTheCloseIsDrainedTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "25895b6d0dd60331b9b8bce4e9861d40e7eb87c50c851fa22622146f20487fcf"
+    },
+    "mailbox_closing_queue_impl/acceptAfterTheDrainTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/acceptAfterTheDrainTest.itf.json",
+      "kind": "test",
+      "test": "acceptAfterTheDrainTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "9bb889e45d741459b5a0a895f603dddece9392b1c119ae1291d2cd0cde935f85"
+    },
+    "mailbox_closing_queue_impl/buildOpenTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/buildOpenTest.itf.json",
+      "kind": "test",
+      "test": "buildOpenTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "48917126c7760ae73931126d292493310c2adde75220a1e427ffaf4111701f5c"
+    },
+    "mailbox_closing_queue_impl/drainInsideTheGateTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/drainInsideTheGateTest.itf.json",
+      "kind": "test",
+      "test": "drainInsideTheGateTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "392d51aab07a37d3d37f5793897b43eed5394e8c455fbec200dd2e84619978b7"
+    },
+    "mailbox_closing_queue_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/init.itf.json",
+      "kind": "run",
+      "main": "mailbox_closing_queue",
+      "init": "init",
+      "seed": "0x95",
+      "max_samples": 250,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "631433cbe821e4d9944b9251a6755563f0435d6a9265620f89d6a7945fbc6ff7"
+    },
+    "mailbox_closing_queue_impl/mailbox_closing_queue_acceptAfterTheDrainTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/mailbox_closing_queue_acceptAfterTheDrainTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_closing_queue",
+      "seed": "0x95",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "6c383d727caa942b5f747fdfdbe9d693f2dbd49e2e631e501265f1e3c1506755"
+    },
+    "mailbox_closing_queue_impl/mailbox_closing_queue_buildOpenTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/mailbox_closing_queue_buildOpenTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_closing_queue",
+      "seed": "0x95",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "ae204567311e71b8079f12db091cdbdb53f5465f5439b812154d6ef8cb4b8a6b"
+    },
+    "mailbox_closing_queue_impl/mailbox_closing_queue_drainInsideTheGateTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/mailbox_closing_queue_drainInsideTheGateTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_closing_queue",
+      "seed": "0x95",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "d8153a038a81e2bc7afc1c8e2760e0c61cd408926fb660110ef5bc5c3b3f1b95"
+    },
+    "mailbox_closing_queue_impl/mailbox_closing_queue_refuseOnceClosedTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/mailbox_closing_queue_refuseOnceClosedTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_closing_queue",
+      "seed": "0x95",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "4d5af224c2fe4357e2bb9f96a6dfcdbc950ca25ee4526fbd5f24481af86e75db"
+    },
+    "mailbox_closing_queue_impl/mailbox_closing_queue_skipRescheduleTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/mailbox_closing_queue_skipRescheduleTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_closing_queue",
+      "seed": "0x95",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "079a25e2d031aa5ec3ba752108668a9dd50246bdbeb2e4783a6ec5eddf7e91e4"
+    },
+    "mailbox_closing_queue_impl/mailbox_closing_queue_skipTheDrainTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/mailbox_closing_queue_skipTheDrainTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_closing_queue",
+      "seed": "0x95",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "bf1566b5a815c472869bcc910e50c8bf5c5a022c84633b7789938bcd772ec1d0"
+    },
+    "mailbox_closing_queue_impl/mailbox_closing_queue_takeFromAClosedMailboxTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/mailbox_closing_queue_takeFromAClosedMailboxTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_closing_queue",
+      "seed": "0x95",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "a66bc2b48690363d32cf43f22246b0e6cbcfb06700ddc7e5433a9339ef36f621"
+    },
+    "mailbox_closing_queue_impl/mailbox_closing_queue_waitForRoomOnceRefusedTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/mailbox_closing_queue_waitForRoomOnceRefusedTest.itf.json",
+      "kind": "run",
+      "main": "mailbox_closing_queue",
+      "seed": "0x95",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "93673cdad1f92cda197f631be84b754ecd2aeb8fe37288ac0277da290531921b"
+    },
+    "mailbox_closing_queue_impl/refuseOnceClosedTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/refuseOnceClosedTest.itf.json",
+      "kind": "test",
+      "test": "refuseOnceClosedTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "5a1e7114f51a70659e6f2eb5960f33134e21107442ea70d39265ebc6f303febb"
+    },
+    "mailbox_closing_queue_impl/skipRescheduleTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/skipRescheduleTest.itf.json",
+      "kind": "test",
+      "test": "skipRescheduleTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "afc6928f95ce57322f6addb991fffe0e2bd7e7ab9593e88ed2dde95f31115182"
+    },
+    "mailbox_closing_queue_impl/skipTheDrainTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/skipTheDrainTest.itf.json",
+      "kind": "test",
+      "test": "skipTheDrainTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "9d8638f7153525bbb94f06b0d37108b56ce22281e369a935343a1524035bd3f5"
+    },
+    "mailbox_closing_queue_impl/takeFromAClosedMailboxTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/takeFromAClosedMailboxTest.itf.json",
+      "kind": "test",
+      "test": "takeFromAClosedMailboxTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "ff6e196f4377d8cd53f4e90e271bfad2fadb1f95a5e40e5a39acf5a648b7c78d"
+    },
+    "mailbox_closing_queue_impl/theBuiltQueueTakesWhatWasKeptTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/theBuiltQueueTakesWhatWasKeptTest.itf.json",
+      "kind": "test",
+      "test": "theBuiltQueueTakesWhatWasKeptTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "7f410538f8d7ddbcf8fe9a5fc43ea095836e34a0a46dfeaa4a4ccd04272ecfbc"
+    },
+    "mailbox_closing_queue_impl/theEndOfARunReservesForTheRestTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/theEndOfARunReservesForTheRestTest.itf.json",
+      "kind": "test",
+      "test": "theEndOfARunReservesForTheRestTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "5a5084f664d8e7c47f154b05c605c95e0849e66a4df80caf9a3cbffbf563f618"
+    },
+    "mailbox_closing_queue_impl/waitForRoomOnceRefusedTest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_closing_queue_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_closing_queue_impl/waitForRoomOnceRefusedTest.itf.json",
+      "kind": "test",
+      "test": "waitForRoomOnceRefusedTest",
+      "seed": "0x95",
+      "max_samples": 1,
+      "qnt_closure_hash": "10a6ecf4a4da5085f2e007c5ba14fc3910a488f9df8e26f034788bc337f2fa32",
+      "itf_json_hash": "9296cce3dddb5bed2f70b445b6d90eb41c54e1f6371ecff767b5c38ecb0c1a23"
+    }
+  }
+}

@@ -441,7 +441,7 @@ impl Replay {
       "schema_version": self.schema_version,
       "entries": entries,
     });
-    let manifest_path = root.join("itf-cache/manifest.json");
+    let manifest_path = root.join("itf-cache/manifests/demo.json");
     fs::create_dir_all(manifest_path.parent().unwrap()).unwrap();
     fs::write(&manifest_path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
 

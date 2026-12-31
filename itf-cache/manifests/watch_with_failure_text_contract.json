@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "watch_with_failure_text_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/watch_with_failure_text_contract.qnt",
+      "trace": "itf-cache/traces/watch_with_failure_text_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "e7f03bac021f29cc572c2533b805bf5e9d834cb7f597bbfa6dd89aa4abad62da",
+      "itf_json_hash": "03494cc495b8de6bcca76a9504295866a7ff92a01234a82f96db9b6fb6c9dfa2"
+    },
+    "watch_with_failure_text_contract/mutantStepRefusesTheSameObject": {
+      "spec": "crates/actor-typed/kernel/specs/interface/watch_with_failure_text_contract.qnt",
+      "trace": "itf-cache/traces/watch_with_failure_text_contract/mutantStepRefusesTheSameObject.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepRefusesTheSameObject",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "e7f03bac021f29cc572c2533b805bf5e9d834cb7f597bbfa6dd89aa4abad62da",
+      "itf_json_hash": "8ab4ccdba548017627971cf3584179db345d28e6a8fbce05a7aaa218d549d364"
+    },
+    "watch_with_failure_text_contract/mutantStepRendersEnvelope": {
+      "spec": "crates/actor-typed/kernel/specs/interface/watch_with_failure_text_contract.qnt",
+      "trace": "itf-cache/traces/watch_with_failure_text_contract/mutantStepRendersEnvelope.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepRendersEnvelope",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "e7f03bac021f29cc572c2533b805bf5e9d834cb7f597bbfa6dd89aa4abad62da",
+      "itf_json_hash": "62166677db40b04b719b7f0710d888a746e06c7e3257172382f5024c32632a31"
+    },
+    "watch_with_failure_text_contract/mutantStepTakesAnotherObjectForTheSame": {
+      "spec": "crates/actor-typed/kernel/specs/interface/watch_with_failure_text_contract.qnt",
+      "trace": "itf-cache/traces/watch_with_failure_text_contract/mutantStepTakesAnotherObjectForTheSame.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepTakesAnotherObjectForTheSame",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "e7f03bac021f29cc572c2533b805bf5e9d834cb7f597bbfa6dd89aa4abad62da",
+      "itf_json_hash": "8ad2d7a1f11f74822358fab46a9515071383c2f8e9faa5fe78371ab8aeeec21d"
+    }
+  }
+}

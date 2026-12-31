@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "empty_ref_system_message_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/empty_ref_system_message_boundary.qnt",
+      "trace": "itf-cache/traces/empty_ref_system_message_boundary/init.itf.json",
+      "kind": "run",
+      "main": "empty_ref_system_message_boundary",
+      "seed": "0x2572",
+      "max_samples": 20,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "88551cbfb333bc501214e657f91175ea84b8b30ae8f8b8075c666c624a62e65a",
+      "itf_json_hash": "7fa9a8441ebfa6e468d2de26cec33cdae9a72214b333b35eec27deb7dec5e888"
+    },
+    "empty_ref_system_message_boundary/mutantStepAnswersForAnother": {
+      "spec": "crates/actor/kernel/specs/boundary/empty_ref_system_message_boundary.qnt",
+      "trace": "itf-cache/traces/empty_ref_system_message_boundary/mutantStepAnswersForAnother.itf.json",
+      "kind": "run",
+      "main": "empty_ref_system_message_boundary",
+      "step": "mutantStepAnswersForAnother",
+      "seed": "0x2572",
+      "max_samples": 20,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "88551cbfb333bc501214e657f91175ea84b8b30ae8f8b8075c666c624a62e65a",
+      "itf_json_hash": "acfebad363f6e38a5f8430afd885cf36a4ed6659abf12b9e412f191e1350acd0"
+    },
+    "empty_ref_system_message_boundary/mutantStepAnswersForItself": {
+      "spec": "crates/actor/kernel/specs/boundary/empty_ref_system_message_boundary.qnt",
+      "trace": "itf-cache/traces/empty_ref_system_message_boundary/mutantStepAnswersForItself.itf.json",
+      "kind": "run",
+      "main": "empty_ref_system_message_boundary",
+      "step": "mutantStepAnswersForItself",
+      "seed": "0x2572",
+      "max_samples": 20,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "88551cbfb333bc501214e657f91175ea84b8b30ae8f8b8075c666c624a62e65a",
+      "itf_json_hash": "fe670db7cc79fecbe861d333a5a274aea891ca2dcca58f74de33220bdaddc91a"
+    },
+    "empty_ref_system_message_boundary/mutantStepDropsTheNotification": {
+      "spec": "crates/actor/kernel/specs/boundary/empty_ref_system_message_boundary.qnt",
+      "trace": "itf-cache/traces/empty_ref_system_message_boundary/mutantStepDropsTheNotification.itf.json",
+      "kind": "run",
+      "main": "empty_ref_system_message_boundary",
+      "step": "mutantStepDropsTheNotification",
+      "seed": "0x2572",
+      "max_samples": 20,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "88551cbfb333bc501214e657f91175ea84b8b30ae8f8b8075c666c624a62e65a",
+      "itf_json_hash": "be4074984ea5818548bd52c8ee825d0c63dc04cf834b8e58a4420fad6a9c71b5"
+    },
+    "empty_ref_system_message_boundary/mutantStepInheritsTheAnswer": {
+      "spec": "crates/actor/kernel/specs/boundary/empty_ref_system_message_boundary.qnt",
+      "trace": "itf-cache/traces/empty_ref_system_message_boundary/mutantStepInheritsTheAnswer.itf.json",
+      "kind": "run",
+      "main": "empty_ref_system_message_boundary",
+      "step": "mutantStepInheritsTheAnswer",
+      "seed": "0x2572",
+      "max_samples": 20,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "88551cbfb333bc501214e657f91175ea84b8b30ae8f8b8075c666c624a62e65a",
+      "itf_json_hash": "f5bc4cd70f186bf297e4733aeaa5a178b4f139b3615e1b047b4c104ab5eafd0f"
+    },
+    "empty_ref_system_message_boundary/mutantStepPublishesTheRest": {
+      "spec": "crates/actor/kernel/specs/boundary/empty_ref_system_message_boundary.qnt",
+      "trace": "itf-cache/traces/empty_ref_system_message_boundary/mutantStepPublishesTheRest.itf.json",
+      "kind": "run",
+      "main": "empty_ref_system_message_boundary",
+      "step": "mutantStepPublishesTheRest",
+      "seed": "0x2572",
+      "max_samples": 20,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "88551cbfb333bc501214e657f91175ea84b8b30ae8f8b8075c666c624a62e65a",
+      "itf_json_hash": "a7e16790b9b8805d2a1cfac2eaab51f869184382cb6f05911851e3b804c13131"
+    },
+    "empty_ref_system_message_boundary/mutantStepSwapsTheEnds": {
+      "spec": "crates/actor/kernel/specs/boundary/empty_ref_system_message_boundary.qnt",
+      "trace": "itf-cache/traces/empty_ref_system_message_boundary/mutantStepSwapsTheEnds.itf.json",
+      "kind": "run",
+      "main": "empty_ref_system_message_boundary",
+      "step": "mutantStepSwapsTheEnds",
+      "seed": "0x2572",
+      "max_samples": 20,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "88551cbfb333bc501214e657f91175ea84b8b30ae8f8b8075c666c624a62e65a",
+      "itf_json_hash": "94000a5e8cea92c84c0c54d98b5d5fd3e04be3aacbaaf13c06fa277108a0442c"
+    }
+  }
+}

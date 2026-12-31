@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "actor_graph_interpreter_driver_lifecycle_impl/abortTimerTest": {
+      "spec": "crates/stream/kernel/specs/impl/actor_graph_interpreter_driver_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_driver_lifecycle_impl/abortTimerTest.itf.json",
+      "kind": "test",
+      "test": "abortTimerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fae90ccdc9aef751444c31a4df2867e7335347ddcfcd99e84767fdd23f56adf3",
+      "itf_json_hash": "80ff3d8960ad50958076e39bae9d3a0a046737aebfd5ad0b99b764f1b3d3cfd5"
+    },
+    "actor_graph_interpreter_driver_lifecycle_impl/completeTimerTest": {
+      "spec": "crates/stream/kernel/specs/impl/actor_graph_interpreter_driver_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_driver_lifecycle_impl/completeTimerTest.itf.json",
+      "kind": "test",
+      "test": "completeTimerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fae90ccdc9aef751444c31a4df2867e7335347ddcfcd99e84767fdd23f56adf3",
+      "itf_json_hash": "84e45a1da16a13fbdbeb5ffbb9533b689699ca8cf85a7ae8e93d51fce96d709e"
+    },
+    "actor_graph_interpreter_driver_lifecycle_impl/lateCancelTest": {
+      "spec": "crates/stream/kernel/specs/impl/actor_graph_interpreter_driver_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_driver_lifecycle_impl/lateCancelTest.itf.json",
+      "kind": "test",
+      "test": "lateCancelTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fae90ccdc9aef751444c31a4df2867e7335347ddcfcd99e84767fdd23f56adf3",
+      "itf_json_hash": "812bc9e463ee7e9a6432f15c57d813879fc0befe066d4ede83058ae5b589acaf"
+    },
+    "actor_graph_interpreter_driver_lifecycle_impl/mutantClearBeforeStopAbortTest": {
+      "spec": "crates/stream/kernel/specs/impl/actor_graph_interpreter_driver_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_driver_lifecycle_impl/mutantClearBeforeStopAbortTest.itf.json",
+      "kind": "test",
+      "test": "mutantClearBeforeStopAbortTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fae90ccdc9aef751444c31a4df2867e7335347ddcfcd99e84767fdd23f56adf3",
+      "itf_json_hash": "b1bf215831650a306d828cfb44beeca94210025f58336d7ca11355bc6614b9e9"
+    },
+    "actor_graph_interpreter_driver_lifecycle_impl/mutantClearBeforeStopCompleteTest": {
+      "spec": "crates/stream/kernel/specs/impl/actor_graph_interpreter_driver_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_driver_lifecycle_impl/mutantClearBeforeStopCompleteTest.itf.json",
+      "kind": "test",
+      "test": "mutantClearBeforeStopCompleteTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fae90ccdc9aef751444c31a4df2867e7335347ddcfcd99e84767fdd23f56adf3",
+      "itf_json_hash": "f7140d625826404d356f7e1d8c9e4028dd79dc7b658d89389afdfcf2dd6824d4"
+    },
+    "actor_graph_interpreter_driver_lifecycle_impl/mutantSkipTerminalCancelTest": {
+      "spec": "crates/stream/kernel/specs/impl/actor_graph_interpreter_driver_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_driver_lifecycle_impl/mutantSkipTerminalCancelTest.itf.json",
+      "kind": "test",
+      "test": "mutantSkipTerminalCancelTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "fae90ccdc9aef751444c31a4df2867e7335347ddcfcd99e84767fdd23f56adf3",
+      "itf_json_hash": "ae3f8eaaf57660fb51a326720695062ae6226d03f802abf8dc41ca7f8e67af94"
+    }
+  }
+}

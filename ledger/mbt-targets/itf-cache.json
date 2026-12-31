@@ -1,6 +1,6 @@
 {
   "issue": 2887,
-  "behavior": "ITF trace cache verification enforces schema-before-IO validation, dual SHA-256 closure and trace integrity, ITF JSON structural and trace-kind/symbol validity, and fail-closed 1:1 coverage between quint MBT replay targets and itf-cache/manifest.json.",
+  "behavior": "ITF trace cache verification enforces schema-before-IO validation, dual SHA-256 closure and trace integrity, ITF JSON structural and trace-kind/symbol validity, and fail-closed 1:1 coverage between quint MBT replay targets and itf-cache/manifests/*.json.",
   "spec": "tools/xtask/itf-cache-domain/specs/impl/itf_cache_impl.qnt",
   "module": "itf_cache_impl",
   "run": "fullLifecycleTest",

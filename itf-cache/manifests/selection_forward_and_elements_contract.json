@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "selection_forward_and_elements_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/selection_forward_and_elements_contract.qnt",
+      "trace": "itf-cache/traces/selection_forward_and_elements_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "c674229b8c68fca3156c04200824c859877c82622d7a80936f1c5be94992b38a",
+      "itf_json_hash": "dd9331ee0d3a46238f4581aa133a9c0da1058ae7a60e7cae3baef630c3f4e3a0"
+    },
+    "selection_forward_and_elements_contract/selection_forward_and_elements_matches_quint_spec_forward_replaces_sender_with_relay": {
+      "spec": "crates/actor/kernel/specs/interface/selection_forward_and_elements_contract.qnt",
+      "trace": "itf-cache/traces/selection_forward_and_elements_contract/selection_forward_and_elements_matches_quint_spec_forward_replaces_sender_with_relay.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x1303",
+      "max_samples": 40,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "c674229b8c68fca3156c04200824c859877c82622d7a80936f1c5be94992b38a",
+      "itf_json_hash": "b6016a300bbe039c6177fc30cbddf6ef532ef0ff9dece31fc14fb5f50388700c"
+    },
+    "selection_forward_and_elements_contract/selection_forward_and_elements_matches_quint_spec_from_elements_diverges_from_path": {
+      "spec": "crates/actor/kernel/specs/interface/selection_forward_and_elements_contract.qnt",
+      "trace": "itf-cache/traces/selection_forward_and_elements_contract/selection_forward_and_elements_matches_quint_spec_from_elements_diverges_from_path.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x1303",
+      "max_samples": 40,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "c674229b8c68fca3156c04200824c859877c82622d7a80936f1c5be94992b38a",
+      "itf_json_hash": "0b835de0fd17480c7d22182d7325ee8b05476d753a68c426384e953cc89c4b33"
+    },
+    "selection_forward_and_elements_contract/selection_forward_and_elements_matches_quint_spec_serialization_drops_elements": {
+      "spec": "crates/actor/kernel/specs/interface/selection_forward_and_elements_contract.qnt",
+      "trace": "itf-cache/traces/selection_forward_and_elements_contract/selection_forward_and_elements_matches_quint_spec_serialization_drops_elements.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x1303",
+      "max_samples": 40,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "c674229b8c68fca3156c04200824c859877c82622d7a80936f1c5be94992b38a",
+      "itf_json_hash": "db26b9f054a6c41d58f28788da00865f99594cd3854397ceaf8f676e44640d44"
+    }
+  }
+}

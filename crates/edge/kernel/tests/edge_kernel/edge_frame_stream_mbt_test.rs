@@ -239,7 +239,7 @@ fn edge_frame_stream_cached_itf_positive_negative_and_tamper_checks() {
     fs::copy(repo_root.join(rel), &dst).expect("copy file");
     dst
   };
-  let _manifest = copy_rel("itf-cache/manifest.json");
+  let _manifest = copy_rel("itf-cache/manifests/edge_frame_stream.json");
   let qnt_copy = copy_rel("crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt");
   let trace_copy = copy_rel("itf-cache/traces/edge_frame_stream/init.itf.json");
 

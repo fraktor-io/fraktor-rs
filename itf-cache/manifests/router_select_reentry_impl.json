@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "router_select_reentry_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt",
+      "trace": "itf-cache/traces/router_select_reentry_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "18591a4bfcb5ad12bae972c078e32312cc8394cff9229c5b5a10df5ff08c5b7d",
+      "itf_json_hash": "84f8afe21cb0b3f6a168027f95af121a5dd2ee34ce610bd6f80dcb4ea4071a31"
+    },
+    "router_select_reentry_impl/router_select_reentry_mbt_broadcast-drops-all": {
+      "spec": "crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt",
+      "trace": "itf-cache/traces/router_select_reentry_impl/router_select_reentry_mbt_broadcast-drops-all.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "18591a4bfcb5ad12bae972c078e32312cc8394cff9229c5b5a10df5ff08c5b7d",
+      "itf_json_hash": "5cec148a63794fd06a63945587aafa863289013f93c91c54c1b1fadaeefd01a4"
+    },
+    "router_select_reentry_impl/router_select_reentry_mbt_drop-under-the-lock": {
+      "spec": "crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt",
+      "trace": "itf-cache/traces/router_select_reentry_impl/router_select_reentry_mbt_drop-under-the-lock.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "18591a4bfcb5ad12bae972c078e32312cc8394cff9229c5b5a10df5ff08c5b7d",
+      "itf_json_hash": "5d1a956520f700557fb28785de43194678ea0dbe49ba37db299ad1b182b62a41"
+    },
+    "router_select_reentry_impl/router_select_reentry_mbt_nested-send-lost": {
+      "spec": "crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt",
+      "trace": "itf-cache/traces/router_select_reentry_impl/router_select_reentry_mbt_nested-send-lost.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "18591a4bfcb5ad12bae972c078e32312cc8394cff9229c5b5a10df5ff08c5b7d",
+      "itf_json_hash": "70b62d4d72f93e0c9dda530e0bfcfe9dc41b4ab4d420f184721925cb7bc436c1"
+    },
+    "router_select_reentry_impl/router_select_reentry_mbt_no-routee-silent-drop": {
+      "spec": "crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt",
+      "trace": "itf-cache/traces/router_select_reentry_impl/router_select_reentry_mbt_no-routee-silent-drop.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "18591a4bfcb5ad12bae972c078e32312cc8394cff9229c5b5a10df5ff08c5b7d",
+      "itf_json_hash": "9a7dd28af4ac0a9952f5caba99a69ba937860f9605df2323356d7aba7c03617a"
+    },
+    "router_select_reentry_impl/router_select_reentry_mbt_select-under-the-lock": {
+      "spec": "crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt",
+      "trace": "itf-cache/traces/router_select_reentry_impl/router_select_reentry_mbt_select-under-the-lock.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "18591a4bfcb5ad12bae972c078e32312cc8394cff9229c5b5a10df5ff08c5b7d",
+      "itf_json_hash": "daefe967989d64348009e110cf18a0b0ae387b51094dbeb218926ed9701ae528"
+    }
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "log_stack_trace_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
+      "trace": "itf-cache/traces/log_stack_trace_contract/init.itf.json",
+      "kind": "run",
+      "main": "log_stack_trace_contract",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2743",
+      "max_samples": 5,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "02f02fc2a31b9cc89f9e984bd4b78b63306ff1ccb5a1dd300aa4616f20cbd751",
+      "itf_json_hash": "d833d5bc602a16880c522e366ebab86777c31ed9d4f452f91c41504282cc34a7"
+    },
+    "log_stack_trace_contract/mutantValueBeforeWrapper": {
+      "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
+      "trace": "itf-cache/traces/log_stack_trace_contract/mutantValueBeforeWrapper.itf.json",
+      "kind": "run",
+      "main": "log_stack_trace_contract",
+      "init": "init",
+      "step": "mutantValueBeforeWrapper",
+      "seed": "0x2743",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "02f02fc2a31b9cc89f9e984bd4b78b63306ff1ccb5a1dd300aa4616f20cbd751",
+      "itf_json_hash": "2c52f221c7889b3234f76c5fcb0e8aba6412e59212a3d90b70dfe465030f23a0"
+    },
+    "log_stack_trace_contract/mutantValueBeforeWrapperTest": {
+      "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
+      "trace": "itf-cache/traces/log_stack_trace_contract/mutantValueBeforeWrapperTest.itf.json",
+      "kind": "test",
+      "test": "mutantValueBeforeWrapperTest",
+      "seed": "0x2439",
+      "max_samples": 1,
+      "qnt_closure_hash": "02f02fc2a31b9cc89f9e984bd4b78b63306ff1ccb5a1dd300aa4616f20cbd751",
+      "itf_json_hash": "fc42151086714a5e1614f775766dae27b4698ccc3d0a6481be668128d6130461"
+    },
+    "log_stack_trace_contract/noStackTraceTest": {
+      "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
+      "trace": "itf-cache/traces/log_stack_trace_contract/noStackTraceTest.itf.json",
+      "kind": "test",
+      "test": "noStackTraceTest",
+      "seed": "0x2439",
+      "max_samples": 1,
+      "qnt_closure_hash": "02f02fc2a31b9cc89f9e984bd4b78b63306ff1ccb5a1dd300aa4616f20cbd751",
+      "itf_json_hash": "e460b91a6987946d1c6cd7f0ea736811e3c0c0367cf46be4b1d140c40822f613"
+    },
+    "log_stack_trace_contract/wrapperTest": {
+      "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
+      "trace": "itf-cache/traces/log_stack_trace_contract/wrapperTest.itf.json",
+      "kind": "test",
+      "test": "wrapperTest",
+      "seed": "0x2439",
+      "max_samples": 1,
+      "qnt_closure_hash": "02f02fc2a31b9cc89f9e984bd4b78b63306ff1ccb5a1dd300aa4616f20cbd751",
+      "itf_json_hash": "21ce0e501c038d17688bb862e8ed305d8c0ad8baa9a450d20cfb8bf3b99b3049"
+    }
+  }
+}

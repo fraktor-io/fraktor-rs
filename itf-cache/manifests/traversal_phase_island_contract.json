@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "traversal_phase_island_contract/asyncFlowTest": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/asyncFlowTest.itf.json",
+      "kind": "test",
+      "test": "asyncFlowTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "3c09bd0b1f1a45b6dfc503babaeadf119a12bb49fcdef6dd5c7f606ed7b95bac"
+    },
+    "traversal_phase_island_contract/dispatcherFlowTest": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/dispatcherFlowTest.itf.json",
+      "kind": "test",
+      "test": "dispatcherFlowTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "ca988d1310e3458c3f0cdfc1ca599f91927db169f29ef38a3c7195e2ead2d768"
+    },
+    "traversal_phase_island_contract/emptyDefaultIslandMissingDispatcherTest": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/emptyDefaultIslandMissingDispatcherTest.itf.json",
+      "kind": "test",
+      "test": "emptyDefaultIslandMissingDispatcherTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "c323d8d5cb5dba74e618c1dd9f3a9e0bfd5a185a35a714768e9820a99ad4e5c3"
+    },
+    "traversal_phase_island_contract/emptyDefaultIslandRunsTest": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/emptyDefaultIslandRunsTest.itf.json",
+      "kind": "test",
+      "test": "emptyDefaultIslandRunsTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "73d31fd5cf4a1b0b63e3b512cce3cdd4e66d7ac7c6275ece767888e64b087972"
+    },
+    "traversal_phase_island_contract/failingFactoryTest": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/failingFactoryTest.itf.json",
+      "kind": "test",
+      "test": "failingFactoryTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "82eb5d17ff4284791c4a798ef1a938ed9b132980c0320f486ad789550d2a97e6"
+    },
+    "traversal_phase_island_contract/fusedStreamTest": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/fusedStreamTest.itf.json",
+      "kind": "test",
+      "test": "fusedStreamTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "b3afe8d6918ae3d4d566e00fafd7f579da004aa725bd1befcb4bfd121aef35ba"
+    },
+    "traversal_phase_island_contract/independentStreamsTest": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/independentStreamsTest.itf.json",
+      "kind": "test",
+      "test": "independentStreamsTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "30ca79f88fdf55a5ba8bdda0aeaf8a5a73a4e7a38897aae822ef0fa03422514b"
+    },
+    "traversal_phase_island_contract/init": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "af226f151aef62b2ff32176f4346bfa8bd8fd744b21cdbddf4d4caef1ab52657"
+    },
+    "traversal_phase_island_contract/mappedValueTest": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/mappedValueTest.itf.json",
+      "kind": "test",
+      "test": "mappedValueTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "7d0e17a58bdc295dee16944c94ae150bb266cda5a7dc3fe240159042c1d7df7a"
+    },
+    "traversal_phase_island_contract/mutant/AttributedFlowIsFusedMutant": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/mutant/AttributedFlowIsFusedMutant.itf.json",
+      "kind": "test",
+      "test": "dispatcherFlowTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "d61d26cff13892de1cf5fa4f83cb7a781157c2a987596b76c7ead76beeff4d34"
+    },
+    "traversal_phase_island_contract/mutant/ElementSkipsTheSinkMutant": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/mutant/ElementSkipsTheSinkMutant.itf.json",
+      "kind": "test",
+      "test": "asyncFlowTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "416f2091df4b4de9fb07af8c155643cf5fcced3962465bf4fd25d04e5ba20a7a"
+    },
+    "traversal_phase_island_contract/mutant/FailedVisitRunsIslandsMutant": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/mutant/FailedVisitRunsIslandsMutant.itf.json",
+      "kind": "test",
+      "test": "failingFactoryTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "d4ca538df7e8c254a369d5078dcda1ac0656bcc8316f8fc4206de96f20a643e9"
+    },
+    "traversal_phase_island_contract/mutant/KeepRightKeepsBothMutant": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/mutant/KeepRightKeepsBothMutant.itf.json",
+      "kind": "test",
+      "test": "dispatcherFlowTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "5c0ecce88b1613af25f084f2bd40a87c3756664a4724ea3c075121cba6f88fb3"
+    },
+    "traversal_phase_island_contract/mutant/SealTakesNestedIslandsMutant": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/mutant/SealTakesNestedIslandsMutant.itf.json",
+      "kind": "test",
+      "test": "nestedIslandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "f41698c2b9b1650a758dd5e06042b6491b8bbc4dffbb363dd9d1f20c61f04dd9"
+    },
+    "traversal_phase_island_contract/mutant/ShutdownDuringVisitIsMissedMutant": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/mutant/ShutdownDuringVisitIsMissedMutant.itf.json",
+      "kind": "test",
+      "test": "shutdownDuringVisitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "a12c2d103f97b74dd4f72a3704ccd61fff8e548fe059f7e050ec0e5331596305"
+    },
+    "traversal_phase_island_contract/mutant/SkipEmptyDefaultIslandMutant": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/mutant/SkipEmptyDefaultIslandMutant.itf.json",
+      "kind": "test",
+      "test": "emptyDefaultIslandMissingDispatcherTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "7abed3b79c585340811eed1076c7cf7ce492ba8e5b16797c45340748de0751c8"
+    },
+    "traversal_phase_island_contract/nestedIslandTest": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/nestedIslandTest.itf.json",
+      "kind": "test",
+      "test": "nestedIslandTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "b344d40159974aa877dc249b9581568b45526274f3d4c96d28fd2e46eeb3e50c"
+    },
+    "traversal_phase_island_contract/shutdownDuringVisitTest": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/shutdownDuringVisitTest.itf.json",
+      "kind": "test",
+      "test": "shutdownDuringVisitTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "20a3c2e1466a2eb999dc3f355cc2e29585a666f0f8bf8f81517c4ee2c42e00f2"
+    },
+    "traversal_phase_island_contract/shutdownStopsTheStreamTest": {
+      "spec": "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt",
+      "trace": "itf-cache/traces/traversal_phase_island_contract/shutdownStopsTheStreamTest.itf.json",
+      "kind": "test",
+      "test": "shutdownStopsTheStreamTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "87e250be267422292968137904f6b569a95ca18894480bd6b23cbf04dfebf762",
+      "itf_json_hash": "fe5144560dcbd31fb6b9296319d0e468648eed1c7c7f2c64dedee239f3078f57"
+    }
+  }
+}

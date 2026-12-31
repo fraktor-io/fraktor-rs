@@ -1096,12 +1096,14 @@ class CiWorkflowWiringTests(unittest.TestCase):
         self.assertFalse(self._runs("quint", mg_ctx))
 
     def test_itf_cache_paths_are_not_docs_only_and_trigger_check_tools(self) -> None:
-        paths = ["itf-cache/manifest.json", "itf-cache/traces/demo/init.itf.json"]
-        self.assertFalse(mod.docs_only("pull_request", paths, base_ref="main"))
-        self.assertTrue(mod.run_check_tools("pull_request", paths, base_ref="main"))
-        self.assertFalse(mod.needs_quint_pr_checks("pull_request", paths, base_ref="main"))
-        selection = mod.select_pr_ci_jobs("pull_request", paths, base_ref="main")
-        self.assertEqual(selection, {job: False for job in mod.HEAVY_JOBS})
+        manifest, trace = "itf-cache/manifests/demo.json", "itf-cache/traces/demo/init.itf.json"
+        for paths in ([manifest], [trace], [manifest, trace]):
+            with self.subTest(paths=paths):
+                self.assertFalse(mod.docs_only("pull_request", paths, base_ref="main"))
+                self.assertTrue(mod.run_check_tools("pull_request", paths, base_ref="main"))
+                self.assertFalse(mod.needs_quint_pr_checks("pull_request", paths, base_ref="main"))
+                selection = mod.select_pr_ci_jobs("pull_request", paths, base_ref="main")
+                self.assertEqual(selection, {job: False for job in mod.HEAVY_JOBS})
 
     def test_quint_pr_checks_runs_only_when_spec_or_fixture_inputs_change(self) -> None:
         self.assertFalse(mod.needs_quint_pr_checks("pull_request", ["crates/actor/kernel/src/lib.rs"], base_ref="main"))
@@ -1384,7 +1386,7 @@ class RunCheckToolsSelectionTests(unittest.TestCase):
             "ledger/nodes.yaml",
             "ledger/tools/ledger_scala_cases.py",
             "ledger/mbt-targets/actor.json",
-            "itf-cache/manifest.json",
+            "itf-cache/manifests/demo.json",
             " docs/verification/public-api-coverage.tsv",
             "crates//src/file.rs",
             "crates/./src/file.rs",

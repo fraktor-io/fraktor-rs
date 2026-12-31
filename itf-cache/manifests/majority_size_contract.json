@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "majority_size_contract/additionalAndMinCapTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt",
+      "trace": "itf-cache/traces/majority_size_contract/additionalAndMinCapTest.itf.json",
+      "kind": "test",
+      "main": "majority_size_contract",
+      "test": "additionalAndMinCapTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "ce58aa396499352ca924e56d82a5b9994820206c6ca735e6395423c9034d641a",
+      "itf_json_hash": "61bffb65e6e1d1691da61e7015c6b5b71fb1635beb4ae4b9e37e7c90d1c97d97"
+    },
+    "majority_size_contract/additionalTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt",
+      "trace": "itf-cache/traces/majority_size_contract/additionalTest.itf.json",
+      "kind": "test",
+      "main": "majority_size_contract",
+      "test": "additionalTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "ce58aa396499352ca924e56d82a5b9994820206c6ca735e6395423c9034d641a",
+      "itf_json_hash": "74d0a324cb1b18636d3aefca5ffe9e55a2fa619f3d3f0133981f0a34eeeed590"
+    },
+    "majority_size_contract/init": {
+      "spec": "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt",
+      "trace": "itf-cache/traces/majority_size_contract/init.itf.json",
+      "kind": "run",
+      "main": "majority_size_contract",
+      "init": "init",
+      "step": "step",
+      "seed": "0x884",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "ce58aa396499352ca924e56d82a5b9994820206c6ca735e6395423c9034d641a",
+      "itf_json_hash": "1aa12f312f75b89effc9cdc16b9b77beef8d20f9e807de5b6bfb2a070b6d1481"
+    },
+    "majority_size_contract/minCapTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt",
+      "trace": "itf-cache/traces/majority_size_contract/minCapTest.itf.json",
+      "kind": "test",
+      "main": "majority_size_contract",
+      "test": "minCapTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "ce58aa396499352ca924e56d82a5b9994820206c6ca735e6395423c9034d641a",
+      "itf_json_hash": "537a64fe58d5b00fdbbf8813f456862057ca1933931d090b3ec31329e23b56a5"
+    },
+    "majority_size_contract/mutantAdditionalIsLostTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt",
+      "trace": "itf-cache/traces/majority_size_contract/mutantAdditionalIsLostTest.itf.json",
+      "kind": "test",
+      "main": "majority_size_contract",
+      "test": "mutantAdditionalIsLostTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "ce58aa396499352ca924e56d82a5b9994820206c6ca735e6395423c9034d641a",
+      "itf_json_hash": "eaf0957f5c08aa8f42366cc215d6af30230156afdd196480938c44097aa63307"
+    },
+    "majority_size_contract/mutantCapExceedsNodesTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt",
+      "trace": "itf-cache/traces/majority_size_contract/mutantCapExceedsNodesTest.itf.json",
+      "kind": "test",
+      "main": "majority_size_contract",
+      "test": "mutantCapExceedsNodesTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "ce58aa396499352ca924e56d82a5b9994820206c6ca735e6395423c9034d641a",
+      "itf_json_hash": "e87fecd9a317f92c927ab8336d0bf918a23d48a868ffd078adca273e7c2b8bfa"
+    },
+    "majority_size_contract/mutantHalfIsEnoughTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt",
+      "trace": "itf-cache/traces/majority_size_contract/mutantHalfIsEnoughTest.itf.json",
+      "kind": "test",
+      "main": "majority_size_contract",
+      "test": "mutantHalfIsEnoughTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "ce58aa396499352ca924e56d82a5b9994820206c6ca735e6395423c9034d641a",
+      "itf_json_hash": "4e19cbd8ae7f13e2ee00997c7646d987f7d2cc7e6a61e8f39491af9cc5ab37e3"
+    },
+    "majority_size_contract/mutantSumIsClampedTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt",
+      "trace": "itf-cache/traces/majority_size_contract/mutantSumIsClampedTest.itf.json",
+      "kind": "test",
+      "main": "majority_size_contract",
+      "test": "mutantSumIsClampedTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "ce58aa396499352ca924e56d82a5b9994820206c6ca735e6395423c9034d641a",
+      "itf_json_hash": "f8d2c1ca52ba6f7763086b2c5cf886b270c0bd39f64573d45ab489afafbadd90"
+    },
+    "majority_size_contract/wrapTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt",
+      "trace": "itf-cache/traces/majority_size_contract/wrapTest.itf.json",
+      "kind": "test",
+      "main": "majority_size_contract",
+      "test": "wrapTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "ce58aa396499352ca924e56d82a5b9994820206c6ca735e6395423c9034d641a",
+      "itf_json_hash": "002664f17362135bae4857d485a18f998246d6bea213f131437c7a667015ceef"
+    }
+  }
+}

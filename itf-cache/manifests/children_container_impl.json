@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "children_container_impl/children_container_rejects_each_mutant_commit-noted-skips-hidden-state": {
+      "spec": "crates/actor/kernel/specs/impl/children_container_impl.qnt",
+      "trace": "itf-cache/traces/children_container_impl/children_container_rejects_each_mutant_commit-noted-skips-hidden-state.itf.json",
+      "kind": "run",
+      "main": "children_container",
+      "seed": "0x2293",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "fe50e8ff1750fcc910a9edcae012f0f86014af4d6e19a48081a3d8180d0ccbcf",
+      "itf_json_hash": "496f7814eda308256d006d25f2ae114b30348ec70d58b2b67e949770ba07e06e"
+    },
+    "children_container_impl/children_container_rejects_each_mutant_remove-completes-wait-while-dying-remains": {
+      "spec": "crates/actor/kernel/specs/impl/children_container_impl.qnt",
+      "trace": "itf-cache/traces/children_container_impl/children_container_rejects_each_mutant_remove-completes-wait-while-dying-remains.itf.json",
+      "kind": "run",
+      "main": "children_container",
+      "seed": "0x2293",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "fe50e8ff1750fcc910a9edcae012f0f86014af4d6e19a48081a3d8180d0ccbcf",
+      "itf_json_hash": "5766f3ffb975b6fdaaef2dbf3889ff249beba28f28b38e35a09774ffe8337f84"
+    },
+    "children_container_impl/children_container_rejects_each_mutant_terminating-parent-allows-reserve": {
+      "spec": "crates/actor/kernel/specs/impl/children_container_impl.qnt",
+      "trace": "itf-cache/traces/children_container_impl/children_container_rejects_each_mutant_terminating-parent-allows-reserve.itf.json",
+      "kind": "run",
+      "main": "children_container",
+      "seed": "0x2293",
+      "max_samples": 120,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "fe50e8ff1750fcc910a9edcae012f0f86014af4d6e19a48081a3d8180d0ccbcf",
+      "itf_json_hash": "bb3b4af338d0bb93a2c456f38eb9c4907775e0c844ae10c348f958b1607b9690"
+    },
+    "children_container_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/children_container_impl.qnt",
+      "trace": "itf-cache/traces/children_container_impl/init.itf.json",
+      "kind": "run",
+      "main": "children_container",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "fe50e8ff1750fcc910a9edcae012f0f86014af4d6e19a48081a3d8180d0ccbcf",
+      "itf_json_hash": "885304d892de3a6f108eca06890f68205778d5218fff430b699890582b1ff4c4"
+    }
+  }
+}

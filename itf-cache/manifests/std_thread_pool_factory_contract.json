@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "std_thread_pool_factory_contract/init": {
+      "spec": "crates/actor/adaptor-std/specs/interface/std_thread_pool_factory_contract.qnt",
+      "trace": "itf-cache/traces/std_thread_pool_factory_contract/init.itf.json",
+      "kind": "run",
+      "main": "std_thread_pool_factory",
+      "init": "init",
+      "seed": "0x101",
+      "max_samples": 200,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "897b3ed672fc5bf122b646a288431e08a319dafd0a265e84f101434c68352655",
+      "itf_json_hash": "9a680537c5c6baf87f7be6959ae8313c1c4e5928fab6b9a59a0bfd4fbb2d9b41"
+    },
+    "std_thread_pool_factory_contract/initBroken": {
+      "spec": "crates/actor/adaptor-std/specs/interface/std_thread_pool_factory_contract.qnt",
+      "trace": "itf-cache/traces/std_thread_pool_factory_contract/initBroken.itf.json",
+      "kind": "run",
+      "main": "std_thread_pool_factory",
+      "init": "initBroken",
+      "seed": "0x101",
+      "max_samples": 300,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "897b3ed672fc5bf122b646a288431e08a319dafd0a265e84f101434c68352655",
+      "itf_json_hash": "34180ebfcded004a3d389c5f351da80489878daa87a4d3627b556c900706a807"
+    }
+  }
+}

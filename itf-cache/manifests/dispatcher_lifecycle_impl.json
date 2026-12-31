@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "dispatcher_lifecycle_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_lifecycle_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "bf3e6d7c936cdc292d6e95efa0502339ffa91303d1f4d5f111714ff9106a2711",
+      "itf_json_hash": "7b6dd74be4ed9dfb6653af7e6fe7dd4f2a39b8173157a67fbf397c0cd7f4a61e"
+    },
+    "dispatcher_lifecycle_impl/initGoneWithSystem": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_lifecycle_impl/initGoneWithSystem.itf.json",
+      "kind": "run",
+      "init": "initGoneWithSystem",
+      "seed": "0x2699",
+      "max_samples": 63,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "bf3e6d7c936cdc292d6e95efa0502339ffa91303d1f4d5f111714ff9106a2711",
+      "itf_json_hash": "2b1cbaafbfe2d013c19db5b9b2f94cee88d2e87ff14165205f49c4c8c42564b8"
+    },
+    "dispatcher_lifecycle_impl/initGoneWithSystem__keptStep": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_lifecycle_impl/initGoneWithSystem__keptStep.itf.json",
+      "kind": "run",
+      "init": "initGoneWithSystem",
+      "step": "keptStep",
+      "seed": "0x2699",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "bf3e6d7c936cdc292d6e95efa0502339ffa91303d1f4d5f111714ff9106a2711",
+      "itf_json_hash": "dae0089b3749b78866da862f75a53bff0813d23f9325fd58fcfb98722de5678a"
+    },
+    "dispatcher_lifecycle_impl/initTaskHoldsNothing": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_lifecycle_impl/initTaskHoldsNothing.itf.json",
+      "kind": "run",
+      "init": "initTaskHoldsNothing",
+      "seed": "0x2699",
+      "max_samples": 63,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "bf3e6d7c936cdc292d6e95efa0502339ffa91303d1f4d5f111714ff9106a2711",
+      "itf_json_hash": "f5882cbcfd6e3a80106f2dc0adf95ed7a0b1b4264609ade6b5c9197f01f87499"
+    },
+    "dispatcher_lifecycle_impl/initTaskHoldsNothing__keptStep": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_lifecycle_impl/initTaskHoldsNothing__keptStep.itf.json",
+      "kind": "run",
+      "init": "initTaskHoldsNothing",
+      "step": "keptStep",
+      "seed": "0x2699",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "bf3e6d7c936cdc292d6e95efa0502339ffa91303d1f4d5f111714ff9106a2711",
+      "itf_json_hash": "226074d81492f511d4d373460d0ef64ad442bc9bd97b298a109ea8bd56359b1b"
+    },
+    "dispatcher_lifecycle_impl/keptStep": {
+      "spec": "crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt",
+      "trace": "itf-cache/traces/dispatcher_lifecycle_impl/keptStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "keptStep",
+      "seed": "0x2699",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "bf3e6d7c936cdc292d6e95efa0502339ffa91303d1f4d5f111714ff9106a2711",
+      "itf_json_hash": "c319be2b840ead393c8602e5a30022d2ca39588adc64cae27100acf1f440dca9"
+    }
+  }
+}

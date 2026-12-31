@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "graph_dsl_topology_contract/everyPortStaysOpenTest": {
+      "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+      "trace": "itf-cache/traces/graph_dsl_topology_contract/everyPortStaysOpenTest.itf.json",
+      "kind": "test",
+      "test": "everyPortStaysOpenTest",
+      "seed": "0x3588",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9aa675c174580e819cb95fae8ee78f9d4ab7498f956715e11a8bc1dbe6498ba",
+      "itf_json_hash": "1b4130e9cde2c4055a20e654ba1835da6215694c63a912e138d998876ce65d94"
+    },
+    "graph_dsl_topology_contract/fullFanInTest": {
+      "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+      "trace": "itf-cache/traces/graph_dsl_topology_contract/fullFanInTest.itf.json",
+      "kind": "test",
+      "test": "fullFanInTest",
+      "seed": "0x3588",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9aa675c174580e819cb95fae8ee78f9d4ab7498f956715e11a8bc1dbe6498ba",
+      "itf_json_hash": "2d12c6fd60faa3f3c56d986a6f8ac2a3acffd167e29f431e0e6b52a8e4413891"
+    },
+    "graph_dsl_topology_contract/fullFanOutTest": {
+      "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+      "trace": "itf-cache/traces/graph_dsl_topology_contract/fullFanOutTest.itf.json",
+      "kind": "test",
+      "test": "fullFanOutTest",
+      "seed": "0x3588",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9aa675c174580e819cb95fae8ee78f9d4ab7498f956715e11a8bc1dbe6498ba",
+      "itf_json_hash": "24c2e146196cb6242ac9e4bf9d4d670203adbacf8ea2f9f6e6d8b4c31edb32e0"
+    },
+    "graph_dsl_topology_contract/hiddenOpenPortIsRefusedTest": {
+      "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+      "trace": "itf-cache/traces/graph_dsl_topology_contract/hiddenOpenPortIsRefusedTest.itf.json",
+      "kind": "test",
+      "test": "hiddenOpenPortIsRefusedTest",
+      "seed": "0x3588",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9aa675c174580e819cb95fae8ee78f9d4ab7498f956715e11a8bc1dbe6498ba",
+      "itf_json_hash": "42e2fa159088fdc4d1c908f94969a0f836998f55d7f2540d46e15c33f97c21e6"
+    },
+    "graph_dsl_topology_contract/mutantDoubleWireTest": {
+      "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+      "trace": "itf-cache/traces/graph_dsl_topology_contract/mutantDoubleWireTest.itf.json",
+      "kind": "test",
+      "test": "mutantDoubleWireTest",
+      "seed": "0x3588",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9aa675c174580e819cb95fae8ee78f9d4ab7498f956715e11a8bc1dbe6498ba",
+      "itf_json_hash": "d9b05b050f5c7b8081ebbd5165b68a2162997731700207833c9e2ac792a6d353"
+    },
+    "graph_dsl_topology_contract/mutantFullMergeIsNotWiredTest": {
+      "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+      "trace": "itf-cache/traces/graph_dsl_topology_contract/mutantFullMergeIsNotWiredTest.itf.json",
+      "kind": "test",
+      "test": "mutantFullMergeIsNotWiredTest",
+      "seed": "0x3588",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9aa675c174580e819cb95fae8ee78f9d4ab7498f956715e11a8bc1dbe6498ba",
+      "itf_json_hash": "6aca3b2928f15ee6954424eb2cbe76f9e5ad4624922b021aeaf75591cd31ff53"
+    },
+    "graph_dsl_topology_contract/mutantHiddenOpenPortTest": {
+      "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+      "trace": "itf-cache/traces/graph_dsl_topology_contract/mutantHiddenOpenPortTest.itf.json",
+      "kind": "test",
+      "test": "mutantHiddenOpenPortTest",
+      "seed": "0x3588",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9aa675c174580e819cb95fae8ee78f9d4ab7498f956715e11a8bc1dbe6498ba",
+      "itf_json_hash": "2d1d8ced6c20f5ffae689e56ffa6c81f7b988c1c5648562708dfc50100edcb52"
+    },
+    "graph_dsl_topology_contract/mutantInletFirstTest": {
+      "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+      "trace": "itf-cache/traces/graph_dsl_topology_contract/mutantInletFirstTest.itf.json",
+      "kind": "test",
+      "test": "mutantInletFirstTest",
+      "seed": "0x3588",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9aa675c174580e819cb95fae8ee78f9d4ab7498f956715e11a8bc1dbe6498ba",
+      "itf_json_hash": "e4cb3f7b1fd9bd6791d8c87d50c0caf5a4e9f6e2bb68a3a3dc28cbdd7794cb52"
+    },
+    "graph_dsl_topology_contract/mutantPoisonedTest": {
+      "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+      "trace": "itf-cache/traces/graph_dsl_topology_contract/mutantPoisonedTest.itf.json",
+      "kind": "test",
+      "test": "mutantPoisonedTest",
+      "seed": "0x3588",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9aa675c174580e819cb95fae8ee78f9d4ab7498f956715e11a8bc1dbe6498ba",
+      "itf_json_hash": "474105166ba03d59cd9ddbcb1aa0434ff8154c8b16db9d709e7372b695815f74"
+    },
+    "graph_dsl_topology_contract/reverseArrowsFromATakenOutletTest": {
+      "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+      "trace": "itf-cache/traces/graph_dsl_topology_contract/reverseArrowsFromATakenOutletTest.itf.json",
+      "kind": "test",
+      "test": "reverseArrowsFromATakenOutletTest",
+      "seed": "0x3588",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9aa675c174580e819cb95fae8ee78f9d4ab7498f956715e11a8bc1dbe6498ba",
+      "itf_json_hash": "699249e7ace1137b8a1a6d938e8a70acee5d0c991c7c1caadb6cbcea0082e873"
+    },
+    "graph_dsl_topology_contract/reverseArrowsThroughAFanInTest": {
+      "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+      "trace": "itf-cache/traces/graph_dsl_topology_contract/reverseArrowsThroughAFanInTest.itf.json",
+      "kind": "test",
+      "test": "reverseArrowsThroughAFanInTest",
+      "seed": "0x3588",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9aa675c174580e819cb95fae8ee78f9d4ab7498f956715e11a8bc1dbe6498ba",
+      "itf_json_hash": "b5d8f5d82ab447ccd4094369bce62ca63a03511245c017f2ab59b9481792c6bf"
+    },
+    "graph_dsl_topology_contract/wiredPortInTheShapeIsRefusedTest": {
+      "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+      "trace": "itf-cache/traces/graph_dsl_topology_contract/wiredPortInTheShapeIsRefusedTest.itf.json",
+      "kind": "test",
+      "test": "wiredPortInTheShapeIsRefusedTest",
+      "seed": "0x3588",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9aa675c174580e819cb95fae8ee78f9d4ab7498f956715e11a8bc1dbe6498ba",
+      "itf_json_hash": "6a51660b24d6556d1416110a5ad1ffb6d520f15ebc7bc2ced969e8334e435579"
+    },
+    "graph_dsl_topology_contract/wiringGoesOnAfterEveryRefusalTest": {
+      "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+      "trace": "itf-cache/traces/graph_dsl_topology_contract/wiringGoesOnAfterEveryRefusalTest.itf.json",
+      "kind": "test",
+      "test": "wiringGoesOnAfterEveryRefusalTest",
+      "seed": "0x3588",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9aa675c174580e819cb95fae8ee78f9d4ab7498f956715e11a8bc1dbe6498ba",
+      "itf_json_hash": "20e6590b8381a8159de8caceb53ab5826d9477db7147d3eca2affcdf15c78ab6"
+    }
+  }
+}

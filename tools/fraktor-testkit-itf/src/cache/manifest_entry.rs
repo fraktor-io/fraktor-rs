@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::TraceKind;
 
-/// One hash-verified cached ITF trace entry in `itf-cache/manifest.json`.
+/// One hash-verified cached ITF trace entry in `itf-cache/manifests/<spec_stem>.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ManifestEntry {

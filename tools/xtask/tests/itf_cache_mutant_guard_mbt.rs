@@ -173,7 +173,7 @@ impl Repo {
         mutant_id: entry(mutant_id, "secondTest"),
       },
     });
-    repo.write("itf-cache/manifest.json", &manifest.to_string());
+    repo.write("itf-cache/manifests/demo.json", &manifest.to_string());
     repo.arrange("FirstStates", "SecondStates", "BugStates");
     repo
   }
@@ -222,12 +222,12 @@ impl Repo {
       | other => panic!("unknown trace `{other}`"),
     };
     self.write(&trace_of(id), &text);
-    let raw = fs::read_to_string(self.path("itf-cache/manifest.json")).expect("read the manifest");
+    let raw = fs::read_to_string(self.path("itf-cache/manifests/demo.json")).expect("read the manifest");
     let mut manifest: Value = serde_json::from_str(&raw).expect("parse the manifest");
     let stale = trace == "Broken" && id == FIRST;
     let hashed = if stale { "the file before an edit" } else { text.as_str() };
     manifest["entries"][id]["itf_json_hash"] = json!(sha256_hex(hashed.as_bytes()));
-    self.write("itf-cache/manifest.json", &manifest.to_string());
+    self.write("itf-cache/manifests/demo.json", &manifest.to_string());
   }
 
   /// The model's name for the trace file of `id`.
@@ -238,7 +238,7 @@ impl Repo {
     let Ok(trace) = serde_json::from_str::<Value>(&text) else {
       return "Broken".to_owned();
     };
-    let raw = fs::read_to_string(self.path("itf-cache/manifest.json")).expect("read the manifest");
+    let raw = fs::read_to_string(self.path("itf-cache/manifests/demo.json")).expect("read the manifest");
     let manifest: Value = serde_json::from_str(&raw).expect("parse the manifest");
     if manifest["entries"][id]["itf_json_hash"] != json!(sha256_hex(text.as_bytes())) {
       return "Broken".to_owned();

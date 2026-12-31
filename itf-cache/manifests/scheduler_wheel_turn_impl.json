@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "scheduler_wheel_turn_impl/start": {
+      "spec": "crates/actor/kernel/specs/impl/scheduler_wheel_turn_impl.qnt",
+      "trace": "itf-cache/traces/scheduler_wheel_turn_impl/start.itf.json",
+      "kind": "run",
+      "main": "scheduler_wheel_turn_impl",
+      "init": "start",
+      "seed": "0x3067",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "aff1b141941951a225f2c1f9388770b66f2f621a19656ddaade0e165a3ba611e",
+      "itf_json_hash": "fcf15ac5ac39ac0d480eedf2e5f976a390c333808fbe3a624dfd7d8c90b1159f"
+    },
+    "scheduler_wheel_turn_impl/start__mutantStepForgets": {
+      "spec": "crates/actor/kernel/specs/impl/scheduler_wheel_turn_impl.qnt",
+      "trace": "itf-cache/traces/scheduler_wheel_turn_impl/start__mutantStepForgets.itf.json",
+      "kind": "run",
+      "main": "scheduler_wheel_turn_impl",
+      "init": "start",
+      "step": "mutantStepForgets",
+      "seed": "0x3067",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "aff1b141941951a225f2c1f9388770b66f2f621a19656ddaade0e165a3ba611e",
+      "itf_json_hash": "4bafd836251b8f891501445755aafbc7e28e874fd8db67640bcf7fdd20273a25"
+    },
+    "scheduler_wheel_turn_impl/start__mutantStepRestoresAtTheLastTick": {
+      "spec": "crates/actor/kernel/specs/impl/scheduler_wheel_turn_impl.qnt",
+      "trace": "itf-cache/traces/scheduler_wheel_turn_impl/start__mutantStepRestoresAtTheLastTick.itf.json",
+      "kind": "run",
+      "main": "scheduler_wheel_turn_impl",
+      "init": "start",
+      "step": "mutantStepRestoresAtTheLastTick",
+      "seed": "0x3067",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "aff1b141941951a225f2c1f9388770b66f2f621a19656ddaade0e165a3ba611e",
+      "itf_json_hash": "9082e65c69a60788397c57e17982c148ec1cbe9f18b3a700f3335b54976563d4"
+    },
+    "scheduler_wheel_turn_impl/start__mutantStepRunsAllTicks": {
+      "spec": "crates/actor/kernel/specs/impl/scheduler_wheel_turn_impl.qnt",
+      "trace": "itf-cache/traces/scheduler_wheel_turn_impl/start__mutantStepRunsAllTicks.itf.json",
+      "kind": "run",
+      "main": "scheduler_wheel_turn_impl",
+      "init": "start",
+      "step": "mutantStepRunsAllTicks",
+      "seed": "0x3067",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "aff1b141941951a225f2c1f9388770b66f2f621a19656ddaade0e165a3ba611e",
+      "itf_json_hash": "20f8c8ab0ed9496400572ce714eb27d29b31409d50b36675df332ddb1e0379cc"
+    },
+    "scheduler_wheel_turn_impl/start__mutantStepRunsInFilingOrder": {
+      "spec": "crates/actor/kernel/specs/impl/scheduler_wheel_turn_impl.qnt",
+      "trace": "itf-cache/traces/scheduler_wheel_turn_impl/start__mutantStepRunsInFilingOrder.itf.json",
+      "kind": "run",
+      "main": "scheduler_wheel_turn_impl",
+      "init": "start",
+      "step": "mutantStepRunsInFilingOrder",
+      "seed": "0x3067",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "aff1b141941951a225f2c1f9388770b66f2f621a19656ddaade0e165a3ba611e",
+      "itf_json_hash": "7367a26b4a3e3515ac216aed39c7f8b45edaa3d73f980b9ef2a1f9abbfc6a4ce"
+    },
+    "scheduler_wheel_turn_impl/start__mutantStepStepsBeside": {
+      "spec": "crates/actor/kernel/specs/impl/scheduler_wheel_turn_impl.qnt",
+      "trace": "itf-cache/traces/scheduler_wheel_turn_impl/start__mutantStepStepsBeside.itf.json",
+      "kind": "run",
+      "main": "scheduler_wheel_turn_impl",
+      "init": "start",
+      "step": "mutantStepStepsBeside",
+      "seed": "0x3067",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "aff1b141941951a225f2c1f9388770b66f2f621a19656ddaade0e165a3ba611e",
+      "itf_json_hash": "a4ceba8238a11f280da08b224ca6d197193cf1c84edf8c0fa12734d697ced650"
+    }
+  }
+}

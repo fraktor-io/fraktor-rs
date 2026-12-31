@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "persistence_recovery_permitter_contract/fifoGrantAndReturnTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/persistence_recovery_permitter_contract/fifoGrantAndReturnTest.itf.json",
+      "kind": "test",
+      "test": "fifoGrantAndReturnTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21edc0c1d8f393d49c5347662f96198e77573edf67e90f6e67c2b0aa9db3845",
+      "itf_json_hash": "de9ec0cd31742dcf7849eed26c3f878f9aa445b0337cccaca0d7353bcd0752a4"
+    },
+    "persistence_recovery_permitter_contract/init": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/persistence_recovery_permitter_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "a21edc0c1d8f393d49c5347662f96198e77573edf67e90f6e67c2b0aa9db3845",
+      "itf_json_hash": "ec28d72dd20fd463c878f7108380f70b89408f3b218c85889a4aaca25e0fc51e"
+    },
+    "persistence_recovery_permitter_contract/mutant/BugExceedsMaxPermits": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/persistence_recovery_permitter_contract/mutant/BugExceedsMaxPermits.itf.json",
+      "kind": "test",
+      "test": "fifoGrantAndReturnTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21edc0c1d8f393d49c5347662f96198e77573edf67e90f6e67c2b0aa9db3845",
+      "itf_json_hash": "8619dd31639d4c19f076096281c900cd6cfd76bae4af1fa20158b262599dce9c"
+    },
+    "persistence_recovery_permitter_contract/mutant/BugHolderTerminationForgetsRelease": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/persistence_recovery_permitter_contract/mutant/BugHolderTerminationForgetsRelease.itf.json",
+      "kind": "test",
+      "test": "terminateHolderFreesPermitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21edc0c1d8f393d49c5347662f96198e77573edf67e90f6e67c2b0aa9db3845",
+      "itf_json_hash": "30838f56a4bf891e1c16d5bc5958817a0a45539ae86366de8b4d9b917d7576ed"
+    },
+    "persistence_recovery_permitter_contract/mutant/BugPendingTerminationReleasesPermit": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/persistence_recovery_permitter_contract/mutant/BugPendingTerminationReleasesPermit.itf.json",
+      "kind": "test",
+      "test": "terminatePendingDoesNotFreePermitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21edc0c1d8f393d49c5347662f96198e77573edf67e90f6e67c2b0aa9db3845",
+      "itf_json_hash": "48ebed461166f0b388ba751e2bf9906149b418ad6a60d063811b32357b02a5cf"
+    },
+    "persistence_recovery_permitter_contract/terminateHolderFreesPermitTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/persistence_recovery_permitter_contract/terminateHolderFreesPermitTest.itf.json",
+      "kind": "test",
+      "test": "terminateHolderFreesPermitTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21edc0c1d8f393d49c5347662f96198e77573edf67e90f6e67c2b0aa9db3845",
+      "itf_json_hash": "559ef3fc62b7742ff38d8a3ece57950822a446b9bd0299cab4da012ebc745f8e"
+    },
+    "persistence_recovery_permitter_contract/terminatePendingDoesNotFreePermitTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_recovery_permitter_contract.qnt",
+      "trace": "itf-cache/traces/persistence_recovery_permitter_contract/terminatePendingDoesNotFreePermitTest.itf.json",
+      "kind": "test",
+      "test": "terminatePendingDoesNotFreePermitTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "a21edc0c1d8f393d49c5347662f96198e77573edf67e90f6e67c2b0aa9db3845",
+      "itf_json_hash": "61558e4390bfbd3dc6c3b7ed0da961914d5cfdbc1d5df550225883499b6e0819"
+    }
+  }
+}

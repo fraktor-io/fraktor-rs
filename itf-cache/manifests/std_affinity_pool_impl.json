@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "std_affinity_pool_impl/init": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_affinity_pool_impl.qnt",
+      "trace": "itf-cache/traces/std_affinity_pool_impl/init.itf.json",
+      "kind": "run",
+      "main": "std_affinity_pool_impl",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2695",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "73d6ad53288f1e81ad881dfb6b1070afaaff72ccfb05762c7d00568def7353f9",
+      "itf_json_hash": "b29db2c20af4e1ee8327eb974d965c798ff9e56e3232d3c43bcdf500cd9c4573"
+    },
+    "std_affinity_pool_impl/startAbandonOnPanic": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_affinity_pool_impl.qnt",
+      "trace": "itf-cache/traces/std_affinity_pool_impl/startAbandonOnPanic.itf.json",
+      "kind": "run",
+      "main": "std_affinity_pool_impl",
+      "init": "startAbandonOnPanic",
+      "step": "step",
+      "seed": "0x2695",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "73d6ad53288f1e81ad881dfb6b1070afaaff72ccfb05762c7d00568def7353f9",
+      "itf_json_hash": "5734e8f814df71bacc7b44dc7dac15924885ad619f65f87b191041e068953d0a"
+    },
+    "std_affinity_pool_impl/startAcceptAfterShutdown": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_affinity_pool_impl.qnt",
+      "trace": "itf-cache/traces/std_affinity_pool_impl/startAcceptAfterShutdown.itf.json",
+      "kind": "run",
+      "main": "std_affinity_pool_impl",
+      "init": "startAcceptAfterShutdown",
+      "step": "step",
+      "seed": "0x2695",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "73d6ad53288f1e81ad881dfb6b1070afaaff72ccfb05762c7d00568def7353f9",
+      "itf_json_hash": "1a118ca606c541898ab49f53ac5d9435fb4f5afe3fbf8d5c71e961b9ca2023a1"
+    },
+    "std_affinity_pool_impl/startAcceptOverflow": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_affinity_pool_impl.qnt",
+      "trace": "itf-cache/traces/std_affinity_pool_impl/startAcceptOverflow.itf.json",
+      "kind": "run",
+      "main": "std_affinity_pool_impl",
+      "init": "startAcceptOverflow",
+      "step": "step",
+      "seed": "0x2695",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "73d6ad53288f1e81ad881dfb6b1070afaaff72ccfb05762c7d00568def7353f9",
+      "itf_json_hash": "37b0309d6230cd0518fe90fbf688ac50cf5d8fda0dde7e88ac382e7ef8bc2af3"
+    },
+    "std_affinity_pool_impl/startBreakAffinity": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_affinity_pool_impl.qnt",
+      "trace": "itf-cache/traces/std_affinity_pool_impl/startBreakAffinity.itf.json",
+      "kind": "run",
+      "main": "std_affinity_pool_impl",
+      "init": "startBreakAffinity",
+      "step": "step",
+      "seed": "0x2695",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "73d6ad53288f1e81ad881dfb6b1070afaaff72ccfb05762c7d00568def7353f9",
+      "itf_json_hash": "433fefbba4cbbac2b18976fbfe999660a64826c44c36e8ab75608bddab0d2e55"
+    },
+    "std_affinity_pool_impl/startDropOnShutdown": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_affinity_pool_impl.qnt",
+      "trace": "itf-cache/traces/std_affinity_pool_impl/startDropOnShutdown.itf.json",
+      "kind": "run",
+      "main": "std_affinity_pool_impl",
+      "init": "startDropOnShutdown",
+      "step": "step",
+      "seed": "0x2695",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "73d6ad53288f1e81ad881dfb6b1070afaaff72ccfb05762c7d00568def7353f9",
+      "itf_json_hash": "ecfb8a0a1cbe99cb3e4818b509cf1b2edd1169c5f35fbdbb384e21f9c0e39d11"
+    },
+    "std_affinity_pool_impl/startTerminateOnAbruptShutdown": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_affinity_pool_impl.qnt",
+      "trace": "itf-cache/traces/std_affinity_pool_impl/startTerminateOnAbruptShutdown.itf.json",
+      "kind": "run",
+      "main": "std_affinity_pool_impl",
+      "init": "startTerminateOnAbruptShutdown",
+      "step": "step",
+      "seed": "0x2695",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "73d6ad53288f1e81ad881dfb6b1070afaaff72ccfb05762c7d00568def7353f9",
+      "itf_json_hash": "0fe4e11b3c75ec50f6f1b2687fc5c9f5bdeafa92f66bbbf8d04a70c155ef8cbd"
+    }
+  }
+}

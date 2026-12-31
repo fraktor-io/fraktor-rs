@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_default_mailbox_boundary/classicDefaultBalancingTest": {
+      "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/typed_default_mailbox_boundary/classicDefaultBalancingTest.itf.json",
+      "kind": "test",
+      "test": "classicDefaultBalancingTest",
+      "seed": "0x139",
+      "max_samples": 1,
+      "qnt_closure_hash": "cd36c51e1a078699eb4dbf2ae7551af0e89157495dd32e61ec7ee4a5a0efc6a9",
+      "itf_json_hash": "00c1251adb5722e58626e5c7eeded03dd833fb7a104e393006fdfce2035b5391"
+    },
+    "typed_default_mailbox_boundary/classicDefaultBalancingTest_classic-default-rejects-balancing": {
+      "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/typed_default_mailbox_boundary/classicDefaultBalancingTest_classic-default-rejects-balancing.itf.json",
+      "kind": "test",
+      "test": "classicDefaultBalancingTest",
+      "seed": "0x139",
+      "max_samples": 1,
+      "qnt_closure_hash": "cd36c51e1a078699eb4dbf2ae7551af0e89157495dd32e61ec7ee4a5a0efc6a9",
+      "itf_json_hash": "cf0e2e62d60c32ec40d68390bac4af71581e2e9e4d18ed3b832a3e0447c6ee77"
+    },
+    "typed_default_mailbox_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/typed_default_mailbox_boundary/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "cd36c51e1a078699eb4dbf2ae7551af0e89157495dd32e61ec7ee4a5a0efc6a9",
+      "itf_json_hash": "7a8c117a5a3b83dbf8d540b2726229cb32846b4374188a0313f358abf858c365"
+    },
+    "typed_default_mailbox_boundary/typedDefaultBalancingTest": {
+      "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/typed_default_mailbox_boundary/typedDefaultBalancingTest.itf.json",
+      "kind": "test",
+      "test": "typedDefaultBalancingTest",
+      "seed": "0x139",
+      "max_samples": 1,
+      "qnt_closure_hash": "cd36c51e1a078699eb4dbf2ae7551af0e89157495dd32e61ec7ee4a5a0efc6a9",
+      "itf_json_hash": "bc2978639b12a43a5886eb1e64f90789b3a2f85a6a41975ccd777d8916f82bb7"
+    },
+    "typed_default_mailbox_boundary/typedDefaultBalancingTest_typed-default-allows-balancing": {
+      "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/typed_default_mailbox_boundary/typedDefaultBalancingTest_typed-default-allows-balancing.itf.json",
+      "kind": "test",
+      "test": "typedDefaultBalancingTest",
+      "seed": "0x139",
+      "max_samples": 1,
+      "qnt_closure_hash": "cd36c51e1a078699eb4dbf2ae7551af0e89157495dd32e61ec7ee4a5a0efc6a9",
+      "itf_json_hash": "7c33995c11c84d5d05420551279e36fab92b43fba20dc17dfb9c7dd2f9438eb7"
+    },
+    "typed_default_mailbox_boundary/typedDefaultNormalTest": {
+      "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/typed_default_mailbox_boundary/typedDefaultNormalTest.itf.json",
+      "kind": "test",
+      "test": "typedDefaultNormalTest",
+      "seed": "0x139",
+      "max_samples": 1,
+      "qnt_closure_hash": "cd36c51e1a078699eb4dbf2ae7551af0e89157495dd32e61ec7ee4a5a0efc6a9",
+      "itf_json_hash": "70870245c9ada2b488a6402aef1f448e20f5b2557d7951a84a836eb2ae22fb3c"
+    },
+    "typed_default_mailbox_boundary/typedExplicitBoundedBalancingTest": {
+      "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/typed_default_mailbox_boundary/typedExplicitBoundedBalancingTest.itf.json",
+      "kind": "test",
+      "test": "typedExplicitBoundedBalancingTest",
+      "seed": "0x139",
+      "max_samples": 1,
+      "qnt_closure_hash": "cd36c51e1a078699eb4dbf2ae7551af0e89157495dd32e61ec7ee4a5a0efc6a9",
+      "itf_json_hash": "a9a56d2607d9aa778f2fe1a67c887fc7a72048398b8936fb0025c0255a7cc195"
+    },
+    "typed_default_mailbox_boundary/typedExplicitBoundedBalancingTest_the-actor-bounds-the-shared-queue": {
+      "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/typed_default_mailbox_boundary/typedExplicitBoundedBalancingTest_the-actor-bounds-the-shared-queue.itf.json",
+      "kind": "test",
+      "test": "typedExplicitBoundedBalancingTest",
+      "seed": "0x139",
+      "max_samples": 1,
+      "qnt_closure_hash": "cd36c51e1a078699eb4dbf2ae7551af0e89157495dd32e61ec7ee4a5a0efc6a9",
+      "itf_json_hash": "a4a844efef8a2b70d377df26b92e3fcc4c72c30ee93c0fd632cd2a90862d4e11"
+    },
+    "typed_default_mailbox_boundary/typedExplicitUnboundedBalancingTest": {
+      "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/typed_default_mailbox_boundary/typedExplicitUnboundedBalancingTest.itf.json",
+      "kind": "test",
+      "test": "typedExplicitUnboundedBalancingTest",
+      "seed": "0x139",
+      "max_samples": 1,
+      "qnt_closure_hash": "cd36c51e1a078699eb4dbf2ae7551af0e89157495dd32e61ec7ee4a5a0efc6a9",
+      "itf_json_hash": "80cf3bdb5e32ff6b1b8762515df51156ce2fe8fb524a61a7754fb4295ef9941f"
+    },
+    "typed_default_mailbox_boundary/typedExplicitUnboundedBalancingTest_explicit-unbounded-rejects-balancing": {
+      "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/typed_default_mailbox_boundary/typedExplicitUnboundedBalancingTest_explicit-unbounded-rejects-balancing.itf.json",
+      "kind": "test",
+      "test": "typedExplicitUnboundedBalancingTest",
+      "seed": "0x139",
+      "max_samples": 1,
+      "qnt_closure_hash": "cd36c51e1a078699eb4dbf2ae7551af0e89157495dd32e61ec7ee4a5a0efc6a9",
+      "itf_json_hash": "6c7b23b1728ffa9bd9e840fe81ae7ff2476b935381f710c085bc9cd006d99f84"
+    },
+    "typed_default_mailbox_boundary/typedOverrideUnboundedBalancingTest": {
+      "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/typed_default_mailbox_boundary/typedOverrideUnboundedBalancingTest.itf.json",
+      "kind": "test",
+      "test": "typedOverrideUnboundedBalancingTest",
+      "seed": "0x139",
+      "max_samples": 1,
+      "qnt_closure_hash": "cd36c51e1a078699eb4dbf2ae7551af0e89157495dd32e61ec7ee4a5a0efc6a9",
+      "itf_json_hash": "ff142f6e6902ebb0d9a44fca754a4a058cb416fabbfec1a0da28cdcbd5847b7a"
+    },
+    "typed_default_mailbox_boundary/typedOverrideUnboundedBalancingTest_override-unbounded-rejects-balancing": {
+      "spec": "crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt",
+      "trace": "itf-cache/traces/typed_default_mailbox_boundary/typedOverrideUnboundedBalancingTest_override-unbounded-rejects-balancing.itf.json",
+      "kind": "test",
+      "test": "typedOverrideUnboundedBalancingTest",
+      "seed": "0x139",
+      "max_samples": 1,
+      "qnt_closure_hash": "cd36c51e1a078699eb4dbf2ae7551af0e89157495dd32e61ec7ee4a5a0efc6a9",
+      "itf_json_hash": "d08b4fc04a4491d9a2b84c5723d8c1a82fa1759e2428b90fcf9524b917b99a7b"
+    }
+  }
+}

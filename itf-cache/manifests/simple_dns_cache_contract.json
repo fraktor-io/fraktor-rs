@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "simple_dns_cache_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
+      "trace": "itf-cache/traces/simple_dns_cache_contract/init.itf.json",
+      "kind": "run",
+      "main": "simple_dns_cache_contract",
+      "step": "step",
+      "seed": "0x35",
+      "max_samples": 30,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "e22bd655ad8f69ce05ee4d0c22e2cc1993a667626a64eae1d979e5dc80b3ee73"
+    },
+    "simple_dns_cache_contract/mutantHitAtDeadline": {
+      "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
+      "trace": "itf-cache/traces/simple_dns_cache_contract/mutantHitAtDeadline.itf.json",
+      "kind": "run",
+      "main": "simple_dns_cache_contract",
+      "step": "mutantHitAtDeadline",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "94199b74924181315ffa4f44dc36c568d0b120c33f51a10935e7a465d892d5a9"
+    },
+    "simple_dns_cache_contract/mutantIndexKeepsLastKey": {
+      "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
+      "trace": "itf-cache/traces/simple_dns_cache_contract/mutantIndexKeepsLastKey.itf.json",
+      "kind": "run",
+      "main": "simple_dns_cache_contract",
+      "step": "mutantIndexKeepsLastKey",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "6e5d5bcbfc3221508e03321d6976c74eea9d729ec20ea7a39f0c916bad34fa25"
+    },
+    "simple_dns_cache_contract/mutantNeverKeepsEntry": {
+      "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
+      "trace": "itf-cache/traces/simple_dns_cache_contract/mutantNeverKeepsEntry.itf.json",
+      "kind": "run",
+      "main": "simple_dns_cache_contract",
+      "step": "mutantNeverKeepsEntry",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "df8d1992ea23741d5aa4e591beb45cd4718945dc556c7fbfa799e496c5c19eba"
+    },
+    "simple_dns_cache_contract/mutantRequestTypeIgnored": {
+      "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
+      "trace": "itf-cache/traces/simple_dns_cache_contract/mutantRequestTypeIgnored.itf.json",
+      "kind": "run",
+      "main": "simple_dns_cache_contract",
+      "step": "mutantRequestTypeIgnored",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "5e73ffece2a394ba691e4c24e1706764562383a0fe71fb426f2505a92785ebb0"
+    },
+    "simple_dns_cache_contract/mutantSweepEveryKeyOfDeadline": {
+      "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
+      "trace": "itf-cache/traces/simple_dns_cache_contract/mutantSweepEveryKeyOfDeadline.itf.json",
+      "kind": "run",
+      "main": "simple_dns_cache_contract",
+      "step": "mutantSweepEveryKeyOfDeadline",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "2242d5d61361ae7c0f2e72d59b03ee4d1cce49a9c3006faa00a7e5e049ac2010"
+    },
+    "simple_dns_cache_contract/mutantSweepLiveEntry": {
+      "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
+      "trace": "itf-cache/traces/simple_dns_cache_contract/mutantSweepLiveEntry.itf.json",
+      "kind": "run",
+      "main": "simple_dns_cache_contract",
+      "step": "mutantSweepLiveEntry",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "da34c7479a5f083b4d1efda535e0c4b428dd167835c7f232ea83131452dcb736"
+    }
+  }
+}

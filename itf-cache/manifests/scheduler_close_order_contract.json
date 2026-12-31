@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "scheduler_close_order_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/scheduler_close_order_contract.qnt",
+      "trace": "itf-cache/traces/scheduler_close_order_contract/init.itf.json",
+      "kind": "run",
+      "main": "scheduler_close_order",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "aaf5348feaf3817eed0f2d42b865afde7104bd13c5c98e9305896ec0d6d28dab",
+      "itf_json_hash": "504076d43dab4909b14bc120be2a0666ce99009a6f5224ec3858753b227d7f54"
+    },
+    "scheduler_close_order_contract/the_scheduler_closes_where_the_model_closes_it_a-closed-scheduler-accepts": {
+      "spec": "crates/actor/kernel/specs/interface/scheduler_close_order_contract.qnt",
+      "trace": "itf-cache/traces/scheduler_close_order_contract/the_scheduler_closes_where_the_model_closes_it_a-closed-scheduler-accepts.itf.json",
+      "kind": "run",
+      "main": "scheduler_close_order",
+      "init": "init",
+      "seed": "0x2554",
+      "max_samples": 40,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "aaf5348feaf3817eed0f2d42b865afde7104bd13c5c98e9305896ec0d6d28dab",
+      "itf_json_hash": "c5f419962933475cf076999fe2dd4a7e572f99354582f1eb802813012cd21c9e"
+    },
+    "scheduler_close_order_contract/the_scheduler_closes_where_the_model_closes_it_a-panic-skips-the-close": {
+      "spec": "crates/actor/kernel/specs/interface/scheduler_close_order_contract.qnt",
+      "trace": "itf-cache/traces/scheduler_close_order_contract/the_scheduler_closes_where_the_model_closes_it_a-panic-skips-the-close.itf.json",
+      "kind": "run",
+      "main": "scheduler_close_order",
+      "init": "init",
+      "seed": "0x2554",
+      "max_samples": 40,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "aaf5348feaf3817eed0f2d42b865afde7104bd13c5c98e9305896ec0d6d28dab",
+      "itf_json_hash": "61f07f8146e6d2339f488d51d818ad95f5a38188b9ce04600484cadafed6ba21"
+    },
+    "scheduler_close_order_contract/the_scheduler_closes_where_the_model_closes_it_close-drops-the-closing-tasks": {
+      "spec": "crates/actor/kernel/specs/interface/scheduler_close_order_contract.qnt",
+      "trace": "itf-cache/traces/scheduler_close_order_contract/the_scheduler_closes_where_the_model_closes_it_close-drops-the-closing-tasks.itf.json",
+      "kind": "run",
+      "main": "scheduler_close_order",
+      "init": "init",
+      "seed": "0x2554",
+      "max_samples": 300,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "aaf5348feaf3817eed0f2d42b865afde7104bd13c5c98e9305896ec0d6d28dab",
+      "itf_json_hash": "4c401a4151dd9bf3a635a238f65714114851b9a01cfdf55f68cd37f8bfae215b"
+    },
+    "scheduler_close_order_contract/the_scheduler_closes_where_the_model_closes_it_closes-before-the-callbacks": {
+      "spec": "crates/actor/kernel/specs/interface/scheduler_close_order_contract.qnt",
+      "trace": "itf-cache/traces/scheduler_close_order_contract/the_scheduler_closes_where_the_model_closes_it_closes-before-the-callbacks.itf.json",
+      "kind": "run",
+      "main": "scheduler_close_order",
+      "init": "init",
+      "seed": "0x2554",
+      "max_samples": 40,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "aaf5348feaf3817eed0f2d42b865afde7104bd13c5c98e9305896ec0d6d28dab",
+      "itf_json_hash": "2e657a74301df73aa2fdf8b6226a72a44bee16390c535e507ad57a88f5eec36d"
+    },
+    "scheduler_close_order_contract/the_scheduler_closes_where_the_model_closes_it_completes-before-the-close": {
+      "spec": "crates/actor/kernel/specs/interface/scheduler_close_order_contract.qnt",
+      "trace": "itf-cache/traces/scheduler_close_order_contract/the_scheduler_closes_where_the_model_closes_it_completes-before-the-close.itf.json",
+      "kind": "run",
+      "main": "scheduler_close_order",
+      "init": "init",
+      "seed": "0x2554",
+      "max_samples": 300,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "aaf5348feaf3817eed0f2d42b865afde7104bd13c5c98e9305896ec0d6d28dab",
+      "itf_json_hash": "ec6976fe77d189f2cbc456f6a07a9500ce9306d8bb091b51b987a0bf4eb2315c"
+    }
+  }
+}

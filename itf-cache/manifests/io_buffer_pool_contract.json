@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "io_buffer_pool_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/io_buffer_pool_contract.qnt",
+      "trace": "itf-cache/traces/io_buffer_pool_contract/init.itf.json",
+      "kind": "run",
+      "main": "io_buffer_pool_contract",
+      "step": "step",
+      "seed": "0x1756",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "9111325dff7da763438a6206933f2986a82496c8d79429981b7a14e474f14919",
+      "itf_json_hash": "21c078362650b50d69743d0cb52f46f271bd811bc5f74419718dd7c677889e09"
+    },
+    "io_buffer_pool_contract/mutantStepCacheAfterShutdown": {
+      "spec": "crates/actor/kernel/specs/interface/io_buffer_pool_contract.qnt",
+      "trace": "itf-cache/traces/io_buffer_pool_contract/mutantStepCacheAfterShutdown.itf.json",
+      "kind": "run",
+      "main": "io_buffer_pool_contract",
+      "step": "mutantStepCacheAfterShutdown",
+      "seed": "0x1756",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "9111325dff7da763438a6206933f2986a82496c8d79429981b7a14e474f14919",
+      "itf_json_hash": "60d42c52feaea98c6d60f3e1c7cd9a2171c679563714c29dd80d849a4db8a534"
+    },
+    "io_buffer_pool_contract/mutantStepCacheWhenFull": {
+      "spec": "crates/actor/kernel/specs/interface/io_buffer_pool_contract.qnt",
+      "trace": "itf-cache/traces/io_buffer_pool_contract/mutantStepCacheWhenFull.itf.json",
+      "kind": "run",
+      "main": "io_buffer_pool_contract",
+      "step": "mutantStepCacheWhenFull",
+      "seed": "0x1756",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "9111325dff7da763438a6206933f2986a82496c8d79429981b7a14e474f14919",
+      "itf_json_hash": "ba6930cb2895e0435313ad3995bea8d82ed66d87f53a5ec6a6f8c2e8ef753aaa"
+    },
+    "io_buffer_pool_contract/mutantStepFailureKeepsLease": {
+      "spec": "crates/actor/kernel/specs/interface/io_buffer_pool_contract.qnt",
+      "trace": "itf-cache/traces/io_buffer_pool_contract/mutantStepFailureKeepsLease.itf.json",
+      "kind": "run",
+      "main": "io_buffer_pool_contract",
+      "step": "mutantStepFailureKeepsLease",
+      "seed": "0x1756",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "9111325dff7da763438a6206933f2986a82496c8d79429981b7a14e474f14919",
+      "itf_json_hash": "7b3c7b2ad3ab3f126d3dfa3c9c8c113c645b3df3493e9aabe8a9c3599d7edac9"
+    },
+    "io_buffer_pool_contract/mutantStepReuseOldest": {
+      "spec": "crates/actor/kernel/specs/interface/io_buffer_pool_contract.qnt",
+      "trace": "itf-cache/traces/io_buffer_pool_contract/mutantStepReuseOldest.itf.json",
+      "kind": "run",
+      "main": "io_buffer_pool_contract",
+      "step": "mutantStepReuseOldest",
+      "seed": "0x1756",
+      "max_samples": 40,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "9111325dff7da763438a6206933f2986a82496c8d79429981b7a14e474f14919",
+      "itf_json_hash": "098c8e9ec2daa3ad3d980bdbea4fe212358a1605eee4ed119f72b759be5a617f"
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "guardian_startup_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/guardian_startup_contract.qnt",
+      "trace": "itf-cache/traces/guardian_startup_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2065",
+      "max_samples": 120,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "d2e6a221e520b1507dc8b276a2da5fbf7b71c461fb3641951c87d1d097a4765e",
+      "itf_json_hash": "74448c05041b811d01ca30e5c35ef5b7e1caaa02847e96cdddd5e66392a241b7"
+    },
+    "guardian_startup_contract/initForgetsTheEarly": {
+      "spec": "crates/actor-typed/kernel/specs/interface/guardian_startup_contract.qnt",
+      "trace": "itf-cache/traces/guardian_startup_contract/initForgetsTheEarly.itf.json",
+      "kind": "run",
+      "init": "initForgetsTheEarly",
+      "seed": "0x2065",
+      "max_samples": 120,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "d2e6a221e520b1507dc8b276a2da5fbf7b71c461fb3641951c87d1d097a4765e",
+      "itf_json_hash": "a177bbb6991809456b6437e62be96e72e0f5c617bbb0cc5e7dd951850dd9b560"
+    },
+    "guardian_startup_contract/initPutsTheEarlyBehind": {
+      "spec": "crates/actor-typed/kernel/specs/interface/guardian_startup_contract.qnt",
+      "trace": "itf-cache/traces/guardian_startup_contract/initPutsTheEarlyBehind.itf.json",
+      "kind": "run",
+      "init": "initPutsTheEarlyBehind",
+      "seed": "0x2065",
+      "max_samples": 120,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "d2e6a221e520b1507dc8b276a2da5fbf7b71c461fb3641951c87d1d097a4765e",
+      "itf_json_hash": "bac53e512ea4f1d60c762488ad0cd9843411d972ef4dbaa2a260dc239f0414ef"
+    },
+    "guardian_startup_contract/initStartsAtOnce": {
+      "spec": "crates/actor-typed/kernel/specs/interface/guardian_startup_contract.qnt",
+      "trace": "itf-cache/traces/guardian_startup_contract/initStartsAtOnce.itf.json",
+      "kind": "run",
+      "init": "initStartsAtOnce",
+      "seed": "0x2065",
+      "max_samples": 120,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "d2e6a221e520b1507dc8b276a2da5fbf7b71c461fb3641951c87d1d097a4765e",
+      "itf_json_hash": "6531d8c9136fea26bf468b82cd17057b96ae0d5edf214706201a806f7b84e5f4"
+    },
+    "guardian_startup_contract/initWaitsForTheSystem": {
+      "spec": "crates/actor-typed/kernel/specs/interface/guardian_startup_contract.qnt",
+      "trace": "itf-cache/traces/guardian_startup_contract/initWaitsForTheSystem.itf.json",
+      "kind": "run",
+      "init": "initWaitsForTheSystem",
+      "seed": "0x2065",
+      "max_samples": 120,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "d2e6a221e520b1507dc8b276a2da5fbf7b71c461fb3641951c87d1d097a4765e",
+      "itf_json_hash": "5c97b56e42907c025286b2c67f5976e0f7a34f904296c602e4ffe9c961885330"
+    }
+  }
+}

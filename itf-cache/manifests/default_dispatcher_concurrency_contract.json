@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "default_dispatcher_concurrency_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/default_dispatcher_concurrency_contract.qnt",
+      "trace": "itf-cache/traces/default_dispatcher_concurrency_contract/init.itf.json",
+      "kind": "run",
+      "main": "default_dispatcher_concurrency_contract",
+      "init": "init",
+      "seed": "0x3601",
+      "max_samples": 20,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "bf98bc75470a08576a17bcf5f777e13f166682adbce1425dc6ef22a7e702f32a",
+      "itf_json_hash": "050ca7207f3c905c48594df87d58963b8673177adbcb4cd68aafb8e55e1f7369"
+    },
+    "default_dispatcher_concurrency_contract/mutantStepSendWaits": {
+      "spec": "crates/actor/kernel/specs/interface/default_dispatcher_concurrency_contract.qnt",
+      "trace": "itf-cache/traces/default_dispatcher_concurrency_contract/mutantStepSendWaits.itf.json",
+      "kind": "run",
+      "main": "default_dispatcher_concurrency_contract",
+      "step": "mutantStepSendWaits",
+      "seed": "0x3601",
+      "max_samples": 20,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "bf98bc75470a08576a17bcf5f777e13f166682adbce1425dc6ef22a7e702f32a",
+      "itf_json_hash": "e73b8bb28574f832a484f5fca6089c84ecb4113b211892b4bc645f2e081cdbe5"
+    }
+  }
+}

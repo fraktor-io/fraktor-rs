@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "logging_event_message_contract/init": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt",
+      "trace": "itf-cache/traces/logging_event_message_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "55152c26fb9600569f901d9681dc4e08a2a21f15d6e08630480956292ae8725c",
+      "itf_json_hash": "4dc29861bc7a2290fa09960bb109d98fdd8746f236db6cd0de7514c7a9c95841"
+    },
+    "logging_event_message_contract/mutantStepCustomSeesMissingAsEmpty": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt",
+      "trace": "itf-cache/traces/logging_event_message_contract/mutantStepCustomSeesMissingAsEmpty.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepCustomSeesMissingAsEmpty",
+      "seed": "0x2065",
+      "max_samples": 10,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "55152c26fb9600569f901d9681dc4e08a2a21f15d6e08630480956292ae8725c",
+      "itf_json_hash": "2df2a40d0602b9e795a91c4172aeb3ffd9912269ee8e7343c2093984dc7edf9d"
+    },
+    "logging_event_message_contract/mutantStepMissingErrorConvertedToNull": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt",
+      "trace": "itf-cache/traces/logging_event_message_contract/mutantStepMissingErrorConvertedToNull.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepMissingErrorConvertedToNull",
+      "seed": "0x2065",
+      "max_samples": 10,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "55152c26fb9600569f901d9681dc4e08a2a21f15d6e08630480956292ae8725c",
+      "itf_json_hash": "ca479154f2d7211faa8ab96760612eaf6786023fa838a8c0b9a265149ab6f569"
+    },
+    "logging_event_message_contract/mutantStepMissingReadAsNullInMatching": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt",
+      "trace": "itf-cache/traces/logging_event_message_contract/mutantStepMissingReadAsNullInMatching.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepMissingReadAsNullInMatching",
+      "seed": "0x2065",
+      "max_samples": 10,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "55152c26fb9600569f901d9681dc4e08a2a21f15d6e08630480956292ae8725c",
+      "itf_json_hash": "2f576497a09f9ebbb4f7c2b49ba27d0e1f5a9b0e585114844acd32734371541f"
+    },
+    "logging_event_message_contract/mutantStepWarningLeavesOutNoCause": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt",
+      "trace": "itf-cache/traces/logging_event_message_contract/mutantStepWarningLeavesOutNoCause.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepWarningLeavesOutNoCause",
+      "seed": "0x2065",
+      "max_samples": 10,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "55152c26fb9600569f901d9681dc4e08a2a21f15d6e08630480956292ae8725c",
+      "itf_json_hash": "38105add73383c95ff7cbdf93fc6dc1e13d0d5dadfbac6383cb7b03c4a34623f"
+    }
+  }
+}

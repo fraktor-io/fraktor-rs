@@ -1,0 +1,460 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "receive_timeout_impl/childStopKeepsDeadlineTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/childStopKeepsDeadlineTest.itf.json",
+      "kind": "test",
+      "test": "childStopKeepsDeadlineTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "a843ada88a6a128d70d2624821b4018b72837ee1f945193dbde204acfe367245"
+    },
+    "receive_timeout_impl/childStopKeepsDeadlineTest_hook-checks-rearm": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/childStopKeepsDeadlineTest_hook-checks-rearm.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "childStopKeepsDeadlineTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "df2c92bd5d103cea6cf9721f789e366faf46795ea5143da223d7341090d4ebe2"
+    },
+    "receive_timeout_impl/classifyMessagesTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/classifyMessagesTest.itf.json",
+      "kind": "test",
+      "test": "classifyMessagesTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "0f61a93b57cec62c4a3b27b62adbe979fd4c2df34665568f50d60ef1690c52d7"
+    },
+    "receive_timeout_impl/classifyMessagesTest_identify-influences-timeout": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/classifyMessagesTest_identify-influences-timeout.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "classifyMessagesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "d4f46fa9bf8535fd6dba015695b613221a5daf688a4e292e522809f5f9fb6c62"
+    },
+    "receive_timeout_impl/deadlineHasNoSenderTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/deadlineHasNoSenderTest.itf.json",
+      "kind": "test",
+      "test": "deadlineHasNoSenderTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "352133bc9746cd249cbadbfb767a7c4d2e686a0d9f64e45f5022e291c12962c0"
+    },
+    "receive_timeout_impl/deadlineHasNoSenderTest_keeps-the-deadline": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/deadlineHasNoSenderTest_keeps-the-deadline.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "deadlineHasNoSenderTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "3f15aa9f3bbbb961975e4fd90ab39ca32ba50c81a6f91985cb7f520da8712b80"
+    },
+    "receive_timeout_impl/deadlineHasNoSenderTest_self-sender": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/deadlineHasNoSenderTest_self-sender.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "deadlineHasNoSenderTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "ecedf092a3d7c56ec450f8c36243563345d4ebaac8dca6d3348126706aee39a6"
+    },
+    "receive_timeout_impl/firedCarriesConfiguredDurationTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/firedCarriesConfiguredDurationTest.itf.json",
+      "kind": "test",
+      "test": "firedCarriesConfiguredDurationTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "7096e594a45efaa237ac12ed79caac4608936fcf2303f961c2e886964a1d807a"
+    },
+    "receive_timeout_impl/firedCarriesConfiguredDurationTest_fired-wrong-duration": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/firedCarriesConfiguredDurationTest_fired-wrong-duration.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "firedCarriesConfiguredDurationTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "cef4e14c76185b983dee781bf7a4b297bff6eb8337309bcb4d00a9eb43441f36"
+    },
+    "receive_timeout_impl/firedIsDeliveredAfterTurnOffTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/firedIsDeliveredAfterTurnOffTest.itf.json",
+      "kind": "test",
+      "test": "firedIsDeliveredAfterTurnOffTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "037e402219a73436f892014e8254e9a9556888301a4d04bf33af4540539d06fa"
+    },
+    "receive_timeout_impl/firedIsDeliveredAfterTurnOffTest_discards-after-turn-off": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/firedIsDeliveredAfterTurnOffTest_discards-after-turn-off.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "firedIsDeliveredAfterTurnOffTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "9252c56eddc30d21fe1d7e76bd6f64d939de20c7749359be6a3eeee93bd01f0a"
+    },
+    "receive_timeout_impl/firstSetInNotInfluencingTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/firstSetInNotInfluencingTest.itf.json",
+      "kind": "test",
+      "test": "firstSetInNotInfluencingTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "b0496fed1abd3962ccb504a552783d5e9afa7d959d3fc134d17a39b2b2cdc415"
+    },
+    "receive_timeout_impl/fsmWithZeroTimeoutsTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/fsmWithZeroTimeoutsTest.itf.json",
+      "kind": "test",
+      "test": "fsmWithZeroTimeoutsTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "bb3b5a12ae08fa17ba994484189048d018af23793b9f184d851eabbf26a6ec8c"
+    },
+    "receive_timeout_impl/fsmWithZeroTimeoutsTest_fsm-loses-state-timeout": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/fsmWithZeroTimeoutsTest_fsm-loses-state-timeout.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "fsmWithZeroTimeoutsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "b77314906107d6656de824a458801e40cb6674037f383b932cfd679d244bf310"
+    },
+    "receive_timeout_impl/hookTurnOffKeepsDeadlineTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/hookTurnOffKeepsDeadlineTest.itf.json",
+      "kind": "test",
+      "test": "hookTurnOffKeepsDeadlineTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "9e742e92ffc211f5e5767c03be06337f822934b89ff48e651f4bf954fb95c8af"
+    },
+    "receive_timeout_impl/hookTurnOffKeepsDeadlineTest_hook-checks-cancel": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/hookTurnOffKeepsDeadlineTest_hook-checks-cancel.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "hookTurnOffKeepsDeadlineTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "38069b65a1fec1bc47cd6afd43c18713a0ec14a16216caf11847893da0a769d0"
+    },
+    "receive_timeout_impl/hookTurnOffStillFiresTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/hookTurnOffStillFiresTest.itf.json",
+      "kind": "test",
+      "test": "hookTurnOffStillFiresTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "6683f655279a4b1d2ca1b4614892391e43e656b6fbad91c368e122f4c5c184b9"
+    },
+    "receive_timeout_impl/influencingReschedulesTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/influencingReschedulesTest.itf.json",
+      "kind": "test",
+      "test": "influencingReschedulesTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "27387648190c765563cfdda5df5e207e470e25f7f3b5d514256e238a23c20a66"
+    },
+    "receive_timeout_impl/influencingReschedulesTest_influencing-keeps-the-deadline": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/influencingReschedulesTest_influencing-keeps-the-deadline.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "influencingReschedulesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "e7f67aa5df38c6d7dd56be72e242feb2c0ebebfe7199c068f1be981c79dc9f4e"
+    },
+    "receive_timeout_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/init.itf.json",
+      "kind": "run",
+      "main": "receive_timeout",
+      "init": "init",
+      "seed": "0x739",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "cc46ee7e2ef70cb3ae0a5ae055cc23338bddd1e6cb428797f742e3efde01993e"
+    },
+    "receive_timeout_impl/multiSetInNotInfluencingUsesLastTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/multiSetInNotInfluencingUsesLastTest.itf.json",
+      "kind": "test",
+      "test": "multiSetInNotInfluencingUsesLastTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "dad01711240c97e6349d9048faabd8318abfb67d93193c037dd3138084df716e"
+    },
+    "receive_timeout_impl/multiSetInNotInfluencingUsesLastTest_multi-set-compares-value": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/multiSetInNotInfluencingUsesLastTest_multi-set-compares-value.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "multiSetInNotInfluencingUsesLastTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "b3e1f81c7296f21b556e910a24385f4d1b185bb0c8f8826ebb34a6b271522ae6"
+    },
+    "receive_timeout_impl/notInfluencingDoesNotRearmFiredTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/notInfluencingDoesNotRearmFiredTest.itf.json",
+      "kind": "test",
+      "test": "notInfluencingDoesNotRearmFiredTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "86c5745fc5ad8640172f7163fc85c2da7871d3c09d9702719bc8d04c8e17ccfa"
+    },
+    "receive_timeout_impl/notInfluencingDoesNotRearmFiredTest_not-influencing-cancels": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/notInfluencingDoesNotRearmFiredTest_not-influencing-cancels.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "notInfluencingDoesNotRearmFiredTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "13f5510bc930bcdf3947a96f0e9a02aa0661f1136129dda894de93b395f056a1"
+    },
+    "receive_timeout_impl/notInfluencingSetReschedulesTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/notInfluencingSetReschedulesTest.itf.json",
+      "kind": "test",
+      "test": "notInfluencingSetReschedulesTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "3cac07133ddf82e817a8e88f758fdb4bd5ce89f74dce9621be19b075bf7d0cb3"
+    },
+    "receive_timeout_impl/notInfluencingSetReschedulesTest_not-influencing-set-ignores-the-version": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/notInfluencingSetReschedulesTest_not-influencing-set-ignores-the-version.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "notInfluencingSetReschedulesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "874eebf97dd79a21244bd38218ab90f3a5d5ba17140fc23c202271796ef93a7a"
+    },
+    "receive_timeout_impl/poisonPillAtZeroTimeoutTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/poisonPillAtZeroTimeoutTest.itf.json",
+      "kind": "test",
+      "test": "poisonPillAtZeroTimeoutTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "6536b52ba3d6a393599934e2ffa710a43b8212e578c590eb2ad07df4cbf353e9"
+    },
+    "receive_timeout_impl/poisonPillAtZeroTimeoutTest_both-timeouts-before-poison-pill": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/poisonPillAtZeroTimeoutTest_both-timeouts-before-poison-pill.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "poisonPillAtZeroTimeoutTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "05ac4de46bb700a1b80211235395b7487baf5fe4a1c94e6ef763962bc11475cf"
+    },
+    "receive_timeout_impl/poisonPillAtZeroTimeoutTest_poison-pill-drops-one-timeout": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/poisonPillAtZeroTimeoutTest_poison-pill-drops-one-timeout.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "poisonPillAtZeroTimeoutTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "dfc416c5803e82846e06d43d465a71cb6bc63ec26ee4211736f5c33c11346d01"
+    },
+    "receive_timeout_impl/restartKeepsTheRecordTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/restartKeepsTheRecordTest.itf.json",
+      "kind": "test",
+      "test": "restartKeepsTheRecordTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "508feaaf3b3e86d384c77f03300d7903fa94b7c51b06a102d38c6dd8336a06eb"
+    },
+    "receive_timeout_impl/restartKeepsTheRecordTest_restart-forgets-the-record": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/restartKeepsTheRecordTest_restart-forgets-the-record.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "restartKeepsTheRecordTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "baefbdcf3525a71ba8fff50d47be6b98d12a222821f1435645d5b77ab253dcf3"
+    },
+    "receive_timeout_impl/restartPreStartTimeoutFiresTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/restartPreStartTimeoutFiresTest.itf.json",
+      "kind": "test",
+      "test": "restartPreStartTimeoutFiresTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "b7819700499e8a66439850036dcc20604fa2c35b938d4dc6db0686542ae061b6"
+    },
+    "receive_timeout_impl/restartSchedulesPreStartTimeoutTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/restartSchedulesPreStartTimeoutTest.itf.json",
+      "kind": "test",
+      "test": "restartSchedulesPreStartTimeoutTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "a7c90074d15033b4988124a3fe900ec2393be25aee3fe8b4a24e2e77482730fc"
+    },
+    "receive_timeout_impl/restartSchedulesPreStartTimeoutTest_restart-skips-finish-recreate-check": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/restartSchedulesPreStartTimeoutTest_restart-skips-finish-recreate-check.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "restartSchedulesPreStartTimeoutTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "a0301567725c055b43a90102d426d23867a86037d2b93871c6950aa7b5507418"
+    },
+    "receive_timeout_impl/setTimeoutMatchesTheSettingTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/setTimeoutMatchesTheSettingTest.itf.json",
+      "kind": "test",
+      "test": "setTimeoutMatchesTheSettingTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "0f98745b0ccf3946eef488c858f4532e477f16c347d04596b1095ab558ea657b"
+    },
+    "receive_timeout_impl/setTimeoutMatchesTheSettingTest_gate-read-only-before": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/setTimeoutMatchesTheSettingTest_gate-read-only-before.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "setTimeoutMatchesTheSettingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "6be1aa0ac2518b3d43b03bbf2cdba2cbd1afec3154d855b517a74992308dd5d2"
+    },
+    "receive_timeout_impl/setTimeoutMatchesTheSettingTest_non-finite-schedules": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/setTimeoutMatchesTheSettingTest_non-finite-schedules.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "setTimeoutMatchesTheSettingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "b898b3c8e6416e373279338d122311ebca904037af1886b6023dbeb874f62b19"
+    },
+    "receive_timeout_impl/setTimeoutMatchesTheSettingTest_set-timeout-skips-scheduling": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/setTimeoutMatchesTheSettingTest_set-timeout-skips-scheduling.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "setTimeoutMatchesTheSettingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "6be1aa0ac2518b3d43b03bbf2cdba2cbd1afec3154d855b517a74992308dd5d2"
+    },
+    "receive_timeout_impl/stopCancelsAndDropsTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/stopCancelsAndDropsTest.itf.json",
+      "kind": "test",
+      "test": "stopCancelsAndDropsTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "9b9065802f952d82e4f8be84dd652db04a9e3b2c10ab86f653cc4ecc2210fa5c"
+    },
+    "receive_timeout_impl/stopCancelsAndDropsTest_stop-keeps-deadline": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/stopCancelsAndDropsTest_stop-keeps-deadline.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "stopCancelsAndDropsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "8da5a0daaa7b1fc0cbb15957a73e18aea789d4fe78e5cde97c2258d26bce1657"
+    },
+    "receive_timeout_impl/stopCancelsAndDropsTest_stop-keeps-queued": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/stopCancelsAndDropsTest_stop-keeps-queued.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "stopCancelsAndDropsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "0b706cb7ae659587f47b8ff7024014d2762cd8470dfee2d5a9fb714c978962a0"
+    },
+    "receive_timeout_impl/timerNotInfluencingKeepsDeadlineTest": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/timerNotInfluencingKeepsDeadlineTest.itf.json",
+      "kind": "test",
+      "test": "timerNotInfluencingKeepsDeadlineTest",
+      "seed": "0x2a04",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "6e0f01986621cffbadab62bc78eced0bcec66ce57884df4dfdd0e4523b72721c"
+    },
+    "receive_timeout_impl/timerNotInfluencingKeepsDeadlineTest_timer-not-influencing-cancels": {
+      "spec": "crates/actor/kernel/specs/impl/receive_timeout_impl.qnt",
+      "trace": "itf-cache/traces/receive_timeout_impl/timerNotInfluencingKeepsDeadlineTest_timer-not-influencing-cancels.itf.json",
+      "kind": "test",
+      "main": "receive_timeout",
+      "test": "timerNotInfluencingKeepsDeadlineTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a061129ae8df60547b83ab7e751cc4ae57df96581a37d0e40db698e6e88cbb7",
+      "itf_json_hash": "c0b8d6a2b61eaf64417c4d88b2bc9b6cfd88c7d40625c47f7d87ed776ab41fdc"
+    }
+  }
+}

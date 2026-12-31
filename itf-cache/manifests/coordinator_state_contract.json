@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "coordinator_state_contract/deallocationTest": {
+      "spec": "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt",
+      "trace": "itf-cache/traces/coordinator_state_contract/deallocationTest.itf.json",
+      "kind": "test",
+      "main": "coordinator_state_contract",
+      "test": "deallocationTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "bc657595addad6bc5a8df30e0695e6b39072ef145f36c89e5e26ce28b9fc5836",
+      "itf_json_hash": "2a7fbc4e0db93aa214ee4f2b346d30ea7c3521f80dd0f7a8d118e6605da5c2d3"
+    },
+    "coordinator_state_contract/failoverTest": {
+      "spec": "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt",
+      "trace": "itf-cache/traces/coordinator_state_contract/failoverTest.itf.json",
+      "kind": "test",
+      "main": "coordinator_state_contract",
+      "test": "failoverTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "bc657595addad6bc5a8df30e0695e6b39072ef145f36c89e5e26ce28b9fc5836",
+      "itf_json_hash": "318b805989a75ed586c8d68a70368915f9b8975a228a933db12ec44c06fde08a"
+    },
+    "coordinator_state_contract/homesTest": {
+      "spec": "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt",
+      "trace": "itf-cache/traces/coordinator_state_contract/homesTest.itf.json",
+      "kind": "test",
+      "main": "coordinator_state_contract",
+      "test": "homesTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "bc657595addad6bc5a8df30e0695e6b39072ef145f36c89e5e26ce28b9fc5836",
+      "itf_json_hash": "0b0e9d6f6a9ee33ab70f2c0442dd553a31f5742d43afffbb9ebf4f7153d5d273"
+    },
+    "coordinator_state_contract/init": {
+      "spec": "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt",
+      "trace": "itf-cache/traces/coordinator_state_contract/init.itf.json",
+      "kind": "run",
+      "main": "coordinator_state_contract",
+      "init": "init",
+      "step": "step",
+      "seed": "0x884",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "bc657595addad6bc5a8df30e0695e6b39072ef145f36c89e5e26ce28b9fc5836",
+      "itf_json_hash": "0c0213a54837b228ac47821c75233a3895706090cad6e1c4a824ee08062d430d"
+    },
+    "coordinator_state_contract/mutantForgetsRememberedShardsTest": {
+      "spec": "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt",
+      "trace": "itf-cache/traces/coordinator_state_contract/mutantForgetsRememberedShardsTest.itf.json",
+      "kind": "test",
+      "main": "coordinator_state_contract",
+      "test": "mutantForgetsRememberedShardsTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "bc657595addad6bc5a8df30e0695e6b39072ef145f36c89e5e26ce28b9fc5836",
+      "itf_json_hash": "6abd27097b97547644fb403b30a5d17e194c7c781a4165acf5802bf1b1d66450"
+    },
+    "coordinator_state_contract/mutantHomeOutlivesItsRegionTest": {
+      "spec": "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt",
+      "trace": "itf-cache/traces/coordinator_state_contract/mutantHomeOutlivesItsRegionTest.itf.json",
+      "kind": "test",
+      "main": "coordinator_state_contract",
+      "test": "mutantHomeOutlivesItsRegionTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "bc657595addad6bc5a8df30e0695e6b39072ef145f36c89e5e26ce28b9fc5836",
+      "itf_json_hash": "e2dc650a120cfc1ad18be56133288b0118326a5486e9a3b58dce9dda236f1c51"
+    },
+    "coordinator_state_contract/mutantTwoHomesTest": {
+      "spec": "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt",
+      "trace": "itf-cache/traces/coordinator_state_contract/mutantTwoHomesTest.itf.json",
+      "kind": "test",
+      "main": "coordinator_state_contract",
+      "test": "mutantTwoHomesTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "bc657595addad6bc5a8df30e0695e6b39072ef145f36c89e5e26ce28b9fc5836",
+      "itf_json_hash": "2d9d0ca4cb9fb1e96e35e6bdd85557c39eb7ae42de987bc93707568cfbb6409f"
+    },
+    "coordinator_state_contract/mutantUnknownRegionIsHomeTest": {
+      "spec": "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt",
+      "trace": "itf-cache/traces/coordinator_state_contract/mutantUnknownRegionIsHomeTest.itf.json",
+      "kind": "test",
+      "main": "coordinator_state_contract",
+      "test": "mutantUnknownRegionIsHomeTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "bc657595addad6bc5a8df30e0695e6b39072ef145f36c89e5e26ce28b9fc5836",
+      "itf_json_hash": "638bfa9e00b8ecb54cff8206b2f1bb7e6f5af20af284246200ca866b82832b6d"
+    },
+    "coordinator_state_contract/mutantWaitsWithoutRememberingTest": {
+      "spec": "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt",
+      "trace": "itf-cache/traces/coordinator_state_contract/mutantWaitsWithoutRememberingTest.itf.json",
+      "kind": "test",
+      "main": "coordinator_state_contract",
+      "test": "mutantWaitsWithoutRememberingTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "bc657595addad6bc5a8df30e0695e6b39072ef145f36c89e5e26ce28b9fc5836",
+      "itf_json_hash": "4967b1ebf4162bd6499406cc1a21b466d48d92b796e5c863bb39f2ec9fb60352"
+    },
+    "coordinator_state_contract/refusedEventsTest": {
+      "spec": "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt",
+      "trace": "itf-cache/traces/coordinator_state_contract/refusedEventsTest.itf.json",
+      "kind": "test",
+      "main": "coordinator_state_contract",
+      "test": "refusedEventsTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "bc657595addad6bc5a8df30e0695e6b39072ef145f36c89e5e26ce28b9fc5836",
+      "itf_json_hash": "9e1f00802ece21e43099cabf7fb1bb5b04e3f3de918ea95c907c70776eb391ae"
+    }
+  }
+}

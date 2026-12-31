@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "dead_letter_warning_subscription_contract/init": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/dead_letter_warning_subscription_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_warning_subscription_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "a111670bda0d53c1a2769fce9778d207ad9e00de42d5b97aada9101805d4f2ad",
+      "itf_json_hash": "cc1d2a44f881d0329a1fe96353e9a97d3971be6df33e4d79dd7c5b3f6a622ed1"
+    },
+    "dead_letter_warning_subscription_contract/kernel_only_dead_letter_warnings": {
+      "spec": "crates/actor-testkit/bundle/specs/interface/dead_letter_warning_subscription_contract.qnt",
+      "trace": "itf-cache/traces/dead_letter_warning_subscription_contract/kernel_only_dead_letter_warnings.itf.json",
+      "kind": "run",
+      "main": "dead_letter_warning_subscription",
+      "init": "init",
+      "seed": "0x23",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "a111670bda0d53c1a2769fce9778d207ad9e00de42d5b97aada9101805d4f2ad",
+      "itf_json_hash": "72a19c271ed136250f91acd00154059d99318542be2cc3ae325bd33dae0e5904"
+    }
+  }
+}

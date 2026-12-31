@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "switch_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/switch_impl.qnt",
+      "trace": "itf-cache/traces/switch_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "4c70124994619c77360420f40f181a363e613ea4ef8f09a8e06c1c5acab4f5a2",
+      "itf_json_hash": "ed885fa137b405d7361db815119c0846a7e5ef1a4f32c721bed93cc4490b2dc5"
+    },
+    "switch_impl/initOff": {
+      "spec": "crates/actor/kernel/specs/impl/switch_impl.qnt",
+      "trace": "itf-cache/traces/switch_impl/initOff.itf.json",
+      "kind": "run",
+      "init": "initOff",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "4c70124994619c77360420f40f181a363e613ea4ef8f09a8e06c1c5acab4f5a2",
+      "itf_json_hash": "34a3b2eb4d33d2d41bbe784cdace85be4ee1d9844576b06e532374bbf8f9d5c7"
+    },
+    "switch_impl/switch_mbt_failure-keeps-the-flip": {
+      "spec": "crates/actor/kernel/specs/impl/switch_impl.qnt",
+      "trace": "itf-cache/traces/switch_impl/switch_mbt_failure-keeps-the-flip.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "4c70124994619c77360420f40f181a363e613ea4ef8f09a8e06c1c5acab4f5a2",
+      "itf_json_hash": "cf833e5af0bba04373c9360774419fb474c0500dd1ea93f606f651019a973431"
+    },
+    "switch_impl/switch_mbt_holder-cannot-change-inside": {
+      "spec": "crates/actor/kernel/specs/impl/switch_impl.qnt",
+      "trace": "itf-cache/traces/switch_impl/switch_mbt_holder-cannot-change-inside.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "4c70124994619c77360420f40f181a363e613ea4ef8f09a8e06c1c5acab4f5a2",
+      "itf_json_hash": "4e672e3626e6e708dba3c004deda17df1f4dd13edd10dffb102a63f621d6f77d"
+    },
+    "switch_impl/switch_mbt_inner-exit-frees-the-monitor": {
+      "spec": "crates/actor/kernel/specs/impl/switch_impl.qnt",
+      "trace": "itf-cache/traces/switch_impl/switch_mbt_inner-exit-frees-the-monitor.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "4c70124994619c77360420f40f181a363e613ea4ef8f09a8e06c1c5acab4f5a2",
+      "itf_json_hash": "f29ce0b97a0844d1e8aeacec059ed7307285aff8c2cf4d5ed8eaeeee75f21700"
+    },
+    "switch_impl/switch_mbt_lock-reads-the-opposite": {
+      "spec": "crates/actor/kernel/specs/impl/switch_impl.qnt",
+      "trace": "itf-cache/traces/switch_impl/switch_mbt_lock-reads-the-opposite.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "4c70124994619c77360420f40f181a363e613ea4ef8f09a8e06c1c5acab4f5a2",
+      "itf_json_hash": "f5873b870e28e6acff2bf49b7dd489868101fc4fc7ed0d799b22f0640fc650e3"
+    }
+  }
+}

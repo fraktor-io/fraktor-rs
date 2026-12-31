@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "edge_session_contract/init": {
+      "spec": "crates/edge/kernel/specs/interface/edge_session_contract.qnt",
+      "trace": "itf-cache/traces/edge_session_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "bbd5908db4bd35f7e322497cd396571042fea28e330c47ed0588994834b80e7c",
+      "itf_json_hash": "74f7939b53748aa4f14f36202fd7ce4ea8c672f5d362f137d9ea25039b923e79"
+    },
+    "edge_session_contract/initDeliversADuplicate": {
+      "spec": "crates/edge/kernel/specs/interface/edge_session_contract.qnt",
+      "trace": "itf-cache/traces/edge_session_contract/initDeliversADuplicate.itf.json",
+      "kind": "run",
+      "init": "initDeliversADuplicate",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "bbd5908db4bd35f7e322497cd396571042fea28e330c47ed0588994834b80e7c",
+      "itf_json_hash": "ce04b23c9539e6969c0d0c8b952730fcef13547df339cb3520e1dc61fa389dbc"
+    },
+    "edge_session_contract/initEvictsTheNewMessage": {
+      "spec": "crates/edge/kernel/specs/interface/edge_session_contract.qnt",
+      "trace": "itf-cache/traces/edge_session_contract/initEvictsTheNewMessage.itf.json",
+      "kind": "run",
+      "init": "initEvictsTheNewMessage",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "bbd5908db4bd35f7e322497cd396571042fea28e330c47ed0588994834b80e7c",
+      "itf_json_hash": "eb340268d500d8a1b88b60362832a62b59b15a56a555139190cb71b7710b08d0"
+    },
+    "edge_session_contract/initForgetsUndeliveredMessages": {
+      "spec": "crates/edge/kernel/specs/interface/edge_session_contract.qnt",
+      "trace": "itf-cache/traces/edge_session_contract/initForgetsUndeliveredMessages.itf.json",
+      "kind": "run",
+      "init": "initForgetsUndeliveredMessages",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "bbd5908db4bd35f7e322497cd396571042fea28e330c47ed0588994834b80e7c",
+      "itf_json_hash": "fc26dbc0ff6d5ba9ef5b91803dc8091dd90382c19173d5bcf65498f04cf7071c"
+    },
+    "edge_session_contract/initGrantsPastBufferRoom": {
+      "spec": "crates/edge/kernel/specs/interface/edge_session_contract.qnt",
+      "trace": "itf-cache/traces/edge_session_contract/initGrantsPastBufferRoom.itf.json",
+      "kind": "run",
+      "init": "initGrantsPastBufferRoom",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "bbd5908db4bd35f7e322497cd396571042fea28e330c47ed0588994834b80e7c",
+      "itf_json_hash": "f83677321dfc00f3a0a8d845aaa8fc2e523c7fea92638696a6ad8683146f1fa7"
+    },
+    "edge_session_contract/initGrantsPastCapacity": {
+      "spec": "crates/edge/kernel/specs/interface/edge_session_contract.qnt",
+      "trace": "itf-cache/traces/edge_session_contract/initGrantsPastCapacity.itf.json",
+      "kind": "run",
+      "init": "initGrantsPastCapacity",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "bbd5908db4bd35f7e322497cd396571042fea28e330c47ed0588994834b80e7c",
+      "itf_json_hash": "7d8078d39a322ef02d9717d1f6346706332bbddba2b4f63bd1de0aa87fca4cb5"
+    },
+    "edge_session_contract/initIgnoresBufferedOnReconnect": {
+      "spec": "crates/edge/kernel/specs/interface/edge_session_contract.qnt",
+      "trace": "itf-cache/traces/edge_session_contract/initIgnoresBufferedOnReconnect.itf.json",
+      "kind": "run",
+      "init": "initIgnoresBufferedOnReconnect",
+      "seed": "0x2065",
+      "max_samples": 150,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "bbd5908db4bd35f7e322497cd396571042fea28e330c47ed0588994834b80e7c",
+      "itf_json_hash": "766e9acf4d5380b0981500b36190e9a259282787c48ce48efa38dd1f5a4dfb54"
+    },
+    "edge_session_contract/initKeepsCreditsOnClose": {
+      "spec": "crates/edge/kernel/specs/interface/edge_session_contract.qnt",
+      "trace": "itf-cache/traces/edge_session_contract/initKeepsCreditsOnClose.itf.json",
+      "kind": "run",
+      "init": "initKeepsCreditsOnClose",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "bbd5908db4bd35f7e322497cd396571042fea28e330c47ed0588994834b80e7c",
+      "itf_json_hash": "3cc271cc45f1923ec2a3ccb7f2552373fc0cab16b1d58d7b3ddfbfb4cb1e980f"
+    },
+    "edge_session_contract/initKeepsTheFlushedQueue": {
+      "spec": "crates/edge/kernel/specs/interface/edge_session_contract.qnt",
+      "trace": "itf-cache/traces/edge_session_contract/initKeepsTheFlushedQueue.itf.json",
+      "kind": "run",
+      "init": "initKeepsTheFlushedQueue",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "bbd5908db4bd35f7e322497cd396571042fea28e330c47ed0588994834b80e7c",
+      "itf_json_hash": "67c1db42e67caaff2e4be21d120857af7a2053e5d3fca856b0d281b6ebcc288e"
+    },
+    "edge_session_contract/initNeverCapsTheBackoff": {
+      "spec": "crates/edge/kernel/specs/interface/edge_session_contract.qnt",
+      "trace": "itf-cache/traces/edge_session_contract/initNeverCapsTheBackoff.itf.json",
+      "kind": "run",
+      "init": "initNeverCapsTheBackoff",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "bbd5908db4bd35f7e322497cd396571042fea28e330c47ed0588994834b80e7c",
+      "itf_json_hash": "ffed1e652ca915731d93dd2c64585d4b95547f4e59d128d0bde336182fe3b254"
+    },
+    "edge_session_contract/initQueuesPastCapacity": {
+      "spec": "crates/edge/kernel/specs/interface/edge_session_contract.qnt",
+      "trace": "itf-cache/traces/edge_session_contract/initQueuesPastCapacity.itf.json",
+      "kind": "run",
+      "init": "initQueuesPastCapacity",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "bbd5908db4bd35f7e322497cd396571042fea28e330c47ed0588994834b80e7c",
+      "itf_json_hash": "513eb8a30c516266d4880d4a7e7875d209a80c9e356974e8fed4dd2e5c645a85"
+    },
+    "edge_session_contract/initSendsWithoutCredit": {
+      "spec": "crates/edge/kernel/specs/interface/edge_session_contract.qnt",
+      "trace": "itf-cache/traces/edge_session_contract/initSendsWithoutCredit.itf.json",
+      "kind": "run",
+      "init": "initSendsWithoutCredit",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "bbd5908db4bd35f7e322497cd396571042fea28e330c47ed0588994834b80e7c",
+      "itf_json_hash": "3162620574d48a277096c9360c15076955071ede4e950e3e41b413b5a41d5109"
+    }
+  }
+}

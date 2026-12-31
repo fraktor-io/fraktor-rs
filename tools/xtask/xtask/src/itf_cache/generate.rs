@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `xtask itf-cache generate` implementation: runs `quint run`/`quint test` with `--out-itf`,
-//! writes compact canonical ITF JSON traces, and updates `(qnt_closure_hash, itf_json_hash)`.
+//! writes compact canonical ITF JSON traces, and updates `(qnt_closure_hash, itf_json_hash)` in the
+//! manifest files of the generated entries alone.
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -19,22 +20,23 @@ use super::{
     compute_trace_states_fingerprint, is_mutant_entry_id, mutant_match_issue, validate_entry_schema, Manifest,
     ManifestEntry, MutantEdit, TraceKind, VerificationIssue, BUNDLE_FORMAT_V1,
   },
+  manifest_dir::{load_manifests, owning_manifest},
   qnt_closure::collect_qnt_closure,
-  verify::{load_baseline_fingerprint, load_manifest, load_trace_fingerprint},
+  verify::{load_baseline_fingerprint, load_trace_fingerprint},
 };
 
 const DEFAULT_SAMPLES: usize = 100;
 
 /// Options for `xtask itf-cache generate`.
 pub(crate) struct GenerateOptions {
-  pub(crate) root:         PathBuf,
-  pub(crate) manifest_rel: String,
-  pub(crate) targets:      Vec<String>,
-  pub(crate) all:          bool,
-  pub(crate) quint_bin:    Option<String>,
-  pub(crate) skip_mutants: bool,
-  pub(crate) mutant_spec:  Option<PathBuf>,
-  pub(crate) mutant_edits: Option<PathBuf>,
+  pub(crate) root:          PathBuf,
+  pub(crate) manifests_rel: String,
+  pub(crate) targets:       Vec<String>,
+  pub(crate) all:           bool,
+  pub(crate) quint_bin:     Option<String>,
+  pub(crate) skip_mutants:  bool,
+  pub(crate) mutant_spec:   Option<PathBuf>,
+  pub(crate) mutant_edits:  Option<PathBuf>,
 }
 
 struct PlannedGeneration {
@@ -64,9 +66,10 @@ pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
     return Err("`--mutant-spec` and `--mutant-edits` cannot be combined".to_owned());
   }
 
-  let manifest_path = options.root.join(&options.manifest_rel);
-  let mut manifest = load_manifest(&manifest_path)?;
-  let selected_targets = resolve_targets(&manifest, &options.targets, options.all, &options.manifest_rel)?;
+  let loaded = load_manifests(&options.root, &options.manifests_rel)?;
+  loaded.require_valid_layout()?;
+  let mut manifest = loaded.manifest;
+  let selected_targets = resolve_targets(&manifest, &options.targets, options.all, &options.manifests_rel)?;
   let has_mutant_source = options.mutant_spec.is_some() || options.mutant_edits.is_some();
 
   if has_mutant_source && options.skip_mutants {
@@ -202,11 +205,15 @@ pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
     commit_trace(&options.root, &mut manifest, staged)?;
   }
 
-  let mut manifest_json =
-    serde_json::to_string_pretty(&manifest).map_err(|err| format!("serialize manifest: {err}"))?;
-  manifest_json.push('\n');
-  write_atomic(&manifest_path, manifest_json.as_bytes())?;
-  println!("itf-cache generate: updated {} ({generated_count} entries)", options.manifest_rel);
+  let owning = staged_traces.iter().map(|staged| owning_manifest(&options.manifests_rel, &manifest, &staged.entry_id));
+  let updated = owning.collect::<Result<BTreeMap<_, _>, _>>()?;
+  for (path, manifest) in &updated {
+    let mut text = serde_json::to_string_pretty(manifest).map_err(|err| format!("serialize {path}: {err}"))?;
+    text.push('\n');
+    write_atomic(&options.root.join(path), text.as_bytes())?;
+    println!("itf-cache generate: updated {path}");
+  }
+  println!("itf-cache generate: ok ({generated_count} entries in {} manifest file(s))", updated.len());
   Ok(())
 }
 
@@ -361,7 +368,7 @@ fn resolve_targets(
   manifest: &Manifest,
   targets: &[String],
   all: bool,
-  manifest_rel: &str,
+  manifests_rel: &str,
 ) -> Result<Vec<(String, bool)>, String> {
   if all {
     return Ok(manifest.entries.keys().map(|id| (id.clone(), false)).collect());
@@ -378,7 +385,7 @@ fn resolve_targets(
     let matching_by_spec: BTreeSet<String> =
       manifest.entries.iter().filter(|(_, entry)| entry.spec == *target).map(|(id, _)| id.clone()).collect();
     if matching_by_spec.is_empty() {
-      return Err(format!("target `{target}` matched neither an entry ID nor a `spec` path in `{manifest_rel}`"));
+      return Err(format!("target `{target}` matched neither an entry ID nor a `spec` path in `{manifests_rel}`"));
     }
     for id in matching_by_spec {
       selected.entry(id).or_insert(false);

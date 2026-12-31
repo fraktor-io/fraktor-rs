@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_behavior_misuse_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_behavior_misuse_contract.qnt",
+      "trace": "itf-cache/traces/typed_behavior_misuse_contract/init.itf.json",
+      "kind": "run",
+      "step": "step",
+      "seed": "0x2065",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "c2f9a9ed09ffb863dc6025e6741a87a7c55b7de4f15f98245108ef1836574664",
+      "itf_json_hash": "568a2a1dcb669fbefe4aef285124f196a220ff42013338bcb4b5f2e03aa09728"
+    },
+    "typed_behavior_misuse_contract/mutantConflictMistoldStep": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_behavior_misuse_contract.qnt",
+      "trace": "itf-cache/traces/typed_behavior_misuse_contract/mutantConflictMistoldStep.itf.json",
+      "kind": "run",
+      "step": "mutantConflictMistoldStep",
+      "seed": "0x2065",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "c2f9a9ed09ffb863dc6025e6741a87a7c55b7de4f15f98245108ef1836574664",
+      "itf_json_hash": "3f4075d7f7b37fe7a865d648fa82750b89dcfa740f5c3ba7bb89babd441853c9"
+    },
+    "typed_behavior_misuse_contract/mutantMisuseStopsStep": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_behavior_misuse_contract.qnt",
+      "trace": "itf-cache/traces/typed_behavior_misuse_contract/mutantMisuseStopsStep.itf.json",
+      "kind": "run",
+      "step": "mutantMisuseStopsStep",
+      "seed": "0x2065",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "c2f9a9ed09ffb863dc6025e6741a87a7c55b7de4f15f98245108ef1836574664",
+      "itf_json_hash": "781649e298717ebbf9320c8dbfcfb0d904e22e228f9fbed999f22559131a8bd0"
+    },
+    "typed_behavior_misuse_contract/mutantOtherClassResumesStep": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_behavior_misuse_contract.qnt",
+      "trace": "itf-cache/traces/typed_behavior_misuse_contract/mutantOtherClassResumesStep.itf.json",
+      "kind": "run",
+      "step": "mutantOtherClassResumesStep",
+      "seed": "0x2065",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "c2f9a9ed09ffb863dc6025e6741a87a7c55b7de4f15f98245108ef1836574664",
+      "itf_json_hash": "e765babaf3f8acbcff8cc2a4acf695da20dd4f0cd0ed66682dfe29d55598a33c"
+    },
+    "typed_behavior_misuse_contract/mutantRestartKeepsStep": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_behavior_misuse_contract.qnt",
+      "trace": "itf-cache/traces/typed_behavior_misuse_contract/mutantRestartKeepsStep.itf.json",
+      "kind": "run",
+      "step": "mutantRestartKeepsStep",
+      "seed": "0x2065",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "c2f9a9ed09ffb863dc6025e6741a87a7c55b7de4f15f98245108ef1836574664",
+      "itf_json_hash": "602afa9aa100000ebe75152d9dbb0b40a9747397f16b2db76785de976bb4c539"
+    },
+    "typed_behavior_misuse_contract/mutantResumeForgetsStep": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_behavior_misuse_contract.qnt",
+      "trace": "itf-cache/traces/typed_behavior_misuse_contract/mutantResumeForgetsStep.itf.json",
+      "kind": "run",
+      "step": "mutantResumeForgetsStep",
+      "seed": "0x2065",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "c2f9a9ed09ffb863dc6025e6741a87a7c55b7de4f15f98245108ef1836574664",
+      "itf_json_hash": "591e29823ab58eed54669b92d5935d3b6bdfc2aa8495b472ee0d720dcce3a395"
+    },
+    "typed_behavior_misuse_contract/mutantUnstashDropsStep": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_behavior_misuse_contract.qnt",
+      "trace": "itf-cache/traces/typed_behavior_misuse_contract/mutantUnstashDropsStep.itf.json",
+      "kind": "run",
+      "step": "mutantUnstashDropsStep",
+      "seed": "0x2065",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "c2f9a9ed09ffb863dc6025e6741a87a7c55b7de4f15f98245108ef1836574664",
+      "itf_json_hash": "f2c529325051333b11e600692bf913e62c38c4b540f68300efacba069a29caf5"
+    }
+  }
+}

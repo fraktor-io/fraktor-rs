@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "constructor_children_contract/constructor_children_reject-first-child": {
+      "spec": "crates/actor/kernel/specs/interface/constructor_children_contract.qnt",
+      "trace": "itf-cache/traces/constructor_children_contract/constructor_children_reject-first-child.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "9b09afe50c698a048eacb3914511b8d234f25a72803884fde49299bafd53b58e",
+      "itf_json_hash": "7bed1c856a590c253f777a3c51a458d496cd8063eafe6383df476a824c0b9246"
+    },
+    "constructor_children_contract/constructor_children_retry-before-cleanup": {
+      "spec": "crates/actor/kernel/specs/interface/constructor_children_contract.qnt",
+      "trace": "itf-cache/traces/constructor_children_contract/constructor_children_retry-before-cleanup.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "9b09afe50c698a048eacb3914511b8d234f25a72803884fde49299bafd53b58e",
+      "itf_json_hash": "b44bada0f626c795a6143f351752605d043915c684efc9e0bb6950ab852b7069"
+    },
+    "constructor_children_contract/constructor_children_skip-stop-cleanup": {
+      "spec": "crates/actor/kernel/specs/interface/constructor_children_contract.qnt",
+      "trace": "itf-cache/traces/constructor_children_contract/constructor_children_skip-stop-cleanup.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "9b09afe50c698a048eacb3914511b8d234f25a72803884fde49299bafd53b58e",
+      "itf_json_hash": "f14f9729a0bda7f2cb2050ef3f810b947e679f35e4e739263035c94513b16db8"
+    },
+    "constructor_children_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/constructor_children_contract.qnt",
+      "trace": "itf-cache/traces/constructor_children_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "9b09afe50c698a048eacb3914511b8d234f25a72803884fde49299bafd53b58e",
+      "itf_json_hash": "6d8097933fc14d48dac6aade26714785130765344f80e7371d8c0af24dcec45f"
+    }
+  }
+}

@@ -4,9 +4,10 @@ use std::{collections::BTreeMap, fs, path::Path};
 
 use serde::{Deserialize, Serialize};
 
-use super::{CacheError, ManifestEntry};
+use super::{qnt_closure::is_safe_rel_path, CacheError, ManifestEntry};
 
-/// Manifest binding `.qnt` transitive closures to cached ITF JSON trace files.
+/// Manifest file of one spec stem, binding `.qnt` transitive closures to cached ITF JSON trace
+/// files.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
@@ -20,8 +21,17 @@ impl Manifest {
   /// Currently supported manifest schema version.
   pub const SCHEMA_VERSION: u32 = 1;
 
-  /// Default repository-relative path of the manifest file.
-  pub const DEFAULT_REL_PATH: &'static str = "itf-cache/manifest.json";
+  /// Repository-relative directory of the manifest files, one `<spec_stem>.json` for each spec
+  /// stem.
+  pub const DIR_REL_PATH: &'static str = "itf-cache/manifests";
+
+  /// Repository-relative path of the manifest file that owns `entry_id`, or `None` when the ID does
+  /// not have the form `<spec_stem>/<name>`.
+  #[must_use]
+  pub fn owning_rel_path(entry_id: &str) -> Option<String> {
+    let (stem, name) = entry_id.split_once('/')?;
+    (is_safe_rel_path(stem) && !name.is_empty()).then(|| format!("{}/{stem}.json", Self::DIR_REL_PATH))
+  }
 
   /// Loads and validates the top-level schema version of a manifest JSON file.
   ///

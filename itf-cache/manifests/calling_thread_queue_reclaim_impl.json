@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "calling_thread_queue_reclaim_impl/start": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_reclaim_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_reclaim_impl/start.itf.json",
+      "kind": "run",
+      "main": "calling_thread_queue_reclaim_impl",
+      "init": "start",
+      "seed": "0x2",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "17add67dbe45d9d01cfdc02f139c5a9b1b762e9e92418f6eaaf82cdb7b046f74",
+      "itf_json_hash": "a7b5440ab338489579b93166a2e90367145c4d7b4ee199c7e5034a03e8ba9bb6"
+    },
+    "calling_thread_queue_reclaim_impl/start__mutantStepClearsTheCount": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_reclaim_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_reclaim_impl/start__mutantStepClearsTheCount.itf.json",
+      "kind": "run",
+      "main": "calling_thread_queue_reclaim_impl",
+      "init": "start",
+      "step": "mutantStepClearsTheCount",
+      "seed": "0x2",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "17add67dbe45d9d01cfdc02f139c5a9b1b762e9e92418f6eaaf82cdb7b046f74",
+      "itf_json_hash": "56c63e10b5207d76095d83f603a6b4a5190daa1f0a973ed4f285f556d32cb7af"
+    },
+    "calling_thread_queue_reclaim_impl/start__mutantStepIgnoresLife": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_reclaim_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_reclaim_impl/start__mutantStepIgnoresLife.itf.json",
+      "kind": "run",
+      "main": "calling_thread_queue_reclaim_impl",
+      "init": "start",
+      "step": "mutantStepIgnoresLife",
+      "seed": "0x2",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "17add67dbe45d9d01cfdc02f139c5a9b1b762e9e92418f6eaaf82cdb7b046f74",
+      "itf_json_hash": "03576af8ec7e6393c1c483acc03a9cfb53d54f52884b5c13dc7b78561fb5a355"
+    },
+    "calling_thread_queue_reclaim_impl/start__mutantStepIgnoresMessages": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_reclaim_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_reclaim_impl/start__mutantStepIgnoresMessages.itf.json",
+      "kind": "run",
+      "main": "calling_thread_queue_reclaim_impl",
+      "init": "start",
+      "step": "mutantStepIgnoresMessages",
+      "seed": "0x2",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "17add67dbe45d9d01cfdc02f139c5a9b1b762e9e92418f6eaaf82cdb7b046f74",
+      "itf_json_hash": "fb99e3d26241fa7b29b27cb2f9b8b18d95341ce80c51dc9e05654b9cb3984f84"
+    },
+    "calling_thread_queue_reclaim_impl/start__mutantStepIgnoresVisitor": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_reclaim_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_reclaim_impl/start__mutantStepIgnoresVisitor.itf.json",
+      "kind": "run",
+      "main": "calling_thread_queue_reclaim_impl",
+      "init": "start",
+      "step": "mutantStepIgnoresVisitor",
+      "seed": "0x2",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "17add67dbe45d9d01cfdc02f139c5a9b1b762e9e92418f6eaaf82cdb7b046f74",
+      "itf_json_hash": "03555bcd6c9091345c20641789479e4de1787f6de195e475f8b4eaf9e5ae8e21"
+    },
+    "calling_thread_queue_reclaim_impl/start__mutantStepIgnoresVisits": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_reclaim_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_reclaim_impl/start__mutantStepIgnoresVisits.itf.json",
+      "kind": "run",
+      "main": "calling_thread_queue_reclaim_impl",
+      "init": "start",
+      "step": "mutantStepIgnoresVisits",
+      "seed": "0x2",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "17add67dbe45d9d01cfdc02f139c5a9b1b762e9e92418f6eaaf82cdb7b046f74",
+      "itf_json_hash": "aa36e60c62882b4faee538f05158b2a0629a1d410f9de6c36fb4b0f6979b5b68"
+    },
+    "calling_thread_queue_reclaim_impl/start__mutantStepKeepsAll": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_reclaim_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_reclaim_impl/start__mutantStepKeepsAll.itf.json",
+      "kind": "run",
+      "main": "calling_thread_queue_reclaim_impl",
+      "init": "start",
+      "step": "mutantStepKeepsAll",
+      "seed": "0x2",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "17add67dbe45d9d01cfdc02f139c5a9b1b762e9e92418f6eaaf82cdb7b046f74",
+      "itf_json_hash": "5a6c300730d7908ae01d6063601c72875e6e68900a2294bf8554c5894b4f993f"
+    }
+  }
+}

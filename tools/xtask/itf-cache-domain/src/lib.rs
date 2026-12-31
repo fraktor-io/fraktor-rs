@@ -6,18 +6,31 @@
 //! - Dual SHA-256 and `.qnt` closure verification (`closure_verdict`),
 //! - ITF JSON structural validity, trace-kind correspondence, and `.qnt` symbol presence
 //!   (`trace_structure_verdict`, `entry_verdict`),
-//! - Fail-closed 1:1 coverage between `mbt-replays/*.json` (`job == "quint"`) targets and
-//!   `itf-cache/manifest.json` (`coverage_verdict`, `manifest_gate_verdict`),
+//! - Fail-closed 1:1 coverage between `mbt-replays/*.json` (`job == "quint"`) targets and the
+//!   entries of `itf-cache/manifests/*.json` (`coverage_verdict`, `manifest_gate_verdict`),
+//! - One manifest file for each spec stem, which owns its entries and their traces
+//!   (`placement_verdict`, `layout_verdict`, #3889),
 //! - Mutant negative-control regeneration and divergence guards (`mutant_generate_verdict`,
 //!   `mutant_divergence_verdict`, `is_mutant_entry_id`, `mutant_edit_verdict`,
 //!   `mutant_edit_list_verdict`, #2957).
 #![no_std]
 
-/// Supported schema version of `itf-cache/manifest.json`.
+mod layout;
+pub use layout::{layout_verdict, placement_verdict, LayoutFacts, LayoutVerdict, PlacementVerdict};
+
+/// Supported schema version of `itf-cache/manifests/<spec_stem>.json`.
 pub const SCHEMA_VERSION: u32 = 1;
 
-/// Default repository-relative path of the ITF trace cache manifest.
-pub const DEFAULT_MANIFEST_REL: &str = "itf-cache/manifest.json";
+/// Default repository-relative directory of the ITF trace cache manifests, one file for each spec
+/// stem (#3889).
+pub const DEFAULT_MANIFEST_DIR_REL: &str = "itf-cache/manifests";
+
+/// The single manifest file of all specs that the directory replaced. It must not come back
+/// (#3889).
+pub const LEGACY_MANIFEST_REL: &str = "itf-cache/manifest.json";
+
+/// Repository-relative directory of the cached traces, with one subdirectory for each spec stem.
+pub const TRACE_DIR_REL: &str = "itf-cache/traces";
 
 /// Domain-separation prefix for deterministic `.qnt` closure hashing.
 pub const CLOSURE_DOMAIN_TAG: &[u8] = b"fraktor-itf-qnt-closure-v1\n";
@@ -187,21 +200,21 @@ pub enum EntryVerdict {
 }
 
 /// Pure facts for fail-closed 1:1 coverage between `mbt-replays/*.json` (`job == "quint"`) and
-/// `itf-cache/manifest.json`.
+/// `itf-cache/manifests/*.json`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoverageFacts {
   /// Whether `mbt-replays/` was readable and every registration JSON parsed cleanly.
   pub replays_readable:  bool,
   /// Number of distinct `spec` paths registered under `mbt-replays/*.json` with `job == "quint"`.
   pub required_targets:  u32,
-  /// Number of required `job == "quint"` specs that have zero entries in `itf-cache/manifest.json`.
+  /// Number of required `job == "quint"` specs that have zero entries in `itf-cache/manifests/`.
   pub uncovered_targets: u32,
-  /// Number of `itf-cache/manifest.json` entries whose `spec` is not in the required `job ==
+  /// Number of `itf-cache/manifests/*.json` entries whose `spec` is not in the required `job ==
   /// "quint"` set.
   pub orphaned_entries:  u32,
 }
 
-/// Verdict of the 1:1 coverage rule between `mbt-replays/*.json` and `itf-cache/manifest.json`.
+/// Verdict of the 1:1 coverage rule between `mbt-replays/*.json` and `itf-cache/manifests/*.json`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoverageVerdict {
   /// Full 1:1 coverage holds: readable replays, at least one target, 0 uncovered, 0 orphaned.
@@ -212,9 +225,9 @@ pub enum CoverageVerdict {
   ReplaysUnreadable,
   /// Zero `job == "quint"` targets were discovered (fail-closed).
   NoQuintTargets,
-  /// One or more `job == "quint"` specs are missing from `itf-cache/manifest.json`.
+  /// One or more `job == "quint"` specs are missing from `itf-cache/manifests/`.
   UncoveredTargets,
-  /// One or more `itf-cache/manifest.json` entries have no matching `job == "quint"` target.
+  /// One or more `itf-cache/manifests/*.json` entries have no matching `job == "quint"` target.
   OrphanedEntries,
   /// Both uncovered targets and orphaned manifest entries exist.
   UncoveredAndOrphaned,
@@ -449,7 +462,7 @@ pub fn entry_verdict(schema: SchemaFacts, closure: ClosureObservation, trace: Tr
 }
 
 /// Evaluates fail-closed 1:1 coverage between `mbt-replays/*.json` (`job == "quint"`) targets and
-/// `itf-cache/manifest.json`.
+/// `itf-cache/manifests/*.json`.
 pub fn coverage_verdict(facts: CoverageFacts, require_full_coverage: bool) -> CoverageVerdict {
   if !require_full_coverage {
     return CoverageVerdict::NotRequired;

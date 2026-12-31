@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "dns_request_ids_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt",
+      "trace": "itf-cache/traces/dns_request_ids_contract/init.itf.json",
+      "kind": "run",
+      "main": "dns_request_ids_contract",
+      "step": "step",
+      "seed": "0x35",
+      "max_samples": 60,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "6cde2b0976512d05f90026d2441157f94cb28405a3a0806364e8d0a9eee009b0",
+      "itf_json_hash": "1aecb2db71aed965655365d72ff0fb2b3eb7fdd2663029c38c5f229f664b68de"
+    },
+    "dns_request_ids_contract/mutantAnswerKeepsId": {
+      "spec": "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt",
+      "trace": "itf-cache/traces/dns_request_ids_contract/mutantAnswerKeepsId.itf.json",
+      "kind": "run",
+      "main": "dns_request_ids_contract",
+      "step": "mutantAnswerKeepsId",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "6cde2b0976512d05f90026d2441157f94cb28405a3a0806364e8d0a9eee009b0",
+      "itf_json_hash": "b4a190fb6fbfddd4a0fabb189b1389c0fbeaa1e5c4f10a1b6eb7fc4397abb276"
+    },
+    "dns_request_ids_contract/mutantDropTimeoutFreesId": {
+      "spec": "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt",
+      "trace": "itf-cache/traces/dns_request_ids_contract/mutantDropTimeoutFreesId.itf.json",
+      "kind": "run",
+      "main": "dns_request_ids_contract",
+      "step": "mutantDropTimeoutFreesId",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "6cde2b0976512d05f90026d2441157f94cb28405a3a0806364e8d0a9eee009b0",
+      "itf_json_hash": "a5159a67b744ab64175f4aba4e422c1c7b128edaaeba8c5ab88a9c45a5bec555"
+    },
+    "dns_request_ids_contract/mutantDuplicateFreesId": {
+      "spec": "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt",
+      "trace": "itf-cache/traces/dns_request_ids_contract/mutantDuplicateFreesId.itf.json",
+      "kind": "run",
+      "main": "dns_request_ids_contract",
+      "step": "mutantDuplicateFreesId",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "6cde2b0976512d05f90026d2441157f94cb28405a3a0806364e8d0a9eee009b0",
+      "itf_json_hash": "4d4d116cb86795015614dd449307018038a11f1ec0474b96fabbca8c1bc654e7"
+    },
+    "dns_request_ids_contract/mutantFailureFreesId": {
+      "spec": "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt",
+      "trace": "itf-cache/traces/dns_request_ids_contract/mutantFailureFreesId.itf.json",
+      "kind": "run",
+      "main": "dns_request_ids_contract",
+      "step": "mutantFailureFreesId",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "6cde2b0976512d05f90026d2441157f94cb28405a3a0806364e8d0a9eee009b0",
+      "itf_json_hash": "bf5bdb94f0e31b52ceb398ca89c970b11b94c9b0372d719c82d5427d8dced3af"
+    },
+    "dns_request_ids_contract/mutantRefusedDropFreesId": {
+      "spec": "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt",
+      "trace": "itf-cache/traces/dns_request_ids_contract/mutantRefusedDropFreesId.itf.json",
+      "kind": "run",
+      "main": "dns_request_ids_contract",
+      "step": "mutantRefusedDropFreesId",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "6cde2b0976512d05f90026d2441157f94cb28405a3a0806364e8d0a9eee009b0",
+      "itf_json_hash": "ff6a6a66a634110f413b6722b3e891784b7d069c4fe997e90f3e0e50e2389b26"
+    },
+    "dns_request_ids_contract/mutantRetryKeepsDeadline": {
+      "spec": "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt",
+      "trace": "itf-cache/traces/dns_request_ids_contract/mutantRetryKeepsDeadline.itf.json",
+      "kind": "run",
+      "main": "dns_request_ids_contract",
+      "step": "mutantRetryKeepsDeadline",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "6cde2b0976512d05f90026d2441157f94cb28405a3a0806364e8d0a9eee009b0",
+      "itf_json_hash": "d9c143be8a6bef55fed9cfe3cdeaa997f25d794b1b28ad945b01d382b98da033"
+    }
+  }
+}

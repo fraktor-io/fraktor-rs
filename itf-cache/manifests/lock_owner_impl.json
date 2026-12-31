@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "lock_owner_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/lock_owner_impl.qnt",
+      "trace": "itf-cache/traces/lock_owner_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "81aee28088303ccb2a771f5f698f62961c44f6a07740634361bd684e3ec4b68d",
+      "itf_json_hash": "2dbda5a3520eb8c5c5635bd3fc1fbafc185781a6cef255674a1caa674d1c2f8f"
+    },
+    "lock_owner_impl/lock_owner_mbt_monitor-exit-keeps-the-record": {
+      "spec": "crates/actor/kernel/specs/impl/lock_owner_impl.qnt",
+      "trace": "itf-cache/traces/lock_owner_impl/lock_owner_mbt_monitor-exit-keeps-the-record.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x1294",
+      "max_samples": 35,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "81aee28088303ccb2a771f5f698f62961c44f6a07740634361bd684e3ec4b68d",
+      "itf_json_hash": "ee7425f0d2e20c156ec9091b1cae411cbf049eef9d2ca9539c4fc398875f65f4"
+    },
+    "lock_owner_impl/lock_owner_mbt_monitor-without-depth": {
+      "spec": "crates/actor/kernel/specs/impl/lock_owner_impl.qnt",
+      "trace": "itf-cache/traces/lock_owner_impl/lock_owner_mbt_monitor-without-depth.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x1294",
+      "max_samples": 35,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "81aee28088303ccb2a771f5f698f62961c44f6a07740634361bd684e3ec4b68d",
+      "itf_json_hash": "2ee41be7989deba768830401d0f0937295a4d9b39e2ab28b7a9685c8aea98463"
+    },
+    "lock_owner_impl/lock_owner_mbt_take-skips-the-record": {
+      "spec": "crates/actor/kernel/specs/impl/lock_owner_impl.qnt",
+      "trace": "itf-cache/traces/lock_owner_impl/lock_owner_mbt_take-skips-the-record.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x1294",
+      "max_samples": 35,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "81aee28088303ccb2a771f5f698f62961c44f6a07740634361bd684e3ec4b68d",
+      "itf_json_hash": "c45fd5321723a9c2a41d2288db09e33a9a2781a67943da43691d3c5f2a500af4"
+    },
+    "lock_owner_impl/lock_owner_mbt_unwind-keeps-the-record": {
+      "spec": "crates/actor/kernel/specs/impl/lock_owner_impl.qnt",
+      "trace": "itf-cache/traces/lock_owner_impl/lock_owner_mbt_unwind-keeps-the-record.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x1294",
+      "max_samples": 35,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "81aee28088303ccb2a771f5f698f62961c44f6a07740634361bd684e3ec4b68d",
+      "itf_json_hash": "c9a020cc8b30b76d6f10c2b7679855978c9ff03b9bfc19b6e5a148104cc879e3"
+    },
+    "lock_owner_impl/lock_owner_mbt_waiter-overwrites-the-record": {
+      "spec": "crates/actor/kernel/specs/impl/lock_owner_impl.qnt",
+      "trace": "itf-cache/traces/lock_owner_impl/lock_owner_mbt_waiter-overwrites-the-record.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x1294",
+      "max_samples": 35,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "81aee28088303ccb2a771f5f698f62961c44f6a07740634361bd684e3ec4b68d",
+      "itf_json_hash": "56fa5ccc9b3c261ea11280394366a9da02d43456537ceb1cbe04748a6a436905"
+    }
+  }
+}

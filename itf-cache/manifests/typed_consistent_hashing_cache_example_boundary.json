@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_consistent_hashing_cache_example_boundary/mutantEvictClearsRouteeStep": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_consistent_hashing_cache_example_boundary.qnt",
+      "trace": "itf-cache/traces/typed_consistent_hashing_cache_example_boundary/mutantEvictClearsRouteeStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantEvictClearsRouteeStep",
+      "seed": "0x3610",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "6ef4d02f067dfd1af76f7c28194014632e952a9030967ac65c3a5eaa913c8d55",
+      "itf_json_hash": "5dc7a48f48d830fab3d1cca26eb58761962e7b43dd60c0a53b5feb5d7b4c2fb9"
+    },
+    "typed_consistent_hashing_cache_example_boundary/mutantEvictKeepsEntryStep": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_consistent_hashing_cache_example_boundary.qnt",
+      "trace": "itf-cache/traces/typed_consistent_hashing_cache_example_boundary/mutantEvictKeepsEntryStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantEvictKeepsEntryStep",
+      "seed": "0x3610",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "6ef4d02f067dfd1af76f7c28194014632e952a9030967ac65c3a5eaa913c8d55",
+      "itf_json_hash": "8e78ddd850e79ed16a8b35a1aeed3ba5e6a36c2cd9f30f657b230aac87aa039c"
+    },
+    "typed_consistent_hashing_cache_example_boundary/mutantInsertDropsNeighbourStep": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_consistent_hashing_cache_example_boundary.qnt",
+      "trace": "itf-cache/traces/typed_consistent_hashing_cache_example_boundary/mutantInsertDropsNeighbourStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantInsertDropsNeighbourStep",
+      "seed": "0x3610",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "6ef4d02f067dfd1af76f7c28194014632e952a9030967ac65c3a5eaa913c8d55",
+      "itf_json_hash": "a48e0377275a4d74f41d9f55999f0d934bd45b101233bcd4942feae8c198cdc9"
+    },
+    "typed_consistent_hashing_cache_example_boundary/mutantInsertIsLostStep": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_consistent_hashing_cache_example_boundary.qnt",
+      "trace": "itf-cache/traces/typed_consistent_hashing_cache_example_boundary/mutantInsertIsLostStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantInsertIsLostStep",
+      "seed": "0x3610",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "6ef4d02f067dfd1af76f7c28194014632e952a9030967ac65c3a5eaa913c8d55",
+      "itf_json_hash": "c9e03e7c568b7f6d831cddecbb7d77d817d7082f2e2da07bca701831678a5b29"
+    },
+    "typed_consistent_hashing_cache_example_boundary/mutantLookupMissesStep": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_consistent_hashing_cache_example_boundary.qnt",
+      "trace": "itf-cache/traces/typed_consistent_hashing_cache_example_boundary/mutantLookupMissesStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantLookupMissesStep",
+      "seed": "0x3610",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "6ef4d02f067dfd1af76f7c28194014632e952a9030967ac65c3a5eaa913c8d55",
+      "itf_json_hash": "09add6985ac5fded7ec56da4719ce4106310860b4452e3bd1da68087e142d622"
+    },
+    "typed_consistent_hashing_cache_example_boundary/mutantLookupRemovesStep": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_consistent_hashing_cache_example_boundary.qnt",
+      "trace": "itf-cache/traces/typed_consistent_hashing_cache_example_boundary/mutantLookupRemovesStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantLookupRemovesStep",
+      "seed": "0x3610",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "6ef4d02f067dfd1af76f7c28194014632e952a9030967ac65c3a5eaa913c8d55",
+      "itf_json_hash": "bcf1f5dc9dbd7a11a212666cfb33dbc69b929f95ad96d424f6de4447e26ae60c"
+    },
+    "typed_consistent_hashing_cache_example_boundary/mutantReplaceKeepsOldStep": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_consistent_hashing_cache_example_boundary.qnt",
+      "trace": "itf-cache/traces/typed_consistent_hashing_cache_example_boundary/mutantReplaceKeepsOldStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantReplaceKeepsOldStep",
+      "seed": "0x3610",
+      "max_samples": 40,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "6ef4d02f067dfd1af76f7c28194014632e952a9030967ac65c3a5eaa913c8d55",
+      "itf_json_hash": "c782f6a80c327472c2e5cfa46f87acc0c9cfcd12cea1015becdcdfcc8958c31f"
+    },
+    "typed_consistent_hashing_cache_example_boundary/step": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_consistent_hashing_cache_example_boundary.qnt",
+      "trace": "itf-cache/traces/typed_consistent_hashing_cache_example_boundary/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3610",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "6ef4d02f067dfd1af76f7c28194014632e952a9030967ac65c3a5eaa913c8d55",
+      "itf_json_hash": "37618442c1bc3b3f1b96e2ba469455f74e46da38b2b6f36d343387ef620d463b"
+    }
+  }
+}

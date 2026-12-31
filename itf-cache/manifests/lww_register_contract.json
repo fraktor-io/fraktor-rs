@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "lww_register_contract/defaultClockTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt",
+      "trace": "itf-cache/traces/lww_register_contract/defaultClockTest.itf.json",
+      "kind": "test",
+      "main": "lww_register_contract",
+      "test": "defaultClockTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "467eaa85176cd6e42ca20fd8c96abc1fdf3730ec30184dff4c5473ea7f23ebe1",
+      "itf_json_hash": "c531864d6ab947b6f2401b41db343adebdd38fcb380e4e69871e0bda2aa048f8"
+    },
+    "lww_register_contract/firstWriteTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt",
+      "trace": "itf-cache/traces/lww_register_contract/firstWriteTest.itf.json",
+      "kind": "test",
+      "main": "lww_register_contract",
+      "test": "firstWriteTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "467eaa85176cd6e42ca20fd8c96abc1fdf3730ec30184dff4c5473ea7f23ebe1",
+      "itf_json_hash": "3ab03c6ec74f749cb939409e09883da0e76b774976bf2c7619dac096552db74f"
+    },
+    "lww_register_contract/init": {
+      "spec": "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt",
+      "trace": "itf-cache/traces/lww_register_contract/init.itf.json",
+      "kind": "run",
+      "main": "lww_register_contract",
+      "init": "init",
+      "step": "step",
+      "seed": "0x884",
+      "max_samples": 40,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "467eaa85176cd6e42ca20fd8c96abc1fdf3730ec30184dff4c5473ea7f23ebe1",
+      "itf_json_hash": "71b362501509479029fb8a315739160c3911f728dc2d59db11b693550559e8ce"
+    },
+    "lww_register_contract/laterWriteTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt",
+      "trace": "itf-cache/traces/lww_register_contract/laterWriteTest.itf.json",
+      "kind": "test",
+      "main": "lww_register_contract",
+      "test": "laterWriteTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "467eaa85176cd6e42ca20fd8c96abc1fdf3730ec30184dff4c5473ea7f23ebe1",
+      "itf_json_hash": "fc2e97ae961da1780bb22e7b9f1b57381888152eed60f569b98846518d1be4df"
+    },
+    "lww_register_contract/leastNodeTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt",
+      "trace": "itf-cache/traces/lww_register_contract/leastNodeTest.itf.json",
+      "kind": "test",
+      "main": "lww_register_contract",
+      "test": "leastNodeTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "467eaa85176cd6e42ca20fd8c96abc1fdf3730ec30184dff4c5473ea7f23ebe1",
+      "itf_json_hash": "8c3458ff017a6893ebe3614f6bdca5b4e85fa52e0c386f391335fb7ea202ef74"
+    },
+    "lww_register_contract/mutantClockIgnoresRegisterTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt",
+      "trace": "itf-cache/traces/lww_register_contract/mutantClockIgnoresRegisterTest.itf.json",
+      "kind": "test",
+      "main": "lww_register_contract",
+      "test": "mutantClockIgnoresRegisterTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "467eaa85176cd6e42ca20fd8c96abc1fdf3730ec30184dff4c5473ea7f23ebe1",
+      "itf_json_hash": "fc8e9b004ebb3369544a1eb0462e7af42a51eb52267abbc4f5ea48ce49b40d92"
+    },
+    "lww_register_contract/mutantEarlierWriteWinsTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt",
+      "trace": "itf-cache/traces/lww_register_contract/mutantEarlierWriteWinsTest.itf.json",
+      "kind": "test",
+      "main": "lww_register_contract",
+      "test": "mutantEarlierWriteWinsTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "467eaa85176cd6e42ca20fd8c96abc1fdf3730ec30184dff4c5473ea7f23ebe1",
+      "itf_json_hash": "edc6453f923ba440d65acdc57f7a98bc9268808428faac3cd5bc8242bcc871ae"
+    },
+    "lww_register_contract/mutantHigherNodeWinsTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt",
+      "trace": "itf-cache/traces/lww_register_contract/mutantHigherNodeWinsTest.itf.json",
+      "kind": "test",
+      "main": "lww_register_contract",
+      "test": "mutantHigherNodeWinsTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "467eaa85176cd6e42ca20fd8c96abc1fdf3730ec30184dff4c5473ea7f23ebe1",
+      "itf_json_hash": "25e528d2a628de1abc7ae9f3a62a2bf995199af6c6d8e9c946a3e7ddf06d5843"
+    },
+    "lww_register_contract/mutantTieTakesTheirsTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt",
+      "trace": "itf-cache/traces/lww_register_contract/mutantTieTakesTheirsTest.itf.json",
+      "kind": "test",
+      "main": "lww_register_contract",
+      "test": "mutantTieTakesTheirsTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "467eaa85176cd6e42ca20fd8c96abc1fdf3730ec30184dff4c5473ea7f23ebe1",
+      "itf_json_hash": "cd00df899fc5ef98c16e0a36ee0b75bd231e8b4d06758c2b98539e9e826e0874"
+    },
+    "lww_register_contract/sameWriteTwiceTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt",
+      "trace": "itf-cache/traces/lww_register_contract/sameWriteTwiceTest.itf.json",
+      "kind": "test",
+      "main": "lww_register_contract",
+      "test": "sameWriteTwiceTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "467eaa85176cd6e42ca20fd8c96abc1fdf3730ec30184dff4c5473ea7f23ebe1",
+      "itf_json_hash": "d780d8c4ddb4449aaea4d8f2f1e1e695f59c38375a132572eda13c8dafa6dccd"
+    },
+    "lww_register_contract/wrapTest": {
+      "spec": "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt",
+      "trace": "itf-cache/traces/lww_register_contract/wrapTest.itf.json",
+      "kind": "test",
+      "main": "lww_register_contract",
+      "test": "wrapTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "467eaa85176cd6e42ca20fd8c96abc1fdf3730ec30184dff4c5473ea7f23ebe1",
+      "itf_json_hash": "906008e85a381f2286a93e47b6df42d60b7c9042298475ca36bbb6aacf54fcf4"
+    }
+  }
+}

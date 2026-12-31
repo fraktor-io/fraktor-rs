@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "grouped_weighted_contract/downstreamCancelsTest": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/downstreamCancelsTest.itf.json",
+      "kind": "test",
+      "test": "downstreamCancelsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "fe1e25f569805587754728e3b7b63854e78e5dc81a186d0d688977b30f771fd7"
+    },
+    "grouped_weighted_contract/emptySourceTest": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/emptySourceTest.itf.json",
+      "kind": "test",
+      "test": "emptySourceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "a3ef7821d71853ff9c47f81f284a8c97d7d436fdb5c81010d070f97e6ed19649"
+    },
+    "grouped_weighted_contract/groupAfterGroupTest": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/groupAfterGroupTest.itf.json",
+      "kind": "test",
+      "test": "groupAfterGroupTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "7da5be8c3600f0e36f46ff3633935ce3f3c72a339a0eb7f63643282a9ccf1943"
+    },
+    "grouped_weighted_contract/lightGroupBehindAFullOneTest": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/lightGroupBehindAFullOneTest.itf.json",
+      "kind": "test",
+      "test": "lightGroupBehindAFullOneTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "a80d7324de6d1941158bc3ce518940af2f2b98ae215e676830e5a705228a1f91"
+    },
+    "grouped_weighted_contract/minimumIsTheWholeWeightTest": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/minimumIsTheWholeWeightTest.itf.json",
+      "kind": "test",
+      "test": "minimumIsTheWholeWeightTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "be0566f8925b0009d15126b27005268c30c8df1385f0b691bfe7b002f0f793e2"
+    },
+    "grouped_weighted_contract/mutant/BugANegativeWeightIsTaken": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/mutant/BugANegativeWeightIsTaken.itf.json",
+      "kind": "test",
+      "test": "negativeWeightTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "54caeeb2bd17ac4c64e0263f2c8025a103ac1db31300fd8870c9ec64e2496291"
+    },
+    "grouped_weighted_contract/mutant/BugANegativeWeightLetsTheGroupOut": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/mutant/BugANegativeWeightLetsTheGroupOut.itf.json",
+      "kind": "test",
+      "test": "negativeWeightBehindALightGroupTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "9fa756da272c8d247f77f9fc0535b60965b64bd506ba53bf9b2d3502b2ae4a72"
+    },
+    "grouped_weighted_contract/mutant/BugTheCompletionDropsTheLightGroup": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/mutant/BugTheCompletionDropsTheLightGroup.itf.json",
+      "kind": "test",
+      "test": "weightlessElementsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "182b22a08d8f5d29d25c1f82f041a1d72b6b99d3acddf3b362d10aed719e41e8"
+    },
+    "grouped_weighted_contract/mutant/BugTheErrorSwapsWeightAndElement": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/mutant/BugTheErrorSwapsWeightAndElement.itf.json",
+      "kind": "test",
+      "test": "negativeWeightTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "2098bc36cdb7af4c71b6f0b00d59fe70c50890db074295ae5fc34ec8dfbd5ed0"
+    },
+    "grouped_weighted_contract/mutant/BugTheMinimumMustBePassed": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/mutant/BugTheMinimumMustBePassed.itf.json",
+      "kind": "test",
+      "test": "minimumIsTheWholeWeightTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "fca929aa79b853541e31fadeb9ac0d5ac2e592e2879d189f51e35df0487bb8ac"
+    },
+    "grouped_weighted_contract/mutant/BugTheNextGroupInheritsTheWeight": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/mutant/BugTheNextGroupInheritsTheWeight.itf.json",
+      "kind": "test",
+      "test": "lightGroupBehindAFullOneTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "de730e358a383b4de3ae298d5a88be13d00c0d5efce5f8a65f7366c831d5d390"
+    },
+    "grouped_weighted_contract/mutant/BugTheRefusalNamesNoRequirement": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/mutant/BugTheRefusalNamesNoRequirement.itf.json",
+      "kind": "test",
+      "test": "negativeMinimumTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "89daf0e33116892dfe8e57eb10257aed669a9a9b5b4067ca2adf8b5b78a03bb2"
+    },
+    "grouped_weighted_contract/mutant/BugZeroIsAMinimum": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/mutant/BugZeroIsAMinimum.itf.json",
+      "kind": "test",
+      "test": "zeroMinimumTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "61bb0c087c3e973efc7ae170975bb5179362ac8100d3f2f152f6e0ffb6166d27"
+    },
+    "grouped_weighted_contract/negativeMinimumTest": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/negativeMinimumTest.itf.json",
+      "kind": "test",
+      "test": "negativeMinimumTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "a682d8e320655947ad6195b7fd233674ab2d8d06aa734621687a91f8b5705f31"
+    },
+    "grouped_weighted_contract/negativeWeightBehindALightGroupTest": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/negativeWeightBehindALightGroupTest.itf.json",
+      "kind": "test",
+      "test": "negativeWeightBehindALightGroupTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "839b9b18d484ae0dd4392c1ef6fec98349e1a2745f3e7e97dc73d342b8f1435b"
+    },
+    "grouped_weighted_contract/negativeWeightTest": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/negativeWeightTest.itf.json",
+      "kind": "test",
+      "test": "negativeWeightTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "63d0939a17b80f09589d868770adea2c879977bcef2edb00c8fe0df6d3310302"
+    },
+    "grouped_weighted_contract/upstreamBreaksTest": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/upstreamBreaksTest.itf.json",
+      "kind": "test",
+      "test": "upstreamBreaksTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "aa02281b7eaa8762fa9343614fd30084d0766da8aa57e261b12b79721df22493"
+    },
+    "grouped_weighted_contract/weightlessElementsTest": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/weightlessElementsTest.itf.json",
+      "kind": "test",
+      "test": "weightlessElementsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "b9d554fb1cef8b46f87f5ef08422c4663f008add61ccd519a6c2cc40d6acda8f"
+    },
+    "grouped_weighted_contract/zeroMinimumTest": {
+      "spec": "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt",
+      "trace": "itf-cache/traces/grouped_weighted_contract/zeroMinimumTest.itf.json",
+      "kind": "test",
+      "test": "zeroMinimumTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "96f585212887302973ad4833d4383fa7755fb3ed68f788f639f039c8722c8092",
+      "itf_json_hash": "cef50b093254324b0a99c2ae3d5b2c6d06384cb38d884bde342c95fbc1e4cf8c"
+    }
+  }
+}

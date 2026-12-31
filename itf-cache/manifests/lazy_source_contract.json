@@ -1,0 +1,155 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "lazy_source_contract/completesWithTheLastElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/completesWithTheLastElementTest.itf.json",
+      "kind": "test",
+      "test": "completesWithTheLastElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "81bae404003bc058250d003c6718b95a66b5b2c7dffbbd5b8cefb82334dfb838"
+    },
+    "lazy_source_contract/completesWithoutADemandTest": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/completesWithoutADemandTest.itf.json",
+      "kind": "test",
+      "test": "completesWithoutADemandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "98dd051371b446de94f61c29e63a8f2516755805ccebe729ea10ac579075a1da"
+    },
+    "lazy_source_contract/emptyInnerSourceTest": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/emptyInnerSourceTest.itf.json",
+      "kind": "test",
+      "test": "emptyInnerSourceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "d6ee2d7399148a49c4611675d518c7f9d005ae3d3e608b0d10d59b4d62ad37a5"
+    },
+    "lazy_source_contract/factoryFailsTest": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/factoryFailsTest.itf.json",
+      "kind": "test",
+      "test": "factoryFailsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "42975c507fcccd0a0884de8de1831a95813daa94f4bd9bd0b0119c52121a9903"
+    },
+    "lazy_source_contract/failedInnerSourceTest": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/failedInnerSourceTest.itf.json",
+      "kind": "test",
+      "test": "failedInnerSourceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "71e90e7515cb82a96604c67aac9de6dfc62253ff2e2ba65ad56bc5fe5b79e1f4"
+    },
+    "lazy_source_contract/failsWithTheInnerSourceTest": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/failsWithTheInnerSourceTest.itf.json",
+      "kind": "test",
+      "test": "failsWithTheInnerSourceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "acd3c71428ecdbebd826e99643b607d250655009ddfbfe3713161a5f5daf0b16"
+    },
+    "lazy_source_contract/leavingAfterAnElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/leavingAfterAnElementTest.itf.json",
+      "kind": "test",
+      "test": "leavingAfterAnElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "da522d97ccf170370efe47bc8d803f9284d1322accd8810d5addc25a1c4e3340"
+    },
+    "lazy_source_contract/leavingBeforeADemandTest": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/leavingBeforeADemandTest.itf.json",
+      "kind": "test",
+      "test": "leavingBeforeADemandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "bdceba25d960dabf694e2d33f55d9a48fd56a7bf2b1474a676afde6ccf09491c"
+    },
+    "lazy_source_contract/leavingWithADemandTest": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/leavingWithADemandTest.itf.json",
+      "kind": "test",
+      "test": "leavingWithADemandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "527c9c28c31dcbb8396258bf88a03f0e749379562f27e00fac9d5fb3793ae5e7"
+    },
+    "lazy_source_contract/materializationFailsTest": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/materializationFailsTest.itf.json",
+      "kind": "test",
+      "test": "materializationFailsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "369c9ac116508380197fa27425700786b6f7a1992d21521768a6552e41650203"
+    },
+    "lazy_source_contract/mutant/BugCompletesAtTheNextPull": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/mutant/BugCompletesAtTheNextPull.itf.json",
+      "kind": "test",
+      "test": "completesWithTheLastElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "b6d5958c8dd0d6658266f10396ab0e7f8619079140051282195d70f1faf4a134"
+    },
+    "lazy_source_contract/mutant/BugEndWaitsForADemand": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/mutant/BugEndWaitsForADemand.itf.json",
+      "kind": "test",
+      "test": "completesWithoutADemandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "09a04debda0d44daaeb04134f3a2b47172d61b3cf28ecf5455a012b7df2c4360"
+    },
+    "lazy_source_contract/mutant/BugForgetsTheFailureOfTheFactory": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/mutant/BugForgetsTheFailureOfTheFactory.itf.json",
+      "kind": "test",
+      "test": "factoryFailsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "c2cd573d6907f026b545d5639a3f5a624ba85d1a070b837fbab03217b33d5172"
+    },
+    "lazy_source_contract/mutant/BugKeepsTheInnerSourceOfALeaver": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/mutant/BugKeepsTheInnerSourceOfALeaver.itf.json",
+      "kind": "test",
+      "test": "leavingAfterAnElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "af09a5f6c5d3160fda2307e59e820df720b292891215b257d346dbe2763d4f6a"
+    },
+    "lazy_source_contract/mutant/BugReadsAheadOfTheDemand": {
+      "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+      "trace": "itf-cache/traces/lazy_source_contract/mutant/BugReadsAheadOfTheDemand.itf.json",
+      "kind": "test",
+      "test": "leavingAfterAnElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "933fd862d550c389968ff1aa852fb89bf39eabb249691adf9a7103e46910a650",
+      "itf_json_hash": "38ecbfef9fb452d6f02529f5c94405d1f60d61ea896dc31253ca50adbda518c4"
+    }
+  }
+}

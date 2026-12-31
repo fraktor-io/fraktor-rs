@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_delivery_chunked_contract/mutant/chunks_past_the_limit": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_chunked_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_chunked_contract/mutant/chunks_past_the_limit.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_chunked_contract",
+      "step": "walk",
+      "seed": "0x433",
+      "max_samples": 12,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "81cacf4146cdb88f952bad9cff263de3e1a7aa172c49b9a619ee9c8dd1461bdc",
+      "itf_json_hash": "2622163127c11e22b6508daef80c1edf12bb405399fa59f13dce8df2031dfcf1"
+    },
+    "typed_delivery_chunked_contract/mutant/earlier_chunks_kept": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_chunked_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_chunked_contract/mutant/earlier_chunks_kept.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_chunked_contract",
+      "step": "restartStep",
+      "seed": "0x433",
+      "max_samples": 12,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "81cacf4146cdb88f952bad9cff263de3e1a7aa172c49b9a619ee9c8dd1461bdc",
+      "itf_json_hash": "0ffb3a8d7468d589f6c0ff9bed47ebaaa1180e9317b07aa67c44b1f6d60b9668"
+    },
+    "typed_delivery_chunked_contract/mutant/mark_of_the_last_chunk": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_chunked_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_chunked_contract/mutant/mark_of_the_last_chunk.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_chunked_contract",
+      "step": "walk",
+      "seed": "0x433",
+      "max_samples": 12,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "81cacf4146cdb88f952bad9cff263de3e1a7aa172c49b9a619ee9c8dd1461bdc",
+      "itf_json_hash": "f15dd19194479fd4f2982595ac845b31de8b136e55e9ca337dd89a8f495b776e"
+    },
+    "typed_delivery_chunked_contract/mutant/no_request_while_collecting": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_chunked_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_chunked_contract/mutant/no_request_while_collecting.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_chunked_contract",
+      "step": "walk",
+      "seed": "0x433",
+      "max_samples": 12,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "81cacf4146cdb88f952bad9cff263de3e1a7aa172c49b9a619ee9c8dd1461bdc",
+      "itf_json_hash": "25f4632c9168349866e45f0870a185d05a52bd638bef388fb94b493093778609"
+    },
+    "typed_delivery_chunked_contract/restartStep": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_chunked_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_chunked_contract/restartStep.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_chunked_contract",
+      "step": "restartStep",
+      "seed": "0x433",
+      "max_samples": 12,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "81cacf4146cdb88f952bad9cff263de3e1a7aa172c49b9a619ee9c8dd1461bdc",
+      "itf_json_hash": "86044a9b2b69ca6dcd2f8b6e1b77367b677a7aa216db7adf39d1da65e7cba177"
+    },
+    "typed_delivery_chunked_contract/walk": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_chunked_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_chunked_contract/walk.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_chunked_contract",
+      "step": "walk",
+      "seed": "0x433",
+      "max_samples": 12,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "81cacf4146cdb88f952bad9cff263de3e1a7aa172c49b9a619ee9c8dd1461bdc",
+      "itf_json_hash": "cce182ff6525f53e7f499a5bd6db1b8b581b6a6f2fd6deaa7d5aec5052c20623"
+    }
+  }
+}

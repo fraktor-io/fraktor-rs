@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_delivery_window_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_window_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_window_contract/init.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_window",
+      "init": "init",
+      "seed": "0x2616",
+      "max_samples": 12,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "3a09ca51259bd84c1d69d2f888c9f33ba6dda91140517018d3e8abccb0af7ef5",
+      "itf_json_hash": "5b4c948a87b93881df1349cbc802f690e1eb14cd11e56d34ddca3ed4a99e9a8d"
+    },
+    "typed_delivery_window_contract/initWindowZero__stepZero": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_window_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_window_contract/initWindowZero__stepZero.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_window",
+      "init": "initWindowZero",
+      "step": "stepZero",
+      "seed": "0x2615",
+      "max_samples": 1,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "3a09ca51259bd84c1d69d2f888c9f33ba6dda91140517018d3e8abccb0af7ef5",
+      "itf_json_hash": "faa5c46c0ac6aa58924e99eca38a740f8f40e71286fd8058865f0cee32fe9594"
+    },
+    "typed_delivery_window_contract/mutant/missing_retry_request_precondition": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_window_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_window_contract/mutant/missing_retry_request_precondition.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_window",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2616",
+      "max_samples": 12,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "3a09ca51259bd84c1d69d2f888c9f33ba6dda91140517018d3e8abccb0af7ef5",
+      "itf_json_hash": "f003546f3b5caaa811d439c31678538121c2cad553788891008ee1ad638b8aba"
+    },
+    "typed_delivery_window_contract/mutant/window_zero_confirm_guard": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_window_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_window_contract/mutant/window_zero_confirm_guard.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_window",
+      "init": "initWindowZero",
+      "step": "stepZero",
+      "seed": "0x2615",
+      "max_samples": 1,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "3a09ca51259bd84c1d69d2f888c9f33ba6dda91140517018d3e8abccb0af7ef5",
+      "itf_json_hash": "484386d165b1fb26c039a4498c7915642e6300b8a409fcdbdb6fa3b7487d7cc8"
+    }
+  }
+}

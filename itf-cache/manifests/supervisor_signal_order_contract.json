@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "supervisor_signal_order_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/supervisor_signal_order_contract.qnt",
+      "trace": "itf-cache/traces/supervisor_signal_order_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2065",
+      "max_samples": 120,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "ad078adc45421a77debfe035f6588ef05d1dd7f16f4e0011bc59145c2e84e6d7",
+      "itf_json_hash": "c668b1bfae84789329067665f6e42fab603f2db5ef99a7449aa761b1fe44de78"
+    },
+    "supervisor_signal_order_contract/initCancelsReset": {
+      "spec": "crates/actor-typed/kernel/specs/interface/supervisor_signal_order_contract.qnt",
+      "trace": "itf-cache/traces/supervisor_signal_order_contract/initCancelsReset.itf.json",
+      "kind": "run",
+      "init": "initCancelsReset",
+      "seed": "0x2065",
+      "max_samples": 120,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "ad078adc45421a77debfe035f6588ef05d1dd7f16f4e0011bc59145c2e84e6d7",
+      "itf_json_hash": "0bb723206f83b61b2b7884a82a724ebb892478d4876971e1b74a72279efc17f1"
+    },
+    "supervisor_signal_order_contract/initSignalsFirst": {
+      "spec": "crates/actor-typed/kernel/specs/interface/supervisor_signal_order_contract.qnt",
+      "trace": "itf-cache/traces/supervisor_signal_order_contract/initSignalsFirst.itf.json",
+      "kind": "run",
+      "init": "initSignalsFirst",
+      "seed": "0x2065",
+      "max_samples": 120,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "ad078adc45421a77debfe035f6588ef05d1dd7f16f4e0011bc59145c2e84e6d7",
+      "itf_json_hash": "a5589cbe45af938da5860f52a60dba1a9cd3d4b45d16d28bf60053852ecc49a0"
+    }
+  }
+}

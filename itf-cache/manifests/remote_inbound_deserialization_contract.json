@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "remote_inbound_deserialization_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt",
+      "trace": "itf-cache/traces/remote_inbound_deserialization_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "7c7e65abf60f93d3961ddbe0ca8d7e1b85d48566a103a527f86013a6e1a08b28",
+      "itf_json_hash": "29f957f1cabdaea21adf0c0701b615ebdfeff47ccc682b46b03790c8069965c1"
+    },
+    "remote_inbound_deserialization_contract/initChecksBeforeDeserializing": {
+      "spec": "crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt",
+      "trace": "itf-cache/traces/remote_inbound_deserialization_contract/initChecksBeforeDeserializing.itf.json",
+      "kind": "run",
+      "init": "initChecksBeforeDeserializing",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7c7e65abf60f93d3961ddbe0ca8d7e1b85d48566a103a527f86013a6e1a08b28",
+      "itf_json_hash": "0c36331fe4381aad80df049d89113f2dc2774833372b64ef7a8ac351d6d093f8"
+    },
+    "remote_inbound_deserialization_contract/initDeliversBeforeHandshake": {
+      "spec": "crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt",
+      "trace": "itf-cache/traces/remote_inbound_deserialization_contract/initDeliversBeforeHandshake.itf.json",
+      "kind": "run",
+      "init": "initDeliversBeforeHandshake",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7c7e65abf60f93d3961ddbe0ca8d7e1b85d48566a103a527f86013a6e1a08b28",
+      "itf_json_hash": "207ac8578c02ae306bf6f2eadc76b96db946b0cc01365c3490569ff59ab65b8e"
+    },
+    "remote_inbound_deserialization_contract/initDeliversQuarantined": {
+      "spec": "crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt",
+      "trace": "itf-cache/traces/remote_inbound_deserialization_contract/initDeliversQuarantined.itf.json",
+      "kind": "run",
+      "init": "initDeliversQuarantined",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7c7e65abf60f93d3961ddbe0ca8d7e1b85d48566a103a527f86013a6e1a08b28",
+      "itf_json_hash": "1d6baad0e2f0a18bc1bd9e7e5763b3f59bf16a719996feee085ac324d3a65ca8"
+    },
+    "remote_inbound_deserialization_contract/initDeliversRejected": {
+      "spec": "crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt",
+      "trace": "itf-cache/traces/remote_inbound_deserialization_contract/initDeliversRejected.itf.json",
+      "kind": "run",
+      "init": "initDeliversRejected",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7c7e65abf60f93d3961ddbe0ca8d7e1b85d48566a103a527f86013a6e1a08b28",
+      "itf_json_hash": "12c8042bc023385c4b574a01236b364e94f8abc90ea2fa90a20ea6b8296feab5"
+    },
+    "remote_inbound_deserialization_contract/initDeliversTwice": {
+      "spec": "crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt",
+      "trace": "itf-cache/traces/remote_inbound_deserialization_contract/initDeliversTwice.itf.json",
+      "kind": "run",
+      "init": "initDeliversTwice",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7c7e65abf60f93d3961ddbe0ca8d7e1b85d48566a103a527f86013a6e1a08b28",
+      "itf_json_hash": "d0fedacedc3c72ee1a9225cd989bceae28dfbdb8cea4f4e22d3ec97e01e08b6e"
+    },
+    "remote_inbound_deserialization_contract/initIgnoresUnknown": {
+      "spec": "crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt",
+      "trace": "itf-cache/traces/remote_inbound_deserialization_contract/initIgnoresUnknown.itf.json",
+      "kind": "run",
+      "init": "initIgnoresUnknown",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7c7e65abf60f93d3961ddbe0ca8d7e1b85d48566a103a527f86013a6e1a08b28",
+      "itf_json_hash": "4c98f9f66785aa15aa18f353806ac38289d5a3d99aa222e76cdde239756cf83a"
+    },
+    "remote_inbound_deserialization_contract/initReportsQuarantinedAsUnknown": {
+      "spec": "crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt",
+      "trace": "itf-cache/traces/remote_inbound_deserialization_contract/initReportsQuarantinedAsUnknown.itf.json",
+      "kind": "run",
+      "init": "initReportsQuarantinedAsUnknown",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7c7e65abf60f93d3961ddbe0ca8d7e1b85d48566a103a527f86013a6e1a08b28",
+      "itf_json_hash": "a917ade881c0bcb1371f586b0b79f19181fab54fbf647b4fd15011914fa3dd99"
+    },
+    "remote_inbound_deserialization_contract/initResolvesForAnyOrigin": {
+      "spec": "crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt",
+      "trace": "itf-cache/traces/remote_inbound_deserialization_contract/initResolvesForAnyOrigin.itf.json",
+      "kind": "run",
+      "init": "initResolvesForAnyOrigin",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7c7e65abf60f93d3961ddbe0ca8d7e1b85d48566a103a527f86013a6e1a08b28",
+      "itf_json_hash": "56e3470bcd22ff826f8d207dc3900fa2e775c114aa9ab4f789375ef40c70e356"
+    },
+    "remote_inbound_deserialization_contract/initResolvesOnEveryStream": {
+      "spec": "crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt",
+      "trace": "itf-cache/traces/remote_inbound_deserialization_contract/initResolvesOnEveryStream.itf.json",
+      "kind": "run",
+      "init": "initResolvesOnEveryStream",
+      "seed": "0x2879",
+      "max_samples": 60,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "7c7e65abf60f93d3961ddbe0ca8d7e1b85d48566a103a527f86013a6e1a08b28",
+      "itf_json_hash": "dad73eabe7e12d5989157a3c1e59359051e6851b44c2252ccb0bb488c1c5465f"
+    },
+    "remote_inbound_deserialization_contract/initStopsAfterDrop": {
+      "spec": "crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt",
+      "trace": "itf-cache/traces/remote_inbound_deserialization_contract/initStopsAfterDrop.itf.json",
+      "kind": "run",
+      "init": "initStopsAfterDrop",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7c7e65abf60f93d3961ddbe0ca8d7e1b85d48566a103a527f86013a6e1a08b28",
+      "itf_json_hash": "b48d7b3a2952f399e8e9a6529f5aa8cb99d3c192657761fec2d68ce93a148466"
+    }
+  }
+}

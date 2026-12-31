@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "mailbox_scheduling_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_scheduling_impl/init.itf.json",
+      "kind": "run",
+      "main": "mailbox_scheduling",
+      "init": "init",
+      "seed": "0x2a07",
+      "max_samples": 100,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "59cd5a0c72ebd6d2fe34f71b80772596ca082a20ee927720401d8d89ba7aef62",
+      "itf_json_hash": "94a86736a2a8195aee4914066819fda4b5028b427b03d15e94bbccaf0b849a24"
+    },
+    "mailbox_scheduling_impl/mailbox_scheduling_close-drops-the-actor": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_scheduling_impl/mailbox_scheduling_close-drops-the-actor.itf.json",
+      "kind": "run",
+      "main": "mailbox_scheduling",
+      "seed": "0x2a07",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "59cd5a0c72ebd6d2fe34f71b80772596ca082a20ee927720401d8d89ba7aef62",
+      "itf_json_hash": "b29931c7fda1dad0e9bb5d0c84b440f4475d5c75fa26e3db834cc8488b889fed"
+    },
+    "mailbox_scheduling_impl/mailbox_scheduling_closed-slot-keeps-the-actor": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_scheduling_impl/mailbox_scheduling_closed-slot-keeps-the-actor.itf.json",
+      "kind": "run",
+      "main": "mailbox_scheduling",
+      "seed": "0x2a07",
+      "max_samples": 60,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "59cd5a0c72ebd6d2fe34f71b80772596ca082a20ee927720401d8d89ba7aef62",
+      "itf_json_hash": "03be672264433c1339c7de69e4ed832ba6a5868fbfc44099d655764c3b03876a"
+    },
+    "mailbox_scheduling_impl/mailbox_scheduling_panic-loses-the-rest": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_scheduling_impl/mailbox_scheduling_panic-loses-the-rest.itf.json",
+      "kind": "run",
+      "main": "mailbox_scheduling",
+      "seed": "0x2a07",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "59cd5a0c72ebd6d2fe34f71b80772596ca082a20ee927720401d8d89ba7aef62",
+      "itf_json_hash": "70af8d14120f455038c8abe2dc33b5fe7da66864b3ff884c4c313430fb08b6f0"
+    },
+    "mailbox_scheduling_impl/mailbox_scheduling_reject-keeps-scheduled": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_scheduling_impl/mailbox_scheduling_reject-keeps-scheduled.itf.json",
+      "kind": "run",
+      "main": "mailbox_scheduling",
+      "seed": "0x2a07",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "59cd5a0c72ebd6d2fe34f71b80772596ca082a20ee927720401d8d89ba7aef62",
+      "itf_json_hash": "20fffc16ad363ff29785b3def018f2dc14a8e520323b5ecd73f2a412ccc648d5"
+    },
+    "mailbox_scheduling_impl/mailbox_scheduling_reserves-past-a-set-bit": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_scheduling_impl/mailbox_scheduling_reserves-past-a-set-bit.itf.json",
+      "kind": "run",
+      "main": "mailbox_scheduling",
+      "seed": "0x2a07",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "59cd5a0c72ebd6d2fe34f71b80772596ca082a20ee927720401d8d89ba7aef62",
+      "itf_json_hash": "138e564cd52376a4ed60684d6b3e833ed72a4f7ff44fa120956ca0df9a919c94"
+    },
+    "mailbox_scheduling_impl/mailbox_scheduling_resume-below-zero": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_scheduling_impl/mailbox_scheduling_resume-below-zero.itf.json",
+      "kind": "run",
+      "main": "mailbox_scheduling",
+      "seed": "0x2a07",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "59cd5a0c72ebd6d2fe34f71b80772596ca082a20ee927720401d8d89ba7aef62",
+      "itf_json_hash": "771e259a36bb7637358de875e510a95134bbb399c8187fd7d3c026481e987a55"
+    },
+    "mailbox_scheduling_impl/mailbox_scheduling_submits-twice": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_scheduling_impl/mailbox_scheduling_submits-twice.itf.json",
+      "kind": "run",
+      "main": "mailbox_scheduling",
+      "seed": "0x2a07",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "59cd5a0c72ebd6d2fe34f71b80772596ca082a20ee927720401d8d89ba7aef62",
+      "itf_json_hash": "a1fb22c29249f4b41e0645e938570e11f7ec18823840dcab9a875eac5fb8f4b7"
+    },
+    "mailbox_scheduling_impl/mailbox_scheduling_suspended-runs-for-messages": {
+      "spec": "crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt",
+      "trace": "itf-cache/traces/mailbox_scheduling_impl/mailbox_scheduling_suspended-runs-for-messages.itf.json",
+      "kind": "run",
+      "main": "mailbox_scheduling",
+      "seed": "0x2a07",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "59cd5a0c72ebd6d2fe34f71b80772596ca082a20ee927720401d8d89ba7aef62",
+      "itf_json_hash": "a7b22b3906823c46d55f7af08d1c27574e813d2476dcda20d4a9e8b7a0b73489"
+    }
+  }
+}

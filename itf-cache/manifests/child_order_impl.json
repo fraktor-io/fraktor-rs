@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "child_order_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/child_order_impl.qnt",
+      "trace": "itf-cache/traces/child_order_impl/init.itf.json",
+      "kind": "run",
+      "main": "child_order",
+      "seed": "0x333",
+      "max_samples": 1,
+      "max_steps": 2,
+      "mbt": true,
+      "qnt_closure_hash": "1089e1ff1fdfd5b1c902a39c0b1ba65eec2fcd08f1b3a0cb4ab90d448b213a21",
+      "itf_json_hash": "dd85079412ccfe3cfd02e965443351b9bdae25631c1d2e48975b07799c32302d"
+    },
+    "child_order_impl/mutant/eager": {
+      "spec": "crates/actor/kernel/specs/impl/child_order_impl.qnt",
+      "trace": "itf-cache/traces/child_order_impl/mutant/eager.itf.json",
+      "kind": "run",
+      "main": "child_order",
+      "seed": "0x333",
+      "max_samples": 1,
+      "max_steps": 2,
+      "mbt": true,
+      "qnt_closure_hash": "1089e1ff1fdfd5b1c902a39c0b1ba65eec2fcd08f1b3a0cb4ab90d448b213a21",
+      "itf_json_hash": "f4abd53eabb5090f13a63b81fe89d63e3874b0e1fdfee3ef3b0d1dd66e065a5b"
+    },
+    "child_order_impl/mutant/reversed": {
+      "spec": "crates/actor/kernel/specs/impl/child_order_impl.qnt",
+      "trace": "itf-cache/traces/child_order_impl/mutant/reversed.itf.json",
+      "kind": "run",
+      "main": "child_order",
+      "seed": "0x333",
+      "max_samples": 1,
+      "max_steps": 2,
+      "mbt": true,
+      "qnt_closure_hash": "1089e1ff1fdfd5b1c902a39c0b1ba65eec2fcd08f1b3a0cb4ab90d448b213a21",
+      "itf_json_hash": "a0c68c87b1052ec6fb5b03d4b73290036e98b19abf54980ac38ccebc5fc1c0e5"
+    }
+  }
+}

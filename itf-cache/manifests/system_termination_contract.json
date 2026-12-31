@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "system_termination_contract/bug_Test": {
+      "spec": "crates/actor/kernel/specs/interface/system_termination_contract.qnt",
+      "trace": "itf-cache/traces/system_termination_contract/bug_Test.itf.json",
+      "kind": "test",
+      "main": "system_termination",
+      "test": "bug.*Test",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "7e234af61023a6c6c623aa5ddc5302f41fe377a1647a0a5d95786e9aec5bd0c7",
+      "itf_json_hash": "2305ca37e5f45bdb481a0b3e0c183fca708c324b79f5f462dd9e0d09d7374750"
+    },
+    "system_termination_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/system_termination_contract.qnt",
+      "trace": "itf-cache/traces/system_termination_contract/init.itf.json",
+      "kind": "run",
+      "main": "system_termination",
+      "init": "init",
+      "seed": "0x739",
+      "max_samples": 400,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "7e234af61023a6c6c623aa5ddc5302f41fe377a1647a0a5d95786e9aec5bd0c7",
+      "itf_json_hash": "02230b77cfe3058737149e03d9b6cc1aa8e69bf48c83ed6233d21323b48635ef"
+    }
+  }
+}

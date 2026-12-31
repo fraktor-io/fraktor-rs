@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "guardian_end_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/guardian_end_contract.qnt",
+      "trace": "itf-cache/traces/guardian_end_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2065",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "2e436e5a32101f157331ca4bd9cf41662c35de64e1b81ac951da2cf32c01d35d",
+      "itf_json_hash": "13ab987fda235cc473baf3426be680fe014e3b2f5bcb31d517b652feb93d1127"
+    },
+    "guardian_end_contract/initOnlyStops": {
+      "spec": "crates/actor-typed/kernel/specs/interface/guardian_end_contract.qnt",
+      "trace": "itf-cache/traces/guardian_end_contract/initOnlyStops.itf.json",
+      "kind": "run",
+      "init": "initOnlyStops",
+      "seed": "0x2065",
+      "max_samples": 200,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "2e436e5a32101f157331ca4bd9cf41662c35de64e1b81ac951da2cf32c01d35d",
+      "itf_json_hash": "7975608d00f139ce8fc73b2c07390ea2ba20506a747cfdd60be310b5f8b9b13a"
+    },
+    "guardian_end_contract/initRethrows": {
+      "spec": "crates/actor-typed/kernel/specs/interface/guardian_end_contract.qnt",
+      "trace": "itf-cache/traces/guardian_end_contract/initRethrows.itf.json",
+      "kind": "run",
+      "init": "initRethrows",
+      "seed": "0x2065",
+      "max_samples": 200,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "2e436e5a32101f157331ca4bd9cf41662c35de64e1b81ac951da2cf32c01d35d",
+      "itf_json_hash": "87bb634a84fa687a4dca6366a1ae7e48915fec65012bdcb29d62ea320297bd99"
+    },
+    "guardian_end_contract/initTakesNoTurn": {
+      "spec": "crates/actor-typed/kernel/specs/interface/guardian_end_contract.qnt",
+      "trace": "itf-cache/traces/guardian_end_contract/initTakesNoTurn.itf.json",
+      "kind": "run",
+      "init": "initTakesNoTurn",
+      "seed": "0x2065",
+      "max_samples": 200,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "2e436e5a32101f157331ca4bd9cf41662c35de64e1b81ac951da2cf32c01d35d",
+      "itf_json_hash": "abc5070939fe5ff09ae7fbd0842d9a2585b470007b8f1477118925a57424b436"
+    }
+  }
+}

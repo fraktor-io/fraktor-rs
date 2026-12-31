@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "lease_construction_boundary/init": {
+      "spec": "crates/coordination/bundle/specs/boundary/lease_construction_boundary.qnt",
+      "trace": "itf-cache/traces/lease_construction_boundary/init.itf.json",
+      "kind": "run",
+      "main": "lease_construction_boundary",
+      "init": "init",
+      "step": "step",
+      "seed": "0x884",
+      "max_samples": 60,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "a7776b4fb5922e61e5c58d2c02b1570dbae557274710f00b68ccc2bac33e17a7",
+      "itf_json_hash": "2a1e1ce88e2b85d18fb5ad5852d58548b47cbebdc60c206de9fbc47137cb2d3d"
+    },
+    "lease_construction_boundary/mutantStepPanicKeepsKey": {
+      "spec": "crates/coordination/bundle/specs/boundary/lease_construction_boundary.qnt",
+      "trace": "itf-cache/traces/lease_construction_boundary/mutantStepPanicKeepsKey.itf.json",
+      "kind": "run",
+      "main": "lease_construction_boundary",
+      "init": "init",
+      "step": "mutantStepPanicKeepsKey",
+      "seed": "0x884",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "a7776b4fb5922e61e5c58d2c02b1570dbae557274710f00b68ccc2bac33e17a7",
+      "itf_json_hash": "ce07dfe4f0b037ecea4b5f3b2d20a5bab0ec6c0e60033e8b7ff282705e6e64f7"
+    },
+    "lease_construction_boundary/mutantStepRefusalFreesKey": {
+      "spec": "crates/coordination/bundle/specs/boundary/lease_construction_boundary.qnt",
+      "trace": "itf-cache/traces/lease_construction_boundary/mutantStepRefusalFreesKey.itf.json",
+      "kind": "run",
+      "main": "lease_construction_boundary",
+      "init": "init",
+      "step": "mutantStepRefusalFreesKey",
+      "seed": "0x884",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "a7776b4fb5922e61e5c58d2c02b1570dbae557274710f00b68ccc2bac33e17a7",
+      "itf_json_hash": "9d5650120096f6e1ee0664d81ea278f1fb0b0400c76b72339ac23b59b4b9f135"
+    },
+    "lease_construction_boundary/mutantStepSleepsAfterFailure": {
+      "spec": "crates/coordination/bundle/specs/boundary/lease_construction_boundary.qnt",
+      "trace": "itf-cache/traces/lease_construction_boundary/mutantStepSleepsAfterFailure.itf.json",
+      "kind": "run",
+      "main": "lease_construction_boundary",
+      "init": "init",
+      "step": "mutantStepSleepsAfterFailure",
+      "seed": "0x884",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "a7776b4fb5922e61e5c58d2c02b1570dbae557274710f00b68ccc2bac33e17a7",
+      "itf_json_hash": "d3dff56c3b24f9fa07f956af51cc0a138c5d9a2c0a46344931d606cc810d2511"
+    },
+    "lease_construction_boundary/mutantStepSleepsAfterLease": {
+      "spec": "crates/coordination/bundle/specs/boundary/lease_construction_boundary.qnt",
+      "trace": "itf-cache/traces/lease_construction_boundary/mutantStepSleepsAfterLease.itf.json",
+      "kind": "run",
+      "main": "lease_construction_boundary",
+      "init": "init",
+      "step": "mutantStepSleepsAfterLease",
+      "seed": "0x884",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "a7776b4fb5922e61e5c58d2c02b1570dbae557274710f00b68ccc2bac33e17a7",
+      "itf_json_hash": "ea95facc5e4ea49b200644dd8aadd99414ba90661b933300df3c4a3167eda5d3"
+    },
+    "lease_construction_boundary/mutantStepSleepsAfterPanic": {
+      "spec": "crates/coordination/bundle/specs/boundary/lease_construction_boundary.qnt",
+      "trace": "itf-cache/traces/lease_construction_boundary/mutantStepSleepsAfterPanic.itf.json",
+      "kind": "run",
+      "main": "lease_construction_boundary",
+      "init": "init",
+      "step": "mutantStepSleepsAfterPanic",
+      "seed": "0x884",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "a7776b4fb5922e61e5c58d2c02b1570dbae557274710f00b68ccc2bac33e17a7",
+      "itf_json_hash": "6a2ef7a31f5be0e560e020ac7872be9093eaedb0e0c6a3d0b74e786073fef837"
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "child_announcement_impl/child_announcement_matches_quint_spec_announced-after-the-start": {
+      "spec": "crates/actor/kernel/specs/impl/child_announcement_impl.qnt",
+      "trace": "itf-cache/traces/child_announcement_impl/child_announcement_matches_quint_spec_announced-after-the-start.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x102",
+      "max_samples": 17,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "a999a2c35cfc01b60e257cfadff2e223546e76391c09e4b5447c6e20ec3913da",
+      "itf_json_hash": "afd5b60071c34f3e45bd04ee1363d1fdb0ac9ca8b77b1de85fb8b2a9cd3d0698"
+    },
+    "child_announcement_impl/child_announcement_matches_quint_spec_closed-parent-not-told": {
+      "spec": "crates/actor/kernel/specs/impl/child_announcement_impl.qnt",
+      "trace": "itf-cache/traces/child_announcement_impl/child_announcement_matches_quint_spec_closed-parent-not-told.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x102",
+      "max_samples": 17,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "a999a2c35cfc01b60e257cfadff2e223546e76391c09e4b5447c6e20ec3913da",
+      "itf_json_hash": "436955fcaafae5cce67173965053f24b1ea6351490df0cbf3ff90c035534d1c8"
+    },
+    "child_announcement_impl/child_announcement_matches_quint_spec_logging-parent-not-told": {
+      "spec": "crates/actor/kernel/specs/impl/child_announcement_impl.qnt",
+      "trace": "itf-cache/traces/child_announcement_impl/child_announcement_matches_quint_spec_logging-parent-not-told.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x102",
+      "max_samples": 17,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "a999a2c35cfc01b60e257cfadff2e223546e76391c09e4b5447c6e20ec3913da",
+      "itf_json_hash": "811f4ee0f71d2752568faf5e988aafd43d6db830d5e520332b7687a4a028ed9c"
+    },
+    "child_announcement_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/child_announcement_impl.qnt",
+      "trace": "itf-cache/traces/child_announcement_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "a999a2c35cfc01b60e257cfadff2e223546e76391c09e4b5447c6e20ec3913da",
+      "itf_json_hash": "870426ee230692e084c6bca5181cc68820559dab981c7d630d09e96375b6bb5d"
+    }
+  }
+}

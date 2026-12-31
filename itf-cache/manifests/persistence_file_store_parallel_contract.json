@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "persistence_file_store_parallel_contract/init": {
+      "spec": "crates/persistence/adaptor-std/specs/interface/persistence_file_store_parallel_contract.qnt",
+      "trace": "itf-cache/traces/persistence_file_store_parallel_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "957b8dd747b533f42554584ffc8147ba5095ef43af6d53ff06bc925d4c7600cb",
+      "itf_json_hash": "f51dcfe89d6af1d1cdeb19a234c239599043076751a1493ca6ddfb0655e354f0"
+    },
+    "persistence_file_store_parallel_contract/initSingleWorkerJournal": {
+      "spec": "crates/persistence/adaptor-std/specs/interface/persistence_file_store_parallel_contract.qnt",
+      "trace": "itf-cache/traces/persistence_file_store_parallel_contract/initSingleWorkerJournal.itf.json",
+      "kind": "run",
+      "init": "initSingleWorkerJournal",
+      "seed": "0x2479",
+      "max_samples": 27,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "957b8dd747b533f42554584ffc8147ba5095ef43af6d53ff06bc925d4c7600cb",
+      "itf_json_hash": "bbb9e15f7023dd551d13a4913e85a9e5dbece480b59843461d5f5a0a9127e8e3"
+    },
+    "persistence_file_store_parallel_contract/initSingleWorkerSnapshot": {
+      "spec": "crates/persistence/adaptor-std/specs/interface/persistence_file_store_parallel_contract.qnt",
+      "trace": "itf-cache/traces/persistence_file_store_parallel_contract/initSingleWorkerSnapshot.itf.json",
+      "kind": "run",
+      "init": "initSingleWorkerSnapshot",
+      "seed": "0x2479",
+      "max_samples": 27,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "957b8dd747b533f42554584ffc8147ba5095ef43af6d53ff06bc925d4c7600cb",
+      "itf_json_hash": "5ed3b04652fe0b59721e44fa97a1730a25723c3e72dd4bb8ade76defe7b611b6"
+    }
+  }
+}

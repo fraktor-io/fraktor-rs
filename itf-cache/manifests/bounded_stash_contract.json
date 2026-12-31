@@ -1,0 +1,177 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "bounded_stash_contract/bounded_stash_matches_quint_spec_stop-drops-newest": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/bounded_stash_matches_quint_spec_stop-drops-newest.itf.json",
+      "kind": "run",
+      "main": "bounded_stash",
+      "init": "init",
+      "seed": "0x12345",
+      "max_samples": 250,
+      "max_steps": 40,
+      "mbt": true,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "3eb1f7f563305c98273da40e461c83d5e27c642c83b80f586322f1d444ee3d00"
+    },
+    "bounded_stash_contract/bounded_stash_matches_quint_spec_unstash-drops-newest": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/bounded_stash_matches_quint_spec_unstash-drops-newest.itf.json",
+      "kind": "run",
+      "main": "bounded_stash",
+      "init": "init",
+      "seed": "0x12345",
+      "max_samples": 250,
+      "max_steps": 40,
+      "mbt": true,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "25c845aedbcd541c1dc0f4d812f2893c7b8a6506f5a16074d04ceb58219c3463"
+    },
+    "bounded_stash_contract/bugDoubleStashAllowedTest": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/bugDoubleStashAllowedTest.itf.json",
+      "kind": "test",
+      "test": "bugDoubleStashAllowedTest",
+      "seed": "0x12345",
+      "max_samples": 1,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "172418c7b3e1a504b14faec72b57a1c620daf4891e166eca009758699054c6ec"
+    },
+    "bounded_stash_contract/bugOffByOneCapacityTest": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/bugOffByOneCapacityTest.itf.json",
+      "kind": "test",
+      "test": "bugOffByOneCapacityTest",
+      "seed": "0x12345",
+      "max_samples": 1,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "bdf0b7d9e2c0648c743e7fba678aba1f5e5e9f43a613ef1ae8b8600cadaf7cdb"
+    },
+    "bounded_stash_contract/bugPreRestartSkipsUnstashTest": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/bugPreRestartSkipsUnstashTest.itf.json",
+      "kind": "test",
+      "test": "bugPreRestartSkipsUnstashTest",
+      "seed": "0x12345",
+      "max_samples": 1,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "9f358c45e79f336b41770416f1c3e9a50fbc04dc237731cd8f0d2d7374fafd87"
+    },
+    "bounded_stash_contract/bugStashOverflowNoErrorTest": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/bugStashOverflowNoErrorTest.itf.json",
+      "kind": "test",
+      "test": "bugStashOverflowNoErrorTest",
+      "seed": "0x12345",
+      "max_samples": 1,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "89f5e2996de5a685394aa650f25d43951a0ed8c74d08a7b842484a1eb901631a"
+    },
+    "bounded_stash_contract/bugStopDropsStashTest": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/bugStopDropsStashTest.itf.json",
+      "kind": "test",
+      "test": "bugStopDropsStashTest",
+      "seed": "0x12345",
+      "max_samples": 1,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "237025a0003a518c2eec330da124a8641827cf55ec22767c2af93f96df038f41"
+    },
+    "bounded_stash_contract/doubleStashRejectedTest": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/doubleStashRejectedTest.itf.json",
+      "kind": "test",
+      "test": "doubleStashRejectedTest",
+      "seed": "0x12345",
+      "max_samples": 1,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "a4f19e313df5914c18ed88668bcce5379bd53679b3ea62db4344d384d180243b"
+    },
+    "bounded_stash_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "31044bc1534350ef4e1fa5bbd2fb2f94993973a2c7dac88bd7bcf07ff1cead50"
+    },
+    "bounded_stash_contract/overflowDropsTheOldestTest": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/overflowDropsTheOldestTest.itf.json",
+      "kind": "test",
+      "test": "overflowDropsTheOldestTest",
+      "seed": "0x12345",
+      "max_samples": 1,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "98b10094b5c644b33a72ec301d579a9c1cf73566397b769b5732c61268f25418"
+    },
+    "bounded_stash_contract/overflowedTerminatedIsReceivedOnceTest": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/overflowedTerminatedIsReceivedOnceTest.itf.json",
+      "kind": "test",
+      "test": "overflowedTerminatedIsReceivedOnceTest",
+      "seed": "0x12345",
+      "max_samples": 1,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "f0237fcb3a3cd9223ad4350a6c8ef7955469fd99033cfe4decd15a4915dbf27a"
+    },
+    "bounded_stash_contract/overflowedTerminatedIsReceivedOnceTest_overflow-loses-terminated-registration": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/overflowedTerminatedIsReceivedOnceTest_overflow-loses-terminated-registration.itf.json",
+      "kind": "test",
+      "main": "bounded_stash",
+      "test": "overflowedTerminatedIsReceivedOnceTest",
+      "seed": "0x12345",
+      "max_samples": 1,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "e10b6ff45e5a4ddd2595e2b17e08dbe00bc425e7c0eee0697d0e207aa4a7d120"
+    },
+    "bounded_stash_contract/preRestartUnstashesAllTest": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/preRestartUnstashesAllTest.itf.json",
+      "kind": "test",
+      "test": "preRestartUnstashesAllTest",
+      "seed": "0x12345",
+      "max_samples": 1,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "c5ca0fdc27bb00b5fc725be246105c2c4d68d02908c2fffaa9d77f1f9bc4e6d5"
+    },
+    "bounded_stash_contract/replayStep": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/replayStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "replayStep",
+      "seed": "0x12345",
+      "max_samples": 10,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "208e1732a6d9600495b9f5301aad5117408536bb6ebb5da4e3eadc8f90d1d0a5"
+    },
+    "bounded_stash_contract/stashOverflowRejectsAtCapacityTest": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/stashOverflowRejectsAtCapacityTest.itf.json",
+      "kind": "test",
+      "test": "stashOverflowRejectsAtCapacityTest",
+      "seed": "0x12345",
+      "max_samples": 1,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "89d01401026f555fc8f48eea25b5f1d1469f325c59969270dbb2ae1aaf0494c0"
+    },
+    "bounded_stash_contract/stopReturnsTheStashInOrderTest": {
+      "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
+      "trace": "itf-cache/traces/bounded_stash_contract/stopReturnsTheStashInOrderTest.itf.json",
+      "kind": "test",
+      "test": "stopReturnsTheStashInOrderTest",
+      "seed": "0x12345",
+      "max_samples": 1,
+      "qnt_closure_hash": "05bc36acd4225fe88c4059b04a2fdbf5ee6965d4a1a52ca4dc2febc49ae31363",
+      "itf_json_hash": "431411b28d3a4059b135de22768fb903cc04b1a1e40a62f0e371f5d9e0dff78c"
+    }
+  }
+}
