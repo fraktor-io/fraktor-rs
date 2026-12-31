@@ -38,7 +38,7 @@ extern crate fraktor_actor_typed_kernel as _;
 extern crate fraktor_stream_kernel as _;
 
 pub mod compat;
-mod test_host;
+pub mod test_host;
 
 use alloc::{format, string::String, sync::Arc, vec::Vec};
 use core::time::Duration;

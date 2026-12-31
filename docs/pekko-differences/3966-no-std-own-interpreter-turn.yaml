@@ -1,0 +1,28 @@
+category: Temporary (goes when every host names its callers)
+topic: An event that a stage sends to its own island, when nothing names the calling context
+pekko_source: >-
+  `stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:695-703` (an async input
+  goes to `enqueueToShortCircuit` when the interpreter that runs on the calling thread belongs to the same actor, and
+  through `self ! asyncInput` otherwise) and `:980-984` (`registerShell` puts the shell and a `Resume` into the
+  short-circuit buffer). `GraphInterpreter.currentInterpreterOrNull` reads a `ThreadLocal`, so Pekko always knows
+  its own turn, and the event runs before the turn ends (`:1012-1025`)
+current_behavior: >-
+  `ActorGraphInterpreter` knows its own turn by the name that the execution host gives the calling context
+  (`ExecutionHost::context_id`), or else by the name that the boundary of the system gives it
+  (`ShardBoundary::reentry_context_id`). With either name an async input and a sub-fused shell of the own turn enter
+  the short-circuit buffer, as in Pekko. The hosts for std and wasm name every context. The host for embassy does so
+  unless the application registers a provider that does not.
+  When neither gives a name, the actor cannot tell its own turn from another context. It sends both kinds of events
+  through the mailbox. So an event of the own turn runs in a later turn, behind the messages that wait already. No event
+  is lost. Guessing the own turn instead could leave an event of another context in a buffer that no turn looks into
+  any more.
+  The owner approved this rule (2027-01-01, #3966).
+  `tools/no-std-reentry-verify/tests/stream_own_turn/` tests each source of the name, and the replay of
+  `actor_graph_interpreter_own_turn_boundary.qnt` plays them.
+  docs/pekko-differences/3938-no-std-lease-reentry.yaml records the same constraint for the lookup of a lease.
+issue: '#2741'
+resolution_plan: >-
+  #2741 examines whether `ExecutionHost::context_id` can return a `usize` instead of an `Option<usize>` on every
+  target. Then no context is without a name, every event of the own turn runs in it as in Pekko, and this entry is
+  deleted.
+status: open

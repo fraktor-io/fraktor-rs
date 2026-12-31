@@ -1,0 +1,17 @@
+{
+  "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+  "source": "tools/no-std-reentry-verify/tests/stream_own_turn/own_turn_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "target_files": [
+    "crates/stream/kernel/src/kernel/fusing/actor_graph_interpreter.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/no-std-reentry-verify/Cargo.toml",
+  "target": "stream_own_turn",
+  "test": "own_turn_mbt::a_boundary_name_that_is_ignored_diverges",
+  "job": "quint",
+  "step": "Stream own turn MBT"
+}

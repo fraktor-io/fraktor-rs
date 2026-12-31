@@ -1,0 +1,18 @@
+{
+  "issue": 3966,
+  "behavior": "An async input and a sub-fused shell that a stage sends to its own island run in the open turn when only the boundary of the actor system names the calling context, as they do when the execution host does. An event of another context, and every event when nothing names the contexts, goes through the mailbox",
+  "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+  "module": "actor_graph_interpreter_own_turn_boundary",
+  "run": "boundaryNamesTheOwnTurnTest",
+  "replay": "stream-own-turn",
+  "evidence": {
+    "operation": "On an execution host that names nobody, with a boundary that names each thread, open a turn of a real island, send an input from a second thread, and then an input and a sub-fused shell from inside the turn",
+    "observation": "The two events from inside run before the turn ends, one message waits in the mailbox, and it runs in a turn of its own",
+    "pending": {
+      "quint": "Locally, quint typecheck and the 10 runs of quint test pass, and the invariant holds in 5,000 random walks of 16 steps; no CI run is recorded yet",
+      "reach": "Locally, an_island_follows_every_run_and_random_walks passes from the cache and live, at time factors 1 and 3. Its 60 walks send both kinds of events from both contexts, in and between turns, under each of the three namings; no CI run is recorded yet",
+      "rust": "Locally, the four negative controls stop at their own mutated action on the number of mailed messages; no CI run is recorded yet",
+      "before_fix": "Locally, with the actor asking the execution host alone, an_island_follows_every_run_and_random_walks fails at step 3 of boundaryNamesTheOwnTurnTest (mailed 2 instead of 1), and the island follows mutantBoundaryNameIsIgnored; no CI run is recorded"
+    }
+  }
+}

@@ -29,7 +29,7 @@ use alloc::{
 use core::{fmt, mem};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, supervision::ActorError, Actor, ActorContext},
+  actor::{actor_ref::ActorRef, actor_system::WeakActorSystem, supervision::ActorError, Actor, ActorContext},
   message::Message,
 };
 use fraktor_actor_port::execution_context_id;
@@ -85,12 +85,18 @@ impl Drop for ActorSharedState {
 pub(crate) struct ActorShared {
   /// The execution context that runs a turn of the actor, incremented by one, or 0 between turns.
   active_context_id: AtomicUsize,
+  /// The system of the actor from its start on.
+  system: LockCell<Option<Arc<WeakActorSystem>>>,
   state: LockCell<ActorSharedState>,
 }
 
 impl ActorShared {
   fn new() -> Self {
-    Self { active_context_id: AtomicUsize::new(0), state: LockCell::new(ActorSharedState::default()) }
+    Self {
+      active_context_id: AtomicUsize::new(0),
+      system: LockCell::new(None),
+      state: LockCell::new(ActorSharedState::default()),
+    }
   }
 
   /// Returns the island actor while it runs.
@@ -100,6 +106,12 @@ impl ActorShared {
 
   fn set_host_actor(&self, host_actor: ActorRef) {
     let previous = self.state.with(|state| state.host_actor.replace(host_actor));
+    drop(previous);
+  }
+
+  /// Sets the system of the actor, whose boundary names a context that the execution host does not.
+  fn set_system(&self, system: WeakActorSystem) {
+    let previous = self.system.with(|current| current.replace(Arc::new(system)));
     drop(previous);
   }
 
@@ -140,18 +152,33 @@ impl ActorShared {
     });
   }
 
-  /// Forgets the actor and drops the shells and events that still wait.
+  /// Forgets the actor and drops the shells and events that still wait. The system stays, as the
+  /// turn that ends the actor goes on.
   fn clear(&self) {
     let remaining = self.state.with(mem::take);
     drop(remaining);
   }
 
+  /// Names the calling context as the kernel does: by the execution host, or else by the boundary
+  /// of the system. Only a host that names nobody costs a look at the system.
+  fn caller_context_id(&self) -> Option<usize> {
+    execution_context_id().or_else(|| {
+      let system = self.system.with(|system| system.clone());
+      system.and_then(|system| system.caller_context_id())
+    })
+  }
+
+  /// Returns whether the caller runs inside a turn of the actor (`currentInterpreter.context eq self`,
+  /// `ActorGraphInterpreter.scala:699-702`).
+  ///
+  /// A caller without a name may be in another context. Its event could enter the short-circuit
+  /// buffer after the turn has looked into it for the last time, so it goes through the mailbox.
   fn is_same_actor_turn(&self) -> bool {
     let active = self.active_context_id.load(Ordering::Acquire);
     if active == 0 {
       return false;
     }
-    execution_context_id().is_some_and(|id| id.wrapping_add(1) == active)
+    self.caller_context_id().is_some_and(|id| id.wrapping_add(1) == active)
   }
 }
 
@@ -159,7 +186,7 @@ struct ActiveTurnGuard(Arc<ActorShared>);
 
 impl ActiveTurnGuard {
   fn enter(shared: &Arc<ActorShared>) -> Self {
-    let encoded = execution_context_id().map_or(0, |id| id.wrapping_add(1));
+    let encoded = shared.caller_context_id().map_or(0, |id| id.wrapping_add(1));
     shared.active_context_id.store(encoded, Ordering::Release);
     Self(shared.clone())
   }
@@ -620,6 +647,7 @@ impl ActorGraphInterpreter {
 
 impl Actor for ActorGraphInterpreter {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.shared.set_system(context.system());
     let _guard = ActiveTurnGuard::enter(&self.shared);
     self.init_sub_fusing_materializer(context);
     let mut initial = mem::take(&mut self.active_shells);
