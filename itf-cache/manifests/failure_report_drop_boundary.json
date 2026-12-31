@@ -8,11 +8,11 @@
       "init": "init",
       "step": "step",
       "seed": "0x3960",
-      "max_samples": 500,
+      "max_samples": 1000,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "425f254baf2077acf3d4e46e5100118f39931ffc8a66c5940e7136e4e3e065e2",
-      "itf_json_hash": "1a1cd1c34d364150197bca90aee4c895158241e9c89e3cefcb1923c198cc63e9"
+      "qnt_closure_hash": "db25b8de4715c10ca91b6e2f1c7f0fa3bf387782e50b978ef94e6dcbfe64e35a",
+      "itf_json_hash": "6305599e98c0313c12b1493b6fef64228b34610f9e20f6a58d8fc734750f218b"
     },
     "failure_report_drop_boundary/mutantStepDropPanicGoesOn": {
       "spec": "crates/actor/kernel/specs/boundary/failure_report_drop_boundary.qnt",
@@ -24,8 +24,8 @@
       "max_samples": 60,
       "max_steps": 2,
       "mbt": true,
-      "qnt_closure_hash": "425f254baf2077acf3d4e46e5100118f39931ffc8a66c5940e7136e4e3e065e2",
-      "itf_json_hash": "0b55b83338374d6e1633f81691de7b2a18184724f0ae9ad08a816f7d3228b226"
+      "qnt_closure_hash": "db25b8de4715c10ca91b6e2f1c7f0fa3bf387782e50b978ef94e6dcbfe64e35a",
+      "itf_json_hash": "fdfd35aafbc2384e7c5d78cc525dd06261b35ee57c9f0bd0645778b2451e8416"
     },
     "failure_report_drop_boundary/mutantStepFailureGoesEarly": {
       "spec": "crates/actor/kernel/specs/boundary/failure_report_drop_boundary.qnt",
@@ -37,8 +37,8 @@
       "max_samples": 60,
       "max_steps": 2,
       "mbt": true,
-      "qnt_closure_hash": "425f254baf2077acf3d4e46e5100118f39931ffc8a66c5940e7136e4e3e065e2",
-      "itf_json_hash": "15b1f87c2af91da78ea62cccafac10c15a4abe599e29a7284bfff0dfe668c643"
+      "qnt_closure_hash": "db25b8de4715c10ca91b6e2f1c7f0fa3bf387782e50b978ef94e6dcbfe64e35a",
+      "itf_json_hash": "8df0de6a56d6c37853742492d2fc76da90b3f81c7367586c0b1d94a1dd35c847"
     },
     "failure_report_drop_boundary/mutantStepFailureStays": {
       "spec": "crates/actor/kernel/specs/boundary/failure_report_drop_boundary.qnt",
@@ -50,8 +50,8 @@
       "max_samples": 60,
       "max_steps": 2,
       "mbt": true,
-      "qnt_closure_hash": "425f254baf2077acf3d4e46e5100118f39931ffc8a66c5940e7136e4e3e065e2",
-      "itf_json_hash": "73101eac7672d6434bbe918e2d36b91b6eff9bcdc178ff28355ed753f6437bf7"
+      "qnt_closure_hash": "db25b8de4715c10ca91b6e2f1c7f0fa3bf387782e50b978ef94e6dcbfe64e35a",
+      "itf_json_hash": "cc8f33ed32c3ad440a77786080c011fbbc7d0e7d48d41517e36affa8704bddb9"
     },
     "failure_report_drop_boundary/mutantStepHandlerPanicIsLost": {
       "spec": "crates/actor/kernel/specs/boundary/failure_report_drop_boundary.qnt",
@@ -63,8 +63,21 @@
       "max_samples": 60,
       "max_steps": 2,
       "mbt": true,
-      "qnt_closure_hash": "425f254baf2077acf3d4e46e5100118f39931ffc8a66c5940e7136e4e3e065e2",
-      "itf_json_hash": "ae3c6dc811b0a571eabec425a6084ffb73bed57eb88e4f1e067d7844194d1612"
+      "qnt_closure_hash": "db25b8de4715c10ca91b6e2f1c7f0fa3bf387782e50b978ef94e6dcbfe64e35a",
+      "itf_json_hash": "a863087617e65d6e8aba679e3ca0a2ec917194ba16d41f7bcacc1aee72feae94"
+    },
+    "failure_report_drop_boundary/mutantStepLoudTaskHidesFailure": {
+      "spec": "crates/actor/kernel/specs/boundary/failure_report_drop_boundary.qnt",
+      "trace": "itf-cache/traces/failure_report_drop_boundary/mutantStepLoudTaskHidesFailure.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepLoudTaskHidesFailure",
+      "seed": "0x3960",
+      "max_samples": 60,
+      "max_steps": 2,
+      "mbt": true,
+      "qnt_closure_hash": "db25b8de4715c10ca91b6e2f1c7f0fa3bf387782e50b978ef94e6dcbfe64e35a",
+      "itf_json_hash": "ba8dc90523275538a8b2d3f21a46f07c28de24dbb6f2f1efe43337b8fcd89c6e"
     },
     "failure_report_drop_boundary/mutantStepPanicsMeet": {
       "spec": "crates/actor/kernel/specs/boundary/failure_report_drop_boundary.qnt",
@@ -76,8 +89,34 @@
       "max_samples": 60,
       "max_steps": 2,
       "mbt": true,
-      "qnt_closure_hash": "425f254baf2077acf3d4e46e5100118f39931ffc8a66c5940e7136e4e3e065e2",
-      "itf_json_hash": "12b7bfc26107b4cc7c0886fb785fb0e5997f8798bbac396e7771b124cc93a9dd"
+      "qnt_closure_hash": "db25b8de4715c10ca91b6e2f1c7f0fa3bf387782e50b978ef94e6dcbfe64e35a",
+      "itf_json_hash": "cd0c452671018b109f63edc3bf2f56dab084b1cc405377f187d9be2950ab90df"
+    },
+    "failure_report_drop_boundary/mutantStepWaitingTaskAborts": {
+      "spec": "crates/actor/kernel/specs/boundary/failure_report_drop_boundary.qnt",
+      "trace": "itf-cache/traces/failure_report_drop_boundary/mutantStepWaitingTaskAborts.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepWaitingTaskAborts",
+      "seed": "0x3960",
+      "max_samples": 60,
+      "max_steps": 2,
+      "mbt": true,
+      "qnt_closure_hash": "db25b8de4715c10ca91b6e2f1c7f0fa3bf387782e50b978ef94e6dcbfe64e35a",
+      "itf_json_hash": "da8415d5d759a9bdfb3c1506c071289240b46fa79bd9864b7065a5b86e42d5c3"
+    },
+    "failure_report_drop_boundary/mutantStepWaitingTaskStays": {
+      "spec": "crates/actor/kernel/specs/boundary/failure_report_drop_boundary.qnt",
+      "trace": "itf-cache/traces/failure_report_drop_boundary/mutantStepWaitingTaskStays.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepWaitingTaskStays",
+      "seed": "0x3960",
+      "max_samples": 60,
+      "max_steps": 2,
+      "mbt": true,
+      "qnt_closure_hash": "db25b8de4715c10ca91b6e2f1c7f0fa3bf387782e50b978ef94e6dcbfe64e35a",
+      "itf_json_hash": "f0a0dafe164fcaef4ac89c99f352c98ffaad93e2b701b0b78d02c1f1caf6565c"
     },
     "failure_report_drop_boundary/mutantStepWarningIsLost": {
       "spec": "crates/actor/kernel/specs/boundary/failure_report_drop_boundary.qnt",
@@ -89,8 +128,8 @@
       "max_samples": 60,
       "max_steps": 2,
       "mbt": true,
-      "qnt_closure_hash": "425f254baf2077acf3d4e46e5100118f39931ffc8a66c5940e7136e4e3e065e2",
-      "itf_json_hash": "87a37647427448e6f05bff290b4b0147aec2337d378c212a214fd163aa65975e"
+      "qnt_closure_hash": "db25b8de4715c10ca91b6e2f1c7f0fa3bf387782e50b978ef94e6dcbfe64e35a",
+      "itf_json_hash": "d6d25a587582208abe32369198d15ddb73d131d9513dd02b7806b62083435156"
     }
   }
 }

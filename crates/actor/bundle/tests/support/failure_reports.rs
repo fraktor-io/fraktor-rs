@@ -22,7 +22,7 @@ use std::fmt;
 use std::panic::{catch_unwind, panic_any, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::thread::{self, JoinHandle};
+use std::thread::{self, JoinHandle, ThreadId};
 use std::time::Duration;
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -93,6 +93,8 @@ pub(crate) enum Reporter {
   RefusedRun,
   /// An executor of the user that only prints texts, as the default of its trait asks it to.
   OwnExecutor,
+  /// The executor on the stack of the caller, which writes to the standard error.
+  InlineExecutor,
   /// The end of the system, for the executor of a dispatcher that has panicked as it shuts down.
   TerminatedSystem,
   /// The event stream itself, for an event of the user.
@@ -118,7 +120,7 @@ pub(crate) enum Raised {
   NoPanic,
   ByHandler,
   ByDrop,
-  /// The process has ended. Only a broken model says so.
+  /// The process has ended.
   Aborted,
 }
 
@@ -135,13 +137,15 @@ impl Raised {
   }
 }
 
-/// The three places of the user where an event passes, one of which may panic.
+/// The three places of the user where an event passes, one of which may panic once.
 struct Log {
   panics: Handler,
+  has_panicked: AtomicBool,
   armed: AtomicBool,
   sunk: AtomicUsize,
   received: AtomicUsize,
   dropped: Arc<AtomicUsize>,
+  other_dropped: Arc<AtomicUsize>,
   gone_early: AtomicBool,
   is_asked: AtomicBool,
 }
@@ -150,10 +154,12 @@ impl Log {
   fn new(panics: Handler) -> Self {
     Self {
       panics,
+      has_panicked: AtomicBool::new(false),
       armed: AtomicBool::new(false),
       sunk: AtomicUsize::new(0),
       received: AtomicUsize::new(0),
       dropped: Arc::new(AtomicUsize::new(0)),
+      other_dropped: Arc::new(AtomicUsize::new(0)),
       gone_early: AtomicBool::new(false),
       is_asked: AtomicBool::new(false),
     }
@@ -167,7 +173,7 @@ impl Log {
     if !self.is_asked.swap(true, Ordering::SeqCst) {
       self.gone_early.store(self.dropped.load(Ordering::SeqCst) > 0, Ordering::SeqCst);
     }
-    if self.panics == place {
+    if self.panics == place && !self.has_panicked.swap(true, Ordering::SeqCst) {
       panic_any(HANDLER_PANIC);
     }
   }
@@ -236,6 +242,13 @@ impl fmt::Display for Fault {
   }
 }
 
+/// What the executor says about the next tasks of one thread, the last one first. The runs that the
+/// start of the system has left on other threads may still hand tasks over.
+struct Refusals {
+  sender: ThreadId,
+  causes: Vec<Option<Fault>>,
+}
+
 /// Starts the threads of the system and of its default dispatcher, and keeps their handles.
 #[derive(Clone, Default)]
 struct Threads {
@@ -243,8 +256,8 @@ struct Threads {
   started: Arc<Mutex<Vec<JoinHandle<()>>>>,
   /// One thread for each task of the default dispatcher.
   tasks: Arc<Mutex<Vec<JoinHandle<()>>>>,
-  /// The tasks that the executor refuses next, the last one first, with what it says about them.
-  refusals: Arc<Mutex<Vec<Option<Fault>>>>,
+  /// The tasks that the executor refuses next, with what it says about them.
+  refusals: Arc<Mutex<Option<Refusals>>>,
   /// What the shutdown of the executor panics with.
   last: Arc<Mutex<Option<Fault>>>,
 }
@@ -266,8 +279,15 @@ impl Threads {
     }
   }
 
-  fn refuse_twice(&self, cause: Fault) {
-    *self.refusals.lock().expect("no panic holds the refusals") = vec![Some(cause), None];
+  /// Refuses the next task of `sender` twice, the second time with `cause`.
+  fn refuse_twice(&self, sender: ThreadId, cause: Fault) {
+    let refusals = Refusals { sender, causes: vec![Some(cause), None] };
+    *self.refusals.lock().expect("no panic holds the refusals") = Some(refusals);
+  }
+
+  fn next_refusal(&self) -> Option<Option<Fault>> {
+    let mut refusals = self.refusals.lock().expect("no panic holds the refusals");
+    refusals.as_mut().filter(|refusals| refusals.sender == thread::current().id())?.causes.pop()
   }
 }
 
@@ -280,7 +300,7 @@ impl ThreadSpawner for Threads {
 
 impl DispatcherExecutor for Threads {
   fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
-    if let Some(cause) = self.refusals.lock().expect("no panic holds the refusals").pop() {
+    if let Some(cause) = self.next_refusal() {
       let refusal = RejectedExecution::new(task);
       return Err(ExecutionFailure::Rejected(match cause {
         | Some(cause) => refusal.with_cause(Box::new(cause)),
@@ -326,10 +346,10 @@ impl TaskExecutor for OwnExecutor {
   }
 }
 
-/// An actor that tells of each message, waits when the message says so, and whose last hook may fail.
+/// An actor that tells of the thread of each message, waits when the message says so, and whose last hook may fail.
 struct Idle {
   fault: Option<Fault>,
-  handled: mpsc::Sender<()>,
+  handled: mpsc::Sender<ThreadId>,
 }
 
 /// Keeps the actor in its run until the other side is gone.
@@ -337,7 +357,7 @@ struct Wait(Mutex<mpsc::Receiver<()>>);
 
 impl Actor for Idle {
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    self.handled.send(()).expect("the test listens");
+    self.handled.send(thread::current().id()).expect("the test listens");
     if let Some(Wait(released)) = message.downcast_ref::<Wait>() {
       released.lock().expect("one reader").recv().expect_err("nobody sends");
     }
@@ -362,6 +382,9 @@ pub(crate) struct Shown {
   pub(crate) received: usize,
   /// How often the failure is gone.
   pub(crate) dropped: usize,
+  /// How often the other value of a scheduler is gone: the failure of the task that waits, or what
+  /// the failed task keeps.
+  pub(crate) other_dropped: usize,
   /// Whether it was gone before the log heard of it.
   pub(crate) gone_early: bool,
   /// Which panic has reached the catcher.
@@ -370,7 +393,35 @@ pub(crate) struct Shown {
 
 impl Shown {
   pub(crate) const NOTHING: Self =
-    Self { sunk: 0, received: 0, dropped: 0, gone_early: false, raised: Raised::NoPanic };
+    Self { sunk: 0, received: 0, dropped: 0, other_dropped: 0, gone_early: false, raised: Raised::NoPanic };
+}
+
+/// The line in which a child process tells its parent what [`Shown::parse`] reads.
+impl fmt::Display for Shown {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    let Self { sunk, received, dropped, other_dropped, gone_early, raised } = self;
+    write!(f, "{sunk} {received} {dropped} {other_dropped} {gone_early} {raised:?}")
+  }
+}
+
+impl Shown {
+  pub(crate) fn parse(line: &str) -> Self {
+    let words: Vec<_> = line.split_whitespace().collect();
+    let [sunk, received, dropped, other_dropped, gone_early, raised] = words[..] else {
+      panic!("not a report: {line}");
+    };
+    let count = |word: &str| word.parse().expect("a count");
+    let raised =
+      [Raised::NoPanic, Raised::ByHandler, Raised::ByDrop].into_iter().find(|of| format!("{of:?}") == raised);
+    Self {
+      sunk: count(sunk),
+      received: count(received),
+      dropped: count(dropped),
+      other_dropped: count(other_dropped),
+      gone_early: gone_early.parse().expect("yes or no"),
+      raised: raised.expect("a panic, or none"),
+    }
+  }
 }
 
 /// Lets `reporter` report one failure, whose drop panics when `drop_panics` says so, to a log
@@ -386,6 +437,7 @@ pub(crate) fn report(reporter: Reporter, handler: Handler, drop_panics: bool) ->
     sunk: log.sunk.load(Ordering::SeqCst),
     received: log.received.load(Ordering::SeqCst),
     dropped: log.dropped.load(Ordering::SeqCst),
+    other_dropped: log.other_dropped.load(Ordering::SeqCst),
     gone_early: log.gone_early.load(Ordering::SeqCst),
     raised: Raised::of(outcome),
   }
@@ -471,10 +523,9 @@ fn hand_over(system: &mut ActorSystem, log: &Arc<Log>, threads: &Threads, report
     },
     | Reporter::SystemScheduler | Reporter::BusyScheduler | Reporter::SchedulerOfLoudTask => {
       let scheduler = system.scheduler();
-      let another = || Fault { panics: fault.panics, dropped: Arc::clone(&fault.dropped) };
+      let another = || Fault { panics: fault.panics, dropped: Arc::clone(&log.other_dropped) };
       let waiting = (reporter == Reporter::BusyScheduler).then(another);
-      let kept =
-        (reporter == Reporter::SchedulerOfLoudTask).then(|| Fault { panics: fault.panics, dropped: Arc::default() });
+      let kept = (reporter == Reporter::SchedulerOfLoudTask).then(another);
       run_on_close(&*scheduler, fault, kept);
       if let Some(waiting) = waiting {
         run_on_close(&*scheduler, waiting, None);
@@ -496,7 +547,7 @@ fn hand_over(system: &mut ActorSystem, log: &Arc<Log>, threads: &Threads, report
       actor.tell((), actor.no_sender());
       runs.recv().expect("the actor runs");
       threads.join_tasks();
-      threads.refuse_twice(fault);
+      threads.refuse_twice(thread::current().id(), fault);
       arm();
       actor.tell((), actor.no_sender());
     },
@@ -505,9 +556,9 @@ fn hand_over(system: &mut ActorSystem, log: &Arc<Log>, threads: &Threads, report
       let actor = system.actor_of(Props::new(move || Idle { fault: None, handled: handled.clone() }));
       let (release, released) = mpsc::channel();
       actor.tell(Wait(Mutex::new(released)), actor.no_sender());
-      runs.recv().expect("the actor runs");
+      let runner = runs.recv().expect("the actor runs");
       (0..THROUGHPUT).for_each(|_| actor.tell((), actor.no_sender()));
-      threads.refuse_twice(fault);
+      threads.refuse_twice(runner, fault);
       arm();
       drop(release);
       threads.join_tasks();
@@ -516,6 +567,10 @@ fn hand_over(system: &mut ActorSystem, log: &Arc<Log>, threads: &Threads, report
       let executor: Arc<dyn TaskExecutor> = Arc::new(OwnExecutor(Arc::clone(log)));
       arm();
       executor.report_failure_with_cause(None, FAULT, Some(Box::new(fault)));
+    },
+    | Reporter::InlineExecutor => {
+      arm();
+      InlineTaskExecutor::new().report_failure_with_cause(None, FAULT, Some(Box::new(fault)));
     },
     | Reporter::TerminatedSystem => {
       *threads.last.lock().expect("no panic holds the failure") = Some(fault);
