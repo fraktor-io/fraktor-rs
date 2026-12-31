@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::actor::{
   supervision::{ActorError, FailureCause},
   ActorContext as ClassicActorContext,
 };
-use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+use fraktor_actor_kernel::kernel::drop_one_by_one::{DropOneByOne, FailureChain};
 
 use crate::logging::{ActorLogger, LogLevel, TraceLogEvent};
 
@@ -103,20 +103,21 @@ impl KernelActorLogger {
 impl ActorLogger for KernelActorLogger {
   fn log(&self, level: LogLevel, message: &str, cause: Option<FailureCause>, marker: Option<&str>) {
     // The last clone may go here, and its drop must not meet a panic of the logger.
-    let cause = DropOneByOne(cause);
+    let causes = DropOneByOne(FailureChain::new(cause));
+    let cause = causes.outermost();
     let Some(publisher) = &self.publisher else {
       return;
     };
     let log_marker = marker.map(LogMarker::new);
     match level.to_classic() {
       | Some(classic_level) => {
-        publisher.publish_event(classic_level, message, cause.as_ref(), log_marker, || Some(self.current_mdc()));
+        publisher.publish_event(classic_level, message, cause, log_marker, || Some(self.current_mdc()));
       },
       | None => {
         if !publisher.is_enabled_with_marker(ClassicLogLevel::Debug, log_marker.as_ref()) {
           return;
         }
-        let mut event = match cause.as_ref() {
+        let mut event = match cause {
           | Some(cause) => TraceLogEvent::with_failure_cause(cause, publisher.log_source().to_owned(), message),
           | None => TraceLogEvent::new(publisher.log_source().to_owned(), message),
         }

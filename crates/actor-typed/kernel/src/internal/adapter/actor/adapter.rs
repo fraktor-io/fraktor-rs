@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Terminated as ClassicTerminated;
-use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+use fraktor_actor_kernel::kernel::drop_one_by_one::{DropOneByOne, FailureChain};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::StatusReply;
 use fraktor_actor_typed_domain::behavior::NextBehaviorStep;
@@ -50,7 +50,7 @@ use crate::{
       AdaptMessage, AdaptWithRegisteredMessageAdapter, ErasedWatchMessage,
     },
     behavior::PartialAnyReceive,
-    supervision::{SupervisorSignal, TypedActorFailedError},
+    supervision::{CaughtFailure, SupervisorSignal, TypedActorFailedError},
     timer::{actor::ActorTimersHandle, TimerMsg},
     UserDrop,
   },
@@ -393,7 +393,10 @@ impl<T: Send + 'static> ActorAdapter<T> {
     classic: &mut ClassicActorContext<'_>,
     exception: ActorError,
   ) -> Result<(), ActorError> {
-    self.handle_signal(classic, &Signal::MessageAdaptionFailure(MessageAdaptionFailure::new(exception)))
+    // The signal goes before `failure`, which lets go of each value by itself.
+    let failure = CaughtFailure::new(exception);
+    let signal = Signal::MessageAdaptionFailure(MessageAdaptionFailure::new(failure.error().clone()));
+    self.handle_signal(classic, &signal)
   }
 
   fn handle_signal(&mut self, classic: &mut ClassicActorContext<'_>, signal: &Signal) -> Result<(), ActorError> {
@@ -548,9 +551,9 @@ impl<T: Send + 'static> ActorAdapter<T> {
   #[inline(never)]
   fn receive_other(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(terminated) = message.downcast_ref::<ClassicTerminated>() {
-      // The signal goes before `cause`, so a panic of the behavior never meets the drop of the failure.
-      let cause = DropOneByOne(classic.take_child_failure(terminated.target()));
-      let signal = Self::terminated(terminated, cause.as_ref());
+      // The signal goes before `causes`, so a panic of the behavior never meets the drop of the failure.
+      let causes = DropOneByOne(FailureChain::new(classic.take_child_failure(terminated.target())));
+      let signal = Self::terminated(terminated, causes.outermost());
       self.handle_signal(classic, &signal)?;
     } else if let Some(signal) = message.downcast_ref::<SupervisorSignal>() {
       self.handle_supervisor_signal(classic, *signal)?;

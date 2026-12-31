@@ -20,32 +20,37 @@ use core::{error::Error, fmt};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
+use crate::internal::supervision::CaughtFailure;
+
 /// Internal error returned by `ActorAdapter` when a `StopSupervisor` or
 /// exhausted `BackoffSupervisor` transitions to `Behavior::failed(cause)`.
 ///
 /// Mirrors `ActorAdapter.TypedActorFailedException`: the parent's
 /// `ActorAdapter` detects this wrapper to deliver `Signal::ChildFailed` with
 /// the original `cause` without emitting a duplicate supervisor log entry.
+///
+/// The kernel owns this error in the end and sees one value in it. So it lets go of each value of
+/// `cause` by itself, when nobody else holds them any more.
 #[derive(Clone, Debug)]
 pub(crate) struct TypedActorFailedError {
-  cause: ActorError,
+  cause: CaughtFailure,
 }
 
 impl TypedActorFailedError {
   /// Wraps `cause` for propagation to the parent `ActorAdapter`.
-  pub(crate) const fn new(cause: ActorError) -> Self {
-    Self { cause }
+  pub(crate) fn new(cause: ActorError) -> Self {
+    Self { cause: CaughtFailure::new(cause) }
   }
 
   /// Returns the underlying failure cause.
   pub(crate) fn cause(&self) -> &ActorError {
-    &self.cause
+    self.cause.error()
   }
 }
 
 impl fmt::Display for TypedActorFailedError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    write!(f, "{}", self.cause)
+    write!(f, "{}", self.cause())
   }
 }
 

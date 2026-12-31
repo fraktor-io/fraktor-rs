@@ -16,8 +16,10 @@
 
 //! A collection of values of the user whose drops may panic.
 
+mod failure_chain;
 mod one_by_one;
 
+pub use failure_chain::FailureChain;
 pub use one_by_one::OneByOne;
 
 use core::mem;

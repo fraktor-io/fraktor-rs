@@ -64,6 +64,7 @@ use alloc::{boxed::Box, format, string::String, sync::Arc};
 use core::{any::Any, fmt, mem};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::drop_one_by_one::{DropOneByOne, FailureChain};
 use fraktor_actor_port::PanicPayload;
 use fraktor_actor_typed_domain::behavior::{BehaviorTag, CanonicalStep};
 
@@ -114,7 +115,8 @@ enum Kind<T: 'static> {
   Unhandled,
   Same,
   Stopped(Option<PostStopCallback>),
-  Failed(ActorError),
+  /// Nobody but the behavior may hold the failure in the end, so it lets go of each value by itself.
+  Failed(DropOneByOne<FailureChain<ActorError>>),
 }
 
 /// What a behavior is asked to interpret.
@@ -186,7 +188,7 @@ impl<T: 'static> Behavior<T> {
   }
 
   pub(crate) const fn failed(cause: ActorError) -> Self {
-    Self { kind: Kind::Failed(cause) }
+    Self { kind: Kind::Failed(DropOneByOne(FailureChain::new(Some(cause)))) }
   }
 
   /// Returns the cause when a supervisor inside this behavior stopped it because of a failure.
@@ -197,7 +199,7 @@ impl<T: 'static> Behavior<T> {
   #[doc(hidden)]
   pub fn failed_cause(&self) -> Option<&ActorError> {
     match &self.kind {
-      | Kind::Failed(cause) => Some(cause),
+      | Kind::Failed(cause) => cause.outermost(),
       | _ => None,
     }
   }
@@ -401,7 +403,7 @@ impl<T: 'static> Behavior<T> {
       | Kind::Intercepted(behavior) => behavior.release(lost),
       | Kind::Deferred(factory) => UserDrop::release(factory, lost),
       | Kind::Stopped(callback) => UserDrop::release(callback, lost),
-      | Kind::Failed(cause) => UserDrop::release(cause, lost),
+      | Kind::Failed(causes) => causes.into_iter().for_each(|cause| UserDrop::release(cause, lost)),
       | Kind::Empty | Kind::Ignore | Kind::Unhandled | Kind::Same => {},
     }
   }
@@ -683,7 +685,7 @@ impl<T: 'static> Behavior<T> {
       | Kind::Same => Behavior::same(),
       | Kind::Unhandled => Behavior::unhandled(),
       | Kind::Stopped(callback) => Behavior { kind: Kind::Stopped(callback) },
-      | Kind::Failed(cause) => Behavior::failed(cause),
+      | Kind::Failed(cause) => Behavior { kind: Kind::Failed(cause) },
       | _ => panic!("expected special or terminal behavior, found {self:?}"),
     }
   }
@@ -766,7 +768,7 @@ impl<T: 'static> fmt::Debug for Behavior<T> {
       | Kind::Unhandled => formatter.write_str("Unhandled"),
       | Kind::Same => formatter.write_str("Same"),
       | Kind::Stopped(_) => formatter.write_str("Stopped()"),
-      | Kind::Failed(cause) => write!(formatter, "Failed({cause})"),
+      | Kind::Failed(cause) => cause.outermost().map_or(Ok(()), |cause| write!(formatter, "Failed({cause})")),
     }
   }
 }

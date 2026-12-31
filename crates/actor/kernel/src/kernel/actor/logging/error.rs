@@ -35,6 +35,7 @@ use crate::kernel::actor::logging::ActorLogClass;
 use crate::kernel::actor::logging::LogMarker;
 use crate::kernel::actor::logging::Mdc;
 use crate::kernel::actor::supervision::{ActorError, CauseReadBusy, ErrorCause, FailureCause};
+use crate::kernel::drop_one_by_one::{DropOneByOne, FailureChain};
 use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::sync::Arc;
 
@@ -465,11 +466,7 @@ impl Drop for Error {
     if let Some(value) = self.cause_value.take() {
       ignore_unwind(|| drop(value));
     }
-    let mut nested = self.nested_cause.take();
-    while let Some(cause) = nested {
-      nested = cause.cause().cloned();
-      ignore_unwind(|| drop(cause));
-    }
+    drop(DropOneByOne(FailureChain::new(self.nested_cause.take())));
   }
 }
 
