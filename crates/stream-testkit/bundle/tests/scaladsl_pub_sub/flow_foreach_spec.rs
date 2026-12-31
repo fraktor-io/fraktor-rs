@@ -30,20 +30,11 @@ use std::{
 use fraktor_stream_kernel::kernel::{
   dsl::{Sink, Source},
   error::StreamError,
-  graph_ops::GraphFragment,
-  operators::{
-    sink::{ForeachSink, SinkCompletion},
-    SinkStage,
-  },
-  shape::Inlet,
+  operators::sink::SinkCompletion,
 };
 use fraktor_stream_testkit::testkit::TestPublisher;
 
-use crate::{
-  stage_blueprint::{await_some, StageBlueprint},
-  stream_system::StreamSystem,
-  stream_test_kit_spec::dilated,
-};
+use crate::{stage_blueprint::await_some, stream_system::StreamSystem, stream_test_kit_spec::dilated};
 
 const WAIT: Duration = Duration::from_secs(3);
 
@@ -80,7 +71,7 @@ impl<T: fmt::Debug + PartialEq + Send + 'static> TestActor<T> {
   fn run_foreach(&self, source: &Source<T>, mat: &StreamSystem) -> SinkCompletion {
     let sender = self.sender.clone();
     let tell = move |element| sender.send(TestMessage::Element(element)).expect("the test actor lives");
-    source.run_with(&foreach(tell), mat).expect("the stream runs")
+    source.run_with(&Sink::foreach(tell), mat).expect("the stream runs")
   }
 
   /// `future.foreach { _ => testActor ! "done" }`.
@@ -92,17 +83,6 @@ impl<T: fmt::Debug + PartialEq + Send + 'static> TestActor<T> {
   fn expect_message(&self, expected: TestMessage<T>) {
     assert_eq!(self.messages.recv_timeout(dilated(WAIT)), Ok(expected));
   }
-}
-
-/// `Sink.foreach(f)`.
-fn foreach<T: Send + 'static>(f: impl Fn(T) + Send + Sync + 'static) -> Sink<T, SinkCompletion> {
-  let sink = ForeachSink::new(f);
-  let stage = StageBlueprint::new(
-    (1, 0),
-    |stage| Inlet::new(stage, 0),
-    move |ins, _, cx| sink.create_logic_and_materialized_value(ins[0], cx),
-  );
-  Sink::from_graph(GraphFragment::from_stage(stage))
 }
 
 fn await_end(future: &SinkCompletion) -> Result<(), StreamError> {
@@ -152,7 +132,7 @@ fn yield_the_first_error() {
 #[test]
 fn complete_future_with_failure_when_function_throws() {
   let mat = StreamSystem::start();
-  let sink = foreach(|_: i32| panic!("Boom!"));
+  let sink = Sink::foreach(|_: i32| panic!("Boom!"));
   let future = Source::single(1).run_with(&sink, &mat).expect("the stream runs");
   assert_eq!(await_end(&future).expect_err("the stream fails").to_string(), "Boom!");
 }

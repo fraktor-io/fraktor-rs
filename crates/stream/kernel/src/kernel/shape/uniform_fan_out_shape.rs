@@ -14,28 +14,28 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Shape of fan-out junctions with one inlet and N outlets (`Shape.scala:350-370`).
+//! Shape of fan-out junctions with one inlet and N outlets (`UniformFanOutShape.scala:18-42`).
 
 use alloc::vec::Vec;
 
 use super::{Inlet, Outlet};
 
-/// One inlet and `N` outlets of the same element type.
-pub struct UniformFanOutShape<T> {
-  inlet: Inlet<T>,
-  outlets: Vec<Outlet<T>>,
+/// One inlet of the element type `In` and `N` outlets of the element type `Out`.
+pub struct UniformFanOutShape<In, Out = In> {
+  inlet: Inlet<In>,
+  outlets: Vec<Outlet<Out>>,
 }
 
-impl<T> UniformFanOutShape<T> {
+impl<In, Out> UniformFanOutShape<In, Out> {
   /// Creates the shape of `inlet` and `outlets`.
   #[must_use]
-  pub const fn new(inlet: Inlet<T>, outlets: Vec<Outlet<T>>) -> Self {
+  pub const fn new(inlet: Inlet<In>, outlets: Vec<Outlet<Out>>) -> Self {
     Self { inlet, outlets }
   }
 
   /// Returns the inlet.
   #[must_use]
-  pub const fn inlet(&self) -> Inlet<T> {
+  pub const fn inlet(&self) -> Inlet<In> {
     self.inlet
   }
 
@@ -45,13 +45,13 @@ impl<T> UniformFanOutShape<T> {
   ///
   /// Panics when `index` is not below the number of outlets.
   #[must_use]
-  pub fn out(&self, index: usize) -> Outlet<T> {
+  pub fn out(&self, index: usize) -> Outlet<Out> {
     self.outlets[index]
   }
 
   /// Returns every outlet in port order.
   #[must_use]
-  pub fn outlets(&self) -> &[Outlet<T>] {
+  pub fn outlets(&self) -> &[Outlet<Out>] {
     &self.outlets
   }
 }

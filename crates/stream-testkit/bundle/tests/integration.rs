@@ -154,6 +154,7 @@ mod script_runner_test;
 mod scripted_test;
 mod seq_sink_spec;
 mod side_sink;
+mod sink_composition_test;
 mod sink_fold_spec;
 mod sink_foreach_async_spec;
 mod sink_spec;

@@ -17,7 +17,10 @@
 //! Port of Apache Pekko v2.0.0 `stream-tests/.../scaladsl/SinkSpec.scala` (46 of 46 cases).
 
 use std::{
+  future::Future,
+  pin::Pin,
   sync::{Arc, Mutex},
+  task::{Context, Poll, Waker},
   thread::sleep,
   time::Duration,
 };
@@ -49,6 +52,31 @@ fn broadcast_strategy<T: Clone + Send + 'static>(n: usize) -> GraphFragment<Unif
 
 fn balance_strategy<T: Send + 'static>(n: usize) -> GraphFragment<UniformFanOutShape<T>, NotUsed> {
   GraphFragment::from_stage(Balance::new(n, false).expect("valid balance fan-out"))
+}
+
+/// The `Future[Int]` that a test makes out of the materialized values of the combined sinks.
+type FutureSum = Pin<Box<dyn Future<Output = Result<i32, StreamError>> + Send>>;
+
+/// `Future.reduceLeft(futures)(_ + _)`, which fails with the first future that fails.
+fn sum_of(results: impl IntoIterator<Item = SinkValue<i32>, IntoIter: Send + 'static>) -> FutureSum {
+  let results = results.into_iter();
+  Box::pin(async move {
+    let mut sum = 0;
+    for result in results {
+      sum += result.await?;
+    }
+    Ok(sum)
+  })
+}
+
+/// `result.futureValue`.
+fn future_value(mut result: FutureSum) -> i32 {
+  let mut context = Context::from_waker(Waker::noop());
+  let sum = await_some("the combined value", || match result.as_mut().poll(&mut context) {
+    | Poll::Ready(sum) => Some(sum),
+    | Poll::Pending => None,
+  });
+  sum.expect("the combined sinks succeed")
 }
 
 fn filter_eq(target: i32) -> Flow<i32, i32, NotUsed> {
@@ -212,7 +240,7 @@ fn combine_to_many_outputs_with_simplified_api() {
   }
 }
 
-/// `SinkSpec.scala:137-149`: "A Sink must combine many sinks to one".
+/// `SinkSpec.scala:143-155`: "A Sink must combine many sinks to one".
 #[test]
 fn combine_many_sinks_to_one() {
   let mat = StreamSystem::start();
@@ -224,29 +252,29 @@ fn combine_many_sinks_to_one() {
       Sink::reduce(|a: &mut i32, b: i32| *a += b),
     ],
     broadcast_strategy,
-  );
-  let results = source.run_with(&sink, &mat).expect("the stream runs");
-  let sum: i32 = results.iter().map(await_result).sum();
-  assert_eq!(sum, 45);
+  )
+  .map_materialized_value(sum_of);
+  let result = source.run_with(&sink, &mat).expect("the stream runs");
+  assert_eq!(future_value(result), 45);
 }
 
-/// `SinkSpec.scala:151-163`: "A Sink must combine two sinks with combineMat".
+/// `SinkSpec.scala:157-169`: "A Sink must combine two sinks with combineMat".
 #[test]
 fn combine_two_sinks_with_combine_mat() {
   let mat = StreamSystem::start();
-  let (f1, f2) = Source::from_vec(vec![0, 1, 2, 3, 4, 5])
+  let result = Source::from_vec(vec![0, 1, 2, 3, 4, 5])
     .to_mat(
       Sink::combine_mat(
         Sink::reduce(|a: &mut i32, b: i32| *a += b),
         Sink::reduce(|a: &mut i32, b: i32| *a += b),
         broadcast_strategy,
-        Keep::both,
+        |f1, f2| sum_of([f1, f2]),
       ),
       Keep::right,
     )
     .run(&mat)
     .expect("the stream runs");
-  assert_eq!(await_result(&f1) + await_result(&f2), 30);
+  assert_eq!(future_value(result), 30);
 }
 
 /// `SinkSpec.scala:165-186`: "A Sink must combine to two sinks with simplified API".

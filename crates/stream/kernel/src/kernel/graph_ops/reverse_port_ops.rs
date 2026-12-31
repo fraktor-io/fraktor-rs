@@ -59,7 +59,7 @@ impl<'a, T> ReversePortOps<'a, T> {
   ///
   /// # Errors
   /// Returns a wiring error if no outlet is free or the inlet cannot connect to it.
-  pub fn from_fan_out(self, fan_out: &UniformFanOutShape<T>) -> Result<Outlet<T>, GraphWiringError> {
+  pub fn from_fan_out<I>(self, fan_out: &UniformFanOutShape<I, T>) -> Result<Outlet<T>, GraphWiringError> {
     let outlet = self.builder.free_outlet(fan_out)?;
     self.builder.connect(outlet, self.inlet?).map(|()| outlet)
   }

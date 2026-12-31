@@ -26,12 +26,11 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::{Flow, RunnableGraph, Sink, Source},
   graph_ops::{zip_unzip::Zip, GraphDsl, GraphFragment},
-  operators::sink::ForeachSink,
   shape::{Inlet, Outlet, Shape, UniformFanInShape},
 };
 use fraktor_stream_testkit::testkit::TestSubscriber;
 
-use super::{from_materialization_spec::sink_of, stage_blueprint::await_some, stream_system::StreamSystem};
+use super::{stage_blueprint::await_some, stream_system::StreamSystem};
 
 /// The buffer sizes of `FlowZipWithIndexSpec.scala:26-29`.
 fn stream_system() -> StreamSystem {
@@ -84,9 +83,9 @@ fn work_in_fruit_example() {
   let mat = stream_system();
   let lines = Arc::new(Mutex::new(Vec::new()));
   let printed = lines.clone();
-  let foreach = sink_of(ForeachSink::new(move |pair: (&str, i64)| {
+  let foreach = Sink::foreach(move |pair: (&str, i64)| {
     printed.lock().expect("the lines").push(format!("{pair:?}"));
-  }));
+  });
   let done = Source::from_vec(vec!["apple", "orange", "banana"])
     .zip_with_index()
     .run_with(&foreach, &mat)

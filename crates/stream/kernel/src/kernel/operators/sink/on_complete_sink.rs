@@ -70,7 +70,7 @@ impl<T: Send + 'static> InHandler for DrainingInHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(InletId::new(0))?;
     if let Some(f) = self.on_element.as_ref() {
-      // `Sink.foreach` runs `f` through a supervised `map` (`Sink.scala`): `Resume`/`Restart`
+      // `ForeachSink` supervises `f` as the `map` of `Sink.foreach` does (`Ops.scala:72-82`): `Resume`/`Restart`
       // drop the element and keep consuming, `Stop` fails the sink. A panicking decider fails the
       // sink with its own panic, reported to the callback as the cause.
       if let Err(error) = StreamError::catching(|| f(elem)) {

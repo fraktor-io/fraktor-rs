@@ -23,14 +23,11 @@ use std::sync::mpsc::channel;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::{Sink, Source},
-  operators::{sink::ForeachSink, AccumulateStage},
+  operators::AccumulateStage,
 };
 use fraktor_stream_testkit::testkit::{StreamTestKit, TestPublisher, TestSink, TestSubscriber};
 
-use crate::{
-  from_materialization_spec::sink_of, junction_streams::expect_cancellation, stage_blueprint::await_some,
-  stream_system::StreamSystem,
-};
+use crate::{junction_streams::expect_cancellation, stage_blueprint::await_some, stream_system::StreamSystem};
 
 /// The system of the spec (`FlowInterleaveAllSpec.scala:23-26`).
 fn stream_system() -> StreamSystem {
@@ -157,7 +154,7 @@ fn pass_along_early_cancellation() {
 fn work_in_example() {
   let mat = stream_system();
   let (sender, printed) = channel();
-  let print = sink_of(ForeachSink::new(move |text: String| sender.send(text).expect("the test listens")));
+  let print = Sink::foreach(move |text: String| sender.send(text).expect("the test listens"));
   let join = AccumulateStage::fold(String::new(), |joined: &mut String, element: i32| {
     let separator = if joined.is_empty() { "" } else { "," };
     *joined += &format!("{separator}{element}");

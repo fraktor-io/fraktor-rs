@@ -2674,8 +2674,8 @@ pub const fn fraktor_stream_kernel::kernel::shape::SourceShape::new(out: OutletI
 pub const fn fraktor_stream_kernel::kernel::shape::SourceShape::out(self) -> OutletId	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::shape::UniformFanInShape::new(inlets: Vec<Inlet<T>>, outlet: Outlet<O>) -> Self	data-value
 pub const fn fraktor_stream_kernel::kernel::shape::UniformFanInShape::outlet(&self) -> Outlet<O>	data-value
-pub const fn fraktor_stream_kernel::kernel::shape::UniformFanOutShape::inlet(&self) -> Inlet<T>	data-value
-pub const fn fraktor_stream_kernel::kernel::shape::UniformFanOutShape::new(inlet: Inlet<T>, outlets: Vec<Outlet<T>>) -> Self	data-value
+pub const fn fraktor_stream_kernel::kernel::shape::UniformFanOutShape::inlet(&self) -> Inlet<In>	data-value
+pub const fn fraktor_stream_kernel::kernel::shape::UniformFanOutShape::new(inlet: Inlet<In>, outlets: Vec<Outlet<Out>>) -> Self	data-value
 pub const fn fraktor_stream_kernel::kernel::stage::CancellationStrategy::after_delay(delay: Duration, and_then: Self) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::stage::CancellationStrategy::delay(self) -> Option<Duration>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::stage::CancellationStrategy::resolution_kind(self) -> CancellationStrategyKind	gap-stream-runtime
@@ -8313,9 +8313,9 @@ pub fn fraktor_stream_kernel::kernel::dsl::Sink::as_publisher(fanout: bool) -> S
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::async_boundary(self) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::cancelled() -> Self	stream-sink-combinators
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::collection() -> Self	stream-seq-sink
-pub fn fraktor_stream_kernel::kernel::dsl::Sink::combine(sinks: Vec<Sink<In, Mat>>, fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In>, NotUsed>) -> Self	stream-sink-combinators
-pub fn fraktor_stream_kernel::kernel::dsl::Sink::combine_many<Mat: Send + 'static>(first: Sink<In, Mat>, second: Sink<In, Mat>, rest: Vec<Sink<In, Mat>>, fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In>, NotUsed>) -> Self	stream-sink-combinators
-pub fn fraktor_stream_kernel::kernel::dsl::Sink::combine_mat<Mat1: Send + 'static, Mat2: Send + 'static>(first: Sink<In, Mat1>, second: Sink<In, Mat2>, fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In>, NotUsed>, combine: impl Fn(Mat1, Mat2) -> Mat + Send + Sync + 'static) -> Self	stream-sink-combinators
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::combine<Out: Send + 'static>(sinks: Vec<Sink<Out, Mat>>, fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In, Out>, NotUsed>) -> Self	stream-sink-combinators
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::combine_many<Out: Send + 'static, Mat: Send + 'static>(first: Sink<Out, Mat>, second: Sink<Out, Mat>, rest: Vec<Sink<Out, Mat>>, fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In, Out>, NotUsed>) -> Self	stream-sink-combinators
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::combine_mat<Out: Send + 'static, Mat1: Send + 'static, Mat2: Send + 'static>(first: Sink<Out, Mat1>, second: Sink<Out, Mat2>, fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In, Out>, NotUsed>, combine: impl Fn(Mat1, Mat2) -> Mat + Send + Sync + 'static) -> Self	stream-sink-combinators
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::contramap<In2: Send + 'static>(self, f: impl Fn(In2) -> In + Send + Sync + 'static) -> Sink<In2, Mat>	stream-sink-combinators
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::count() -> Self	stream-sink-combinators
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::exists(p: impl Fn(In) -> bool + Send + Sync + 'static) -> Self	stream-sink-combinators
@@ -8548,7 +8548,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::build_closed(mut self
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::build_partial<S: Shape, M: Send + 'static>(mut self, shape: S, root: Mat<M>) -> Result<PartialGraph<S, M>, GraphWiringError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::combine<A: Send + 'static, B: Send + 'static, R: Send + 'static>(&mut self, left: Mat<A>, right: Mat<B>, f: impl Fn(A, B) -> R + Send + Sync + 'static) -> Result<Mat<R>, GraphWiringError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::connect<T>(&mut self, from: Outlet<T>, to: Inlet<T>) -> Result<(), GraphWiringError>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::connect_from_fan_out<T>(&mut self, junction: &UniformFanOutShape<T>, to: Inlet<T>) -> Result<Outlet<T>, GraphWiringError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::connect_from_fan_out<I, T>(&mut self, junction: &UniformFanOutShape<I, T>, to: Inlet<T>) -> Result<Outlet<T>, GraphWiringError>	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::connect_to_fan_in<T, O>(&mut self, from: Outlet<T>, junction: &UniformFanInShape<T, O>) -> Result<Inlet<T>, GraphWiringError>	stream-graph-dsl-topology
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::discard<M>(&mut self, mat: Mat<M>) -> Result<(), GraphWiringError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::from<T>(&mut self, outlet: Outlet<T>) -> PortOps<'_, T>	gap-stream-runtime
@@ -8637,7 +8637,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::zip_latest_with<T2, O,
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::zip_with_index(self) -> Result<PortOps<'a, (T, i64)>, GraphWiringError>	stream-element-selection
 pub fn fraktor_stream_kernel::kernel::graph_ops::ReversePortOps::from(self, outlet: Outlet<T>) -> Result<(), GraphWiringError>	stream-graph-dsl-topology
 pub fn fraktor_stream_kernel::kernel::graph_ops::ReversePortOps::from_fan_in<I>(self, fan_in: &UniformFanInShape<I, T>) -> Result<ReversePortOps<'a, I>, GraphWiringError>	stream-graph-dsl-topology
-pub fn fraktor_stream_kernel::kernel::graph_ops::ReversePortOps::from_fan_out(self, fan_out: &UniformFanOutShape<T>) -> Result<Outlet<T>, GraphWiringError>	stream-graph-fragment-composition
+pub fn fraktor_stream_kernel::kernel::graph_ops::ReversePortOps::from_fan_out<I>(self, fan_out: &UniformFanOutShape<I, T>) -> Result<Outlet<T>, GraphWiringError>	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::ReversePortOps::from_flow<I>(self, flow: &FlowShape<I, T>) -> Result<ReversePortOps<'a, I>, GraphWiringError>	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::StageRef::as_arc(&self) -> Arc<G>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::StageRef::new(stage: G) -> Self	stream-blueprint-reuse
@@ -8942,8 +8942,8 @@ pub fn fraktor_stream_kernel::kernel::shape::Shape::outlet_ports(&self) -> Vec<(
 pub fn fraktor_stream_kernel::kernel::shape::Shape::reindex(&self, offset: usize) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::shape::UniformFanInShape::in_port(&self, index: usize) -> Inlet<T>	data-value
 pub fn fraktor_stream_kernel::kernel::shape::UniformFanInShape::inlets(&self) -> &[Inlet<T>]	data-value
-pub fn fraktor_stream_kernel::kernel::shape::UniformFanOutShape::out(&self, index: usize) -> Outlet<T>	data-value
-pub fn fraktor_stream_kernel::kernel::shape::UniformFanOutShape::outlets(&self) -> &[Outlet<T>]	data-value
+pub fn fraktor_stream_kernel::kernel::shape::UniformFanOutShape::out(&self, index: usize) -> Outlet<Out>	data-value
+pub fn fraktor_stream_kernel::kernel::shape::UniformFanOutShape::outlets(&self) -> &[Outlet<Out>]	data-value
 pub fn fraktor_stream_kernel::kernel::stage::AsyncInputQueue::is_empty(&self) -> bool	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::stage::AsyncInputQueue::len(&self) -> usize	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::stage::InHandler::on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError>	gap-stream-runtime
@@ -15309,7 +15309,7 @@ pub struct fraktor_stream_kernel::kernel::shape::OutletId	data-value
 pub struct fraktor_stream_kernel::kernel::shape::SinkShape	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::shape::SourceShape	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::shape::UniformFanInShape<T, O = T>	data-value
-pub struct fraktor_stream_kernel::kernel::shape::UniformFanOutShape<T>	data-value
+pub struct fraktor_stream_kernel::kernel::shape::UniformFanOutShape<In, Out = In>	data-value
 pub struct fraktor_stream_kernel::kernel::stage::AsyncInputQueue	stream-async-callback
 pub struct fraktor_stream_kernel::kernel::stage::CreateContext<'a>	stream-map-async
 pub struct fraktor_stream_kernel::kernel::stage::MaterializationEnv	stream-map-async

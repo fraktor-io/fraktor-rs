@@ -242,7 +242,7 @@ fn outcome_of(message: &str) -> Outcome {
     | "no more outlets free on UniformFanOutShape(Broadcast)" => Outcome::NoFreeOutlet,
     | "Cannot set attributes on chained ops from a junction output port" => Outcome::AttributesRefused,
     // Both sinks are of one kind, so their inlets have one name. The scenarios use only the first one twice.
-    | "[ForeachSink.in] is already connected" => Outcome::InletTaken(Inlet::FirstSink),
+    | "[Ignore.in] is already connected" => Outcome::InletTaken(Inlet::FirstSink),
     | message => panic!("unexpected message: {message}"),
   }
 }

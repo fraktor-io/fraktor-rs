@@ -482,9 +482,9 @@ impl GraphDsl {
   ///
   /// Returns [`GraphWiringError::NoFreeOutlet`] if every outlet of `junction` is wired, and otherwise
   /// what [`connect`](Self::connect) returns. The builder accepts further wiring.
-  pub fn connect_from_fan_out<T>(
+  pub fn connect_from_fan_out<I, T>(
     &mut self,
-    junction: &UniformFanOutShape<T>,
+    junction: &UniformFanOutShape<I, T>,
     to: Inlet<T>,
   ) -> Result<Outlet<T>, GraphWiringError> {
     let outlet = self.free_outlet(junction)?;
@@ -507,7 +507,7 @@ impl GraphDsl {
   }
 
   /// Returns the lowest free outlet of `junction` (`findOut`, `Graph.scala:1830-1835`).
-  pub(super) fn free_outlet<T>(&self, junction: &UniformFanOutShape<T>) -> Result<Outlet<T>, GraphWiringError> {
+  pub(super) fn free_outlet<I, T>(&self, junction: &UniformFanOutShape<I, T>) -> Result<Outlet<T>, GraphWiringError> {
     let mut search = FreePortSearch::new();
     for (index, outlet) in junction.outlets().iter().enumerate() {
       self.check_outlet_bounds(outlet.stage(), outlet.port())?;
