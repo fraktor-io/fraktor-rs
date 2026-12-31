@@ -31,6 +31,12 @@
 
 extern crate fraktor_actor;
 
+mod support {
+  mod test_system;
+
+  pub(super) use test_system::TestSystem;
+}
+
 use std::{
   collections::BTreeMap,
   sync::{
@@ -40,20 +46,24 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_stream_domain::lifecycle::{
   CancelCauseKind, CancellationStrategyKind, DelayedCancellation, FirstElementGate, StageOutcome,
 };
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
+  dsl::{Sink, Source},
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
-  operators::{sink::OnCompleteSink, DoOnCancelStage, DoOnFirstStage, FlowStage, SinkStage},
+  materializer::StreamMaterializer,
+  operators::{basic_sources_sinks::MaybePromise, DoOnCancelStage, DoOnFirstStage, FlowStage},
   shape::{InletId, OutletId},
   stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   traversal::NotUsed,
 };
 use serde::Deserialize;
+use support::TestSystem;
 
 const LIMIT: usize = 10_000;
 
@@ -299,16 +309,26 @@ fn cancellation_lifecycle_excludes_bug_modes() {
   first.send(2);
   assert_eq!(calls.load(Ordering::SeqCst), 1);
 
-  // Negative control 5 (bugOnCompleteFiresTwiceTest): the real `OnCompleteSink` calls back once,
-  // even when a later failure and the island's abrupt stop follow the completion.
-  let callbacks: Arc<Mutex<Vec<bool>>> = Arc::new(Mutex::new(Vec::new()));
-  let mut interpreter = completion_sink(&callbacks);
-  interpreter.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
-  interpreter.execute(LIMIT);
-  interpreter.with_stage_context(0, |cx| cx.fail(OutletId::new(0), failure()));
-  interpreter.execute(LIMIT);
-  interpreter.finish();
+  // Negative control 5 (bugOnCompleteFiresTwiceTest): `Sink::on_complete` calls back once, even when a
+  // later failure and the shutdown of the materializer follow the completion.
+  let callbacks: Log<bool> = Arc::default();
+  let mut completion = Completion::start(&callbacks, 0);
+  assert!(completion.complete());
+  assert!(!completion.fail());
+  completion.shut_down();
   assert_eq!(*callbacks.lock().unwrap(), vec![true]);
+  // A callback that fails at the end of the upstream is called once more, with the abrupt termination
+  // (`Sink.scala:578-592`), and never a third time.
+  for (end, first) in [(Completion::complete as fn(&mut Completion) -> bool, true), (Completion::fail, false)] {
+    for failures in [1, 2] {
+      let callbacks: Log<bool> = Arc::default();
+      let mut completion = Completion::start(&callbacks, failures);
+      assert!(end(&mut completion));
+      assert_eq!(*callbacks.lock().unwrap(), vec![first, false], "{failures} calls fail");
+      completion.shut_down();
+      assert_eq!(callbacks.lock().unwrap().len(), 2, "{failures} calls fail");
+    }
+  }
   let mut once = Pipeline::new(vec![pass_through(CancellationStrategy::default())], CancellationStrategy::default());
   once.complete();
   once.cancel(None);
@@ -316,19 +336,51 @@ fn cancellation_lifecycle_excludes_bug_modes() {
   assert_eq!(terminal_count(&once.signals()), 1);
 }
 
-fn completion_sink(callbacks: &Log<bool>) -> GraphInterpreter {
-  let recorder = callbacks.clone();
-  let sink = OnCompleteSink::<i32>::new(move |result| recorder.lock().unwrap().push(result.is_ok()));
-  let mut upstream = StageLogic::new(vec![], vec![0]);
-  upstream.set_out_handler(0, Box::new(ManualUpstream { cancels: Arc::new(Mutex::new(Vec::new())) }));
-  let env = MaterializationEnv::empty();
-  let sink_logic =
-    sink.create_logic_and_materialized_value(0, &CreateContext::new(&Attributes::none(), &env)).unwrap().0;
-  let mut interpreter =
-    GraphInterpreter::new(vec![upstream, sink_logic], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
-  interpreter.init();
-  interpreter.execute(LIMIT);
-  interpreter
+/// `Source::maybe` before `Sink::on_complete` in a running stream.
+struct Completion {
+  system: ActorSystem,
+  materializer: StreamMaterializer,
+  promise: MaybePromise<i32>,
+}
+
+impl Completion {
+  /// The callback records whether it got a success, and its first `failures` calls fail.
+  fn start(callbacks: &Log<bool>, failures: usize) -> Self {
+    let (mut system, supervisor) = TestSystem::start("CancellationLifecycle");
+    let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+    system.run_until_idle();
+    let recorder = callbacks.clone();
+    let sink = Sink::try_on_complete(move |end: Result<(), StreamError>| {
+      let mut calls = recorder.lock().unwrap();
+      calls.push(end.is_ok());
+      if calls.len() <= failures {
+        Err(failure())
+      } else {
+        Ok(())
+      }
+    });
+    let promise = Source::maybe().to(sink).run(&materializer).unwrap();
+    system.run_until_idle();
+    Self { system, materializer, promise }
+  }
+
+  /// Whether the source had not ended before.
+  fn complete(&mut self) -> bool {
+    let ends = self.promise.try_success(None);
+    self.system.run_until_idle();
+    ends
+  }
+
+  fn fail(&mut self) -> bool {
+    let ends = self.promise.try_failure(failure());
+    self.system.run_until_idle();
+    ends
+  }
+
+  fn shut_down(&mut self) {
+    self.materializer.shutdown();
+    self.system.run_until_idle();
+  }
 }
 
 #[derive(Deserialize)]
@@ -483,19 +535,13 @@ fn first_trace(steps: &[Step]) -> Option<Divergence> {
 
 fn completion_trace(steps: &[Step]) -> Option<Divergence> {
   let callbacks = Arc::new(Mutex::new(Vec::new()));
-  let mut interpreter = completion_sink(&callbacks);
+  let mut completion = Completion::start(&callbacks, 0);
   for (index, step) in steps.iter().enumerate() {
     match step.action.as_str() {
       | "start(completionSink, 0, false, 0)" if index == 0 => {},
-      | "onCompleteSignal(1)" => {
-        interpreter.with_stage_context(0, |cx| cx.complete(OutletId::new(0))).unwrap();
-        interpreter.execute(LIMIT);
-      },
-      | "onCompleteSignal(2)" => {
-        interpreter.with_stage_context(0, |cx| cx.fail(OutletId::new(0), failure())).unwrap();
-        interpreter.execute(LIMIT);
-      },
-      | "idle" | "bugOnCompleteFiresTwice" => interpreter.finish(),
+      | "onCompleteSignal(1)" => assert!(completion.complete()),
+      | "onCompleteSignal(2)" => assert!(completion.fail()),
+      | "idle" | "bugOnCompleteFiresTwice" => completion.shut_down(),
       | action => panic!("unexpected completion action {action}"),
     }
     let results = callbacks.lock().unwrap();

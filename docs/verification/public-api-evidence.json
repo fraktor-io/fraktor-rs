@@ -6827,7 +6827,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/cancellation_lifecycle_contract.qnt#invariant"
     ],
-    "scope": "Cancellation strategies and lifecycle hooks driven on the real GraphInterpreter: doOnCancel, doOnFirst with restart, and Sink.onComplete, whose callback runs once with the stream's outcome."
+    "scope": "Cancellation strategies and lifecycle hooks driven on the real GraphInterpreter: doOnCancel and doOnFirst with restart. Sink.onComplete in a running stream, where a callback that returns runs once with the outcome of the stream."
   },
   "stream-compression-codec-adaptor": {
     "pbt": [
@@ -8252,6 +8252,16 @@
       "crates/stream/kernel/specs/interface/sink_combinators_contract.qnt#invariant"
     ],
     "scope": "Sink combinators and stages (CountSink, Sink::count, Sink::cancelled, Sink::ignore abrupt stage termination, Sink::never, Sink::foreach, Sink::contramap, Sink::forall, Sink::none, Sink::exists, Sink::combine with TypePreservingFanOut bypass/routing, Sink::combine_many, Sink::combine_mat, each with a fan-out that keeps and one that changes the element type and with the outcome of every branch, Sink::pre_materialize) replayed on single-thread and multi-thread stream actors with negative-control mutants."
+  },
+  "stream-sink-on-complete": {
+    "mbt": [
+      "stream-sink-on-complete",
+      "stream-sink-on-complete-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/sink_on_complete_contract.qnt#invariant"
+    ],
+    "scope": "Sink::on_complete and Sink::try_on_complete: the stage of the callback in front of Sink::ignore, the calls of a callback that returns or fails when the upstream completes, fails, or is shut down, and the errors that the interpreter logs."
   },
   "stream-sink-queue": {
     "mbt": [

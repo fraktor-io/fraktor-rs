@@ -35,7 +35,7 @@ use crate::kernel::{
   materializer::StreamMaterializer,
   operators::{
     basic_sources_sinks::{HeadSink, NeverSink, SeqStage, SinkValue, TakeLastSink},
-    sink::{fanout_publisher::FanoutPublisherBridgeStage, CountSink, IgnoreStage, SinkCompletion},
+    sink::{fanout_publisher::FanoutPublisherBridgeStage, CountSink, IgnoreStage, OnCompleteStage, SinkCompletion},
     AccumulateStage, SinkStage,
   },
   shape::{FlowShape, Inlet, UniformFanOutShape},
@@ -132,6 +132,31 @@ impl<In: Send + 'static> Sink<In, NotUsed> {
       }),
     )
     .with_attributes(Attributes::name("cancelledSink"))
+  }
+
+  /// Calls `callback` with the end of the stream (`Sink.onComplete`, `Sink.scala:560-600`): `Ok` once the
+  /// upstream has completed, the error of an upstream that has failed, or an
+  /// [`AbruptStageTerminationError`](crate::kernel::error::AbruptStageTerminationError) when the stream stops
+  /// before that.
+  ///
+  /// It runs before the stream ends, and once if it returns. If it panics at the end of the upstream, the
+  /// stream fails with that panic, and `callback` is called again with the abrupt termination.
+  #[must_use]
+  pub fn on_complete(callback: impl Fn(Result<(), StreamError>) + Send + Sync + 'static) -> Self {
+    Self::try_on_complete::<Infallible>(move |end| {
+      callback(end);
+      Ok(())
+    })
+  }
+
+  /// Like [`on_complete`](Self::on_complete), for a callback that can fail. An `Err` counts as a panic does.
+  #[must_use]
+  pub fn try_on_complete<E: Error + Send + Sync + 'static>(
+    callback: impl Fn(Result<(), StreamError>) -> Result<(), E> + Send + Sync + 'static,
+  ) -> Self {
+    Flow::from_graph(GraphFlow::from_flow_stage(OnCompleteStage::new(callback)))
+      .to_mat(Sink::ignore(), Keep::left)
+      .named("onCompleteSink")
   }
 
   /// Combines two or more sinks with `fan_out` and discards their materialized values

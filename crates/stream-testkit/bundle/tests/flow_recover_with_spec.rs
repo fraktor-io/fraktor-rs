@@ -31,7 +31,7 @@ use std::{
   future::ready,
   sync::{
     atomic::{AtomicI32, Ordering},
-    Arc, Mutex,
+    Arc,
   },
   thread::sleep,
   time::Duration,
@@ -43,7 +43,7 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   operators::{
     recover::{RecoverSource, RecoverWithStage},
-    sink::OnCompleteSink,
+    sink::ForeachSink,
     FlowStage, MapStage,
   },
   traversal::NotUsed,
@@ -415,19 +415,16 @@ fn recover_infinitely_when_negative_smaller_than_minus_one_number_of_attempts_gi
 
 #[test]
 fn fail_correctly_when_materialization_of_recover_source_fails() {
-  let outcome: Arc<Mutex<Option<Result<(), String>>>> = Arc::new(Mutex::new(None));
-  let slot = outcome.clone();
-  let sink = OnCompleteSink::<i32>::new(move |result| *slot.lock().unwrap() = Some(result.map_err(|e| e.to_string())));
   let recover = RecoverWithStage::<i32>::with_retries(1, |e: &StreamError| {
     is::<TestError>(e).then(|| RecoverSource::failing_materialization(StreamError::from_error(TestError("fail!"))))
   });
-  let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
+  let (_probe, outcome) = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     vec![Err(StreamError::from_error(TestError("trigger")))],
     vec![Arc::new(recover)],
-    &sink,
+    &ForeachSink::new(drop::<i32>),
     &Attributes::none(),
   );
-  assert_eq!(*outcome.lock().unwrap(), Some(Err(String::from("fail!"))));
+  assert_eq!(outcome.value().map(|end| end.map_err(|e| e.to_string())), Some(Err(String::from("fail!"))));
 }
 
 #[test]
