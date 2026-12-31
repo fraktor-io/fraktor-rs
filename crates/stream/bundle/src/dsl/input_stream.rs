@@ -20,7 +20,6 @@
 use std::{
   io::{self, Read},
   task::Poll,
-  thread,
   time::{Duration, Instant},
 };
 
@@ -46,13 +45,12 @@ use fraktor_stream_kernel::kernel::{
 pub struct InputStream {
   adapter: InputStreamAdapter,
   read_timeout: Duration,
-  failed_after_copy: bool,
   deferred: Option<io::Error>,
 }
 
 impl InputStream {
   pub(crate) const fn new(adapter: InputStreamAdapter, read_timeout: Duration) -> Self {
-    Self { adapter, read_timeout, failed_after_copy: false, deferred: None }
+    Self { adapter, read_timeout, deferred: None }
   }
 
   /// Reads one byte, or `None` once the stream completed (`read()`).
@@ -89,40 +87,26 @@ impl InputStream {
     begin: usize,
     length: usize,
   ) -> Result<Option<usize>, (usize, io::Error)> {
-    let adapter = &mut self.adapter;
+    let Self { adapter, read_timeout, deferred } = self;
     loop {
       let initialized = adapter.is_initialized();
-      let deadline = Instant::now().checked_add(self.read_timeout);
+      let deadline = Instant::now().checked_add(*read_timeout);
+      // The wait for the stage's start and the wait for data each get the whole timeout.
       let waited =
         StdBlockingWait::until(deadline, |cx| match adapter.poll_read_with_progress(cx, array, begin, length) {
+          // Nothing arrives behind the failure that `Read::read` has deferred.
+          | Poll::Pending if deferred.is_some() => Poll::Ready(deferred.take().map(|error| Err((0, error)))),
           | Poll::Pending if adapter.is_initialized() != initialized => Poll::Ready(None),
-          | poll => poll.map(Some),
+          | poll => poll.map(|read| Some(read.map_err(|(count, error)| (count, to_io_error(error))))),
         });
-      // The wait for the stage's start and the wait for data each get the whole timeout.
       match waited {
-        | Some(Some(Ok(None))) if self.failed_after_copy => {
-          if let Some(error) = self.deferred.take() {
-            return Err((0, error));
-          }
-          // Failed consumed the last queue entry. Only the blocking caller has a timer.
-          thread::sleep(deadline.map_or(self.read_timeout, |end| end.saturating_duration_since(Instant::now())));
-          return Err((0, io::Error::other("Timeout on waiting for new data")));
-        },
-        | Some(Some(result)) => {
-          return result.map_err(|(count, error)| {
-            self.failed_after_copy |= count > 0;
-            (count, to_io_error(error))
-          })
-        },
+        | Some(Some(result)) => return result,
         | Some(None) => {},
         | None if initialized => return Err((0, io::Error::other("Timeout on waiting for new data"))),
         | None => {
           return Err((
             0,
-            io::Error::other(format!(
-              "Timeout after {:?} waiting for Initialized message from stage",
-              self.read_timeout
-            )),
+            io::Error::other(format!("Timeout after {read_timeout:?} waiting for Initialized message from stage")),
           ));
         },
       }
