@@ -14,10 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt (#1408)
+//! Replays crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt (#1408, #3877)
 //! on `LoggingEvent::from_log_event` and `LoggingTestKit::matches`: each step
 //! builds the kernel event and the test kit that the spec picks, and the
-//! converted message and the verdict must be those of the spec.
+//! converted message, the cause with its message, and the verdict must be those
+//! of the spec.
 
 use std::io;
 
@@ -191,10 +192,29 @@ fn kit(model: Kit) -> LoggingTestKit {
   }
 }
 
+/// The cause a test sees on the converted event.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(tag = "tag", content = "value")]
+enum Throwable {
+  NoThrowable,
+  Thrown { message: Text },
+}
+
+impl Throwable {
+  fn of(event: &LoggingEvent) -> Self {
+    match (event.cause_name(), event.cause_message()) {
+      | (Some(_), message) => Throwable::Thrown { message: Text::of(message) },
+      | (None, None) => Throwable::NoThrowable,
+      | (None, Some(message)) => panic!("an event without a cause has the cause message {message:?}"),
+    }
+  }
+}
+
 /// What a test sees of the event of a step.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 struct Observed {
   converted: Text,
+  throwable: Throwable,
   matched: bool,
 }
 
@@ -206,7 +226,11 @@ struct LoggingEvents {
 impl LoggingEvents {
   fn convert(&mut self, model: ModelEvent, conditions: Kit) {
     let event = LoggingEvent::from_log_event(&Event { model, mdc: empty_mdc() });
-    self.observed = Some(Observed { converted: Text::of(event.message()), matched: kit(conditions).matches(&event) });
+    self.observed = Some(Observed {
+      converted: Text::of(event.message()),
+      throwable: Throwable::of(&event),
+      matched: kit(conditions).matches(&event),
+    });
   }
 }
 
@@ -261,7 +285,7 @@ impl State<LoggingEvents> for Observed {
 }
 
 /// Replays the walks of the action `step` of the spec.
-fn replay(step: &str) -> Walks {
+fn replay(step: &str, mode: ReplayMode) -> Walks {
   let (recorder, walks) = Recorder::over(LoggingEvents::default());
   let config = Config {
     test_name: format!("logging_event_message {step}"),
@@ -275,7 +299,7 @@ fn replay(step: &str) -> Walks {
       seed: SEED.to_owned(),
     },
   };
-  let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+  let outcome = if mode == ReplayMode::Cache {
     ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, recorder)
   } else {
     run_test(recorder, config)
@@ -283,26 +307,51 @@ fn replay(step: &str) -> Walks {
   walks.finish(outcome)
 }
 
-#[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn logging_event_message_matches_quint_spec() {
-  let walks = replay("step");
+fn assert_matches_the_model(mode: ReplayMode) {
+  let walks = replay("step", mode);
   assert!(walks.divergences.is_empty(), "the test kit diverges at {:?}", walks.divergences);
   assert_eq!(walks.actions, ["init", "convert"].map(str::to_owned).into(), "the walks take every action");
 }
 
 /// Each broken model must part from the test kit at its own step alone: in the
-/// converted message, or in the verdict on a message that is missing.
-#[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn logging_event_message_rejects_each_mutant() {
+/// converted message, in the cause, or in the verdict on a message that is
+/// missing.
+fn assert_rejects_each_mutant(mode: ReplayMode) {
   for (walk, mutant, field) in [
     ("mutantStepWarningLeavesOutNoCause", "mutantWarningLeavesOutNoCause", "converted"),
     ("mutantStepMissingErrorConvertedToNull", "mutantMissingErrorConvertedToNull", "converted"),
+    ("mutantStepThrowableLosesItsMessage", "mutantThrowableLosesItsMessage", "throwable"),
+    ("mutantStepErrorThrowsNoCause", "mutantErrorThrowsNoCause", "throwable"),
     ("mutantStepMissingReadAsNullInMatching", "mutantMissingReadAsNullInMatching", "matched"),
     ("mutantStepCustomSeesMissingAsEmpty", "mutantCustomSeesMissingAsEmpty", "matched"),
   ] {
     let divergence = (mutant.to_owned(), vec![field.to_owned()]);
-    assert_eq!(replay(walk).divergences, [divergence].into(), "{walk} parts at `{mutant}` in `{field}`");
+    assert_eq!(replay(walk, mode).divergences, [divergence].into(), "{walk} parts at `{mutant}` in `{field}`");
   }
+}
+
+fn mode_of_the_run() -> ReplayMode {
+  ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE")
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn logging_event_message_matches_quint_spec() {
+  assert_matches_the_model(mode_of_the_run());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn logging_event_message_rejects_each_mutant() {
+  assert_rejects_each_mutant(mode_of_the_run());
+}
+
+#[test]
+fn logging_event_message_matches_cached_walks() {
+  assert_matches_the_model(ReplayMode::Cache);
+}
+
+#[test]
+fn logging_event_message_rejects_each_cached_mutant() {
+  assert_rejects_each_mutant(ReplayMode::Cache);
 }
