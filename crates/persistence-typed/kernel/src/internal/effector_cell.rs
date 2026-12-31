@@ -11,7 +11,9 @@
 use alloc::{collections::VecDeque, sync::Arc, vec::Vec};
 use core::mem;
 
-use fraktor_actor_kernel::kernel::{actor::scheduler::Cancellable, sync::Arc as KernelArc};
+use fraktor_actor_kernel::kernel::{
+  actor::scheduler::Cancellable, drop_one_by_one::DropOneByOne, sync::Arc as KernelArc,
+};
 use fraktor_actor_typed_kernel::{behavior::Behavior, stash::EffectorUnstash};
 use fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers;
 use spin::Mutex;
@@ -27,10 +29,11 @@ mod tests;
 
 /// Completed write or snapshot batch handed back to `EffectorHost` to drive snapshotting or
 /// post-persist side effects.
-pub(crate) type CompletedPersist<E, M> = (SnapshotAfterPersist, Vec<E>, Option<PersistContinuation<E, M>>);
+pub(crate) type CompletedPersist<E, M> =
+  (SnapshotAfterPersist, DropOneByOne<Vec<E>>, DropOneByOne<Option<PersistContinuation<E, M>>>);
 
 /// The events and the callback that waited for a snapshot.
-pub(crate) type DeferredEffects<E, M> = (Vec<E>, Option<PersistContinuation<E, M>>);
+pub(crate) type DeferredEffects<E, M> = (DropOneByOne<Vec<E>>, DropOneByOne<Option<PersistContinuation<E, M>>>);
 
 /// Outcome of admitting an incoming input into the effector cell.
 pub(crate) enum AdmitOutcome<M: 'static> {
@@ -57,7 +60,7 @@ struct CellMeta<E, M: 'static> {
   phase: EffectorPhaseState<E, M>,
   numbers: EffectorSequenceNumbers,
   current: Option<Behavior<M>>,
-  unstashes: Vec<EffectorUnstash>,
+  unstashes: DropOneByOne<Vec<EffectorUnstash>>,
   holding_recovery_permit: bool,
   received_poison_pill: bool,
   retention_in_progress: bool,
@@ -86,7 +89,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
       phase: EffectorPhaseState::RequestingRecoveryPermit,
       numbers: EffectorSequenceNumbers::initial(),
       current: None,
-      unstashes: Vec::new(),
+      unstashes: DropOneByOne::default(),
       holding_recovery_permit: false,
       received_poison_pill: false,
       retention_in_progress: false,
@@ -155,14 +158,15 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     drop(previous);
   }
 
-  /// Takes the state with the events of the write that failed.
-  pub(crate) fn take_updated_state(&self) -> Option<S> {
-    self.updated_state.lock().take()
+  /// Takes the state with the events of the write that failed. Its drop keeps a panic inside, which
+  /// would otherwise take the place of the failure that the supervisor waits for.
+  pub(crate) fn take_updated_state(&self) -> DropOneByOne<Option<S>> {
+    DropOneByOne(self.updated_state.lock().take())
   }
 
   /// Makes the state with the confirmed events visible (`Running.scala:815`).
   pub(crate) fn publish_updated_state(&self) {
-    if let Some(state) = self.take_updated_state() {
+    if let Some(state) = self.take_updated_state().take() {
       self.replace_state(state);
     }
   }
@@ -372,8 +376,8 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     new_seq_nr: u64,
     expected_events: usize,
     should_snapshot: SnapshotAfterPersist,
-    events: Vec<E>,
-    continuation: PersistContinuation<E, M>,
+    in_flight_events: DropOneByOne<Vec<E>>,
+    continuation: DropOneByOne<Option<PersistContinuation<E, M>>>,
   ) -> Result<(), EffectorError> {
     let mut meta = self.meta.lock();
     if !matches!(meta.phase, EffectorPhaseState::HandlingCommands) {
@@ -384,8 +388,8 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
       expected_events,
       confirmed_events: 0,
       should_snapshot,
-      in_flight_events: events,
-      continuation: Some(continuation),
+      in_flight_events,
+      continuation,
     };
     Ok(())
   }
@@ -417,8 +421,8 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   pub(crate) fn enter_storing_snapshot(
     &self,
     snapshot_reason: SnapshotAfterPersist,
-    in_flight_events: Vec<E>,
-    continuation: Option<PersistContinuation<E, M>>,
+    in_flight_events: DropOneByOne<Vec<E>>,
+    continuation: DropOneByOne<Option<PersistContinuation<E, M>>>,
   ) {
     let mut meta = self.meta.lock();
     if snapshot_reason == SnapshotAfterPersist::SnapshotWithRetention {
@@ -527,7 +531,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     }
   }
 
-  pub(crate) fn take_unstashes(&self) -> Vec<EffectorUnstash> {
+  pub(crate) fn take_unstashes(&self) -> DropOneByOne<Vec<EffectorUnstash>> {
     mem::take(&mut self.meta.lock().unstashes)
   }
 
@@ -546,7 +550,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     self.stash.is_empty() && !unstashes.into_iter().any(|mut unstash| unstash.begin_turn())
   }
 
-  pub(crate) fn take_waiting(&self) -> VecDeque<Input<M>> {
+  pub(crate) fn take_waiting(&self) -> DropOneByOne<VecDeque<Input<M>>> {
     self.stash.take_all()
   }
 
@@ -565,5 +569,15 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     if clear_stash {
       self.stash.clear();
     }
+  }
+}
+
+/// The states and the behavior are values of the user side by side in one struct. Each is dropped by
+/// itself, so that two that panic do not end the process. The stash and the phase do so on their own.
+impl<S, E, M: 'static> Drop for EffectorCell<S, E, M> {
+  fn drop(&mut self) {
+    drop(DropOneByOne(Some(mem::replace(self.state.get_mut(), CellState::Absent))));
+    drop(self.take_updated_state());
+    drop(DropOneByOne(self.meta.get_mut().current.take()));
   }
 }

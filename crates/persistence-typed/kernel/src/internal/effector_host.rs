@@ -20,7 +20,7 @@
 use alloc::{boxed::Box, format, sync::Arc, vec::Vec};
 use core::{any::Any, mem};
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, message::Message};
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed_kernel::{
   adapter::typed::TypedActorContextOps,
@@ -395,7 +395,11 @@ where
     // Snapshot after recovery when at least one retention period was replayed (#2495, ReplayingEvents.scala:324-329).
     if self.cell.setup.config.persistence.retention.snapshot_after_recovery(events_replayed) {
       self.cell.set_current(first);
-      self.cell.enter_storing_snapshot(SnapshotAfterPersist::SnapshotWithoutRetention, Vec::new(), None);
+      self.cell.enter_storing_snapshot(
+        SnapshotAfterPersist::SnapshotWithoutRetention,
+        DropOneByOne::default(),
+        DropOneByOne::default(),
+      );
       // No `HandlingCommands` has set the number yet, so the signals before the first command read the
       // initial one (`Running.scala:256`, `ReplayingEvents.scala:324-327`).
       self.cell.set_current_seq_nr(0);
@@ -664,17 +668,17 @@ where
   fn finish_persist(
     &self,
     ctx: &mut dyn ActorContext<M>,
-    events: Vec<E>,
-    continuation: Option<PersistContinuation<E, M>>,
+    mut events: DropOneByOne<Vec<E>>,
+    mut continuation: DropOneByOne<Option<PersistContinuation<E, M>>>,
   ) -> Result<Behavior<M>, ActorError> {
     let Some(current) = self.cell.current() else {
       return Ok(Behaviors::same());
     };
-    let next = match continuation {
+    let next = match continuation.take() {
       | Some(continuation) => {
-        let continuation: StoredContinuation<M> = Box::new(move |ctx| continuation(ctx, events));
+        let continuation: StoredContinuation<M> = Box::new(move |ctx| continuation(ctx, mem::take(&mut *events)));
         EffectorScope::with_current(ctx, &current, |ctx| {
-          ContinuationBehavior::run(ctx, &current, continuation)?.start(ctx)
+          ContinuationBehavior::run(ctx, &current, DropOneByOne(Some(continuation)))?.start(ctx)
         })?
       },
       | None => current,

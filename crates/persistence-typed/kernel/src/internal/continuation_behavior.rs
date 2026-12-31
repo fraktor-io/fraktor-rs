@@ -9,9 +9,9 @@
 //! The behavior that runs the post-persist side-effect callback inside the aggregate's interceptors.
 
 use alloc::{boxed::Box, string::ToString, sync::Arc};
-use core::any::Any;
+use core::{any::Any, mem};
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
@@ -32,7 +32,7 @@ pub(crate) type StoredContinuation<M> =
 /// fails, the aggregate continues with the updated state intact.
 pub(crate) struct ContinuationBehavior<M: 'static> {
   inner: Behavior<M>,
-  continuation: Arc<Mutex<Option<StoredContinuation<M>>>>,
+  continuation: Arc<Mutex<DropOneByOne<Option<StoredContinuation<M>>>>>,
 }
 
 impl<M: Send + 'static> ContinuationBehavior<M> {
@@ -46,13 +46,14 @@ impl<M: Send + 'static> ContinuationBehavior<M> {
   pub(crate) fn run(
     ctx: &mut dyn ActorContext<M>,
     current: &Behavior<M>,
-    continuation: StoredContinuation<M>,
+    continuation: DropOneByOne<Option<StoredContinuation<M>>>,
   ) -> Result<Behavior<M>, ActorError> {
-    let slot = Arc::new(Mutex::new(Some(continuation)));
+    let slot = Arc::new(Mutex::new(continuation));
     let due = current
       .map_innermost(&mut |inner| Behavior::from_extensible(Arc::new(Self { inner, continuation: slot.clone() })));
     let next = due.interpret_any_message(ctx, Box::new(EffectorTurn))?.canonicalize(current, ctx)?;
-    if slot.lock().take().is_some() {
+    let kept_back = mem::take(&mut *slot.lock());
+    if kept_back.is_some() {
       return Err(EffectorError::CallbackNotInvoked("an interceptor kept it back".to_string()).into());
     }
     Ok(next)

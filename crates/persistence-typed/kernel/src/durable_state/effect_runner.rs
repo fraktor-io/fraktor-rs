@@ -18,7 +18,7 @@
 
 use alloc::{sync::Arc, vec::Vec};
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
 use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
@@ -78,7 +78,7 @@ where
   }
 }
 
-fn run_steps<S>(steps: Vec<SideEffect<S>>, state: &S) -> SideEffectOutcome {
+fn run_steps<S>(steps: DropOneByOne<Vec<SideEffect<S>>>, state: &S) -> SideEffectOutcome {
   let mut outcome = SideEffectOutcome::NONE;
   for step in steps {
     outcome = outcome.after(&step);

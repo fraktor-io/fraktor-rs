@@ -18,6 +18,7 @@
 
 use super::{EffectBuilder, ReplyEffect, ReplyEffectWithStop};
 use alloc::{boxed::Box, vec, vec::Vec};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_persistence_typed_domain::event_sourcing::effect_bridge::{EffectKind, SideEffectKind};
 
@@ -27,14 +28,14 @@ pub(super) type SideEffect<S> = SideEffectKind<Box<dyn FnOnce(&S) + Send>>;
 #[must_use]
 pub struct Effect<E, S> {
   pub(super) kind: EffectKind,
-  pub(super) events: Vec<E>,
+  pub(super) events: DropOneByOne<Vec<E>>,
   pub(super) single: bool,
-  pub(super) steps: Vec<SideEffect<S>>,
+  pub(super) steps: DropOneByOne<Vec<SideEffect<S>>>,
 }
 
 impl<E, S> Effect<E, S> {
   fn start(kind: EffectKind, events: Vec<E>, single: bool) -> Self {
-    Self { kind, events, single, steps: Vec::new() }
+    Self { kind, events: DropOneByOne(events), single, steps: DropOneByOne::default() }
   }
   /// Persist one event. Snapshot predicates see the updated state.
   pub fn persist(event: E) -> EffectBuilder<E, S> {

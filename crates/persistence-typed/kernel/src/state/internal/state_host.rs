@@ -156,10 +156,12 @@ where
     if !self.cell.step(StateEffectorEvent::WriteSucceeded).accepted {
       return Ok(Behaviors::unhandled());
     }
-    let (Some(write), Some(current)) = (self.cell.take_write(), self.cell.current()) else {
+    let (Some(mut write), Some(current)) = (self.cell.take_write(), self.cell.current()) else {
       return Err(EffectorError::NotReady.into());
     };
-    self.cell.show(write.state);
+    if let Some(state) = write.state.take() {
+      self.cell.show(state);
+    }
     let next = EffectorScope::with_current(ctx, &current, |ctx| {
       ContinuationBehavior::run(ctx, &current, write.on_written)?.start(ctx)
     })?;

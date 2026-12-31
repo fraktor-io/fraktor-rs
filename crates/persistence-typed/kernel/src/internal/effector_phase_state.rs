@@ -19,7 +19,7 @@
 
 use alloc::{boxed::Box, vec::Vec};
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
 use fraktor_actor_typed_kernel::{behavior::Behavior, context::ActorContext};
 use fraktor_persistence_typed_domain::effector::EffectorLifecycle;
 
@@ -55,9 +55,9 @@ pub(crate) enum EffectorPhaseState<E, M: 'static> {
     /// Whether a snapshot follows once all events are confirmed.
     should_snapshot: SnapshotAfterPersist,
     /// Events to hand back to the continuation once persisted.
-    in_flight_events: Vec<E>,
+    in_flight_events: DropOneByOne<Vec<E>>,
     /// Post-persist side-effect callback.
-    continuation: Option<PersistContinuation<E, M>>,
+    continuation: DropOneByOne<Option<PersistContinuation<E, M>>>,
   },
   /// Phase 4c: waiting for `/system/<snapshotStore>` to reply to `SaveSnapshot`.
   StoringSnapshot {
@@ -66,9 +66,9 @@ pub(crate) enum EffectorPhaseState<E, M: 'static> {
     /// Why this snapshot was triggered (`SnapshotWithRetention` vs `SnapshotWithoutRetention`).
     snapshot_reason: SnapshotAfterPersist,
     /// Events for the deferred post-persist continuation (empty for post-recovery snapshots).
-    in_flight_events: Vec<E>,
+    in_flight_events: DropOneByOne<Vec<E>>,
     /// Deferred post-persist callback, or `None` for a post-recovery snapshot.
-    continuation: Option<PersistContinuation<E, M>>,
+    continuation: DropOneByOne<Option<PersistContinuation<E, M>>>,
   },
   /// Incarnation has failed or stopped and will not process further commands.
   /// Holds the result of `EffectorLifecycle::ended`, which keeps whether it had entered `Running`.

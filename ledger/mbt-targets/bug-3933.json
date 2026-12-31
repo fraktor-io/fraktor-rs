@@ -1,0 +1,18 @@
+{
+  "issue": 3933,
+  "behavior": "A persistent actor that stops or restarts drops the commands that wait in its internal stash, the events and the callback of its open write, and the states before and after that write one by one, so two values that panic as they are dropped do not end the process. PostStop or PreRestart still reaches the signal handler, a stop is told to the parent and the watchers, a restart recovers, and a backoff keeps the waiting commands. Pekko leaves such values to the garbage collector (Pekko v2.0.0 EventSourcedBehaviorImpl.scala:145-146,237-242, DurableStateBehaviorImpl.scala:105-106,165-171, dungeon/FaultHandling.scala:247-276)",
+  "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+  "module": "persistent_leftover_drop_boundary",
+  "run": "eventRestartsAndStopsTest",
+  "replay": "persistent-leftover-drop",
+  "evidence": {
+    "operation": "An event-sourced and a state-sourced actor recover or write while up to two commands wait. Every value they keep panics as it is dropped. The parent stops the actor, the store fails with and without a backoff, or the handler of the oldest command fails",
+    "observation": "Every command, event, callback and state is dropped once, PreRestart comes once for each failure, PostStop once unless the actor stops in its backoff, the parent and the watcher each get Terminated once, no Error is published, and the system goes on. The ten broken models differ at their own step, action and field",
+    "pending": {
+      "quint": "Locally, quint test passes all 12 runs and the invariant holds in 5,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, the_ends_of_an_aggregate_follow_the_spec passes live and from the cache, at time factors 1 and 3. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, the_ends_of_an_aggregate_reject_broken_specs names the step, the action and the field of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, 12 of the first 16 child processes of leftover_drop::child_process_test end with SIGABRT, `panic in a destructor during cleanup`, on the code before the fix. The URL of a CI job is not available for that state."
+    }
+  }
+}
