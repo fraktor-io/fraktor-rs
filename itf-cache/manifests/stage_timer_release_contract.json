@@ -111,6 +111,16 @@
       "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
       "itf_json_hash": "1cd9fa7d853dc7c0a49ba4093ad24621c902158ff81b84a6d93d48a2f5da5909"
     },
+    "stage_timer_release_contract/mutant/BugAThrowingTimerHidesItsHandler": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_release_contract/mutant/BugAThrowingTimerHidesItsHandler.itf.json",
+      "kind": "test",
+      "test": "aHandlerGoesBehindTheExceptionOfItsTimerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9f8cf9694a8ed61444de07b955359b77090bce239d4f6e6039bfdc80c751859d",
+      "itf_json_hash": "a01cac9f6542f2fef06a817c3e081018db3f320146760cd13d699050594a81d8"
+    },
     "stage_timer_release_contract/mutant/BugTheNeighbourLosesItsTimers": {
       "spec": "crates/stream/kernel/specs/interface/stage_timer_release_contract.qnt",
       "trace": "itf-cache/traces/stage_timer_release_contract/mutant/BugTheNeighbourLosesItsTimers.itf.json",

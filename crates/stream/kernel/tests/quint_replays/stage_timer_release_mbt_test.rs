@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/stage_timer_release_contract.qnt`: ends the timed stages of a hosted graph, and a graph
-//! that never ran, in the ways of the spec, and reads which scheduler tasks and handlers are left.
+//! Replays `specs/interface/stage_timer_release_contract.qnt`: ends the timed stages of a graph, and a graph that
+//! never ran, in the ways of the spec, and reads which timers and handlers are left. An actor hosts the graph, or its
+//! owner fires the timers.
 
 use std::{
   collections::BTreeSet,
@@ -43,6 +44,7 @@ use serde::{Deserialize, Serialize};
 use super::{
   log_records::LogRecords,
   mbt_support_test::{assert_rejects_mutants, pick, replay_cached_runs, replay_mbt, Mutant},
+  owned_graph::OwnedGraph,
   stage_timer_tasks_test::{Island, SOURCE},
 };
 
@@ -52,7 +54,6 @@ const RUNS: &[(&str, usize)] = &[
   ("aStageThatCompletesLeavesNoTimerTest", 3),
   ("aStageWhoseTimerThrowsLeavesNoTimerTest", 3),
   ("everyPartOfAStageGoesBehindPanicsTest", 3),
-  ("oneBrittleTaskKeepsNothingTest", 2),
   ("aHandlerGoesBehindTheExceptionOfItsTimerTest", 3),
   ("aTimerThatHasFiredFailsNoStageTest", 3),
   ("aShutdownGoesOnBehindPanicsTest", 2),
@@ -62,12 +63,28 @@ const RUNS: &[(&str, usize)] = &[
   ("noTwoPanicsMeetInADroppedGraphTest", 2),
 ];
 
+/// Without an actor a timer waits in a queue and has no task whose cancellation could panic.
+const TASK_RUNS: &[(&str, usize)] = &[("oneBrittleTaskKeepsNothingTest", 2)];
+
 const HELD: &str = "      held: s.seen.held.filter(p => not(stages.contains(stageOf(p)))),\n";
 const FAILED: &str = "s.seen.failedStops.union(stages.filter(st => failing(s, st, spent) != Set()))";
 const STOPPED: &str = "      escaped: 0,\n      met: 0,\n";
 const ABANDONED: &str = "    seen: { held: Set(), failedStops: Set(), escaped: 0, met: 0 },\n";
 
+/// What `deliver` did for a graph without an actor: the handler was still out when `onTimer` had ended its stage.
+const HIDDEN: Mutant<'_> = Mutant {
+  name: "BugAThrowingTimerHidesItsHandler",
+  run: "aHandlerGoesBehindTheExceptionOfItsTimerTest",
+  edits: &[(
+    FAILED,
+    "s.seen.failedStops.union(stages.filter(st => spent == Set() and failing(s, st, spent) != Set()))",
+  )],
+  violates: ("aFailedReleaseIsAFailureOfItsStage", "stopStage"),
+  diverges: r#"aHandlerGoesBehindTheExceptionOfItsTimerTest step 1 StopStage.failedStops: expected [], got [{"tag":"A"}]"#,
+};
+
 const MUTANTS: &[Mutant<'_>] = &[
+  HIDDEN,
   Mutant {
     name: "BugAPanicKeepsTheRestOfTheStage",
     run: "oneBrittleTaskKeepsNothingTest",
@@ -233,10 +250,48 @@ impl Drop for Throwing {
   }
 }
 
-struct Running {
+/// A graph that runs.
+trait Running {
+  fn stop(&mut self, stage: Stage, ending: Ending);
+
+  fn shut_down(&mut self);
+
+  /// Whether the timer of `task` still waits.
+  fn holds(&self, task: usize) -> bool;
+
+  fn records(&self) -> &LogRecords;
+}
+
+/// An island whose timers are tasks of a scheduler.
+struct Hosted {
   island: Island,
   ends: Vec<AsyncCallback<Ending>>,
   records: LogRecords,
+}
+
+impl Running for OwnedGraph {
+  fn stop(&mut self, stage: Stage, ending: Ending) {
+    match ending {
+      | Ending::TimerThrows => assert_eq!(self.fire_at(stage.first_delay()), 1, "one timer of {stage:?} is due"),
+      | Ending::Fails => self.on(stage as usize, |_| Err(StreamError::from_message("the stage fails"))),
+      | Ending::Completes => self.on(stage as usize, |cx| {
+        cx.complete_stage();
+        Ok(())
+      }),
+    }
+  }
+
+  fn shut_down(&mut self) {
+    self.finish();
+  }
+
+  fn holds(&self, task: usize) -> bool {
+    self.timers.slot(TASKS[task].1 as usize, key(task)).is_some_and(|slot| slot.is_active())
+  }
+
+  fn records(&self) -> &LogRecords {
+    &self.records
+  }
 }
 
 /// The graph before its materialization has succeeded.
@@ -246,11 +301,14 @@ struct Unstarted {
 }
 
 enum Graph {
-  Running(Box<Running>),
+  Running(Box<dyn Running>),
   Unstarted(Option<Box<Unstarted>>),
 }
 
+type Start = fn(&Arc<Brittle>) -> Box<dyn Running>;
+
 struct Releasing {
+  start: Start,
   graph: Graph,
   brittle: Arc<Brittle>,
   escaped: usize,
@@ -274,7 +332,44 @@ fn timed_stage(timers: &StageTimerRegistry, index: usize, stage: Stage, brittle:
   logic
 }
 
-impl Running {
+const fn key(task: usize) -> TimerKey {
+  TimerKey::new(task as _)
+}
+
+/// Schedules every timer of `stage`.
+fn schedule(timers: &StageTimerRegistry, index: usize, stage: Stage) {
+  for (task, (_, _, delay)) in TASKS.into_iter().enumerate().filter(|(_, (_, owner, _))| *owner == stage) {
+    timers.stage_timers(index).schedule_once(key(task), delay).expect("wait for the time of the timer");
+  }
+}
+
+/// The stages whose end was logged as a failure, and the number of all other errors: the panic of a release that
+/// leaves the graph fails its actor.
+fn errors(records: &LogRecords) -> (BTreeSet<Stage>, usize) {
+  let errors: Vec<_> = records.all().into_iter().filter(|record| record.level == LogLevel::Error).collect();
+  let failed = |stage: &Stage| {
+    let start = format!("Error during postStop in [{}]", stage.label());
+    errors.iter().filter(|record| record.message.starts_with(&start)).count()
+  };
+  let others = errors.len() - STAGES.iter().map(failed).sum::<usize>();
+  (STAGES.into_iter().filter(|stage| failed(stage) > 0).collect(), others)
+}
+
+fn on_an_actor(brittle: &Arc<Brittle>) -> Box<dyn Running> {
+  Box::new(Hosted::new(brittle))
+}
+
+fn by_its_owner(brittle: &Arc<Brittle>) -> Box<dyn Running> {
+  Box::new(OwnedGraph::start(|timers| {
+    let timed = |stage: Stage| {
+      schedule(timers, stage as usize, stage);
+      timed_stage(timers, stage as usize, stage, brittle)
+    };
+    STAGES.map(timed).into()
+  }))
+}
+
+impl Hosted {
   fn new(brittle: &Arc<Brittle>) -> Self {
     let mut ends = Vec::new();
     let mut island = Island::start_with(|timers, _, tasks| {
@@ -285,9 +380,7 @@ impl Running {
       let stages = STAGES.map(|stage| {
         let index = SOURCE + stage as usize;
         let mut logic = timed_stage(timers, index, stage, brittle);
-        for (key, (_, _, delay)) in (0..).zip(TASKS).filter(|(_, (_, owner, _))| *owner == stage) {
-          timers.stage_timers(index).schedule_once(TimerKey::new(key), delay).expect("wait for the actor");
-        }
+        schedule(timers, index, stage);
         ends.push(logic.async_callback(|cx, ending| match ending {
           | Ending::Fails => Err(StreamError::from_message("the stage fails")),
           | _ => {
@@ -302,7 +395,9 @@ impl Running {
     let records = LogRecords::attach(&mut island.system);
     Self { island, ends, records }
   }
+}
 
+impl Running for Hosted {
   fn stop(&mut self, stage: Stage, ending: Ending) {
     if matches!(ending, Ending::TimerThrows) {
       self.island.run(stage.first_delay());
@@ -312,16 +407,17 @@ impl Running {
     }
   }
 
-  /// The stages whose end was logged as a failure, and the number of all other errors: the panic of a release that
-  /// leaves the graph fails its actor.
-  fn errors(&self) -> (BTreeSet<Stage>, usize) {
-    let errors: Vec<_> = self.records.all().into_iter().filter(|record| record.level == LogLevel::Error).collect();
-    let failed = |stage: &Stage| {
-      let start = format!("Error during postStop in [{}]", stage.label());
-      errors.iter().filter(|record| record.message.starts_with(&start)).count()
-    };
-    let others = errors.len() - STAGES.iter().map(failed).sum::<usize>();
-    (STAGES.into_iter().filter(|stage| failed(stage) > 0).collect(), others)
+  fn shut_down(&mut self) {
+    self.island.materializer.shutdown();
+    self.island.settle();
+  }
+
+  fn holds(&self, task: usize) -> bool {
+    self.island.tasks.live(TASKS[task].2) > 0
+  }
+
+  fn records(&self) -> &LogRecords {
+    &self.records
   }
 }
 
@@ -347,7 +443,7 @@ impl Unstarted {
 }
 
 impl Releasing {
-  fn new(started: bool, parts: BTreeSet<Part>) -> Self {
+  fn new(start: Start, started: bool, parts: BTreeSet<Part>) -> Self {
     let brittle = Arc::new(Brittle {
       parts,
       armed: AtomicBool::new(true),
@@ -355,18 +451,17 @@ impl Releasing {
       met: AtomicUsize::new(0),
     });
     let graph = if started {
-      Graph::Running(Box::new(Running::new(&brittle)))
+      Graph::Running(start(&brittle))
     } else {
       Graph::Unstarted(Some(Box::new(Unstarted::new(&brittle))))
     };
-    Self { graph, brittle, escaped: 0 }
+    Self { start, graph, brittle, escaped: 0 }
   }
 
-  fn running(&mut self) -> &mut Running {
-    match &mut self.graph {
-      | Graph::Running(running) => running,
-      | Graph::Unstarted(_) => panic!("the graph runs"),
-    }
+  /// Runs `end` on the graph and notes a panic that leaves it.
+  fn run(&mut self, end: impl FnOnce(&mut dyn Running)) {
+    let Graph::Running(graph) = &mut self.graph else { panic!("the graph runs") };
+    self.escaped += usize::from(catch_unwind(AssertUnwindSafe(|| end(&mut **graph))).is_err());
   }
 
   fn abandon(&mut self, leaving: Leaving) {
@@ -385,13 +480,12 @@ impl ReplayDriver for Releasing {
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     match step.action_taken() {
-      | "Begin" => *self = Self::new(pick(step, "started"), pick(step, "brittle")),
-      | "StopStage" => self.running().stop(pick(step, "stage"), pick(step, "ending")),
-      | "ShutDown" => {
-        let island = &mut self.running().island;
-        island.materializer.shutdown();
-        island.settle();
+      | "Begin" => *self = Self::new(self.start, pick(step, "started"), pick(step, "brittle")),
+      | "StopStage" => {
+        let (stage, ending) = (pick(step, "stage"), pick(step, "ending"));
+        self.run(|graph| graph.stop(stage, ending));
       },
+      | "ShutDown" => self.run(|graph| graph.shut_down()),
       | "Abandon" => self.abandon(pick(step, "leaving")),
       // The model has ended: the state is only compared again.
       | "Idle" => {},
@@ -404,8 +498,8 @@ impl ReplayDriver for Releasing {
     let mut held = self.brittle.handlers.lock().unwrap().clone();
     let (mut failed_stops, mut escaped) = (BTreeSet::new(), self.escaped);
     if let Graph::Running(running) = &self.graph {
-      held.extend(TASKS.iter().filter(|(_, _, delay)| running.island.tasks.live(*delay) > 0).map(|(part, ..)| *part));
-      let (failed, others) = running.errors();
+      held.extend((0..TASKS.len()).filter(|task| running.holds(*task)).map(|task| TASKS[task].0));
+      let (failed, others) = errors(running.records());
       failed_stops = failed;
       escaped += others;
     }
@@ -431,25 +525,30 @@ impl State<Releasing> for Seen {
   }
 }
 
-/// The first action builds the graph of the run.
-fn unstarted() -> Releasing {
-  Releasing::new(false, BTreeSet::new())
+/// The first action builds the graph of the run, which `start` starts.
+fn unstarted(start: Start) -> impl Fn() -> Releasing {
+  move || Releasing::new(start, false, BTreeSet::new())
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn stage_timer_release_replays_the_runs() {
-  replay_mbt(SPEC, RUNS, unstarted);
+  replay_mbt(SPEC, RUNS, unstarted(on_an_actor));
+  replay_mbt(SPEC, TASK_RUNS, unstarted(on_an_actor));
+  replay_mbt(SPEC, RUNS, unstarted(by_its_owner));
 }
 
 /// The same from the cached traces, which need no quint, so that a plain `cargo test` notices a divergence.
 #[test]
 fn stage_timer_release_follows_the_cached_runs() {
-  replay_cached_runs("stage_timer_release_contract", RUNS, unstarted);
+  replay_cached_runs("stage_timer_release_contract", RUNS, unstarted(on_an_actor));
+  replay_cached_runs("stage_timer_release_contract", TASK_RUNS, unstarted(on_an_actor));
+  replay_cached_runs("stage_timer_release_contract", RUNS, unstarted(by_its_owner));
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn stage_timer_release_rejects_the_mutants() {
-  assert_rejects_mutants(SPEC, MUTANTS, unstarted);
+  assert_rejects_mutants(SPEC, MUTANTS, unstarted(on_an_actor));
+  assert_rejects_mutants(SPEC, &[HIDDEN], unstarted(by_its_owner));
 }

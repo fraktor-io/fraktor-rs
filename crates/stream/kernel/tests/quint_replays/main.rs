@@ -85,6 +85,7 @@ mod nested_from_materializer_mbt_test;
 mod never_source_mbt_test;
 mod operator_bench;
 mod output_stream_source_mbt_test;
+mod owned_graph;
 mod partition_hub_mbt_test;
 mod port_protocol_mbt_test;
 mod port_user;
