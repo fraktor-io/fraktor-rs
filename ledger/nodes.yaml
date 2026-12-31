@@ -36804,10 +36804,10 @@ nodes:
     module: stream-tests
     class: GraphStageLogicSpec
     test_cases_approx: 17
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "2 of 17 cases ported: GraphStageLogicSpec.scala:219-241 and :243-299. The count was 4 before, which was too high: it held :193-205 and :207-211 without their follow-ups, and detect_missing_in_and_out_handlers, which matches no upstream case. Not ported: :193-205 and :207-211 need the andThen of emit and emitMultiple (GraphStage.scala:1192, :1241); :166-168, :170-172, :174-182 and :184-191 have no readN (GraphStage.scala:1021, :1052); :213-217 has no emitMultiple for a Java Spliterator (GraphStage.scala:1213); :301-312 and :314-325 cannot be written, because a StageLogic has no push or pull before it runs (GraphStage.scala:620-621), and whether to exclude them is a decision of the owner; :327-346, :348-373, :375-398, :400-424 and :426-450 have no check of a missing handler at materialization (PhasedFusingActorMaterializer.scala:884), and such a stream starts in fraktor-rs; :452-457 fails with another message than 'Cannot push port (SubSourceOutlet(subOut)) twice, or before it being pulled' (GraphStage.scala:1842)."
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -36816,23 +36816,14 @@ nodes:
     coverage: approx
   cases:
     total: 17
-    ported: 2
-    passing: 2
+    ported: 17
+    passing: 17
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/graph_stage_logic_spec.rs
-    tests_not_counted:
-    - test: emit_all_things_before_completing
-      kind: auxiliary
-      reason: "The part of GraphStageLogicSpec.scala:193-205 that holds today: the queued elements go out before the completion. The andThen of emit (GraphStage.scala:1241) is missing, so the case does not count as ported (#1886)."
-    - test: emit_properly_after_empty_iterable
-      kind: auxiliary
-      reason: "The part of GraphStageLogicSpec.scala:207-211 that holds today: an emit after an empty emit_multiple goes out. The andThen of emitMultiple (GraphStage.scala:1192) is missing, so the case does not count as ported (#1886)."
-    - test: detect_missing_in_and_out_handlers
-      kind: auxiliary
-      reason: "A StageLogic knows which handlers are missing. The upstream cases (GraphStageLogicSpec.scala:327-450) need the error at materialization, which is not there yet (#1886)."
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphStageTimersSpec.scala
   name: stream-tests:GraphStageTimersSpec
   kind: test

@@ -172,43 +172,95 @@ source_cases:
       reason: 保留 Emitting ハンドラによる completeStage の延期（EmittingCompletion）は stage_lifecycle 領域が担当する
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: read N and emit N before completing
-    gaps: [GAP-SGI-002]
+    other_domain:
+      domain: stage_read_n
+      spec: crates/stream/kernel/specs/interface/stage_read_n_contract.qnt
+      reason: >-
+        stage_read_n_contract.qnt covers N elements reached, and a completion and a failure before that.
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: read N should not emit if upstream completes before N is sent
-    gaps: [GAP-SGI-002]
+    other_domain:
+      domain: stage_read_n
+      spec: crates/stream/kernel/specs/interface/stage_read_n_contract.qnt
+      reason: >-
+        stage_read_n_contract.qnt covers N elements reached, and a completion and a failure before that.
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: read N should not emit if upstream fails before N is sent
-    gaps: [GAP-SGI-002]
+    other_domain:
+      domain: stage_read_n
+      spec: crates/stream/kernel/specs/interface/stage_read_n_contract.qnt
+      reason: >-
+        stage_read_n_contract.qnt covers N elements reached, and a completion and a failure before that.
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: read N should provide elements read if onComplete happens before N elements have been seen
-    gaps: [GAP-SGI-002]
+    other_domain:
+      domain: stage_read_n
+      spec: crates/stream/kernel/specs/interface/stage_read_n_contract.qnt
+      reason: >-
+        stage_read_n_contract.qnt covers N elements reached, and a completion and a failure before that.
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: emit properly after empty iterable
-    gaps: [GAP-SGI-002]
+    other_domain:
+      domain: stage_emit_multiple
+      spec: crates/stream/kernel/specs/interface/stage_emit_multiple_contract.qnt
+      reason: >-
+        stage_emit_multiple_contract.qnt covers the emission of an empty iterator and the split iterator.
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: emit properly when using split iterator
-    gaps: [GAP-SGI-002]
+    other_domain:
+      domain: stage_emit_multiple
+      spec: crates/stream/kernel/specs/interface/stage_emit_multiple_contract.qnt
+      reason: >-
+        stage_emit_multiple_contract.qnt covers the emission of an empty iterator and the split iterator.
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: not allow push from constructor
-    gaps: [GAP-SGI-003]
+    other_domain:
+      domain: stage_handler_check
+      spec: crates/stream/kernel/specs/interface/stage_handler_check_contract.qnt
+      reason: >-
+        stage_handler_check_contract.qnt covers push and pull in a constructor and a missing handler.
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: not allow pull from constructor
-    gaps: [GAP-SGI-003]
+    other_domain:
+      domain: stage_handler_check
+      spec: crates/stream/kernel/specs/interface/stage_handler_check_contract.qnt
+      reason: >-
+        stage_handler_check_contract.qnt covers push and pull in a constructor and a missing handler.
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: give a good error message if in handler missing
-    gaps: [GAP-SGI-003]
+    other_domain:
+      domain: stage_handler_check
+      spec: crates/stream/kernel/specs/interface/stage_handler_check_contract.qnt
+      reason: >-
+        stage_handler_check_contract.qnt covers push and pull in a constructor and a missing handler.
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: give a good error message if out handler missing
-    gaps: [GAP-SGI-003]
+    other_domain:
+      domain: stage_handler_check
+      spec: crates/stream/kernel/specs/interface/stage_handler_check_contract.qnt
+      reason: >-
+        stage_handler_check_contract.qnt covers push and pull in a constructor and a missing handler.
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: give a good error message if out handler missing with downstream boundary
-    gaps: [GAP-SGI-003]
+    other_domain:
+      domain: stage_handler_check
+      spec: crates/stream/kernel/specs/interface/stage_handler_check_contract.qnt
+      reason: >-
+        stage_handler_check_contract.qnt covers push and pull in a constructor and a missing handler.
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: give a good error message if handler missing with downstream publisher
-    gaps: [GAP-SGI-003]
+    other_domain:
+      domain: stage_handler_check
+      spec: crates/stream/kernel/specs/interface/stage_handler_check_contract.qnt
+      reason: >-
+        stage_handler_check_contract.qnt covers push and pull in a constructor and a missing handler.
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: give a good error message if handler missing when stage is an island
-    gaps: [GAP-SGI-003]
+    other_domain:
+      domain: stage_handler_check
+      spec: crates/stream/kernel/specs/interface/stage_handler_check_contract.qnt
+      reason: >-
+        stage_handler_check_contract.qnt covers push and pull in a constructor and a missing handler.
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: give a good error message if sub source is pushed twice
     gaps: [GAP-SGI-003]
@@ -302,20 +354,11 @@ gaps:
       process_push_instrumentation_hook_observes_every_push_delivery in instrumentation_points_spec.rs
       verifies the push hook on the queued and the chased path. The tracing span or event at the push and pull
       boundaries, which the conditional exclusion in the ledger requires, is still unverified.
-  - id: GAP-SGI-002
-    issue: '#34'
-    reason: >-
-      No Quint run traces these cases. stage_lifecycle_contract.qnt covers the order of a pending emission and
-      completion, but not the emission after an empty iterator, which emit_properly_after_empty_iterable in
-      graph_stage_logic_spec.rs verifies. The readN cases (N elements reached, early completion, early
-      failure) and the split iterator case are not ported.
   - id: GAP-SGI-003
     issue: '#34'
     reason: >-
-      No Quint run traces these cases. A StageLogic is built without the StageContext that push and pull need,
-      so a constructor cannot call them. detect_missing_in_and_out_handlers verifies that a missing handler is
-      detected. The diagnostics at materialization, across a boundary or an island, and for a sub source that
-      is pushed twice are unverified.
+      No Quint run traces a sub source that is pushed twice. give_a_good_error_message_if_sub_source_is_pushed_twice
+      in graph_stage_logic_spec.rs verifies the error and its message.
   - id: GAP-SGI-004
     issue: '#34'
     reason: >-
