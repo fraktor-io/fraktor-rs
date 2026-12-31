@@ -1,0 +1,18 @@
+{
+  "issue": 3907,
+  "behavior": "A message that an actor has handled, and the message that failed an actor which its supervisor resumed, are dropped under the failure catcher. A value that panics as it is dropped publishes an Error of the actor. No supervisor decides on it, the actor goes on with its state, and the process does not end (Pekko v2.0.0 ActorCell.scala:568-585, dungeon/FaultHandling.scala:136-153,305-325)",
+  "spec": "crates/actor/kernel/specs/boundary/handled_message_drop_boundary.qnt",
+  "module": "handled_message_drop_boundary",
+  "run": "handledMessageDropsUnderCatcherTest",
+  "replay": "handled-message-drop",
+  "evidence": {
+    "operation": "An actor on the default dispatcher handles a message whose Drop panics, by tell or in the envelope of a selection, or fails with one by an error or a panic. Its supervisor resumes it, and its next message, its next failure or the failure of its child takes the place of the failed message",
+    "observation": "Every value is dropped once with an Error of the actor, the supervisor decides only on the failures of receive, the instance stays the same, and the other actors go on. The eight broken models differ at their own action in the drops, the errors, the decisions, the answers or the other actors",
+    "pending": {
+      "quint": "Locally, quint test passes all 12 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, handled_message_drop_matches_quint_spec passes, and its walks take every kind of message both with and without a failed message that the actor still keeps. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, handled_message_drop_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at ae11ea34dd, all 9 regression tests of handled_message_drop_mbt_test find that their child process ends with exit status 255. The URL of a CI job is not available for that state."
+    }
+  }
+}
