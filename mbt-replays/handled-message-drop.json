@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/handled_message_drop_boundary.qnt",
+  "source": "crates/actor/bundle/tests/handled_message_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "handled-message-drop-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "handled_message_drop_mbt_test",
+  "test": "handled_message_drop_matches_quint_spec",
+  "job": "quint",
+  "step": "Handled message drop MBT"
+}

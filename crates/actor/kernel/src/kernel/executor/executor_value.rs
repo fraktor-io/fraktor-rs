@@ -4988,7 +4988,9 @@ impl SharedTables {
   /// Hands one normal message to the actor of `cell` (Pekko's `ActorCell.invoke`).
   fn invoke(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, envelope: Envelope) -> Next {
     let (message, sender) = envelope.into_message();
-    cell.set_failed_message(None);
+    if cell.has_failed_message() {
+      self.replace_failed_message(cell, None);
+    }
     let kind = MessageKind::of(&message);
     #[cfg(feature = "test-support")]
     if kind == MessageKind::ActorControl {
@@ -5013,6 +5015,26 @@ impl SharedTables {
     Next::Continue
   }
 
+  /// Records or clears the failed message of `cell`, and drops the one that a resumed actor
+  /// still keeps.
+  #[cold]
+  #[inline(never)]
+  fn replace_failed_message(&self, cell: &mut ActorCell, failed_message: Option<FailedMessage>) {
+    if let Some(replaced) = cell.replace_failed_message(failed_message) {
+      self.drop_handled(cell, replaced);
+    }
+  }
+
+  /// Drops `value`, which the actor of `cell` is done with, in a frame of the actor and under
+  /// the failure catcher.
+  ///
+  /// The drop is code of the user. Pekko leaves the value to the garbage collector, which fails
+  /// nobody, so a panic is published and the actor goes on (2026-12-31, #3907).
+  fn drop_handled<T>(&self, cell: &ActorCell, value: T) {
+    let _frame = CellFrame::enter(cell.activity(), self.effective_context_id());
+    self.drop_termination_field(&cell.self_ref(), Some(value));
+  }
+
   /// Tells the parent of `cell` when handling a message failed, and leaves
   /// `failed_message` for the restart.
   #[cold]
@@ -5034,6 +5056,7 @@ impl SharedTables {
     // A stop after a reply, which the message asked for before it failed,
     // wins: its `Terminate` is queued, and no decision applies.
     if cell.has_deferred_replies() {
+      self.drop_handled(cell, (cause, death_pact));
       return;
     }
     let (kind, cause_name, message, cause_type, cause_payload) = match death_pact {
@@ -5188,16 +5211,27 @@ impl SharedTables {
         if selection.elements().is_empty() {
           let selected = selection.message().clone();
           let kind = MessageKind::of(&selected);
-          return self.receive_message(cell, mailbox, selected, kind, sender);
+          let failure = self.receive_message(cell, mailbox, selected, kind, sender);
+          // The envelope may hold the last reference to the message by now.
+          self.drop_handled(cell, message);
+          return failure;
         }
         self.invoke_selection(cell, selection, &sender)
       },
       | AutoReceivedKind::Identify => self.invoke_identify(cell, message.downcast_ref::<Identify>()?, &sender),
     };
     if matches!(outcome, HookOutcome::Completed) {
+      self.drop_handled(cell, message);
       return None;
     }
-    Some(Box::new((outcome, None, FailedMessage::new(sender, timer_msg.unwrap_or(message), cell.next_delivery()))))
+    let current = match timer_msg {
+      | Some(timer_msg) => {
+        self.drop_handled(cell, message);
+        timer_msg
+      },
+      | None => message,
+    };
+    Some(Box::new((outcome, None, FailedMessage::new(sender, current, cell.next_delivery()))))
   }
 
   /// Takes the snapshot `cell`'s instance publishes for a test's read,
@@ -5847,13 +5881,11 @@ impl SharedTables {
     let failed_msg = Message::new(failure.clone());
     let message_type = failed_msg.payload_type_name();
     let delivery = cell.next_delivery();
-    cell.set_failed_message(Some(FailedMessage {
-      sender: failure.child.clone(),
-      message: Some(failed_msg),
-      delivery,
-      message_type,
-      is_child_failure: true,
-    }));
+    let sender = failure.child.clone();
+    self.replace_failed_message(
+      cell,
+      Some(FailedMessage { sender, message: Some(failed_msg), delivery, message_type, is_child_failure: true }),
+    );
     if uid != failure.child.uid() || !self.is_child_in_table(&self_ref, &failure.child) {
       let existing_uid =
         self_ref.children_hub().and_then(|hub| hub.child(failure.child.path().name())).map(|child| child.uid());
@@ -5866,7 +5898,8 @@ impl SharedTables {
       };
       self.publish_debug(&self_ref, &text);
       if self.is_builtin_guardian(&self_ref) {
-        cell.release_failed_payload();
+        let payload = cell.take_failed_payload();
+        self.drop_handled(cell, (payload, failure));
       }
       return;
     }
@@ -5931,7 +5964,8 @@ impl SharedTables {
         let cause = RestartCause::of(&failure);
         self.apply_directive(Some(&self_ref), &failure, local, &strategy, all_for_one, cause);
         if self.is_builtin_guardian(&self_ref) {
-          cell.release_failed_payload();
+          let payload = cell.take_failed_payload();
+          self.drop_handled(cell, (payload, failure));
         }
       },
       | Decision::DeciderPanicked { message, cause_type, payload } => {
@@ -6252,6 +6286,7 @@ impl SharedTables {
   fn fault_resume(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, cause: Option<RestartCause>) {
     if !cell.is_created() {
       self.publish_create_conversion(cell, "Resume", cause.as_ref());
+      self.drop_handled(cell, cause);
       self.fault_create(cell, mailbox);
       return;
     }
@@ -6265,6 +6300,10 @@ impl SharedTables {
     mailbox.resume();
     let perpetrator = if cause.is_some() { cell.take_perpetrator() } else { None };
     self.send_all(SupervisionSends::resume(self.children_of(&self_ref), perpetrator.as_ref(), cause.as_ref()));
+    // The child may hold the last reference to the error that it failed with.
+    if cause.is_some() {
+      self.drop_handled(cell, cause);
+    }
   }
 
   /// Retries the start of `cell`, which has no instance (Pekko's `faultCreate`).

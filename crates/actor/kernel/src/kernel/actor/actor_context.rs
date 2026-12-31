@@ -124,6 +124,11 @@ impl<'a> ActorContext<'a> {
     (self.sender, self.death_pact, self.current_message)
   }
 
+  /// Drops the current message, which the actor has handled.
+  pub(crate) fn forget_current_message(&mut self) {
+    drop(self.current_message.take());
+  }
+
   /// Returns the recipe this actor was created from, with its deployment applied.
   ///
   /// Mirrors `ActorContext.props` (`ActorCell.scala:73`).

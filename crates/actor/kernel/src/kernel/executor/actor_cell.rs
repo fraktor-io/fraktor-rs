@@ -587,10 +587,11 @@ impl ActorCell {
   /// Pekko's `currentMessage` (`Stash.scala:182`, `FaultHandling.scala:101`),
   /// and hands it to the record at the end.
   ///
-  /// The messages that the actor has discarded go in the same frame and under the
-  /// same run of `catcher` as the handling, so a delivery pays for neither a second
-  /// time. A panic of such a drop is published, and fails nobody: Pekko only forgets
-  /// the message (`ActorCell.scala:578`).
+  /// The copy of a handled message may be the last one. It goes in the same frame
+  /// and under the same run of `catcher` as the handling, and so do the messages
+  /// that the actor has discarded, so a delivery pays for neither a second time. A
+  /// panic of such a drop is published, and fails nobody: Pekko only forgets the
+  /// message (`ActorCell.scala:578`).
   ///
   /// `current` is the current message when it is not `message` itself.
   ///
@@ -619,29 +620,29 @@ impl ActorCell {
     let outcome = run_actor_hook(catcher, descriptions, false, || {
       context.run_behavior(behavior, message, has_delivery_hooks)?;
       is_handled = true;
+      // The copy goes first. When its drop panics, the discarded messages are still in the
+      // list, and each gets a run of the catcher below. The copy would get none.
+      context.forget_current_message();
       context.drop_discarded();
       Ok(())
     });
     if has_delivery_hooks {
       behavior.leave_delivery(DeliveryToken::new());
     }
+    if matches!(outcome, HookOutcome::Completed) {
+      return None;
+    }
     let (sender, death_pact, kept) = context.into_outcome_parts();
-    if let HookOutcome::Failed(failure) = outcome {
-      let failure = if is_handled {
+    let failure = match outcome {
+      | HookOutcome::Failed(failure) if is_handled => {
         shared.publish_failed_drop(self_ref, *failure);
         None
-      } else {
-        let failed = HookOutcome::Failed(failure);
-        Some(Self::build_receive_failure(failed, death_pact, sender, kept, delivery, moved_type))
-      };
-      shared.drop_discarded_messages(self_ref, local);
-      drop(frame);
-      return failure;
-    }
-    // The copy may be the last one, and what the user drops with it runs after
-    // the frame.
+      },
+      | failed => Some(Self::build_receive_failure(failed, death_pact, sender, kept, delivery, moved_type)),
+    };
+    shared.drop_discarded_messages(self_ref, local);
     drop(frame);
-    None
+    failure
   }
 
   #[cold]
@@ -847,11 +848,23 @@ impl ActorCell {
     self.failed_message.as_ref().map(|failed| failed.message_type)
   }
 
-  /// Gives back the message of the record and what it holds of the user's, and
+  /// Takes the message out of the record with what it holds of the user's, and
   /// keeps its sender. A built-in guardian shows its hook only the sender.
-  pub(crate) fn release_failed_payload(&mut self) {
-    let message = self.failed_message.as_mut().and_then(|failed| failed.message.take());
-    drop(message);
+  #[must_use = "the drop of a message is code of the user"]
+  pub(crate) fn take_failed_payload(&mut self) -> Option<Message> {
+    self.failed_message.as_mut().and_then(|failed| failed.message.take())
+  }
+
+  /// Returns whether the cell keeps a failed message.
+  #[inline]
+  pub(crate) fn has_failed_message(&self) -> bool {
+    self.failed_message.is_some()
+  }
+
+  /// Records or clears the failed message, and returns the record that it replaces.
+  #[must_use = "the drop of a message is code of the user"]
+  pub(crate) fn replace_failed_message(&mut self, failed_message: Option<FailedMessage>) -> Option<FailedMessage> {
+    mem::replace(&mut self.failed_message, failed_message)
   }
 
   /// Takes the record of the failed message out. Its drop may be the last one of the message.

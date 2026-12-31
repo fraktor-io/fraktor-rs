@@ -110,6 +110,20 @@ impl Actor for Worker {
   }
 }
 
+/// Discards a value for each message that is one. The cell keeps a copy of the message meanwhile.
+struct Keeper(Journal);
+
+impl Actor for Keeper {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<Brittle>() {
+      context.discard(Message::new(Brittle("the discarded", self.0.clone())));
+    } else {
+      note(&self.0, "next");
+    }
+    Ok(())
+  }
+}
+
 struct Scene {
   system: ActorSystem,
   worker: ActorRef,
@@ -175,6 +189,18 @@ fn each_discarded_message_is_dropped_though_the_first_one_panics() {
   let seen = scene.tell(Request::Discard(vec![scene.brittle("one"), scene.brittle("two")]));
   let ends = ["dropped one", "error: the drop of one panics", "dropped two", "error: the drop of two panics"];
   assert_eq!(seen, [&["started"][..], &ends, &["next"]].concat());
+}
+
+#[test]
+fn a_handled_message_and_a_discarded_one_that_both_panic_do_not_fail_the_actor() {
+  let mut scene = Scene::start("discarded-and-handled");
+  let of_keeper = scene.journal.clone();
+  scene.worker = scene.system.actor_of(Props::new(move || Keeper(of_keeper.clone())));
+  assert_eq!(scene.seen(), ["started"]);
+  let seen = scene.tell(scene.brittle("the handled"));
+  let handled = ["dropped the handled", "error: the drop of the handled panics"];
+  let discarded = ["dropped the discarded", "error: the drop of the discarded panics"];
+  assert_eq!(seen, [&handled[..], &discarded, &["next"]].concat());
 }
 
 #[test]
