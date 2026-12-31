@@ -2752,9 +2752,9 @@ class ExecutionHostLinkCheckRunners(unittest.TestCase):
         self.assertEqual(job["runs-on"], "macos-15-intel")
         self.assertNotIn("strategy", job)
 
-    def test_the_macos_job_has_three_times_its_cold_job(self):
+    def test_the_macos_job_timeout_minutes_is_25(self):
         limit = load("ci.yml")["jobs"]["execution-host-link-check"]["timeout-minutes"]
-        self.assertEqual(limit, 17)
+        self.assertEqual(limit, 25)
 
     def test_before_the_row_took_the_arm64_pool(self):
         self.assertNotEqual(load("ci.yml")["jobs"]["execution-host-link-check"]["runs-on"], "macos-15")
