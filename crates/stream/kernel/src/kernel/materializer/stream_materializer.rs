@@ -516,11 +516,7 @@ impl StreamMaterializer {
     let stop_releases = Arc::new(LockCell::new(SupervisorAborts::new()));
     let on_stop = stop_releases.clone();
     let actor = ActorGraphInterpreter::with_materializer_init(dispatcher, sync_limit, shell, self.clone())
-      .with_on_stop_cleanup(Box::new(move || {
-        for release in on_stop.with(SupervisorAborts::take_all) {
-          release();
-        }
-      }));
+      .with_on_stop_cleanup(Box::new(move || SupervisorAborts::run_all(&on_stop)));
     let actor_ref = match supervisor.spawn_interpreter(&actor_name, actor) {
       | Ok(spawned) => spawned,
       | Err(err) => {

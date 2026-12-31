@@ -45,3 +45,27 @@ pub trait Subscriber<T>: Send + Sync {
   /// Returns a stream error if the subscriber fails to handle completion.
   fn on_complete(&self) -> Result<(), StreamError>;
 }
+
+/// Gives the last signal to `subscriber` and lets it go. Its destructor is no failure of the signal, because the JVM
+/// has none, so whoever signals goes on with the rest of the release.
+pub(super) fn signal_and_release<T>(
+  subscriber: Option<Arc<dyn Subscriber<T>>>,
+  signal: impl FnOnce(&dyn Subscriber<T>) -> Result<(), StreamError>,
+) -> Result<(), StreamError> {
+  let Some(subscriber) = subscriber else {
+    return Ok(());
+  };
+  let told = StreamError::catching(|| signal(subscriber.as_ref())).flatten();
+  StreamError::run_cleanup(move || subscriber);
+  told
+}
+
+/// Cancels `subscription` and lets it go. Its destructor is no failure of the cancellation either.
+pub(super) fn cancel_and_release(subscription: Option<Arc<dyn Subscription>>) -> Result<(), StreamError> {
+  let Some(subscription) = subscription else {
+    return Ok(());
+  };
+  let cancelled = StreamError::catching(|| subscription.cancel()).flatten();
+  StreamError::run_cleanup(move || subscription);
+  cancelled
+}

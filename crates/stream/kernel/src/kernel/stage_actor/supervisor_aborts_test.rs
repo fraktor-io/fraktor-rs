@@ -16,8 +16,14 @@
 
 use alloc::boxed::Box;
 
+use portable_atomic::{AtomicBool, Ordering};
+
 use super::{AbortHook, SupervisorAborts};
-use crate::kernel::sync::{Arc, LockCell};
+use crate::kernel::{
+  materializer::RetainedRegistry,
+  stage_actor::StreamSupervisorActor,
+  sync::{Arc, LockCell},
+};
 
 fn counting(count: &Arc<LockCell<u32>>) -> AbortHook {
   let count = count.clone();
@@ -81,5 +87,22 @@ fn a_restarted_supervisor_holds_hooks_again() {
   assert_eq!(count.with(|value| *value), 0);
   run(aborts.take_all());
 
+  assert_eq!(count.with(|value| *value), 1);
+}
+
+/// The end of the supervisor reaches every stage, also behind a hook that panics (#3909).
+#[test]
+fn a_hook_that_panics_keeps_no_later_hook_from_running() {
+  let count = Arc::new(LockCell::new(0));
+  let aborts = LockCell::new(SupervisorAborts::new());
+  let failing: AbortHook = Box::new(|| panic!("the abort of a stage"));
+  for hook in [failing, counting(&count)] {
+    assert!(aborts.with(|aborts| aborts.hold(hook)).is_ok());
+  }
+  let have_shut_down = AtomicBool::new(false);
+
+  StreamSupervisorActor::shutdown_state(&aborts, &have_shut_down, &RetainedRegistry::new());
+
+  assert!(have_shut_down.load(Ordering::Acquire));
   assert_eq!(count.with(|value| *value), 1);
 }

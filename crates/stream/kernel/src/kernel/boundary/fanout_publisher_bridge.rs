@@ -28,7 +28,7 @@ use super::{NoopSubscription, Publisher, Subscriber, Subscription};
 use crate::kernel::{
   attributes::SubscriptionTimeoutMode,
   buffer::{ResizableMultiReaderRingBuffer, RingCursor},
-  error::{SpecViolationError, StreamError, SubscriptionTimeoutError},
+  error::{OneByOne, SpecViolationError, StreamError, SubscriptionTimeoutError},
   materializer::RetentionHandle,
   sync::{Arc, LockCell, Weak},
 };
@@ -109,6 +109,15 @@ impl<T> FanoutBridgeState<T> {
       return self.on_upstream_cancel.take();
     }
     None
+  }
+}
+
+impl<T> Drop for FanoutBridgeState<T> {
+  /// Nobody ended the bridge, so its subscribers and elements are still here.
+  fn drop(&mut self) {
+    let mut subscribers = mem::take(&mut self.subscribers);
+    OneByOne::release(self.ring.clear_reclaiming(&mut subscribers));
+    OneByOne::release(subscribers.into_values());
   }
 }
 
@@ -334,8 +343,8 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
       (Vec::new(), None)
     });
     drop(err_opt);
-    drop(reclaimed);
-    drop(cancel_hook);
+    OneByOne::release(reclaimed);
+    StreamError::run_cleanup(move || cancel_hook);
     self.drain();
   }
 
@@ -358,7 +367,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
       (Vec::new(), None)
     });
     drop(err_opt);
-    drop(reclaimed);
+    OneByOne::release(reclaimed);
     if let Some(h) = cancel_hook {
       StreamError::run_cleanup(h);
     }
@@ -391,7 +400,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
         | SubscriptionTimeoutMode::Noop => (Vec::new(), None),
       }
     });
-    drop(reclaimed);
+    OneByOne::release(reclaimed);
     if let Some(h) = cancel_hook {
       StreamError::run_cleanup(h);
     }
@@ -462,8 +471,8 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
         (None, Vec::new(), None)
       }
     });
-    drop(dropped_sub);
-    drop(reclaimed);
+    StreamError::run_cleanup(move || dropped_sub);
+    OneByOne::release(reclaimed);
     if let Some(h) = cancel_hook {
       StreamError::run_cleanup(h);
     }
@@ -487,22 +496,32 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
 
     loop {
       let (delivery, reclaimed, cancel_hook) = self.next_delivery_step();
-      drop(reclaimed);
+      OneByOne::release(reclaimed);
       if let Some(h) = cancel_hook {
         StreamError::run_cleanup(h);
       }
       let Some(item) = delivery else {
         break;
       };
-      match item {
+      let subscriber = match item {
         | FanoutDelivery::Next(id, sub, elem_arc) => {
           if StreamError::catching(|| sub.on_next((*elem_arc).clone())).flatten().is_err() {
             self.cancel_sub(id);
           }
+          StreamError::run_cleanup(move || elem_arc);
+          sub
         },
-        | FanoutDelivery::Complete(sub) => StreamError::run_cleanup(|| sub.on_complete()),
-        | FanoutDelivery::Error(sub, err) => StreamError::run_cleanup(|| sub.on_error(err)),
-      }
+        | FanoutDelivery::Complete(sub) => {
+          StreamError::run_cleanup(|| sub.on_complete());
+          sub
+        },
+        | FanoutDelivery::Error(sub, err) => {
+          StreamError::run_cleanup(|| sub.on_error(err));
+          sub
+        },
+      };
+      // The other subscribers still wait for theirs.
+      StreamError::run_cleanup(move || subscriber);
     }
     let terminal = self.state.with(|st| st.stage_completed || (st.stage_failed.is_some() && st.subscribers.is_empty()));
     if terminal {

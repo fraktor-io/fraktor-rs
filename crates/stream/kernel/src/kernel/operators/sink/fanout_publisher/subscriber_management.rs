@@ -32,7 +32,7 @@ use super::{
 use crate::kernel::{
   boundary::{Subscriber, Subscription},
   buffer::ResizableMultiReaderRingBuffer,
-  error::{NormalShutdownError, SpecViolationError, StreamError},
+  error::{NormalShutdownError, OneByOne, SpecViolationError, StreamError},
   shape::InletId,
   stage::{callback::AsyncCallback, StageContext},
   sync::Arc,
@@ -78,7 +78,7 @@ impl<T: Clone + Send + 'static> SubscriberManagement<T> {
     cx: &mut StageContext<'_>,
     inputs: &AsyncCallback<StageInput>,
   ) -> Result<(), StreamError> {
-    for subscriber in self.pending.take() {
+    for subscriber in OneByOne::new(self.pending.take()) {
       self.register(cx, subscriber, inputs)?;
     }
     self.pull_if_needed(cx)

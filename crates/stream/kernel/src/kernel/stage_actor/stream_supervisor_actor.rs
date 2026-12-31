@@ -68,10 +68,7 @@ impl StreamSupervisorActor {
   ) {
     have_shut_down.store(true, Ordering::Release);
     retained_registry.shutdown_all();
-    let hooks = aborts.with(SupervisorAborts::take_all);
-    for hook in hooks {
-      hook();
-    }
+    SupervisorAborts::run_all(aborts);
   }
 }
 

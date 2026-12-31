@@ -19,7 +19,10 @@
 use alloc::boxed::Box;
 use core::{any::Any, marker::PhantomData};
 
-use super::{Publisher, Subscriber, Subscription};
+use super::{
+  subscriber::{cancel_and_release, signal_and_release},
+  Publisher, Subscriber, Subscription,
+};
 use crate::kernel::{
   error::StreamError,
   sync::{Arc, LockCell},
@@ -80,10 +83,9 @@ impl<T: Send + 'static> Subscriber<Box<dyn Any + Send>> for UnboxingSubscriber<T
       | Err(_) => {
         // A stage may push another type than the one it declares (`TypedFlowStage`).
         let (inner, upstream) = self.end();
-        let cancelled = upstream.map_or(Ok(()), |up| StreamError::catching(|| up.cancel()).flatten());
-        if let Some(inner) = inner {
-          inner.on_error(StreamError::from_message("ClassCastException: a stage pushed an element of another type"))?;
-        }
+        let cancelled = cancel_and_release(upstream);
+        let error = StreamError::from_message("ClassCastException: a stage pushed an element of another type");
+        signal_and_release(inner, |inner| inner.on_error(error))?;
         cancelled?;
       },
     }
@@ -92,19 +94,13 @@ impl<T: Send + 'static> Subscriber<Box<dyn Any + Send>> for UnboxingSubscriber<T
 
   fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     let (inner, upstream) = self.end();
-    drop(upstream);
-    if let Some(inner) = inner {
-      inner.on_error(error)?;
-    }
-    Ok(())
+    StreamError::run_cleanup(move || upstream);
+    signal_and_release(inner, |inner| inner.on_error(error))
   }
 
   fn on_complete(&self) -> Result<(), StreamError> {
     let (inner, upstream) = self.end();
-    drop(upstream);
-    if let Some(inner) = inner {
-      inner.on_complete()?;
-    }
-    Ok(())
+    StreamError::run_cleanup(move || upstream);
+    signal_and_release(inner, |inner| inner.on_complete())
   }
 }
