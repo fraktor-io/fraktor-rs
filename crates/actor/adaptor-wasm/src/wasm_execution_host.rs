@@ -20,6 +20,8 @@
 use std::hash::{BuildHasher, RandomState};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
+#[cfg(target_arch = "wasm32")]
+use fraktor_actor_port::UniqueContextId;
 use fraktor_actor_port::{ExecutionHost, PanicPayload};
 
 #[cfg(target_arch = "wasm32")]
@@ -53,6 +55,15 @@ impl ExecutionHost for WasmExecutionHost {
 
   fn context_id(&self) -> Option<usize> {
     Some(1)
+  }
+
+  /// A native build, such as a replay test, may have many threads, and this host cannot tell them
+  /// apart.
+  #[cfg(target_arch = "wasm32")]
+  fn unique_context_id(&self) -> Option<UniqueContextId> {
+    // SAFETY: a Wasm instance without shared memory has one execution context, and this crate does not
+    // build with the `atomics` target feature.
+    Some(unsafe { UniqueContextId::new(1) })
   }
 
   #[cfg(target_arch = "wasm32")]

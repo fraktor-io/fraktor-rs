@@ -2115,6 +2115,18 @@
     ],
     "scope": "Whether an execution context is live, has departed, or is unknown to the host (#2882). The replay checks StdExecutionHost with real threads that ask from their body and from their destructors; the default answer is checked on a host that tracks nothing."
   },
+    "unique-context-id": {
+      "mbt": [
+        "stream-sink-value-clone"
+      ],
+      "quint": [
+        "crates/stream/kernel/specs/boundary/sink_value_clone_boundary.qnt#invariant"
+      ],
+      "pbt": [
+        "crates/actor/adaptor-std/src/std_execution_host_test.rs#each_living_thread_has_a_proof_of_its_own"
+          ],
+      "scope": "The proof of the caller's execution context (#3842). The replay reads a value inside of its own Clone on the linked host, which only the proof allows. That a host that names every thread alike gets no second clone at the same time is checked by two_threads_with_the_same_name_clone_one_after_the_other (clone_cell_test.rs); that a proof stays in its thread and is made by unsafe code only is checked by the compile_fail examples of the type."
+    },
   "explicit-ask-ref": {
     "quint": [
       "crates/actor/kernel/specs/interface/explicit_ask_contract.qnt#askZero",

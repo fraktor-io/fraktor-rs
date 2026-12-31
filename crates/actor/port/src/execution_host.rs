@@ -28,7 +28,7 @@ use core::any::Any;
 use core::fmt::Display;
 use core::time::Duration;
 
-use crate::{CompletionSignal, WakeSignal};
+use crate::{CompletionSignal, UniqueContextId, WakeSignal};
 
 #[cfg(test)]
 #[path = "execution_host_test.rs"]
@@ -69,6 +69,15 @@ pub trait ExecutionHost: Send + Sync {
   /// [`execution_context_id`] gets `None` for both; this method hands on the
   /// answer of the host as it is.
   fn context_id(&self) -> Option<usize>;
+
+  /// Proves which execution context the caller runs in, for `unsafe` code that must know it.
+  ///
+  /// Nothing checks the answer of [`context_id`](Self::context_id), so memory safety must not rest on
+  /// it. Only `unsafe` code makes a [`UniqueContextId`]. `None`, the default, where the host cannot
+  /// vouch for its names; the kernel then treats the caller as a context of its own.
+  fn unique_context_id(&self) -> Option<UniqueContextId> {
+    None
+  }
 
   /// Returns `Some(true)` if the execution context `context_id` is still alive,
   /// `Some(false)` if it has departed, or `None` if this host does not track
@@ -192,7 +201,7 @@ pub trait ExecutionHost: Send + Sync {
 }
 
 extern "Rust" {
-  // `abi_v4` is the ABI tag of the port. Both names carry the same one, here and
+  // `abi_v5` is the ABI tag of the port. Both names carry the same one, here and
   // in `define_execution_host!`. It goes up by one with every change of what the
   // names stand for: the signatures below, the methods of `ExecutionHost`, or
   // those of the signals that a host hands out, whose vtables are called too. A
@@ -211,14 +220,14 @@ extern "Rust" {
   //
   // The value pairs the host with a marker of the invocation of
   // `define_execution_host!` that defined it (#931 S10, A2, option a).
-  #[link_name = "__fraktor_actor_port_execution_host_abi_v4_stack_trace"]
+  #[link_name = "__fraktor_actor_port_execution_host_abi_v5_stack_trace"]
   fn linked_execution_host() -> (&'static u8, &'static dyn ExecutionHost);
 
   // The host's `context_id`, called on the host's own type rather than
   // through `dyn ExecutionHost`, so the kernel's locks name their holder
   // with one direct call (#2324). It answers with one number, `usize::MAX`
   // for no context, so the answer fits in one register (#2379).
-  #[link_name = "__fraktor_actor_port_context_id_abi_v4_number"]
+  #[link_name = "__fraktor_actor_port_context_id_abi_v5_number"]
   fn linked_context_id() -> usize;
 }
 
@@ -266,7 +275,7 @@ pub fn execution_context_id() -> Option<usize> {
 /// invoke it again; one that assembles the kernel without the bundle invokes
 /// it once, in the crate that chooses the host.
 ///
-/// The names of the symbols carry the ABI tag of the port, `abi_v4`, which goes up
+/// The names of the symbols carry the ABI tag of the port, `abi_v5`, which goes up
 /// with every change of the ABI and does not follow the version of this crate. A
 /// host defined against another shape of [`ExecutionHost`](crate::ExecutionHost)
 /// does not link with this one (#2882). The tag starts at `abi_v3`: the names before
@@ -322,12 +331,12 @@ macro_rules! define_execution_host {
     const _: () = {
       static PROVIDER: u8 = 0;
 
-      #[export_name = "__fraktor_actor_port_execution_host_abi_v4_stack_trace"]
+      #[export_name = "__fraktor_actor_port_execution_host_abi_v5_stack_trace"]
       fn linked_execution_host() -> (&'static u8, &'static dyn $crate::ExecutionHost) {
         (&PROVIDER, &$host)
       }
 
-      #[export_name = "__fraktor_actor_port_context_id_abi_v4_number"]
+      #[export_name = "__fraktor_actor_port_context_id_abi_v5_number"]
       fn linked_context_id() -> usize {
         $crate::ExecutionHost::context_id(&$host).unwrap_or(usize::MAX)
       }
