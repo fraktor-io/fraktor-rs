@@ -27,6 +27,8 @@ GUARDED_STEPS = {
     UPLOAD_STEP: "Refusing to mint OIDC token",
     "Record post-confirm documentation deploy hook state": "Refusing to run post-confirm docs hook",
 }
+# The commit that the package job resolved from the tag and sealed.
+RELEASE_REF = "${{ needs.package.outputs.sha }}"
 STATUS_FUNCTION = re.compile(r"\b(?:always|cancelled|success|failure)\s*\(\s*\)")
 BLOCK_SCALAR = re.compile(r"[|>][-+]?")
 NIGHTLY_TAG = "v0.1.0-nightly.20261227-12"
@@ -306,9 +308,12 @@ def step_violations(workflow: str) -> set[str]:
 
 
 def publish_violations(workflow: str, job: str) -> set[str]:
-    """Name every way in which the publish job can end before its last step has revoked the token."""
+    """Name every way in which the publish job runs other code, or can end before its last step revoked the token."""
     found: set[str] = set()
-    limits = [int(field(step, "timeout-minutes", 8) or 0) for step in job.split("\n      - ")[1:]]
+    steps = job.split("\n      - ")[1:]
+    if [field(step, "ref", 10) for step in steps if "actions/checkout@" in step] != [RELEASE_REF]:
+        found.add("the job with id-token: write runs the code of another commit than the release")
+    limits = [int(field(step, "timeout-minutes", 8) or 0) for step in steps]
     if 0 in limits:
         found.add("a step of the publish job has no time limit")
     if sum(limits) >= int(field(job, "timeout-minutes", 4) or 0):
