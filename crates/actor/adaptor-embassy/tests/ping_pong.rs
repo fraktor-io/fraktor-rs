@@ -9,11 +9,13 @@ use std::{
   env,
   future::Future,
   pin::Pin,
+  ptr,
   sync::{
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     Arc, Mutex, MutexGuard,
   },
   task::{Context, Poll, Wake, Waker},
+  thread,
   time::Duration,
 };
 
@@ -29,7 +31,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::Message,
 };
-use fraktor_actor_port::{define_execution_host, AsyncWakeSignal, ExecutionHost, PanicPayload};
+use fraktor_actor_port::{define_execution_host, AsyncWakeSignal, ExecutionHost, PanicPayload, UniqueContextId};
 
 static TEST_RNG_SEQ: AtomicU64 = AtomicU64::new(0x1000);
 static HOOK_LOCK: Mutex<()> = Mutex::new(());
@@ -60,6 +62,8 @@ impl HookGuard {
     EmbassyExecutionHost::set_random_provider(Some(next_test_rng));
     EmbassyExecutionHost::set_monotonic_clock(None);
     EmbassyExecutionHost::set_context_id_provider(None);
+    // SAFETY: a cleared provider makes no proof, and the lock keeps the other tests away.
+    unsafe { EmbassyExecutionHost::set_unique_context_id_provider(None) };
     Self { _lock: lock }
   }
 }
@@ -69,6 +73,8 @@ impl Drop for HookGuard {
     EmbassyExecutionHost::set_random_provider(Some(next_test_rng));
     EmbassyExecutionHost::set_monotonic_clock(None);
     EmbassyExecutionHost::set_context_id_provider(None);
+    // SAFETY: a cleared provider makes no proof, and the lock keeps the other tests away.
+    unsafe { EmbassyExecutionHost::set_unique_context_id_provider(None) };
   }
 }
 
@@ -89,6 +95,10 @@ impl ExecutionHost for TestEmbassyExecutionHost {
 
   fn context_id(&self) -> Option<usize> {
     EmbassyExecutionHost.context_id()
+  }
+
+  fn unique_context_id(&self) -> Option<UniqueContextId> {
+    EmbassyExecutionHost.unique_context_id()
   }
 
   fn wait_time(&self) -> Option<Duration> {
@@ -377,6 +387,39 @@ fn embassy_execution_host_wires_clock_context_id_and_rng_hooks() {
   assert_eq!(EmbassyExecutionHost.context_id(), Some(1));
   assert_eq!(EmbassyExecutionHost::monotonic_now(), None);
   assert_eq!(EmbassyExecutionHost.wait_time(), None);
+}
+
+/// The proof of the thread that asks: the address of a variable of its own.
+fn prove_this_thread() -> UniqueContextId {
+  thread_local!(static OWN: u8 = const { 0 });
+  let own = OWN.with(|own| ptr::from_ref(own).addr());
+  // SAFETY: no other living thread has a variable at this address, and nobody else makes a proof in this binary.
+  unsafe { UniqueContextId::new(own) }
+}
+
+/// A name is no proof, so the host has none until a board vouches for its contexts (#3925).
+#[test]
+fn embassy_execution_host_proves_a_context_only_with_a_provider_of_the_board() {
+  type Name = fn() -> Option<usize>;
+  type Proof = fn() -> Option<UniqueContextId>;
+  let _guard = HookGuard::acquire();
+  let names: [Option<Name>; 3] = [None, Some(|| Some(7)), Some(|| None)];
+  // Each provider is followed by a cleared one, so that nothing of it stays.
+  let proofs: [Option<Proof>; 5] = [None, Some(|| Some(prove_this_thread())), None, Some(|| None), None];
+  let number = || EmbassyExecutionHost.unique_context_id().map(|proof| proof.number());
+
+  for (name, proof) in names.into_iter().flat_map(|name| proofs.map(|proof| (name, proof))) {
+    EmbassyExecutionHost::set_context_id_provider(name);
+    // SAFETY: `prove_this_thread` gives every living thread a number of its own, and the others make no proof.
+    unsafe { EmbassyExecutionHost::set_unique_context_id_provider(proof) };
+
+    let expected = proof.and_then(|proof| proof());
+    assert_eq!(EmbassyExecutionHost.unique_context_id(), expected, "only the provider of the board proves a context");
+    assert_eq!(EmbassyExecutionHost.context_id(), name.map_or(Some(1), |name| name()), "a proof changes no name");
+    let there = thread::scope(|scope| scope.spawn(number).join().expect("the other thread"));
+    assert_eq!(there.is_some(), expected.is_some(), "the provider answers on every thread");
+    assert!(there.is_none() || there != number(), "two living threads have the same proof");
+  }
 }
 
 #[test]

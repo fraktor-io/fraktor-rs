@@ -2011,9 +2011,10 @@
   "embassy-execution-host": {
     "pbt": [
       "crates/actor/adaptor-embassy/tests/embassy_runtime.rs#isr_to_task_handoff_posts_from_preempting_context_without_deadlock",
+      "crates/actor/adaptor-embassy/tests/ping_pong.rs#embassy_execution_host_proves_a_context_only_with_a_provider_of_the_board",
       "crates/actor/adaptor-embassy/tests/ping_pong.rs#embassy_execution_host_wires_clock_context_id_and_rng_hooks"
     ],
-    "scope": "Verify EmbassyExecutionHost and its set_random_provider, set_monotonic_clock, set_context_id_provider, and monotonic_now hooks across installed providers, default fallbacks, and preempting ISR context switches."
+    "scope": "Verify EmbassyExecutionHost and its set_random_provider, set_monotonic_clock, set_context_id_provider, set_unique_context_id_provider, and monotonic_now hooks across installed providers, default fallbacks, and preempting ISR context switches. The host proves no context until a board installs a provider of proofs (#3925)."
   },
   "embassy-host-signal": {
     "mbt": [

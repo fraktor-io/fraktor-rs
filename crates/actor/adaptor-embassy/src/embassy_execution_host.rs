@@ -9,15 +9,17 @@ use core::{cell::Cell, time::Duration};
 use critical_section::Mutex;
 #[cfg(feature = "embassy-time")]
 use embassy_time::Instant;
-use fraktor_actor_port::{ExecutionHost, PanicPayload};
+use fraktor_actor_port::{ExecutionHost, PanicPayload, UniqueContextId};
 
 type RandomProvider = fn() -> u64;
 type ClockProvider = fn() -> Duration;
 type ContextIdProvider = fn() -> Option<usize>;
+type UniqueContextIdProvider = fn() -> Option<UniqueContextId>;
 
 static RANDOM_PROVIDER: Mutex<Cell<Option<RandomProvider>>> = Mutex::new(Cell::new(None));
 static CLOCK_PROVIDER: Mutex<Cell<Option<ClockProvider>>> = Mutex::new(Cell::new(None));
 static CONTEXT_ID_PROVIDER: Mutex<Cell<Option<ContextIdProvider>>> = Mutex::new(Cell::new(None));
+static UNIQUE_CONTEXT_ID_PROVIDER: Mutex<Cell<Option<UniqueContextIdProvider>>> = Mutex::new(Cell::new(None));
 
 /// `no_std` execution host for Embassy targets (#2063).
 ///
@@ -37,6 +39,10 @@ static CONTEXT_ID_PROVIDER: Mutex<Cell<Option<ContextIdProvider>>> = Mutex::new(
 ///   executors). On bare-metal Cortex-M targets without a custom provider,
 ///   [`ExecutionHost::context_id`] reads hardware `IPSR` so Thread Mode and
 ///   preempting interrupt handlers receive distinct identifiers.
+/// - [`set_unique_context_id_provider`](Self::set_unique_context_id_provider)
+///   proves the context of the caller for [`ExecutionHost::unique_context_id`].
+///   Without one there is no proof: `IPSR` is 0 in Thread Mode on every core,
+///   so its number names two contexts of an RP2040 or an RP2350 alike.
 pub struct EmbassyExecutionHost;
 
 impl EmbassyExecutionHost {
@@ -77,6 +83,50 @@ impl EmbassyExecutionHost {
   pub fn set_context_id_provider(provider: Option<fn() -> Option<usize>>) {
     critical_section::with(|cs| {
       CONTEXT_ID_PROVIDER.borrow(cs).set(provider);
+    });
+  }
+
+  /// Installs (or clears when `None`) the global provider that proves the
+  /// execution context of the caller for [`ExecutionHost::unique_context_id`].
+  ///
+  /// With a proof, code that already reads a value may read it again from its
+  /// own `Clone`, as Pekko allows (`FlowMonitor.state`, `Future.value`).
+  /// Without a provider, or when it returns `None`, the kernel cannot tell such
+  /// a caller from another context, and the nested read waits for itself.
+  ///
+  /// The provider is called outside of the critical section, on the context
+  /// that asks. [`set_context_id_provider`](Self::set_context_id_provider) does
+  /// not affect it: a name is no proof.
+  ///
+  /// # Safety
+  ///
+  /// The kernel hands out a shared reference to a value that need not be `Sync`
+  /// on the strength of this proof. For as long as the provider is installed,
+  /// and for as long as a proof that it made is in use, the board crate must
+  /// guarantee that no two contexts that live at the same time ever get a
+  /// [`UniqueContextId`] with the same number. This includes:
+  ///
+  /// - **Every core.** On a multi-core MCU such as the RP2040 or the RP2350 the
+  ///   number must contain the core ID (`SIO.CPUID`). `IPSR` is not enough, as
+  ///   Thread Mode reads 0 on both cores.
+  /// - **Every interrupt handler that can preempt.** A handler is a context of
+  ///   its own beside the code that it interrupts, and nested handlers are
+  ///   contexts of their own. The number must contain the active exception
+  ///   (`IPSR`), or the provider returns `None` in a handler.
+  /// - **Every thread or task with a stack of its own**, where an RTOS switches
+  ///   between them. Their number must contain the thread as well.
+  ///
+  /// A context keeps its number while it lives, and the numbers must differ
+  /// from those of any other maker of a [`UniqueContextId`] in the program.
+  /// Replacing or clearing a provider is allowed only while no context reads a
+  /// value on the strength of an earlier proof, unless the new numbers keep the
+  /// guarantee together with the old ones.
+  ///
+  /// Tasks of one Embassy executor share the stack and the context of that
+  /// executor and need no number of their own.
+  pub unsafe fn set_unique_context_id_provider(provider: Option<fn() -> Option<UniqueContextId>>) {
+    critical_section::with(|cs| {
+      UNIQUE_CONTEXT_ID_PROVIDER.borrow(cs).set(provider);
     });
   }
 
@@ -127,6 +177,15 @@ impl ExecutionHost for EmbassyExecutionHost {
       | Some(context_id) => context_id(),
       | None => Some(Self::default_context_id()),
     }
+  }
+
+  /// `None` unless a board crate has installed a provider with
+  /// [`set_unique_context_id_provider`](EmbassyExecutionHost::set_unique_context_id_provider).
+  /// Neither `IPSR` nor the provider of [`context_id`](ExecutionHost::context_id)
+  /// is a proof.
+  fn unique_context_id(&self) -> Option<UniqueContextId> {
+    let provider = critical_section::with(|cs| UNIQUE_CONTEXT_ID_PROVIDER.borrow(cs).get());
+    provider.and_then(|unique_context_id| unique_context_id())
   }
 
   fn wait_time(&self) -> Option<Duration> {
