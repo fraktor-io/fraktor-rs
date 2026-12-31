@@ -451,3 +451,64 @@ fn failed_close_on_completion_is_terminal_even_with_resume() {
   drop(p);
   assert_eq!(closed.load(Ordering::Relaxed), 1);
 }
+
+/// A stage whose states give -1 when they close, and whose second state cannot be created.
+fn map_without_a_second_state(closed: Arc<AtomicUsize>) -> AccumulateStage<i32, i32> {
+  let created = AtomicUsize::new(0);
+  AccumulateStage::try_stateful_map(
+    move || if created.fetch_add(1, Ordering::Relaxed) == 0 { Ok(0) } else { Err(io::Error::other("create")) },
+    |sum, n| {
+      add_checked(sum, n)?;
+      Ok(*sum)
+    },
+    move |_| {
+      closed.fetch_add(1, Ordering::Relaxed);
+      Ok(Some(-1))
+    },
+  )
+}
+
+/// `resetStateAndPull` pushes what the old state left before it calls `create` (`Ops.scala:2497-2504`), and a
+/// failure behind a push does not overtake the element (`GraphInterpreter.scala:674-692,900-913`).
+#[test]
+fn restart_emits_the_closing_element_before_a_failed_create() {
+  let closed = Arc::new(AtomicUsize::new(0));
+  let mut p = materialize(&map_without_a_second_state(closed.clone()), SupervisionDecider::restarting(), true);
+  p.push(2);
+  p.push(-1);
+  {
+    let signals = p.signals.lock().unwrap();
+    assert_eq!(signals.values, [2, -1]);
+    assert!(signals.error.as_deref().is_some_and(|error| error.contains("create")), "{:?}", signals.error);
+    assert!(signals.cancel_cause.as_deref().is_some_and(|cause| cause.contains("create")));
+  }
+  drop(p);
+  assert_eq!(closed.load(Ordering::Relaxed), 1);
+}
+
+/// `onDownstreamFinish` closes the state before it cancels, so a failure of the closing function is what
+/// reaches the upstream (`Ops.scala:2491-2495`).
+#[test]
+fn failed_close_on_cancel_reaches_the_upstream() {
+  let closed = Arc::new(AtomicUsize::new(0));
+  let calls = closed.clone();
+  let stage = AccumulateStage::try_stateful_map(
+    || Ok(0),
+    |sum, n: i32| {
+      *sum += n;
+      Ok(*sum)
+    },
+    move |_| {
+      calls.fetch_add(1, Ordering::Relaxed);
+      Err(io::Error::other("failed close"))
+    },
+  );
+  let mut p = materialize(&stage, SupervisionDecider::stopping(), false);
+  p.push(2);
+  p.graph.with_stage_context(p.sink, |cx| cx.cancel(IN, None)).unwrap();
+  p.graph.execute(100);
+  let cause = p.signals.lock().unwrap().cancel_cause.clone();
+  assert!(cause.as_deref().is_some_and(|cause| cause.contains("failed close")), "{cause:?}");
+  drop(p);
+  assert_eq!(closed.load(Ordering::Relaxed), 1);
+}

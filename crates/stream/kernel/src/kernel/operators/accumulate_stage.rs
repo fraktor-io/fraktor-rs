@@ -327,6 +327,9 @@ impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
     Ok(())
   }
 
+  /// Emits what the state left and completes. Only a closing function throws, so its error leaves the
+  /// handler and is logged (`closeStateAndComplete`, `Ops.scala:2507-2513`). `reduce` fails its stage
+  /// itself (`Ops.scala:2311-2312`).
   fn complete(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     match self.finish_state() {
       | Ok(value) => {
@@ -335,7 +338,21 @@ impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
         }
         cx.complete_stage();
       },
+      | Err(error) if self.close_on_stop => return Err(error),
       | Err(error) => cx.fail_stage(error),
+    }
+    Ok(())
+  }
+
+  /// Emits what the old state left before it creates the new one, so that a seed function that throws does
+  /// not take the element with it (`resetStateAndPull`, `Ops.scala:2497-2505`).
+  fn restart(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    if let Some(value) = self.close()? {
+      cx.push(OUT, value).map_err(StreamError::from_protocol)?;
+    }
+    self.start(cx)?;
+    if cx.is_available_out(OUT) {
+      cx.pull(IN).map_err(StreamError::from_protocol)?;
     }
     Ok(())
   }
@@ -373,16 +390,7 @@ impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
       | Err(error) => match self.decider.resolve_outcome(&error) {
         | SupervisionOutcome::FailStage => return self.fail(cx, error),
         | SupervisionOutcome::DropAndPull => {},
-        | SupervisionOutcome::ResetAndPull => {
-          let tail = self.close()?;
-          self.start(cx)?;
-          if let Some(value) = tail {
-            return cx.push(OUT, value).map_err(StreamError::from_protocol);
-          }
-          if !cx.is_available_out(OUT) {
-            return Ok(());
-          }
-        },
+        | SupervisionOutcome::ResetAndPull => return self.restart(cx),
       },
     }
     cx.pull(IN).map_err(StreamError::from_protocol)
@@ -415,6 +423,14 @@ impl<In: Send + 'static, S: Send, Out: Send + 'static> InOutHandler for Accumula
     } else {
       cx.pull(IN).map_err(StreamError::from_protocol)
     }
+  }
+
+  /// Closes the state before the upstream is cancelled. A closing function that throws fails the stage, so
+  /// its error is what the upstream gets (`Ops.scala:2491-2495`).
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
+    self.close()?;
+    cx.cancel_stage(cause);
+    Ok(())
   }
 
   fn post_stop(&mut self) -> Result<(), StreamError> {

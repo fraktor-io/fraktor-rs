@@ -7740,12 +7740,14 @@
   },
   "stream-linear-transform-fold": {
     "mbt": [
-      "stream-linear-transform-fold"
+      "stream-linear-transform-fold",
+      "stream-stateful-map"
     ],
     "quint": [
-      "crates/stream/kernel/specs/interface/linear_transform_fold_contract.qnt#invariant"
+      "crates/stream/kernel/specs/interface/linear_transform_fold_contract.qnt#invariant",
+      "crates/stream/kernel/specs/interface/stateful_map_contract.qnt#invariant"
     ],
-    "scope": "Scan seed demand, full and early fold results, empty and nonempty reduction, and stateful map completion tails."
+    "scope": "Scan seed demand, full and early fold results, empty and nonempty reduction, and stateful map completion tails. For the stateful map also what a failing create or closing function shows at both ports and in the log."
   },
   "stream-log": {
     "lean": [
