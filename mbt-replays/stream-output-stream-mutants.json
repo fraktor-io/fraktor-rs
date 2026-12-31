@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream/bundle/specs/interface/output_stream_contract.qnt",
+  "source": "crates/stream/bundle/tests/output_stream_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream",
+  "mode": "quint-connect",
+  "package": "fraktor-stream",
+  "target": "output_stream_mbt",
+  "job": "quint",
+  "step": "Stream bundle MBT",
+  "role": "negative",
+  "test": "output_stream_rejects_each_mutant"
+}
