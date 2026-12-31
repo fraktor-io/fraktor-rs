@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/impl/restart_stash_impl.qnt",
+  "main": "restart_stash_impl",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 120,
+  "full_max_steps": 10,
+  "full_timeout_sec": 240
+}
