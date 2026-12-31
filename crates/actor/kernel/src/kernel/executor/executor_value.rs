@@ -2192,7 +2192,9 @@ impl SharedTables {
 
   /// Detaches the `SystemDriver`, clears any stored `poll_end` waker, and
   /// takes any `self_keep_alive` reference transferred to it, in one critical
-  /// section of `self.inner` (design §5.3).
+  /// section of `self.inner` (design §5.3). Any unwind while dropping the
+  /// stored waker is absorbed so the caller always receives the handed-over
+  /// keep-alive reference for settlement.
   pub(crate) fn detach_driver(&self) -> Option<(Arc<Executor>, Arc<dyn ExtensionRegistry>)> {
     let (kept, old_waker) = self.inner.with(|s| {
       s.driver_attached = false;
@@ -2205,7 +2207,9 @@ impl SharedTables {
       };
       (kept, old_waker)
     });
-    drop(old_waker);
+    if let Some(waker) = old_waker {
+      execution_host::ignore_unwind(|| drop(waker));
+    }
     kept
   }
 

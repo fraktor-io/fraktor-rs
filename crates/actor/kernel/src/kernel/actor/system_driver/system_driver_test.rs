@@ -26,7 +26,7 @@ use core::time::Duration;
 
 use fraktor_actor_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::{Clock, WakeSignal};
-use portable_atomic::{AtomicU64, AtomicUsize, Ordering};
+use portable_atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
 use super::{DriveEnd, DriveStep, DriverAttachError, SystemDriver};
@@ -508,4 +508,68 @@ fn terminate_and_run_fires_every_due_task_whatever_the_budget() {
   let end = jumped.system.terminate_and_run();
   assert!(end.is_completed());
   assert_eq!(jumped.fired.load(Ordering::SeqCst), 1);
+}
+
+fn panicking_drop_waker(armed: Arc<AtomicBool>) -> Waker {
+  unsafe fn clone_raw(data: *const ()) -> RawWaker {
+    let armed = ManuallyDrop::new(unsafe { Arc::from_raw(data.cast::<AtomicBool>()) });
+    let cloned = Arc::clone(&armed);
+    RawWaker::new(Arc::into_raw(cloned).cast::<()>(), &VTABLE)
+  }
+
+  unsafe fn wake_raw(data: *const ()) {
+    let armed = unsafe { Arc::from_raw(data.cast::<AtomicBool>()) };
+    let should_panic = armed.load(Ordering::Acquire);
+    drop(armed);
+    assert!(!should_panic, "test waker wake panic");
+  }
+
+  unsafe fn wake_by_ref_raw(_data: *const ()) {}
+
+  unsafe fn drop_raw(data: *const ()) {
+    let armed = unsafe { Arc::from_raw(data.cast::<AtomicBool>()) };
+    let should_panic = armed.load(Ordering::Acquire);
+    drop(armed);
+    assert!(!should_panic, "test waker drop panic");
+  }
+
+  static VTABLE: RawWakerVTable = RawWakerVTable::new(clone_raw, wake_raw, wake_by_ref_raw, drop_raw);
+  let raw = RawWaker::new(Arc::into_raw(armed).cast::<()>(), &VTABLE);
+  unsafe { Waker::from_raw(raw) }
+}
+
+#[test]
+fn drop_detaches_driver_when_stored_poll_end_waker_panics_on_drop() {
+  let (boundary, _signal) = SignalledBoundary::new();
+  let system = ActorSystem::new("DriverWakerDropDetach", boundary);
+  let armed = Arc::new(AtomicBool::new(false));
+  let mut driver = SystemDriver::attach(&system).expect("first attach succeeds");
+  {
+    let waker = panicking_drop_waker(Arc::clone(&armed));
+    let mut cx = Context::from_waker(&waker);
+    assert!(matches!(driver.poll_end(&mut cx), Poll::Pending));
+  }
+  armed.store(true, Ordering::Release);
+  drop(driver);
+  let reattached = SystemDriver::attach(&system);
+  assert!(reattached.is_ok(), "re-attach must succeed after waker drop panic: {reattached:?}");
+}
+
+#[test]
+fn drop_finishes_handed_over_termination_when_stored_poll_end_waker_panics_on_drop() {
+  let (boundary, _signal) = SignalledBoundary::new();
+  let system = ActorSystem::new("DriverWakerDropSettle", boundary);
+  let when_terminated = system.when_terminated();
+  let armed = Arc::new(AtomicBool::new(false));
+  let mut driver = SystemDriver::attach(&system).expect("attach succeeds");
+  {
+    let waker = panicking_drop_waker(Arc::clone(&armed));
+    let mut cx = Context::from_waker(&waker);
+    assert!(matches!(driver.poll_end(&mut cx), Poll::Pending));
+  }
+  drop(system);
+  assert!(!when_terminated.is_completed(), "driver holds handed-over termination before drop");
+  armed.store(true, Ordering::Release);
+  drop(driver);
+  assert!(when_terminated.is_completed(), "handed-over termination must still complete when stored waker panics");
 }
