@@ -28,7 +28,7 @@ fraktor-edge-kernel = { workspace = true, optional = true }
 tokio = { version = "1", default-features = false, features = ["net", "rt"], optional = true }
 
 [dev-dependencies]
-fraktor-actor = { workspace = true, features = ["tokio"] }
+fraktor-actor = { path = "../../actor/bundle", default-features = false, features = ["tokio"] }
 fraktor-edge-port.workspace = true
 rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

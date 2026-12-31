@@ -34,7 +34,7 @@ spin = { version = "0.9", default-features = false, features = ["once", "portabl
 
 [dev-dependencies]
 fraktor-actor-kernel = { workspace = true, features = ["blocking-api"] }
-fraktor-remote-testkit = { workspace = true }
+fraktor-remote-testkit = { path = "../../remote-testkit/bundle" }
 fraktor-testkit-itf = { workspace = true }
 quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }

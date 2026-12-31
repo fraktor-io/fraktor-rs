@@ -34,8 +34,8 @@ fraktor-actor = { workspace = true, features = ["std"] }
 fraktor-actor-adaptor-std = { workspace = true }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-typed-kernel = { workspace = true }
-fraktor-persistence-testkit = { workspace = true }
-fraktor-testkit-typed = { workspace = true }
+fraktor-persistence-testkit = { path = "../../persistence-testkit/bundle" }
+fraktor-testkit-typed = { path = "../../actor-testkit-typed/bundle" }
 tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "time"] }
 
 [[test]]

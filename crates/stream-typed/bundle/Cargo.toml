@@ -32,8 +32,8 @@ fraktor-stream-typed-kernel = { workspace = true }
 
 [dev-dependencies]
 fraktor-actor = { workspace = true, features = ["std"] }
-fraktor-stream-testkit = { workspace = true }
-fraktor-testkit-typed = { workspace = true }
+fraktor-stream-testkit = { path = "../../stream-testkit/bundle" }
+fraktor-testkit-typed = { path = "../../actor-testkit-typed/bundle" }
 
 [[test]]
 name = "stream_typed_bundle_config_spec"

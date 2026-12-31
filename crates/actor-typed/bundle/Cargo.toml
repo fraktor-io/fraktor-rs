@@ -37,7 +37,7 @@ fraktor-actor-typed-kernel = { workspace = true }
 fraktor-actor-adaptor-std = { workspace = true }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-port = { workspace = true }
-fraktor-testkit = { workspace = true }
+fraktor-testkit = { path = "../../actor-testkit/bundle" }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync", "time"] }
 
 # Links the bundle by the one line that the guides show, so nothing else may name
