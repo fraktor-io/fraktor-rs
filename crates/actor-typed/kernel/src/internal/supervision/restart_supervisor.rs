@@ -209,6 +209,39 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     Self::u8_to_log_level(selected)
   }
 
+  fn log_restart_failure(&self, ctx: &dyn ActorContext<T>, count_for_log: u32, error: &ActorError) {
+    FailureMatcher::log_failure(
+      ctx,
+      self.config.logging_enabled,
+      self.effective_log_level(count_for_log),
+      "RestartSupervisor",
+      self.config.is_backoff.then_some(count_for_log),
+      error,
+    );
+  }
+
+  /// Sends `PreRestart` to `target`, and logs `error` after it.
+  ///
+  /// `handleException` signals before `prepareRestart` logs
+  /// (`Supervision.scala:348-361`), so a behavior gets `PreRestart` also when
+  /// the logger panics.
+  fn signal_pre_restart_and_log(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    target: Option<Behavior<T>>,
+    count_for_log: u32,
+    error: &ActorError,
+  ) {
+    if let Some(target) = target {
+      if let Err(pre_err) = FailureMatcher::run_intercepted(|| target.interpret_signal(ctx, &Signal::PreRestart)) {
+        let logger = ctx.log();
+        let pre_err = logger.describe_failure(&pre_err).unwrap_or(pre_err);
+        logger.log(LogLevel::Error, "failure during PreRestart", Some(FailureCause::from(pre_err)), None);
+      }
+    }
+    self.log_restart_failure(ctx, count_for_log, error);
+  }
+
   fn is_restarting(&self) -> bool {
     let guard = self.state.lock();
     guard.in_progress.is_some()
@@ -410,25 +443,11 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       },
       | SupervisorDecision::FailStopped => {
         self.clear_in_progress();
-        FailureMatcher::log_failure(
-          ctx,
-          self.config.logging_enabled,
-          self.effective_log_level(count_for_log),
-          "RestartSupervisor",
-          self.config.is_backoff.then_some(count_for_log),
-          &error,
-        );
+        self.log_restart_failure(ctx, count_for_log, &error);
         Ok(Behavior::failed(error))
       },
       | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare => {
-        FailureMatcher::log_failure(
-          ctx,
-          self.config.logging_enabled,
-          self.effective_log_level(count_for_log),
-          "RestartSupervisor",
-          self.config.is_backoff.then_some(count_for_log),
-          &error,
-        );
+        self.log_restart_failure(ctx, count_for_log, &error);
         self.prepare_restart(ctx, true)
       },
     }
@@ -478,34 +497,12 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       },
       | SupervisorDecision::FailStopped => {
         self.clear_in_progress();
-        FailureMatcher::log_failure(
-          ctx,
-          self.config.logging_enabled,
-          self.effective_log_level(count_for_log),
-          "RestartSupervisor",
-          self.config.is_backoff.then_some(count_for_log),
-          &error,
-        );
+        self.log_restart_failure(ctx, count_for_log, &error);
         Ok(Behavior::failed(error))
       },
       | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare => {
-        if let Some(target_behavior) = ctx.take_behavior_on_failure() {
-          if let Err(pre_err) =
-            FailureMatcher::run_intercepted(|| target_behavior.interpret_signal(ctx, &Signal::PreRestart))
-          {
-            let logger = ctx.log();
-            let pre_err = logger.describe_failure(&pre_err).unwrap_or(pre_err);
-            logger.log(LogLevel::Error, "failure during PreRestart", Some(FailureCause::from(pre_err)), None);
-          }
-        }
-        FailureMatcher::log_failure(
-          ctx,
-          self.config.logging_enabled,
-          self.effective_log_level(count_for_log),
-          "RestartSupervisor",
-          self.config.is_backoff.then_some(count_for_log),
-          &error,
-        );
+        let target = ctx.take_behavior_on_failure();
+        self.signal_pre_restart_and_log(ctx, target, count_for_log, &error);
         self.prepare_restart(ctx, !synchronous)
       },
     }
@@ -542,35 +539,12 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       },
       | SupervisorDecision::FailStopped => {
         self.clear_in_progress();
-        FailureMatcher::log_failure(
-          ctx,
-          self.config.logging_enabled,
-          self.effective_log_level(count_for_log),
-          "RestartSupervisor",
-          self.config.is_backoff.then_some(count_for_log),
-          &error,
-        );
+        self.log_restart_failure(ctx, count_for_log, &error);
         Ok(Behavior::failed(error))
       },
       | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare => {
-        FailureMatcher::log_failure(
-          ctx,
-          self.config.logging_enabled,
-          self.effective_log_level(count_for_log),
-          "RestartSupervisor",
-          self.config.is_backoff.then_some(count_for_log),
-          &error,
-        );
-        let pre_restart_target = ctx.take_behavior_on_failure().or_else(|| failed_behavior.cloned());
-        if let Some(target_behavior) = pre_restart_target {
-          if let Err(pre_err) =
-            FailureMatcher::run_intercepted(|| target_behavior.interpret_signal(ctx, &Signal::PreRestart))
-          {
-            let logger = ctx.log();
-            let pre_err = logger.describe_failure(&pre_err).unwrap_or(pre_err);
-            logger.log(LogLevel::Error, "failure during PreRestart", Some(FailureCause::from(pre_err)), None);
-          }
-        }
+        let target = ctx.take_behavior_on_failure().or_else(|| failed_behavior.cloned());
+        self.signal_pre_restart_and_log(ctx, target, count_for_log, &error);
         self.prepare_restart(ctx, true)
       },
     }
