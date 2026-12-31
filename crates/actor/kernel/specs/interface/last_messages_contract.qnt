@@ -22,6 +22,13 @@
 // sender of that too (`Actor.scala:518`, `../pattern/PipeToSupport.scala:31`), but
 // nothing says when it comes. Here the reply comes once everybody who watches the actor
 // has been told.
+//
+// CAUTION (2026-12-31, #2480): Pekko clears actor fields last in `finishTerminate`
+// (`dungeon/FaultHandling.scala:274`, `ActorCell.scala:737-745`) where JVM GC runs zero
+// user code; Rust drops the actor value (`behavior`, `stack`, `props`, `stash`,
+// `failed_message`) immediately after `post_stop` and before closing the mailbox or
+// notifying the parent and watchers so RAII destructors run under the failure catcher
+// and finish before `Terminated` (`docs/pekko-differences/2480-actor-value-drop-before-parent-notification.yaml`).
 module last_messages {
   // What happens at a step, for the replay (`mbt::actionTaken` as a sum type).
   type Input =

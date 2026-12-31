@@ -43,6 +43,8 @@ type Tasks = Arc<Mutex<VecDeque<Runnable>>>;
 pub(super) enum Handling {
   Keep,
   Refuse,
+  /// Calls the test back and refuses the ticket then.
+  RefuseAfter(Box<dyn FnOnce() + Send>),
   /// Drops the ticket and calls the test back.
   Call(Box<dyn FnOnce() + Send>),
 }
@@ -79,6 +81,10 @@ impl DispatcherExecutor for HeldPool {
     match handling {
       | None | Some(Handling::Keep) => self.tasks.lock().unwrap().push_back(task),
       | Some(Handling::Refuse) => return Err(RejectedExecution::new(task).into()),
+      | Some(Handling::RefuseAfter(call)) => {
+        call();
+        return Err(RejectedExecution::new(task).into());
+      },
       | Some(Handling::Call(call)) => call(),
     }
     Ok(())
