@@ -1,0 +1,9 @@
+{
+  "spec": "crates/remote/adaptor-std/specs/interface/std_bound_listener_contract.qnt",
+  "main": "std_bound_listener_contract",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 60,
+  "full_max_steps": 12,
+  "full_timeout_sec": 120
+}
