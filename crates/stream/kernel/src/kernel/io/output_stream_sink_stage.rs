@@ -186,14 +186,12 @@ impl SinkStage for OutputStreamSinkStage {
     logic.set_post_stop_fallible(move || {
       stop.run(|state| {
         let closed = match state.stream.take() {
-          // The original closes only after a successful flush (`OutputStreamGraphStage.scala:89-93`);
-          // close is tried after a failed flush too so a custom port is not left open, and the
-          // flush failure stays the outcome.
-          | Some(mut stream) => {
-            let flushed = port_call(|| stream.flush());
-            let closed = close_port(stream, |stream| stream.close());
-            flushed.and(closed)
-          },
+          // A failed flush skips `close`, as both stand in one `try` (`OutputStreamGraphStage.scala:88-99`).
+          // The port is dropped all the same.
+          | Some(stream) => close_port(stream, |stream| {
+            stream.flush()?;
+            stream.close()
+          }),
           | None => Ok(()),
         };
         match closed {

@@ -327,7 +327,7 @@ impl BlockingByteSinkPort for FlushFailingSink {
 }
 
 #[test]
-fn output_stream_sink_closes_the_stream_after_a_failed_flush() {
+fn output_stream_sink_leaves_the_stream_open_after_a_failed_flush() {
   let closed = Arc::new(AtomicBool::new(false));
   let flag = closed.clone();
   let sink = OutputStreamSinkStage::new(
@@ -342,7 +342,8 @@ fn output_stream_sink_closes_the_stream_after_a_failed_flush() {
   );
   probe.run_until_idle();
   assert!(future.value().expect("completed").is_err(), "the flush failure is the outcome");
-  assert!(closed.load(Ordering::SeqCst), "close runs even though flush failed");
+  assert!(!closed.load(Ordering::SeqCst), "a failed flush skips the call of close");
+  assert_eq!(Arc::strong_count(&closed), 2, "only the test and the factory are left: the port was dropped");
 }
 
 struct ClosePanicking;
