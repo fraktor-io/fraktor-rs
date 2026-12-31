@@ -37,7 +37,7 @@ use fraktor_stream_kernel::kernel::{
   io::IllegalArgumentError,
   operators::{
     sink::{ForeachSink, SinkCompletion},
-    FlowStage, SinkStage, TypedFlowStage,
+    FlowStage, MapStage, SinkStage, TypedFlowStage,
   },
   shape::{Inlet, InletId, Outlet, OutletId},
   stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
@@ -59,6 +59,8 @@ const SPEC: &str = "specs/interface/sub_flow_group_by_contract.qnt";
 
 const ELEM_KEY0: u32 = 10;
 const ELEM_KEY1: u32 = 11;
+/// Has key 0, and the operator inside the substream fails on it.
+const ELEM_FAILING0: u32 = 20;
 const ELEM_NULL_KEY: u32 = 90;
 const ELEM_KEY_ERROR: u32 = 99;
 
@@ -74,6 +76,10 @@ const RUNS: &[(&str, usize)] = &[
   ("sinkEachMaterializesPerSubstreamTest", 4),
   ("sinkEachFailsEachSubstreamTest", 4),
   ("downstreamCancelCancelsUpstreamTest", 2),
+  ("sinkEachHidesEnclosingSupervisionTest", 6),
+  ("sinkEachKeepsNestedSupervisionTest", 5),
+  ("mergeCarriesEnclosingSupervisionTest", 3),
+  ("nestedSupervisionWinsInMergeTest", 3),
 ];
 
 const MUTANTS: &[Mutant<'_>] = &[
@@ -87,14 +93,14 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "BugExceedingBudgetAllowsExtraKey",
     run: "exceedingMaxSubstreamsFailsTest",
-    edits: &[("    } else if (usedBudget(state) >= state.maxSubstreams) {\n      if (state.resuming) {\n        state' = {\n          maxSubstreams: state.maxSubstreams,\n          recreate: state.recreate,\n          subTake: state.subTake,\n          resuming: state.resuming,\n          mode: state.mode,\n          phase: Open,\n          sub0: state.sub0,\n          sub1: state.sub1,\n          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped + 1,\n          upstreamCancelled: false,\n        }\n      } else {\n        state' = {\n          maxSubstreams: state.maxSubstreams,\n          recreate: state.recreate,\n          subTake: state.subTake,\n          resuming: state.resuming,\n          mode: state.mode,\n          phase: FailedTooMany,\n          sub0: state.sub0,\n          sub1: state.sub1,\n          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped,\n          upstreamCancelled: true,\n        }\n      }\n    } else {\n      val nextSub1 =", "    } else if (false) {\n      state' = state\n    } else {\n      val nextSub1 =")],
+    edits: &[("    } else if (usedBudget(state) >= state.maxSubstreams) {\n      if (state.resuming) {\n        state' = {\n          maxSubstreams: state.maxSubstreams,\n          recreate: state.recreate,\n          subTake: state.subTake,\n          resuming: state.resuming,\n          mode: state.mode,\n          nested: state.nested,\n          failedSubstreams: state.failedSubstreams,\n          phase: Open,\n          sub0: state.sub0,\n          sub1: state.sub1,\n          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped + 1,\n          upstreamCancelled: false,\n        }\n      } else {\n        state' = {\n          maxSubstreams: state.maxSubstreams,\n          recreate: state.recreate,\n          subTake: state.subTake,\n          resuming: state.resuming,\n          mode: state.mode,\n          nested: state.nested,\n          failedSubstreams: state.failedSubstreams,\n          phase: FailedTooMany,\n          sub0: state.sub0,\n          sub1: state.sub1,\n          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped,\n          upstreamCancelled: true,\n        }\n      }\n    } else {\n      val nextSub1 =", "    } else if (false) {\n      state' = state\n    } else {\n      val nextSub1 =")],
     violates: ("budgetRespected", "sendKey1"),
     diverges: "exceedingMaxSubstreamsFailsTest step 2 SendKey1.count1: expected 1, got 0",
   },
   Mutant {
     name: "BugZeroMaxEmitsElement",
     run: "maxSubstreamsZeroResumesTest",
-    edits: &[("          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped + 1,\n          upstreamCancelled: false,\n        }\n      } else {\n        state' = {\n          maxSubstreams: state.maxSubstreams,\n          recreate: state.recreate,\n          subTake: state.subTake,\n          resuming: state.resuming,\n          mode: state.mode,\n          phase: FailedTooMany,\n          sub0: state.sub0,\n          sub1: state.sub1,\n          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped,\n          upstreamCancelled: true,\n        }\n      }\n    } else {\n      val nextSub0 =", "          count0: state.count0 + 1,\n          count1: state.count1,\n          emitted: state.emitted + 1,\n          dropped: state.dropped,\n          upstreamCancelled: false,\n        }\n      } else {\n        state' = {\n          maxSubstreams: state.maxSubstreams,\n          recreate: state.recreate,\n          subTake: state.subTake,\n          resuming: state.resuming,\n          mode: state.mode,\n          phase: FailedTooMany,\n          sub0: state.sub0,\n          sub1: state.sub1,\n          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped,\n          upstreamCancelled: true,\n        }\n      }\n    } else {\n      val nextSub0 =")],
+    edits: &[("          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped + 1,\n          upstreamCancelled: false,\n        }\n      } else {\n        state' = {\n          maxSubstreams: state.maxSubstreams,\n          recreate: state.recreate,\n          subTake: state.subTake,\n          resuming: state.resuming,\n          mode: state.mode,\n          nested: state.nested,\n          failedSubstreams: state.failedSubstreams,\n          phase: FailedTooMany,\n          sub0: state.sub0,\n          sub1: state.sub1,\n          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped,\n          upstreamCancelled: true,\n        }\n      }\n    } else {\n      val nextSub0 =", "          count0: state.count0 + 1,\n          count1: state.count1,\n          emitted: state.emitted + 1,\n          dropped: state.dropped,\n          upstreamCancelled: false,\n        }\n      } else {\n        state' = {\n          maxSubstreams: state.maxSubstreams,\n          recreate: state.recreate,\n          subTake: state.subTake,\n          resuming: state.resuming,\n          mode: state.mode,\n          nested: state.nested,\n          failedSubstreams: state.failedSubstreams,\n          phase: FailedTooMany,\n          sub0: state.sub0,\n          sub1: state.sub1,\n          count0: state.count0,\n          count1: state.count1,\n          emitted: state.emitted,\n          dropped: state.dropped,\n          upstreamCancelled: true,\n        }\n      }\n    } else {\n      val nextSub0 =")],
     violates: ("zeroMaxNeverEmits", "sendKey0"),
     diverges: "maxSubstreamsZeroResumesTest step 1 SendKey0.count0: expected 1, got 0",
   },
@@ -111,6 +117,27 @@ const MUTANTS: &[Mutant<'_>] = &[
     edits: &[("phase: Cancelled,\n      sub0: state.sub0,\n      sub1: state.sub1,\n      count0: state.count0,\n      count1: state.count1,\n      emitted: state.emitted,\n      dropped: state.dropped,\n      upstreamCancelled: true,", "phase: Cancelled,\n      sub0: state.sub0,\n      sub1: state.sub1,\n      count0: state.count0,\n      count1: state.count1,\n      emitted: state.emitted,\n      dropped: state.dropped,\n      upstreamCancelled: false,")],
     violates: ("failureCancelsUpstream", "downstreamCancel"),
     diverges: "downstreamCancelCancelsUpstreamTest step 1 DownstreamCancel.upstreamCancelled: expected false, got true",
+  },
+  Mutant {
+    name: "BugSinkEachCarriesEnclosingSupervision",
+    run: "sinkEachHidesEnclosingSupervisionTest",
+    edits: &[("| Unset => s.mode != SinkEach and s.resuming", "| Unset => s.resuming")],
+    violates: ("sinkEachHidesEnclosingSupervision", "sendFailing0"),
+    diverges: "sinkEachHidesEnclosingSupervisionTest step 3 SendFailing0.failedSubstreams: expected 0, got 1",
+  },
+  Mutant {
+    name: "BugMergeHidesEnclosingSupervision",
+    run: "mergeCarriesEnclosingSupervisionTest",
+    edits: &[("| Unset => s.mode != SinkEach and s.resuming", "| Unset => false")],
+    violates: ("mergeCarriesEnclosingSupervision", "sendFailing0"),
+    diverges: "mergeCarriesEnclosingSupervisionTest step 2 SendFailing0.phase: expected {\"tag\":\"FailedInSubstream\"}, got {\"tag\":\"Open\"}",
+  },
+  Mutant {
+    name: "BugEnclosingSupervisionWins",
+    run: "nestedSupervisionWinsInMergeTest",
+    edits: &[("| Stops => false", "| Stops => s.resuming")],
+    violates: ("nestedSupervisionWins", "sendFailing0"),
+    diverges: "nestedSupervisionWinsInMergeTest step 2 SendFailing0.phase: expected {\"tag\":\"Open\"}, got {\"tag\":\"FailedInSubstream\"}",
   },
 ];
 
@@ -134,6 +161,10 @@ const SHARED_SINK: &[(&str, &str)] = &[
   ("sinkEachFailsEachSubstreamTest", "step 2 SendKey1.sinks: expected 2, got 1"),
 ];
 
+/// The run of `to(sink)` under a resuming graph, when the substreams see the strategy of that graph.
+const CARRIED_SUPERVISION: &[(&str, &str)] =
+  &[("sinkEachHidesEnclosingSupervisionTest", "step 3 SendFailing0.failedSubstreams: expected 1, got 0")];
+
 /// What a negative control breaks in the substreams of `to(sink)`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SinkFault {
@@ -141,6 +172,8 @@ enum SinkFault {
   MissedEnd,
   /// Both keys share one substream, and so one materialization of the sink.
   SharedSink,
+  /// The substreams see the supervision strategy of the enclosing graph.
+  CarriedSupervision,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -160,7 +193,27 @@ enum Phase {
   FailedKeyError,
   FailedTooMany,
   FailedUpstream,
+  FailedInSubstream,
   Cancelled,
+}
+
+/// The supervision strategy that the attributes of the sub-flow itself name.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(tag = "tag")]
+enum Nested {
+  Unset,
+  Stops,
+  Resumes,
+}
+
+impl Nested {
+  fn attributes(self) -> Attributes {
+    match self {
+      | Self::Unset => Attributes::none(),
+      | Self::Stops => Attributes::supervision_strategy(SupervisionDecider::stopping()),
+      | Self::Resumes => Attributes::supervision_strategy(SupervisionDecider::resuming()),
+    }
+  }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -176,6 +229,7 @@ enum SubState {
 #[serde(rename_all = "camelCase")]
 struct ModelState {
   mode: Mode,
+  failed_substreams: usize,
   phase: Phase,
   sub0: SubState,
   sub1: SubState,
@@ -193,6 +247,8 @@ struct Seen {
   count1: usize,
   emitted: usize,
   upstream_cancelled: bool,
+  /// The sinks of `SubFlow::to` whose substream has failed on its own.
+  failed_substreams: usize,
   /// The sinks that `SubFlow::to` has materialized: one for each substream that has been opened.
   sinks: usize,
 }
@@ -206,6 +262,7 @@ impl From<ModelState> for Seen {
       count1: model.count1,
       emitted: model.emitted,
       upstream_cancelled: model.upstream_cancelled,
+      failed_substreams: model.failed_substreams,
       sinks: if model.mode == Mode::SinkEach { opened } else { 0 },
     }
   }
@@ -221,6 +278,17 @@ impl fmt::Display for KeyFail {
 }
 
 impl Error for KeyFail {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SubstreamFail;
+
+impl fmt::Display for SubstreamFail {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("the operator inside the substream failed")
+  }
+}
+
+impl Error for SubstreamFail {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct UpstreamBoom;
@@ -243,6 +311,8 @@ fn failed_phase(error: &StreamError) -> Phase {
     Phase::FailedTooMany
   } else if error.downcast_ref::<UpstreamBoom>().is_some() {
     Phase::FailedUpstream
+  } else if error.downcast_ref::<SubstreamFail>().is_some() {
+    Phase::FailedInSubstream
   } else {
     panic!("no phase of the model fails with {error:?}")
   }
@@ -411,6 +481,7 @@ struct GroupedDriver {
   counting: CountingSink,
   cancel_cb: Arc<Mutex<Option<AsyncCallback<()>>>>,
   mode: Mode,
+  nested: Nested,
   /// The completions of the sinks that `SubFlow::to` has materialized, one per substream.
   sink_completions: SinkCompletions,
   sink_fault: Option<SinkFault>,
@@ -427,6 +498,7 @@ impl GroupedDriver {
       counting: CountingSink::new(),
       cancel_cb: Arc::new(Mutex::new(None)),
       mode: Mode::MergeAll,
+      nested: Nested::Unset,
       sink_completions: SinkCompletions::default(),
       sink_fault: None,
     }
@@ -440,7 +512,13 @@ impl GroupedDriver {
 
   fn apply_subflow_ops<P>(&self, mut sub: SubFlow<P, u32, u32>, sub_take: usize) -> SubFlow<P, u32, u32> {
     sub = sub.named("groupSubFlow").add_attributes(Attributes::none()).with_attributes(Attributes::none());
-    sub = sub.map(|x| x);
+    sub = sub
+      .map(|x| x)
+      .via_stage(MapStage::try_new(|elem| if elem == ELEM_FAILING0 { Err(SubstreamFail) } else { Ok(elem) }))
+      .add_attributes(self.nested.attributes());
+    if self.sink_fault == Some(SinkFault::CarriedSupervision) {
+      sub = sub.add_attributes(Nested::Resumes.attributes());
+    }
     if sub_take > 0 {
       sub = sub.take(i64::try_from(sub_take).expect("take count"));
     }
@@ -576,15 +654,22 @@ impl GroupedDriver {
     runnable.run(&self.system.materializer).expect("a running graph");
   }
 
-  /// What the sinks of the substreams have been told: `Open` until every one of them has ended.
-  fn sink_each_phase(&self) -> Phase {
+  /// How each sink of a substream has ended, or `None` while it runs.
+  fn sink_ends(&self) -> Vec<Option<Phase>> {
     let completions = self.sink_completions.lock().expect("sink completions");
-    let ends: Option<Vec<Phase>> = completions
+    completions
       .iter()
       .map(|completion| {
         completion.value().map(|end| end.map_or_else(|error| failed_phase(&error), |()| Phase::Completed))
       })
-      .collect();
+      .collect()
+  }
+
+  /// What the sinks of the substreams have been told: `Open` until every one of them has ended. A
+  /// substream that failed on its own says nothing about the stream.
+  fn sink_each_phase(&self) -> Phase {
+    let ends: Option<Vec<Phase>> =
+      self.sink_ends().into_iter().filter(|end| *end != Some(Phase::FailedInSubstream)).collect();
     match ends.as_deref() {
       | None | Some([]) => Phase::Open,
       | Some([first, others @ ..]) => {
@@ -607,6 +692,7 @@ impl GroupedDriver {
       count1: self.counting.count1.load(Ordering::SeqCst),
       emitted: self.counting.emitted.load(Ordering::SeqCst),
       upstream_cancelled,
+      failed_substreams: self.sink_ends().iter().filter(|end| **end == Some(Phase::FailedInSubstream)).count(),
       sinks: self.sink_completions.lock().expect("sink completions").len(),
     }
   }
@@ -674,6 +760,7 @@ impl ReplayDriver for GroupedDriver {
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     match step.action_taken() {
       | "Begin" => {
+        self.nested = pick(step, "nested");
         self.begin(
           pick(step, "maxSubstreams"),
           pick(step, "recreate"),
@@ -684,6 +771,7 @@ impl ReplayDriver for GroupedDriver {
       },
       | "SendKey0" => self.upstream.act(Act::Give(ELEM_KEY0)),
       | "SendKey1" => self.upstream.act(Act::Give(ELEM_KEY1)),
+      | "SendFailing0" => self.upstream.act(Act::Give(ELEM_FAILING0)),
       | "SendNullKey" => self.upstream.act(Act::Give(ELEM_NULL_KEY)),
       | "SendKeyError" => self.upstream.act(Act::Give(ELEM_KEY_ERROR)),
       | "UpstreamComplete" => self.upstream.act(Act::Complete),
@@ -749,7 +837,11 @@ fn sub_flow_group_by_port_ops_replays_the_runs() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn sub_flow_group_by_rejects_the_mutants() {
   assert_rejects_mutants(SPEC, MUTANTS, || GroupedDriver::new(Front::Source, false));
-  for (fault, runs) in [(SinkFault::MissedEnd, MISSED_SINK_END), (SinkFault::SharedSink, SHARED_SINK)] {
+  for (fault, runs) in [
+    (SinkFault::MissedEnd, MISSED_SINK_END),
+    (SinkFault::SharedSink, SHARED_SINK),
+    (SinkFault::CarriedSupervision, CARRIED_SUPERVISION),
+  ] {
     for (front, threads) in [(Front::Source, false), (Front::Flow, true), (Front::PortOps, false)] {
       assert_rejects_run_mutants(SPEC, runs, || GroupedDriver::with_sink_fault(fault, front, threads));
     }
