@@ -1,0 +1,215 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "source_finders_contract/aStageBehindTheSourceHidesItTest": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/aStageBehindTheSourceHidesItTest.itf.json",
+      "kind": "test",
+      "test": "aStageBehindTheSourceHidesItTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "30e74642c64a03b496f214d2c897b8835ff29a12a57ad553d98ada2b78abe344"
+    },
+    "source_finders_contract/anAsyncBoundaryKeepsTheTagTest": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/anAsyncBoundaryKeepsTheTagTest.itf.json",
+      "kind": "test",
+      "test": "anAsyncBoundaryKeepsTheTagTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "1361e5a0e4529581587743505e7df5b43fc8e4831aed1e7c99cfda739cf49edb"
+    },
+    "source_finders_contract/anIslandHoldsEveryStageTest": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/anIslandHoldsEveryStageTest.itf.json",
+      "kind": "test",
+      "test": "anIslandHoldsEveryStageTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "9355a02d0d54feda7d201b94909b25af07b698861877dca6c50be13ad4c6d892"
+    },
+    "source_finders_contract/anIslandOutlivesAnotherValueTest": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/anIslandOutlivesAnotherValueTest.itf.json",
+      "kind": "test",
+      "test": "anIslandOutlivesAnotherValueTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "456434d56648099250e4ccd66f3e71a27afc9ecf51e0253a5db6ec433d5b8cd5"
+    },
+    "source_finders_contract/anIslandOutlivesItsAttributesTest": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/anIslandOutlivesItsAttributesTest.itf.json",
+      "kind": "test",
+      "test": "anIslandOutlivesItsAttributesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "fb81b7f7222adce2da5dc30c7ef7a9c8a6fb7b29f3876bb70452a2e584ca54d6"
+    },
+    "source_finders_contract/anIslandStaysWithItsStageTest": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/anIslandStaysWithItsStageTest.itf.json",
+      "kind": "test",
+      "test": "anIslandStaysWithItsStageTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "0fdb8d49bae60510e72108c09aed8306be9ba6b314813ed8d0d656aab0a1ce36"
+    },
+    "source_finders_contract/anIterableIsFoundTest": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/anIterableIsFoundTest.itf.json",
+      "kind": "test",
+      "test": "anIterableIsFoundTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "3e3a12672562cdc66c815e4d9c88c48256daa2406c217624b22829b55daf1d8e"
+    },
+    "source_finders_contract/anotherSourceIsNotFoundTest": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/anotherSourceIsNotFoundTest.itf.json",
+      "kind": "test",
+      "test": "anotherSourceIsNotFoundTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "db4f1448926f2d9b952a4cc124ca359203ba3a5c9238f0c58e038d0a30da0ae5"
+    },
+    "source_finders_contract/mutant/BugANameHidesTheStage": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/mutant/BugANameHidesTheStage.itf.json",
+      "kind": "test",
+      "test": "sourceSingleIsFoundTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "5a404ba30f5dad960a523b33db4f9f3fefc08da6d3478e343c379ed3ae1051c5"
+    },
+    "source_finders_contract/mutant/BugASourceMadeOfEmptyIsEmpty": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/mutant/BugASourceMadeOfEmptyIsEmpty.itf.json",
+      "kind": "test",
+      "test": "sourceEmptyIsFoundTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "bb0226f9ff556bc80b7aa52df1234b66884abe8e6832f7409f867c5d26f72bc9"
+    },
+    "source_finders_contract/mutant/BugASourceWithAnotherValueIsFound": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/mutant/BugASourceWithAnotherValueIsFound.itf.json",
+      "kind": "test",
+      "test": "sourceSingleIsFoundTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "a8decbc820477f452424c29422f646d73ce2787d04c239df4379df286fa89d1c"
+    },
+    "source_finders_contract/mutant/BugAnAsyncSourceHasNoIsland": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/mutant/BugAnAsyncSourceHasNoIsland.itf.json",
+      "kind": "test",
+      "test": "anIslandOutlivesItsAttributesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "9a22dfd595db9c9b7d5da267503bb95adeb507775b45984b92efcd06e6021d38"
+    },
+    "source_finders_contract/mutant/BugAnAsyncSourceIsFound": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/mutant/BugAnAsyncSourceIsFound.itf.json",
+      "kind": "test",
+      "test": "sourceFailedIsFoundTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "61445d9eb798363ed12399436243b62e564360d333c4fa038b10827bc9caf1b1"
+    },
+    "source_finders_contract/mutant/BugAnyStageIsPresented": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/mutant/BugAnyStageIsPresented.itf.json",
+      "kind": "test",
+      "test": "anotherSourceIsNotFoundTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "558cefc22e551f77e09e8f897b3e67f82e2357b1e5d256cca059d2daa89cf3ec"
+    },
+    "source_finders_contract/mutant/BugTheIslandLeavesWithItsAttributes": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/mutant/BugTheIslandLeavesWithItsAttributes.itf.json",
+      "kind": "test",
+      "test": "anIslandOutlivesItsAttributesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "6ee659e756cc00477a461205c7be52bcfa688ad01e34d4f98558c0747413f659"
+    },
+    "source_finders_contract/mutant/BugTheLastTagWins": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/mutant/BugTheLastTagWins.itf.json",
+      "kind": "test",
+      "test": "theFirstIslandStaysTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "5efbb9cc44229094c63f4598a088bbece1ffaf80f2de2d2a9769987f0ffa78fc"
+    },
+    "source_finders_contract/sourceEmptyIsFoundTest": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/sourceEmptyIsFoundTest.itf.json",
+      "kind": "test",
+      "test": "sourceEmptyIsFoundTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "d548eb8ec075e99b09fbc6b4b618c40532e4cf68283d19f0beef3833d120c39e"
+    },
+    "source_finders_contract/sourceEmptyWithAnotherValueIsNotFoundTest": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/sourceEmptyWithAnotherValueIsNotFoundTest.itf.json",
+      "kind": "test",
+      "test": "sourceEmptyWithAnotherValueIsNotFoundTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "3d012d87329652a66f4b4b178b11f0abb165208d1810858b0117232110a215b6"
+    },
+    "source_finders_contract/sourceFailedIsFoundTest": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/sourceFailedIsFoundTest.itf.json",
+      "kind": "test",
+      "test": "sourceFailedIsFoundTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "84c7ea0b2307b456af2bd2be1a8492ea3b6d0ef9c2f04b75aafa8054f1239bea"
+    },
+    "source_finders_contract/sourceSingleIsFoundTest": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/sourceSingleIsFoundTest.itf.json",
+      "kind": "test",
+      "test": "sourceSingleIsFoundTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "3afd45993d14b67b7ea23e76666bb3e37d6b0ad309a15cfb0fb96ba9cb7db0f7"
+    },
+    "source_finders_contract/theFirstIslandStaysTest": {
+      "spec": "crates/stream/kernel/specs/interface/source_finders_contract.qnt",
+      "trace": "itf-cache/traces/source_finders_contract/theFirstIslandStaysTest.itf.json",
+      "kind": "test",
+      "test": "theFirstIslandStaysTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b0a724a390a70ced227607e45c848ecce3e654cdf4dc19175070ae897d79d1c4",
+      "itf_json_hash": "c9136f199fadf023b43134e11bf38a9f64cd870b34c0c16ad6f6dc3965ea9670"
+    }
+  }
+}

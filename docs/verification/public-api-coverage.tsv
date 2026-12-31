@@ -2558,6 +2558,7 @@ pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::is_po
 pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::shell_event_limit(&self) -> u32	stream-sub-fusing-boundary
 pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::with_input_buffer_max(mut self, input_buffer_max: u32) -> Self	stream-sub-fusing-boundary
 pub const fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::attributes(&self) -> &Attributes	stream-subgraph-attributes
+pub const fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::traversal(&self) -> &Traversal	stream-source-finders
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Detacher::new() -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::attributes(&self) -> &Attributes	stream-subgraph-attributes
 pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::is_type_preserving_fan_out(&self) -> bool	stream-sink-combinators
@@ -2653,6 +2654,8 @@ pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::f
 pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::failing_materialization(error: StreamError) -> Self	stream-operator-builders-pending
 pub const fn fraktor_stream_kernel::kernel::operators::sink::CountSink::new() -> Self	stream-sink-combinators
 pub const fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage::new() -> Self	stream-switch-map
+pub const fn fraktor_stream_kernel::kernel::operators::value_presented::FailedSource::failure(&self) -> &StreamError	stream-source-finders
+pub const fn fraktor_stream_kernel::kernel::operators::value_presented::SingleSource::elem(&self) -> &T	stream-source-finders
 pub const fn fraktor_stream_kernel::kernel::operators::windowing::IntersperseStage::new(start: Option<T>, inject: T, end: Option<T>) -> Self	stream-window-limit-ops
 pub const fn fraktor_stream_kernel::kernel::shape::BidiShape::bottom(&self) -> &FlowShape<I2, O2>	stream-bidi-identity
 pub const fn fraktor_stream_kernel::kernel::shape::BidiShape::new(top: FlowShape<I1, O1>, bottom: FlowShape<I2, O2>) -> Self	stream-bidi-identity
@@ -2716,12 +2719,15 @@ pub const fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::PrefixAn
 pub const fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::restarting() -> Self	stream-built-in-deciders
 pub const fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::resuming() -> Self	stream-built-in-deciders
 pub const fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::stopping() -> Self	stream-built-in-deciders
+pub const fn fraktor_stream_kernel::kernel::traversal::IslandTag::name(self) -> &'static str	stream-source-finders
+pub const fn fraktor_stream_kernel::kernel::traversal::IslandTag::new(name: &'static str) -> Self	stream-source-finders
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::global_offset(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::last_wire_locality(&self) -> Option<WireLocality>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::wired_count(&self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::Traversal::is_rewired_first_to(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::Traversal::linear_default_offset(&self) -> isize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::is_complete(&self) -> bool	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::is_empty_source<T, M>(graph: &GraphFragment<Outlet<T>, M>) -> bool	stream-source-finders
 pub const fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::is_rewired_first_to(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::linear() -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::linear_default_offset(&self) -> isize	gap-stream-runtime
@@ -3043,6 +3049,7 @@ pub const fraktor_stream_kernel::kernel::graph_ops::zip_unzip::tuple_junction::E
 pub const fraktor_stream_kernel::kernel::hub::partition::PartitionHub::DEFAULT_BUFFER_SIZE: usize	stream-partition-hub
 pub const fraktor_stream_kernel::kernel::materializer::MaterializerSettings::CREATION_TIMEOUT_PATH: &str	stream-system-materializer-guardian
 pub const fraktor_stream_kernel::kernel::materializer::MaterializerSettings::STAGE_ERRORS_DEFAULT_LOG_LEVEL_PATH: &str	stream-stage-error-log
+pub const fraktor_stream_kernel::kernel::traversal::IslandTag::GRAPH_STAGE: Self	stream-source-finders
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::EMPTY: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::JSON_DOCUMENT: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::LARGE: &'static str	data-value
@@ -3740,6 +3747,7 @@ pub enum fraktor_stream_kernel::kernel::io::tls::TlsInbound	stream-io-tls
 pub enum fraktor_stream_kernel::kernel::materializer::InterpreterSnapshot	stream-snapshot-collection
 pub enum fraktor_stream_kernel::kernel::materializer::SystemMaterializerError	data-value
 pub enum fraktor_stream_kernel::kernel::operators::OverflowStrategy	gap-stream-runtime
+pub enum fraktor_stream_kernel::kernel::operators::value_presented::ValuePresentedSource<T>	stream-source-finders
 pub enum fraktor_stream_kernel::kernel::stage::CancellationStrategy	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::stage_actor::StageActorError	data-value
 pub enum fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorCommand	stream-stage-actor
@@ -8596,6 +8604,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::async_boundary(s
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::create(block: impl FnOnce(&mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>) -> Result<Self, GraphWiringError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::from_partial(mut partial: PartialGraph<S, M>) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::from_stage<G: GraphStage<Shape = S, Mat = M>>(stage: impl Into<StageRef<G>>) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::make_island(mut self, tag: IslandTag) -> Self	stream-source-finders
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::map_materialized_value<N: Send + 'static>(self, map: impl Fn(M) -> N + Send + Sync + 'static) -> GraphFragment<S, N>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::named(self, name: impl Into<String>) -> Self	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::new(block: impl FnOnce(&mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>) -> Self	stream-blueprint-reuse
@@ -8616,7 +8625,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::is_completed(&self
 pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::island_count(&self) -> usize	stream-graph-dsl-async-islands
 pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::step_island(&mut self, index: usize, input_limit: usize, event_limit: usize) -> usize	stream-graph-dsl-async-islands
 pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::try_abort(&mut self, error: StreamError)	stream-graph-dsl-async-islands
-pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::add_attributes(mut self, attributes: Attributes) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::add_attributes(self, attributes: Attributes) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::async_boundary(self) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::create(block: impl FnOnce(&mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>) -> Result<Self, GraphWiringError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::inlet_count(&self) -> usize	gap-stream-runtime
@@ -8950,6 +8959,11 @@ pub fn fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMa
 pub fn fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatStage::new<F, I>(create: impl Fn() -> F + Send + Sync + 'static) -> Self where F: FnMut(In) -> I + Send + 'static, I: IntoIterator<Item = Out>, I::IntoIter: Send + 'static	stream-stateful-map-concat
 pub fn fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatStage::try_new<F, I, E>(create: impl Fn() -> F + Send + Sync + 'static) -> Self where F: FnMut(In) -> Result<I, E> + Send + 'static, I: IntoIterator<Item = Result<Out, E>>, I::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-stateful-map-concat
 pub fn fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatStage::with_accumulator<A>(factory: impl Fn() -> A + Send + Sync + 'static) -> Self where A: StatefulMapConcatAccumulator<In, Out> + 'static	stream-stateful-map-concat
+pub fn fraktor_stream_kernel::kernel::operators::value_presented::EmptySource::graph() -> GraphFragment<Outlet<T>, NotUsed>	stream-source-finders
+pub fn fraktor_stream_kernel::kernel::operators::value_presented::FailedSource::new(failure: StreamError) -> Self	stream-source-finders
+pub fn fraktor_stream_kernel::kernel::operators::value_presented::IterableSource::elements(&self) -> &[T]	stream-source-finders
+pub fn fraktor_stream_kernel::kernel::operators::value_presented::IterableSource::new(elements: Vec<T>) -> Self	stream-source-finders
+pub fn fraktor_stream_kernel::kernel::operators::value_presented::SingleSource::new(elem: T) -> Self	stream-source-finders
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage::new(key: impl Fn(&T) -> K + Send + Sync + 'static, max_weight: u64, cost: impl Fn(&T) -> u64 + Send + Sync + 'static) -> Self	stream-window-limit-ops
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage::try_new(min_weight: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static) -> Result<Self, IllegalArgumentError> where T: fmt::Display	stream-grouped-weighted
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage::try_with_describe(min_weight: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static, describe: fn (&T) -> String) -> Result<Self, IllegalArgumentError>	stream-grouped-weighted
@@ -9150,7 +9164,10 @@ pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::add_mat_compo
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::atomic(module_id: usize, inlets: usize, outlets: usize, factory: impl Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError> + Send + Sync + 'static) -> Self	stream-traversal-phase-island
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::build_traversal(&self) -> Result<Traversal, StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::complete(&mut self) -> Result<(), StreamError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::get_single_source<T: 'static, M: Send + 'static>(graph: &GraphFragment<Outlet<T>, M>) -> Option<StageRef<SingleSource<T>>>	stream-source-finders
+pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::get_value_presented_source<T: 'static, M: Send + 'static>(graph: &GraphFragment<Outlet<T>, M>) -> Option<ValuePresentedSource<T>>	stream-source-finders
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::import_steps(&mut self, mut other: Self)	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::make_island(&mut self, tag: IslandTag)	stream-source-finders
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::push_atomic(&mut self, module_id: usize, inlets: usize, outlets: usize, factory: impl Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError> + Send + Sync + 'static)	stream-traversal-phase-island
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::rewire_first_to(&mut self, offset: isize) -> Result<(), StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::set_attributes(&mut self, attributes: Attributes)	gap-stream-runtime
@@ -13138,6 +13155,10 @@ pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropBuffer	gap-s
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropHead	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropTail	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::Fail	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::operators::value_presented::ValuePresentedSource::Empty(StageRef<EmptySource<T>>)	stream-source-finders
+pub fraktor_stream_kernel::kernel::operators::value_presented::ValuePresentedSource::Failed(StageRef<FailedSource<T>>)	stream-source-finders
+pub fraktor_stream_kernel::kernel::operators::value_presented::ValuePresentedSource::Iterable(StageRef<IterableSource<T>>)	stream-source-finders
+pub fraktor_stream_kernel::kernel::operators::value_presented::ValuePresentedSource::Single(StageRef<SingleSource<T>>)	stream-source-finders
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::AfterDelay { delay: Duration, and_then: CancellationStrategyKind }	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::CompleteStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::FailStage	gap-stream-runtime
@@ -13197,7 +13218,7 @@ pub fraktor_stream_kernel::kernel::substream::SubstreamEvent::Fail(StreamError)	
 pub fraktor_stream_kernel::kernel::traversal::TraversalBuilderError::Incomplete	data-value
 pub fraktor_stream_kernel::kernel::traversal::TraversalBuilderError::UnwiredOutputs { count: usize }	data-value
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::Compose { combine: ComposeFn, reverse: bool }	gap-stream-runtime
-pub fraktor_stream_kernel::kernel::traversal::TraversalStep::EnterIsland(u32)	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::traversal::TraversalStep::EnterIsland(IslandTag)	stream-source-finders
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::ExitIsland	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::MaterializeAtomic { module_id: usize, inlets: usize, outlets: usize, input_offset: isize, port_names: Arc<[PortName]>, factory: AtomicFactory }	stream-stage-handler-check
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::MaterializeSink(SinkModule)	stream-dsl-materialization
@@ -13771,6 +13792,7 @@ pub mod fraktor_stream_kernel::kernel::operators::recover	namespace
 pub mod fraktor_stream_kernel::kernel::operators::sink	namespace
 pub mod fraktor_stream_kernel::kernel::operators::stateful_map_concat	namespace
 pub mod fraktor_stream_kernel::kernel::operators::switch_map	namespace
+pub mod fraktor_stream_kernel::kernel::operators::value_presented	namespace
 pub mod fraktor_stream_kernel::kernel::operators::windowing	namespace
 pub mod fraktor_stream_kernel::kernel::shape	namespace
 pub mod fraktor_stream_kernel::kernel::stage	namespace
@@ -15322,6 +15344,10 @@ pub struct fraktor_stream_kernel::kernel::operators::sink::ForeachSink<T>	stream
 pub struct fraktor_stream_kernel::kernel::operators::sink::SinkCompletion	stream-map-async
 pub struct fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatStage<In, Out: 'static>	stream-stateful-map-concat
 pub struct fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage<T, M = NotUsed>	stream-switch-map
+pub struct fraktor_stream_kernel::kernel::operators::value_presented::EmptySource<T>	stream-source-finders
+pub struct fraktor_stream_kernel::kernel::operators::value_presented::FailedSource<T>	stream-source-finders
+pub struct fraktor_stream_kernel::kernel::operators::value_presented::IterableSource<T>	stream-source-finders
+pub struct fraktor_stream_kernel::kernel::operators::value_presented::SingleSource<T>	stream-source-finders
 pub struct fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage<T, K>	stream-window-limit-ops
 pub struct fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage<T>	stream-grouped-weighted
 pub struct fraktor_stream_kernel::kernel::operators::windowing::IntersperseStage<T>	stream-window-limit-ops
@@ -15363,6 +15389,7 @@ pub struct fraktor_stream_kernel::kernel::substream::source::SubSource<T>	stream
 pub struct fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet<T>	stream-substream-lifecycle
 pub struct fraktor_stream_kernel::kernel::supervision::SupervisionDecider	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::sync::LockCell<T>	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::traversal::IslandTag	stream-source-finders
 pub struct fraktor_stream_kernel::kernel::traversal::IslandTracking	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::traversal::Keep	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::traversal::MatValue	gap-stream-runtime
