@@ -5,11 +5,46 @@ import EdgeSession.Funs
 namespace EdgeSession.Spec
 
 open fraktor_edge_domain
+open accept.edge_accept_failure accept.edge_accept_retry
 open edge_credit_budget edge_reconnect_backoff
 open session.edge_session_state session.edge_session_event session.edge_session_error
 open offline.edge_offline_policy offline.edge_outbound_decision
 open sequence.edge_sequence sequence.edge_inbound_sequence sequence.edge_ask_sequence
 open wire.edge_payload_progress
+
+/-- `REST` of `edge_accept_failure_contract.qnt`: the steps of time that a rest takes. -/
+def acceptRestSteps : Nat := 2
+
+/-- A step of time in milliseconds, as the replay of `edge_accept_failure_contract.qnt` plays it: longer
+than half a rest, and shorter than a whole one. -/
+def acceptStepMillis : Nat := 60
+
+/-- `retryAfter` of `edge_accept_failure_contract.qnt`: only `AbortsNext` has the retry `AtOnce`. -/
+def RetriesAtOnce (failure : EdgeAcceptFailure) : Prop := failure = .ConnectionAborted
+
+/-- A rest of `millis` ends in the step `REST` and not before, as `withTime` of
+`edge_accept_failure_contract.qnt` counts it down. -/
+def EndsWithLastStep (millis : Nat) : Prop :=
+  acceptStepMillis * (acceptRestSteps - 1) < millis ∧ millis ≤ acceptStepMillis * acceptRestSteps
+
+/-- `RestTotal verdict failures rest`: a gateway that follows `verdict` rests for `rest` milliseconds in all
+when it meets `failures` one after the other. -/
+inductive RestTotal (verdict : EdgeAcceptFailure → Aeneas.Std.Result EdgeAcceptRetry) :
+    List EdgeAcceptFailure → Nat → Prop
+  | none : RestTotal verdict [] 0
+  | atOnce {failure : EdgeAcceptFailure} {later : List EdgeAcceptFailure} {rest : Nat} :
+      Aeneas.Std.WP.spec (verdict failure) (· = .AtOnce) →
+      RestTotal verdict later rest → RestTotal verdict (failure :: later) rest
+  | afterRest {failure : EdgeAcceptFailure} {later : List EdgeAcceptFailure} {rest : Nat}
+      (millis : Aeneas.Std.U32) :
+      Aeneas.Std.WP.spec (verdict failure) (· = .AfterRest millis) →
+      RestTotal verdict later rest → RestTotal verdict (failure :: later) (millis.val + rest)
+
+/-- How many of `failures` are failures of the listener, which the gateway reports. -/
+def reportCount : List EdgeAcceptFailure → Nat
+  | [] => 0
+  | .Listener :: later => reportCount later + 1
+  | .ConnectionAborted :: later => reportCount later
 
 /-- Credit budget invariant: available credits never exceed the configured capacity. -/
 def CreditBudgetInvariant (b : EdgeCreditBudget) : Prop :=

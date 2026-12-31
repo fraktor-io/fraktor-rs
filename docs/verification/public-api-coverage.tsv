@@ -1049,6 +1049,7 @@ pub const fn fraktor_edge_domain::EdgeReconnectBackoff::advance(&mut self)	edge-
 pub const fn fraktor_edge_domain::EdgeReconnectBackoff::delay_millis(&self) -> u32	edge-reconnect-backoff
 pub const fn fraktor_edge_domain::EdgeReconnectBackoff::new(min_millis: u32, max_millis: u32) -> Self	edge-reconnect-backoff
 pub const fn fraktor_edge_domain::EdgeReconnectBackoff::reset(&mut self)	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::accept::EdgeAcceptFailure::retry(self) -> EdgeAcceptRetry	edge-accept-failure
 pub const fn fraktor_edge_domain::offline::EdgeOfflinePolicy::decide(self, state: EdgeSessionState, credits: EdgeCreditBudget, queued: u16, capacity: u16) -> EdgeOutboundDecision	edge-offline-policy
 pub const fn fraktor_edge_domain::offline::EdgeOfflinePolicy::decide_offline(self, queued: u16, capacity: u16) -> EdgeOutboundDecision	edge-offline-policy
 pub const fn fraktor_edge_domain::sequence::EdgeAskSequence::accept(&mut self) -> u64	edge-ask-sequence
@@ -3343,6 +3344,8 @@ pub enum fraktor_distributed_data_domain::pruning_state::PruningState<N: Address
 pub enum fraktor_distributed_data_domain::version_vector::VersionOrdering	data-value
 pub enum fraktor_edge_adaptor_tokio::hub::EdgeDeviceEvent	edge-tokio-hub
 pub enum fraktor_edge_adaptor_tokio::hub::EdgeDisconnectPolicy	edge-tokio-hub
+pub enum fraktor_edge_domain::accept::EdgeAcceptFailure	edge-accept-failure
+pub enum fraktor_edge_domain::accept::EdgeAcceptRetry	edge-accept-failure
 pub enum fraktor_edge_domain::offline::EdgeOfflinePolicy	edge-offline-policy
 pub enum fraktor_edge_domain::offline::EdgeOutboundDecision	edge-offline-policy
 pub enum fraktor_edge_domain::session::EdgeSessionError	edge-session-domain
@@ -11143,6 +11146,10 @@ pub fraktor_edge_adaptor_tokio::hub::EdgeDeviceEvent::Connected { device_id: Edg
 pub fraktor_edge_adaptor_tokio::hub::EdgeDeviceEvent::Disconnected { device_id: EdgeDeviceId, proxy: ActorRef }	edge-tokio-hub
 pub fraktor_edge_adaptor_tokio::hub::EdgeDisconnectPolicy::KeepProxy	edge-tokio-hub
 pub fraktor_edge_adaptor_tokio::hub::EdgeDisconnectPolicy::StopProxy	edge-tokio-hub
+pub fraktor_edge_domain::accept::EdgeAcceptFailure::ConnectionAborted	edge-accept-failure
+pub fraktor_edge_domain::accept::EdgeAcceptFailure::Listener	edge-accept-failure
+pub fraktor_edge_domain::accept::EdgeAcceptRetry::AfterRest { millis: u32 }	edge-accept-failure
+pub fraktor_edge_domain::accept::EdgeAcceptRetry::AtOnce	edge-accept-failure
 pub fraktor_edge_domain::offline::EdgeOfflinePolicy::DropNewest	edge-offline-policy
 pub fraktor_edge_domain::offline::EdgeOfflinePolicy::DropOldest	edge-offline-policy
 pub fraktor_edge_domain::offline::EdgeOutboundDecision::Backpressure	edge-offline-policy
@@ -13356,6 +13363,7 @@ pub mod fraktor_distributed_data_domain::lww_register	namespace
 pub mod fraktor_distributed_data_domain::pruning_state	namespace
 pub mod fraktor_distributed_data_domain::version_vector	namespace
 pub mod fraktor_edge_adaptor_tokio::hub	edge-tokio-hub
+pub mod fraktor_edge_domain::accept	edge-accept-failure
 pub mod fraktor_edge_domain::offline	edge-offline-policy
 pub mod fraktor_edge_domain::sequence	edge-sequence
 pub mod fraktor_edge_domain::session	edge-session-domain
