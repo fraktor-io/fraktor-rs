@@ -32,7 +32,9 @@ use fraktor_actor_kernel::kernel::{
     dead_letter::DeadLetter as ClassicDeadLetter,
     logging::{Error, LogEvent},
     setup::ActorSystemSetup,
-    NoSerializationVerificationNeeded, UnhandledMessage as ClassicUnhandledMessage,
+    supervision::ActorError,
+    Actor, ActorContext as ClassicContext, NoSerializationVerificationNeeded, Props as ClassicProps,
+    UnhandledMessage as ClassicUnhandledMessage,
   },
   event::EventClass,
   message::Message,
@@ -47,12 +49,14 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_typed_kernel::{
   actor_ref::{ActorRef, ActorRefResolver},
   actor_system::ActorSystem,
+  adapter::classic::ClassicActorRefOps,
   behavior::{
     poison_pill::{PoisonPill, PoisonPillInterceptor},
     Behaviors,
   },
   eventstream::{DeadLetter, UnhandledMessage},
 };
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 /// A message that nobody can copy.
 #[derive(Debug, PartialEq)]
@@ -452,4 +456,61 @@ fn adapters_and_asks_receive_the_message_that_was_sent() {
   let mut numbers: Vec<_> = received.try_iter().collect();
   numbers.sort_unstable();
   assert_eq!(numbers, [3, 4, 5]);
+}
+
+/// Passes what it gets on to an address.
+struct Relay(ClassicActorRef);
+
+impl Actor for Relay {
+  fn receive(&mut self, _context: &mut ClassicContext<'_>, message: Message) -> Result<(), ActorError> {
+    self.0.tell(message, self.0.no_sender());
+    Ok(())
+  }
+}
+
+/// What an ask gets for the status reply `kept`, which a classic actor passes on after a serializer
+/// kept it.
+fn asked_through_a_relay(kept: StatusReply<Request>, erased: bool) -> String {
+  let setup =
+    verifying(Answer::Keeps(Message::new(kept)), |types| types.register::<StatusReply<Request>>("app.StatusReply"));
+  let mut fixture = Fixture::<Request>::new(setup);
+  let (sender, addresses) = mpsc::channel();
+  let (told, outcomes) = mpsc::channel();
+  let target = fixture.system.classic().downgrade().function_ref("target", |_, _| {});
+  let target = target.to_typed::<ActorRef<StatusReply<Request>>>();
+  let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(3));
+  let asker = Behaviors::setup(move |ctx| {
+    let (sender, told) = (sender.clone(), told.clone());
+    let request = move |reply_to: ActorRef<StatusReply<Request>>| {
+      sender.send(reply_to.classic_ref().unwrap()).unwrap();
+      reply_to
+    };
+    ctx.ask_with_status(&target, timeout, request, move |reply: Result<Request, _>| {
+      told.send(reply.map_or_else(|failure| failure.to_string(), |request| format!("{request:?}"))).unwrap();
+    });
+    Behaviors::receive_message(|()| Behaviors::same())
+  });
+  fixture.system.system_actor_of(asker, "asker").unwrap();
+  fixture.system.run_until_idle();
+  let address = addresses.try_recv().unwrap();
+  let relay = ClassicProps::new(move || Relay(address.clone()));
+  let relay = fixture.system.classic().downgrade().system_actor_of(relay, "relay").unwrap();
+  let resolver = ActorRefResolver::get(&fixture.system);
+  let path = resolver.to_serialization_format(&relay.to_typed::<StatusReply<Request>>());
+  let relay = resolver.resolve_actor_ref::<StatusReply<Request>>(&path);
+  let relay = if erased { relay.unsafe_upcast() } else { relay };
+  relay.tell(StatusReply::success(ORIGINAL));
+  fixture.system.run_until_idle();
+  outcomes.try_recv().unwrap()
+}
+
+/// The error of a reply can be shared, and its value cannot (#3872).
+#[test]
+fn an_ask_gets_the_error_of_a_kept_reply_and_a_failure_for_a_kept_value() {
+  for erased in [false, true] {
+    let failed = asked_through_a_relay(StatusReply::error_message("boho"), erased);
+    assert_eq!(failed, "boho", "erased: {erased}");
+    let value = asked_through_a_relay(StatusReply::success(DECODED), erased);
+    assert_eq!(value, "ask response payload is still shared and cannot be moved out by value", "erased: {erased}");
+  }
 }

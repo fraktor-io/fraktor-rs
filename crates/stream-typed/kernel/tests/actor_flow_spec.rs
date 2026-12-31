@@ -21,7 +21,7 @@ use std::{
   fmt::Debug,
   sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, LazyLock,
+    Arc, LazyLock, Mutex,
   },
   thread::yield_now,
   time::{Duration, Instant},
@@ -289,6 +289,26 @@ fn a_classic_status_reply_is_unwrapped_as_a_typed_one() {
   let flow = ActorFlow::ask(2, &acks, timeout(), |_: u32, to| to).unwrap();
   let replies = collect(&kit, vec![1, 2], flow, || {}).unwrap();
   assert_eq!(replies.iter().filter(|reply| reply.is_success()).count(), 2);
+  kit.shutdown_test_kit();
+}
+
+// Pekko shares each reply on the JVM, so a reply that its sender keeps is as good as any other (#3872).
+#[test]
+fn a_status_reply_that_its_sender_keeps_is_unwrapped() {
+  let mut kit = ActorTestKit::new("ActorFlowKeptStatus");
+  let kept = Arc::new(Mutex::new(Vec::new()));
+  let keeper = Arc::clone(&kept);
+  let texts = kit.spawn(Behaviors::receive_message(move |StatusAsk(s, to): StatusAsk| {
+    let value = Message::new(format!("{s}!!!"));
+    let reply = Message::new(StatusReply::success(value.clone()));
+    keeper.lock().unwrap().extend([value, reply.clone()]);
+    let to = to.classic_ref().expect("a classic reference");
+    to.tell(reply, to.no_sender());
+    Behaviors::same()
+  }));
+  let flow = ActorFlow::ask_with_status(2, &texts, timeout(), StatusAsk).unwrap();
+  assert_eq!(collect(&kit, vec!["hello".to_owned(); 3], flow, || {}).unwrap(), vec!["hello!!!"; 3]);
+  assert_eq!(kept.lock().unwrap().len(), 6);
   kit.shutdown_test_kit();
 }
 

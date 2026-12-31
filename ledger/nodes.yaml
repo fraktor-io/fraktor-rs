@@ -41844,6 +41844,9 @@ nodes:
     - test: a_classic_status_reply_is_unwrapped_as_a_typed_one
       kind: auxiliary
       reason: "Verify ActorFlow takes the StatusReply<Message> of a classic actor or remoting, as Pekko's erased StatusReply allows (#3757)."
+    - test: a_status_reply_that_its_sender_keeps_is_unwrapped
+      kind: auxiliary
+      reason: "Verify ActorFlow takes a status reply that its sender still holds, as each reply on the JVM is shared (#3872)."
   goal: null
 - id: stream-typed/src/test/java/org/apache/pekko/stream/typed/javadsl/ActorSourceSinkCompileTest.java
   name: stream-typed:ActorSourceSinkCompileTest
