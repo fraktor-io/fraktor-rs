@@ -20,7 +20,7 @@ use alloc::collections::VecDeque;
 
 use fraktor_stream_domain::lifecycle::{AddedFollowUps, FollowUpsTail};
 
-use super::Emission;
+use super::emission::Emission;
 use crate::kernel::error::StreamError;
 
 /// The emission that handles the next pull, and what `followUps` leads to from there.
