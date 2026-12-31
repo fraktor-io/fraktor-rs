@@ -121,8 +121,8 @@ impl InputStreamAdapter {
   /// # Errors
   ///
   /// Returns the number of bytes copied into this range before the error and the original
-  /// error. A failure before the first byte reports zero. A failed stage still yields EOF
-  /// on the next valid nonempty read.
+  /// error. A failure before the first byte reports zero, and the next valid nonempty read
+  /// yields EOF. Behind a failure that reports copied bytes the next one is pending for ever.
   pub fn poll_read_with_progress(
     &mut self,
     cx: &mut Context<'_>,
@@ -213,6 +213,11 @@ impl InputStreamAdapter {
       let Some(entry) = self.shared.with(SharedBuffer::try_poll) else {
         break;
       };
+      // Behind a failure in mid-read the stage still counts as alive, so the next read waits
+      // (`grabDataChunk`, `InputStreamSinkStage.scala:240-255`).
+      if let StreamToAdapterMessage::Failed(error) = entry {
+        return Err((read, error));
+      }
       self.detach(entry).map_err(|error| (read, error))?;
     }
     if read >= available_in_chunk {
