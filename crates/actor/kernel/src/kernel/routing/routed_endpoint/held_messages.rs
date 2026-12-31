@@ -19,7 +19,7 @@
 use alloc::vec::Vec;
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::collections::drop_one_by_one::DropOneByOne;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Message;
 
 /// The messages sent to a router while it makes the queue of its head, starts its

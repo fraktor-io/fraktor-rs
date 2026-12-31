@@ -27,7 +27,7 @@ use core::{
 
 use fraktor_actor_kernel::kernel::{
   actor::supervision::{ActorError, FailureCause},
-  collections::drop_one_by_one::DropOneByOne,
+  drop_one_by_one::DropOneByOne,
   pattern::calculate_delay,
 };
 use fraktor_actor_typed_domain::supervision::SupervisorDecision;

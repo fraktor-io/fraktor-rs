@@ -4,7 +4,9 @@
 //
 // Boundary between the end of a typed actor and the drops of what waits in its containers: the
 // messages in its mailbox and in a stash buffer, the functions of its message adapters, and the
-// messages of its timers (#3899).
+// messages of its timers (#3899). The actors that the typed kernel brings along keep messages of
+// the user too: the controllers of reliable delivery, the supervisor that waits to restart an
+// actor, and a group router that does not know its routees yet.
 //
 // Pekko leaves such values to the garbage collector. Rust drops them on the thread that ends
 // the actor, and a `Drop` of the user may panic. Every value of this model does. A container
@@ -17,32 +19,60 @@
 // forgotten the actor by then and publishes no `Error` (`FaultHandling.scala:321-323`).
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:422-428, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:321-323, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:93-98, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:329-340
+// impl: actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:422-428, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:321-323, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:93-98, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:329-340, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:417-419, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:606-628, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/WorkPullingProducerControllerImpl.scala:330-353, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/WorkPullingProducerControllerImpl.scala:445-468, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:282-291, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/routing/GroupRouterImpl.scala:85-104
 // spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashBufferSpec.scala:221
 // Differences: a value may fail as it is dropped, which the garbage collector never does.
 module typed_leftover_drop_rules {
   // fraktor-added: two values in each container, because the second panic ends the process.
   pure val VALUES: int = 2
 
-  // fraktor-added: the containers of a typed actor.
-  type Holder = Mailbox | Stash | Adapters | Timers
+  // fraktor-added: the containers. The first four belong to one actor, the target, and each of
+  // the others to an owner of its own:
+  // - `Unconfirmed`: sent by a producer controller (`ProducerControllerImpl.scala:417-419`).
+  // - `Undelivered`: behind the message that the consumer of a consumer controller has not
+  //   confirmed (`ConsumerControllerImpl.scala:606-628`).
+  // - `Assigned`: given to a worker by a work pulling controller
+  //   (`WorkPullingProducerControllerImpl.scala:343-353`).
+  // - `Unassigned`: waits there for a worker with demand (`:333-336`).
+  // - `Storing`: waits there for the durable queue to store it (`:445-459`).
+  // - `Backoff`: waits for a restart (`Supervision.scala:282-291`).
+  // - `Group`: waits for the routees of a group router (`GroupRouterImpl.scala:85-104`).
+  type Holder =
+    | Mailbox
+    | Stash
+    | Adapters
+    | Timers
+    | Unconfirmed
+    | Undelivered
+    | Assigned
+    | Unassigned
+    | Storing
+    | Backoff
+    | Group
 
-  // fraktor-added: what the actor shows outside.
+  // fraktor-added: what the actors show outside. Of a container in `gone` both values were
+  // dropped, and of one in `cutShort` only the first.
   type Contract = {
     hasEnded: bool,
     held: Set[Holder],
-    dropped: Holder -> int,
+    waiting: Set[Holder],
+    ended: Set[Holder],
+    gone: Set[Holder],
+    cutShort: Set[Holder],
     errors: int,
     deadLetters: int,
     postStops: int,
     parentTold: bool,
+    told: Set[Holder],
     othersRun: bool,
   }
 
-  // fraktor-added: an ended actor keeps nothing, and no value goes twice.
+  // fraktor-added: an ended actor keeps nothing, and a running one drops nothing.
   pure def nothingStaysBehind(c: Contract): bool = and {
-    c.hasEnded implies c.held.forall(h => c.dropped.get(h) == VALUES),
-    c.dropped.keys().forall(h => c.dropped.get(h) <= VALUES),
+    c.cutShort == Set(),
+    c.held.forall(h => c.gone.contains(h) == c.hasEnded),
+    c.ended.subseteq(c.gone),
+    c.waiting.forall(h => not(c.gone.contains(h))),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:422-428
@@ -56,7 +86,10 @@ module typed_leftover_drop_rules {
   pure def postStopRunsOnce(c: Contract): bool = c.postStops == (if (c.hasEnded) 1 else 0)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:258-266
-  pure def endIsTold(c: Contract): bool = c.parentTold == c.hasEnded
+  pure def endIsTold(c: Contract): bool = and {
+    c.parentTold == c.hasEnded,
+    c.told == c.ended,
+  }
 
   // fraktor-added: the end of one actor never ends the process.
   pure def systemGoesOn(c: Contract): bool = c.othersRun
@@ -75,36 +108,47 @@ module typed_leftover_drop_rules {
 module typed_leftover_drop_boundary {
   import typed_leftover_drop_rules.*
 
-  // fraktor-added: every container.
-  pure val HOLDERS: Set[Holder] = Set(Mailbox, Stash, Adapters, Timers)
+  // fraktor-added: the containers of the target.
+  pure val OWN: Set[Holder] = Set(Mailbox, Stash, Adapters, Timers)
 
-  // fraktor-added: the actor runs from the start of the model.
+  // fraktor-added: the containers of the other owners.
+  pure val APART: Set[Holder] = Set(Unconfirmed, Undelivered, Assigned, Unassigned, Storing, Backoff, Group)
+
+  // fraktor-added: the target runs from the start of the model.
   type Progress = Running | Ended
 
-  // fraktor-added: the actor, and what the system has shown of it.
+  // fraktor-added: the target, the other owners, and what the system has shown of them.
   type State = {
     progress: Progress,
     held: Set[Holder],
-    dropped: Holder -> int,
+    waiting: Set[Holder],
+    ended: Set[Holder],
+    gone: Set[Holder],
+    cutShort: Set[Holder],
     errors: int,
     deadLetters: int,
     postStops: int,
     parentTold: bool,
+    told: Set[Holder],
     othersRun: bool,
   }
 
   // fraktor-added: the single state variable.
   var state: State
 
-  // fraktor-added: an actor that keeps nothing.
+  // fraktor-added: a target that keeps nothing, and no other owner.
   pure val initial: State = {
     progress: Running,
     held: Set(),
-    dropped: HOLDERS.mapBy(_ => 0),
+    waiting: Set(),
+    ended: Set(),
+    gone: Set(),
+    cutShort: Set(),
     errors: 0,
     deadLetters: 0,
     postStops: 0,
     parentTold: false,
+    told: Set(),
     othersRun: true,
   }
 
@@ -112,55 +156,82 @@ module typed_leftover_drop_boundary {
   pure def view(s: State): Contract = {
     hasEnded: s.progress == Ended,
     held: s.held,
-    dropped: s.dropped,
+    waiting: s.waiting,
+    ended: s.ended,
+    gone: s.gone,
+    cutShort: s.cutShort,
     errors: s.errors,
     deadLetters: s.deadLetters,
     postStops: s.postStops,
     parentTold: s.parentTold,
+    told: s.told,
     othersRun: s.othersRun,
   }
 
-  // fraktor-added: drops each value of `holder` on its own, and keeps the panics inside.
-  pure def released(s: State, holder: Holder): State =
-    if (s.held.contains(holder)) { ...s, dropped: s.dropped.set(holder, VALUES) } else s
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:422-428
-  // One message that does not panic stands before each of the two that do.
-  pure def handedOver(s: State): State =
-    if (s.held.contains(Mailbox)) {
-      ...released(s, Mailbox),
-      deadLetters: s.deadLetters + 1,
-    } else s
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+  // The hand-over of the mailbox (`Mailbox.scala:422-428`) comes last. One message that does not
+  // panic stands before each of the two that do, so one reaches the dead letters.
+  pure def targetEnded(s: State): State = {
+    ...s,
+    progress: Ended,
+    gone: s.gone.union(s.held),
+    deadLetters: s.deadLetters + (if (s.held.contains(Mailbox)) 1 else 0),
+    postStops: s.postStops + 1,
+    parentTold: true,
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
-  pure def ended(s: State): State = {
-    val behindTimers = released(s, Timers)
-    val behindHook = { ...behindTimers, postStops: s.postStops + 1 }
-    val behindActor = released(released(behindHook, Adapters), Stash)
-    { ...handedOver(behindActor), progress: Ended, parentTold: true }
+  // The behavior of the owner goes with the actor, and the container goes with the behavior.
+  pure def ownerEnded(s: State, holder: Holder): State = {
+    ...s,
+    waiting: s.waiting.exclude(Set(holder)),
+    ended: s.ended.union(Set(holder)),
+    gone: s.gone.union(Set(holder)),
+    told: s.told.union(Set(holder)),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:93-98
-  pure def cleared(s: State): State = { ...released(s, Stash), held: s.held.exclude(Set(Stash)) }
+  pure def cleared(s: State): State = {
+    ...s,
+    held: s.held.exclude(Set(Stash)),
+    gone: s.gone.union(Set(Stash)),
+  }
 
-  // fraktor-added: the actor runs and keeps values in `holder` alone.
-  pure def runsWithOnly(s: State, holder: Holder): bool = s.progress == Running and s.held == Set(holder)
+  // fraktor-added: the target runs and keeps values in `holder` alone, and nothing else has happened.
+  pure def runsWithOnly(s: State, holder: Holder): bool =
+    s.progress == Running and s.held == Set(holder) and s.gone == Set()
 
-  // fraktor-added: an actor that keeps nothing.
+  // fraktor-added: the target runs and keeps nothing, and no other owner has started.
+  pure def isFresh(s: State): bool = s == initial
+
+  // fraktor-added: a target that keeps nothing.
   action init: bool = state' = initial
 
-  // fraktor-added: the actor gets two values to keep in `holder`, once in its life.
+  // fraktor-added: the target gets two values to keep in `holder`, once in its life.
   action holdIn(holder: Holder): bool = all {
     state.progress == Running,
     not(state.held.contains(holder)),
-    state.dropped.get(holder) == 0,
+    not(state.gone.contains(holder)),
     state' = { ...state, held: state.held.union(Set(holder)) },
   }
 
-  // fraktor-added: the actor gets values to keep in any container.
+  // fraktor-added: the target gets values to keep in any container.
   action hold: bool = {
-    nondet holder = HOLDERS.oneOf()
+    nondet holder = OWN.oneOf()
     holdIn(holder)
+  }
+
+  // fraktor-added: the owner of `holder` starts and gets two values to keep, once in a walk.
+  action startWith(holder: Holder): bool = all {
+    not(state.waiting.contains(holder)),
+    not(state.ended.contains(holder)),
+    state' = { ...state, waiting: state.waiting.union(Set(holder)) },
+  }
+
+  // fraktor-added: any other owner starts.
+  action startOwner: bool = {
+    nondet holder = APART.oneOf()
+    startWith(holder)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:93-98
@@ -173,46 +244,73 @@ module typed_leftover_drop_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
   action end: bool = all {
     state.progress == Running,
-    state' = ended(state),
+    state' = targetEnded(state),
   }
 
-  // fraktor-added: stutters behind the end.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+  action endOf(holder: Holder): bool = all {
+    state.waiting.contains(holder),
+    state' = ownerEnded(state, holder),
+  }
+
+  // fraktor-added: any other owner that has started comes to its end.
+  action endOwner: bool = {
+    nondet holder = APART.oneOf()
+    endOf(holder)
+  }
+
+  // fraktor-added: stutters once an actor has ended.
   action rest: bool = all {
-    state.progress == Ended,
+    state.progress == Ended or state.ended != Set(),
     state' = state,
   }
 
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { hold, clear, end, rest }
+  action step: bool = any { hold, startOwner, clear, end, endOwner, rest }
+
+  // fraktor-added: the target gets values for one of `holders` as the first step of a walk.
+  action holdFirst(holders: Set[Holder]): bool = {
+    nondet holder = holders.oneOf()
+    all {
+      isFresh(state),
+      holdIn(holder),
+    }
+  }
+
+  // fraktor-added: any other owner starts as the first step of a walk.
+  action startFirst: bool = all {
+    isFresh(state),
+    startOwner,
+  }
 
   // fraktor-added: negative control, the second panic of one container ends the process (#3899).
   action mutantSecondPanicAborts: bool = all {
     runsWithOnly(state, Stash),
-    state' = { ...ended(state), parentTold: false, othersRun: false },
+    state' = { ...targetEnded(state), parentTold: false, othersRun: false },
   }
 
   // fraktor-added: negative control, the values behind the first panic are never dropped.
   action mutantPanicLeavesRest: bool = all {
     runsWithOnly(state, Adapters),
-    state' = { ...ended(state), dropped: state.dropped.set(Adapters, 1) },
+    state' = { ...targetEnded(state), gone: Set(), cutShort: Set(Adapters) },
   }
 
   // fraktor-added: negative control, messages behind a panic still reach the dead letters.
   action mutantHandOverGoesOn: bool = all {
     runsWithOnly(state, Mailbox),
-    state' = { ...ended(state), deadLetters: VALUES },
+    state' = { ...targetEnded(state), deadLetters: VALUES },
   }
 
   // fraktor-added: negative control, every panic of the mailbox is published as an `Error`.
   action mutantEveryPanicIsAnError: bool = all {
     runsWithOnly(state, Mailbox),
-    state' = { ...ended(state), errors: VALUES },
+    state' = { ...targetEnded(state), errors: VALUES },
   }
 
   // fraktor-added: negative control, a message of a timer takes the place of `PostStop`.
   action mutantTimersReplacePostStop: bool = all {
     runsWithOnly(state, Timers),
-    state' = { ...ended(state), errors: 1, postStops: 0 },
+    state' = { ...targetEnded(state), errors: 1, postStops: 0 },
   }
 
   // fraktor-added: negative control, clearing a buffer fails the actor.
@@ -221,23 +319,59 @@ module typed_leftover_drop_boundary {
     state' = { ...cleared(state), progress: Ended, errors: 1, postStops: 1, parentTold: true },
   }
 
-  // fraktor-added: walks that may take `mutantSecondPanicAborts`.
-  action mutantStepSecondPanicAborts: bool = any { step, mutantSecondPanicAborts }
+  // fraktor-added: negative control for each other owner, its second panic ends the process.
+  action mutantOwnerAborts: bool = {
+    nondet holder = APART.oneOf()
+    all {
+      state.waiting.contains(holder),
+      state' = { ...ownerEnded(state, holder), told: Set(), othersRun: false },
+    }
+  }
 
-  // fraktor-added: walks that may take `mutantPanicLeavesRest`.
-  action mutantStepPanicLeavesRest: bool = any { step, mutantPanicLeavesRest }
+  // fraktor-added: negative control for each other owner, it leaves the values behind the first panic.
+  action mutantOwnerLeavesRest: bool = {
+    nondet holder = APART.oneOf()
+    all {
+      state.waiting.contains(holder),
+      state' = { ...ownerEnded(state, holder), gone: Set(), cutShort: Set(holder) },
+    }
+  }
 
-  // fraktor-added: walks that may take `mutantHandOverGoesOn`.
-  action mutantStepHandOverGoesOn: bool = any { step, mutantHandOverGoesOn }
+  // fraktor-added: negative control for each other owner, the panic is published as an `Error`.
+  action mutantOwnerPublishesError: bool = {
+    nondet holder = APART.oneOf()
+    all {
+      state.waiting.contains(holder),
+      state' = { ...ownerEnded(state, holder), errors: 1 },
+    }
+  }
 
-  // fraktor-added: walks that may take `mutantEveryPanicIsAnError`.
-  action mutantStepEveryPanicIsAnError: bool = any { step, mutantEveryPanicIsAnError }
+  // fraktor-added: walks of a stash buffer that may take `mutantSecondPanicAborts`.
+  action mutantStepSecondPanicAborts: bool = any { holdFirst(Set(Stash)), mutantSecondPanicAborts, rest }
 
-  // fraktor-added: walks that may take `mutantTimersReplacePostStop`.
-  action mutantStepTimersReplacePostStop: bool = any { step, mutantTimersReplacePostStop }
+  // fraktor-added: walks of message adapters that may take `mutantPanicLeavesRest`.
+  action mutantStepPanicLeavesRest: bool = any { holdFirst(Set(Adapters)), mutantPanicLeavesRest, rest }
 
-  // fraktor-added: walks that may take `mutantClearFailsActor`.
-  action mutantStepClearFailsActor: bool = any { step, mutantClearFailsActor }
+  // fraktor-added: walks of a mailbox that may take `mutantHandOverGoesOn`.
+  action mutantStepHandOverGoesOn: bool = any { holdFirst(Set(Mailbox)), mutantHandOverGoesOn, rest }
+
+  // fraktor-added: walks of a mailbox that may take `mutantEveryPanicIsAnError`.
+  action mutantStepEveryPanicIsAnError: bool = any { holdFirst(Set(Mailbox)), mutantEveryPanicIsAnError, rest }
+
+  // fraktor-added: walks of timers that may take `mutantTimersReplacePostStop`.
+  action mutantStepTimersReplacePostStop: bool = any { holdFirst(Set(Timers)), mutantTimersReplacePostStop, rest }
+
+  // fraktor-added: walks of a stash buffer that may take `mutantClearFailsActor`.
+  action mutantStepClearFailsActor: bool = any { holdFirst(Set(Stash)), mutantClearFailsActor, rest }
+
+  // fraktor-added: walks of one other owner that may take `mutantOwnerAborts`.
+  action mutantStepOwnerAborts: bool = any { startFirst, mutantOwnerAborts, rest }
+
+  // fraktor-added: walks of one other owner that may take `mutantOwnerLeavesRest`.
+  action mutantStepOwnerLeavesRest: bool = any { startFirst, mutantOwnerLeavesRest, rest }
+
+  // fraktor-added: walks of one other owner that may take `mutantOwnerPublishesError`.
+  action mutantStepOwnerPublishesError: bool = any { startFirst, mutantOwnerPublishesError, rest }
 
   // fraktor-added: all rules of the contract hold in every reachable state.
   val contractKept: bool = contractHolds(view(state))
@@ -245,33 +379,50 @@ module typed_leftover_drop_boundary {
   // fraktor-added: invariant checked by `quint verify`.
   val invariant: bool = and {
     contractKept,
-    state.progress == Running implies state.held.forall(h => state.dropped.get(h) == 0),
+    state.waiting.forall(h => not(state.ended.contains(h))),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:422-428
   run mailboxStopsHandOverAtPanicTest = init
     .then(holdIn(Mailbox))
     .then(end)
-    .expect(state.dropped.get(Mailbox) == VALUES and state.deadLetters == 1 and state.errors == 0)
+    .expect(state.gone == Set(Mailbox) and state.deadLetters == 1 and state.errors == 0)
     .expect(state.parentTold and state.othersRun and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+  // The target keeps values in all of its containers, and then each other owner ends as well.
   run endDropsEveryContainerTest = init
     .then(holdIn(Mailbox))
     .then(holdIn(Stash))
     .then(holdIn(Adapters))
     .then(holdIn(Timers))
     .then(end)
-    .expect(HOLDERS.forall(h => state.dropped.get(h) == VALUES))
-    .expect(state.postStops == 1 and state.parentTold and invariant)
+    .expect(state.gone == OWN and state.postStops == 1 and state.parentTold and invariant)
+    .then(startWith(Unconfirmed)).then(endOf(Unconfirmed))
+    .then(startWith(Undelivered)).then(endOf(Undelivered))
+    .then(startWith(Assigned)).then(endOf(Assigned))
+    .then(startWith(Unassigned)).then(endOf(Unassigned))
+    .then(startWith(Storing)).then(endOf(Storing))
+    .then(startWith(Backoff)).then(endOf(Backoff))
+    .then(startWith(Group)).then(endOf(Group))
+    .expect(state.gone == OWN.union(APART) and state.told == APART)
+    .expect(state.errors == 0 and state.deadLetters == 1 and state.postStops == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashBufferSpec.scala:221
   run clearedBufferKeepsActorRunningTest = init
     .then(holdIn(Stash))
     .then(clear)
-    .expect(state.dropped.get(Stash) == VALUES and state.progress == Running and invariant)
+    .expect(state.gone == Set(Stash) and state.progress == Running and invariant)
     .then(end)
-    .expect(state.dropped.get(Stash) == VALUES and state.parentTold and invariant)
+    .expect(state.gone == Set(Stash) and state.parentTold and invariant)
+
+  // fraktor-added: an owner that waits drops nothing as another one and the target end.
+  run waitingOwnerKeepsItsValuesTest = init
+    .then(startWith(Backoff))
+    .then(startWith(Undelivered))
+    .then(endOf(Undelivered))
+    .then(end)
+    .expect(state.waiting == Set(Backoff) and state.gone == Set(Undelivered) and invariant)
 
   // fraktor-added: negative control breaks `endIsTold` and `systemGoesOn`.
   run mutantSecondPanicAbortsTest = init
@@ -307,5 +458,23 @@ module typed_leftover_drop_boundary {
   run mutantClearFailsActorTest = init
     .then(holdIn(Stash))
     .then(mutantClearFailsActor)
+    .expect(not(noPanicIsAnError(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `endIsTold` and `systemGoesOn` for any other owner.
+  run mutantOwnerAbortsTest = init
+    .then(startFirst)
+    .then(mutantOwnerAborts)
+    .expect(not(endIsTold(view(state))) and not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `nothingStaysBehind` for any other owner.
+  run mutantOwnerLeavesRestTest = init
+    .then(startFirst)
+    .then(mutantOwnerLeavesRest)
+    .expect(not(nothingStaysBehind(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `noPanicIsAnError` for any other owner.
+  run mutantOwnerPublishesErrorTest = init
+    .then(startFirst)
+    .then(mutantOwnerPublishesError)
     .expect(not(noPanicIsAnError(view(state))) and not(invariant))
 }

@@ -1,18 +1,18 @@
 {
   "issue": 3899,
-  "behavior": "An actor that ends drops the messages of its mailbox, of its stash buffer and of its timers and the functions of its message adapters one by one, so two values that panic as they are dropped do not end the process. PostStop runs and the parent gets Terminated. The first panic still ends the hand-over of the mailbox to the dead letters (Pekko v2.0.0 Mailbox.scala:422-428, dungeon/FaultHandling.scala:247-276)",
+  "behavior": "An actor that ends drops the messages of its mailbox, of its stash buffer and of its timers and the functions of its message adapters one by one, so two values that panic as they are dropped do not end the process. PostStop runs and the parent gets Terminated. The actors of the typed kernel that keep messages of the user do the same: the controllers of reliable delivery, a supervisor during its backoff, and a group router without routees. The first panic still ends the hand-over of the mailbox to the dead letters (Pekko v2.0.0 Mailbox.scala:422-428, dungeon/FaultHandling.scala:247-276)",
   "spec": "crates/actor-typed/kernel/specs/boundary/typed_leftover_drop_boundary.qnt",
   "module": "typed_leftover_drop_boundary",
   "run": "endDropsEveryContainerTest",
   "replay": "typed-leftover-drop",
   "evidence": {
-    "operation": "A typed actor keeps up to two values whose Drop panics in its mailbox, its stash buffer, its message adapters and its timers. It clears the stash buffer while it runs, or it stops",
-    "observation": "Every value is dropped once, PostStop runs, the parent receives Terminated, only the first message of the mailbox reaches the dead letters, no Error is published, and an actor that clears its buffer goes on. The six broken models differ at their own action",
+    "operation": "A typed actor keeps up to two values whose Drop panics in its mailbox, its stash buffer, its message adapters and its timers. It clears the stash buffer while it runs, or it stops. Beside it a producer controller, a consumer controller, a work pulling controller (given to a worker, waiting for one, or waiting for the durable queue), a supervisor during its backoff and a new group router each get two such values over their public protocol, and are stopped",
+    "observation": "Every value is dropped once, PostStop runs, the parent receives Terminated, only the first message of the mailbox reaches the dead letters, no Error is published, and an actor that clears its buffer goes on. The nine broken models differ at their own action, and three of them for each of the seven other owners",
     "pending": {
-      "quint": "Locally, quint test passes all 9 runs and the invariant holds in 1,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "quint": "Locally, quint test passes all 13 runs and the invariant holds in 1,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
       "reach": "Locally, typed_leftover_drop_matches_quint_spec passes live and from the cache, at time factors 1 and 3. The URL of the CI job is filled in after the merge.",
       "rust": "Locally, typed_leftover_drop_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
-      "before_fix": "Locally, without the fix each of the eight child processes of typed_leftover_drop_mbt_test and the twelve of crates/actor/bundle/tests/leftover_drop_test.rs end with SIGABRT, `panic in a destructor during cleanup`. The URL of a CI job is not available for that state."
+      "before_fix": "Locally, with containers that drop their values in one go, each of the nine child processes of typed_leftover_drop_mbt_test ends with SIGABRT, `panic in a destructor during cleanup`, and so does the end of each of the seven other owners. The URL of a CI job is not available for that state."
     }
   }
 }

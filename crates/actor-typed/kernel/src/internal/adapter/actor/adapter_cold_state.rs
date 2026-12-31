@@ -22,7 +22,7 @@ use core::{
   cell::OnceCell,
 };
 
-use fraktor_actor_kernel::kernel::{collections::drop_one_by_one::DropOneByOne, message::Message};
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, message::Message};
 
 use crate::{
   actor_ref::ActorRef,

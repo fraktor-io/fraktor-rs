@@ -19,9 +19,9 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::MailboxRun;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 
 /// What waits in a [`ManualExecutor`](super::ManualExecutor).
 pub(crate) enum ManualTask<C> {

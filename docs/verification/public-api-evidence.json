@@ -2430,6 +2430,17 @@
     "priority": 1,
     "reason": "\u5404\u6f14\u7b97\u5b50\u306e demand\u3001cancel\u3001\u5b8c\u4e86\u3001\u30a8\u30e9\u30fc\u304c\u516c\u958b\u30b0\u30e9\u30d5\u3092\u901a\u3063\u3066\u4f1d\u308f\u308b\u304b\u3092\u8ffd\u3046\u3002"
   },
+  "leftover-drops": {
+    "mbt": [
+      "classic-leftover-drop",
+      "typed-leftover-drop"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/boundary/classic_leftover_drop_boundary.qnt#invariant",
+      "crates/actor-typed/kernel/specs/boundary/typed_leftover_drop_boundary.qnt#invariant"
+    ],
+    "scope": "DropOneByOne and OneByOne drop the values that an ended owner still keeps one at a time and keep the panic of each drop inside. The replays end real owners whose two values both panic, and the public field, clear, and the loop over the values are covered by drop_one_by_one_test.rs."
+  },
   "manual-runtime-setup": {
     "mbt": [
       "scheduler-thread-start"

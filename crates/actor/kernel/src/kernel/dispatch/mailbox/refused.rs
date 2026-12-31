@@ -20,11 +20,11 @@ use alloc::vec::Vec;
 
 use crate::kernel::{
   actor::actor_ref::ActorRef,
-  collections::drop_one_by_one::DropOneByOne,
   dispatch::{
     mailbox::{Mailbox, MailboxCell},
     SystemMessage,
   },
+  drop_one_by_one::DropOneByOne,
   execution_host,
   message::Envelope,
 };

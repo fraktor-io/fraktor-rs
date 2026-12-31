@@ -21,7 +21,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
   actor::{scheduler::ScheduleError, supervision::ActorError},
-  collections::drop_one_by_one::DropOneByOne,
+  drop_one_by_one::DropOneByOne,
 };
 use fraktor_actor_typed_domain::{ChunkCollection, DeliveryArrival, DeliveryStash, DeliveryWindow};
 

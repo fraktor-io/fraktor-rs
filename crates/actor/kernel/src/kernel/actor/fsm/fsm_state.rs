@@ -23,7 +23,7 @@ use crate::kernel::actor::fsm::FsmTimeout;
 use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::ActorContext;
-use crate::kernel::collections::drop_one_by_one::DropOneByOne;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Message;
 
 /// A state function, as a `whenUnhandled` replacement carried by a state.

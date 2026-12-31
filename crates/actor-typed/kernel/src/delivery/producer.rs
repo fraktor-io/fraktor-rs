@@ -20,7 +20,7 @@ use alloc::{collections::VecDeque, format, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
   actor::{scheduler::ScheduleError, supervision::ActorError},
-  collections::drop_one_by_one::DropOneByOne,
+  drop_one_by_one::DropOneByOne,
   routing::TimeoutError,
 };
 use fraktor_actor_port::execution_host;
