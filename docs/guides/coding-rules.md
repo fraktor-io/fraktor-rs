@@ -29,6 +29,7 @@ The first half summarizes rules mechanically enforced by `tools/syn-check` and C
 ## Production Code Hygiene (`xtask src-hygiene`)
 
 - In non-test production code under workspace crate `src/` directories, do not write `let _ =`, review-progress phrases (`re-review`, `design of #`, `item <N>`, or their Japanese equivalents), bare `#[allow(dead_code)]` / `#[allow(unused_imports)]`, or `#[cfg_attr(..., allow(dead_code|unused_imports))]`. Use `#[expect(..., reason = "...")]` for temporary unused items.
+- Do not discard a `Result` with a trailing `.ok();`, in tests either (`clippy::unused_result_ok`). Handle the error, or use `expect(...)` where the call must succeed. To ignore an error on purpose, write `drop(result)`. `dropping_copy_types` rejects that for a `Result` that is `Copy`; write `match result { Ok(_) | Err(_) => {} }` there.
 - Record review history in design docs or pull requests, not in source code comments.
 
 ## Naming and Documentation

@@ -36,7 +36,7 @@ fn rule_hint(rule: &str) -> &'static str {
       "Move review/process tracking wording to docs/design/ or the PR description; keep only technical rationale in crate src/."
     },
     | LET_UNDERSCORE_RULE => {
-      "Replace `let _ =` with a plain statement, `.ok()`, `drop(..)`, or a named guard (`let _guard =`)."
+      "Handle the value. To discard it on purpose, use `drop(..)`, or `match .. { Ok(_) | Err(_) => {} }` for a `Result` that is `Copy`. Name a guard (`let _guard =`). A trailing `.ok();` fails `clippy::unused_result_ok`."
     },
     | ALLOW_DEAD_OR_UNUSED_RULE => {
       "Remove stale #[allow(...)] or use #[expect(dead_code, reason = \"...\")] / #[expect(unused_imports, reason = \"...\")] so `cargo clippy -- -D warnings` fails once used."

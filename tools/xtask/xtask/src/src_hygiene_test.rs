@@ -42,7 +42,7 @@ fn flags_anonymous_bindings_and_allows_named_forms() {
     "fn f(_unused: &str) {",
     "  let _guard = lock.lock();",
     "  let _ignored = compute();",
-    "  fallible().ok();",
+    "  match fallible() { Ok(()) | Err(_) => {} }",
     "  drop(value);",
     "  let _ = discard();",
     "  let _: usize = typed_discard();",
@@ -52,6 +52,10 @@ fn flags_anonymous_bindings_and_allows_named_forms() {
   .join("\n");
   assert_eq!(rules_by_line(&text), vec![(6, LET_UNDERSCORE_RULE), (7, LET_UNDERSCORE_RULE), (8, LET_UNDERSCORE_RULE),]);
   assert_eq!(rules_by_line("/// let _ = x;"), vec![(1, LET_UNDERSCORE_RULE)]);
+
+  let formatted = format_violation(&check_source("demo.rs", "  let _ = discard();\n", false)[0]);
+  assert!(formatted.contains("use `drop(..)`, or `match .. { Ok(_) | Err(_) => {} }`"), "{formatted}");
+  assert!(formatted.contains("A trailing `.ok();` fails `clippy::unused_result_ok`"), "{formatted}");
 }
 
 #[test]

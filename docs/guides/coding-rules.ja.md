@@ -29,6 +29,7 @@ Rust のコードやテストを計画、移植、作成、実装、修正、ま
 ## 製品コードの衛生（`xtask src-hygiene`）
 
 - ワークスペースクレートの `src/` の非テストのコードに、`let _ =`、レビューの経過の語句（`re-review`、`design of #`、`item <N>`、`再レビュー`、`項目<N>`）、素の `#[allow(dead_code)]` / `#[allow(unused_imports)]`、`#[cfg_attr(..., allow(dead_code|unused_imports))]` を書かない。一時的な未使用は `#[expect(..., reason = "...")]` にする
+- 末尾の `.ok();` で `Result` を捨てない。試験でも同じ（`clippy::unused_result_ok`）。エラーを扱うか、必ず成功する呼び出しなら `expect(...)` を使う。わざと無視するときは `drop(result)` と書く。`Copy` の `Result` では `dropping_copy_types` がこれを拒むので、`match result { Ok(_) | Err(_) => {} }` と書く
 - レビューの経過は、コードのコメントではなく、設計文書か PR に書く
 
 ## 命名と文書
