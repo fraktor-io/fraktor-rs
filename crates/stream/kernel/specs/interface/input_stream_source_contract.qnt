@@ -50,6 +50,7 @@ module input_stream_source_contract {
     | ReceiverLeaves
     | ReceiverFails
     | StreamStops
+    | Idle
     | MutantStreamStops
     | MutantReceiverLeaves
     | MutantReceiverAsksAtTheEnd
@@ -136,13 +137,19 @@ module input_stream_source_contract {
     state' = uncounted(closed({ ...state, closeFails: false }, StoppedAbruptly, state.seen.receiver)), lastAction' = StreamStops,
   }
 
+  // fraktor-added: terminal stutter once the stream is over, so that Apalache reports no deadlock there.
+  action idle: bool = all {
+    state.over,
+    state' = state, lastAction' = Idle,
+  }
+
   // fraktor-added: next-state relation of the model.
   action step: bool = {
     nondet len = LENGTHS.oneOf()
     nondet closeFails = Set(false, true).oneOf()
     any {
       streamStarts(closeFails), streamStartsWithoutInput, receiverAsks(len), receiverAsksAtTheEnd,
-      receiverAsksAndTheReadFails, receiverLeaves, receiverFails, streamStops,
+      receiverAsksAndTheReadFails, receiverLeaves, receiverFails, streamStops, idle,
     }
   }
 

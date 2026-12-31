@@ -32899,6 +32899,10 @@ nodes:
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/file_sink_spec.rs
+    tests_not_counted:
+    - test: abrupt_stop_fails_the_materialized_future
+      kind: auxiliary
+      reason: "#3843: postStop fails the IOResult with AbruptStageTerminationException when it is still open (FileOutputStage.scala:92-98); no original case stops the stage abruptly."
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/io/FileSourceSpec.scala

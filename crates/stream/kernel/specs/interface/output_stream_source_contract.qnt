@@ -64,6 +64,7 @@ module output_stream_source_contract {
     | ReceiverAsks
     | ReceiverLeaves
     | StageStops
+    | Idle
 
   // fraktor-added: the one state variable.
   var state: State
@@ -190,10 +191,17 @@ module output_stream_source_contract {
     state' = ended(state, state.seen.receiver), lastAction' = StageStops,
   }
 
+  // fraktor-added: terminal stutter once the stage is gone and the writer has used up its calls, so that Apalache
+  // reports no deadlock there.
+  action idle: bool = all {
+    state.over, not(state.seen.waiting), state.writes == MAX_WRITES, state.seen.closeCall != NotClosed,
+    state' = state, lastAction' = Idle,
+  }
+
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
     writerWrites, writerTimesOut, writerCloses, stageTakesChunk, stageTakesClose, receiverAsks, receiverLeaves,
-    stageStops,
+    stageStops, idle,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:48-63
