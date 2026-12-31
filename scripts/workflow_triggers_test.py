@@ -4649,7 +4649,14 @@ class ReleaseWorkflowTriggers(unittest.TestCase):
         self.assertEqual(jobs["publish"]["permissions"], {"contents": "read", "id-token": "write"})
         environments = {name: job["environment"] for name, job in jobs.items() if "environment" in job}
         self.assertEqual(environments, {"publish": "release"})
-        self.assertGreater(jobs["publish"]["timeout-minutes"], 60, "publish-loop ends by itself after 60 minutes")
+        # publish-loop ends by itself after 60 minutes, and 30 stay for the other steps and the revocation.
+        publish = jobs["publish"]
+        *_, publish_loop, revocation = publish["steps"]
+        self.assertIn("--deadline 3600", publish_loop["run"])
+        self.assertIn("revoke-tokens", revocation["run"])
+        self.assertEqual(revocation["if"], "${{ always() }}")
+        self.assertEqual(publish["timeout-minutes"], 90)
+        self.assertEqual([step["timeout-minutes"] for step in publish["steps"]], [5, 10, 3, 3, 62, 3])
         self.assertEqual(jobs["confirm"]["permissions"], {"contents": "read"})
         self.assertEqual(jobs["github-release"]["permissions"], {"contents": "write"})
         self.assertEqual(jobs["docs-deploy"]["permissions"], {"contents": "read"})

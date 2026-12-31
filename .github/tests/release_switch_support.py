@@ -305,6 +305,22 @@ def step_violations(workflow: str) -> set[str]:
     return found
 
 
+def publish_violations(workflow: str, job: str) -> set[str]:
+    """Name every way in which the publish job can end before its last step has revoked the token."""
+    found: set[str] = set()
+    limits = [int(field(step, "timeout-minutes", 8) or 0) for step in job.split("\n      - ")[1:]]
+    if 0 in limits:
+        found.add("a step of the publish job has no time limit")
+    if sum(limits) >= int(field(job, "timeout-minutes", 4) or 0):
+        found.add("the steps of the publish job can outlast it, and the revocation is then skipped")
+    for step in (UPLOAD_STEP, REVOKE_STEP):
+        deadline = re.search(r"--deadline (\d+)\b", step_script(workflow, step))
+        limit = int(field(step_text(workflow, step), "timeout-minutes", 8) or 0)
+        if not deadline or int(deadline.group(1)) + 60 > 60 * limit:
+            found.add(f"step does not end by itself within its time limit: {step}")
+    return found
+
+
 def tag_token_violations(workflow: str, tag_job: str) -> set[str]:
     """Name every way in which lib-bump-version.yml pushes a release tag without the narrow GitHub App token."""
     if f"- name: {TAG_TOKEN_STEP}\n" not in tag_job:
