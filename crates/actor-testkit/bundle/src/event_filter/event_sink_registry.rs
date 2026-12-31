@@ -35,6 +35,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent, LogLevel, Warning};
 use fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind;
 use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, UnhandledMessage};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::event_filter::CauseHierarchy;
@@ -184,11 +185,12 @@ impl EventSinkRegistry {
       registry: self,
       ids: filters.iter().map(|filter| self.arm_from(filter.clone(), source)).collect(),
     };
-    let result = body(&armed.ids);
+    // The value belongs to the registry until the call returns.
+    let mut result = DropOneByOne(Some(body(&armed.ids)));
     for (filter, count) in filters.iter().zip(self.matched_all(&armed.ids)) {
       filter.assert_matched(count);
     }
-    result
+    result.take().expect("nobody else takes the value")
   }
 
   pub(crate) fn all_satisfied(&self, filters: &[EventFilter], ids: &[usize]) -> bool {

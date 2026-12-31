@@ -18,6 +18,7 @@
 
 use core::any::Any;
 use core::fmt::Debug;
+use core::mem;
 use core::time::Duration;
 
 use std::cell::RefCell;
@@ -35,6 +36,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Terminated;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
@@ -87,7 +89,9 @@ pub(crate) struct TestKitBase {
   system: WeakActorSystem,
   test_actor: ActorRef,
   queue: Arc<TestActorQueue>,
-  last_message: Option<ReceivedMessage>,
+  /// The kit may be its last owner, beside the queue. So it drops the message
+  /// by itself, as that may panic.
+  last_message: DropOneByOne<Option<ReceivedMessage>>,
   settings: TestKitSettings,
   scope: Rc<RefCell<Option<Instant>>>,
   last_was_no_msg: bool,
@@ -120,7 +124,7 @@ impl TestKitBase {
       system,
       test_actor,
       queue,
-      last_message: None,
+      last_message: DropOneByOne(None),
       settings,
       scope: Rc::new(RefCell::new(None)),
       last_was_no_msg: false,
@@ -315,6 +319,8 @@ impl TestKitBase {
   {
     let received: Vec<Message> =
       self.receive_n(expected.len(), max).iter().map(|received| received.message().clone()).collect();
+    // The messages belong to the kit until the call returns.
+    let mut received = DropOneByOne(received);
     if let Some(diff) = MessageMismatch::all_of(expected, &received, &|message, value| *message == **value) {
       let missing: Vec<_> = diff.missing.iter().map(|&i| expected[i]).collect();
       let unexpected: Vec<_> = diff.unexpected.iter().map(|&i| &received[i]).collect();
@@ -323,7 +329,7 @@ impl TestKitBase {
         if unexpected.is_empty() { String::new() } else { format!("found unexpected {unexpected:?}") };
       panic!("{missing_part}{unexpected_part}");
     }
-    received
+    mem::take(&mut received.0)
   }
 
   /// Waits for the next message and returns it when it is of one of `classes`.
@@ -349,7 +355,8 @@ impl TestKitBase {
     }
     let stop = Instant::now().checked_add(max);
     let mut budget = SETTLE_LIMIT;
-    let mut received = Vec::with_capacity(n);
+    // The messages belong to the kit until the call returns.
+    let mut received = DropOneByOne(Vec::with_capacity(n));
     for got in 0..n {
       let remaining = stop.map_or(max, |deadline| deadline.saturating_duration_since(Instant::now()));
       let Some(message) = self.receive_one_settling(remaining, &mut budget) else {
@@ -357,7 +364,7 @@ impl TestKitBase {
       };
       received.push(message);
     }
-    received
+    mem::take(&mut received.0)
   }
 
   /// Takes messages while `pick` accepts them and returns what it picked.
@@ -390,8 +397,10 @@ impl TestKitBase {
       | None => self.remaining_or_default(),
     };
     let stop = Instant::now() + max;
-    let mut picked = Vec::new();
-    let mut last_picked = None;
+    // The values belong to the kit until the call returns, also while `pick`
+    // looks at the next message.
+    let mut picked = DropOneByOne(Vec::new());
+    let mut last_picked = DropOneByOne(None);
     let mut waited = false;
     let mut budget = SETTLE_LIMIT;
     while picked.len() < limits.message_limit() {
@@ -406,7 +415,7 @@ impl TestKitBase {
       match pick(received.message()) {
         | Some(value) => {
           picked.push(value);
-          last_picked = Some(received);
+          last_picked = DropOneByOne(Some(received));
         },
         | None => {
           self.queue.put_back(received);
@@ -418,7 +427,7 @@ impl TestKitBase {
       self.last_message = last_picked;
     }
     self.last_was_no_msg = true;
-    picked
+    mem::take(&mut picked.0)
   }
 
   /// Returns the time left in the enclosing `within`, or the dilated
@@ -443,12 +452,13 @@ impl TestKitBase {
   /// message carries, so both checks reduce to "the message has the tagged
   /// type".
   pub(crate) fn expect_msg_all_class_of<T: Any + Clone>(&mut self, max: Duration, classes: &[ClassOf<T>]) -> Vec<T> {
-    let received = self.receive_n(classes.len(), max);
+    // The messages and the clones belong to the kit until the call returns.
+    let received = DropOneByOne(self.receive_n(classes.len(), max));
     let missing: Vec<&ClassOf<T>> =
       classes.iter().filter(|class| !received.iter().any(|message| class.matches(message.message()))).collect();
-    let mut values = Vec::with_capacity(received.len());
+    let mut values = DropOneByOne(Vec::with_capacity(received.len()));
     let mut unexpected = Vec::new();
-    for message in &received {
+    for message in received.iter() {
       let found = message.message();
       match found.downcast_ref::<T>() {
         | Some(value) if classes.iter().any(|class| class.matches(found)) => values.push(value.clone()),
@@ -459,7 +469,7 @@ impl TestKitBase {
     let unexpected_part =
       if unexpected.is_empty() { String::new() } else { format!("found non-matching object(s) {unexpected:?}") };
     assert!(missing.is_empty() && unexpected.is_empty(), "{missing_part}{unexpected_part}");
-    values
+    mem::take(&mut values.0)
   }
 
   /// Waits until `max` for no message at all.
@@ -479,7 +489,8 @@ impl TestKitBase {
     let start = Instant::now();
     let finish = start + max;
     loop {
-      if let Some(received) = self.queue.take_next() {
+      let received = DropOneByOne(self.queue.take_next());
+      if let Some(received) = received.as_ref() {
         let elapsed = start.elapsed();
         panic!(
           "assertion failed: received unexpected message {:?} after {} millis",
@@ -715,7 +726,7 @@ impl TestKitBase {
     let deadline = Instant::now().checked_add(max);
     loop {
       if let Some(received) = self.queue.take_next() {
-        self.last_message = Some(received.clone());
+        self.last_message = DropOneByOne(Some(received.clone()));
         return Some(received);
       }
       let remaining = deadline.map(|stop| stop.saturating_duration_since(Instant::now()));
@@ -723,7 +734,7 @@ impl TestKitBase {
         if self.settle(budget) {
           continue;
         }
-        self.last_message = None;
+        self.last_message = DropOneByOne(None);
         return None;
       }
       if self.system.run_one() {

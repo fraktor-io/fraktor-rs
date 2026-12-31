@@ -18,7 +18,7 @@
 
 use core::time::Duration;
 
-use super::Round;
+use super::round::Round;
 
 /// A single registration's callback and, for a repeating one, its interval.
 ///
