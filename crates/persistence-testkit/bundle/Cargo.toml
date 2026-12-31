@@ -12,7 +12,6 @@ readme.workspace = true
 description = "In-memory persistence plugins and fault-injection hooks for fraktor-rs"
 keywords = ["actor", "persistence", "testing", "testkit"]
 categories = ["development-tools::testing", "concurrency"]
-publish = false
 exclude = ["**/*.qnt"]
 
 [lints]

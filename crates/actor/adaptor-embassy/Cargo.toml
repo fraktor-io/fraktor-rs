@@ -12,7 +12,6 @@ readme.workspace = true
 description = "no_std Embassy runtime host adapter for fraktor-rs actors"
 keywords = ["actor", "embassy", "embedded", "no-std", "fraktor"]
 categories = ["concurrency", "asynchronous", "embedded", "no-std"]
-publish = false
 autotests = false
 exclude = ["**/*.qnt"]
 

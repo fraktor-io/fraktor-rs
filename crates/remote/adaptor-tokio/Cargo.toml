@@ -11,7 +11,6 @@ readme.workspace = true
 description = "Tokio async TCP, timer, and clock adaptors for fraktor-rs remote"
 keywords = ["actor", "remoting", "tcp", "tokio", "fraktor"]
 categories = ["concurrency", "network-programming", "asynchronous"]
-publish = false
 autotests = false
 exclude = ["**/*.qnt"]
 

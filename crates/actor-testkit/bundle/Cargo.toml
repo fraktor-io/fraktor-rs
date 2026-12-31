@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Test probes, test actors, and testing utilities for fraktor-rs classic actors"
 keywords = ["actor", "testing", "testkit", "probes", "fraktor"]
 categories = ["development-tools::testing", "concurrency"]
-publish = false
 exclude = ["**/*.qnt"]
 autotests = false
 

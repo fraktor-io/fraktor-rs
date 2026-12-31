@@ -11,7 +11,6 @@ readme.workspace = true
 description = "Demand-driven persistence query sources for fraktor-rs"
 keywords = ["actor", "persistence", "query", "event-sourcing", "no-std"]
 categories = ["concurrency", "no-std"]
-publish = false
 exclude = ["**/*.qnt"]
 
 # The integration test links the actor execution host and uses only the public API.

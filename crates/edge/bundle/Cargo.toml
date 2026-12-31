@@ -12,7 +12,6 @@ readme.workspace = true
 description = "no_std edge actor bundle wiring client bridge and gateway proxy entry points"
 keywords = ["actor", "edge", "embedded", "wasm", "fraktor"]
 categories = ["concurrency", "embedded", "no-std"]
-publish = false
 exclude = ["**/*.qnt"]
 
 [features]

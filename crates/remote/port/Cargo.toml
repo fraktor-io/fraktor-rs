@@ -12,7 +12,6 @@ readme.workspace = true
 description = "no_std sans-IO port traits for the fraktor-rs Artery remote kernel"
 keywords = ["actor", "remoting", "ports", "no-std", "fraktor"]
 categories = ["concurrency", "network-programming", "no-std"]
-publish = false
 exclude = ["**/*.qnt"]
 
 # No dependencies: the sans-IO boundary of the remote kernel builds without `std`

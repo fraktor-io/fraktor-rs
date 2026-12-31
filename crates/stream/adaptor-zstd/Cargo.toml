@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Zstandard (zstd) codec adaptor for fraktor-rs streams"
 keywords = ["stream", "zstd", "compression", "adaptor", "fraktor"]
 categories = ["compression"]
-publish = false
 exclude = ["**/*.qnt"]
 
 [lints]

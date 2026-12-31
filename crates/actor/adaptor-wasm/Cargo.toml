@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Single-threaded browser WebAssembly host adapter for fraktor-rs actors"
 keywords = ["actor", "wasm", "webassembly", "adaptor", "fraktor"]
 categories = ["concurrency", "asynchronous", "wasm"]
-publish = false
 autotests = false
 exclude = ["**/*.qnt"]
 

@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Tokio runtime context adapters for persistence journal and snapshot store plugins in fraktor-rs"
 keywords = ["actor", "persistence", "adaptor", "tokio", "async"]
 categories = ["concurrency", "asynchronous"]
-publish = false
 exclude = ["**/*.qnt"]
 
 [lints]

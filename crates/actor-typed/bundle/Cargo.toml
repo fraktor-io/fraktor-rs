@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Typed actor bundle for fraktor-rs that links the runtimes typed actor systems run on"
 keywords = ["actor", "typed", "concurrency", "pekko", "fraktor"]
 categories = ["concurrency", "asynchronous", "no-std"]
-publish = false
 autotests = false
 exclude = ["**/*.qnt"]
 

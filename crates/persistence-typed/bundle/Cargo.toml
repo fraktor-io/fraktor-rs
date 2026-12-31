@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Typed persistence bundle for fraktor-rs wiring storage plugins into event sourced behaviors"
 keywords = ["actor", "persistence", "event-sourcing", "typed", "fraktor"]
 categories = ["concurrency", "asynchronous"]
-publish = false
 autotests = false
 exclude = ["**/*.qnt"]
 

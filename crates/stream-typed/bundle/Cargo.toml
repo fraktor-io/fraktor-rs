@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Typed stream bundle for fraktor-rs wiring the stream bundle into the typed stream materializer"
 keywords = ["stream", "typed", "reactive", "actor", "fraktor"]
 categories = ["concurrency", "asynchronous"]
-publish = false
 exclude = ["**/*.qnt"]
 
 [lints]
