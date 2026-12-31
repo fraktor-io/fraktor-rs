@@ -18,7 +18,8 @@
 //!
 //! Two panics at once end the process, so every regression test runs in a child process.
 //!
-//! Also replays `../kernel/specs/boundary/failure_report_drop_boundary.qnt` against real systems.
+//! Also replays `../kernel/specs/boundary/failure_report_drop_boundary.qnt` against real systems, one
+//! child process for each report. A process that aborts is then a difference from the model.
 
 mod support {
   mod failure_reports;
@@ -30,12 +31,13 @@ mod support {
 }
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::{self, File};
-use std::io;
-use std::process::{self, Command};
+use std::io::{self, Write};
+use std::process::{self, Command, ExitStatus};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -53,7 +55,7 @@ use support::{differences_after, report, Compared, Differences, Fields, Handler,
 const SPEC: &str = "../kernel/specs/boundary/failure_report_drop_boundary.qnt";
 const MAIN: &str = "failure_report_drop_boundary";
 const SEED: &str = "0x3960";
-const WALKS: (usize, usize) = (500, 3);
+const WALKS: (usize, usize) = (1000, 3);
 const MUTANT_WALKS: (usize, usize) = (60, 2);
 const IN_CHILD: &str = "FRAKTOR_FAILURE_REPORT_DROP_CHILD";
 
@@ -62,11 +64,20 @@ fn in_a_child_process(name: &str, body: impl FnOnce()) {
   if env::var_os(IN_CHILD).is_some() {
     return body();
   }
-  let output = env::temp_dir().join(format!("failure-report-drop-{}-{name}.txt", process::id()));
+  let (status, text) = run_child(name, "all");
+  assert!(status.success(), "{name} ended with {status}:\n{text}");
+  assert!(text.contains("1 passed"), "the child ran no test:\n{text}");
+}
+
+/// Runs the test `name` with `told` in a child process, and returns its end and what it wrote.
+fn run_child(name: &str, told: &str) -> (ExitStatus, String) {
+  static CHILDREN: AtomicUsize = AtomicUsize::new(0);
+  let child = CHILDREN.fetch_add(1, Ordering::SeqCst);
+  let output = env::temp_dir().join(format!("failure-report-drop-{}-{child}.txt", process::id()));
   let sink = File::create(&output).expect("a file for the output of the child");
   let mut child = Command::new(env::current_exe().expect("the path of this test binary"))
     .args(["--exact", name, "--nocapture"])
-    .env(IN_CHILD, "1")
+    .env(IN_CHILD, told)
     .stdout(sink.try_clone().expect("a second handle of the file"))
     .stderr(sink)
     .spawn()
@@ -81,14 +92,13 @@ fn in_a_child_process(name: &str, body: impl FnOnce()) {
       child.wait().expect("the child is gone");
       break None;
     }
-    thread::sleep(dilated(Duration::from_millis(5)));
+    thread::sleep(dilated(Duration::from_millis(1)));
   };
   let text = fs::read(&output).expect("the output of the child");
   fs::remove_file(&output).expect("the file goes");
-  let text = String::from_utf8_lossy(&text);
-  let status = status.unwrap_or_else(|| panic!("{name} hangs:\n{text}"));
-  assert!(status.success(), "{name} ended with {status}:\n{text}");
-  assert!(text.contains("1 passed"), "the child ran no test:\n{text}");
+  let text = String::from_utf8_lossy(&text).into_owned();
+  let status = status.unwrap_or_else(|| panic!("{name} hangs with {told}:\n{text}"));
+  (status, text)
 }
 
 fn dilated(duration: Duration) -> Duration {
@@ -110,7 +120,7 @@ fn assert_reports(name: &str, reporter: Reporter, expected: &[(Handler, Shown)])
 }
 
 const fn shown(received: usize, sunk: usize, raised: Raised) -> Shown {
-  Shown { received, sunk, dropped: 1, gone_early: false, raised }
+  Shown { received, sunk, dropped: 1, other_dropped: 0, gone_early: false, raised }
 }
 
 /// The event goes to the event stream and then to the sink, and the first panic goes on.
@@ -161,8 +171,9 @@ fn a_task_of_the_system_scheduler() {
 #[test]
 fn a_scheduler_with_another_task() {
   let expected = [
-    (Handler::Subscriber, Shown { dropped: 2, ..shown(1, 0, Raised::ByHandler) }),
-    (Handler::Sink, Shown { dropped: 2, ..shown(1, 1, Raised::ByHandler) }),
+    (Handler::Quiet, Shown { other_dropped: 1, ..shown(2, 2, Raised::NoPanic) }),
+    (Handler::Subscriber, Shown { other_dropped: 1, ..shown(1, 0, Raised::ByHandler) }),
+    (Handler::Sink, Shown { other_dropped: 1, ..shown(1, 1, Raised::ByHandler) }),
   ];
   assert_reports("a_scheduler_with_another_task", Reporter::BusyScheduler, &expected);
 }
@@ -170,7 +181,7 @@ fn a_scheduler_with_another_task() {
 /// The task drops behind its run and before the log is asked, while the failure waits for the log.
 #[test]
 fn a_scheduler_with_a_task_that_panics_as_it_drops() {
-  let expected = [(Handler::Quiet, shown(1, 1, Raised::NoPanic)), (Handler::Sink, shown(1, 1, Raised::ByHandler))];
+  let expected = STREAM_AND_SINK.map(|(handler, shown)| (handler, Shown { other_dropped: 1, ..shown }));
   assert_reports("a_scheduler_with_a_task_that_panics_as_it_drops", Reporter::SchedulerOfLoudTask, &expected);
 }
 
@@ -206,12 +217,12 @@ fn the_last_hook_of_an_actor() {
 }
 
 /// The dispatcher reports the refusal, and the send reports what came out of the dispatcher: the
-/// refusal again, or the panic of the handler.
+/// refusal again, or the panic of the handler, which panics once.
 #[test]
 fn a_mailbox_that_is_refused_twice() {
   let expected = [
     (Handler::Quiet, shown(2, 2, Raised::NoPanic)),
-    (Handler::Subscriber, shown(2, 0, Raised::NoPanic)),
+    (Handler::Subscriber, shown(2, 1, Raised::NoPanic)),
     (Handler::Sink, shown(2, 2, Raised::NoPanic)),
   ];
   assert_reports("a_mailbox_that_is_refused_twice", Reporter::RefusedMailbox, &expected);
@@ -279,12 +290,75 @@ struct Case {
   drop_panics: bool,
 }
 
+impl Case {
+  /// Every report of the model: each reporter with each handler that it runs.
+  fn all() -> Vec<Self> {
+    let sent = [Handler::Quiet, Handler::Subscriber, Handler::Sink].as_slice();
+    let published = [Handler::Quiet, Handler::Filter, Handler::Subscriber].as_slice();
+    let handlers = [
+      (Reporter::DispatcherTask, sent),
+      (Reporter::DispatcherFailure, sent),
+      (Reporter::DispatcherTaskFailure, sent),
+      (Reporter::ExecutorFailure, sent),
+      (Reporter::ExecutorTaskFailure, sent),
+      (Reporter::SystemScheduler, sent),
+      (Reporter::BusyScheduler, sent),
+      (Reporter::SchedulerOfLoudTask, sent),
+      (Reporter::StoppedActor, sent),
+      (Reporter::RefusedMailbox, sent),
+      (Reporter::RefusedRun, &[Handler::Quiet, Handler::Filter, Handler::Subscriber, Handler::Sink]),
+      (Reporter::ThreadOfSystem, published),
+      (Reporter::ExtensionScheduler, published),
+      (Reporter::PublishedError, published),
+      (Reporter::PublishedWarning, published),
+      (Reporter::OwnExecutor, &[Handler::Quiet, Handler::Sink]),
+      (Reporter::TerminatedSystem, &[Handler::Quiet, Handler::Sink]),
+      (Reporter::EventStream, &[Handler::Quiet, Handler::Subscriber]),
+      (Reporter::InlineExecutor, &[Handler::Quiet]),
+    ];
+    let runs = handlers.into_iter().flat_map(|(reporter, handlers)| handlers.iter().map(move |on| (reporter, *on)));
+    runs
+      .flat_map(|(reporter, handler)| [false, true].map(|drop_panics| Self { reporter, handler, drop_panics }))
+      .collect()
+  }
+
+  /// Makes this report in a child process. An aborted one has shown nothing but its end.
+  fn report_in_a_child(self) -> Shown {
+    let place = Self::all().iter().position(|case| *case == self).expect("the test knows every report of the model");
+    let (status, text) = run_child(ONE_REPORT, &place.to_string());
+    if status.code().is_none() {
+      return Shown { raised: Raised::Aborted, ..Shown::NOTHING };
+    }
+    assert!(status.success(), "{self:?} ended with {status}:\n{text}");
+    let line = text.split(SHOWN).nth(1).and_then(|rest| rest.lines().next());
+    Shown::parse(line.unwrap_or_else(|| panic!("{self:?} has shown nothing:\n{text}")))
+  }
+}
+
+/// The test that makes one report as a child of a replay.
+const ONE_REPORT: &str = "a_child_tells_its_parent_what_a_report_has_shown";
+/// What stands before the result of a child in its output.
+const SHOWN: &str = "the report has shown: ";
+
+#[test]
+fn a_child_tells_its_parent_what_a_report_has_shown() {
+  if let Ok(place) = env::var(IN_CHILD) {
+    let case = Case::all()[place.parse::<usize>().expect("the place of a report")];
+    let shown = report(case.reporter, case.handler, case.drop_panics);
+    return writeln!(io::stdout(), "\n{SHOWN}{shown}").expect("the parent reads the output");
+  }
+  let case = Case { reporter: Reporter::BusyScheduler, handler: Handler::Subscriber, drop_panics: false };
+  let expected = Shown { other_dropped: 1, ..shown(1, 0, Raised::ByHandler) };
+  assert_eq!(case.report_in_a_child(), expected);
+}
+
 impl Fields for Shown {
   fn fields(&self) -> Vec<(&'static str, String)> {
     vec![
       ("received", self.received.to_string()),
       ("sunk", self.sunk.to_string()),
       ("dropped", self.dropped.to_string()),
+      ("otherDropped", self.other_dropped.to_string()),
       ("goneEarly", self.gone_early.to_string()),
       ("raised", format!("{:?}", self.raised)),
     ]
@@ -295,14 +369,14 @@ struct ReportDriver {
   case: Option<Case>,
   shown: Shown,
   trail: Rc<RefCell<Trail>>,
-  reports: Rc<RefCell<BTreeSet<Case>>>,
+  /// What each report has shown. A walk that asks for one again gets the same.
+  reports: Rc<RefCell<BTreeMap<Case, Shown>>>,
 }
 
 impl ReportDriver {
   fn report(&mut self) {
     let case = self.case.expect("the walk has a failure");
-    self.shown = report(case.reporter, case.handler, case.drop_panics);
-    self.reports.borrow_mut().insert(case);
+    self.shown = *self.reports.borrow_mut().entry(case).or_insert_with(|| case.report_in_a_child());
   }
 }
 
@@ -320,19 +394,29 @@ impl ReplayDriver for ReportDriver {
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     let action = step.action_taken();
-    if !self.trail.borrow_mut().begin(action) {
+    // A difference behind a report names the report. The broken steps have names of their own.
+    let place = match self.case.filter(|_| action == "report") {
+      | Some(Case { reporter, handler, drop_panics }) => {
+        format!("report by {reporter:?} to {handler:?}, the drop panics: {drop_panics}")
+      },
+      | None => action.to_string(),
+    };
+    if !self.trail.borrow_mut().begin(&place) {
       return Ok(());
     }
     match action {
       | "init" => (self.case, self.shown) = (None, Shown::NOTHING),
-      | "failAny" | "failWarning" => self.case = Some(pick(step, "failure")?),
+      | "failAny" | "failWarning" | "failBusyScheduler" | "failLoudTask" => self.case = Some(pick(step, "failure")?),
       | "report"
       | "mutantPanicsMeet"
       | "mutantHandlerPanicIsLost"
       | "mutantDropPanicGoesOn"
       | "mutantFailureGoesEarly"
       | "mutantFailureStays"
-      | "mutantWarningIsLost" => self.report(),
+      | "mutantWarningIsLost"
+      | "mutantWaitingTaskStays"
+      | "mutantWaitingTaskAborts"
+      | "mutantLoudTaskHidesFailure" => self.report(),
       | "rest" => {},
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
@@ -362,7 +446,7 @@ impl State<ReportDriver> for Compared<Shown> {
   }
 }
 
-fn replay(mode: ReplayMode, step: &str, (samples, steps): (usize, usize)) -> (Differences, BTreeSet<Case>) {
+fn replay(mode: ReplayMode, step: &str, (samples, steps): (usize, usize)) -> (Differences, BTreeMap<Case, Shown>) {
   let (trail, reports) = (Rc::default(), Rc::default());
   let driver =
     ReportDriver { case: None, shown: Shown::NOTHING, trail: Rc::clone(&trail), reports: Rc::clone(&reports) };
@@ -391,35 +475,26 @@ fn replay(mode: ReplayMode, step: &str, (samples, steps): (usize, usize)) -> (Di
 fn matches_the_spec(mode: ReplayMode) {
   let (differences, reports) = replay(mode, "step", WALKS);
   assert_eq!(differences, Differences::new(), "the report of a failure follows {MAIN}.qnt");
-  let sent = [
-    Reporter::DispatcherTask,
-    Reporter::DispatcherFailure,
-    Reporter::DispatcherTaskFailure,
-    Reporter::ExecutorFailure,
-    Reporter::ExecutorTaskFailure,
-    Reporter::SystemScheduler,
-    Reporter::StoppedActor,
-  ];
-  let published =
-    [Reporter::ThreadOfSystem, Reporter::ExtensionScheduler, Reporter::PublishedError, Reporter::PublishedWarning];
-  let sent = sent.into_iter().flat_map(|reporter| STREAM_AND_SINK.map(|(handler, _)| (reporter, handler)));
-  let published = published.into_iter().flat_map(|reporter| FILTER_AND_STREAM.map(|(handler, _)| (reporter, handler)));
-  let cases = sent.chain(published);
-  let cases =
-    cases.flat_map(|(reporter, handler)| [false, true].map(|drop_panics| Case { reporter, handler, drop_panics }));
-  assert_eq!(reports, cases.collect(), "the walks make every report");
+  let every = BTreeSet::from_iter(Case::all());
+  assert_eq!(Vec::from_iter(reports.into_keys()), Vec::from_iter(every), "the walks make every report");
 }
 
 type ExpectedDiff = (&'static str, &'static str, &'static str);
 
 fn rejects_each_mutant(mode: ReplayMode) {
-  let mutants: [(&str, &[ExpectedDiff]); 6] = [
+  let mutants: [(&str, &[ExpectedDiff]); 9] = [
     ("PanicsMeet", &[("raised", "Aborted", "ByHandler")]),
     ("HandlerPanicIsLost", &[("raised", "NoPanic", "ByHandler")]),
     ("DropPanicGoesOn", &[("raised", "ByDrop", "NoPanic")]),
     ("FailureGoesEarly", &[("goneEarly", "true", "false")]),
     ("FailureStays", &[("dropped", "0", "1")]),
     ("WarningIsLost", &[("received", "0", "1"), ("raised", "ByDrop", "NoPanic")]),
+    ("WaitingTaskStays", &[("otherDropped", "0", "1")]),
+    ("WaitingTaskAborts", &[("raised", "Aborted", "ByHandler")]),
+    (
+      "LoudTaskHidesFailure",
+      &[("received", "0", "1"), ("sunk", "0", "1"), ("dropped", "0", "1"), ("raised", "ByDrop", "NoPanic")],
+    ),
   ];
   for (mutant, expected) in mutants {
     let (differences, _) = replay(mode, &format!("mutantStep{mutant}"), MUTANT_WALKS);
