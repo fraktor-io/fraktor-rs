@@ -27,6 +27,15 @@
 // `cell.sendMessage` (`RepointableActorRef.scala:224-250`), which asks the executor for that
 // message and catches its refusal alone (`dungeon/Dispatch.scala:172-179`). So a refused
 // message is reported, does not fail the start, and does not keep the next one from asking.
+//
+// What an attached actor sends itself in its first run waits in the `UnstartedCell` as well
+// (`RepointableActorRef.scala:195-197`, `:267-290`,
+// actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala:72-75).
+// `replaceWith` empties `sysmsgQueue` ahead of it (`:224-250`), and a run handles the system
+// messages first (`dispatch/Mailbox.scala:262-270`). So a `Terminate` that came before
+// `cell.start()` returned ends the actor ahead of its own message (#3932). On a balancing
+// dispatcher `replaceWith` puts that message on the queue of the team, and only then may a
+// teammate take it (`dispatch/BalancingDispatcher.scala:106-109`).
 
 module rejected_actor_start_contract {
   var systemAlive: bool
@@ -294,6 +303,46 @@ module rejected_actor_start_contract {
     startedHeadRunning' = startedHeadRunning,
   }
 
+  // An attached child sends itself a message as it starts. Its first run ends, and somebody
+  // stops it before the executor has returned to the start. `replaceWith` hands `Terminate` to
+  // the cell first, so the child runs its `postStop` and its own message is a dead letter
+  // (RepointableActorRef.scala:129-131, 224-250, 267-304, dispatch/Mailbox.scala:262-270,
+  // #3932).
+  action attachedChildStoppedAheadOfOwnMessage = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_child_stopped_ahead_of_own_message",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
+  // The same on a balancing dispatcher, where a teammate is idle meanwhile. The message is
+  // still in the `UnstartedCell` when the first run has ended, so no teammate is asked to run.
+  // `replaceWith` then puts it on the queue of the team, and the teammate takes it
+  // (RepointableActorRef.scala:195-197, 224-250, dispatch/BalancingDispatcher.scala:106-124,
+  // #3932).
+  action attachedTeamMemberLeavesOwnMessageToTeam = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_team_member_left_own_message_to_team",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
   // The parent of a refused attached child ends. `Terminate` waits in the
   // `UnstartedCell` for ever: the parent does not wait for the child, no watcher
   // is told, and nothing goes to dead letters (dungeon/Children.scala:132-146,
@@ -529,6 +578,8 @@ module rejected_actor_start_contract {
     attachedChildRefusedWhileSending,
     attachedPoolHeadRefusedWhileSending,
     attachedChildKeptMessagesRefused,
+    attachedChildStoppedAheadOfOwnMessage,
+    attachedTeamMemberLeavesOwnMessageToTeam,
     refusedChildOutlivesParent,
     systemActorOfRejected,
     spawnPlainUnmakeable,
@@ -817,6 +868,40 @@ module rejected_actor_start_contract {
     startedHeadRunning' = startedHeadRunning,
   }
 
+  // Negative control for #3932: the first run takes the child's own message before the start
+  // has returned, ahead of the `Terminate` that waits for it.
+  action mutantOwnMessageOvertakesTerminate = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_child_own_message_overtook_terminate",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
+  // Negative control for #3932: the message of an actor that has not started is on the queue of
+  // the team at once, and a teammate is asked to take it before the start has returned.
+  action mutantTeamTakesMessageBeforeStart = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_team_member_message_taken_before_start",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
   pure val routerOutcomes = Set(
     "pool_head_rejected_config_err",
     "group_head_rejected_config_err",
@@ -879,6 +964,18 @@ module rejected_actor_start_contract {
     (lastOutcome == "attached_child_handles_kept_messages") implies (lastErrorCount == 2),
   }
 
+  // `Terminate` ends the actor ahead of what it sent itself, and no run is refused.
+  val inv_own_message_never_overtakes_terminate = and {
+    lastOutcome != "attached_child_own_message_overtook_terminate",
+    (lastOutcome == "attached_child_stopped_ahead_of_own_message") implies (lastErrorCount == 0),
+  }
+
+  // The team gets the message of an actor that starts from `replaceWith` only.
+  val inv_team_waits_for_the_start = and {
+    lastOutcome != "attached_team_member_message_taken_before_start",
+    (lastOutcome == "attached_team_member_left_own_message_to_team") implies (lastErrorCount == 0),
+  }
+
   val inv_failed_attached_pool_never_starts =
     (lastOutcome == "attached_pool_start_failed_never_started") implies
       (parentRestarts >= 1 and attachedRouteeDelivered == 0)
@@ -915,6 +1012,8 @@ module rejected_actor_start_contract {
     inv_attached_pool_no_routee_delivery,
     inv_refused_attached_start_is_reported_once,
     inv_kept_messages_are_sent_one_by_one,
+    inv_own_message_never_overtakes_terminate,
+    inv_team_waits_for_the_start,
     inv_failed_attached_pool_never_starts,
     inv_refused_pool_keeps_routees_and_reports_unregistered,
     inv_router_reports_unregistered,
@@ -969,6 +1068,24 @@ module rejected_actor_start_contract {
   run keptMessagesAreSentOneByOneTest =
     init
       .then(attachedChildKeptMessagesRefused).expect(invariant and lastErrorCount == 2 and parentRestarts == 0)
+
+  run terminateGoesAheadOfOwnMessageTest =
+    init
+      .then(attachedChildStoppedAheadOfOwnMessage)
+      .expect(invariant and lastErrorCount == 0 and parentRestarts == 0)
+      .then(attachedChildRefusedWhileSending).expect(invariant and lastErrorCount == 1)
+
+  run mutantOwnMessageOvertakesTerminateBreaksInvariantTest =
+    init.then(mutantOwnMessageOvertakesTerminate).expect(not(inv_own_message_never_overtakes_terminate))
+
+  run teamWaitsForTheStartTest =
+    init
+      .then(attachedTeamMemberLeavesOwnMessageToTeam)
+      .expect(invariant and lastErrorCount == 0 and parentRestarts == 0)
+      .then(attachedChildStoppedAheadOfOwnMessage).expect(invariant)
+
+  run mutantTeamTakesMessageBeforeStartBreaksInvariantTest =
+    init.then(mutantTeamTakesMessageBeforeStart).expect(not(inv_team_waits_for_the_start))
 
   run mutantOneRunForKeptMessagesBreaksInvariantTest =
     init.then(mutantOneRunForKeptMessages).expect(not(inv_kept_messages_are_sent_one_by_one))
