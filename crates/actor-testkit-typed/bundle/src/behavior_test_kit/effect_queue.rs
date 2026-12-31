@@ -24,6 +24,8 @@ use std::{
   thread::{self, ThreadId},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use crate::behavior_test_kit::effect::Effect;
 
 /// Records an effect into the queue a queue forwards to.
@@ -39,7 +41,7 @@ type Forward<T> = Arc<dyn Fn(Effect<T>) + Send + Sync>;
 /// same-thread reentrant pushes during draining, and never return from a
 /// cross-thread forwarded `push` before its effect is recorded in the target
 /// queue.
-type QueueState<T> = (VecDeque<(u64, Effect<T>)>, Option<Forward<T>>, Option<ThreadId>, u64, u64);
+type QueueState<T> = (DropOneByOne<VecDeque<(u64, Effect<T>)>>, Option<Forward<T>>, Option<ThreadId>, u64, u64);
 
 /// The effects an actor recorded, oldest first.
 ///
@@ -56,7 +58,7 @@ pub(crate) struct EffectQueue<T: 'static> {
 impl<T: 'static> EffectQueue<T> {
   /// Creates an empty queue.
   pub(crate) fn new() -> Self {
-    Self { shared: Arc::new((Mutex::new((VecDeque::new(), None, None, 0, 0)), Condvar::new())) }
+    Self { shared: Arc::new((Mutex::new((DropOneByOne::default(), None, None, 0, 0)), Condvar::new())) }
   }
 
   /// Records `effect`, after the ones recorded before it.

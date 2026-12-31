@@ -22,6 +22,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_typed_kernel::logging::{ActorLogger, LogLevel};
 
 use crate::behavior_test_kit::captured_log_event::CapturedLogEvent;
@@ -31,20 +32,20 @@ use crate::behavior_test_kit::captured_log_event::CapturedLogEvent;
 /// Mirrors the `SubstituteLoggerFactory` event queue in
 /// `StubbedActorContext.scala`.
 pub(crate) struct StubbedLogger {
-  entries: Arc<Mutex<Vec<CapturedLogEvent>>>,
+  entries: Arc<Mutex<DropOneByOne<Vec<CapturedLogEvent>>>>,
 }
 
 impl StubbedLogger {
   /// Creates an empty stubbed logger.
   pub(crate) fn new() -> Self {
-    Self { entries: Arc::new(Mutex::new(Vec::new())) }
+    Self { entries: Arc::default() }
   }
 
   /// Returns a snapshot of all captured log events in recording order without
   /// clearing the queue.
   pub(crate) fn entries(&self) -> Vec<CapturedLogEvent> {
     let guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-    guard.clone()
+    guard.to_vec()
   }
 
   /// Clears all captured log events.

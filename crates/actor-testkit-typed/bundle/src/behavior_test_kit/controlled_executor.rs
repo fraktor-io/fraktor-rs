@@ -18,10 +18,12 @@
 
 use std::{
   collections::VecDeque,
+  mem,
   sync::{Mutex, MutexGuard, PoisonError},
 };
 
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_port::ExecutionFailure;
 
 type Task = Box<dyn FnOnce() + Send>;
@@ -31,7 +33,7 @@ type Task = Box<dyn FnOnce() + Send>;
 /// Mirrors `org.apache.pekko.actor.testkit.typed.internal.ControlledExecutor`.
 #[derive(Default)]
 pub(crate) struct ControlledExecutor {
-  tasks: Mutex<VecDeque<Task>>,
+  tasks: Mutex<DropOneByOne<VecDeque<Task>>>,
 }
 
 impl ControlledExecutor {
@@ -51,17 +53,21 @@ impl ControlledExecutor {
   /// Drops the tasks that have not run, and those that their drop hands over.
   /// One of them may hold this executor, and would then stay alive with it.
   pub(crate) fn discard_all(&self) {
-    while let Some(task) = self.next() {
-      drop(task);
+    loop {
+      let tasks = mem::take(&mut *self.lock());
+      if tasks.is_empty() {
+        return;
+      }
+      drop(tasks);
     }
   }
 
-  /// Takes the oldest task out, so that it runs or goes without the lock.
+  /// Takes the oldest task out, so that it runs without the lock.
   fn next(&self) -> Option<Task> {
     self.lock().pop_front()
   }
 
-  fn lock(&self) -> MutexGuard<'_, VecDeque<Task>> {
+  fn lock(&self) -> MutexGuard<'_, DropOneByOne<VecDeque<Task>>> {
     self.tasks.lock().unwrap_or_else(PoisonError::into_inner)
   }
 }

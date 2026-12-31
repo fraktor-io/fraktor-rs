@@ -22,13 +22,15 @@
 //! (`dungeon/FaultHandling.scala:247-276`).
 //!
 //! `replay` compares the same actor with `typed_leftover_drop_boundary.qnt`, and beside it the
-//! actors of the typed kernel that keep messages of the user (`owners`).
+//! actors of the typed kernel that keep messages of the user (`owners`). `test_kit` checks what a
+//! `BehaviorTestKit` leaves behind (#3948).
 
 mod owners;
 mod replay;
 mod replay_trail;
 mod set_aside;
 mod stage;
+mod test_kit;
 
 use std::env;
 use std::process::Command;

@@ -1,0 +1,18 @@
+{
+  "issue": 3948,
+  "behavior": "A BehaviorTestKit drops what it still keeps one value at a time and keeps the panic of each drop inside, so two values that panic as they are dropped do not end the test process. This holds for effects that nobody took, messages in an inbox, unhandled messages of both types, functions of message adapters, messages of timers, behaviors kept for a failure, children, causes of log entries, and tasks that never ran, when the test lets go of the kit, when a failed test unwinds, and when a call empties the container. It holds as well for the key and the message of one timer or of one recorded timer, and for the two behaviors of a kit or of a child. The end of the kit also drops a task that another task hands over as it is dropped. Pekko v2.0.0 leaves these values to the garbage collector (EffectfulActorContext.scala:44,164, TestInboxImpl.scala:35, ControlledExecutor.scala:28-34, StubbedActorContext.scala:94-98,265-279, BehaviorTestKitImpl.scala:54-63)",
+  "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_leftover_drop_boundary.qnt",
+  "module": "behavior_test_kit_leftover_drop_boundary",
+  "run": "closeDropsEveryContainerTest",
+  "replay": "behavior-test-kit-leftover-drop",
+  "evidence": {
+    "operation": "A real BehaviorTestKit gets two values whose Drop panics in any of 14 places. The test empties the places that a call empties (clear_unhandled, cancel_all, clear_log, forget_behavior_on_failure), and lets go of the kit, by itself or while a failed test unwinds",
+    "observation": "Every value is dropped once, the late task too, no panic of a drop reaches the test, and another kit runs afterwards. The eight broken models differ at their own action: four for each of the 14 places at the end of the kit, three for each of the five places that a call empties, and one for the late task",
+    "pending": {
+      "quint": "Locally, quint test passes all 15 runs and the invariant holds in 1,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, behavior_test_kit_leftover_drop_matches_quint_spec passes live and from the cache, at time factors 1 and 3. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, behavior_test_kit_leftover_drop_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, on the source before the fix, 29 of the 30 child processes of typed_leftover_drop_mbt_test::test_kit end with SIGABRT, `panic in a destructor during cleanup`. The one of the late task ends with exit code 101, because the first panic reaches the test. The URL of a CI job is not available for that state."
+    }
+  }
+}
