@@ -53,9 +53,12 @@ fn test_error() -> StreamError {
   StreamError::from_error(TestError)
 }
 
-fn expect_test_error(subscriber: &TestSubscriber<i32>) {
+/// `subscriber.expectError(testException)`: `Exception` has no `equals` of its own, so the comparison of
+/// `OnError(cause)` accepts the injected instance only (`StreamTestKit.scala:388,624-627`).
+fn expect_test_error(subscriber: &TestSubscriber<i32>, expected: &StreamError) {
   let error = subscriber.expect_error();
-  assert!(error.downcast_ref::<TestError>().is_some(), "{error}");
+  assert!(error.same_instance(expected), "expected the injected instance of {expected:?}, got {error:?}");
+  assert!(error.downcast_ref::<TestError>().is_some(), "{error:?}");
 }
 
 /// The settings of the spec (`FlowConcatAllSpec.scala:23-26`).
@@ -187,8 +190,9 @@ fn work_together_with_split_when() {
 fn on_error_on_master_stream_cancel_the_current_open_substream_and_signal_error() {
   let stream = Running::start(concat_all);
   let substream = stream.open_substream();
-  stream.upstream.send_error(test_error());
-  expect_test_error(&stream.subscriber);
+  let expected = test_error();
+  stream.upstream.send_error(expected.clone());
+  expect_test_error(&stream.subscriber, &expected);
   expect_cancellation(&substream);
   stream.assert_all_stages_stopped();
 }
@@ -198,9 +202,10 @@ fn on_error_on_master_stream_cancel_the_current_open_substream_and_signal_error(
 fn on_error_on_master_stream_cancel_the_currently_opening_substream_and_signal_error() {
   let stream = Running::start(concat_all);
   let opening = stream.opening_substream();
-  stream.upstream.send_error(test_error());
+  let expected = test_error();
+  stream.upstream.send_error(expected.clone());
   let substream = send_on_subscribe(opening);
-  expect_test_error(&stream.subscriber);
+  expect_test_error(&stream.subscriber, &expected);
   expect_cancellation(&substream);
   stream.assert_all_stages_stopped();
 }
@@ -208,9 +213,12 @@ fn on_error_on_master_stream_cancel_the_currently_opening_substream_and_signal_e
 /// `FlowConcatAllSpec.scala:119-134`.
 #[test]
 fn on_error_on_opening_substream_cancel_the_master_stream_and_signal_error() {
-  let stream = Running::start(|sources| sources.try_flat_map_concat(|_| Err::<Source<i32>, _>(TestError)));
+  let expected = test_error();
+  let thrown = expected.clone();
+  let stream =
+    Running::start(|sources| sources.try_flat_map_concat(move |_| Err::<Source<i32>, StreamError>(thrown.clone())));
   stream.send(TestPublisher::manual_probe());
-  expect_test_error(&stream.subscriber);
+  expect_test_error(&stream.subscriber, &expected);
   expect_cancellation(&stream.upstream);
   stream.assert_all_stages_stopped();
 }
@@ -220,8 +228,9 @@ fn on_error_on_opening_substream_cancel_the_master_stream_and_signal_error() {
 fn on_error_on_open_substream_cancel_the_master_stream_and_signal_error() {
   let stream = Running::start(concat_all);
   let substream = stream.open_substream();
-  substream.send_error(test_error());
-  expect_test_error(&stream.subscriber);
+  let expected = test_error();
+  substream.send_error(expected.clone());
+  expect_test_error(&stream.subscriber, &expected);
   expect_cancellation(&stream.upstream);
   stream.assert_all_stages_stopped();
 }
