@@ -48,6 +48,7 @@ pub mod stateful_map_concat;
 pub mod switch_map;
 mod take_while_stage;
 mod typed_flow_stage;
+pub mod value_presented;
 pub mod windowing;
 mod wire_tap_stage;
 pub(crate) mod zip_with_index;

@@ -26,6 +26,7 @@ use crate::kernel::error::StreamError;
 
 mod atomic_wiring;
 mod boundary_wire;
+mod island_tag;
 mod island_tracking;
 mod keep;
 mod mat_value;
@@ -43,6 +44,7 @@ mod traversal_step;
 mod traversal_wiring;
 mod wire_end;
 
+pub use island_tag::IslandTag;
 pub use island_tracking::IslandTracking;
 pub use keep::Keep;
 pub use mat_value::MatValue;

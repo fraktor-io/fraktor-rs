@@ -46,6 +46,7 @@ use crate::kernel::{
     ops::{CollectStage, DropStage, TakeStage},
     recover::RecoverSource,
     stateful_map_concat::{StatefulMapConcatAccumulator, StatefulMapConcatStage},
+    value_presented::{EmptySource, FailedSource, IterableSource, SingleSource, ValuePresentedSource},
     windowing::LimitWeightedStage,
     zip_with_index::ZipWithIndexStage,
     LogStage, LogWithMarkerStage, MapStage, SourceStage, TakeWhileStage, TypedFlowStage,
@@ -53,7 +54,7 @@ use crate::kernel::{
   shape::{FlowShape, Outlet},
   substream::{sink::SubSink, source::SubSource, GroupByStage},
   sync::Arc,
-  traversal::{Keep, NotUsed, SourceModule},
+  traversal::{Keep, NotUsed, SourceModule, TraversalBuilder},
 };
 
 #[cfg(test)]
@@ -78,8 +79,7 @@ impl<Out: Send + 'static> Source<Out> {
   /// other attributes or another materialized value.
   #[must_use]
   pub fn empty() -> Self {
-    let source = Self::from_elements("emptySource", "EmptySource", RecoverSource::empty());
-    Self { graph: source.graph.into_empty_source() }
+    Self { graph: EmptySource::graph() }
   }
 
   /// Emits exactly one `element` upon demand and then completes (`Source.single`,
@@ -89,20 +89,22 @@ impl<Out: Send + 'static> Source<Out> {
   where
     Out: Clone + Sync,
   {
-    Self::from_elements("singleSource", "single", RecoverSource::single(element))
+    Self { graph: GraphFragment::from_stage(SingleSource::new(element)) }
   }
 
   /// Emits each element of `elements` in order upon demand and then completes (`Source.apply`,
-  /// `Source.scala:437`). Without elements this is [`Source::empty`] (`Source.scala:440`).
+  /// `Source.scala:437`). Without elements this is [`Source::empty`], and with one [`Source::single`]
+  /// (`Source.scala:440-441`).
   #[must_use]
   pub fn from_vec(elements: Vec<Out>) -> Self
   where
     Out: Clone + Sync,
   {
-    if elements.is_empty() {
-      return Self::empty();
+    match <[Out; 1]>::try_from(elements) {
+      | Ok([element]) => Self::single(element),
+      | Err(elements) if elements.is_empty() => Self::empty(),
+      | Err(elements) => Self { graph: GraphFragment::from_stage(IterableSource::new(elements)) },
     }
-    Self::from_elements("iterableSource", "IterableSource", RecoverSource::from_vec(elements))
   }
 
   /// Emits `elements` and then fails with `error`.
@@ -121,19 +123,14 @@ impl<Out: Send + 'static> Source<Out> {
         element.map(Ok).or_else(|| error.take().map(Err))
       })
     });
-    Self::from_elements("iterableSource", "IterableSource", source)
+    let outlet = PortName::new("IterableSource", "out");
+    Self { graph: GraphFragment::from_stage(SourceStageGraph::new("iterableSource", outlet, source)) }
   }
 
   /// Fails immediately with `error` (`Source.failed`, `Source.scala:602`).
   #[must_use]
   pub fn failed(error: StreamError) -> Self {
-    Self::from_elements("failedSource", "FailedSource", RecoverSource::failed(error))
-  }
-
-  /// Wraps `elements` as the Pekko stage whose outlet is `<owner>.out`.
-  fn from_elements(label: &'static str, owner: &'static str, elements: RecoverSource<Out>) -> Self {
-    let stage = SourceStageGraph::new(label, PortName::new(owner, "out"), elements);
-    Self { graph: GraphFragment::from_stage(stage) }
+    Self { graph: GraphFragment::from_stage(FailedSource::new(error)) }
   }
 
   /// Never emits an element, never completes, and never fails (`Source.never`, `Source.scala:621`).
@@ -219,7 +216,12 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
   /// Returns what this source shows of itself without being run, if it is one stage and nothing else
   /// (`TraversalBuilder.getValuePresentedSource`, `TraversalBuilder.scala:396-433`).
   pub(crate) fn presented(&self) -> Option<PresentedSource<Out>> {
-    self.graph.bare_stage::<SourceStageGraph<RecoverSource<Out>, Out>>()?.stage().presented()
+    match TraversalBuilder::get_value_presented_source(&self.graph)? {
+      | ValuePresentedSource::Empty(_) => None,
+      | ValuePresentedSource::Single(stage) => stage.source().presented(),
+      | ValuePresentedSource::Iterable(stage) => stage.source().presented(),
+      | ValuePresentedSource::Failed(stage) => Some(PresentedSource::Failed(stage.failure().clone())),
+    }
   }
 
   pub(crate) fn into_graph(self) -> GraphFragment<Outlet<Out>, Mat> {

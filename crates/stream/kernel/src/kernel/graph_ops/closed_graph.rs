@@ -57,7 +57,8 @@ impl<M: Send + 'static> ClosedGraph<M> {
   }
 
   /// Returns the traversal that materializes this graph (`traversalBuilder.traversal`).
-  pub(crate) const fn traversal(&self) -> &Traversal {
+  #[must_use]
+  pub const fn traversal(&self) -> &Traversal {
     &self.traversal
   }
 

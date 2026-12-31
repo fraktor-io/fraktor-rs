@@ -28,7 +28,7 @@ use super::{
   phase_island::PhaseIsland,
   traversal_wiring::{Port, TraversalWiring},
   wire_end::WireEnd,
-  MatValue, Traversal, TraversalStep,
+  IslandTag, MatValue, Traversal, TraversalStep,
 };
 use crate::kernel::{
   async_time::SharedClock,
@@ -150,6 +150,15 @@ impl MaterializedTraversal {
   }
 }
 
+/// Refuses an island that the materializer cannot run (`phases(tag)`,
+/// `PhasedFusingActorMaterializer.scala:248`).
+fn require_phase(tag: IslandTag) -> Result<(), StreamError> {
+  if tag == IslandTag::GRAPH_STAGE {
+    return Ok(());
+  }
+  Err(StreamError::from_message(format!("no phase for the island tag {}", tag.name())))
+}
+
 impl Visit {
   fn run(
     &mut self,
@@ -257,7 +266,8 @@ impl Visit {
         drop(self.attributes.pop());
         Ok(())
       },
-      | TraversalStep::EnterIsland(_) => {
+      | TraversalStep::EnterIsland(tag) => {
+        require_phase(*tag)?;
         self.entered.push(self.effective_attributes().clone());
         Ok(())
       },
