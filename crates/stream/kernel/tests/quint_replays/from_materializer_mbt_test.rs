@@ -17,7 +17,10 @@
 //! Real-path `quint-connect` replay of `specs/interface/from_materializer_contract.qnt`: `fromMaterializer`
 //! of `Source`, `Flow` and `Sink` in the island of an actor, whose stream the test starts and finishes.
 
-use std::sync::{Arc, Mutex};
+use std::{
+  panic::panic_any,
+  sync::{Arc, Mutex},
+};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
@@ -37,7 +40,6 @@ use serde::{Deserialize, Serialize};
 use crate::mbt_support_test::{assert_rejects_run_mutants, pick, replay_mbt};
 
 const SPEC: &str = "specs/interface/from_materializer_contract.qnt";
-const CAUSE: &str = "the user's code failed";
 
 const RUNS: &[(&str, usize)] = &[
   ("sourceIsCreatedTest", 3),
@@ -54,6 +56,12 @@ const RUNS: &[(&str, usize)] = &[
 const ENDS_ABRUPTLY: &str =
   r#"step 1 StartStage.value: expected {"tag":"AbruptlyStopped"}, got {"tag":"FailedWithCause"}"#;
 
+const SUBSTITUTES_THE_ERROR_OF_THE_VALUE: &str =
+  r#"step 1 StartStage.valueError: expected {"tag":"Substituted"}, got {"tag":"OfMaterialization"}"#;
+
+const SUBSTITUTES_THE_ERROR_OF_THE_STREAM: &str =
+  r#"step 1 StartStage.streamError: expected {"tag":"Substituted"}, got {"tag":"OfMaterialization"}"#;
+
 const MUTANTS: &[(&str, &str)] = &[
   ("bugSourceFailureEndsAbruptlyTest", ENDS_ABRUPTLY),
   ("bugFlowFailureEndsAbruptlyTest", ENDS_ABRUPTLY),
@@ -61,6 +69,15 @@ const MUTANTS: &[(&str, &str)] = &[
   (
     "bugFailureKeepsUpstreamTest",
     r#"step 1 StartStage.upstream: expected {"tag":"Supplying"}, got {"tag":"Cancelled"}"#,
+  ),
+  ("bugSourceValueErrorIsSubstitutedTest", SUBSTITUTES_THE_ERROR_OF_THE_VALUE),
+  ("bugFlowValueErrorIsSubstitutedTest", SUBSTITUTES_THE_ERROR_OF_THE_VALUE),
+  ("bugSinkValueErrorIsSubstitutedTest", SUBSTITUTES_THE_ERROR_OF_THE_VALUE),
+  ("bugSourceStreamErrorIsSubstitutedTest", SUBSTITUTES_THE_ERROR_OF_THE_STREAM),
+  ("bugFlowStreamErrorIsSubstitutedTest", SUBSTITUTES_THE_ERROR_OF_THE_STREAM),
+  (
+    "bugFactoryErrorIsSubstitutedTest",
+    r#"step 1 StartStage.valueError: expected {"tag":"Substituted"}, got {"tag":"OfFactory"}"#,
   ),
 ];
 
@@ -107,13 +124,48 @@ enum Downstream {
   Broke,
 }
 
+/// Where the error that a side got was thrown.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "tag")]
+enum Reason {
+  NoFailure,
+  OfFactory,
+  OfMaterialization,
+  Substituted,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Observation {
   operator: Operator,
   creation: Creation,
   value: MatValue,
   upstream: Upstream,
   downstream: Downstream,
+  value_error: Reason,
+  stream_error: Reason,
+}
+
+/// The errors of the user's code. They read the same, so only the instance tells where one was thrown.
+struct Errors {
+  factory: StreamError,
+  materialization: StreamError,
+}
+
+impl Errors {
+  fn new() -> Self {
+    let error = || StreamError::from_message("the user's code failed");
+    Self { factory: error(), materialization: error() }
+  }
+
+  fn reason_of(&self, received: Option<&StreamError>) -> Reason {
+    match received {
+      | None => Reason::NoFailure,
+      | Some(error) if error.same_instance(&self.factory) => Reason::OfFactory,
+      | Some(error) if error.same_instance(&self.materialization) => Reason::OfMaterialization,
+      | Some(_) => Reason::Substituted,
+    }
+  }
 }
 
 /// A publisher without elements, which completes when the test says so.
@@ -153,8 +205,17 @@ impl Subscription for Input {
   }
 }
 
-/// The subscriber at the end of the stream.
-struct Output(Mutex<Downstream>);
+/// The subscriber at the end of the stream, and the error that it got.
+struct Output {
+  seen: Mutex<Downstream>,
+  error: Mutex<Option<StreamError>>,
+}
+
+impl Output {
+  fn new() -> Self {
+    Self { seen: Mutex::new(Downstream::Waiting), error: Mutex::default() }
+  }
+}
 
 impl Subscriber<i32> for Output {
   fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
@@ -166,13 +227,13 @@ impl Subscriber<i32> for Output {
   }
 
   fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
-    assert_eq!(error.to_string(), CAUSE);
-    *self.0.lock().unwrap() = Downstream::Broke;
+    *self.error.lock().unwrap() = Some(error);
+    *self.seen.lock().unwrap() = Downstream::Broke;
     Ok(())
   }
 
   fn on_complete(&self) -> Result<(), StreamError> {
-    *self.0.lock().unwrap() = Downstream::Completed;
+    *self.seen.lock().unwrap() = Downstream::Completed;
     Ok(())
   }
 }
@@ -185,6 +246,7 @@ struct World {
   /// Feeds the outer stream, or the created source.
   input: Input,
   output: Arc<Output>,
+  errors: Errors,
   value: SinkValue<()>,
 }
 
@@ -194,17 +256,24 @@ impl World {
     let supervisor = StreamSupervisor::start(&system).expect("supervisor");
     system.run_until_idle();
     let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
-    let (input, output) = (Input::new(), Arc::new(Output(Mutex::new(Downstream::Waiting))));
+    let (input, output) = (Input::new(), Arc::new(Output::new()));
+    let errors = Errors::new();
+    let (of_factory, of_materialization) = (errors.factory.clone(), errors.materialization.clone());
     let refused = move || match creation {
-      | Creation::FactoryFails => Err(StreamError::from_message(CAUSE)),
+      | Creation::FactoryFails => Err(of_factory.clone()),
       | Creation::Created | Creation::MaterializationFails => Ok(()),
     };
-    let mapped = move || assert!(creation != Creation::MaterializationFails, "{CAUSE}");
+    let mapped = move || {
+      if creation == Creation::MaterializationFails {
+        panic_any(of_materialization.clone());
+      }
+    };
     let source = Source::from_publisher(Arc::new(input.clone()));
     let sink = Sink::from_subscriber(output.clone());
     let value = match operator {
       | Operator::Source => Source::from_materializer(move |_, _| {
         refused()?;
+        let mapped = mapped.clone();
         Ok(source.clone().map_materialized_value(move |_| mapped()))
       })
       .to(sink)
@@ -212,6 +281,7 @@ impl World {
       | Operator::Flow => {
         let flow = Flow::from_materializer(move |_, _| {
           refused()?;
+          let mapped = mapped.clone();
           Ok(Flow::from_function(|element: i32| element).map_materialized_value(move |_: NotUsed| mapped()))
         });
         source.via_mat(flow, Keep::right).to(sink).run(&materializer)
@@ -219,12 +289,13 @@ impl World {
       | Operator::Sink => {
         let created = Sink::from_materializer(move |_, _| {
           refused()?;
+          let mapped = mapped.clone();
           Ok(sink.clone().map_materialized_value(move |_| mapped()))
         });
         source.to_mat(created, Keep::right).run(&materializer)
       },
     };
-    Self { operator, creation, system, input, output, value: value.expect("the stream runs") }
+    Self { operator, creation, system, input, output, errors, value: value.expect("the stream runs") }
   }
 
   fn settle(&mut self) {
@@ -240,9 +311,8 @@ impl World {
     match self.value.value() {
       | None => MatValue::Pending,
       | Some(Ok(())) => MatValue::Materialized,
-      | Some(Err(error)) if error.to_string() == CAUSE => MatValue::FailedWithCause,
       | Some(Err(error)) if error.downcast_ref::<AbruptStageTerminationError>().is_some() => MatValue::AbruptlyStopped,
-      | Some(Err(error)) => panic!("unexpected failure of the value: {error}"),
+      | Some(Err(_)) => MatValue::FailedWithCause,
     }
   }
 
@@ -252,7 +322,13 @@ impl World {
       creation: self.creation,
       value: self.value(),
       upstream: if self.operator == Operator::Source { Upstream::NoInput } else { *self.input.seen.lock().unwrap() },
-      downstream: if self.operator == Operator::Sink { Downstream::NoOutput } else { *self.output.0.lock().unwrap() },
+      downstream: if self.operator == Operator::Sink {
+        Downstream::NoOutput
+      } else {
+        *self.output.seen.lock().unwrap()
+      },
+      value_error: self.errors.reason_of(self.value.value().and_then(Result::err).as_ref()),
+      stream_error: self.errors.reason_of(self.output.error.lock().unwrap().as_ref()),
     }
   }
 }
@@ -331,6 +407,7 @@ fn after_a_failed_materialization(operator: Operator) -> Observation {
 fn a_source_that_fails_while_it_is_materialized_keeps_its_cause() {
   let seen = after_a_failed_materialization(Operator::Source);
   assert_eq!((seen.value, seen.downstream), (MatValue::FailedWithCause, Downstream::Broke));
+  assert_eq!((seen.value_error, seen.stream_error), (Reason::OfMaterialization, Reason::OfMaterialization));
 }
 
 /// `FromMaterializationSpec.scala:215-225`.
@@ -341,6 +418,7 @@ fn a_flow_that_fails_while_it_is_materialized_keeps_its_cause() {
     (seen.value, seen.upstream, seen.downstream),
     (MatValue::FailedWithCause, Upstream::Cancelled, Downstream::Broke)
   );
+  assert_eq!((seen.value_error, seen.stream_error), (Reason::OfMaterialization, Reason::OfMaterialization));
 }
 
 /// `FromMaterializationSpec.scala:311-318`.
@@ -348,4 +426,5 @@ fn a_flow_that_fails_while_it_is_materialized_keeps_its_cause() {
 fn a_sink_that_fails_while_it_is_materialized_keeps_its_cause() {
   let seen = after_a_failed_materialization(Operator::Sink);
   assert_eq!((seen.value, seen.upstream), (MatValue::FailedWithCause, Upstream::Cancelled));
+  assert_eq!(seen.value_error, Reason::OfMaterialization);
 }
