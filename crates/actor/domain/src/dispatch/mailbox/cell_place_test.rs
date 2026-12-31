@@ -20,6 +20,11 @@ const PLACES: [CellPlace; 5] =
   [CellPlace::Parked, CellPlace::Borrowed, CellPlace::Out, CellPlace::CutOff, CellPlace::Ended];
 
 #[test]
+fn an_end_that_is_told_ends_the_actor_also_in_a_run() {
+  assert_eq!(PLACES.map(CellPlace::close), [CellPlace::Ended; 5]);
+}
+
+#[test]
 fn a_forced_close_leaves_the_cell_with_the_run_that_has_it() {
   let expected = [CellPlace::Ended, CellPlace::Ended, CellPlace::CutOff, CellPlace::CutOff, CellPlace::Ended];
   assert_eq!(PLACES.map(CellPlace::cut_off), expected);

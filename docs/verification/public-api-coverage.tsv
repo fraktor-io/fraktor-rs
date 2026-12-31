@@ -176,6 +176,7 @@ pub const fn fraktor_actor_domain::dispatch::PushTimeout::from_duration(duration
 pub const fn fraktor_actor_domain::dispatch::PushTimeout::from_signed_nanos(nanos: i64) -> Self	push-timeout
 pub const fn fraktor_actor_domain::dispatch::PushTimeout::is_immediate(self) -> bool	push-timeout
 pub const fn fraktor_actor_domain::dispatch::PushTimeout::resolve(explicit: Option<Self>, default_mailbox: Option<Self>, is_bounded_capacity_id: bool) -> Self	push-timeout
+pub const fn fraktor_actor_domain::dispatch::mailbox::CellPlace::close(self) -> Self	cell-place
 pub const fn fraktor_actor_domain::dispatch::mailbox::CellPlace::cut_off(self) -> Self	cell-place
 pub const fn fraktor_actor_domain::dispatch::mailbox::CellPlace::end_run(self) -> Self	cell-place
 pub const fn fraktor_actor_domain::dispatch::mailbox::CellPlace::has_ended(self) -> bool	cell-place

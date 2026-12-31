@@ -10,7 +10,7 @@
   "axioms_file": "product/CellPlace/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/domain",
-    "start_from": "crate::dispatch::mailbox::cell_place::CellPlace::cut_off,crate::dispatch::mailbox::cell_place::CellPlace::end_run,crate::dispatch::mailbox::cell_place::CellPlace::has_ended",
+    "start_from": "crate::dispatch::mailbox::cell_place::CellPlace::close,crate::dispatch::mailbox::cell_place::CellPlace::cut_off,crate::dispatch::mailbox::cell_place::CellPlace::end_run,crate::dispatch::mailbox::cell_place::CellPlace::has_ended",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

@@ -177,9 +177,10 @@ impl<C> CellSlot<C> {
   }
 
   /// Permanently closes the slot without waiting, returning any parked cell
-  /// for the caller to drop.
+  /// for the caller to drop. The actor has ended from here on, although a run may
+  /// have its cell.
   pub(crate) fn close(&self) -> Option<Box<C>> {
-    self.close_to(|_| CellPlace::Ended)
+    self.close_to(CellPlace::close)
   }
 
   /// Closes the slot as [`close`](Self::close) does, for somebody other than the
