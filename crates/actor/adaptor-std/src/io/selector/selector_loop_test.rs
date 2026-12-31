@@ -55,7 +55,8 @@ fn closes_every_socket_before_it_tells_of_one() {
     let sockets: Vec<_> = KEYS.iter().map(|_| SocketCell::new(wake_pair().expect("a pair").0)).collect();
     for (key, socket) in KEYS.iter().zip(&sockets) {
       let started = IoEvent::AcceptWouldBlock { key: *key, op: OperationId::new(0) };
-      core.register(*key, IoPhase::Bind, Registration::started(socket.clone(), started)).expect("a new key");
+      let place = core.reserve(*key, IoPhase::Bind).expect("a new key");
+      place.register(Registration::started(socket.clone(), started)).expect("it is open");
     }
     if is_end {
       core.shut_down();

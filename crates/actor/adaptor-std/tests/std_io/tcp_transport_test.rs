@@ -237,18 +237,12 @@ fn ends_a_refused_connect_with_a_failure() {
   let free = TcpListener::bind(ANY).and_then(|listener| listener.local_addr()).expect("a free port");
   let (key, op) = (bench.key(), bench.op());
   let request = ConnectRequest { remote: free, local: None, options: SocketOptions::default() };
-  // The loopback of some hosts refuses at once.
-  let error = match bench.selector.connect(key, op, request) {
-    | Err(error) => error,
-    | Ok(_) => {
-      let event = bench.log.next();
-      let IoEvent::ConnectFailed { key: failed, op: ended, error } = event else { panic!("{event:?} is no failure") };
-      assert_eq!((failed, ended), (key, op));
-      bench.close(key, CloseMode::Abort);
-      error
-    },
-  };
+  let _stream = bench.selector.connect(key, op, request).expect("the socket is registered before it connects");
+  let event = bench.log.next();
+  let IoEvent::ConnectFailed { key: failed, op: ended, error } = event else { panic!("{event:?} is no failure") };
+  assert_eq!((failed, ended), (key, op));
   assert_eq!((error.kind(), error.phase()), (IoErrorKind::ConnectionRefused, IoPhase::Connect));
+  bench.close(key, CloseMode::Abort);
   bench.is_quiet();
 }
 
@@ -350,6 +344,24 @@ fn closes_everything_when_it_ends() {
     assert_eq!(stream.try_write(b"x").expect_err("the socket is gone").kind(), IoErrorKind::Closed);
     assert_eq!(Bench::tcp().listen(address).2, address, "the address is free");
   }
+}
+
+/// A selector that has ended is asked before a socket is opened. A socket would find that its address is taken.
+#[test]
+fn opens_nothing_for_a_request_that_it_refuses() {
+  let bench = Bench::tcp();
+  bench.selector.shutdown();
+  bench.has_ended();
+  let taken = TcpListener::bind(ANY).expect("a free port");
+  let address = taken.local_addr().expect("a bound socket");
+
+  let request = ConnectRequest { remote: address, local: Some(address), options: SocketOptions::default() };
+  let Err(error) = bench.selector.connect(bench.key(), bench.op(), request) else { panic!("it has ended") };
+  assert_eq!((error.kind(), error.phase()), (IoErrorKind::Closed, IoPhase::Connect), "no socket for a connect");
+
+  let request = ListenRequest { local: address, backlog: 1, options: SocketOptions::default() };
+  let Err(error) = bench.selector.bind(bench.key(), bench.op(), request) else { panic!("it has ended") };
+  assert_eq!((error.kind(), error.phase()), (IoErrorKind::Closed, IoPhase::Bind), "no socket for a listener");
 }
 
 /// The receiver of the first end may take the address of the second listener already.

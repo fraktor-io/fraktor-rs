@@ -26,7 +26,7 @@ use fraktor_actor_port::io::requests::CloseMode;
 use socket2::Socket;
 
 use super::command::Command;
-use super::Registration;
+use super::{Registration, Reservation};
 use crate::io::sys::{closed_error, wake_up};
 use crate::io::tcp::StdAcceptedStream;
 
@@ -36,7 +36,7 @@ mod tests;
 
 struct Inbox {
   commands: Vec<Command>,
-  /// The registrations that nobody has asked to close.
+  /// The places that are reserved or registered, and that nobody has asked to close.
   open: BTreeSet<ChannelKey>,
   /// The connections that nobody has taken.
   accepted: BTreeMap<AcceptedId, StdAcceptedStream>,
@@ -86,8 +86,8 @@ impl SelectorCore {
     self.inbox.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
-  /// Hands a new socket to the thread. A refused one is closed.
-  pub fn register(&self, key: ChannelKey, phase: IoPhase, registration: Registration) -> Result<(), IoError> {
+  /// Asks for the place of a socket, before one is opened. A selector that has ended refuses.
+  pub fn reserve(&self, key: ChannelKey, phase: IoPhase) -> Result<Reservation<'_>, IoError> {
     let mut inbox = self.inbox();
     if inbox.is_closing {
       return Err(closed_error(phase));
@@ -95,8 +95,18 @@ impl SelectorCore {
     if !inbox.open.insert(key) {
       return Err(IoError::new(IoErrorKind::Other, phase).with_description("the key of the channel is in use"));
     }
-    inbox.push(Command::Register(key, Box::new(registration)));
-    Ok(())
+    drop(inbox);
+    Ok(Reservation::new(self, key, phase))
+  }
+
+  /// Hands the socket of a reserved place to the thread. An end in between has taken the place back.
+  pub(super) fn register(&self, key: ChannelKey, phase: IoPhase, registration: Registration) -> Result<(), IoError> {
+    self.request(key, phase, Command::Register(key, Box::new(registration)))
+  }
+
+  /// Gives a reserved place back.
+  pub(super) fn release(&self, key: ChannelKey) {
+    self.inbox().open.remove(&key);
   }
 
   /// Asks the thread for something about an open socket.

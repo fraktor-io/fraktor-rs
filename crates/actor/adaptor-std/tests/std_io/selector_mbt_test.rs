@@ -73,6 +73,15 @@ enum Told {
   ClientClosed,
 }
 
+/// Why the selector refused a request.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(tag = "tag")]
+enum Refusal {
+  NotRefused,
+  AddressInUse,
+  SelectorEnded,
+}
+
 /// What the peer found at the end of its connection.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(tag = "tag")]
@@ -89,7 +98,7 @@ enum Farewell {
 struct Selector {
   is_running: bool,
   farewell: Farewell,
-  is_refused: bool,
+  refusal: Refusal,
   is_left_open: bool,
   told: Vec<Told>,
 }
@@ -104,7 +113,7 @@ struct Modelled {
 #[serde(from = "Modelled")]
 struct Observed {
   is_running: bool,
-  is_refused: bool,
+  refusal: String,
   is_left_open: bool,
   farewell: String,
   told: Vec<String>,
@@ -114,7 +123,7 @@ impl From<Modelled> for Observed {
   fn from(Modelled { state }: Modelled) -> Self {
     Self {
       is_running: state.is_running,
-      is_refused: state.is_refused,
+      refusal: format!("{:?}", state.refusal),
       is_left_open: state.is_left_open,
       farewell: format!("{:?}", state.farewell),
       told: state.told.iter().map(|told| format!("{told:?}")).collect(),
@@ -126,7 +135,7 @@ impl Fields for Observed {
   fn fields(&self) -> Vec<(&'static str, String)> {
     vec![
       ("running", self.is_running.to_string()),
-      ("refused", self.is_refused.to_string()),
+      ("refusal", self.refusal.clone()),
       ("left open", self.is_left_open.to_string()),
       ("farewell", self.farewell.clone()),
       ("told", self.told.join(", ")),
@@ -220,8 +229,13 @@ struct Scene {
 
 impl Scene {
   fn new() -> Self {
-    let observed =
-      Observed { is_running: true, is_refused: false, is_left_open: false, farewell: String::new(), told: Vec::new() };
+    let observed = Observed {
+      is_running: true,
+      refusal: format!("{:?}", Refusal::NotRefused),
+      is_left_open: false,
+      farewell: format!("{:?}", Farewell::NothingFound),
+      told: Vec::new(),
+    };
     let watch = Arc::<Watch>::default();
     let watching = Arc::clone(&watch);
     let transport = StdUdpTransport::new();
@@ -260,44 +274,46 @@ impl Scene {
     self.peer.as_mut().expect("the model has a peer")
   }
 
-  /// Binds `local`, and tells whether the selector refused.
-  fn bind(&mut self, local: SocketAddr) -> bool {
+  /// Binds `local`, and answers how many events are on their way.
+  fn bind(&mut self, local: SocketAddr) -> usize {
     let (key, op) = (self.bench.key(), self.bench.op());
     let request = ListenRequest { local, backlog: 4, options: SocketOptions::default() };
     match self.bench.selector.bind(key, op, request) {
       | Ok(channel) => {
         self.listener = Some(Listener { key, channel, address: local, waiting: None });
-        false
+        1
       },
-      | Err(_) => true,
+      | Err(error) => self.refused(&error),
     }
   }
 
-  /// Opens a datagram socket, and tells whether the transport refused.
-  fn open_datagrams(&mut self) -> bool {
+  /// Opens a datagram socket, and answers how many events are on their way.
+  fn open_datagrams(&mut self) -> usize {
     let (key, op) = (self.bench.key(), self.bench.op());
     let request = UdpOpenRequest::Bind { local: ANY, options: Vec::new() };
-    let Ok(channel) = self.transport.open(key, op, request) else {
-      return true;
+    let channel = match self.transport.open(key, op, request) {
+      | Ok(channel) => channel,
+      | Err(error) => return self.refused(&error),
     };
     let channel = Mutex::new(channel);
     self.watch.add(move || is_open(&channel.lock().expect("no test panics with it").try_recv(&mut [])));
     self.datagrams = Some(key);
-    false
+    1
   }
 
-  /// Connects to the server of the test, and tells whether the selector refused.
-  fn connect_client(&mut self) -> ReplayResult<bool> {
+  /// Connects to the server of the test, and answers how many events are on their way.
+  fn connect_client(&mut self) -> ReplayResult<usize> {
     let (key, op, remote) = (self.bench.key(), self.bench.op(), self.server.local_addr()?);
     let request = ConnectRequest { remote, local: None, options: SocketOptions::default() };
-    let Ok(channel) = self.bench.selector.connect(key, op, request) else {
-      return Ok(true);
+    let channel = match self.bench.selector.connect(key, op, request) {
+      | Ok(channel) => channel,
+      | Err(error) => return Ok(self.refused(&error)),
     };
     let (server, _) = self.server.accept()?;
     server.set_read_timeout(Some(dilated(Duration::from_secs(10))))?;
     self.watch.stream(channel);
     self.client = Some(Client { key, server });
-    Ok(false)
+    Ok(1)
   }
 
   fn accept(&mut self, mode: AcceptMode) {
@@ -348,15 +364,14 @@ impl Scene {
   /// Does what `action` says, and answers how many events are on their way.
   fn act(&mut self, action: &str) -> ReplayResult<usize> {
     Ok(match action {
-      | "bind" => usize::from(!self.bind(ANY)),
+      | "bind" => self.bind(ANY),
       | "bindTaken" => {
         let taken = self.listener().address;
-        self.observed.is_refused = self.bind(taken);
-        0
+        self.bind(taken)
       },
-      | "bindAfterEnd" => {
-        self.observed.is_refused = self.bind(ANY);
-        0
+      | "bindAfterEnd" | "mutantOpenBeforeAsking" => {
+        // The server of the test has the address.
+        self.bind(self.server.local_addr()?)
       },
       | "arrive" => {
         let stream = TcpStream::connect(self.listener().address)?;
@@ -429,11 +444,7 @@ impl Scene {
           + usize::from(self.datagrams.is_some())
           + usize::from(self.client.is_some())
       },
-      | "connectClient" => usize::from(!self.connect_client()?),
-      | "connectClientAfterEnd" => {
-        self.observed.is_refused = self.connect_client()?;
-        0
-      },
+      | "connectClient" | "connectClientAfterEnd" => self.connect_client()?,
       | "finishClientAgain" | "mutantConnectTwice" => {
         let (key, op) = (self.client.as_ref().expect("the model has a client").key, self.bench.op());
         self.bench.selector.finish_connect(key, op).expect("the channel is open");
@@ -444,11 +455,7 @@ impl Scene {
         self.bench.selector.cancel_and_close(key, CloseMode::Graceful);
         1
       },
-      | "openDatagrams" => usize::from(!self.open_datagrams()),
-      | "openDatagramsAfterEnd" | "mutantOpenAfterEnd" => {
-        self.observed.is_refused = self.open_datagrams();
-        0
-      },
+      | "openDatagrams" | "openDatagramsAfterEnd" | "mutantOpenAfterEnd" => self.open_datagrams(),
       | "closeDatagrams" => {
         let key = self.datagrams.expect("the model has a datagram socket");
         self.bench.selector.cancel_and_close(key, CloseMode::Graceful);
@@ -456,6 +463,17 @@ impl Scene {
       },
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     })
+  }
+
+  /// Notes why a request was refused. No event is on its way.
+  fn refused(&mut self, error: &IoError) -> usize {
+    let refusal = match error.kind() {
+      | IoErrorKind::AddressInUse => Refusal::AddressInUse,
+      | IoErrorKind::Closed => Refusal::SelectorEnded,
+      | _ => panic!("{error} is no refusal of the model"),
+    };
+    self.observed.refusal = format!("{refusal:?}");
+    0
   }
 
   fn stop_reading(&mut self) {
@@ -482,7 +500,8 @@ impl Scene {
 
   /// Does a step, and notes what the selector told and what the peer found.
   fn step(&mut self, action: &str) -> ReplayResult {
-    (self.observed.is_refused, self.observed.farewell) = (false, "NothingFound".to_string());
+    self.observed.refusal = format!("{:?}", Refusal::NotRefused);
+    self.observed.farewell = format!("{:?}", Farewell::NothingFound);
     let due = self.act(action)?;
     self.bench.log.wait_for(due);
     let events = if self.is_running {
@@ -612,9 +631,7 @@ impl ReplayDriver for RealSelector {
     self.taken.borrow_mut().insert(action.to_owned());
     if action == "init" {
       self.end_walk();
-      let mut scene = Scene::new();
-      scene.observed.farewell = "NothingFound".to_string();
-      self.scene = Some(scene);
+      self.scene = Some(Scene::new());
       return Ok(());
     }
     self.scene.as_mut().expect("a walk begins with a scene").step(action)
@@ -745,7 +762,8 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
     ),
     ("mutantTellBetweenCloses", &[("left open", "true", "false")]),
     ("mutantConnectTwice", &[("told", "ClientConnected", "ClientConnectFailed")]),
-    ("mutantOpenAfterEnd", &[("refused", "false", "true"), ("told", "DatagramsBound", "")]),
+    ("mutantOpenAfterEnd", &[("refusal", "NotRefused", "SelectorEnded"), ("told", "DatagramsBound", "")]),
+    ("mutantOpenBeforeAsking", &[("refusal", "AddressInUse", "SelectorEnded")]),
   ] {
     let step = mutant.replacen("mutant", "mutantStep", 1);
     let (_, differences) = replay(&step, mode);

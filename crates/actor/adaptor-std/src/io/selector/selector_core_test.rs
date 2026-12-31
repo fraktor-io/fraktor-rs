@@ -18,7 +18,7 @@ use std::io::Read;
 use std::os::unix::net::UnixDatagram;
 use std::{env, fs, process};
 
-use fraktor_actor_port::io::errors::IoPhase;
+use fraktor_actor_port::io::errors::{IoErrorKind, IoPhase};
 use fraktor_actor_port::io::ids::{ChannelKey, OperationId, SelectorId};
 use fraktor_actor_port::io::requests::Interest;
 use fraktor_actor_port::io::IoEvent;
@@ -34,7 +34,8 @@ const KEY: ChannelKey = ChannelKey::new(SelectorId::new(1), 0, 0);
 fn register(core: &SelectorCore) {
   let (socket, _) = wake_pair().expect("a pair");
   let closed = IoEvent::Closed { key: KEY };
-  core.register(KEY, IoPhase::Bind, Registration::started(SocketCell::new(socket), closed)).expect("the first one");
+  let place = core.reserve(KEY, IoPhase::Bind).expect("the first one");
+  place.register(Registration::started(SocketCell::new(socket), closed)).expect("it is open");
 }
 
 /// The first wake finds no receiver, as when the host has no buffer left.
@@ -69,4 +70,21 @@ fn lets_go_of_the_waker_when_it_shuts_down() {
   receiver.read_to_end(&mut wakes).expect("the end of the pair");
   assert_eq!(wakes, [1]);
   assert!(core.take_commands().1, "the thread has to end");
+}
+
+/// A request that is refused opens no socket, because it is refused before.
+#[test]
+fn gives_a_place_only_while_it_is_open_and_free() {
+  let core = SelectorCore::new(wake_pair().expect("a pair").1);
+  let refused = || core.reserve(KEY, IoPhase::Bind).err().map(|error| error.kind());
+  let place = core.reserve(KEY, IoPhase::Bind).expect("the first one");
+  assert_eq!(refused(), Some(IoErrorKind::Other), "the key is in use");
+  drop(place);
+  let place = core.reserve(KEY, IoPhase::Bind).expect("the socket did not open");
+  core.shut_down();
+  assert_eq!(refused(), Some(IoErrorKind::Closed));
+  let socket = SocketCell::new(wake_pair().expect("a pair").0);
+  let started = Registration::started(socket, IoEvent::Closed { key: KEY });
+  assert_eq!(place.register(started).map_err(|error| error.kind()), Err(IoErrorKind::Closed));
+  assert!(core.take_commands().0.is_empty());
 }

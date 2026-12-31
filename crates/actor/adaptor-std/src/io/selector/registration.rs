@@ -44,7 +44,7 @@ impl Registration {
     Self { socket, started: Some(started), connecting: None, accept: None, accepted: 0, read: None, write: None }
   }
 
-  /// A socket that is still to be connected.
+  /// A socket that the thread of the selector connects once it is registered.
   pub const fn connecting(socket: SocketCell, op: OperationId, remote: SocketAddr, options: SocketOptions) -> Self {
     let connecting = Some(Connecting { op: Some(op), remote, options });
     Self { socket, started: None, connecting, accept: None, accepted: 0, read: None, write: None }

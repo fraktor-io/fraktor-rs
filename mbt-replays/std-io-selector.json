@@ -5,6 +5,7 @@
   "target_crate": "fraktor-actor-adaptor-std",
   "target_files": [
     "crates/actor/adaptor-std/src/io/selector/registration.rs",
+    "crates/actor/adaptor-std/src/io/selector/reservation.rs",
     "crates/actor/adaptor-std/src/io/selector/selector_core.rs",
     "crates/actor/adaptor-std/src/io/selector/selector_loop.rs",
     "crates/actor/adaptor-std/src/io/selector/socket_cell.rs",

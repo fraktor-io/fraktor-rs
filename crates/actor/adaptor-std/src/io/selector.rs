@@ -19,6 +19,7 @@
 mod command;
 mod connecting;
 mod registration;
+mod reservation;
 mod selector_core;
 mod selector_loop;
 mod socket_cell;
@@ -27,6 +28,7 @@ mod std_io_selector;
 pub(super) use command::Command;
 use connecting::Connecting;
 pub(super) use registration::Registration;
+pub(super) use reservation::Reservation;
 pub(super) use selector_core::SelectorCore;
 pub(super) use socket_cell::SocketCell;
 pub(super) use std_io_selector::StdIoSelector;

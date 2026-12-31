@@ -47,6 +47,10 @@ module std_io_selector_boundary {
   // two for bytes that nobody read and for a connection that nobody accepted, which is `Gone`.
   type Farewell = NothingFound | FoundEnd | FoundReset | Gone
 
+  // fraktor-added: why the selector refused the request of the last step. Only a socket that was opened finds an
+  // address in use.
+  type Refusal = NotRefused | AddressInUse | SelectorEnded
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:172-177
   type Event =
     | Bound
@@ -76,7 +80,7 @@ module std_io_selector_boundary {
     unread: int,
     peer: Peer,
     farewell: Farewell,
-    isRefused: bool,
+    refusal: Refusal,
     told: List[Event],
     isLeftOpen: bool,
     registered: int,
@@ -97,7 +101,7 @@ module std_io_selector_boundary {
     unread: 0,
     peer: PeerOpen,
     farewell: NothingFound,
-    isRefused: false,
+    refusal: NotRefused,
     told: [],
     isLeftOpen: false,
     registered: 0,
@@ -106,7 +110,7 @@ module std_io_selector_boundary {
 
   // fraktor-added: the state in which a step begins.
   pure def begun(s: State): State =
-    { ...s, farewell: NothingFound, isRefused: false, told: [], isLeftOpen: false }
+    { ...s, farewell: NothingFound, refusal: NotRefused, told: [], isLeftOpen: false }
 
   // fraktor-added: whether a read makes progress.
   pure def isReadable(s: State): bool = s.unread > 0 or s.peer != PeerOpen
@@ -192,7 +196,7 @@ module std_io_selector_boundary {
   action bindTaken: bool = all {
     state.isRunning,
     state.listener != NotBound,
-    state' = { ...begun(state), isRefused: true },
+    state' = { ...begun(state), refusal: AddressInUse },
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:172-178
@@ -309,10 +313,10 @@ module std_io_selector_boundary {
     ),
   }
 
-  // fraktor-added: a selector that has ended takes nothing.
+  // fraktor-added: a selector that has ended takes nothing. The address is in use, and nobody looks at it.
   action bindAfterEnd: bool = all {
     not(state.isRunning),
-    state' = { ...begun(state), isRefused: true },
+    state' = { ...begun(state), refusal: SelectorEnded },
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/UdpListener.scala:55-82
@@ -331,7 +335,7 @@ module std_io_selector_boundary {
   // fraktor-added: the transport finds no selector that has ended.
   action openDatagramsAfterEnd: bool = all {
     not(state.isRunning),
-    state' = { ...begun(state), isRefused: true },
+    state' = { ...begun(state), refusal: SelectorEnded },
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpOutgoingConnection.scala:108-128
@@ -353,10 +357,10 @@ module std_io_selector_boundary {
     state' = clientClosed(begun(state)),
   }
 
-  // fraktor-added: a selector that has ended connects nothing.
+  // fraktor-added: a selector that has ended connects nothing, so no peer sees a connection come and go.
   action connectClientAfterEnd: bool = all {
     not(state.isRunning),
-    state' = { ...begun(state), isRefused: true },
+    state' = { ...begun(state), refusal: SelectorEnded },
   }
 
   // fraktor-added: next-state relation of the model.
@@ -414,6 +418,19 @@ module std_io_selector_boundary {
     closeClient,
     connectClientAfterEnd,
     all { state.closed > 1, shutDown },
+  }
+
+  // fraktor-added: the walks that end soon and open no connection.
+  action endingStep: bool = any {
+    bind,
+    bindTaken,
+    closeListener,
+    shutDown,
+    bindAfterEnd,
+    openDatagrams,
+    closeDatagrams,
+    openDatagramsAfterEnd,
+    connectClientAfterEnd,
   }
 
   // fraktor-added: negative control, a readiness that does not end its request.
@@ -483,6 +500,12 @@ module std_io_selector_boundary {
     state' = { ...begun(state), hasDatagrams: true, told: [DatagramsBound], registered: state.registered + 1 },
   }
 
+  // fraktor-added: negative control, a selector that opens a socket before it asks whether it may.
+  action mutantOpenBeforeAsking: bool = all {
+    not(state.isRunning),
+    state' = { ...begun(state), refusal: AddressInUse },
+  }
+
   // fraktor-added: negative control, a connect that is told of twice.
   action mutantConnectTwice: bool = all {
     state.hasClient,
@@ -507,11 +530,20 @@ module std_io_selector_boundary {
   // fraktor-added: the step of a negative control.
   action mutantStepLeaveConnection: bool = any { connectedStep, mutantLeaveConnection }
 
-  // fraktor-added: the step of a negative control.
-  action mutantStepTellBetweenCloses: bool = any { step, mutantTellBetweenCloses }
+  // fraktor-added: the step of a negative control. Each walk ends by it, with two sockets open.
+  action mutantStepTellBetweenCloses: bool = any {
+    bind,
+    openDatagrams,
+    bindAfterEnd,
+    openDatagramsAfterEnd,
+    mutantTellBetweenCloses,
+  }
 
   // fraktor-added: the step of a negative control.
   action mutantStepOpenAfterEnd: bool = any { step, mutantOpenAfterEnd }
+
+  // fraktor-added: the step of a negative control.
+  action mutantStepOpenBeforeAsking: bool = any { endingStep, mutantOpenBeforeAsking }
 
   // fraktor-added: the step of a negative control.
   action mutantStepConnectTwice: bool = any { connectedStep, mutantConnectTwice }
@@ -538,10 +570,14 @@ module std_io_selector_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:225-238
   val theEndClosesBeforeItTells: bool = not(state.isLeftOpen)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpOutgoingConnection.scala:54-118
+  val aSelectorThatHasEndedOpensNothing: bool = state.refusal == AddressInUse implies state.isRunning
+
   // fraktor-added: every rule of the model.
   val invariant: bool = and {
     contractKept,
     theEndClosesBeforeItTells,
+    aSelectorThatHasEndedOpensNothing,
     aRequestWaitsOnlyForNothing,
     nobodyKeepsAConnectionOfAClosedListener,
   }
@@ -570,7 +606,7 @@ module std_io_selector_boundary {
   run theEndClosesEverythingTest = init.then(bind).then(arrive).then(accept).then(adopt).then(accept)
     .then(waitForRead).then(shutDown)
     .expect(state.told == [AcceptCancelled, ListenerClosed, ConnectionClosed] and state.farewell == FoundEnd)
-    .then(bindAfterEnd).expect(state.isRefused and state.told == [] and invariant)
+    .then(bindAfterEnd).expect(state.refusal == SelectorEnded and state.told == [] and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:372-386
   run anAbortResetsTest = init.then(bind).then(arrive).then(accept).then(adopt).then(abort)
@@ -579,7 +615,7 @@ module std_io_selector_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:225-238
   run theEndClosesTheOtherSocketsTest = init.then(connectClient).then(openDatagrams).then(shutDown)
     .expect(state.told == [DatagramsClosed, ClientClosed] and invariant)
-    .then(openDatagramsAfterEnd).expect(state.isRefused and state.told == [] and invariant)
+    .then(openDatagramsAfterEnd).expect(state.refusal == SelectorEnded and state.told == [] and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpOutgoingConnection.scala:120-128
   run aConnectEndsOnceTest = init.then(connectClient).expect(state.told == [ClientConnected] and invariant)
@@ -604,4 +640,12 @@ module std_io_selector_boundary {
 
   // fraktor-added: a negative control breaks the invariant.
   run mutantOpenAfterEndTest = init.then(shutDown).then(mutantOpenAfterEnd).expect(not(contractKept))
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:83-94
+  run anAddressInUseIsRefusedTest = init.then(bind).then(bindTaken)
+    .expect(state.refusal == AddressInUse and state.told == [] and invariant)
+
+  // fraktor-added: a negative control breaks the invariant.
+  run mutantOpenBeforeAskingTest = init.then(shutDown).then(mutantOpenBeforeAsking)
+    .expect(not(aSelectorThatHasEndedOpensNothing) and contractKept)
 }

@@ -177,7 +177,9 @@ fn shares_an_address_between_sockets_that_ask_for_it() {
 #[test]
 fn opens_sockets_only_at_a_selector_that_runs() {
   let udp = Udp::new();
-  let request = || UdpOpenRequest::Bind { local: ANY, options: Vec::new() };
+  let taken = UdpSocket::bind(ANY).and_then(|socket| Ok((socket.local_addr()?, socket))).expect("a free port");
+  // A selector that is asked after the socket is opened would find the address in use.
+  let request = || UdpOpenRequest::Bind { local: taken.0, options: Vec::new() };
   let strange = ChannelKey::new(SelectorId::new(8), 0, 0);
   let Err(error) = udp.transport.open(strange, udp.bench.op(), request()) else { panic!("no such selector") };
   assert_eq!((error.kind(), error.phase()), (IoErrorKind::Closed, IoPhase::Open));
@@ -188,5 +190,5 @@ fn opens_sockets_only_at_a_selector_that_runs() {
   assert_eq!(udp.bench.log.drain(), [IoEvent::Closed { key }]);
   assert_eq!(channel.try_send_to(b"x", address).expect_err("the socket is gone").kind(), IoErrorKind::Closed);
   let Err(error) = udp.transport.open(udp.bench.key(), udp.bench.op(), request()) else { panic!("it has ended") };
-  assert_eq!(error.kind(), IoErrorKind::Closed);
+  assert_eq!((error.kind(), error.phase()), (IoErrorKind::Closed, IoPhase::Open));
 }
